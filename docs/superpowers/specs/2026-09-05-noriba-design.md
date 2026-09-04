@@ -1,0 +1,457 @@
+# noriba 設計ドキュメント
+
+- **プロジェクト名**: noriba
+- **サブシステム / デーモン名**: noribasvc
+- **作成日**: 2026-09-05
+- **作成者**: 洋一郎 + AI ペアブレスト
+- **ステータス**: Draft (v0.1 実装前の設計凍結版)
+- **対象読者**: 洋一郎、および将来この設計を継承する開発者
+
+---
+
+## 1. 概要
+
+noriba は Windows 専用のネイティブターミナルアプリケーションである。プロジェクト単位でワークスペースを管理し、タブ・ペインを柔軟に扱い、リモート / マルチマシンセッションを一元化することを目指す。既存の Windows Terminal では満たされない「高度なセッション・タブ管理」を核として設計する。
+
+実装は Rust + `windows-rs` によるネイティブ実装とし、GUI プロセス `noriba.exe` と常駐 (相対的な意味で) デーモン `noribasvc.exe` に分離したサーバー / クライアント構成をとる。
+
+## 2. 動機・背景
+
+Windows Terminal は基本機能としては安定しているが、以下のような「痒いところに手が届かない」不満があり、noriba はそれを埋めることを主目的とする。
+
+- プロジェクトごとにタブ構成 / 作業ディレクトリ / 実行コマンドを保存し、再現的に開き直したい。
+- 大量のタブを扱う際、フラットな並びでは可読性・到達性が破綻する。階層 / グループ / タグでの整理が欲しい。
+- ペイン分割の自由度・保存性が低い。プリセット化して呼び出したい。
+- SSH / WSL / コンテナなど、接続先ごとに視覚的識別・接続履歴・ブックマークを一元管理したい。
+
+なお、AI エージェント (Claude 等) との統合は今回のスコープには含めない。純粋に「ターミナル・セッション管理体験」の質で勝負する。
+
+## 3. スコープ
+
+### 3.1 対象プラットフォーム
+
+Windows 専用ネイティブ (Windows 10 22H2 以降 / Windows 11 を主対象)。クロスプラットフォーム対応は現段階では明示的に非スコープとする。
+
+### 3.2 v0.1 (MVP) に含む機能
+
+- `noribasvc` (デーモン) と `noriba` (GUI) のプロセス分離、Named Pipe による IPC。
+- 複数タブによるセッション管理。
+- PowerShell (Windows PowerShell / PowerShell 7) と WSL の 2 種のシェル起動。
+- Direct2D / DirectWrite / DirectComposition による GPU レンダリング。
+- プロジェクトワークスペースの保存と復元 (タブ順・タイトル・シェル種別・CWD・任意の auto-run コマンド)。
+- Scratch ワークスペース (プロジェクト無所属セッション置き場)。
+- 基本キーバインドと最小の設定ファイル。
+
+### 3.3 v0.1 に含めない (将来リリース)
+
+- ペイン分割 (v0.2)
+- タブグループ化・階層化・タグ (v0.2)
+- キーバインドのフルカスタマイズ (v0.2)
+- リモート SSH セッション種別 (v0.3)
+- コマンドパレット・履歴検索 (v0.4)
+- 検索、AI 統合、プラグイン API (v1.0 以降で検討)
+
+## 4. 設計思想
+
+noriba は同じ「ターミナル」の下に、思想の異なる 3 系譜の良いところを束ねる。
+
+- **セッション独立性 (tmux 発想)**  
+  ただし tmux ほど強い独立性は狙わない。GUI が閉じたら全セッションを終了する。これは意識的な妥協であり、実装の単純化と体験の直感性を優先する。GUI クラッシュ耐性は明示的に諦める。
+- **プロジェクト第一級 (VS Code 発想)**  
+  ワークスペース = プロジェクトを中心単位とし、`noriba open <project>` でタブ構成・作業ディレクトリを復元する。加えて Scratch という「プロジェクト無所属セッション」の置き場を用意し、気軽な作業も受け止める。
+- **GUI ネイティブ (Windows Terminal 発想)**  
+  タブ・ペイン・フォント描画は第一級 GUI として扱い、マウス / ドラッグ操作もフル対応する。同時にキーボード駆動も強力にする。
+
+### 4.1 積極的に採らない設計
+
+- プラグイン第一設計 (v1.0 以降で検討)
+- CLI 起動のみ (GUI 中心)
+- Web ブラウザベース (ネイティブ性能が命)
+- AI 連携の第一級組み込み
+
+## 5. 全体アーキテクチャ
+
+### 5.1 プロセス構成
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  Windows OS                                                  │
+│                                                              │
+│   ┌─────────────────────┐        ┌──────────────────────┐    │
+│   │  noriba.exe (GUI)   │◀──IPC─▶│  noribasvc.exe        │   │
+│   │  ───────────────    │(Named  │  ──────────────────  │    │
+│   │  • Win32/WinUI 3    │ Pipe)  │  • Session Manager   │    │
+│   │  • Direct2D レンダラ │        │  • Workspace Store   │    │
+│   │  • 入力ハンドラ      │        │  • PTY Engine        │    │
+│   │  • タブ/ペインUI     │        │  • IPC Server        │    │
+│   └─────────────────────┘        └──────┬───────────────┘    │
+│         ▲                               │                    │
+│         │ (複数 GUI 接続を許容)          │ ConPTY             │
+│                                         ▼                    │
+│                                ┌────────────────────┐        │
+│                                │  Shell Processes    │       │
+│                                │  pwsh.exe / wsl.exe │       │
+│                                │  cmd.exe / bash 等   │       │
+│                                └────────────────────┘        │
+└──────────────────────────────────────────────────────────────┘
+```
+
+### 5.2 ライフサイクル
+
+- `noriba` 起動時、Named Pipe (`\\.\pipe\noriba-<user_sid>`) の存在を確認する。無ければ `noribasvc.exe` を子プロセスとして spawn する。既に存在すれば既存の `noribasvc` に接続する。
+- `noribasvc` は Named Pipe の接続 / 切断イベント (`ConnectNamedPipe` / `DisconnectNamedPipe`) を用いて接続中の GUI 数を管理する。最後の GUI が切断された時点で self-terminate する。デーモンとしての「独立永続性」は持たない (これは意図的な設計)。切断検知は grace period (デフォルト 3 秒) を挟み、直後に新しい GUI が起動する場合の spawn / terminate の往復を抑制する。
+- `noriba open <project>` は CLI ラッパーであり、既存 GUI があればそこにコマンドを転送し、無ければ新規に GUI を起動する。
+
+### 5.3 Cargo Workspace 構成
+
+```
+noriba/
+├── Cargo.toml                 (workspace 定義)
+├── crates/
+│   ├── noriba-gui/            (bin) GUI 本体。Win32/WinUI 3 + Direct2D
+│   ├── noriba-daemon/         (bin) noribasvc デーモン本体
+│   ├── noriba-cli/            (bin) `noriba open` 等の CLI
+│   │
+│   ├── noriba-core/           (lib) セッション/ワークスペース/タブの
+│   │                                 ドメインモデル。GUI・PTY 非依存
+│   ├── noriba-pty/            (lib) ConPTY 抽象化。1 PTY = 1 セッション
+│   ├── noriba-terminal/       (lib) VT/ANSI パーサ + スクリーンバッファ
+│   ├── noriba-render/         (lib) Direct2D/DirectWrite/DirectComposition
+│   │                                 レンダラー
+│   ├── noriba-ipc/            (lib) Named Pipe + プロトコル定義
+│   ├── noriba-config/         (lib) 設定・ワークスペース永続化
+│   └── noriba-input/          (lib) キー/マウス → 端末 escape sequence
+```
+
+### 5.4 設計原則
+
+- `noriba-core` は純粋 Rust とし、`windows-rs` に依存しない。単体テストが極めて容易になる。
+- `windows-rs` に依存するのは `noriba-render`、`noriba-pty`、`noriba-gui`、`noriba-daemon` のみに限定する。
+- `noriba-terminal` は完全に OS 非依存に保ち、fuzz テスト対象とする。
+- 真実の情報源 (single source of truth) は `noribasvc`。GUI はそれを反映するビューであり、極力ステートレスに近づける。
+
+### 5.5 IPC 仕様
+
+- **トランスポート**: Named Pipe。パスは `\\.\pipe\noriba-<user_sid>` で、ユーザーごとに一意。
+- **エンコーディング**: MessagePack。バイナリ、軽量、スキーマ進化に強く、Rust エコシステムが厚い。
+- **メッセージ種別**:
+  - **RPC (リクエスト・レスポンス)**: セッション作成、ワークスペース一覧、タブ閉じる等。
+  - **プッシュストリーム**: シェル出力の grid diff、状態変更通知 (セッション死亡等)。
+  - **入力転送**: キーストロークを raw で低レイテンシに送る。
+- **接続モデル**: 複数 GUI が同じ `noribasvc` に接続することを許容する。`noribasvc` はコネクション ID を保持し、各コネクションが購読するセッション ID を管理する。
+- **スキーマ**: `noriba-ipc` crate に定義。`schema_version` フィールドを最初から含め、破壊的変更に耐えられる形にする。
+
+## 6. データフロー
+
+### 6.1 起動シーケンス
+
+1. ユーザーが `noriba.exe` をダブルクリック、または `noriba open <project>` を実行する。
+2. GUI が Named Pipe の存在を確認し、無ければ `noribasvc` を子プロセスとして spawn する。
+3. GUI が `noribasvc` に再接続を試み、成功したら `OpenWorkspace` リクエストを送出する。
+4. `noribasvc` がワークスペース定義を読み込み、`WorkspaceState` を返す。
+5. GUI がタブを再構築し、各タブに対応する `CreateSession` を `noribasvc` に発行する。
+6. `noribasvc` が ConPTY 経由で各シェルを spawn し、`session_id` を返す。
+
+### 6.2 入出力フロー
+
+- **入力 (低レイテンシ最優先)**: GUI がキー入力を escape sequence に変換し、`noriba-ipc` 経由で raw bytes として `noribasvc` に送出する。`noribasvc` は該当 PTY に write する。
+- **出力 (構造化最優先)**: `noribasvc` の PTY read loop が bytes を `noriba-terminal` の VT パーサに投入し、grid を更新する。更新分は「grid diff (変更セル一覧)」として batch 化し、購読中の全 GUI クライアントに broadcast する。GUI 側はその diff を Direct2D で dirty region 描画する。
+
+### 6.3 grid diff アプローチを採る理由
+
+- 複数 GUI 接続時、VT パースを重複させない。
+- スクロールバック検索や AI 連携などの将来機能が構造化データの上に自然に載る。
+- ネットワーク越しの attach (将来検討) でも帯域を圧迫しにくい。
+
+入力は逆に raw のままとし、レイテンシを最優先する。
+
+### 6.4 ワークスペース保存 / 復元
+
+- 保存トリガ: ユーザー明示 (`Ctrl+S` 相当)、および定期自動保存 (デフォルト 30 秒、`config.toml` の `autosave_interval_seconds` で調整可能、`0` で無効化)。
+- 保存されるもの: ワークスペース名、タブ順、各タブのタイトル、シェル種別、CWD、任意の auto-run コマンド。
+- 保存されないもの (v0.1): スクロールバック内容、環境変数の全コピー、ペインレイアウト。
+- 復元時に auto-run が指定されているタブは、`auto_run_confirm` が有効な場合、承認 UI を経由してから実行される。
+
+## 7. データモデル
+
+### 7.1 主要エンティティ
+
+| エンティティ | 責務 | 永続化 |
+|---|---|---|
+| Workspace | プロジェクトまたは Scratch。タブの集合を保持する | ○ |
+| Tab | 単一のセッションを内包する UI 単位 | ○ (spec のみ) |
+| TabGroup (v0.2) | タブの階層化・タグ・色分け | ○ |
+| SessionSpec | セッションの起動仕様 (shell, cwd, auto_run) | ○ |
+| RuntimeSession | 実行中の PTY・grid・scrollback | × |
+| Pane (v0.2) | タブ内の分割単位 | ○ |
+
+### 7.2 Rust 型定義 (抜粋)
+
+```rust
+pub struct WorkspaceId(pub Uuid);
+pub struct TabId(pub Uuid);
+pub struct SessionId(pub Uuid);
+
+pub enum WorkspaceKind {
+    Scratch,
+    Project { name: String, path: Option<PathBuf> },
+}
+
+pub struct Workspace {
+    pub id: WorkspaceId,
+    pub kind: WorkspaceKind,
+    pub tabs: Vec<Tab>,
+    pub active_tab: Option<TabId>,
+    pub schema_version: u32,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+pub struct Tab {
+    pub id: TabId,
+    pub title: String,
+    pub icon: Option<String>,
+    pub group: Option<TabGroupId>,   // v0.2 以降
+    pub session: SessionSpec,
+}
+
+pub struct SessionSpec {
+    pub shell: ShellSpec,
+    pub cwd: PathBuf,
+    pub env_overrides: BTreeMap<String, String>,
+    pub auto_run: Option<String>,
+}
+
+pub enum ShellSpec {
+    PowerShell { profile: Option<String> },
+    Wsl { distribution: String, user: Option<String> },
+    Cmd,
+    Custom { exe: PathBuf, args: Vec<String> },
+}
+
+pub struct RuntimeSession {
+    pub id: SessionId,
+    pub tab_id: TabId,
+    pub spec: SessionSpec,
+    pub pty: PtyHandle,
+    pub grid: TerminalGrid,
+    pub scrollback: RingBuffer<Row>,
+    pub state: SessionState,
+    pub last_output_at: Instant,
+}
+```
+
+### 7.3 設計判断
+
+- **ID は UUIDv7** を用いる。時系列ソート可能で、IPC・永続化どちらでも安全。
+- **`SessionSpec` と `RuntimeSession` を分離**する。永続化は spec のみとし、`pty` / `grid` / `scrollback` は実行時のみ保持する。「閉じても復元できる」が自然に成立する。
+- **`env_overrides` は差分のみ**を持つ。親環境の全コピーは持たない。
+- **`schema_version` を最初から**含める。データマイグレーションは必ず発生する。
+
+## 8. 永続化スキーマ
+
+### 8.1 ファイル配置
+
+- `%APPDATA%\noriba\config.toml` — グローバル設定
+- `%APPDATA%\noriba\workspaces\<name>.toml` — 各プロジェクトワークスペース
+- `%APPDATA%\noriba\workspaces\_scratch.toml` — Scratch (persistent モード時のみ)
+- `%APPDATA%\noriba\logs\` — ログファイル群
+- `%APPDATA%\noriba\crashes\` — クラッシュダンプ
+
+### 8.2 ワークスペース TOML (例)
+
+```toml
+schema_version = 1
+
+[workspace]
+id = "01937a1b-3fe2-7000-8000-abcdef012345"
+name = "my-project"
+kind = "project"
+project_path = "C:/Users/yoichiro/projects/windows/noriba"
+created_at = "2026-09-04T15:12:00Z"
+updated_at = "2026-09-04T18:00:00Z"
+
+[[tab]]
+id = "01937a1b-3fe2-7001-8000-000000000001"
+title = "editor"
+icon = "📝"
+
+[tab.session]
+shell = "wsl"
+wsl_distribution = "Ubuntu"
+cwd = "/home/yoichiro/projects/my-project"
+
+[[tab]]
+id = "01937a1b-3fe2-7002-8000-000000000002"
+title = "dev server"
+icon = "🚀"
+
+[tab.session]
+shell = "wsl"
+wsl_distribution = "Ubuntu"
+cwd = "/home/yoichiro/projects/my-project"
+auto_run = "npm run dev"
+```
+
+### 8.3 グローバル設定 TOML (例)
+
+```toml
+schema_version = 1
+
+[general]
+scratch_workspace_mode = "volatile"       # "volatile" | "persistent"
+auto_run_confirm = true
+autosave_interval_seconds = 30            # 0 で無効化
+scrollback_lines = 10000                  # セッションあたりの最大行数
+
+[startup]
+open_last_workspace = true
+last_workspace = "my-project"
+
+[font]
+family = "Cascadia Mono"
+size = 12.0
+```
+
+## 9. エラー処理・障害耐性
+
+### 9.1 3 つの核となる方針
+
+- **Isolation (隔離)**: 1 セッションの異常が他セッションに伝播しないこと。各セッションを独立 `tokio::Task` として扱い、`catch_unwind` で PTY read/write ループを覆う。
+- **Fail-visible (失敗を見せる)**: 失敗を静かに握り潰さず、粒度に応じてユーザーに通知する (モーダル / タブ内オーバーレイ / ステータスバー)。
+- **Observability (観測可能性)**: `tracing` による構造化ログ、パニック時のクラッシュダンプ、`noriba diagnostics` サブコマンドによる情報収集。
+
+### 9.2 想定シナリオと対処 (抜粋)
+
+| シナリオ | 対処 |
+|---|---|
+| `noribasvc` 起動失敗 | GUI にモーダル通知、ログ書き出し |
+| `noribasvc` パニック | GUI が IPC 切断検知、1 回だけ自動再 spawn を試行 |
+| IPC 切断 | 即時 / 100ms / 500ms の 3 段 retry |
+| PTY spawn 失敗 | 該当タブに「起動失敗」表示、他タブ無影響、再起動ボタン提供 |
+| シェルプロセス異常終了 | `RuntimeSession.state = Zombie`、タブに終了コード表示 |
+| VT パースエラー | 不明シーケンスを skip、warn ログ、grid は継続 |
+| Direct2D デバイスロスト | device 再初期化、swapchain 再作成 |
+| 設定ファイル破損 | defaults にフォールバック、破損ファイルは `.broken.<timestamp>` に温存 |
+| ワークスペース破損 | 破損 tab を skip、警告表示、破損ファイル温存 |
+| ディスク空き無し | オンメモリ状態は保持、書き込みリトライ |
+
+### 9.3 IPC 障害への具体的なフロー
+
+```
+GUI: IPC Send → Timeout / Pipe broken
+   │
+   ▼
+Reconnect Manager
+   ├─ 1st retry (immediate)         → 成功なら復帰
+   ├─ 2nd retry (100ms wait)        → 成功なら復帰
+   ├─ 3rd retry (500ms wait)        → 成功なら復帰
+   ▼ 全て失敗
+Health check: noribasvc プロセス生存確認
+   ├─ 生きている → "IPC 通信不能" 通知、手動再起動を促す
+   └─ 死んでいる → 自動再 spawn を 1 回だけ試行
+                    ├─ 成功 → 前回ワークスペース自動再オープン試行、
+                    │          "セッションは失われました" 通知
+                    └─ 失敗 → モーダル、diagnostics 起動を提案
+```
+
+`noribasvc` 再起動時にセッション自体は復元しない (GUI 追従ライフサイクル方針に一致)。ただしワークスペース (タブ構成) は復元するため、体験としては「シェルは死んだがタブ枠は残り、クリックで再起動」となる。
+
+### 9.4 診断コマンド (`noriba diagnostics`)
+
+- Windows バージョン、GPU、ConPTY バージョン、WSL バージョン、フォント情報の収集
+- 直近ログの抽出
+- 設定ファイル妥当性チェック
+- 上記を `.zip` にまとめて出力 (issue 報告用)
+
+MVP に含める。運用が楽になるため、投資対効果が高い。
+
+### 9.5 ログ
+
+- `tracing` crate を使用、構造化ログ。
+- ログレベルは `RUST_LOG` で調整可能。デフォルトは `info`。
+- 日付単位ローテーション。保持期間は 7 日、経過分は自動削除。
+
+## 10. テスト戦略
+
+### 10.1 テストピラミッド
+
+- 単体テスト (最も多く): 各 crate 内の純ロジック。
+- 統合テスト: `noribasvc` + `noriba-core` の統合、実 PTY / 実 Named Pipe。
+- E2E テスト (最小限): 実 GUI 起動によるシナリオ検証。
+- Fuzz テスト (補完的、nightly): VT パーサ、TOML デシリアライザ。
+- Property-based テスト: `proptest` によるワークスペース状態遷移。
+
+### 10.2 クレートごとの方針 (抜粋)
+
+| クレート | 単体 | 統合 | 特殊 |
+|---|---|---|---|
+| `noriba-core` | 厚く (100% 狙う) | — | proptest |
+| `noriba-terminal` | VT シーケンス表駆動 | — | fuzz + vt100 corpus |
+| `noriba-pty` | `FakePty` で単体 | 実 ConPTY で smoke | — |
+| `noriba-ipc` | `InMemoryTransport` | 実 Named Pipe | — |
+| `noriba-config` | TOML round-trip | — | `insta` snapshot |
+| `noriba-input` | 表駆動 | — | — |
+| `noriba-render` | ViewModel 単体 | golden image diff (nightly) | — |
+| `noriba-daemon` | 各ハンドラ単体 | core + ipc 統合 | — |
+| `noriba-gui` | ViewModel 単体 | — | 手動 QA マトリクス |
+
+### 10.3 CI (GitHub Actions, Windows runner)
+
+- **PR ごと**: `cargo fmt --check`、`cargo clippy -- -D warnings`、`cargo test --workspace`、`cargo deny check`
+- **nightly**: `cargo fuzz` を各ターゲット 30 分ずつ、golden image diff
+- **タグ push (`v*.*.*`)**: `cargo dist` で MSI / portable ZIP 生成、GitHub Releases 自動アップロード
+
+### 10.4 手動 QA マトリクス (MVP 前)
+
+- Windows 10 22H2 / Windows 11 での起動
+- HiDPI (150%, 200%) / マルチモニタ
+- Cascadia / Consolas / MS Gothic (プロポーショナル混在) フォント
+- WSL 未インストール環境で PowerShell だけ動くこと
+- 起動 → タブ 30 個開閉でメモリリーク無し
+- タブ再起動時のスクロールバック初期化
+- ワークスペース保存 → 再起動 → 復元 の core フロー
+
+## 11. 開発ロードマップ
+
+| バージョン | スコープ | 目安期間 | 主なゴール |
+|---|---|---|---|
+| **v0.0.1** | 骨組み PoC | 2〜3週 | 単一プロセスで PowerShell を PTY 起動、Direct2D で描画 |
+| **v0.0.2** | `noribasvc` 分離 PoC | 2週 | GUI と daemon 分離、Named Pipe 最小コマンド疎通 |
+| **v0.1.0 (MVP)** | アーキテクチャ確立 | 4〜6週 | 複数タブ、PowerShell + WSL、ワークスペース保存/復元、Scratch |
+| **v0.2.0** | ペイン & タブ管理 | 3〜4週 | 自由ペイン分割、タブグループ化・階層化、キーバインドカスタム |
+| **v0.3.0** | リモート | 3〜4週 | SSH セッション種別、接続プロファイル、ブックマーク |
+| **v0.4.0** | 探索性 UX | 2〜3週 | コマンドパレット、履歴検索、ブロック単位履歴 |
+| **v0.5.0** | 完成度 | 2〜3週 | アクセシビリティ、パフォーマンスチューニング、i18n |
+| **v1.0.0** | 安定化 | 2週 | ドキュメント、インストーラ、Windows Store 検討 |
+
+推定合計期間: 5〜7ヶ月 (フルタイム前提)。
+
+### 11.1 リスク箇所と対策
+
+- **Direct2D レンダラーの実装難度**: v0.0.1 で最小 PoC を通し、早期に危険を検知する。
+- **ConPTY の仕様の癖** (シグナル未対応、リサイズ挙動): v0.0.1 で早期検証。
+- **VT パーサの網羅性**: 早めに fuzz + vt100 corpus で堅くする。
+- **IPC プロトコル進化**: `schema_version` と MessagePack で柔軟性を確保 (5.5 節参照)。
+
+## 12. 未決事項 (Open Questions)
+
+以降のフェーズで判断・調整する事項をここに記録する。
+
+- `Custom` シェル種別を MVP から入れるか、v0.2 に回すか。
+- Scratch ワークスペースの `volatile` / `persistent` 切り替えを設定 UI で提供するか、config.toml 手編集のみとするか。
+- 手動 QA マトリクスにテーマ (light / dark) の項目を追加するか。
+- インストーラーを MSI / MSIX / winget / Windows Store のどれで配布するか (v1.0 に向けて調査)。
+- クラッシュダンプに個人情報 (パス、環境変数) が混入しないためのフィルタ設計。
+
+## 13. 用語集
+
+- **noriba**: 本プロジェクトの GUI アプリケーション名。バイナリは `noriba.exe`。
+- **noribasvc**: セッション管理を担うデーモン。バイナリは `noribasvc.exe`。命名は Windows サービス命名慣例 (`w3svc`, `mssqlserver` 等) に寄せた。
+- **Workspace**: プロジェクトまたは Scratch 単位で束ねられる、タブ群の集合。
+- **Scratch**: プロジェクトに属さないセッションを受け止める組み込みワークスペース。
+- **Session**: 1 つの PTY と対応する実行実体。1 タブは (v0.1 では) 1 セッションを内包する。
+- **SessionSpec**: セッション起動仕様。永続化される部分。
+- **RuntimeSession**: 実行時のみ存在する PTY・grid・scrollback を含む状態。
+- **ConPTY**: Windows の擬似端末 API (`CreatePseudoConsole` 等)。
+- **grid diff**: 端末画面の変更セルを表現するデータ構造。IPC 出力ストリームで用いる。
