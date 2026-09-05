@@ -58,6 +58,13 @@ scope rather than deferred:
   `Terminal::resize` was added (discards previous cells, clamps the cursor,
   keeps SGR state and scrollback); `App::resize` invokes both alongside the
   PTY resize; and `on_resize` now forces an immediate render.
+- **Bottom grid row was hidden behind the title bar on startup.** `App::new`
+  was seeded with the outer window size (title bar and borders included)
+  that we passed to `CreateWindowExW`, which made the swap chain and grid
+  taller than the actual client area. `Window::client_size` now returns the
+  true client rectangle via `GetClientRect`, and `main` uses it to size the
+  renderer at startup. `WM_SIZE` already delivered client-area dimensions,
+  so the resize path was unaffected.
 
 ## Known Limitations (v0.0.1)
 
