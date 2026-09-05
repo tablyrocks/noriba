@@ -79,14 +79,23 @@ impl App {
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
-        let _ = self.renderer.resize(width.max(1), height.max(1));
+        // Skip degenerate sizes (typically a minimize).
+        if width == 0 || height == 0 {
+            return;
+        }
+        if let Err(e) = self.renderer.resize(width, height) {
+            tracing::warn!(error = %e, width, height, "renderer resize failed");
+            return;
+        }
         let (cw, ch) = self.renderer.cell_size();
         let cols = ((width as f32) / cw).floor().max(1.0) as u16;
         let rows = ((height as f32) / ch).floor().max(1.0) as u16;
         if (cols, rows) != (self.cols, self.rows) {
             self.cols = cols;
             self.rows = rows;
-            let _ = self.pty.resize(cols, rows);
+            if let Err(e) = self.pty.resize(cols, rows) {
+                tracing::warn!(error = %e, cols, rows, "pty resize failed");
+            }
             self.terminal.resize(cols, rows);
         }
     }

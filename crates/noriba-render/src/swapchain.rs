@@ -160,23 +160,37 @@ impl RenderSurface {
         height: u32,
     ) -> Result<(), RenderError> {
         unsafe {
+            // Detach the current bitmap from the context and release it so the
+            // swap chain buffer it wraps is no longer referenced when
+            // ResizeBuffers runs.
             device.d2d_context.SetTarget(None);
-            drop(std::mem::replace(&mut self.target_bitmap, {
-                // Placeholder; we recreate below.
-                let props = D2D1_BITMAP_PROPERTIES1::default();
-                device
-                    .d2d_context
-                    .CreateBitmap(
-                        D2D_SIZE_U {
-                            width: 1,
-                            height: 1,
-                        },
-                        None,
-                        0,
-                        &props,
-                    )
-                    .map_err(|e| hr("temp CreateBitmap", e))?
-            }));
+            // Replace target_bitmap with a valid throw-away bitmap (matching
+            // the swap-chain pixel format) so the old ID2D1Bitmap1 is dropped
+            // *before* we ask DXGI to resize its buffers.
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                colorContext: std::mem::ManuallyDrop::new(None),
+            };
+            let placeholder = device
+                .d2d_context
+                .CreateBitmap(
+                    D2D_SIZE_U {
+                        width: 1,
+                        height: 1,
+                    },
+                    None,
+                    0,
+                    &props,
+                )
+                .map_err(|e| hr("temp CreateBitmap", e))?;
+            drop(std::mem::replace(&mut self.target_bitmap, placeholder));
+
             self.swapchain
                 .ResizeBuffers(
                     0,

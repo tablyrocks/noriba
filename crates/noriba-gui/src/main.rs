@@ -30,6 +30,10 @@ impl WindowHandler for Runner {
     }
     fn on_resize(&mut self, w: u32, h: u32) {
         self.app.resize(w, h);
+        // Force a redraw so the new grid dimensions become visible immediately;
+        // WM_PAINT usually follows WM_SIZE but this keeps the surface clean
+        // even when the OS coalesces paint messages during a live drag.
+        self.app.render();
     }
     fn on_close(&mut self) {}
 }

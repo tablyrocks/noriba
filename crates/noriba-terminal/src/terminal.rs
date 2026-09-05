@@ -7,6 +7,10 @@ pub struct Terminal {
     current_bg: Color,
     parser: Parser,
     scrollback: Scrollback,
+    // UTF-8 continuation buffer: printable bytes arrive one at a time from the
+    // parser, but a Japanese character (or any non-ASCII scalar) spans 2-4 of
+    // them. We accumulate here until the buffer decodes into one or more chars.
+    utf8_buf: Vec<u8>,
 }
 
 impl Terminal {
@@ -18,6 +22,7 @@ impl Terminal {
             current_bg: Color::Default,
             parser: Parser::new(),
             scrollback: Scrollback::new(10_000),
+            utf8_buf: Vec::with_capacity(4),
         }
     }
 
@@ -40,6 +45,7 @@ impl Terminal {
         cur.col = cur.col.min(cols - 1);
         cur.row = cur.row.min(lines - 1);
         self.grid.set_cursor(cur);
+        self.utf8_buf.clear();
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
@@ -52,21 +58,54 @@ impl Terminal {
 
     fn handle_event(&mut self, ev: ParserEvent) {
         match ev {
-            ParserEvent::Print(b) => self.print(b as char),
-            ParserEvent::Execute(b) => match b {
-                0x08 => self.backspace(),
-                0x09 => self.tab(),
-                0x0a => self.line_feed(),
-                0x0d => self.carriage_return(),
-                0x07 => {}
-                _ => {}
-            },
+            ParserEvent::Print(b) => self.handle_print_byte(b),
+            ParserEvent::Execute(b) => {
+                // Any C0 control resets a partially decoded UTF-8 sequence to
+                // avoid a stray continuation byte from bleeding into the next
+                // scalar.
+                self.utf8_buf.clear();
+                match b {
+                    0x08 => self.backspace(),
+                    0x09 => self.tab(),
+                    0x0a => self.line_feed(),
+                    0x0d => self.carriage_return(),
+                    0x07 => {}
+                    _ => {}
+                }
+            }
             ParserEvent::Csi {
                 params,
                 intermediates: _,
                 final_byte,
             } => {
+                self.utf8_buf.clear();
                 self.handle_csi(&params, final_byte);
+            }
+        }
+    }
+
+    fn handle_print_byte(&mut self, b: u8) {
+        // Fast path for ASCII: bypass the buffer entirely.
+        if b < 0x80 && self.utf8_buf.is_empty() {
+            self.print(b as char);
+            return;
+        }
+        self.utf8_buf.push(b);
+        match std::str::from_utf8(&self.utf8_buf) {
+            Ok(s) => {
+                let chars: Vec<char> = s.chars().collect();
+                for c in chars {
+                    self.print(c);
+                }
+                self.utf8_buf.clear();
+            }
+            Err(e) => {
+                // Not yet a complete scalar - keep accumulating up to the
+                // maximum UTF-8 length (4 bytes). Give up on truly invalid
+                // sequences.
+                if e.error_len().is_some() || self.utf8_buf.len() >= 4 {
+                    self.utf8_buf.clear();
+                }
             }
         }
     }
@@ -489,6 +528,33 @@ mod tests {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[41mX");
         assert_eq!(t.grid().cell(0, 0).bg, Color::Indexed(1));
+    }
+
+    #[test]
+    fn feed_decodes_multi_byte_utf8_as_a_single_char() {
+        // "あ" is U+3042, encoded in UTF-8 as E3 81 82.
+        let mut t = Terminal::new(4, 1);
+        t.feed(&[0xe3, 0x81, 0x82]);
+        assert_eq!(t.grid().cell(0, 0).ch, 'あ');
+        assert_eq!(t.grid().cell(1, 0).ch, ' ');
+        assert_eq!(t.grid().cursor(), Cursor { col: 1, row: 0 });
+    }
+
+    #[test]
+    fn feed_handles_utf8_split_across_multiple_calls() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(&[0xe3]);
+        t.feed(&[0x81]);
+        t.feed(&[0x82]);
+        assert_eq!(t.grid().cell(0, 0).ch, 'あ');
+    }
+
+    #[test]
+    fn ascii_after_multi_byte_utf8_is_placed_in_the_next_cell() {
+        let mut t = Terminal::new(4, 1);
+        t.feed("あA".as_bytes());
+        assert_eq!(t.grid().cell(0, 0).ch, 'あ');
+        assert_eq!(t.grid().cell(1, 0).ch, 'A');
     }
 
     #[test]
