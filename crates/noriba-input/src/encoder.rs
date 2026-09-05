@@ -50,9 +50,25 @@ fn encode_function_key(n: u8) -> Vec<u8> {
 }
 
 fn encode_with_modifiers(event: &KeyEvent) -> Vec<u8> {
-    // Ctrl+X and Alt+X handling is elaborated in Task 12.
-    // For this task, fall back to plain encoding to keep this task self-contained.
-    encode_plain(event.code)
+    let mut base = match event.code {
+        KeyCode::Char(ch) if event.modifiers.ctrl => {
+            let lowered = ch.to_ascii_lowercase();
+            if lowered.is_ascii_lowercase() {
+                vec![(lowered as u8) - b'a' + 1]
+            } else {
+                let mut buf = [0u8; 4];
+                ch.encode_utf8(&mut buf).as_bytes().to_vec()
+            }
+        }
+        _ => encode_plain(event.code),
+    };
+    if event.modifiers.alt {
+        let mut out = Vec::with_capacity(base.len() + 1);
+        out.push(0x1b);
+        out.append(&mut base);
+        return out;
+    }
+    base
 }
 
 #[allow(dead_code)]
@@ -131,5 +147,42 @@ mod tests {
             encode(&KeyEvent::special(KeyCode::PageDown)),
             b"\x1b[6~".to_vec()
         );
+    }
+
+    #[test]
+    fn ctrl_lowercase_letter_encodes_as_c0_control() {
+        let ev = KeyEvent::char('c').with_modifiers(Modifiers {
+            ctrl: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev), b"\x03".to_vec());
+    }
+
+    #[test]
+    fn ctrl_uppercase_letter_also_encodes_as_c0() {
+        let ev = KeyEvent::char('C').with_modifiers(Modifiers {
+            ctrl: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev), b"\x03".to_vec());
+    }
+
+    #[test]
+    fn alt_char_prepends_escape() {
+        let ev = KeyEvent::char('a').with_modifiers(Modifiers {
+            alt: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev), b"\x1ba".to_vec());
+    }
+
+    #[test]
+    fn ctrl_alt_char_prepends_escape_to_c0() {
+        let ev = KeyEvent::char('c').with_modifiers(Modifiers {
+            ctrl: true,
+            alt: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev), b"\x1b\x03".to_vec());
     }
 }
