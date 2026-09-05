@@ -1,0 +1,198 @@
+use windows::core::Interface;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_SIZE_U,
+};
+use windows::Win32::Graphics::Direct2D::{
+    ID2D1Bitmap1, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET,
+    D2D1_BITMAP_PROPERTIES1,
+};
+use windows::Win32::Graphics::DirectComposition::{
+    DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
+};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
+};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory2, IDXGIDevice, IDXGIFactory2, IDXGISurface, IDXGISwapChain1,
+    DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS, DXGI_PRESENT, DXGI_SCALING_STRETCH,
+    DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT,
+};
+
+use crate::device::GraphicsDevice;
+use crate::RenderError;
+
+fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
+    RenderError::Hr(format!("{msg}: {e}"))
+}
+
+pub struct RenderSurface {
+    swapchain: IDXGISwapChain1,
+    target_bitmap: ID2D1Bitmap1,
+    #[allow(dead_code)]
+    dcomp_device: IDCompositionDevice,
+    #[allow(dead_code)]
+    dcomp_target: IDCompositionTarget,
+    #[allow(dead_code)]
+    dcomp_visual: IDCompositionVisual,
+    size: (u32, u32),
+}
+
+impl RenderSurface {
+    pub fn new(
+        device: &GraphicsDevice,
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RenderError> {
+        unsafe {
+            let dxgi_device: IDXGIDevice = device
+                .d3d_device
+                .cast()
+                .map_err(|e| hr("cast IDXGIDevice", e))?;
+            let factory: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))
+                .map_err(|e| hr("CreateDXGIFactory2", e))?;
+            let _ = DXGI_CREATE_FACTORY_DEBUG; // silence unused import in release mode
+
+            let desc = DXGI_SWAP_CHAIN_DESC1 {
+                Width: width,
+                Height: height,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                Stereo: false.into(),
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 2,
+                Scaling: DXGI_SCALING_STRETCH,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                Flags: 0,
+            };
+            let swapchain = factory
+                .CreateSwapChainForComposition(&dxgi_device, &desc, None)
+                .map_err(|e| hr("CreateSwapChainForComposition", e))?;
+
+            let dcomp_device: IDCompositionDevice = DCompositionCreateDevice(&dxgi_device)
+                .map_err(|e| hr("DCompositionCreateDevice", e))?;
+            let dcomp_target = dcomp_device
+                .CreateTargetForHwnd(hwnd, true)
+                .map_err(|e| hr("CreateTargetForHwnd", e))?;
+            let dcomp_visual = dcomp_device
+                .CreateVisual()
+                .map_err(|e| hr("CreateVisual", e))?;
+            dcomp_visual
+                .SetContent(&swapchain)
+                .map_err(|e| hr("SetContent", e))?;
+            dcomp_target
+                .SetRoot(&dcomp_visual)
+                .map_err(|e| hr("SetRoot", e))?;
+            dcomp_device.Commit().map_err(|e| hr("Commit", e))?;
+
+            let target_bitmap = Self::create_target_bitmap(device, &swapchain)?;
+
+            Ok(Self {
+                swapchain,
+                target_bitmap,
+                dcomp_device,
+                dcomp_target,
+                dcomp_visual,
+                size: (width, height),
+            })
+        }
+    }
+
+    unsafe fn create_target_bitmap(
+        device: &GraphicsDevice,
+        swapchain: &IDXGISwapChain1,
+    ) -> Result<ID2D1Bitmap1, RenderError> {
+        let surface: IDXGISurface = swapchain.GetBuffer(0).map_err(|e| hr("GetBuffer", e))?;
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            colorContext: std::mem::ManuallyDrop::new(None),
+        };
+        let bitmap = device
+            .d2d_context
+            .CreateBitmapFromDxgiSurface(&surface, Some(&props))
+            .map_err(|e| hr("CreateBitmapFromDxgiSurface", e))?;
+        device.d2d_context.SetTarget(&bitmap);
+        Ok(bitmap)
+    }
+
+    pub fn begin_draw(&self, device: &GraphicsDevice) {
+        unsafe {
+            device.d2d_context.BeginDraw();
+        }
+    }
+
+    pub fn end_draw(&self, device: &GraphicsDevice) -> Result<(), RenderError> {
+        unsafe {
+            device
+                .d2d_context
+                .EndDraw(None, None)
+                .map_err(|e| hr("EndDraw", e))?;
+        }
+        Ok(())
+    }
+
+    pub fn present(&self) -> Result<(), RenderError> {
+        unsafe {
+            self.swapchain
+                .Present(1, DXGI_PRESENT(0))
+                .ok()
+                .map_err(|e| hr("Present", e))?;
+        }
+        Ok(())
+    }
+
+    pub fn resize(
+        &mut self,
+        device: &GraphicsDevice,
+        width: u32,
+        height: u32,
+    ) -> Result<(), RenderError> {
+        unsafe {
+            device.d2d_context.SetTarget(None);
+            drop(std::mem::replace(&mut self.target_bitmap, {
+                // Placeholder; we recreate below.
+                let props = D2D1_BITMAP_PROPERTIES1::default();
+                device
+                    .d2d_context
+                    .CreateBitmap(
+                        D2D_SIZE_U {
+                            width: 1,
+                            height: 1,
+                        },
+                        None,
+                        0,
+                        &props,
+                    )
+                    .map_err(|e| hr("temp CreateBitmap", e))?
+            }));
+            self.swapchain
+                .ResizeBuffers(
+                    0,
+                    width,
+                    height,
+                    DXGI_FORMAT_B8G8R8A8_UNORM,
+                    DXGI_SWAP_CHAIN_FLAG(0),
+                )
+                .map_err(|e| hr("ResizeBuffers", e))?;
+            self.target_bitmap = Self::create_target_bitmap(device, &self.swapchain)?;
+            self.size = (width, height);
+        }
+        Ok(())
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+}
