@@ -86,9 +86,64 @@ impl Terminal {
                 cur.row = row.min(lines - 1);
                 cur.col = col.min(cols - 1);
             }
+            b'J' => {
+                let mode = params.first().copied().unwrap_or(0);
+                self.erase_in_display(mode);
+            }
+            b'K' => {
+                let mode = params.first().copied().unwrap_or(0);
+                self.erase_in_line(mode);
+            }
             _ => {}
         }
         self.grid.set_cursor(cur);
+    }
+
+    fn erase_in_line(&mut self, mode: u16) {
+        let (cols, _) = self.grid.dims();
+        let cur = self.grid.cursor();
+        let (start, end) = match mode {
+            0 => (cur.col, cols),
+            1 => (0, cur.col + 1),
+            2 => (0, cols),
+            _ => return,
+        };
+        for c in start..end {
+            self.grid.set_cell(c, cur.row, Cell::default());
+        }
+    }
+
+    fn erase_in_display(&mut self, mode: u16) {
+        let (cols, lines) = self.grid.dims();
+        let cur = self.grid.cursor();
+        match mode {
+            0 => {
+                self.erase_in_line(0);
+                for r in (cur.row + 1)..lines {
+                    for c in 0..cols {
+                        self.grid.set_cell(c, r, Cell::default());
+                    }
+                }
+            }
+            1 => {
+                for r in 0..cur.row {
+                    for c in 0..cols {
+                        self.grid.set_cell(c, r, Cell::default());
+                    }
+                }
+                for c in 0..=cur.col {
+                    self.grid.set_cell(c, cur.row, Cell::default());
+                }
+            }
+            2 | 3 => {
+                for r in 0..lines {
+                    for c in 0..cols {
+                        self.grid.set_cell(c, r, Cell::default());
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     #[cfg(test)]
@@ -277,5 +332,53 @@ mod tests {
         t.grid_mut().set_cursor(Cursor { col: 4, row: 2 });
         t.feed(b"\x1b[H");
         assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 0 });
+    }
+
+    #[test]
+    fn csi_el_0_erases_from_cursor_to_end_of_line() {
+        let mut t = Terminal::new(5, 2);
+        t.feed(b"abcde");
+        t.grid_mut().set_cursor(Cursor { col: 2, row: 0 });
+        t.feed(b"\x1b[K");
+        assert_eq!(t.grid().cell(0, 0).ch, 'a');
+        assert_eq!(t.grid().cell(1, 0).ch, 'b');
+        assert_eq!(t.grid().cell(2, 0).ch, ' ');
+        assert_eq!(t.grid().cell(3, 0).ch, ' ');
+        assert_eq!(t.grid().cell(4, 0).ch, ' ');
+    }
+
+    #[test]
+    fn csi_el_1_erases_from_start_of_line_to_cursor_inclusive() {
+        let mut t = Terminal::new(5, 2);
+        t.feed(b"abcde");
+        t.grid_mut().set_cursor(Cursor { col: 2, row: 0 });
+        t.feed(b"\x1b[1K");
+        assert_eq!(t.grid().cell(0, 0).ch, ' ');
+        assert_eq!(t.grid().cell(1, 0).ch, ' ');
+        assert_eq!(t.grid().cell(2, 0).ch, ' ');
+        assert_eq!(t.grid().cell(3, 0).ch, 'd');
+        assert_eq!(t.grid().cell(4, 0).ch, 'e');
+    }
+
+    #[test]
+    fn csi_el_2_erases_entire_line() {
+        let mut t = Terminal::new(5, 2);
+        t.feed(b"abcde");
+        t.feed(b"\x1b[2K");
+        for c in 0..5 {
+            assert_eq!(t.grid().cell(c, 0).ch, ' ');
+        }
+    }
+
+    #[test]
+    fn csi_ed_2_erases_entire_screen() {
+        let mut t = Terminal::new(3, 2);
+        t.feed(b"abc\r\ndef");
+        t.feed(b"\x1b[2J");
+        for r in 0..2 {
+            for c in 0..3 {
+                assert_eq!(t.grid().cell(c, r).ch, ' ');
+            }
+        }
     }
 }
