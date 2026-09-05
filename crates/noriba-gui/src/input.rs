@@ -1,6 +1,3 @@
-// These helpers are exercised by unit tests here and consumed by App in Task 21.
-#![allow(dead_code)]
-
 use noriba_input::{KeyCode, KeyEvent, Modifiers};
 
 pub fn vk_to_key_event(vk: u32, mods: u32) -> Option<KeyEvent> {

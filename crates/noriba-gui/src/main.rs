@@ -1,25 +1,35 @@
 #![cfg(target_os = "windows")]
 
+mod app;
 mod input;
 mod window;
 
-use noriba_render::Renderer;
-use noriba_terminal::Terminal;
+use app::App;
+use input::{char_to_key_event, vk_to_key_event};
 use window::{run_event_loop, Window, WindowHandler};
 
-struct App {
-    renderer: Renderer,
-    terminal: Terminal,
+struct Runner {
+    app: App,
 }
 
-impl WindowHandler for App {
+impl WindowHandler for Runner {
     fn on_paint(&mut self) {
-        let _ = self.renderer.draw_grid(self.terminal.grid());
+        self.app.render();
     }
-    fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
-    fn on_char(&mut self, _ch: u16) {}
+    fn on_key_down(&mut self, vk: u32, mods: u32) {
+        if let Some(ev) = vk_to_key_event(vk, mods) {
+            self.app.handle_key(ev);
+            self.app.render();
+        }
+    }
+    fn on_char(&mut self, ch: u16) {
+        if let Some(ev) = char_to_key_event(ch, 0) {
+            self.app.handle_key(ev);
+            self.app.render();
+        }
+    }
     fn on_resize(&mut self, w: u32, h: u32) {
-        let _ = self.renderer.resize(w.max(1), h.max(1));
+        self.app.resize(w, h);
     }
     fn on_close(&mut self) {}
 }
@@ -27,9 +37,8 @@ impl WindowHandler for App {
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().init();
     let window = Window::create("noriba v0.0.1", 960, 540)?;
-    let renderer = Renderer::new(window.hwnd(), 960, 540, "Cascadia Mono", 14.0)?;
-    let terminal = Terminal::new(80, 24);
-    let mut app = App { renderer, terminal };
-    run_event_loop(window, &mut app);
+    let app = App::new(window.hwnd(), 960, 540)?;
+    let mut runner = Runner { app };
+    run_event_loop(window, &mut runner);
     Ok(())
 }
