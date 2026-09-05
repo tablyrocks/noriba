@@ -1,0 +1,135 @@
+use crate::{KeyCode, KeyEvent, Modifiers};
+
+pub fn encode(event: &KeyEvent) -> Vec<u8> {
+    if event.modifiers.ctrl || event.modifiers.alt {
+        return encode_with_modifiers(event);
+    }
+    encode_plain(event.code)
+}
+
+fn encode_plain(code: KeyCode) -> Vec<u8> {
+    match code {
+        KeyCode::Char(ch) => {
+            let mut buf = [0u8; 4];
+            ch.encode_utf8(&mut buf).as_bytes().to_vec()
+        }
+        KeyCode::Enter => b"\r".to_vec(),
+        KeyCode::Backspace => b"\x7f".to_vec(),
+        KeyCode::Tab => b"\t".to_vec(),
+        KeyCode::Escape => b"\x1b".to_vec(),
+        KeyCode::Up => b"\x1b[A".to_vec(),
+        KeyCode::Down => b"\x1b[B".to_vec(),
+        KeyCode::Right => b"\x1b[C".to_vec(),
+        KeyCode::Left => b"\x1b[D".to_vec(),
+        KeyCode::Home => b"\x1b[H".to_vec(),
+        KeyCode::End => b"\x1b[F".to_vec(),
+        KeyCode::PageUp => b"\x1b[5~".to_vec(),
+        KeyCode::PageDown => b"\x1b[6~".to_vec(),
+        KeyCode::Insert => b"\x1b[2~".to_vec(),
+        KeyCode::Delete => b"\x1b[3~".to_vec(),
+        KeyCode::F(n) => encode_function_key(n),
+    }
+}
+
+fn encode_function_key(n: u8) -> Vec<u8> {
+    match n {
+        1 => b"\x1bOP".to_vec(),
+        2 => b"\x1bOQ".to_vec(),
+        3 => b"\x1bOR".to_vec(),
+        4 => b"\x1bOS".to_vec(),
+        5 => b"\x1b[15~".to_vec(),
+        6 => b"\x1b[17~".to_vec(),
+        7 => b"\x1b[18~".to_vec(),
+        8 => b"\x1b[19~".to_vec(),
+        9 => b"\x1b[20~".to_vec(),
+        10 => b"\x1b[21~".to_vec(),
+        11 => b"\x1b[23~".to_vec(),
+        12 => b"\x1b[24~".to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+fn encode_with_modifiers(event: &KeyEvent) -> Vec<u8> {
+    // Ctrl+X and Alt+X handling is elaborated in Task 12.
+    // For this task, fall back to plain encoding to keep this task self-contained.
+    encode_plain(event.code)
+}
+
+#[allow(dead_code)]
+fn _touch_modifiers_type(_: Modifiers) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{KeyCode, KeyEvent};
+
+    #[test]
+    fn char_key_encodes_as_utf8() {
+        assert_eq!(encode(&KeyEvent::char('a')), b"a".to_vec());
+        assert_eq!(encode(&KeyEvent::char('あ')), "あ".as_bytes().to_vec());
+    }
+
+    #[test]
+    fn enter_encodes_as_cr() {
+        assert_eq!(encode(&KeyEvent::special(KeyCode::Enter)), b"\r".to_vec());
+    }
+
+    #[test]
+    fn backspace_encodes_as_del() {
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Backspace)),
+            b"\x7f".to_vec()
+        );
+    }
+
+    #[test]
+    fn tab_encodes_as_ht() {
+        assert_eq!(encode(&KeyEvent::special(KeyCode::Tab)), b"\t".to_vec());
+    }
+
+    #[test]
+    fn escape_encodes_as_esc() {
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Escape)),
+            b"\x1b".to_vec()
+        );
+    }
+
+    #[test]
+    fn arrow_keys_encode_as_csi_sequences() {
+        assert_eq!(encode(&KeyEvent::special(KeyCode::Up)), b"\x1b[A".to_vec());
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Down)),
+            b"\x1b[B".to_vec()
+        );
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Right)),
+            b"\x1b[C".to_vec()
+        );
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Left)),
+            b"\x1b[D".to_vec()
+        );
+    }
+
+    #[test]
+    fn home_end_encode_as_csi_h_and_f() {
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Home)),
+            b"\x1b[H".to_vec()
+        );
+        assert_eq!(encode(&KeyEvent::special(KeyCode::End)), b"\x1b[F".to_vec());
+    }
+
+    #[test]
+    fn page_up_down_encode_as_csi_5_and_6_tilde() {
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::PageUp)),
+            b"\x1b[5~".to_vec()
+        );
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::PageDown)),
+            b"\x1b[6~".to_vec()
+        );
+    }
+}
