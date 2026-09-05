@@ -1,4 +1,5 @@
 use noriba_terminal::{Color, Grid};
+use std::collections::HashMap;
 use unicode_width::UnicodeWidthChar;
 use windows::core::Interface;
 use windows::Win32::Foundation::HWND;
@@ -10,13 +11,25 @@ use crate::swapchain::RenderSurface;
 use crate::text::TextEngine;
 use crate::RenderError;
 
+/// Cap on the number of unique 24-bit RGB brushes we keep cached at once.
+/// Real terminal frames rarely use more than a few dozen distinct RGB
+/// triples, so this is generous; if a wildly colourful frame ever blows
+/// past it we simply flush the cache and start over rather than growing
+/// unbounded.
+const MAX_RGB_CACHE: usize = 1024;
+
 pub struct Renderer {
     device: GraphicsDevice,
     surface: RenderSurface,
     text: TextEngine,
+    /// Pre-allocated 256-colour palette (indices 0-255 fully populated).
     palette: Vec<ID2D1SolidColorBrush>,
     default_fg: ID2D1SolidColorBrush,
     default_bg: ID2D1SolidColorBrush,
+    /// Cached render target used to mint additional RGB brushes on demand.
+    render_target: ID2D1RenderTarget,
+    /// LRU-style cache of 24-bit RGB brushes minted on the fly.
+    rgb_brushes: HashMap<(u8, u8, u8), ID2D1SolidColorBrush>,
 }
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
@@ -32,6 +45,8 @@ fn rgb(r: u8, g: u8, b: u8) -> D2D1_COLOR_F {
     }
 }
 
+/// The classic xterm 8+8 palette (indices 0-15). Kept as an anchor for the
+/// 256-colour build-out below.
 fn ansi_16_palette() -> [(u8, u8, u8); 16] {
     [
         (0, 0, 0),       // 0 black
@@ -53,6 +68,32 @@ fn ansi_16_palette() -> [(u8, u8, u8); 16] {
     ]
 }
 
+/// Full 256-colour xterm palette:
+///
+/// - 0..=15   : the ANSI 8+8 above
+/// - 16..=231 : a 6x6x6 RGB cube using the standard xterm ramp
+///              (0, 95, 135, 175, 215, 255)
+/// - 232..=255: 24 grey levels from 8/8/8 up to 238/238/238 in steps of 10
+fn ansi_256_palette() -> Vec<(u8, u8, u8)> {
+    let mut out = Vec::with_capacity(256);
+    for c in ansi_16_palette() {
+        out.push(c);
+    }
+    const CUBE_LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    for &r in &CUBE_LEVELS {
+        for &g in &CUBE_LEVELS {
+            for &b in &CUBE_LEVELS {
+                out.push((r, g, b));
+            }
+        }
+    }
+    for i in 0..24u8 {
+        let v = 8 + i * 10;
+        out.push((v, v, v));
+    }
+    out
+}
+
 impl Renderer {
     pub fn new(
         hwnd: HWND,
@@ -65,22 +106,22 @@ impl Renderer {
         let surface = RenderSurface::new(&device, hwnd, width, height)?;
         let text = TextEngine::new(&device, font, size)?;
 
-        // ID2D1DeviceContext inherits from ID2D1RenderTarget; cast to invoke
-        // the parent's CreateSolidColorBrush.
-        let rt: ID2D1RenderTarget = device
+        // ID2D1DeviceContext inherits from ID2D1RenderTarget; cast once and
+        // stash the render target so on-demand brush creation can reuse it.
+        let render_target: ID2D1RenderTarget = device
             .d2d_context()
             .cast()
             .map_err(|e| hr("cast ID2D1RenderTarget", e))?;
 
-        let mut palette = Vec::with_capacity(16);
-        for (r, g, b) in ansi_16_palette() {
-            let brush = unsafe { rt.CreateSolidColorBrush(&rgb(r, g, b), None) }
+        let mut palette = Vec::with_capacity(256);
+        for (r, g, b) in ansi_256_palette() {
+            let brush = unsafe { render_target.CreateSolidColorBrush(&rgb(r, g, b), None) }
                 .map_err(|e| hr("CreateSolidColorBrush palette", e))?;
             palette.push(brush);
         }
-        let default_fg = unsafe { rt.CreateSolidColorBrush(&rgb(220, 220, 220), None) }
+        let default_fg = unsafe { render_target.CreateSolidColorBrush(&rgb(220, 220, 220), None) }
             .map_err(|e| hr("CreateSolidColorBrush default_fg", e))?;
-        let default_bg = unsafe { rt.CreateSolidColorBrush(&rgb(24, 24, 24), None) }
+        let default_bg = unsafe { render_target.CreateSolidColorBrush(&rgb(24, 24, 24), None) }
             .map_err(|e| hr("CreateSolidColorBrush default_bg", e))?;
 
         Ok(Self {
@@ -90,6 +131,8 @@ impl Renderer {
             palette,
             default_fg,
             default_bg,
+            render_target,
+            rgb_brushes: HashMap::new(),
         })
     }
 
@@ -102,6 +145,10 @@ impl Renderer {
     }
 
     pub fn draw_grid(&mut self, grid: &Grid) -> Result<(), RenderError> {
+        // Populate the RGB brush cache in one pre-pass so the render loop can
+        // borrow &self immutably while still finding every colour it needs.
+        self.ensure_rgb_brushes_for(grid)?;
+
         let (cw, ch) = self.text.cell_size();
         let (cols, lines) = grid.dims();
         self.surface.begin_draw(&self.device);
@@ -142,19 +189,57 @@ impl Renderer {
         Ok(())
     }
 
+    /// Walk the grid and mint any missing RGB brushes so `brush_for_fg` /
+    /// `brush_for_bg` can look them up during the render loop.
+    fn ensure_rgb_brushes_for(&mut self, grid: &Grid) -> Result<(), RenderError> {
+        let (cols, lines) = grid.dims();
+        for r in 0..lines {
+            for c in 0..cols {
+                let cell = grid.cell(c, r);
+                for color in [&cell.fg, &cell.bg] {
+                    if let Color::Rgb(cr, cg, cb) = color {
+                        let key = (*cr, *cg, *cb);
+                        if self.rgb_brushes.contains_key(&key) {
+                            continue;
+                        }
+                        if self.rgb_brushes.len() >= MAX_RGB_CACHE {
+                            // Simple flush-and-restart eviction. Real content
+                            // reuses a handful of colours per frame, so the
+                            // next draw will re-mint only what's on screen.
+                            self.rgb_brushes.clear();
+                        }
+                        let brush = unsafe {
+                            self.render_target
+                                .CreateSolidColorBrush(&rgb(key.0, key.1, key.2), None)
+                        }
+                        .map_err(|e| hr("CreateSolidColorBrush rgb", e))?;
+                        self.rgb_brushes.insert(key, brush);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn brush_for_fg(&self, color: &Color) -> &ID2D1SolidColorBrush {
         match color {
             Color::Default => &self.default_fg,
-            Color::Indexed(i) => &self.palette[(*i as usize) & 0x0f],
-            Color::Rgb(_, _, _) => &self.default_fg, // v0.0.2 will support truecolor
+            Color::Indexed(i) => &self.palette[*i as usize],
+            Color::Rgb(r, g, b) => self
+                .rgb_brushes
+                .get(&(*r, *g, *b))
+                .unwrap_or(&self.default_fg),
         }
     }
 
     fn brush_for_bg(&self, color: &Color) -> &ID2D1SolidColorBrush {
         match color {
             Color::Default => &self.default_bg,
-            Color::Indexed(i) => &self.palette[(*i as usize) & 0x0f],
-            Color::Rgb(_, _, _) => &self.default_bg,
+            Color::Indexed(i) => &self.palette[*i as usize],
+            Color::Rgb(r, g, b) => self
+                .rgb_brushes
+                .get(&(*r, *g, *b))
+                .unwrap_or(&self.default_bg),
         }
     }
 }

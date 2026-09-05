@@ -1,6 +1,30 @@
 use crate::{Attributes, Cell, Color, Grid, Parser, ParserEvent, Scrollback};
 use unicode_width::UnicodeWidthChar;
 
+/// Parse the sub-parameters that follow SGR 38 or 48 (extended colour). The
+/// first extra parameter selects the mode:
+///
+/// - `5;n`     -> 256-colour index `n` (2 extra params consumed)
+/// - `2;r;g;b` -> 24-bit RGB (4 extra params consumed)
+///
+/// Returns `None` for anything else so the caller can keep scanning without
+/// consuming garbage.
+fn parse_extended_color(params: &[u16], start: usize) -> Option<(Color, usize)> {
+    match params.get(start).copied()? {
+        5 => {
+            let n = params.get(start + 1).copied().unwrap_or(0).min(255) as u8;
+            Some((Color::Indexed(n), 2))
+        }
+        2 => {
+            let r = params.get(start + 1).copied().unwrap_or(0).min(255) as u8;
+            let g = params.get(start + 2).copied().unwrap_or(0).min(255) as u8;
+            let b = params.get(start + 3).copied().unwrap_or(0).min(255) as u8;
+            Some((Color::Rgb(r, g, b), 4))
+        }
+        _ => None,
+    }
+}
+
 pub struct Terminal {
     grid: Grid,
     current_attrs: Attributes,
@@ -183,12 +207,32 @@ impl Terminal {
                 24 => self.current_attrs.underline = false,
                 27 => self.current_attrs.reverse = false,
                 30..=37 => self.current_fg = Color::Indexed((p - 30) as u8),
+                38 => {
+                    // Extended foreground: `38;5;n` (indexed) or `38;2;r;g;b` (RGB).
+                    // Advance past the parameters we consumed; fall through with
+                    // no change on malformed sequences so a stray `38` doesn't
+                    // corrupt the rest of the SGR list.
+                    if let Some(consumed) = parse_extended_color(&params, i + 1) {
+                        let (color, extra) = consumed;
+                        self.current_fg = color;
+                        i += 1 + extra;
+                        continue;
+                    }
+                }
                 39 => self.current_fg = Color::Default,
                 40..=47 => self.current_bg = Color::Indexed((p - 40) as u8),
+                48 => {
+                    if let Some(consumed) = parse_extended_color(&params, i + 1) {
+                        let (color, extra) = consumed;
+                        self.current_bg = color;
+                        i += 1 + extra;
+                        continue;
+                    }
+                }
                 49 => self.current_bg = Color::Default,
                 90..=97 => self.current_fg = Color::Indexed((p - 90 + 8) as u8),
                 100..=107 => self.current_bg = Color::Indexed((p - 100 + 8) as u8),
-                _ => {} // 256-color (38/48;5) and truecolor (38/48;2) are out of scope for v0.0.1
+                _ => {}
             }
             i += 1;
         }
@@ -537,6 +581,52 @@ mod tests {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[41mX");
         assert_eq!(t.grid().cell(0, 0).bg, Color::Indexed(1));
+    }
+
+    #[test]
+    fn sgr_38_5_n_selects_256_color_foreground() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[38;5;208mA");
+        assert_eq!(t.grid().cell(0, 0).fg, Color::Indexed(208));
+    }
+
+    #[test]
+    fn sgr_38_2_r_g_b_selects_rgb_foreground() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[38;2;255;100;50mA");
+        assert_eq!(t.grid().cell(0, 0).fg, Color::Rgb(255, 100, 50));
+    }
+
+    #[test]
+    fn sgr_48_5_n_selects_256_color_background() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[48;5;123mA");
+        assert_eq!(t.grid().cell(0, 0).bg, Color::Indexed(123));
+    }
+
+    #[test]
+    fn sgr_48_2_r_g_b_selects_rgb_background() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[48;2;20;30;40mA");
+        assert_eq!(t.grid().cell(0, 0).bg, Color::Rgb(20, 30, 40));
+    }
+
+    #[test]
+    fn sgr_extended_color_can_mix_with_other_params() {
+        // \e[1;38;5;196;4m: bold + indexed fg 196 + underline in one sequence.
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[1;38;5;196;4mA");
+        let cell = t.grid().cell(0, 0);
+        assert!(cell.attrs.bold);
+        assert_eq!(cell.fg, Color::Indexed(196));
+        assert!(cell.attrs.underline);
+    }
+
+    #[test]
+    fn sgr_extended_color_over_255_gets_clamped() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[38;2;999;500;300mA");
+        assert_eq!(t.grid().cell(0, 0).fg, Color::Rgb(255, 255, 255));
     }
 
     #[test]
