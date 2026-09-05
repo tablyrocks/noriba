@@ -1,0 +1,95 @@
+// These helpers are exercised by unit tests here and consumed by App in Task 21.
+#![allow(dead_code)]
+
+use noriba_input::{KeyCode, KeyEvent, Modifiers};
+
+pub fn vk_to_key_event(vk: u32, mods: u32) -> Option<KeyEvent> {
+    let code = match vk {
+        0x08 => KeyCode::Backspace,
+        0x09 => KeyCode::Tab,
+        0x0d => KeyCode::Enter,
+        0x1b => KeyCode::Escape,
+        0x21 => KeyCode::PageUp,
+        0x22 => KeyCode::PageDown,
+        0x23 => KeyCode::End,
+        0x24 => KeyCode::Home,
+        0x25 => KeyCode::Left,
+        0x26 => KeyCode::Up,
+        0x27 => KeyCode::Right,
+        0x28 => KeyCode::Down,
+        0x2d => KeyCode::Insert,
+        0x2e => KeyCode::Delete,
+        0x70..=0x7b => KeyCode::F((vk - 0x70 + 1) as u8),
+        _ => return None,
+    };
+    Some(KeyEvent::special(code).with_modifiers(mods_from_bits(mods)))
+}
+
+pub fn char_to_key_event(ch: u16, mods: u32) -> Option<KeyEvent> {
+    if ch < 0x20 || ch == 0x7f {
+        return None;
+    }
+    let ch = char::from_u32(ch as u32)?;
+    Some(KeyEvent::char(ch).with_modifiers(mods_from_bits(mods)))
+}
+
+fn mods_from_bits(mods: u32) -> Modifiers {
+    Modifiers {
+        ctrl: mods & 1 != 0,
+        alt: mods & 2 != 0,
+        shift: mods & 4 != 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use noriba_input::{KeyCode, Modifiers};
+
+    const VK_UP: u32 = 0x26;
+    const VK_LEFT: u32 = 0x25;
+    const VK_HOME: u32 = 0x24;
+
+    #[test]
+    fn arrow_up_maps_to_up() {
+        let ev = vk_to_key_event(VK_UP, 0).unwrap();
+        assert_eq!(ev.code, KeyCode::Up);
+    }
+
+    #[test]
+    fn arrow_left_maps_to_left() {
+        let ev = vk_to_key_event(VK_LEFT, 0).unwrap();
+        assert_eq!(ev.code, KeyCode::Left);
+    }
+
+    #[test]
+    fn home_maps_to_home() {
+        let ev = vk_to_key_event(VK_HOME, 0).unwrap();
+        assert_eq!(ev.code, KeyCode::Home);
+    }
+
+    #[test]
+    fn ctrl_flag_is_propagated() {
+        let ev = vk_to_key_event(VK_UP, 1).unwrap();
+        assert_eq!(
+            ev.modifiers,
+            Modifiers {
+                ctrl: true,
+                alt: false,
+                shift: false
+            }
+        );
+    }
+
+    #[test]
+    fn char_maps_to_char_key() {
+        let ev = char_to_key_event(b'a' as u16, 0).unwrap();
+        assert_eq!(ev.code, KeyCode::Char('a'));
+    }
+
+    #[test]
+    fn null_or_control_char_is_rejected_since_wm_keydown_covers_them() {
+        assert!(char_to_key_event(0, 0).is_none());
+        assert!(char_to_key_event(0x08, 0).is_none()); // BS handled via VK
+    }
+}

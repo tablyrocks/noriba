@@ -1,5 +1,6 @@
 #![cfg(target_os = "windows")]
 
+mod input;
 mod window;
 
 use noriba_render::Renderer;
