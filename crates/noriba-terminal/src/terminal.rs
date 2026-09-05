@@ -42,10 +42,58 @@ impl Terminal {
                 0x07 => {}
                 _ => {}
             },
-            ParserEvent::Csi { .. } => {
-                // Handled in Task 6+.
+            ParserEvent::Csi {
+                params,
+                intermediates: _,
+                final_byte,
+            } => {
+                self.handle_csi(&params, final_byte);
             }
         }
+    }
+
+    fn param_or_default(params: &[u16], idx: usize, default: u16) -> u16 {
+        params
+            .get(idx)
+            .copied()
+            .filter(|&v| v != 0)
+            .unwrap_or(default)
+    }
+
+    fn handle_csi(&mut self, params: &[u16], final_byte: u8) {
+        let (cols, lines) = self.grid.dims();
+        let mut cur = self.grid.cursor();
+        match final_byte {
+            b'A' => {
+                let n = Self::param_or_default(params, 0, 1);
+                cur.row = cur.row.saturating_sub(n);
+            }
+            b'B' => {
+                let n = Self::param_or_default(params, 0, 1);
+                cur.row = (cur.row + n).min(lines - 1);
+            }
+            b'C' => {
+                let n = Self::param_or_default(params, 0, 1);
+                cur.col = (cur.col + n).min(cols - 1);
+            }
+            b'D' => {
+                let n = Self::param_or_default(params, 0, 1);
+                cur.col = cur.col.saturating_sub(n);
+            }
+            b'H' | b'f' => {
+                let row = Self::param_or_default(params, 0, 1).saturating_sub(1);
+                let col = Self::param_or_default(params, 1, 1).saturating_sub(1);
+                cur.row = row.min(lines - 1);
+                cur.col = col.min(cols - 1);
+            }
+            _ => {}
+        }
+        self.grid.set_cursor(cur);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn grid_mut(&mut self) -> &mut Grid {
+        &mut self.grid
     }
 
     fn backspace(&mut self) {
@@ -179,5 +227,55 @@ mod tests {
         t.feed(b"\x07");
         assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 0 });
         assert_eq!(t.grid().cell(0, 0).ch, ' ');
+    }
+
+    #[test]
+    fn csi_cuu_moves_cursor_up() {
+        let mut t = Terminal::new(10, 5);
+        t.grid_mut().set_cursor(Cursor { col: 3, row: 3 });
+        t.feed(b"\x1b[2A");
+        assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 1 });
+    }
+
+    #[test]
+    fn csi_cuu_no_param_defaults_to_one() {
+        let mut t = Terminal::new(10, 5);
+        t.grid_mut().set_cursor(Cursor { col: 3, row: 3 });
+        t.feed(b"\x1b[A");
+        assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 2 });
+    }
+
+    #[test]
+    fn csi_cud_moves_cursor_down_bounded_by_lines() {
+        let mut t = Terminal::new(10, 5);
+        t.grid_mut().set_cursor(Cursor { col: 0, row: 4 });
+        t.feed(b"\x1b[3B");
+        assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 4 });
+    }
+
+    #[test]
+    fn csi_cuf_and_cub_move_horizontally() {
+        let mut t = Terminal::new(10, 5);
+        t.grid_mut().set_cursor(Cursor { col: 5, row: 2 });
+        t.feed(b"\x1b[2C");
+        assert_eq!(t.grid().cursor(), Cursor { col: 7, row: 2 });
+        t.feed(b"\x1b[3D");
+        assert_eq!(t.grid().cursor(), Cursor { col: 4, row: 2 });
+    }
+
+    #[test]
+    fn csi_cup_absolute_positioning_is_one_based() {
+        let mut t = Terminal::new(10, 5);
+        t.feed(b"\x1b[3;5H");
+        // Row 3, Col 5 in 1-based -> Row 2, Col 4 in 0-based.
+        assert_eq!(t.grid().cursor(), Cursor { col: 4, row: 2 });
+    }
+
+    #[test]
+    fn csi_cup_no_params_moves_to_origin() {
+        let mut t = Terminal::new(10, 5);
+        t.grid_mut().set_cursor(Cursor { col: 4, row: 2 });
+        t.feed(b"\x1b[H");
+        assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 0 });
     }
 }
