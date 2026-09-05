@@ -94,9 +94,45 @@ impl Terminal {
                 let mode = params.first().copied().unwrap_or(0);
                 self.erase_in_line(mode);
             }
+            b'm' => self.apply_sgr(params),
             _ => {}
         }
         self.grid.set_cursor(cur);
+    }
+
+    fn apply_sgr(&mut self, params: &[u16]) {
+        let params: Vec<u16> = if params.is_empty() {
+            vec![0]
+        } else {
+            params.to_vec()
+        };
+        let mut i = 0;
+        while i < params.len() {
+            let p = params[i];
+            match p {
+                0 => {
+                    self.current_attrs = Attributes::default();
+                    self.current_fg = Color::Default;
+                    self.current_bg = Color::Default;
+                }
+                1 => self.current_attrs.bold = true,
+                3 => self.current_attrs.italic = true,
+                4 => self.current_attrs.underline = true,
+                7 => self.current_attrs.reverse = true,
+                22 => self.current_attrs.bold = false,
+                23 => self.current_attrs.italic = false,
+                24 => self.current_attrs.underline = false,
+                27 => self.current_attrs.reverse = false,
+                30..=37 => self.current_fg = Color::Indexed((p - 30) as u8),
+                39 => self.current_fg = Color::Default,
+                40..=47 => self.current_bg = Color::Indexed((p - 40) as u8),
+                49 => self.current_bg = Color::Default,
+                90..=97 => self.current_fg = Color::Indexed((p - 90 + 8) as u8),
+                100..=107 => self.current_bg = Color::Indexed((p - 100 + 8) as u8),
+                _ => {} // 256-color (38/48;5) and truecolor (38/48;2) are out of scope for v0.0.1
+            }
+            i += 1;
+        }
     }
 
     fn erase_in_line(&mut self, mode: u16) {
@@ -380,5 +416,46 @@ mod tests {
                 assert_eq!(t.grid().cell(c, r).ch, ' ');
             }
         }
+    }
+
+    #[test]
+    fn sgr_reset_returns_to_default_colors_and_attrs() {
+        let mut t = Terminal::new(3, 1);
+        t.feed(b"\x1b[31;1mA\x1b[0mB");
+        assert_eq!(t.grid().cell(0, 0).fg, Color::Indexed(1));
+        assert!(t.grid().cell(0, 0).attrs.bold);
+        assert_eq!(t.grid().cell(1, 0).fg, Color::Default);
+        assert!(!t.grid().cell(1, 0).attrs.bold);
+    }
+
+    #[test]
+    fn sgr_basic_foreground_colors_30_to_37_set_indexed_0_to_7() {
+        let mut t = Terminal::new(8, 1);
+        for i in 0..8u8 {
+            let seq = format!("\x1b[{}mX", 30 + i);
+            t.feed(seq.as_bytes());
+        }
+        for i in 0..8u8 {
+            assert_eq!(t.grid().cell(i as u16, 0).fg, Color::Indexed(i));
+        }
+    }
+
+    #[test]
+    fn sgr_bright_foreground_90_to_97_set_indexed_8_to_15() {
+        let mut t = Terminal::new(8, 1);
+        for i in 0..8u8 {
+            let seq = format!("\x1b[{}mY", 90 + i);
+            t.feed(seq.as_bytes());
+        }
+        for i in 0..8u8 {
+            assert_eq!(t.grid().cell(i as u16, 0).fg, Color::Indexed(8 + i));
+        }
+    }
+
+    #[test]
+    fn sgr_background_colors_40_to_47_set_indexed_bg() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[41mX");
+        assert_eq!(t.grid().cell(0, 0).bg, Color::Indexed(1));
     }
 }
