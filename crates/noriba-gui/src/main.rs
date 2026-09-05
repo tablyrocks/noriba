@@ -3,6 +3,7 @@
 mod app;
 mod cli;
 mod input;
+mod session;
 mod window;
 
 use app::App;
