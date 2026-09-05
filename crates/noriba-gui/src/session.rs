@@ -52,6 +52,16 @@ impl Session {
         self.terminal.bracketed_paste_active()
     }
 
+    /// Latest window title requested by the shell via OSC 0 / 2.
+    pub fn title(&self) -> Option<&str> {
+        self.terminal.title()
+    }
+
+    /// Number of BEL bytes received since the last call; consuming.
+    pub fn take_bell_events(&mut self) -> u64 {
+        self.terminal.take_bell_events()
+    }
+
     /// Encode-ready bytes → PTY. Callers (App) are responsible for turning
     /// KeyEvents into byte sequences via `noriba_input::encode`.
     pub fn send(&mut self, bytes: &[u8]) -> Result<(), PtyError> {

@@ -7,6 +7,14 @@ pub enum ParserEvent {
         intermediates: Vec<u8>,
         final_byte: u8,
     },
+    /// An OSC (Operating System Command) sequence, split on `;` into
+    /// separate byte segments. For `ESC ] 0 ; my title BEL` the params
+    /// come out as `[b"0", b"my title"]`. The body is left as raw bytes
+    /// because different OSC kinds carry different payload encodings
+    /// (title strings are UTF-8, colour queries are ASCII, etc.).
+    Osc {
+        params: Vec<Vec<u8>>,
+    },
 }
 
 enum State {
@@ -24,6 +32,7 @@ pub struct Parser {
     params: Vec<u16>,
     intermediates: Vec<u8>,
     current_param: Option<u16>,
+    osc_buffer: Vec<u8>,
 }
 
 impl Parser {
@@ -33,6 +42,7 @@ impl Parser {
             params: Vec::new(),
             intermediates: Vec::new(),
             current_param: None,
+            osc_buffer: Vec::new(),
         }
     }
 
@@ -70,6 +80,7 @@ impl Parser {
             }
             b']' => {
                 self.state = State::OscString;
+                self.osc_buffer.clear();
                 None
             }
             _ => {
@@ -167,20 +178,25 @@ impl Parser {
     }
 
     /// Consume the body of an OSC sequence (e.g. `ESC ] 0 ; title BEL`).
-    /// v0.0.1 does not act on OSC events; we just swallow the bytes so they do
-    /// not leak into the terminal grid.
+    /// v0.1.0 buffers the payload and emits a `ParserEvent::Osc` on
+    /// termination so consumers (Terminal) can react to title changes and
+    /// other OSC-family commands.
     fn osc_string(&mut self, byte: u8) -> Option<ParserEvent> {
         match byte {
             0x07 => {
                 // BEL terminates OSC.
+                let ev = self.emit_osc();
                 self.state = State::Ground;
-                None
+                Some(ev)
             }
             0x1b => {
                 self.state = State::OscStringEsc;
                 None
             }
-            _ => None,
+            _ => {
+                self.osc_buffer.push(byte);
+                None
+            }
         }
     }
 
@@ -188,15 +204,24 @@ impl Parser {
         match byte {
             b'\\' => {
                 // ESC \ = ST (String Terminator).
+                let ev = self.emit_osc();
                 self.state = State::Ground;
-                None
+                Some(ev)
             }
             _ => {
-                // Stray ESC inside OSC: reset to Ground defensively.
+                // Stray ESC inside OSC: reset to Ground defensively and drop
+                // the partial payload.
                 self.state = State::Ground;
+                self.osc_buffer.clear();
                 None
             }
         }
+    }
+
+    fn emit_osc(&mut self) -> ParserEvent {
+        let buffer = std::mem::take(&mut self.osc_buffer);
+        let params: Vec<Vec<u8>> = buffer.split(|&b| b == b';').map(<[u8]>::to_vec).collect();
+        ParserEvent::Osc { params }
     }
 }
 
@@ -322,14 +347,68 @@ mod tests {
     }
 
     #[test]
-    fn osc_sequence_terminated_by_bel_is_swallowed() {
+    fn osc_sequence_terminated_by_bel_emits_event_with_semi_split_params() {
         let evs = events(b"\x1b]0;hello\x07X");
-        assert_eq!(evs, vec![ParserEvent::Print(b'X')]);
+        assert_eq!(
+            evs,
+            vec![
+                ParserEvent::Osc {
+                    params: vec![b"0".to_vec(), b"hello".to_vec()]
+                },
+                ParserEvent::Print(b'X'),
+            ]
+        );
     }
 
     #[test]
-    fn osc_sequence_terminated_by_st_is_swallowed() {
-        let evs = events(b"\x1b]0;hi\x1b\\X");
-        assert_eq!(evs, vec![ParserEvent::Print(b'X')]);
+    fn osc_sequence_terminated_by_st_emits_event() {
+        let evs = events(b"\x1b]2;title text\x1b\\X");
+        assert_eq!(
+            evs,
+            vec![
+                ParserEvent::Osc {
+                    params: vec![b"2".to_vec(), b"title text".to_vec()]
+                },
+                ParserEvent::Print(b'X'),
+            ]
+        );
+    }
+
+    #[test]
+    fn osc_with_no_semicolon_yields_a_single_param() {
+        let evs = events(b"\x1b]999\x07");
+        assert_eq!(
+            evs,
+            vec![ParserEvent::Osc {
+                params: vec![b"999".to_vec()]
+            }]
+        );
+    }
+
+    #[test]
+    fn osc_with_multiple_semicolons_splits_all_segments() {
+        let evs = events(b"\x1b]52;c;SGVsbG8=\x07");
+        assert_eq!(
+            evs,
+            vec![ParserEvent::Osc {
+                params: vec![b"52".to_vec(), b"c".to_vec(), b"SGVsbG8=".to_vec()]
+            }]
+        );
+    }
+
+    #[test]
+    fn stray_esc_inside_osc_drops_the_payload_defensively() {
+        // `ESC` followed by a byte that is not `\` should abort the OSC and
+        // return to Ground without emitting an event, so downstream state
+        // does not react to a half-received title.
+        let evs = events(b"\x1b]0;hi\x1bZfoo");
+        assert_eq!(
+            evs,
+            vec![
+                ParserEvent::Print(b'f'),
+                ParserEvent::Print(b'o'),
+                ParserEvent::Print(b'o'),
+            ]
+        );
     }
 }

@@ -78,6 +78,10 @@ impl ShellChoice {
 pub struct App {
     session: Session,
     renderer: Renderer,
+    // Cached copy of the last observed title so `render` can detect when the
+    // shell has changed it via OSC 0 / 2. v0.1.0 only logs the change;
+    // v0.2.0 will forward it to the OS window title.
+    last_title: Option<String>,
 }
 
 impl App {
@@ -100,7 +104,11 @@ impl App {
         });
         let pty = WindowsPty::spawn_with_wake(shell.to_pty_spec(cols, rows), Some(wake))?;
         let session = Session::new(Box::new(pty), cols, rows);
-        Ok(Self { session, renderer })
+        Ok(Self {
+            session,
+            renderer,
+            last_title: None,
+        })
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {
@@ -139,17 +147,33 @@ impl App {
             buf.extend_from_slice(b"\x1b[200~");
             buf.extend_from_slice(normalised.as_bytes());
             buf.extend_from_slice(b"\x1b[201~");
-            tracing::info!(bytes = %format_bytes(&buf), "paste send");
             let _ = self.session.send(&buf);
         } else {
-            tracing::info!(bytes = %format_bytes(normalised.as_bytes()), "paste send raw");
             let _ = self.session.send(normalised.as_bytes());
         }
     }
 
     pub fn render(&mut self) {
         self.session.pump();
+        self.log_title_and_bell();
         let _ = self.renderer.draw_grid(self.session.grid());
+    }
+
+    /// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through
+    /// `tracing` only. v0.2.0 will replace this with the OS window title
+    /// update and a visual/audio bell.
+    fn log_title_and_bell(&mut self) {
+        let current = self.session.title().map(str::to_owned);
+        if current != self.last_title {
+            if let Some(ref t) = current {
+                tracing::info!(title = %t, "window title change");
+            }
+            self.last_title = current;
+        }
+        let bells = self.session.take_bell_events();
+        if bells > 0 {
+            tracing::info!(count = bells, "BEL received");
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -188,20 +212,6 @@ fn normalise_paste_newlines(text: &str) -> String {
     // Two passes so both "\r\n" and orphan "\r" collapse to "\n" without
     // producing "\n\n" for the CRLF case.
     text.replace("\r\n", "\n").replace('\r', "\n")
-}
-
-/// Hex-dump helper for debug tracing. Renders bytes as space-separated
-/// two-digit hex so PTY traffic is easy to eyeball in logs (e.g. `1b 5b 200~`
-/// vs stray `0d`).
-fn format_bytes(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 3);
-    for (i, b) in bytes.iter().enumerate() {
-        if i > 0 {
-            out.push(' ');
-        }
-        out.push_str(&format!("{:02x}", b));
-    }
-    out
 }
 
 #[cfg(test)]

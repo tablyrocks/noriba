@@ -42,6 +42,14 @@ pub struct Terminal {
     // shell treats it as one atomic paste; when false, sending the markers
     // corrupts input on shells that would echo them literally.
     bracketed_paste: bool,
+    // Latest window title requested via OSC 0 / 2. `None` means the shell has
+    // not asked for a specific title yet. Callers poll `title()` and diff
+    // against the previous value; v0.1.0 only logs the change, v0.2.0 will
+    // reflect it into the OS window title.
+    title: Option<String>,
+    // Count of BEL (0x07) receipts since the last `take_bell_events` call.
+    // v0.1.0 logs the count; v0.2.0 turns it into a visual/audio notification.
+    bell_count: u64,
 }
 
 impl Terminal {
@@ -55,7 +63,22 @@ impl Terminal {
             scrollback: Scrollback::new(10_000),
             utf8_buf: Vec::with_capacity(4),
             bracketed_paste: false,
+            title: None,
+            bell_count: 0,
         }
+    }
+
+    /// Latest window title requested by the shell via OSC 0 / 2. `None` when
+    /// no title has been set yet.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// Consume and return the number of BEL (0x07) bytes received since the
+    /// last call. Callers use this to fire visual/audio notifications while
+    /// keeping the terminal state pure.
+    pub fn take_bell_events(&mut self) -> u64 {
+        std::mem::take(&mut self.bell_count)
     }
 
     /// Returns true when the shell has enabled xterm bracketed-paste mode.
@@ -108,7 +131,7 @@ impl Terminal {
                     0x09 => self.tab(),
                     0x0a => self.line_feed(),
                     0x0d => self.carriage_return(),
-                    0x07 => {}
+                    0x07 => self.bell_count = self.bell_count.saturating_add(1),
                     _ => {}
                 }
             }
@@ -119,6 +142,28 @@ impl Terminal {
             } => {
                 self.utf8_buf.clear();
                 self.handle_csi(&params, &intermediates, final_byte);
+            }
+            ParserEvent::Osc { params } => {
+                self.utf8_buf.clear();
+                self.handle_osc(&params);
+            }
+        }
+    }
+
+    /// Handle an OSC (Operating System Command). v0.1.0 recognises the
+    /// title-setting family (`0` = icon + title, `1` = icon only, `2` = title
+    /// only) and stores the new title on the terminal for the App layer to
+    /// pick up. All other OSC kinds are silently ignored.
+    fn handle_osc(&mut self, params: &[Vec<u8>]) {
+        let Some(kind) = params.first() else {
+            return;
+        };
+        let Some(value) = params.get(1) else {
+            return;
+        };
+        if kind == b"0" || kind == b"2" {
+            if let Ok(s) = std::str::from_utf8(value) {
+                self.title = Some(s.to_string());
             }
         }
     }
@@ -685,6 +730,45 @@ mod tests {
         t.feed(b"\x1b[?2004h");
         t.feed(b"\x1b[?2004l");
         assert!(!t.bracketed_paste_active());
+    }
+
+    #[test]
+    fn osc_0_sets_the_window_title() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b]0;my title\x07");
+        assert_eq!(t.title(), Some("my title"));
+    }
+
+    #[test]
+    fn osc_2_also_sets_the_window_title() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b]2;another\x07");
+        assert_eq!(t.title(), Some("another"));
+    }
+
+    #[test]
+    fn unrelated_osc_does_not_touch_the_title() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b]52;c;SGVsbG8=\x07");
+        assert!(t.title().is_none());
+    }
+
+    #[test]
+    fn later_osc_replaces_the_title() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b]0;first\x07");
+        t.feed(b"\x1b]0;second\x07");
+        assert_eq!(t.title(), Some("second"));
+    }
+
+    #[test]
+    fn bel_increments_the_take_bell_events_counter() {
+        let mut t = Terminal::new(4, 1);
+        assert_eq!(t.take_bell_events(), 0);
+        t.feed(b"\x07\x07\x07");
+        assert_eq!(t.take_bell_events(), 3);
+        // Subsequent calls return 0 until more bells arrive.
+        assert_eq!(t.take_bell_events(), 0);
     }
 
     #[test]
