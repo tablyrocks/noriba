@@ -1,0 +1,141 @@
+//! Windows ConPTY backend, implemented on top of `portable-pty` for v0.0.1.
+//! A future revision may replace this with an in-house implementation modelled
+//! after wezterm's raw ConPTY code; the public API (`WindowsPty`, `PtySpec`,
+//! and the `Pty` trait implementation) is stable across that change.
+
+use crate::traits::{Pty, PtyError};
+use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
+use std::thread;
+
+pub struct PtySpec {
+    pub exe: PathBuf,
+    pub args: Vec<OsString>,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+pub struct WindowsPty {
+    master: Box<dyn MasterPty + Send>,
+    writer: Box<dyn Write + Send>,
+    reader_rx: Receiver<Vec<u8>>,
+    read_buf: Vec<u8>,
+    alive: Arc<AtomicBool>,
+}
+
+fn io_err<E: std::fmt::Display>(msg: &str, e: E) -> PtyError {
+    PtyError::Io(format!("{msg}: {e}"))
+}
+
+impl WindowsPty {
+    pub fn spawn(spec: PtySpec) -> Result<Self, PtyError> {
+        let pty_system = native_pty_system();
+        let pair = pty_system
+            .openpty(PtySize {
+                rows: spec.rows,
+                cols: spec.cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| io_err("openpty", e))?;
+
+        let mut cmd = CommandBuilder::new(&spec.exe);
+        for a in &spec.args {
+            cmd.arg(a);
+        }
+        let _child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| io_err("spawn_command", e))?;
+        drop(pair.slave);
+
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|e| io_err("take_writer", e))?;
+        let mut reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| io_err("try_clone_reader", e))?;
+
+        let alive = Arc::new(AtomicBool::new(true));
+        let alive_reader = alive.clone();
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if tx.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            alive_reader.store(false, Ordering::Relaxed);
+        });
+
+        Ok(Self {
+            master: pair.master,
+            writer,
+            reader_rx: rx,
+            read_buf: Vec::new(),
+            alive,
+        })
+    }
+}
+
+impl Pty for WindowsPty {
+    fn write(&mut self, data: &[u8]) -> Result<(), PtyError> {
+        if !self.alive.load(Ordering::Relaxed) {
+            return Err(PtyError::Closed);
+        }
+        self.writer
+            .write_all(data)
+            .map_err(|e| io_err("write", e))?;
+        Ok(())
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, PtyError> {
+        // Drain any pending chunks from the reader thread into our internal buffer.
+        loop {
+            match self.reader_rx.try_recv() {
+                Ok(mut chunk) => self.read_buf.append(&mut chunk),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    if self.read_buf.is_empty() && !self.alive.load(Ordering::Relaxed) {
+                        return Err(PtyError::Closed);
+                    }
+                    break;
+                }
+            }
+        }
+        let n = self.read_buf.len().min(buf.len());
+        buf[..n].copy_from_slice(&self.read_buf[..n]);
+        self.read_buf.drain(..n);
+        Ok(n)
+    }
+
+    fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError> {
+        self.master
+            .resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| io_err("resize", e))?;
+        Ok(())
+    }
+
+    fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Relaxed)
+    }
+}
