@@ -1,2 +1,15 @@
 //! Direct2D / DirectWrite / DirectComposition renderer for the terminal grid.
 //! Windows-only.
+
+#[derive(Debug, thiserror::Error)]
+pub enum RenderError {
+    #[error("init failed: {0}")]
+    Init(String),
+    #[error("HRESULT: {0}")]
+    Hr(String),
+}
+
+#[cfg(target_os = "windows")]
+mod device;
+#[cfg(target_os = "windows")]
+pub use device::GraphicsDevice;
