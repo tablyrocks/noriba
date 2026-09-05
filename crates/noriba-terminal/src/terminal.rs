@@ -1,10 +1,11 @@
-use crate::{Attributes, Cell, Color, Grid};
+use crate::{Attributes, Cell, Color, Grid, Parser, ParserEvent};
 
 pub struct Terminal {
     grid: Grid,
     current_attrs: Attributes,
     current_fg: Color,
     current_bg: Color,
+    parser: Parser,
 }
 
 impl Terminal {
@@ -14,6 +15,7 @@ impl Terminal {
             current_attrs: Attributes::default(),
             current_fg: Color::Default,
             current_bg: Color::Default,
+            parser: Parser::new(),
         }
     }
 
@@ -23,14 +25,25 @@ impl Terminal {
 
     pub fn feed(&mut self, bytes: &[u8]) {
         for &b in bytes {
-            match b {
+            if let Some(ev) = self.parser.advance(b) {
+                self.handle_event(ev);
+            }
+        }
+    }
+
+    fn handle_event(&mut self, ev: ParserEvent) {
+        match ev {
+            ParserEvent::Print(b) => self.print(b as char),
+            ParserEvent::Execute(b) => match b {
                 0x08 => self.backspace(),
                 0x09 => self.tab(),
                 0x0a => self.line_feed(),
                 0x0d => self.carriage_return(),
-                0x07 => { /* BEL: ignored for v0.0.1 */ }
-                0x20..=0x7e => self.print(b as char),
-                _ => { /* other control chars: ignored in this task */ }
+                0x07 => {}
+                _ => {}
+            },
+            ParserEvent::Csi { .. } => {
+                // Handled in Task 6+.
             }
         }
     }

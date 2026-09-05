@@ -3,8 +3,10 @@
 
 mod cell;
 mod grid;
+mod parser;
 mod terminal;
 
 pub use cell::{Attributes, Cell, Color};
 pub use grid::{Cursor, Grid};
+pub use parser::{Parser, ParserEvent};
 pub use terminal::Terminal;
