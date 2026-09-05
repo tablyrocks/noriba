@@ -34,21 +34,34 @@ Windows 専用ネイティブ (Windows 10 22H2 以降 / Windows 11 を主対象)
 
 ### 3.2 v0.1 (MVP) に含む機能
 
-- `noribasvc` (デーモン) と `noriba` (GUI) のプロセス分離、Named Pipe による IPC。
-- 複数タブによるセッション管理。
-- PowerShell (Windows PowerShell / PowerShell 7) と WSL の 2 種のシェル起動。
-- Direct2D / DirectWrite / DirectComposition による GPU レンダリング。
-- プロジェクトワークスペースの保存と復元 (タブ順・タイトル・シェル種別・CWD・任意の auto-run コマンド)。
-- Scratch ワークスペース (プロジェクト無所属セッション置き場)。
-- 基本キーバインドと最小の設定ファイル。
+v0.1.0 のゴールは **「単一セッションを他のモダンターミナル並みに完成させる」** こと。複数
+セッションの統合 UI (タブ・ペイン・ワークスペース) は、単体の体験が固まった上で v0.2 以降
+に載せる。
+
+- PowerShell / WSL 起動 (v0.0.2 で対応済み)
+- Direct2D / DirectWrite / DirectComposition による GPU レンダリング (v0.0.1 で対応済み)
+- ConPTY 経由の PTY 入出力、UTF-8 マルチバイト、East-Asian Wide 文字対応 (v0.0.1〜v0.0.2 で対応済み)
+- 完全な入力系: IME (合成位置を cursor に固定 + 絵文字含む UTF-16 サロゲート pair)、Ctrl+letter、Alt+X、Ctrl+Shift+V ペースト、Ctrl+Shift+C コピー
+- マウス選択: ドラッグで文字/行/矩形選択、選択領域の反転 highlight、Ctrl+Shift+C クリップボードへコピー
+- スクロールバック UI: マウスホイールスクロール、Shift+PageUp/PageDown、任意のキーで最下段へ復帰
+- カーソル形状: block / bar / underscore + blinking、DECSCUSR (`ESC[<n> q`) 対応
+- URL 検出 + Ctrl+Click で規定ブラウザへ (ShellExecute)
+- 256-color / 24-bit truecolor (v0.0.2 で対応済み)、カラーテーマ切替 (config 経由)
+- 設定ファイル (`config.toml`): フォント family/size、カラーテーマ、default shell、scrollback 行数、cursor style、キーバインド
+- 折り返しの丁寧な扱い: soft-wrap 情報を保持し、リサイズ後も行が正しく再構築される
+- OSC 0/2 (title change) と BEL の**検知 + ログ出力** (実際の window/notification 反映は v0.2.0)
 
 ### 3.3 v0.1 に含めない (将来リリース)
 
-- ペイン分割 (v0.2)
-- タブグループ化・階層化・タグ (v0.2)
-- キーバインドのフルカスタマイズ (v0.2)
-- リモート SSH セッション種別 (v0.3)
-- コマンドパレット・履歴検索 (v0.4)
+- **複数タブによるセッション管理 (v0.2)**
+- **ワークスペース保存/復元、Scratch (v0.2)**
+- OSC 0/2 / BEL を window title / OS 通知へ反映 (v0.2)
+- ペイン分割 (v0.3)
+- キーバインドのフルカスタマイズ (v0.2/v0.3)
+- リモート SSH セッション種別 (v0.4)
+- コマンドパレット・履歴検索 (v0.5)
+- リガチャ表示 (v0.6+ で polish フェーズに検討)
+- `noribasvc` デーモン分離 (v1.0 手前で必要性を再評価)
 - 検索、AI 統合、プラグイン API (v1.0 以降で検討)
 
 ## 4. 設計思想
@@ -404,28 +417,38 @@ MVP に含める。運用が楽になるため、投資対効果が高い。
 
 ### 10.4 手動 QA マトリクス (MVP 前)
 
+v0.1.0 は単一セッションでの体験完成が目標なので、まずそこに絞る:
+
 - Windows 10 22H2 / Windows 11 での起動
 - HiDPI (150%, 200%) / マルチモニタ
-- Cascadia / Consolas / MS Gothic (プロポーショナル混在) フォント
+- Cascadia Mono / Consolas / MS Gothic (プロポーショナル混在) フォント
 - WSL 未インストール環境で PowerShell だけ動くこと
-- 起動 → タブ 30 個開閉でメモリリーク無し
-- タブ再起動時のスクロールバック初期化
-- ワークスペース保存 → 再起動 → 復元 の core フロー
+- 起動 → 大量出力 (`ls -R /usr`) でリーク・ハングなし
+- ウィンドウリサイズで grid・PTY・swap chain が追随
+- マウス選択 → コピー → 他アプリで貼り付け round-trip
+- 貼り付け → Enter で意図通り実行 (bracketed paste の shell state に応じて)
+- スクロールバック UI で過去出力を辿れ、任意のキー入力で最下段へ復帰
+- カーソル形状が config / DECSCUSR で切り替わる
+- 3 回連続起動終了でプロセスが完全に消える (noriba.exe / powershell.exe / conhost.exe)
 
 ## 11. 開発ロードマップ
 
-| バージョン | スコープ | 目安期間 | 主なゴール |
-|---|---|---|---|
-| **v0.0.1** | 骨組み PoC | 2〜3週 | 単一プロセスで PowerShell を PTY 起動、Direct2D で描画 |
-| **v0.0.2** | `noribasvc` 分離 PoC | 2週 | GUI と daemon 分離、Named Pipe 最小コマンド疎通 |
-| **v0.1.0 (MVP)** | アーキテクチャ確立 | 4〜6週 | 複数タブ、PowerShell + WSL、ワークスペース保存/復元、Scratch |
-| **v0.2.0** | ペイン & タブ管理 | 3〜4週 | 自由ペイン分割、タブグループ化・階層化、キーバインドカスタム |
-| **v0.3.0** | リモート | 3〜4週 | SSH セッション種別、接続プロファイル、ブックマーク |
-| **v0.4.0** | 探索性 UX | 2〜3週 | コマンドパレット、履歴検索、ブロック単位履歴 |
-| **v0.5.0** | 完成度 | 2〜3週 | アクセシビリティ、パフォーマンスチューニング、i18n |
-| **v1.0.0** | 安定化 | 2週 | ドキュメント、インストーラ、Windows Store 検討 |
+v0.1.0 (MVP) の定義は 2026-09-05 に見直し、「単一セッションを他のモダンターミナル並みに
+仕上げる」フェーズとした。タブ・ワークスペース等の複数セッション統合 UI は v0.2 以降。
 
-推定合計期間: 5〜7ヶ月 (フルタイム前提)。
+| バージョン | スコープ | 状態 |
+|---|---|---|
+| **v0.0.1** | 骨組み PoC (単一プロセスで PowerShell を PTY 起動、Direct2D で描画) | ✅ Released (2026-09-05) |
+| **v0.0.2** | daily driver 拡張 (WSL 起動、PTY-driven repaint、256/24-bit truecolor、Ctrl+Shift+V ペースト、Session 抽象化、UTF-16 サロゲート pair、IME 合成位置固定) | ✅ 実装完了 (未タグ) |
+| **v0.1.0 (MVP)** | 単一セッションの完成 (マウス選択+コピー、スクロールバック UI、設定ファイル、フォント CLI、カラーテーマ、カーソル形状、URL 検出+クリック、soft-wrap、OSC 0 / BEL の検知ログ) | 実装中 |
+| **v0.2.0** | 複数タブ + ワークスペース (`Vec<Session>` と切替 UI、workspace 保存/復元、Scratch、OSC 0/2 の window title 反映、BEL の視覚/音通知、タブ関連キーバインド) | |
+| **v0.3.0** | ペイン分割 + キーバインドフルカスタム | |
+| **v0.4.0** | リモート (SSH セッション種別、接続プロファイル、ブックマーク) | |
+| **v0.5.0** | 探索性 UX (コマンドパレット、履歴検索、ブロック単位履歴) | |
+| **v0.6.0+** | polish (アクセシビリティ、パフォーマンスチューニング、i18n、リガチャ表示) | |
+| **v1.0.0** | 安定化 (docs、インストーラ、Windows Store 検討、`noribasvc` 分離の必要性を再評価) | |
+
+v0.1.0 の実装 plan は `docs/superpowers/plans/2026-09-05-noriba-v0.1.0.md` を参照。
 
 ### 11.1 リスク箇所と対策
 
