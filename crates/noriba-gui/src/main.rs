@@ -8,10 +8,12 @@ mod window;
 
 use app::App;
 use input::{char_to_key_event, vk_to_key_event};
+use noriba_input::CharDecoder;
 use window::{run_event_loop, Window, WindowHandler};
 
 struct Runner {
     app: App,
+    char_decoder: CharDecoder,
 }
 
 impl WindowHandler for Runner {
@@ -25,7 +27,13 @@ impl WindowHandler for Runner {
         }
     }
     fn on_char(&mut self, ch: u16) {
-        if let Some(ev) = char_to_key_event(ch, 0) {
+        // WM_CHAR delivers UTF-16 code units. Astral scalars (emoji,
+        // higher-plane CJK) arrive as a surrogate pair across two messages;
+        // the decoder buffers the high half until the low half lands.
+        let Some(scalar) = self.char_decoder.feed(ch) else {
+            return;
+        };
+        if let Some(ev) = char_to_key_event(scalar, 0) {
             self.app.handle_key(ev);
             self.app.render();
         }
@@ -60,7 +68,10 @@ fn main() -> anyhow::Result<()> {
     let window = Window::create("noriba v0.0.1", 960, 540)?;
     let (client_w, client_h) = window.client_size();
     let app = App::new(window.hwnd(), client_w, client_h, parsed.shell)?;
-    let mut runner = Runner { app };
+    let mut runner = Runner {
+        app,
+        char_decoder: CharDecoder::new(),
+    };
     run_event_loop(window, &mut runner);
     Ok(())
 }
