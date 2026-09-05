@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/noriba-terminal",
+    "crates/noriba-pty",
+    "crates/noriba-input",
+    "crates/noriba-render",
+    "crates/noriba-gui",
+]
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.80"
+license = "MIT OR Apache-2.0"
+authors = ["Yoichiro Tanaka <yoichiro@tably.rocks>"]
+repository = "https://github.com/yoichiro/noriba"
+
+[workspace.dependencies]
+windows = "=0.58.0"
+thiserror = "1"
+tracing = "0.1"

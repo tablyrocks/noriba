@@ -1,0 +1,23 @@
+[package]
+name = "noriba-gui"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "noriba"
+path = "src/main.rs"
+
+[dependencies]
+noriba-terminal = { path = "../noriba-terminal" }
+noriba-pty = { path = "../noriba-pty" }
+noriba-input = { path = "../noriba-input" }
+noriba-render = { path = "../noriba-render" }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_LibraryLoader",
+] }
