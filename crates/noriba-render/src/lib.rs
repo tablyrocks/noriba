@@ -12,11 +12,15 @@ pub enum RenderError {
 #[cfg(target_os = "windows")]
 mod device;
 #[cfg(target_os = "windows")]
+mod renderer;
+#[cfg(target_os = "windows")]
 mod swapchain;
 #[cfg(target_os = "windows")]
 mod text;
 #[cfg(target_os = "windows")]
 pub use device::GraphicsDevice;
+#[cfg(target_os = "windows")]
+pub use renderer::Renderer;
 #[cfg(target_os = "windows")]
 pub use swapchain::RenderSurface;
 #[cfg(target_os = "windows")]
