@@ -3,13 +3,14 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
     GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
     TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW, MSG,
-    SW_SHOWNORMAL, WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_PAINT, WM_SIZE,
-    WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SW_SHOWNORMAL, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_PAINT,
+    WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +28,11 @@ pub trait WindowHandler {
     fn on_resize(&mut self, w: u32, h: u32);
     fn on_close(&mut self);
 }
+
+/// Custom Windows message posted from background threads (e.g. the PTY reader
+/// thread) to nudge the main event loop into repainting. `PostMessage` is one
+/// of the few Win32 APIs that is safe to call from any thread.
+pub const WM_NORIBA_WAKE: u32 = WM_APP + 1;
 
 pub struct Window {
     hwnd: HWND,
@@ -190,6 +196,13 @@ unsafe extern "system" fn wnd_proc(
             let w = (lparam.0 as u32) & 0xffff;
             let h = ((lparam.0 as u32) >> 16) & 0xffff;
             call_handler(DispatchOp::Resize(w, h));
+            LRESULT(0)
+        }
+        m if m == WM_NORIBA_WAKE => {
+            // Fresh PTY output landed on a background thread. Mark the client
+            // area dirty so Windows dispatches a WM_PAINT and our handler
+            // pumps the pending bytes into the terminal grid.
+            let _ = InvalidateRect(hwnd, None, false);
             LRESULT(0)
         }
         WM_CLOSE => {

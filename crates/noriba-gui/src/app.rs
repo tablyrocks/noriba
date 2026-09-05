@@ -2,10 +2,13 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use noriba_input::{encode, KeyEvent};
-use noriba_pty::{Pty, PtySpec, WindowsPty};
+use noriba_pty::{Pty, PtySpec, WakeFn, WindowsPty};
 use noriba_render::Renderer;
 use noriba_terminal::Terminal;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+use crate::window::WM_NORIBA_WAKE;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -87,7 +90,19 @@ impl App {
         let cols = ((width as f32) / cw).floor().max(1.0) as u16;
         let rows = ((height as f32) / ch).floor().max(1.0) as u16;
         let terminal = Terminal::new(cols, rows);
-        let pty = WindowsPty::spawn(shell.to_pty_spec(cols, rows))?;
+        // HWND wraps a raw pointer that is not `Send`, but the numeric handle
+        // value itself is thread-safe to pass to `PostMessage`. Squash it to
+        // `isize` for the move and reconstitute it inside the closure.
+        let hwnd_raw = hwnd.0 as isize;
+        let wake: WakeFn = Box::new(move || unsafe {
+            let _ = PostMessageW(
+                HWND(hwnd_raw as *mut _),
+                WM_NORIBA_WAKE,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        });
+        let pty = WindowsPty::spawn_with_wake(shell.to_pty_spec(cols, rows), Some(wake))?;
         Ok(Self {
             pty: Box::new(pty),
             terminal,

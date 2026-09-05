@@ -8,6 +8,6 @@ mod fake;
 mod traits;
 
 #[cfg(target_os = "windows")]
-pub use conpty::{PtySpec, WindowsPty};
+pub use conpty::{PtySpec, WakeFn, WindowsPty};
 pub use fake::FakePty;
 pub use traits::{Pty, PtyError};

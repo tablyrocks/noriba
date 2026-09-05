@@ -20,6 +20,12 @@ pub struct PtySpec {
     pub rows: u16,
 }
 
+/// Callback invoked by the reader thread every time a chunk of PTY output has
+/// been enqueued for the consumer. Used by the GUI to nudge the message loop
+/// (e.g. `PostMessage(WM_APP+1)`) so that repaints follow shell output even
+/// when the user is not typing.
+pub type WakeFn = Box<dyn Fn() + Send + 'static>;
+
 pub struct WindowsPty {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
@@ -34,6 +40,15 @@ fn io_err<E: std::fmt::Display>(msg: &str, e: E) -> PtyError {
 
 impl WindowsPty {
     pub fn spawn(spec: PtySpec) -> Result<Self, PtyError> {
+        Self::spawn_with_wake(spec, None)
+    }
+
+    /// Same as `spawn`, but takes an optional `wake` callback that is invoked
+    /// from the reader thread whenever a fresh chunk of output has been made
+    /// available. Callers that drive their own event loop can use this to
+    /// schedule a redraw (e.g. `InvalidateRect` on Windows) so that
+    /// background shell output is displayed without waiting for user input.
+    pub fn spawn_with_wake(spec: PtySpec, wake: Option<WakeFn>) -> Result<Self, PtyError> {
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -75,11 +90,18 @@ impl WindowsPty {
                         if tx.send(buf[..n].to_vec()).is_err() {
                             break;
                         }
+                        if let Some(w) = wake.as_ref() {
+                            w();
+                        }
                     }
                     Err(_) => break,
                 }
             }
             alive_reader.store(false, Ordering::Relaxed);
+            if let Some(w) = wake.as_ref() {
+                // Final wake so the consumer can observe the EOF/Closed state.
+                w();
+            }
         });
 
         Ok(Self {
