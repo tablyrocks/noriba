@@ -1,4 +1,5 @@
 use noriba_terminal::{Color, Grid};
+use unicode_width::UnicodeWidthChar;
 use windows::core::Interface;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
@@ -130,8 +131,9 @@ impl Renderer {
                         continue;
                     }
                     let brush = self.brush_for_fg(&cell.fg);
+                    let span = UnicodeWidthChar::width(cell.ch).unwrap_or(1).max(1) as u16;
                     self.text
-                        .draw_char(ctx, cell.ch, c as f32 * cw, r as f32 * ch, brush);
+                        .draw_char(ctx, cell.ch, c as f32 * cw, r as f32 * ch, brush, span);
                 }
             }
         }

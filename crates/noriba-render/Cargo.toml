@@ -9,6 +9,7 @@ license.workspace = true
 noriba-terminal = { path = "../noriba-terminal" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+unicode-width = "0.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true, features = [

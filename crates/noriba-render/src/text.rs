@@ -59,6 +59,10 @@ impl TextEngine {
         (self.cell_width, self.cell_height)
     }
 
+    /// Draw one character. `cell_span` is the number of grid cells this glyph
+    /// occupies (1 for regular, 2 for East-Asian Wide / Fullwidth) so the
+    /// DirectWrite layout rect matches the glyph's actual advance and the
+    /// character is neither clipped nor bled into the next cell.
     pub fn draw_char(
         &self,
         context: &ID2D1DeviceContext,
@@ -66,9 +70,11 @@ impl TextEngine {
         x: f32,
         y: f32,
         brush: &ID2D1SolidColorBrush,
+        cell_span: u16,
     ) {
         let s = HSTRING::from(ch.to_string());
         let wide = s.as_wide();
+        let span = cell_span.max(1) as f32;
         unsafe {
             context.DrawText(
                 wide,
@@ -76,7 +82,7 @@ impl TextEngine {
                 &windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F {
                     left: x,
                     top: y,
-                    right: x + self.cell_width,
+                    right: x + self.cell_width * span,
                     bottom: y + self.cell_height,
                 },
                 brush,

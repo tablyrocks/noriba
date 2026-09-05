@@ -1,4 +1,5 @@
 use crate::{Attributes, Cell, Color, Grid, Parser, ParserEvent, Scrollback};
+use unicode_width::UnicodeWidthChar;
 
 pub struct Terminal {
     grid: Grid,
@@ -288,9 +289,12 @@ impl Terminal {
     }
 
     fn print(&mut self, ch: char) {
+        // East-Asian Wide / Fullwidth characters occupy two grid cells; zero-
+        // width chars (combining marks) fall back to one cell for v0.0.1.
+        let width = UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16;
         let (cols, lines) = self.grid.dims();
         let mut cur = self.grid.cursor();
-        if cur.col >= cols {
+        if cur.col + width > cols {
             cur.col = 0;
             cur.row = (cur.row + 1).min(lines - 1);
         }
@@ -304,7 +308,12 @@ impl Terminal {
                 attrs: self.current_attrs,
             },
         );
-        cur.col += 1;
+        if width == 2 && cur.col + 1 < cols {
+            // Mark the continuation cell as blank so the wide glyph rendered
+            // in the previous cell isn't overpainted by a stale character.
+            self.grid.set_cell(cur.col + 1, cur.row, Cell::default());
+        }
+        cur.col += width;
         self.grid.set_cursor(cur);
     }
 }
@@ -531,13 +540,39 @@ mod tests {
     }
 
     #[test]
+    fn wide_char_occupies_two_cells_and_advances_cursor_by_two() {
+        let mut t = Terminal::new(6, 1);
+        t.feed("あA".as_bytes());
+        assert_eq!(t.grid().cell(0, 0).ch, 'あ');
+        // Continuation cell is blanked so a later render pass does not
+        // stamp a stale glyph on top of the wide character.
+        assert_eq!(t.grid().cell(1, 0).ch, ' ');
+        assert_eq!(t.grid().cell(2, 0).ch, 'A');
+        assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 0 });
+    }
+
+    #[test]
+    fn wide_char_at_row_edge_wraps_to_the_next_row() {
+        let mut t = Terminal::new(3, 2);
+        // "Aあ" needs 1 + 2 = 3 cells - it fits on row 0. Then another 'あ'
+        // needs 2 more, but only col=3 remains, so it must wrap.
+        t.feed("Aあ".as_bytes());
+        t.feed("あ".as_bytes());
+        assert_eq!(t.grid().cell(0, 0).ch, 'A');
+        assert_eq!(t.grid().cell(1, 0).ch, 'あ');
+        assert_eq!(t.grid().cell(0, 1).ch, 'あ');
+        assert_eq!(t.grid().cursor(), Cursor { col: 2, row: 1 });
+    }
+
+    #[test]
     fn feed_decodes_multi_byte_utf8_as_a_single_char() {
-        // "あ" is U+3042, encoded in UTF-8 as E3 81 82.
+        // "あ" is U+3042, encoded in UTF-8 as E3 81 82. It is East-Asian Wide,
+        // so it occupies two cells and advances the cursor by two.
         let mut t = Terminal::new(4, 1);
         t.feed(&[0xe3, 0x81, 0x82]);
         assert_eq!(t.grid().cell(0, 0).ch, 'あ');
         assert_eq!(t.grid().cell(1, 0).ch, ' ');
-        assert_eq!(t.grid().cursor(), Cursor { col: 1, row: 0 });
+        assert_eq!(t.grid().cursor(), Cursor { col: 2, row: 0 });
     }
 
     #[test]
@@ -550,11 +585,12 @@ mod tests {
     }
 
     #[test]
-    fn ascii_after_multi_byte_utf8_is_placed_in_the_next_cell() {
+    fn ascii_after_multi_byte_utf8_is_placed_two_cells_over() {
         let mut t = Terminal::new(4, 1);
         t.feed("あA".as_bytes());
         assert_eq!(t.grid().cell(0, 0).ch, 'あ');
-        assert_eq!(t.grid().cell(1, 0).ch, 'A');
+        // Cell 1 is the wide-char continuation blank; 'A' lands in cell 2.
+        assert_eq!(t.grid().cell(2, 0).ch, 'A');
     }
 
     #[test]
