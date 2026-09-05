@@ -1,4 +1,4 @@
-use crate::{Attributes, Cell, Color, Grid, Parser, ParserEvent, Scrollback};
+use crate::{Attributes, Cell, Color, CursorStyle, Grid, Parser, ParserEvent, Scrollback};
 use unicode_width::UnicodeWidthChar;
 
 /// Parse the sub-parameters that follow SGR 38 or 48 (extended colour). The
@@ -50,6 +50,11 @@ pub struct Terminal {
     // Count of BEL (0x07) receipts since the last `take_bell_events` call.
     // v0.1.0 logs the count; v0.2.0 turns it into a visual/audio notification.
     bell_count: u64,
+    // Cursor shape and blink behaviour, driven by DECSCUSR (`ESC[<n> q`).
+    // v0.1.0 hard-codes the initial state to Blinking Block; Feature 3 will
+    // let the config override the default.
+    cursor_style: CursorStyle,
+    cursor_blinking: bool,
 }
 
 impl Terminal {
@@ -65,7 +70,22 @@ impl Terminal {
             bracketed_paste: false,
             title: None,
             bell_count: 0,
+            cursor_style: CursorStyle::Block,
+            cursor_blinking: true,
         }
+    }
+
+    /// Current cursor shape, either the default (Blinking Block) or whatever
+    /// the last DECSCUSR (`ESC[<n> q`) selected.
+    pub fn cursor_style(&self) -> CursorStyle {
+        self.cursor_style
+    }
+
+    /// Whether the cursor should blink. Renderers use this together with a
+    /// blink-phase flag driven by a periodic timer to decide when to omit the
+    /// cursor from a frame.
+    pub fn cursor_blinking(&self) -> bool {
+        self.cursor_blinking
     }
 
     /// Latest window title requested by the shell via OSC 0 / 2. `None` when
@@ -210,6 +230,13 @@ impl Terminal {
             self.handle_private_mode(params, final_byte);
             return;
         }
+        // DECSCUSR: `ESC [ <n> SP q` selects the cursor shape and blink.
+        // Must be checked before the intermediates-free arms because a stray
+        // `q` with no intermediates has no defined meaning we care about.
+        if intermediates == [b' '] && final_byte == b'q' {
+            self.handle_decscusr(params);
+            return;
+        }
         let (cols, lines) = self.grid.dims();
         let mut cur = self.grid.cursor();
         match final_byte {
@@ -247,6 +274,25 @@ impl Terminal {
             _ => {}
         }
         self.grid.set_cursor(cur);
+    }
+
+    /// DECSCUSR mapping (`ESC[<n> q`). `0` and `1` both mean the default
+    /// blinking block per the VT / xterm convention; even numbers are steady,
+    /// odd numbers (>= 3) are blinking. Unknown values are ignored so a
+    /// forward-looking DECSCUSR variant does not stomp the current state.
+    fn handle_decscusr(&mut self, params: &[u16]) {
+        let n = params.first().copied().unwrap_or(0);
+        let (style, blinking) = match n {
+            0 | 1 => (CursorStyle::Block, true),
+            2 => (CursorStyle::Block, false),
+            3 => (CursorStyle::Underscore, true),
+            4 => (CursorStyle::Underscore, false),
+            5 => (CursorStyle::Bar, true),
+            6 => (CursorStyle::Bar, false),
+            _ => return,
+        };
+        self.cursor_style = style;
+        self.cursor_blinking = blinking;
     }
 
     /// Handle DEC/xterm private modes: `ESC[?<n>h` sets them, `ESC[?<n>l`
@@ -844,6 +890,84 @@ mod tests {
         t.resize(4, 3);
         assert_eq!(t.grid().dims(), (4, 3));
         assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 2 });
+    }
+
+    #[test]
+    fn cursor_defaults_to_blinking_block() {
+        let t = Terminal::new(4, 1);
+        assert_eq!(t.cursor_style(), CursorStyle::Block);
+        assert!(t.cursor_blinking());
+    }
+
+    #[test]
+    fn decscusr_0_and_1_both_select_blinking_block() {
+        for seq in [b"\x1b[0 q".as_ref(), b"\x1b[1 q".as_ref()] {
+            let mut t = Terminal::new(4, 1);
+            // Move away from the default state first so a no-op wouldn't
+            // silently pass the assertion.
+            t.feed(b"\x1b[2 q");
+            assert!(!t.cursor_blinking());
+            t.feed(seq);
+            assert_eq!(t.cursor_style(), CursorStyle::Block);
+            assert!(t.cursor_blinking());
+        }
+    }
+
+    #[test]
+    fn decscusr_2_selects_steady_block() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b[2 q");
+        assert_eq!(t.cursor_style(), CursorStyle::Block);
+        assert!(!t.cursor_blinking());
+    }
+
+    #[test]
+    fn decscusr_3_and_4_select_underscore() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b[3 q");
+        assert_eq!(t.cursor_style(), CursorStyle::Underscore);
+        assert!(t.cursor_blinking());
+        t.feed(b"\x1b[4 q");
+        assert_eq!(t.cursor_style(), CursorStyle::Underscore);
+        assert!(!t.cursor_blinking());
+    }
+
+    #[test]
+    fn decscusr_5_and_6_select_bar() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b[5 q");
+        assert_eq!(t.cursor_style(), CursorStyle::Bar);
+        assert!(t.cursor_blinking());
+        t.feed(b"\x1b[6 q");
+        assert_eq!(t.cursor_style(), CursorStyle::Bar);
+        assert!(!t.cursor_blinking());
+    }
+
+    #[test]
+    fn decscusr_no_param_defaults_to_blinking_block() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b[6 q"); // move away from default
+        t.feed(b"\x1b[ q"); // empty param
+        assert_eq!(t.cursor_style(), CursorStyle::Block);
+        assert!(t.cursor_blinking());
+    }
+
+    #[test]
+    fn decscusr_unknown_param_leaves_state_unchanged() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b[5 q"); // Blinking Bar
+        t.feed(b"\x1b[9 q"); // undefined
+        assert_eq!(t.cursor_style(), CursorStyle::Bar);
+        assert!(t.cursor_blinking());
+    }
+
+    #[test]
+    fn plain_csi_q_without_space_intermediate_does_not_touch_cursor_style() {
+        let mut t = Terminal::new(4, 1);
+        t.feed(b"\x1b[5 q"); // Blinking Bar
+        t.feed(b"\x1b[q"); // no intermediate — must not reset
+        assert_eq!(t.cursor_style(), CursorStyle::Bar);
+        assert!(t.cursor_blinking());
     }
 
     #[test]

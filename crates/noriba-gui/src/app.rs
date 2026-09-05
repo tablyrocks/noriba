@@ -82,6 +82,11 @@ pub struct App {
     // shell has changed it via OSC 0 / 2. v0.1.0 only logs the change;
     // v0.2.0 will forward it to the OS window title.
     last_title: Option<String>,
+    // Cursor blink phase, toggled by `toggle_blink` on the window's blink
+    // timer. `true` means "cursor visible" for the current frame; `false`
+    // means the blink is in its off phase. Steady (non-blinking) cursor
+    // styles ignore this because `render` always shows them.
+    blink_visible: bool,
 }
 
 impl App {
@@ -108,7 +113,14 @@ impl App {
             session,
             renderer,
             last_title: None,
+            blink_visible: true,
         })
+    }
+
+    /// Flip the blink phase. Called from the blink-timer tick; the resulting
+    /// visibility is applied on the next `render`.
+    pub fn toggle_blink(&mut self) {
+        self.blink_visible = !self.blink_visible;
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {
@@ -156,7 +168,14 @@ impl App {
     pub fn render(&mut self) {
         self.session.pump();
         self.log_title_and_bell();
-        let _ = self.renderer.draw_grid(self.session.grid());
+        // Steady cursors are drawn every frame; blinking cursors follow the
+        // timer-driven `blink_visible` phase and vanish on odd ticks.
+        let cursor = if self.session.cursor_blinking() && !self.blink_visible {
+            None
+        } else {
+            Some(self.session.cursor_style())
+        };
+        let _ = self.renderer.draw_grid(self.session.grid(), cursor);
     }
 
     /// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through

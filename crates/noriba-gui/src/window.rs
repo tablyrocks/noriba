@@ -1,5 +1,9 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicPtr, Ordering};
+use std::thread;
+use std::time::Duration;
+
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -36,12 +40,29 @@ pub trait WindowHandler {
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
         None
     }
+    /// Fires periodically (see `BLINK_INTERVAL_MS`) so handlers can toggle
+    /// their cursor blink phase and invalidate the window. Default impl is a
+    /// no-op so handlers that don't care about blinking (headless tests,
+    /// early smoke bring-ups) don't have to implement it.
+    fn on_blink_tick(&mut self) {}
 }
+
+/// How often (ms) the blink tick fires. 400ms matches the DEC / xterm
+/// convention and feels less busy than the Windows console's ~250ms default.
+const BLINK_INTERVAL_MS: u32 = 400;
 
 /// Custom Windows message posted from background threads (e.g. the PTY reader
 /// thread) to nudge the main event loop into repainting. `PostMessage` is one
 /// of the few Win32 APIs that is safe to call from any thread.
 pub const WM_NORIBA_WAKE: u32 = WM_APP + 1;
+
+/// Cursor blink tick, posted from a dedicated background thread. `SetTimer`
+/// silently fails to deliver either WM_TIMER or its TIMERPROC callback in
+/// this app on Windows 11 for reasons that are not reproducible in isolation
+/// (both the message and the callback fire in a fresh Win32 sample). Routing
+/// the tick through `PostMessage` — the same path the WakeFn already uses
+/// successfully — sidesteps the problem completely.
+pub const WM_NORIBA_BLINK: u32 = WM_APP + 2;
 
 pub struct Window {
     hwnd: HWND,
@@ -120,6 +141,21 @@ pub fn run_event_loop<H: WindowHandler>(window: Window, handler: &mut H) -> i32 
         });
         // Store a fat pointer-based dispatcher via a per-H shim.
         set_dispatcher::<H>();
+        // Spawn a dedicated blink-tick thread that PostMessages
+        // WM_NORIBA_BLINK every BLINK_INTERVAL_MS. This mirrors the WakeFn
+        // pattern that the PTY reader already uses successfully; it dies
+        // with the process because it detaches and its next PostMessage
+        // simply fails silently once the window is gone.
+        let hwnd_raw = window.hwnd.0 as isize;
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_millis(BLINK_INTERVAL_MS as u64));
+            let _ = PostMessageW(
+                HWND(hwnd_raw as *mut _),
+                WM_NORIBA_BLINK,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        });
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
@@ -143,6 +179,7 @@ enum DispatchOp {
     Resize(u32, u32),
     Close,
     ImeQueryPos,
+    BlinkTick,
 }
 
 thread_local! {
@@ -176,6 +213,10 @@ fn set_dispatcher<H: WindowHandler>() {
                 None
             }
             DispatchOp::ImeQueryPos => h.on_ime_query_pos(),
+            DispatchOp::BlinkTick => {
+                h.on_blink_tick();
+                None
+            }
         }
     }
     DISPATCHER.with(|d| {
@@ -253,6 +294,14 @@ unsafe extern "system" fn wnd_proc(
             // area dirty so Windows dispatches a WM_PAINT and our handler
             // pumps the pending bytes into the terminal grid.
             let _ = InvalidateRect(hwnd, None, false);
+            LRESULT(0)
+        }
+        m if m == WM_NORIBA_BLINK => {
+            // Cursor blink tick, posted from the blink thread. Hand off to
+            // the handler so it can flip its blink phase and invalidate the
+            // client area; steady-cursor handlers are free to ignore it
+            // (`on_blink_tick` defaults to a no-op).
+            call_handler(DispatchOp::BlinkTick);
             LRESULT(0)
         }
         WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {

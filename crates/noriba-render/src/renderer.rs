@@ -1,4 +1,4 @@
-use noriba_terminal::{Color, Grid};
+use noriba_terminal::{Color, CursorStyle, Grid};
 use std::collections::HashMap;
 use unicode_width::UnicodeWidthChar;
 use windows::core::Interface;
@@ -144,7 +144,15 @@ impl Renderer {
         self.surface.resize(&self.device, width, height)
     }
 
-    pub fn draw_grid(&mut self, grid: &Grid) -> Result<(), RenderError> {
+    /// Draw the grid, optionally drawing the terminal cursor over the cell
+    /// pointed at by `grid.cursor()`. Pass `None` for `cursor` to skip cursor
+    /// rendering entirely — callers use that for the "off" phase of a
+    /// blinking cursor.
+    pub fn draw_grid(
+        &mut self,
+        grid: &Grid,
+        cursor: Option<CursorStyle>,
+    ) -> Result<(), RenderError> {
         // Populate the RGB brush cache in one pre-pass so the render loop can
         // borrow &self immutably while still finding every colour it needs.
         self.ensure_rgb_brushes_for(grid)?;
@@ -183,10 +191,82 @@ impl Renderer {
                         .draw_char(ctx, cell.ch, c as f32 * cw, r as f32 * ch, brush, span);
                 }
             }
+            // Cursor pass. Rendered last so it always sits on top of the
+            // character it points at.
+            if let Some(style) = cursor {
+                self.draw_cursor(ctx, grid, style, cw, ch);
+            }
         }
         self.surface.end_draw(&self.device)?;
         self.surface.present()?;
         Ok(())
+    }
+
+    /// Draw the terminal cursor at `grid.cursor()`. Block reverses the cell
+    /// (fill in fg, re-stamp the glyph in bg) so the character remains
+    /// readable; Underscore and Bar are thin fg-coloured strips at the cell's
+    /// bottom / left edge and leave the underlying character alone.
+    ///
+    /// SAFETY: caller holds a valid `ID2D1DeviceContext` active between
+    /// `begin_draw` and `end_draw`.
+    unsafe fn draw_cursor(
+        &self,
+        ctx: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
+        grid: &Grid,
+        style: CursorStyle,
+        cw: f32,
+        ch: f32,
+    ) {
+        let cur = grid.cursor();
+        let (cols, lines) = grid.dims();
+        // Guard against a stale cursor after a resize: clamp before drawing so
+        // we never issue a D2D call with an off-surface rectangle.
+        if cur.col >= cols || cur.row >= lines {
+            return;
+        }
+        let left = cur.col as f32 * cw;
+        let top = cur.row as f32 * ch;
+        match style {
+            CursorStyle::Block => {
+                let rect = D2D_RECT_F {
+                    left,
+                    top,
+                    right: left + cw,
+                    bottom: top + ch,
+                };
+                ctx.FillRectangle(&rect, &self.default_fg);
+                // Re-stamp the underlying glyph in the background colour so
+                // the character stays legible under the reverse-video block.
+                let cell = grid.cell(cur.col, cur.row);
+                if cell.ch != ' ' {
+                    let span = UnicodeWidthChar::width(cell.ch).unwrap_or(1).max(1) as u16;
+                    self.text
+                        .draw_char(ctx, cell.ch, left, top, &self.default_bg, span);
+                }
+            }
+            CursorStyle::Underscore => {
+                // Bottom 2px stripe. Falls back to 1px on absurdly small
+                // fonts so the cursor never disappears entirely.
+                let thickness = (ch * 0.1).clamp(1.0, 3.0);
+                let rect = D2D_RECT_F {
+                    left,
+                    top: top + ch - thickness,
+                    right: left + cw,
+                    bottom: top + ch,
+                };
+                ctx.FillRectangle(&rect, &self.default_fg);
+            }
+            CursorStyle::Bar => {
+                let thickness = (cw * 0.15).clamp(1.0, 3.0);
+                let rect = D2D_RECT_F {
+                    left,
+                    top,
+                    right: left + thickness,
+                    bottom: top + ch,
+                };
+                ctx.FillRectangle(&rect, &self.default_fg);
+            }
+        }
     }
 
     /// Walk the grid and mint any missing RGB brushes so `brush_for_fg` /

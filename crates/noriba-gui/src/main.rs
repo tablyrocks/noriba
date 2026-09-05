@@ -79,6 +79,16 @@ impl WindowHandler for Runner {
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
         Some(self.app.cursor_pixel_pos())
     }
+    fn on_blink_tick(&mut self) {
+        self.app.toggle_blink();
+        // Ask Windows to repaint. Using `InvalidateRect` (not calling
+        // `app.render` directly) keeps rendering serialised through
+        // WM_PAINT — coalescing pending invalidations and matching the
+        // path every other event already takes.
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(self.hwnd, None, false);
+        }
+    }
 }
 
 fn main() -> anyhow::Result<()> {

@@ -2,12 +2,14 @@
 //! OS-independent pure Rust.
 
 mod cell;
+mod cursor;
 mod grid;
 mod parser;
 mod scrollback;
 mod terminal;
 
 pub use cell::{Attributes, Cell, Color};
+pub use cursor::CursorStyle;
 pub use grid::{Cursor, Grid};
 pub use parser::{Parser, ParserEvent};
 pub use scrollback::Scrollback;

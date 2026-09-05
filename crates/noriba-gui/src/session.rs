@@ -12,7 +12,7 @@
 //! before it is handed here — `Session` itself never touches Win32.
 
 use noriba_pty::{Pty, PtyError};
-use noriba_terminal::{Grid, Terminal};
+use noriba_terminal::{CursorStyle, Grid, Terminal};
 
 pub struct Session {
     pty: Box<dyn Pty>,
@@ -60,6 +60,19 @@ impl Session {
     /// Number of BEL bytes received since the last call; consuming.
     pub fn take_bell_events(&mut self) -> u64 {
         self.terminal.take_bell_events()
+    }
+
+    /// Cursor shape the terminal is currently requesting (via DECSCUSR or
+    /// the default). Renderers use this to pick the right glyph.
+    pub fn cursor_style(&self) -> CursorStyle {
+        self.terminal.cursor_style()
+    }
+
+    /// Whether the current cursor style is blinking. `false` means the
+    /// cursor should be drawn every frame; `true` hands the visibility
+    /// decision back to the caller's blink-phase flag.
+    pub fn cursor_blinking(&self) -> bool {
+        self.terminal.cursor_blinking()
     }
 
     /// Encode-ready bytes → PTY. Callers (App) are responsible for turning
