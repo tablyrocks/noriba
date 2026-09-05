@@ -15,10 +15,10 @@
 - [x] `ls<Enter>` prints a directory listing
 - [x] Ctrl+C interrupts a running command (fixed after initial pass — see below)
 - [ ] Arrow keys navigate PSReadLine history
-- [ ] Backspace deletes a single character
+- [x] Backspace deletes a single character (including wide characters)
 - [ ] Tab completes filenames
-- [x] Japanese IME input renders correctly (fixed — PowerShell is now started with UTF-8 console I/O)
-- [x] Resizing the window resizes the PTY and terminal grid (fixed — `Terminal::resize` wired up)
+- [x] Japanese IME input renders correctly (fixed — UTF-8 console I/O, UTF-8 decoding in Terminal, wide-char cell reservation, wide-char DirectWrite layout rect)
+- [x] Resizing the window resizes the PTY and terminal grid (fixed — swapchain resize hardened, `Terminal::resize` wired up)
 - [ ] Closing the window with ✕ terminates the process (verify in Task Manager)
 - [ ] Three back-to-back start-and-quit cycles show no leaks or hangs
 
@@ -36,7 +36,7 @@
 
 ## Post-QA Fixes
 
-The first manual pass surfaced three issues that were fixed inside the v0.0.1
+Two rounds of manual QA turned up issues that were fixed inside the v0.0.1
 scope rather than deferred:
 
 - **Ctrl+C reached PowerShell but was dropped by us.** `char_to_key_event`
@@ -44,14 +44,20 @@ scope rather than deferred:
   ETX (0x03). It now only drops NUL and the control chars WM_KEYDOWN
   already surfaces (BS/Tab/LF/CR/Esc/DEL), so Ctrl+letter passes straight
   through to the PTY.
-- **Japanese IME input rendered as mojibake.** Windows PowerShell 5.1 defaults
-  to CP932 for console I/O, but noriba writes bytes as UTF-8. The shell is
-  now spawned with `-NoExit -Command "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8"`
-  so both sides agree.
-- **Terminal grid did not follow window resize.** `Terminal::resize` was
-  added (discards previous cells, clamps the cursor, keeps SGR state and
-  scrollback) and `App::resize` invokes it alongside the swap-chain / PTY
-  resize.
+- **Japanese IME input** required four coordinated fixes: the PowerShell shell
+  is spawned with `-NoExit -Command "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8"`
+  so both sides agree on UTF-8; `Terminal` accumulates multi-byte UTF-8
+  continuation bytes and only prints once a full scalar is decoded; East-Asian
+  Wide characters reserve two grid cells (with the continuation cell blanked
+  so no stale glyph is over-painted); and `TextEngine::draw_char` takes a
+  `cell_span` so DirectWrite lays wide glyphs out across two cells instead of
+  clipping them to one.
+- **Terminal grid did not follow window resize.** The swap-chain resize path
+  was hardened (the throw-away bitmap used while the old target is dropped
+  now has a matching pixel format, so `ResizeBuffers` no longer fails);
+  `Terminal::resize` was added (discards previous cells, clamps the cursor,
+  keeps SGR state and scrollback); `App::resize` invokes both alongside the
+  PTY resize; and `on_resize` now forces an immediate render.
 
 ## Known Limitations (v0.0.1)
 
