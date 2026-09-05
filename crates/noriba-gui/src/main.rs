@@ -41,7 +41,12 @@ impl WindowHandler for Runner {
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().init();
     let window = Window::create("noriba v0.0.1", 960, 540)?;
-    let app = App::new(window.hwnd(), 960, 540)?;
+    // CreateWindowExW takes total window dimensions (including title bar and
+    // borders) whereas the swap chain, PTY, and terminal grid must all live
+    // in the client area. Ask the window for the actual client size so the
+    // grid's bottom row is not stranded behind the title bar.
+    let (client_w, client_h) = window.client_size();
+    let app = App::new(window.hwnd(), client_w, client_h)?;
     let mut runner = Runner { app };
     run_event_loop(window, &mut runner);
     Ok(())
