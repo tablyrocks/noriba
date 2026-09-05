@@ -1,0 +1,207 @@
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, LoadCursorW,
+    PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow, TranslateMessage, CS_HREDRAW,
+    CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW, MSG, SW_SHOWNORMAL, WINDOW_EX_STYLE,
+    WM_CHAR, WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_PAINT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum WindowError {
+    #[error("failed to register window class: {0}")]
+    Class(String),
+    #[error("failed to create window: {0}")]
+    Create(String),
+}
+
+pub trait WindowHandler {
+    fn on_paint(&mut self);
+    fn on_key_down(&mut self, vk: u32, mods: u32);
+    fn on_char(&mut self, ch: u16);
+    fn on_resize(&mut self, w: u32, h: u32);
+    fn on_close(&mut self);
+}
+
+pub struct Window {
+    hwnd: HWND,
+}
+
+impl Window {
+    pub fn create(title: &str, width: u32, height: u32) -> Result<Self, WindowError> {
+        unsafe {
+            let hinstance: HINSTANCE = GetModuleHandleW(None)
+                .map_err(|e| WindowError::Class(e.to_string()))?
+                .into();
+            let class_name = w!("noribaWindowClass");
+            let wc = WNDCLASSW {
+                style: CS_HREDRAW | CS_VREDRAW,
+                lpfnWndProc: Some(wnd_proc),
+                hInstance: hinstance,
+                lpszClassName: class_name,
+                hCursor: LoadCursorW(None, IDC_ARROW)
+                    .map_err(|e| WindowError::Class(e.to_string()))?,
+                ..Default::default()
+            };
+            let atom = RegisterClassW(&wc);
+            if atom == 0 {
+                return Err(WindowError::Class("RegisterClassW returned 0".into()));
+            }
+            let title_wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                class_name,
+                PCWSTR(title_wide.as_ptr()),
+                WS_OVERLAPPEDWINDOW,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                width as i32,
+                height as i32,
+                None,
+                None,
+                hinstance,
+                None,
+            )
+            .map_err(|e| WindowError::Create(e.to_string()))?;
+            let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+            Ok(Self { hwnd })
+        }
+    }
+
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
+}
+
+thread_local! {
+    static CURRENT_HANDLER: RefCell<Option<AtomicPtr<()>>> = const { RefCell::new(None) };
+}
+
+pub fn run_event_loop<H: WindowHandler>(window: Window, handler: &mut H) -> i32 {
+    unsafe {
+        let ptr: *mut H = handler;
+        SetWindowLongPtrW(window.hwnd, GWLP_USERDATA, ptr as isize);
+        CURRENT_HANDLER.with(|c| {
+            *c.borrow_mut() = Some(AtomicPtr::new(ptr as *mut ()));
+        });
+        // Store a fat pointer-based dispatcher via a per-H shim.
+        set_dispatcher::<H>();
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        msg.wParam.0 as i32
+    }
+}
+
+// The dispatcher pattern: we cannot go through a `dyn WindowHandler` fat
+// pointer easily from within `wnd_proc` because we only stored a thin `*mut ()`
+// via SetWindowLongPtrW. We monomorphise a small function per H that recasts
+// the raw pointer back to `*mut H` and calls the concrete method.
+type DispatchFn = fn(*mut (), DispatchOp);
+
+#[derive(Clone, Copy)]
+enum DispatchOp {
+    Paint,
+    KeyDown(u32, u32),
+    Char(u16),
+    Resize(u32, u32),
+    Close,
+}
+
+thread_local! {
+    static DISPATCHER: RefCell<Option<DispatchFn>> = const { RefCell::new(None) };
+}
+
+fn set_dispatcher<H: WindowHandler>() {
+    fn dispatch<H: WindowHandler>(ptr: *mut (), op: DispatchOp) {
+        // SAFETY: `ptr` originated from `&mut H` provided to `run_event_loop`
+        // and lives for the duration of that call.
+        let h = unsafe { &mut *(ptr as *mut H) };
+        match op {
+            DispatchOp::Paint => h.on_paint(),
+            DispatchOp::KeyDown(vk, mods) => h.on_key_down(vk, mods),
+            DispatchOp::Char(ch) => h.on_char(ch),
+            DispatchOp::Resize(w, ht) => h.on_resize(w, ht),
+            DispatchOp::Close => h.on_close(),
+        }
+    }
+    DISPATCHER.with(|d| {
+        *d.borrow_mut() = Some(dispatch::<H> as DispatchFn);
+    });
+}
+
+fn call_handler(op: DispatchOp) {
+    CURRENT_HANDLER.with(|slot| {
+        if let Some(ap) = slot.borrow().as_ref() {
+            let raw = ap.load(Ordering::Acquire);
+            if !raw.is_null() {
+                DISPATCHER.with(|d| {
+                    if let Some(f) = *d.borrow() {
+                        f(raw, op);
+                    }
+                });
+            }
+        }
+    });
+}
+
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let _ = GetWindowLongPtrW(hwnd, GWLP_USERDATA); // kept for symmetry / future use
+    match msg {
+        WM_PAINT => {
+            call_handler(DispatchOp::Paint);
+            LRESULT(0)
+        }
+        WM_KEYDOWN => {
+            call_handler(DispatchOp::KeyDown(wparam.0 as u32, modifiers()));
+            LRESULT(0)
+        }
+        WM_CHAR => {
+            call_handler(DispatchOp::Char(wparam.0 as u16));
+            LRESULT(0)
+        }
+        WM_SIZE => {
+            let w = (lparam.0 as u32) & 0xffff;
+            let h = ((lparam.0 as u32) >> 16) & 0xffff;
+            call_handler(DispatchOp::Resize(w, h));
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            call_handler(DispatchOp::Close);
+            PostQuitMessage(0);
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+fn modifiers() -> u32 {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+    let ctrl = unsafe { (GetKeyState(VK_CONTROL.0 as i32) as u16) & 0x8000 != 0 };
+    let alt = unsafe { (GetKeyState(VK_MENU.0 as i32) as u16) & 0x8000 != 0 };
+    let shift = unsafe { (GetKeyState(VK_SHIFT.0 as i32) as u16) & 0x8000 != 0 };
+    (ctrl as u32) | ((alt as u32) << 1) | ((shift as u32) << 2)
+}
+
+// Modifier bit-flags exposed for handlers; consumed by Task 20's input mapping.
+#[allow(dead_code)]
+pub const MOD_CTRL: u32 = 1;
+#[allow(dead_code)]
+pub const MOD_ALT: u32 = 2;
+#[allow(dead_code)]
+pub const MOD_SHIFT: u32 = 4;
