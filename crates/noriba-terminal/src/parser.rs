@@ -15,6 +15,8 @@ enum State {
     CsiEntry,
     CsiParam,
     CsiIntermediate,
+    OscString,
+    OscStringEsc, // saw ESC inside OSC; awaiting `\` for ST termination
 }
 
 pub struct Parser {
@@ -38,8 +40,11 @@ impl Parser {
         match self.state {
             State::Ground => self.ground(byte),
             State::Escape => self.escape(byte),
-            State::CsiEntry | State::CsiParam => self.csi_param(byte),
+            State::CsiEntry => self.csi_entry(byte),
+            State::CsiParam => self.csi_param(byte),
             State::CsiIntermediate => self.csi_intermediate(byte),
+            State::OscString => self.osc_string(byte),
+            State::OscStringEsc => self.osc_string_esc(byte),
         }
     }
 
@@ -63,12 +68,28 @@ impl Parser {
                 self.current_param = None;
                 None
             }
+            b']' => {
+                self.state = State::OscString;
+                None
+            }
             _ => {
                 // Unknown escape: revert to Ground (v0.0.1 keeps it simple)
                 self.state = State::Ground;
                 None
             }
         }
+    }
+
+    /// CSI Entry: the first byte after ESC[. May be a private-mode prefix
+    /// (`? < = >`, 0x3c..=0x3f) that we capture as an intermediate, so terminal.rs
+    /// can distinguish (and safely ignore) private CSIs like `ESC[?25h`.
+    fn csi_entry(&mut self, byte: u8) -> Option<ParserEvent> {
+        if (0x3c..=0x3f).contains(&byte) {
+            self.intermediates.push(byte);
+            self.state = State::CsiParam;
+            return None;
+        }
+        self.csi_param(byte)
     }
 
     fn csi_param(&mut self, byte: u8) -> Option<ParserEvent> {
@@ -140,6 +161,39 @@ impl Parser {
                 self.state = State::Ground;
                 self.params.clear();
                 self.intermediates.clear();
+                None
+            }
+        }
+    }
+
+    /// Consume the body of an OSC sequence (e.g. `ESC ] 0 ; title BEL`).
+    /// v0.0.1 does not act on OSC events; we just swallow the bytes so they do
+    /// not leak into the terminal grid.
+    fn osc_string(&mut self, byte: u8) -> Option<ParserEvent> {
+        match byte {
+            0x07 => {
+                // BEL terminates OSC.
+                self.state = State::Ground;
+                None
+            }
+            0x1b => {
+                self.state = State::OscStringEsc;
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn osc_string_esc(&mut self, byte: u8) -> Option<ParserEvent> {
+        match byte {
+            b'\\' => {
+                // ESC \ = ST (String Terminator).
+                self.state = State::Ground;
+                None
+            }
+            _ => {
+                // Stray ESC inside OSC: reset to Ground defensively.
+                self.state = State::Ground;
                 None
             }
         }
@@ -235,5 +289,47 @@ mod tests {
                 final_byte: b'H'
             }]
         );
+    }
+
+    #[test]
+    fn csi_private_mode_show_cursor_captures_question_prefix_as_intermediate() {
+        let evs = events(b"\x1b[?25h");
+        assert_eq!(
+            evs,
+            vec![ParserEvent::Csi {
+                params: vec![25],
+                intermediates: vec![b'?'],
+                final_byte: b'h'
+            }]
+        );
+    }
+
+    #[test]
+    fn csi_private_mode_does_not_leak_body_to_ground() {
+        // Regression for the bug where "?25h" leaked as printable "25h".
+        let evs = events(b"\x1b[?25hX");
+        assert_eq!(
+            evs,
+            vec![
+                ParserEvent::Csi {
+                    params: vec![25],
+                    intermediates: vec![b'?'],
+                    final_byte: b'h'
+                },
+                ParserEvent::Print(b'X'),
+            ]
+        );
+    }
+
+    #[test]
+    fn osc_sequence_terminated_by_bel_is_swallowed() {
+        let evs = events(b"\x1b]0;hello\x07X");
+        assert_eq!(evs, vec![ParserEvent::Print(b'X')]);
+    }
+
+    #[test]
+    fn osc_sequence_terminated_by_st_is_swallowed() {
+        let evs = events(b"\x1b]0;hi\x1b\\X");
+        assert_eq!(evs, vec![ParserEvent::Print(b'X')]);
     }
 }
