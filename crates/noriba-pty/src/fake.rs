@@ -1,0 +1,115 @@
+use crate::traits::{Pty, PtyError};
+use std::collections::VecDeque;
+
+pub struct FakePty {
+    incoming: VecDeque<u8>,
+    outgoing: Vec<u8>,
+    alive: bool,
+    size: (u16, u16),
+}
+
+impl FakePty {
+    pub fn new() -> Self {
+        Self {
+            incoming: VecDeque::new(),
+            outgoing: Vec::new(),
+            alive: true,
+            size: (80, 24),
+        }
+    }
+
+    pub fn push_incoming(&mut self, data: &[u8]) {
+        self.incoming.extend(data.iter().copied());
+    }
+
+    pub fn outgoing(&self) -> &[u8] {
+        &self.outgoing
+    }
+
+    pub fn size(&self) -> (u16, u16) {
+        self.size
+    }
+
+    pub fn kill(&mut self) {
+        self.alive = false;
+    }
+}
+
+impl Default for FakePty {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Pty for FakePty {
+    fn write(&mut self, data: &[u8]) -> Result<(), PtyError> {
+        if !self.alive {
+            return Err(PtyError::Closed);
+        }
+        self.outgoing.extend_from_slice(data);
+        Ok(())
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, PtyError> {
+        if !self.alive && self.incoming.is_empty() {
+            return Err(PtyError::Closed);
+        }
+        let mut n = 0;
+        while n < buf.len() {
+            match self.incoming.pop_front() {
+                Some(b) => {
+                    buf[n] = b;
+                    n += 1;
+                }
+                None => break,
+            }
+        }
+        Ok(n)
+    }
+
+    fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError> {
+        self.size = (cols, rows);
+        Ok(())
+    }
+
+    fn is_alive(&self) -> bool {
+        self.alive
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::traits::Pty;
+
+    #[test]
+    fn fake_pty_write_records_outgoing() {
+        let mut p = FakePty::new();
+        p.write(b"hello").unwrap();
+        assert_eq!(p.outgoing(), b"hello");
+    }
+
+    #[test]
+    fn fake_pty_read_returns_pushed_incoming() {
+        let mut p = FakePty::new();
+        p.push_incoming(b"ok");
+        let mut buf = [0u8; 8];
+        let n = p.read(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"ok");
+    }
+
+    #[test]
+    fn fake_pty_read_returns_zero_when_no_data() {
+        let mut p = FakePty::new();
+        let mut buf = [0u8; 8];
+        let n = p.read(&mut buf).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn fake_pty_resize_updates_size() {
+        let mut p = FakePty::new();
+        p.resize(120, 40).unwrap();
+        assert_eq!(p.size(), (120, 40));
+    }
+}
