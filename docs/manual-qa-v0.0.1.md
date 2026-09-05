@@ -14,13 +14,13 @@
 - [x] `echo hello<Enter>` echoes `hello`
 - [x] `ls<Enter>` prints a directory listing
 - [x] Ctrl+C interrupts a running command (fixed after initial pass — see below)
-- [ ] Arrow keys navigate PSReadLine history
+- [x] Arrow keys navigate PSReadLine history
 - [x] Backspace deletes a single character (including wide characters)
-- [ ] Tab completes filenames
+- [x] Tab completes filenames
 - [x] Japanese IME input renders correctly (fixed — UTF-8 console I/O, UTF-8 decoding in Terminal, wide-char cell reservation, wide-char DirectWrite layout rect)
 - [x] Resizing the window resizes the PTY and terminal grid (fixed — swapchain resize hardened, `Terminal::resize` wired up)
-- [ ] Closing the window with ✕ terminates the process (verify in Task Manager)
-- [ ] Three back-to-back start-and-quit cycles show no leaks or hangs
+- [x] Closing the window with ✕ terminates the process (verified in Task Manager: noriba.exe, powershell.exe, and conhost.exe all exit)
+- [x] Three back-to-back start-and-quit cycles show no leaks or hangs
 
 ## Deviations from the Original Plan
 
