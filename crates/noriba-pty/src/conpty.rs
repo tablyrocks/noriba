@@ -122,6 +122,13 @@ impl Pty for WindowsPty {
         self.writer
             .write_all(data)
             .map_err(|e| io_err("write", e))?;
+        // Flush after every call so bracketed-paste markers (and the keys
+        // pressed immediately after paste) reach the shell in one piece.
+        // `portable-pty`'s master writer is buffered on Windows and previously
+        // held onto the `ESC[201~` end-marker until the next write, which made
+        // the shell think it was still inside a paste and echoed the Enter
+        // key as `^M`.
+        self.writer.flush().map_err(|e| io_err("flush", e))?;
         Ok(())
     }
 

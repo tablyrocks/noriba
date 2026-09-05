@@ -36,6 +36,12 @@ pub struct Terminal {
     // parser, but a Japanese character (or any non-ASCII scalar) spans 2-4 of
     // them. We accumulate here until the buffer decodes into one or more chars.
     utf8_buf: Vec<u8>,
+    // Tracks whether the shell has enabled xterm bracketed-paste mode (via
+    // `ESC[?2004h`). When true, callers pasting from the clipboard should
+    // wrap the payload with the `ESC[200~` / `ESC[201~` markers so the
+    // shell treats it as one atomic paste; when false, sending the markers
+    // corrupts input on shells that would echo them literally.
+    bracketed_paste: bool,
 }
 
 impl Terminal {
@@ -48,7 +54,15 @@ impl Terminal {
             parser: Parser::new(),
             scrollback: Scrollback::new(10_000),
             utf8_buf: Vec::with_capacity(4),
+            bracketed_paste: false,
         }
+    }
+
+    /// Returns true when the shell has enabled xterm bracketed-paste mode.
+    /// Consumers use this to decide whether pasted text should be bracketed
+    /// with `ESC[200~` / `ESC[201~` markers.
+    pub fn bracketed_paste_active(&self) -> bool {
+        self.bracketed_paste
     }
 
     pub fn grid(&self) -> &Grid {
@@ -100,11 +114,11 @@ impl Terminal {
             }
             ParserEvent::Csi {
                 params,
-                intermediates: _,
+                intermediates,
                 final_byte,
             } => {
                 self.utf8_buf.clear();
-                self.handle_csi(&params, final_byte);
+                self.handle_csi(&params, &intermediates, final_byte);
             }
         }
     }
@@ -143,7 +157,14 @@ impl Terminal {
             .unwrap_or(default)
     }
 
-    fn handle_csi(&mut self, params: &[u16], final_byte: u8) {
+    fn handle_csi(&mut self, params: &[u16], intermediates: &[u8], final_byte: u8) {
+        // Private-mode CSIs (`ESC [ ? ... h/l`) drive DEC/xterm modes such as
+        // bracketed paste. They must not fall through to the cursor-motion
+        // arms below because those assume no intermediates.
+        if intermediates == [b'?'] {
+            self.handle_private_mode(params, final_byte);
+            return;
+        }
         let (cols, lines) = self.grid.dims();
         let mut cur = self.grid.cursor();
         match final_byte {
@@ -181,6 +202,22 @@ impl Terminal {
             _ => {}
         }
         self.grid.set_cursor(cur);
+    }
+
+    /// Handle DEC/xterm private modes: `ESC[?<n>h` sets them, `ESC[?<n>l`
+    /// clears them. We only implement modes we react to; the rest are
+    /// silently accepted so the shell's state estimate stays coherent.
+    fn handle_private_mode(&mut self, params: &[u16], final_byte: u8) {
+        let enable = match final_byte {
+            b'h' => true,
+            b'l' => false,
+            _ => return,
+        };
+        for &p in params {
+            if p == 2004 {
+                self.bracketed_paste = enable;
+            }
+        }
     }
 
     fn apply_sgr(&mut self, params: &[u16]) {
@@ -627,6 +664,39 @@ mod tests {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[38;2;999;500;300mA");
         assert_eq!(t.grid().cell(0, 0).fg, Color::Rgb(255, 255, 255));
+    }
+
+    #[test]
+    fn bracketed_paste_starts_off() {
+        let t = Terminal::new(2, 1);
+        assert!(!t.bracketed_paste_active());
+    }
+
+    #[test]
+    fn csi_2004_h_enables_bracketed_paste() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[?2004h");
+        assert!(t.bracketed_paste_active());
+    }
+
+    #[test]
+    fn csi_2004_l_disables_bracketed_paste() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[?2004h");
+        t.feed(b"\x1b[?2004l");
+        assert!(!t.bracketed_paste_active());
+    }
+
+    #[test]
+    fn private_mode_does_not_move_the_cursor() {
+        // Regression: before intermediates were routed to a private-mode
+        // handler, `ESC[?25h` (show cursor) tumbled into the standard CSI
+        // match and interpreted the `h` as noise. Make sure the cursor
+        // stays put.
+        let mut t = Terminal::new(5, 3);
+        t.grid_mut().set_cursor(Cursor { col: 2, row: 1 });
+        t.feed(b"\x1b[?25h");
+        assert_eq!(t.grid().cursor(), Cursor { col: 2, row: 1 });
     }
 
     #[test]

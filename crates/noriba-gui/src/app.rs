@@ -110,6 +110,43 @@ impl App {
         }
     }
 
+    /// Paste clipboard-style text into the running shell. Windows clipboards
+    /// hold CRLF; shells expect LF (a lone CR echoes as `^M`). If the shell
+    /// has enabled xterm bracketed-paste mode we wrap the payload with the
+    /// `ESC[200~` / `ESC[201~` markers so the line editor treats it as one
+    /// atomic paste rather than a series of typed characters - critical for
+    /// bash+readline / PSReadLine, and safe to skip when the shell has not
+    /// opted in (bare markers would otherwise be echoed literally).
+    pub fn paste(&mut self, text: &str) {
+        let normalised = normalise_paste_newlines(text);
+        if normalised.is_empty() {
+            return;
+        }
+        // Drain any pending shell output first so `bracketed_paste_active`
+        // reflects the latest `ESC[?2004h/l` the shell sent. Without this,
+        // pasting shortly after the prompt appears would still see the
+        // default `false` and send raw text.
+        self.session.pump();
+        let bracketed = self.session.bracketed_paste_active();
+        tracing::info!(
+            bracketed_paste_active = bracketed,
+            raw_len = text.len(),
+            normalised_len = normalised.len(),
+            "paste"
+        );
+        if bracketed {
+            let mut buf = Vec::with_capacity(normalised.len() + 12);
+            buf.extend_from_slice(b"\x1b[200~");
+            buf.extend_from_slice(normalised.as_bytes());
+            buf.extend_from_slice(b"\x1b[201~");
+            tracing::info!(bytes = %format_bytes(&buf), "paste send");
+            let _ = self.session.send(&buf);
+        } else {
+            tracing::info!(bytes = %format_bytes(normalised.as_bytes()), "paste send raw");
+            let _ = self.session.send(normalised.as_bytes());
+        }
+    }
+
     pub fn render(&mut self) {
         self.session.pump();
         let _ = self.renderer.draw_grid(self.session.grid());
@@ -144,5 +181,50 @@ impl App {
         let x = (cur.col as f32 * cw) as i32;
         let y = (cur.row as f32 * ch) as i32;
         (x, y)
+    }
+}
+
+fn normalise_paste_newlines(text: &str) -> String {
+    // Two passes so both "\r\n" and orphan "\r" collapse to "\n" without
+    // producing "\n\n" for the CRLF case.
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// Hex-dump helper for debug tracing. Renders bytes as space-separated
+/// two-digit hex so PTY traffic is easy to eyeball in logs (e.g. `1b 5b 200~`
+/// vs stray `0d`).
+fn format_bytes(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 3);
+    for (i, b) in bytes.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalise_paste_newlines;
+
+    #[test]
+    fn crlf_collapses_to_single_lf() {
+        assert_eq!(normalise_paste_newlines("a\r\nb\r\nc"), "a\nb\nc");
+    }
+
+    #[test]
+    fn orphan_cr_becomes_lf() {
+        assert_eq!(normalise_paste_newlines("a\rb"), "a\nb");
+    }
+
+    #[test]
+    fn plain_lf_is_left_alone() {
+        assert_eq!(normalise_paste_newlines("a\nb\nc"), "a\nb\nc");
+    }
+
+    #[test]
+    fn mixed_endings_all_normalise() {
+        assert_eq!(normalise_paste_newlines("a\r\nb\rc\nd"), "a\nb\nc\nd");
     }
 }

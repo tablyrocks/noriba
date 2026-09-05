@@ -45,6 +45,13 @@ impl Session {
         self.terminal.grid()
     }
 
+    /// Whether the shell has opted into xterm bracketed-paste mode. Callers
+    /// pasting from the clipboard should wrap the payload with `ESC[200~` /
+    /// `ESC[201~` iff this returns true.
+    pub fn bracketed_paste_active(&self) -> bool {
+        self.terminal.bracketed_paste_active()
+    }
+
     /// Encode-ready bytes → PTY. Callers (App) are responsible for turning
     /// KeyEvents into byte sequences via `noriba_input::encode`.
     pub fn send(&mut self, bytes: &[u8]) -> Result<(), PtyError> {

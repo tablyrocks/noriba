@@ -2,6 +2,7 @@
 
 mod app;
 mod cli;
+mod clipboard;
 mod input;
 mod session;
 mod window;
@@ -9,11 +10,28 @@ mod window;
 use app::App;
 use input::{char_to_key_event, vk_to_key_event};
 use noriba_input::CharDecoder;
-use window::{run_event_loop, Window, WindowHandler};
+use window::{run_event_loop, Window, WindowHandler, MOD_CTRL, MOD_SHIFT};
+
+/// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
+/// shortcut (Ctrl+V alone is left to the shell so PSReadLine / readline can
+/// bind it as usual).
+const VK_V: u32 = 0x56;
+
+fn is_paste_shortcut(vk: u32, mods: u32) -> bool {
+    vk == VK_V && (mods & MOD_CTRL) != 0 && (mods & MOD_SHIFT) != 0
+}
 
 struct Runner {
     app: App,
     char_decoder: CharDecoder,
+    hwnd: windows::Win32::Foundation::HWND,
+    /// Set when a WM_KEYDOWN was handled as a terminal-level shortcut
+    /// (currently only Ctrl+Shift+V paste). Windows still turns the key
+    /// into a WM_CHAR via `TranslateMessage`, so without this flag Ctrl+V's
+    /// SYN (0x16) would race the paste bytes into the PTY and put the
+    /// shell's line editor into quoted-insert - which then swallows the
+    /// next Enter as a literal `^M`.
+    swallow_next_char: bool,
 }
 
 impl WindowHandler for Runner {
@@ -21,12 +39,27 @@ impl WindowHandler for Runner {
         self.app.render();
     }
     fn on_key_down(&mut self, vk: u32, mods: u32) {
+        if is_paste_shortcut(vk, mods) {
+            self.swallow_next_char = true;
+            if let Some(text) = clipboard::read_text(self.hwnd) {
+                self.app.paste(&text);
+                self.app.render();
+            }
+            return;
+        }
         if let Some(ev) = vk_to_key_event(vk, mods) {
             self.app.handle_key(ev);
             self.app.render();
         }
     }
     fn on_char(&mut self, ch: u16) {
+        if self.swallow_next_char {
+            self.swallow_next_char = false;
+            // Also drop any partially-buffered surrogate half so the next
+            // real character starts from a clean state.
+            self.char_decoder = CharDecoder::new();
+            return;
+        }
         // WM_CHAR delivers UTF-16 code units. Astral scalars (emoji,
         // higher-plane CJK) arrive as a surrogate pair across two messages;
         // the decoder buffers the high half until the low half lands.
@@ -70,10 +103,13 @@ fn main() -> anyhow::Result<()> {
 
     let window = Window::create("noriba v0.0.1", 960, 540)?;
     let (client_w, client_h) = window.client_size();
-    let app = App::new(window.hwnd(), client_w, client_h, parsed.shell)?;
+    let hwnd = window.hwnd();
+    let app = App::new(hwnd, client_w, client_h, parsed.shell)?;
     let mut runner = Runner {
         app,
         char_decoder: CharDecoder::new(),
+        hwnd,
+        swallow_next_char: false,
     };
     run_event_loop(window, &mut runner);
     Ok(())
