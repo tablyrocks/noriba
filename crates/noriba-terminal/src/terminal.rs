@@ -1,4 +1,4 @@
-use crate::{Attributes, Cell, Color, Grid, Parser, ParserEvent};
+use crate::{Attributes, Cell, Color, Grid, Parser, ParserEvent, Scrollback};
 
 pub struct Terminal {
     grid: Grid,
@@ -6,6 +6,7 @@ pub struct Terminal {
     current_fg: Color,
     current_bg: Color,
     parser: Parser,
+    scrollback: Scrollback,
 }
 
 impl Terminal {
@@ -16,11 +17,16 @@ impl Terminal {
             current_fg: Color::Default,
             current_bg: Color::Default,
             parser: Parser::new(),
+            scrollback: Scrollback::new(10_000),
         }
     }
 
     pub fn grid(&self) -> &Grid {
         &self.grid
+    }
+
+    pub fn scrollback(&self) -> &Scrollback {
+        &self.scrollback
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
@@ -204,9 +210,22 @@ impl Terminal {
     }
 
     fn line_feed(&mut self) {
-        let (_, lines) = self.grid.dims();
+        let (cols, lines) = self.grid.dims();
         let mut cur = self.grid.cursor();
-        cur.row = (cur.row + 1).min(lines - 1);
+        if cur.row + 1 >= lines {
+            // Scroll up: move top row into scrollback, shift others up, clear bottom.
+            let rows = self.grid.rows_mut();
+            let top = std::mem::replace(&mut rows[0], vec![Cell::default(); cols as usize]);
+            self.scrollback.push(top);
+            for r in 1..(lines as usize) {
+                rows.swap(r - 1, r);
+            }
+            for c in 0..(cols as usize) {
+                rows[(lines - 1) as usize][c] = Cell::default();
+            }
+        } else {
+            cur.row += 1;
+        }
         self.grid.set_cursor(cur);
     }
 
@@ -457,5 +476,19 @@ mod tests {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[41mX");
         assert_eq!(t.grid().cell(0, 0).bg, Color::Indexed(1));
+    }
+
+    #[test]
+    fn line_feed_at_last_row_scrolls_and_pushes_top_row_to_scrollback() {
+        let mut t = Terminal::new(3, 2);
+        t.feed(b"aaa\r\nbbb");
+        t.feed(b"\r\n");
+        // Now top row "aaa" should have moved into scrollback,
+        // "bbb" should be on row 0, and row 1 should be empty.
+        assert_eq!(t.scrollback().len(), 1);
+        assert_eq!(t.scrollback().get(0).unwrap()[0].ch, 'a');
+        assert_eq!(t.grid().cell(0, 0).ch, 'b');
+        assert_eq!(t.grid().cell(0, 1).ch, ' ');
+        assert_eq!(t.grid().cursor().row, 1);
     }
 }
