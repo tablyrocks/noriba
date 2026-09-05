@@ -29,9 +29,18 @@ impl App {
         let cols = ((width as f32) / cw).floor().max(1.0) as u16;
         let rows = ((height as f32) / ch).floor().max(1.0) as u16;
         let terminal = Terminal::new(cols, rows);
+        // Force PowerShell's console I/O to UTF-8 so the bytes we already emit
+        // (KeyCode::Char is UTF-8 encoded by noriba_input::encode) round-trip
+        // Japanese and other non-ASCII input without going through CP932.
         let pty = WindowsPty::spawn(PtySpec {
             exe: PathBuf::from("powershell.exe"),
-            args: vec!["-NoLogo".into(), "-NoProfile".into()],
+            args: vec![
+                "-NoLogo".into(),
+                "-NoProfile".into(),
+                "-NoExit".into(),
+                "-Command".into(),
+                "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8".into(),
+            ],
             cols,
             rows,
         })?;
@@ -78,7 +87,7 @@ impl App {
             self.cols = cols;
             self.rows = rows;
             let _ = self.pty.resize(cols, rows);
-            // Terminal grid resize is v0.0.2 scope; for v0.0.1 we keep the initial grid size.
+            self.terminal.resize(cols, rows);
         }
     }
 }

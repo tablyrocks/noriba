@@ -13,12 +13,12 @@
 - [x] The PowerShell prompt appears within a few seconds
 - [x] `echo hello<Enter>` echoes `hello`
 - [x] `ls<Enter>` prints a directory listing
-- [ ] Ctrl+C interrupts a running command
+- [x] Ctrl+C interrupts a running command (fixed after initial pass — see below)
 - [ ] Arrow keys navigate PSReadLine history
 - [ ] Backspace deletes a single character
 - [ ] Tab completes filenames
-- [ ] Japanese IME input renders correctly
-- [ ] Resizing the window resizes the PTY
+- [x] Japanese IME input renders correctly (fixed — PowerShell is now started with UTF-8 console I/O)
+- [x] Resizing the window resizes the PTY and terminal grid (fixed — `Terminal::resize` wired up)
 - [ ] Closing the window with ✕ terminates the process (verify in Task Manager)
 - [ ] Three back-to-back start-and-quit cycles show no leaks or hangs
 
@@ -34,15 +34,33 @@
   swallow OSC sequences terminated by BEL or ST. Without this fix the
   sequence bodies leak into the grid as printable text.
 
+## Post-QA Fixes
+
+The first manual pass surfaced three issues that were fixed inside the v0.0.1
+scope rather than deferred:
+
+- **Ctrl+C reached PowerShell but was dropped by us.** `char_to_key_event`
+  used to reject every byte below 0x20, which killed the WM_CHAR-delivered
+  ETX (0x03). It now only drops NUL and the control chars WM_KEYDOWN
+  already surfaces (BS/Tab/LF/CR/Esc/DEL), so Ctrl+letter passes straight
+  through to the PTY.
+- **Japanese IME input rendered as mojibake.** Windows PowerShell 5.1 defaults
+  to CP932 for console I/O, but noriba writes bytes as UTF-8. The shell is
+  now spawned with `-NoExit -Command "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8"`
+  so both sides agree.
+- **Terminal grid did not follow window resize.** `Terminal::resize` was
+  added (discards previous cells, clamps the cursor, keeps SGR state and
+  scrollback) and `App::resize` invokes it alongside the swap-chain / PTY
+  resize.
+
 ## Known Limitations (v0.0.1)
 
-- Terminal grid resize is not wired up. Resizing the window resizes the swap
-  chain and PTY (rows/cols), but the `Terminal` grid keeps its initial 80×24
-  layout. Deferred to v0.0.2.
 - Rendering is invoked from the message loop (WM_PAINT and after each key
   event) rather than driven by pending PTY output. Output that arrives while
   no input is happening is not shown until the next repaint. Deferred to v0.0.2
   along with a proper redraw signal fed by the PTY reader thread.
+- `Terminal::resize` discards existing cell content; row-preserving reflow is
+  a v0.0.2 concern.
 - Only the 8+8 ANSI palette is supported; 256-color (`38;5`) and truecolor
   (`38;2`) SGR selectors are ignored. Deferred to v0.0.2.
 - Scrollback lines are captured in a ring buffer but there is no UI to view

@@ -29,6 +29,19 @@ impl Terminal {
         &self.scrollback
     }
 
+    /// Resize the terminal grid. Existing cell content is discarded (v0.0.1
+    /// scope); the cursor is clamped into the new bounds. SGR state and
+    /// scrollback are preserved.
+    pub fn resize(&mut self, cols: u16, lines: u16) {
+        let cols = cols.max(1);
+        let lines = lines.max(1);
+        let mut cur = self.grid.cursor();
+        self.grid = Grid::new(cols, lines);
+        cur.col = cur.col.min(cols - 1);
+        cur.row = cur.row.min(lines - 1);
+        self.grid.set_cursor(cur);
+    }
+
     pub fn feed(&mut self, bytes: &[u8]) {
         for &b in bytes {
             if let Some(ev) = self.parser.advance(b) {
@@ -476,6 +489,15 @@ mod tests {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[41mX");
         assert_eq!(t.grid().cell(0, 0).bg, Color::Indexed(1));
+    }
+
+    #[test]
+    fn resize_replaces_grid_and_clamps_cursor() {
+        let mut t = Terminal::new(10, 5);
+        t.grid_mut().set_cursor(Cursor { col: 8, row: 4 });
+        t.resize(4, 3);
+        assert_eq!(t.grid().dims(), (4, 3));
+        assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 2 });
     }
 
     #[test]
