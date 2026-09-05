@@ -2,15 +2,18 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::Ime::{
+    ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT, COMPOSITIONFORM,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
     GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
     TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW, MSG,
-    SW_SHOWNORMAL, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_PAINT,
-    WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SW_SHOWNORMAL, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_IME_COMPOSITION,
+    WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_PAINT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +30,12 @@ pub trait WindowHandler {
     fn on_char(&mut self, ch: u16);
     fn on_resize(&mut self, w: u32, h: u32);
     fn on_close(&mut self);
+    /// Return the pixel position (client-area coordinates) where the IME
+    /// composition window should anchor. `None` lets the OS pick a
+    /// (usually poor) default. Called when a composition begins.
+    fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
+        None
+    }
 }
 
 /// Custom Windows message posted from background threads (e.g. the PTY reader
@@ -124,7 +133,7 @@ pub fn run_event_loop<H: WindowHandler>(window: Window, handler: &mut H) -> i32 
 // pointer easily from within `wnd_proc` because we only stored a thin `*mut ()`
 // via SetWindowLongPtrW. We monomorphise a small function per H that recasts
 // the raw pointer back to `*mut H` and calls the concrete method.
-type DispatchFn = fn(*mut (), DispatchOp);
+type DispatchFn = fn(*mut (), DispatchOp) -> Option<(i32, i32)>;
 
 #[derive(Clone, Copy)]
 enum DispatchOp {
@@ -133,6 +142,7 @@ enum DispatchOp {
     Char(u16),
     Resize(u32, u32),
     Close,
+    ImeQueryPos,
 }
 
 thread_local! {
@@ -140,16 +150,32 @@ thread_local! {
 }
 
 fn set_dispatcher<H: WindowHandler>() {
-    fn dispatch<H: WindowHandler>(ptr: *mut (), op: DispatchOp) {
+    fn dispatch<H: WindowHandler>(ptr: *mut (), op: DispatchOp) -> Option<(i32, i32)> {
         // SAFETY: `ptr` originated from `&mut H` provided to `run_event_loop`
         // and lives for the duration of that call.
         let h = unsafe { &mut *(ptr as *mut H) };
         match op {
-            DispatchOp::Paint => h.on_paint(),
-            DispatchOp::KeyDown(vk, mods) => h.on_key_down(vk, mods),
-            DispatchOp::Char(ch) => h.on_char(ch),
-            DispatchOp::Resize(w, ht) => h.on_resize(w, ht),
-            DispatchOp::Close => h.on_close(),
+            DispatchOp::Paint => {
+                h.on_paint();
+                None
+            }
+            DispatchOp::KeyDown(vk, mods) => {
+                h.on_key_down(vk, mods);
+                None
+            }
+            DispatchOp::Char(ch) => {
+                h.on_char(ch);
+                None
+            }
+            DispatchOp::Resize(w, ht) => {
+                h.on_resize(w, ht);
+                None
+            }
+            DispatchOp::Close => {
+                h.on_close();
+                None
+            }
+            DispatchOp::ImeQueryPos => h.on_ime_query_pos(),
         }
     }
     DISPATCHER.with(|d| {
@@ -157,19 +183,43 @@ fn set_dispatcher<H: WindowHandler>() {
     });
 }
 
-fn call_handler(op: DispatchOp) {
+fn call_handler(op: DispatchOp) -> Option<(i32, i32)> {
     CURRENT_HANDLER.with(|slot| {
         if let Some(ap) = slot.borrow().as_ref() {
             let raw = ap.load(Ordering::Acquire);
             if !raw.is_null() {
-                DISPATCHER.with(|d| {
+                return DISPATCHER.with(|d| {
                     if let Some(f) = *d.borrow() {
-                        f(raw, op);
+                        f(raw, op)
+                    } else {
+                        None
                     }
                 });
             }
         }
-    });
+        None
+    })
+}
+
+/// Ask the handler for the current caret position and pin the IME
+/// composition window there. Safe to call from any IME message; a no-op
+/// when the handler declines to supply a position or the IME context is
+/// unavailable.
+unsafe fn set_ime_composition_pos(hwnd: HWND) {
+    let Some((x, y)) = call_handler(DispatchOp::ImeQueryPos) else {
+        return;
+    };
+    let himc = ImmGetContext(hwnd);
+    if himc.is_invalid() {
+        return;
+    }
+    let form = COMPOSITIONFORM {
+        dwStyle: CFS_POINT,
+        ptCurrentPos: POINT { x, y },
+        rcArea: RECT::default(),
+    };
+    let _ = ImmSetCompositionWindow(himc, &form);
+    let _ = ImmReleaseContext(hwnd, himc);
 }
 
 unsafe extern "system" fn wnd_proc(
@@ -204,6 +254,19 @@ unsafe extern "system" fn wnd_proc(
             // pumps the pending bytes into the terminal grid.
             let _ = InvalidateRect(hwnd, None, false);
             LRESULT(0)
+        }
+        WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
+            // Anchor the IME composition (and its candidate list) at the
+            // terminal cursor. Setting this only on STARTCOMPOSITION works
+            // for the first input but Microsoft IME forgets the anchor for
+            // subsequent compositions in the same context, hiding the
+            // preview entirely; re-applying on every COMPOSITION message
+            // costs a few IMM calls per keystroke and keeps the preview
+            // pinned to the cursor.
+            set_ime_composition_pos(hwnd);
+            // Fall through to DefWindowProc so Windows still creates the
+            // composition window and drives the rest of the IME lifecycle.
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_CLOSE => {
             call_handler(DispatchOp::Close);

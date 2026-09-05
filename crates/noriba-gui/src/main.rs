@@ -43,6 +43,9 @@ impl WindowHandler for Runner {
         self.app.render();
     }
     fn on_close(&mut self) {}
+    fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
+        Some(self.app.cursor_pixel_pos())
+    }
 }
 
 fn main() -> anyhow::Result<()> {

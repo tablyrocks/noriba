@@ -131,4 +131,18 @@ impl App {
             tracing::warn!(error = %e, cols, rows, "session resize failed");
         }
     }
+
+    /// Pixel position (client-area coordinates) where an IME composition
+    /// window should anchor: the top-left of the current cursor cell. This
+    /// is where the composition preview text is drawn from, so it sits in
+    /// the same row as the cursor rather than one row below; the candidate
+    /// popup Windows drops beneath the preview still ends up below the
+    /// cursor line, which is the natural placement.
+    pub fn cursor_pixel_pos(&self) -> (i32, i32) {
+        let cur = self.session.grid().cursor();
+        let (cw, ch) = self.renderer.cell_size();
+        let x = (cur.col as f32 * cw) as i32;
+        let y = (cur.row as f32 * ch) as i32;
+        (x, y)
+    }
 }
