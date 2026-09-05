@@ -1,6 +1,7 @@
 #![cfg(target_os = "windows")]
 
 mod app;
+mod cli;
 mod input;
 mod window;
 
@@ -30,9 +31,6 @@ impl WindowHandler for Runner {
     }
     fn on_resize(&mut self, w: u32, h: u32) {
         self.app.resize(w, h);
-        // Force a redraw so the new grid dimensions become visible immediately;
-        // WM_PAINT usually follows WM_SIZE but this keeps the surface clean
-        // even when the OS coalesces paint messages during a live drag.
         self.app.render();
     }
     fn on_close(&mut self) {}
@@ -40,13 +38,27 @@ impl WindowHandler for Runner {
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().init();
+
+    // Skip argv[0] (the program name) before handing the rest to cli::parse.
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let parsed = cli::parse(raw_args);
+
+    if parsed.show_help {
+        print!("{}", cli::HELP_TEXT);
+        return Ok(());
+    }
+    if parsed.show_version {
+        println!("noriba {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if let Some(bad) = parsed.unknown_arg.as_deref() {
+        eprintln!("noriba: unknown argument `{bad}`\n\n{}", cli::HELP_TEXT);
+        std::process::exit(2);
+    }
+
     let window = Window::create("noriba v0.0.1", 960, 540)?;
-    // CreateWindowExW takes total window dimensions (including title bar and
-    // borders) whereas the swap chain, PTY, and terminal grid must all live
-    // in the client area. Ask the window for the actual client size so the
-    // grid's bottom row is not stranded behind the title bar.
     let (client_w, client_h) = window.client_size();
-    let app = App::new(window.hwnd(), client_w, client_h)?;
+    let app = App::new(window.hwnd(), client_w, client_h, parsed.shell)?;
     let mut runner = Runner { app };
     run_event_loop(window, &mut runner);
     Ok(())

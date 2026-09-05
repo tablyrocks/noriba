@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use noriba_input::{encode, KeyEvent};
@@ -14,6 +15,63 @@ pub enum AppError {
     Pty(#[from] noriba_pty::PtyError),
 }
 
+/// Which shell App should spawn on startup. Extend with new variants (pwsh,
+/// custom exe, remote, ...) as the roadmap grows; for now v0.0.1.x covers
+/// the two backends listed in spec §3.2.
+#[derive(Debug, Clone)]
+pub enum ShellChoice {
+    PowerShell,
+    Wsl {
+        /// `wsl.exe -d <name>`. `None` uses the user's default distribution.
+        distribution: Option<String>,
+    },
+}
+
+impl Default for ShellChoice {
+    fn default() -> Self {
+        Self::PowerShell
+    }
+}
+
+impl ShellChoice {
+    fn to_pty_spec(&self, cols: u16, rows: u16) -> PtySpec {
+        match self {
+            ShellChoice::PowerShell => PtySpec {
+                exe: PathBuf::from("powershell.exe"),
+                args: vec![
+                    "-NoLogo".into(),
+                    "-NoProfile".into(),
+                    "-NoExit".into(),
+                    "-Command".into(),
+                    // Force PowerShell's console I/O to UTF-8 so the bytes we
+                    // emit (KeyCode::Char is UTF-8 encoded by
+                    // noriba_input::encode) round-trip Japanese and other
+                    // non-ASCII input without going through CP932.
+                    "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8"
+                        .into(),
+                ],
+                cols,
+                rows,
+            },
+            ShellChoice::Wsl { distribution } => {
+                let mut args: Vec<OsString> = Vec::new();
+                if let Some(d) = distribution {
+                    args.push("-d".into());
+                    args.push(d.into());
+                }
+                // WSL distros default to UTF-8 locales, so no extra
+                // initialisation is needed on that side.
+                PtySpec {
+                    exe: PathBuf::from("wsl.exe"),
+                    args,
+                    cols,
+                    rows,
+                }
+            }
+        }
+    }
+}
+
 pub struct App {
     pty: Box<dyn Pty>,
     terminal: Terminal,
@@ -23,27 +81,13 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(hwnd: HWND, width: u32, height: u32) -> Result<Self, AppError> {
+    pub fn new(hwnd: HWND, width: u32, height: u32, shell: ShellChoice) -> Result<Self, AppError> {
         let renderer = Renderer::new(hwnd, width, height, "Cascadia Mono", 14.0)?;
         let (cw, ch) = renderer.cell_size();
         let cols = ((width as f32) / cw).floor().max(1.0) as u16;
         let rows = ((height as f32) / ch).floor().max(1.0) as u16;
         let terminal = Terminal::new(cols, rows);
-        // Force PowerShell's console I/O to UTF-8 so the bytes we already emit
-        // (KeyCode::Char is UTF-8 encoded by noriba_input::encode) round-trip
-        // Japanese and other non-ASCII input without going through CP932.
-        let pty = WindowsPty::spawn(PtySpec {
-            exe: PathBuf::from("powershell.exe"),
-            args: vec![
-                "-NoLogo".into(),
-                "-NoProfile".into(),
-                "-NoExit".into(),
-                "-Command".into(),
-                "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8".into(),
-            ],
-            cols,
-            rows,
-        })?;
+        let pty = WindowsPty::spawn(shell.to_pty_spec(cols, rows))?;
         Ok(Self {
             pty: Box::new(pty),
             terminal,
