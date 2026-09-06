@@ -92,31 +92,55 @@ pub struct App {
     // means the blink is in its off phase. Steady (non-blinking) cursor
     // styles ignore this because `render` always shows them.
     blink_visible: bool,
+    /// Fixed column count — set from `Config::grid.cols` at construction
+    /// and never mutated after. Window client width is derived as
+    /// `cols * cell_w * zoom` and re-applied on DPI change. Kept as
+    /// App-owned state so `desired_client_size` doesn't have to reach
+    /// through `session.cols()` (which reflects the current PTY-side
+    /// grid, always equal to this in the fixed-grid model).
+    cols: u16,
+    /// Fixed row count — see `cols`.
+    rows: u16,
+    // Zoom lives on the Renderer (single source of truth after clamp).
+    // Access via `self.renderer.zoom_factor()` when composing sizes or
+    // translating coordinates.
 }
 
 impl App {
-    pub fn new(hwnd: HWND, width: u32, height: u32, config: &Config) -> Result<Self, AppError> {
-        // Ask the OS what DPI this window was born on so the first frame
-        // renders at the correct physical size. Without this, a laptop
-        // that lives at 150% would open the first shell at 100% scale
-        // and only correct itself the moment the user dragged the
-        // window between monitors. `GetDpiForWindow` requires the
-        // process to be PMv2-aware (declared in `main`), and returns 96
-        // as a safe fallback if the query fails.
-        let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
-        let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
+    pub fn new(hwnd: HWND, config: &Config, dpi_scale: f32) -> Result<Self, AppError> {
+        let cols = config.grid.cols.max(1);
+        let rows = config.grid.rows.max(1);
+        let zoom = config.zoom.factor; // Renderer::new clamps internally.
+
+        // The Renderer's swap chain wants an initial physical size. We
+        // ask the OS for the window's current client area rather than
+        // pass a 1x1 placeholder — the window has already been created
+        // by main.rs at some initial size, and matching that avoids a
+        // frame of degenerate paint before `Window::set_client_size`
+        // snaps to the desired grid × zoom size.
+        let (initial_w, initial_h) = unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+            // (falls back to 1x1 if GetClientRect fails, which is what
+            // the earlier placeholder did anyway.)
+            let mut rect = windows::Win32::Foundation::RECT::default();
+            if GetClientRect(hwnd, &mut rect).is_ok() {
+                let w = (rect.right - rect.left).max(1) as u32;
+                let h = (rect.bottom - rect.top).max(1) as u32;
+                (w, h)
+            } else {
+                (1u32, 1u32)
+            }
+        };
         let renderer = Renderer::new(
             hwnd,
-            width,
-            height,
+            initial_w,
+            initial_h,
             &config.font,
             &config.theme,
             dpi_scale,
-            1.0,
+            zoom,
         )?;
-        let (cw, ch) = renderer.cell_size();
-        let cols = ((width as f32) / cw).floor().max(1.0) as u16;
-        let rows = ((height as f32) / ch).floor().max(1.0) as u16;
+
         // HWND wraps a raw pointer that is not `Send`, but the numeric handle
         // value itself is thread-safe to pass to `PostMessage`. Squash it to
         // `isize` for the move and reconstitute it inside the closure.
@@ -142,7 +166,21 @@ impl App {
             renderer,
             last_title: None,
             blink_visible: true,
+            cols,
+            rows,
         })
+    }
+
+    /// Desired client area size in physical pixels for the current
+    /// grid × zoom × cell metrics. `main.rs` calls this after
+    /// `App::new` (and again after `App::rescale`) and forwards the
+    /// result to `Window::set_client_size`.
+    pub fn desired_client_size(&self) -> (u32, u32) {
+        let (cw, ch) = self.renderer.cell_size();
+        let z = self.renderer.zoom_factor();
+        let w = (self.cols as f32 * cw * z).ceil().max(1.0) as u32;
+        let h = (self.rows as f32 * ch * z).ceil().max(1.0) as u32;
+        (w, h)
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {
@@ -315,8 +353,9 @@ impl App {
     pub fn cursor_pixel_pos(&self) -> (i32, i32) {
         let cur = self.session.terminal().cursor();
         let (cw, ch) = self.renderer.cell_size();
-        let x = (cur.col as f32 * cw) as i32;
-        let y = (cur.row as f32 * ch) as i32;
+        let z = self.renderer.zoom_factor();
+        let x = (cur.col as f32 * cw * z) as i32;
+        let y = (cur.row as f32 * ch * z) as i32;
         (x, y)
     }
 
@@ -327,21 +366,15 @@ impl App {
     /// right / bottom edge snap to the last cell.
     fn pixel_to_cell(&self, x: i32, y: i32) -> (u16, u16) {
         let (cw, ch) = self.renderer.cell_size();
-        let cols = self.session.cols();
-        let rows = self.session.rows();
-        let col = if x <= 0 {
-            0
-        } else {
-            let c = (x as f32 / cw).floor() as i32;
-            c.clamp(0, cols as i32 - 1) as u16
-        };
-        let row = if y <= 0 {
-            0
-        } else {
-            let r = (y as f32 / ch).floor() as i32;
-            r.clamp(0, rows as i32 - 1) as u16
-        };
-        (col, row)
+        pixel_to_cell_math(
+            x,
+            y,
+            cw,
+            ch,
+            self.renderer.zoom_factor(),
+            self.session.cols(),
+            self.session.rows(),
+        )
     }
 
     /// Begin a mouse selection at the client-area pixel `(x, y)` using
@@ -369,6 +402,37 @@ impl App {
     pub fn selected_text(&self) -> Option<String> {
         self.session.selected_text()
     }
+}
+
+/// Convert client-area pixel coordinates (which the OS delivers at the
+/// physical scale that includes DPI + our zoom multiplier) to a
+/// `(col, screen_row)` cell address. Kept as a free function so unit
+/// tests can drive it with arbitrary `cell_w` / `cell_h` / `zoom`
+/// without spinning up a Direct2D device.
+pub(crate) fn pixel_to_cell_math(
+    x: i32,
+    y: i32,
+    cell_w: f32,
+    cell_h: f32,
+    zoom: f32,
+    cols: u16,
+    rows: u16,
+) -> (u16, u16) {
+    let effective_w = (cell_w * zoom).max(1.0);
+    let effective_h = (cell_h * zoom).max(1.0);
+    let col = if x <= 0 {
+        0
+    } else {
+        let c = (x as f32 / effective_w).floor() as i32;
+        c.clamp(0, cols as i32 - 1) as u16
+    };
+    let row = if y <= 0 {
+        0
+    } else {
+        let r = (y as f32 / effective_h).floor() as i32;
+        r.clamp(0, rows as i32 - 1) as u16
+    };
+    (col, row)
 }
 
 /// Normalise clipboard newlines for terminal paste: CRLF and lone CR both
@@ -399,5 +463,44 @@ mod tests {
     #[test]
     fn normalise_paste_newlines_leaves_lf_alone() {
         assert_eq!(normalise_paste_newlines("a\nb\nc"), "a\nb\nc");
+    }
+}
+
+#[cfg(test)]
+mod pixel_to_cell_tests {
+    // Kept pure — factor out the zoom-aware math so tests don't need
+    // a live Renderer. Both App::pixel_to_cell and this helper route
+    // through it.
+    use super::pixel_to_cell_math;
+
+    #[test]
+    fn zoom_one_matches_direct_division() {
+        // 100px wide cell, click at x=250 → col 2
+        let (col, row) = pixel_to_cell_math(250, 50, 100.0, 20.0, 1.0, 80, 24);
+        assert_eq!(col, 2);
+        assert_eq!(row, 2);
+    }
+
+    #[test]
+    fn zoom_one_point_five_scales_hits_back() {
+        // Same 100px cell rendered at 1.5x → visual width 150px.
+        // A click at visible x=300 corresponds to source x=300, which
+        // divides by (100 * 1.5) = 150 → col 2.
+        let (col, _row) = pixel_to_cell_math(300, 0, 100.0, 20.0, 1.5, 80, 24);
+        assert_eq!(col, 2);
+    }
+
+    #[test]
+    fn negative_pixels_clamp_to_origin() {
+        let (col, row) = pixel_to_cell_math(-10, -10, 100.0, 20.0, 1.5, 80, 24);
+        assert_eq!(col, 0);
+        assert_eq!(row, 0);
+    }
+
+    #[test]
+    fn overflow_clamps_to_last_cell() {
+        let (col, row) = pixel_to_cell_math(999_999, 999_999, 100.0, 20.0, 1.5, 80, 24);
+        assert_eq!(col, 79);
+        assert_eq!(row, 23);
     }
 }

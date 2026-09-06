@@ -301,9 +301,17 @@ fn main() -> anyhow::Result<()> {
     config.apply_cli(&parsed.overrides);
 
     let window = Window::create("noriba v0.0.1", 960, 540)?;
-    let (client_w, client_h) = window.client_size();
     let hwnd = window.hwnd();
-    let app = App::new(hwnd, client_w, client_h, &config)?;
+    // Ask the OS what DPI this window was born on so the first frame
+    // renders at the correct physical size. Without this, a laptop
+    // that lives at 150% would open the first shell at 100% scale and
+    // only correct itself the moment the user dragged the window
+    // between monitors. `GetDpiForWindow` requires the process to be
+    // PMv2-aware (declared above), and returns 96 as a safe fallback
+    // if the query fails.
+    let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+    let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
+    let app = App::new(hwnd, &config, dpi_scale)?;
     let mut runner = Runner {
         app,
         char_decoder: CharDecoder::new(),
