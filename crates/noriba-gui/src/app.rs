@@ -105,7 +105,15 @@ impl App {
         // as a safe fallback if the query fails.
         let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
         let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
-        let renderer = Renderer::new(hwnd, width, height, &config.font, &config.theme, dpi_scale)?;
+        let renderer = Renderer::new(
+            hwnd,
+            width,
+            height,
+            &config.font,
+            &config.theme,
+            dpi_scale,
+            1.0,
+        )?;
         let (cw, ch) = renderer.cell_size();
         let cols = ((width as f32) / cw).floor().max(1.0) as u16;
         let rows = ((height as f32) / ch).floor().max(1.0) as u16;

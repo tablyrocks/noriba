@@ -3,6 +3,7 @@ use noriba_terminal::{Color, CursorStyle, Row};
 use std::collections::HashMap;
 use unicode_width::UnicodeWidthChar;
 use windows::core::Interface;
+use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
 use windows::Win32::Graphics::Direct2D::{
@@ -23,6 +24,43 @@ use crate::RenderError;
 /// past it we simply flush the cache and start over rather than growing
 /// unbounded.
 const MAX_RGB_CACHE: usize = 1024;
+
+/// Minimum and maximum zoom accepted from CLI / config. Kept generous
+/// enough for presentation use but bounded to avoid ridiculous window
+/// sizes or vanishingly small text.
+pub const MIN_ZOOM: f32 = 0.5;
+pub const MAX_ZOOM: f32 = 3.0;
+
+/// Clamp a zoom factor into the accepted range, replacing NaN with 1.0.
+/// Kept separate from `Renderer::set_zoom` so pure-logic unit tests can
+/// exercise it without a Direct2D context.
+pub(crate) fn clamp_zoom(factor: f32) -> f32 {
+    if factor.is_nan() {
+        1.0
+    } else {
+        factor.clamp(MIN_ZOOM, MAX_ZOOM)
+    }
+}
+
+/// Build a Direct2D 2D affine transform that scales by `(sx, sy)` with no
+/// translation. Kept tiny and inline-friendly because both the per-frame
+/// transform apply and the identity reset in `draw` route through it.
+///
+/// In `windows-rs =0.58.0`, `ID2D1DeviceContext::SetTransform` takes
+/// `windows::Foundation::Numerics::Matrix3x2`, not a `D2D_MATRIX_3X2_F`
+/// from the `Direct2D::Common` module (that type does not exist in this
+/// build) — the field layout is otherwise identical: `M11=sx, M22=sy`,
+/// remaining coefficients zero.
+fn scale_matrix(sx: f32, sy: f32) -> Matrix3x2 {
+    Matrix3x2 {
+        M11: sx,
+        M12: 0.0,
+        M21: 0.0,
+        M22: sy,
+        M31: 0.0,
+        M32: 0.0,
+    }
+}
 
 pub struct Renderer {
     device: GraphicsDevice,
@@ -58,6 +96,12 @@ pub struct Renderer {
     /// (so it can honour per-cell bg colours the shell set explicitly)
     /// and before the foreground pass (so glyphs stay legible on top).
     selection_bg: ID2D1SolidColorBrush,
+    /// Display zoom factor applied via `ID2D1DeviceContext::SetTransform`
+    /// at the start of every `draw` call. `1.0` = no scaling (identity).
+    /// Does not affect `cell_size()` — callers compose zoom into window
+    /// sizing themselves. Kept in the clamped `[MIN_ZOOM, MAX_ZOOM]`
+    /// range so `set_zoom` can accept any incoming float.
+    zoom_factor: f32,
 }
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
@@ -148,6 +192,7 @@ impl Renderer {
         font: &FontConfig,
         theme: &ThemeConfig,
         dpi_scale: f32,
+        zoom_factor: f32,
     ) -> Result<Self, RenderError> {
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, width, height)?;
@@ -217,11 +262,23 @@ impl Renderer {
             rgb_brushes: HashMap::new(),
             bg_clear,
             selection_bg,
+            zoom_factor: clamp_zoom(zoom_factor),
         })
     }
 
     pub fn cell_size(&self) -> (f32, f32) {
         self.text.cell_size()
+    }
+
+    /// Update the display zoom factor. Takes effect on the next `draw`.
+    /// Values outside `[MIN_ZOOM, MAX_ZOOM]` are clamped.
+    pub fn set_zoom(&mut self, factor: f32) {
+        self.zoom_factor = clamp_zoom(factor);
+    }
+
+    /// Current clamped zoom factor.
+    pub fn zoom_factor(&self) -> f32 {
+        self.zoom_factor
     }
 
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
@@ -290,6 +347,15 @@ impl Renderer {
         self.surface.begin_draw(&self.device);
         unsafe {
             let ctx = self.device.d2d_context();
+
+            // Apply the zoom transform for the whole frame. The Clear call
+            // below still fills the full backbuffer (transform does not
+            // affect Clear) so no letterbox handling is needed here — the
+            // shrink case exposes the theme bg colour, the grow case simply
+            // draws content past the backbuffer edge and is clipped by the
+            // OS-provided render target automatically.
+            ctx.SetTransform(&scale_matrix(self.zoom_factor, self.zoom_factor));
+
             ctx.Clear(Some(&self.bg_clear));
 
             // Background pass.
@@ -349,6 +415,11 @@ impl Renderer {
                     self.draw_cursor(ctx, row, cursor_col, cursor_row, style);
                 }
             }
+
+            // Restore identity so any subsequent draw path that skips
+            // SetTransform (there are none today, but future features
+            // shouldn't have to remember) starts from a clean state.
+            ctx.SetTransform(&scale_matrix(1.0, 1.0));
         }
         self.surface.end_draw(&self.device)?;
         self.surface.present()?;
@@ -469,5 +540,27 @@ impl Renderer {
                 .get(&(*r, *g, *b))
                 .unwrap_or(&self.default_bg),
         }
+    }
+}
+
+#[cfg(test)]
+mod zoom_tests {
+    // Zoom clamping is a pure computation; test it via a small helper
+    // that doesn't need Direct2D. `Renderer::set_zoom` should route
+    // through this helper.
+    use super::clamp_zoom;
+
+    #[test]
+    fn clamp_zoom_leaves_reasonable_values_alone() {
+        assert_eq!(clamp_zoom(1.0), 1.0);
+        assert_eq!(clamp_zoom(1.5), 1.5);
+        assert_eq!(clamp_zoom(2.0), 2.0);
+    }
+
+    #[test]
+    fn clamp_zoom_clamps_below_min_and_above_max() {
+        assert_eq!(clamp_zoom(0.1), 0.5);
+        assert_eq!(clamp_zoom(5.0), 3.0);
+        assert_eq!(clamp_zoom(f32::NAN).is_nan(), false);
     }
 }
