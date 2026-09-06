@@ -1,0 +1,55 @@
+# noriba v0.2.0 手動 QA チェックリスト
+
+v0.2.0 で新規追加した挙動、および寸法モデル変更の regression 有無を洋一郎さんが手で確認する用のチェックリスト。
+
+## Feature 1: 固定グリッド + `--zoom` CLI
+
+### 起動時のウィンドウサイズ
+
+- [ ] `cargo run -p noriba-gui`: 80x24 のグリッドで開き、window の客領域が概ね `80 * cell_w × 24 * cell_h` (100% DPI なら小さめの窓)
+- [ ] `cargo run -p noriba-gui -- --cols 120 --rows 40`: 120x40 のグリッドで開き、window がそれに応じて広がる
+- [ ] `cargo run -p noriba-gui -- --zoom 1.5`: 80x24 グリッドのまま、文字が 1.5x で描画され、window も 1.5x
+- [ ] `cargo run -p noriba-gui -- --zoom 2.0 --cols 60 --rows 20`: 60x20 グリッドを 2x 描画で開く
+- [ ] `cargo run -p noriba-gui -- --zoom 0.4`: zoom が 0.5 にクランプされて開く (tracing::warn! ログを確認 — `RUST_LOG=noriba_render=warn`)
+- [ ] `cargo run -p noriba-gui -- --zoom 5.0`: zoom が 3.0 にクランプされて開く
+- [ ] `cargo run -p noriba-gui -- --cols 500 --zoom 3`: window がスクリーンから溢れるが起動する、ログに `target window client size exceeds primary display` warning
+
+### 固定サイズウィンドウ
+
+- [ ] ウィンドウ端 (左右上下) をドラッグしてもリサイズできない (カーソルが `↔` `↕` に変わらない)
+- [ ] 最大化ボタン (□) がグレーアウト or 消えている
+- [ ] 最小化ボタン (−) は有効で、押すとタスクバーに収まる
+- [ ] タイトルバー中央をドラッグして window の位置を移動できる
+- [ ] ✕ ボタンでシェル終了 → noriba 終了
+
+### DPI 追随
+
+- [ ] 100% DPI モニタで開始 → 150% DPI モニタにドラッグ移動 → window の客領域が 1.5x に (grid は 80x24 のまま)、文字もシャープ
+- [ ] 150% DPI で開始 → 100% DPI モニタに移動 → 客領域が 1/1.5 倍に縮小
+- [ ] 200% DPI で `--zoom 1.5` → 客領域が概ね 3x (200% × 1.5x)、文字は破綻せず読める
+
+### マウス選択 hit test の zoom 補正
+
+- [ ] `--zoom 1.5` 起動、コンソールで `ls -la` 実行 → 表示された任意の文字をマウスで選択 → 選択反転が正しく "見えている文字" の位置と一致する
+- [ ] `--zoom 2.0` でダブルクリック単語選択 → 期待の単語が反転
+- [ ] `--zoom 1.0` (デフォルト) で従来通り選択できる (regression 無し)
+
+### IME 合成位置
+
+- [ ] `--zoom 1.5` で日本語 IME (Microsoft IME) をオン、プロンプトで `konnnichiha` と入力 → 変換候補ウィンドウがキャレットの直下 (zoom 済み表示座標) に表示される
+- [ ] `--zoom 1.0` で回帰無し
+
+### 既存機能の regression チェック
+
+- [ ] Ctrl+Shift+V paste が動く (`--zoom 1.5` でも)
+- [ ] Ctrl+Shift+C copy が動く (選択範囲が正しくクリップボードへ)
+- [ ] Shift+PageUp / Shift+PageDown で scrollback 移動
+- [ ] マウスホイールで scrollback (`--zoom 1.5` でも 1 ノッチ = 3 行)
+- [ ] Ctrl+C で走行中コマンドが SIGINT で止まる
+- [ ] カーソル形状 (Block / Bar / Underscore) が config で切り替わる
+- [ ] カーソル blink が 400ms 周期で点滅する
+- [ ] WSL 起動 (`--shell wsl --zoom 1.3`) で日本語入力・表示・zoom すべて動く
+
+### プロセスクリーンアップ
+
+- [ ] 3 回連続起動 → 終了、Task Manager で `noriba.exe` が残っていない
