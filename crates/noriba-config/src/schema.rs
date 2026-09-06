@@ -8,6 +8,39 @@ use crate::color::RgbColor;
 /// warning rather than being partially applied.
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct GridConfig {
+    /// Number of columns the terminal is fixed to. Window client width is
+    /// derived as `cols * cell_width * zoom * dpi_scale`.
+    pub cols: u16,
+    /// Number of rows the terminal is fixed to. Window client height is
+    /// derived as `rows * cell_height * zoom * dpi_scale`.
+    pub rows: u16,
+}
+
+impl Default for GridConfig {
+    fn default() -> Self {
+        Self { cols: 80, rows: 24 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct ZoomConfig {
+    /// Display zoom multiplier applied at draw time via
+    /// `ID2D1DeviceContext::SetTransform`. Does not change `font_size`;
+    /// window client size is scaled by this factor at startup / DPI
+    /// change so the grid remains fully visible.
+    pub factor: f32,
+}
+
+impl Default for ZoomConfig {
+    fn default() -> Self {
+        Self { factor: 1.0 }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -17,6 +50,8 @@ pub struct Config {
     pub cursor: CursorConfig,
     pub scrollback: ScrollbackConfig,
     pub theme: ThemeConfig,
+    pub grid: GridConfig,
+    pub zoom: ZoomConfig,
 }
 
 impl Default for Config {
@@ -28,6 +63,8 @@ impl Default for Config {
             cursor: CursorConfig::default(),
             scrollback: ScrollbackConfig::default(),
             theme: ThemeConfig::default(),
+            grid: GridConfig::default(),
+            zoom: ZoomConfig::default(),
         }
     }
 }
@@ -280,5 +317,40 @@ mod tests {
             CursorStyle::from(SerdeCursorStyle::Block),
             CursorStyle::Block
         ));
+    }
+
+    #[test]
+    fn grid_config_defaults_to_80_by_24() {
+        let cfg = Config::default();
+        assert_eq!(cfg.grid.cols, 80);
+        assert_eq!(cfg.grid.rows, 24);
+    }
+
+    #[test]
+    fn grid_config_parses_from_toml() {
+        let text = r#"
+            [grid]
+            cols = 120
+            rows = 40
+        "#;
+        let parsed: Config = toml::from_str(text).unwrap();
+        assert_eq!(parsed.grid.cols, 120);
+        assert_eq!(parsed.grid.rows, 40);
+    }
+
+    #[test]
+    fn zoom_config_defaults_to_one() {
+        let cfg = Config::default();
+        assert_eq!(cfg.zoom.factor, 1.0);
+    }
+
+    #[test]
+    fn zoom_config_parses_from_toml() {
+        let text = r#"
+            [zoom]
+            factor = 1.5
+        "#;
+        let parsed: Config = toml::from_str(text).unwrap();
+        assert_eq!(parsed.zoom.factor, 1.5);
     }
 }

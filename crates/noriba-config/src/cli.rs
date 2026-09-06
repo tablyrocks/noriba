@@ -12,6 +12,9 @@ pub struct CliOverrides {
     /// alongside any shell choice and `apply_cli` will store it, but the GUI
     /// layer only reaches for it when spawning WSL.
     pub distribution: Option<String>,
+    pub cols: Option<u16>,
+    pub rows: Option<u16>,
+    pub zoom_factor: Option<f32>,
 }
 
 impl Config {
@@ -30,6 +33,15 @@ impl Config {
         }
         if let Some(ref d) = cli.distribution {
             self.shell.distribution = Some(d.clone());
+        }
+        if let Some(cols) = cli.cols {
+            self.grid.cols = cols;
+        }
+        if let Some(rows) = cli.rows {
+            self.grid.rows = rows;
+        }
+        if let Some(zoom) = cli.zoom_factor {
+            self.zoom.factor = zoom;
         }
     }
 }
@@ -105,5 +117,27 @@ mod tests {
         });
         assert_eq!(cfg.shell.kind, ShellKind::PowerShell);
         assert_eq!(cfg.shell.distribution.as_deref(), Some("Ubuntu"));
+    }
+
+    #[test]
+    fn cols_and_rows_overrides_replace_grid() {
+        let mut cfg = Config::default();
+        cfg.apply_cli(&CliOverrides {
+            cols: Some(120),
+            rows: Some(40),
+            ..CliOverrides::default()
+        });
+        assert_eq!(cfg.grid.cols, 120);
+        assert_eq!(cfg.grid.rows, 40);
+    }
+
+    #[test]
+    fn zoom_factor_override_replaces_zoom() {
+        let mut cfg = Config::default();
+        cfg.apply_cli(&CliOverrides {
+            zoom_factor: Some(1.5),
+            ..CliOverrides::default()
+        });
+        assert_eq!(cfg.zoom.factor, 1.5);
     }
 }

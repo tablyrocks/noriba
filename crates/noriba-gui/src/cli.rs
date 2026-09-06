@@ -64,6 +64,9 @@ where
         font_size,
         shell_kind,
         distribution,
+        cols: None,
+        rows: None,
+        zoom_factor: None,
     };
 
     Cli {

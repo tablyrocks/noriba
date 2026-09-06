@@ -24,6 +24,6 @@ pub use cli::CliOverrides;
 pub use color::RgbColor;
 pub use loader::default_path;
 pub use schema::{
-    Config, CursorConfig, FontConfig, ScrollbackConfig, ShellConfig, ShellKind, ThemeConfig,
-    CURRENT_SCHEMA_VERSION,
+    Config, CursorConfig, FontConfig, GridConfig, ScrollbackConfig, ShellConfig, ShellKind,
+    ThemeConfig, ZoomConfig, CURRENT_SCHEMA_VERSION,
 };
