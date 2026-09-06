@@ -23,6 +23,9 @@ where
     let mut font_size: Option<f32> = None;
     let mut shell_raw: Option<String> = None;
     let mut distribution: Option<String> = None;
+    let mut cols: Option<u16> = None;
+    let mut rows: Option<u16> = None;
+    let mut zoom_factor: Option<f32> = None;
     let mut show_help = false;
     let mut show_version = false;
     let mut unknown_arg: Option<String> = None;
@@ -49,6 +52,18 @@ where
             s if s.starts_with("--font-size=") => {
                 font_size = s["--font-size=".len()..].parse().ok();
             }
+            "--cols" => cols = iter.next().and_then(|v| v.parse().ok()),
+            s if s.starts_with("--cols=") => {
+                cols = s["--cols=".len()..].parse().ok();
+            }
+            "--rows" => rows = iter.next().and_then(|v| v.parse().ok()),
+            s if s.starts_with("--rows=") => {
+                rows = s["--rows=".len()..].parse().ok();
+            }
+            "--zoom" => zoom_factor = iter.next().and_then(|v| v.parse().ok()),
+            s if s.starts_with("--zoom=") => {
+                zoom_factor = s["--zoom=".len()..].parse().ok();
+            }
             other => {
                 unknown_arg = Some(other.to_string());
             }
@@ -64,9 +79,9 @@ where
         font_size,
         shell_kind,
         distribution,
-        cols: None,
-        rows: None,
-        zoom_factor: None,
+        cols,
+        rows,
+        zoom_factor,
     };
 
     Cli {
@@ -97,6 +112,10 @@ Options:
                                or when config already selects WSL)
       --font <FAMILY>          Font family (overrides [font].family)
       --font-size <POINTS>     Font size in points (overrides [font].size)
+      --cols <N>               Terminal column count (overrides [grid].cols)
+      --rows <N>               Terminal row count (overrides [grid].rows)
+      --zoom <FACTOR>          Display zoom multiplier (overrides [zoom].factor,
+                               clamped to [0.5, 3.0])
   -h, --help                   Print this help
   -V, --version                Print version
 ";
@@ -175,5 +194,39 @@ mod tests {
     fn unknown_arg_is_captured_for_main_to_report() {
         let cli = parse_str(&["--bogus"]);
         assert_eq!(cli.unknown_arg.as_deref(), Some("--bogus"));
+    }
+
+    #[test]
+    fn cols_and_rows_captured_from_space_form() {
+        let cli = parse_str(&["--cols", "120", "--rows", "40"]);
+        assert_eq!(cli.overrides.cols, Some(120));
+        assert_eq!(cli.overrides.rows, Some(40));
+    }
+
+    #[test]
+    fn cols_and_rows_captured_from_equals_form() {
+        let cli = parse_str(&["--cols=100", "--rows=30"]);
+        assert_eq!(cli.overrides.cols, Some(100));
+        assert_eq!(cli.overrides.rows, Some(30));
+    }
+
+    #[test]
+    fn zoom_captured_from_space_and_equals_forms() {
+        let cli_space = parse_str(&["--zoom", "1.5"]);
+        assert_eq!(cli_space.overrides.zoom_factor, Some(1.5));
+        let cli_eq = parse_str(&["--zoom=2.0"]);
+        assert_eq!(cli_eq.overrides.zoom_factor, Some(2.0));
+    }
+
+    #[test]
+    fn zoom_with_invalid_number_is_silently_ignored() {
+        let cli = parse_str(&["--zoom=huge"]);
+        assert!(cli.overrides.zoom_factor.is_none());
+    }
+
+    #[test]
+    fn cols_with_invalid_number_is_silently_ignored() {
+        let cli = parse_str(&["--cols=eighty"]);
+        assert!(cli.overrides.cols.is_none());
     }
 }
