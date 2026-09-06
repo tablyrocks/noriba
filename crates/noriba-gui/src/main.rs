@@ -324,14 +324,20 @@ fn main() -> anyhow::Result<()> {
     // if the query fails.
     let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
     let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
-    let app = App::new(hwnd, &config, dpi_scale)?;
+    let mut app = App::new(hwnd, &config, dpi_scale)?;
 
-    // Snap the window to the correct client size now that cell metrics
-    // are known. A single follow-up WM_SIZE will run App::resize which
-    // resizes the swapchain to match; grid stays put.
+    // Snap the window to the correct client size now that cell metrics are
+    // known. `set_client_size` fires WM_SIZE synchronously via SetWindowPos,
+    // but we haven't registered our WindowHandler yet (that happens inside
+    // `run_event_loop` below), so the message goes to DefWindowProc and the
+    // swap chain never sees the new dimensions. We call `app.resize` right
+    // after to sync the swap chain by hand — the same work the WM_SIZE
+    // handler would have done. Once `run_event_loop` is running, subsequent
+    // WM_SIZE messages (e.g. from a DPI change) go through the handler.
     let (client_w, client_h) = app.desired_client_size();
     warn_if_larger_than_screen(client_w, client_h);
     window.set_client_size(client_w, client_h);
+    app.resize(client_w, client_h);
 
     let mut runner = Runner {
         app,
