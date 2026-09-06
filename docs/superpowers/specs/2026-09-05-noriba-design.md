@@ -440,8 +440,8 @@ v0.1.0 (MVP) の定義は 2026-09-05 に見直し、「単一セッションを�
 |---|---|---|
 | **v0.0.1** | 骨組み PoC (単一プロセスで PowerShell を PTY 起動、Direct2D で描画) | ✅ Released (2026-09-05) |
 | **v0.0.2** | daily driver 拡張 (WSL 起動、PTY-driven repaint、256/24-bit truecolor、Ctrl+Shift+V ペースト、Session 抽象化、UTF-16 サロゲート pair、IME 合成位置固定) | ✅ 実装完了 (未タグ) |
-| **v0.1.0 (MVP)** | 単一セッションの完成 (マウス選択+コピー、スクロールバック UI、設定ファイル、フォント CLI、カラーテーマ、カーソル形状、soft-wrap、OSC 0 / BEL の検知ログ) | 実装中 |
-| **v0.2.0** | 複数タブ + ワークスペース (`Vec<Session>` と切替 UI、workspace 保存/復元、Scratch、OSC 0/2 の window title 反映、BEL の視覚/音通知、タブ関連キーバインド、URL 検出 + Ctrl+Click *potential*) | |
+| **v0.1.0 (MVP)** | 単一セッションの完成 (マウス選択+コピー、スクロールバック UI、設定ファイル、フォント CLI、カラーテーマ、カーソル形状、soft-wrap、OSC 0 / BEL の検知ログ、フォント描画品質 (PMv2 DPI + ClearType + pixel snap + fallback baseline)) | ✅ 実装完了 (未タグ) |
+| **v0.2.0** | 複数タブ + ワークスペース (`Vec<Session>` と切替 UI、workspace 保存/復元、Scratch、OSC 0/2 の window title 反映、BEL の視覚/音通知、タブ関連キーバインド、URL 検出 + Ctrl+Click *potential*、絵文字 cell 幅と shell cursor 追跡の整合化 (terminfo 対応 or glyph atlas 統合と一緒に *potential*)) | |
 | **v0.3.0** | ペイン分割 + キーバインドフルカスタム | |
 | **v0.4.0** | リモート (SSH セッション種別、接続プロファイル、ブックマーク) | |
 | **v0.5.0** | 探索性 UX (コマンドパレット、履歴検索、ブロック単位履歴) | |
