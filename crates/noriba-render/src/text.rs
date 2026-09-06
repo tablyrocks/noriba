@@ -5,7 +5,8 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     IDWriteFactory, IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_LINE_METRICS, DWRITE_LINE_SPACING_METHOD_UNIFORM,
+    DWRITE_MEASURING_MODE_NATURAL,
 };
 
 use crate::device::GraphicsDevice;
@@ -58,6 +59,42 @@ impl TextEngine {
                 .map_err(|e| hr("GetMetrics", e))?;
             let cell_width = metrics.widthIncludingTrailingWhitespace.max(1.0);
             let cell_height = metrics.height.max(1.0);
+
+            // Pin every glyph — primary text AND emoji / CJK / symbol
+            // fallbacks — to the primary font's baseline. Without this,
+            // DrawText positions each font run at its own baseline
+            // computed from that font's metrics, so a mismatched fallback
+            // (e.g. Segoe UI Emoji drawn alongside a composite mono font
+            // like Bizin Gothic whose ascent/descent don't align with
+            // MS's emoji font) drops emoji noticeably below the
+            // surrounding text — a shift that grows with font size and
+            // is very visible from ~18pt up. `SetLineSpacing(UNIFORM,
+            // height, baseline)` tells DirectWrite "always place the
+            // baseline `baseline` pixels below the layout rect's top,
+            // regardless of the run's own metrics", which effectively
+            // forces fallback glyphs onto the primary font's baseline.
+            //
+            // The baseline value comes from the primary font's
+            // `GetLineMetrics` on the "M" layout above; that already
+            // reflects the requested font size, so no separate scaling
+            // is needed.
+            let mut line_count: u32 = 0;
+            let _ = layout.GetLineMetrics(None, &mut line_count);
+            if line_count > 0 {
+                let mut line_metrics = vec![DWRITE_LINE_METRICS::default(); line_count as usize];
+                if layout
+                    .GetLineMetrics(Some(&mut line_metrics), &mut line_count)
+                    .is_ok()
+                {
+                    let baseline = line_metrics[0].baseline.max(1.0);
+                    let _ = format.SetLineSpacing(
+                        DWRITE_LINE_SPACING_METHOD_UNIFORM,
+                        cell_height,
+                        baseline,
+                    );
+                }
+            }
+
             Ok(Self {
                 format,
                 cell_width,
