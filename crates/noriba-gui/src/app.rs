@@ -216,16 +216,21 @@ impl App {
         self.session.pump();
         self.log_title_and_bell();
         // Cursor visibility: hidden while the user is scrolled into
-        // history (the shell's caret is off-screen) or while a blinking
-        // cursor is in its off phase; drawn at the shell's current
-        // position otherwise.
+        // history (the shell's caret is off-screen from their view) or
+        // while a blinking cursor is in its off phase; drawn at the
+        // viewport's cursor slot otherwise. `viewport_cursor` translates
+        // buffer coords to the current window position for us and
+        // returns `None` when the cursor sits outside what's on screen —
+        // that's what we want to skip drawing in every case.
         let hide =
             self.session.is_scrolled() || (self.session.cursor_blinking() && !self.blink_visible);
         let cursor = if hide {
             None
         } else {
-            let cur = self.session.grid().cursor();
-            Some((cur.col, cur.row, self.session.cursor_style()))
+            self.session
+                .terminal()
+                .viewport_cursor()
+                .map(|(col, row)| (col, row, self.session.cursor_style()))
         };
         let rows = self.session.visible_rows();
         let cols = self.session.cols();
@@ -268,13 +273,15 @@ impl App {
     }
 
     /// Pixel position (client-area coordinates) where an IME composition
-    /// window should anchor: the top-left of the current cursor cell. This
-    /// is where the composition preview text is drawn from, so it sits in
-    /// the same row as the cursor rather than one row below; the candidate
-    /// popup Windows drops beneath the preview still ends up below the
-    /// cursor line, which is the natural placement.
+    /// window should anchor: the top-left of the current cursor cell,
+    /// expressed in the shell's live-viewport coordinates (via
+    /// `Terminal::cursor`, not `viewport_cursor`). Using the live position
+    /// keeps the IME preview parked where the shell thinks the caret is
+    /// even when the user has scrolled back into history — the actual
+    /// typing goes to the shell regardless of what they're looking at, so
+    /// the composition window should follow.
     pub fn cursor_pixel_pos(&self) -> (i32, i32) {
-        let cur = self.session.grid().cursor();
+        let cur = self.session.terminal().cursor();
         let (cw, ch) = self.renderer.cell_size();
         let x = (cur.col as f32 * cw) as i32;
         let y = (cur.row as f32 * ch) as i32;

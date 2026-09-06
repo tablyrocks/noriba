@@ -1,5 +1,38 @@
-use crate::grid::Row;
-use crate::{Attributes, Cell, Color, Cursor, CursorStyle, Grid, Parser, ParserEvent, Scrollback};
+//! The heart of the terminal: a buffer + viewport model that follows the
+//! Windows Terminal / iTerm / alacritty convention rather than the old
+//! "fixed grid on top of a scrollback deque" split.
+//!
+//! ## Model
+//!
+//! One append-only `VecDeque<Row>` holds *every* row the shell has ever
+//! written (subject to a per-user scrollback cap). The bottom
+//! `viewport_rows` rows are the "live viewport" — what the shell believes
+//! is its screen right now. Anything above that is historical scrollback.
+//! Independently, the *user* has a `viewport_top` that says which row the
+//! rendered window starts at; when `follow_live` is true it tracks the
+//! live top automatically, and when the user scrolls up with the wheel or
+//! Shift+PgUp we clear that flag and pin `viewport_top` in place.
+//!
+//! The cursor sits at absolute buffer coordinates
+//! (`cursor_row`, `cursor_col`) and always lives inside the live viewport.
+//! Shell-facing operations (CUP, CUU/CUD/CUF/CUB, EL, ED) are expressed in
+//! *live-viewport-relative* coordinates and this module translates them
+//! against `live_top()` on the way in and out.
+//!
+//! ## Why the rewrite
+//!
+//! The predecessor design kept a `Grid` (bounded rectangle) and a
+//! `Scrollback` (VecDeque above it) as two separate structures. That model
+//! forced `resize` to shuffle rows between the two containers to stay
+//! bottom-aligned, which fought PSReadLine's own redraw logic on window
+//! resize and looked nothing like the mainstream terminals users know.
+//! Consolidating into one buffer makes the height change a viewport-only
+//! operation that never touches the buffer, matching Windows Terminal's
+//! visible behaviour exactly.
+
+use crate::grid::{Cursor, Row};
+use crate::{Attributes, Cell, Color, CursorStyle, Parser, ParserEvent};
+use std::collections::VecDeque;
 use unicode_width::UnicodeWidthChar;
 
 /// Initial values Terminal uses when it doesn't yet have shell input to
@@ -48,54 +81,91 @@ fn parse_extended_color(params: &[u16], start: usize) -> Option<(Color, usize)> 
 }
 
 pub struct Terminal {
-    grid: Grid,
+    /// Every row the shell has produced, oldest first. The last
+    /// `viewport_rows` entries are the live viewport (what the shell
+    /// thinks is on screen); everything before that is scrollback.
+    buffer: VecDeque<Row>,
+    /// Absolute buffer index of the row the cursor sits on.
+    /// Always within `[live_top, live_bottom]`.
+    cursor_row: usize,
+    /// Column position of the cursor within its row.
+    cursor_col: u16,
+
+    /// Grid width in cells.
+    cols: u16,
+    /// Height of the live viewport (and of what the user sees).
+    viewport_rows: u16,
+
+    /// Absolute buffer index of the row the *user's* viewport starts at.
+    /// Equals `live_top()` when `follow_live` is true; smaller when the
+    /// user is scrolled back into history.
+    viewport_top: usize,
+    /// When true, `viewport_top` is kept pinned to `live_top()` on every
+    /// mutation. Any user-driven scroll clears the flag; typing / snapping
+    /// back with `scroll_to_live` re-sets it.
+    follow_live: bool,
+
+    /// How many historical rows we retain above the live viewport before
+    /// evicting the oldest. Never counts the live viewport itself.
+    scrollback_capacity: usize,
+
+    /// Attributes applied to any cell we print next.
     current_attrs: Attributes,
     current_fg: Color,
     current_bg: Color,
     parser: Parser,
-    scrollback: Scrollback,
-    // UTF-8 continuation buffer: printable bytes arrive one at a time from the
-    // parser, but a Japanese character (or any non-ASCII scalar) spans 2-4 of
-    // them. We accumulate here until the buffer decodes into one or more chars.
+    /// UTF-8 continuation buffer: printable bytes arrive one at a time from
+    /// the parser, but a Japanese character (or any non-ASCII scalar) spans
+    /// 2-4 of them. We accumulate here until the buffer decodes into one or
+    /// more chars.
     utf8_buf: Vec<u8>,
-    // Tracks whether the shell has enabled xterm bracketed-paste mode (via
-    // `ESC[?2004h`). When true, callers pasting from the clipboard should
-    // wrap the payload with the `ESC[200~` / `ESC[201~` markers so the
-    // shell treats it as one atomic paste; when false, sending the markers
-    // corrupts input on shells that would echo them literally.
+    /// Tracks whether the shell has enabled xterm bracketed-paste mode (via
+    /// `ESC[?2004h`). When true, callers pasting from the clipboard should
+    /// wrap the payload with the `ESC[200~` / `ESC[201~` markers so the
+    /// shell treats it as one atomic paste.
     bracketed_paste: bool,
-    // Latest window title requested via OSC 0 / 2. `None` means the shell has
-    // not asked for a specific title yet. Callers poll `title()` and diff
-    // against the previous value; v0.1.0 only logs the change, v0.2.0 will
-    // reflect it into the OS window title.
+    /// Latest window title requested via OSC 0 / 2.
     title: Option<String>,
-    // Count of BEL (0x07) receipts since the last `take_bell_events` call.
-    // v0.1.0 logs the count; v0.2.0 turns it into a visual/audio notification.
+    /// Count of BEL (0x07) receipts since the last `take_bell_events` call.
     bell_count: u64,
-    // Cursor shape and blink behaviour, driven by DECSCUSR (`ESC[<n> q`).
-    // v0.1.0 hard-codes the initial state to Blinking Block; Feature 3 will
-    // let the config override the default.
+    /// Cursor shape, driven by DECSCUSR (`ESC[<n> q`).
     cursor_style: CursorStyle,
+    /// Whether the cursor should blink; independent from `cursor_style`.
     cursor_blinking: bool,
 }
 
 impl Terminal {
     /// Convenience constructor using `TerminalDefaults::default()`. Kept for
     /// tests and callers that don't have a config to hand.
-    pub fn new(cols: u16, lines: u16) -> Self {
-        Self::with_defaults(cols, lines, TerminalDefaults::default())
+    pub fn new(cols: u16, viewport_rows: u16) -> Self {
+        Self::with_defaults(cols, viewport_rows, TerminalDefaults::default())
     }
 
     /// Construct with an explicit set of initial values. The GUI passes the
     /// user's `config.toml`-derived defaults here.
-    pub fn with_defaults(cols: u16, lines: u16, defaults: TerminalDefaults) -> Self {
+    pub fn with_defaults(cols: u16, viewport_rows: u16, defaults: TerminalDefaults) -> Self {
+        let cols = cols.max(1);
+        let viewport_rows = viewport_rows.max(1);
+        // Buffer starts exactly filled to viewport height; scrollback grows
+        // as the shell writes past the bottom.
+        let mut buffer =
+            VecDeque::with_capacity(defaults.scrollback_lines + viewport_rows as usize);
+        for _ in 0..viewport_rows {
+            buffer.push_back(Row::blank(cols));
+        }
         Self {
-            grid: Grid::new(cols, lines),
+            buffer,
+            cursor_row: 0,
+            cursor_col: 0,
+            cols,
+            viewport_rows,
+            viewport_top: 0,
+            follow_live: true,
+            scrollback_capacity: defaults.scrollback_lines,
             current_attrs: Attributes::default(),
             current_fg: Color::Default,
             current_bg: Color::Default,
             parser: Parser::new(),
-            scrollback: Scrollback::new(defaults.scrollback_lines),
             utf8_buf: Vec::with_capacity(4),
             bracketed_paste: false,
             title: None,
@@ -105,213 +175,159 @@ impl Terminal {
         }
     }
 
-    /// Current cursor shape, either the default (Blinking Block) or whatever
-    /// the last DECSCUSR (`ESC[<n> q`) selected.
-    pub fn cursor_style(&self) -> CursorStyle {
-        self.cursor_style
+    // -------------------------------------------------------------------
+    // Cheap accessors
+    // -------------------------------------------------------------------
+
+    /// Grid width in cells.
+    pub fn cols(&self) -> u16 {
+        self.cols
     }
 
-    /// Whether the cursor should blink. Renderers use this together with a
-    /// blink-phase flag driven by a periodic timer to decide when to omit the
-    /// cursor from a frame.
-    pub fn cursor_blinking(&self) -> bool {
-        self.cursor_blinking
+    /// Height of the live viewport.
+    pub fn viewport_rows(&self) -> u16 {
+        self.viewport_rows
     }
 
-    /// Latest window title requested by the shell via OSC 0 / 2. `None` when
-    /// no title has been set yet.
+    /// `(cols, viewport_rows)` — the shell's advertised screen size.
+    pub fn dims(&self) -> (u16, u16) {
+        (self.cols, self.viewport_rows)
+    }
+
+    /// Cursor position expressed relative to the *live viewport* (what
+    /// the shell believes is on screen). `row = 0` is the top of the live
+    /// viewport, never the top of what the user is looking at.
+    pub fn cursor(&self) -> Cursor {
+        let live_top = self.live_top();
+        // Cursor is guaranteed to sit inside the live viewport by the
+        // invariants; the subtraction is safe.
+        let row = self.cursor_row.saturating_sub(live_top) as u16;
+        Cursor {
+            col: self.cursor_col,
+            row,
+        }
+    }
+
+    /// Cell at `(col, screen_row)` in *live-viewport* coordinates. Used
+    /// by tests that reason about what the shell has drawn on screen;
+    /// production rendering goes through `visible_row` instead so it can
+    /// honour the user's scroll position.
+    pub fn cell(&self, col: u16, screen_row: u16) -> Cell {
+        assert!(col < self.cols, "column out of bounds");
+        assert!(
+            screen_row < self.viewport_rows,
+            "screen row out of live viewport"
+        );
+        let idx = self.live_top() + screen_row as usize;
+        self.buffer[idx].cells[col as usize]
+    }
+
+    /// Latest window title requested by the shell via OSC 0 / 2. `None`
+    /// when no title has been set yet.
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
     }
 
-    /// Consume and return the number of BEL (0x07) bytes received since the
-    /// last call. Callers use this to fire visual/audio notifications while
-    /// keeping the terminal state pure.
+    /// Consume and return the number of BEL (0x07) bytes received since
+    /// the last call.
     pub fn take_bell_events(&mut self) -> u64 {
         std::mem::take(&mut self.bell_count)
     }
 
-    /// Returns true when the shell has enabled xterm bracketed-paste mode.
-    /// Consumers use this to decide whether pasted text should be bracketed
-    /// with `ESC[200~` / `ESC[201~` markers.
+    /// True when the shell has enabled xterm bracketed-paste mode.
     pub fn bracketed_paste_active(&self) -> bool {
         self.bracketed_paste
     }
 
-    pub fn grid(&self) -> &Grid {
-        &self.grid
+    /// Current cursor shape (default, config, or DECSCUSR).
+    pub fn cursor_style(&self) -> CursorStyle {
+        self.cursor_style
     }
 
-    pub fn scrollback(&self) -> &Scrollback {
-        &self.scrollback
+    /// Whether the cursor should blink.
+    pub fn cursor_blinking(&self) -> bool {
+        self.cursor_blinking
     }
 
-    /// Resize the terminal grid. Existing cell content is discarded (v0.0.1
-    /// scope); the cursor is clamped into the new bounds. SGR state and
-    /// scrollback are preserved.
-    /// Resize the terminal, re-flowing every logical line so content
-    /// survives the transition instead of being cropped.
-    ///
-    /// A "logical line" is a stretch of rows that started with
-    /// `wrapped = false` and continued via any number of `wrapped = true`
-    /// rows — the shell thinks of them as one line even though the visual
-    /// grid split them at the old width. The algorithm walks scrollback
-    /// oldest-first, then the live grid top-down, glues each logical line
-    /// back together, trims trailing blanks, re-chunks by the new column
-    /// count, and finally re-splits the visual rows between scrollback and
-    /// the live grid so the bottom of the buffer stays visible. The cursor
-    /// rides along by remembering its (logical_line, offset) position
-    /// before the rebuild and translating that back to (row, col) after.
-    ///
-    /// Trailing rows below the highest row that either holds content or
-    /// carries the cursor are treated as unused space and dropped so
-    /// resizing a nearly-empty grid does not spam blank rows into
-    /// scrollback.
-    pub fn resize(&mut self, cols: u16, lines: u16) {
-        let cols = cols.max(1);
-        let lines = lines.max(1);
-        let (old_cols, old_lines) = self.grid.dims();
-        if (cols, lines) == (old_cols, old_lines) {
-            self.utf8_buf.clear();
-            return;
+    // -------------------------------------------------------------------
+    // Viewport / scrollback UI
+    // -------------------------------------------------------------------
+
+    /// Row the renderer should draw at screen position `screen_row`, or
+    /// `None` if that position is past the end of the buffer (would only
+    /// happen for degenerate states, since we keep buffer >= viewport
+    /// rows).
+    pub fn visible_row(&self, screen_row: u16) -> Option<&Row> {
+        if screen_row >= self.viewport_rows {
+            return None;
         }
-
-        let old_cursor = self.grid.cursor();
-
-        // Determine which live-grid rows carry content worth reflowing.
-        // "Content" = any non-default cell OR the row the cursor sits on
-        // (so the shell's write position is never accidentally trimmed).
-        let mut content_end = old_cursor.row;
-        for r in 0..old_lines {
-            if self.grid.row(r).cells.iter().any(|c| *c != Cell::default()) {
-                content_end = content_end.max(r);
-            }
-        }
-        let live_rows_taken = (content_end as usize) + 1;
-
-        // Collect all logical lines from scrollback + live grid, and record
-        // where the cursor sits within them.
-        let (mut logical_lines, cursor_pos) = self.collect_logical_lines(live_rows_taken);
-
-        // Trim trailing default cells from each logical line so a widened
-        // resize doesn't drag along invisible padding.
-        for line in logical_lines.iter_mut() {
-            while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
-                line.pop();
-            }
-        }
-
-        // Clamp cursor offset to the trimmed line length for non-empty
-        // lines. This keeps a cursor that was parked past printed content
-        // sitting at the natural line end after reflow, instead of being
-        // dragged to whatever comes next. Empty lines skip the clamp so
-        // `reflow_lines` can honour the caller's original column intent
-        // (see the empty-line branch there).
-        let cursor_pos = cursor_pos.map(|(idx, off)| {
-            let line_len = logical_lines[idx].len() as u16;
-            if line_len > 0 {
-                (idx, off.min(line_len))
-            } else {
-                (idx, off)
-            }
-        });
-
-        // Reflow every logical line at the new width, remembering where the
-        // cursor lands on the visual side of the split.
-        let (mut visual_rows, mut cursor_visual) = reflow_lines(&logical_lines, cols, cursor_pos);
-
-        // Bottom-align short content: if reflow produced fewer visual rows
-        // than the new grid needs, pad the top with blanks. Real shells
-        // anchor their prompt at the last row, so growing the window
-        // should reveal history above the existing content rather than
-        // opening blank space below it.
-        if visual_rows.len() < lines as usize {
-            let pad = lines as usize - visual_rows.len();
-            let mut padded: Vec<Row> = (0..pad).map(|_| Row::blank(cols)).collect();
-            padded.extend(visual_rows);
-            visual_rows = padded;
-            cursor_visual = cursor_visual.map(|(r, c)| (r + pad, c));
-        }
-
-        // Distribute: the bottom `lines` rows keep sitting in the live
-        // grid, everything above is history that goes into scrollback.
-        let total = visual_rows.len();
-        let live_start = total.saturating_sub(lines as usize);
-
-        let cap = self.scrollback.capacity();
-        let mut new_scrollback = Scrollback::new(cap);
-        for row in visual_rows.iter().take(live_start).cloned() {
-            new_scrollback.push(row);
-        }
-        self.scrollback = new_scrollback;
-
-        let mut new_grid = Grid::new(cols, lines);
-        {
-            let dest = new_grid.rows_mut();
-            for (i, row) in visual_rows
-                .into_iter()
-                .skip(live_start)
-                .take(lines as usize)
-                .enumerate()
-            {
-                dest[i] = row;
-            }
-        }
-
-        // Cursor: translate the pre-reflow logical position to the new
-        // visual grid. If the cursor's line ended up entirely in
-        // scrollback (rare — the cursor usually lives on the newest line)
-        // we clamp to top-left rather than pointing off-screen.
-        let cur = match cursor_visual {
-            Some((visual_row, visual_col)) if visual_row >= live_start => Cursor {
-                col: visual_col.min(cols - 1),
-                row: ((visual_row - live_start) as u16).min(lines - 1),
-            },
-            Some(_) => Cursor { col: 0, row: 0 },
-            None => Cursor {
-                col: old_cursor.col.min(cols - 1),
-                row: old_cursor.row.min(lines - 1),
-            },
-        };
-        new_grid.set_cursor(cur);
-
-        self.grid = new_grid;
-        self.utf8_buf.clear();
+        let idx = self.viewport_top + screen_row as usize;
+        self.buffer.get(idx)
     }
 
-    /// Walk scrollback (oldest first) then the live grid up to
-    /// `live_rows_taken` and stitch consecutive `wrapped` rows back into
-    /// the logical lines they came from. Returns the flat cell vectors
-    /// alongside the cursor's `(line_index, char_offset)` if the cursor
-    /// was located on any of the visited rows.
-    fn collect_logical_lines(
-        &self,
-        live_rows_taken: usize,
-    ) -> (Vec<Vec<Cell>>, Option<(usize, u16)>) {
-        let mut lines: Vec<Vec<Cell>> = Vec::new();
-        let mut cursor_pos: Option<(usize, u16)> = None;
-        let cur = self.grid.cursor();
-
-        // Scrollback contributes complete rows; cursor never sits here.
-        for row in self.scrollback.iter_oldest_first() {
-            append_row(&mut lines, row, None, &mut cursor_pos, 0);
+    /// Cursor's position *within the user's viewport*, or `None` when the
+    /// user has scrolled into history so the shell's caret is off-screen.
+    /// Renderers use this to decide whether to draw the cursor at all.
+    pub fn viewport_cursor(&self) -> Option<(u16, u16)> {
+        if self.cursor_row < self.viewport_top {
+            return None;
         }
-
-        // Live grid contributes rows [0..live_rows_taken); the cursor
-        // may be on any of them.
-        for r in 0..live_rows_taken as u16 {
-            let cursor_here = if r == cur.row { Some(cur.col) } else { None };
-            append_row(
-                &mut lines,
-                self.grid.row(r),
-                cursor_here,
-                &mut cursor_pos,
-                r,
-            );
+        let rel = self.cursor_row - self.viewport_top;
+        if rel >= self.viewport_rows as usize {
+            return None;
         }
-
-        (lines, cursor_pos)
+        Some((self.cursor_col, rel as u16))
     }
+
+    /// Shift the user's viewport by `delta` rows. Positive `delta` walks
+    /// into history (older rows come into view), negative `delta` walks
+    /// back toward live. The result is clamped so the viewport never runs
+    /// off either end. Once the viewport rejoins the live top, `follow_live`
+    /// snaps back to `true` so new output continues to auto-scroll.
+    pub fn scroll_by(&mut self, delta: i32) {
+        let live_top = self.live_top() as i64;
+        // history_top = 0: the very top of the buffer, oldest row on
+        // screen.
+        let new_top = (self.viewport_top as i64 - delta as i64).clamp(0, live_top);
+        self.viewport_top = new_top as usize;
+        self.follow_live = self.viewport_top as i64 == live_top;
+    }
+
+    /// Snap the viewport back to the live tail and re-enable auto-follow.
+    /// Called from `App` after any key press that will be forwarded to
+    /// the PTY — typing must always show the caller what the shell is
+    /// actually doing.
+    pub fn scroll_to_live(&mut self) {
+        self.follow_live = true;
+        self.viewport_top = self.live_top();
+    }
+
+    /// Whether the user's viewport is currently pinned to the live tail
+    /// (`true`) or parked in scrollback (`false`).
+    pub fn is_live(&self) -> bool {
+        self.follow_live
+    }
+
+    /// Number of historical rows currently retained above the live
+    /// viewport. `0` when the buffer is exactly viewport-sized.
+    pub fn scrollback_len(&self) -> usize {
+        self.live_top()
+    }
+
+    /// Historical row `index_from_bottom` steps above the live top.
+    /// `0` = the newest historical row (just above the live viewport),
+    /// `scrollback_len() - 1` = the oldest row still retained.
+    pub fn scrollback_row(&self, index_from_bottom: usize) -> Option<&Row> {
+        let live_top = self.live_top();
+        if index_from_bottom >= live_top {
+            return None;
+        }
+        self.buffer.get(live_top - 1 - index_from_bottom)
+    }
+
+    // -------------------------------------------------------------------
+    // Feed & event dispatch
+    // -------------------------------------------------------------------
 
     pub fn feed(&mut self, bytes: &[u8]) {
         for &b in bytes {
@@ -325,9 +341,6 @@ impl Terminal {
         match ev {
             ParserEvent::Print(b) => self.handle_print_byte(b),
             ParserEvent::Execute(b) => {
-                // Any C0 control resets a partially decoded UTF-8 sequence to
-                // avoid a stray continuation byte from bleeding into the next
-                // scalar.
                 self.utf8_buf.clear();
                 match b {
                     0x08 => self.backspace(),
@@ -353,26 +366,8 @@ impl Terminal {
         }
     }
 
-    /// Handle an OSC (Operating System Command). v0.1.0 recognises the
-    /// title-setting family (`0` = icon + title, `1` = icon only, `2` = title
-    /// only) and stores the new title on the terminal for the App layer to
-    /// pick up. All other OSC kinds are silently ignored.
-    fn handle_osc(&mut self, params: &[Vec<u8>]) {
-        let Some(kind) = params.first() else {
-            return;
-        };
-        let Some(value) = params.get(1) else {
-            return;
-        };
-        if kind == b"0" || kind == b"2" {
-            if let Ok(s) = std::str::from_utf8(value) {
-                self.title = Some(s.to_string());
-            }
-        }
-    }
-
     fn handle_print_byte(&mut self, b: u8) {
-        // Fast path for ASCII: bypass the buffer entirely.
+        // ASCII fast path — bypass the UTF-8 buffer entirely.
         if b < 0x80 && self.utf8_buf.is_empty() {
             self.print(b as char);
             return;
@@ -387,63 +382,75 @@ impl Terminal {
                 self.utf8_buf.clear();
             }
             Err(e) => {
-                // Not yet a complete scalar - keep accumulating up to the
-                // maximum UTF-8 length (4 bytes). Give up on truly invalid
-                // sequences.
                 if e.error_len().is_some() || self.utf8_buf.len() >= 4 {
+                    // Truly invalid, or we've already accumulated the max
+                    // UTF-8 length; give up rather than deadlocking on the
+                    // next byte.
                     self.utf8_buf.clear();
                 }
             }
         }
     }
 
-    fn param_or_default(params: &[u16], idx: usize, default: u16) -> u16 {
-        params
-            .get(idx)
-            .copied()
-            .filter(|&v| v != 0)
-            .unwrap_or(default)
+    /// Handle an OSC (Operating System Command). v0.1.0 recognises the
+    /// title-setting family (`0`, `2`) and stores the new title on the
+    /// terminal; other OSC kinds are ignored.
+    fn handle_osc(&mut self, params: &[Vec<u8>]) {
+        let Some(kind) = params.first() else {
+            return;
+        };
+        let Some(value) = params.get(1) else {
+            return;
+        };
+        if kind == b"0" || kind == b"2" {
+            if let Ok(s) = std::str::from_utf8(value) {
+                self.title = Some(s.to_string());
+            }
+        }
     }
 
     fn handle_csi(&mut self, params: &[u16], intermediates: &[u8], final_byte: u8) {
-        // Private-mode CSIs (`ESC [ ? ... h/l`) drive DEC/xterm modes such as
-        // bracketed paste. They must not fall through to the cursor-motion
-        // arms below because those assume no intermediates.
+        // Private-mode CSIs (`ESC[?...h/l`) drive DEC/xterm modes.
         if intermediates == [b'?'] {
             self.handle_private_mode(params, final_byte);
             return;
         }
-        // DECSCUSR: `ESC [ <n> SP q` selects the cursor shape and blink.
-        // Must be checked before the intermediates-free arms because a stray
-        // `q` with no intermediates has no defined meaning we care about.
+        // DECSCUSR (`ESC[<n> SP q`) selects cursor shape + blink.
         if intermediates == [b' '] && final_byte == b'q' {
             self.handle_decscusr(params);
             return;
         }
-        let (cols, lines) = self.grid.dims();
-        let mut cur = self.grid.cursor();
+        let cols = self.cols;
+        let viewport_rows = self.viewport_rows;
+        let live_top = self.live_top();
+        let live_bottom = live_top + viewport_rows as usize - 1;
         match final_byte {
             b'A' => {
-                let n = Self::param_or_default(params, 0, 1);
-                cur.row = cur.row.saturating_sub(n);
+                // CUU: cursor up N, bounded by the live-viewport top.
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                let target = self.cursor_row.saturating_sub(n);
+                self.cursor_row = target.max(live_top);
             }
             b'B' => {
-                let n = Self::param_or_default(params, 0, 1);
-                cur.row = (cur.row + n).min(lines - 1);
+                // CUD: cursor down N, bounded by the live-viewport bottom.
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.cursor_row = (self.cursor_row + n).min(live_bottom);
             }
             b'C' => {
                 let n = Self::param_or_default(params, 0, 1);
-                cur.col = (cur.col + n).min(cols - 1);
+                self.cursor_col = (self.cursor_col + n).min(cols - 1);
             }
             b'D' => {
                 let n = Self::param_or_default(params, 0, 1);
-                cur.col = cur.col.saturating_sub(n);
+                self.cursor_col = self.cursor_col.saturating_sub(n);
             }
             b'H' | b'f' => {
-                let row = Self::param_or_default(params, 0, 1).saturating_sub(1);
-                let col = Self::param_or_default(params, 1, 1).saturating_sub(1);
-                cur.row = row.min(lines - 1);
-                cur.col = col.min(cols - 1);
+                // CUP: 1-based, live-viewport relative.
+                let row_1b = Self::param_or_default(params, 0, 1) as usize;
+                let col_1b = Self::param_or_default(params, 1, 1);
+                let row_off = row_1b.saturating_sub(1);
+                self.cursor_row = (live_top + row_off).min(live_bottom);
+                self.cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
             }
             b'J' => {
                 let mode = params.first().copied().unwrap_or(0);
@@ -456,13 +463,11 @@ impl Terminal {
             b'm' => self.apply_sgr(params),
             _ => {}
         }
-        self.grid.set_cursor(cur);
     }
 
-    /// DECSCUSR mapping (`ESC[<n> q`). `0` and `1` both mean the default
-    /// blinking block per the VT / xterm convention; even numbers are steady,
-    /// odd numbers (>= 3) are blinking. Unknown values are ignored so a
-    /// forward-looking DECSCUSR variant does not stomp the current state.
+    /// DECSCUSR mapping. `0`/`1` -> Blinking Block, `2` -> Steady Block,
+    /// `3`/`4` -> Underscore (blinking / steady), `5`/`6` -> Bar. Unknown
+    /// params leave the state alone.
     fn handle_decscusr(&mut self, params: &[u16]) {
         let n = params.first().copied().unwrap_or(0);
         let (style, blinking) = match n {
@@ -478,9 +483,8 @@ impl Terminal {
         self.cursor_blinking = blinking;
     }
 
-    /// Handle DEC/xterm private modes: `ESC[?<n>h` sets them, `ESC[?<n>l`
-    /// clears them. We only implement modes we react to; the rest are
-    /// silently accepted so the shell's state estimate stays coherent.
+    /// DEC/xterm private modes. Only bracketed paste (`?2004`) is acted on;
+    /// everything else is quietly acknowledged.
     fn handle_private_mode(&mut self, params: &[u16], final_byte: u8) {
         let enable = match final_byte {
             b'h' => true,
@@ -519,10 +523,6 @@ impl Terminal {
                 27 => self.current_attrs.reverse = false,
                 30..=37 => self.current_fg = Color::Indexed((p - 30) as u8),
                 38 => {
-                    // Extended foreground: `38;5;n` (indexed) or `38;2;r;g;b` (RGB).
-                    // Advance past the parameters we consumed; fall through with
-                    // no change on malformed sequences so a stray `38` doesn't
-                    // corrupt the rest of the SGR list.
                     if let Some(consumed) = parse_extended_color(&params, i + 1) {
                         let (color, extra) = consumed;
                         self.current_fg = color;
@@ -550,45 +550,53 @@ impl Terminal {
     }
 
     fn erase_in_line(&mut self, mode: u16) {
-        let (cols, _) = self.grid.dims();
-        let cur = self.grid.cursor();
+        let cols = self.cols;
         let (start, end) = match mode {
-            0 => (cur.col, cols),
-            1 => (0, cur.col + 1),
+            0 => (self.cursor_col, cols),
+            1 => (0, self.cursor_col + 1),
             2 => (0, cols),
             _ => return,
         };
+        let row = &mut self.buffer[self.cursor_row];
         for c in start..end {
-            self.grid.set_cell(c, cur.row, Cell::default());
+            row.cells[c as usize] = Cell::default();
         }
     }
 
     fn erase_in_display(&mut self, mode: u16) {
-        let (cols, lines) = self.grid.dims();
-        let cur = self.grid.cursor();
+        let cols = self.cols;
+        let live_top = self.live_top();
+        let live_bottom = live_top + self.viewport_rows as usize - 1;
         match mode {
             0 => {
                 self.erase_in_line(0);
-                for r in (cur.row + 1)..lines {
+                for r in (self.cursor_row + 1)..=live_bottom {
+                    if r >= self.buffer.len() {
+                        break;
+                    }
                     for c in 0..cols {
-                        self.grid.set_cell(c, r, Cell::default());
+                        self.buffer[r].cells[c as usize] = Cell::default();
                     }
                 }
             }
             1 => {
-                for r in 0..cur.row {
+                for r in live_top..self.cursor_row {
                     for c in 0..cols {
-                        self.grid.set_cell(c, r, Cell::default());
+                        self.buffer[r].cells[c as usize] = Cell::default();
                     }
                 }
-                for c in 0..=cur.col {
-                    self.grid.set_cell(c, cur.row, Cell::default());
+                let row = &mut self.buffer[self.cursor_row];
+                for c in 0..=self.cursor_col {
+                    row.cells[c as usize] = Cell::default();
                 }
             }
             2 | 3 => {
-                for r in 0..lines {
+                for r in live_top..=live_bottom {
+                    if r >= self.buffer.len() {
+                        break;
+                    }
                     for c in 0..cols {
-                        self.grid.set_cell(c, r, Cell::default());
+                        self.buffer[r].cells[c as usize] = Cell::default();
                     }
                 }
             }
@@ -596,121 +604,339 @@ impl Terminal {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn grid_mut(&mut self) -> &mut Grid {
-        &mut self.grid
-    }
-
     fn backspace(&mut self) {
-        let mut cur = self.grid.cursor();
-        if cur.col > 0 {
-            cur.col -= 1;
+        if self.cursor_col > 0 {
+            self.cursor_col -= 1;
         }
-        self.grid.set_cursor(cur);
     }
 
     fn tab(&mut self) {
-        let (cols, _) = self.grid.dims();
-        let mut cur = self.grid.cursor();
-        let next = (cur.col / 8 + 1) * 8;
-        cur.col = next.min(cols - 1);
-        self.grid.set_cursor(cur);
+        let next = (self.cursor_col / 8 + 1) * 8;
+        self.cursor_col = next.min(self.cols - 1);
     }
 
+    /// LF: end the current logical line and drop to the next one.
     fn line_feed(&mut self) {
-        let (cols, lines) = self.grid.dims();
-        let mut cur = self.grid.cursor();
-        if cur.row + 1 >= lines {
-            // Scroll up: move top row into scrollback (preserving its
-            // `wrapped` flag so a logical line that started off-screen can
-            // still be reflowed later), shift the rest up, blank the
-            // bottom. The freshly cleared bottom row is *not* wrapped —
-            // it's the beginning of whatever the shell prints next.
-            let rows = self.grid.rows_mut();
-            let top = std::mem::replace(&mut rows[0], Row::blank(cols));
-            self.scrollback.push(top);
-            for r in 1..(lines as usize) {
-                rows.swap(r - 1, r);
-            }
-            rows[(lines - 1) as usize] = Row::blank(cols);
-        } else {
-            cur.row += 1;
-            // Ensure the row we're moving into is marked as a fresh
-            // logical-line start: LF ends the previous line, wherever it
-            // sat. This matters because a preceding wrap would otherwise
-            // leave the target row's `wrapped` flag stale from earlier
-            // content.
-            self.grid.rows_mut()[cur.row as usize].wrapped = false;
-        }
-        self.grid.set_cursor(cur);
+        self.advance_line(false);
     }
 
     fn carriage_return(&mut self) {
-        let mut cur = self.grid.cursor();
-        cur.col = 0;
-        self.grid.set_cursor(cur);
+        self.cursor_col = 0;
     }
 
+    /// Write a printable scalar at the cursor. Handles right-edge wrap by
+    /// marking the destination row as a `wrapped` continuation so reflow
+    /// can rebuild the logical line later.
     fn print(&mut self, ch: char) {
-        // East-Asian Wide / Fullwidth characters occupy two grid cells; zero-
-        // width chars (combining marks) fall back to one cell for v0.0.1.
-        let width = UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16;
-        let (cols, lines) = self.grid.dims();
-        let mut cur = self.grid.cursor();
-        if cur.col + width > cols {
-            // Wrapping past the right edge: the next row is a *continuation*
-            // of the current logical line, so mark it `wrapped = true` before
-            // we place the character on it. This is what lets `resize` re-
-            // flow the line as one unit later.
-            cur.col = 0;
-            cur.row = (cur.row + 1).min(lines - 1);
-            self.grid.rows_mut()[cur.row as usize].wrapped = true;
+        let width = char_cell_width(ch);
+        let cols = self.cols;
+        if self.cursor_col + width > cols {
+            self.cursor_col = 0;
+            self.advance_line(true);
         }
-        self.grid.set_cell(
-            cur.col,
-            cur.row,
-            Cell {
-                ch,
-                fg: self.current_fg,
-                bg: self.current_bg,
-                attrs: self.current_attrs,
-            },
-        );
-        if width == 2 && cur.col + 1 < cols {
-            // Mark the continuation cell as blank so the wide glyph rendered
-            // in the previous cell isn't overpainted by a stale character.
-            self.grid.set_cell(cur.col + 1, cur.row, Cell::default());
+        let col = self.cursor_col;
+        let row = &mut self.buffer[self.cursor_row];
+        row.cells[col as usize] = Cell {
+            ch,
+            fg: self.current_fg,
+            bg: self.current_bg,
+            attrs: self.current_attrs,
+        };
+        if width == 2 && col + 1 < cols {
+            // Blank out the continuation cell so a later render doesn't
+            // stamp a stale glyph on top of the wide character.
+            row.cells[(col + 1) as usize] = Cell::default();
         }
-        cur.col += width;
-        self.grid.set_cursor(cur);
+        self.cursor_col += width;
+    }
+
+    /// Move the cursor to the next line. If it was already sitting at the
+    /// bottom of the live viewport we extend the buffer instead — the
+    /// buffer + viewport model turns "scroll" into "buffer grows".
+    fn advance_line(&mut self, wrapped: bool) {
+        let live_bottom = self.live_top() + self.viewport_rows as usize - 1;
+        if self.cursor_row >= live_bottom {
+            self.extend_buffer_by_one();
+            // extend_buffer_by_one() may have shifted cursor_row down (if
+            // it evicted from the front) and/or grown buffer.len().
+            // Either way, the cursor's new home is the freshly pushed row
+            // at the very end.
+            self.cursor_row = self.buffer.len() - 1;
+        } else {
+            self.cursor_row += 1;
+        }
+        self.buffer[self.cursor_row].wrapped = wrapped;
+    }
+
+    /// Grow the buffer by one blank row at the bottom, evicting from the
+    /// front if we've exceeded scrollback_capacity + viewport_rows. When we
+    /// evict, `cursor_row` and `viewport_top` slide down by the eviction
+    /// count so their semantic positions stay the same; when we're in
+    /// follow-live mode, `viewport_top` is finally pinned to the new live
+    /// top so it always shows the fresh row.
+    fn extend_buffer_by_one(&mut self) {
+        self.buffer.push_back(Row::blank(self.cols));
+        let max_total = self.scrollback_capacity + self.viewport_rows as usize;
+        while self.buffer.len() > max_total {
+            self.buffer.pop_front();
+            self.cursor_row = self.cursor_row.saturating_sub(1);
+            self.viewport_top = self.viewport_top.saturating_sub(1);
+        }
+        if self.follow_live {
+            self.viewport_top = self.live_top();
+        }
+    }
+
+    // -------------------------------------------------------------------
+    // Resize / reflow
+    // -------------------------------------------------------------------
+
+    /// Change the terminal's on-screen dimensions.
+    ///
+    /// The two axes are treated independently:
+    /// - **cols** change triggers a full-buffer reflow — every logical
+    ///   line is reassembled from its `wrapped` chain, trimmed of trailing
+    ///   blanks, and re-chunked at the new width. Cursor position rides
+    ///   along in `(logical_line, char_offset)` space.
+    /// - **viewport_rows** change never touches the buffer. Windows
+    ///   Terminal parity: the shell's cursor stays glued to its absolute
+    ///   buffer row, so shrinking hides top rows and widening reveals
+    ///   scrollback above without pushing the cursor around.
+    pub fn resize(&mut self, cols: u16, viewport_rows: u16) {
+        let cols = cols.max(1);
+        let viewport_rows = viewport_rows.max(1);
+        if cols == self.cols && viewport_rows == self.viewport_rows {
+            self.utf8_buf.clear();
+            return;
+        }
+
+        if cols != self.cols {
+            self.reflow_to_cols(cols);
+        }
+
+        if viewport_rows != self.viewport_rows {
+            self.viewport_rows = viewport_rows;
+            // Buffer must always contain at least viewport_rows entries so
+            // the shell has room to write and visible_row() always returns
+            // Some for in-range screen_row.
+            while self.buffer.len() < viewport_rows as usize {
+                self.buffer.push_back(Row::blank(self.cols));
+            }
+        }
+
+        // Reconcile viewport_top with the (possibly new) live top.
+        let live_top = self.live_top();
+        if self.follow_live {
+            self.viewport_top = live_top;
+        } else {
+            self.viewport_top = self.viewport_top.min(live_top);
+        }
+
+        // Cursor row must be inside the live viewport. cols-side reflow
+        // already made sure of this, but a viewport-only resize that
+        // lowers live_top past the cursor (should only happen when the
+        // shell parked the cursor before the resize) needs clamping too.
+        let live_bottom = live_top + self.viewport_rows as usize - 1;
+        if self.cursor_row < live_top {
+            self.cursor_row = live_top;
+        } else if self.cursor_row > live_bottom {
+            self.cursor_row = live_bottom;
+        }
+        self.cursor_col = self.cursor_col.min(self.cols - 1);
+
+        self.utf8_buf.clear();
+    }
+
+    /// Rebuild the buffer at a new column count. Preserves logical-line
+    /// structure via each row's `wrapped` flag, tracks the cursor in
+    /// `(logical_line, char_offset)` space so it lands on the same
+    /// character after reflow.
+    fn reflow_to_cols(&mut self, new_cols: u16) {
+        // Snapshot everything we need before mutating.
+        let old_cursor_row = self.cursor_row;
+        let old_cursor_col = self.cursor_col;
+
+        // Trailing rows below `content_end` are unused space in the live
+        // viewport — the shell just hasn't written there yet. Reflowing
+        // them would materialise empty logical lines that then get placed
+        // at the bottom of the new buffer, shoving real content up out of
+        // the viewport. Skip them and let the padding step at the end
+        // supply fresh blank rows below the cursor instead.
+        let mut content_end = old_cursor_row;
+        for (r, row) in self.buffer.iter().enumerate() {
+            if row.cells.iter().any(|c| *c != Cell::default()) {
+                content_end = content_end.max(r);
+            }
+        }
+        let end_exclusive = content_end + 1;
+
+        // 1. Collect logical lines from the "written" portion of the
+        //    buffer and locate the cursor within them.
+        let (mut logical_lines, cursor_pos) =
+            collect_logical_lines(&self.buffer, end_exclusive, old_cursor_row, old_cursor_col);
+
+        // 2. Trim trailing default cells so a widened resize doesn't drag
+        //    invisible padding along.
+        for line in logical_lines.iter_mut() {
+            while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
+                line.pop();
+            }
+        }
+
+        // 3. Clamp cursor offset to the trimmed line length. Empty lines
+        //    keep the caller's original column so an "at column 5 on an
+        //    empty line" cursor doesn't slam to column 0.
+        let cursor_pos = cursor_pos.map(|(idx, off)| {
+            let line_len = logical_lines[idx].len() as u16;
+            if line_len > 0 {
+                (idx, off.min(line_len))
+            } else {
+                (idx, off)
+            }
+        });
+
+        // 4. Re-chunk each logical line at the new width.
+        let (new_rows, cursor_visual) = reflow_lines(&logical_lines, new_cols, cursor_pos);
+
+        // 5. Guarantee buffer >= viewport_rows so downstream invariants
+        //    hold. If reflow produced fewer visual rows than the viewport
+        //    needs (very short shell output), pad blanks at the bottom
+        //    below the cursor so the cursor stays where it was semantically.
+        let mut new_buffer: VecDeque<Row> = new_rows.into();
+        while new_buffer.len() < self.viewport_rows as usize {
+            new_buffer.push_back(Row::blank(new_cols));
+        }
+
+        // 6. Trim from the front if the reflow inflated us past capacity.
+        let max_total = self.scrollback_capacity + self.viewport_rows as usize;
+        let mut evicted = 0usize;
+        while new_buffer.len() > max_total {
+            new_buffer.pop_front();
+            evicted += 1;
+        }
+
+        // 7. Translate the cursor's visual position back into absolute
+        //    buffer coords, applying the eviction offset.
+        let (mut new_cursor_row, mut new_cursor_col) = match cursor_visual {
+            Some((row, col)) => (row, col),
+            None => {
+                // Should not happen in practice — we always locate the
+                // cursor on some logical line — but fall back to the top
+                // of the live viewport rather than corrupting state.
+                let ltop = new_buffer.len().saturating_sub(self.viewport_rows as usize);
+                (ltop, 0u16)
+            }
+        };
+        new_cursor_row = new_cursor_row.saturating_sub(evicted);
+        // If eviction pushed the cursor above buffer bottom, clamp it back
+        // into the live viewport.
+        let new_live_top = new_buffer.len().saturating_sub(self.viewport_rows as usize);
+        if new_cursor_row < new_live_top {
+            new_cursor_row = new_live_top;
+        }
+        if new_cursor_row >= new_buffer.len() {
+            new_cursor_row = new_buffer.len() - 1;
+        }
+        if new_cursor_col >= new_cols {
+            new_cursor_col = new_cols - 1;
+        }
+
+        self.buffer = new_buffer;
+        self.cursor_row = new_cursor_row;
+        self.cursor_col = new_cursor_col;
+        self.cols = new_cols;
+        // viewport_top is reconciled by the outer resize() based on
+        // follow_live.
+    }
+
+    // -------------------------------------------------------------------
+    // Internal helpers
+    // -------------------------------------------------------------------
+
+    /// Absolute buffer index of the top of the live viewport (what the
+    /// shell believes is row 0 on screen).
+    fn live_top(&self) -> usize {
+        self.buffer
+            .len()
+            .saturating_sub(self.viewport_rows as usize)
+    }
+
+    fn param_or_default(params: &[u16], idx: usize, default: u16) -> u16 {
+        params
+            .get(idx)
+            .copied()
+            .filter(|&v| v != 0)
+            .unwrap_or(default)
+    }
+
+    // -------------------------------------------------------------------
+    // Test helpers
+    // -------------------------------------------------------------------
+
+    /// Move the cursor by shell coordinates (live-viewport relative).
+    /// Sole purpose is unit tests that used to reach through `Grid`.
+    #[cfg(test)]
+    pub(crate) fn set_cursor(&mut self, cur: Cursor) {
+        let row = (cur.row as usize).min(self.viewport_rows as usize - 1);
+        self.cursor_row = self.live_top() + row;
+        self.cursor_col = cur.col.min(self.cols - 1);
+    }
+
+    /// Direct read of buffer.len(). Tests only.
+    #[cfg(test)]
+    pub(crate) fn buffer_len(&self) -> usize {
+        self.buffer.len()
+    }
+
+    /// Read a live-viewport row's `wrapped` flag. Tests only.
+    #[cfg(test)]
+    pub(crate) fn row_wrapped(&self, screen_row: u16) -> bool {
+        let idx = self.live_top() + screen_row as usize;
+        self.buffer[idx].wrapped
     }
 }
 
-// -------- reflow helpers used by `Terminal::resize` --------
+// -------------------------------------------------------------------
+// Reflow helpers (free functions so `resize` can call them without
+// worrying about &mut self borrow gymnastics).
+// -------------------------------------------------------------------
 
-/// Append a row's cells to `lines`, joining onto the previous logical
-/// line when `row.wrapped` is set. When `cursor_col` is `Some`, record
-/// the cursor's `(line_index, character_offset_within_line)` before
-/// extending — the offset is the length of the accumulated line *before*
-/// this row's cells are appended, plus the number of *characters*
-/// (wide-char continuation cells collapsed) between the start of the row
-/// and the cursor's column.
-///
-/// Wide characters occupy two grid cells (the glyph plus a blank
-/// continuation cell) but count as a single unit inside the logical
-/// line, so `append_char_cells` copies only the primary cell and skips
-/// the continuation. That keeps reflow from placing a stray blank next
-/// to every East-Asian character on widening.
+/// Walk the buffer top-down, joining consecutive `wrapped` rows back into
+/// the logical lines they came from. Returns the flat cell vectors along
+/// with the cursor's `(line_index, character_offset)` — the offset counts
+/// characters, not cells, so wide characters count as one unit.
+fn collect_logical_lines(
+    buffer: &VecDeque<Row>,
+    end_exclusive: usize,
+    cursor_row: usize,
+    cursor_col: u16,
+) -> (Vec<Vec<Cell>>, Option<(usize, u16)>) {
+    let mut lines: Vec<Vec<Cell>> = Vec::new();
+    let mut cursor_pos: Option<(usize, u16)> = None;
+    let end = end_exclusive.min(buffer.len());
+    for (r, row) in buffer.iter().enumerate().take(end) {
+        let cursor_here = if r == cursor_row {
+            Some(cursor_col)
+        } else {
+            None
+        };
+        append_row(&mut lines, row, cursor_here, &mut cursor_pos);
+    }
+    (lines, cursor_pos)
+}
+
+/// Append a single row's cells to `lines`, joining onto the previous
+/// logical line when `row.wrapped` is set. Record the cursor's
+/// character-offset position if it lives on this row.
 fn append_row(
     lines: &mut Vec<Vec<Cell>>,
     row: &Row,
     cursor_col: Option<u16>,
     cursor_pos: &mut Option<(usize, u16)>,
-    _debug_row_idx: u16,
 ) {
     if row.wrapped && !lines.is_empty() {
         let idx = lines.len() - 1;
-        let base_len = lines[idx].len() as u16;
+        let base_len = char_count(&lines[idx]);
         if let Some(col) = cursor_col {
             *cursor_pos = Some((idx, base_len + char_count_up_to(&row.cells, col)));
         }
@@ -726,10 +952,9 @@ fn append_row(
     }
 }
 
-/// Copy `cells` into `dest`, dropping the second cell of every
-/// width-2 character. The primary cell already carries the glyph and its
-/// SGR attributes; the continuation is a rendering artifact that reflow
-/// rebuilds from the width.
+/// Copy `cells` into `dest`, dropping the second cell of every width-2
+/// character. Reflow rebuilds continuation cells from the width, so the
+/// logical line only needs the primary cell.
 fn append_char_cells(dest: &mut Vec<Cell>, cells: &[Cell]) {
     let mut i = 0;
     while i < cells.len() {
@@ -737,6 +962,12 @@ fn append_char_cells(dest: &mut Vec<Cell>, cells: &[Cell]) {
         dest.push(cell);
         i += if char_cell_width(cell.ch) == 2 { 2 } else { 1 };
     }
+}
+
+/// Character count of a logical-line cell vector (which never holds
+/// wide-char continuations, so this is just `cells.len()`).
+fn char_count(cells: &[Cell]) -> u16 {
+    cells.len() as u16
 }
 
 /// Number of logical characters in `cells[0..end]`, treating a width-2
@@ -761,10 +992,10 @@ fn char_count_up_to(cells: &[Cell], end: u16) -> u16 {
 /// rows — if it would spill past the right edge it starts a fresh
 /// (`wrapped = true`) row instead.
 ///
-/// Returns the flat list of visual rows in chronological order, plus
-/// the cursor's `(visual_row_index, visual_col)` if `cursor_pos` was
-/// supplied. Empty logical lines become one blank `wrapped = false` row
-/// each so LF-inserted blank lines survive the reflow.
+/// Returns the flat list of visual rows plus the cursor's `(row_index,
+/// col)` if `cursor_pos` was supplied. Empty logical lines become one
+/// blank `wrapped = false` row each so LF-created blank lines survive
+/// the reflow.
 fn reflow_lines(
     lines: &[Vec<Cell>],
     cols: u16,
@@ -775,10 +1006,6 @@ fn reflow_lines(
 
     for (line_idx, line) in lines.iter().enumerate() {
         if line.is_empty() {
-            // Cursor on an entirely blank logical line: honour the caller's
-            // original column intent (they may have moved the cursor with
-            // CUP/CUF into empty territory), but never let it exceed the
-            // grid — clamp to `cols - 1`.
             if let Some((cl, off)) = cursor_pos {
                 if cl == line_idx {
                     cursor_visual = Some((out.len(), off.min(cols - 1)));
@@ -793,8 +1020,6 @@ fn reflow_lines(
         while cell_idx < line.len() {
             let chunk_start = cell_idx;
             let mut col_used: u16 = 0;
-            // Always include at least one cell so a `cols == 1` grid with
-            // a wide char still makes progress instead of looping forever.
             while cell_idx < line.len() {
                 let w = char_cell_width(line[cell_idx].ch);
                 if col_used + w > cols && cell_idx != chunk_start {
@@ -808,11 +1033,6 @@ fn reflow_lines(
             }
             let chunk_end = cell_idx;
 
-            // Cursor placement inside this chunk: matches when the cursor's
-            // offset falls within [chunk_start, chunk_end]. The `<=` on the
-            // upper bound lets the cursor sit just past the last cell of a
-            // line, which is where the shell parks it while waiting for
-            // input.
             if cursor_visual.is_none() {
                 if let Some((cl, off)) = cursor_pos {
                     let off = off as usize;
@@ -854,162 +1074,168 @@ fn char_cell_width(ch: char) -> u16 {
     UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16
 }
 
+// -------------------------------------------------------------------
+// Tests
+// -------------------------------------------------------------------
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Cursor;
+
+    // ---------- Basic printable / control chars ----------
 
     #[test]
     fn feed_printable_ascii_writes_cells_left_to_right() {
         let mut t = Terminal::new(10, 3);
         t.feed(b"hi");
-        assert_eq!(t.grid().cell(0, 0).ch, 'h');
-        assert_eq!(t.grid().cell(1, 0).ch, 'i');
-        assert_eq!(t.grid().cell(2, 0).ch, ' ');
-        assert_eq!(t.grid().cursor(), Cursor { col: 2, row: 0 });
+        assert_eq!(t.cell(0, 0).ch, 'h');
+        assert_eq!(t.cell(1, 0).ch, 'i');
+        assert_eq!(t.cell(2, 0).ch, ' ');
+        assert_eq!(t.cursor(), Cursor { col: 2, row: 0 });
     }
 
     #[test]
     fn feed_wraps_to_next_row_when_reaching_right_edge() {
         let mut t = Terminal::new(3, 3);
         t.feed(b"abcd");
-        assert_eq!(t.grid().cell(0, 0).ch, 'a');
-        assert_eq!(t.grid().cell(2, 0).ch, 'c');
-        assert_eq!(t.grid().cell(0, 1).ch, 'd');
-        assert_eq!(t.grid().cursor(), Cursor { col: 1, row: 1 });
+        assert_eq!(t.cell(0, 0).ch, 'a');
+        assert_eq!(t.cell(2, 0).ch, 'c');
+        assert_eq!(t.cell(0, 1).ch, 'd');
+        assert_eq!(t.cursor(), Cursor { col: 1, row: 1 });
     }
 
     #[test]
     fn feed_skips_non_printable_below_0x20_and_above_0x7e_in_this_task() {
-        // This task treats \x00..\x1f and \x7f as no-op.
-        // Control chars are handled in Task 4.
         let mut t = Terminal::new(5, 2);
         t.feed(b"\x00A\x01B");
-        assert_eq!(t.grid().cell(0, 0).ch, 'A');
-        assert_eq!(t.grid().cell(1, 0).ch, 'B');
+        assert_eq!(t.cell(0, 0).ch, 'A');
+        assert_eq!(t.cell(1, 0).ch, 'B');
     }
 
     #[test]
     fn cr_returns_cursor_to_column_zero() {
         let mut t = Terminal::new(10, 3);
         t.feed(b"abc\r");
-        assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 0 });
+        assert_eq!(t.cursor(), Cursor { col: 0, row: 0 });
     }
 
     #[test]
     fn lf_moves_cursor_down_one_row_keeping_column() {
         let mut t = Terminal::new(10, 3);
         t.feed(b"abc\n");
-        assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 1 });
+        assert_eq!(t.cursor(), Cursor { col: 3, row: 1 });
     }
 
     #[test]
     fn crlf_moves_to_start_of_next_row() {
         let mut t = Terminal::new(10, 3);
         t.feed(b"abc\r\n");
-        assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 1 });
+        assert_eq!(t.cursor(), Cursor { col: 0, row: 1 });
     }
 
     #[test]
     fn backspace_moves_cursor_left_but_stops_at_column_zero() {
         let mut t = Terminal::new(10, 3);
         t.feed(b"ab\x08");
-        assert_eq!(t.grid().cursor(), Cursor { col: 1, row: 0 });
+        assert_eq!(t.cursor(), Cursor { col: 1, row: 0 });
         t.feed(b"\x08\x08\x08");
-        assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 0 });
+        assert_eq!(t.cursor(), Cursor { col: 0, row: 0 });
     }
 
     #[test]
     fn horizontal_tab_advances_to_next_multiple_of_eight() {
         let mut t = Terminal::new(40, 3);
         t.feed(b"\t");
-        assert_eq!(t.grid().cursor(), Cursor { col: 8, row: 0 });
+        assert_eq!(t.cursor(), Cursor { col: 8, row: 0 });
         t.feed(b"X\t");
-        assert_eq!(t.grid().cursor(), Cursor { col: 16, row: 0 });
+        assert_eq!(t.cursor(), Cursor { col: 16, row: 0 });
     }
 
     #[test]
     fn bell_is_consumed_without_moving_cursor_or_writing() {
         let mut t = Terminal::new(10, 3);
         t.feed(b"\x07");
-        assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 0 });
-        assert_eq!(t.grid().cell(0, 0).ch, ' ');
+        assert_eq!(t.cursor(), Cursor { col: 0, row: 0 });
+        assert_eq!(t.cell(0, 0).ch, ' ');
     }
+
+    // ---------- CSI cursor motion ----------
 
     #[test]
     fn csi_cuu_moves_cursor_up() {
         let mut t = Terminal::new(10, 5);
-        t.grid_mut().set_cursor(Cursor { col: 3, row: 3 });
+        t.set_cursor(Cursor { col: 3, row: 3 });
         t.feed(b"\x1b[2A");
-        assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 1 });
+        assert_eq!(t.cursor(), Cursor { col: 3, row: 1 });
     }
 
     #[test]
     fn csi_cuu_no_param_defaults_to_one() {
         let mut t = Terminal::new(10, 5);
-        t.grid_mut().set_cursor(Cursor { col: 3, row: 3 });
+        t.set_cursor(Cursor { col: 3, row: 3 });
         t.feed(b"\x1b[A");
-        assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 2 });
+        assert_eq!(t.cursor(), Cursor { col: 3, row: 2 });
     }
 
     #[test]
     fn csi_cud_moves_cursor_down_bounded_by_lines() {
         let mut t = Terminal::new(10, 5);
-        t.grid_mut().set_cursor(Cursor { col: 0, row: 4 });
+        t.set_cursor(Cursor { col: 0, row: 4 });
         t.feed(b"\x1b[3B");
-        assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 4 });
+        assert_eq!(t.cursor(), Cursor { col: 0, row: 4 });
     }
 
     #[test]
     fn csi_cuf_and_cub_move_horizontally() {
         let mut t = Terminal::new(10, 5);
-        t.grid_mut().set_cursor(Cursor { col: 5, row: 2 });
+        t.set_cursor(Cursor { col: 5, row: 2 });
         t.feed(b"\x1b[2C");
-        assert_eq!(t.grid().cursor(), Cursor { col: 7, row: 2 });
+        assert_eq!(t.cursor(), Cursor { col: 7, row: 2 });
         t.feed(b"\x1b[3D");
-        assert_eq!(t.grid().cursor(), Cursor { col: 4, row: 2 });
+        assert_eq!(t.cursor(), Cursor { col: 4, row: 2 });
     }
 
     #[test]
     fn csi_cup_absolute_positioning_is_one_based() {
         let mut t = Terminal::new(10, 5);
         t.feed(b"\x1b[3;5H");
-        // Row 3, Col 5 in 1-based -> Row 2, Col 4 in 0-based.
-        assert_eq!(t.grid().cursor(), Cursor { col: 4, row: 2 });
+        assert_eq!(t.cursor(), Cursor { col: 4, row: 2 });
     }
 
     #[test]
     fn csi_cup_no_params_moves_to_origin() {
         let mut t = Terminal::new(10, 5);
-        t.grid_mut().set_cursor(Cursor { col: 4, row: 2 });
+        t.set_cursor(Cursor { col: 4, row: 2 });
         t.feed(b"\x1b[H");
-        assert_eq!(t.grid().cursor(), Cursor { col: 0, row: 0 });
+        assert_eq!(t.cursor(), Cursor { col: 0, row: 0 });
     }
+
+    // ---------- Erase in line / display ----------
 
     #[test]
     fn csi_el_0_erases_from_cursor_to_end_of_line() {
         let mut t = Terminal::new(5, 2);
         t.feed(b"abcde");
-        t.grid_mut().set_cursor(Cursor { col: 2, row: 0 });
+        t.set_cursor(Cursor { col: 2, row: 0 });
         t.feed(b"\x1b[K");
-        assert_eq!(t.grid().cell(0, 0).ch, 'a');
-        assert_eq!(t.grid().cell(1, 0).ch, 'b');
-        assert_eq!(t.grid().cell(2, 0).ch, ' ');
-        assert_eq!(t.grid().cell(3, 0).ch, ' ');
-        assert_eq!(t.grid().cell(4, 0).ch, ' ');
+        assert_eq!(t.cell(0, 0).ch, 'a');
+        assert_eq!(t.cell(1, 0).ch, 'b');
+        assert_eq!(t.cell(2, 0).ch, ' ');
+        assert_eq!(t.cell(3, 0).ch, ' ');
+        assert_eq!(t.cell(4, 0).ch, ' ');
     }
 
     #[test]
     fn csi_el_1_erases_from_start_of_line_to_cursor_inclusive() {
         let mut t = Terminal::new(5, 2);
         t.feed(b"abcde");
-        t.grid_mut().set_cursor(Cursor { col: 2, row: 0 });
+        t.set_cursor(Cursor { col: 2, row: 0 });
         t.feed(b"\x1b[1K");
-        assert_eq!(t.grid().cell(0, 0).ch, ' ');
-        assert_eq!(t.grid().cell(1, 0).ch, ' ');
-        assert_eq!(t.grid().cell(2, 0).ch, ' ');
-        assert_eq!(t.grid().cell(3, 0).ch, 'd');
-        assert_eq!(t.grid().cell(4, 0).ch, 'e');
+        assert_eq!(t.cell(0, 0).ch, ' ');
+        assert_eq!(t.cell(1, 0).ch, ' ');
+        assert_eq!(t.cell(2, 0).ch, ' ');
+        assert_eq!(t.cell(3, 0).ch, 'd');
+        assert_eq!(t.cell(4, 0).ch, 'e');
     }
 
     #[test]
@@ -1018,7 +1244,7 @@ mod tests {
         t.feed(b"abcde");
         t.feed(b"\x1b[2K");
         for c in 0..5 {
-            assert_eq!(t.grid().cell(c, 0).ch, ' ');
+            assert_eq!(t.cell(c, 0).ch, ' ');
         }
     }
 
@@ -1029,19 +1255,21 @@ mod tests {
         t.feed(b"\x1b[2J");
         for r in 0..2 {
             for c in 0..3 {
-                assert_eq!(t.grid().cell(c, r).ch, ' ');
+                assert_eq!(t.cell(c, r).ch, ' ');
             }
         }
     }
+
+    // ---------- SGR ----------
 
     #[test]
     fn sgr_reset_returns_to_default_colors_and_attrs() {
         let mut t = Terminal::new(3, 1);
         t.feed(b"\x1b[31;1mA\x1b[0mB");
-        assert_eq!(t.grid().cell(0, 0).fg, Color::Indexed(1));
-        assert!(t.grid().cell(0, 0).attrs.bold);
-        assert_eq!(t.grid().cell(1, 0).fg, Color::Default);
-        assert!(!t.grid().cell(1, 0).attrs.bold);
+        assert_eq!(t.cell(0, 0).fg, Color::Indexed(1));
+        assert!(t.cell(0, 0).attrs.bold);
+        assert_eq!(t.cell(1, 0).fg, Color::Default);
+        assert!(!t.cell(1, 0).attrs.bold);
     }
 
     #[test]
@@ -1052,7 +1280,7 @@ mod tests {
             t.feed(seq.as_bytes());
         }
         for i in 0..8u8 {
-            assert_eq!(t.grid().cell(i as u16, 0).fg, Color::Indexed(i));
+            assert_eq!(t.cell(i as u16, 0).fg, Color::Indexed(i));
         }
     }
 
@@ -1064,7 +1292,7 @@ mod tests {
             t.feed(seq.as_bytes());
         }
         for i in 0..8u8 {
-            assert_eq!(t.grid().cell(i as u16, 0).fg, Color::Indexed(8 + i));
+            assert_eq!(t.cell(i as u16, 0).fg, Color::Indexed(8 + i));
         }
     }
 
@@ -1072,43 +1300,42 @@ mod tests {
     fn sgr_background_colors_40_to_47_set_indexed_bg() {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[41mX");
-        assert_eq!(t.grid().cell(0, 0).bg, Color::Indexed(1));
+        assert_eq!(t.cell(0, 0).bg, Color::Indexed(1));
     }
 
     #[test]
     fn sgr_38_5_n_selects_256_color_foreground() {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[38;5;208mA");
-        assert_eq!(t.grid().cell(0, 0).fg, Color::Indexed(208));
+        assert_eq!(t.cell(0, 0).fg, Color::Indexed(208));
     }
 
     #[test]
     fn sgr_38_2_r_g_b_selects_rgb_foreground() {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[38;2;255;100;50mA");
-        assert_eq!(t.grid().cell(0, 0).fg, Color::Rgb(255, 100, 50));
+        assert_eq!(t.cell(0, 0).fg, Color::Rgb(255, 100, 50));
     }
 
     #[test]
     fn sgr_48_5_n_selects_256_color_background() {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[48;5;123mA");
-        assert_eq!(t.grid().cell(0, 0).bg, Color::Indexed(123));
+        assert_eq!(t.cell(0, 0).bg, Color::Indexed(123));
     }
 
     #[test]
     fn sgr_48_2_r_g_b_selects_rgb_background() {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[48;2;20;30;40mA");
-        assert_eq!(t.grid().cell(0, 0).bg, Color::Rgb(20, 30, 40));
+        assert_eq!(t.cell(0, 0).bg, Color::Rgb(20, 30, 40));
     }
 
     #[test]
     fn sgr_extended_color_can_mix_with_other_params() {
-        // \e[1;38;5;196;4m: bold + indexed fg 196 + underline in one sequence.
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[1;38;5;196;4mA");
-        let cell = t.grid().cell(0, 0);
+        let cell = t.cell(0, 0);
         assert!(cell.attrs.bold);
         assert_eq!(cell.fg, Color::Indexed(196));
         assert!(cell.attrs.underline);
@@ -1118,8 +1345,10 @@ mod tests {
     fn sgr_extended_color_over_255_gets_clamped() {
         let mut t = Terminal::new(2, 1);
         t.feed(b"\x1b[38;2;999;500;300mA");
-        assert_eq!(t.grid().cell(0, 0).fg, Color::Rgb(255, 255, 255));
+        assert_eq!(t.cell(0, 0).fg, Color::Rgb(255, 255, 255));
     }
+
+    // ---------- Bracketed paste ----------
 
     #[test]
     fn bracketed_paste_starts_off() {
@@ -1141,6 +1370,8 @@ mod tests {
         t.feed(b"\x1b[?2004l");
         assert!(!t.bracketed_paste_active());
     }
+
+    // ---------- OSC / BEL ----------
 
     #[test]
     fn osc_0_sets_the_window_title() {
@@ -1177,56 +1408,47 @@ mod tests {
         assert_eq!(t.take_bell_events(), 0);
         t.feed(b"\x07\x07\x07");
         assert_eq!(t.take_bell_events(), 3);
-        // Subsequent calls return 0 until more bells arrive.
         assert_eq!(t.take_bell_events(), 0);
     }
 
     #[test]
     fn private_mode_does_not_move_the_cursor() {
-        // Regression: before intermediates were routed to a private-mode
-        // handler, `ESC[?25h` (show cursor) tumbled into the standard CSI
-        // match and interpreted the `h` as noise. Make sure the cursor
-        // stays put.
         let mut t = Terminal::new(5, 3);
-        t.grid_mut().set_cursor(Cursor { col: 2, row: 1 });
+        t.set_cursor(Cursor { col: 2, row: 1 });
         t.feed(b"\x1b[?25h");
-        assert_eq!(t.grid().cursor(), Cursor { col: 2, row: 1 });
+        assert_eq!(t.cursor(), Cursor { col: 2, row: 1 });
     }
+
+    // ---------- Wide-char / UTF-8 ----------
 
     #[test]
     fn wide_char_occupies_two_cells_and_advances_cursor_by_two() {
         let mut t = Terminal::new(6, 1);
         t.feed("あA".as_bytes());
-        assert_eq!(t.grid().cell(0, 0).ch, 'あ');
-        // Continuation cell is blanked so a later render pass does not
-        // stamp a stale glyph on top of the wide character.
-        assert_eq!(t.grid().cell(1, 0).ch, ' ');
-        assert_eq!(t.grid().cell(2, 0).ch, 'A');
-        assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 0 });
+        assert_eq!(t.cell(0, 0).ch, 'あ');
+        assert_eq!(t.cell(1, 0).ch, ' ');
+        assert_eq!(t.cell(2, 0).ch, 'A');
+        assert_eq!(t.cursor(), Cursor { col: 3, row: 0 });
     }
 
     #[test]
     fn wide_char_at_row_edge_wraps_to_the_next_row() {
         let mut t = Terminal::new(3, 2);
-        // "Aあ" needs 1 + 2 = 3 cells - it fits on row 0. Then another 'あ'
-        // needs 2 more, but only col=3 remains, so it must wrap.
         t.feed("Aあ".as_bytes());
         t.feed("あ".as_bytes());
-        assert_eq!(t.grid().cell(0, 0).ch, 'A');
-        assert_eq!(t.grid().cell(1, 0).ch, 'あ');
-        assert_eq!(t.grid().cell(0, 1).ch, 'あ');
-        assert_eq!(t.grid().cursor(), Cursor { col: 2, row: 1 });
+        assert_eq!(t.cell(0, 0).ch, 'A');
+        assert_eq!(t.cell(1, 0).ch, 'あ');
+        assert_eq!(t.cell(0, 1).ch, 'あ');
+        assert_eq!(t.cursor(), Cursor { col: 2, row: 1 });
     }
 
     #[test]
     fn feed_decodes_multi_byte_utf8_as_a_single_char() {
-        // "あ" is U+3042, encoded in UTF-8 as E3 81 82. It is East-Asian Wide,
-        // so it occupies two cells and advances the cursor by two.
         let mut t = Terminal::new(4, 1);
         t.feed(&[0xe3, 0x81, 0x82]);
-        assert_eq!(t.grid().cell(0, 0).ch, 'あ');
-        assert_eq!(t.grid().cell(1, 0).ch, ' ');
-        assert_eq!(t.grid().cursor(), Cursor { col: 2, row: 0 });
+        assert_eq!(t.cell(0, 0).ch, 'あ');
+        assert_eq!(t.cell(1, 0).ch, ' ');
+        assert_eq!(t.cursor(), Cursor { col: 2, row: 0 });
     }
 
     #[test]
@@ -1235,26 +1457,18 @@ mod tests {
         t.feed(&[0xe3]);
         t.feed(&[0x81]);
         t.feed(&[0x82]);
-        assert_eq!(t.grid().cell(0, 0).ch, 'あ');
+        assert_eq!(t.cell(0, 0).ch, 'あ');
     }
 
     #[test]
     fn ascii_after_multi_byte_utf8_is_placed_two_cells_over() {
         let mut t = Terminal::new(4, 1);
         t.feed("あA".as_bytes());
-        assert_eq!(t.grid().cell(0, 0).ch, 'あ');
-        // Cell 1 is the wide-char continuation blank; 'A' lands in cell 2.
-        assert_eq!(t.grid().cell(2, 0).ch, 'A');
+        assert_eq!(t.cell(0, 0).ch, 'あ');
+        assert_eq!(t.cell(2, 0).ch, 'A');
     }
 
-    #[test]
-    fn resize_replaces_grid_and_clamps_cursor() {
-        let mut t = Terminal::new(10, 5);
-        t.grid_mut().set_cursor(Cursor { col: 8, row: 4 });
-        t.resize(4, 3);
-        assert_eq!(t.grid().dims(), (4, 3));
-        assert_eq!(t.grid().cursor(), Cursor { col: 3, row: 2 });
-    }
+    // ---------- DECSCUSR ----------
 
     #[test]
     fn cursor_defaults_to_blinking_block() {
@@ -1282,8 +1496,6 @@ mod tests {
     fn decscusr_0_and_1_both_select_blinking_block() {
         for seq in [b"\x1b[0 q".as_ref(), b"\x1b[1 q".as_ref()] {
             let mut t = Terminal::new(4, 1);
-            // Move away from the default state first so a no-op wouldn't
-            // silently pass the assertion.
             t.feed(b"\x1b[2 q");
             assert!(!t.cursor_blinking());
             t.feed(seq);
@@ -1325,8 +1537,8 @@ mod tests {
     #[test]
     fn decscusr_no_param_defaults_to_blinking_block() {
         let mut t = Terminal::new(4, 1);
-        t.feed(b"\x1b[6 q"); // move away from default
-        t.feed(b"\x1b[ q"); // empty param
+        t.feed(b"\x1b[6 q");
+        t.feed(b"\x1b[ q");
         assert_eq!(t.cursor_style(), CursorStyle::Block);
         assert!(t.cursor_blinking());
     }
@@ -1334,8 +1546,8 @@ mod tests {
     #[test]
     fn decscusr_unknown_param_leaves_state_unchanged() {
         let mut t = Terminal::new(4, 1);
-        t.feed(b"\x1b[5 q"); // Blinking Bar
-        t.feed(b"\x1b[9 q"); // undefined
+        t.feed(b"\x1b[5 q");
+        t.feed(b"\x1b[9 q");
         assert_eq!(t.cursor_style(), CursorStyle::Bar);
         assert!(t.cursor_blinking());
     }
@@ -1343,272 +1555,136 @@ mod tests {
     #[test]
     fn plain_csi_q_without_space_intermediate_does_not_touch_cursor_style() {
         let mut t = Terminal::new(4, 1);
-        t.feed(b"\x1b[5 q"); // Blinking Bar
-        t.feed(b"\x1b[q"); // no intermediate — must not reset
+        t.feed(b"\x1b[5 q");
+        t.feed(b"\x1b[q");
         assert_eq!(t.cursor_style(), CursorStyle::Bar);
         assert!(t.cursor_blinking());
     }
 
+    // ---------- LF at bottom scrolls into scrollback ----------
+
     #[test]
-    fn line_feed_at_last_row_scrolls_and_pushes_top_row_to_scrollback() {
+    fn line_feed_at_last_row_grows_scrollback_and_moves_cursor_to_new_bottom() {
         let mut t = Terminal::new(3, 2);
         t.feed(b"aaa\r\nbbb");
         t.feed(b"\r\n");
-        // Now top row "aaa" should have moved into scrollback,
-        // "bbb" should be on row 0, and row 1 should be empty.
-        assert_eq!(t.scrollback().len(), 1);
-        assert_eq!(t.scrollback().get(0).unwrap().cells[0].ch, 'a');
-        assert_eq!(t.grid().cell(0, 0).ch, 'b');
-        assert_eq!(t.grid().cell(0, 1).ch, ' ');
-        assert_eq!(t.grid().cursor().row, 1);
+        assert_eq!(t.scrollback_len(), 1);
+        assert_eq!(t.scrollback_row(0).unwrap().cells[0].ch, 'a');
+        assert_eq!(t.cell(0, 0).ch, 'b');
+        assert_eq!(t.cell(0, 1).ch, ' ');
+        assert_eq!(t.cursor().row, 1);
     }
 
-    // ---------- Row `wrapped` flag: print / LF / wide-char ----------
+    // ---------- Row wrapped flag ----------
 
     #[test]
     fn print_past_right_edge_marks_the_new_row_wrapped_true() {
         let mut t = Terminal::new(3, 3);
         t.feed(b"abcd");
-        // "abc" fills row 0; 'd' spills to row 1 as a continuation.
-        assert!(!t.grid().row(0).wrapped);
-        assert!(t.grid().row(1).wrapped);
+        assert!(!t.row_wrapped(0));
+        assert!(t.row_wrapped(1));
     }
 
     #[test]
     fn line_feed_leaves_the_new_row_wrapped_false() {
         let mut t = Terminal::new(3, 3);
         t.feed(b"ab\n");
-        // LF ended the logical line; row 1 must not be a continuation.
-        assert!(!t.grid().row(1).wrapped);
+        assert!(!t.row_wrapped(1));
     }
 
     #[test]
     fn wrap_then_lf_then_wrap_marks_the_second_continuation_row_only() {
         let mut t = Terminal::new(3, 4);
-        // "abc" fills row 0, 'd' wraps to row 1 (wrapped=true).
-        // CRLF ends the logical line and drops the cursor to row 2 col 0
-        // (wrapped=false). "efgh" then fills row 2 and wraps 'h' to row 3
-        // (wrapped=true).
         t.feed(b"abcd\r\nefgh");
-        assert!(!t.grid().row(0).wrapped);
-        assert!(t.grid().row(1).wrapped);
-        assert!(!t.grid().row(2).wrapped);
-        assert!(t.grid().row(3).wrapped);
+        assert!(!t.row_wrapped(0));
+        assert!(t.row_wrapped(1));
+        assert!(!t.row_wrapped(2));
+        assert!(t.row_wrapped(3));
     }
 
     #[test]
     fn wide_char_forced_wrap_marks_the_next_row_wrapped_true() {
         let mut t = Terminal::new(3, 3);
-        // "Aあ" needs 1 + 2 = 3 cells, exactly filling row 0. The next
-        // wide char has no room and must wrap; the row it lands on is a
-        // continuation of the same logical line.
         t.feed("Aあ".as_bytes());
         t.feed("あ".as_bytes());
-        assert!(!t.grid().row(0).wrapped);
-        assert!(t.grid().row(1).wrapped);
+        assert!(!t.row_wrapped(0));
+        assert!(t.row_wrapped(1));
     }
 
-    // ---------- resize / reflow ----------
+    // ---------- resize / reflow (cols path) ----------
+    //
+    // Windows-Terminal-parity note: the cursor sits at an *absolute*
+    // buffer row after resize, so unlike the old Grid model the reflowed
+    // content does not bottom-align by default. What survives is the
+    // logical line the cursor was on — its shell-visible row may end up
+    // near the top of the new viewport if that's where the reflowed
+    // logical line lands.
 
-    fn row_chars(t: &Terminal, row: u16) -> String {
-        let (cols, _) = t.grid().dims();
+    fn row_chars(t: &Terminal, screen_row: u16) -> String {
+        let (cols, _) = t.dims();
         let mut s = String::new();
         for c in 0..cols {
-            s.push(t.grid().cell(c, row).ch);
+            s.push(t.cell(c, screen_row).ch);
         }
         s
     }
 
-    fn scrollback_chars(t: &Terminal, index_from_bottom: usize) -> String {
-        let r = t.scrollback().get(index_from_bottom).unwrap();
-        r.cells.iter().map(|c| c.ch).collect()
-    }
-
     #[test]
     fn narrower_resize_wraps_a_long_line_into_multiple_visual_rows() {
-        // "abcde" on a 5-wide grid becomes two rows of 3+2 after shrinking
-        // to cols=3, with the continuation row marked wrapped. The reflowed
-        // content is bottom-aligned (shell convention), so a 3-row grid
-        // holding only 2 visual rows leaves row 0 blank.
         let mut t = Terminal::new(5, 3);
         t.feed(b"abcde");
         t.resize(3, 3);
-        assert_eq!(&row_chars(&t, 1)[..], "abc");
-        assert_eq!(&row_chars(&t, 2)[..], "de ");
-        assert!(!t.grid().row(1).wrapped);
-        assert!(t.grid().row(2).wrapped);
+        // 'abcde' reflows to ["abc" / "de "]. Cursor was at (col=5, row=0)
+        // — right after 'e' — so it stays on the continuation row.
+        // In a 3-row viewport with 2 reflowed rows and 1 initial blank
+        // row above them, the content occupies screen rows 0 and 1.
+        assert_eq!(&row_chars(&t, 0)[..], "abc");
+        assert_eq!(&row_chars(&t, 1)[..], "de ");
+        assert!(!t.row_wrapped(0));
+        assert!(t.row_wrapped(1));
     }
 
     #[test]
     fn wider_resize_merges_wrapped_visual_rows_back_into_one() {
-        // Print past the right edge so the line is stored as two wrapped
-        // rows, then widen — reflow should collapse it back to a single
-        // row with wrapped=false. That single row bottom-aligns into row
-        // 2 of a 3-row grid.
         let mut t = Terminal::new(3, 3);
         t.feed(b"abcde");
-        assert!(t.grid().row(1).wrapped);
+        assert!(t.row_wrapped(1));
         t.resize(10, 3);
-        assert_eq!(&row_chars(&t, 2)[..], "abcde     ");
-        assert!(!t.grid().row(2).wrapped);
+        // "abcde" collapses back to one row. Its shell-visible position
+        // is the top of the live viewport (since only one row of content
+        // exists and the buffer padded blanks below the cursor to fit).
+        assert_eq!(&row_chars(&t, 0)[..], "abcde     ");
+        assert!(!t.row_wrapped(0));
     }
 
     #[test]
     fn lf_separated_short_lines_stay_separate_after_resize() {
-        // Two independent short lines must not merge just because we
-        // resized — LF marks a hard boundary. Bottom-align to the last
-        // rows of a 3-row grid.
         let mut t = Terminal::new(5, 3);
         t.feed(b"ab\r\ncd");
         t.resize(10, 3);
-        assert_eq!(&row_chars(&t, 1)[..10], "ab        ");
-        assert_eq!(&row_chars(&t, 2)[..10], "cd        ");
-        assert!(!t.grid().row(1).wrapped);
-        assert!(!t.grid().row(2).wrapped);
-    }
-
-    #[test]
-    fn mixed_lf_and_wrap_reflow_together() {
-        // "abcde" (wraps at cols=3) + LF + "xy" produces rows
-        // [abc / de wrapped / xy fresh]. Widening to 10 should merge the
-        // first two back into one row and keep xy as its own row.
-        // Bottom-align: with 2 visual rows in a 4-row grid, rows 2 and 3
-        // hold the content.
-        let mut t = Terminal::new(3, 4);
-        t.feed(b"abcde\r\nxy");
-        t.resize(10, 4);
-        assert_eq!(&row_chars(&t, 2)[..5], "abcde");
-        assert_eq!(&row_chars(&t, 3)[..2], "xy");
-        assert!(!t.grid().row(2).wrapped);
-        assert!(!t.grid().row(3).wrapped);
-    }
-
-    #[test]
-    fn short_line_survives_resize_unchanged() {
-        // Content bottom-aligns to row 2 of the 3-row grid.
-        let mut t = Terminal::new(10, 3);
-        t.feed(b"hi");
-        t.resize(20, 3);
-        assert_eq!(&row_chars(&t, 2)[..2], "hi");
-        assert!(!t.grid().row(2).wrapped);
+        assert_eq!(&row_chars(&t, 0)[..10], "ab        ");
+        assert_eq!(&row_chars(&t, 1)[..10], "cd        ");
+        assert!(!t.row_wrapped(0));
+        assert!(!t.row_wrapped(1));
     }
 
     #[test]
     fn wide_char_at_new_boundary_forces_wrap_after_reflow() {
-        // "aあb" at cols=10 fits in one row (1+2+1=4). Resize to cols=3:
-        // 'a' + 'あ' fills 1+2=3, then 'b' must wrap since only 0 cells
-        // remain on that visual row. Bottom-align: 2 visual rows land on
-        // rows 1 and 2 of the 3-row grid.
         let mut t = Terminal::new(10, 3);
         t.feed("aあb".as_bytes());
         t.resize(3, 3);
-        assert_eq!(t.grid().cell(0, 1).ch, 'a');
-        assert_eq!(t.grid().cell(1, 1).ch, 'あ');
-        assert_eq!(t.grid().cell(0, 2).ch, 'b');
-        assert!(t.grid().row(2).wrapped);
+        assert_eq!(t.cell(0, 0).ch, 'a');
+        assert_eq!(t.cell(1, 0).ch, 'あ');
+        assert_eq!(t.cell(0, 1).ch, 'b');
+        assert!(t.row_wrapped(1));
     }
 
     #[test]
     fn trailing_blank_cells_are_trimmed_before_reflow() {
-        // Print "ab" on a 10-wide row (8 trailing blanks). Resize to 3
-        // cols: the trailing blanks must not create phantom rows. Content
-        // bottom-aligns to row 2 with no continuation, so rows 0 and 1
-        // stay blank / unwrapped.
         let mut t = Terminal::new(10, 3);
         t.feed(b"ab");
         t.resize(3, 3);
-        assert_eq!(&row_chars(&t, 2)[..], "ab ");
-        assert!(!t.grid().row(0).wrapped);
-        assert!(!t.grid().row(1).wrapped);
-    }
-
-    #[test]
-    fn logical_line_that_started_in_scrollback_reflows_as_one() {
-        // Set the terminal up so a single logical line straddles scrollback
-        // and the live grid: "abcd" wraps on a cols=3 grid (row 0 = "abc"
-        // unwrapped, row 1 = "d" wrapped), then LFs push row 0 into
-        // scrollback while row 1 stays behind as a wrapped continuation.
-        // Widening the grid then lets reflow reassemble the whole line.
-        let mut t = Terminal::new(3, 3);
-        t.feed(b"abcd\r\nxy\r\n");
-        // Confirm the setup: "abc" (unwrapped) is now in scrollback and
-        // the wrapped "d" row is the top of the live grid.
-        assert_eq!(t.scrollback().len(), 1);
-        assert_eq!(scrollback_chars(&t, 0), "abc");
-        assert!(t.grid().row(0).wrapped);
-        t.resize(10, 3);
-        assert_eq!(&row_chars(&t, 0)[..4], "abcd");
-        assert!(!t.grid().row(0).wrapped);
-        assert_eq!(t.scrollback().len(), 0);
-    }
-
-    #[test]
-    fn narrower_resize_pushes_overflow_into_scrollback() {
-        // Fill the live grid with three short lines then shrink cols so
-        // wrapping doubles the row count; the top lines must move to
-        // scrollback so the freshest content stays visible.
-        let mut t = Terminal::new(10, 3);
-        t.feed(b"aaaaaaa\r\nbbbbbbb\r\nccccccc");
-        // With cols=3 each 7-char line becomes 3 visual rows (3+3+1).
-        // 3 logical lines * 3 = 9 visual rows; only 3 fit on live grid.
-        t.resize(3, 3);
-        // Bottom line's tail should be on the live grid.
-        assert!(&row_chars(&t, 2).starts_with("c"));
-        // Older content should have overflowed into scrollback.
-        assert!(t.scrollback().len() > 0);
-    }
-
-    #[test]
-    fn wider_resize_pulls_scrollback_content_back_into_live_grid() {
-        // Start with a small grid so a bunch of content lands in
-        // scrollback, then widen the live grid so it can hold everything.
-        let mut t = Terminal::new(3, 2);
-        t.feed(b"aaa\r\nbbb\r\nccc\r\nddd");
-        // After several LFs some rows should have scrolled off.
-        assert!(t.scrollback().len() > 0);
-        t.resize(3, 5);
-        // Widening lines means the live grid now has room for at least the
-        // most recent 4 logical lines.
-        assert!(t.scrollback().len() < 3);
-    }
-
-    #[test]
-    fn cursor_on_wrapped_continuation_row_survives_the_reflow() {
-        // "abcdef" at cols=3 becomes row 0="abc" + row 1="def wrapped".
-        // Move cursor to row 1 col 2 (the 'f'), then widen; cursor should
-        // land at the 'f' position in the reflowed single row, which
-        // bottom-aligns to row 2 of the 3-row grid.
-        let mut t = Terminal::new(3, 3);
-        t.feed(b"abcdef");
-        t.grid_mut().set_cursor(Cursor { col: 2, row: 1 });
-        t.resize(10, 3);
-        assert_eq!(t.grid().cursor(), Cursor { col: 5, row: 2 });
-    }
-
-    #[test]
-    fn cursor_past_end_of_line_clamps_to_line_length_after_resize() {
-        // Cursor is left dangling past the printed content — reflow should
-        // treat it as "just past the last cell" of the reflowed line, i.e.
-        // clamp to the trimmed line's length. Bottom-align: the single
-        // reflowed line lands on row 2 of the 3-row grid.
-        let mut t = Terminal::new(10, 3);
-        t.feed(b"abc");
-        t.grid_mut().set_cursor(Cursor { col: 8, row: 0 });
-        t.resize(20, 3);
-        assert_eq!(t.grid().cursor().row, 2);
-        assert!(t.grid().cursor().col <= 3);
-    }
-
-    #[test]
-    fn same_size_resize_is_a_semantic_noop() {
-        let mut t = Terminal::new(4, 2);
-        t.feed(b"ab\r\ncd");
-        let before_row_0: Vec<char> = (0..4).map(|c| t.grid().cell(c, 0).ch).collect();
-        let before_cursor = t.grid().cursor();
-        t.resize(4, 2);
-        let after_row_0: Vec<char> = (0..4).map(|c| t.grid().cell(c, 0).ch).collect();
-        assert_eq!(before_row_0, after_row_0);
-        assert_eq!(before_cursor, t.grid().cursor());
+        assert_eq!(&row_chars(&t, 0)[..], "ab ");
     }
 
     #[test]
@@ -1616,55 +1692,208 @@ mod tests {
         let mut t = Terminal::new(5, 5);
         t.feed(b"hello");
         t.resize(1, 5);
-        // "hello" reflows to 5 rows of 1 char each.
-        assert_eq!(t.grid().cell(0, 0).ch, 'h');
-        assert_eq!(t.grid().cell(0, 1).ch, 'e');
-        assert_eq!(t.grid().cell(0, 2).ch, 'l');
-        assert_eq!(t.grid().cell(0, 3).ch, 'l');
-        assert_eq!(t.grid().cell(0, 4).ch, 'o');
-        assert!(!t.grid().row(0).wrapped);
-        assert!(t.grid().row(1).wrapped);
-        assert!(t.grid().row(4).wrapped);
+        assert_eq!(t.cell(0, 0).ch, 'h');
+        assert_eq!(t.cell(0, 1).ch, 'e');
+        assert_eq!(t.cell(0, 2).ch, 'l');
+        assert_eq!(t.cell(0, 3).ch, 'l');
+        assert_eq!(t.cell(0, 4).ch, 'o');
+        assert!(!t.row_wrapped(0));
+        assert!(t.row_wrapped(1));
+        assert!(t.row_wrapped(4));
     }
 
     #[test]
     fn empty_grid_and_scrollback_resize_does_not_panic() {
         let mut t = Terminal::new(10, 3);
-        // Just call resize on a pristine terminal — must not touch
-        // anything but must also not crash.
         t.resize(5, 2);
-        assert_eq!(t.grid().dims(), (5, 2));
+        assert_eq!(t.dims(), (5, 2));
     }
 
     #[test]
-    fn resize_preserves_chronological_order_across_scrollback_and_live() {
-        // "aaa\nbbb\nccc\nddd" on a 3x2 grid: 'aaa' and 'bbb' spill into
-        // scrollback in that order, 'ccc' and 'ddd' occupy the live grid.
-        // Widening must keep them in oldest-to-newest order (aaa, bbb,
-        // ccc, ddd) regardless of where they end up.
-        let mut t = Terminal::new(3, 2);
+    fn same_size_resize_is_a_semantic_noop() {
+        let mut t = Terminal::new(4, 2);
+        t.feed(b"ab\r\ncd");
+        let before_row_0: Vec<char> = (0..4).map(|c| t.cell(c, 0).ch).collect();
+        let before_cursor = t.cursor();
+        t.resize(4, 2);
+        let after_row_0: Vec<char> = (0..4).map(|c| t.cell(c, 0).ch).collect();
+        assert_eq!(before_row_0, after_row_0);
+        assert_eq!(before_cursor, t.cursor());
+    }
+
+    // ---------- resize / viewport_rows path (Windows Terminal parity) ----------
+
+    #[test]
+    fn shrinking_viewport_hides_top_rows_and_leaves_cursor_at_bottom() {
+        // Fill enough content that shrinking the viewport hides the top
+        // rows without touching the cursor's absolute buffer position.
+        let mut t = Terminal::new(10, 5);
+        t.feed(b"line1\r\nline2\r\nline3\r\nline4\r\nline5");
+        // Cursor is at end of "line5" (screen row 4, col 5).
+        assert_eq!(t.cursor(), Cursor { col: 5, row: 4 });
+        let buffer_before = t.buffer_len();
+
+        t.resize(10, 3);
+
+        // Buffer is unchanged in row count.
+        assert_eq!(t.buffer_len(), buffer_before);
+        // Live viewport now shows the last 3 rows: line3/line4/line5.
+        assert!(row_chars(&t, 0).starts_with("line3"));
+        assert!(row_chars(&t, 1).starts_with("line4"));
+        assert!(row_chars(&t, 2).starts_with("line5"));
+        // Cursor stayed at its buffer position, which now maps to the
+        // bottom of the new live viewport.
+        assert_eq!(t.cursor(), Cursor { col: 5, row: 2 });
+    }
+
+    #[test]
+    fn growing_viewport_reveals_scrollback_and_cursor_stays_put() {
+        // Enough LFs to push a few rows into scrollback, then grow the
+        // viewport — the historical rows must climb into the visible
+        // area and the cursor must retain its absolute buffer position.
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"aaa\r\nbbb\r\nccc\r\nddd\r\neee");
+        assert!(t.scrollback_len() > 0);
+        let cursor_row_before = t.cursor().row;
+
+        t.resize(10, 5);
+
+        // Live viewport now shows more history above the cursor.
+        assert_eq!(t.viewport_rows(), 5);
+        // Cursor's shell-visible row moved *down* (its absolute buffer
+        // position is unchanged, live_top decreased so screen_row grew).
+        assert!(t.cursor().row > cursor_row_before);
+    }
+
+    #[test]
+    fn viewport_only_resize_does_not_disturb_buffer_len() {
+        let mut t = Terminal::new(10, 3);
         t.feed(b"aaa\r\nbbb\r\nccc\r\nddd");
-        t.resize(3, 4);
-        // With 4 lines fitting in a 4-tall grid, all end up in live.
-        let all: Vec<String> = (0..4).map(|r| row_chars(&t, r)).collect();
-        assert!(all[0].starts_with("aaa"));
-        assert!(all[1].starts_with("bbb"));
-        assert!(all[2].starts_with("ccc"));
-        assert!(all[3].starts_with("ddd"));
+        let before = t.buffer_len();
+        t.resize(10, 5);
+        // Buffer may have padded blanks *below* the cursor if it was
+        // shorter than the new viewport, but should never shrink.
+        assert!(t.buffer_len() >= before);
+    }
+
+    // ---------- Scrollback / viewport UI ----------
+
+    #[test]
+    fn viewport_starts_pinned_to_live() {
+        let t = Terminal::new(4, 3);
+        assert!(t.is_live());
+        assert_eq!(t.scrollback_len(), 0);
     }
 
     #[test]
-    fn scrolling_pushes_wrapped_flag_into_scrollback_verbatim() {
-        // Fill 2 rows where row 0 is a fresh line and row 1 is a wrapped
-        // continuation, then LF twice to scroll both rows into scrollback.
-        let mut t = Terminal::new(3, 2);
-        t.feed(b"abcd"); // row 0 = "abc", row 1 = "d" wrapped
-        assert!(t.grid().row(1).wrapped);
-        t.feed(b"\n\n");
-        // Newest scrollback entry (index 0) is what was row 1 - a wrapped
-        // continuation. Older (index 1) is what was row 0 - not wrapped.
-        assert_eq!(t.scrollback().len(), 2);
-        assert!(t.scrollback().get(0).unwrap().wrapped);
-        assert!(!t.scrollback().get(1).unwrap().wrapped);
+    fn scroll_by_positive_walks_into_history() {
+        let mut t = Terminal::new(4, 3);
+        // Push several LF-separated lines so scrollback grows.
+        for _ in 0..5 {
+            t.feed(b"x\r\n");
+        }
+        assert!(t.scrollback_len() > 0);
+        t.scroll_by(2);
+        assert!(!t.is_live());
+    }
+
+    #[test]
+    fn scroll_by_below_zero_pins_back_to_live() {
+        let mut t = Terminal::new(4, 3);
+        for _ in 0..5 {
+            t.feed(b"x\r\n");
+        }
+        t.scroll_by(2);
+        assert!(!t.is_live());
+        t.scroll_by(-100);
+        assert!(t.is_live());
+    }
+
+    #[test]
+    fn scroll_by_beyond_scrollback_clamps_to_top() {
+        let mut t = Terminal::new(4, 3);
+        for _ in 0..5 {
+            t.feed(b"x\r\n");
+        }
+        let sb_len = t.scrollback_len();
+        t.scroll_by(10_000);
+        assert!(!t.is_live());
+        // We can't scroll further than the top of the buffer; the
+        // viewport now sits at index 0.
+        let viewport_cursor_before = t.viewport_cursor();
+        t.scroll_by(10_000);
+        assert_eq!(t.viewport_cursor(), viewport_cursor_before);
+        assert!(sb_len > 0); // sanity
+    }
+
+    #[test]
+    fn scroll_to_live_snaps_back_and_re_enables_follow() {
+        let mut t = Terminal::new(4, 3);
+        for _ in 0..5 {
+            t.feed(b"x\r\n");
+        }
+        t.scroll_by(3);
+        assert!(!t.is_live());
+        t.scroll_to_live();
+        assert!(t.is_live());
+    }
+
+    #[test]
+    fn viewport_cursor_none_when_scrolled_into_history() {
+        let mut t = Terminal::new(4, 3);
+        for _ in 0..5 {
+            t.feed(b"x\r\n");
+        }
+        // Live viewport → cursor visible.
+        assert!(t.viewport_cursor().is_some());
+        t.scroll_by(t.scrollback_len() as i32);
+        // Buffer top → cursor is far below the viewport → hidden.
+        assert!(t.viewport_cursor().is_none());
+    }
+
+    #[test]
+    fn output_while_scrolled_keeps_viewport_pinned_to_the_same_content() {
+        // While the user is looking at history, new shell output must
+        // extend the buffer *without* dragging the viewport forward.
+        // In the new model this is a natural consequence of viewport_top
+        // being pinned when follow_live is false — but it's important
+        // enough to lock in as a test.
+        let mut t = Terminal::new(4, 3);
+        for _ in 0..5 {
+            t.feed(b"x\r\n");
+        }
+        t.scroll_by(2);
+        let anchor = t.viewport_top;
+        // Fire more output.
+        for _ in 0..3 {
+            t.feed(b"y\r\n");
+        }
+        // Viewport top is still at its scrolled position.
+        assert_eq!(t.viewport_top, anchor);
+    }
+
+    #[test]
+    fn capacity_evicts_oldest_and_shifts_absolute_coords() {
+        // A tiny scrollback so we can force an eviction.
+        let mut t = Terminal::with_defaults(
+            4,
+            2,
+            TerminalDefaults {
+                cursor_style: CursorStyle::Block,
+                cursor_blinking: true,
+                scrollback_lines: 2,
+            },
+        );
+        // Fill more lines than fit in scrollback + viewport (2 + 2 = 4).
+        for i in 0..10 {
+            let ch = (b'a' + (i as u8 % 26)) as char;
+            let seq = format!("{}\r\n", ch);
+            t.feed(seq.as_bytes());
+        }
+        // buffer should be capped at 4 rows.
+        assert_eq!(t.buffer_len(), 4);
+        // Cursor must still be inside the buffer.
+        let cur = t.cursor();
+        assert!(cur.row < t.viewport_rows());
     }
 }

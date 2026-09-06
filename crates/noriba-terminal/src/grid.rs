@@ -1,5 +1,20 @@
+//! Row and Cursor value types used by [`Terminal`](crate::Terminal)'s
+//! buffer + viewport model.
+//!
+//! The `Grid` struct that used to live here was removed when Terminal was
+//! rewritten to hold a single unified buffer (see `terminal.rs`), because
+//! the shape it represented — a fixed-size rectangle of cells with a
+//! cursor — turned out to be the wrong abstraction for a terminal that
+//! wants Windows-Terminal-style resize semantics (buffer unchanging,
+//! viewport sliding over it). Only the value types survived.
+
 use crate::cell::Cell;
 
+/// Shell-visible cursor position. The row axis is *live-viewport
+/// relative*, i.e. `row = 0` is the top row of what the shell believes to
+/// be "the screen" right now, regardless of where the user has scrolled
+/// their view. Terminal converts between this and the absolute buffer
+/// coordinates it stores internally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Cursor {
     pub col: u16,
@@ -45,65 +60,6 @@ impl Row {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct Grid {
-    rows: Vec<Row>,
-    cursor: Cursor,
-    cols: u16,
-    lines: u16,
-}
-
-impl Grid {
-    pub fn new(cols: u16, lines: u16) -> Self {
-        let rows = (0..lines).map(|_| Row::blank(cols)).collect();
-        Self {
-            rows,
-            cursor: Cursor::default(),
-            cols,
-            lines,
-        }
-    }
-
-    pub fn dims(&self) -> (u16, u16) {
-        (self.cols, self.lines)
-    }
-
-    pub fn cell(&self, col: u16, row: u16) -> Cell {
-        assert!(col < self.cols, "column out of bounds");
-        assert!(row < self.lines, "row out of bounds");
-        self.rows[row as usize].cells[col as usize]
-    }
-
-    pub fn set_cell(&mut self, col: u16, row: u16, cell: Cell) {
-        assert!(col < self.cols, "column out of bounds");
-        assert!(row < self.lines, "row out of bounds");
-        self.rows[row as usize].cells[col as usize] = cell;
-    }
-
-    pub fn cursor(&self) -> Cursor {
-        self.cursor
-    }
-
-    pub fn set_cursor(&mut self, cur: Cursor) {
-        self.cursor = cur;
-    }
-
-    /// Borrow the entire row (including its `wrapped` flag), for callers
-    /// that need to reason about line continuity — the reflow algorithm in
-    /// `Terminal::resize` is the primary consumer.
-    pub fn row(&self, row: u16) -> &Row {
-        assert!(row < self.lines, "row out of bounds");
-        &self.rows[row as usize]
-    }
-
-    /// Mutable escape hatch used by `Terminal::line_feed` when it needs to
-    /// rotate rows in place (for scroll-up). Marked `pub(crate)` so external
-    /// callers keep going through `cell` / `set_cell` / `row`.
-    pub(crate) fn rows_mut(&mut self) -> &mut Vec<Row> {
-        &mut self.rows
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,55 +83,8 @@ mod tests {
     }
 
     #[test]
-    fn grid_new_fills_with_default_cells() {
-        let g = Grid::new(80, 24);
-        assert_eq!(g.dims(), (80, 24));
-        assert_eq!(g.cell(0, 0), Cell::default());
-        assert_eq!(g.cell(79, 23), Cell::default());
-    }
-
-    #[test]
-    fn grid_new_creates_all_rows_with_wrapped_false() {
-        let g = Grid::new(10, 5);
-        for r in 0..5 {
-            assert!(!g.row(r).wrapped, "row {} should not be wrapped", r);
-        }
-    }
-
-    #[test]
-    fn set_cell_updates_specific_position() {
-        let mut g = Grid::new(10, 5);
-        g.set_cell(3, 2, Cell::new('X'));
-        assert_eq!(g.cell(3, 2).ch, 'X');
-        assert_eq!(g.cell(0, 0).ch, ' ');
-    }
-
-    #[test]
-    fn cursor_defaults_to_origin() {
-        let g = Grid::new(10, 5);
-        assert_eq!(g.cursor(), Cursor { col: 0, row: 0 });
-    }
-
-    #[test]
-    fn set_cursor_stores_position() {
-        let mut g = Grid::new(10, 5);
-        g.set_cursor(Cursor { col: 4, row: 2 });
-        assert_eq!(g.cursor(), Cursor { col: 4, row: 2 });
-    }
-
-    #[test]
-    fn row_accessor_returns_the_underlying_row() {
-        let mut g = Grid::new(5, 3);
-        g.set_cell(0, 1, Cell::new('Z'));
-        let r = g.row(1);
-        assert_eq!(r.cells[0].ch, 'Z');
-        assert!(!r.wrapped);
-    }
-
-    #[test]
-    #[should_panic]
-    fn cell_out_of_bounds_panics() {
-        let g = Grid::new(10, 5);
-        let _ = g.cell(10, 0);
+    fn cursor_default_is_origin() {
+        let c = Cursor::default();
+        assert_eq!(c, Cursor { col: 0, row: 0 });
     }
 }
