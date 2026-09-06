@@ -82,6 +82,7 @@ fn mode_for_click_count(count: u32) -> SelectionMode {
 
 struct Runner {
     app: App,
+    window: Window,
     char_decoder: CharDecoder,
     hwnd: windows::Win32::Foundation::HWND,
     /// Set when a WM_KEYDOWN was handled as a terminal-level shortcut
@@ -235,12 +236,15 @@ impl WindowHandler for Runner {
     }
     fn on_dpi_changed(&mut self, scale: f32, _suggested_rect: (i32, i32, i32, i32)) {
         // Rebuild the DirectWrite text engine at the new scale so glyphs
-        // render at the correct physical size on the new monitor. The
-        // suggested rect has already been applied by the window layer;
-        // the WM_SIZE that follows will drive App::resize to recompute
-        // the grid dimensions against the new cell size, so nothing to
-        // do here beyond kicking the renderer.
-        self.app.rescale(scale);
+        // render at the correct physical size on the new monitor, then
+        // resize the window to match the grid at the new cell metrics.
+        // The suggested rect has already been applied by the window
+        // layer, but that rect reflects the *old* cell size scaled up —
+        // `App::rescale` recomputes against the fresh metrics and we
+        // snap to that instead.
+        if let Some((client_w, client_h)) = self.app.rescale(scale) {
+            self.window.set_client_size(client_w, client_h);
+        }
         self.invalidate();
     }
 }
@@ -314,6 +318,7 @@ fn main() -> anyhow::Result<()> {
     let app = App::new(hwnd, &config, dpi_scale)?;
     let mut runner = Runner {
         app,
+        window,
         char_decoder: CharDecoder::new(),
         hwnd,
         swallow_next_char: false,
@@ -322,6 +327,6 @@ fn main() -> anyhow::Result<()> {
         click_count: 0,
         dragging: false,
     };
-    run_event_loop(window, &mut runner);
+    run_event_loop(hwnd, &mut runner);
     Ok(())
 }

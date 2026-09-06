@@ -250,10 +250,10 @@ thread_local! {
     static CURRENT_HANDLER: RefCell<Option<AtomicPtr<()>>> = const { RefCell::new(None) };
 }
 
-pub fn run_event_loop<H: WindowHandler>(window: Window, handler: &mut H) -> i32 {
+pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
     unsafe {
         let ptr: *mut H = handler;
-        SetWindowLongPtrW(window.hwnd, GWLP_USERDATA, ptr as isize);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
         CURRENT_HANDLER.with(|c| {
             *c.borrow_mut() = Some(AtomicPtr::new(ptr as *mut ()));
         });
@@ -264,7 +264,7 @@ pub fn run_event_loop<H: WindowHandler>(window: Window, handler: &mut H) -> i32 
         // pattern that the PTY reader already uses successfully; it dies
         // with the process because it detaches and its next PostMessage
         // simply fails silently once the window is gone.
-        let hwnd_raw = window.hwnd.0 as isize;
+        let hwnd_raw = hwnd.0 as isize;
         thread::spawn(move || loop {
             thread::sleep(Duration::from_millis(BLINK_INTERVAL_MS as u64));
             let _ = PostMessageW(

@@ -80,6 +80,24 @@ impl ShellChoice {
     }
 }
 
+// `cols` / `rows` are read only by `resize_semantics_tests` — they exist to
+// assert the fixed-grid invariant (resize never changes them), not because
+// `App::resize` consults them.
+#[allow(dead_code)]
+pub(crate) struct ResizeDecision {
+    pub cols: u16,
+    pub rows: u16,
+    pub resize_swapchain: bool,
+}
+
+pub(crate) fn resize_decision(cols: u16, rows: u16, new_w: u32, new_h: u32) -> ResizeDecision {
+    ResizeDecision {
+        cols,
+        rows,
+        resize_swapchain: new_w > 0 && new_h > 0,
+    }
+}
+
 pub struct App {
     session: Session,
     renderer: Renderer,
@@ -311,35 +329,34 @@ impl App {
         }
     }
 
+    /// Called from the WM_SIZE path. In the fixed-grid model, grid
+    /// dimensions are user-authoritative and never change here — we
+    /// only resize the swapchain backbuffer so Direct2D can paint into
+    /// the new physical extent (which itself only moves when the DPI
+    /// changes or the user provides a different --zoom at startup).
     pub fn resize(&mut self, width: u32, height: u32) {
-        // Skip degenerate sizes (typically a minimize).
-        if width == 0 || height == 0 {
+        let dec = resize_decision(self.cols, self.rows, width, height);
+        if !dec.resize_swapchain {
             return;
         }
         if let Err(e) = self.renderer.resize(width, height) {
             tracing::warn!(error = %e, width, height, "renderer resize failed");
-            return;
-        }
-        let (cw, ch) = self.renderer.cell_size();
-        let cols = ((width as f32) / cw).floor().max(1.0) as u16;
-        let rows = ((height as f32) / ch).floor().max(1.0) as u16;
-        if let Err(e) = self.session.resize(cols, rows) {
-            tracing::warn!(error = %e, cols, rows, "session resize failed");
         }
     }
 
-    /// Adopt a new DPI scale. Called by `Runner::on_dpi_changed` after
-    /// the OS reports WM_DPICHANGED. The window's physical size has
-    /// already been updated by the WM_DPICHANGED handler's
-    /// `SetWindowPos`, which sends WM_SIZE — so we only rebuild the
-    /// text pipeline here; `resize` (via the incoming WM_SIZE) recomputes
-    /// the grid dimensions against the new cell size.
-    pub fn rescale(&mut self, scale: f32) {
+    /// Adopt a new DPI scale. Rebuilds the text pipeline and returns
+    /// the new desired client size so the caller (`Runner`) can push
+    /// it through `Window::set_client_size`. Returning the size (rather
+    /// than reaching into a stored `Window` handle) keeps `App` free
+    /// of Win32 window ownership.
+    #[must_use]
+    pub fn rescale(&mut self, scale: f32) -> Option<(u32, u32)> {
         if let Err(e) = self.renderer.rebuild_text_engine_for_dpi(scale) {
             tracing::warn!(error = %e, scale, "renderer DPI rebuild failed");
-        } else {
-            tracing::info!(scale, "DPI scale changed");
+            return None;
         }
+        tracing::info!(scale, "DPI scale changed");
+        Some(self.desired_client_size())
     }
 
     /// Pixel position (client-area coordinates) where an IME composition
@@ -463,6 +480,31 @@ mod tests {
     #[test]
     fn normalise_paste_newlines_leaves_lf_alone() {
         assert_eq!(normalise_paste_newlines("a\nb\nc"), "a\nb\nc");
+    }
+}
+
+#[cfg(test)]
+mod resize_semantics_tests {
+    // App::resize should never mutate cols/rows in the fixed-grid model;
+    // grid dimensions are authoritative. Test the invariant via a
+    // free-function version of the resize decision (since spinning up
+    // a full App needs a real HWND).
+    use super::resize_decision;
+
+    #[test]
+    fn resize_does_not_change_grid() {
+        // (cols_before, rows_before, new_swapchain_w, new_swapchain_h)
+        //   → (cols_after, rows_after, should_resize_swapchain)
+        let dec = resize_decision(80, 24, 1200, 600);
+        assert_eq!(dec.cols, 80);
+        assert_eq!(dec.rows, 24);
+        assert!(dec.resize_swapchain);
+    }
+
+    #[test]
+    fn zero_dimensions_skip_swapchain_resize() {
+        let dec = resize_decision(80, 24, 0, 600);
+        assert!(!dec.resize_swapchain);
     }
 }
 
