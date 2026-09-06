@@ -304,7 +304,16 @@ fn main() -> anyhow::Result<()> {
     let mut config = Config::load_or_default();
     config.apply_cli(&parsed.overrides);
 
-    let window = Window::create("noriba v0.0.1", 960, 540)?;
+    // Placeholder initial client size — we don't yet know the true
+    // cell metrics (they need a live DirectWrite factory) so we open
+    // small, then resize immediately below once App::new has measured
+    // the cell.
+    let placeholder = 200u32;
+    let window = Window::create(
+        &format!("noriba v{}", env!("CARGO_PKG_VERSION")),
+        placeholder,
+        placeholder,
+    )?;
     let hwnd = window.hwnd();
     // Ask the OS what DPI this window was born on so the first frame
     // renders at the correct physical size. Without this, a laptop
@@ -316,6 +325,14 @@ fn main() -> anyhow::Result<()> {
     let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
     let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
     let app = App::new(hwnd, &config, dpi_scale)?;
+
+    // Snap the window to the correct client size now that cell metrics
+    // are known. A single follow-up WM_SIZE will run App::resize which
+    // resizes the swapchain to match; grid stays put.
+    let (client_w, client_h) = app.desired_client_size();
+    warn_if_larger_than_screen(client_w, client_h);
+    window.set_client_size(client_w, client_h);
+
     let mut runner = Runner {
         app,
         window,
@@ -329,4 +346,25 @@ fn main() -> anyhow::Result<()> {
     };
     run_event_loop(hwnd, &mut runner);
     Ok(())
+}
+
+/// Log a warning if the target client size is larger than the primary
+/// display. We do not clamp — the user asked for `--cols 500 --zoom 3`,
+/// they get what they asked for — but a warning helps diagnose "why is
+/// the terminal off-screen".
+fn warn_if_larger_than_screen(client_w: u32, client_h: u32) {
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+        let sw = GetSystemMetrics(SM_CXSCREEN).max(1) as u32;
+        let sh = GetSystemMetrics(SM_CYSCREEN).max(1) as u32;
+        if client_w > sw || client_h > sh {
+            tracing::warn!(
+                client_w,
+                client_h,
+                screen_w = sw,
+                screen_h = sh,
+                "target window client size exceeds primary display; parts of the grid may be off-screen"
+            );
+        }
+    }
 }
