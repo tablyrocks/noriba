@@ -1,5 +1,5 @@
 use crate::grid::Row;
-use crate::{Attributes, Cell, Color, CursorStyle, Grid, Parser, ParserEvent, Scrollback};
+use crate::{Attributes, Cell, Color, Cursor, CursorStyle, Grid, Parser, ParserEvent, Scrollback};
 use unicode_width::UnicodeWidthChar;
 
 /// Initial values Terminal uses when it doesn't yet have shell input to
@@ -149,15 +149,155 @@ impl Terminal {
     /// Resize the terminal grid. Existing cell content is discarded (v0.0.1
     /// scope); the cursor is clamped into the new bounds. SGR state and
     /// scrollback are preserved.
+    /// Resize the terminal, re-flowing every logical line so content
+    /// survives the transition instead of being cropped.
+    ///
+    /// A "logical line" is a stretch of rows that started with
+    /// `wrapped = false` and continued via any number of `wrapped = true`
+    /// rows — the shell thinks of them as one line even though the visual
+    /// grid split them at the old width. The algorithm walks scrollback
+    /// oldest-first, then the live grid top-down, glues each logical line
+    /// back together, trims trailing blanks, re-chunks by the new column
+    /// count, and finally re-splits the visual rows between scrollback and
+    /// the live grid so the bottom of the buffer stays visible. The cursor
+    /// rides along by remembering its (logical_line, offset) position
+    /// before the rebuild and translating that back to (row, col) after.
+    ///
+    /// Trailing rows below the highest row that either holds content or
+    /// carries the cursor are treated as unused space and dropped so
+    /// resizing a nearly-empty grid does not spam blank rows into
+    /// scrollback.
     pub fn resize(&mut self, cols: u16, lines: u16) {
         let cols = cols.max(1);
         let lines = lines.max(1);
-        let mut cur = self.grid.cursor();
-        self.grid = Grid::new(cols, lines);
-        cur.col = cur.col.min(cols - 1);
-        cur.row = cur.row.min(lines - 1);
-        self.grid.set_cursor(cur);
+        let (old_cols, old_lines) = self.grid.dims();
+        if (cols, lines) == (old_cols, old_lines) {
+            self.utf8_buf.clear();
+            return;
+        }
+
+        let old_cursor = self.grid.cursor();
+
+        // Determine which live-grid rows carry content worth reflowing.
+        // "Content" = any non-default cell OR the row the cursor sits on
+        // (so the shell's write position is never accidentally trimmed).
+        let mut content_end = old_cursor.row;
+        for r in 0..old_lines {
+            if self.grid.row(r).cells.iter().any(|c| *c != Cell::default()) {
+                content_end = content_end.max(r);
+            }
+        }
+        let live_rows_taken = (content_end as usize) + 1;
+
+        // Collect all logical lines from scrollback + live grid, and record
+        // where the cursor sits within them.
+        let (mut logical_lines, cursor_pos) = self.collect_logical_lines(live_rows_taken);
+
+        // Trim trailing default cells from each logical line so a widened
+        // resize doesn't drag along invisible padding.
+        for line in logical_lines.iter_mut() {
+            while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
+                line.pop();
+            }
+        }
+
+        // Clamp cursor offset to the trimmed line length for non-empty
+        // lines. This keeps a cursor that was parked past printed content
+        // sitting at the natural line end after reflow, instead of being
+        // dragged to whatever comes next. Empty lines skip the clamp so
+        // `reflow_lines` can honour the caller's original column intent
+        // (see the empty-line branch there).
+        let cursor_pos = cursor_pos.map(|(idx, off)| {
+            let line_len = logical_lines[idx].len() as u16;
+            if line_len > 0 {
+                (idx, off.min(line_len))
+            } else {
+                (idx, off)
+            }
+        });
+
+        // Reflow every logical line at the new width, remembering where the
+        // cursor lands on the visual side of the split.
+        let (visual_rows, cursor_visual) = reflow_lines(&logical_lines, cols, cursor_pos);
+
+        // Distribute: the bottom `lines` rows keep sitting in the live
+        // grid, everything above is history that goes into scrollback.
+        let total = visual_rows.len();
+        let live_start = total.saturating_sub(lines as usize);
+
+        let cap = self.scrollback.capacity();
+        let mut new_scrollback = Scrollback::new(cap);
+        for row in visual_rows.iter().take(live_start).cloned() {
+            new_scrollback.push(row);
+        }
+        self.scrollback = new_scrollback;
+
+        let mut new_grid = Grid::new(cols, lines);
+        {
+            let dest = new_grid.rows_mut();
+            for (i, row) in visual_rows
+                .into_iter()
+                .skip(live_start)
+                .take(lines as usize)
+                .enumerate()
+            {
+                dest[i] = row;
+            }
+        }
+
+        // Cursor: translate the pre-reflow logical position to the new
+        // visual grid. If the cursor's line ended up entirely in
+        // scrollback (rare — the cursor usually lives on the newest line)
+        // we clamp to top-left rather than pointing off-screen.
+        let cur = match cursor_visual {
+            Some((visual_row, visual_col)) if visual_row >= live_start => Cursor {
+                col: visual_col.min(cols - 1),
+                row: ((visual_row - live_start) as u16).min(lines - 1),
+            },
+            Some(_) => Cursor { col: 0, row: 0 },
+            None => Cursor {
+                col: old_cursor.col.min(cols - 1),
+                row: old_cursor.row.min(lines - 1),
+            },
+        };
+        new_grid.set_cursor(cur);
+
+        self.grid = new_grid;
         self.utf8_buf.clear();
+    }
+
+    /// Walk scrollback (oldest first) then the live grid up to
+    /// `live_rows_taken` and stitch consecutive `wrapped` rows back into
+    /// the logical lines they came from. Returns the flat cell vectors
+    /// alongside the cursor's `(line_index, char_offset)` if the cursor
+    /// was located on any of the visited rows.
+    fn collect_logical_lines(
+        &self,
+        live_rows_taken: usize,
+    ) -> (Vec<Vec<Cell>>, Option<(usize, u16)>) {
+        let mut lines: Vec<Vec<Cell>> = Vec::new();
+        let mut cursor_pos: Option<(usize, u16)> = None;
+        let cur = self.grid.cursor();
+
+        // Scrollback contributes complete rows; cursor never sits here.
+        for row in self.scrollback.iter_oldest_first() {
+            append_row(&mut lines, row, None, &mut cursor_pos, 0);
+        }
+
+        // Live grid contributes rows [0..live_rows_taken); the cursor
+        // may be on any of them.
+        for r in 0..live_rows_taken as u16 {
+            let cursor_here = if r == cur.row { Some(cur.col) } else { None };
+            append_row(
+                &mut lines,
+                self.grid.row(r),
+                cursor_here,
+                &mut cursor_pos,
+                r,
+            );
+        }
+
+        (lines, cursor_pos)
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
@@ -531,6 +671,174 @@ impl Terminal {
         cur.col += width;
         self.grid.set_cursor(cur);
     }
+}
+
+// -------- reflow helpers used by `Terminal::resize` --------
+
+/// Append a row's cells to `lines`, joining onto the previous logical
+/// line when `row.wrapped` is set. When `cursor_col` is `Some`, record
+/// the cursor's `(line_index, character_offset_within_line)` before
+/// extending — the offset is the length of the accumulated line *before*
+/// this row's cells are appended, plus the number of *characters*
+/// (wide-char continuation cells collapsed) between the start of the row
+/// and the cursor's column.
+///
+/// Wide characters occupy two grid cells (the glyph plus a blank
+/// continuation cell) but count as a single unit inside the logical
+/// line, so `append_char_cells` copies only the primary cell and skips
+/// the continuation. That keeps reflow from placing a stray blank next
+/// to every East-Asian character on widening.
+fn append_row(
+    lines: &mut Vec<Vec<Cell>>,
+    row: &Row,
+    cursor_col: Option<u16>,
+    cursor_pos: &mut Option<(usize, u16)>,
+    _debug_row_idx: u16,
+) {
+    if row.wrapped && !lines.is_empty() {
+        let idx = lines.len() - 1;
+        let base_len = lines[idx].len() as u16;
+        if let Some(col) = cursor_col {
+            *cursor_pos = Some((idx, base_len + char_count_up_to(&row.cells, col)));
+        }
+        append_char_cells(&mut lines[idx], &row.cells);
+    } else {
+        let idx = lines.len();
+        if let Some(col) = cursor_col {
+            *cursor_pos = Some((idx, char_count_up_to(&row.cells, col)));
+        }
+        let mut new_line = Vec::new();
+        append_char_cells(&mut new_line, &row.cells);
+        lines.push(new_line);
+    }
+}
+
+/// Copy `cells` into `dest`, dropping the second cell of every
+/// width-2 character. The primary cell already carries the glyph and its
+/// SGR attributes; the continuation is a rendering artifact that reflow
+/// rebuilds from the width.
+fn append_char_cells(dest: &mut Vec<Cell>, cells: &[Cell]) {
+    let mut i = 0;
+    while i < cells.len() {
+        let cell = cells[i];
+        dest.push(cell);
+        i += if char_cell_width(cell.ch) == 2 { 2 } else { 1 };
+    }
+}
+
+/// Number of logical characters in `cells[0..end]`, treating a width-2
+/// character (and its blank continuation) as one unit.
+fn char_count_up_to(cells: &[Cell], end: u16) -> u16 {
+    let end = (end as usize).min(cells.len());
+    let mut count = 0u16;
+    let mut i = 0usize;
+    while i < end {
+        count += 1;
+        i += if char_cell_width(cells[i].ch) == 2 {
+            2
+        } else {
+            1
+        };
+    }
+    count
+}
+
+/// Chunk each logical line into `Row`s of `cols` width, honouring the
+/// wide-char boundary rule: a width-2 character never splits between
+/// rows — if it would spill past the right edge it starts a fresh
+/// (`wrapped = true`) row instead.
+///
+/// Returns the flat list of visual rows in chronological order, plus
+/// the cursor's `(visual_row_index, visual_col)` if `cursor_pos` was
+/// supplied. Empty logical lines become one blank `wrapped = false` row
+/// each so LF-inserted blank lines survive the reflow.
+fn reflow_lines(
+    lines: &[Vec<Cell>],
+    cols: u16,
+    cursor_pos: Option<(usize, u16)>,
+) -> (Vec<Row>, Option<(usize, u16)>) {
+    let mut out: Vec<Row> = Vec::new();
+    let mut cursor_visual: Option<(usize, u16)> = None;
+
+    for (line_idx, line) in lines.iter().enumerate() {
+        if line.is_empty() {
+            // Cursor on an entirely blank logical line: honour the caller's
+            // original column intent (they may have moved the cursor with
+            // CUP/CUF into empty territory), but never let it exceed the
+            // grid — clamp to `cols - 1`.
+            if let Some((cl, off)) = cursor_pos {
+                if cl == line_idx {
+                    cursor_visual = Some((out.len(), off.min(cols - 1)));
+                }
+            }
+            out.push(Row::blank(cols));
+            continue;
+        }
+
+        let mut cell_idx: usize = 0;
+        let mut first_chunk = true;
+        while cell_idx < line.len() {
+            let chunk_start = cell_idx;
+            let mut col_used: u16 = 0;
+            // Always include at least one cell so a `cols == 1` grid with
+            // a wide char still makes progress instead of looping forever.
+            while cell_idx < line.len() {
+                let w = char_cell_width(line[cell_idx].ch);
+                if col_used + w > cols && cell_idx != chunk_start {
+                    break;
+                }
+                col_used += w;
+                cell_idx += 1;
+                if col_used >= cols {
+                    break;
+                }
+            }
+            let chunk_end = cell_idx;
+
+            // Cursor placement inside this chunk: matches when the cursor's
+            // offset falls within [chunk_start, chunk_end]. The `<=` on the
+            // upper bound lets the cursor sit just past the last cell of a
+            // line, which is where the shell parks it while waiting for
+            // input.
+            if cursor_visual.is_none() {
+                if let Some((cl, off)) = cursor_pos {
+                    let off = off as usize;
+                    if cl == line_idx && off >= chunk_start && off <= chunk_end {
+                        let vcol: u16 = line[chunk_start..off]
+                            .iter()
+                            .map(|c| char_cell_width(c.ch))
+                            .sum();
+                        cursor_visual = Some((out.len(), vcol));
+                    }
+                }
+            }
+
+            let mut cells = vec![Cell::default(); cols as usize];
+            let mut col: u16 = 0;
+            for cell in line[chunk_start..chunk_end].iter().copied() {
+                let w = char_cell_width(cell.ch);
+                if (col + w) as usize > cells.len() {
+                    break;
+                }
+                cells[col as usize] = cell;
+                if w == 2 && col + 1 < cols {
+                    cells[(col + 1) as usize] = Cell::default();
+                }
+                col += w;
+            }
+            out.push(Row {
+                cells,
+                wrapped: !first_chunk,
+            });
+            first_chunk = false;
+        }
+    }
+
+    (out, cursor_visual)
+}
+
+fn char_cell_width(ch: char) -> u16 {
+    UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16
 }
 
 #[cfg(test)]
@@ -1085,6 +1393,243 @@ mod tests {
         t.feed("あ".as_bytes());
         assert!(!t.grid().row(0).wrapped);
         assert!(t.grid().row(1).wrapped);
+    }
+
+    // ---------- resize / reflow ----------
+
+    fn row_chars(t: &Terminal, row: u16) -> String {
+        let (cols, _) = t.grid().dims();
+        let mut s = String::new();
+        for c in 0..cols {
+            s.push(t.grid().cell(c, row).ch);
+        }
+        s
+    }
+
+    fn scrollback_chars(t: &Terminal, index_from_bottom: usize) -> String {
+        let r = t.scrollback().get(index_from_bottom).unwrap();
+        r.cells.iter().map(|c| c.ch).collect()
+    }
+
+    #[test]
+    fn narrower_resize_wraps_a_long_line_into_multiple_visual_rows() {
+        // "abcde" on a 5-wide grid becomes two rows of 3+2 after shrinking
+        // to cols=3, with the continuation row marked wrapped.
+        let mut t = Terminal::new(5, 3);
+        t.feed(b"abcde");
+        t.resize(3, 3);
+        assert_eq!(&row_chars(&t, 0)[..], "abc");
+        assert_eq!(&row_chars(&t, 1)[..], "de ");
+        assert!(!t.grid().row(0).wrapped);
+        assert!(t.grid().row(1).wrapped);
+    }
+
+    #[test]
+    fn wider_resize_merges_wrapped_visual_rows_back_into_one() {
+        // Print past the right edge so the line is stored as two wrapped
+        // rows, then widen — reflow should collapse it back to a single
+        // row with wrapped=false.
+        let mut t = Terminal::new(3, 3);
+        t.feed(b"abcde");
+        assert!(t.grid().row(1).wrapped);
+        t.resize(10, 3);
+        assert_eq!(&row_chars(&t, 0)[..], "abcde     ");
+        assert!(!t.grid().row(0).wrapped);
+    }
+
+    #[test]
+    fn lf_separated_short_lines_stay_separate_after_resize() {
+        // Two independent short lines must not merge just because we
+        // resized — LF marks a hard boundary.
+        let mut t = Terminal::new(5, 3);
+        t.feed(b"ab\r\ncd");
+        t.resize(10, 3);
+        assert_eq!(&row_chars(&t, 0)[..10], "ab        ");
+        assert_eq!(&row_chars(&t, 1)[..10], "cd        ");
+        assert!(!t.grid().row(0).wrapped);
+        assert!(!t.grid().row(1).wrapped);
+    }
+
+    #[test]
+    fn mixed_lf_and_wrap_reflow_together() {
+        // "abcde" (wraps at cols=3) + LF + "xy" produces rows
+        // [abc / de wrapped / xy fresh]. Widening to 10 should merge the
+        // first two back into one row and keep xy as its own row.
+        let mut t = Terminal::new(3, 4);
+        t.feed(b"abcde\r\nxy");
+        t.resize(10, 4);
+        assert_eq!(&row_chars(&t, 0)[..5], "abcde");
+        assert_eq!(&row_chars(&t, 1)[..2], "xy");
+        assert!(!t.grid().row(0).wrapped);
+        assert!(!t.grid().row(1).wrapped);
+    }
+
+    #[test]
+    fn short_line_survives_resize_unchanged() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hi");
+        t.resize(20, 3);
+        assert_eq!(&row_chars(&t, 0)[..2], "hi");
+        assert!(!t.grid().row(0).wrapped);
+    }
+
+    #[test]
+    fn wide_char_at_new_boundary_forces_wrap_after_reflow() {
+        // "aあb" at cols=10 fits in one row (1+2+1=4). Resize to cols=3:
+        // 'a' + 'あ' fills 1+2=3, then 'b' must wrap since only 0 cells
+        // remain on that visual row.
+        let mut t = Terminal::new(10, 3);
+        t.feed("aあb".as_bytes());
+        t.resize(3, 3);
+        assert_eq!(t.grid().cell(0, 0).ch, 'a');
+        assert_eq!(t.grid().cell(1, 0).ch, 'あ');
+        assert_eq!(t.grid().cell(0, 1).ch, 'b');
+        assert!(t.grid().row(1).wrapped);
+    }
+
+    #[test]
+    fn trailing_blank_cells_are_trimmed_before_reflow() {
+        // Print "ab" on a 10-wide row (8 trailing blanks). Resize to 3
+        // cols: the trailing blanks must not create phantom rows.
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"ab");
+        t.resize(3, 3);
+        assert_eq!(&row_chars(&t, 0)[..], "ab ");
+        // No wrapped continuation row: the trailing blanks are gone.
+        assert!(!t.grid().row(1).wrapped);
+    }
+
+    #[test]
+    fn logical_line_that_started_in_scrollback_reflows_as_one() {
+        // Set the terminal up so a single logical line straddles scrollback
+        // and the live grid: "abcd" wraps on a cols=3 grid (row 0 = "abc"
+        // unwrapped, row 1 = "d" wrapped), then LFs push row 0 into
+        // scrollback while row 1 stays behind as a wrapped continuation.
+        // Widening the grid then lets reflow reassemble the whole line.
+        let mut t = Terminal::new(3, 3);
+        t.feed(b"abcd\r\nxy\r\n");
+        // Confirm the setup: "abc" (unwrapped) is now in scrollback and
+        // the wrapped "d" row is the top of the live grid.
+        assert_eq!(t.scrollback().len(), 1);
+        assert_eq!(scrollback_chars(&t, 0), "abc");
+        assert!(t.grid().row(0).wrapped);
+        t.resize(10, 3);
+        assert_eq!(&row_chars(&t, 0)[..4], "abcd");
+        assert!(!t.grid().row(0).wrapped);
+        assert_eq!(t.scrollback().len(), 0);
+    }
+
+    #[test]
+    fn narrower_resize_pushes_overflow_into_scrollback() {
+        // Fill the live grid with three short lines then shrink cols so
+        // wrapping doubles the row count; the top lines must move to
+        // scrollback so the freshest content stays visible.
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"aaaaaaa\r\nbbbbbbb\r\nccccccc");
+        // With cols=3 each 7-char line becomes 3 visual rows (3+3+1).
+        // 3 logical lines * 3 = 9 visual rows; only 3 fit on live grid.
+        t.resize(3, 3);
+        // Bottom line's tail should be on the live grid.
+        assert!(&row_chars(&t, 2).starts_with("c"));
+        // Older content should have overflowed into scrollback.
+        assert!(t.scrollback().len() > 0);
+    }
+
+    #[test]
+    fn wider_resize_pulls_scrollback_content_back_into_live_grid() {
+        // Start with a small grid so a bunch of content lands in
+        // scrollback, then widen the live grid so it can hold everything.
+        let mut t = Terminal::new(3, 2);
+        t.feed(b"aaa\r\nbbb\r\nccc\r\nddd");
+        // After several LFs some rows should have scrolled off.
+        assert!(t.scrollback().len() > 0);
+        t.resize(3, 5);
+        // Widening lines means the live grid now has room for at least the
+        // most recent 4 logical lines.
+        assert!(t.scrollback().len() < 3);
+    }
+
+    #[test]
+    fn cursor_on_wrapped_continuation_row_survives_the_reflow() {
+        // "abcdef" at cols=3 becomes row 0="abc" + row 1="def wrapped".
+        // Move cursor to row 1 col 2 (the 'f'), then widen; cursor should
+        // land at the 'f' position in the reflowed single row.
+        let mut t = Terminal::new(3, 3);
+        t.feed(b"abcdef");
+        t.grid_mut().set_cursor(Cursor { col: 2, row: 1 });
+        t.resize(10, 3);
+        // "abcdef" is one row now; cursor was at logical offset 5 ('f').
+        // Widening keeps it on the same character.
+        assert_eq!(t.grid().cursor(), Cursor { col: 5, row: 0 });
+    }
+
+    #[test]
+    fn cursor_past_end_of_line_clamps_to_line_length_after_resize() {
+        // Cursor is left dangling past the printed content — reflow should
+        // treat it as "just past the last cell" of the reflowed line, i.e.
+        // clamp to the trimmed line's length. Use a real resize (different
+        // dims) so the reflow path actually runs.
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"abc");
+        t.grid_mut().set_cursor(Cursor { col: 8, row: 0 });
+        t.resize(20, 3);
+        // Line length is 3; the cursor clamps down accordingly.
+        assert_eq!(t.grid().cursor().row, 0);
+        assert!(t.grid().cursor().col <= 3);
+    }
+
+    #[test]
+    fn same_size_resize_is_a_semantic_noop() {
+        let mut t = Terminal::new(4, 2);
+        t.feed(b"ab\r\ncd");
+        let before_row_0: Vec<char> = (0..4).map(|c| t.grid().cell(c, 0).ch).collect();
+        let before_cursor = t.grid().cursor();
+        t.resize(4, 2);
+        let after_row_0: Vec<char> = (0..4).map(|c| t.grid().cell(c, 0).ch).collect();
+        assert_eq!(before_row_0, after_row_0);
+        assert_eq!(before_cursor, t.grid().cursor());
+    }
+
+    #[test]
+    fn resize_to_one_column_puts_each_char_on_its_own_row() {
+        let mut t = Terminal::new(5, 5);
+        t.feed(b"hello");
+        t.resize(1, 5);
+        // "hello" reflows to 5 rows of 1 char each.
+        assert_eq!(t.grid().cell(0, 0).ch, 'h');
+        assert_eq!(t.grid().cell(0, 1).ch, 'e');
+        assert_eq!(t.grid().cell(0, 2).ch, 'l');
+        assert_eq!(t.grid().cell(0, 3).ch, 'l');
+        assert_eq!(t.grid().cell(0, 4).ch, 'o');
+        assert!(!t.grid().row(0).wrapped);
+        assert!(t.grid().row(1).wrapped);
+        assert!(t.grid().row(4).wrapped);
+    }
+
+    #[test]
+    fn empty_grid_and_scrollback_resize_does_not_panic() {
+        let mut t = Terminal::new(10, 3);
+        // Just call resize on a pristine terminal — must not touch
+        // anything but must also not crash.
+        t.resize(5, 2);
+        assert_eq!(t.grid().dims(), (5, 2));
+    }
+
+    #[test]
+    fn resize_preserves_chronological_order_across_scrollback_and_live() {
+        // "aaa\nbbb\nccc\nddd" on a 3x2 grid: 'aaa' and 'bbb' spill into
+        // scrollback in that order, 'ccc' and 'ddd' occupy the live grid.
+        // Widening must keep them in oldest-to-newest order (aaa, bbb,
+        // ccc, ddd) regardless of where they end up.
+        let mut t = Terminal::new(3, 2);
+        t.feed(b"aaa\r\nbbb\r\nccc\r\nddd");
+        t.resize(3, 4);
+        // With 4 lines fitting in a 4-tall grid, all end up in live.
+        let all: Vec<String> = (0..4).map(|r| row_chars(&t, r)).collect();
+        assert!(all[0].starts_with("aaa"));
+        assert!(all[1].starts_with("bbb"));
+        assert!(all[2].starts_with("ccc"));
+        assert!(all[3].starts_with("ddd"));
     }
 
     #[test]
