@@ -7,16 +7,22 @@ mod input;
 mod session;
 mod window;
 
+use std::time::{Duration, Instant};
+
 use app::App;
 use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
 use noriba_input::CharDecoder;
-use window::{run_event_loop, Window, WindowHandler, MOD_CTRL, MOD_SHIFT};
+use noriba_terminal::SelectionMode;
+use window::{run_event_loop, MouseButton, Window, WindowHandler, MB_LEFT, MOD_CTRL, MOD_SHIFT};
 
 /// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
 /// shortcut (Ctrl+V alone is left to the shell so PSReadLine / readline can
 /// bind it as usual).
 const VK_V: u32 = 0x56;
+/// VK_C - virtual-key for the "C" key. Reserved for the Ctrl+Shift+C copy
+/// shortcut. Bare Ctrl+C stays with the shell as SIGINT.
+const VK_C: u32 = 0x43;
 /// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown. Kept
 /// alongside `VK_V` so the shortcut table lives in one place.
 const VK_PRIOR: u32 = 0x21;
@@ -30,6 +36,10 @@ fn is_paste_shortcut(vk: u32, mods: u32) -> bool {
     vk == VK_V && (mods & MOD_CTRL) != 0 && (mods & MOD_SHIFT) != 0
 }
 
+fn is_copy_shortcut(vk: u32, mods: u32) -> bool {
+    vk == VK_C && (mods & MOD_CTRL) != 0 && (mods & MOD_SHIFT) != 0
+}
+
 fn is_scroll_page_up_shortcut(vk: u32, mods: u32) -> bool {
     vk == VK_PRIOR && (mods & MOD_SHIFT) != 0
 }
@@ -38,17 +48,59 @@ fn is_scroll_page_down_shortcut(vk: u32, mods: u32) -> bool {
     vk == VK_NEXT && (mods & MOD_SHIFT) != 0
 }
 
+/// Return the OS-configured double-click interval as a `Duration`.
+/// Windows lets the user tune this in Mouse Settings; hard-coding 500ms
+/// would be wrong for anyone who has cranked it up or down.
+fn os_double_click_interval() -> Duration {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+    let ms = unsafe { GetDoubleClickTime() };
+    // 0 shouldn't happen, but guard against it just in case.
+    Duration::from_millis(ms.max(1) as u64)
+}
+
+/// The maximum pixel drift between two clicks for them to still count
+/// as one double / triple click, taken from the system metrics so it
+/// respects the user's DPI + accessibility settings.
+fn os_double_click_slop() -> (i32, i32) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK,
+    };
+    let x = unsafe { GetSystemMetrics(SM_CXDOUBLECLK) };
+    let y = unsafe { GetSystemMetrics(SM_CYDOUBLECLK) };
+    (x.max(1), y.max(1))
+}
+
+/// Turn a click count into the selection mode a user expects: single =
+/// character, double = word, triple (or more) = line.
+fn mode_for_click_count(count: u32) -> SelectionMode {
+    match count {
+        1 => SelectionMode::Character,
+        2 => SelectionMode::Word,
+        _ => SelectionMode::Line,
+    }
+}
+
 struct Runner {
     app: App,
     char_decoder: CharDecoder,
     hwnd: windows::Win32::Foundation::HWND,
     /// Set when a WM_KEYDOWN was handled as a terminal-level shortcut
-    /// (currently only Ctrl+Shift+V paste). Windows still turns the key
-    /// into a WM_CHAR via `TranslateMessage`, so without this flag Ctrl+V's
-    /// SYN (0x16) would race the paste bytes into the PTY and put the
-    /// shell's line editor into quoted-insert - which then swallows the
-    /// next Enter as a literal `^M`.
+    /// (currently Ctrl+Shift+V paste and Ctrl+Shift+C copy). Windows
+    /// still turns the key into a WM_CHAR via `TranslateMessage`, so
+    /// without this flag Ctrl+V's SYN (0x16) or Ctrl+C's ETX (0x03)
+    /// would race into the PTY and either put the line editor into
+    /// quoted-insert (V) or interrupt whatever is running (C).
     swallow_next_char: bool,
+    /// Most recent left-click info, used to detect double / triple
+    /// clicks against the OS's `GetDoubleClickTime` interval and
+    /// `SM_CXDOUBLECLK` / `SM_CYDOUBLECLK` spatial slop.
+    last_click_at: Option<Instant>,
+    last_click_xy: (i32, i32),
+    click_count: u32,
+    /// True while the left button is held after a WM_LBUTTONDOWN, so
+    /// `on_mouse_move` knows whether to extend the selection or ignore
+    /// the plain hover.
+    dragging: bool,
 }
 
 impl WindowHandler for Runner {
@@ -61,6 +113,18 @@ impl WindowHandler for Runner {
             if let Some(text) = clipboard::read_text(self.hwnd) {
                 self.app.paste(&text);
                 self.app.render();
+            }
+            return;
+        }
+        if is_copy_shortcut(vk, mods) {
+            // Windows will still hand us WM_CHAR (0x03 SYN) for
+            // Ctrl+Shift+C via TranslateMessage; drop it so the shell
+            // does not get interrupted.
+            self.swallow_next_char = true;
+            if let Some(text) = self.app.selected_text() {
+                if !text.is_empty() {
+                    let _ = clipboard::write_text(self.hwnd, &text);
+                }
             }
             return;
         }
@@ -124,6 +188,51 @@ impl WindowHandler for Runner {
         self.app.scroll_by(notches * WHEEL_LINES_PER_NOTCH);
         self.invalidate();
     }
+    fn on_mouse_down(&mut self, button: MouseButton, x: i32, y: i32, _mods: u32) {
+        if button != MouseButton::Left {
+            return;
+        }
+        // Consecutive clicks within the OS's double-click interval AND
+        // within its spatial slop count up (1 → single, 2 → word, 3+ →
+        // line). A miss on either resets to 1.
+        let now = Instant::now();
+        let within_time = self
+            .last_click_at
+            .map(|t| now.duration_since(t) <= os_double_click_interval())
+            .unwrap_or(false);
+        let (slop_x, slop_y) = os_double_click_slop();
+        let within_slop = (x - self.last_click_xy.0).abs() <= slop_x
+            && (y - self.last_click_xy.1).abs() <= slop_y;
+        self.click_count = if within_time && within_slop {
+            self.click_count + 1
+        } else {
+            1
+        };
+        self.last_click_at = Some(now);
+        self.last_click_xy = (x, y);
+        self.dragging = true;
+        self.app
+            .begin_selection(x, y, mode_for_click_count(self.click_count));
+        self.invalidate();
+    }
+    fn on_mouse_move(&mut self, x: i32, y: i32, buttons: u32) {
+        // Only extend while the button we started the drag with is still
+        // held. Bare hover moves don't do anything (no hover state yet;
+        // Feature 7's URL hover will grow this).
+        if !self.dragging || (buttons & MB_LEFT) == 0 {
+            return;
+        }
+        self.app.update_selection(x, y);
+        self.invalidate();
+    }
+    fn on_mouse_up(&mut self, button: MouseButton, _x: i32, _y: i32) {
+        if button != MouseButton::Left {
+            return;
+        }
+        self.dragging = false;
+        // The selection itself stays put — it only clears on shell
+        // output, resize, or a fresh mouse-down elsewhere.
+    }
 }
 
 impl Runner {
@@ -172,6 +281,10 @@ fn main() -> anyhow::Result<()> {
         char_decoder: CharDecoder::new(),
         hwnd,
         swallow_next_char: false,
+        last_click_at: None,
+        last_click_xy: (i32::MIN / 2, i32::MIN / 2),
+        click_count: 0,
+        dragging: false,
     };
     run_event_loop(window, &mut runner);
     Ok(())

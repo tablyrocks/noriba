@@ -9,16 +9,18 @@ use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_MBUTTON, MK_RBUTTON};
 use windows::Win32::UI::Input::Ime::{
     ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT, COMPOSITIONFORM,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
     GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
     TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW, MSG,
     SW_SHOWNORMAL, WHEEL_DELTA, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY,
-    WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE,
-    WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +29,17 @@ pub enum WindowError {
     Class(String),
     #[error("failed to create window: {0}")]
     Create(String),
+}
+
+/// Which mouse button an `on_mouse_down` / `on_mouse_up` refers to. v0.1.0
+/// only wires the left button; right / middle are defined so handlers can
+/// pattern-match forward-compatibly when we surface WM_RBUTTON / WM_MBUTTON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
 }
 
 pub trait WindowHandler {
@@ -52,6 +65,16 @@ pub trait WindowHandler {
     /// Default no-op keeps handlers that don't care from having to spell
     /// out an empty method.
     fn on_wheel(&mut self, _notches: i32) {}
+    /// A mouse button went down at client-area pixel `(x, y)`. `mods` is
+    /// the same `MOD_CTRL` / `MOD_ALT` / `MOD_SHIFT` bitfield that
+    /// `on_key_down` receives. Default no-op keeps handlers that ignore
+    /// the mouse (headless tests, early smoke bring-ups) tidy.
+    fn on_mouse_down(&mut self, _button: MouseButton, _x: i32, _y: i32, _mods: u32) {}
+    /// The cursor moved to client-area pixel `(x, y)`. `buttons` is a
+    /// `MB_LEFT | MB_RIGHT | MB_MIDDLE` bitmask of what's currently held.
+    fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32) {}
+    /// A mouse button was released at client-area pixel `(x, y)`.
+    fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
 }
 
 /// How often (ms) the blink tick fires. 400ms matches the DEC / xterm
@@ -188,6 +211,9 @@ enum DispatchOp {
     ImeQueryPos,
     BlinkTick,
     Wheel(i32),
+    MouseDown(MouseButton, i32, i32, u32),
+    MouseMove(i32, i32, u32),
+    MouseUp(MouseButton, i32, i32),
 }
 
 thread_local! {
@@ -227,6 +253,18 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::Wheel(notches) => {
                 h.on_wheel(notches);
+                None
+            }
+            DispatchOp::MouseDown(button, x, y, mods) => {
+                h.on_mouse_down(button, x, y, mods);
+                None
+            }
+            DispatchOp::MouseMove(x, y, buttons) => {
+                h.on_mouse_move(x, y, buttons);
+                None
+            }
+            DispatchOp::MouseUp(button, x, y) => {
+                h.on_mouse_up(button, x, y);
                 None
             }
         }
@@ -326,6 +364,30 @@ unsafe extern "system" fn wnd_proc(
             }
             LRESULT(0)
         }
+        WM_LBUTTONDOWN => {
+            let (x, y) = client_xy(lparam);
+            // Capture the mouse for the drag so WM_MOUSEMOVE keeps firing
+            // even after the cursor exits the window (a selection that
+            // extends past the client edge must not silently freeze).
+            let _ = SetCapture(hwnd);
+            call_handler(DispatchOp::MouseDown(MouseButton::Left, x, y, modifiers()));
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            let (x, y) = client_xy(lparam);
+            let buttons = buttons_from_mk(wparam.0 as u32);
+            call_handler(DispatchOp::MouseMove(x, y, buttons));
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            let (x, y) = client_xy(lparam);
+            // Release the capture we took on WM_LBUTTONDOWN. If we never
+            // captured (spurious up), Windows returns FALSE and we don't
+            // care.
+            let _ = ReleaseCapture();
+            call_handler(DispatchOp::MouseUp(MouseButton::Left, x, y));
+            LRESULT(0)
+        }
         WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
             // Anchor the IME composition (and its candidate list) at the
             // terminal cursor. Setting this only on STARTCOMPOSITION works
@@ -367,3 +429,39 @@ pub const MOD_CTRL: u32 = 1;
 pub const MOD_ALT: u32 = 2;
 #[allow(dead_code)]
 pub const MOD_SHIFT: u32 = 4;
+
+/// Which mouse buttons are currently held. Bitmask surfaced on
+/// `on_mouse_move` so a handler can tell "drag" from "hover" without
+/// carrying its own state. Values are stable across releases; new
+/// buttons (xbutton1/2) would take new bits.
+pub const MB_LEFT: u32 = 1;
+pub const MB_MIDDLE: u32 = 2;
+pub const MB_RIGHT: u32 = 4;
+
+/// Decode a mouse-message `LPARAM` into a `(x, y)` client-area pixel
+/// pair. `LPARAM` packs the coords as two signed 16-bit halves — the
+/// upper half can be negative when the mouse is captured outside the
+/// window, so we sign-extend through `i16` before widening to `i32`.
+fn client_xy(lparam: LPARAM) -> (i32, i32) {
+    let raw = lparam.0 as u32;
+    let x = (raw & 0xffff) as i16 as i32;
+    let y = ((raw >> 16) & 0xffff) as i16 as i32;
+    (x, y)
+}
+
+/// Translate the `MK_*` bits Windows carries on mouse-message `WPARAM`
+/// into our compact `MB_*` bitmask so handlers don't have to reach into
+/// `windows-rs` constants themselves.
+fn buttons_from_mk(mk: u32) -> u32 {
+    let mut out = 0u32;
+    if mk & MK_LBUTTON.0 != 0 {
+        out |= MB_LEFT;
+    }
+    if mk & MK_MBUTTON.0 != 0 {
+        out |= MB_MIDDLE;
+    }
+    if mk & MK_RBUTTON.0 != 0 {
+        out |= MB_RIGHT;
+    }
+    out
+}
