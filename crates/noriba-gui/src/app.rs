@@ -131,8 +131,44 @@ impl App {
     pub fn handle_key(&mut self, ev: KeyEvent) {
         let bytes = encode(&ev);
         if !bytes.is_empty() {
+            // Any keypress that will be sent to the shell also snaps the
+            // viewport back to the live tail: browsing history must never
+            // eat what the user is trying to type.
+            self.session.scroll_to_live();
             let _ = self.session.send(&bytes);
         }
+    }
+
+    /// Shift the viewport `rows` rows in the scrollback direction (positive)
+    /// or back toward live (negative). Called from the mouse-wheel path in
+    /// `Runner::on_wheel`.
+    pub fn scroll_by(&mut self, rows: i32) {
+        self.session.scroll_by(rows);
+    }
+
+    /// Scroll one visible screen upward into history. Bound to
+    /// Shift+PageUp in the GUI.
+    pub fn scroll_page_up(&mut self) {
+        self.session.scroll_by(self.session.rows() as i32);
+    }
+
+    /// Scroll one visible screen back toward live. Bound to Shift+PageDown
+    /// in the GUI.
+    pub fn scroll_page_down(&mut self) {
+        self.session.scroll_by(-(self.session.rows() as i32));
+    }
+
+    /// Snap directly back to the live tail, ignoring any current offset.
+    #[allow(dead_code)] // reserved for a future explicit "jump to end" shortcut
+    pub fn scroll_to_live(&mut self) {
+        self.session.scroll_to_live();
+    }
+
+    /// Whether the viewport is currently showing history. `App::render`
+    /// consults this to hide the cursor while scrolled — matching Windows
+    /// Terminal / iTerm behaviour.
+    pub fn is_scrolled(&self) -> bool {
+        self.session.is_scrolled()
     }
 
     /// Paste clipboard-style text into the running shell. Windows clipboards
