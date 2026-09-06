@@ -45,7 +45,6 @@ v0.1.0 のゴールは **「単一セッションを他のモダンターミナ�
 - マウス選択: ドラッグで文字/行/矩形選択、選択領域の反転 highlight、Ctrl+Shift+C クリップボードへコピー
 - スクロールバック UI: マウスホイールスクロール、Shift+PageUp/PageDown、任意のキーで最下段へ復帰
 - カーソル形状: block / bar / underscore + blinking、DECSCUSR (`ESC[<n> q`) 対応
-- URL 検出 + Ctrl+Click で規定ブラウザへ (ShellExecute)
 - 256-color / 24-bit truecolor (v0.0.2 で対応済み)、カラーテーマ切替 (config 経由)
 - 設定ファイル (`config.toml`): フォント family/size、カラーテーマ、default shell、scrollback 行数、cursor style、キーバインド
 - 折り返しの丁寧な扱い: soft-wrap 情報を保持し、リサイズ後も行が正しく再構築される
@@ -441,8 +440,8 @@ v0.1.0 (MVP) の定義は 2026-09-05 に見直し、「単一セッションを�
 |---|---|---|
 | **v0.0.1** | 骨組み PoC (単一プロセスで PowerShell を PTY 起動、Direct2D で描画) | ✅ Released (2026-09-05) |
 | **v0.0.2** | daily driver 拡張 (WSL 起動、PTY-driven repaint、256/24-bit truecolor、Ctrl+Shift+V ペースト、Session 抽象化、UTF-16 サロゲート pair、IME 合成位置固定) | ✅ 実装完了 (未タグ) |
-| **v0.1.0 (MVP)** | 単一セッションの完成 (マウス選択+コピー、スクロールバック UI、設定ファイル、フォント CLI、カラーテーマ、カーソル形状、URL 検出+クリック、soft-wrap、OSC 0 / BEL の検知ログ) | 実装中 |
-| **v0.2.0** | 複数タブ + ワークスペース (`Vec<Session>` と切替 UI、workspace 保存/復元、Scratch、OSC 0/2 の window title 反映、BEL の視覚/音通知、タブ関連キーバインド) | |
+| **v0.1.0 (MVP)** | 単一セッションの完成 (マウス選択+コピー、スクロールバック UI、設定ファイル、フォント CLI、カラーテーマ、カーソル形状、soft-wrap、OSC 0 / BEL の検知ログ) | 実装中 |
+| **v0.2.0** | 複数タブ + ワークスペース (`Vec<Session>` と切替 UI、workspace 保存/復元、Scratch、OSC 0/2 の window title 反映、BEL の視覚/音通知、タブ関連キーバインド、URL 検出 + Ctrl+Click *potential*) | |
 | **v0.3.0** | ペイン分割 + キーバインドフルカスタム | |
 | **v0.4.0** | リモート (SSH セッション種別、接続プロファイル、ブックマーク) | |
 | **v0.5.0** | 探索性 UX (コマンドパレット、履歴検索、ブロック単位履歴) | |
