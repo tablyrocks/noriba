@@ -16,9 +16,10 @@ use windows::Win32::UI::Input::Ime::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
-    GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
-    TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW, MSG,
-    SW_SHOWNORMAL, WHEEL_DELTA, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY,
+    GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
+    GWLP_USERDATA, HWND_TOP, IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNORMAL,
+    WHEEL_DELTA, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
     WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
@@ -75,6 +76,17 @@ pub trait WindowHandler {
     fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32) {}
     /// A mouse button was released at client-area pixel `(x, y)`.
     fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
+    /// A Per-Monitor-DPI-aware window has been dragged onto a monitor with
+    /// a different scale factor (or the user changed the current
+    /// monitor's DPI in Settings). `scale` is the new scale relative to
+    /// 96 DPI (1.0 = 100%, 1.5 = 150%, 2.0 = 200%). `suggested_rect` is
+    /// the `(left, top, right, bottom)` window rect the OS wants us to
+    /// snap to — the message loop has already applied it via
+    /// `SetWindowPos`, so most handlers only need `scale` to rebuild
+    /// their text metrics; the rect is surfaced for handlers that want
+    /// to override that positioning. Default no-op keeps DPI-oblivious
+    /// handlers tidy.
+    fn on_dpi_changed(&mut self, _scale: f32, _suggested_rect: (i32, i32, i32, i32)) {}
 }
 
 /// How often (ms) the blink tick fires. 400ms matches the DEC / xterm
@@ -214,6 +226,7 @@ enum DispatchOp {
     MouseDown(MouseButton, i32, i32, u32),
     MouseMove(i32, i32, u32),
     MouseUp(MouseButton, i32, i32),
+    DpiChanged(f32, (i32, i32, i32, i32)),
 }
 
 thread_local! {
@@ -265,6 +278,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::MouseUp(button, x, y) => {
                 h.on_mouse_up(button, x, y);
+                None
+            }
+            DispatchOp::DpiChanged(scale, rect) => {
+                h.on_dpi_changed(scale, rect);
                 None
             }
         }
@@ -386,6 +403,39 @@ unsafe extern "system" fn wnd_proc(
             // care.
             let _ = ReleaseCapture();
             call_handler(DispatchOp::MouseUp(MouseButton::Left, x, y));
+            LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            // The window has crossed onto a monitor with a different DPI
+            // (or the current one's DPI was changed in Settings). WPARAM's
+            // LOWORD carries the new X-axis DPI and HIWORD the Y-axis DPI;
+            // Windows guarantees the two match for a single monitor.
+            // LPARAM points at a RECT the OS wants the window to snap to
+            // — apply it via SetWindowPos so the physical size on the new
+            // monitor matches the old one, then hand the scale + rect to
+            // the handler so it can rebuild any DPI-dependent state
+            // (glyph metrics, cached device-independent-pixel sizes, ...).
+            let dpi_x = (wparam.0 & 0xffff) as u32;
+            let rect_ptr = lparam.0 as *const RECT;
+            let (rect, scale) = if rect_ptr.is_null() {
+                (RECT::default(), 1.0)
+            } else {
+                let r = *rect_ptr;
+                (r, dpi_x as f32 / 96.0)
+            };
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOP,
+                rect.left,
+                rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            call_handler(DispatchOp::DpiChanged(
+                scale,
+                (rect.left, rect.top, rect.right, rect.bottom),
+            ));
             LRESULT(0)
         }
         WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {

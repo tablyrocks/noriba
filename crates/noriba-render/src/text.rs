@@ -21,6 +21,17 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
     RenderError::Hr(format!("{msg}: {e}"))
 }
 
+/// Snap a floating-point coordinate to the nearest device pixel by
+/// flooring. DirectWrite uses subpixel positioning by default which,
+/// when combined with our cell metrics coming out of `GetMetrics`
+/// (usually not integer-valued), lets consecutive glyphs land on
+/// fractional-pixel origins. That is exactly the "shimmery text"
+/// symptom we want to remove — snapping origins keeps stroke
+/// placement consistent from cell to cell.
+pub(crate) fn snap_to_pixel(v: f32) -> f32 {
+    v.floor()
+}
+
 impl TextEngine {
     pub fn new(device: &GraphicsDevice, family: &str, size: f32) -> Result<Self, RenderError> {
         unsafe {
@@ -75,15 +86,22 @@ impl TextEngine {
         let s = HSTRING::from(ch.to_string());
         let wide = s.as_wide();
         let span = cell_span.max(1) as f32;
+        // Snap the glyph's origin to whole pixels. The layout rect's right
+        // and bottom edges stay derived from the (possibly fractional)
+        // cell metrics so the text still fills the intended cell span; only
+        // the top-left anchor is snapped, which is where blur-inducing
+        // subpixel drift shows up in practice.
+        let left = snap_to_pixel(x);
+        let top = snap_to_pixel(y);
         unsafe {
             context.DrawText(
                 wide,
                 &self.format,
                 &windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F {
-                    left: x,
-                    top: y,
-                    right: x + self.cell_width * span,
-                    bottom: y + self.cell_height,
+                    left,
+                    top,
+                    right: left + self.cell_width * span,
+                    bottom: top + self.cell_height,
                 },
                 brush,
                 D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
@@ -91,5 +109,30 @@ impl TextEngine {
             );
         }
         let _ = D2D_POINT_2F::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::snap_to_pixel;
+
+    #[test]
+    fn snap_leaves_whole_numbers_alone() {
+        assert_eq!(snap_to_pixel(0.0), 0.0);
+        assert_eq!(snap_to_pixel(12.0), 12.0);
+    }
+
+    #[test]
+    fn snap_floors_fractional_values() {
+        assert_eq!(snap_to_pixel(8.6), 8.0);
+        assert_eq!(snap_to_pixel(17.999), 17.0);
+    }
+
+    #[test]
+    fn snap_handles_negative_values_by_flooring() {
+        // Flooring pushes negatives further from zero, but the renderer
+        // never asks about negative pixel origins in practice — this test
+        // just pins the behaviour so it can't drift silently.
+        assert_eq!(snap_to_pixel(-0.5), -1.0);
     }
 }

@@ -5,7 +5,12 @@ use unicode_width::UnicodeWidthChar;
 use windows::core::Interface;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
-use windows::Win32::Graphics::Direct2D::{ID2D1RenderTarget, ID2D1SolidColorBrush};
+use windows::Win32::Graphics::Direct2D::{
+    ID2D1DeviceContext, ID2D1RenderTarget, ID2D1SolidColorBrush, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+};
+use windows::Win32::Graphics::DirectWrite::{
+    IDWriteFactory, DWRITE_PIXEL_GEOMETRY_RGB, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
+};
 
 use crate::device::GraphicsDevice;
 use crate::swapchain::RenderSurface;
@@ -23,6 +28,20 @@ pub struct Renderer {
     device: GraphicsDevice,
     surface: RenderSurface,
     text: TextEngine,
+    /// Font family the caller originally asked for. Kept so
+    /// `rebuild_text_engine_for_dpi` can rebuild `text` at a new scale
+    /// without the caller having to remember what font was in use.
+    font_family: String,
+    /// Base font size in DIPs (matches `FontConfig::size`). The actual
+    /// TextEngine is created at `font_size * dpi_scale` so a
+    /// 150%-scaled monitor renders glyphs 1.5x taller physically
+    /// without needing the D2D context's DPI to move.
+    font_size: f32,
+    /// Current DPI scale relative to 96 DPI. Starts at 1.0 and moves on
+    /// WM_DPICHANGED. Multiplied into the DirectWrite font size when
+    /// rebuilding `text`, so `cell_size()` reflects the physical pixel
+    /// footprint after every rescale.
+    dpi_scale: f32,
     /// Pre-allocated 256-colour palette (indices 0-255 fully populated).
     palette: Vec<ID2D1SolidColorBrush>,
     default_fg: ID2D1SolidColorBrush,
@@ -43,6 +62,41 @@ pub struct Renderer {
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
     RenderError::Hr(format!("{msg}: {e}"))
+}
+
+/// Pin the D2D context's text pipeline to ClearType + subpixel RGB +
+/// `NATURAL_SYMMETRIC` rendering, keeping the per-user gamma / contrast /
+/// cleartype-level values the system already carries. Called at Renderer
+/// construction and again whenever we drop and rebuild the D2D context
+/// (e.g. on a DPI change).
+///
+/// SAFETY: `ctx` and `factory` must remain valid for the duration of this
+/// call. All DirectWrite / Direct2D calls it wraps are FFI and are marked
+/// unsafe individually.
+fn apply_text_rendering_params(
+    ctx: &ID2D1DeviceContext,
+    factory: &IDWriteFactory,
+) -> Result<(), RenderError> {
+    unsafe {
+        ctx.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+        let defaults = factory
+            .CreateRenderingParams()
+            .map_err(|e| hr("CreateRenderingParams", e))?;
+        let custom = factory
+            .CreateCustomRenderingParams(
+                defaults.GetGamma(),
+                defaults.GetEnhancedContrast(),
+                defaults.GetClearTypeLevel(),
+                DWRITE_PIXEL_GEOMETRY_RGB,
+                DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
+            )
+            .map_err(|e| hr("CreateCustomRenderingParams", e))?;
+        // ID2D1RenderTarget::SetTextRenderingParams returns void — nothing
+        // to bubble up. The Result-returning variant lives on ID2D1CommandSink,
+        // which we do not use.
+        ctx.SetTextRenderingParams(&custom);
+    }
+    Ok(())
 }
 
 fn rgb(r: u8, g: u8, b: u8) -> D2D1_COLOR_F {
@@ -93,10 +147,12 @@ impl Renderer {
         height: u32,
         font: &FontConfig,
         theme: &ThemeConfig,
+        dpi_scale: f32,
     ) -> Result<Self, RenderError> {
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, width, height)?;
-        let text = TextEngine::new(&device, &font.family, font.size)?;
+        let effective_size = (font.size * dpi_scale.max(0.1)).max(1.0);
+        let text = TextEngine::new(&device, &font.family, effective_size)?;
 
         // ID2D1DeviceContext inherits from ID2D1RenderTarget; cast once and
         // stash the render target so on-demand brush creation can reuse it.
@@ -104,6 +160,15 @@ impl Renderer {
             .d2d_context()
             .cast()
             .map_err(|e| hr("cast ID2D1RenderTarget", e))?;
+
+        // Force ClearType even when the OS-wide "smooth edges of screen
+        // fonts" toggle degrades DirectWrite's default to GRAYSCALE, and
+        // pin the rendering params to NATURAL_SYMMETRIC + RGB subpixel
+        // geometry so DirectWrite uses the crisp subpixel path irrespective
+        // of what the user's ClearType tuner wrote to the OS. Gamma /
+        // contrast / cleartype level are taken from the system defaults so
+        // per-monitor calibration is still respected.
+        apply_text_rendering_params(device.d2d_context(), device.dwrite_factory())?;
 
         let mut palette = Vec::with_capacity(256);
         for (r, g, b) in build_256_palette(&theme.palette) {
@@ -142,6 +207,9 @@ impl Renderer {
             device,
             surface,
             text,
+            font_family: font.family.clone(),
+            font_size: font.size,
+            dpi_scale: dpi_scale.max(0.1),
             palette,
             default_fg,
             default_bg,
@@ -158,6 +226,38 @@ impl Renderer {
 
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
         self.surface.resize(&self.device, width, height)
+    }
+
+    /// Current DPI scale factor (1.0 = 96 DPI). Callers use this to
+    /// convert between DIP and physical-pixel space when they cannot
+    /// derive it from `cell_size()` alone.
+    pub fn dpi_scale(&self) -> f32 {
+        self.dpi_scale
+    }
+
+    /// Rebuild the DirectWrite text pipeline at a new DPI scale.
+    /// `scale` is relative to 96 DPI (1.5 = 150%, 2.0 = 200%). Called
+    /// from `App::rescale` after WM_DPICHANGED arrives; the caller is
+    /// expected to follow up with `resize` (which fires naturally
+    /// because the WM_DPICHANGED handler applies the OS-suggested
+    /// SetWindowPos, which in turn sends WM_SIZE) so the cell / column
+    /// count recomputes against the new physical cell size.
+    ///
+    /// The rendering params are reapplied on top because
+    /// `SetTextRenderingParams` targets the ID2D1 render target, not the
+    /// text format — recreating the text format alone would silently
+    /// drop back to whatever the OS default happens to be.
+    pub fn rebuild_text_engine_for_dpi(&mut self, scale: f32) -> Result<(), RenderError> {
+        let clamped = scale.max(0.1);
+        if (clamped - self.dpi_scale).abs() < f32::EPSILON {
+            return Ok(());
+        }
+        let effective_size = (self.font_size * clamped).max(1.0);
+        let new_text = TextEngine::new(&self.device, &self.font_family, effective_size)?;
+        self.text = new_text;
+        self.dpi_scale = clamped;
+        apply_text_rendering_params(self.device.d2d_context(), self.device.dwrite_factory())?;
+        Ok(())
     }
 
     /// Draw the `rows` visible in the current viewport, optionally drawing

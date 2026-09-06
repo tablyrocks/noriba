@@ -233,6 +233,16 @@ impl WindowHandler for Runner {
         // The selection itself stays put — it only clears on shell
         // output, resize, or a fresh mouse-down elsewhere.
     }
+    fn on_dpi_changed(&mut self, scale: f32, _suggested_rect: (i32, i32, i32, i32)) {
+        // Rebuild the DirectWrite text engine at the new scale so glyphs
+        // render at the correct physical size on the new monitor. The
+        // suggested rect has already been applied by the window layer;
+        // the WM_SIZE that follows will drive App::resize to recompute
+        // the grid dimensions against the new cell size, so nothing to
+        // do here beyond kicking the renderer.
+        self.app.rescale(scale);
+        self.invalidate();
+    }
 }
 
 impl Runner {
@@ -247,6 +257,24 @@ impl Runner {
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().init();
+
+    // Declare Per-Monitor DPI v2 awareness before *any* window is created.
+    // Doing this at startup (rather than via the app manifest) is enough for
+    // Win10 1703+ / Win11 and avoids shipping a separate .manifest file.
+    // PMv2 makes the OS deliver WM_DPICHANGED per monitor and stops the
+    // "system DPI upscaling" blur that PROCESS_SYSTEM_DPI_AWARE would leave
+    // in place when the window is dragged to a display with a different
+    // scale factor. If the call fails (e.g. the API is missing on an older
+    // build) we log it and fall back to the OS default, which is at least
+    // as good as before this change.
+    unsafe {
+        use windows::Win32::UI::HiDpi::{
+            SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        };
+        if let Err(e) = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) {
+            tracing::warn!(error = %e, "SetProcessDpiAwarenessContext failed; falling back to default");
+        }
+    }
 
     // Skip argv[0] (the program name) before handing the rest to cli::parse.
     let raw_args: Vec<String> = std::env::args().skip(1).collect();

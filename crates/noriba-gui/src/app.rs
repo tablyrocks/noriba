@@ -96,7 +96,16 @@ pub struct App {
 
 impl App {
     pub fn new(hwnd: HWND, width: u32, height: u32, config: &Config) -> Result<Self, AppError> {
-        let renderer = Renderer::new(hwnd, width, height, &config.font, &config.theme)?;
+        // Ask the OS what DPI this window was born on so the first frame
+        // renders at the correct physical size. Without this, a laptop
+        // that lives at 150% would open the first shell at 100% scale
+        // and only correct itself the moment the user dragged the
+        // window between monitors. `GetDpiForWindow` requires the
+        // process to be PMv2-aware (declared in `main`), and returns 96
+        // as a safe fallback if the query fails.
+        let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+        let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
+        let renderer = Renderer::new(hwnd, width, height, &config.font, &config.theme, dpi_scale)?;
         let (cw, ch) = renderer.cell_size();
         let cols = ((width as f32) / cw).floor().max(1.0) as u16;
         let rows = ((height as f32) / ch).floor().max(1.0) as u16;
@@ -270,6 +279,20 @@ impl App {
         let rows = ((height as f32) / ch).floor().max(1.0) as u16;
         if let Err(e) = self.session.resize(cols, rows) {
             tracing::warn!(error = %e, cols, rows, "session resize failed");
+        }
+    }
+
+    /// Adopt a new DPI scale. Called by `Runner::on_dpi_changed` after
+    /// the OS reports WM_DPICHANGED. The window's physical size has
+    /// already been updated by the WM_DPICHANGED handler's
+    /// `SetWindowPos`, which sends WM_SIZE — so we only rebuild the
+    /// text pipeline here; `resize` (via the incoming WM_SIZE) recomputes
+    /// the grid dimensions against the new cell size.
+    pub fn rescale(&mut self, scale: f32) {
+        if let Err(e) = self.renderer.rebuild_text_engine_for_dpi(scale) {
+            tracing::warn!(error = %e, scale, "renderer DPI rebuild failed");
+        } else {
+            tracing::info!(scale, "DPI scale changed");
         }
     }
 
