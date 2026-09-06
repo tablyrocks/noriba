@@ -294,11 +294,13 @@ impl Renderer {
 
     /// Rebuild the DirectWrite text pipeline at a new DPI scale.
     /// `scale` is relative to 96 DPI (1.5 = 150%, 2.0 = 200%). Called
-    /// from `App::rescale` after WM_DPICHANGED arrives; the caller is
-    /// expected to follow up with `resize` (which fires naturally
-    /// because the WM_DPICHANGED handler applies the OS-suggested
-    /// SetWindowPos, which in turn sends WM_SIZE) so the cell / column
-    /// count recomputes against the new physical cell size.
+    /// from `App::rescale` after WM_DPICHANGED arrives; the caller
+    /// (`Runner::on_dpi_changed`) follows up by re-deriving the target
+    /// client size from the new `cell_size()` (via
+    /// `App::desired_client_size`) and pushing it through
+    /// `Window::set_client_size`. The old behavior of recomputing cols/
+    /// rows from WM_SIZE no longer applies — the fixed-grid model
+    /// treats cols/rows as user-authoritative.
     ///
     /// The rendering params are reapplied on top because
     /// `SetTextRenderingParams` targets the ID2D1 render target, not the

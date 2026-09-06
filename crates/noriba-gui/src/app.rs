@@ -389,8 +389,8 @@ impl App {
             cw,
             ch,
             self.renderer.zoom_factor(),
-            self.session.cols(),
-            self.session.rows(),
+            self.cols,
+            self.rows,
         )
     }
 

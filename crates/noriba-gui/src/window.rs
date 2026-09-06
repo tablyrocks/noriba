@@ -16,14 +16,13 @@ use windows::Win32::UI::Input::Ime::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
-    GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
-    GWLP_USERDATA, HWND_TOP, IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-    SW_SHOWNORMAL, WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE,
-    WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW,
-    WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, LoadCursorW,
+    PostQuitMessage, RegisterClassW, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
+    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, HWND_TOP, IDC_ARROW, MSG, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOZORDER, SW_SHOWNORMAL, WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
+    WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE,
+    WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -207,20 +206,6 @@ impl Window {
 
     pub fn hwnd(&self) -> HWND {
         self.hwnd
-    }
-
-    /// Return the current client-area size in pixels. `CreateWindowExW`'s
-    /// width/height include the title bar and borders, so callers that want
-    /// to size a swap chain or a terminal grid must ask the window itself.
-    pub fn client_size(&self) -> (u32, u32) {
-        let mut rect = RECT::default();
-        let ok = unsafe { GetClientRect(self.hwnd, &mut rect) };
-        if ok.is_err() {
-            return (1, 1);
-        }
-        let w = (rect.right - rect.left).max(1) as u32;
-        let h = (rect.bottom - rect.top).max(1) as u32;
-        (w, h)
     }
 
     /// Resize the window so its *client area* becomes `client_w × client_h`
