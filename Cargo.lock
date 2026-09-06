@@ -166,6 +166,7 @@ name = "noriba-gui"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "noriba-config",
  "noriba-input",
  "noriba-pty",
  "noriba-render",
@@ -192,6 +193,7 @@ dependencies = [
 name = "noriba-render"
 version = "0.0.1"
 dependencies = [
+ "noriba-config",
  "noriba-terminal",
  "thiserror",
  "tracing",

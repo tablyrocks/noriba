@@ -12,7 +12,7 @@
 //! before it is handed here — `Session` itself never touches Win32.
 
 use noriba_pty::{Pty, PtyError};
-use noriba_terminal::{CursorStyle, Grid, Terminal};
+use noriba_terminal::{CursorStyle, Grid, Terminal, TerminalDefaults};
 
 pub struct Session {
     pty: Box<dyn Pty>,
@@ -22,12 +22,25 @@ pub struct Session {
 }
 
 impl Session {
+    /// Convenience constructor using `TerminalDefaults::default()`. Kept for
+    /// tests and callers that don't have a config to hand.
     pub fn new(pty: Box<dyn Pty>, cols: u16, rows: u16) -> Self {
+        Self::with_defaults(pty, cols, rows, TerminalDefaults::default())
+    }
+
+    /// Construct with an explicit set of terminal defaults so the GUI can
+    /// steer cursor style / scrollback size from `config.toml`.
+    pub fn with_defaults(
+        pty: Box<dyn Pty>,
+        cols: u16,
+        rows: u16,
+        defaults: TerminalDefaults,
+    ) -> Self {
         let cols = cols.max(1);
         let rows = rows.max(1);
         Self {
             pty,
-            terminal: Terminal::new(cols, rows),
+            terminal: Terminal::with_defaults(cols, rows, defaults),
             cols,
             rows,
         }

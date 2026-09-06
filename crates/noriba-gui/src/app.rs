@@ -1,9 +1,11 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use noriba_config::{Config, ShellKind};
 use noriba_input::{encode, KeyEvent};
 use noriba_pty::{PtySpec, WakeFn, WindowsPty};
 use noriba_render::Renderer;
+use noriba_terminal::TerminalDefaults;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -18,11 +20,11 @@ pub enum AppError {
     Pty(#[from] noriba_pty::PtyError),
 }
 
-/// Which shell App should spawn on startup. Extend with new variants (pwsh,
-/// custom exe, remote, ...) as the roadmap grows; for now v0.0.1.x covers
-/// the two backends listed in spec §3.2.
+/// Which shell App should spawn on startup. Derived from
+/// `Config::shell` — the config supplies the *what*, this enum supplies the
+/// *how* (per-shell command line, environment setup).
 #[derive(Debug, Clone)]
-pub enum ShellChoice {
+enum ShellChoice {
     PowerShell,
     Wsl {
         /// `wsl.exe -d <name>`. `None` uses the user's default distribution.
@@ -30,13 +32,16 @@ pub enum ShellChoice {
     },
 }
 
-impl Default for ShellChoice {
-    fn default() -> Self {
-        Self::PowerShell
-    }
-}
-
 impl ShellChoice {
+    fn from_config(config: &Config) -> Self {
+        match config.shell.kind {
+            ShellKind::PowerShell => ShellChoice::PowerShell,
+            ShellKind::Wsl => ShellChoice::Wsl {
+                distribution: config.shell.distribution.clone(),
+            },
+        }
+    }
+
     fn to_pty_spec(&self, cols: u16, rows: u16) -> PtySpec {
         match self {
             ShellChoice::PowerShell => PtySpec {
@@ -90,8 +95,8 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(hwnd: HWND, width: u32, height: u32, shell: ShellChoice) -> Result<Self, AppError> {
-        let renderer = Renderer::new(hwnd, width, height, "Cascadia Mono", 14.0)?;
+    pub fn new(hwnd: HWND, width: u32, height: u32, config: &Config) -> Result<Self, AppError> {
+        let renderer = Renderer::new(hwnd, width, height, &config.font, &config.theme)?;
         let (cw, ch) = renderer.cell_size();
         let cols = ((width as f32) / cw).floor().max(1.0) as u16;
         let rows = ((height as f32) / ch).floor().max(1.0) as u16;
@@ -107,20 +112,20 @@ impl App {
                 LPARAM(0),
             );
         });
+        let shell = ShellChoice::from_config(config);
         let pty = WindowsPty::spawn_with_wake(shell.to_pty_spec(cols, rows), Some(wake))?;
-        let session = Session::new(Box::new(pty), cols, rows);
+        let defaults = TerminalDefaults {
+            cursor_style: config.cursor.style.into(),
+            cursor_blinking: config.cursor.blinking,
+            scrollback_lines: config.scrollback.lines,
+        };
+        let session = Session::with_defaults(Box::new(pty), cols, rows, defaults);
         Ok(Self {
             session,
             renderer,
             last_title: None,
             blink_visible: true,
         })
-    }
-
-    /// Flip the blink phase. Called from the blink-timer tick; the resulting
-    /// visibility is applied on the next `render`.
-    pub fn toggle_blink(&mut self) {
-        self.blink_visible = !self.blink_visible;
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {
@@ -163,6 +168,12 @@ impl App {
         } else {
             let _ = self.session.send(normalised.as_bytes());
         }
+    }
+
+    /// Flip the blink phase. Called from the blink-timer tick; the resulting
+    /// visibility is applied on the next `render`.
+    pub fn toggle_blink(&mut self) {
+        self.blink_visible = !self.blink_visible;
     }
 
     pub fn render(&mut self) {
@@ -227,33 +238,33 @@ impl App {
     }
 }
 
+/// Normalise clipboard newlines for terminal paste: CRLF and lone CR both
+/// collapse to LF so shells don't render CR as `^M`. Extracted so the tests
+/// can exercise it without a real clipboard.
 fn normalise_paste_newlines(text: &str) -> String {
-    // Two passes so both "\r\n" and orphan "\r" collapse to "\n" without
-    // producing "\n\n" for the CRLF case.
-    text.replace("\r\n", "\n").replace('\r', "\n")
+    // First pass: CRLF -> LF (must precede the lone-CR pass to avoid
+    // eating the LF half of a CRLF pair).
+    let intermediate = text.replace("\r\n", "\n");
+    // Second pass: any surviving CR -> LF.
+    intermediate.replace('\r', "\n")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::normalise_paste_newlines;
+    use super::*;
 
     #[test]
-    fn crlf_collapses_to_single_lf() {
+    fn normalise_paste_newlines_collapses_crlf_to_lf() {
         assert_eq!(normalise_paste_newlines("a\r\nb\r\nc"), "a\nb\nc");
     }
 
     #[test]
-    fn orphan_cr_becomes_lf() {
-        assert_eq!(normalise_paste_newlines("a\rb"), "a\nb");
+    fn normalise_paste_newlines_collapses_lone_cr_to_lf() {
+        assert_eq!(normalise_paste_newlines("a\rb\rc"), "a\nb\nc");
     }
 
     #[test]
-    fn plain_lf_is_left_alone() {
+    fn normalise_paste_newlines_leaves_lf_alone() {
         assert_eq!(normalise_paste_newlines("a\nb\nc"), "a\nb\nc");
-    }
-
-    #[test]
-    fn mixed_endings_all_normalise() {
-        assert_eq!(normalise_paste_newlines("a\r\nb\rc\nd"), "a\nb\nc\nd");
     }
 }

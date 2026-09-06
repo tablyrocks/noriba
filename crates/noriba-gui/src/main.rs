@@ -9,6 +9,7 @@ mod window;
 
 use app::App;
 use input::{char_to_key_event, vk_to_key_event};
+use noriba_config::Config;
 use noriba_input::CharDecoder;
 use window::{run_event_loop, Window, WindowHandler, MOD_CTRL, MOD_SHIFT};
 
@@ -111,10 +112,17 @@ fn main() -> anyhow::Result<()> {
         std::process::exit(2);
     }
 
+    // Load user config, then let the CLI flags override any values the user
+    // wanted to change for this run only. A missing file is silent; a
+    // corrupt or wrong-schema file logs a warning and falls back to
+    // defaults inside `load_or_default`.
+    let mut config = Config::load_or_default();
+    config.apply_cli(&parsed.overrides);
+
     let window = Window::create("noriba v0.0.1", 960, 540)?;
     let (client_w, client_h) = window.client_size();
     let hwnd = window.hwnd();
-    let app = App::new(hwnd, client_w, client_h, parsed.shell)?;
+    let app = App::new(hwnd, client_w, client_h, &config)?;
     let mut runner = Runner {
         app,
         char_decoder: CharDecoder::new(),

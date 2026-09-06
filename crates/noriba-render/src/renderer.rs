@@ -1,3 +1,4 @@
+use noriba_config::{FontConfig, RgbColor, ThemeConfig};
 use noriba_terminal::{Color, CursorStyle, Grid};
 use std::collections::HashMap;
 use unicode_width::UnicodeWidthChar;
@@ -30,6 +31,10 @@ pub struct Renderer {
     render_target: ID2D1RenderTarget,
     /// LRU-style cache of 24-bit RGB brushes minted on the fly.
     rgb_brushes: HashMap<(u8, u8, u8), ID2D1SolidColorBrush>,
+    /// Colour used by the per-frame `Clear` call before the background pass
+    /// runs. Kept in sync with `theme.default_bg` so a theme change is
+    /// visible even on cells the shell hasn't touched.
+    bg_clear: D2D1_COLOR_F,
 }
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
@@ -45,39 +50,22 @@ fn rgb(r: u8, g: u8, b: u8) -> D2D1_COLOR_F {
     }
 }
 
-/// The classic xterm 8+8 palette (indices 0-15). Kept as an anchor for the
-/// 256-colour build-out below.
-fn ansi_16_palette() -> [(u8, u8, u8); 16] {
-    [
-        (0, 0, 0),       // 0 black
-        (170, 0, 0),     // 1 red
-        (0, 170, 0),     // 2 green
-        (170, 85, 0),    // 3 yellow (VGA brownish)
-        (0, 0, 170),     // 4 blue
-        (170, 0, 170),   // 5 magenta
-        (0, 170, 170),   // 6 cyan
-        (170, 170, 170), // 7 white
-        (85, 85, 85),    // 8 bright black
-        (255, 85, 85),   // 9 bright red
-        (85, 255, 85),   // 10 bright green
-        (255, 255, 85),  // 11 bright yellow
-        (85, 85, 255),   // 12 bright blue
-        (255, 85, 255),  // 13 bright magenta
-        (85, 255, 255),  // 14 bright cyan
-        (255, 255, 255), // 15 bright white
-    ]
-}
-
-/// Full 256-colour xterm palette:
+/// Full 256-colour xterm palette assembled from the user-configurable
+/// 16-colour theme:
 ///
-/// - 0..=15   : the ANSI 8+8 above
+/// - 0..=15   : `theme.palette` (config-driven; theme = ANSI 8+8)
 /// - 16..=231 : a 6x6x6 RGB cube using the standard xterm ramp
 ///              (0, 95, 135, 175, 215, 255)
 /// - 232..=255: 24 grey levels from 8/8/8 up to 238/238/238 in steps of 10
-fn ansi_256_palette() -> Vec<(u8, u8, u8)> {
+///
+/// Only the first 16 slots are theme-controlled because standard themes
+/// (Solarized, Gruvbox, One Dark, …) define the base 16 and inherit the
+/// xterm ramp for the rest; asking users to enumerate 240 extra colours
+/// would be needless friction.
+fn build_256_palette(theme_16: &[RgbColor; 16]) -> Vec<(u8, u8, u8)> {
     let mut out = Vec::with_capacity(256);
-    for c in ansi_16_palette() {
-        out.push(c);
+    for c in theme_16 {
+        out.push((c.0, c.1, c.2));
     }
     const CUBE_LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
     for &r in &CUBE_LEVELS {
@@ -99,12 +87,12 @@ impl Renderer {
         hwnd: HWND,
         width: u32,
         height: u32,
-        font: &str,
-        size: f32,
+        font: &FontConfig,
+        theme: &ThemeConfig,
     ) -> Result<Self, RenderError> {
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, width, height)?;
-        let text = TextEngine::new(&device, font, size)?;
+        let text = TextEngine::new(&device, &font.family, font.size)?;
 
         // ID2D1DeviceContext inherits from ID2D1RenderTarget; cast once and
         // stash the render target so on-demand brush creation can reuse it.
@@ -114,15 +102,26 @@ impl Renderer {
             .map_err(|e| hr("cast ID2D1RenderTarget", e))?;
 
         let mut palette = Vec::with_capacity(256);
-        for (r, g, b) in ansi_256_palette() {
+        for (r, g, b) in build_256_palette(&theme.palette) {
             let brush = unsafe { render_target.CreateSolidColorBrush(&rgb(r, g, b), None) }
                 .map_err(|e| hr("CreateSolidColorBrush palette", e))?;
             palette.push(brush);
         }
-        let default_fg = unsafe { render_target.CreateSolidColorBrush(&rgb(220, 220, 220), None) }
-            .map_err(|e| hr("CreateSolidColorBrush default_fg", e))?;
-        let default_bg = unsafe { render_target.CreateSolidColorBrush(&rgb(24, 24, 24), None) }
-            .map_err(|e| hr("CreateSolidColorBrush default_bg", e))?;
+        let default_fg = unsafe {
+            render_target.CreateSolidColorBrush(
+                &rgb(theme.default_fg.0, theme.default_fg.1, theme.default_fg.2),
+                None,
+            )
+        }
+        .map_err(|e| hr("CreateSolidColorBrush default_fg", e))?;
+        let default_bg = unsafe {
+            render_target.CreateSolidColorBrush(
+                &rgb(theme.default_bg.0, theme.default_bg.1, theme.default_bg.2),
+                None,
+            )
+        }
+        .map_err(|e| hr("CreateSolidColorBrush default_bg", e))?;
+        let bg_clear = rgb(theme.default_bg.0, theme.default_bg.1, theme.default_bg.2);
 
         Ok(Self {
             device,
@@ -133,6 +132,7 @@ impl Renderer {
             default_bg,
             render_target,
             rgb_brushes: HashMap::new(),
+            bg_clear,
         })
     }
 
@@ -162,7 +162,7 @@ impl Renderer {
         self.surface.begin_draw(&self.device);
         unsafe {
             let ctx = self.device.d2d_context();
-            ctx.Clear(Some(&rgb(24, 24, 24)));
+            ctx.Clear(Some(&self.bg_clear));
 
             // Background pass.
             for r in 0..lines {
