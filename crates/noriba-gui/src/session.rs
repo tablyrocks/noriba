@@ -20,7 +20,7 @@
 //! before it is handed here — `Session` itself never touches Win32.
 
 use noriba_pty::{Pty, PtyError};
-use noriba_terminal::{CursorStyle, Row, Terminal, TerminalDefaults};
+use noriba_terminal::{CursorStyle, Row, SelectionMode, Terminal, TerminalDefaults};
 
 pub struct Session {
     pty: Box<dyn Pty>,
@@ -169,6 +169,30 @@ impl Session {
         (0..self.rows)
             .filter_map(|r| self.terminal.visible_row(r))
             .collect()
+    }
+
+    // ---------- selection (delegated to Terminal) ----------
+
+    /// Begin a mouse selection at `(screen_row, col)` — coordinates are
+    /// the *user's viewport* (top row = 0), so what the user sees on
+    /// screen maps directly.
+    pub fn begin_selection(&mut self, screen_row: u16, col: u16, mode: SelectionMode) {
+        self.terminal.begin_selection(screen_row, col, mode);
+    }
+
+    /// Advance the selection's active endpoint as the drag proceeds.
+    pub fn update_selection(&mut self, screen_row: u16, col: u16) {
+        self.terminal.update_selection(screen_row, col);
+    }
+
+    /// Drop the current selection.
+    pub fn clear_selection(&mut self) {
+        self.terminal.clear_selection();
+    }
+
+    /// Materialise the selection as clipboard-ready text, if any.
+    pub fn selected_text(&self) -> Option<String> {
+        self.terminal.selected_text()
     }
 }
 

@@ -35,6 +35,10 @@ pub struct Renderer {
     /// runs. Kept in sync with `theme.default_bg` so a theme change is
     /// visible even on cells the shell hasn't touched.
     bg_clear: D2D1_COLOR_F,
+    /// Fill applied to selected cells, painted after the background pass
+    /// (so it can honour per-cell bg colours the shell set explicitly)
+    /// and before the foreground pass (so glyphs stay legible on top).
+    selection_bg: ID2D1SolidColorBrush,
 }
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
@@ -122,6 +126,17 @@ impl Renderer {
         }
         .map_err(|e| hr("CreateSolidColorBrush default_bg", e))?;
         let bg_clear = rgb(theme.default_bg.0, theme.default_bg.1, theme.default_bg.2);
+        let selection_bg = unsafe {
+            render_target.CreateSolidColorBrush(
+                &rgb(
+                    theme.selection_bg.0,
+                    theme.selection_bg.1,
+                    theme.selection_bg.2,
+                ),
+                None,
+            )
+        }
+        .map_err(|e| hr("CreateSolidColorBrush selection_bg", e))?;
 
         Ok(Self {
             device,
@@ -133,6 +148,7 @@ impl Renderer {
             render_target,
             rgb_brushes: HashMap::new(),
             bg_clear,
+            selection_bg,
         })
     }
 
@@ -153,12 +169,18 @@ impl Renderer {
     /// `rows.len()` should equal `lines`; the caller (`App::render`) builds
     /// this snapshot from `Session::visible_rows()` so scrollback and the
     /// live grid can share the same draw path.
+    ///
+    /// `selection_spans` is a list of `(screen_row, col_start,
+    /// col_end_inclusive)` triples the caller pre-translated from
+    /// buffer to viewport coords; anything outside the visible rectangle
+    /// is expected to be filtered out already. Empty means no highlight.
     pub fn draw(
         &mut self,
         rows: &[&Row],
         cols: u16,
         lines: u16,
         cursor: Option<(u16, u16, CursorStyle)>,
+        selection_spans: &[(u16, u16, u16)],
     ) -> Result<(), RenderError> {
         // Populate the RGB brush cache in one pre-pass so the render loop can
         // borrow &self immutably while still finding every colour it needs.
@@ -184,6 +206,26 @@ impl Renderer {
                     };
                     ctx.FillRectangle(&rect, brush);
                 }
+            }
+            // Selection highlight pass. Runs between bg and fg so text
+            // stays legible on top of the fill, and only covers the
+            // spans the caller marked visible.
+            for &(row, from, to) in selection_spans {
+                if row >= lines {
+                    continue;
+                }
+                let start = from.min(cols.saturating_sub(1));
+                let end = to.min(cols.saturating_sub(1));
+                if start > end {
+                    continue;
+                }
+                let rect = D2D_RECT_F {
+                    left: start as f32 * cw,
+                    top: row as f32 * ch,
+                    right: (end as f32 + 1.0) * cw,
+                    bottom: (row as f32 + 1.0) * ch,
+                };
+                ctx.FillRectangle(&rect, &self.selection_bg);
             }
             // Foreground pass.
             for r in 0..lines {

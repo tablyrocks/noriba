@@ -5,7 +5,7 @@ use noriba_config::{Config, ShellKind};
 use noriba_input::{encode, KeyEvent};
 use noriba_pty::{PtySpec, WakeFn, WindowsPty};
 use noriba_render::Renderer;
-use noriba_terminal::TerminalDefaults;
+use noriba_terminal::{SelectionMode, TerminalDefaults};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -235,7 +235,8 @@ impl App {
         let rows = self.session.visible_rows();
         let cols = self.session.cols();
         let lines = self.session.rows();
-        let _ = self.renderer.draw(&rows, cols, lines, cursor);
+        let selection = self.session.terminal().selection_screen_spans();
+        let _ = self.renderer.draw(&rows, cols, lines, cursor, &selection);
     }
 
     /// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through
@@ -286,6 +287,56 @@ impl App {
         let x = (cur.col as f32 * cw) as i32;
         let y = (cur.row as f32 * ch) as i32;
         (x, y)
+    }
+
+    /// Convert client-area pixels to a `(col, screen_row)` cell address,
+    /// clamped to the terminal's current dimensions. Negative pixel
+    /// values (which happen when the mouse is captured outside the
+    /// window during a drag) round down to `(0, 0)`; values past the
+    /// right / bottom edge snap to the last cell.
+    fn pixel_to_cell(&self, x: i32, y: i32) -> (u16, u16) {
+        let (cw, ch) = self.renderer.cell_size();
+        let cols = self.session.cols();
+        let rows = self.session.rows();
+        let col = if x <= 0 {
+            0
+        } else {
+            let c = (x as f32 / cw).floor() as i32;
+            c.clamp(0, cols as i32 - 1) as u16
+        };
+        let row = if y <= 0 {
+            0
+        } else {
+            let r = (y as f32 / ch).floor() as i32;
+            r.clamp(0, rows as i32 - 1) as u16
+        };
+        (col, row)
+    }
+
+    /// Begin a mouse selection at the client-area pixel `(x, y)` using
+    /// `mode`. Called on WM_LBUTTONDOWN by `Runner`.
+    pub fn begin_selection(&mut self, x: i32, y: i32, mode: SelectionMode) {
+        let (col, row) = self.pixel_to_cell(x, y);
+        self.session.begin_selection(row, col, mode);
+    }
+
+    /// Extend the active selection to client-area pixel `(x, y)`. Called
+    /// on WM_MOUSEMOVE with the left button held.
+    pub fn update_selection(&mut self, x: i32, y: i32) {
+        let (col, row) = self.pixel_to_cell(x, y);
+        self.session.update_selection(row, col);
+    }
+
+    /// Discard any active selection.
+    #[allow(dead_code)] // callers land as Feature 6 grows (Escape to cancel etc.)
+    pub fn clear_selection(&mut self) {
+        self.session.clear_selection();
+    }
+
+    /// Selection text ready for the clipboard, if any. `Runner` writes
+    /// this out via `clipboard::write_text` on Ctrl+Shift+C.
+    pub fn selected_text(&self) -> Option<String> {
+        self.session.selected_text()
     }
 }
 
