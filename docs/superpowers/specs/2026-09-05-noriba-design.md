@@ -50,6 +50,7 @@ v0.1.0 のゴールは **「単一セッションを他のモダンターミナ�
 - 設定ファイル (`config.toml`): フォント family/size、カラーテーマ、default shell、scrollback 行数、cursor style、キーバインド
 - 折り返しの丁寧な扱い: soft-wrap 情報を保持し、リサイズ後も行が正しく再構築される
 - OSC 0/2 (title change) と BEL の**検知 + ログ出力** (実際の window/notification 反映は v0.2.0)
+- フォントレンダリング品質: Per-Monitor DPI v2 aware、ClearType antialias 明示、`NATURAL_SYMMETRIC` rendering params、cell 位置の pixel snap (AtlasEngine 相当の custom glyph cache は v0.2+)
 
 ### 3.3 v0.1 に含めない (将来リリース)
 
