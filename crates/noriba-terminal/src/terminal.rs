@@ -218,7 +218,20 @@ impl Terminal {
 
         // Reflow every logical line at the new width, remembering where the
         // cursor lands on the visual side of the split.
-        let (visual_rows, cursor_visual) = reflow_lines(&logical_lines, cols, cursor_pos);
+        let (mut visual_rows, mut cursor_visual) = reflow_lines(&logical_lines, cols, cursor_pos);
+
+        // Bottom-align short content: if reflow produced fewer visual rows
+        // than the new grid needs, pad the top with blanks. Real shells
+        // anchor their prompt at the last row, so growing the window
+        // should reveal history above the existing content rather than
+        // opening blank space below it.
+        if visual_rows.len() < lines as usize {
+            let pad = lines as usize - visual_rows.len();
+            let mut padded: Vec<Row> = (0..pad).map(|_| Row::blank(cols)).collect();
+            padded.extend(visual_rows);
+            visual_rows = padded;
+            cursor_visual = cursor_visual.map(|(r, c)| (r + pad, c));
+        }
 
         // Distribute: the bottom `lines` rows keep sitting in the live
         // grid, everything above is history that goes into scrollback.
@@ -1414,40 +1427,44 @@ mod tests {
     #[test]
     fn narrower_resize_wraps_a_long_line_into_multiple_visual_rows() {
         // "abcde" on a 5-wide grid becomes two rows of 3+2 after shrinking
-        // to cols=3, with the continuation row marked wrapped.
+        // to cols=3, with the continuation row marked wrapped. The reflowed
+        // content is bottom-aligned (shell convention), so a 3-row grid
+        // holding only 2 visual rows leaves row 0 blank.
         let mut t = Terminal::new(5, 3);
         t.feed(b"abcde");
         t.resize(3, 3);
-        assert_eq!(&row_chars(&t, 0)[..], "abc");
-        assert_eq!(&row_chars(&t, 1)[..], "de ");
-        assert!(!t.grid().row(0).wrapped);
-        assert!(t.grid().row(1).wrapped);
+        assert_eq!(&row_chars(&t, 1)[..], "abc");
+        assert_eq!(&row_chars(&t, 2)[..], "de ");
+        assert!(!t.grid().row(1).wrapped);
+        assert!(t.grid().row(2).wrapped);
     }
 
     #[test]
     fn wider_resize_merges_wrapped_visual_rows_back_into_one() {
         // Print past the right edge so the line is stored as two wrapped
         // rows, then widen — reflow should collapse it back to a single
-        // row with wrapped=false.
+        // row with wrapped=false. That single row bottom-aligns into row
+        // 2 of a 3-row grid.
         let mut t = Terminal::new(3, 3);
         t.feed(b"abcde");
         assert!(t.grid().row(1).wrapped);
         t.resize(10, 3);
-        assert_eq!(&row_chars(&t, 0)[..], "abcde     ");
-        assert!(!t.grid().row(0).wrapped);
+        assert_eq!(&row_chars(&t, 2)[..], "abcde     ");
+        assert!(!t.grid().row(2).wrapped);
     }
 
     #[test]
     fn lf_separated_short_lines_stay_separate_after_resize() {
         // Two independent short lines must not merge just because we
-        // resized — LF marks a hard boundary.
+        // resized — LF marks a hard boundary. Bottom-align to the last
+        // rows of a 3-row grid.
         let mut t = Terminal::new(5, 3);
         t.feed(b"ab\r\ncd");
         t.resize(10, 3);
-        assert_eq!(&row_chars(&t, 0)[..10], "ab        ");
-        assert_eq!(&row_chars(&t, 1)[..10], "cd        ");
-        assert!(!t.grid().row(0).wrapped);
+        assert_eq!(&row_chars(&t, 1)[..10], "ab        ");
+        assert_eq!(&row_chars(&t, 2)[..10], "cd        ");
         assert!(!t.grid().row(1).wrapped);
+        assert!(!t.grid().row(2).wrapped);
     }
 
     #[test]
@@ -1455,47 +1472,53 @@ mod tests {
         // "abcde" (wraps at cols=3) + LF + "xy" produces rows
         // [abc / de wrapped / xy fresh]. Widening to 10 should merge the
         // first two back into one row and keep xy as its own row.
+        // Bottom-align: with 2 visual rows in a 4-row grid, rows 2 and 3
+        // hold the content.
         let mut t = Terminal::new(3, 4);
         t.feed(b"abcde\r\nxy");
         t.resize(10, 4);
-        assert_eq!(&row_chars(&t, 0)[..5], "abcde");
-        assert_eq!(&row_chars(&t, 1)[..2], "xy");
-        assert!(!t.grid().row(0).wrapped);
-        assert!(!t.grid().row(1).wrapped);
+        assert_eq!(&row_chars(&t, 2)[..5], "abcde");
+        assert_eq!(&row_chars(&t, 3)[..2], "xy");
+        assert!(!t.grid().row(2).wrapped);
+        assert!(!t.grid().row(3).wrapped);
     }
 
     #[test]
     fn short_line_survives_resize_unchanged() {
+        // Content bottom-aligns to row 2 of the 3-row grid.
         let mut t = Terminal::new(10, 3);
         t.feed(b"hi");
         t.resize(20, 3);
-        assert_eq!(&row_chars(&t, 0)[..2], "hi");
-        assert!(!t.grid().row(0).wrapped);
+        assert_eq!(&row_chars(&t, 2)[..2], "hi");
+        assert!(!t.grid().row(2).wrapped);
     }
 
     #[test]
     fn wide_char_at_new_boundary_forces_wrap_after_reflow() {
         // "aあb" at cols=10 fits in one row (1+2+1=4). Resize to cols=3:
         // 'a' + 'あ' fills 1+2=3, then 'b' must wrap since only 0 cells
-        // remain on that visual row.
+        // remain on that visual row. Bottom-align: 2 visual rows land on
+        // rows 1 and 2 of the 3-row grid.
         let mut t = Terminal::new(10, 3);
         t.feed("aあb".as_bytes());
         t.resize(3, 3);
-        assert_eq!(t.grid().cell(0, 0).ch, 'a');
-        assert_eq!(t.grid().cell(1, 0).ch, 'あ');
-        assert_eq!(t.grid().cell(0, 1).ch, 'b');
-        assert!(t.grid().row(1).wrapped);
+        assert_eq!(t.grid().cell(0, 1).ch, 'a');
+        assert_eq!(t.grid().cell(1, 1).ch, 'あ');
+        assert_eq!(t.grid().cell(0, 2).ch, 'b');
+        assert!(t.grid().row(2).wrapped);
     }
 
     #[test]
     fn trailing_blank_cells_are_trimmed_before_reflow() {
         // Print "ab" on a 10-wide row (8 trailing blanks). Resize to 3
-        // cols: the trailing blanks must not create phantom rows.
+        // cols: the trailing blanks must not create phantom rows. Content
+        // bottom-aligns to row 2 with no continuation, so rows 0 and 1
+        // stay blank / unwrapped.
         let mut t = Terminal::new(10, 3);
         t.feed(b"ab");
         t.resize(3, 3);
-        assert_eq!(&row_chars(&t, 0)[..], "ab ");
-        // No wrapped continuation row: the trailing blanks are gone.
+        assert_eq!(&row_chars(&t, 2)[..], "ab ");
+        assert!(!t.grid().row(0).wrapped);
         assert!(!t.grid().row(1).wrapped);
     }
 
@@ -1553,28 +1576,26 @@ mod tests {
     fn cursor_on_wrapped_continuation_row_survives_the_reflow() {
         // "abcdef" at cols=3 becomes row 0="abc" + row 1="def wrapped".
         // Move cursor to row 1 col 2 (the 'f'), then widen; cursor should
-        // land at the 'f' position in the reflowed single row.
+        // land at the 'f' position in the reflowed single row, which
+        // bottom-aligns to row 2 of the 3-row grid.
         let mut t = Terminal::new(3, 3);
         t.feed(b"abcdef");
         t.grid_mut().set_cursor(Cursor { col: 2, row: 1 });
         t.resize(10, 3);
-        // "abcdef" is one row now; cursor was at logical offset 5 ('f').
-        // Widening keeps it on the same character.
-        assert_eq!(t.grid().cursor(), Cursor { col: 5, row: 0 });
+        assert_eq!(t.grid().cursor(), Cursor { col: 5, row: 2 });
     }
 
     #[test]
     fn cursor_past_end_of_line_clamps_to_line_length_after_resize() {
         // Cursor is left dangling past the printed content — reflow should
         // treat it as "just past the last cell" of the reflowed line, i.e.
-        // clamp to the trimmed line's length. Use a real resize (different
-        // dims) so the reflow path actually runs.
+        // clamp to the trimmed line's length. Bottom-align: the single
+        // reflowed line lands on row 2 of the 3-row grid.
         let mut t = Terminal::new(10, 3);
         t.feed(b"abc");
         t.grid_mut().set_cursor(Cursor { col: 8, row: 0 });
         t.resize(20, 3);
-        // Line length is 3; the cursor clamps down accordingly.
-        assert_eq!(t.grid().cursor().row, 0);
+        assert_eq!(t.grid().cursor().row, 2);
         assert!(t.grid().cursor().col <= 3);
     }
 

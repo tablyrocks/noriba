@@ -1,5 +1,5 @@
 use noriba_config::{FontConfig, RgbColor, ThemeConfig};
-use noriba_terminal::{Color, CursorStyle, Grid};
+use noriba_terminal::{Color, CursorStyle, Row};
 use std::collections::HashMap;
 use unicode_width::UnicodeWidthChar;
 use windows::core::Interface;
@@ -144,21 +144,27 @@ impl Renderer {
         self.surface.resize(&self.device, width, height)
     }
 
-    /// Draw the grid, optionally drawing the terminal cursor over the cell
-    /// pointed at by `grid.cursor()`. Pass `None` for `cursor` to skip cursor
-    /// rendering entirely — callers use that for the "off" phase of a
-    /// blinking cursor.
-    pub fn draw_grid(
+    /// Draw the `rows` visible in the current viewport, optionally drawing
+    /// the terminal cursor at `(col, row)` in the given style. `cursor` is
+    /// `None` when the caller wants no cursor at all — either the blink is
+    /// in its off phase or the user has scrolled into history and the
+    /// cursor should stay hidden.
+    ///
+    /// `rows.len()` should equal `lines`; the caller (`App::render`) builds
+    /// this snapshot from `Session::visible_rows()` so scrollback and the
+    /// live grid can share the same draw path.
+    pub fn draw(
         &mut self,
-        grid: &Grid,
-        cursor: Option<CursorStyle>,
+        rows: &[&Row],
+        cols: u16,
+        lines: u16,
+        cursor: Option<(u16, u16, CursorStyle)>,
     ) -> Result<(), RenderError> {
         // Populate the RGB brush cache in one pre-pass so the render loop can
         // borrow &self immutably while still finding every colour it needs.
-        self.ensure_rgb_brushes_for(grid)?;
+        self.ensure_rgb_brushes_for(rows, cols)?;
 
         let (cw, ch) = self.text.cell_size();
-        let (cols, lines) = grid.dims();
         self.surface.begin_draw(&self.device);
         unsafe {
             let ctx = self.device.d2d_context();
@@ -166,8 +172,9 @@ impl Renderer {
 
             // Background pass.
             for r in 0..lines {
+                let row = rows[r as usize];
                 for c in 0..cols {
-                    let cell = grid.cell(c, r);
+                    let cell = row.cells[c as usize];
                     let brush = self.brush_for_bg(&cell.bg);
                     let rect = D2D_RECT_F {
                         left: c as f32 * cw,
@@ -180,8 +187,9 @@ impl Renderer {
             }
             // Foreground pass.
             for r in 0..lines {
+                let row = rows[r as usize];
                 for c in 0..cols {
-                    let cell = grid.cell(c, r);
+                    let cell = row.cells[c as usize];
                     if cell.ch == ' ' {
                         continue;
                     }
@@ -193,8 +201,11 @@ impl Renderer {
             }
             // Cursor pass. Rendered last so it always sits on top of the
             // character it points at.
-            if let Some(style) = cursor {
-                self.draw_cursor(ctx, grid, style, cw, ch);
+            if let Some((cursor_col, cursor_row, style)) = cursor {
+                if cursor_col < cols && cursor_row < lines {
+                    let row = rows[cursor_row as usize];
+                    self.draw_cursor(ctx, row, cursor_col, cursor_row, style);
+                }
             }
         }
         self.surface.end_draw(&self.device)?;
@@ -202,30 +213,25 @@ impl Renderer {
         Ok(())
     }
 
-    /// Draw the terminal cursor at `grid.cursor()`. Block reverses the cell
-    /// (fill in fg, re-stamp the glyph in bg) so the character remains
-    /// readable; Underscore and Bar are thin fg-coloured strips at the cell's
-    /// bottom / left edge and leave the underlying character alone.
+    /// Draw the terminal cursor at `(col, row)` on top of `row`. Block
+    /// reverses the cell (fill in fg, re-stamp the glyph in bg) so the
+    /// character remains readable; Underscore and Bar are thin fg-coloured
+    /// strips at the cell's bottom / left edge and leave the underlying
+    /// character alone.
     ///
     /// SAFETY: caller holds a valid `ID2D1DeviceContext` active between
     /// `begin_draw` and `end_draw`.
     unsafe fn draw_cursor(
         &self,
         ctx: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
-        grid: &Grid,
+        row: &Row,
+        col: u16,
+        row_idx: u16,
         style: CursorStyle,
-        cw: f32,
-        ch: f32,
     ) {
-        let cur = grid.cursor();
-        let (cols, lines) = grid.dims();
-        // Guard against a stale cursor after a resize: clamp before drawing so
-        // we never issue a D2D call with an off-surface rectangle.
-        if cur.col >= cols || cur.row >= lines {
-            return;
-        }
-        let left = cur.col as f32 * cw;
-        let top = cur.row as f32 * ch;
+        let (cw, ch) = self.text.cell_size();
+        let left = col as f32 * cw;
+        let top = row_idx as f32 * ch;
         match style {
             CursorStyle::Block => {
                 let rect = D2D_RECT_F {
@@ -237,7 +243,7 @@ impl Renderer {
                 ctx.FillRectangle(&rect, &self.default_fg);
                 // Re-stamp the underlying glyph in the background colour so
                 // the character stays legible under the reverse-video block.
-                let cell = grid.cell(cur.col, cur.row);
+                let cell = row.cells[col as usize];
                 if cell.ch != ' ' {
                     let span = UnicodeWidthChar::width(cell.ch).unwrap_or(1).max(1) as u16;
                     self.text
@@ -269,13 +275,13 @@ impl Renderer {
         }
     }
 
-    /// Walk the grid and mint any missing RGB brushes so `brush_for_fg` /
-    /// `brush_for_bg` can look them up during the render loop.
-    fn ensure_rgb_brushes_for(&mut self, grid: &Grid) -> Result<(), RenderError> {
-        let (cols, lines) = grid.dims();
-        for r in 0..lines {
+    /// Walk the visible rows and mint any missing RGB brushes so
+    /// `brush_for_fg` / `brush_for_bg` can look them up during the render
+    /// loop.
+    fn ensure_rgb_brushes_for(&mut self, rows: &[&Row], cols: u16) -> Result<(), RenderError> {
+        for row in rows {
             for c in 0..cols {
-                let cell = grid.cell(c, r);
+                let cell = row.cells[c as usize];
                 for color in [&cell.fg, &cell.bg] {
                     if let Color::Rgb(cr, cg, cb) = color {
                         let key = (*cr, *cg, *cb);

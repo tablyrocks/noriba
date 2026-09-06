@@ -215,14 +215,22 @@ impl App {
     pub fn render(&mut self) {
         self.session.pump();
         self.log_title_and_bell();
-        // Steady cursors are drawn every frame; blinking cursors follow the
-        // timer-driven `blink_visible` phase and vanish on odd ticks.
-        let cursor = if self.session.cursor_blinking() && !self.blink_visible {
+        // Cursor visibility: hidden while the user is scrolled into
+        // history (the shell's caret is off-screen) or while a blinking
+        // cursor is in its off phase; drawn at the shell's current
+        // position otherwise.
+        let hide =
+            self.session.is_scrolled() || (self.session.cursor_blinking() && !self.blink_visible);
+        let cursor = if hide {
             None
         } else {
-            Some(self.session.cursor_style())
+            let cur = self.session.grid().cursor();
+            Some((cur.col, cur.row, self.session.cursor_style()))
         };
-        let _ = self.renderer.draw_grid(self.session.grid(), cursor);
+        let rows = self.session.visible_rows();
+        let cols = self.session.cols();
+        let lines = self.session.rows();
+        let _ = self.renderer.draw(&rows, cols, lines, cursor);
     }
 
     /// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through

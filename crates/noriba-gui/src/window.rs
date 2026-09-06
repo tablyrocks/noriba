@@ -16,8 +16,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
     GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow,
     TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW, MSG,
-    SW_SHOWNORMAL, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_IME_COMPOSITION,
-    WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_PAINT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SW_SHOWNORMAL, WHEEL_DELTA, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY,
+    WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE,
+    WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -45,6 +46,12 @@ pub trait WindowHandler {
     /// no-op so handlers that don't care about blinking (headless tests,
     /// early smoke bring-ups) don't have to implement it.
     fn on_blink_tick(&mut self) {}
+    /// Mouse-wheel spin. `notches` is the wheel delta in `WHEEL_DELTA`
+    /// units — positive when the wheel is rolled *away* from the user
+    /// (which conventionally scrolls terminal content into history).
+    /// Default no-op keeps handlers that don't care from having to spell
+    /// out an empty method.
+    fn on_wheel(&mut self, _notches: i32) {}
 }
 
 /// How often (ms) the blink tick fires. 400ms matches the DEC / xterm
@@ -180,6 +187,7 @@ enum DispatchOp {
     Close,
     ImeQueryPos,
     BlinkTick,
+    Wheel(i32),
 }
 
 thread_local! {
@@ -215,6 +223,10 @@ fn set_dispatcher<H: WindowHandler>() {
             DispatchOp::ImeQueryPos => h.on_ime_query_pos(),
             DispatchOp::BlinkTick => {
                 h.on_blink_tick();
+                None
+            }
+            DispatchOp::Wheel(notches) => {
+                h.on_wheel(notches);
                 None
             }
         }
@@ -302,6 +314,16 @@ unsafe extern "system" fn wnd_proc(
             // client area; steady-cursor handlers are free to ignore it
             // (`on_blink_tick` defaults to a no-op).
             call_handler(DispatchOp::BlinkTick);
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            // Wheel delta lives in the high word of wParam as a signed
+            // 16-bit value; each `WHEEL_DELTA` (120) step is one notch.
+            let raw = ((wparam.0 >> 16) as u16) as i16;
+            let notches = raw as i32 / WHEEL_DELTA as i32;
+            if notches != 0 {
+                call_handler(DispatchOp::Wheel(notches));
+            }
             LRESULT(0)
         }
         WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {

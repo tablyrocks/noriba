@@ -17,9 +17,25 @@ use window::{run_event_loop, Window, WindowHandler, MOD_CTRL, MOD_SHIFT};
 /// shortcut (Ctrl+V alone is left to the shell so PSReadLine / readline can
 /// bind it as usual).
 const VK_V: u32 = 0x56;
+/// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown. Kept
+/// alongside `VK_V` so the shortcut table lives in one place.
+const VK_PRIOR: u32 = 0x21;
+const VK_NEXT: u32 = 0x22;
+/// How many physical grid rows the mouse wheel scrolls per notch. Matches
+/// the Windows Terminal / iTerm default; small enough to feel responsive
+/// without launching the viewport past the visible screen in one flick.
+const WHEEL_LINES_PER_NOTCH: i32 = 3;
 
 fn is_paste_shortcut(vk: u32, mods: u32) -> bool {
     vk == VK_V && (mods & MOD_CTRL) != 0 && (mods & MOD_SHIFT) != 0
+}
+
+fn is_scroll_page_up_shortcut(vk: u32, mods: u32) -> bool {
+    vk == VK_PRIOR && (mods & MOD_SHIFT) != 0
+}
+
+fn is_scroll_page_down_shortcut(vk: u32, mods: u32) -> bool {
+    vk == VK_NEXT && (mods & MOD_SHIFT) != 0
 }
 
 struct Runner {
@@ -46,6 +62,20 @@ impl WindowHandler for Runner {
                 self.app.paste(&text);
                 self.app.render();
             }
+            return;
+        }
+        // Scroll-history shortcuts stay local: they must never reach the
+        // shell (PSReadLine would misinterpret Shift+PgUp as a history
+        // search) and they specifically do NOT snap the viewport back to
+        // live — that's the whole point of using them.
+        if is_scroll_page_up_shortcut(vk, mods) {
+            self.app.scroll_page_up();
+            self.invalidate();
+            return;
+        }
+        if is_scroll_page_down_shortcut(vk, mods) {
+            self.app.scroll_page_down();
+            self.invalidate();
             return;
         }
         if let Some(ev) = vk_to_key_event(vk, mods) {
@@ -86,6 +116,20 @@ impl WindowHandler for Runner {
         // `app.render` directly) keeps rendering serialised through
         // WM_PAINT — coalescing pending invalidations and matching the
         // path every other event already takes.
+        self.invalidate();
+    }
+    fn on_wheel(&mut self, notches: i32) {
+        // Positive notches = wheel rolled away from the user = walk into
+        // history (matching every mainstream terminal).
+        self.app.scroll_by(notches * WHEEL_LINES_PER_NOTCH);
+        self.invalidate();
+    }
+}
+
+impl Runner {
+    /// Shared helper for the handlers that don't render directly. Marks the
+    /// client area dirty so Windows schedules a WM_PAINT.
+    fn invalidate(&self) {
         unsafe {
             let _ = windows::Win32::Graphics::Gdi::InvalidateRect(self.hwnd, None, false);
         }
