@@ -31,6 +31,7 @@
 //! visible behaviour exactly.
 
 use crate::grid::{Cursor, Row};
+use crate::selection::{Selection, SelectionMode, SelectionPoint};
 use crate::{Attributes, Cell, Color, CursorStyle, Parser, ParserEvent};
 use std::collections::VecDeque;
 use unicode_width::UnicodeWidthChar;
@@ -132,6 +133,10 @@ pub struct Terminal {
     cursor_style: CursorStyle,
     /// Whether the cursor should blink; independent from `cursor_style`.
     cursor_blinking: bool,
+    /// User-driven text selection, if any. Coordinates are absolute buffer
+    /// indices so scrolling the viewport does not disturb an active
+    /// selection. Any shell output invalidates it — see the `feed` path.
+    selection: Option<Selection>,
 }
 
 impl Terminal {
@@ -172,6 +177,7 @@ impl Terminal {
             bell_count: 0,
             cursor_style: defaults.cursor_style,
             cursor_blinking: defaults.cursor_blinking,
+            selection: None,
         }
     }
 
@@ -326,10 +332,350 @@ impl Terminal {
     }
 
     // -------------------------------------------------------------------
+    // Selection
+    // -------------------------------------------------------------------
+
+    /// Start a selection at `(screen_row, col)` — coordinates are the
+    /// *user's* viewport (row 0 = the top row currently rendered), so a
+    /// click on what the user actually sees maps to the correct buffer
+    /// row even while scrolled back into history. Both endpoints start on
+    /// the click point; a caller-driven drag advances the active endpoint
+    /// via [`update_selection`](Self::update_selection).
+    pub fn begin_selection(&mut self, screen_row: u16, col: u16, mode: SelectionMode) {
+        let point = self.point_from_screen(screen_row, col);
+        self.selection = Some(Selection {
+            anchor: point,
+            active: point,
+            mode,
+        });
+    }
+
+    /// Advance the selection's active endpoint. No-op when no selection is
+    /// in progress — callers should not need to track that state
+    /// themselves.
+    pub fn update_selection(&mut self, screen_row: u16, col: u16) {
+        let Some(sel) = self.selection.as_mut() else {
+            return;
+        };
+        sel.active = point_in_buffer(
+            self.viewport_top,
+            screen_row,
+            col,
+            self.buffer.len(),
+            self.cols,
+        );
+    }
+
+    /// Discard any active selection. Called from the GUI when the user
+    /// clicks somewhere with no drag, escapes out, or (via `feed`) when
+    /// the shell writes new output.
+    pub fn clear_selection(&mut self) {
+        self.selection = None;
+    }
+
+    /// Borrow the current selection, if any. Renderer / clipboard code
+    /// consults this to decide whether to draw highlight and to extract
+    /// text.
+    pub fn selection(&self) -> Option<&Selection> {
+        self.selection.as_ref()
+    }
+
+    /// Materialise the current selection into text suitable for the
+    /// clipboard. Returns `None` when there is no selection or when the
+    /// mode-specific rule for a bare click (see
+    /// [`has_effective_selection`](Self::has_effective_selection)) says
+    /// nothing should be copied.
+    ///
+    /// Trimming and row-separator rules vary by mode:
+    ///
+    /// | Mode      | Trim trailing spaces? | Join rows with `\n` |
+    /// |-----------|-----------------------|----------------------|
+    /// | Character | multi-row only        | except across wraps  |
+    /// | Word      | multi-row only        | except across wraps  |
+    /// | Line      | always                | except across wraps  |
+    /// | Block     | never                 | always (per-row)     |
+    pub fn selected_text(&self) -> Option<String> {
+        if !self.has_effective_selection() {
+            return None;
+        }
+        let sel = self.selection.as_ref()?;
+        let (first_row, last_row) = self.effective_row_range()?;
+
+        if first_row == last_row {
+            let (from, to) = self.effective_span_for_row(first_row)?;
+            let slice = extract_row_slice(&self.buffer[first_row], from, to);
+            return Some(match sel.mode {
+                SelectionMode::Line => slice.trim_end_matches(' ').to_string(),
+                _ => slice,
+            });
+        }
+
+        let block = matches!(sel.mode, SelectionMode::Block);
+        let trim_per_row = !block; // Character/Word/Line all trim across rows.
+        let mut out = String::new();
+        for r in first_row..=last_row {
+            let Some((from, to)) = self.effective_span_for_row(r) else {
+                continue;
+            };
+            let slice = extract_row_slice(&self.buffer[r], from, to);
+            if trim_per_row {
+                out.push_str(slice.trim_end_matches(' '));
+            } else {
+                out.push_str(&slice);
+            }
+            if r < last_row {
+                let next_wrapped = self.buffer.get(r + 1).map(|nr| nr.wrapped).unwrap_or(false);
+                if block || !next_wrapped {
+                    out.push('\n');
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// Selection highlights the renderer should paint, one entry per
+    /// selected buffer row, expressed as `(buffer_row, col_start,
+    /// col_end_inclusive)`. Callers translate `buffer_row` to a screen
+    /// row via their own `viewport_top` and skip anything off-screen.
+    pub fn selection_spans(&self) -> Vec<(usize, u16, u16)> {
+        if !self.has_effective_selection() {
+            return Vec::new();
+        }
+        let Some((first, last)) = self.effective_row_range() else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(last - first + 1);
+        for r in first..=last {
+            if let Some((from, to)) = self.effective_span_for_row(r) {
+                out.push((r, from, to));
+            }
+        }
+        out
+    }
+
+    /// Convenience form of [`selection_spans`](Self::selection_spans)
+    /// that pre-translates buffer rows to *user-viewport* rows and
+    /// drops anything outside the current viewport. This is the shape
+    /// the renderer wants.
+    pub fn selection_screen_spans(&self) -> Vec<(u16, u16, u16)> {
+        let vtop = self.viewport_top;
+        let vh = self.viewport_rows as usize;
+        self.selection_spans()
+            .into_iter()
+            .filter_map(|(row, from, to)| {
+                if row < vtop {
+                    return None;
+                }
+                let screen = row - vtop;
+                if screen >= vh {
+                    return None;
+                }
+                Some((screen as u16, from, to))
+            })
+            .collect()
+    }
+
+    /// Whether the current selection would yield any content. Character
+    /// and Block modes require a drag (anchor != active); a bare click
+    /// silently yields nothing so an accidental click cannot clobber the
+    /// clipboard with a lone space. Line mode selects the clicked line
+    /// on a bare click, and Word mode selects the clicked word iff the
+    /// click landed on a word character.
+    fn has_effective_selection(&self) -> bool {
+        let Some(sel) = self.selection.as_ref() else {
+            return false;
+        };
+        if !sel.is_collapsed() {
+            return true;
+        }
+        match sel.mode {
+            SelectionMode::Character | SelectionMode::Block => false,
+            SelectionMode::Line => self.buffer.get(sel.anchor.row).is_some(),
+            SelectionMode::Word => {
+                let ch = self
+                    .buffer
+                    .get(sel.anchor.row)
+                    .and_then(|r| r.cells.get(sel.anchor.col as usize))
+                    .map(|c| c.ch)
+                    .unwrap_or(' ');
+                is_word_char(ch)
+            }
+        }
+    }
+
+    /// Convert an on-screen `(screen_row, col)` to an absolute buffer
+    /// point, clamping so callers can pass "one past the edge" without
+    /// panicking. Used both by [`begin_selection`](Self::begin_selection)
+    /// and [`update_selection`](Self::update_selection).
+    fn point_from_screen(&self, screen_row: u16, col: u16) -> SelectionPoint {
+        point_in_buffer(
+            self.viewport_top,
+            screen_row,
+            col,
+            self.buffer.len(),
+            self.cols,
+        )
+    }
+
+    /// Clamp a stored selection point to the current buffer + cols
+    /// dimensions. Points always originate from `point_from_screen`, but
+    /// a follow-up resize could in principle shrink the world under a
+    /// selection that predates it (Task 3 also clears the selection on
+    /// resize, but the clamp keeps us safe if anyone ever changes that).
+    fn clamp_point(&self, p: SelectionPoint) -> SelectionPoint {
+        SelectionPoint {
+            row: p.row.min(self.buffer.len().saturating_sub(1)),
+            col: p.col.min(self.cols.saturating_sub(1)),
+        }
+    }
+
+    /// First-and-last buffer row spanned by the effective (mode-widened)
+    /// selection. `None` when there is no selection at all. Whether a
+    /// collapsed (anchor == active) selection actually renders anything
+    /// is judged separately by
+    /// [`has_effective_selection`](Self::has_effective_selection); this
+    /// method just computes the geometry.
+    fn effective_row_range(&self) -> Option<(usize, usize)> {
+        let sel = self.selection.as_ref()?;
+        let (start, end) = sel.ordered();
+        let start = self.clamp_point(start);
+        let end = self.clamp_point(end);
+        let range = match sel.mode {
+            SelectionMode::Character => (start.row, end.row),
+            SelectionMode::Word => {
+                let (ws_r, _) = self.widen_to_word_start(start);
+                let (we_r, _) = self.widen_to_word_end(end);
+                (ws_r, we_r)
+            }
+            SelectionMode::Line => (self.line_top(start.row), self.line_bottom(end.row)),
+            SelectionMode::Block => {
+                // Block treats anchor/active as opposing corners, so the
+                // row range is the raw min/max of the *unordered* points.
+                let a = sel.anchor.row.min(sel.active.row);
+                let b = sel.anchor.row.max(sel.active.row);
+                (
+                    a.min(self.buffer.len().saturating_sub(1)),
+                    b.min(self.buffer.len().saturating_sub(1)),
+                )
+            }
+        };
+        Some(range)
+    }
+
+    /// Effective `(col_start, col_end_inclusive)` for one buffer row of
+    /// the current selection. Returns `None` when the row is outside the
+    /// effective range, or when there is no selection at all.
+    fn effective_span_for_row(&self, row: usize) -> Option<(u16, u16)> {
+        let sel = self.selection.as_ref()?;
+        let (start, end) = sel.ordered();
+        let start = self.clamp_point(start);
+        let end = self.clamp_point(end);
+        let (first, last) = self.effective_row_range()?;
+        if row < first || row > last {
+            return None;
+        }
+        let row_ref = self.buffer.get(row)?;
+        let row_last = row_ref.len().saturating_sub(1);
+        match sel.mode {
+            SelectionMode::Character => {
+                let from = if row == start.row { start.col } else { 0 };
+                let to = if row == end.row { end.col } else { row_last };
+                Some((from, to))
+            }
+            SelectionMode::Word => {
+                let (ws_r, ws_c) = self.widen_to_word_start(start);
+                let (we_r, we_c) = self.widen_to_word_end(end);
+                let from = if row == ws_r { ws_c } else { 0 };
+                let to = if row == we_r { we_c } else { row_last };
+                Some((from, to))
+            }
+            SelectionMode::Line => Some((0, row_last)),
+            SelectionMode::Block => {
+                let a_col = sel.anchor.col.min(self.cols.saturating_sub(1));
+                let b_col = sel.active.col.min(self.cols.saturating_sub(1));
+                Some((a_col.min(b_col), a_col.max(b_col)))
+            }
+        }
+    }
+
+    /// Walk left along `p`'s row while the neighbouring cell is a word
+    /// character, returning the leftmost cell of the word `p` sits on.
+    /// If `p` sits on whitespace we don't widen — the caller-picked
+    /// position wins. Word-boundary widening stays within a single row
+    /// for v0.1.0; extending across `wrapped` continuations is a
+    /// nice-to-have that has never once been the difference between a
+    /// good and bad UX in practice.
+    fn widen_to_word_start(&self, p: SelectionPoint) -> (usize, u16) {
+        let Some(row) = self.buffer.get(p.row) else {
+            return (p.row, p.col);
+        };
+        let col = (p.col as usize).min(row.cells.len().saturating_sub(1));
+        if !is_word_char(row.cells[col].ch) {
+            return (p.row, col as u16);
+        }
+        let mut c = col;
+        while c > 0 && is_word_char(row.cells[c - 1].ch) {
+            c -= 1;
+        }
+        (p.row, c as u16)
+    }
+
+    /// Mirror of [`widen_to_word_start`](Self::widen_to_word_start) for
+    /// the right edge.
+    fn widen_to_word_end(&self, p: SelectionPoint) -> (usize, u16) {
+        let Some(row) = self.buffer.get(p.row) else {
+            return (p.row, p.col);
+        };
+        let last = row.cells.len().saturating_sub(1);
+        let col = (p.col as usize).min(last);
+        if !is_word_char(row.cells[col].ch) {
+            return (p.row, col as u16);
+        }
+        let mut c = col;
+        while c < last && is_word_char(row.cells[c + 1].ch) {
+            c += 1;
+        }
+        (p.row, c as u16)
+    }
+
+    /// Walk up the `wrapped` chain that `row` participates in so callers
+    /// can find the top of the logical line for Line-mode selection.
+    fn line_top(&self, row: usize) -> usize {
+        let mut r = row.min(self.buffer.len().saturating_sub(1));
+        while r > 0 && self.buffer[r].wrapped {
+            r -= 1;
+        }
+        r
+    }
+
+    /// Mirror of [`line_top`](Self::line_top) for the bottom edge — walk
+    /// down while the *next* row is a wrapped continuation of the
+    /// current one.
+    fn line_bottom(&self, row: usize) -> usize {
+        let last = self.buffer.len().saturating_sub(1);
+        let mut r = row.min(last);
+        while r < last && self.buffer[r + 1].wrapped {
+            r += 1;
+        }
+        r
+    }
+
+    // -------------------------------------------------------------------
     // Feed & event dispatch
     // -------------------------------------------------------------------
 
     pub fn feed(&mut self, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        // Any shell output invalidates a mouse selection. The buffer
+        // absolute indices a selection stores would keep pointing at the
+        // right cells for a single append, but eviction on scrollback
+        // overflow would silently shift them off — and pragmatically,
+        // watching your highlight follow live output around is worse UX
+        // than losing it. Mainstream terminals (Windows Terminal, iTerm,
+        // alacritty) all clear-on-output too.
+        self.selection = None;
         for &b in bytes {
             if let Some(ev) = self.parser.advance(b) {
                 self.handle_event(ev);
@@ -710,6 +1056,13 @@ impl Terminal {
             return;
         }
 
+        // A cols change reflows the entire buffer — every stored buffer
+        // row index we might hold on a selection would land on the wrong
+        // content. Even a viewport-only resize can shift where "screen
+        // row 0" ends up, so drop the selection either way rather than
+        // playing whack-a-mole with edge cases.
+        self.selection = None;
+
         if cols != self.cols {
             self.reflow_to_cols(cols);
         }
@@ -1072,6 +1425,55 @@ fn reflow_lines(
 
 fn char_cell_width(ch: char) -> u16 {
     UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16
+}
+
+// -------------------------------------------------------------------
+// Selection helpers (free functions to avoid &self borrow gymnastics
+// inside the selection API).
+// -------------------------------------------------------------------
+
+/// Absolute buffer point for `(viewport_top + screen_row, col)`, clamped
+/// so callers can pass past-the-edge values without panicking.
+fn point_in_buffer(
+    viewport_top: usize,
+    screen_row: u16,
+    col: u16,
+    buffer_len: usize,
+    cols: u16,
+) -> SelectionPoint {
+    let row = (viewport_top + screen_row as usize).min(buffer_len.saturating_sub(1));
+    let col = col.min(cols.saturating_sub(1));
+    SelectionPoint { row, col }
+}
+
+/// Whether `ch` is considered part of a word for double-click widening.
+/// v0.1.0 keeps the definition dead simple: any non-whitespace scalar
+/// is a word char, whitespace (space, tab, non-breaking space, …) is a
+/// boundary. Terminals with configurable word rules layer their
+/// preferences on top of that same shape.
+fn is_word_char(ch: char) -> bool {
+    !ch.is_whitespace()
+}
+
+/// Collect the characters in `row.cells[start_col..=end_col_inclusive]`
+/// into a `String`, honouring wide characters by advancing over their
+/// blank continuation cell so we don't emit a spurious extra space per
+/// East-Asian glyph.
+fn extract_row_slice(row: &Row, start_col: u16, end_col_inclusive: u16) -> String {
+    let cells = &row.cells;
+    if cells.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    let last_idx = cells.len() - 1;
+    let end = (end_col_inclusive as usize).min(last_idx);
+    let mut i = start_col as usize;
+    while i <= end {
+        let cell = cells[i];
+        out.push(cell.ch);
+        i += UnicodeWidthChar::width(cell.ch).unwrap_or(1).max(1);
+    }
+    out
 }
 
 // -------------------------------------------------------------------
@@ -1895,5 +2297,362 @@ mod tests {
         // Cursor must still be inside the buffer.
         let cur = t.cursor();
         assert!(cur.row < t.viewport_rows());
+    }
+
+    // ---------- Selection (Character mode) ----------
+
+    #[test]
+    fn selection_defaults_to_none() {
+        let t = Terminal::new(10, 3);
+        assert!(t.selection().is_none());
+        assert!(t.selected_text().is_none());
+    }
+
+    #[test]
+    fn begin_selection_stores_anchor_and_active_on_the_click() {
+        let mut t = Terminal::new(10, 3);
+        t.begin_selection(1, 4, SelectionMode::Character);
+        let sel = t.selection().expect("selection set");
+        assert_eq!(sel.mode, SelectionMode::Character);
+        assert_eq!(sel.anchor, sel.active);
+        assert_eq!(sel.anchor.col, 4);
+        // Buffer is exactly viewport-sized (no scrollback yet) so the
+        // click on user-viewport row 1 maps to buffer row 1.
+        assert_eq!(sel.anchor.row, 1);
+    }
+
+    #[test]
+    fn update_selection_moves_the_active_endpoint_only() {
+        let mut t = Terminal::new(10, 3);
+        t.begin_selection(0, 2, SelectionMode::Character);
+        t.update_selection(1, 5);
+        let sel = t.selection().expect("selection still there");
+        assert_eq!(sel.anchor, SelectionPoint { row: 0, col: 2 });
+        assert_eq!(sel.active, SelectionPoint { row: 1, col: 5 });
+    }
+
+    #[test]
+    fn update_selection_is_a_noop_without_a_prior_begin() {
+        let mut t = Terminal::new(10, 3);
+        t.update_selection(0, 4);
+        assert!(t.selection().is_none());
+    }
+
+    #[test]
+    fn clear_selection_drops_the_state() {
+        let mut t = Terminal::new(10, 3);
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(1, 3);
+        t.clear_selection();
+        assert!(t.selection().is_none());
+    }
+
+    #[test]
+    fn selected_text_returns_none_for_a_collapsed_click() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hello");
+        t.begin_selection(0, 2, SelectionMode::Character);
+        // Never dragged the mouse → anchor == active → treat as "nothing
+        // selected" so an accidental click cannot clobber the clipboard.
+        assert!(t.selected_text().is_none());
+    }
+
+    #[test]
+    fn selected_text_single_row_returns_the_char_range_verbatim() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hello");
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(0, 4);
+        assert_eq!(t.selected_text().as_deref(), Some("hello"));
+    }
+
+    #[test]
+    fn selected_text_single_row_keeps_embedded_trailing_spaces() {
+        // Within a single row we preserve exactly what the user selected,
+        // trailing spaces and all — trimming only applies across rows.
+        let mut t = Terminal::new(10, 2);
+        t.feed(b"hi");
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(0, 5);
+        assert_eq!(t.selected_text().as_deref(), Some("hi    "));
+    }
+
+    #[test]
+    fn selected_text_multi_row_joins_with_lf_and_trims_trailing_spaces() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hello\r\nworld");
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(1, 4);
+        assert_eq!(t.selected_text().as_deref(), Some("hello\nworld"));
+    }
+
+    #[test]
+    fn selected_text_swaps_endpoints_when_anchor_is_after_active() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"abcde\r\nfghij");
+        // Drag from the second row backwards into the first — the stored
+        // ordering must not affect the extracted text.
+        t.begin_selection(1, 3, SelectionMode::Character);
+        t.update_selection(0, 1);
+        assert_eq!(t.selected_text().as_deref(), Some("bcde\nfghi"));
+    }
+
+    #[test]
+    fn selected_text_across_wrapped_row_joins_without_lf() {
+        // width = 4 forces wrap in the middle of a logical line.
+        let mut t = Terminal::new(4, 3);
+        t.feed(b"abcdefgh");
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(1, 3);
+        // "abcd" on row 0 flows into "efgh" on row 1 with wrapped=true,
+        // so no `\n` between them.
+        assert_eq!(t.selected_text().as_deref(), Some("abcdefgh"));
+    }
+
+    #[test]
+    fn selected_text_handles_east_asian_wide_chars_without_duplicate_spaces() {
+        let mut t = Terminal::new(6, 2);
+        t.feed("あいう".as_bytes());
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(0, 5);
+        assert_eq!(t.selected_text().as_deref(), Some("あいう"));
+    }
+
+    // ---------- Selection (Word / Line / Block modes) ----------
+
+    #[test]
+    fn word_mode_widens_a_single_click_to_the_whole_word() {
+        let mut t = Terminal::new(20, 2);
+        t.feed(b"hello world foo");
+        // Double-click somewhere inside "world" (cols 6..=10).
+        t.begin_selection(0, 8, SelectionMode::Word);
+        assert_eq!(t.selected_text().as_deref(), Some("world"));
+    }
+
+    #[test]
+    fn word_mode_extends_word_by_word_on_drag() {
+        let mut t = Terminal::new(20, 2);
+        t.feed(b"hello world foo");
+        t.begin_selection(0, 8, SelectionMode::Word); // inside "world"
+        t.update_selection(0, 13); // inside "foo"
+        assert_eq!(t.selected_text().as_deref(), Some("world foo"));
+    }
+
+    #[test]
+    fn word_mode_widens_backwards_when_drag_precedes_anchor() {
+        let mut t = Terminal::new(20, 2);
+        t.feed(b"hello world foo");
+        t.begin_selection(0, 8, SelectionMode::Word); // inside "world"
+        t.update_selection(0, 2); // inside "hello"
+        assert_eq!(t.selected_text().as_deref(), Some("hello world"));
+    }
+
+    #[test]
+    fn word_mode_click_on_whitespace_does_not_widen() {
+        let mut t = Terminal::new(20, 2);
+        t.feed(b"hello world");
+        // Column 5 is the space between "hello" and "world"; no widen.
+        t.begin_selection(0, 5, SelectionMode::Word);
+        assert!(t.selected_text().is_none()); // collapsed on the space
+    }
+
+    #[test]
+    fn line_mode_selects_the_whole_row_the_user_clicked() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hello\r\nworld\r\n!!");
+        t.begin_selection(1, 0, SelectionMode::Line);
+        assert_eq!(t.selected_text().as_deref(), Some("world"));
+    }
+
+    #[test]
+    fn line_mode_extends_across_wrapped_continuation_rows() {
+        // Width 4 forces a soft-wrap after "abcd" so "efgh" lives on the
+        // next row with wrapped=true.
+        let mut t = Terminal::new(4, 3);
+        t.feed(b"abcdefgh");
+        t.begin_selection(0, 1, SelectionMode::Line);
+        // Line-mode widening walks the wrapped chain in both directions,
+        // so a click anywhere in it gives the whole logical line.
+        assert_eq!(t.selected_text().as_deref(), Some("abcdefgh"));
+    }
+
+    #[test]
+    fn line_mode_drag_across_multiple_lines_yields_all_lines_joined_by_lf() {
+        let mut t = Terminal::new(10, 4);
+        t.feed(b"aaa\r\nbbb\r\nccc\r\nddd");
+        t.begin_selection(1, 2, SelectionMode::Line);
+        t.update_selection(2, 0);
+        assert_eq!(t.selected_text().as_deref(), Some("bbb\nccc"));
+    }
+
+    #[test]
+    fn block_mode_takes_a_rectangle_regardless_of_endpoint_ordering() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"abcdefghij\r\nABCDEFGHIJ\r\n0123456789");
+        // Rectangle from (row 0, col 2) to (row 2, col 5) inclusive.
+        t.begin_selection(0, 5, SelectionMode::Block);
+        t.update_selection(2, 2);
+        assert_eq!(t.selected_text().as_deref(), Some("cdef\nCDEF\n2345"));
+    }
+
+    #[test]
+    fn block_mode_always_separates_rows_with_lf_even_across_wrap() {
+        let mut t = Terminal::new(4, 3);
+        t.feed(b"abcdefgh");
+        // Second row was born wrapped, but Block mode ignores that and
+        // joins with `\n` regardless. cols 1..=3 → "bcd" / "fgh".
+        t.begin_selection(0, 1, SelectionMode::Block);
+        t.update_selection(1, 3);
+        assert_eq!(t.selected_text().as_deref(), Some("bcd\nfgh"));
+    }
+
+    #[test]
+    fn selection_spans_returns_one_entry_per_selected_row() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hello\r\nworld");
+        t.begin_selection(0, 2, SelectionMode::Character);
+        t.update_selection(1, 3);
+        let spans = t.selection_spans();
+        assert_eq!(spans.len(), 2);
+        // Row 0: from col 2 to end of row (col 9).
+        assert_eq!(spans[0], (0, 2, 9));
+        // Row 1: from col 0 to col 3.
+        assert_eq!(spans[1], (1, 0, 3));
+    }
+
+    #[test]
+    fn selection_spans_is_empty_when_nothing_is_selected() {
+        let t = Terminal::new(10, 3);
+        assert!(t.selection_spans().is_empty());
+    }
+
+    #[test]
+    fn selection_screen_spans_filters_out_off_viewport_selections() {
+        // Grow enough scrollback that we can scroll back, make a
+        // selection there, then snap back to live and check the
+        // now-off-screen selection is filtered out.
+        let mut t = Terminal::new(6, 3);
+        for i in 0..6u8 {
+            let seq = format!("r{}\r\n", i);
+            t.feed(seq.as_bytes());
+        }
+        t.scroll_by(2);
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(0, 3);
+        assert_eq!(t.selection_screen_spans().len(), 1);
+        // Snap back to live — the selected buffer row is now above
+        // viewport_top and should stop being reported for painting.
+        t.scroll_to_live();
+        assert!(t.selection_screen_spans().is_empty());
+    }
+
+    #[test]
+    fn selection_screen_spans_reports_visible_portion_only() {
+        let mut t = Terminal::new(6, 3);
+        for i in 0..6u8 {
+            let seq = format!("r{}\r\n", i);
+            t.feed(seq.as_bytes());
+        }
+        // Scroll back so screen_row 0 is a historical row, then select
+        // exactly the top row that's currently rendered.
+        t.scroll_by(2);
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(0, 3);
+        let spans = t.selection_screen_spans();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].0, 0);
+    }
+
+    #[test]
+    fn selection_spans_returns_block_rectangle_for_block_mode() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"abcdefghij\r\nABCDEFGHIJ");
+        t.begin_selection(0, 2, SelectionMode::Block);
+        t.update_selection(1, 5);
+        let spans = t.selection_spans();
+        assert_eq!(spans, vec![(0, 2, 5), (1, 2, 5)]);
+    }
+
+    // ---------- Selection auto-invalidation ----------
+
+    #[test]
+    fn feed_clears_an_active_selection() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hello");
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(0, 4);
+        assert!(t.selection().is_some());
+        // Any subsequent shell output wipes the selection.
+        t.feed(b"world");
+        assert!(t.selection().is_none());
+    }
+
+    #[test]
+    fn feed_with_empty_slice_leaves_selection_untouched() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hello");
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(0, 4);
+        t.feed(b"");
+        // An empty write from a chatty shell (or a spurious wake) must
+        // not eat the user's selection.
+        assert!(t.selection().is_some());
+    }
+
+    #[test]
+    fn resize_clears_an_active_selection() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hello");
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(0, 4);
+        assert!(t.selection().is_some());
+        t.resize(12, 4);
+        assert!(t.selection().is_none());
+    }
+
+    #[test]
+    fn resize_that_is_a_semantic_noop_preserves_selection() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"hello");
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(0, 4);
+        t.resize(10, 3);
+        // No dimension actually changed → the buffer wasn't touched, so
+        // the selection stays valid.
+        assert!(t.selection().is_some());
+    }
+
+    #[test]
+    fn scroll_by_preserves_the_selection() {
+        let mut t = Terminal::new(6, 3);
+        for i in 0..8u8 {
+            let seq = format!("row{}\r\n", i);
+            t.feed(seq.as_bytes());
+        }
+        t.begin_selection(0, 0, SelectionMode::Character);
+        t.update_selection(1, 3);
+        assert!(t.selection().is_some());
+        t.scroll_by(2);
+        // Scrolling doesn't touch the buffer, just the viewport, so the
+        // selection stays put in absolute buffer coords.
+        assert!(t.selection().is_some());
+    }
+
+    #[test]
+    fn begin_selection_respects_the_users_viewport_top() {
+        // Enough LFs to build ~10 rows of scrollback so the user can
+        // actually scroll back and see history at screen_row = 0.
+        let mut t = Terminal::new(6, 3);
+        for i in 0..10u8 {
+            let seq = format!("row{}\r\n", i);
+            t.feed(seq.as_bytes());
+        }
+        // Scroll the viewport up so screen_row 0 is a historical row.
+        t.scroll_by(3);
+        let vt_before = t.viewport_top;
+        t.begin_selection(0, 0, SelectionMode::Character);
+        let sel = t.selection().expect("selection set");
+        // Buffer row equals viewport_top + screen_row=0 exactly.
+        assert_eq!(sel.anchor.row, vt_before);
     }
 }

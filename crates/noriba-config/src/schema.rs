@@ -136,6 +136,11 @@ pub struct ThemeConfig {
     pub default_fg: RgbColor,
     pub default_bg: RgbColor,
     pub palette: [RgbColor; 16],
+    /// Background colour painted underneath selected cells. Chosen to sit
+    /// comfortably above the default dark background while staying legible
+    /// under the foreground palette. Users can override to match a light
+    /// theme or to increase contrast.
+    pub selection_bg: RgbColor,
 }
 
 impl Default for ThemeConfig {
@@ -164,6 +169,10 @@ impl Default for ThemeConfig {
                 RgbColor(85, 255, 255),
                 RgbColor(255, 255, 255),
             ],
+            // Muted mid-blue that reads well on the default dark bg
+            // (24, 24, 24) without drowning out the foreground palette.
+            // Roughly matches the Campbell theme's selection colour.
+            selection_bg: RgbColor(58, 91, 143),
         }
     }
 }
@@ -243,6 +252,18 @@ mod tests {
         let parsed: Config = toml::from_str(&text).unwrap();
         assert_eq!(parsed.theme.palette[0], RgbColor(0x00, 0x00, 0x00));
         assert_eq!(parsed.theme.palette[15], RgbColor(0xf0, 0x00, 0x00));
+    }
+
+    #[test]
+    fn theme_selection_bg_defaults_and_overrides_from_toml() {
+        let default = ThemeConfig::default();
+        assert_eq!(default.selection_bg, RgbColor(58, 91, 143));
+        let text = r##"
+            [theme]
+            selection_bg = "#123456"
+        "##;
+        let parsed: Config = toml::from_str(text).unwrap();
+        assert_eq!(parsed.theme.selection_bg, RgbColor(0x12, 0x34, 0x56));
     }
 
     #[test]
