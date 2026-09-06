@@ -1,3 +1,4 @@
+use crate::grid::Row;
 use crate::{Attributes, Cell, Color, CursorStyle, Grid, Parser, ParserEvent, Scrollback};
 use unicode_width::UnicodeWidthChar;
 
@@ -467,18 +468,26 @@ impl Terminal {
         let (cols, lines) = self.grid.dims();
         let mut cur = self.grid.cursor();
         if cur.row + 1 >= lines {
-            // Scroll up: move top row into scrollback, shift others up, clear bottom.
+            // Scroll up: move top row into scrollback (preserving its
+            // `wrapped` flag so a logical line that started off-screen can
+            // still be reflowed later), shift the rest up, blank the
+            // bottom. The freshly cleared bottom row is *not* wrapped —
+            // it's the beginning of whatever the shell prints next.
             let rows = self.grid.rows_mut();
-            let top = std::mem::replace(&mut rows[0], vec![Cell::default(); cols as usize]);
+            let top = std::mem::replace(&mut rows[0], Row::blank(cols));
             self.scrollback.push(top);
             for r in 1..(lines as usize) {
                 rows.swap(r - 1, r);
             }
-            for c in 0..(cols as usize) {
-                rows[(lines - 1) as usize][c] = Cell::default();
-            }
+            rows[(lines - 1) as usize] = Row::blank(cols);
         } else {
             cur.row += 1;
+            // Ensure the row we're moving into is marked as a fresh
+            // logical-line start: LF ends the previous line, wherever it
+            // sat. This matters because a preceding wrap would otherwise
+            // leave the target row's `wrapped` flag stale from earlier
+            // content.
+            self.grid.rows_mut()[cur.row as usize].wrapped = false;
         }
         self.grid.set_cursor(cur);
     }
@@ -496,8 +505,13 @@ impl Terminal {
         let (cols, lines) = self.grid.dims();
         let mut cur = self.grid.cursor();
         if cur.col + width > cols {
+            // Wrapping past the right edge: the next row is a *continuation*
+            // of the current logical line, so mark it `wrapped = true` before
+            // we place the character on it. This is what lets `resize` re-
+            // flow the line as one unit later.
             cur.col = 0;
             cur.row = (cur.row + 1).min(lines - 1);
+            self.grid.rows_mut()[cur.row as usize].wrapped = true;
         }
         self.grid.set_cell(
             cur.col,
@@ -1022,9 +1036,69 @@ mod tests {
         // Now top row "aaa" should have moved into scrollback,
         // "bbb" should be on row 0, and row 1 should be empty.
         assert_eq!(t.scrollback().len(), 1);
-        assert_eq!(t.scrollback().get(0).unwrap()[0].ch, 'a');
+        assert_eq!(t.scrollback().get(0).unwrap().cells[0].ch, 'a');
         assert_eq!(t.grid().cell(0, 0).ch, 'b');
         assert_eq!(t.grid().cell(0, 1).ch, ' ');
         assert_eq!(t.grid().cursor().row, 1);
+    }
+
+    // ---------- Row `wrapped` flag: print / LF / wide-char ----------
+
+    #[test]
+    fn print_past_right_edge_marks_the_new_row_wrapped_true() {
+        let mut t = Terminal::new(3, 3);
+        t.feed(b"abcd");
+        // "abc" fills row 0; 'd' spills to row 1 as a continuation.
+        assert!(!t.grid().row(0).wrapped);
+        assert!(t.grid().row(1).wrapped);
+    }
+
+    #[test]
+    fn line_feed_leaves_the_new_row_wrapped_false() {
+        let mut t = Terminal::new(3, 3);
+        t.feed(b"ab\n");
+        // LF ended the logical line; row 1 must not be a continuation.
+        assert!(!t.grid().row(1).wrapped);
+    }
+
+    #[test]
+    fn wrap_then_lf_then_wrap_marks_the_second_continuation_row_only() {
+        let mut t = Terminal::new(3, 4);
+        // "abc" fills row 0, 'd' wraps to row 1 (wrapped=true).
+        // CRLF ends the logical line and drops the cursor to row 2 col 0
+        // (wrapped=false). "efgh" then fills row 2 and wraps 'h' to row 3
+        // (wrapped=true).
+        t.feed(b"abcd\r\nefgh");
+        assert!(!t.grid().row(0).wrapped);
+        assert!(t.grid().row(1).wrapped);
+        assert!(!t.grid().row(2).wrapped);
+        assert!(t.grid().row(3).wrapped);
+    }
+
+    #[test]
+    fn wide_char_forced_wrap_marks_the_next_row_wrapped_true() {
+        let mut t = Terminal::new(3, 3);
+        // "Aあ" needs 1 + 2 = 3 cells, exactly filling row 0. The next
+        // wide char has no room and must wrap; the row it lands on is a
+        // continuation of the same logical line.
+        t.feed("Aあ".as_bytes());
+        t.feed("あ".as_bytes());
+        assert!(!t.grid().row(0).wrapped);
+        assert!(t.grid().row(1).wrapped);
+    }
+
+    #[test]
+    fn scrolling_pushes_wrapped_flag_into_scrollback_verbatim() {
+        // Fill 2 rows where row 0 is a fresh line and row 1 is a wrapped
+        // continuation, then LF twice to scroll both rows into scrollback.
+        let mut t = Terminal::new(3, 2);
+        t.feed(b"abcd"); // row 0 = "abc", row 1 = "d" wrapped
+        assert!(t.grid().row(1).wrapped);
+        t.feed(b"\n\n");
+        // Newest scrollback entry (index 0) is what was row 1 - a wrapped
+        // continuation. Older (index 1) is what was row 0 - not wrapped.
+        assert_eq!(t.scrollback().len(), 2);
+        assert!(t.scrollback().get(0).unwrap().wrapped);
+        assert!(!t.scrollback().get(1).unwrap().wrapped);
     }
 }

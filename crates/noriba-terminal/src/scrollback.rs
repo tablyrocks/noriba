@@ -1,8 +1,13 @@
-use crate::Cell;
+use crate::grid::Row;
 use std::collections::VecDeque;
 
+/// Bounded history of rows that have scrolled off the top of the live grid.
+/// Stores full [`Row`] values (not raw cell vectors) so the `wrapped` flag
+/// survives the trip out of the live grid — `Terminal::resize`'s reflow
+/// algorithm needs it to know which scrollback rows are continuations of a
+/// logical line that started earlier in the buffer.
 pub struct Scrollback {
-    rows: VecDeque<Vec<Cell>>,
+    rows: VecDeque<Row>,
     capacity: usize,
 }
 
@@ -14,7 +19,10 @@ impl Scrollback {
         }
     }
 
-    pub fn push(&mut self, row: Vec<Cell>) {
+    /// Push a row onto the newest end of the buffer. If the buffer is at
+    /// capacity the oldest row is evicted first, so recent history always
+    /// wins over ancient history.
+    pub fn push(&mut self, row: Row) {
         if self.rows.len() == self.capacity {
             self.rows.pop_front();
         }
@@ -29,14 +37,25 @@ impl Scrollback {
         self.rows.is_empty()
     }
 
-    pub fn get(&self, index_from_bottom: usize) -> Option<&[Cell]> {
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// Return the row `index_from_bottom` steps up from the newest row.
+    /// `0` is the most recently pushed row, `len() - 1` is the oldest still
+    /// in the buffer.
+    pub fn get(&self, index_from_bottom: usize) -> Option<&Row> {
         let n = self.rows.len();
         if index_from_bottom >= n {
             return None;
         }
-        self.rows
-            .get(n - 1 - index_from_bottom)
-            .map(|v| v.as_slice())
+        self.rows.get(n - 1 - index_from_bottom)
+    }
+
+    /// Iterate from oldest to newest — the order `Terminal::resize` needs
+    /// when collecting logical lines that may span scrollback and live grid.
+    pub fn iter_oldest_first(&self) -> impl Iterator<Item = &Row> {
+        self.rows.iter()
     }
 }
 
@@ -45,8 +64,18 @@ mod tests {
     use super::*;
     use crate::Cell;
 
-    fn row_of(ch: char, n: usize) -> Vec<Cell> {
-        (0..n).map(|_| Cell::new(ch)).collect()
+    fn row_of(ch: char, n: usize) -> Row {
+        Row {
+            cells: (0..n).map(|_| Cell::new(ch)).collect(),
+            wrapped: false,
+        }
+    }
+
+    fn wrapped_row_of(ch: char, n: usize) -> Row {
+        Row {
+            cells: (0..n).map(|_| Cell::new(ch)).collect(),
+            wrapped: true,
+        }
     }
 
     #[test]
@@ -64,8 +93,8 @@ mod tests {
         s.push(row_of('b', 1));
         s.push(row_of('c', 1));
         assert_eq!(s.len(), 2);
-        assert_eq!(s.get(0).unwrap()[0].ch, 'c');
-        assert_eq!(s.get(1).unwrap()[0].ch, 'b');
+        assert_eq!(s.get(0).unwrap().cells[0].ch, 'c');
+        assert_eq!(s.get(1).unwrap().cells[0].ch, 'b');
     }
 
     #[test]
@@ -73,5 +102,26 @@ mod tests {
         let mut s = Scrollback::new(3);
         s.push(row_of('a', 1));
         assert!(s.get(1).is_none());
+    }
+
+    #[test]
+    fn push_preserves_wrapped_flag() {
+        let mut s = Scrollback::new(3);
+        s.push(wrapped_row_of('x', 2));
+        s.push(row_of('y', 2));
+        // Newest (index 0) is the unwrapped 'y' row; index 1 is the
+        // wrapped 'x' row — the flag must survive the round-trip.
+        assert!(!s.get(0).unwrap().wrapped);
+        assert!(s.get(1).unwrap().wrapped);
+    }
+
+    #[test]
+    fn iter_oldest_first_yields_in_push_order() {
+        let mut s = Scrollback::new(4);
+        s.push(row_of('a', 1));
+        s.push(row_of('b', 1));
+        s.push(row_of('c', 1));
+        let chars: Vec<char> = s.iter_oldest_first().map(|r| r.cells[0].ch).collect();
+        assert_eq!(chars, vec!['a', 'b', 'c']);
     }
 }

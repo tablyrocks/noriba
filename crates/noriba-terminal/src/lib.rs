@@ -10,7 +10,7 @@ mod terminal;
 
 pub use cell::{Attributes, Cell, Color};
 pub use cursor::CursorStyle;
-pub use grid::{Cursor, Grid};
+pub use grid::{Cursor, Grid, Row};
 pub use parser::{Parser, ParserEvent};
 pub use scrollback::Scrollback;
 pub use terminal::{Terminal, TerminalDefaults};
