@@ -1,0 +1,29 @@
+//! User-facing configuration for noriba.
+//!
+//! Loads `%APPDATA%\noriba\config.toml` at startup, falls back to sensible
+//! defaults when the file is missing or malformed, and lets the GUI layer
+//! layer CLI flags on top before the config reaches the rest of the app.
+//!
+//! The intent is a single source of truth: every runtime knob (font, shell,
+//! cursor default, scrollback size, theme palette) is captured here so the
+//! renderer and terminal can be built from one struct instead of ad-hoc
+//! constructor arguments.
+//!
+//! ## Error policy
+//! `Config::load_or_default` never fails — a missing file is silent, a
+//! read / parse / schema mismatch is logged via `tracing::warn!` and the
+//! caller receives defaults. A broken config file must never keep a user
+//! from a working terminal.
+
+mod cli;
+mod color;
+mod loader;
+mod schema;
+
+pub use cli::CliOverrides;
+pub use color::RgbColor;
+pub use loader::default_path;
+pub use schema::{
+    Config, CursorConfig, FontConfig, ScrollbackConfig, ShellConfig, ShellKind, ThemeConfig,
+    CURRENT_SCHEMA_VERSION,
+};

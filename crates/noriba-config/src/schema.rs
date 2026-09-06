@@ -1,0 +1,263 @@
+use noriba_terminal::CursorStyle;
+use serde::{Deserialize, Serialize};
+
+use crate::color::RgbColor;
+
+/// TOML schema version this build understands. Bumped whenever a breaking
+/// rename or restructure lands; older files fall back to defaults with a
+/// warning rather than being partially applied.
+pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct Config {
+    pub schema_version: u32,
+    pub font: FontConfig,
+    pub shell: ShellConfig,
+    pub cursor: CursorConfig,
+    pub scrollback: ScrollbackConfig,
+    pub theme: ThemeConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            font: FontConfig::default(),
+            shell: ShellConfig::default(),
+            cursor: CursorConfig::default(),
+            scrollback: ScrollbackConfig::default(),
+            theme: ThemeConfig::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct FontConfig {
+    pub family: String,
+    pub size: f32,
+}
+
+impl Default for FontConfig {
+    fn default() -> Self {
+        Self {
+            family: "Cascadia Mono".into(),
+            size: 14.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct ShellConfig {
+    pub kind: ShellKind,
+    pub distribution: Option<String>,
+}
+
+impl Default for ShellConfig {
+    fn default() -> Self {
+        Self {
+            kind: ShellKind::PowerShell,
+            distribution: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ShellKind {
+    PowerShell,
+    Wsl,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct CursorConfig {
+    pub style: SerdeCursorStyle,
+    pub blinking: bool,
+}
+
+impl Default for CursorConfig {
+    fn default() -> Self {
+        Self {
+            style: SerdeCursorStyle::Block,
+            blinking: true,
+        }
+    }
+}
+
+/// Mirror of `noriba_terminal::CursorStyle` with serde derives. Kept here
+/// (rather than deriving on the terminal type) so noriba-terminal stays
+/// serde-free and OS-agnostic.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SerdeCursorStyle {
+    Block,
+    Underscore,
+    Bar,
+}
+
+impl From<SerdeCursorStyle> for CursorStyle {
+    fn from(s: SerdeCursorStyle) -> Self {
+        match s {
+            SerdeCursorStyle::Block => CursorStyle::Block,
+            SerdeCursorStyle::Underscore => CursorStyle::Underscore,
+            SerdeCursorStyle::Bar => CursorStyle::Bar,
+        }
+    }
+}
+
+impl From<CursorStyle> for SerdeCursorStyle {
+    fn from(s: CursorStyle) -> Self {
+        match s {
+            CursorStyle::Block => SerdeCursorStyle::Block,
+            CursorStyle::Underscore => SerdeCursorStyle::Underscore,
+            CursorStyle::Bar => SerdeCursorStyle::Bar,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ScrollbackConfig {
+    pub lines: usize,
+}
+
+impl Default for ScrollbackConfig {
+    fn default() -> Self {
+        Self { lines: 10_000 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ThemeConfig {
+    pub default_fg: RgbColor,
+    pub default_bg: RgbColor,
+    pub palette: [RgbColor; 16],
+}
+
+impl Default for ThemeConfig {
+    fn default() -> Self {
+        // Xterm-ish default palette mirroring the renderer's built-in
+        // ANSI 16 (indices 0-15). Kept in sync with
+        // `noriba-render::renderer::ansi_16_palette`.
+        Self {
+            default_fg: RgbColor(220, 220, 220),
+            default_bg: RgbColor(24, 24, 24),
+            palette: [
+                RgbColor(0, 0, 0),
+                RgbColor(170, 0, 0),
+                RgbColor(0, 170, 0),
+                RgbColor(170, 85, 0),
+                RgbColor(0, 0, 170),
+                RgbColor(170, 0, 170),
+                RgbColor(0, 170, 170),
+                RgbColor(170, 170, 170),
+                RgbColor(85, 85, 85),
+                RgbColor(255, 85, 85),
+                RgbColor(85, 255, 85),
+                RgbColor(255, 255, 85),
+                RgbColor(85, 85, 255),
+                RgbColor(255, 85, 255),
+                RgbColor(85, 255, 255),
+                RgbColor(255, 255, 255),
+            ],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_round_trips_through_toml() {
+        let original = Config::default();
+        let text = toml::to_string(&original).unwrap();
+        let parsed: Config = toml::from_str(&text).unwrap();
+        assert_eq!(parsed, original);
+    }
+
+    #[test]
+    fn empty_toml_yields_defaults() {
+        let parsed: Config = toml::from_str("").unwrap();
+        assert_eq!(parsed, Config::default());
+    }
+
+    #[test]
+    fn partial_toml_fills_missing_fields_with_defaults() {
+        let text = r#"
+            [font]
+            size = 18.0
+        "#;
+        let parsed: Config = toml::from_str(text).unwrap();
+        assert_eq!(parsed.font.size, 18.0);
+        // Untouched fields fall back to defaults.
+        assert_eq!(parsed.font.family, "Cascadia Mono");
+        assert_eq!(parsed.scrollback.lines, 10_000);
+    }
+
+    #[test]
+    fn cursor_style_deserialises_from_lowercase() {
+        for (input, expected) in [
+            ("block", SerdeCursorStyle::Block),
+            ("underscore", SerdeCursorStyle::Underscore),
+            ("bar", SerdeCursorStyle::Bar),
+        ] {
+            let text = format!(
+                r#"
+                [cursor]
+                style = "{}"
+                blinking = false
+            "#,
+                input
+            );
+            let parsed: Config = toml::from_str(&text).unwrap();
+            assert_eq!(parsed.cursor.style, expected);
+            assert!(!parsed.cursor.blinking);
+        }
+    }
+
+    #[test]
+    fn shell_kind_deserialises_from_lowercase() {
+        let text = r#"
+            [shell]
+            kind = "wsl"
+            distribution = "Ubuntu"
+        "#;
+        let parsed: Config = toml::from_str(text).unwrap();
+        assert_eq!(parsed.shell.kind, ShellKind::Wsl);
+        assert_eq!(parsed.shell.distribution.as_deref(), Some("Ubuntu"));
+    }
+
+    #[test]
+    fn theme_palette_reads_16_hex_entries() {
+        let mut palette = String::from("palette = [");
+        for i in 0..16 {
+            palette.push_str(&format!(r##""#{:02x}0000","##, i * 16));
+        }
+        palette.push(']');
+        let text = format!("[theme]\n{}\n", palette);
+        let parsed: Config = toml::from_str(&text).unwrap();
+        assert_eq!(parsed.theme.palette[0], RgbColor(0x00, 0x00, 0x00));
+        assert_eq!(parsed.theme.palette[15], RgbColor(0xf0, 0x00, 0x00));
+    }
+
+    #[test]
+    fn cursor_style_from_serde_maps_to_terminal_enum() {
+        assert!(matches!(
+            CursorStyle::from(SerdeCursorStyle::Bar),
+            CursorStyle::Bar
+        ));
+        assert!(matches!(
+            CursorStyle::from(SerdeCursorStyle::Underscore),
+            CursorStyle::Underscore
+        ));
+        assert!(matches!(
+            CursorStyle::from(SerdeCursorStyle::Block),
+            CursorStyle::Block
+        ));
+    }
+}

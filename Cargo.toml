@@ -5,6 +5,7 @@ members = [
     "crates/noriba-pty",
     "crates/noriba-input",
     "crates/noriba-render",
+    "crates/noriba-config",
     "crates/noriba-gui",
 ]
 
@@ -19,3 +20,8 @@ repository = "https://github.com/yoichiro/noriba"
 windows = "=0.58.0"
 thiserror = "1"
 tracing = "0.1"
+serde = { version = "1", features = ["derive"] }
+# toml 0.8+ pulls hashbrown 0.17 which requires edition2024; stay on 0.7
+# until the workspace bumps rust-toolchain past 1.80. The 0.7 API is enough
+# for the serde-based Deserialize we use.
+toml = "0.7"

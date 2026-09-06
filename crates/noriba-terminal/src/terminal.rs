@@ -1,6 +1,27 @@
 use crate::{Attributes, Cell, Color, CursorStyle, Grid, Parser, ParserEvent, Scrollback};
 use unicode_width::UnicodeWidthChar;
 
+/// Initial values Terminal uses when it doesn't yet have shell input to
+/// derive them from. Fed by `noriba-config` at startup so users can steer
+/// the default cursor and scrollback size via `config.toml`; tests keep
+/// calling `Terminal::new` which quietly uses `TerminalDefaults::default()`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TerminalDefaults {
+    pub cursor_style: CursorStyle,
+    pub cursor_blinking: bool,
+    pub scrollback_lines: usize,
+}
+
+impl Default for TerminalDefaults {
+    fn default() -> Self {
+        Self {
+            cursor_style: CursorStyle::Block,
+            cursor_blinking: true,
+            scrollback_lines: 10_000,
+        }
+    }
+}
+
 /// Parse the sub-parameters that follow SGR 38 or 48 (extended colour). The
 /// first extra parameter selects the mode:
 ///
@@ -58,20 +79,28 @@ pub struct Terminal {
 }
 
 impl Terminal {
+    /// Convenience constructor using `TerminalDefaults::default()`. Kept for
+    /// tests and callers that don't have a config to hand.
     pub fn new(cols: u16, lines: u16) -> Self {
+        Self::with_defaults(cols, lines, TerminalDefaults::default())
+    }
+
+    /// Construct with an explicit set of initial values. The GUI passes the
+    /// user's `config.toml`-derived defaults here.
+    pub fn with_defaults(cols: u16, lines: u16, defaults: TerminalDefaults) -> Self {
         Self {
             grid: Grid::new(cols, lines),
             current_attrs: Attributes::default(),
             current_fg: Color::Default,
             current_bg: Color::Default,
             parser: Parser::new(),
-            scrollback: Scrollback::new(10_000),
+            scrollback: Scrollback::new(defaults.scrollback_lines),
             utf8_buf: Vec::with_capacity(4),
             bracketed_paste: false,
             title: None,
             bell_count: 0,
-            cursor_style: CursorStyle::Block,
-            cursor_blinking: true,
+            cursor_style: defaults.cursor_style,
+            cursor_blinking: defaults.cursor_blinking,
         }
     }
 
@@ -897,6 +926,21 @@ mod tests {
         let t = Terminal::new(4, 1);
         assert_eq!(t.cursor_style(), CursorStyle::Block);
         assert!(t.cursor_blinking());
+    }
+
+    #[test]
+    fn terminal_with_defaults_honours_the_supplied_cursor_style() {
+        let t = Terminal::with_defaults(
+            4,
+            1,
+            TerminalDefaults {
+                cursor_style: CursorStyle::Bar,
+                cursor_blinking: false,
+                scrollback_lines: 100,
+            },
+        );
+        assert_eq!(t.cursor_style(), CursorStyle::Bar);
+        assert!(!t.cursor_blinking());
     }
 
     #[test]

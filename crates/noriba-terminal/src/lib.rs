@@ -13,4 +13,4 @@ pub use cursor::CursorStyle;
 pub use grid::{Cursor, Grid};
 pub use parser::{Parser, ParserEvent};
 pub use scrollback::Scrollback;
-pub use terminal::Terminal;
+pub use terminal::{Terminal, TerminalDefaults};
