@@ -6,10 +6,11 @@ use std::time::Duration;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{BOOL, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_MBUTTON, MK_RBUTTON};
+use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::Ime::{
     ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT, COMPOSITIONFORM,
 };
@@ -18,10 +19,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
     GetWindowLongPtrW, LoadCursorW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW,
     SetWindowPos, ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
-    GWLP_USERDATA, HWND_TOP, IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNORMAL,
-    WHEEL_DELTA, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
-    WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    GWLP_USERDATA, HWND_TOP, IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
+    SW_SHOWNORMAL, WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE,
+    WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW,
+    WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -106,12 +108,56 @@ pub const WM_NORIBA_WAKE: u32 = WM_APP + 1;
 /// successfully — sidesteps the problem completely.
 pub const WM_NORIBA_BLINK: u32 = WM_APP + 2;
 
+/// Window style used for the fixed-size grid model. Deliberately excludes
+/// `WS_THICKFRAME` (the resize handle) and `WS_MAXIMIZEBOX` so users
+/// can't drag the window edge or maximise — the grid is authoritative,
+/// and window size is derived from `cols * cell * zoom`. Kept as a
+/// constant so both `CreateWindowExW` and `AdjustWindowRectExForDpi`
+/// use identical style bits.
+pub const FIXED_WINDOW_STYLE: WINDOW_STYLE =
+    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
+
+/// Convert a desired *client area* size to the outer window rect Windows
+/// wants for `CreateWindowExW` / `SetWindowPos`, accounting for the title
+/// bar and (thin) borders our fixed-size style still carries. Kept as a
+/// standalone function so `SetWindowPos` callers and `Window::create`
+/// share the same arithmetic without duplicating the AdjustWindowRectEx
+/// gymnastics.
+///
+/// The `bmenu` argument to AdjustWindowRectExForDpi is `false` because
+/// noriba has no menu bar; passing `BOOL(0)` keeps the plumbing
+/// windows-rs-version-agnostic (`false.into()` also works on 0.58.x).
+pub fn adjust_client_to_outer(client_w: u32, client_h: u32, dpi: u32) -> (i32, i32) {
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: client_w as i32,
+        bottom: client_h as i32,
+    };
+    unsafe {
+        let _ = AdjustWindowRectExForDpi(
+            &mut rect,
+            FIXED_WINDOW_STYLE,
+            BOOL(0),
+            WINDOW_EX_STYLE(0),
+            dpi,
+        );
+    }
+    let outer_w = rect.right - rect.left;
+    let outer_h = rect.bottom - rect.top;
+    (outer_w.max(1), outer_h.max(1))
+}
+
 pub struct Window {
     hwnd: HWND,
 }
 
 impl Window {
-    pub fn create(title: &str, width: u32, height: u32) -> Result<Self, WindowError> {
+    /// Create the terminal window sized so its *client area* is
+    /// `client_w × client_h` pixels. The outer window rect is derived
+    /// via `AdjustWindowRectExForDpi` so the title bar / borders don't
+    /// eat into the grid.
+    pub fn create(title: &str, client_w: u32, client_h: u32) -> Result<Self, WindowError> {
         unsafe {
             let hinstance: HINSTANCE = GetModuleHandleW(None)
                 .map_err(|e| WindowError::Class(e.to_string()))?
@@ -131,15 +177,23 @@ impl Window {
                 return Err(WindowError::Class("RegisterClassW returned 0".into()));
             }
             let title_wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+
+            // The DPI at creation time isn't known before hwnd exists, so
+            // start with 96 (100%) — the very first WM_DPICHANGED that
+            // fires when the window is placed on a non-100% monitor will
+            // trigger `App::rescale`, which re-runs the sizing math and
+            // calls SetWindowPos to correct.
+            let (outer_w, outer_h) = adjust_client_to_outer(client_w, client_h, 96);
+
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class_name,
                 PCWSTR(title_wide.as_ptr()),
-                WS_OVERLAPPEDWINDOW,
+                FIXED_WINDOW_STYLE,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                width as i32,
-                height as i32,
+                outer_w,
+                outer_h,
                 None,
                 None,
                 hinstance,
@@ -167,6 +221,28 @@ impl Window {
         let w = (rect.right - rect.left).max(1) as u32;
         let h = (rect.bottom - rect.top).max(1) as u32;
         (w, h)
+    }
+
+    /// Resize the window so its *client area* becomes `client_w × client_h`
+    /// pixels at the current monitor's DPI. Called by `App::rescale`
+    /// after a DPI change and by startup once the real cell metrics
+    /// (which need a live GraphicsDevice + TextEngine) are known.
+    pub fn set_client_size(&self, client_w: u32, client_h: u32) {
+        unsafe {
+            use windows::Win32::UI::HiDpi::GetDpiForWindow;
+            let dpi = GetDpiForWindow(self.hwnd);
+            let dpi = if dpi == 0 { 96 } else { dpi };
+            let (outer_w, outer_h) = adjust_client_to_outer(client_w, client_h, dpi);
+            let _ = SetWindowPos(
+                self.hwnd,
+                HWND_TOP,
+                0,
+                0,
+                outer_w,
+                outer_h,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE,
+            );
+        }
     }
 }
 
