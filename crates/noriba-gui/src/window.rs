@@ -569,7 +569,7 @@ unsafe extern "system" fn wnd_proc(
     }
 }
 
-fn modifiers() -> u32 {
+pub(crate) fn modifiers() -> u32 {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
     let ctrl = unsafe { (GetKeyState(VK_CONTROL.0 as i32) as u16) & 0x8000 != 0 };
     let alt = unsafe { (GetKeyState(VK_MENU.0 as i32) as u16) & 0x8000 != 0 };

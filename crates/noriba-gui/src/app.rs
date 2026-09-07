@@ -2,15 +2,65 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use noriba_config::{Config, ShellKind};
-use noriba_input::{encode, KeyEvent};
+use noriba_input::{
+    encode, encode_mouse_event, encode_wheel, KeyEvent, MouseAction as InputMouseAction,
+    MouseButton as InputMouseButton, MouseModifiers,
+};
 use noriba_pty::{PtySpec, WakeFn, WindowsPty};
 use noriba_render::Renderer;
-use noriba_terminal::{SelectionMode, TerminalDefaults};
+use noriba_terminal::{MouseTrackingMode, SelectionMode, TerminalDefaults};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use crate::session::Session;
-use crate::window::WM_NORIBA_WAKE;
+use crate::window::{MouseButton as GuiMouseButton, MOD_ALT, MOD_CTRL, MOD_SHIFT, WM_NORIBA_WAKE};
+
+/// How many physical grid rows the mouse wheel scrolls per notch. Matches
+/// the Windows Terminal / iTerm default; small enough to feel responsive
+/// without launching the viewport past the visible screen in one flick.
+pub(crate) const WHEEL_LINES_PER_NOTCH: i32 = 3;
+
+/// What `App::handle_mouse_*` decided to do with an incoming event.
+/// The Runner uses this to know whether it should still drive its
+/// selection-UI state machine (click count, drag flag) — `Pty` events
+/// bypass the selection entirely.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClickRoute {
+    Selection,
+    Pty,
+}
+
+/// Pure decision function for click routing. Extracted so `mouse_route_tests`
+/// can exercise the matrix without an `App` / `Terminal` / `Session`.
+pub(crate) fn route_mouse_pure(tracking: MouseTrackingMode, mods: u32) -> ClickRoute {
+    let shift = mods & MOD_SHIFT != 0;
+    if tracking == MouseTrackingMode::Off || shift {
+        ClickRoute::Selection
+    } else {
+        ClickRoute::Pty
+    }
+}
+
+/// Translate our GUI-side modifier bitfield into `noriba-input`'s
+/// `MouseModifiers` struct. Keeps the encoding call sites terse and
+/// makes it obvious which bits map where.
+fn mods_to_input(mods: u32) -> MouseModifiers {
+    MouseModifiers {
+        shift: mods & MOD_SHIFT != 0,
+        alt: mods & MOD_ALT != 0,
+        ctrl: mods & MOD_CTRL != 0,
+    }
+}
+
+/// Translate GUI-side `MouseButton` (Left/Middle/Right only for click)
+/// into `noriba-input`'s enum. Wheel gets its own callers.
+fn gui_button_to_input(b: GuiMouseButton) -> InputMouseButton {
+    match b {
+        GuiMouseButton::Left => InputMouseButton::Left,
+        GuiMouseButton::Middle => InputMouseButton::Middle,
+        GuiMouseButton::Right => InputMouseButton::Right,
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -445,6 +495,116 @@ impl App {
     pub fn selected_text(&self) -> Option<String> {
         self.session.selected_text()
     }
+
+    /// Decide whether an incoming mouse event should drive local
+    /// selection UI or be forwarded to the PTY as an SGR mouse sequence.
+    /// Shift always forces `Selection`, even when the child app has
+    /// requested mouse tracking — the xterm/WT/WezTerm escape hatch.
+    pub fn route_mouse(&self, mods: u32) -> ClickRoute {
+        route_mouse_pure(self.session.terminal().mouse_tracking(), mods)
+    }
+
+    /// Handle a mouse button press. Returns whether the event was
+    /// consumed by the selection UI (Runner should keep driving its
+    /// click-count / drag state) or forwarded to the PTY.
+    pub fn handle_mouse_click(
+        &mut self,
+        button: GuiMouseButton,
+        x: i32,
+        y: i32,
+        mods: u32,
+    ) -> ClickRoute {
+        match self.route_mouse(mods) {
+            ClickRoute::Selection => ClickRoute::Selection,
+            ClickRoute::Pty => {
+                let (col, row) = self.pixel_to_cell(x, y);
+                let bytes = encode_mouse_event(
+                    gui_button_to_input(button),
+                    InputMouseAction::Press,
+                    col + 1, // 0-based → 1-based
+                    row + 1,
+                    mods_to_input(mods),
+                );
+                let _ = self.session.send(&bytes);
+                ClickRoute::Pty
+            }
+        }
+    }
+
+    /// Handle a mouse move while a button is held. Drag events only
+    /// reach the PTY when the child has requested ButtonEvent tracking
+    /// (?1002) — Normal tracking (?1000) reports press/release but not
+    /// drag.
+    pub fn handle_mouse_drag(&mut self, x: i32, y: i32, _buttons: u32, mods: u32) -> ClickRoute {
+        if self.session.terminal().mouse_tracking() != MouseTrackingMode::ButtonEvent {
+            return ClickRoute::Selection;
+        }
+        match self.route_mouse(mods) {
+            ClickRoute::Selection => ClickRoute::Selection,
+            ClickRoute::Pty => {
+                let (col, row) = self.pixel_to_cell(x, y);
+                let bytes = encode_mouse_event(
+                    InputMouseButton::Left, // Windows only wires left today
+                    InputMouseAction::Move,
+                    col + 1,
+                    row + 1,
+                    mods_to_input(mods),
+                );
+                let _ = self.session.send(&bytes);
+                ClickRoute::Pty
+            }
+        }
+    }
+
+    /// Handle a mouse button release.
+    pub fn handle_mouse_release(
+        &mut self,
+        button: GuiMouseButton,
+        x: i32,
+        y: i32,
+        mods: u32,
+    ) -> ClickRoute {
+        match self.route_mouse(mods) {
+            ClickRoute::Selection => ClickRoute::Selection,
+            ClickRoute::Pty => {
+                let (col, row) = self.pixel_to_cell(x, y);
+                let bytes = encode_mouse_event(
+                    gui_button_to_input(button),
+                    InputMouseAction::Release,
+                    col + 1,
+                    row + 1,
+                    mods_to_input(mods),
+                );
+                let _ = self.session.send(&bytes);
+                ClickRoute::Pty
+            }
+        }
+    }
+
+    /// Handle a wheel notch. Returns whether the bytes were forwarded to
+    /// the PTY. Shift always bypasses tracking — Shift+wheel is the
+    /// xterm-compat escape hatch for local scrollback even inside a
+    /// TUI (spec §7.2). Returns `false` for the local-scroll case.
+    pub fn handle_wheel(&mut self, notches: i32, x: i32, y: i32, mods: u32) -> bool {
+        let shift = mods & MOD_SHIFT != 0;
+        if shift || self.session.terminal().mouse_tracking() == MouseTrackingMode::Off {
+            self.scroll_by(notches * WHEEL_LINES_PER_NOTCH);
+            return false;
+        }
+        let (col, row) = self.pixel_to_cell(x, y);
+        // Each notch fires one wheel event, matching xterm behaviour and
+        // Ink's per-notch line-count expectation.
+        let button = if notches > 0 {
+            InputMouseButton::WheelUp
+        } else {
+            InputMouseButton::WheelDown
+        };
+        for _ in 0..notches.unsigned_abs() as usize {
+            let bytes = encode_wheel(button, col + 1, row + 1, mods_to_input(mods));
+            let _ = self.session.send(&bytes);
+        }
+        true
+    }
 }
 
 /// Convert client-area pixel coordinates (which the OS delivers at the
@@ -589,6 +749,49 @@ mod resize_semantics_tests {
     fn zero_dimensions_skip_swapchain_resize() {
         let dec = resize_decision(80, 24, 0, 600);
         assert!(!dec.resize_swapchain);
+    }
+}
+
+#[cfg(test)]
+mod mouse_route_tests {
+    use super::{route_mouse_pure, ClickRoute};
+    use noriba_terminal::MouseTrackingMode;
+
+    // Shift alone with tracking off → selection
+    #[test]
+    fn tracking_off_always_selection() {
+        assert_eq!(
+            route_mouse_pure(MouseTrackingMode::Off, 0),
+            ClickRoute::Selection,
+        );
+        assert_eq!(
+            route_mouse_pure(MouseTrackingMode::Off, /* MOD_SHIFT */ 4),
+            ClickRoute::Selection,
+        );
+    }
+
+    #[test]
+    fn tracking_on_no_shift_goes_to_pty() {
+        assert_eq!(
+            route_mouse_pure(MouseTrackingMode::Normal, 0),
+            ClickRoute::Pty,
+        );
+        assert_eq!(
+            route_mouse_pure(MouseTrackingMode::ButtonEvent, 0),
+            ClickRoute::Pty,
+        );
+    }
+
+    #[test]
+    fn shift_forces_selection_even_when_tracking_active() {
+        assert_eq!(
+            route_mouse_pure(MouseTrackingMode::Normal, /* MOD_SHIFT */ 4),
+            ClickRoute::Selection,
+        );
+        assert_eq!(
+            route_mouse_pure(MouseTrackingMode::ButtonEvent, /* MOD_SHIFT */ 4),
+            ClickRoute::Selection,
+        );
     }
 }
 
