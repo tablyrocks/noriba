@@ -14,7 +14,10 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use crate::session::Session;
-use crate::window::{MouseButton as GuiMouseButton, MOD_ALT, MOD_CTRL, MOD_SHIFT, WM_NORIBA_WAKE};
+use crate::window::{
+    MouseButton as GuiMouseButton, MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT,
+    WM_NORIBA_WAKE,
+};
 
 /// How many physical grid rows the mouse wheel scrolls per notch. Matches
 /// the Windows Terminal / iTerm default; small enough to feel responsive
@@ -40,6 +43,26 @@ pub(crate) fn route_mouse_pure(tracking: MouseTrackingMode, mods: u32) -> ClickR
     } else {
         ClickRoute::Pty
     }
+}
+
+/// Pure decision function for `App::handle_mouse_drag`. Layers a
+/// bare-hover filter on top of `route_mouse_pure`: xterm's ?1002
+/// (ButtonEvent) tracking only reports motion *while a button is held* —
+/// hover-only motion belongs to ?1003, a documented non-goal (spec §2) —
+/// so any `WM_MOUSEMOVE` with no tracked button in `buttons` stays local
+/// regardless of tracking mode or Shift.
+pub(crate) fn drag_should_route_to_pty(
+    tracking: MouseTrackingMode,
+    buttons: u32,
+    mods: u32,
+) -> ClickRoute {
+    if buttons & (MB_LEFT | MB_MIDDLE | MB_RIGHT) == 0 {
+        return ClickRoute::Selection;
+    }
+    if tracking != MouseTrackingMode::ButtonEvent {
+        return ClickRoute::Selection;
+    }
+    route_mouse_pure(tracking, mods)
 }
 
 /// Translate our GUI-side modifier bitfield into `noriba-input`'s
@@ -564,11 +587,8 @@ impl App {
     /// reach the PTY when the child has requested ButtonEvent tracking
     /// (?1002) — Normal tracking (?1000) reports press/release but not
     /// drag.
-    pub fn handle_mouse_drag(&mut self, x: i32, y: i32, _buttons: u32, mods: u32) -> ClickRoute {
-        if self.session.terminal().mouse_tracking() != MouseTrackingMode::ButtonEvent {
-            return ClickRoute::Selection;
-        }
-        match self.route_mouse(mods) {
+    pub fn handle_mouse_drag(&mut self, x: i32, y: i32, buttons: u32, mods: u32) -> ClickRoute {
+        match drag_should_route_to_pty(self.session.terminal().mouse_tracking(), buttons, mods) {
             ClickRoute::Selection => ClickRoute::Selection,
             ClickRoute::Pty => {
                 let (col, row) = self.pixel_to_cell(x, y);
@@ -585,15 +605,22 @@ impl App {
         }
     }
 
-    /// Handle a mouse button release.
+    /// Handle a mouse button release. `forced_route` is the route
+    /// `handle_mouse_click` already decided for this button's *press* —
+    /// reused here instead of re-derived from live modifier state so a
+    /// press/release pair can never split across Selection/Pty when the
+    /// user toggles Shift mid-click (which would otherwise send an
+    /// orphaned SGR release with no matching press, or leave a press
+    /// with no matching release; see final-review finding I2).
     pub fn handle_mouse_release(
         &mut self,
         button: GuiMouseButton,
         x: i32,
         y: i32,
         mods: u32,
+        forced_route: ClickRoute,
     ) -> ClickRoute {
-        match self.route_mouse(mods) {
+        match forced_route {
             ClickRoute::Selection => ClickRoute::Selection,
             ClickRoute::Pty => {
                 let (col, row) = self.pixel_to_cell(x, y);
@@ -819,6 +846,63 @@ mod mouse_route_tests {
         );
         assert_eq!(
             route_mouse_pure(MouseTrackingMode::ButtonEvent, /* MOD_SHIFT */ 4),
+            ClickRoute::Selection,
+        );
+    }
+}
+
+#[cfg(test)]
+mod handle_mouse_drag_tests {
+    use super::{drag_should_route_to_pty, ClickRoute};
+    use crate::window::{MB_LEFT, MB_MIDDLE, MB_RIGHT};
+    use noriba_terminal::MouseTrackingMode;
+
+    // I1: bare hover (no button held) must never reach the PTY under
+    // ?1002 — that's ?1003 territory, a documented non-goal.
+    #[test]
+    fn bare_hover_under_button_event_stays_local() {
+        assert_eq!(
+            drag_should_route_to_pty(MouseTrackingMode::ButtonEvent, 0, 0),
+            ClickRoute::Selection,
+        );
+    }
+
+    #[test]
+    fn left_button_held_under_button_event_goes_to_pty() {
+        assert_eq!(
+            drag_should_route_to_pty(MouseTrackingMode::ButtonEvent, MB_LEFT, 0),
+            ClickRoute::Pty,
+        );
+    }
+
+    #[test]
+    fn middle_or_right_held_also_counts_as_drag() {
+        assert_eq!(
+            drag_should_route_to_pty(MouseTrackingMode::ButtonEvent, MB_MIDDLE, 0),
+            ClickRoute::Pty,
+        );
+        assert_eq!(
+            drag_should_route_to_pty(MouseTrackingMode::ButtonEvent, MB_RIGHT, 0),
+            ClickRoute::Pty,
+        );
+    }
+
+    #[test]
+    fn normal_tracking_never_routes_drag_to_pty() {
+        assert_eq!(
+            drag_should_route_to_pty(MouseTrackingMode::Normal, MB_LEFT, 0),
+            ClickRoute::Selection,
+        );
+    }
+
+    #[test]
+    fn shift_forces_selection_even_with_button_held() {
+        assert_eq!(
+            drag_should_route_to_pty(
+                MouseTrackingMode::ButtonEvent,
+                MB_LEFT,
+                /* MOD_SHIFT */ 4
+            ),
             ClickRoute::Selection,
         );
     }

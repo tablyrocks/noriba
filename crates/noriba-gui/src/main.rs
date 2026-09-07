@@ -79,6 +79,18 @@ fn mode_for_click_count(count: u32) -> SelectionMode {
     }
 }
 
+/// Index into `Runner::pressed_route`. `MouseButton` carries no explicit
+/// discriminants (and Windows only wires WM_LBUTTONDOWN/UP today — see
+/// `pressed_route`'s doc), so map explicitly rather than relying on
+/// `as usize`.
+fn button_idx(b: MouseButton) -> usize {
+    match b {
+        MouseButton::Left => 0,
+        MouseButton::Middle => 1,
+        MouseButton::Right => 2,
+    }
+}
+
 struct Runner {
     app: App,
     window: Window,
@@ -101,6 +113,14 @@ struct Runner {
     /// `on_mouse_move` knows whether to extend the selection or ignore
     /// the plain hover.
     dragging: bool,
+    /// Route decided at button-press time, so the release routes to the
+    /// same destination even if the user toggled Shift mid-click (final
+    /// review finding I2). Indexed by `button_idx` — since Windows only
+    /// wires WM_LBUTTONDOWN today, index 0 (Left) is the only slot that
+    /// gets written; the other two are there for forward-compat with the
+    /// WM_MBUTTONDOWN / WM_RBUTTONDOWN wires that Feature 3's Minor M2
+    /// flags as follow-up work.
+    pressed_route: [Option<ClickRoute>; 3],
 }
 
 impl WindowHandler for Runner {
@@ -194,6 +214,7 @@ impl WindowHandler for Runner {
     }
     fn on_mouse_down(&mut self, button: MouseButton, x: i32, y: i32, mods: u32) {
         let route = self.app.handle_mouse_click(button, x, y, mods);
+        self.pressed_route[button_idx(button)] = Some(route);
         if route == ClickRoute::Pty {
             // Bytes sent to PTY; child will drive repaint. No selection
             // state change and no local invalidate.
@@ -240,12 +261,22 @@ impl WindowHandler for Runner {
         self.invalidate();
     }
     fn on_mouse_up(&mut self, button: MouseButton, x: i32, y: i32) {
-        // WM_LBUTTONUP does not carry modifier state in wParam. Reconstruct
-        // the modifier bitfield from live keyboard state (the accepted
-        // xterm approach) so the release-route decision matches the
-        // down-route decision.
+        // WM_LBUTTONUP does not carry modifier state in wParam, so we
+        // still reconstruct live keyboard state for the SGR byte's own
+        // modifier bits below — but the *route* itself is never
+        // re-derived from it. It's pinned to whatever `on_mouse_down`
+        // decided for this button, so a press/release pair can't split
+        // across Selection/Pty when Shift gets toggled mid-click (final
+        // review finding I2). A release with no matching press (should
+        // not happen given Windows only wires one button today) falls
+        // back to Selection, the pre-Feature-3 default.
         let mods = window::modifiers();
-        let route = self.app.handle_mouse_release(button, x, y, mods);
+        let forced_route = self.pressed_route[button_idx(button)]
+            .take()
+            .unwrap_or(ClickRoute::Selection);
+        let route = self
+            .app
+            .handle_mouse_release(button, x, y, mods, forced_route);
         if route == ClickRoute::Pty {
             return;
         }
@@ -388,6 +419,7 @@ fn main() -> anyhow::Result<()> {
         last_click_xy: (i32::MIN / 2, i32::MIN / 2),
         click_count: 0,
         dragging: false,
+        pressed_route: [None, None, None],
     };
     run_event_loop(hwnd, &mut runner);
     Ok(())

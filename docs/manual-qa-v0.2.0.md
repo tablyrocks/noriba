@@ -108,7 +108,7 @@ v0.2.0 で新規追加した挙動、および寸法モデル変更の regressio
 - [ ] Claude Code でホイールスクロール → チャットログのみスクロール、入力プロンプトは固定
 - [ ] Claude Code の input field にクリック → フォーカス移動 (Ink 側 UI 反応)
 - [ ] Claude Code 内で **Shift+ドラッグ** → noriba 側の選択が発動、Ctrl+Shift+C でクリップボードコピー
-- [ ] Claude Code 内で **Shift+ホイール** → noriba 側の scrollback が動く (Ink は反応しない)
+- [ ] Claude Code 内で **Shift+ホイール** → Ink には送られず、noriba も alt screen なので scrollback は動かない (視覚的には無反応)。primary screen 復帰後 (`/quit`) は通常の scrollback が生きている
 
 ### `?2026` Synchronized Output
 
