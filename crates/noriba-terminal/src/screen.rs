@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 
+use crate::cell::{Attributes, Color};
 use crate::grid::Row;
 
 pub struct Screen {
@@ -28,6 +29,8 @@ pub struct Screen {
     /// entirely — used for the alternate screen, whose contents are
     /// meant to be transient (xterm convention).
     pub(crate) scrollback_capacity: usize,
+    /// Cursor + SGR snapshot captured on `?1049h`, consumed on `?1049l`.
+    pub(crate) saved_cursor: Option<SavedCursor>,
 }
 
 impl Screen {
@@ -48,8 +51,55 @@ impl Screen {
             viewport_top: 0,
             follow_live: true,
             scrollback_capacity,
+            saved_cursor: None,
         }
     }
+
+    /// Discard all buffer content and reset cursor/viewport to a clean
+    /// state. Called on `?1049h` for the alternate screen so successive
+    /// entries always start from a blank slate.
+    ///
+    /// Assumes `buffer.len()` == the target viewport height, which holds
+    /// for the alternate screen (`scrollback_capacity == 0`). Passing a
+    /// target size explicitly is left for the first future caller that
+    /// needs primary-side clearing.
+    pub fn clear(&mut self) {
+        let cols = self
+            .buffer
+            .front()
+            .map(|r| r.cells.len() as u16)
+            .unwrap_or(1);
+        let viewport_rows = self.buffer.len();
+        self.buffer.clear();
+        for _ in 0..viewport_rows {
+            self.buffer.push_back(Row::blank(cols));
+        }
+        self.cursor_row = 0;
+        self.cursor_col = 0;
+        self.viewport_top = 0;
+        self.follow_live = true;
+    }
+}
+
+/// Snapshot of cursor + SGR state captured on entering the alternate
+/// screen (`?1049h`) and restored on leaving (`?1049l`). Kept per-screen
+/// (via `Screen::saved_cursor`) rather than global so future support for
+/// legacy `?1048` and DECSC/DECRC can share the same slot naturally.
+#[derive(Debug, Clone, Copy)]
+pub struct SavedCursor {
+    pub row: usize,
+    pub col: u16,
+    pub attrs: Attributes,
+    pub fg: Color,
+    pub bg: Color,
+}
+
+/// Which of a `Terminal`'s two screens is currently receiving parser
+/// output and being rendered. Flipped by `?1049h` / `?1049l`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveScreen {
+    Primary,
+    Alternate,
 }
 
 #[cfg(test)]
@@ -72,5 +122,24 @@ mod tests {
         let s = Screen::new(80, 24, 0);
         assert_eq!(s.buffer.len(), 24);
         assert_eq!(s.scrollback_capacity, 0);
+    }
+
+    #[test]
+    fn clear_resets_content_cursor_and_viewport() {
+        let mut s = Screen::new(80, 24, 1000);
+        s.buffer[0].cells[0] = crate::cell::Cell {
+            ch: 'X',
+            ..Default::default()
+        };
+        s.cursor_row = 5;
+        s.cursor_col = 10;
+        s.viewport_top = 3;
+        s.follow_live = false;
+        s.clear();
+        assert_eq!(s.buffer[0].cells[0].ch, ' ');
+        assert_eq!(s.cursor_row, 0);
+        assert_eq!(s.cursor_col, 0);
+        assert_eq!(s.viewport_top, 0);
+        assert!(s.follow_live);
     }
 }
