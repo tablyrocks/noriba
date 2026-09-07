@@ -88,3 +88,40 @@ v0.2.0 で新規追加した挙動、および寸法モデル変更の regressio
 ### プロセスクリーンアップ (PS 7)
 
 - [ ] `--shell powershell7` で 3 回連続起動 → 終了、Task Manager で `noriba.exe` / `pwsh.exe` が残っていない
+
+## Feature 3: TUI アプリ対応 (Alt Screen + Mouse Tracking + `?2026`)
+
+> **Note:** Interactive QA execution deferred — this checklist is populated but items are unchecked. To be run on a real Windows box by 洋一郎さん before merge.
+
+**Setup:** Windows 11 / PowerShell / Node.js 版 Claude Code (`claude` command) が
+`PATH` に通っていること。vim / less も同様。
+
+### Alt Screen (`?1049`)
+
+- [ ] `cargo run -p noriba-gui` → `claude` を起動 → Alt Screen に切替、cursor は Ink 制御下
+- [ ] Claude Code 内で `/quit` → Primary に復帰、`claude` 起動前の scrollback が見える (履歴が破壊されていない)
+- [ ] `vim tmp.txt` → 数行編集 → `:q!` → Primary に復帰、`vim` 起動前の PowerShell prompt が見える
+- [ ] `less <長いファイル>` → PageDown/PageUp → `q` → Primary 復帰
+
+### Mouse Tracking (`?1000` / `?1002` / `?1006`)
+
+- [ ] Claude Code でホイールスクロール → チャットログのみスクロール、入力プロンプトは固定
+- [ ] Claude Code の input field にクリック → フォーカス移動 (Ink 側 UI 反応)
+- [ ] Claude Code 内で **Shift+ドラッグ** → noriba 側の選択が発動、Ctrl+Shift+C でクリップボードコピー
+- [ ] Claude Code 内で **Shift+ホイール** → noriba 側の scrollback が動く (Ink は反応しない)
+
+### `?2026` Synchronized Output
+
+- [ ] Claude Code で高速な再描画を伴う操作 (大きなブロックの生成など) 中に目に見えるちらつきがない
+- [ ] `?2026`-emitting TUI test: run `tmux new-session` (or a ratatui-based demo like `bandwhich` if convenient) inside noriba. Observe that during rapid redraws (e.g. `htop` inside tmux, or resizing a tmux pane), the screen does NOT visibly tear / flash / show partial frames. This exercises the watchdog path since `tmux` heavily emits `?2026h`/`?2026l` around every redraw.
+
+### 回帰確認
+
+- [ ] 素の PowerShell (mouse tracking 未有効) で従来の scrollback UI がそのまま動く
+- [ ] Feature 1 (`--cols/--rows/--zoom`) と組み合わせて起動 → grid 寸法が意図通り、Alt Screen 内でも保持
+- [ ] SetTimer watchdog edge case: if you observe the display appearing frozen during a TUI session, press any key — the display should resume. (This confirms the WM_NORIBA_WAKE fallback path when SetTimer misbehaves.)
+
+### Non-goal 確認 (期待されない挙動)
+
+- [ ] btop でマウスホバーが効かない (`?1003` 未対応 — 正常)
+- [ ] Windows のフォーカス変化を child が検知できない (`?1004` 未対応 — 正常)
