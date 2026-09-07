@@ -289,14 +289,17 @@ impl App {
         self.session.pump();
         self.log_title_and_bell();
         // Cursor visibility: hidden while the user is scrolled into
-        // history (the shell's caret is off-screen from their view) or
-        // while a blinking cursor is in its off phase; drawn at the
-        // viewport's cursor slot otherwise. `viewport_cursor` translates
-        // buffer coords to the current window position for us and
-        // returns `None` when the cursor sits outside what's on screen —
-        // that's what we want to skip drawing in every case.
-        let hide =
-            self.session.is_scrolled() || (self.session.cursor_blinking() && !self.blink_visible);
+        // history (the shell's caret is off-screen from their view),
+        // while the running app has requested DECTCEM hide (`?25l` —
+        // spinners, pagers, TUIs), or while a blinking cursor is in its
+        // off phase; drawn at the viewport's cursor slot otherwise.
+        // `viewport_cursor` translates buffer coords to the current
+        // window position for us and returns `None` when the cursor
+        // sits outside what's on screen — that's what we want to skip
+        // drawing in every case.
+        let hide = self.session.is_scrolled()
+            || !self.session.cursor_visible()
+            || (self.session.cursor_blinking() && !self.blink_visible);
         let cursor = if hide {
             None
         } else {

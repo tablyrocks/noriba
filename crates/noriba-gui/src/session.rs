@@ -95,6 +95,13 @@ impl Session {
         self.terminal.cursor_blinking()
     }
 
+    /// Whether the cursor should be drawn (DECTCEM `?25`). Apps hide the
+    /// cursor with `\x1b[?25l` (e.g. progress spinners, pagers) and
+    /// restore it with `\x1b[?25h`.
+    pub fn cursor_visible(&self) -> bool {
+        self.terminal.cursor_visible()
+    }
+
     /// Encode-ready bytes → PTY.
     pub fn send(&mut self, bytes: &[u8]) -> Result<(), PtyError> {
         self.pty.write(bytes)

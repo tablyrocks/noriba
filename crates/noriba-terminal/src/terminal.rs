@@ -133,6 +133,11 @@ pub struct Terminal {
     cursor_style: CursorStyle,
     /// Whether the cursor should blink; independent from `cursor_style`.
     cursor_blinking: bool,
+    /// Whether the cursor should be drawn at all (DECTCEM, `?25h` / `?25l`).
+    /// Independent from `cursor_blinking` and `cursor_style` — a hidden
+    /// cursor is simply not drawn, and blink phase keeps advancing so a
+    /// subsequent `?25h` picks up wherever the timer currently sits.
+    cursor_visible: bool,
     /// User-driven text selection, if any. Coordinates are absolute buffer
     /// indices so scrolling the viewport does not disturb an active
     /// selection. Any shell output invalidates it — see the `feed` path.
@@ -177,6 +182,7 @@ impl Terminal {
             bell_count: 0,
             cursor_style: defaults.cursor_style,
             cursor_blinking: defaults.cursor_blinking,
+            cursor_visible: true,
             selection: None,
         }
     }
@@ -253,6 +259,12 @@ impl Terminal {
     /// Whether the cursor should blink.
     pub fn cursor_blinking(&self) -> bool {
         self.cursor_blinking
+    }
+
+    /// Whether the cursor should be drawn (DECTCEM `?25`). Hidden by an
+    /// app with `\x1b[?25l`, restored with `\x1b[?25h`. Defaults to true.
+    pub fn cursor_visible(&self) -> bool {
+        self.cursor_visible
     }
 
     // -------------------------------------------------------------------
@@ -829,8 +841,9 @@ impl Terminal {
         self.cursor_blinking = blinking;
     }
 
-    /// DEC/xterm private modes. Only bracketed paste (`?2004`) is acted on;
-    /// everything else is quietly acknowledged.
+    /// DEC/xterm private modes. Bracketed paste (`?2004`) and DECTCEM
+    /// cursor visibility (`?25`) are acted on; everything else is quietly
+    /// acknowledged.
     fn handle_private_mode(&mut self, params: &[u16], final_byte: u8) {
         let enable = match final_byte {
             b'h' => true,
@@ -838,8 +851,10 @@ impl Terminal {
             _ => return,
         };
         for &p in params {
-            if p == 2004 {
-                self.bracketed_paste = enable;
+            match p {
+                25 => self.cursor_visible = enable,
+                2004 => self.bracketed_paste = enable,
+                _ => {}
             }
         }
     }
@@ -1771,6 +1786,50 @@ mod tests {
         t.feed(b"\x1b[?2004h");
         t.feed(b"\x1b[?2004l");
         assert!(!t.bracketed_paste_active());
+    }
+
+    // ---------- Cursor visibility (DECTCEM, ?25) ----------
+
+    #[test]
+    fn cursor_visible_starts_true() {
+        let t = Terminal::new(2, 1);
+        assert!(t.cursor_visible());
+    }
+
+    #[test]
+    fn csi_25_l_hides_cursor() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[?25l");
+        assert!(!t.cursor_visible());
+    }
+
+    #[test]
+    fn csi_25_h_shows_cursor() {
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[?25l");
+        t.feed(b"\x1b[?25h");
+        assert!(t.cursor_visible());
+    }
+
+    #[test]
+    fn csi_multi_param_25_and_2004_toggle_together() {
+        // Verify the shared handle_private_mode loop still routes each
+        // param independently when a single CSI carries several modes.
+        let mut t = Terminal::new(2, 1);
+        t.feed(b"\x1b[?25;2004h");
+        assert!(t.cursor_visible());
+        assert!(t.bracketed_paste_active());
+        t.feed(b"\x1b[?25;2004l");
+        assert!(!t.cursor_visible());
+        assert!(!t.bracketed_paste_active());
+    }
+
+    #[test]
+    fn cursor_visibility_survives_grid_resize() {
+        let mut t = Terminal::new(4, 2);
+        t.feed(b"\x1b[?25l");
+        t.resize(8, 4);
+        assert!(!t.cursor_visible());
     }
 
     // ---------- OSC / BEL ----------
