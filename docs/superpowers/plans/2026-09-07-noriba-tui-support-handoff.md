@@ -7,7 +7,7 @@
 >
 > **スコープ変更:** 実測の結果、`?25` (DECTCEM cursor show/hide) は本 Feature とは
 > 独立したユースケースを持つと判明したため、**別 Feature として先行対応**する方針
-> (詳細 §4.1 と §7)。本 Feature 8 の中心は Alt Screen + Mouse Tracking + `?2026`
+> (詳細 §4.1 と §7)。本 Feature 3 の中心は Alt Screen + Mouse Tracking + `?2026`
 > (synchronized output) の 3 点セット。
 
 **作成日:** 2026-09-07
@@ -106,7 +106,7 @@ fn handle_private_mode(&mut self, params: &[u16], final_byte: u8) {
 1. **`?2026` (Synchronized Output)** — 全モード中最頻出 (354 対)。Ink は
    フレームごとに `BSU → 一気に paint → ESU` の atomic redraw を要求。
    これを ack だけしていると、Alt Screen 対応後にちらつきが出る可能性が高い。
-   → **Feature 8 のスコープに含める必要あり** (単なる ack ではなく、実際に
+   → **Feature 3 のスコープに含める必要あり** (単なる ack ではなく、実際に
    描画をバッファリングして ESU で一気に flush する動作が必要)。
 2. **`?25` (DECTCEM)** — 313 対。PowerShell 素の状態でも多用されている。
    TUI 対応と独立した価値があるため **別 Feature として先行対応** に方針変更 (§4.1)。
@@ -116,7 +116,7 @@ fn handle_private_mode(&mut self, params: &[u16], final_byte: u8) {
    合成キーの取りこぼしが減る可能性あり。今回のスコープからは外すが将来検討。
 4. **`?1004` (Focus reporting)** / **`?2031` (Color-scheme reporting)** —
    Ink / Claude Code は送ってきているが、優先度は低い (未対応でも致命的な
-   破綻はしない)。Feature 8 の末尾で余裕があれば対応。
+   破綻はしない)。Feature 3 の末尾で余裕があれば対応。
 
 **CSI エンコーディングの実測:**
 
@@ -156,7 +156,7 @@ Phase 1 は「コードを読んで欠落を特定」までで止まっていた
 
 ### 3.3 スクロールバック汚染の実感確認 — ⏳ 未実施
 実測時に Shift+PageUp での確認は行っていない。ただし §2.5 で `?1049`
-(alt screen buffer) の使用が確定したため、この確認は Feature 8 の実装
+(alt screen buffer) の使用が確定したため、この確認は Feature 3 の実装
 優先度判断にはもう影響しない (alt screen を実装するのは確定路線)。
 気になれば brainstorming の場で追加確認可。
 
@@ -168,28 +168,28 @@ Phase 1 は「コードを読んで欠落を特定」までで止まっていた
 
 ### 4.1 スコープの切り方 (実測後の再整理)
 
-実測結果 (§2.5) を踏まえてスコープを再整理。**Feature 8 本体と `?25` を明確に分離。**
+実測結果 (§2.5) を踏まえてスコープを再整理。**Feature 3 本体と `?25` を明確に分離。**
 
-#### `?25` (DECTCEM) — Feature 8 とは別に先行対応
+#### `?25` (DECTCEM) — Feature 3 とは別に先行対応
 - 実測: PowerShell 素の状態でも 313 対もの set/reset。TUI に限らない汎用機能。
 - 影響範囲: `Terminal` に `cursor_visible: bool` を持たせ、renderer 側で
   cursor 描画をスキップするだけ (blink との相互作用は要検討)。
 - **利点:** 単独で "コマンド実行中にカーソルが消える" 挙動が入り、視覚品質が
-  上がる。Feature 8 のような大きな変更を待たずにマージできる。
-- **推奨:** ★ Feature 8 とは独立に **`?25` 単独 Feature** として brainstorming
+  上がる。Feature 3 のような大きな変更を待たずにマージできる。
+- **推奨:** ★ Feature 3 とは独立に **`?25` 単独 Feature** として brainstorming
   → plan → 実装。想定 1〜2 コミット。
 
-#### Feature 8 本体 — Alt Screen + Mouse Tracking + Synchronized Output
+#### Feature 3 本体 — Alt Screen + Mouse Tracking + Synchronized Output
 
 **選択肢 A: 「Alt Screen + Mouse Tracking + `?2026`」を 1 Feature でまとめる**
 - 利点: Claude Code のような TUI 対応が 1 リリースで揃う。UX 完成度が高い。
   `?2026` は Alt Screen と組み合わせて初めて意味を持つのでセットが合理的。
 - 欠点: 実装量が大きい。テスト面積も大きい。
-- 対応: v0.2.0 Feature 8 として独立 plan を書く。
+- 対応: v0.2.0 Feature 3 として独立 plan を書く。
 
 **選択肢 B: 2 つの独立 Feature に分割**
-- Feature 8-A: Alt Screen buffer + `?2026` synchronized output
-- Feature 8-B: Mouse Tracking (`?1000` + `?1006` + ホイール PTY 送信)
+- Feature 3-A: Alt Screen buffer + `?2026` synchronized output
+- Feature 3-B: Mouse Tracking (`?1000` + `?1006` + ホイール PTY 送信)
 - 利点: 段階的に main に merge できる。単体で動作確認可能。
 - 欠点: Alt Screen だけ入れても Claude Code は動かない (mouse tracking がまだないので)。「途中で使える」効用が薄い。
 
@@ -202,7 +202,7 @@ Phase 1 は「コードを読んで欠落を特定」までで止まっていた
 完成度が「使える or 使えない」で 0/1 になるので分割する意味が薄い。**`?2026`
 の対応は必須スコープ** (実測 354 対、無視するとちらつく)。
 
-#### 優先度が低い extras (Feature 8 の末尾で余裕があれば)
+#### 優先度が低い extras (Feature 3 の末尾で余裕があれば)
 - `?1004` (focus reporting) — window focus 変化を PTY に流す
 - `?2031` (color-scheme reporting) — dark/light 変化を PTY に流す
 - `?9001` (Win32InputMode) — 別 Feature として将来検討 (キー入力精度向上)
@@ -284,7 +284,7 @@ if terminal.mouse_tracking_active() {
 ## 6. 参照リンク
 
 - 既存 v0.2.0 plan doc: `docs/superpowers/plans/2026-09-07-noriba-v0.2.0.md`
-  (Feature 2〜7 が TBD で並んでいる。この handoff の Feature を追加するなら Feature 8 相当)
+  (2026-09-07 に scope 再構成済み。v0.2.0 は Feature 1・2 完了、Feature 3 (本 handoff)・4 が残り)
 - 既存 design doc: `docs/superpowers/specs/2026-09-05-noriba-design.md` §11
 - v0.1.0 Feature 5 (OSC/BEL 検知ログ) の実装: 同じ handle_csi / handle_osc 系の拡張パターンを踏襲できる
 - 参考実装: xterm ソース (`XTerm_ctrls.txt`, `ctlseqs.txt`) / WezTerm `termwiz` crate
@@ -304,7 +304,7 @@ if terminal.mouse_tracking_active() {
 3. `superpowers:subagent-driven-development` or 直接実装
 4. 完了時は v0.2.0 plan doc の roadmap 表に「Feature X: `?25` cursor visibility」として追記
 
-### 7B. Feature 8 本体 (Alt Screen + Mouse Tracking + `?2026`) の進行
+### 7B. Feature 3 本体 (Alt Screen + Mouse Tracking + `?2026`) の進行
 
 1. `superpowers:brainstorming` で §4 の設計判断を洋一郎さんと詰める
    (`?25` の実装経験を踏まえた上でやると議論が具体化する)
@@ -321,6 +321,6 @@ if terminal.mouse_tracking_active() {
 - v0.2.0 Feature 1 (寸法モデル反転 + zoom) が最優先。Feature 2〜7 は着手時に個別 brainstorming の方針。
   本件 (TUI 対応) はその Feature リストに未掲載だったので、次回のプランニング時に優先度判断が必要。
 - 2026-09-07 (追加): Phase 1 実測検証を実施。実測結果を踏まえ、`?25` (DECTCEM
-  cursor show/hide) は Feature 8 とは独立した Feature として先行対応する方針に
-  変更 (§4.1)。Feature 8 本体には `?2026` (synchronized output) をスコープに
+  cursor show/hide) は Feature 3 とは独立した Feature として先行対応する方針に
+  変更 (§4.1)。Feature 3 本体には `?2026` (synchronized output) をスコープに
   追加。両者ともまず `superpowers:brainstorming` を回す (§7)。
