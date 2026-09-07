@@ -53,3 +53,32 @@ v0.2.0 で新規追加した挙動、および寸法モデル変更の regressio
 ### プロセスクリーンアップ
 
 - [ ] 3 回連続起動 → 終了、Task Manager で `noriba.exe` が残っていない
+
+## Feature 5: PowerShell 5 / 7 shell 選択
+
+### 基本起動
+
+- [ ] `cargo run -p noriba-gui`: PS 5.1 起動、`$PSVersionTable` の `PSVersion` が `5.1.x` (config デフォルト)
+- [ ] `cargo run -p noriba-gui -- --shell powershell5`: PS 5.1 起動 (明示指定)
+- [ ] `cargo run -p noriba-gui -- --shell powershell7`: PS 7 起動、`$PSVersionTable` の `PSVersion` が `7.x`
+- [ ] `cargo run -p noriba-gui -- --shell powershell` (旧値): unknown 扱いで override が効かず、config デフォルト (PS 5.1) で起動
+
+### 日本語 IME round-trip
+
+- [ ] PS 5 で `echo こんにちは` → 表示・入力ともに文字化けなし
+- [ ] PS 7 で `echo こんにちは` → 表示・入力ともに文字化けなし
+- [ ] PS 7 で日本語 IME 変換 (`konnnichiha` → 「こんにちは」確定) が破綻しない
+
+### pwsh 未インストール環境
+
+- [ ] pwsh を PATH から一時的に外した状態で `--shell powershell7` 起動 → `noriba` は起動を試みるが shell spawn error のログが観測できる (即座に window が閉じる or PtyError の tracing 出力)
+
+### 旧 config の migration
+
+- [ ] `%APPDATA%\noriba\config.toml` に `[shell]\nkind = "powershell"` と書いた状態で起動 → `failed to parse config; using defaults` warning が出て PS 5.1 (default) で起動
+- [ ] `kind = "powershell5"` に書き換えて再起動 → warning が消えて PS 5.1 で起動
+- [ ] `kind = "powershell7"` に書き換えて再起動 → PS 7 で起動
+
+### プロセスクリーンアップ (PS 7)
+
+- [ ] `--shell powershell7` で 3 回連続起動 → 終了、Task Manager で `noriba.exe` / `pwsh.exe` が残っていない
