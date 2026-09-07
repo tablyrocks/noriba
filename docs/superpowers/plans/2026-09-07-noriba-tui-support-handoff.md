@@ -1,10 +1,17 @@
 # noriba TUI 対応 (Alt Screen + Mouse Tracking) 引き継ぎノート
 
-> **Status:** 診断のみ完了 (Phase 1 root cause investigation)。
-> Brainstorming / writing-plans は未着手。次のエージェントはここから
-> `superpowers:brainstorming` → `superpowers:writing-plans` を回すこと。
+> **Status:** Phase 1 診断完了 + **2026-09-07 実測検証完了**。
+> §3 の未検証事項はすべて実測で解消。§4 の設計判断ポイントは未着手。
+> 次のエージェントはここから `superpowers:brainstorming` →
+> `superpowers:writing-plans` を回すこと。
+>
+> **スコープ変更:** 実測の結果、`?25` (DECTCEM cursor show/hide) は本 Feature とは
+> 独立したユースケースを持つと判明したため、**別 Feature として先行対応**する方針
+> (詳細 §4.1 と §7)。本 Feature 8 の中心は Alt Screen + Mouse Tracking + `?2026`
+> (synchronized output) の 3 点セット。
 
 **作成日:** 2026-09-07
+**更新日:** 2026-09-07 (Phase 1 empirical verification 完了)
 **きっかけ:** 洋一郎さんが noriba 上で Claude Code (Ink ベース TUI) を起動したところ、マウスホイールでスクロールできず、Claude Code 側の sticky-bottom-prompt UI も成立していないことを報告。
 
 ---
@@ -71,32 +78,87 @@ fn handle_private_mode(&mut self, params: &[u16], final_byte: u8) {
 2. noriba 側でスクロールバックは動く。しかし Claude Code は cursor positioning で in-place 再描画するため、scrollback に溜まるのは「意味のある履歴」ではなく「再描画の破片」の重ね書き
 3. 結果、ユーザから見ると **「回しても何も動かないし、内部的にも見せられる履歴がない」** という完全詰み状態
 
+### 2.5 実測結果 (2026-09-07 empirical verification)
+
+`crates/noriba-terminal/src/terminal.rs::handle_private_mode` に一時的な
+`tracing::info!` を仕込み、noriba で PowerShell 起動 → `claude` 起動 →
+数分操作 → `claude` を `/quit` → noriba を閉じるまでの全 DEC private mode を
+収集 (収集後、instrumentation は revert 済み)。
+
+**集計 (ユニークな (mode, action) の出現回数, 降順):**
+
+| Mode | Set | Reset | 意味 | 既知の仮説との対応 |
+|---:|---:|---:|---|---|
+| `?2026` | **354** | **354** | Synchronized Output (BSU/ESU) | 🆕 handoff 未言及 |
+| `?25` | **313** | **313** | DECTCEM cursor show/hide | 🆕 handoff は「実は未対応」と言及のみ |
+| `?2031` | 2 | 4 | Color-scheme change notification | 🆕 handoff 未言及 |
+| `?2004` | 2 | 4 | Bracketed paste (実装済) | 検証: 既実装通り動作 |
+| `?1006` | 3 | 2 | SGR extended mouse encoding | ✅ 仮説一致 |
+| `?1004` | 3 | 0 | Focus in/out reporting | 🆕 handoff 未言及 |
+| `?1003` | 3 | 2 | Any-event mouse tracking | ✅ 仮説一致 |
+| `?1002` | 3 | 2 | Button-event mouse tracking | ✅ 仮説一致 |
+| `?1000` | 3 | 2 | Normal mouse tracking | ✅ 仮説一致 |
+| `?1049` | 1 | 1 | Alternate screen buffer + cursor save | ✅ 仮説一致 |
+| `?9001` | 1 | 0 | Win32InputMode (ConPTY 特有) | 🆕 handoff 未言及 |
+
+**新規発見 (handoff §2.3 の表にない項目):**
+
+1. **`?2026` (Synchronized Output)** — 全モード中最頻出 (354 対)。Ink は
+   フレームごとに `BSU → 一気に paint → ESU` の atomic redraw を要求。
+   これを ack だけしていると、Alt Screen 対応後にちらつきが出る可能性が高い。
+   → **Feature 8 のスコープに含める必要あり** (単なる ack ではなく、実際に
+   描画をバッファリングして ESU で一気に flush する動作が必要)。
+2. **`?25` (DECTCEM)** — 313 対。PowerShell 素の状態でも多用されている。
+   TUI 対応と独立した価値があるため **別 Feature として先行対応** に方針変更 (§4.1)。
+3. **`?9001` (Win32InputMode)** — ConPTY が起動時 1 回だけ set。これは
+   ConPTY 独自の「キーボード入力を Win32 KEY_EVENT_RECORD 相当の rich な
+   フォーマットで送ってほしい」というシグナル。noriba が対応すれば Alt/Ctrl
+   合成キーの取りこぼしが減る可能性あり。今回のスコープからは外すが将来検討。
+4. **`?1004` (Focus reporting)** / **`?2031` (Color-scheme reporting)** —
+   Ink / Claude Code は送ってきているが、優先度は低い (未対応でも致命的な
+   破綻はしない)。Feature 8 の末尾で余裕があれば対応。
+
+**CSI エンコーディングの実測:**
+
+Claude Code は private modes を **1 モード 1 CSI で個別送信** しており、
+`\x1b[?1000;1006h` のようなセミコロン区切りマルチパラム形式は使っていなかった。
+parser.rs の `csi_multi_params_separated_by_semicolons` テストで既にマルチパラムは
+サポート済みなので、パーサー側の追加対応は不要 (§3.2 は二重に verified)。
+
+**元ログ:** `tmp/private-mode-trace.log` (2026-09-07 収集、1421 行)。
+`.gitignore` に `tmp/` を追加してコミット対象から除外する予定。
+
 ---
 
-## 3. 未検証事項 (次のエージェントが最初にやること)
+## 3. 未検証事項 → 実測済 (2026-09-07)
 
-Phase 1 は「コードを読んで欠落を特定」までで止まっている。以下は**実測**が必要:
+Phase 1 は「コードを読んで欠落を特定」までで止まっていたが、2026-09-07 に
+実測で埋めた。以下は元の未検証事項と実測結果。
 
-### 3.1 Claude Code の実際の起動シーケンス
-Claude Code が本当にどの private mode を送っているかを PTY 出力ログで確認する。
-最小の診断コードは `crates/noriba-terminal/src/terminal.rs` の `handle_private_mode` に
-`tracing::debug!("private mode {} {}", p, if enable {"set"} else {"reset"})` を仕込むだけで足りる。
-env で `RUST_LOG=noriba_terminal=debug` を設定して観測。
+### 3.1 Claude Code の実際の起動シーケンス — ✅ VERIFIED
+`crates/noriba-terminal/src/terminal.rs::handle_private_mode` に一時的に
+`tracing::info!` を仕込んで観測 (instrumentation は revert 済み、元ログは
+`tmp/private-mode-trace.log`)。
 
-**確認したい仮説:**
-- Claude Code は `?1049h` を送るか (alt screen 前提の UI か)
-- `?1000` / `?1002` / `?1003` のどれを送るか (mouse tracking の粒度)
-- `?1006h` (SGR encoding) を送るか (これがないと座標 >223 が破綻する)
-- `?25l` (カーソル hide) を送るか (Ink は多用する)
+**仮説の答え合わせ:**
+- ✅ `?1049h` は **YES 送る** (1 set / 1 reset)
+- ✅ `?1000` / `?1002` / `?1003` は **全部送る** (Ink はフル装備)
+- ✅ `?1006h` は **YES 送る** (SGR encoding 使用確定)
+- ✅ `?25l` は **YES 送る** (313 対もの set/reset、Ink はカーソル制御多用)
 
-### 3.2 パーサーの複数パラメータ CSI の挙動
-Claude Code は典型的に `\x1b[?1000;1006h` のように**セミコロン区切りで複数のモードを一括**設定する。
-`crates/noriba-terminal/src/parser.rs` の CSI パーサーが params を `Vec<u16>` として複数保持するか要確認 (コード上は保持する作りに見えるが、実測が確実)。
+詳細は §2.5 の集計表を参照。
 
-### 3.3 現状スクロールバックが本当に「破片」で埋まっているか
-今の noriba でも `session.scroll_by()` 自体は動く。Claude Code 実行後に **Shift+PageUp** で
-スクロールバックを覗いてみて、想像通り破片状態か / それとも意外と読めるか確認。
-これは実装優先度に影響する (完全に破綻していれば alt screen を最優先で入れる根拠になる)。
+### 3.2 パーサーの複数パラメータ CSI の挙動 — ✅ VERIFIED (二重)
+- `parser.rs` の既存テスト `csi_multi_params_separated_by_semicolons` が
+  `\x1b[12;34H` → `params: vec![12, 34]` を保証済み。
+- さらに実測で **Claude Code はマルチパラム形式を使っていない** (1 モード 1 CSI)
+  ことも判明。よってパーサー側の追加対応は不要。
+
+### 3.3 スクロールバック汚染の実感確認 — ⏳ 未実施
+実測時に Shift+PageUp での確認は行っていない。ただし §2.5 で `?1049`
+(alt screen buffer) の使用が確定したため、この確認は Feature 8 の実装
+優先度判断にはもう影響しない (alt screen を実装するのは確定路線)。
+気になれば brainstorming の場で追加確認可。
 
 ---
 
@@ -104,15 +166,30 @@ Claude Code は典型的に `\x1b[?1000;1006h` のように**セミコロン区�
 
 `superpowers:brainstorming` を回すときの論点候補:
 
-### 4.1 スコープの切り方
-**選択肢 A: 「Alt Screen + Mouse Tracking」1 Feature でまとめる**
+### 4.1 スコープの切り方 (実測後の再整理)
+
+実測結果 (§2.5) を踏まえてスコープを再整理。**Feature 8 本体と `?25` を明確に分離。**
+
+#### `?25` (DECTCEM) — Feature 8 とは別に先行対応
+- 実測: PowerShell 素の状態でも 313 対もの set/reset。TUI に限らない汎用機能。
+- 影響範囲: `Terminal` に `cursor_visible: bool` を持たせ、renderer 側で
+  cursor 描画をスキップするだけ (blink との相互作用は要検討)。
+- **利点:** 単独で "コマンド実行中にカーソルが消える" 挙動が入り、視覚品質が
+  上がる。Feature 8 のような大きな変更を待たずにマージできる。
+- **推奨:** ★ Feature 8 とは独立に **`?25` 単独 Feature** として brainstorming
+  → plan → 実装。想定 1〜2 コミット。
+
+#### Feature 8 本体 — Alt Screen + Mouse Tracking + Synchronized Output
+
+**選択肢 A: 「Alt Screen + Mouse Tracking + `?2026`」を 1 Feature でまとめる**
 - 利点: Claude Code のような TUI 対応が 1 リリースで揃う。UX 完成度が高い。
+  `?2026` は Alt Screen と組み合わせて初めて意味を持つのでセットが合理的。
 - 欠点: 実装量が大きい。テスト面積も大きい。
 - 対応: v0.2.0 Feature 8 として独立 plan を書く。
 
 **選択肢 B: 2 つの独立 Feature に分割**
-- Feature 8-A: Alt Screen buffer のみ
-- Feature 8-B: Mouse Tracking のみ
+- Feature 8-A: Alt Screen buffer + `?2026` synchronized output
+- Feature 8-B: Mouse Tracking (`?1000` + `?1006` + ホイール PTY 送信)
 - 利点: 段階的に main に merge できる。単体で動作確認可能。
 - 欠点: Alt Screen だけ入れても Claude Code は動かない (mouse tracking がまだないので)。「途中で使える」効用が薄い。
 
@@ -121,7 +198,14 @@ Claude Code は典型的に `\x1b[?1000;1006h` のように**セミコロン区�
   動き始める可能性がある (alt screen なしでも UI 上端が見えるので視覚的な違和感は残るが)。
 - ただし alt screen なしで Claude Code を長時間動かすと scrollback がゴミで膨れるので運用は苦しい。
 
-**推奨:** A (1 Feature でまとめる)。Feature 1 の寸法モデル反転と違い、UX 完成度が「使える or 使えない」で 0/1 になるので分割する意味が薄い。
+**推奨:** A (1 Feature でまとめる)。Feature 1 の寸法モデル反転と違い、UX
+完成度が「使える or 使えない」で 0/1 になるので分割する意味が薄い。**`?2026`
+の対応は必須スコープ** (実測 354 対、無視するとちらつく)。
+
+#### 優先度が低い extras (Feature 8 の末尾で余裕があれば)
+- `?1004` (focus reporting) — window focus 変化を PTY に流す
+- `?2031` (color-scheme reporting) — dark/light 変化を PTY に流す
+- `?9001` (Win32InputMode) — 別 Feature として将来検討 (キー入力精度向上)
 
 ### 4.2 Alt Screen buffer のデータ構造
 `noriba-terminal` の `Grid` を 2 面持つ設計になる。
@@ -209,14 +293,25 @@ if terminal.mouse_tracking_active() {
 
 ## 7. 次のエージェントの推奨ワークフロー
 
-1. **Phase 1 完了確認**: この handoff doc を読み、§3 の未検証事項を実測で埋める
-   (`handle_private_mode` に debug log 仕込んで Claude Code 起動、10 分で終わる作業)
-2. **`superpowers:brainstorming` 起票**: §4 の設計判断を洋一郎さんと詰める
-3. **`superpowers:writing-plans` 起票**: brainstorming の結論を task 分解して plan doc に落とす
-   (`docs/superpowers/plans/2026-09-XX-noriba-tui-support.md` を新規作成、v0.2.0 Feature 1 plan doc と
-    同じ章構造を踏襲すること)
-4. **`superpowers:subagent-driven-development`** で実装
-5. 完了時は既存 plan doc の roadmap 表と design doc §11 を更新
+**Step 0 (完了済)**: Phase 1 実測検証 (§3.1 / §3.2 verified、§2.5 に集計)。
+
+### 7A. `?25` (DECTCEM) 単独 Feature の進行 (先行対応)
+
+1. `superpowers:brainstorming` で `?25` のスコープを詰める
+   (blink との相互作用、renderer 側の分岐箇所、テスト方針)
+2. `superpowers:writing-plans` で `docs/superpowers/plans/2026-09-XX-noriba-cursor-visibility.md`
+   を作成 (小さめの plan、TDD で 1〜2 コミット想定)
+3. `superpowers:subagent-driven-development` or 直接実装
+4. 完了時は v0.2.0 plan doc の roadmap 表に「Feature X: `?25` cursor visibility」として追記
+
+### 7B. Feature 8 本体 (Alt Screen + Mouse Tracking + `?2026`) の進行
+
+1. `superpowers:brainstorming` で §4 の設計判断を洋一郎さんと詰める
+   (`?25` の実装経験を踏まえた上でやると議論が具体化する)
+2. `superpowers:writing-plans` で `docs/superpowers/plans/2026-09-XX-noriba-tui-support.md`
+   を新規作成 (v0.2.0 Feature 1 plan doc と同じ章構造を踏襲)
+3. `superpowers:subagent-driven-development` で実装
+4. 完了時は v0.2.0 plan doc の roadmap 表と design doc §11 を更新
 
 ---
 
@@ -225,3 +320,7 @@ if terminal.mouse_tracking_active() {
 - 2026-09-07: 「今回は診断のみ、実装は保留」を選択 (このドキュメントの作成もこの決定の帰結)
 - v0.2.0 Feature 1 (寸法モデル反転 + zoom) が最優先。Feature 2〜7 は着手時に個別 brainstorming の方針。
   本件 (TUI 対応) はその Feature リストに未掲載だったので、次回のプランニング時に優先度判断が必要。
+- 2026-09-07 (追加): Phase 1 実測検証を実施。実測結果を踏まえ、`?25` (DECTCEM
+  cursor show/hide) は Feature 8 とは独立した Feature として先行対応する方針に
+  変更 (§4.1)。Feature 8 本体には `?2026` (synchronized output) をスコープに
+  追加。両者ともまず `superpowers:brainstorming` を回す (§7)。
