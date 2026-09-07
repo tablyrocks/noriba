@@ -18,13 +18,14 @@ use windows::Win32::UI::Input::Ime::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, LoadCursorW,
-    PostQuitMessage, RegisterClassW, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
-    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, HWND_TOP, IDC_ARROW, MSG, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOZORDER, SW_SHOWNORMAL, WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
-    WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE,
-    WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, KillTimer,
+    LoadCursorW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, HWND_TOP,
+    IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWNORMAL, WHEEL_DELTA,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
+    WM_IME_COMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_CAPTION,
+    WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -108,6 +109,36 @@ pub const WM_NORIBA_WAKE: u32 = WM_APP + 1;
 /// the tick through `PostMessage` — the same path the WakeFn already uses
 /// successfully — sidesteps the problem completely.
 pub const WM_NORIBA_BLINK: u32 = WM_APP + 2;
+
+/// Timer id used for the `?2026` sync-output watchdog, passed to
+/// `SetTimer` / `KillTimer` and compared against `wparam.0` in the
+/// `WM_TIMER` arm of `wnd_proc`. NOTE: `SetTimer` has previously been
+/// observed to silently fail to deliver `WM_TIMER` in this app on some
+/// Windows 11 machines for reasons not reproducible in isolation (see
+/// the `WM_NORIBA_BLINK` doc comment above, which routes around it via a
+/// background-thread `PostMessage` instead). This watchdog uses
+/// `SetTimer` anyway because a missed tick only delays the eventual
+/// unblock (the next real PTY write still drives a repaint via
+/// `WM_NORIBA_WAKE`) rather than losing state — confirm with a manual
+/// smoke test that exercises a `?2026` block if you touch this path.
+pub const WM_NORIBA_SYNC_TIMER_ID: usize = 1;
+
+/// Arm the sync-watchdog timer so the next tick (50ms) re-invalidates the
+/// window, giving `App::render` another chance to notice the 150ms
+/// deadline has passed even if the child never sends the closing ESU.
+pub fn arm_sync_watchdog(hwnd: HWND) {
+    unsafe {
+        let _ = SetTimer(hwnd, WM_NORIBA_SYNC_TIMER_ID, 50, None);
+    }
+}
+
+/// Cancel the sync-watchdog timer. Called once a paint actually succeeds
+/// so the timer doesn't keep firing after the sync block has ended.
+pub fn cancel_sync_watchdog(hwnd: HWND) {
+    unsafe {
+        let _ = KillTimer(hwnd, WM_NORIBA_SYNC_TIMER_ID);
+    }
+}
 
 /// Window style used for the fixed-size grid model. Deliberately excludes
 /// `WS_THICKFRAME` (the resize handle) and `WS_MAXIMIZEBOX` so users
@@ -508,6 +539,16 @@ unsafe extern "system" fn wnd_proc(
             // care.
             let _ = ReleaseCapture();
             call_handler(DispatchOp::MouseUp(MouseButton::Left, x, y));
+            LRESULT(0)
+        }
+        WM_TIMER => {
+            if wparam.0 == WM_NORIBA_SYNC_TIMER_ID {
+                // Timer expired — kill it so it doesn't repeat, then request
+                // a repaint. If the terminal is still in sync, App::render
+                // will skip again and re-arm.
+                let _ = KillTimer(hwnd, WM_NORIBA_SYNC_TIMER_ID);
+                let _ = InvalidateRect(hwnd, None, false);
+            }
             LRESULT(0)
         }
         WM_DPICHANGED => {

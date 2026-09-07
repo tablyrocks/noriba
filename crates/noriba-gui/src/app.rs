@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use noriba_config::{Config, ShellKind};
 use noriba_input::{
@@ -8,7 +9,7 @@ use noriba_input::{
 };
 use noriba_pty::{PtySpec, WakeFn, WindowsPty};
 use noriba_render::Renderer;
-use noriba_terminal::{MouseTrackingMode, SelectionMode, TerminalDefaults};
+use noriba_terminal::{MouseTrackingMode, SelectionMode, TerminalDefaults, SYNC_OUTPUT_TIMEOUT_MS};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -68,6 +69,12 @@ pub enum AppError {
     Render(#[from] noriba_render::RenderError),
     #[error("pty: {0}")]
     Pty(#[from] noriba_pty::PtyError),
+    /// Signals that the current frame was intentionally skipped because
+    /// the child is inside a `?2026` synchronized update block. Not a
+    /// true error — the caller (Runner) treats it as "arm the watchdog
+    /// timer and try again shortly".
+    #[error("sync output active, paint deferred")]
+    SyncPending,
 }
 
 /// Which shell App should spawn on startup. Derived from
@@ -358,9 +365,30 @@ impl App {
         self.blink_visible = !self.blink_visible;
     }
 
-    pub fn render(&mut self) {
+    /// Whether the terminal is inside an active `?2026` synchronized
+    /// update block whose watchdog has not yet expired. `render` consults
+    /// this at `now` to decide whether to skip the draw this frame while
+    /// still pumping PTY state.
+    pub fn should_skip_paint_at(&self, now: Instant) -> bool {
+        let so = self.session.terminal().sync_output();
+        so.started_at().is_some()
+            && !so.watchdog_expired_at(now, Duration::from_millis(SYNC_OUTPUT_TIMEOUT_MS))
+    }
+
+    pub fn render(&mut self) -> Result<(), AppError> {
+        // Always pump PTY bytes into Terminal state — never let the OS
+        // buffer fill just because we're waiting for an ESU. State stays
+        // fresh even during a skip.
         self.session.pump();
         self.log_title_and_bell();
+
+        if self.should_skip_paint_at(Instant::now()) {
+            // Ask the caller to re-invalidate after a short delay so the
+            // 150ms watchdog eventually forces a flush even if ESU never
+            // arrives. The Runner arms the actual OS timer (see main.rs).
+            return Err(AppError::SyncPending);
+        }
+
         // Cursor visibility: hidden while the user is scrolled into
         // history (the shell's caret is off-screen from their view),
         // while the running app has requested DECTCEM hide (`?25l` —
@@ -385,7 +413,8 @@ impl App {
         let cols = self.session.cols();
         let lines = self.session.rows();
         let selection = self.session.terminal().selection_screen_spans();
-        let _ = self.renderer.draw(&rows, cols, lines, cursor, &selection);
+        self.renderer.draw(&rows, cols, lines, cursor, &selection)?;
+        Ok(())
     }
 
     /// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through
@@ -793,6 +822,29 @@ mod mouse_route_tests {
             ClickRoute::Selection,
         );
     }
+}
+
+#[cfg(test)]
+mod sync_gate_tests {
+    use noriba_terminal::SyncOutput;
+    use std::time::{Duration, Instant};
+
+    // The pure predicate is a thin composition over SyncOutput; we
+    // duplicate the shape here to keep the test independent of App
+    // internals. The App wraps this in a method that reads terminal
+    // state.
+    fn should_skip(so: &SyncOutput, now: Instant, timeout: Duration) -> bool {
+        so.started_at().is_some() && !so.watchdog_expired_at(now, timeout)
+    }
+
+    #[test]
+    fn idle_never_skips() {
+        let so = SyncOutput::default();
+        let now = Instant::now();
+        assert!(!should_skip(&so, now, Duration::from_millis(150)));
+    }
+    // (Deeper coverage — active/expired — is already exercised by
+    // sync_output_watchdog_expires_at_deadline in noriba-terminal.)
 }
 
 #[cfg(test)]

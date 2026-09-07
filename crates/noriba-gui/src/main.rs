@@ -9,12 +9,15 @@ mod window;
 
 use std::time::{Duration, Instant};
 
-use app::{App, ClickRoute};
+use app::{App, AppError, ClickRoute};
 use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
 use noriba_input::CharDecoder;
 use noriba_terminal::SelectionMode;
-use window::{run_event_loop, MouseButton, Window, WindowHandler, MB_LEFT, MOD_CTRL, MOD_SHIFT};
+use window::{
+    arm_sync_watchdog, cancel_sync_watchdog, run_event_loop, MouseButton, Window, WindowHandler,
+    MB_LEFT, MOD_CTRL, MOD_SHIFT,
+};
 
 /// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
 /// shortcut (Ctrl+V alone is left to the shell so PSReadLine / readline can
@@ -102,14 +105,14 @@ struct Runner {
 
 impl WindowHandler for Runner {
     fn on_paint(&mut self) {
-        self.app.render();
+        self.render();
     }
     fn on_key_down(&mut self, vk: u32, mods: u32) {
         if is_paste_shortcut(vk, mods) {
             self.swallow_next_char = true;
             if let Some(text) = clipboard::read_text(self.hwnd) {
                 self.app.paste(&text);
-                self.app.render();
+                self.render();
             }
             return;
         }
@@ -141,7 +144,7 @@ impl WindowHandler for Runner {
         }
         if let Some(ev) = vk_to_key_event(vk, mods) {
             self.app.handle_key(ev);
-            self.app.render();
+            self.render();
         }
     }
     fn on_char(&mut self, ch: u16) {
@@ -160,12 +163,12 @@ impl WindowHandler for Runner {
         };
         if let Some(ev) = char_to_key_event(scalar, 0) {
             self.app.handle_key(ev);
-            self.app.render();
+            self.render();
         }
     }
     fn on_resize(&mut self, w: u32, h: u32) {
         self.app.resize(w, h);
-        self.app.render();
+        self.render();
     }
     fn on_close(&mut self) {}
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
@@ -274,6 +277,23 @@ impl Runner {
     fn invalidate(&self) {
         unsafe {
             let _ = windows::Win32::Graphics::Gdi::InvalidateRect(self.hwnd, None, false);
+        }
+    }
+
+    /// Drive `App::render` and react to its result. A successful draw
+    /// cancels any pending sync-watchdog timer (there's nothing left to
+    /// wait for); a `SyncPending` skip arms it so the window gets another
+    /// chance to repaint within 50ms even if the child never sends the
+    /// closing ESU. Every render call site in this handler goes through
+    /// here so the watchdog stays armed/cancelled consistently regardless
+    /// of what triggered the frame.
+    fn render(&mut self) {
+        match self.app.render() {
+            Ok(()) => cancel_sync_watchdog(self.hwnd),
+            Err(AppError::SyncPending) => arm_sync_watchdog(self.hwnd),
+            Err(other) => {
+                tracing::error!(error = %other, "render failed");
+            }
         }
     }
 }
