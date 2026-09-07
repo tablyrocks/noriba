@@ -183,7 +183,10 @@ impl WindowHandler for Runner {
         // path every other event already takes.
         self.invalidate();
     }
-    fn on_wheel(&mut self, notches: i32) {
+    fn on_wheel(&mut self, notches: i32, _x: i32, _y: i32, _mods: u32) {
+        // Task 7 will consult _mods and terminal.is_mouse_tracking_active()
+        // to route to PTY vs local. For this task we preserve the existing
+        // behavior so no regression sneaks in during the signature roll.
         // Positive notches = wheel rolled away from the user = walk into
         // history (matching every mainstream terminal).
         self.app.scroll_by(notches * WHEEL_LINES_PER_NOTCH);
@@ -216,10 +219,11 @@ impl WindowHandler for Runner {
             .begin_selection(x, y, mode_for_click_count(self.click_count));
         self.invalidate();
     }
-    fn on_mouse_move(&mut self, x: i32, y: i32, buttons: u32) {
+    fn on_mouse_move(&mut self, x: i32, y: i32, buttons: u32, _mods: u32) {
         // Only extend while the button we started the drag with is still
         // held. Bare hover moves don't do anything (no hover state yet;
-        // Feature 7's URL hover will grow this).
+        // Feature 7's URL hover will grow this). _mods usage lands in
+        // Task 7.
         if !self.dragging || (buttons & MB_LEFT) == 0 {
             return;
         }

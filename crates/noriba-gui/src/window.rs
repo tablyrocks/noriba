@@ -7,9 +7,11 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::InvalidateRect;
+use windows::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_MBUTTON, MK_RBUTTON};
+use windows::Win32::System::SystemServices::{
+    MK_CONTROL, MK_LBUTTON, MK_MBUTTON, MK_RBUTTON, MK_SHIFT,
+};
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::Ime::{
     ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT, COMPOSITIONFORM,
@@ -61,20 +63,20 @@ pub trait WindowHandler {
     /// no-op so handlers that don't care about blinking (headless tests,
     /// early smoke bring-ups) don't have to implement it.
     fn on_blink_tick(&mut self) {}
-    /// Mouse-wheel spin. `notches` is the wheel delta in `WHEEL_DELTA`
-    /// units — positive when the wheel is rolled *away* from the user
-    /// (which conventionally scrolls terminal content into history).
-    /// Default no-op keeps handlers that don't care from having to spell
-    /// out an empty method.
-    fn on_wheel(&mut self, _notches: i32) {}
+    /// Mouse-wheel spin at client-area pixel `(x, y)` with `mods`.
+    /// `notches` is the wheel delta in `WHEEL_DELTA` units — positive
+    /// when the wheel is rolled *away* from the user. `mods` uses the
+    /// same `MOD_*` bitfield as `on_key_down`.
+    fn on_wheel(&mut self, _notches: i32, _x: i32, _y: i32, _mods: u32) {}
     /// A mouse button went down at client-area pixel `(x, y)`. `mods` is
     /// the same `MOD_CTRL` / `MOD_ALT` / `MOD_SHIFT` bitfield that
     /// `on_key_down` receives. Default no-op keeps handlers that ignore
     /// the mouse (headless tests, early smoke bring-ups) tidy.
     fn on_mouse_down(&mut self, _button: MouseButton, _x: i32, _y: i32, _mods: u32) {}
     /// The cursor moved to client-area pixel `(x, y)`. `buttons` is a
-    /// `MB_LEFT | MB_RIGHT | MB_MIDDLE` bitmask of what's currently held.
-    fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32) {}
+    /// `MB_LEFT | MB_RIGHT | MB_MIDDLE` bitmask; `mods` is the same
+    /// `MOD_*` bitfield as `on_key_down`.
+    fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32, _mods: u32) {}
     /// A mouse button was released at client-area pixel `(x, y)`.
     fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
     /// A Per-Monitor-DPI-aware window has been dragged onto a monitor with
@@ -283,9 +285,19 @@ enum DispatchOp {
     Close,
     ImeQueryPos,
     BlinkTick,
-    Wheel(i32),
+    Wheel {
+        notches: i32,
+        x: i32,
+        y: i32,
+        mods: u32,
+    },
     MouseDown(MouseButton, i32, i32, u32),
-    MouseMove(i32, i32, u32),
+    MouseMove {
+        x: i32,
+        y: i32,
+        buttons: u32,
+        mods: u32,
+    },
     MouseUp(MouseButton, i32, i32),
     DpiChanged(f32, (i32, i32, i32, i32)),
 }
@@ -325,16 +337,26 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_blink_tick();
                 None
             }
-            DispatchOp::Wheel(notches) => {
-                h.on_wheel(notches);
+            DispatchOp::Wheel {
+                notches,
+                x,
+                y,
+                mods,
+            } => {
+                h.on_wheel(notches, x, y, mods);
                 None
             }
             DispatchOp::MouseDown(button, x, y, mods) => {
                 h.on_mouse_down(button, x, y, mods);
                 None
             }
-            DispatchOp::MouseMove(x, y, buttons) => {
-                h.on_mouse_move(x, y, buttons);
+            DispatchOp::MouseMove {
+                x,
+                y,
+                buttons,
+                mods,
+            } => {
+                h.on_mouse_move(x, y, buttons, mods);
                 None
             }
             DispatchOp::MouseUp(button, x, y) => {
@@ -437,8 +459,23 @@ unsafe extern "system" fn wnd_proc(
             // 16-bit value; each `WHEEL_DELTA` (120) step is one notch.
             let raw = ((wparam.0 >> 16) as u16) as i16;
             let notches = raw as i32 / WHEEL_DELTA as i32;
+            // The low word carries the MK_ flags including MK_SHIFT / MK_CONTROL.
+            let mk = wparam.0 as u32 & 0xFFFF;
+            let mods = mods_from_mk(mk);
+            // WM_MOUSEWHEEL delivers *screen* coordinates in lparam; convert
+            // to client so the caller can reuse pixel_to_cell_math directly.
+            let mut pt = POINT {
+                x: (lparam.0 & 0xFFFF) as i16 as i32,
+                y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+            };
+            let _ = ScreenToClient(hwnd, &mut pt);
             if notches != 0 {
-                call_handler(DispatchOp::Wheel(notches));
+                call_handler(DispatchOp::Wheel {
+                    notches,
+                    x: pt.x,
+                    y: pt.y,
+                    mods,
+                });
             }
             LRESULT(0)
         }
@@ -453,8 +490,15 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_MOUSEMOVE => {
             let (x, y) = client_xy(lparam);
-            let buttons = buttons_from_mk(wparam.0 as u32);
-            call_handler(DispatchOp::MouseMove(x, y, buttons));
+            let mk = wparam.0 as u32;
+            let buttons = buttons_from_mk(mk);
+            let mods = mods_from_mk(mk);
+            call_handler(DispatchOp::MouseMove {
+                x,
+                y,
+                buttons,
+                mods,
+            });
             LRESULT(0)
         }
         WM_LBUTTONUP => {
@@ -575,4 +619,20 @@ fn buttons_from_mk(mk: u32) -> u32 {
         out |= MB_RIGHT;
     }
     out
+}
+
+/// Extract our `MOD_*` bitfield from an MK_ wParam. `WM_MOUSEMOVE` and
+/// `WM_MOUSEWHEEL` both encode Shift and Control in the low word of the
+/// wParam alongside the button flags, so this + `buttons_from_mk` share
+/// the same source value. Alt is NOT part of MK_; a caller that needs
+/// it must consult `GetKeyState(VK_MENU)` or fall back to `modifiers()`.
+fn mods_from_mk(mk: u32) -> u32 {
+    let mut m = 0;
+    if mk & MK_SHIFT.0 != 0 {
+        m |= MOD_SHIFT;
+    }
+    if mk & MK_CONTROL.0 != 0 {
+        m |= MOD_CTRL;
+    }
+    m
 }
