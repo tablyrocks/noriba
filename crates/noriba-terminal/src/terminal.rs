@@ -31,6 +31,7 @@
 //! visible behaviour exactly.
 
 use crate::grid::{Cursor, Row};
+use crate::screen::Screen;
 use crate::selection::{Selection, SelectionMode, SelectionPoint};
 use crate::{Attributes, Cell, Color, CursorStyle, Parser, ParserEvent};
 use std::collections::VecDeque;
@@ -82,33 +83,13 @@ fn parse_extended_color(params: &[u16], start: usize) -> Option<(Color, usize)> 
 }
 
 pub struct Terminal {
-    /// Every row the shell has produced, oldest first. The last
-    /// `viewport_rows` entries are the live viewport (what the shell
-    /// thinks is on screen); everything before that is scrollback.
-    buffer: VecDeque<Row>,
-    /// Absolute buffer index of the row the cursor sits on.
-    /// Always within `[live_top, live_bottom]`.
-    cursor_row: usize,
-    /// Column position of the cursor within its row.
-    cursor_col: u16,
+    /// Buffer, cursor, viewport, and scrollback for the primary screen.
+    primary: Screen,
 
     /// Grid width in cells.
     cols: u16,
     /// Height of the live viewport (and of what the user sees).
     viewport_rows: u16,
-
-    /// Absolute buffer index of the row the *user's* viewport starts at.
-    /// Equals `live_top()` when `follow_live` is true; smaller when the
-    /// user is scrolled back into history.
-    viewport_top: usize,
-    /// When true, `viewport_top` is kept pinned to `live_top()` on every
-    /// mutation. Any user-driven scroll clears the flag; typing / snapping
-    /// back with `scroll_to_live` re-sets it.
-    follow_live: bool,
-
-    /// How many historical rows we retain above the live viewport before
-    /// evicting the oldest. Never counts the live viewport itself.
-    scrollback_capacity: usize,
 
     /// Attributes applied to any cell we print next.
     current_attrs: Attributes,
@@ -156,22 +137,10 @@ impl Terminal {
     pub fn with_defaults(cols: u16, viewport_rows: u16, defaults: TerminalDefaults) -> Self {
         let cols = cols.max(1);
         let viewport_rows = viewport_rows.max(1);
-        // Buffer starts exactly filled to viewport height; scrollback grows
-        // as the shell writes past the bottom.
-        let mut buffer =
-            VecDeque::with_capacity(defaults.scrollback_lines + viewport_rows as usize);
-        for _ in 0..viewport_rows {
-            buffer.push_back(Row::blank(cols));
-        }
         Self {
-            buffer,
-            cursor_row: 0,
-            cursor_col: 0,
+            primary: Screen::new(cols, viewport_rows, defaults.scrollback_lines),
             cols,
             viewport_rows,
-            viewport_top: 0,
-            follow_live: true,
-            scrollback_capacity: defaults.scrollback_lines,
             current_attrs: Attributes::default(),
             current_fg: Color::Default,
             current_bg: Color::Default,
@@ -213,9 +182,9 @@ impl Terminal {
         let live_top = self.live_top();
         // Cursor is guaranteed to sit inside the live viewport by the
         // invariants; the subtraction is safe.
-        let row = self.cursor_row.saturating_sub(live_top) as u16;
+        let row = self.primary.cursor_row.saturating_sub(live_top) as u16;
         Cursor {
-            col: self.cursor_col,
+            col: self.primary.cursor_col,
             row,
         }
     }
@@ -231,7 +200,7 @@ impl Terminal {
             "screen row out of live viewport"
         );
         let idx = self.live_top() + screen_row as usize;
-        self.buffer[idx].cells[col as usize]
+        self.primary.buffer[idx].cells[col as usize]
     }
 
     /// Latest window title requested by the shell via OSC 0 / 2. `None`
@@ -279,22 +248,22 @@ impl Terminal {
         if screen_row >= self.viewport_rows {
             return None;
         }
-        let idx = self.viewport_top + screen_row as usize;
-        self.buffer.get(idx)
+        let idx = self.primary.viewport_top + screen_row as usize;
+        self.primary.buffer.get(idx)
     }
 
     /// Cursor's position *within the user's viewport*, or `None` when the
     /// user has scrolled into history so the shell's caret is off-screen.
     /// Renderers use this to decide whether to draw the cursor at all.
     pub fn viewport_cursor(&self) -> Option<(u16, u16)> {
-        if self.cursor_row < self.viewport_top {
+        if self.primary.cursor_row < self.primary.viewport_top {
             return None;
         }
-        let rel = self.cursor_row - self.viewport_top;
+        let rel = self.primary.cursor_row - self.primary.viewport_top;
         if rel >= self.viewport_rows as usize {
             return None;
         }
-        Some((self.cursor_col, rel as u16))
+        Some((self.primary.cursor_col, rel as u16))
     }
 
     /// Shift the user's viewport by `delta` rows. Positive `delta` walks
@@ -306,9 +275,9 @@ impl Terminal {
         let live_top = self.live_top() as i64;
         // history_top = 0: the very top of the buffer, oldest row on
         // screen.
-        let new_top = (self.viewport_top as i64 - delta as i64).clamp(0, live_top);
-        self.viewport_top = new_top as usize;
-        self.follow_live = self.viewport_top as i64 == live_top;
+        let new_top = (self.primary.viewport_top as i64 - delta as i64).clamp(0, live_top);
+        self.primary.viewport_top = new_top as usize;
+        self.primary.follow_live = self.primary.viewport_top as i64 == live_top;
     }
 
     /// Snap the viewport back to the live tail and re-enable auto-follow.
@@ -316,14 +285,14 @@ impl Terminal {
     /// the PTY — typing must always show the caller what the shell is
     /// actually doing.
     pub fn scroll_to_live(&mut self) {
-        self.follow_live = true;
-        self.viewport_top = self.live_top();
+        self.primary.follow_live = true;
+        self.primary.viewport_top = self.live_top();
     }
 
     /// Whether the user's viewport is currently pinned to the live tail
     /// (`true`) or parked in scrollback (`false`).
     pub fn is_live(&self) -> bool {
-        self.follow_live
+        self.primary.follow_live
     }
 
     /// Number of historical rows currently retained above the live
@@ -340,7 +309,7 @@ impl Terminal {
         if index_from_bottom >= live_top {
             return None;
         }
-        self.buffer.get(live_top - 1 - index_from_bottom)
+        self.primary.buffer.get(live_top - 1 - index_from_bottom)
     }
 
     // -------------------------------------------------------------------
@@ -370,10 +339,10 @@ impl Terminal {
             return;
         };
         sel.active = point_in_buffer(
-            self.viewport_top,
+            self.primary.viewport_top,
             screen_row,
             col,
-            self.buffer.len(),
+            self.primary.buffer.len(),
             self.cols,
         );
     }
@@ -415,7 +384,7 @@ impl Terminal {
 
         if first_row == last_row {
             let (from, to) = self.effective_span_for_row(first_row)?;
-            let slice = extract_row_slice(&self.buffer[first_row], from, to);
+            let slice = extract_row_slice(&self.primary.buffer[first_row], from, to);
             return Some(match sel.mode {
                 SelectionMode::Line => slice.trim_end_matches(' ').to_string(),
                 _ => slice,
@@ -429,14 +398,19 @@ impl Terminal {
             let Some((from, to)) = self.effective_span_for_row(r) else {
                 continue;
             };
-            let slice = extract_row_slice(&self.buffer[r], from, to);
+            let slice = extract_row_slice(&self.primary.buffer[r], from, to);
             if trim_per_row {
                 out.push_str(slice.trim_end_matches(' '));
             } else {
                 out.push_str(&slice);
             }
             if r < last_row {
-                let next_wrapped = self.buffer.get(r + 1).map(|nr| nr.wrapped).unwrap_or(false);
+                let next_wrapped = self
+                    .primary
+                    .buffer
+                    .get(r + 1)
+                    .map(|nr| nr.wrapped)
+                    .unwrap_or(false);
                 if block || !next_wrapped {
                     out.push('\n');
                 }
@@ -470,7 +444,7 @@ impl Terminal {
     /// drops anything outside the current viewport. This is the shape
     /// the renderer wants.
     pub fn selection_screen_spans(&self) -> Vec<(u16, u16, u16)> {
-        let vtop = self.viewport_top;
+        let vtop = self.primary.viewport_top;
         let vh = self.viewport_rows as usize;
         self.selection_spans()
             .into_iter()
@@ -502,9 +476,10 @@ impl Terminal {
         }
         match sel.mode {
             SelectionMode::Character | SelectionMode::Block => false,
-            SelectionMode::Line => self.buffer.get(sel.anchor.row).is_some(),
+            SelectionMode::Line => self.primary.buffer.get(sel.anchor.row).is_some(),
             SelectionMode::Word => {
                 let ch = self
+                    .primary
                     .buffer
                     .get(sel.anchor.row)
                     .and_then(|r| r.cells.get(sel.anchor.col as usize))
@@ -521,10 +496,10 @@ impl Terminal {
     /// and [`update_selection`](Self::update_selection).
     fn point_from_screen(&self, screen_row: u16, col: u16) -> SelectionPoint {
         point_in_buffer(
-            self.viewport_top,
+            self.primary.viewport_top,
             screen_row,
             col,
-            self.buffer.len(),
+            self.primary.buffer.len(),
             self.cols,
         )
     }
@@ -536,7 +511,7 @@ impl Terminal {
     /// resize, but the clamp keeps us safe if anyone ever changes that).
     fn clamp_point(&self, p: SelectionPoint) -> SelectionPoint {
         SelectionPoint {
-            row: p.row.min(self.buffer.len().saturating_sub(1)),
+            row: p.row.min(self.primary.buffer.len().saturating_sub(1)),
             col: p.col.min(self.cols.saturating_sub(1)),
         }
     }
@@ -566,8 +541,8 @@ impl Terminal {
                 let a = sel.anchor.row.min(sel.active.row);
                 let b = sel.anchor.row.max(sel.active.row);
                 (
-                    a.min(self.buffer.len().saturating_sub(1)),
-                    b.min(self.buffer.len().saturating_sub(1)),
+                    a.min(self.primary.buffer.len().saturating_sub(1)),
+                    b.min(self.primary.buffer.len().saturating_sub(1)),
                 )
             }
         };
@@ -586,7 +561,7 @@ impl Terminal {
         if row < first || row > last {
             return None;
         }
-        let row_ref = self.buffer.get(row)?;
+        let row_ref = self.primary.buffer.get(row)?;
         let row_last = row_ref.len().saturating_sub(1);
         match sel.mode {
             SelectionMode::Character => {
@@ -618,7 +593,7 @@ impl Terminal {
     /// nice-to-have that has never once been the difference between a
     /// good and bad UX in practice.
     fn widen_to_word_start(&self, p: SelectionPoint) -> (usize, u16) {
-        let Some(row) = self.buffer.get(p.row) else {
+        let Some(row) = self.primary.buffer.get(p.row) else {
             return (p.row, p.col);
         };
         let col = (p.col as usize).min(row.cells.len().saturating_sub(1));
@@ -635,7 +610,7 @@ impl Terminal {
     /// Mirror of [`widen_to_word_start`](Self::widen_to_word_start) for
     /// the right edge.
     fn widen_to_word_end(&self, p: SelectionPoint) -> (usize, u16) {
-        let Some(row) = self.buffer.get(p.row) else {
+        let Some(row) = self.primary.buffer.get(p.row) else {
             return (p.row, p.col);
         };
         let last = row.cells.len().saturating_sub(1);
@@ -653,8 +628,8 @@ impl Terminal {
     /// Walk up the `wrapped` chain that `row` participates in so callers
     /// can find the top of the logical line for Line-mode selection.
     fn line_top(&self, row: usize) -> usize {
-        let mut r = row.min(self.buffer.len().saturating_sub(1));
-        while r > 0 && self.buffer[r].wrapped {
+        let mut r = row.min(self.primary.buffer.len().saturating_sub(1));
+        while r > 0 && self.primary.buffer[r].wrapped {
             r -= 1;
         }
         r
@@ -664,9 +639,9 @@ impl Terminal {
     /// down while the *next* row is a wrapped continuation of the
     /// current one.
     fn line_bottom(&self, row: usize) -> usize {
-        let last = self.buffer.len().saturating_sub(1);
+        let last = self.primary.buffer.len().saturating_sub(1);
         let mut r = row.min(last);
-        while r < last && self.buffer[r + 1].wrapped {
+        while r < last && self.primary.buffer[r + 1].wrapped {
             r += 1;
         }
         r
@@ -786,29 +761,29 @@ impl Terminal {
             b'A' => {
                 // CUU: cursor up N, bounded by the live-viewport top.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                let target = self.cursor_row.saturating_sub(n);
-                self.cursor_row = target.max(live_top);
+                let target = self.primary.cursor_row.saturating_sub(n);
+                self.primary.cursor_row = target.max(live_top);
             }
             b'B' => {
                 // CUD: cursor down N, bounded by the live-viewport bottom.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                self.cursor_row = (self.cursor_row + n).min(live_bottom);
+                self.primary.cursor_row = (self.primary.cursor_row + n).min(live_bottom);
             }
             b'C' => {
                 let n = Self::param_or_default(params, 0, 1);
-                self.cursor_col = (self.cursor_col + n).min(cols - 1);
+                self.primary.cursor_col = (self.primary.cursor_col + n).min(cols - 1);
             }
             b'D' => {
                 let n = Self::param_or_default(params, 0, 1);
-                self.cursor_col = self.cursor_col.saturating_sub(n);
+                self.primary.cursor_col = self.primary.cursor_col.saturating_sub(n);
             }
             b'H' | b'f' => {
                 // CUP: 1-based, live-viewport relative.
                 let row_1b = Self::param_or_default(params, 0, 1) as usize;
                 let col_1b = Self::param_or_default(params, 1, 1);
                 let row_off = row_1b.saturating_sub(1);
-                self.cursor_row = (live_top + row_off).min(live_bottom);
-                self.cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
+                self.primary.cursor_row = (live_top + row_off).min(live_bottom);
+                self.primary.cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
             }
             b'J' => {
                 let mode = params.first().copied().unwrap_or(0);
@@ -913,12 +888,12 @@ impl Terminal {
     fn erase_in_line(&mut self, mode: u16) {
         let cols = self.cols;
         let (start, end) = match mode {
-            0 => (self.cursor_col, cols),
-            1 => (0, self.cursor_col + 1),
+            0 => (self.primary.cursor_col, cols),
+            1 => (0, self.primary.cursor_col + 1),
             2 => (0, cols),
             _ => return,
         };
-        let row = &mut self.buffer[self.cursor_row];
+        let row = &mut self.primary.buffer[self.primary.cursor_row];
         for c in start..end {
             row.cells[c as usize] = Cell::default();
         }
@@ -931,33 +906,33 @@ impl Terminal {
         match mode {
             0 => {
                 self.erase_in_line(0);
-                for r in (self.cursor_row + 1)..=live_bottom {
-                    if r >= self.buffer.len() {
+                for r in (self.primary.cursor_row + 1)..=live_bottom {
+                    if r >= self.primary.buffer.len() {
                         break;
                     }
                     for c in 0..cols {
-                        self.buffer[r].cells[c as usize] = Cell::default();
+                        self.primary.buffer[r].cells[c as usize] = Cell::default();
                     }
                 }
             }
             1 => {
-                for r in live_top..self.cursor_row {
+                for r in live_top..self.primary.cursor_row {
                     for c in 0..cols {
-                        self.buffer[r].cells[c as usize] = Cell::default();
+                        self.primary.buffer[r].cells[c as usize] = Cell::default();
                     }
                 }
-                let row = &mut self.buffer[self.cursor_row];
-                for c in 0..=self.cursor_col {
+                let row = &mut self.primary.buffer[self.primary.cursor_row];
+                for c in 0..=self.primary.cursor_col {
                     row.cells[c as usize] = Cell::default();
                 }
             }
             2 | 3 => {
                 for r in live_top..=live_bottom {
-                    if r >= self.buffer.len() {
+                    if r >= self.primary.buffer.len() {
                         break;
                     }
                     for c in 0..cols {
-                        self.buffer[r].cells[c as usize] = Cell::default();
+                        self.primary.buffer[r].cells[c as usize] = Cell::default();
                     }
                 }
             }
@@ -966,14 +941,14 @@ impl Terminal {
     }
 
     fn backspace(&mut self) {
-        if self.cursor_col > 0 {
-            self.cursor_col -= 1;
+        if self.primary.cursor_col > 0 {
+            self.primary.cursor_col -= 1;
         }
     }
 
     fn tab(&mut self) {
-        let next = (self.cursor_col / 8 + 1) * 8;
-        self.cursor_col = next.min(self.cols - 1);
+        let next = (self.primary.cursor_col / 8 + 1) * 8;
+        self.primary.cursor_col = next.min(self.cols - 1);
     }
 
     /// LF: end the current logical line and drop to the next one.
@@ -982,7 +957,7 @@ impl Terminal {
     }
 
     fn carriage_return(&mut self) {
-        self.cursor_col = 0;
+        self.primary.cursor_col = 0;
     }
 
     /// Write a printable scalar at the cursor. Handles right-edge wrap by
@@ -991,12 +966,12 @@ impl Terminal {
     fn print(&mut self, ch: char) {
         let width = char_cell_width(ch);
         let cols = self.cols;
-        if self.cursor_col + width > cols {
-            self.cursor_col = 0;
+        if self.primary.cursor_col + width > cols {
+            self.primary.cursor_col = 0;
             self.advance_line(true);
         }
-        let col = self.cursor_col;
-        let row = &mut self.buffer[self.cursor_row];
+        let col = self.primary.cursor_col;
+        let row = &mut self.primary.buffer[self.primary.cursor_row];
         row.cells[col as usize] = Cell {
             ch,
             fg: self.current_fg,
@@ -1008,7 +983,7 @@ impl Terminal {
             // stamp a stale glyph on top of the wide character.
             row.cells[(col + 1) as usize] = Cell::default();
         }
-        self.cursor_col += width;
+        self.primary.cursor_col += width;
     }
 
     /// Move the cursor to the next line. If it was already sitting at the
@@ -1016,17 +991,17 @@ impl Terminal {
     /// buffer + viewport model turns "scroll" into "buffer grows".
     fn advance_line(&mut self, wrapped: bool) {
         let live_bottom = self.live_top() + self.viewport_rows as usize - 1;
-        if self.cursor_row >= live_bottom {
+        if self.primary.cursor_row >= live_bottom {
             self.extend_buffer_by_one();
             // extend_buffer_by_one() may have shifted cursor_row down (if
             // it evicted from the front) and/or grown buffer.len().
             // Either way, the cursor's new home is the freshly pushed row
             // at the very end.
-            self.cursor_row = self.buffer.len() - 1;
+            self.primary.cursor_row = self.primary.buffer.len() - 1;
         } else {
-            self.cursor_row += 1;
+            self.primary.cursor_row += 1;
         }
-        self.buffer[self.cursor_row].wrapped = wrapped;
+        self.primary.buffer[self.primary.cursor_row].wrapped = wrapped;
     }
 
     /// Grow the buffer by one blank row at the bottom, evicting from the
@@ -1036,15 +1011,15 @@ impl Terminal {
     /// follow-live mode, `viewport_top` is finally pinned to the new live
     /// top so it always shows the fresh row.
     fn extend_buffer_by_one(&mut self) {
-        self.buffer.push_back(Row::blank(self.cols));
-        let max_total = self.scrollback_capacity + self.viewport_rows as usize;
-        while self.buffer.len() > max_total {
-            self.buffer.pop_front();
-            self.cursor_row = self.cursor_row.saturating_sub(1);
-            self.viewport_top = self.viewport_top.saturating_sub(1);
+        self.primary.buffer.push_back(Row::blank(self.cols));
+        let max_total = self.primary.scrollback_capacity + self.viewport_rows as usize;
+        while self.primary.buffer.len() > max_total {
+            self.primary.buffer.pop_front();
+            self.primary.cursor_row = self.primary.cursor_row.saturating_sub(1);
+            self.primary.viewport_top = self.primary.viewport_top.saturating_sub(1);
         }
-        if self.follow_live {
-            self.viewport_top = self.live_top();
+        if self.primary.follow_live {
+            self.primary.viewport_top = self.live_top();
         }
     }
 
@@ -1087,17 +1062,17 @@ impl Terminal {
             // Buffer must always contain at least viewport_rows entries so
             // the shell has room to write and visible_row() always returns
             // Some for in-range screen_row.
-            while self.buffer.len() < viewport_rows as usize {
-                self.buffer.push_back(Row::blank(self.cols));
+            while self.primary.buffer.len() < viewport_rows as usize {
+                self.primary.buffer.push_back(Row::blank(self.cols));
             }
         }
 
         // Reconcile viewport_top with the (possibly new) live top.
         let live_top = self.live_top();
-        if self.follow_live {
-            self.viewport_top = live_top;
+        if self.primary.follow_live {
+            self.primary.viewport_top = live_top;
         } else {
-            self.viewport_top = self.viewport_top.min(live_top);
+            self.primary.viewport_top = self.primary.viewport_top.min(live_top);
         }
 
         // Cursor row must be inside the live viewport. cols-side reflow
@@ -1105,12 +1080,12 @@ impl Terminal {
         // lowers live_top past the cursor (should only happen when the
         // shell parked the cursor before the resize) needs clamping too.
         let live_bottom = live_top + self.viewport_rows as usize - 1;
-        if self.cursor_row < live_top {
-            self.cursor_row = live_top;
-        } else if self.cursor_row > live_bottom {
-            self.cursor_row = live_bottom;
+        if self.primary.cursor_row < live_top {
+            self.primary.cursor_row = live_top;
+        } else if self.primary.cursor_row > live_bottom {
+            self.primary.cursor_row = live_bottom;
         }
-        self.cursor_col = self.cursor_col.min(self.cols - 1);
+        self.primary.cursor_col = self.primary.cursor_col.min(self.cols - 1);
 
         self.utf8_buf.clear();
     }
@@ -1121,8 +1096,8 @@ impl Terminal {
     /// character after reflow.
     fn reflow_to_cols(&mut self, new_cols: u16) {
         // Snapshot everything we need before mutating.
-        let old_cursor_row = self.cursor_row;
-        let old_cursor_col = self.cursor_col;
+        let old_cursor_row = self.primary.cursor_row;
+        let old_cursor_col = self.primary.cursor_col;
 
         // Trailing rows below `content_end` are unused space in the live
         // viewport — the shell just hasn't written there yet. Reflowing
@@ -1131,7 +1106,7 @@ impl Terminal {
         // the viewport. Skip them and let the padding step at the end
         // supply fresh blank rows below the cursor instead.
         let mut content_end = old_cursor_row;
-        for (r, row) in self.buffer.iter().enumerate() {
+        for (r, row) in self.primary.buffer.iter().enumerate() {
             if row.cells.iter().any(|c| *c != Cell::default()) {
                 content_end = content_end.max(r);
             }
@@ -1140,8 +1115,12 @@ impl Terminal {
 
         // 1. Collect logical lines from the "written" portion of the
         //    buffer and locate the cursor within them.
-        let (mut logical_lines, cursor_pos) =
-            collect_logical_lines(&self.buffer, end_exclusive, old_cursor_row, old_cursor_col);
+        let (mut logical_lines, cursor_pos) = collect_logical_lines(
+            &self.primary.buffer,
+            end_exclusive,
+            old_cursor_row,
+            old_cursor_col,
+        );
 
         // 2. Trim trailing default cells so a widened resize doesn't drag
         //    invisible padding along.
@@ -1176,7 +1155,7 @@ impl Terminal {
         }
 
         // 6. Trim from the front if the reflow inflated us past capacity.
-        let max_total = self.scrollback_capacity + self.viewport_rows as usize;
+        let max_total = self.primary.scrollback_capacity + self.viewport_rows as usize;
         let mut evicted = 0usize;
         while new_buffer.len() > max_total {
             new_buffer.pop_front();
@@ -1209,9 +1188,9 @@ impl Terminal {
             new_cursor_col = new_cols - 1;
         }
 
-        self.buffer = new_buffer;
-        self.cursor_row = new_cursor_row;
-        self.cursor_col = new_cursor_col;
+        self.primary.buffer = new_buffer;
+        self.primary.cursor_row = new_cursor_row;
+        self.primary.cursor_col = new_cursor_col;
         self.cols = new_cols;
         // viewport_top is reconciled by the outer resize() based on
         // follow_live.
@@ -1224,7 +1203,8 @@ impl Terminal {
     /// Absolute buffer index of the top of the live viewport (what the
     /// shell believes is row 0 on screen).
     fn live_top(&self) -> usize {
-        self.buffer
+        self.primary
+            .buffer
             .len()
             .saturating_sub(self.viewport_rows as usize)
     }
@@ -1246,21 +1226,21 @@ impl Terminal {
     #[cfg(test)]
     pub(crate) fn set_cursor(&mut self, cur: Cursor) {
         let row = (cur.row as usize).min(self.viewport_rows as usize - 1);
-        self.cursor_row = self.live_top() + row;
-        self.cursor_col = cur.col.min(self.cols - 1);
+        self.primary.cursor_row = self.live_top() + row;
+        self.primary.cursor_col = cur.col.min(self.cols - 1);
     }
 
     /// Direct read of buffer.len(). Tests only.
     #[cfg(test)]
     pub(crate) fn buffer_len(&self) -> usize {
-        self.buffer.len()
+        self.primary.buffer.len()
     }
 
     /// Read a live-viewport row's `wrapped` flag. Tests only.
     #[cfg(test)]
     pub(crate) fn row_wrapped(&self, screen_row: u16) -> bool {
         let idx = self.live_top() + screen_row as usize;
-        self.buffer[idx].wrapped
+        self.primary.buffer[idx].wrapped
     }
 }
 
@@ -2324,13 +2304,13 @@ mod tests {
             t.feed(b"x\r\n");
         }
         t.scroll_by(2);
-        let anchor = t.viewport_top;
+        let anchor = t.primary.viewport_top;
         // Fire more output.
         for _ in 0..3 {
             t.feed(b"y\r\n");
         }
         // Viewport top is still at its scrolled position.
-        assert_eq!(t.viewport_top, anchor);
+        assert_eq!(t.primary.viewport_top, anchor);
     }
 
     #[test]
@@ -2708,7 +2688,7 @@ mod tests {
         }
         // Scroll the viewport up so screen_row 0 is a historical row.
         t.scroll_by(3);
-        let vt_before = t.viewport_top;
+        let vt_before = t.primary.viewport_top;
         t.begin_selection(0, 0, SelectionMode::Character);
         let sel = t.selection().expect("selection set");
         // Buffer row equals viewport_top + screen_row=0 exactly.

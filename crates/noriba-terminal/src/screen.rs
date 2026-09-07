@@ -1,0 +1,76 @@
+//! Per-screen state — the buffer, cursor, viewport, and scrollback that a
+//! DEC "screen" (`?1049`'s primary/alternate distinction) owns. Kept as
+//! its own struct so `Terminal` can hold both a `primary` and an
+//! `alternate` and route grid mutations through
+//! `Terminal::active_screen_mut()` without duplicating every buffer op.
+
+use std::collections::VecDeque;
+
+use crate::grid::Row;
+
+pub struct Screen {
+    /// Circular row buffer. Front rows are the oldest scrollback; the last
+    /// `viewport_rows` are what the viewer sees when `follow_live` is on.
+    pub(crate) buffer: VecDeque<Row>,
+    /// Cursor row measured against `buffer`'s newest row (i.e. relative to
+    /// the bottom of the live region), 0-based.
+    pub(crate) cursor_row: usize,
+    /// Cursor column, 0-based.
+    pub(crate) cursor_col: u16,
+    /// Offset from the top of `buffer` to the top of the currently rendered
+    /// viewport. Adjusted by `scroll_by`; snapped back on live output when
+    /// `follow_live` is on.
+    pub(crate) viewport_top: usize,
+    /// When true, new output snaps the viewport back to the live region;
+    /// when false, the user is browsing scrollback.
+    pub(crate) follow_live: bool,
+    /// Maximum number of scrollback rows retained. `0` disables scrollback
+    /// entirely — used for the alternate screen, whose contents are
+    /// meant to be transient (xterm convention).
+    pub(crate) scrollback_capacity: usize,
+}
+
+impl Screen {
+    /// Create a blank screen `cols` wide × `viewport_rows` tall. The
+    /// buffer is prefilled with exactly `viewport_rows` blank rows so the
+    /// viewer sees an empty grid at start rather than empty deque.
+    pub fn new(cols: u16, viewport_rows: u16, scrollback_capacity: usize) -> Self {
+        let cols = cols.max(1);
+        let viewport_rows = viewport_rows.max(1);
+        let mut buffer = VecDeque::with_capacity(scrollback_capacity + viewport_rows as usize);
+        for _ in 0..viewport_rows {
+            buffer.push_back(Row::blank(cols));
+        }
+        Self {
+            buffer,
+            cursor_row: 0,
+            cursor_col: 0,
+            viewport_top: 0,
+            follow_live: true,
+            scrollback_capacity,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_prefills_viewport_rows_of_blank_rows() {
+        let s = Screen::new(80, 24, 1000);
+        assert_eq!(s.buffer.len(), 24);
+        assert!(s.follow_live);
+        assert_eq!(s.cursor_row, 0);
+        assert_eq!(s.cursor_col, 0);
+        assert_eq!(s.viewport_top, 0);
+        assert_eq!(s.scrollback_capacity, 1000);
+    }
+
+    #[test]
+    fn zero_scrollback_still_holds_viewport_rows() {
+        let s = Screen::new(80, 24, 0);
+        assert_eq!(s.buffer.len(), 24);
+        assert_eq!(s.scrollback_capacity, 0);
+    }
+}

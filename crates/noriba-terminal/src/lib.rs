@@ -5,6 +5,7 @@ mod cell;
 mod cursor;
 mod grid;
 mod parser;
+mod screen;
 mod selection;
 mod terminal;
 
@@ -12,5 +13,6 @@ pub use cell::{Attributes, Cell, Color};
 pub use cursor::CursorStyle;
 pub use grid::{Cursor, Row};
 pub use parser::{Parser, ParserEvent};
+pub use screen::Screen;
 pub use selection::{Selection, SelectionMode, SelectionPoint};
 pub use terminal::{Terminal, TerminalDefaults};
