@@ -1178,144 +1178,52 @@ impl Terminal {
             self.viewport_rows = viewport_rows;
             // Buffer must always contain at least viewport_rows entries so
             // the shell has room to write and visible_row() always returns
-            // Some for in-range screen_row.
+            // Some for in-range screen_row. Applied to BOTH screens: the
+            // inactive one must stay dimensionally consistent so a later
+            // `?1049`/`?1049l` switch back to it never operates against a
+            // stale, undersized buffer.
             let cols = self.cols;
-            let screen = self.active_screen_mut();
-            while screen.buffer.len() < viewport_rows as usize {
-                screen.buffer.push_back(Row::blank(cols));
+            for screen in [&mut self.primary, &mut self.alternate] {
+                while screen.buffer.len() < viewport_rows as usize {
+                    screen.buffer.push_back(Row::blank(cols));
+                }
             }
         }
 
-        // Reconcile viewport_top with the (possibly new) live top.
-        let live_top = self.live_top();
-        {
-            let screen = self.active_screen_mut();
+        // Reconcile viewport_top and clamp the cursor into the live
+        // viewport for BOTH screens — not just the active one, for the
+        // same reason as above.
+        for screen in [&mut self.primary, &mut self.alternate] {
+            let live_top = screen.buffer.len().saturating_sub(viewport_rows as usize);
             if screen.follow_live {
                 screen.viewport_top = live_top;
             } else {
                 screen.viewport_top = screen.viewport_top.min(live_top);
             }
+            let live_bottom = live_top + viewport_rows as usize - 1;
+            if screen.cursor_row < live_top {
+                screen.cursor_row = live_top;
+            } else if screen.cursor_row > live_bottom {
+                screen.cursor_row = live_bottom;
+            }
+            screen.cursor_col = screen.cursor_col.min(cols - 1);
         }
-
-        // Cursor row must be inside the live viewport. cols-side reflow
-        // already made sure of this, but a viewport-only resize that
-        // lowers live_top past the cursor (should only happen when the
-        // shell parked the cursor before the resize) needs clamping too.
-        let live_bottom = live_top + self.viewport_rows as usize - 1;
-        let cols = self.cols;
-        let screen = self.active_screen_mut();
-        if screen.cursor_row < live_top {
-            screen.cursor_row = live_top;
-        } else if screen.cursor_row > live_bottom {
-            screen.cursor_row = live_bottom;
-        }
-        screen.cursor_col = screen.cursor_col.min(cols - 1);
 
         self.utf8_buf.clear();
     }
 
-    /// Rebuild the buffer at a new column count. Preserves logical-line
-    /// structure via each row's `wrapped` flag, tracks the cursor in
-    /// `(logical_line, char_offset)` space so it lands on the same
-    /// character after reflow.
+    /// Rebuild both screens' buffers at a new column count. Per spec
+    /// §8.1, a resize while the alternate screen is active must rebuild
+    /// *both* `primary` and `alternate` — otherwise the inactive screen is
+    /// left at the old column count, and a later `?1049`/`?1049l` switch
+    /// back to it indexes its (still narrow) rows with the new (wider)
+    /// cursor column, panicking. `cols`/`viewport_rows` are Terminal-level
+    /// (shared physical dimensions), so both screens always reflow to the
+    /// same target width.
     fn reflow_to_cols(&mut self, new_cols: u16) {
-        // Snapshot everything we need before mutating.
-        let old_cursor_row = self.active_screen().cursor_row;
-        let old_cursor_col = self.active_screen().cursor_col;
-
-        // Trailing rows below `content_end` are unused space in the live
-        // viewport — the shell just hasn't written there yet. Reflowing
-        // them would materialise empty logical lines that then get placed
-        // at the bottom of the new buffer, shoving real content up out of
-        // the viewport. Skip them and let the padding step at the end
-        // supply fresh blank rows below the cursor instead.
-        let mut content_end = old_cursor_row;
-        for (r, row) in self.active_screen().buffer.iter().enumerate() {
-            if row.cells.iter().any(|c| *c != Cell::default()) {
-                content_end = content_end.max(r);
-            }
-        }
-        let end_exclusive = content_end + 1;
-
-        // 1. Collect logical lines from the "written" portion of the
-        //    buffer and locate the cursor within them.
-        let (mut logical_lines, cursor_pos) = collect_logical_lines(
-            &self.active_screen().buffer,
-            end_exclusive,
-            old_cursor_row,
-            old_cursor_col,
-        );
-
-        // 2. Trim trailing default cells so a widened resize doesn't drag
-        //    invisible padding along.
-        for line in logical_lines.iter_mut() {
-            while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
-                line.pop();
-            }
-        }
-
-        // 3. Clamp cursor offset to the trimmed line length. Empty lines
-        //    keep the caller's original column so an "at column 5 on an
-        //    empty line" cursor doesn't slam to column 0.
-        let cursor_pos = cursor_pos.map(|(idx, off)| {
-            let line_len = logical_lines[idx].len() as u16;
-            if line_len > 0 {
-                (idx, off.min(line_len))
-            } else {
-                (idx, off)
-            }
-        });
-
-        // 4. Re-chunk each logical line at the new width.
-        let (new_rows, cursor_visual) = reflow_lines(&logical_lines, new_cols, cursor_pos);
-
-        // 5. Guarantee buffer >= viewport_rows so downstream invariants
-        //    hold. If reflow produced fewer visual rows than the viewport
-        //    needs (very short shell output), pad blanks at the bottom
-        //    below the cursor so the cursor stays where it was semantically.
-        let mut new_buffer: VecDeque<Row> = new_rows.into();
-        while new_buffer.len() < self.viewport_rows as usize {
-            new_buffer.push_back(Row::blank(new_cols));
-        }
-
-        // 6. Trim from the front if the reflow inflated us past capacity.
-        let max_total = self.active_screen().scrollback_capacity + self.viewport_rows as usize;
-        let mut evicted = 0usize;
-        while new_buffer.len() > max_total {
-            new_buffer.pop_front();
-            evicted += 1;
-        }
-
-        // 7. Translate the cursor's visual position back into absolute
-        //    buffer coords, applying the eviction offset.
-        let (mut new_cursor_row, mut new_cursor_col) = match cursor_visual {
-            Some((row, col)) => (row, col),
-            None => {
-                // Should not happen in practice — we always locate the
-                // cursor on some logical line — but fall back to the top
-                // of the live viewport rather than corrupting state.
-                let ltop = new_buffer.len().saturating_sub(self.viewport_rows as usize);
-                (ltop, 0u16)
-            }
-        };
-        new_cursor_row = new_cursor_row.saturating_sub(evicted);
-        // If eviction pushed the cursor above buffer bottom, clamp it back
-        // into the live viewport.
-        let new_live_top = new_buffer.len().saturating_sub(self.viewport_rows as usize);
-        if new_cursor_row < new_live_top {
-            new_cursor_row = new_live_top;
-        }
-        if new_cursor_row >= new_buffer.len() {
-            new_cursor_row = new_buffer.len() - 1;
-        }
-        if new_cursor_col >= new_cols {
-            new_cursor_col = new_cols - 1;
-        }
-
-        let screen = self.active_screen_mut();
-        screen.buffer = new_buffer;
-        screen.cursor_row = new_cursor_row;
-        screen.cursor_col = new_cursor_col;
+        let viewport_rows = self.viewport_rows;
+        reflow_screen_to_cols(&mut self.primary, new_cols, viewport_rows);
+        reflow_screen_to_cols(&mut self.alternate, new_cols, viewport_rows);
         self.cols = new_cols;
         // viewport_top is reconciled by the outer resize() based on
         // follow_live.
@@ -1376,6 +1284,111 @@ impl Terminal {
 // Reflow helpers (free functions so `resize` can call them without
 // worrying about &mut self borrow gymnastics).
 // -------------------------------------------------------------------
+
+/// Rebuild one screen's buffer at a new column count. Preserves
+/// logical-line structure via each row's `wrapped` flag, tracks the
+/// cursor in `(logical_line, char_offset)` space so it lands on the same
+/// character after reflow. Takes `viewport_rows` explicitly (rather than
+/// reading it off `Terminal`) so callers can apply the same target
+/// dimensions to `primary` and `alternate` alike.
+fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16) {
+    // Snapshot everything we need before mutating.
+    let old_cursor_row = screen.cursor_row;
+    let old_cursor_col = screen.cursor_col;
+
+    // Trailing rows below `content_end` are unused space in the live
+    // viewport — the shell just hasn't written there yet. Reflowing
+    // them would materialise empty logical lines that then get placed
+    // at the bottom of the new buffer, shoving real content up out of
+    // the viewport. Skip them and let the padding step at the end
+    // supply fresh blank rows below the cursor instead.
+    let mut content_end = old_cursor_row;
+    for (r, row) in screen.buffer.iter().enumerate() {
+        if row.cells.iter().any(|c| *c != Cell::default()) {
+            content_end = content_end.max(r);
+        }
+    }
+    let end_exclusive = content_end + 1;
+
+    // 1. Collect logical lines from the "written" portion of the
+    //    buffer and locate the cursor within them.
+    let (mut logical_lines, cursor_pos) = collect_logical_lines(
+        &screen.buffer,
+        end_exclusive,
+        old_cursor_row,
+        old_cursor_col,
+    );
+
+    // 2. Trim trailing default cells so a widened resize doesn't drag
+    //    invisible padding along.
+    for line in logical_lines.iter_mut() {
+        while line.last().map(|c| *c == Cell::default()).unwrap_or(false) {
+            line.pop();
+        }
+    }
+
+    // 3. Clamp cursor offset to the trimmed line length. Empty lines
+    //    keep the caller's original column so an "at column 5 on an
+    //    empty line" cursor doesn't slam to column 0.
+    let cursor_pos = cursor_pos.map(|(idx, off)| {
+        let line_len = logical_lines[idx].len() as u16;
+        if line_len > 0 {
+            (idx, off.min(line_len))
+        } else {
+            (idx, off)
+        }
+    });
+
+    // 4. Re-chunk each logical line at the new width.
+    let (new_rows, cursor_visual) = reflow_lines(&logical_lines, new_cols, cursor_pos);
+
+    // 5. Guarantee buffer >= viewport_rows so downstream invariants
+    //    hold. If reflow produced fewer visual rows than the viewport
+    //    needs (very short shell output), pad blanks at the bottom
+    //    below the cursor so the cursor stays where it was semantically.
+    let mut new_buffer: VecDeque<Row> = new_rows.into();
+    while new_buffer.len() < viewport_rows as usize {
+        new_buffer.push_back(Row::blank(new_cols));
+    }
+
+    // 6. Trim from the front if the reflow inflated us past capacity.
+    let max_total = screen.scrollback_capacity + viewport_rows as usize;
+    let mut evicted = 0usize;
+    while new_buffer.len() > max_total {
+        new_buffer.pop_front();
+        evicted += 1;
+    }
+
+    // 7. Translate the cursor's visual position back into absolute
+    //    buffer coords, applying the eviction offset.
+    let (mut new_cursor_row, mut new_cursor_col) = match cursor_visual {
+        Some((row, col)) => (row, col),
+        None => {
+            // Should not happen in practice — we always locate the
+            // cursor on some logical line — but fall back to the top
+            // of the live viewport rather than corrupting state.
+            let ltop = new_buffer.len().saturating_sub(viewport_rows as usize);
+            (ltop, 0u16)
+        }
+    };
+    new_cursor_row = new_cursor_row.saturating_sub(evicted);
+    // If eviction pushed the cursor above buffer bottom, clamp it back
+    // into the live viewport.
+    let new_live_top = new_buffer.len().saturating_sub(viewport_rows as usize);
+    if new_cursor_row < new_live_top {
+        new_cursor_row = new_live_top;
+    }
+    if new_cursor_row >= new_buffer.len() {
+        new_cursor_row = new_buffer.len() - 1;
+    }
+    if new_cursor_col >= new_cols {
+        new_cursor_col = new_cols - 1;
+    }
+
+    screen.buffer = new_buffer;
+    screen.cursor_row = new_cursor_row;
+    screen.cursor_col = new_cursor_col;
+}
 
 /// Walk the buffer top-down, joining consecutive `wrapped` rows back into
 /// the logical lines they came from. Returns the flat cell vectors along
@@ -2014,6 +2027,26 @@ mod tests {
         assert!(t.selection().is_some());
         t.feed(b"\x1b[?1049h");
         assert!(t.selection().is_none());
+    }
+
+    #[test]
+    fn resize_while_alternate_active_does_not_panic_after_switch_back() {
+        let mut t = Terminal::new(80, 24);
+        // Fill primary's row 0 completely at the original 80-col width.
+        let line: String = std::iter::repeat('a').take(80).collect();
+        t.feed(line.as_bytes());
+        t.feed(b"\x1b[?1049h");
+        // Widen while the alternate screen is active — before the fix,
+        // only `alternate.buffer` got rebuilt to 120 cols, leaving
+        // `primary.buffer` stuck at 80-wide rows even though `self.cols`
+        // became 120.
+        t.resize(120, 24);
+        t.feed(b"\x1b[?1049l");
+        // Move cursor to col 100 (0-based) on row 0 and print — before the
+        // fix this indexed primary's still-80-wide row and panicked.
+        t.feed(b"\x1b[1;101H");
+        t.feed(b"X");
+        assert_eq!(t.cursor().col, 101);
     }
 
     // ---------- OSC / BEL ----------
