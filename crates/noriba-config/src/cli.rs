@@ -110,12 +110,12 @@ mod tests {
         // Passing --distribution without --shell should leave the shell kind
         // decision to the config file; only the distribution string moves.
         let mut cfg = Config::default();
-        cfg.shell.kind = ShellKind::PowerShell;
+        cfg.shell.kind = ShellKind::PowerShell5;
         cfg.apply_cli(&CliOverrides {
             distribution: Some("Ubuntu".into()),
             ..CliOverrides::default()
         });
-        assert_eq!(cfg.shell.kind, ShellKind::PowerShell);
+        assert_eq!(cfg.shell.kind, ShellKind::PowerShell5);
         assert_eq!(cfg.shell.distribution.as_deref(), Some("Ubuntu"));
     }
 

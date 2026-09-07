@@ -94,7 +94,8 @@ where
 
 fn parse_shell_kind(s: &str) -> Option<ShellKind> {
     match s {
-        "powershell" => Some(ShellKind::PowerShell),
+        "powershell5" => Some(ShellKind::PowerShell5),
+        "powershell7" => Some(ShellKind::PowerShell7),
         "wsl" => Some(ShellKind::Wsl),
         _ => None,
     }
@@ -106,7 +107,7 @@ noriba - a Windows-native terminal focused on session and tab management.
 Usage: noriba [OPTIONS]
 
 Options:
-      --shell <SHELL>          Shell to spawn on startup: powershell | wsl
+      --shell <SHELL>          Shell to spawn on startup: powershell5 | powershell7 | wsl
                                (overrides the config file's [shell] section)
       --distribution <NAME>    WSL distribution to attach (only with --shell wsl,
                                or when config already selects WSL)
@@ -181,6 +182,27 @@ mod tests {
     #[test]
     fn unknown_shell_name_produces_no_override_so_config_wins() {
         let cli = parse_str(&["--shell", "fish"]);
+        assert!(cli.overrides.shell_kind.is_none());
+    }
+
+    #[test]
+    fn shell_powershell5_captured() {
+        let cli = parse_str(&["--shell", "powershell5"]);
+        assert_eq!(cli.overrides.shell_kind, Some(ShellKind::PowerShell5));
+    }
+
+    #[test]
+    fn shell_powershell7_captured() {
+        let cli = parse_str(&["--shell=powershell7"]);
+        assert_eq!(cli.overrides.shell_kind, Some(ShellKind::PowerShell7));
+    }
+
+    #[test]
+    fn shell_legacy_powershell_value_is_unknown() {
+        // Hard cutover — bare "powershell" no longer maps to any ShellKind.
+        // The config file's [shell] section stays authoritative, mirroring
+        // how any unknown --shell value is treated.
+        let cli = parse_str(&["--shell", "powershell"]);
         assert!(cli.overrides.shell_kind.is_none());
     }
 

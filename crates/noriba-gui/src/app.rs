@@ -25,7 +25,12 @@ pub enum AppError {
 /// *how* (per-shell command line, environment setup).
 #[derive(Debug, Clone)]
 enum ShellChoice {
-    PowerShell,
+    /// Windows PowerShell 5.1 via `powershell.exe`.
+    PowerShell5,
+    /// PowerShell 7 via `pwsh.exe` — resolved through PATH; a missing
+    /// `pwsh.exe` surfaces as a `PtyError::Spawn(...)` from the ConPTY
+    /// layer rather than a silent fallback.
+    PowerShell7,
     Wsl {
         /// `wsl.exe -d <name>`. `None` uses the user's default distribution.
         distribution: Option<String>,
@@ -35,7 +40,8 @@ enum ShellChoice {
 impl ShellChoice {
     fn from_config(config: &Config) -> Self {
         match config.shell.kind {
-            ShellKind::PowerShell => ShellChoice::PowerShell,
+            ShellKind::PowerShell5 => ShellChoice::PowerShell5,
+            ShellKind::PowerShell7 => ShellChoice::PowerShell7,
             ShellKind::Wsl => ShellChoice::Wsl {
                 distribution: config.shell.distribution.clone(),
             },
@@ -44,20 +50,15 @@ impl ShellChoice {
 
     fn to_pty_spec(&self, cols: u16, rows: u16) -> PtySpec {
         match self {
-            ShellChoice::PowerShell => PtySpec {
+            ShellChoice::PowerShell5 => PtySpec {
                 exe: PathBuf::from("powershell.exe"),
-                args: vec![
-                    "-NoLogo".into(),
-                    "-NoProfile".into(),
-                    "-NoExit".into(),
-                    "-Command".into(),
-                    // Force PowerShell's console I/O to UTF-8 so the bytes we
-                    // emit (KeyCode::Char is UTF-8 encoded by
-                    // noriba_input::encode) round-trip Japanese and other
-                    // non-ASCII input without going through CP932.
-                    "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8"
-                        .into(),
-                ],
+                args: powershell_args(),
+                cols,
+                rows,
+            },
+            ShellChoice::PowerShell7 => PtySpec {
+                exe: PathBuf::from("pwsh.exe"),
+                args: powershell_args(),
                 cols,
                 rows,
             },
@@ -78,6 +79,22 @@ impl ShellChoice {
             }
         }
     }
+}
+
+/// Argument set shared by PowerShell 5 and 7 launches. `[Console]::InputEncoding`
+/// / `OutputEncoding` are forced to UTF-8 so the bytes `noriba_input::encode`
+/// emits (UTF-8) round-trip Japanese and other non-ASCII input without going
+/// through CP932. PS 7's defaults already favour UTF-8 in most locales, but
+/// the assignment is idempotent and defensive, so both shells run through
+/// the same startup command.
+fn powershell_args() -> Vec<OsString> {
+    vec![
+        "-NoLogo".into(),
+        "-NoProfile".into(),
+        "-NoExit".into(),
+        "-Command".into(),
+        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8".into(),
+    ]
 }
 
 // `cols` / `rows` are read only by `resize_semantics_tests` — they exist to

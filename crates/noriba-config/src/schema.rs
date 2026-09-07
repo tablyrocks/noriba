@@ -95,7 +95,7 @@ pub struct ShellConfig {
 impl Default for ShellConfig {
     fn default() -> Self {
         Self {
-            kind: ShellKind::PowerShell,
+            kind: ShellKind::PowerShell5,
             distribution: None,
         }
     }
@@ -104,7 +104,15 @@ impl Default for ShellConfig {
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ShellKind {
-    PowerShell,
+    /// Windows PowerShell 5.1 — the in-box shell (`powershell.exe`).
+    /// Always available on supported Windows targets, so this is the
+    /// default. Serde value: `"powershell5"`.
+    PowerShell5,
+    /// PowerShell 7 (`pwsh.exe`) — cross-platform PowerShell, installed
+    /// separately. Resolved via PATH by the PTY spawn; if `pwsh.exe` is
+    /// not on PATH the spawn returns an error rather than silently
+    /// falling back. Serde value: `"powershell7"`.
+    PowerShell7,
     Wsl,
 }
 
@@ -276,6 +284,41 @@ mod tests {
         let parsed: Config = toml::from_str(text).unwrap();
         assert_eq!(parsed.shell.kind, ShellKind::Wsl);
         assert_eq!(parsed.shell.distribution.as_deref(), Some("Ubuntu"));
+    }
+
+    #[test]
+    fn shell_kind_powershell5_and_7_deserialise_from_lowercase() {
+        let text5 = r#"
+            [shell]
+            kind = "powershell5"
+        "#;
+        let parsed5: Config = toml::from_str(text5).unwrap();
+        assert_eq!(parsed5.shell.kind, ShellKind::PowerShell5);
+
+        let text7 = r#"
+            [shell]
+            kind = "powershell7"
+        "#;
+        let parsed7: Config = toml::from_str(text7).unwrap();
+        assert_eq!(parsed7.shell.kind, ShellKind::PowerShell7);
+    }
+
+    #[test]
+    fn shell_kind_defaults_to_powershell5() {
+        assert_eq!(ShellConfig::default().kind, ShellKind::PowerShell5);
+    }
+
+    #[test]
+    fn shell_kind_legacy_powershell_value_fails_deserialise() {
+        // Hard cutover: the old `kind = "powershell"` value no longer
+        // deserialises. `Config::load_or_default` catches the failure
+        // and falls back to defaults (PowerShell5) with a warning log,
+        // so the user still gets a working terminal.
+        let text = r#"
+            [shell]
+            kind = "powershell"
+        "#;
+        assert!(toml::from_str::<Config>(text).is_err());
     }
 
     #[test]
