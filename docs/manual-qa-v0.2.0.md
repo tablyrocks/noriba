@@ -63,6 +63,12 @@ v0.2.0 で新規追加した挙動、および寸法モデル変更の regressio
 - [ ] `cargo run -p noriba-gui -- --shell powershell7`: PS 7 起動、`$PSVersionTable` の `PSVersion` が `7.x`
 - [ ] `cargo run -p noriba-gui -- --shell powershell` (旧値): unknown 扱いで override が効かず、config デフォルト (PS 5.1) で起動
 
+### `$PROFILE` の適用
+
+- [ ] `--shell powershell5` 起動時、`$PROFILE` (`Microsoft.PowerShell_profile.ps1`) で定義したカスタムプロンプト / PSReadLine options / oh-my-posh / Terminal-Icons 等が Windows Terminal と同様に適用される
+- [ ] `--shell powershell7` 起動時、`$PROFILE` (`PowerShell/Microsoft.PowerShell_profile.ps1`) 内の同上設定が Windows Terminal と同様に適用される
+- [ ] `--shell powershell7` 起動直後、`[Console]::OutputEncoding.WebName` が `utf-8` (profile 内で `Set-Culture` などで encoding を触っていても `-Command` の UTF-8 assignment が上書きしていることの確認)
+
 ### 日本語 IME round-trip
 
 - [ ] PS 5 で `echo こんにちは` → 表示・入力ともに文字化けなし
