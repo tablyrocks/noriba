@@ -82,6 +82,30 @@ fn parse_extended_color(params: &[u16], start: usize) -> Option<(Color, usize)> 
     }
 }
 
+/// Which kind of mouse event stream the child requested via `?1000` /
+/// `?1002`. Kept exhaustive (not `#[non_exhaustive]`) because callers in
+/// `noriba-gui` `match` on it to decide what to send to the PTY.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseTrackingMode {
+    /// No mouse events forwarded to the PTY.
+    Off,
+    /// `?1000`: report presses and releases only.
+    Normal,
+    /// `?1002`: report presses, releases, and drags (motion while a
+    /// button is held). Superset of `Normal`.
+    ButtonEvent,
+}
+
+/// Encoding the child requested for mouse event bytes. Only `Sgr`
+/// (`?1006`) is actually emitted by noriba; `Default` (X11 encoding) is
+/// present so `?1006l` roundtrips cleanly, but the emitter falls back
+/// to `Sgr` regardless (see spec §2 non-goals and §8.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseEncoding {
+    Default,
+    Sgr,
+}
+
 pub struct Terminal {
     /// Buffer, cursor, viewport, and scrollback for the primary screen.
     primary: Screen,
@@ -130,6 +154,10 @@ pub struct Terminal {
     /// indices so scrolling the viewport does not disturb an active
     /// selection. Any shell output invalidates it — see the `feed` path.
     selection: Option<Selection>,
+    /// Mouse event stream mode requested via `?1000` / `?1002`.
+    mouse_tracking: MouseTrackingMode,
+    /// Mouse event byte encoding requested via `?1006`.
+    mouse_encoding: MouseEncoding,
 }
 
 impl Terminal {
@@ -162,6 +190,8 @@ impl Terminal {
             cursor_blinking: defaults.cursor_blinking,
             cursor_visible: true,
             selection: None,
+            mouse_tracking: MouseTrackingMode::Off,
+            mouse_encoding: MouseEncoding::Default,
         }
     }
 
@@ -268,6 +298,22 @@ impl Terminal {
     /// app with `\x1b[?25l`, restored with `\x1b[?25h`. Defaults to true.
     pub fn cursor_visible(&self) -> bool {
         self.cursor_visible
+    }
+
+    /// Current mouse tracking mode (`?1000` / `?1002`). `Off` by default.
+    pub fn mouse_tracking(&self) -> MouseTrackingMode {
+        self.mouse_tracking
+    }
+
+    /// Current mouse event byte encoding (`?1006`). `Default` (X11) until
+    /// the shell requests SGR.
+    pub fn mouse_encoding(&self) -> MouseEncoding {
+        self.mouse_encoding
+    }
+
+    /// Convenience: `mouse_tracking() != MouseTrackingMode::Off`.
+    pub fn is_mouse_tracking_active(&self) -> bool {
+        self.mouse_tracking != MouseTrackingMode::Off
     }
 
     // -------------------------------------------------------------------
@@ -889,8 +935,31 @@ impl Terminal {
                 25 => self.cursor_visible = enable,
                 2004 => self.bracketed_paste = enable,
                 1049 => self.set_alternate_screen(enable),
+                1000 => self.set_mouse_tracking(MouseTrackingMode::Normal, enable),
+                1002 => self.set_mouse_tracking(MouseTrackingMode::ButtonEvent, enable),
+                1006 => {
+                    self.mouse_encoding = if enable {
+                        MouseEncoding::Sgr
+                    } else {
+                        MouseEncoding::Default
+                    };
+                }
                 _ => {}
             }
+        }
+    }
+
+    /// Apply a mouse tracking transition. On `h` (enable == true) the given
+    /// `mode` becomes the active mode. On `l` (enable == false) tracking
+    /// drops to `Off` only when the currently-active mode matches; turning
+    /// off a non-active mode is a no-op — this matches xterm behaviour and
+    /// keeps the transitions in `dec_1002_supersedes_1000_when_both_set`
+    /// working.
+    fn set_mouse_tracking(&mut self, mode: MouseTrackingMode, enable: bool) {
+        if enable {
+            self.mouse_tracking = mode;
+        } else if self.mouse_tracking == mode {
+            self.mouse_tracking = MouseTrackingMode::Off;
         }
     }
 
@@ -2047,6 +2116,76 @@ mod tests {
         t.feed(b"\x1b[1;101H");
         t.feed(b"X");
         assert_eq!(t.cursor().col, 101);
+    }
+
+    // ---------- Mouse tracking (?1000 / ?1002 / ?1006) ----------
+
+    #[test]
+    fn mouse_tracking_starts_off() {
+        let t = Terminal::new(80, 24);
+        assert_eq!(t.mouse_tracking(), MouseTrackingMode::Off);
+        assert!(!t.is_mouse_tracking_active());
+    }
+
+    #[test]
+    fn dec_1000_toggles_normal_tracking() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[?1000h");
+        assert_eq!(t.mouse_tracking(), MouseTrackingMode::Normal);
+        assert!(t.is_mouse_tracking_active());
+        t.feed(b"\x1b[?1000l");
+        assert_eq!(t.mouse_tracking(), MouseTrackingMode::Off);
+    }
+
+    #[test]
+    fn dec_1002_toggles_button_event_tracking() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[?1002h");
+        assert_eq!(t.mouse_tracking(), MouseTrackingMode::ButtonEvent);
+        t.feed(b"\x1b[?1002l");
+        assert_eq!(t.mouse_tracking(), MouseTrackingMode::Off);
+    }
+
+    #[test]
+    fn dec_1002_supersedes_1000_when_both_set() {
+        // xterm behavior: setting a mode makes it active regardless of what
+        // was there. Turning off the currently-active mode drops to Off;
+        // turning off a non-active mode is a no-op.
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[?1000h");
+        t.feed(b"\x1b[?1002h");
+        assert_eq!(t.mouse_tracking(), MouseTrackingMode::ButtonEvent);
+        // Turning off ?1000 while ButtonEvent is active does NOT drop to Off
+        t.feed(b"\x1b[?1000l");
+        assert_eq!(t.mouse_tracking(), MouseTrackingMode::ButtonEvent);
+        // Turning off ?1002 does drop to Off
+        t.feed(b"\x1b[?1002l");
+        assert_eq!(t.mouse_tracking(), MouseTrackingMode::Off);
+    }
+
+    #[test]
+    fn mouse_encoding_starts_default() {
+        let t = Terminal::new(80, 24);
+        assert_eq!(t.mouse_encoding(), MouseEncoding::Default);
+    }
+
+    #[test]
+    fn dec_1006_toggles_sgr_encoding() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[?1006h");
+        assert_eq!(t.mouse_encoding(), MouseEncoding::Sgr);
+        t.feed(b"\x1b[?1006l");
+        assert_eq!(t.mouse_encoding(), MouseEncoding::Default);
+    }
+
+    #[test]
+    fn multi_param_csi_sets_multiple_modes_at_once() {
+        // Realistic multi-mode single CSI: xterm docs advertise this form
+        // even though Ink sends one mode per CSI in practice.
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[?1000;1006h");
+        assert_eq!(t.mouse_tracking(), MouseTrackingMode::Normal);
+        assert_eq!(t.mouse_encoding(), MouseEncoding::Sgr);
     }
 
     // ---------- OSC / BEL ----------

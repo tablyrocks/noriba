@@ -15,4 +15,4 @@ pub use grid::{Cursor, Row};
 pub use parser::{Parser, ParserEvent};
 pub use screen::{ActiveScreen, SavedCursor, Screen};
 pub use selection::{Selection, SelectionMode, SelectionPoint};
-pub use terminal::{Terminal, TerminalDefaults};
+pub use terminal::{MouseEncoding, MouseTrackingMode, Terminal, TerminalDefaults};
