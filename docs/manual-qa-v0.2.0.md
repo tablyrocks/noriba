@@ -56,38 +56,40 @@ v0.2.0 で新規追加した挙動、および寸法モデル変更の regressio
 
 ## Feature 5: PowerShell 5 / 7 shell 選択
 
+> **QA 実行完了 (2026-09-08):** 洋一郎さんの Win11 実機で全 15 シナリオ走破。PS 5.1 / PS 7 いずれも `$PROFILE` が Windows Terminal と同等に適用され、`echo こんにちは` の日本語 round-trip も破綻なし。旧 `kind = "powershell"` config は warning 出力後 default (PS 5.1) にフォールバック、`kind` 書き換えで意図通りに切替可能を確認。
+
 ### 基本起動
 
-- [ ] `cargo run -p noriba-gui`: PS 5.1 起動、`$PSVersionTable` の `PSVersion` が `5.1.x` (config デフォルト)
-- [ ] `cargo run -p noriba-gui -- --shell powershell5`: PS 5.1 起動 (明示指定)
-- [ ] `cargo run -p noriba-gui -- --shell powershell7`: PS 7 起動、`$PSVersionTable` の `PSVersion` が `7.x`
-- [ ] `cargo run -p noriba-gui -- --shell powershell` (旧値): unknown 扱いで override が効かず、config デフォルト (PS 5.1) で起動
+- [x] `cargo run -p noriba-gui`: PS 5.1 起動、`$PSVersionTable` の `PSVersion` が `5.1.x` (config デフォルト)
+- [x] `cargo run -p noriba-gui -- --shell powershell5`: PS 5.1 起動 (明示指定)
+- [x] `cargo run -p noriba-gui -- --shell powershell7`: PS 7 起動、`$PSVersionTable` の `PSVersion` が `7.x`
+- [x] `cargo run -p noriba-gui -- --shell powershell` (旧値): unknown 扱いで override が効かず、config デフォルト (PS 5.1) で起動
 
 ### `$PROFILE` の適用
 
-- [ ] `--shell powershell5` 起動時、`$PROFILE` (`Microsoft.PowerShell_profile.ps1`) で定義したカスタムプロンプト / PSReadLine options / oh-my-posh / Terminal-Icons 等が Windows Terminal と同様に適用される
-- [ ] `--shell powershell7` 起動時、`$PROFILE` (`PowerShell/Microsoft.PowerShell_profile.ps1`) 内の同上設定が Windows Terminal と同様に適用される
-- [ ] `--shell powershell7` 起動直後、`[Console]::OutputEncoding.WebName` が `utf-8` (profile 内で `Set-Culture` などで encoding を触っていても `-Command` の UTF-8 assignment が上書きしていることの確認)
+- [x] `--shell powershell5` 起動時、`$PROFILE` (`Microsoft.PowerShell_profile.ps1`) で定義したカスタムプロンプト / PSReadLine options / oh-my-posh / Terminal-Icons 等が Windows Terminal と同様に適用される
+- [x] `--shell powershell7` 起動時、`$PROFILE` (`PowerShell/Microsoft.PowerShell_profile.ps1`) 内の同上設定が Windows Terminal と同様に適用される
+- [x] `--shell powershell7` 起動直後、`[Console]::OutputEncoding.WebName` が `utf-8` (profile 内で `Set-Culture` などで encoding を触っていても `-Command` の UTF-8 assignment が上書きしていることの確認)
 
 ### 日本語 IME round-trip
 
-- [ ] PS 5 で `echo こんにちは` → 表示・入力ともに文字化けなし
-- [ ] PS 7 で `echo こんにちは` → 表示・入力ともに文字化けなし
-- [ ] PS 7 で日本語 IME 変換 (`konnnichiha` → 「こんにちは」確定) が破綻しない
+- [x] PS 5 で `echo こんにちは` → 表示・入力ともに文字化けなし
+- [x] PS 7 で `echo こんにちは` → 表示・入力ともに文字化けなし
+- [x] PS 7 で日本語 IME 変換 (`konnnichiha` → 「こんにちは」確定) が破綻しない
 
 ### pwsh 未インストール環境
 
-- [ ] pwsh を PATH から一時的に外した状態で `--shell powershell7` 起動 → `noriba` は起動を試みるが shell spawn error のログが観測できる (即座に window が閉じる or PtyError の tracing 出力)
+- [x] pwsh を PATH から一時的に外した状態で `--shell powershell7` 起動 → `noriba` は起動を試みるが shell spawn error のログが観測できる (即座に window が閉じる or PtyError の tracing 出力)
 
 ### 旧 config の migration
 
-- [ ] `%APPDATA%\noriba\config.toml` に `[shell]\nkind = "powershell"` と書いた状態で起動 → `failed to parse config; using defaults` warning が出て PS 5.1 (default) で起動
-- [ ] `kind = "powershell5"` に書き換えて再起動 → warning が消えて PS 5.1 で起動
-- [ ] `kind = "powershell7"` に書き換えて再起動 → PS 7 で起動
+- [x] `%APPDATA%\noriba\config.toml` に `[shell]\nkind = "powershell"` と書いた状態で起動 → `failed to parse config; using defaults` warning が出て PS 5.1 (default) で起動
+- [x] `kind = "powershell5"` に書き換えて再起動 → warning が消えて PS 5.1 で起動
+- [x] `kind = "powershell7"` に書き換えて再起動 → PS 7 で起動
 
 ### プロセスクリーンアップ (PS 7)
 
-- [ ] `--shell powershell7` で 3 回連続起動 → 終了、Task Manager で `noriba.exe` / `pwsh.exe` が残っていない
+- [x] `--shell powershell7` で 3 回連続起動 → 終了、Task Manager で `noriba.exe` / `pwsh.exe` が残っていない
 
 ## Feature 3: TUI アプリ対応 (Alt Screen + Mouse Tracking + `?2026`)
 
