@@ -35,6 +35,7 @@ use crate::screen::{ActiveScreen, SavedCursor, Screen};
 use crate::selection::{Selection, SelectionMode, SelectionPoint};
 use crate::{Attributes, Cell, Color, CursorStyle, Parser, ParserEvent};
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthChar;
 
 /// Initial values Terminal uses when it doesn't yet have shell input to
@@ -106,6 +107,44 @@ pub enum MouseEncoding {
     Sgr,
 }
 
+/// Tracks a Begin Synchronized Update (`?2026h`) window. `start` is the
+/// `Instant` the BSU was received; `None` means we're not in a sync
+/// block. Callers consult `is_active_at(now)` in the render path to
+/// decide whether to skip the frame. The 150ms deadline that
+/// `is_active_at` composes is a spec-shared constant (see
+/// `SYNC_OUTPUT_TIMEOUT_MS`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SyncOutput {
+    start: Option<Instant>,
+}
+
+/// Watchdog timeout for `?2026` synchronized updates, in milliseconds.
+/// Longer than a normal frame budget but short enough that a crashed
+/// child app doesn't visibly freeze the terminal.
+pub const SYNC_OUTPUT_TIMEOUT_MS: u64 = 150;
+
+impl SyncOutput {
+    pub fn started_at(&self) -> Option<Instant> {
+        self.start
+    }
+
+    pub fn watchdog_expired_at(&self, now: Instant, timeout: Duration) -> bool {
+        match self.start {
+            Some(s) => now.duration_since(s) > timeout,
+            None => false,
+        }
+    }
+
+    pub fn is_active_at(&self, now: Instant) -> bool {
+        match self.start {
+            Some(_) => {
+                !self.watchdog_expired_at(now, Duration::from_millis(SYNC_OUTPUT_TIMEOUT_MS))
+            }
+            None => false,
+        }
+    }
+}
+
 pub struct Terminal {
     /// Buffer, cursor, viewport, and scrollback for the primary screen.
     primary: Screen,
@@ -158,6 +197,8 @@ pub struct Terminal {
     mouse_tracking: MouseTrackingMode,
     /// Mouse event byte encoding requested via `?1006`.
     mouse_encoding: MouseEncoding,
+    /// Synchronized output window requested via `?2026`.
+    sync_output: SyncOutput,
 }
 
 impl Terminal {
@@ -192,6 +233,7 @@ impl Terminal {
             selection: None,
             mouse_tracking: MouseTrackingMode::Off,
             mouse_encoding: MouseEncoding::Default,
+            sync_output: SyncOutput::default(),
         }
     }
 
@@ -314,6 +356,11 @@ impl Terminal {
     /// Convenience: `mouse_tracking() != MouseTrackingMode::Off`.
     pub fn is_mouse_tracking_active(&self) -> bool {
         self.mouse_tracking != MouseTrackingMode::Off
+    }
+
+    /// Current `?2026` synchronized output state.
+    pub fn sync_output(&self) -> &SyncOutput {
+        &self.sync_output
     }
 
     // -------------------------------------------------------------------
@@ -943,6 +990,15 @@ impl Terminal {
                     } else {
                         MouseEncoding::Default
                     };
+                }
+                2026 => {
+                    if enable {
+                        if self.sync_output.start.is_none() {
+                            self.sync_output.start = Some(Instant::now());
+                        }
+                    } else {
+                        self.sync_output.start = None;
+                    }
                 }
                 _ => {}
             }
@@ -1688,6 +1744,7 @@ fn extract_row_slice(row: &Row, start_col: u16, end_col_inclusive: u16) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     // ---------- Basic printable / control chars ----------
 
@@ -3069,5 +3126,72 @@ mod tests {
         let sel = t.selection().expect("selection set");
         // Buffer row equals viewport_top + screen_row=0 exactly.
         assert_eq!(sel.anchor.row, vt_before);
+    }
+
+    // ---------- ?2026 synchronized output ----------
+
+    #[test]
+    fn sync_output_starts_idle() {
+        let t = Terminal::new(80, 24);
+        assert!(!t.sync_output().is_active_at(Instant::now()));
+        assert!(t.sync_output().started_at().is_none());
+    }
+
+    #[test]
+    fn dec_2026_sets_start_time_and_flag() {
+        let mut t = Terminal::new(80, 24);
+        let before = Instant::now();
+        t.feed(b"\x1b[?2026h");
+        let after = Instant::now();
+        let start = t.sync_output().started_at().expect("BSU should set start");
+        assert!(start >= before && start <= after);
+        assert!(t.sync_output().is_active_at(after));
+    }
+
+    #[test]
+    fn dec_2026_l_clears_sync_state() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[?2026h");
+        t.feed(b"\x1b[?2026l");
+        assert!(t.sync_output().started_at().is_none());
+        assert!(!t.sync_output().is_active_at(Instant::now()));
+    }
+
+    #[test]
+    fn dec_2026_h_when_already_active_keeps_original_start() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[?2026h");
+        let first = t.sync_output().started_at().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        t.feed(b"\x1b[?2026h");
+        let second = t.sync_output().started_at().unwrap();
+        assert_eq!(first, second, "nested BSU must not restart the clock");
+    }
+
+    #[test]
+    fn dec_2026_l_when_idle_is_noop() {
+        let mut t = Terminal::new(80, 24);
+        // No prior BSU; ESU alone should not panic or set anything.
+        t.feed(b"\x1b[?2026l");
+        assert!(t.sync_output().started_at().is_none());
+    }
+
+    #[test]
+    fn sync_output_watchdog_expires_at_deadline() {
+        use std::time::Duration;
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[?2026h");
+        let start = t.sync_output().started_at().unwrap();
+        let one_ms_before = start + Duration::from_millis(149);
+        let one_ms_after = start + Duration::from_millis(151);
+        assert!(!t
+            .sync_output()
+            .watchdog_expired_at(one_ms_before, Duration::from_millis(150)));
+        assert!(t
+            .sync_output()
+            .watchdog_expired_at(one_ms_after, Duration::from_millis(150)));
+        // is_active_at composes the deadline check
+        assert!(t.sync_output().is_active_at(one_ms_before));
+        assert!(!t.sync_output().is_active_at(one_ms_after));
     }
 }

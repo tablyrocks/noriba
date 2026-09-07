@@ -15,4 +15,7 @@ pub use grid::{Cursor, Row};
 pub use parser::{Parser, ParserEvent};
 pub use screen::{ActiveScreen, SavedCursor, Screen};
 pub use selection::{Selection, SelectionMode, SelectionPoint};
-pub use terminal::{MouseEncoding, MouseTrackingMode, Terminal, TerminalDefaults};
+pub use terminal::{
+    MouseEncoding, MouseTrackingMode, SyncOutput, Terminal, TerminalDefaults,
+    SYNC_OUTPUT_TIMEOUT_MS,
+};
