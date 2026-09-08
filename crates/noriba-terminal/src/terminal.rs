@@ -928,16 +928,19 @@ impl Terminal {
                 // Own a copy so `graphemes`/`last` don't keep borrowing
                 // `self.utf8_buf` — `print_cluster` below needs `&mut self`.
                 let mut s = s.to_owned();
-                // A decoded buffer that *starts* with a lone ZWJ, VS16, or
-                // skin-tone modifier means the base character it should
-                // glue to was already flushed by a *previous* call (see
-                // `last_leader`'s doc comment). Recover the lost context by
-                // pulling that cluster back in as a prefix and rewinding
-                // the cursor to its cell — provided the cursor still sits
-                // exactly where that cluster left it, proving nothing else
-                // interposed.
+                // A decoded buffer that *starts* with a lone ZWJ, VS16,
+                // VS15, or skin-tone modifier means the base character it
+                // should glue to was already flushed by a *previous* call
+                // (see `last_leader`'s doc comment). Recover the lost
+                // context by pulling that cluster back in as a prefix and
+                // rewinding the cursor to its cell — provided the cursor
+                // still sits exactly where that cluster left it, proving
+                // nothing else interposed.
                 let starts_with_continuation = s.chars().next().is_some_and(|c| {
-                    c == '\u{200D}' || c == '\u{FE0F}' || is_skin_tone_modifier(c)
+                    c == '\u{200D}'
+                        || c == '\u{FE0F}'
+                        || unicode_properties::emoji::is_text_presentation_selector(c)
+                        || is_skin_tone_modifier(c)
                 });
                 if starts_with_continuation {
                     let adjacent = self.last_leader.as_ref().is_some_and(|prev| {
@@ -3822,6 +3825,13 @@ mod tests {
     }
 
     #[test]
+    fn is_cluster_potentially_incomplete_still_ignores_trailing_vs15() {
+        // VS15, like VS16, is a presentation-selector terminator — a
+        // trailing VS15 does not imply more characters are coming.
+        assert!(!is_cluster_potentially_incomplete("❤\u{FE0E}"));
+    }
+
+    #[test]
     fn feed_split_zwj_sequence_across_bytes_reassembles_correctly() {
         let mut t = Terminal::new(80, 24);
         // 👨‍👩‍👧 (family) split byte-by-byte to simulate PTY chunking
@@ -3863,6 +3873,23 @@ mod tests {
         assert_eq!(leader.ch, '❤');
         assert_eq!(leader.text.as_deref(), Some("❤\u{FE0F}"));
         assert_eq!(t.cursor_screen_position().1, 2);
+    }
+
+    #[test]
+    fn feed_split_vs15_across_bytes_joins_with_base() {
+        let mut t = Terminal::new(80, 24);
+        // ❤︎ (heart + VS15) split byte-by-byte to simulate PTY chunking
+        let bytes = "❤\u{FE0E}".as_bytes();
+        for b in bytes {
+            t.feed(&[*b]);
+        }
+        let leader = t.cell_at(0, 0);
+        // If the base and VS15 are reassembled correctly, the leader
+        // should hold the full cluster text, not just the bare heart.
+        assert_eq!(leader.ch, '❤');
+        assert_eq!(leader.text.as_deref(), Some("❤\u{FE0E}"));
+        // VS15 forces text presentation, so the cluster stays narrow.
+        assert_eq!(t.cursor_screen_position().1, 1);
     }
 
     #[test]
