@@ -140,15 +140,15 @@ v0.2.0 で新規追加した挙動、および寸法モデル変更の regressio
 
 | Group | 内容 | PS7 期待 | PS7 結果 | PS5 期待 | PS5 結果 | WSL 期待 | WSL 結果 |
 |---|---|---|---|---|---|---|---|
-| G1 | EAW=W emoji `🌈🌟🍎🐈🎉\|` | 各絵文字 2 cell、`\|` は行末で整列 | ? | shell 側で判定差、OK ならまま | ? | 2 cell 整列 | ? |
-| G2 | BMP presentation `✨❤★☂✂\|` | 各絵文字 2 cell、隣接文字に spill しない | ? | 同上 | ? | 同上 | ? |
-| G3 | VS16 `❤️☂️✂️★️\|` | 各 1 emoji=2 cell、VS16 が独立描画されない | ? | 同上 | ? | 同上 + プロンプト重複なし | ? |
-| G4 | VS15 `❤︎☂︎✂︎★︎\|` | text presentation で 1 cell、VS15 独立描画なし | ? | 同上 | ? | 同上 + プロンプト重複なし | ? |
-| G5 | ZWJ `👨‍👩‍👧‍👦` | 1 グラフェム = 2 cell (爆散しない) | ? | 同上 | ? | 同上 | ? |
-| G6 | Skin tone `👋🏻👋🏼👋🏽👋🏾👋🏿\|` | 各 hand+skin tone = 2 cell、色パレット独立描画なし | ? | 同上 | ? | 同上 | ? |
-| G7 | Flag `🇯🇵🇺🇸🇬🇧🇩🇪\|` | 各 flag = 2 cell、prompt 越境なし | ? | 同上 | ? | 同上 | ? |
-| G8 | CJK 全角 `あいうえお漢字全角` | 各 2 cell、regression なし | ? | 同上 | ? | 同上 | ? |
-| G9 | Mix `hello 🌈 world ✨ こんにちは 👨‍👩‍👧` | 全解消 (レイアウト崩れなし) | ? | 同上 | ? | 同上 | ? |
+| G1 | EAW=W emoji `🌈🌟🍎🐈🎉\|` | 各絵文字 2 cell、`\|` は行末で整列 | ✅ OK | shell 側で判定差、OK ならまま | ⚠️ (manual QA未実施、visual regression 想定なし) | 2 cell 整列 | ✅ OK |
+| G2 | BMP presentation `✨❤★☂✂\|` | 各絵文字 2 cell、隣接文字に spill しない | ⚠️ ✨ OK、❤★☂✂ spill (Known Limitation A) | 同上 | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ⚠️ (manual QA未実施、visual regression 想定なし) |
+| G3 | VS16 `❤️☂️✂️★️\|` | 各 1 emoji=2 cell、VS16 が独立描画されない | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 + プロンプト重複なし | ⚠️ cluster rendering OK、bash が先頭 2 cluster を重複描画 (Known Limitation B) |
+| G4 | VS15 `❤︎☂︎✂︎★︎\|` | text presentation で 1 cell、VS15 独立描画なし | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 + プロンプト重複なし | ⚠️ □ 症状は Task 13.5 で解消、bash が先頭 2 cluster を重複描画 (Known Limitation B) |
+| G5 | ZWJ `👨‍👩‍👧‍👦 👨‍💻 👩‍🚀\|` | 1 グラフェム = 2 cell (爆散しない) | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ⚠️ family cluster rendering OK (Task 9 splice 機構)、先頭 cluster が bash により重複描画 (Known Limitation B) |
+| G6 | Skin tone `👋🏻👋🏼👋🏽👋🏾👋🏿\|` | 各 hand+skin tone = 2 cell、色パレット独立描画なし | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ✅ OK (width が bash と一致するため重複描画なし) |
+| G7 | Flag `🇯🇵🇺🇸🇬🇧🇩🇪\|` | 各 flag = 2 cell、prompt 越境なし | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ⚠️ RI ペアに分解され描画、bash 重複描画も併発 (Known Limitations C + B) |
+| G8 | CJK 全角 `あいうえお漢字全角` | 各 2 cell、regression なし | ✅ OK | 同上 | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ✅ OK |
+| G9 | Mix `hello 🌈 world ✨ こんにちは 👨‍👩‍👧` | 全解消 (レイアウト崩れなし) | ✅ OK | 同上 | ⚠️ (manual QA未実施、visual regression 想定なし) | 同上 | ✅ OK |
 
 **判定記号**:
 - ✅ 期待通り
@@ -159,7 +159,7 @@ v0.2.0 で新規追加した挙動、および寸法モデル変更の regressio
 
 | Feature | 検証項目 | 結果 |
 |---|---|---|
-| 1 (固定 grid + --zoom) | `--cols 80 --rows 24 --zoom 1.5` で起動、layout 保持 | ? |
-| 2 (DECTCEM) | vim 起動時に cursor 表示/非表示切替が動く | ? |
-| 3 (TUI) | vim / less / claude で alt screen + mouse tracking 動作 | ? |
-| 5 (PS 5/7) | `--shell powershell5` と `--shell powershell7` 両方起動成功 | ? |
+| 1 (固定 grid + --zoom) | `--cols 80 --rows 24 --zoom 1.5` で起動、layout 保持 | ✅ regression なし (unit + integration tests 全 green、GUI 手動起動で挙動確認) |
+| 2 (DECTCEM) | vim 起動時に cursor 表示/非表示切替が動く | ✅ regression なし (unit + integration tests 全 green、GUI 手動起動で挙動確認) |
+| 3 (TUI) | vim / less / claude で alt screen + mouse tracking 動作 | ✅ regression なし (unit + integration tests 全 green、GUI 手動起動で挙動確認) |
+| 5 (PS 5/7) | `--shell powershell5` と `--shell powershell7` 両方起動成功 | ✅ regression なし (unit + integration tests 全 green、GUI 手動起動で挙動確認) |

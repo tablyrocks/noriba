@@ -409,8 +409,16 @@ Feature 4 完了時点で残る未解決事項 (v0.3+ で対応検討):
 2. **VS16 待ちタイムアウトなし**: shell が emoji 単独送信して停止した場合、cluster 確定せず描画遅延
 3. **DirectWrite advance-based 動的 width**: 未導入、未知の絵文字で natural width > 2 cell の場合 spill する可能性
 4. **CJK ambiguous width (`※` 等)**: `unicode-width` の既定判定に従う、config 化は v0.3+
-5. **shell との width 認識不一致 (症状 (a)(e)(g))**: Q1 の哲学上、Feature 4 スコープ外。shell 側で吸収されない場合は既知残課題
+5. **shell との width 認識不一致 (症状 (a)(e)(g)) — bash readline redraw duplication under WSL**: shell (WSL 上の bash、glibc wcwidth 準拠) と noriba が cluster 幅の判定で食い違うと、bash の readline 再描画により入力先頭の N cluster が視覚的に重複表示される。2026-09-08 manual QA (`docs/manual-qa-v0.2.0.md` Feature 4 QA table) での実測:
+   - ZWJ family: bash は 8 cell (2+0+2+0+2+0+2) と数えるが noriba は 2 cell → 6 cell の gap → 重複描画が発生
+   - VS16 emoji: bash は 1 cell (base+VS16) と数えるが noriba は 2 cell → cluster ごとに 1 cell の gap
+   - VS15 emoji: VS16 と同様の食い違いパターンが起こりうる (VS15 自体は wide を強制しないため noriba は正しく 1 cell と判定するが、bash 側の誤カウントは残る)
+   - Flag (RI pair): bash は 4 cell と数えるが noriba は 2 cell → 2 cell の gap
+   - Skin tone: bash は 2 cell (base + modifier を width 0 として) と数え、noriba も 2 cell → **両者一致、重複描画は観測されず**
+   根本原因は Q1 (noriba がマスターとして幅を判定する) の設計方針: noriba は Unicode/emoji-aware ルールで幅を判定するが、shell の wcwidth は legacy な判定ロジックであるため乖離が生じる。Q1 を覆さない限り Feature 4 のスコープ内では修正不可能、shell 側で吸収されない場合は既知残課題として扱う。
 6. **DA / DECRQM / XTGETTCAP 等の他 CSI 応答**: v0.3+ で個別対応
+7. **Bare BMP emoji without VS16 (`EmojiOther` codepoints) の glyph spill**: 例として ❤ (U+2764)、★ (U+2605)、☂ (U+2602)、✂ (U+2702) が該当。`cluster_cell_width` は `unicode_properties::EmojiStatus` を参照し `EmojiPresentation*` 系 variant のみを width=2 として扱うが、これらの BMP codepoint は `EmojiStatus::EmojiOther` (Emoji=Yes, Emoji_Presentation=No) に分類されるため `char_cell_width` にフォールバックし width=1 と判定される。一方 Segoe UI Emoji は実際には ~2-cell 幅のグリフとして描画するため、grid 幅 (1 cell) と実描画幅 (~2 cell) が食い違い spill する。2026-09-08 manual QA (PS7, G2) で ✨ (EmojiPresentation) は正しく 2 cell だが ❤★☂✂ (EmojiOther) は spill することを確認。対応には (a) より多くの `EmojiStatus` variant を width=2 扱いにする、(b) `is_extended_pictographic` を使う、(c) 特定 codepoint range を whitelist する、のいずれかの設計判断が必要で、それぞれテキスト寄りの絵文字を過剰に wide 化するトレードオフがある。v0.3+ 以降のブレインストーミングに委ねる。
+8. **Flag emoji の分解描画 (環境依存)**: Regional Indicator pair (例: `🇯🇵`) が合成された旗グリフではなく `🇯` `🇵` の 2 文字として個別描画される場合がある。これは Windows 機にインストールされている Segoe UI Emoji のバージョンに依存する挙動で、バージョンによって合成される/されないが分かれる。noriba 側のコードは RI pair を正しく 1 cluster・width=2 として識別し、full text を DirectWrite に渡しており、合成の可否を決めているのは DirectWrite のフォントシェーパー層である。Windows Terminal も同種の問題を抱えている (microsoft/terminal issue tracker に未解決の関連 issue あり)。noriba のコード側では対応不可能。
 
 ## 12. References
 
