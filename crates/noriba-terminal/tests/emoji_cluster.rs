@@ -96,9 +96,5 @@ fn feeds_mixed_text_survives_reassembly() {
     // sum (h,i,' ',🌈,' ',や,っ,ほ,ー,' ',family,' ',heart+VS16 = 1+1+1+2+1+2+2+2+2+1+2+1+2) is 20.
     let (row, col) = t.cursor_screen_position();
     assert_eq!(row, 0);
-    assert!(
-        col >= 20,
-        "cursor should be at or past column 20, got {}",
-        col
-    );
+    assert_eq!(col, 20);
 }

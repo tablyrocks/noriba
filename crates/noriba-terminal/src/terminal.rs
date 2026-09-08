@@ -238,7 +238,7 @@ struct LastLeader {
     row: usize,
     col: u16,
     width: u16,
-    text: String,
+    text: Arc<str>,
 }
 
 impl Terminal {
@@ -983,9 +983,14 @@ impl Terminal {
             }
             Err(e) => {
                 if e.error_len().is_some() || self.utf8_buf.len() >= 32 {
-                    // Truly invalid, or we've already accumulated the max
-                    // UTF-8 length; give up rather than deadlocking on the
-                    // next byte.
+                    // Malformed-input guard: if bytes keep piling up but
+                    // never form valid UTF-8, drop them at 32 bytes to
+                    // prevent unbounded growth. This does NOT bound cluster
+                    // length — a valid-UTF-8 emoji sequence 40+ bytes long
+                    // stays buffered until it's flushed, since
+                    // `str::from_utf8` succeeds on each intermediate valid
+                    // prefix (see the `Ok(s)` arm above) and we drain into
+                    // `graphemes(true)` there instead of hitting this cap.
                     self.utf8_buf.clear();
                 }
             }
@@ -1391,12 +1396,11 @@ impl Terminal {
             // stamp a stale glyph on top of the wide character.
             row.cells[(col + 1) as usize] = Cell::default();
         }
-        self.last_leader = Some(LastLeader {
-            row: row_idx,
-            col,
-            width,
-            text: ch.to_string(),
-        });
+        // Deliberately does NOT set `last_leader` — only genuine cluster
+        // leaders from `print_cluster` are valid splice targets. Setting it
+        // here would let a following VS16/ZWJ/skin-tone byte splice onto
+        // plain ASCII (e.g. "A" + "\u{FE0F}"), widening an ordinary letter
+        // to 2 cells.
         self.active_screen_mut().cursor_col += width;
     }
 
@@ -1440,6 +1444,14 @@ impl Terminal {
         } else {
             None
         };
+        // Reuse the same allocation for `last_leader.text` rather than
+        // allocating a second time — the leader is either the Cell's own
+        // `Arc<str>` (multi-scalar) or freshly built from the single-scalar
+        // cluster (Cell.text stays None for that fast path).
+        let leader_text: Arc<str> = match &text {
+            Some(t) => Arc::clone(t),
+            None => Arc::<str>::from(cluster),
+        };
         let screen = self.active_screen_mut();
         let col = screen.cursor_col;
         let row_idx = screen.cursor_row;
@@ -1458,7 +1470,7 @@ impl Terminal {
             row: row_idx,
             col,
             width,
-            text: cluster.to_string(),
+            text: leader_text,
         });
         self.active_screen_mut().cursor_col += width;
     }
@@ -3873,6 +3885,25 @@ mod tests {
         assert_eq!(leader.ch, '❤');
         assert_eq!(leader.text.as_deref(), Some("❤\u{FE0F}"));
         assert_eq!(t.cursor_screen_position().1, 2);
+    }
+
+    #[test]
+    fn feed_ascii_then_vs16_does_not_splice_into_ascii_cell() {
+        let mut t = Terminal::new(80, 24);
+        // ASCII goes through `print`'s fast path, which must NOT record a
+        // `last_leader` — otherwise a VS16 arriving in the next PTY chunk
+        // would splice onto the plain 'A' and widen it to 2 cells.
+        t.feed(b"A");
+        t.feed("\u{FE0F}".as_bytes());
+        let a_cell = t.cell_at(0, 0);
+        assert_eq!(a_cell.ch, 'A');
+        assert!(a_cell.text.is_none(), "'A' must not gain cluster text");
+        let vs16_cell = t.cell_at(0, 1);
+        // With no valid leader to splice onto, the lone VS16 falls back to
+        // being printed as its own (defensive, width=1) cluster.
+        assert_eq!(vs16_cell.ch, '\u{FE0F}');
+        assert!(vs16_cell.text.is_none());
+        assert_eq!(t.cursor_screen_position(), (0, 2));
     }
 
     #[test]
