@@ -2053,9 +2053,9 @@ fn is_word_char(ch: char) -> bool {
 }
 
 /// Collect the characters in `row.cells[start_col..=end_col_inclusive]`
-/// into a `String`, honouring wide characters by advancing over their
-/// blank continuation cell so we don't emit a spurious extra space per
-/// East-Asian glyph.
+/// into a `String`, honouring cluster leaders (which carry the full
+/// grapheme cluster text in `Cell.text`) and skipping over wide-cell
+/// continuation cells so we don't emit spurious extra spaces.
 fn extract_row_slice(row: &Row, start_col: u16, end_col_inclusive: u16) -> String {
     let cells = &row.cells;
     if cells.is_empty() {
@@ -2067,8 +2067,17 @@ fn extract_row_slice(row: &Row, start_col: u16, end_col_inclusive: u16) -> Strin
     let mut i = start_col as usize;
     while i <= end {
         let cell = &cells[i];
-        out.push(cell.ch);
-        i += UnicodeWidthChar::width(cell.ch).unwrap_or(1).max(1);
+        if let Some(text) = cell.text.as_deref() {
+            out.push_str(text);
+        } else {
+            out.push(cell.ch);
+        }
+        let advance = cell
+            .text
+            .as_deref()
+            .map(cluster_cell_width)
+            .unwrap_or_else(|| char_cell_width(cell.ch));
+        i += advance.max(1) as usize;
     }
     out
 }
@@ -3801,6 +3810,36 @@ mod tests {
         let leader = t.cell_at_test(0, 0);
         assert_eq!(leader.text.as_deref(), Some("🇯🇵"));
         assert_eq!(t.cursor_col(), 2);
+    }
+
+    // ---------- extract_row_slice cluster preservation ----------
+
+    #[test]
+    fn extract_row_slice_returns_full_cluster_text_for_multiscalar_leader() {
+        let mut t = Terminal::new(80, 24);
+        t.feed("A❤\u{FE0F}B".as_bytes());
+        // Cell 0 = 'A', Cells 1..=2 = ❤️ (leader + continuation), Cell 3 = 'B'
+        let row = &t.active_screen().buffer[t.live_top()];
+        let extracted = extract_row_slice(row, 0, 3);
+        assert_eq!(extracted, "A❤\u{FE0F}B");
+    }
+
+    #[test]
+    fn extract_row_slice_returns_full_family_cluster() {
+        let mut t = Terminal::new(80, 24);
+        t.feed("👨\u{200D}👩\u{200D}👧".as_bytes());
+        let row = &t.active_screen().buffer[t.live_top()];
+        let extracted = extract_row_slice(row, 0, 1);
+        assert_eq!(extracted, "👨\u{200D}👩\u{200D}👧");
+    }
+
+    #[test]
+    fn extract_row_slice_still_works_for_single_scalar_cells() {
+        let mut t = Terminal::new(80, 24);
+        t.feed("hello".as_bytes());
+        let row = &t.active_screen().buffer[t.live_top()];
+        let extracted = extract_row_slice(row, 0, 4);
+        assert_eq!(extracted, "hello");
     }
 }
 
