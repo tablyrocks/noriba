@@ -440,15 +440,21 @@ v0.1.0 (MVP) の定義は 2026-09-05 に見直し、「単一セッションを�
 
 v0.2.0 の全 5 Feature は 2026-09-08 に緑で着地。**v0.2.1 は v0.2.0 に載りきらな
 かった単一セッション体験の詰めを追加リリース**として位置付け、日本語 IME の
-インライン描画 (IMM32 in-place composition)、Precision Touchpad のスムーズ
-スクロール (accumulator + `SPI_GETWHEELSCROLLLINES` 尊重)、Shift+Enter /
-Ctrl+Enter を LF (0x0A) にエンコードして Claude Code / PSReadLine 等の
-複数行入力に対応する Modified Enter、全角文字の continuation cell
-(width==2 の右半分) が leader の bg/fg/attrs を継承しないため SGR 背景色
-ハイライトが左半分しか塗られない不具合の修正、および絶対位置系 CSI
-(CHA `G` / HPA `` ` `` / VPA `d` / CNL `E` / CPL `F`) の追加実装により Ink
-ベース TUI (Claude Code 等) の差分再描画が左側表示を破壊する不具合の解消
-の 5 点を対象とする。
+インライン描画 (IMM32 in-place composition) と ATOK 推測変換対応
+(`WM_IME_REQUEST` の `IMR_DOCUMENTFEED` / `IMR_QUERYCHARPOSITION` /
+`IMR_RECONVERTSTRING` に応答して caret 周辺の `Grid` 行テキストと caret
+ピクセル位置を IME に返す。ATOK は応答有無で context-aware クライアントか
+どうかを判定し、非対応と判定されると過去入力ベースの推測変換ポップアップを
+抑制するため、Windows Terminal / Mery 相当の推測変換体験を得るには
+DefWindowProc に委ねる現行実装からの引き上げが必須)、Precision Touchpad
+のスムーズスクロール (accumulator + `SPI_GETWHEELSCROLLLINES` 尊重)、
+Shift+Enter / Ctrl+Enter を LF (0x0A) にエンコードして Claude Code /
+PSReadLine 等の複数行入力に対応する Modified Enter、全角文字の
+continuation cell (width==2 の右半分) が leader の bg/fg/attrs を継承
+しないため SGR 背景色ハイライトが左半分しか塗られない不具合の修正、
+および絶対位置系 CSI (CHA `G` / HPA `` ` `` / VPA `d` / CNL `E` /
+CPL `F`) の追加実装により Ink ベース TUI (Claude Code 等) の差分再描画が
+左側表示を破壊する不具合の解消の 5 点を対象とする。
 複数セッション統合 UI (v0.3.0) はこの v0.2.1 完了後に着手する。
 
 | バージョン | スコープ | 状態 |
@@ -457,7 +463,7 @@ Ctrl+Enter を LF (0x0A) にエンコードして Claude Code / PSReadLine 等�
 | **v0.0.2** | daily driver 拡張 (WSL 起動、PTY-driven repaint、256/24-bit truecolor、Ctrl+Shift+V ペースト、Session 抽象化、UTF-16 サロゲート pair、IME 合成位置固定) | ✅ 実装完了 (未タグ) |
 | **v0.1.0 (MVP)** | 単一セッションの完成 (マウス選択+コピー、スクロールバック UI、設定ファイル、フォント CLI、カラーテーマ、カーソル形状、soft-wrap、OSC 0 / BEL の検知ログ、フォント描画品質 (PMv2 DPI + ClearType + pixel snap + fallback baseline)) | ✅ 実装完了 (未タグ) |
 | **v0.2.0** | ターミナル基盤の仕上げ (固定グリッド + `--zoom` CLI、DECTCEM カーソル可視制御 `?25`、TUI アプリ対応 = Alt Screen `?1049` + Mouse Tracking `?1000/1002/1006` + Synchronized Output `?2026`、絵文字 cell 幅整合、PowerShell 5/7 選択) | ✅ 実装完了 (Feature 1-5 全緑、未タグ) |
-| **v0.2.1** | 単一セッション体験の詰め (IMM32 in-place composition による日本語 IME インライン描画、Precision Touchpad の accumulator ベース smooth scroll + `SPI_GETWHEELSCROLLLINES` 尊重、Shift+Enter / Ctrl+Enter → LF エンコードで Claude Code / PSReadLine の複数行入力に対応、全角文字 continuation cell の bg/fg/attrs を leader から継承して SGR 背景ハイライトの片側欠けを解消、絶対位置 CSI CHA/HPA/VPA/CNL/CPL 追加で Ink ベース TUI の差分再描画による左側破壊を解消) | |
+| **v0.2.1** | 単一セッション体験の詰め (IMM32 in-place composition による日本語 IME インライン描画 + ATOK 推測変換対応として `WM_IME_REQUEST` の `IMR_DOCUMENTFEED` / `IMR_QUERYCHARPOSITION` / `IMR_RECONVERTSTRING` 応答を追加し context-aware クライアント判定を通す、Precision Touchpad の accumulator ベース smooth scroll + `SPI_GETWHEELSCROLLLINES` 尊重、Shift+Enter / Ctrl+Enter → LF エンコードで Claude Code / PSReadLine の複数行入力に対応、全角文字 continuation cell の bg/fg/attrs を leader から継承して SGR 背景ハイライトの片側欠けを解消、絶対位置 CSI CHA/HPA/VPA/CNL/CPL 追加で Ink ベース TUI の差分再描画による左側破壊を解消) | |
 | **v0.3.0** | 複数セッション統合 UI (複数タブ + `Vec<Session>` 切替、ワークスペース保存/復元、ペイン分割、OSC 0/2 → window title 反映、BEL 視覚/音通知、キーバインドフルカスタム、URL 検出 + Ctrl+Click *potential*) | |
 | **v0.4.0** | リモート (SSH セッション種別、接続プロファイル、ブックマーク) | |
 | **v0.5.0** | 探索性 UX (コマンドパレット、履歴検索、ブロック単位履歴) | |
