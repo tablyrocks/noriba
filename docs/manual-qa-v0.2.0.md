@@ -127,3 +127,39 @@ v0.2.0 で新規追加した挙動、および寸法モデル変更の regressio
 
 - [x] btop でマウスホバーが効かない (`?1003` 未対応 — 正常)
 - [x] Windows のフォーカス変化を child が検知できない (`?1004` 未対応 — 正常)
+
+## Feature 4 — 絵文字 cell 幅整合 + DSR/CPR
+
+**Test setup**:
+- `cargo run -p noriba-gui -- --shell powershell7` (PS7)
+- `cargo run -p noriba-gui -- --shell powershell5` (PS5)
+- `cargo run -p noriba-gui -- --shell wsl` (WSL bash)
+- 各 shell で `docs/emoji-test.txt` を cat または各行を Write-Host で貼り付け、visual を確認
+
+### 絵文字 QA (27 セル)
+
+| Group | 内容 | PS7 期待 | PS7 結果 | PS5 期待 | PS5 結果 | WSL 期待 | WSL 結果 |
+|---|---|---|---|---|---|---|---|
+| G1 | EAW=W emoji `🌈🌟🍎🐈🎉\|` | 各絵文字 2 cell、`\|` は行末で整列 | ? | shell 側で判定差、OK ならまま | ? | 2 cell 整列 | ? |
+| G2 | BMP presentation `✨❤★☂✂\|` | 各絵文字 2 cell、隣接文字に spill しない | ? | 同上 | ? | 同上 | ? |
+| G3 | VS16 `❤️☂️✂️★️\|` | 各 1 emoji=2 cell、VS16 が独立描画されない | ? | 同上 | ? | 同上 + プロンプト重複なし | ? |
+| G4 | VS15 `❤︎☂︎✂︎★︎\|` | text presentation で 1 cell、VS15 独立描画なし | ? | 同上 | ? | 同上 + プロンプト重複なし | ? |
+| G5 | ZWJ `👨‍👩‍👧‍👦` | 1 グラフェム = 2 cell (爆散しない) | ? | 同上 | ? | 同上 | ? |
+| G6 | Skin tone `👋🏻👋🏼👋🏽👋🏾👋🏿\|` | 各 hand+skin tone = 2 cell、色パレット独立描画なし | ? | 同上 | ? | 同上 | ? |
+| G7 | Flag `🇯🇵🇺🇸🇬🇧🇩🇪\|` | 各 flag = 2 cell、prompt 越境なし | ? | 同上 | ? | 同上 | ? |
+| G8 | CJK 全角 `あいうえお漢字全角` | 各 2 cell、regression なし | ? | 同上 | ? | 同上 | ? |
+| G9 | Mix `hello 🌈 world ✨ こんにちは 👨‍👩‍👧` | 全解消 (レイアウト崩れなし) | ? | 同上 | ? | 同上 | ? |
+
+**判定記号**:
+- ✅ 期待通り
+- ⚠️ 一部残る (Feature 4 スコープ外の症状 (a)(e)(g) は許容)
+- ❌ regression / 期待外れ
+
+### Regression QA (Feature 1-3, 5 の既存挙動)
+
+| Feature | 検証項目 | 結果 |
+|---|---|---|
+| 1 (固定 grid + --zoom) | `--cols 80 --rows 24 --zoom 1.5` で起動、layout 保持 | ? |
+| 2 (DECTCEM) | vim 起動時に cursor 表示/非表示切替が動く | ? |
+| 3 (TUI) | vim / less / claude で alt screen + mouse tracking 動作 | ? |
+| 5 (PS 5/7) | `--shell powershell5` と `--shell powershell7` 両方起動成功 | ? |
