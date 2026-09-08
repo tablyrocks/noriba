@@ -197,7 +197,7 @@ pub struct Cell {
 /// Cell width for a grapheme cluster. Cascades through:
 ///   1. VS15 (U+FE0E) forces text presentation → 1 cell
 ///   2. VS16 (U+FE0F) forces emoji presentation → 2 cells
-///   3. First scalar has emoji_presentation=Yes (per unicode-emoji) → 2 cells
+///   3. First scalar has emoji_presentation=Yes (per unicode-properties `UnicodeEmoji::emoji_status`) → 2 cells
 ///   4. Cluster is a regional indicator pair (flag) → 2 cells
 ///   5. Fallback to unicode-width on the first scalar
 fn cluster_cell_width(cluster: &str) -> u16 {
@@ -206,7 +206,11 @@ fn cluster_cell_width(cluster: &str) -> u16 {
     let rest: String = chars.collect();
     if rest.contains('\u{FE0E}') { return 1; }
     if rest.contains('\u{FE0F}') { return 2; }
-    if unicode_emoji::is_emoji_presentation(first) { return 2; }
+    if matches!(first.emoji_status(),
+        EmojiStatus::EmojiPresentation
+            | EmojiStatus::EmojiPresentationAndModifierBase
+            | EmojiStatus::EmojiPresentationAndEmojiComponent
+            | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent) { return 2; }
     if is_regional_indicator_pair(cluster) { return 2; }
     char_cell_width(first) // existing helper: unicode-width + .max(1)
 }
@@ -242,7 +246,7 @@ fn cluster_cell_width(cluster: &str) -> u16 {
 
 **Files**:
 - `Cargo.toml` (workspace)
-  - `unicode-segmentation = "1.11"`, `unicode-emoji = "0.5"` を `[workspace.dependencies]` に追加
+  - `unicode-segmentation = "1.11"`, `unicode-properties = { version = "0.1", features = ["emoji"] }` を `[workspace.dependencies]` に追加
 - `crates/noriba-terminal/Cargo.toml`: 上記 2 crate を pull
 - `crates/noriba-terminal/src/cell.rs`: `Copy` を削除、`text: Option<Arc<str>>` 追加
 - `crates/noriba-terminal/src/terminal.rs`:
@@ -315,7 +319,7 @@ fn cluster_cell_width(cluster: &str) -> u16 {
 
 **Cluster width table** (Stage 2、各カテゴリ最低 1 ケース):
 - `"a"` → 1 (ASCII), `"あ"` → 2 (CJK Wide), `"🌈"` → 2 (EAW=W emoji)
-- `"✨"` → 2 (BMP presentation via `unicode-emoji`)
+- `"✨"` → 2 (BMP presentation via `unicode-properties` `EmojiStatus`)
 - `"❤\u{FE0F}"` → 2 (VS16 強制 wide), `"❤\u{FE0E}"` → 1 (VS15 強制 text)
 - `"👨\u{200D}👩\u{200D}👧"` → 2 (ZWJ family)
 - `"👋\u{1F3FD}"` → 2 (skin tone), `"🇯🇵"` → 2 (regional)
@@ -355,7 +359,7 @@ fn cluster_cell_width(cluster: &str) -> u16 {
 ### 9.5 依存 crate の pinning
 
 - `unicode-segmentation = "1.11"` — 1.x の major stability 保証、minor upgrade OK
-- `unicode-emoji = "0.5"` — 0.x なので `0.5.x` 系で pin、Unicode 版数上げは慎重に
+- `unicode-properties = { version = "0.1", features = ["emoji"] }` — 0.x で API 安定、`emoji` feature を有効にして `UnicodeEmoji` trait + `EmojiStatus` enum + free predicates を利用可能に
 - `unicode-width = "0.1"` — 既存維持 (ASCII/CJK/制御文字判定に依然使用)
 
 ## 10. Edge cases & error handling
@@ -419,5 +423,5 @@ Feature 4 完了時点で残る未解決事項 (v0.3+ で対応検討):
   - [#16852 Emoji spacing (closed not planned)](https://github.com/microsoft/terminal/issues/16852)
 - Crate ドキュメント:
   - [unicode-segmentation](https://docs.rs/unicode-segmentation) (UAX #29 grapheme cluster iteration)
-  - [unicode-emoji](https://docs.rs/unicode-emoji) (Unicode TR #51 emoji properties)
+  - [unicode-properties](https://docs.rs/unicode-properties) (Unicode TR #51 emoji properties, via `emoji` feature)
   - [unicode-width](https://docs.rs/unicode-width) (UAX #11 East Asian Width)

@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Claude Code の出力を含む絵文字テキストを noriba 上で正しく表示できるようにする — grapheme cluster 単位の Cell モデル導入 (`unicode-segmentation` + `unicode-emoji`)、`\E[6n` (CPR) / `\E[5n` (DSR) 応答インフラ追加、renderer の cluster-aware 描画への切り替え。
+**Goal:** Claude Code の出力を含む絵文字テキストを noriba 上で正しく表示できるようにする — grapheme cluster 単位の Cell モデル導入 (`unicode-segmentation` + `unicode-properties` の `emoji` feature)、`\E[6n` (CPR) / `\E[5n` (DSR) 応答インフラ追加、renderer の cluster-aware 描画への切り替え。
 
 **Architecture:** Layered incremental の 4 stage。Stage 1 は Terminal→PTY 応答パスを新設して `\E[6n`/`\E[5n` に応答 (症状 (f) 解消)。Stage 2 は `unicode-segmentation` 導入と `Cell` 型に `text: Option<Arc<str>>` 追加、`print_cluster` API と cluster width 判定を実装 (grid 内モデル整備、視覚挙動は不変)。Stage 3 は renderer を cluster-aware に切り替え (症状 (b)(c)(d) 解消)。Stage 4 は docs + manual QA。各 stage は独立 commit で `cargo test/clippy` 全緑を保つ。
 
-**Tech Stack:** Rust 1.80.0 / `windows-rs =0.58.0` / Direct2D / ConPTY / `unicode-segmentation` / `unicode-emoji` / `unicode-width` (既存)
+**Tech Stack:** Rust 1.80.0 / `windows-rs =0.58.0` / Direct2D / ConPTY / `unicode-segmentation` / `unicode-properties` (with `emoji` feature) / `unicode-width` (既存)
 
 **Spec:** `docs/superpowers/specs/2026-09-08-noriba-feature4-design.md`
 
@@ -24,7 +24,7 @@
 - ロジック追加はまず OS 非依存 crate (`noriba-terminal`) に、Windows API 依存は `noriba-render` / `noriba-gui` に限定
 - コミットメッセージは英語 1 行、Conventional Commits スタイル (`feat(scope):`, `refactor(scope):`, `fix(scope):`, `docs:`, `test:`) を踏襲
 - コード内コメントは英語で記述
-- 依存 crate バージョン: `unicode-segmentation = "1.11"` (1.x major stability)、`unicode-emoji = "0.5"` (0.x なので `0.5.x` 系で pin)、`unicode-width = "0.1"` (既存維持)
+- 依存 crate バージョン: `unicode-segmentation = "1.11"` (1.x major stability)、`unicode-properties = { version = "0.1", features = ["emoji"] }` (0.x で API 安定、feature-gated で emoji 判定関数群を有効化)、`unicode-width = "0.1"` (既存維持)
 - **Non-goals:** 症状 (a)(e)(g) は Q1 の哲学上 Feature 4 対象外 / `\E[?6n` (DECXCPR)、primary/secondary DA (`\E[c`, `\E[>c`)、DECRQM、XTGETTCAP は v0.3+ 送り / DirectWrite advance-based 動的 width は未導入 / config schema 変更なし — spec §2 参照
 
 ---
@@ -38,7 +38,7 @@
 | 1 | 1 | `Terminal::out_buffer` + `drain_out` API | noriba-terminal |
 | 2 | 1 | `handle_csi` に DSR/CPR (`b'n'`) 節追加 | noriba-terminal |
 | 3 | 1 | `Session::drain_terminal_out` + `App::pump_pty` 配線 | noriba-gui |
-| 4 | 2 | workspace + crate deps に unicode-segmentation / unicode-emoji 追加 | Cargo.toml |
+| 4 | 2 | workspace + crate deps に unicode-segmentation / unicode-properties 追加 | Cargo.toml |
 | 5 | 2 | Pure helpers: `cluster_cell_width` + `is_regional_indicator_pair` | noriba-terminal |
 | 6 | 2 | `Cell` に `text: Option<Arc<str>>` 追加、`Copy` 削除 | noriba-terminal |
 | 7 | 2 | Cell 借用置き換え (file 単位 sub-steps) | noriba-terminal / noriba-render |
@@ -458,7 +458,7 @@ git commit -m "feat(gui): forward terminal DSR/CPR replies to pty via drain_term
 
 ---
 
-## Task 4: workspace + crate deps に unicode-segmentation / unicode-emoji 追加
+## Task 4: workspace + crate deps に unicode-segmentation / unicode-properties 追加
 
 **Files:**
 - Modify: `Cargo.toml` (workspace root)
@@ -466,8 +466,10 @@ git commit -m "feat(gui): forward terminal DSR/CPR replies to pty via drain_term
 
 **Interfaces:**
 - Produces: `unicode-segmentation = "1.11"` を `[workspace.dependencies]` に登録
-- Produces: `unicode-emoji = "0.5"` を `[workspace.dependencies]` に登録
+- Produces: `unicode-properties = { version = "0.1", features = ["emoji"] }` を `[workspace.dependencies]` に登録
 - Produces: `noriba-terminal` が上記 2 crate を pull
+
+**Note (2026-09-08 ledger ruling)**: 当初 plan は `unicode-emoji = "0.5"` を指定していたが、この crate は crates.io に存在しない。 同機能を提供する `unicode-properties` (同じ unicode-rs 組織、`emoji` feature ゲート) に変更。 副産物として `is_regional_indicator` / `is_zwj` / `is_emoji_presentation_selector` などのヘルパー関数も crate から提供され、Task 5/9 でハンドコーディング量が減る。
 
 - [ ] **Step 1: Add crates to workspace deps**
 
@@ -477,7 +479,7 @@ git commit -m "feat(gui): forward terminal DSR/CPR replies to pty via drain_term
 [workspace.dependencies]
 # ...existing entries...
 unicode-segmentation = "1.11"
-unicode-emoji = "0.5"
+unicode-properties = { version = "0.1", features = ["emoji"] }
 ```
 
 - [ ] **Step 2: Add crates to noriba-terminal**
@@ -488,7 +490,7 @@ unicode-emoji = "0.5"
 [dependencies]
 # ...existing entries (unicode-width = ...) ...
 unicode-segmentation = { workspace = true }
-unicode-emoji = { workspace = true }
+unicode-properties = { workspace = true }
 ```
 
 - [ ] **Step 3: Verify resolution**
@@ -497,7 +499,7 @@ unicode-emoji = { workspace = true }
 cargo build -p noriba-terminal
 ```
 
-Expected: build 成功、`Cargo.lock` に `unicode-segmentation-1.11.*` と `unicode-emoji-0.5.*` のエントリが追加される。
+Expected: build 成功、`Cargo.lock` に `unicode-segmentation-1.11.*` と `unicode-properties-0.1.*` のエントリが追加される。
 
 - [ ] **Step 4: Run test/fmt/clippy**
 
@@ -513,7 +515,7 @@ Expected: all green (crate 追加のみ、コード変更なし)。
 
 ```powershell
 git add Cargo.toml Cargo.lock crates/noriba-terminal/Cargo.toml
-git commit -m "chore(deps): add unicode-segmentation and unicode-emoji to noriba-terminal"
+git commit -m "chore(deps): add unicode-segmentation and unicode-properties to noriba-terminal"
 ```
 
 ---
@@ -524,8 +526,8 @@ git commit -m "chore(deps): add unicode-segmentation and unicode-emoji to noriba
 - Modify: `crates/noriba-terminal/src/terminal.rs`
 
 **Interfaces:**
-- Consumes: Task 4 の `unicode_emoji` crate
-- Produces: `fn is_regional_indicator(c: char) -> bool` — U+1F1E6..=U+1F1FF 判定
+- Consumes: Task 4 の `unicode_properties` crate (`UnicodeEmoji` trait + `EmojiStatus` enum via `emoji` feature)
+- Produces: `fn is_regional_indicator(c: char) -> bool` — U+1F1E6..=U+1F1FF 判定 (hand-written、crate の同名関数も存在するがローカル定義で `is_regional_indicator_pair` / `is_cluster_potentially_incomplete` からの参照を単純化)
 - Produces: `fn is_regional_indicator_pair(cluster: &str) -> bool` — cluster が RI 2 個かつ他文字なしなら true
 - Produces: `fn cluster_cell_width(cluster: &str) -> u16` — spec §7.4 の 5 段階判定 (VS15/VS16/emoji_presentation/regional/fallback)
 - Preserves: 既存 `char_cell_width` は残す (fallback で使う)
@@ -632,8 +634,8 @@ fn cluster_cell_width_eaw_wide_emoji_is_2() {
 #[test]
 fn cluster_cell_width_bmp_presentation_emoji_is_2() {
     // These are the trap cases — unicode-width returns 1 for the base
-    // scalar but the actual glyph is emoji-wide. unicode-emoji's
-    // default-emoji-presentation table must catch them.
+    // scalar but the actual glyph is emoji-wide. unicode-properties'
+    // EmojiStatus::EmojiPresentation* variants must catch them.
     assert_eq!(cluster_cell_width("✨"), 2); // U+2728
     assert_eq!(cluster_cell_width("❤"), 2); // U+2764 (may or may not need VS16)
 }
@@ -697,21 +699,15 @@ cargo test -p noriba-terminal cluster_cell_width_ascii_letter_is_1
 
 Expected: FAIL — `cannot find function 'cluster_cell_width'`.
 
-- [ ] **Step 7: Confirm unicode-emoji API surface**
+- [ ] **Step 7: (Confirmed API) unicode-properties 0.1 の emoji API**
 
-unicode-emoji 0.5 の実際の API を確認 (crate によって関数名が異なるので): 
+`unicode-properties` 0.1.x は `emoji` feature 有効時、以下を提供 (2026-09-08 ledger ruling で確認済み):
 
-```powershell
-cargo doc -p unicode-emoji --no-deps --open
-```
+- **`UnicodeEmoji` trait**: `char` に impl されており、`fn emoji_status(self) -> EmojiStatus` を提供
+- **`EmojiStatus` enum**: バリアント `EmojiPresentation` / `EmojiPresentationAndModifierBase` / `EmojiPresentationAndEmojiComponent` / `EmojiPresentationAndModifierAndEmojiComponent` の 4 種類が `Emoji_Presentation=Yes` に該当 (他バリアント: `NonEmoji` / `EmojiOther` / `EmojiOtherAndEmojiComponent` は width=1 の text 扱い)
+- **Free helpers** (`unicode_properties::emoji::*`): `is_regional_indicator`, `is_emoji_presentation_selector` (VS16), `is_text_presentation_selector` (VS15), `is_zwj`, `is_tag_character`
 
-または:
-
-```powershell
-cargo tree -p noriba-terminal | Select-String unicode-emoji
-```
-
-**Note**: `unicode-emoji` 0.5 は `is_emoji_presentation(c: char) -> bool` を公開している (crate README を参照)。もし異なる場合、直近の同機能 API (例: `emoji_presentation(c)` が `Option<EmojiPresentation>` を返すなら `.is_some_and(|p| p == EmojiPresentation::Default)`) に置き換える。
+このタスクでは `EmojiStatus` の 4 プレゼンテーションバリアントを matches! で判定する形で `cluster_cell_width` に組み込む。 crate のバージョン確認は build 時 `Cargo.lock` の `unicode-properties-0.1.*` エントリで OK。
 
 - [ ] **Step 8: Add cluster_cell_width helper**
 
@@ -722,7 +718,7 @@ cargo tree -p noriba-terminal | Select-String unicode-emoji
 ///   1. Cluster contains U+FE0E (VS15) — forces text presentation → 1
 ///   2. Cluster contains U+FE0F (VS16) — forces emoji presentation → 2
 ///   3. First scalar has emoji_presentation=Yes per Unicode TR#51
-///      (`unicode_emoji::is_emoji_presentation`) → 2
+///      (`unicode_properties::UnicodeEmoji::emoji_status`) → 2
 ///   4. Cluster is a regional-indicator pair (flag) → 2
 ///   5. Fallback to unicode-width on the first scalar (via
 ///      `char_cell_width`) — preserves the pre-Feature-4 behavior for
@@ -745,7 +741,13 @@ fn cluster_cell_width(cluster: &str) -> u16 {
     if rest.contains('\u{FE0F}') {
         return 2;
     }
-    if unicode_emoji::is_emoji_presentation(first) {
+    if matches!(
+        first.emoji_status(),
+        EmojiStatus::EmojiPresentation
+            | EmojiStatus::EmojiPresentationAndModifierBase
+            | EmojiStatus::EmojiPresentationAndEmojiComponent
+            | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
+    ) {
         return 2;
     }
     if is_regional_indicator_pair(cluster) {
@@ -755,15 +757,16 @@ fn cluster_cell_width(cluster: &str) -> u16 {
 }
 ```
 
-- [ ] **Step 9: Add `use` for unicode_segmentation and unicode_emoji at top of terminal.rs**
+- [ ] **Step 9: Add `use` for unicode_segmentation and unicode_properties at top of terminal.rs**
 
 `crates/noriba-terminal/src/terminal.rs` の既存 `use unicode_width::UnicodeWidthChar;` の下に追加:
 
 ```rust
+use unicode_properties::{EmojiStatus, UnicodeEmoji};
 use unicode_segmentation::UnicodeSegmentation;
 ```
 
-**Note**: `unicode_emoji::is_emoji_presentation` は fully-qualified 呼び出しにしたので `use` 不要 (可読性のため fq に残す)。
+**Note**: `first.emoji_status()` は `UnicodeEmoji` trait method なので trait を use する必要がある。 `EmojiStatus` は enum バリアントを matches! で使うので合わせて use する。
 
 - [ ] **Step 10: Run tests to verify they pass**
 
@@ -771,7 +774,7 @@ use unicode_segmentation::UnicodeSegmentation;
 cargo test -p noriba-terminal cluster_cell_width
 ```
 
-Expected: all PASS. もし `unicode_emoji::is_emoji_presentation` が存在しない場合は Step 7 で調べた実 API に置き換えて再実行。
+Expected: all PASS.
 
 - [ ] **Step 11: Run workspace + fmt + clippy**
 
@@ -2232,28 +2235,33 @@ Task 4 で追加した crate の実 API 確認:
 
 ```powershell
 cargo doc -p unicode-segmentation --no-deps --open
-cargo doc -p unicode-emoji --no-deps --open
+cargo doc -p unicode-properties --no-deps --open
 ```
 
-**もし Task 5 Step 8 で `unicode_emoji::is_emoji_presentation` が存在しない場合の対処**:
+**unicode-properties 0.1.x (`emoji` feature 有効)** の関連 API (2026-09-08 ledger ruling で確認済み):
 
-`unicode-emoji` の実 API を crate README で確認 (candidates):
-- `unicode_emoji::is_emoji(c)` — 全 emoji 判定 (VS 不要でも emoji)
-- `unicode_emoji::emoji_kind(c) -> EmojiKind` — enum で presentation を返す
-
-**推奨判定 (代替候補)**:
 ```rust
-// パターン A (is_emoji_presentation が無い場合)
-match unicode_emoji::emoji_presentation(first) {
-    Some(unicode_emoji::EmojiPresentation::Default) => return 2,
-    _ => {}
+use unicode_properties::{EmojiStatus, UnicodeEmoji};
+
+// trait method on char
+let status: EmojiStatus = c.emoji_status();
+
+// Emoji_Presentation=Yes 判定は以下 4 variant のいずれか
+match c.emoji_status() {
+    EmojiStatus::EmojiPresentation
+    | EmojiStatus::EmojiPresentationAndModifierBase
+    | EmojiStatus::EmojiPresentationAndEmojiComponent
+    | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent => { /* wide */ }
+    _ => { /* narrow */ }
 }
 
-// パターン B (emoji_kind ベース)
-use unicode_emoji::EmojiKind;
-if matches!(unicode_emoji::emoji_kind(first), EmojiKind::EmojiPresentation) {
-    return 2;
-}
+// 他バリアント (width=1 の text 扱い): NonEmoji, EmojiOther, EmojiOtherAndEmojiComponent など
+
+// Free helpers (unicode_properties::emoji::*)
+unicode_properties::emoji::is_regional_indicator(c);           // U+1F1E6..=U+1F1FF
+unicode_properties::emoji::is_emoji_presentation_selector(c);  // U+FE0F (VS16)
+unicode_properties::emoji::is_text_presentation_selector(c);   // U+FE0E (VS15)
+unicode_properties::emoji::is_zwj(c);                          // U+200D (ZWJ)
 ```
 
-**もっと保守的な代替**: unicode-emoji 完全に諦めて、自前で「Unicode Emoji Data の Default Emoji Presentation range」を hard-code (~200 ranges) する道もあるが、maintenance コストで却下。 unicode-emoji の実 API に合わせる方針が現実的。
+**Task 5/9 での選択**: `is_regional_indicator` は plan では hand-written wrapper として定義 (crate の同名関数を直接使ってもよいが、テストと呼び出し側のコードが少しシンプルになる)。 VS16/VS15/ZWJ 判定は現在の plan では `char == '\u{FE0F}'` などの直接比較を使っている — crate の predicate に置換しても同等 (可読性の好み、実装時に判断)。
