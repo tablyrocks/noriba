@@ -9,3 +9,5 @@ license.workspace = true
 thiserror = { workspace = true }
 tracing = { workspace = true }
 unicode-width = "0.1"
+unicode-segmentation = { workspace = true }
+unicode-properties = { workspace = true }

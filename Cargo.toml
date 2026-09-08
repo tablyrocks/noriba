@@ -25,3 +25,5 @@ serde = { version = "1", features = ["derive"] }
 # until the workspace bumps rust-toolchain past 1.80. The 0.7 API is enough
 # for the serde-based Deserialize we use.
 toml = "0.7"
+unicode-segmentation = "=1.11.0"
+unicode-properties = { version = "0.1", features = ["emoji"] }
