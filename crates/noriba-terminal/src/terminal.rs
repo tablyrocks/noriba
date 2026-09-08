@@ -38,6 +38,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_properties::{EmojiStatus, UnicodeEmoji};
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
 /// Initial values Terminal uses when it doesn't yet have shell input to
@@ -180,6 +181,20 @@ pub struct Terminal {
     /// 2-4 of them. We accumulate here until the buffer decodes into one or
     /// more chars.
     utf8_buf: Vec<u8>,
+    /// Position/text of the most recently written leader cell. Exists to
+    /// recover from a PTY chunk boundary that falls *between* a base emoji
+    /// and the Zero-Width Joiner that glues it to more emoji: the base
+    /// flushes immediately (see `is_cluster_potentially_incomplete`'s
+    /// doc comment), so by the time the ZWJ arrives the joining context
+    /// would otherwise be lost. `handle_print_byte` detects a decoded
+    /// buffer that *starts* with a lone ZWJ, checks the cursor still sits
+    /// immediately after this leader (proving nothing else interposed),
+    /// and if so re-prepends `text` and rewinds the cursor so the eventual
+    /// flush overwrites this cell with the fully joined cluster instead of
+    /// starting a new one. Invalidated (set to `None`) anywhere the cursor
+    /// or buffer can move out from under it — see the `utf8_buf.clear()`
+    /// call sites in `handle_event` and `resize`.
+    last_leader: Option<LastLeader>,
     /// Tracks whether the shell has enabled xterm bracketed-paste mode (via
     /// `ESC[?2004h`). When true, callers pasting from the clipboard should
     /// wrap the payload with the `ESC[200~` / `ESC[201~` markers so the
@@ -217,6 +232,15 @@ pub struct Terminal {
     out_buffer: Vec<u8>,
 }
 
+/// See `Terminal::last_leader`.
+#[derive(Debug, Clone)]
+struct LastLeader {
+    row: usize,
+    col: u16,
+    width: u16,
+    text: String,
+}
+
 impl Terminal {
     /// Convenience constructor using `TerminalDefaults::default()`. Kept for
     /// tests and callers that don't have a config to hand.
@@ -240,6 +264,7 @@ impl Terminal {
             current_bg: Color::Default,
             parser: Parser::new(),
             utf8_buf: Vec::with_capacity(4),
+            last_leader: None,
             bracketed_paste: false,
             title: None,
             bell_count: 0,
@@ -849,6 +874,7 @@ impl Terminal {
             ParserEvent::Print(b) => self.handle_print_byte(b),
             ParserEvent::Execute(b) => {
                 self.utf8_buf.clear();
+                self.last_leader = None;
                 match b {
                     0x08 => self.backspace(),
                     0x09 => self.tab(),
@@ -864,17 +890,34 @@ impl Terminal {
                 final_byte,
             } => {
                 self.utf8_buf.clear();
+                self.last_leader = None;
                 self.handle_csi(&params, &intermediates, final_byte);
             }
             ParserEvent::Osc { params } => {
                 self.utf8_buf.clear();
+                self.last_leader = None;
                 self.handle_osc(&params);
             }
         }
     }
 
+    /// Feed one printable byte into the character-assembly pipeline.
+    ///
+    /// ASCII bytes short-circuit into `print(char)` for latency — the
+    /// common case for ordinary text should not pay for grapheme
+    /// segmentation. Everything else accumulates in `utf8_buf` until we
+    /// hold a complete UTF-8 sequence *and* the final grapheme cluster
+    /// isn't obviously incomplete (see `is_cluster_potentially_incomplete`).
+    /// Complete clusters are dispatched via `print_cluster`; the last
+    /// cluster is held back if it could still grow, so ZWJ / regional-
+    /// indicator sequences that arrive one byte at a time reassemble
+    /// correctly.
+    ///
+    /// The buffer cap is 32 bytes — enough for a family emoji with skin
+    /// tones (~20 bytes) plus headroom, but bounded so a malformed stream
+    /// can't accumulate indefinitely.
     fn handle_print_byte(&mut self, b: u8) {
-        // ASCII fast path — bypass the UTF-8 buffer entirely.
+        // ASCII fast path — bypass UTF-8 buffer and cluster iteration.
         if b < 0x80 && self.utf8_buf.is_empty() {
             self.print(b as char);
             return;
@@ -882,14 +925,57 @@ impl Terminal {
         self.utf8_buf.push(b);
         match std::str::from_utf8(&self.utf8_buf) {
             Ok(s) => {
-                let chars: Vec<char> = s.chars().collect();
-                for c in chars {
-                    self.print(c);
+                // Own a copy so `graphemes`/`last` don't keep borrowing
+                // `self.utf8_buf` — `print_cluster` below needs `&mut self`.
+                let mut s = s.to_owned();
+                // A decoded buffer that *starts* with a lone ZWJ means the
+                // base character it should glue to was already flushed by
+                // a *previous* call (see `last_leader`'s doc comment).
+                // Recover the lost context by pulling that cluster back in
+                // as a prefix and rewinding the cursor to its cell —
+                // provided the cursor still sits exactly where that
+                // cluster left it, proving nothing else interposed.
+                if s.starts_with('\u{200D}') {
+                    let adjacent = self.last_leader.as_ref().is_some_and(|prev| {
+                        let screen = self.active_screen();
+                        screen.cursor_row == prev.row
+                            && screen.cursor_col == prev.col.saturating_add(prev.width)
+                    });
+                    if adjacent {
+                        let prev = self.last_leader.take().unwrap();
+                        s = format!("{}{}", prev.text, s);
+                        let screen = self.active_screen_mut();
+                        screen.cursor_row = prev.row;
+                        screen.cursor_col = prev.col;
+                    }
                 }
-                self.utf8_buf.clear();
+                let graphemes: Vec<&str> = s.graphemes(true).collect();
+                if graphemes.is_empty() {
+                    self.utf8_buf.clear();
+                    return;
+                }
+                // All clusters except the last one are unambiguously
+                // complete (a following char would have started a new
+                // cluster already).
+                for g in &graphemes[..graphemes.len() - 1] {
+                    self.print_cluster(g);
+                }
+                let last = graphemes[graphemes.len() - 1];
+                if is_cluster_potentially_incomplete(last) {
+                    // Retain only the trailing cluster; drop everything
+                    // that's already been printed. Rebuilt from `s` rather
+                    // than drained from the old `utf8_buf`, since `s` may
+                    // have grown via the reconstitution above.
+                    let consumed = s.len() - last.len();
+                    self.utf8_buf.clear();
+                    self.utf8_buf.extend_from_slice(s[consumed..].as_bytes());
+                } else {
+                    self.print_cluster(last);
+                    self.utf8_buf.clear();
+                }
             }
             Err(e) => {
-                if e.error_len().is_some() || self.utf8_buf.len() >= 4 {
+                if e.error_len().is_some() || self.utf8_buf.len() >= 32 {
                     // Truly invalid, or we've already accumulated the max
                     // UTF-8 length; give up rather than deadlocking on the
                     // next byte.
@@ -1284,7 +1370,8 @@ impl Terminal {
         let attrs = self.current_attrs;
         let screen = self.active_screen_mut();
         let col = screen.cursor_col;
-        let row = &mut screen.buffer[screen.cursor_row];
+        let row_idx = screen.cursor_row;
+        let row = &mut screen.buffer[row_idx];
         row.cells[col as usize] = Cell {
             ch,
             text: None,
@@ -1297,7 +1384,13 @@ impl Terminal {
             // stamp a stale glyph on top of the wide character.
             row.cells[(col + 1) as usize] = Cell::default();
         }
-        screen.cursor_col += width;
+        self.last_leader = Some(LastLeader {
+            row: row_idx,
+            col,
+            width,
+            text: ch.to_string(),
+        });
+        self.active_screen_mut().cursor_col += width;
     }
 
     /// Print a full grapheme cluster into one leader cell. When the
@@ -1313,9 +1406,6 @@ impl Terminal {
     /// Wrap semantics mirror `print(char)`: a cluster that would overflow
     /// the right edge advances the line first (with `wrapped=true`) so
     /// reflow later rebuilds the logical line correctly.
-    // Called starting in Task 9's `handle_print_byte`; not yet wired into
-    // any live path.
-    #[allow(dead_code)]
     fn print_cluster(&mut self, cluster: &str) {
         if cluster.is_empty() {
             return; // defensive; handle_print_byte should never send empty
@@ -1345,7 +1435,8 @@ impl Terminal {
         };
         let screen = self.active_screen_mut();
         let col = screen.cursor_col;
-        let row = &mut screen.buffer[screen.cursor_row];
+        let row_idx = screen.cursor_row;
+        let row = &mut screen.buffer[row_idx];
         row.cells[col as usize] = Cell {
             ch: first_char,
             text,
@@ -1356,7 +1447,13 @@ impl Terminal {
         if width == 2 && col + 1 < cols {
             row.cells[(col + 1) as usize] = Cell::default();
         }
-        screen.cursor_col += width;
+        self.last_leader = Some(LastLeader {
+            row: row_idx,
+            col,
+            width,
+            text: cluster.to_string(),
+        });
+        self.active_screen_mut().cursor_col += width;
     }
 
     /// Move the cursor to the next line. If it was already sitting at the
@@ -1424,6 +1521,7 @@ impl Terminal {
         let viewport_rows = viewport_rows.max(1);
         if cols == self.cols && viewport_rows == self.viewport_rows {
             self.utf8_buf.clear();
+            self.last_leader = None;
             return;
         }
 
@@ -1474,6 +1572,7 @@ impl Terminal {
         }
 
         self.utf8_buf.clear();
+        self.last_leader = None;
     }
 
     /// Rebuild both screens' buffers at a new column count. Per spec
@@ -1834,9 +1933,6 @@ fn char_cell_width(ch: char) -> u16 {
 /// A flag emoji is formed by pairing two of these (e.g. 🇯 + 🇵 = 🇯🇵).
 /// Kept as a free function so `cluster_cell_width` and any future
 /// flag-aware code share the same predicate.
-// Called from `cluster_cell_width` below and from Task 10's
-// `extract_row_slice`; not yet wired into any live path.
-#[allow(dead_code)]
 fn is_regional_indicator(c: char) -> bool {
     matches!(c, '\u{1F1E6}'..='\u{1F1FF}')
 }
@@ -1845,8 +1941,6 @@ fn is_regional_indicator(c: char) -> bool {
 /// flag). Strict pair check — a single RI is not a flag, and 3+ RI
 /// clusters (which `unicode-segmentation` won't produce for well-formed
 /// text but which defensive code should reject) are also not flags.
-// Called starting in Task 8/10; not yet wired into any live path.
-#[allow(dead_code)]
 fn is_regional_indicator_pair(cluster: &str) -> bool {
     let mut it = cluster.chars();
     match (it.next(), it.next(), it.next()) {
@@ -1895,6 +1989,39 @@ fn cluster_cell_width(cluster: &str) -> u16 {
         return 2;
     }
     char_cell_width(first)
+}
+
+/// Whether `cluster` might grow when the *next* byte arrives from the
+/// PTY. Kept intentionally pragmatic (rather than a full Unicode
+/// break-analysis) because a false negative merely means we split a
+/// cluster early — recoverable, visible as symptom (c) — while a
+/// false positive holds bytes hostage indefinitely if the shell
+/// never sends a continuation. Only two cases stall the flush:
+///
+///   1. Cluster ends in a Zero-Width Joiner (U+200D). A ZWJ is only
+///      meaningful as glue between emoji, so seeing one at the tail
+///      strongly implies "more emoji coming".
+///   2. Cluster is a lone regional indicator (single scalar in
+///      U+1F1E6..=U+1F1FF). Flags are two RIs; one alone is either
+///      the first half of a flag or (rarely) a leftover — we assume
+///      the former.
+///
+/// Anything else — VS-precedable base emoji without VS, skin-tone-
+/// eligible base emoji without a modifier, etc. — flushes immediately.
+/// Those cases are theoretically extensible but in practice shells
+/// emit them as a single chunk; waiting on them would freeze normal
+/// text output.
+fn is_cluster_potentially_incomplete(cluster: &str) -> bool {
+    let Some(last_char) = cluster.chars().last() else {
+        return false;
+    };
+    if last_char == '\u{200D}' {
+        return true;
+    }
+    if is_regional_indicator(last_char) && cluster.chars().count() == 1 {
+        return true;
+    }
+    false
 }
 
 // -------------------------------------------------------------------
@@ -3622,6 +3749,58 @@ mod tests {
         assert_eq!(t.cursor_col(), 2);
         let new_leader = t.cell_at_test(1, 0);
         assert_eq!(new_leader.ch, '🌈');
+    }
+
+    #[test]
+    fn is_cluster_potentially_incomplete_detects_trailing_zwj() {
+        assert!(is_cluster_potentially_incomplete("👨\u{200D}"));
+        // Bare ZWJ (nothing before) also counts — degenerate but defensive
+        assert!(is_cluster_potentially_incomplete("\u{200D}"));
+    }
+
+    #[test]
+    fn is_cluster_potentially_incomplete_detects_lone_regional_indicator() {
+        assert!(is_cluster_potentially_incomplete("\u{1F1EF}")); // 🇯 alone
+                                                                 // A pair is complete — no need to keep buffering
+        assert!(!is_cluster_potentially_incomplete("🇯🇵"));
+    }
+
+    #[test]
+    fn is_cluster_potentially_incomplete_returns_false_for_complete_clusters() {
+        assert!(!is_cluster_potentially_incomplete("A"));
+        assert!(!is_cluster_potentially_incomplete("あ"));
+        assert!(!is_cluster_potentially_incomplete("🌈"));
+        assert!(!is_cluster_potentially_incomplete("❤\u{FE0F}"));
+        assert!(!is_cluster_potentially_incomplete("👋\u{1F3FD}"));
+        assert!(!is_cluster_potentially_incomplete("👨\u{200D}👩\u{200D}👧"));
+    }
+
+    #[test]
+    fn feed_split_zwj_sequence_across_bytes_reassembles_correctly() {
+        let mut t = Terminal::new(80, 24);
+        // 👨‍👩‍👧 (family) split byte-by-byte to simulate PTY chunking
+        let bytes = "👨\u{200D}👩\u{200D}👧".as_bytes();
+        for b in bytes {
+            t.feed(&[*b]);
+        }
+        let leader = t.cell_at_test(0, 0);
+        // If the family is reassembled correctly, the leader should hold
+        // the full cluster text — not just the first emoji.
+        assert_eq!(leader.text.as_deref(), Some("👨\u{200D}👩\u{200D}👧"));
+        assert_eq!(t.cursor_col(), 2);
+    }
+
+    #[test]
+    fn feed_split_regional_indicator_across_bytes_becomes_flag() {
+        let mut t = Terminal::new(80, 24);
+        // 🇯🇵 split byte-by-byte
+        let bytes = "🇯🇵".as_bytes();
+        for b in bytes {
+            t.feed(&[*b]);
+        }
+        let leader = t.cell_at_test(0, 0);
+        assert_eq!(leader.text.as_deref(), Some("🇯🇵"));
+        assert_eq!(t.cursor_col(), 2);
     }
 }
 
