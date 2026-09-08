@@ -147,6 +147,49 @@ impl TextEngine {
         }
         let _ = D2D_POINT_2F::default();
     }
+
+    /// Draw a full grapheme cluster into the layout rect defined by
+    /// `(x, y)` and `cell_span * cell_width`. Mirrors `draw_char` but
+    /// takes a `&str` so multi-scalar clusters (VS16/VS15, ZWJ
+    /// sequences, skin-tone modifiers, regional-indicator pairs) reach
+    /// DirectWrite's shaper as one run and get shaped as a single glyph
+    /// where the font supports it.
+    ///
+    /// `cell_span` is the number of grid cells this cluster occupies (as
+    /// judged by `cluster_cell_width` on the terminal side); DirectWrite
+    /// uses that to size the layout rect so the glyph gets the right
+    /// amount of horizontal room without spilling into the next cell.
+    pub fn draw_cluster(
+        &self,
+        context: &ID2D1DeviceContext,
+        text: &str,
+        x: f32,
+        y: f32,
+        brush: &ID2D1SolidColorBrush,
+        cell_span: u16,
+    ) {
+        let s = HSTRING::from(text);
+        let wide = s.as_wide();
+        let span = cell_span.max(1) as f32;
+        let left = snap_to_pixel(x);
+        let top = snap_to_pixel(y);
+        unsafe {
+            context.DrawText(
+                wide,
+                &self.format,
+                &windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F {
+                    left,
+                    top,
+                    right: left + self.cell_width * span,
+                    bottom: top + self.cell_height,
+                },
+                brush,
+                D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
+        let _ = D2D_POINT_2F::default();
+    }
 }
 
 #[cfg(test)]
