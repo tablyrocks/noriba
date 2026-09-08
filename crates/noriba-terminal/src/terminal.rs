@@ -1956,7 +1956,7 @@ fn reflow_lines(
     (out, cursor_visual)
 }
 
-fn char_cell_width(ch: char) -> u16 {
+pub fn char_cell_width(ch: char) -> u16 {
     UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16
 }
 
@@ -2001,7 +2001,7 @@ fn is_skin_tone_modifier(c: char) -> bool {
 /// scalar doesn't false-trigger a wide judgement — such a cluster is
 /// pathological, but we err on the side of narrow to avoid gobbling
 /// two cells for what will render as nothing.
-fn cluster_cell_width(cluster: &str) -> u16 {
+pub fn cluster_cell_width(cluster: &str) -> u16 {
     let first = match cluster.chars().next() {
         Some(c) => c,
         None => return 1, // defensive: never expect empty, don't panic

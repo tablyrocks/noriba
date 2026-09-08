@@ -1,7 +1,6 @@
 use noriba_config::{FontConfig, RgbColor, ThemeConfig};
-use noriba_terminal::{Color, CursorStyle, Row};
+use noriba_terminal::{char_cell_width, cluster_cell_width, Color, CursorStyle, Row};
 use std::collections::HashMap;
-use unicode_width::UnicodeWidthChar;
 use windows::core::Interface;
 use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::HWND;
@@ -400,13 +399,32 @@ impl Renderer {
                 let row = rows[r as usize];
                 for c in 0..cols {
                     let cell = &row.cells[c as usize];
-                    if cell.ch == ' ' {
+                    if cell.ch == ' ' && cell.text.is_none() {
+                        // Blank cell (either a genuine space or a continuation cell).
                         continue;
                     }
                     let brush = self.brush_for_fg(&cell.fg);
-                    let span = UnicodeWidthChar::width(cell.ch).unwrap_or(1).max(1) as u16;
-                    self.text
-                        .draw_char(ctx, cell.ch, c as f32 * cw, r as f32 * ch, brush, span);
+                    if let Some(text) = cell.text.as_deref() {
+                        let span = cluster_cell_width(text);
+                        self.text.draw_cluster(
+                            ctx,
+                            text,
+                            c as f32 * cw,
+                            r as f32 * ch,
+                            brush,
+                            span,
+                        );
+                    } else {
+                        let span = char_cell_width(cell.ch);
+                        self.text.draw_char(
+                            ctx,
+                            cell.ch,
+                            c as f32 * cw,
+                            r as f32 * ch,
+                            brush,
+                            span,
+                        );
+                    }
                 }
             }
             // Cursor pass. Rendered last so it always sits on top of the
@@ -459,10 +477,16 @@ impl Renderer {
                 // Re-stamp the underlying glyph in the background colour so
                 // the character stays legible under the reverse-video block.
                 let cell = &row.cells[col as usize];
-                if cell.ch != ' ' {
-                    let span = UnicodeWidthChar::width(cell.ch).unwrap_or(1).max(1) as u16;
-                    self.text
-                        .draw_char(ctx, cell.ch, left, top, &self.default_bg, span);
+                if cell.ch != ' ' || cell.text.is_some() {
+                    if let Some(text) = cell.text.as_deref() {
+                        let span = cluster_cell_width(text);
+                        self.text
+                            .draw_cluster(ctx, text, left, top, &self.default_bg, span);
+                    } else {
+                        let span = char_cell_width(cell.ch);
+                        self.text
+                            .draw_char(ctx, cell.ch, left, top, &self.default_bg, span);
+                    }
                 }
             }
             CursorStyle::Underscore => {
