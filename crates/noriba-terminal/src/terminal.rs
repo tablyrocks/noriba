@@ -145,6 +145,17 @@ impl SyncOutput {
     }
 }
 
+/// Soft upper bound on how many response bytes may queue between
+/// `drain_out` calls. Serves two purposes: prevents pathological
+/// growth if the caller never drains (e.g. pty crashed silently),
+/// and gives us a place to `warn!` when we start dropping so the
+/// symptom is visible in logs rather than a mysterious hang.
+///
+/// Not yet consumed — wired into the DSR/CPR response path in a
+/// follow-up task.
+#[allow(dead_code)]
+const OUT_BUFFER_CAP: usize = 4096;
+
 pub struct Terminal {
     /// Buffer, cursor, viewport, and scrollback for the primary screen.
     primary: Screen,
@@ -199,6 +210,13 @@ pub struct Terminal {
     mouse_encoding: MouseEncoding,
     /// Synchronized output window requested via `?2026`.
     sync_output: SyncOutput,
+
+    /// Response bytes queued for the caller to drain and write back to
+    /// the PTY. Filled by DSR/CPR handling and any future terminal→host
+    /// response paths (DA, DECRQM, XTGETTCAP …). Drained by
+    /// `App::pump_pty` after each parse pass so replies land in the
+    /// pty as soon as the next event loop tick fires.
+    out_buffer: Vec<u8>,
 }
 
 impl Terminal {
@@ -234,6 +252,7 @@ impl Terminal {
             mouse_tracking: MouseTrackingMode::Off,
             mouse_encoding: MouseEncoding::Default,
             sync_output: SyncOutput::default(),
+            out_buffer: Vec::new(),
         }
     }
 
@@ -319,6 +338,15 @@ impl Terminal {
     /// the last call.
     pub fn take_bell_events(&mut self) -> u64 {
         std::mem::take(&mut self.bell_count)
+    }
+
+    /// Drain queued host-response bytes (DSR/CPR replies for now, more
+    /// VT responses later). Returns an owned `Vec<u8>` via `mem::take`
+    /// so the caller can hand it straight to `pty.write` without a
+    /// second copy. Idempotent — calling twice yields empty the second
+    /// time.
+    pub fn drain_out(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.out_buffer)
     }
 
     /// True when the shell has enabled xterm bracketed-paste mode.
@@ -1745,6 +1773,15 @@ fn extract_row_slice(row: &Row, start_col: u16, end_col_inclusive: u16) -> Strin
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    // ---------- DSR / CPR response infrastructure ----------
+
+    #[test]
+    fn drain_out_returns_empty_when_no_response_pending() {
+        let mut t = Terminal::new(80, 24);
+        assert!(t.drain_out().is_empty());
+        assert!(t.drain_out().is_empty()); // idempotent
+    }
 
     // ---------- Basic printable / control chars ----------
 
