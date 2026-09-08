@@ -1645,6 +1645,33 @@ impl Terminal {
         let idx = self.live_top() + screen_row as usize;
         self.active_screen().buffer[idx].wrapped
     }
+
+    /// Read-only accessor for a specific cell in the active screen's live
+    /// viewport. Intended for integration tests that assert on grid state
+    /// after feeding byte sequences; production code should route through
+    /// higher-level APIs (renderer's `viewport_rows`, selection, etc.).
+    ///
+    /// `screen_row` is 0-based relative to the top of the live viewport;
+    /// `col` is 0-based column. Both are clamped so callers can pass
+    /// past-the-edge values without panicking.
+    pub fn cell_at(&self, screen_row: u16, col: u16) -> &Cell {
+        let screen = self.active_screen();
+        let cols = self.cols.max(1);
+        let viewport_rows = self.viewport_rows.max(1);
+        let row_off = (screen_row as usize).min(viewport_rows as usize - 1);
+        let col_idx = (col as usize).min(cols as usize - 1);
+        let row_idx = (self.live_top() + row_off).min(screen.buffer.len() - 1);
+        &screen.buffer[row_idx].cells[col_idx]
+    }
+
+    /// Current cursor position in the active screen, expressed as
+    /// (screen_row, col) with `screen_row` relative to the live viewport
+    /// top (0-based). Same intent as `cell_at`: integration tests only.
+    pub fn cursor_screen_position(&self) -> (u16, u16) {
+        let screen = self.active_screen();
+        let row = screen.cursor_row.saturating_sub(self.live_top()) as u16;
+        (row, screen.cursor_col)
+    }
 }
 
 // -------------------------------------------------------------------
@@ -3719,43 +3746,43 @@ mod tests {
     fn print_cluster_ascii_stores_no_text() {
         let mut t = Terminal::new(80, 24);
         t.print_cluster("A");
-        let cell = t.cell_at_test(0, 0);
+        let cell = t.cell_at(0, 0);
         assert_eq!(cell.ch, 'A');
         assert!(cell.text.is_none());
-        assert_eq!(t.cursor_col(), 1);
+        assert_eq!(t.cursor_screen_position().1, 1);
     }
 
     #[test]
     fn print_cluster_wide_cjk_reserves_2_cells() {
         let mut t = Terminal::new(80, 24);
         t.print_cluster("あ");
-        let leader = t.cell_at_test(0, 0);
-        let cont = t.cell_at_test(0, 1);
+        let leader = t.cell_at(0, 0);
+        let cont = t.cell_at(0, 1);
         assert_eq!(leader.ch, 'あ');
         assert!(leader.text.is_none()); // single-scalar cluster
         assert_eq!(cont.ch, ' '); // continuation blank
         assert!(cont.text.is_none());
-        assert_eq!(t.cursor_col(), 2);
+        assert_eq!(t.cursor_screen_position().1, 2);
     }
 
     #[test]
     fn print_cluster_multiscalar_stores_full_text_in_leader() {
         let mut t = Terminal::new(80, 24);
         t.print_cluster("❤\u{FE0F}");
-        let leader = t.cell_at_test(0, 0);
+        let leader = t.cell_at(0, 0);
         assert_eq!(leader.ch, '❤');
         assert_eq!(leader.text.as_deref(), Some("❤\u{FE0F}"));
-        assert_eq!(t.cursor_col(), 2); // VS16 → wide
+        assert_eq!(t.cursor_screen_position().1, 2); // VS16 → wide
     }
 
     #[test]
     fn print_cluster_family_zwj_occupies_2_cells() {
         let mut t = Terminal::new(80, 24);
         t.print_cluster("👨\u{200D}👩\u{200D}👧");
-        let leader = t.cell_at_test(0, 0);
+        let leader = t.cell_at(0, 0);
         assert_eq!(leader.ch, '👨');
         assert_eq!(leader.text.as_deref(), Some("👨\u{200D}👩\u{200D}👧"));
-        assert_eq!(t.cursor_col(), 2);
+        assert_eq!(t.cursor_screen_position().1, 2);
     }
 
     #[test]
@@ -3765,8 +3792,8 @@ mod tests {
         t.print_cluster("B");
         // cursor now at col 2, one cell of headroom
         t.print_cluster("🌈"); // width 2 — must wrap to next row
-        assert_eq!(t.cursor_col(), 2);
-        let new_leader = t.cell_at_test(1, 0);
+        assert_eq!(t.cursor_screen_position().1, 2);
+        let new_leader = t.cell_at(1, 0);
         assert_eq!(new_leader.ch, '🌈');
     }
 
@@ -3802,11 +3829,11 @@ mod tests {
         for b in bytes {
             t.feed(&[*b]);
         }
-        let leader = t.cell_at_test(0, 0);
+        let leader = t.cell_at(0, 0);
         // If the family is reassembled correctly, the leader should hold
         // the full cluster text — not just the first emoji.
         assert_eq!(leader.text.as_deref(), Some("👨\u{200D}👩\u{200D}👧"));
-        assert_eq!(t.cursor_col(), 2);
+        assert_eq!(t.cursor_screen_position().1, 2);
     }
 
     #[test]
@@ -3817,9 +3844,9 @@ mod tests {
         for b in bytes {
             t.feed(&[*b]);
         }
-        let leader = t.cell_at_test(0, 0);
+        let leader = t.cell_at(0, 0);
         assert_eq!(leader.text.as_deref(), Some("🇯🇵"));
-        assert_eq!(t.cursor_col(), 2);
+        assert_eq!(t.cursor_screen_position().1, 2);
     }
 
     #[test]
@@ -3830,12 +3857,12 @@ mod tests {
         for b in bytes {
             t.feed(&[*b]);
         }
-        let leader = t.cell_at_test(0, 0);
+        let leader = t.cell_at(0, 0);
         // If the base and VS16 are reassembled correctly, the leader
         // should hold the full cluster text, not just the bare heart.
         assert_eq!(leader.ch, '❤');
         assert_eq!(leader.text.as_deref(), Some("❤\u{FE0F}"));
-        assert_eq!(t.cursor_col(), 2);
+        assert_eq!(t.cursor_screen_position().1, 2);
     }
 
     #[test]
@@ -3846,10 +3873,10 @@ mod tests {
         for b in bytes {
             t.feed(&[*b]);
         }
-        let leader = t.cell_at_test(0, 0);
+        let leader = t.cell_at(0, 0);
         assert_eq!(leader.ch, '👋');
         assert_eq!(leader.text.as_deref(), Some("👋\u{1F3FD}"));
-        assert_eq!(t.cursor_col(), 2);
+        assert_eq!(t.cursor_screen_position().1, 2);
     }
 
     // ---------- extract_row_slice cluster preservation ----------
@@ -3880,19 +3907,5 @@ mod tests {
         let row = &t.active_screen().buffer[t.live_top()];
         let extracted = extract_row_slice(row, 0, 4);
         assert_eq!(extracted, "hello");
-    }
-}
-
-// テスト用 accessor: 実装は Task 11 でリファクタするが暫定的に導入
-#[cfg(test)]
-impl Terminal {
-    pub(crate) fn cell_at_test(&self, screen_row: u16, col: u16) -> &Cell {
-        let screen = self.active_screen();
-        let row_idx = self.live_top() + screen_row as usize;
-        &screen.buffer[row_idx].cells[col as usize]
-    }
-
-    pub(crate) fn cursor_col(&self) -> u16 {
-        self.active_screen().cursor_col
     }
 }
