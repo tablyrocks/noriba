@@ -476,6 +476,20 @@ v0.2.1 の実装 plan は Phase 3 で `docs/superpowers/plans/<YYYY-MM-DD>-norib
 - **VT パーサの網羅性**: 早めに fuzz + vt100 corpus で堅くする。
 - **IPC プロトコル進化**: `schema_version` と MessagePack で柔軟性を確保 (5.5 節参照)。
 
+### 11.2 Backlog / 検討中
+
+以下は将来的に取り込む可能性のある機能アイデアで、現時点では**対象バージョン
+未定**。要件確定に他 Feature (特に v0.3.0 の複数タブ・ステータス表示) の
+GUI 具体化を待つ必要があるものはこのセクションに置く。ロードマップ表 (§11)
+に載っている確定スコープと明確に区別する。
+
+- **Read Only モード** — キー入力の PTY 送信 (write) を止めて誤入力を防ぐ /
+  スクロールバック閲覧中の stray keypress 対策 / 将来的な観覧セッション共有
+  (v0.4.0 SSH) の土台。要件は (a) 何を止めるか (write / paste / mouse
+  tracking 送信 / resize 通知)、(b) 有効化 UI (キーバインド / ステータス
+  表示 / config) の 2 軸で分岐する。v0.3.0 の複数タブ + ステータスライン
+  設計が固まってから再度 brainstorming する。対象バージョン: 未定。
+
 ## 12. 未決事項 (Open Questions)
 
 以降のフェーズで判断・調整する事項をここに記録する。
