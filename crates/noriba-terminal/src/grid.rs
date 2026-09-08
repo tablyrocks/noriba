@@ -41,7 +41,9 @@ impl Row {
     /// an LF-created line, the blank replacement when a row scrolls off.
     pub fn blank(cols: u16) -> Self {
         Self {
-            cells: vec![Cell::default(); cols as usize],
+            cells: std::iter::repeat_with(Cell::default)
+                .take(cols as usize)
+                .collect(),
             wrapped: false,
         }
     }

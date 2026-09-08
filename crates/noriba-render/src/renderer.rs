@@ -364,7 +364,7 @@ impl Renderer {
             for r in 0..lines {
                 let row = rows[r as usize];
                 for c in 0..cols {
-                    let cell = row.cells[c as usize];
+                    let cell = &row.cells[c as usize];
                     let brush = self.brush_for_bg(&cell.bg);
                     let rect = D2D_RECT_F {
                         left: c as f32 * cw,
@@ -399,7 +399,7 @@ impl Renderer {
             for r in 0..lines {
                 let row = rows[r as usize];
                 for c in 0..cols {
-                    let cell = row.cells[c as usize];
+                    let cell = &row.cells[c as usize];
                     if cell.ch == ' ' {
                         continue;
                     }
@@ -458,7 +458,7 @@ impl Renderer {
                 ctx.FillRectangle(&rect, &self.default_fg);
                 // Re-stamp the underlying glyph in the background colour so
                 // the character stays legible under the reverse-video block.
-                let cell = row.cells[col as usize];
+                let cell = &row.cells[col as usize];
                 if cell.ch != ' ' {
                     let span = UnicodeWidthChar::width(cell.ch).unwrap_or(1).max(1) as u16;
                     self.text
@@ -496,7 +496,7 @@ impl Renderer {
     fn ensure_rgb_brushes_for(&mut self, rows: &[&Row], cols: u16) -> Result<(), RenderError> {
         for row in rows {
             for c in 0..cols {
-                let cell = row.cells[c as usize];
+                let cell = &row.cells[c as usize];
                 for color in [&cell.fg, &cell.bg] {
                     if let Color::Rgb(cr, cg, cb) = color {
                         let key = (*cr, *cg, *cb);

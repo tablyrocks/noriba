@@ -298,7 +298,7 @@ impl Terminal {
             "screen row out of live viewport"
         );
         let idx = self.live_top() + screen_row as usize;
-        self.active_screen().buffer[idx].cells[col as usize]
+        self.active_screen().buffer[idx].cells[col as usize].clone()
     }
 
     /// Currently-active screen (Primary by default). Only mutated via
@@ -1284,7 +1284,13 @@ impl Terminal {
         let screen = self.active_screen_mut();
         let col = screen.cursor_col;
         let row = &mut screen.buffer[screen.cursor_row];
-        row.cells[col as usize] = Cell { ch, fg, bg, attrs };
+        row.cells[col as usize] = Cell {
+            ch,
+            text: None,
+            fg,
+            bg,
+            attrs,
+        };
         if width == 2 && col + 1 < cols {
             // Blank out the continuation cell so a later render doesn't
             // stamp a stale glyph on top of the wide character.
@@ -1645,9 +1651,10 @@ fn append_row(
 fn append_char_cells(dest: &mut Vec<Cell>, cells: &[Cell]) {
     let mut i = 0;
     while i < cells.len() {
-        let cell = cells[i];
-        dest.push(cell);
-        i += if char_cell_width(cell.ch) == 2 { 2 } else { 1 };
+        let cell = &cells[i];
+        let width = char_cell_width(cell.ch);
+        dest.push(cell.clone());
+        i += if width == 2 { 2 } else { 1 };
     }
 }
 
@@ -1733,9 +1740,11 @@ fn reflow_lines(
                 }
             }
 
-            let mut cells = vec![Cell::default(); cols as usize];
+            let mut cells: Vec<Cell> = std::iter::repeat_with(Cell::default)
+                .take(cols as usize)
+                .collect();
             let mut col: u16 = 0;
-            for cell in line[chunk_start..chunk_end].iter().copied() {
+            for cell in line[chunk_start..chunk_end].iter().cloned() {
                 let w = char_cell_width(cell.ch);
                 if (col + w) as usize > cells.len() {
                     break;
@@ -1873,7 +1882,7 @@ fn extract_row_slice(row: &Row, start_col: u16, end_col_inclusive: u16) -> Strin
     let end = (end_col_inclusive as usize).min(last_idx);
     let mut i = start_col as usize;
     while i <= end {
-        let cell = cells[i];
+        let cell = &cells[i];
         out.push(cell.ch);
         i += UnicodeWidthChar::width(cell.ch).unwrap_or(1).max(1);
     }
