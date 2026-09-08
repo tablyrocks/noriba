@@ -107,6 +107,15 @@ impl Session {
         self.pty.write(bytes)
     }
 
+    /// Drain any response bytes the terminal has queued for the host
+    /// (DSR/CPR replies, later DA/DECRQM). Delegates to
+    /// `Terminal::drain_out`; the caller writes the result back into the
+    /// PTY on the very next event-loop tick so shell readline sees replies
+    /// with near-zero latency.
+    pub fn drain_terminal_out(&mut self) -> Vec<u8> {
+        self.terminal.drain_out()
+    }
+
     /// Drain whatever the PTY reader thread has queued into the terminal
     /// buffer. Cap the number of read iterations so a chatty shell can't
     /// starve the message loop.

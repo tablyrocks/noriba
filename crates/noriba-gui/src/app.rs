@@ -403,6 +403,19 @@ impl App {
         // buffer fill just because we're waiting for an ESU. State stays
         // fresh even during a skip.
         self.session.pump();
+
+        // Forward any host-response bytes the terminal queued while
+        // parsing that feed (DSR/CPR replies, etc.) back into the PTY.
+        // Kept right after the pump so all events from *this* wake are
+        // folded into a single response burst — one syscall per pump
+        // rather than one per DSR.
+        let response = self.session.drain_terminal_out();
+        if !response.is_empty() {
+            if let Err(err) = self.session.send(&response) {
+                tracing::warn!(?err, "failed to forward terminal response to pty");
+            }
+        }
+
         self.log_title_and_bell();
 
         if self.should_skip_paint_at(Instant::now()) {
