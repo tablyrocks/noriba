@@ -35,6 +35,7 @@ use crate::screen::{ActiveScreen, SavedCursor, Screen};
 use crate::selection::{Selection, SelectionMode, SelectionPoint};
 use crate::{Attributes, Cell, Color, CursorStyle, Parser, ParserEvent};
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_properties::{EmojiStatus, UnicodeEmoji};
 use unicode_width::UnicodeWidthChar;
@@ -1299,6 +1300,65 @@ impl Terminal {
         screen.cursor_col += width;
     }
 
+    /// Print a full grapheme cluster into one leader cell. When the
+    /// cluster is a single scalar (ASCII / CJK / a bare emoji code point)
+    /// we skip the `Arc<str>` allocation and store only `ch` — matching
+    /// what `print(char)` would do — so the common path stays cheap. For
+    /// multi-scalar clusters (VS16/VS15, ZWJ sequences, skin-tone
+    /// modifiers, regional-indicator pairs) the full cluster text is
+    /// materialised into an `Arc<str>` on the leader cell, and the
+    /// continuation cell (if width==2) is blanked so a later renderer
+    /// doesn't stamp stale glyphs.
+    ///
+    /// Wrap semantics mirror `print(char)`: a cluster that would overflow
+    /// the right edge advances the line first (with `wrapped=true`) so
+    /// reflow later rebuilds the logical line correctly.
+    // Called starting in Task 9's `handle_print_byte`; not yet wired into
+    // any live path.
+    #[allow(dead_code)]
+    fn print_cluster(&mut self, cluster: &str) {
+        if cluster.is_empty() {
+            return; // defensive; handle_print_byte should never send empty
+        }
+        let cols = self.cols;
+        // Clamp width to cols per spec §10.2.1 — a pathological cols=1
+        // grid with a width=2 cluster would otherwise let cursor_col
+        // sit at 2 (out of range) between calls, and every subsequent
+        // print would waste a row wrapping. Clip lets the cluster
+        // occupy the whole degenerate row instead.
+        let width = cluster_cell_width(cluster).min(cols).max(1);
+        if self.active_screen().cursor_col + width > cols {
+            self.active_screen_mut().cursor_col = 0;
+            self.advance_line(true);
+        }
+        let fg = self.current_fg;
+        let bg = self.current_bg;
+        let attrs = self.current_attrs;
+        let first_char = cluster.chars().next().unwrap_or(' ');
+        let mut chars = cluster.chars();
+        chars.next();
+        let is_multiscalar = chars.next().is_some();
+        let text = if is_multiscalar {
+            Some(Arc::<str>::from(cluster))
+        } else {
+            None
+        };
+        let screen = self.active_screen_mut();
+        let col = screen.cursor_col;
+        let row = &mut screen.buffer[screen.cursor_row];
+        row.cells[col as usize] = Cell {
+            ch: first_char,
+            text,
+            fg,
+            bg,
+            attrs,
+        };
+        if width == 2 && col + 1 < cols {
+            row.cells[(col + 1) as usize] = Cell::default();
+        }
+        screen.cursor_col += width;
+    }
+
     /// Move the cursor to the next line. If it was already sitting at the
     /// bottom of the live viewport we extend the buffer instead — the
     /// buffer + viewport model turns "scroll" into "buffer grows".
@@ -1810,9 +1870,6 @@ fn is_regional_indicator_pair(cluster: &str) -> bool {
 /// scalar doesn't false-trigger a wide judgement — such a cluster is
 /// pathological, but we err on the side of narrow to avoid gobbling
 /// two cells for what will render as nothing.
-// Called starting in Task 8's `print_cluster`; not yet wired into any
-// live path.
-#[allow(dead_code)]
 fn cluster_cell_width(cluster: &str) -> u16 {
     let first = match cluster.chars().next() {
         Some(c) => c,
@@ -3508,5 +3565,76 @@ mod tests {
         // handle_print_byte should never send an empty cluster, but the
         // helper must not panic if one arrives.
         assert_eq!(cluster_cell_width(""), 1);
+    }
+
+    // ---------- print_cluster ----------
+
+    #[test]
+    fn print_cluster_ascii_stores_no_text() {
+        let mut t = Terminal::new(80, 24);
+        t.print_cluster("A");
+        let cell = t.cell_at_test(0, 0);
+        assert_eq!(cell.ch, 'A');
+        assert!(cell.text.is_none());
+        assert_eq!(t.cursor_col(), 1);
+    }
+
+    #[test]
+    fn print_cluster_wide_cjk_reserves_2_cells() {
+        let mut t = Terminal::new(80, 24);
+        t.print_cluster("あ");
+        let leader = t.cell_at_test(0, 0);
+        let cont = t.cell_at_test(0, 1);
+        assert_eq!(leader.ch, 'あ');
+        assert!(leader.text.is_none()); // single-scalar cluster
+        assert_eq!(cont.ch, ' '); // continuation blank
+        assert!(cont.text.is_none());
+        assert_eq!(t.cursor_col(), 2);
+    }
+
+    #[test]
+    fn print_cluster_multiscalar_stores_full_text_in_leader() {
+        let mut t = Terminal::new(80, 24);
+        t.print_cluster("❤\u{FE0F}");
+        let leader = t.cell_at_test(0, 0);
+        assert_eq!(leader.ch, '❤');
+        assert_eq!(leader.text.as_deref(), Some("❤\u{FE0F}"));
+        assert_eq!(t.cursor_col(), 2); // VS16 → wide
+    }
+
+    #[test]
+    fn print_cluster_family_zwj_occupies_2_cells() {
+        let mut t = Terminal::new(80, 24);
+        t.print_cluster("👨\u{200D}👩\u{200D}👧");
+        let leader = t.cell_at_test(0, 0);
+        assert_eq!(leader.ch, '👨');
+        assert_eq!(leader.text.as_deref(), Some("👨\u{200D}👩\u{200D}👧"));
+        assert_eq!(t.cursor_col(), 2);
+    }
+
+    #[test]
+    fn print_cluster_wraps_at_right_edge_when_2_wide() {
+        let mut t = Terminal::new(3, 24);
+        t.print_cluster("A");
+        t.print_cluster("B");
+        // cursor now at col 2, one cell of headroom
+        t.print_cluster("🌈"); // width 2 — must wrap to next row
+        assert_eq!(t.cursor_col(), 2);
+        let new_leader = t.cell_at_test(1, 0);
+        assert_eq!(new_leader.ch, '🌈');
+    }
+}
+
+// テスト用 accessor: 実装は Task 11 でリファクタするが暫定的に導入
+#[cfg(test)]
+impl Terminal {
+    pub(crate) fn cell_at_test(&self, screen_row: u16, col: u16) -> &Cell {
+        let screen = self.active_screen();
+        let row_idx = self.live_top() + screen_row as usize;
+        &screen.buffer[row_idx].cells[col as usize]
+    }
+
+    pub(crate) fn cursor_col(&self) -> u16 {
+        self.active_screen().cursor_col
     }
 }
