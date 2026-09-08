@@ -36,6 +36,7 @@ use crate::selection::{Selection, SelectionMode, SelectionPoint};
 use crate::{Attributes, Cell, Color, CursorStyle, Parser, ParserEvent};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+use unicode_properties::{EmojiStatus, UnicodeEmoji};
 use unicode_width::UnicodeWidthChar;
 
 /// Initial values Terminal uses when it doesn't yet have shell input to
@@ -1760,6 +1761,76 @@ fn char_cell_width(ch: char) -> u16 {
     UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16
 }
 
+/// Whether `c` is a Unicode regional indicator symbol (U+1F1E6..=U+1F1FF).
+/// A flag emoji is formed by pairing two of these (e.g. 🇯 + 🇵 = 🇯🇵).
+/// Kept as a free function so `cluster_cell_width` and any future
+/// flag-aware code share the same predicate.
+// Called from `cluster_cell_width` below and from Task 10's
+// `extract_row_slice`; not yet wired into any live path.
+#[allow(dead_code)]
+fn is_regional_indicator(c: char) -> bool {
+    matches!(c, '\u{1F1E6}'..='\u{1F1FF}')
+}
+
+/// Whether `cluster` is exactly two regional indicator scalars (i.e. a
+/// flag). Strict pair check — a single RI is not a flag, and 3+ RI
+/// clusters (which `unicode-segmentation` won't produce for well-formed
+/// text but which defensive code should reject) are also not flags.
+// Called starting in Task 8/10; not yet wired into any live path.
+#[allow(dead_code)]
+fn is_regional_indicator_pair(cluster: &str) -> bool {
+    let mut it = cluster.chars();
+    match (it.next(), it.next(), it.next()) {
+        (Some(a), Some(b), None) => is_regional_indicator(a) && is_regional_indicator(b),
+        _ => false,
+    }
+}
+
+/// Cell width for a grapheme cluster (see spec §7.4). Cascades through:
+///   1. Cluster contains U+FE0E (VS15) — forces text presentation → 1
+///   2. Cluster contains U+FE0F (VS16) — forces emoji presentation → 2
+///   3. First scalar has emoji_presentation=Yes per Unicode TR#51
+///      (`unicode_properties::UnicodeEmoji::emoji_status`) → 2
+///   4. Cluster is a regional-indicator pair (flag) → 2
+///   5. Fallback to unicode-width on the first scalar (via
+///      `char_cell_width`) — preserves the pre-Feature-4 behavior for
+///      any cluster that doesn't match an emoji rule.
+///
+/// The VS scans run against `cluster[first_char.len_utf8()..]` (i.e.
+/// everything *after* the first scalar) so a raw VS16/VS15 as the sole
+/// scalar doesn't false-trigger a wide judgement — such a cluster is
+/// pathological, but we err on the side of narrow to avoid gobbling
+/// two cells for what will render as nothing.
+// Called starting in Task 8's `print_cluster`; not yet wired into any
+// live path.
+#[allow(dead_code)]
+fn cluster_cell_width(cluster: &str) -> u16 {
+    let first = match cluster.chars().next() {
+        Some(c) => c,
+        None => return 1, // defensive: never expect empty, don't panic
+    };
+    let rest = &cluster[first.len_utf8()..];
+    if rest.contains('\u{FE0E}') {
+        return 1;
+    }
+    if rest.contains('\u{FE0F}') {
+        return 2;
+    }
+    if matches!(
+        first.emoji_status(),
+        EmojiStatus::EmojiPresentation
+            | EmojiStatus::EmojiPresentationAndModifierBase
+            | EmojiStatus::EmojiPresentationAndEmojiComponent
+            | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
+    ) {
+        return 2;
+    }
+    if is_regional_indicator_pair(cluster) {
+        return 2;
+    }
+    char_cell_width(first)
+}
+
 // -------------------------------------------------------------------
 // Selection helpers (free functions to avoid &self borrow gymnastics
 // inside the selection API).
@@ -3319,5 +3390,114 @@ mod tests {
         // is_active_at composes the deadline check
         assert!(t.sync_output().is_active_at(one_ms_before));
         assert!(!t.sync_output().is_active_at(one_ms_after));
+    }
+
+    // ---------- Grapheme cluster helpers ----------
+
+    #[test]
+    fn regional_indicator_scalar_is_recognised() {
+        assert!(is_regional_indicator('\u{1F1EF}')); // 🇯
+        assert!(is_regional_indicator('\u{1F1F5}')); // 🇵
+        assert!(!is_regional_indicator('A'));
+        assert!(!is_regional_indicator('🌈'));
+    }
+
+    #[test]
+    fn regional_indicator_pair_matches_two_ri() {
+        assert!(is_regional_indicator_pair("🇯🇵"));
+        assert!(is_regional_indicator_pair("🇺🇸"));
+        // Single RI should not count as a pair
+        assert!(!is_regional_indicator_pair("\u{1F1EF}"));
+        // RI + non-RI should not count
+        assert!(!is_regional_indicator_pair("\u{1F1EF}A"));
+        // Empty
+        assert!(!is_regional_indicator_pair(""));
+        // 3 RI (not a real flag, but defensive) — should still not match
+        // the strict-pair definition
+        assert!(!is_regional_indicator_pair("\u{1F1EF}\u{1F1F5}\u{1F1EF}"));
+    }
+
+    #[test]
+    fn cluster_cell_width_ascii_letter_is_1() {
+        assert_eq!(cluster_cell_width("a"), 1);
+        assert_eq!(cluster_cell_width("Z"), 1);
+    }
+
+    #[test]
+    fn cluster_cell_width_cjk_full_is_2() {
+        assert_eq!(cluster_cell_width("あ"), 2);
+        assert_eq!(cluster_cell_width("漢"), 2);
+        assert_eq!(cluster_cell_width("全"), 2);
+    }
+
+    #[test]
+    fn cluster_cell_width_eaw_wide_emoji_is_2() {
+        assert_eq!(cluster_cell_width("🌈"), 2); // U+1F308
+        assert_eq!(cluster_cell_width("🐈"), 2); // U+1F408
+    }
+
+    #[test]
+    fn cluster_cell_width_bmp_presentation_emoji_is_2() {
+        // This is the trap case — unicode-width returns 1 for the base
+        // scalar but the actual glyph is emoji-wide by default.
+        // unicode-properties' EmojiStatus::EmojiPresentation* variants
+        // must catch it.
+        assert_eq!(cluster_cell_width("✨"), 2); // U+2728, Emoji_Presentation=Yes
+
+        // U+2764 (bare, no VS16) has Emoji_Presentation=No per Unicode
+        // data (unicode-properties reports EmojiOther), so it defaults to
+        // text presentation; it only becomes wide with VS16, covered by
+        // cluster_cell_width_vs16_forces_emoji_wide.
+        assert_eq!(cluster_cell_width("❤"), 1);
+    }
+
+    #[test]
+    fn cluster_cell_width_vs16_forces_emoji_wide() {
+        // Explicit emoji presentation via U+FE0F
+        assert_eq!(cluster_cell_width("❤\u{FE0F}"), 2);
+        assert_eq!(cluster_cell_width("☂\u{FE0F}"), 2);
+        assert_eq!(cluster_cell_width("★\u{FE0F}"), 2);
+    }
+
+    #[test]
+    fn cluster_cell_width_vs15_forces_text_narrow() {
+        // Explicit text presentation via U+FE0E must WIN over any
+        // default-emoji classification on the base scalar.
+        assert_eq!(cluster_cell_width("❤\u{FE0E}"), 1);
+        assert_eq!(cluster_cell_width("☂\u{FE0E}"), 1);
+    }
+
+    #[test]
+    fn cluster_cell_width_zwj_family_is_2() {
+        assert_eq!(cluster_cell_width("👨\u{200D}👩\u{200D}👧"), 2);
+        assert_eq!(cluster_cell_width("👨\u{200D}👩\u{200D}👧\u{200D}👦"), 2);
+    }
+
+    #[test]
+    fn cluster_cell_width_skin_tone_modifier_is_2() {
+        assert_eq!(cluster_cell_width("👋\u{1F3FB}"), 2); // 👋🏻
+        assert_eq!(cluster_cell_width("👋\u{1F3FD}"), 2); // 👋🏽
+        assert_eq!(cluster_cell_width("👋\u{1F3FF}"), 2); // 👋🏿
+    }
+
+    #[test]
+    fn cluster_cell_width_regional_indicator_pair_is_2() {
+        assert_eq!(cluster_cell_width("🇯🇵"), 2);
+        assert_eq!(cluster_cell_width("🇺🇸"), 2);
+    }
+
+    #[test]
+    fn cluster_cell_width_control_char_falls_back_to_1() {
+        // Control chars are unusual clusters (unicode-segmentation may or
+        // may not treat them as their own grapheme), but the fallback
+        // must always return at least 1 to keep grid arithmetic sane.
+        assert_eq!(cluster_cell_width("\u{0007}"), 1);
+    }
+
+    #[test]
+    fn cluster_cell_width_empty_is_1_defensively() {
+        // handle_print_byte should never send an empty cluster, but the
+        // helper must not panic if one arrives.
+        assert_eq!(cluster_cell_width(""), 1);
     }
 }
