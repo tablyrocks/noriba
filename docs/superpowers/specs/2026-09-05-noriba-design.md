@@ -438,12 +438,19 @@ v0.1.0 (MVP) の定義は 2026-09-05 に見直し、「単一セッションを�
 セッション) の仕上げ」フェーズとして再構成**。当初 v0.2.0 に置いていた複数タブ・
 ワークスペース等の**セッション統合 UI は v0.3.0 に集約**した。
 
+v0.2.0 の全 5 Feature は 2026-09-08 に緑で着地。**v0.2.1 は v0.2.0 に載りきらな
+かった単一セッション体験の詰めを追加リリース**として位置付け、日本語 IME の
+インライン描画 (IMM32 in-place composition) と Precision Touchpad のスムーズ
+スクロール (accumulator + `SPI_GETWHEELSCROLLLINES` 尊重) の 2 点を対象とする。
+複数セッション統合 UI (v0.3.0) はこの v0.2.1 完了後に着手する。
+
 | バージョン | スコープ | 状態 |
 |---|---|---|
 | **v0.0.1** | 骨組み PoC (単一プロセスで PowerShell を PTY 起動、Direct2D で描画) | ✅ Released (2026-09-05) |
 | **v0.0.2** | daily driver 拡張 (WSL 起動、PTY-driven repaint、256/24-bit truecolor、Ctrl+Shift+V ペースト、Session 抽象化、UTF-16 サロゲート pair、IME 合成位置固定) | ✅ 実装完了 (未タグ) |
 | **v0.1.0 (MVP)** | 単一セッションの完成 (マウス選択+コピー、スクロールバック UI、設定ファイル、フォント CLI、カラーテーマ、カーソル形状、soft-wrap、OSC 0 / BEL の検知ログ、フォント描画品質 (PMv2 DPI + ClearType + pixel snap + fallback baseline)) | ✅ 実装完了 (未タグ) |
-| **v0.2.0** | ターミナル基盤の仕上げ (固定グリッド + `--zoom` CLI、DECTCEM カーソル可視制御 `?25`、TUI アプリ対応 = Alt Screen `?1049` + Mouse Tracking `?1000/1002/1006` + Synchronized Output `?2026`、絵文字 cell 幅整合) | Feature 1 (寸法モデル反転) + Feature 2 (DECTCEM) 実装完了 |
+| **v0.2.0** | ターミナル基盤の仕上げ (固定グリッド + `--zoom` CLI、DECTCEM カーソル可視制御 `?25`、TUI アプリ対応 = Alt Screen `?1049` + Mouse Tracking `?1000/1002/1006` + Synchronized Output `?2026`、絵文字 cell 幅整合、PowerShell 5/7 選択) | ✅ 実装完了 (Feature 1-5 全緑、未タグ) |
+| **v0.2.1** | 単一セッション体験の詰め (IMM32 in-place composition による日本語 IME インライン描画、Precision Touchpad の accumulator ベース smooth scroll + `SPI_GETWHEELSCROLLLINES` 尊重) | |
 | **v0.3.0** | 複数セッション統合 UI (複数タブ + `Vec<Session>` 切替、ワークスペース保存/復元、ペイン分割、OSC 0/2 → window title 反映、BEL 視覚/音通知、キーバインドフルカスタム、URL 検出 + Ctrl+Click *potential*) | |
 | **v0.4.0** | リモート (SSH セッション種別、接続プロファイル、ブックマーク) | |
 | **v0.5.0** | 探索性 UX (コマンドパレット、履歴検索、ブロック単位履歴) | |
@@ -452,9 +459,11 @@ v0.1.0 (MVP) の定義は 2026-09-05 に見直し、「単一セッションを�
 
 v0.1.0 の実装 plan は `docs/superpowers/plans/2026-09-05-noriba-v0.1.0.md` を参照。
 v0.2.0 の実装 plan は `docs/superpowers/plans/2026-09-07-noriba-v0.2.0.md` を参照
-(Feature 1 は commit `866299e` + QA fix `b88fd2d`、Feature 2 は `3eed70e` として完了。
-Feature 3 = TUI アプリ対応は `2026-09-07-noriba-tui-support-handoff.md` に Phase 1 診断 + 実測結果、
-Feature 4 = 絵文字 cell 幅整合は TBD)。
+(Feature 3 = TUI アプリ対応は `docs/superpowers/plans/2026-09-07-noriba-tui-support.md`、
+Feature 4 = 絵文字 cell 幅整合は `docs/superpowers/plans/2026-09-08-noriba-feature4.md`
+に分割。全 5 Feature 完了 (2026-09-08、Feature 5 の commit は `a3dd969` + `770942b` + `9b3622b`)。
+v0.2.1 の実装 plan は Phase 3 で `docs/superpowers/plans/<YYYY-MM-DD>-noriba-v0.2.1.md`
+として作成予定。
 
 ### 11.1 リスク箇所と対策
 
