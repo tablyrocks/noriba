@@ -150,10 +150,6 @@ impl SyncOutput {
 /// growth if the caller never drains (e.g. pty crashed silently),
 /// and gives us a place to `warn!` when we start dropping so the
 /// symptom is visible in logs rather than a mysterious hang.
-///
-/// Not yet consumed — wired into the DSR/CPR response path in a
-/// follow-up task.
-#[allow(dead_code)]
 const OUT_BUFFER_CAP: usize = 4096;
 
 pub struct Terminal {
@@ -974,8 +970,56 @@ impl Terminal {
                 self.erase_in_line(mode);
             }
             b'm' => self.apply_sgr(params),
+            b'n' => {
+                // DSR — Device Status Report. Public (no intermediates)
+                // variants we answer today:
+                //   [5n → device status; reply "OK" = \E[0n
+                //   [6n → CPR (cursor position report)
+                // Private variants (`\E[?6n` DECXCPR, `\E[?15n`,
+                // `\E[?25n`, `\E[?26n`) are Feature 4 scope-out and hit
+                // the private-mode branch above, so this arm doesn't
+                // need to gate them again.
+                let sel = Self::param_or_default(params, 0, 0);
+                match sel {
+                    5 => self.push_response(b"\x1b[0n"),
+                    6 => self.write_cpr(),
+                    _ => {
+                        tracing::debug!(sel, "unsupported DSR selector");
+                    }
+                }
+            }
             _ => {}
         }
+    }
+
+    /// Queue response bytes for the host. Caps at `OUT_BUFFER_CAP` and
+    /// warns once when the cap is hit — we drop rather than block, since
+    /// a wedged `drain_out` caller is a symptom the user needs to see in
+    /// logs, not something we can transparently recover from.
+    fn push_response(&mut self, bytes: &[u8]) {
+        if self.out_buffer.len() + bytes.len() > OUT_BUFFER_CAP {
+            tracing::warn!(
+                queued = self.out_buffer.len(),
+                incoming = bytes.len(),
+                "terminal out_buffer at cap; dropping response"
+            );
+            return;
+        }
+        self.out_buffer.extend_from_slice(bytes);
+    }
+
+    /// Emit the CPR reply for the *current* active-screen cursor. Row/col
+    /// are converted from 0-based (internal) to 1-based (VT100 spec).
+    /// Uses `write!` into a small stack buffer via `format!` — the reply
+    /// is bounded to ~10 bytes so allocation cost is negligible and the
+    /// resulting string never needs escaping.
+    fn write_cpr(&mut self) {
+        let screen = self.active_screen();
+        let live_top = self.live_top();
+        let row_1based = screen.cursor_row.saturating_sub(live_top).saturating_add(1);
+        let col_1based = (screen.cursor_col as usize).saturating_add(1);
+        let bytes = format!("\x1b[{};{}R", row_1based, col_1based).into_bytes();
+        self.push_response(&bytes);
     }
 
     /// DECSCUSR mapping. `0`/`1` -> Blinking Block, `2` -> Steady Block,
@@ -1781,6 +1825,51 @@ mod tests {
         let mut t = Terminal::new(80, 24);
         assert!(t.drain_out().is_empty());
         assert!(t.drain_out().is_empty()); // idempotent
+    }
+
+    #[test]
+    fn cpr_at_origin_reports_1_1() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[6n");
+        assert_eq!(t.drain_out(), b"\x1b[1;1R".to_vec());
+    }
+
+    #[test]
+    fn cpr_after_cup_reports_new_position() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[10;20H\x1b[6n");
+        assert_eq!(t.drain_out(), b"\x1b[10;20R".to_vec());
+    }
+
+    #[test]
+    fn cpr_after_printing_reports_advanced_col() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"hello\x1b[6n");
+        // 5 chars printed → cursor at col 5 (0-based) → CPR reports 6 (1-based)
+        assert_eq!(t.drain_out(), b"\x1b[1;6R".to_vec());
+    }
+
+    #[test]
+    fn dsr_5_reports_ok() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b[5n");
+        assert_eq!(t.drain_out(), b"\x1b[0n".to_vec());
+    }
+
+    #[test]
+    fn unknown_dsr_variant_is_silently_dropped() {
+        let mut t = Terminal::new(80, 24);
+        // param=99 is not a known DSR selector; must not emit a bogus reply
+        t.feed(b"\x1b[99n");
+        assert!(t.drain_out().is_empty());
+    }
+
+    #[test]
+    fn private_dsr_is_silently_dropped() {
+        let mut t = Terminal::new(80, 24);
+        // \E[?6n = DECXCPR (private CPR variant) — Feature 4 scope-out
+        t.feed(b"\x1b[?6n");
+        assert!(t.drain_out().is_empty());
     }
 
     // ---------- Basic printable / control chars ----------
