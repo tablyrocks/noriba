@@ -7,7 +7,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
+use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{
     MK_CONTROL, MK_LBUTTON, MK_MBUTTON, MK_RBUTTON, MK_SHIFT,
@@ -891,7 +891,14 @@ unsafe extern "system" fn wnd_proc(
                 if let Some((x, y, _cell_w, cell_h)) =
                     call_handler(DispatchOp::ImeQueryCharPos { char_pos })
                 {
-                    (*icp).pt = POINT { x, y };
+                    // IMECHARPOSITION.pt is screen coordinates (per
+                    // Chromium/Firefox/Windows Terminal IME handling), not
+                    // client coordinates — without this conversion the
+                    // candidate list popup lands near the top-left of the
+                    // display instead of under the preedit character.
+                    let mut pt = POINT { x, y };
+                    let _ = ClientToScreen(hwnd, &mut pt);
+                    (*icp).pt = pt;
                     (*icp).cLineHeight = cell_h as u32;
                     return LRESULT(1);
                 }
