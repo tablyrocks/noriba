@@ -567,6 +567,128 @@ impl Renderer {
                 .unwrap_or(&self.default_bg),
         }
     }
+
+    /// Draw the IME composition preedit at (cursor_col, cursor_row) on
+    /// top of the already-drawn grid. `text` is the UTF-8 composition
+    /// string; `attrs` has one byte per UTF-16 code unit (parallel to
+    /// what IMM32 returns from `GCS_COMPATTR`). `cursor_wchar` is
+    /// reserved for a future caret indicator (Task 10 or beyond).
+    /// `cols` is the terminal grid width in cells — used to clip the
+    /// overlay so it never extends past the right edge (wrap policy for
+    /// long preedits is deferred; see spec §未確定).
+    ///
+    /// Called by `App::render` after the normal `draw()` pass, only
+    /// when a composition is active.
+    pub fn draw_composition_overlay(
+        &mut self,
+        text: &str,
+        attrs: &[u8],
+        _cursor_wchar: usize,
+        cursor_col: u16,
+        cursor_row: u16,
+        cols: u16,
+    ) -> Result<(), RenderError> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let (cw, ch) = self.text.cell_size();
+        self.surface.begin_draw(&self.device);
+        unsafe {
+            let ctx = self.device.d2d_context();
+            ctx.SetTransform(&scale_matrix(self.zoom_factor, self.zoom_factor));
+
+            let mut cell_col = cursor_col;
+            let mut wchar_index: usize = 0;
+            for grapheme in text.chars() {
+                if cell_col >= cols {
+                    break;
+                }
+                let span = char_cell_width(grapheme);
+                // Fill background with the theme's default bg so the
+                // overlay reads as a distinct preview layer over the
+                // grid content underneath (which may include garbage
+                // half-drawn text if the shell echoed something we
+                // haven't repainted over yet).
+                let rect = D2D_RECT_F {
+                    left: cell_col as f32 * cw,
+                    top: cursor_row as f32 * ch,
+                    right: (cell_col as f32 + span as f32) * cw,
+                    bottom: (cursor_row as f32 + 1.0) * ch,
+                };
+                ctx.FillRectangle(&rect, &self.default_bg);
+                // Draw the glyph on top.
+                self.text.draw_char(
+                    ctx,
+                    grapheme,
+                    cell_col as f32 * cw,
+                    cursor_row as f32 * ch,
+                    &self.default_fg,
+                    span,
+                );
+                cell_col = cell_col.saturating_add(span);
+                // Advance wchar index by the number of UTF-16 code units
+                // this scalar takes: 1 for BMP, 2 for surrogate pair.
+                wchar_index += grapheme.len_utf16();
+                let _ = attrs; // silence unused until Task 10
+                let _ = wchar_index; // silence unused until Task 10
+            }
+
+            ctx.SetTransform(&scale_matrix(1.0, 1.0));
+        }
+        self.surface.end_draw(&self.device)?;
+        self.surface.present()?;
+        Ok(())
+    }
+}
+
+/// Composition attribute style resolved from the raw `GCS_COMPATTR` byte.
+/// Duplicated as a small enum inside noriba-render (rather than importing
+/// from noriba-gui) so the render crate stays free of a GUI-layer
+/// dependency. The mapping mirrors `noriba_gui::composition::attr_style`
+/// — keep them in sync.
+// Not yet consumed by `draw_composition_overlay` — Task 10 wires attr-based
+// styling into the draw loop. Kept here (with tests) so the pure mapping
+// logic lands in the same commit as the enum it decides between.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OverlayStyle {
+    Input,           // attr 0 → underline
+    TargetConverted, // attr 1 → highlight background
+    Hint,            // attr 3 → dimmed foreground
+    Unknown,         // fall back to Input
+}
+
+#[allow(dead_code)]
+fn overlay_style(attr: u8) -> OverlayStyle {
+    match attr {
+        0 => OverlayStyle::Input,
+        1 => OverlayStyle::TargetConverted,
+        3 => OverlayStyle::Hint,
+        _ => OverlayStyle::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod overlay_style_tests {
+    use super::*;
+    #[test]
+    fn attr_zero_maps_to_input() {
+        assert_eq!(overlay_style(0), OverlayStyle::Input);
+    }
+    #[test]
+    fn attr_one_maps_to_target_converted() {
+        assert_eq!(overlay_style(1), OverlayStyle::TargetConverted);
+    }
+    #[test]
+    fn attr_three_maps_to_hint() {
+        assert_eq!(overlay_style(3), OverlayStyle::Hint);
+    }
+    #[test]
+    fn other_attrs_map_to_unknown() {
+        for attr in [2, 4, 5, 255] {
+            assert_eq!(overlay_style(attr), OverlayStyle::Unknown, "attr {}", attr);
+        }
+    }
 }
 
 #[cfg(test)]
