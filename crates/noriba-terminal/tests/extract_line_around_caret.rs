@@ -62,3 +62,17 @@ fn extract_line_around_caret_includes_wide_chars_as_single_codepoint() {
     // The continuation cells collapse — result should be exactly the 3 chars.
     assert_eq!(ctx, "にちは");
 }
+
+#[test]
+fn extract_line_around_caret_left_clamp_handles_huge_before_chars() {
+    let mut t = Terminal::new(80, 24);
+    t.feed(b"hello");
+    // Cursor at col 5 (after "hello"). Ask for 65536 chars back (exact multiple of u16::MAX).
+    // Without the fix, this would truncate 65536 as u16 = 0, yielding "hello" (wrong).
+    // With the fix, it should clamp to col 0, yielding the full content "hello".
+    let ctx = t.extract_line_around_caret(65536, 0);
+    assert_eq!(
+        ctx, "hello",
+        "expected full line content with huge before_chars"
+    );
+}

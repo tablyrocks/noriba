@@ -350,7 +350,9 @@ impl Terminal {
     pub fn extract_line_around_caret(&self, before_chars: usize, after_chars: usize) -> String {
         let cur = self.cursor();
         let cols = self.cols;
-        let start = cur.col.saturating_sub(before_chars as u16);
+        let start = (cur.col as usize)
+            .saturating_sub(before_chars)
+            .min(u16::MAX as usize) as u16;
         let end = (cur.col as usize + after_chars).min(cols as usize) as u16;
         let mut out = String::new();
         let mut c = start;
