@@ -252,6 +252,12 @@ impl WindowHandler for Runner {
             }
         }
     }
+    fn on_settings_wheel_changed(&mut self) {
+        // The user changed "Roll the mouse wheel to scroll" in Settings;
+        // refresh App's cached lines-per-notch so the next wheel event
+        // honors the new value (no restart required).
+        self.app.set_scroll_lines(window::wheel_scroll_lines());
+    }
     fn on_mouse_down(&mut self, button: MouseButton, x: i32, y: i32, mods: u32) {
         let route = self.app.handle_mouse_click(button, x, y, mods);
         self.pressed_route[button_idx(button)] = Some(route);

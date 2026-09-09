@@ -26,7 +26,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWNORMAL,
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
     WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WM_TIMER,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE,
+    WM_TIMER,
     WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 
@@ -96,6 +97,12 @@ pub trait WindowHandler {
     /// to override that positioning. Default no-op keeps DPI-oblivious
     /// handlers tidy.
     fn on_dpi_changed(&mut self, _scale: f32, _suggested_rect: (i32, i32, i32, i32)) {}
+    /// Fires when Windows broadcasts `WM_SETTINGCHANGE` for
+    /// `SPI_SETWHEELSCROLLLINES` (`0x0069`) — the user changed "Roll
+    /// the mouse wheel to scroll" in Settings. Handlers should re-read
+    /// `wheel_scroll_lines()` and refresh any cache. Default no-op
+    /// keeps handlers that don't cache the setting tidy.
+    fn on_settings_wheel_changed(&mut self) {}
     /// Fires once when the IME begins a new composition. Handlers use
     /// this to reset their composition state to `Some(...)` in
     /// preparation for the first `on_ime_composition` update. Default
@@ -402,6 +409,7 @@ enum DispatchOp {
     },
     MouseUp(MouseButton, i32, i32),
     DpiChanged(f32, (i32, i32, i32, i32)),
+    SettingsWheelChanged,
     ImeStart,
     ImeComposition {
         text: String,
@@ -492,6 +500,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::DpiChanged(scale, rect) => {
                 h.on_dpi_changed(scale, rect);
+                None
+            }
+            DispatchOp::SettingsWheelChanged => {
+                h.on_settings_wheel_changed();
                 None
             }
             DispatchOp::ImeStart => {
@@ -783,6 +795,18 @@ unsafe extern "system" fn wnd_proc(
                 scale,
                 (rect.left, rect.top, rect.right, rect.bottom),
             ));
+            LRESULT(0)
+        }
+        WM_SETTINGCHANGE => {
+            // wParam carries the SPI_* action id; SPI_SETWHEELSCROLLLINES
+            // (0x0069) fires when the user changes "Roll the mouse wheel
+            // to scroll" in Settings. Other actions (theme, keyboard
+            // layout, ...) reach this handler too — filter narrowly so we
+            // do not re-read the setting on every unrelated broadcast.
+            const SPI_SETWHEELSCROLLLINES: u32 = 0x0069;
+            if wparam.0 as u32 == SPI_SETWHEELSCROLLLINES {
+                call_handler(DispatchOp::SettingsWheelChanged);
+            }
             LRESULT(0)
         }
         WM_IME_STARTCOMPOSITION => {
