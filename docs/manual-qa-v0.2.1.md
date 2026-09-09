@@ -68,7 +68,7 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **期待:** vim/PSReadLine の両方で矢印キーが正常動作。vim の insert mode 中に矢印キーで文字化けやゴミ入力が出ないこと。
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (vim テストで問題なし、Normal mode / insert mode 双方の矢印キー navigate が正常)
 
 ### QA-5.6: XTVERSION (`\E[>0q`) terminal identification response
 
@@ -89,7 +89,7 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **期待:** `\EP>|noriba 0.0.1\E\\` の応答が返る。Claude Code 起動時間が subtle に短縮される (数百 ms)。
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (`printf '\e[>0q' && sleep 0.3 && printf '\n' | od -c | head -3` で `^[P>|noriba 0.0.1^[\\` の応答を確認、期待通り。stty 版は shell state 問題で応答見えず、本題の応答自体は前者で verify 済み)
 
 ## Feature 3: Modified Enter (Shift+Enter / Ctrl+Enter → LF)
 
