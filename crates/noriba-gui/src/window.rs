@@ -219,6 +219,36 @@ pub fn adjust_client_to_outer(client_w: u32, client_h: u32, dpi: u32) -> (i32, i
     (outer_w.max(1), outer_h.max(1))
 }
 
+/// Read the user's "how many lines each wheel notch scrolls" setting
+/// (`SPI_GETWHEELSCROLLLINES`, default 3). Returns 3 on failure so a
+/// hostile shell environment can never leave scrolling silently dead.
+/// When the OS reports `WHEEL_PAGESCROLL` (`u32::MAX`, meaning "scroll
+/// a full page per notch"), clamp to `u32::MAX / 2` so downstream
+/// `notches * lines` arithmetic cannot overflow — the caller then
+/// treats the result as effectively "one screenful per notch".
+#[allow(dead_code)] // Wired up in Task 4 (Feature 2 plan).
+pub(crate) fn wheel_scroll_lines() -> u32 {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let mut lines: u32 = 3;
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            Some(&mut lines as *mut u32 as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    if ok.is_err() {
+        return 3;
+    }
+    if lines == u32::MAX {
+        return u32::MAX / 2;
+    }
+    lines.max(1)
+}
+
 pub struct Window {
     hwnd: HWND,
 }
