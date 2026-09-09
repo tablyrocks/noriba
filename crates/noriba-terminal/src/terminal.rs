@@ -1052,6 +1052,11 @@ impl Terminal {
                 let target = self.active_screen().cursor_col.saturating_sub(n);
                 self.active_screen_mut().cursor_col = target;
             }
+            b'G' => {
+                // CHA: cursor to 1-based absolute column, row unchanged.
+                let col_1b = Self::param_or_default(params, 0, 1);
+                self.active_screen_mut().cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
+            }
             b'H' | b'f' => {
                 // CUP: 1-based, live-viewport relative.
                 let row_1b = Self::param_or_default(params, 0, 1) as usize;
