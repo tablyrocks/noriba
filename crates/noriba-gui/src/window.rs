@@ -92,6 +92,37 @@ pub trait WindowHandler {
     /// to override that positioning. Default no-op keeps DPI-oblivious
     /// handlers tidy.
     fn on_dpi_changed(&mut self, _scale: f32, _suggested_rect: (i32, i32, i32, i32)) {}
+    /// Fires once when the IME begins a new composition. Handlers use
+    /// this to reset their composition state to `Some(...)` in
+    /// preparation for the first `on_ime_composition` update. Default
+    /// no-op so tests / headless bring-ups can ignore.
+    fn on_ime_start(&mut self) {}
+    /// Fires on every `WM_IME_COMPOSITION` message that carries
+    /// `GCS_COMPSTR`. `text` is the current preedit string, `attrs` is
+    /// the per-wchar `GCS_COMPATTR` bytes, `cursor_wchar` is the caret
+    /// position within the composition (wchar units, low word of
+    /// `GCS_CURSORPOS`). The handler replaces its composition state
+    /// wholesale — the IME sends the full string every time.
+    fn on_ime_composition(&mut self, _text: String, _attrs: Vec<u8>, _cursor_wchar: usize) {}
+    /// Fires when `WM_IME_COMPOSITION` carries `GCS_RESULTSTR` — the
+    /// user has committed. Handlers forward `text` to the shell (like
+    /// WM_CHAR would) and clear their composition state.
+    fn on_ime_result(&mut self, _text: String) {}
+    /// Fires on `WM_IME_ENDCOMPOSITION`. Handlers clear composition
+    /// state defensively (usually already `None` after `on_ime_result`
+    /// but the IME can also cancel without committing, in which case
+    /// this is the only chance to clean up).
+    fn on_ime_end(&mut self) {}
+    /// The IME asked for the pixel position of the character at
+    /// `char_pos` inside the current composition (`IMR_QUERYCHARPOSITION`).
+    /// Return `(x, y, cell_w, cell_h)` in client-area pixels — the
+    /// composition string starts at the cursor cell, so
+    /// `x = cursor_x + cell_w * char_pos`. Return `None` when no
+    /// composition is active or the position is out of range; the
+    /// `wnd_proc` will fall through to `DefWindowProc`.
+    fn on_ime_query_char_pos(&mut self, _char_pos: u32) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
 }
 
 /// How often (ms) the blink tick fires. 400ms matches the DEC / xterm
@@ -306,9 +337,9 @@ pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
 // pointer easily from within `wnd_proc` because we only stored a thin `*mut ()`
 // via SetWindowLongPtrW. We monomorphise a small function per H that recasts
 // the raw pointer back to `*mut H` and calls the concrete method.
-type DispatchFn = fn(*mut (), DispatchOp) -> Option<(i32, i32)>;
+type DispatchFn = fn(*mut (), DispatchOp) -> Option<(i32, i32, i32, i32)>;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum DispatchOp {
     Paint,
     KeyDown(u32, u32),
@@ -332,6 +363,25 @@ enum DispatchOp {
     },
     MouseUp(MouseButton, i32, i32),
     DpiChanged(f32, (i32, i32, i32, i32)),
+    // Not yet constructed — wnd_proc wiring lands in Task 6.
+    #[allow(dead_code)]
+    ImeStart,
+    #[allow(dead_code)]
+    ImeComposition {
+        text: String,
+        attrs: Vec<u8>,
+        cursor_wchar: usize,
+    },
+    #[allow(dead_code)]
+    ImeResult {
+        text: String,
+    },
+    #[allow(dead_code)]
+    ImeEnd,
+    #[allow(dead_code)]
+    ImeQueryCharPos {
+        char_pos: u32,
+    },
 }
 
 thread_local! {
@@ -339,7 +389,7 @@ thread_local! {
 }
 
 fn set_dispatcher<H: WindowHandler>() {
-    fn dispatch<H: WindowHandler>(ptr: *mut (), op: DispatchOp) -> Option<(i32, i32)> {
+    fn dispatch<H: WindowHandler>(ptr: *mut (), op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
         // SAFETY: `ptr` originated from `&mut H` provided to `run_event_loop`
         // and lives for the duration of that call.
         let h = unsafe { &mut *(ptr as *mut H) };
@@ -364,7 +414,7 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_close();
                 None
             }
-            DispatchOp::ImeQueryPos => h.on_ime_query_pos(),
+            DispatchOp::ImeQueryPos => h.on_ime_query_pos().map(|(x, y)| (x, y, 0, 0)),
             DispatchOp::BlinkTick => {
                 h.on_blink_tick();
                 None
@@ -399,6 +449,27 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_dpi_changed(scale, rect);
                 None
             }
+            DispatchOp::ImeStart => {
+                h.on_ime_start();
+                None
+            }
+            DispatchOp::ImeComposition {
+                text,
+                attrs,
+                cursor_wchar,
+            } => {
+                h.on_ime_composition(text, attrs, cursor_wchar);
+                None
+            }
+            DispatchOp::ImeResult { text } => {
+                h.on_ime_result(text);
+                None
+            }
+            DispatchOp::ImeEnd => {
+                h.on_ime_end();
+                None
+            }
+            DispatchOp::ImeQueryCharPos { char_pos } => h.on_ime_query_char_pos(char_pos),
         }
     }
     DISPATCHER.with(|d| {
@@ -406,7 +477,7 @@ fn set_dispatcher<H: WindowHandler>() {
     });
 }
 
-fn call_handler(op: DispatchOp) -> Option<(i32, i32)> {
+fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
     CURRENT_HANDLER.with(|slot| {
         if let Some(ap) = slot.borrow().as_ref() {
             let raw = ap.load(Ordering::Acquire);
@@ -524,7 +595,7 @@ fn ime_request_name(imr: u32) -> &'static str {
 /// when the handler declines to supply a position or the IME context is
 /// unavailable.
 unsafe fn set_ime_composition_pos(hwnd: HWND) {
-    let Some((x, y)) = call_handler(DispatchOp::ImeQueryPos) else {
+    let Some((x, y, _, _)) = call_handler(DispatchOp::ImeQueryPos) else {
         return;
     };
     let himc = ImmGetContext(hwnd);
