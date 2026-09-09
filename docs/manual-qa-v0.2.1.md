@@ -284,3 +284,55 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 **期待:** cursor 非表示だが overlay は出る (ship as-is per QA-fix review)。違和感があるなら v0.3.x で reconsider。
 
 **結果:** 2026-09-09: ✅ OK (DECTCEM ?25l 下でも overlay 表示、実害なし)
+
+---
+
+## Feature 2: Precision Touchpad スムーズスクロール
+
+### QA-2.1: マウスホイール 1 notch = OS 設定行数
+
+**Prereqs:** Windows「設定 → デバイス → マウス → マウスホイールを回転させたときにスクロールする行数」を **3** にセット (default)。noriba を PowerShell で起動、`Get-ChildItem C:\Windows\System32 | Select-Object -First 200` などで scrollback を貯める。
+
+**手順:** viewport の live 状態でマウスホイールを 1 notch 上方向に回す。
+
+**期待:** 3 行分 scrollback に遡る (viewport 上端が 3 行分過去のコンテンツを表示)。逆方向 1 notch で live に戻る (last 行が最下段に来る)。
+
+**結果:**
+
+### QA-2.2: タッチパッド 2 本指スクロールが丸め落ちしない
+
+**Prereqs:** Precision Touchpad 搭載機 (ThinkPad / Surface / MacBook + Windows 等)。上記と同じ scrollback が貯まっている状態。
+
+**手順:** 2 本指でごく短く縦スワイプ (指の移動が数 mm) → 徐々に長いスワイプ → 長いスワイプを試す。
+
+**期待:** 短いスワイプでも scrollback が動く (v0.2.0 では `delta<120` が丸め落ちて「動かない」だった状態から解消)。長いスワイプはスワイプ量に比例して行数が動く。逆方向スワイプは即座に反応 (accumulator の direction-reversal reset)。
+
+**結果:**
+
+### QA-2.3: マウス設定変更が次のスクロールから反映
+
+**手順:** noriba を起動したまま Windows 設定 → 「マウスホイールを回転させたときにスクロールする行数」を **3 → 8** に変更 → 設定画面を閉じる。noriba に戻り、マウスホイール 1 notch。
+
+**期待:** 8 行スクロールする (再起動不要)。`WM_SETTINGCHANGE` → `on_settings_wheel_changed` → `App::set_scroll_lines` の経路が実時間で走ることの確認。
+
+**結果:**
+
+### QA-2.4: mouse tracking 有効 TUI (?1000/?1002) で 1 notch = 1 wheel event
+
+**Prereqs:** WSL Ubuntu で `less /var/log/syslog` を起動 (mouse tracking 有効になる TUI)。
+
+**手順:** マウスホイール 1 notch 上方向 → 3 notches 一気に下方向。
+
+**期待:** less の画面が 1 行 (up)、3 行 (down) 動く (less は 1 wheel event = 1 line が default)。**行数が OS 設定 (`cached_scroll_lines`) に影響されないこと** — PTY 転送経路は「1 notch = 1 event」の xterm 互換を保つ設計 (mouse tracking 有効時の scroll lines は TUI 側の領分)。
+
+**結果:**
+
+### QA-2.5: Shift+wheel の局所スクロール bypass 動作維持
+
+**Prereqs:** QA-2.4 と同じ less 起動状態 (mouse tracking 有効)。
+
+**手順:** Shift を押しながらマウスホイール 1 notch。
+
+**期待:** less 側は反応せず、noriba の scrollback がスクロールする (§7.2 の xterm-compat 挙動)。行数は QA-2.1 と同じ `cached_scroll_lines` に従う。
+
+**結果:**
