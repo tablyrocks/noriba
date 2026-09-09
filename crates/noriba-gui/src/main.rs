@@ -474,6 +474,10 @@ fn main() -> anyhow::Result<()> {
         dragging: false,
         pressed_route: [None, None, None],
     };
+    // Seed the wheel scroll-lines cache from the OS setting so the very
+    // first wheel event honors the user's preference (Task 5 refreshes
+    // this on WM_SETTINGCHANGE).
+    runner.app.set_scroll_lines(window::wheel_scroll_lines());
     run_event_loop(hwnd, &mut runner);
     Ok(())
 }

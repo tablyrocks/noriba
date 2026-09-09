@@ -229,7 +229,6 @@ pub fn adjust_client_to_outer(client_w: u32, client_h: u32, dpi: u32) -> (i32, i
 /// a full page per notch"), clamp to `u32::MAX / 2` so downstream
 /// `notches * lines` arithmetic cannot overflow — the caller then
 /// treats the result as effectively "one screenful per notch".
-#[allow(dead_code)] // Wired up in Task 4 (Feature 2 plan).
 pub(crate) fn wheel_scroll_lines() -> u32 {
     use windows::Win32::UI::WindowsAndMessaging::{
         SystemParametersInfoW, SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,

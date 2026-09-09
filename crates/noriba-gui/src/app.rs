@@ -20,11 +20,6 @@ use crate::window::{
     WM_NORIBA_WAKE,
 };
 
-/// How many physical grid rows the mouse wheel scrolls per notch. Matches
-/// the Windows Terminal / iTerm default; small enough to feel responsive
-/// without launching the viewport past the visible screen in one flick.
-pub(crate) const WHEEL_LINES_PER_NOTCH: i32 = 3;
-
 /// What `App::handle_mouse_*` decided to do with an incoming event.
 /// The Runner uses this to know whether it should still drive its
 /// selection-UI state machine (click count, drag flag) — `Pty` events
@@ -248,6 +243,14 @@ pub struct App {
     /// being truncated to zero. Reset to the incoming delta on a
     /// direction reversal; see `wheel::accumulate_wheel` doc.
     wheel_accumulator: i32,
+    /// Cached "how many lines per wheel notch" — mirrors the user's
+    /// `SPI_GETWHEELSCROLLLINES` setting. Seeded by the Runner at
+    /// startup and refreshed when Windows broadcasts `WM_SETTINGCHANGE`
+    /// for the mouse setting (Task 5). Default 3 (Windows Terminal /
+    /// iTerm default) if the seed hasn't happened yet. `u32` because
+    /// the OS SPI returns unsigned; cast to `i32` at multiplication
+    /// with `notches`.
+    cached_scroll_lines: u32,
     // Zoom lives on the Renderer (single source of truth after clamp).
     // Access via `self.renderer.zoom_factor()` when composing sizes or
     // translating coordinates.
@@ -317,6 +320,7 @@ impl App {
             rows,
             composition: None,
             wheel_accumulator: 0,
+            cached_scroll_lines: 3,
         })
     }
 
@@ -349,6 +353,15 @@ impl App {
     /// `Runner::on_wheel`.
     pub fn scroll_by(&mut self, rows: i32) {
         self.session.scroll_by(rows);
+    }
+
+    /// Update the cached "lines per wheel notch" — called by the
+    /// Runner at startup and whenever `WM_SETTINGCHANGE` reports the
+    /// mouse setting has changed. The `App` itself is OS-agnostic; the
+    /// actual `SPI_GETWHEELSCROLLLINES` read lives in `window.rs`.
+    /// Clamps to `>= 1` so a bogus 0 never disables scrolling silently.
+    pub fn set_scroll_lines(&mut self, lines: u32) {
+        self.cached_scroll_lines = lines.max(1);
     }
 
     /// Scroll one visible screen upward into history. Bound to
@@ -708,7 +721,7 @@ impl App {
         }
         let shift = mods & MOD_SHIFT != 0;
         if shift || self.session.terminal().mouse_tracking() == MouseTrackingMode::Off {
-            self.scroll_by(notches * WHEEL_LINES_PER_NOTCH);
+            self.scroll_by(notches * self.cached_scroll_lines as i32);
             return WheelOutcome::LocalScrolled;
         }
         let (col, row) = self.pixel_to_cell(x, y);
