@@ -15,8 +15,8 @@ use windows::Win32::System::SystemServices::{
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::Ime::{
     ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT,
-    COMPOSITIONFORM, GCS_COMPATTR, GCS_COMPSTR, GCS_CURSORPOS, GCS_RESULTSTR,
-    IME_COMPOSITION_STRING,
+    COMPOSITIONFORM, GCS_COMPATTR, GCS_COMPSTR, GCS_CURSORPOS, GCS_RESULTSTR, IMECHARPOSITION,
+    IME_COMPOSITION_STRING, IMR_QUERYCHARPOSITION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -655,6 +655,7 @@ unsafe fn read_ime_cursor_wchar(hwnd: HWND) -> usize {
 }
 
 /// Spike-only: map a WM_IME_REQUEST wparam (IMR_* code) to a readable name.
+#[allow(dead_code)]
 fn ime_request_name(imr: u32) -> &'static str {
     match imr {
         1 => "IMR_COMPOSITIONWINDOW",
@@ -876,18 +877,25 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_IME_REQUEST => {
-            // SPIKE: log which IMR_* the IME asked for. We do NOT respond
-            // here (fall through to DefWindowProc), so return value stays 0
-            // for everything the OS default returns 0 for. This lets us see
-            // whether ATOK 推測変換 even asks for IMR_DOCUMENTFEED under
-            // the current setup before we bother implementing a response.
             let imr = wparam.0 as u32;
-            eprintln!(
-                "[ime-spike] WM_IME_REQUEST {} ({}) lparam=0x{:x}",
-                ime_request_name(imr),
-                imr,
-                lparam.0
-            );
+            // The only IMR_* we answer today is IMR_QUERYCHARPOSITION,
+            // which the IME uses to place its candidate list under the
+            // preedit character the user is composing. Returning the
+            // cursor + cell metrics keeps ATOK / MS-IME / Google 日本語
+            // popups anchored at the right column instead of the OS
+            // default (0,0 in client area, which slid the popup off to
+            // the top-left corner).
+            if imr == IMR_QUERYCHARPOSITION && lparam.0 != 0 {
+                let icp = lparam.0 as *mut IMECHARPOSITION;
+                let char_pos = (*icp).dwCharPos;
+                if let Some((x, y, _cell_w, cell_h)) =
+                    call_handler(DispatchOp::ImeQueryCharPos { char_pos })
+                {
+                    (*icp).pt = POINT { x, y };
+                    (*icp).cLineHeight = cell_h as u32;
+                    return LRESULT(1);
+                }
+            }
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_IME_NOTIFY => {
