@@ -333,6 +333,51 @@ impl Terminal {
         self.active_screen().buffer[idx].cells[col as usize].clone()
     }
 
+    /// Extract text near the current cursor position on the current
+    /// line, as UTF-8. Used by the GUI layer to answer
+    /// `IMR_DOCUMENTFEED` (surrounding context for IME predictive
+    /// conversion, e.g. ATOK 推測変換). `before_chars` is how many cells
+    /// to walk left from the cursor; `after_chars` is how many cells to
+    /// walk right (inclusive of / starting at the cursor cell).
+    ///
+    /// Wide-char continuation cells (leader has width 2) are skipped —
+    /// only the leader's glyph is emitted, so `"こんにちは"` (5 wide
+    /// chars = 10 cells) contributes 5 chars, not 10.
+    ///
+    /// Empty cells (unwritten grid) render as literal spaces; the
+    /// caller can trim if they want but the padding preserves column
+    /// positions in the extracted string.
+    pub fn extract_line_around_caret(&self, before_chars: usize, after_chars: usize) -> String {
+        let cur = self.cursor();
+        let cols = self.cols;
+        let start = cur.col.saturating_sub(before_chars as u16);
+        let end = (cur.col as usize + after_chars).min(cols as usize) as u16;
+        let mut out = String::new();
+        let mut c = start;
+        while c < end {
+            let cell = self.cell(c, cur.row);
+            // Skip wide-char continuation cell (a blank right half of
+            // a preceding wide char).
+            let is_continuation = cell.ch == ' ' && cell.text.is_none() && c > 0 && {
+                let prev = self.cell(c - 1, cur.row);
+                char_cell_width(prev.ch) == 2
+                    || prev.text.as_deref().map_or(false, |t| {
+                        use unicode_width::UnicodeWidthStr;
+                        UnicodeWidthStr::width(t) == 2
+                    })
+            };
+            if !is_continuation {
+                if let Some(text) = cell.text.as_deref() {
+                    out.push_str(text);
+                } else {
+                    out.push(cell.ch);
+                }
+            }
+            c += 1;
+        }
+        out
+    }
+
     /// Currently-active screen (Primary by default). Only mutated via
     /// `?1049h` / `?1049l`; exposed for tests and diagnostics.
     pub fn active(&self) -> ActiveScreen {
