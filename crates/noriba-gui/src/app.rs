@@ -762,6 +762,15 @@ impl App {
     pub fn composition(&self) -> Option<&CompositionState> {
         self.composition.as_ref()
     }
+
+    /// Provide the current line context around the cursor for the IME's
+    /// `IMR_DOCUMENTFEED` (typically ATOK 推測変換). Extracts 24 cells
+    /// left + 24 cells right of the caret from the terminal grid — a
+    /// balance between "enough context for prediction" and "not the
+    /// whole scrollback".
+    pub fn document_feed_context(&self) -> Option<String> {
+        Some(self.session.terminal().extract_line_around_caret(24, 24))
+    }
 }
 
 /// Convert client-area pixel coordinates (which the OS delivers at the

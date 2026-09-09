@@ -222,6 +222,9 @@ impl WindowHandler for Runner {
     fn on_ime_query_char_pos(&mut self, char_pos: u32) -> Option<(i32, i32, i32, i32)> {
         self.app.composition_char_pixel_pos(char_pos)
     }
+    fn on_ime_document_feed(&mut self) -> Option<String> {
+        self.app.document_feed_context()
+    }
     fn on_blink_tick(&mut self) {
         self.app.toggle_blink();
         // Ask Windows to repaint. Using `InvalidateRect` (not calling

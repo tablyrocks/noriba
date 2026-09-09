@@ -16,7 +16,7 @@ use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::Ime::{
     ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT,
     COMPOSITIONFORM, GCS_COMPATTR, GCS_COMPSTR, GCS_CURSORPOS, GCS_RESULTSTR, IMECHARPOSITION,
-    IME_COMPOSITION_STRING, IMR_QUERYCHARPOSITION,
+    IME_COMPOSITION_STRING, IMR_DOCUMENTFEED, IMR_QUERYCHARPOSITION, RECONVERTSTRING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -122,6 +122,12 @@ pub trait WindowHandler {
     /// composition is active or the position is out of range; the
     /// `wnd_proc` will fall through to `DefWindowProc`.
     fn on_ime_query_char_pos(&mut self, _char_pos: u32) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+    /// The IME asked for surrounding document context
+    /// (`IMR_DOCUMENTFEED`, typically ATOK's 推測変換). Return the
+    /// current-line context as UTF-8 or `None` to decline.
+    fn on_ime_document_feed(&mut self) -> Option<String> {
         None
     }
 }
@@ -383,10 +389,22 @@ enum DispatchOp {
     ImeQueryCharPos {
         char_pos: u32,
     },
+    ImeDocumentFeed,
 }
 
 thread_local! {
     static DISPATCHER: RefCell<Option<DispatchFn>> = const { RefCell::new(None) };
+}
+
+// Holds the result of `WindowHandler::on_ime_document_feed` between the
+// dispatcher call and the `WM_IME_REQUEST` handler reading it back.
+// `DispatchFn` can only return the fixed `(i32, i32, i32, i32)` tuple
+// shape the other IME ops use, so the `String` travels via this
+// thread_local instead — safe because both the write (dispatcher arm)
+// and the read (wnd_proc) happen synchronously on the UI thread within
+// the same `call_handler` call.
+thread_local! {
+    static IME_LAST_DOC_FEED: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn set_dispatcher<H: WindowHandler>() {
@@ -471,6 +489,11 @@ fn set_dispatcher<H: WindowHandler>() {
                 None
             }
             DispatchOp::ImeQueryCharPos { char_pos } => h.on_ime_query_char_pos(char_pos),
+            DispatchOp::ImeDocumentFeed => {
+                let ctx = h.on_ime_document_feed();
+                IME_LAST_DOC_FEED.with(|slot| *slot.borrow_mut() = ctx);
+                None
+            }
         }
     }
     DISPATCHER.with(|d| {
@@ -902,6 +925,41 @@ unsafe extern "system" fn wnd_proc(
                     (*icp).cLineHeight = cell_h as u32;
                     return LRESULT(1);
                 }
+            }
+            // ATOK's 推測変換 (predictive conversion) asks for the current
+            // line's surrounding text via IMR_DOCUMENTFEED so it can offer
+            // predictions before the user has typed anything. The IME
+            // queries twice: first with lparam == 0 to learn the required
+            // buffer size, then with a real RECONVERTSTRING buffer to fill.
+            if imr == IMR_DOCUMENTFEED {
+                call_handler(DispatchOp::ImeDocumentFeed);
+                let ctx = IME_LAST_DOC_FEED.with(|slot| slot.borrow_mut().take());
+                let Some(text) = ctx else {
+                    return DefWindowProcW(hwnd, msg, wparam, lparam);
+                };
+                // UTF-16 encode. RECONVERTSTRING is followed by the string
+                // data at offset dwStrOffset (from the struct start).
+                let utf16: Vec<u16> = text.encode_utf16().collect();
+                let struct_size = std::mem::size_of::<RECONVERTSTRING>() as u32;
+                let str_bytes = (utf16.len() * 2) as u32;
+                let total = struct_size + str_bytes;
+                if lparam.0 == 0 {
+                    // Size query — return required byte count.
+                    return LRESULT(total as isize);
+                }
+                let rc = lparam.0 as *mut RECONVERTSTRING;
+                (*rc).dwSize = total;
+                (*rc).dwVersion = 0;
+                (*rc).dwStrLen = utf16.len() as u32;
+                (*rc).dwStrOffset = struct_size;
+                (*rc).dwCompStrLen = 0;
+                (*rc).dwCompStrOffset = struct_size;
+                (*rc).dwTargetStrLen = 0;
+                (*rc).dwTargetStrOffset = struct_size;
+                // Copy the UTF-16 string bytes right after the struct.
+                let dst = (rc as *mut u8).add(struct_size as usize) as *mut u16;
+                std::ptr::copy_nonoverlapping(utf16.as_ptr(), dst, utf16.len());
+                return LRESULT(total as isize);
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
