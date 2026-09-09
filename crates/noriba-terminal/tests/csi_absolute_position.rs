@@ -142,3 +142,17 @@ fn cpl_clamps_to_live_top() {
     t.feed(b"\x1b[999F");
     assert_eq!(pos(&t), (0, 0));
 }
+
+#[test]
+fn absolute_csi_works_in_alt_screen() {
+    let mut t = setup();
+    t.feed(b"\x1b[?1049h"); // enter alt screen
+    t.feed(b"\x1b[5;10H");
+    t.feed(b"\x1b[15G");
+    assert_eq!(pos(&t), (4, 14));
+    t.feed(b"\x1b[10d");
+    assert_eq!(pos(&t), (9, 14));
+    t.feed(b"\x1b[2E");
+    assert_eq!(pos(&t), (11, 0));
+    t.feed(b"\x1b[?1049l"); // leave alt screen
+}
