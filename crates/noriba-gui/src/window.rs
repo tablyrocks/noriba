@@ -25,9 +25,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, HWND_TOP,
     IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWNORMAL, WHEEL_DELTA,
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
-    WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_NOTIFY, WM_IME_REQUEST,
-    WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WM_TIMER,
+    WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -519,88 +519,6 @@ fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
     })
 }
 
-/// Spike-only: dump the GCS_* buffers for a WM_IME_COMPOSITION message to
-/// stderr with a `[ime-spike]` prefix so `2>&1 | Select-String ime-spike`
-/// isolates the trace. Feeds the observation log at
-/// `docs/superpowers/spikes/2026-09-09-ime-inline.md`. Remove together with
-/// the sibling logging in `wnd_proc` when the dedicated in-place plan lands.
-#[allow(dead_code)]
-unsafe fn dump_ime_composition(hwnd: HWND, gcs_flags: u32) {
-    let himc = ImmGetContext(hwnd);
-    if himc.is_invalid() {
-        eprintln!("[ime-spike]   ImmGetContext returned invalid");
-        return;
-    }
-    if gcs_flags & GCS_COMPSTR.0 != 0 {
-        let bytes = ImmGetCompositionStringW(himc, GCS_COMPSTR, None, 0);
-        if bytes > 0 {
-            let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
-            let copied = ImmGetCompositionStringW(
-                himc,
-                GCS_COMPSTR,
-                Some(buf.as_mut_ptr() as *mut _),
-                bytes as u32,
-            );
-            let wchars = (copied.max(0) as usize / 2).min(buf.len());
-            let s = String::from_utf16_lossy(&buf[..wchars]);
-            eprintln!(
-                "[ime-spike]   GCS_COMPSTR   bytes={} wchars={} text={:?}",
-                copied, wchars, s
-            );
-        } else {
-            eprintln!("[ime-spike]   GCS_COMPSTR   (empty)");
-        }
-    }
-    if gcs_flags & GCS_COMPATTR.0 != 0 {
-        let bytes = ImmGetCompositionStringW(himc, GCS_COMPATTR, None, 0);
-        if bytes > 0 {
-            let mut buf = vec![0u8; bytes as usize];
-            let copied = ImmGetCompositionStringW(
-                himc,
-                GCS_COMPATTR,
-                Some(buf.as_mut_ptr() as *mut _),
-                bytes as u32,
-            );
-            let slice = &buf[..(copied.max(0) as usize).min(buf.len())];
-            eprintln!(
-                "[ime-spike]   GCS_COMPATTR  bytes={} attrs={:?}",
-                copied, slice
-            );
-        } else {
-            eprintln!("[ime-spike]   GCS_COMPATTR  (empty)");
-        }
-    }
-    if gcs_flags & GCS_CURSORPOS.0 != 0 {
-        // GCS_CURSORPOS is returned via the function's i32 return value, not
-        // via lpbuf. High word = clause offset, low word = wchar cursor.
-        let raw = ImmGetCompositionStringW(himc, GCS_CURSORPOS, None, 0);
-        let cursor_wchar = raw & 0xFFFF;
-        eprintln!(
-            "[ime-spike]   GCS_CURSORPOS raw=0x{:x} wchar_offset={}",
-            raw, cursor_wchar
-        );
-    }
-    if gcs_flags & GCS_RESULTSTR.0 != 0 {
-        let bytes = ImmGetCompositionStringW(himc, GCS_RESULTSTR, None, 0);
-        if bytes > 0 {
-            let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
-            let copied = ImmGetCompositionStringW(
-                himc,
-                GCS_RESULTSTR,
-                Some(buf.as_mut_ptr() as *mut _),
-                bytes as u32,
-            );
-            let wchars = (copied.max(0) as usize / 2).min(buf.len());
-            let s = String::from_utf16_lossy(&buf[..wchars]);
-            eprintln!(
-                "[ime-spike]   GCS_RESULTSTR bytes={} wchars={} text={:?}",
-                copied, wchars, s
-            );
-        }
-    }
-    let _ = ImmReleaseContext(hwnd, himc);
-}
-
 /// Fetch the `GCS_COMPSTR` or `GCS_RESULTSTR` buffer from the active IME
 /// context as a UTF-16 vector. `None` when the composition is empty or
 /// the IME context is unavailable. `kind` must be `GCS_COMPSTR` or
@@ -674,21 +592,6 @@ unsafe fn read_ime_cursor_wchar(hwnd: HWND) -> usize {
         0
     } else {
         (raw & 0xFFFF) as usize
-    }
-}
-
-/// Spike-only: map a WM_IME_REQUEST wparam (IMR_* code) to a readable name.
-#[allow(dead_code)]
-fn ime_request_name(imr: u32) -> &'static str {
-    match imr {
-        1 => "IMR_COMPOSITIONWINDOW",
-        2 => "IMR_CANDIDATEWINDOW",
-        3 => "IMR_COMPOSITIONFONT",
-        4 => "IMR_RECONVERTSTRING",
-        5 => "IMR_CONFIRMRECONVERTSTRING",
-        6 => "IMR_QUERYCHARPOSITION",
-        7 => "IMR_DOCUMENTFEED",
-        _ => "IMR_?",
     }
 }
 
@@ -901,13 +804,12 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_IME_REQUEST => {
             let imr = wparam.0 as u32;
-            // The only IMR_* we answer today is IMR_QUERYCHARPOSITION,
-            // which the IME uses to place its candidate list under the
-            // preedit character the user is composing. Returning the
-            // cursor + cell metrics keeps ATOK / MS-IME / Google 日本語
-            // popups anchored at the right column instead of the OS
-            // default (0,0 in client area, which slid the popup off to
-            // the top-left corner).
+            // IMR_QUERYCHARPOSITION: the IME uses this to place its
+            // candidate list under the preedit character the user is
+            // composing. Returning the cursor + cell metrics keeps ATOK /
+            // MS-IME / Google 日本語 popups anchored at the right column
+            // instead of the OS default (0,0 in client area, which slid
+            // the popup off to the top-left corner).
             if imr == IMR_QUERYCHARPOSITION && lparam.0 != 0 {
                 let icp = lparam.0 as *mut IMECHARPOSITION;
                 let char_pos = (*icp).dwCharPos;
@@ -961,16 +863,6 @@ unsafe extern "system" fn wnd_proc(
                 std::ptr::copy_nonoverlapping(utf16.as_ptr(), dst, utf16.len());
                 return LRESULT(total as isize);
             }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_IME_NOTIFY => {
-            // SPIKE: IMN_* notifications (candidate window open/close,
-            // conversion mode change, ...). Log wparam+lparam and pass
-            // through so the OS drives the candidate list as usual.
-            eprintln!(
-                "[ime-spike] WM_IME_NOTIFY wparam=0x{:x} lparam=0x{:x}",
-                wparam.0, lparam.0
-            );
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_CLOSE => {
