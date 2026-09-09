@@ -297,7 +297,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** 3 行分 scrollback に遡る (viewport 上端が 3 行分過去のコンテンツを表示)。逆方向 1 notch で live に戻る (last 行が最下段に来る)。
 
-**結果:**
+**結果:** 2026-09-09: ✅ OK (マウスホイール 1 notch = 3 行スクロール、逆方向で live 復帰確認)
 
 ### QA-2.2: タッチパッド 2 本指スクロールが丸め落ちしない
 
@@ -307,7 +307,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** 短いスワイプでも scrollback が動く (v0.2.0 では `delta<120` が丸め落ちて「動かない」だった状態から解消)。長いスワイプはスワイプ量に比例して行数が動く。逆方向スワイプは即座に反応 (accumulator の direction-reversal reset)。
 
-**結果:**
+**結果:** 2026-09-09: ✅ OK (Precision Touchpad 短スワイプで scrollback が動く、v0.2.0 の丸め落ち解消)
 
 ### QA-2.3: マウス設定変更が次のスクロールから反映
 
@@ -315,7 +315,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** 8 行スクロールする (再起動不要)。`WM_SETTINGCHANGE` → `on_settings_wheel_changed` → `App::set_scroll_lines` の経路が実時間で走ることの確認。
 
-**結果:**
+**結果:** 2026-09-09: ✅ OK (Windows 設定 3→8 変更後、次のスクロールから 8 行反映、再起動不要)
 
 ### QA-2.4: mouse tracking 有効 TUI (?1000/?1002) で 1 notch = 1 wheel event
 
@@ -325,7 +325,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** less の画面が 1 行 (up)、3 行 (down) 動く (less は 1 wheel event = 1 line が default)。**行数が OS 設定 (`cached_scroll_lines`) に影響されないこと** — PTY 転送経路は「1 notch = 1 event」の xterm 互換を保つ設計 (mouse tracking 有効時の scroll lines は TUI 側の領分)。
 
-**結果:**
+**結果:** 2026-09-09: ✅ OK (less 内で 1 notch = 1 行、OS 設定に影響されず xterm 互換保持)
 
 ### QA-2.5: Shift+wheel の局所スクロール bypass 動作維持
 
@@ -335,4 +335,4 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** less 側は反応せず、noriba の scrollback がスクロールする (§7.2 の xterm-compat 挙動)。行数は QA-2.1 と同じ `cached_scroll_lines` に従う。
 
-**結果:**
+**結果:** 2026-09-09: ✅ OK (Shift+wheel で less bypass、noriba scrollback へルーティング)
