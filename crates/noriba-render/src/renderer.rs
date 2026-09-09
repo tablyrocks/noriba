@@ -95,6 +95,9 @@ pub struct Renderer {
     /// (so it can honour per-cell bg colours the shell set explicitly)
     /// and before the foreground pass (so glyphs stay legible on top).
     selection_bg: ID2D1SolidColorBrush,
+    /// Dimmed foreground brush for the composition overlay `Hint` style
+    /// (attr 3, ATOK inline hints like `《私》`). Half-opacity `default_fg`.
+    hint_brush: ID2D1SolidColorBrush,
     /// Display zoom factor applied via `ID2D1DeviceContext::SetTransform`
     /// at the start of every `draw` call. `1.0` = no scaling (identity).
     /// Does not affect `cell_size()` — callers compose zoom into window
@@ -246,6 +249,18 @@ impl Renderer {
             )
         }
         .map_err(|e| hr("CreateSolidColorBrush selection_bg", e))?;
+        let hint_brush = unsafe {
+            render_target.CreateSolidColorBrush(
+                &D2D1_COLOR_F {
+                    r: theme.default_fg.0 as f32 / 255.0,
+                    g: theme.default_fg.1 as f32 / 255.0,
+                    b: theme.default_fg.2 as f32 / 255.0,
+                    a: 0.5,
+                },
+                None,
+            )
+        }
+        .map_err(|e| hr("CreateSolidColorBrush hint_brush", e))?;
 
         Ok(Self {
             device,
@@ -261,6 +276,7 @@ impl Renderer {
             rgb_brushes: HashMap::new(),
             bg_clear,
             selection_bg,
+            hint_brush,
             zoom_factor: clamp_zoom(zoom_factor),
         })
     }
@@ -604,33 +620,53 @@ impl Renderer {
                     break;
                 }
                 let span = char_cell_width(grapheme);
-                // Fill background with the theme's default bg so the
-                // overlay reads as a distinct preview layer over the
-                // grid content underneath (which may include garbage
-                // half-drawn text if the shell echoed something we
-                // haven't repainted over yet).
+                let style = if wchar_index < attrs.len() {
+                    overlay_style(attrs[wchar_index])
+                } else {
+                    OverlayStyle::Unknown
+                };
                 let rect = D2D_RECT_F {
                     left: cell_col as f32 * cw,
                     top: cursor_row as f32 * ch,
                     right: (cell_col as f32 + span as f32) * cw,
                     bottom: (cursor_row as f32 + 1.0) * ch,
                 };
-                ctx.FillRectangle(&rect, &self.default_bg);
-                // Draw the glyph on top.
+                // Background pass: pick color by style.
+                let bg_brush = match style {
+                    OverlayStyle::TargetConverted => &self.selection_bg,
+                    _ => &self.default_bg,
+                };
+                ctx.FillRectangle(&rect, bg_brush);
+                // Foreground pass.
+                let fg_brush = match style {
+                    OverlayStyle::Hint => &self.hint_brush,
+                    _ => &self.default_fg,
+                };
                 self.text.draw_char(
                     ctx,
                     grapheme,
                     cell_col as f32 * cw,
                     cursor_row as f32 * ch,
-                    &self.default_fg,
+                    fg_brush,
                     span,
                 );
+                // Underline for Input / Unknown (matches the OS's default
+                // composition-window look). Skip for TargetConverted (bg
+                // already carries the emphasis) and Hint (dimmed = de-emph).
+                if matches!(style, OverlayStyle::Input | OverlayStyle::Unknown) {
+                    let thickness = (ch * 0.08).clamp(1.0, 2.0);
+                    let underline = D2D_RECT_F {
+                        left: rect.left,
+                        top: rect.bottom - thickness,
+                        right: rect.right,
+                        bottom: rect.bottom,
+                    };
+                    ctx.FillRectangle(&underline, &self.default_fg);
+                }
                 cell_col = cell_col.saturating_add(span);
                 // Advance wchar index by the number of UTF-16 code units
                 // this scalar takes: 1 for BMP, 2 for surrogate pair.
                 wchar_index += grapheme.len_utf16();
-                let _ = attrs; // silence unused until Task 10
-                let _ = wchar_index; // silence unused until Task 10
             }
 
             ctx.SetTransform(&scale_matrix(1.0, 1.0));
@@ -646,10 +682,6 @@ impl Renderer {
 /// from noriba-gui) so the render crate stays free of a GUI-layer
 /// dependency. The mapping mirrors `noriba_gui::composition::attr_style`
 /// — keep them in sync.
-// Not yet consumed by `draw_composition_overlay` — Task 10 wires attr-based
-// styling into the draw loop. Kept here (with tests) so the pure mapping
-// logic lands in the same commit as the enum it decides between.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OverlayStyle {
     Input,           // attr 0 → underline
@@ -658,7 +690,6 @@ enum OverlayStyle {
     Unknown,         // fall back to Input
 }
 
-#[allow(dead_code)]
 fn overlay_style(attr: u8) -> OverlayStyle {
     match attr {
         0 => OverlayStyle::Input,
