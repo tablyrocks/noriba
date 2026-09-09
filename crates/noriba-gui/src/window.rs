@@ -16,6 +16,7 @@ use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::Ime::{
     ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT,
     COMPOSITIONFORM, GCS_COMPATTR, GCS_COMPSTR, GCS_CURSORPOS, GCS_RESULTSTR,
+    IME_COMPOSITION_STRING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -574,6 +575,85 @@ unsafe fn dump_ime_composition(hwnd: HWND, gcs_flags: u32) {
         }
     }
     let _ = ImmReleaseContext(hwnd, himc);
+}
+
+/// Fetch the `GCS_COMPSTR` or `GCS_RESULTSTR` buffer from the active IME
+/// context as a UTF-16 vector. `None` when the composition is empty or
+/// the IME context is unavailable. `kind` must be `GCS_COMPSTR` or
+/// `GCS_RESULTSTR` (any other value returns None conservatively).
+#[allow(dead_code)]
+unsafe fn read_ime_composition_string(
+    hwnd: HWND,
+    kind: IME_COMPOSITION_STRING,
+) -> Option<Vec<u16>> {
+    if kind != GCS_COMPSTR && kind != GCS_RESULTSTR {
+        return None;
+    }
+    let himc = ImmGetContext(hwnd);
+    if himc.is_invalid() {
+        return None;
+    }
+    let bytes = ImmGetCompositionStringW(himc, kind, None, 0);
+    if bytes <= 0 {
+        let _ = ImmReleaseContext(hwnd, himc);
+        return None;
+    }
+    let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
+    let copied =
+        ImmGetCompositionStringW(himc, kind, Some(buf.as_mut_ptr() as *mut _), bytes as u32);
+    let _ = ImmReleaseContext(hwnd, himc);
+    if copied <= 0 {
+        return None;
+    }
+    let wchars = (copied as usize / 2).min(buf.len());
+    buf.truncate(wchars);
+    Some(buf)
+}
+
+/// Fetch `GCS_COMPATTR` (per-wchar attribute bytes). Returns an empty
+/// Vec when the composition is empty or the IME context is unavailable.
+#[allow(dead_code)]
+unsafe fn read_ime_composition_attrs(hwnd: HWND) -> Vec<u8> {
+    let himc = ImmGetContext(hwnd);
+    if himc.is_invalid() {
+        return Vec::new();
+    }
+    let bytes = ImmGetCompositionStringW(himc, GCS_COMPATTR, None, 0);
+    if bytes <= 0 {
+        let _ = ImmReleaseContext(hwnd, himc);
+        return Vec::new();
+    }
+    let mut buf = vec![0u8; bytes as usize];
+    let copied = ImmGetCompositionStringW(
+        himc,
+        GCS_COMPATTR,
+        Some(buf.as_mut_ptr() as *mut _),
+        bytes as u32,
+    );
+    let _ = ImmReleaseContext(hwnd, himc);
+    if copied <= 0 {
+        return Vec::new();
+    }
+    buf.truncate((copied as usize).min(buf.len()));
+    buf
+}
+
+/// Fetch the low word of `GCS_CURSORPOS` (the wchar-unit caret position
+/// within the composition). Zero when the IME context is unavailable —
+/// safe default since the caller will still render at cursor start.
+#[allow(dead_code)]
+unsafe fn read_ime_cursor_wchar(hwnd: HWND) -> usize {
+    let himc = ImmGetContext(hwnd);
+    if himc.is_invalid() {
+        return 0;
+    }
+    let raw = ImmGetCompositionStringW(himc, GCS_CURSORPOS, None, 0);
+    let _ = ImmReleaseContext(hwnd, himc);
+    if raw < 0 {
+        0
+    } else {
+        (raw & 0xFFFF) as usize
+    }
 }
 
 /// Spike-only: map a WM_IME_REQUEST wparam (IMR_* code) to a readable name.
