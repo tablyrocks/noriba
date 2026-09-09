@@ -45,3 +45,41 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 **期待:** 各 `*` が仕様通りの位置に描かれる
 
 **結果:** (実施日 / 結果を記入)
+
+## Feature 3: Modified Enter (Shift+Enter / Ctrl+Enter → LF)
+
+### QA-3.1: Claude Code で Shift+Enter が改行 (履歴確定なし) になる
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell wsl`
+2. WSL 内で `claude`
+3. プロンプト入力中に `Shift+Enter` を押す
+4. カーソルが次行に移動して改行される (送信されない) ことを確認
+5. `Enter` (単独) を押すと送信される
+
+**期待:** Shift+Enter で改行、Enter で送信
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-3.2: PSReadLine で Ctrl+Enter が改行になる
+
+**手順:**
+1. `cargo run -p noriba-gui`
+2. PowerShell 7 内で複数行になるコマンドを入力 (`function foo {` まで打って改行したい状況)
+3. `Ctrl+Enter` を押す
+4. 次行にプロンプトが続き、`}` を書けることを確認
+
+**期待:** PSReadLine が次行入力モードに入る
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-3.3: 単独 Enter は送信のまま
+
+**手順:**
+1. `cargo run -p noriba-gui`
+2. 任意のコマンドを入力して `Enter` (modifier なし) を押す
+3. コマンドが実行されることを確認
+
+**期待:** 挙動不変 (回帰なし)
+
+**結果:** (実施日 / 結果を記入)
