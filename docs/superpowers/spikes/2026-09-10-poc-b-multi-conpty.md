@@ -45,6 +45,7 @@ Task 8 (Findings) は必ずこの 7 問に定量的に回答すること:
 | Q5 | **burst 読み込みレイテンシ**: 全 N セッション同時 burst 中の `Pty::read` byte 到達 latency | p50 / p95 / p99 (ms 単位) |
 | Q6 | **runaway セッション時の影響**: 1 セッションが `while ($true) { Write-Host "x" }` を走らせている時、他 N-1 セッションのスループット劣化率 | control run (全部普通の負荷) と比較して bytes/sec の減少 % |
 | Q7 | **spawn / teardown 所要時間**: N セッション同時 spawn wall time、`drop(sessions)` の完了までの時間 | ms 単位、N=5/10/15 それぞれ |
+| Q8 | **系統的な "threads -3 late" 現象の正体** (Phase 1 findings で発見: pump 開始 ~24s 後に total thread が常に -3 する) | Task 9 の per-thread ID snapshot で消える 3 threads を identify、runtime thread / reader thread / IOCP worker のいずれか特定、影響評価 |
 
 **判断基準** (Findings で明示):
 - **✅ 現行 PTY 基盤で N=10 は安定運用可** → v0.3.0 では PTY 層は現状据え置き、UI 側の PoC-A/C に集中
@@ -965,14 +966,24 @@ ts_ms,working_set_bytes,handle_count,thread_count
     }
 ```
 
-- [ ] **Step 2: `print_summary` 追加**
+- [ ] **Step 2: `SessionSummary` + `print_summary` 追加**
+
+`print_summary` は teardown 計測後に呼びたい (Task 6 Step 3 参照)。そのため `&[BenchSession]` を直接受け取らず、drop 前に切り出す軽量 struct を通す。
 
 ```rust
     use std::time::Duration;
 
+    /// Post-teardown snapshot of one session, passed to `print_summary`.
+    /// Lets the caller drop `sessions` (and measure real teardown time)
+    /// before printing without losing per-session identity or liveness.
+    pub struct SessionSummary {
+        pub name: String,
+        pub alive: bool,
+    }
+
     pub fn print_summary(
         scenario: Scenario,
-        sessions: &[BenchSession],
+        sessions: &[SessionSummary],
         stats: &[SessionStats],
         samples: &[ResourceSample],
         spawn_elapsed: Duration,
@@ -1022,21 +1033,32 @@ ts_ms,working_set_bytes,handle_count,thread_count
                 st.read_calls,
                 st.percentile_us(50.0).map(|v| v.to_string()).unwrap_or_else(|| "-".into()),
                 st.percentile_us(99.0).map(|v| v.to_string()).unwrap_or_else(|| "-".into()),
-                s.pty.is_alive(),
+                s.alive,
             );
         }
     }
 ```
 
-- [ ] **Step 3: `run` を summary 出力に差し替え**
+- [ ] **Step 3: `run` を summary 出力に差し替え (teardown → summary の順)**
 
-`run` 末尾で以前追加した ad-hoc `eprintln!` の per-session summary と delta 出力を **削除** し、代わりに:
+`run` 末尾で以前追加した ad-hoc `eprintln!` の per-session summary と delta 出力を **削除** し、代わりに: **teardown 計測を summary の前に済ませ**、実 `teardown_elapsed` を `print_summary` に渡す (Phase 1 final review で指摘された placeholder quirk を回避)。
 
 ```rust
-        // spawn_elapsed は Task 2 で計測済み、変数として持ち回っていない場合は
-        // spawn 時点で let に束縛しておく。teardown も同様。
-        // (もし変数化されていなければ Task 6 で追加する — teardown の Instant を
-        // drop の前後で計測して差分を渡す)
+        // Snapshot per-session identity + liveness BEFORE drop so we can
+        // measure real teardown time and still print per-session info
+        // (drop invalidates &sessions).
+        let session_summaries: Vec<SessionSummary> = sessions
+            .iter()
+            .map(|s| SessionSummary {
+                name: s.name.clone(),
+                alive: s.pty.is_alive(),
+            })
+            .collect();
+
+        // Teardown BEFORE summary so print_summary gets the real elapsed.
+        let td_start = Instant::now();
+        drop(sessions);
+        let teardown_elapsed = td_start.elapsed();
 
         if let Some(csv_path) = args.csv.as_deref() {
             match write_csv(csv_path, &samples) {
@@ -1045,24 +1067,18 @@ ts_ms,working_set_bytes,handle_count,thread_count
             }
         }
 
-        let td_start = Instant::now();
-        // sessions を summary で参照するので、summary 出力の後に drop する
-        // (rev: teardown 計測が summary より後になっても Q7 は取れる)。
         print_summary(
             args.scenario,
-            &sessions,
+            &session_summaries,
             &stats,
             &samples,
             spawn_elapsed,
-            Duration::from_secs(0), // placeholder — 実 teardown 時間は下で埋める
+            teardown_elapsed,
             baseline,
         );
-        drop(sessions);
-        let teardown_elapsed = td_start.elapsed();
-        println!("Teardown (measured after summary print): {:.3}s", teardown_elapsed.as_secs_f64());
 ```
 
-**注意:** `print_summary` を 2 回呼びたくないので、teardown 時間は summary 後に補足行で出す (簡素化)。summary 内の "Teardown elapsed" は 0 で表示され、末尾の 1 行が真の値。Task 8 findings では末尾の行を採用する。
+**変更のポイント:** `Duration::from_secs(0)` の placeholder と "Teardown (measured after summary print)" の追い printf は削除。Task 8 findings では summary 表内の "Teardown elapsed" 行が真の値。
 
 - [ ] **Step 4: 動作確認 (CSV 出力)**
 
@@ -1307,20 +1323,103 @@ git commit -m "docs(spike): record PoC-B findings for N=5/10/15 conpty benchmark
 
 ---
 
+## Task 9 (post-Task-8 follow-up): 系統的 "threads -3 late" 現象の原因調査 (Q8)
+
+**Trigger:** Phase 1 findings で発見された「pump 開始 ~24s 後に 3 threads が常に exit する」現象の原因特定。Phase 2 bench (Tasks 1-8) の実装完了後、Task 8 執行時にこの現象が Phase 1 と同様に再現するのを確認してから着手する (Task 8 の観察が pre-condition)。
+
+**Files:**
+- Modify: `crates/noriba-pty/examples/bench_multi_conpty.rs` (Task 5 の resource sampler を per-thread ID snapshot 版に拡張)
+- Modify: 本 doc の Findings セクションに Q8 の回答を追記
+
+**Interfaces:**
+- Consumes: 既存 Task 5 の `sample_now` / `ResourceSample`、Task 6 の `write_csv`
+- Produces:
+  - `fn snapshot_thread_ids() -> Vec<u32>` — 自プロセスの生 thread ID 列挙 (Toolhelp32 `Thread32First/Next` を `th32OwnerProcessID == GetCurrentProcessId()` で filter)
+  - `ResourceSample` に `live_thread_ids: Vec<u32>` フィールド追加
+  - CSV 出力に `thread_ids_semicolon_separated` 列追加
+
+**手順:**
+
+- [ ] **Step 1: `snapshot_thread_ids` 追加** (Task 5 の `sample_now` 内の Thread32 loop を流用、count でなく ID Vec を返す形にリファクタ)
+
+```rust
+    pub fn snapshot_thread_ids() -> Vec<u32> {
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD,
+            THREADENTRY32,
+        };
+        use windows::Win32::System::Threading::GetCurrentProcessId;
+        let mut ids = Vec::new();
+        unsafe {
+            let my_pid = GetCurrentProcessId();
+            if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) {
+                let mut te = THREADENTRY32 {
+                    dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+                    ..Default::default()
+                };
+                if Thread32First(snap, &mut te).is_ok() {
+                    loop {
+                        if te.th32OwnerProcessID == my_pid {
+                            ids.push(te.th32ThreadID);
+                        }
+                        te = THREADENTRY32 {
+                            dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+                            ..Default::default()
+                        };
+                        if Thread32Next(snap, &mut te).is_err() {
+                            break;
+                        }
+                    }
+                }
+                let _ = windows::Win32::Foundation::CloseHandle(snap);
+            }
+        }
+        ids
+    }
+```
+
+- [ ] **Step 2: `ResourceSample` に `live_thread_ids: Vec<u32>` 追加、`sample_now` 内で埋める** (`thread_count` は `live_thread_ids.len() as u32` で導出可)
+
+- [ ] **Step 3: `write_csv` を拡張** — 各 sample 行の末尾に `,ids=<id1>;<id2>;...` 列を追加。既存 header に `,live_thread_ids` を足す。
+
+- [ ] **Step 4: `run` を拡張** — spawn 直前 baseline snapshot `pre_spawn_ids`、spawn 直後 `post_spawn_ids` を取得、diff `post - pre` を "reader threads" として label log 出力 (どの ID が本当に reader かの参照データ)。
+
+- [ ] **Step 5: Phase 2 bench (N=10, normal, 30s duration) を実行** し、CSV を保存。
+
+- [ ] **Step 6: CSV 解析** — 各 sample 行の `live_thread_ids` セットを見て、pump 開始 ~24s 後に消える 3 IDs を特定。それが (a) `pre_spawn_ids` にあった runtime thread か、(b) `post_spawn - pre_spawn` の reader thread か、判定。
+
+- [ ] **Step 7: Findings に Q8 の回答追記** — 消えた 3 threads の identity、および:
+  - runtime thread なら「Rust std runtime の idle-out、無害」として判定 close
+  - reader thread なら `noriba-pty::spawn_with_wake` の reader loop が予期せず exit している潜在バグ、production 側の修正 task を v0.3.0 前に追加検討
+
+- [ ] **Step 8: コミット**
+
+```powershell
+git add crates/noriba-pty/examples/bench_multi_conpty.rs docs/superpowers/spikes/2026-09-10-poc-b-multi-conpty.md
+git commit -m "feat(bench): capture per-thread IDs to investigate Q8 late-exit phenomenon"
+```
+
+**判定基準:**
+- runtime thread が消える (無害) → Q8 close、Phase 2 全体 clean
+- reader thread が消える → noriba-pty の潜在 bug、v0.3.0 実装前に production fix task を追加
+
+---
+
 ## Self-Review (writing-plans skill 準拠)
 
-**1. Spec coverage:** Q1〜Q7 の 7 問すべてに対して bench から数字が拾える設計:
+**1. Spec coverage:** Q1〜Q8 の 8 問すべてに対して bench から数字が拾える設計:
 - Q1 (spawn 成否): Task 2 の `spawn_sessions` 戻り値の (成功 Vec, 失敗 Vec) ✅
 - Q2 (メモリ): Task 5 の working_set + Task 6 の baseline 比較 ✅
 - Q3 (thread): Task 5 の thread_count + Task 6 の baseline 比較 ✅
 - Q4 (handle): Task 5 の handle_count + Task 6 の baseline 比較 ✅
 - Q5 (burst latency): Task 4 の read_latencies_us + `percentile_us(95/99)` ✅
 - Q6 (runaway 影響): Task 3 の Runaway scenario + Task 4 の per-session stats + Task 8 で control 比較 ✅
-- Q7 (spawn/teardown): Task 2 の spawn_elapsed + Task 6 の teardown 計測 ✅
+- Q7 (spawn/teardown): Task 2 の spawn_elapsed + Task 6 の teardown 計測 (Task 6 Step 3 の順序修正で真の値を print_summary に渡す) ✅
+- Q8 (threads -3 late 現象): Task 9 の `snapshot_thread_ids` + CSV per-sample ID diff → 消える 3 IDs の identity 特定 ✅
 
-**2. Placeholder scan:** すべての Step にコード or 明確な action あり、TBD / TODO / "similar to Task N" なし。「Task 6 Step 3」の spawn_elapsed 変数化の注意は placeholder ではなく「実装者が Task 2 での変数化を必要に応じて遡って修正する」という具体アクション。
+**2. Placeholder scan:** すべての Step にコード or 明確な action あり、TBD / TODO / "similar to Task N" なし。Task 6 Step 3 は真の teardown_elapsed を `print_summary` に渡す形に更新済み (Phase 1 final review の指摘対応)。
 
-**3. Type consistency:** `BenchSession`, `SessionStats`, `ResourceSample`, `Args`, `Scenario` の名前 / フィールドは全 Task で一貫。`percentile_us(p: f64) -> Option<u32>` の signature は Task 4 で定義、Task 6 でその通り使用。`spawn_powershell(idx: usize) -> Result<BenchSession, PtyError>` は Task 1 定義、Task 2 で使用一致。
+**3. Type consistency:** `BenchSession`, `SessionSummary`, `SessionStats`, `ResourceSample`, `Args`, `Scenario` の名前 / フィールドは全 Task で一貫。`percentile_us(p: f64) -> Option<u32>` の signature は Task 4 で定義、Task 6 でその通り使用。`spawn_powershell(idx: usize) -> Result<BenchSession, PtyError>` は Task 1 定義、Task 2 で使用一致。`print_summary` は `&[SessionSummary]` を受け取る形 (Task 6 Step 2 で定義、Step 3 で snapshot 化して渡す)。
 
 **4. Global Constraints 遵守確認:**
 - production コード変更なし ✅ (Task 1-6 は example のみ)
