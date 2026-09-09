@@ -165,3 +165,128 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 **期待:** ❤️ の背景が緑で塗られる
 
 **結果:** 2026-09-09: ✅ OK (実機動作確認済み、LGTM)
+
+## Feature 1: IMM32 in-place composition + ATOK 推測変換
+
+noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME / Google 日本語入力) からの WM_IME_* メッセージに応答して、未確定文字列を overlay で描画し、cursor 直下に candidate list が表示されることを確認する。
+
+### QA-1.1: 短い日本語入力 (あ、かんじ、にほんご) の基本動作
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
+2. 日本語入力に切り替え
+3. 「あ」と入力 → Enter で確定
+4. 「かんじ」と入力 → Space で変換 → 候補「漢字」を選択 → Enter で確定
+5. 「にほんご」と入力 → Space で変換 → 「日本語」確定 → Enter で送信
+6. 各段階で overlay (未確定文字列) が cursor の直下/直後に描画されることを確認
+
+**期待:** 各入力段階で in-place overlay が表示される。標準 composition window は出現しない (抑止済み)。変換確定後は overlay が消えて cell に文字が確定される。候補 popup は cursor 直下の適切な位置に出ている。
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-1.2: ATOK 推測変換の観測 (ATOK のみ)
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
+2. 日本語入力を ATOK に設定
+3. 何も入力状態なしで「わたし」と入力
+4. ATOK が「私は」「私が」等の推測候補を popup で出すか観察
+5. overlay に「わたし」(attr=0 下線) が表示されるか、その後推測変換のセグメント (attr=3 淡色《》) が見えるか確認
+6. Space 連打で候補が巡回 (「私 → 渡し → 渡 → ...」) することを確認
+
+**期待:** overlay で attr 別の色分け / スタイル (attr 0=下線、attr 1=ハイライト、attr 3=淡色) が区別できる。推測変換のインラインヒント (《》括弧) が淡く表示される。
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-1.3: 標準 composition window 抑止モード (in-place overlay 動作確認)
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
+2. 日本語入力に切り替え
+3. 「あいう」と入力 (未確定)
+4. Noriba window に overlay で「あいう」が表示されることを確認 (下線付き)
+5. Enter で確定
+6. cell に「あいう」が確定されることを確認
+
+**期待:** 標準 composition window (Windows OS デフォルトの枠付きポップアップ) は出現しない。overlay (noriba 独自描画) で未確定文字が表示される。
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-1.4: Direct2D rendering と IME composition window の z-order
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
+2. 「かんじ」と入力 → Space で変換
+3. 候補リスト popup (ATOK / MS-IME の candidate window) が noriba Direct2D layer の前面に正しく描画されることを確認
+4. 候補を選択 → Enter で確定
+
+**期待:** 候補 popup が Direct2D レイヤーの背後に隠れず、正常に見える。z-order 破綻がない。
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-1.5: IMR_QUERYCHARPOSITION が候補リストの位置決めに効いているか
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動 (IMR_QUERYCHARPOSITION 応答有効)
+2. 任意の位置 (画面左下など cursor が画面内の異なる位置) で「かんじ」と入力 → Space で変換
+3. 候補 popup が cursor/composition 文字の直下に来ているか確認
+4. cursor を別の行に移動させて同じテストを繰り返し、popup の位置が cursor に追従するか確認
+
+**期待:** 候補 popup が cursor の真下 (IMR_QUERYCHARPOSITION で返した pixel 座標) に表示される。cursor 位置の変化に応じて popup 位置も変わる。
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-1.6: ワイド文字 (全角) の composition overlay 描画
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
+2. 日本語入力に切り替え
+3. 「あいう漢字」と入力 (混合: ひらがな + 漢字)
+4. Overlay で全角文字が正しく 2 cell 分描画されるか確認
+5. Space で変換 → 候補「愛居漢字」など → overlay の attr が反転 / ハイライトに変わるか確認
+6. 絵文字 `😊` など multi-scalar character を含む入力も試す
+
+**期待:** Overlay での全角文字が正しく幅を持って描画される。attr 別の styling も全角文字の両側に及ぶ。
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-1.7: Composition overlay が grid 幅を超えたときの動作
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
+2. Cursor を画面の右端 (残り 5～10 cell 分) に移動
+3. 「あいうえおかきくけこ」(10 文字以上) と入力
+4. Overlay がどう描画されるか (wrap するか、はみ出すか、省略描画されるか) を確認
+5. 窓をリサイズして grid width を変更し、同じテストを繰り返す
+
+**期待:** Overlay が grid 幅を超える場合の動作が定義通り (wrap / はみ出し / 省略のいずれか)。画面描画が破綻しない。
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-1.8: IME composition while scrolled into history
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
+2. 何行かコマンド実行 (プロンプトが増えて scrollback ができる)
+3. 日本語入力に切り替え
+4. `Shift+PgUp` 等で scrollback に戻る (履歴表示中)
+5. その状態で「あいう」と入力
+6. overlay が cursor 位置 (live viewport の位置、履歴表示中は見えないところ) にどう出るかを目視確認
+7. Enter で確定、live に戻して結果を確認
+
+**期待:** overlay は viewport_cursor が Some の間表示される。scroll 中で cursor 行がまだ画面内にある場合は overlay が見え、完全に off-screen なら見えない。実害なければ OK。
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-1.9: IME composition under DECTCEM ?25l (cursor hidden)
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell wsl` で WSL 起動 (or PowerShell)
+2. `printf '\x1b[?25l'` でカーソル非表示
+3. その状態で「わたし」と入力 → 変換
+4. overlay が cursor 非表示なのに出るかを目視確認
+5. `printf '\x1b[?25h'` で戻す
+
+**期待:** cursor 非表示だが overlay は出る (ship as-is per QA-fix review)。違和感があるなら v0.3.x で reconsider。
+
+**結果:** (実施日 / 結果を記入)
