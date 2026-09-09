@@ -349,8 +349,11 @@ impl Renderer {
     /// buffer to viewport coords; anything outside the visible rectangle
     /// is expected to be filtered out already. Empty means no highlight.
     ///
-    /// `composition` is `Some((text, attrs, cursor_wchar))` when an IME
-    /// composition is active; the overlay is painted in the same
+    /// `composition` is `Some((text, attrs, cursor_wchar, cursor_col,
+    /// cursor_row))` when an IME composition is active. The overlay's own
+    /// `cursor_col`/`cursor_row` anchor is independent of the blink-gated
+    /// `cursor` parameter so the preedit stays visible during the cursor's
+    /// blink-off phase — see `App::render`. It is painted in the same
     /// begin/end/present pass as the grid (see `paint_composition_overlay`
     /// for why a separate pass would corrupt the flip-sequential
     /// swapchain).
@@ -361,7 +364,7 @@ impl Renderer {
         lines: u16,
         cursor: Option<(u16, u16, CursorStyle)>,
         selection_spans: &[(u16, u16, u16)],
-        composition: Option<(&str, &[u8], usize)>,
+        composition: Option<(&str, &[u8], usize, u16, u16)>,
     ) -> Result<(), RenderError> {
         // Populate the RGB brush cache in one pre-pass so the render loop can
         // borrow &self immutably while still finding every colour it needs.
@@ -464,11 +467,9 @@ impl Renderer {
             // same begin/end/present pass as the grid above — the
             // flip-sequential swapchain (BufferCount 2) would otherwise
             // target the stale N-1 back buffer on a second Present.
-            if let Some((text, attrs, cursor_wchar)) = composition {
-                if let Some((cursor_col, cursor_row, _)) = cursor {
-                    let _ = cursor_wchar; // reserved for a caret indicator inside preedit
-                    self.paint_composition_overlay(ctx, text, attrs, cursor_col, cursor_row, cols);
-                }
+            if let Some((text, attrs, cursor_wchar, cursor_col, cursor_row)) = composition {
+                let _ = cursor_wchar; // reserved for a caret indicator inside preedit
+                self.paint_composition_overlay(ctx, text, attrs, cursor_col, cursor_row, cols);
             }
 
             // Restore identity so any subsequent draw path that skips

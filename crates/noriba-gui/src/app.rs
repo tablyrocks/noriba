@@ -457,12 +457,19 @@ impl App {
         let cols = self.session.cols();
         let lines = self.session.rows();
         let selection = self.session.terminal().selection_screen_spans();
-        let composition_overlay = self.composition.as_ref().map(|state| {
-            (
-                state.text.as_str(),
-                state.attrs.as_slice(),
-                state.cursor_wchar,
-            )
+        // The overlay's anchor is resolved independently of the
+        // blink-gated `cursor` above so the preedit doesn't blink off
+        // along with the terminal cursor's blink-off phase.
+        let composition_overlay = self.composition.as_ref().and_then(|state| {
+            self.session.terminal().viewport_cursor().map(|(col, row)| {
+                (
+                    state.text.as_str(),
+                    state.attrs.as_slice(),
+                    state.cursor_wchar,
+                    col,
+                    row,
+                )
+            })
         });
         self.renderer
             .draw(&rows, cols, lines, cursor, &selection, composition_overlay)?;
