@@ -305,7 +305,8 @@ impl App {
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {
-        let bytes = encode(&ev);
+        let app_mode = self.session.terminal().cursor_key_app_mode();
+        let bytes = encode(&ev, app_mode);
         if !bytes.is_empty() {
             // Any keypress that will be sent to the shell also snaps the
             // viewport back to the live tail: browsing history must never

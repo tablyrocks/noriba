@@ -1,6 +1,25 @@
 use crate::{KeyCode, KeyEvent, Modifiers};
 
-pub fn encode(event: &KeyEvent) -> Vec<u8> {
+pub fn encode(event: &KeyEvent, cursor_key_app_mode: bool) -> Vec<u8> {
+    // DECCKM `?1h` — bare arrow keys use SS3 (`\EO<letter>`) instead of
+    // CSI (`\E[<letter>`) so vim/less/Ink can distinguish "the user
+    // pressed an arrow" from an incoming CSI sequence their key bindings
+    // might see. Modified arrow keys keep the normal CSI form regardless
+    // of DECCKM (xterm/kitty convention: modifiers demand the full
+    // `\E[1;<mods><letter>` form which noriba does not yet emit).
+    if cursor_key_app_mode
+        && !event.modifiers.ctrl
+        && !event.modifiers.alt
+        && !event.modifiers.shift
+    {
+        match event.code {
+            KeyCode::Up => return b"\x1bOA".to_vec(),
+            KeyCode::Down => return b"\x1bOB".to_vec(),
+            KeyCode::Right => return b"\x1bOC".to_vec(),
+            KeyCode::Left => return b"\x1bOD".to_vec(),
+            _ => {}
+        }
+    }
     if event.modifiers.ctrl || event.modifiers.alt || event.modifiers.shift {
         return encode_with_modifiers(event);
     }
@@ -92,49 +111,61 @@ mod tests {
 
     #[test]
     fn char_key_encodes_as_utf8() {
-        assert_eq!(encode(&KeyEvent::char('a')), b"a".to_vec());
-        assert_eq!(encode(&KeyEvent::char('あ')), "あ".as_bytes().to_vec());
+        assert_eq!(encode(&KeyEvent::char('a'), false), b"a".to_vec());
+        assert_eq!(
+            encode(&KeyEvent::char('あ'), false),
+            "あ".as_bytes().to_vec()
+        );
     }
 
     #[test]
     fn enter_encodes_as_cr() {
-        assert_eq!(encode(&KeyEvent::special(KeyCode::Enter)), b"\r".to_vec());
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Enter), false),
+            b"\r".to_vec()
+        );
     }
 
     #[test]
     fn backspace_encodes_as_del() {
         assert_eq!(
-            encode(&KeyEvent::special(KeyCode::Backspace)),
+            encode(&KeyEvent::special(KeyCode::Backspace), false),
             b"\x7f".to_vec()
         );
     }
 
     #[test]
     fn tab_encodes_as_ht() {
-        assert_eq!(encode(&KeyEvent::special(KeyCode::Tab)), b"\t".to_vec());
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Tab), false),
+            b"\t".to_vec()
+        );
     }
 
     #[test]
     fn escape_encodes_as_esc() {
         assert_eq!(
-            encode(&KeyEvent::special(KeyCode::Escape)),
+            encode(&KeyEvent::special(KeyCode::Escape), false),
             b"\x1b".to_vec()
         );
     }
 
     #[test]
     fn arrow_keys_encode_as_csi_sequences() {
-        assert_eq!(encode(&KeyEvent::special(KeyCode::Up)), b"\x1b[A".to_vec());
         assert_eq!(
-            encode(&KeyEvent::special(KeyCode::Down)),
+            encode(&KeyEvent::special(KeyCode::Up), false),
+            b"\x1b[A".to_vec()
+        );
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Down), false),
             b"\x1b[B".to_vec()
         );
         assert_eq!(
-            encode(&KeyEvent::special(KeyCode::Right)),
+            encode(&KeyEvent::special(KeyCode::Right), false),
             b"\x1b[C".to_vec()
         );
         assert_eq!(
-            encode(&KeyEvent::special(KeyCode::Left)),
+            encode(&KeyEvent::special(KeyCode::Left), false),
             b"\x1b[D".to_vec()
         );
     }
@@ -142,20 +173,23 @@ mod tests {
     #[test]
     fn home_end_encode_as_csi_h_and_f() {
         assert_eq!(
-            encode(&KeyEvent::special(KeyCode::Home)),
+            encode(&KeyEvent::special(KeyCode::Home), false),
             b"\x1b[H".to_vec()
         );
-        assert_eq!(encode(&KeyEvent::special(KeyCode::End)), b"\x1b[F".to_vec());
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::End), false),
+            b"\x1b[F".to_vec()
+        );
     }
 
     #[test]
     fn page_up_down_encode_as_csi_5_and_6_tilde() {
         assert_eq!(
-            encode(&KeyEvent::special(KeyCode::PageUp)),
+            encode(&KeyEvent::special(KeyCode::PageUp), false),
             b"\x1b[5~".to_vec()
         );
         assert_eq!(
-            encode(&KeyEvent::special(KeyCode::PageDown)),
+            encode(&KeyEvent::special(KeyCode::PageDown), false),
             b"\x1b[6~".to_vec()
         );
     }
@@ -166,7 +200,7 @@ mod tests {
             ctrl: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev), b"\x03".to_vec());
+        assert_eq!(encode(&ev, false), b"\x03".to_vec());
     }
 
     #[test]
@@ -175,7 +209,7 @@ mod tests {
             ctrl: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev), b"\x03".to_vec());
+        assert_eq!(encode(&ev, false), b"\x03".to_vec());
     }
 
     #[test]
@@ -184,7 +218,7 @@ mod tests {
             alt: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev), b"\x1ba".to_vec());
+        assert_eq!(encode(&ev, false), b"\x1ba".to_vec());
     }
 
     #[test]
@@ -194,7 +228,7 @@ mod tests {
             alt: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev), b"\x1b\x03".to_vec());
+        assert_eq!(encode(&ev, false), b"\x1b\x03".to_vec());
     }
 
     #[test]
@@ -203,7 +237,7 @@ mod tests {
             shift: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev), b"\n".to_vec());
+        assert_eq!(encode(&ev, false), b"\n".to_vec());
     }
 
     #[test]
@@ -212,7 +246,7 @@ mod tests {
             ctrl: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev), b"\n".to_vec());
+        assert_eq!(encode(&ev, false), b"\n".to_vec());
     }
 
     #[test]
@@ -222,7 +256,7 @@ mod tests {
             shift: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev), b"\n".to_vec());
+        assert_eq!(encode(&ev, false), b"\n".to_vec());
     }
 
     #[test]
@@ -232,7 +266,7 @@ mod tests {
             alt: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev), b"\x1b\r".to_vec());
+        assert_eq!(encode(&ev, false), b"\x1b\r".to_vec());
     }
 
     #[test]
@@ -242,6 +276,63 @@ mod tests {
             shift: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev), b"\x1b\n".to_vec());
+        assert_eq!(encode(&ev, false), b"\x1b\n".to_vec());
+    }
+
+    #[test]
+    fn app_cursor_mode_bare_arrows_encode_as_ss3() {
+        // DECCKM `?1h`: bare arrow keys become SS3 (`\EO<letter>`).
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Up), true),
+            b"\x1bOA".to_vec()
+        );
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Down), true),
+            b"\x1bOB".to_vec()
+        );
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Right), true),
+            b"\x1bOC".to_vec()
+        );
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Left), true),
+            b"\x1bOD".to_vec()
+        );
+    }
+
+    #[test]
+    fn app_cursor_mode_off_arrows_stay_csi() {
+        // Regression guard: with app mode false, arrows are back to CSI.
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Up), false),
+            b"\x1b[A".to_vec()
+        );
+    }
+
+    #[test]
+    fn app_cursor_mode_does_not_affect_modified_arrows() {
+        // Ctrl+Up in app mode still uses the modified-encoder path (CSI),
+        // matching xterm/kitty convention that modifier keys are not
+        // affected by DECCKM. `\x1b[A` is what encode_with_modifiers →
+        // encode_plain currently produces for ctrl+arrow.
+        let ev = KeyEvent::special(KeyCode::Up).with_modifiers(Modifiers {
+            ctrl: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev, true), b"\x1b[A".to_vec());
+    }
+
+    #[test]
+    fn app_cursor_mode_does_not_affect_non_arrow_keys() {
+        // Home/End/Enter/etc. are not "cursor keys" per DECCKM, so app
+        // mode should not touch them.
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Home), true),
+            b"\x1b[H".to_vec()
+        );
+        assert_eq!(
+            encode(&KeyEvent::special(KeyCode::Enter), true),
+            b"\r".to_vec()
+        );
     }
 }

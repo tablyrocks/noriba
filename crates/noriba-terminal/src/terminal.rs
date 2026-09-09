@@ -213,6 +213,11 @@ pub struct Terminal {
     /// cursor is simply not drawn, and blink phase keeps advancing so a
     /// subsequent `?25h` picks up wherever the timer currently sits.
     cursor_visible: bool,
+    /// DECCKM cursor-keys application mode (`?1h` / `?1l`). When true the
+    /// caller's `encode` path emits `\EOA/B/C/D` for the arrow keys instead
+    /// of `\E[A/B/C/D`; vim/less/Ink toggle this to distinguish "cursor key"
+    /// from other CSI-A/B/C/D sequences their key bindings might see.
+    cursor_key_app_mode: bool,
     /// User-driven text selection, if any. Coordinates are absolute buffer
     /// indices so scrolling the viewport does not disturb an active
     /// selection. Any shell output invalidates it — see the `feed` path.
@@ -271,6 +276,7 @@ impl Terminal {
             cursor_style: defaults.cursor_style,
             cursor_blinking: defaults.cursor_blinking,
             cursor_visible: true,
+            cursor_key_app_mode: false,
             selection: None,
             mouse_tracking: MouseTrackingMode::Off,
             mouse_encoding: MouseEncoding::Default,
@@ -391,6 +397,14 @@ impl Terminal {
     /// app with `\x1b[?25l`, restored with `\x1b[?25h`. Defaults to true.
     pub fn cursor_visible(&self) -> bool {
         self.cursor_visible
+    }
+
+    /// Whether the shell has requested cursor-keys application mode
+    /// (DECCKM `?1`). When true, callers translating arrow keys should
+    /// emit `\EOA/B/C/D` instead of `\E[A/B/C/D`. Defaults to false
+    /// (normal mode) — vim/less/Ink enable it during their own sessions.
+    pub fn cursor_key_app_mode(&self) -> bool {
+        self.cursor_key_app_mode
     }
 
     /// Current mouse tracking mode (`?1000` / `?1002`). `Off` by default.
@@ -1198,6 +1212,7 @@ impl Terminal {
         };
         for &p in params {
             match p {
+                1 => self.cursor_key_app_mode = enable,
                 25 => self.cursor_visible = enable,
                 2004 => self.bracketed_paste = enable,
                 1049 => self.set_alternate_screen(enable),
