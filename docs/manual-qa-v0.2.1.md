@@ -198,68 +198,62 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **結果:** (実施日 / 結果を記入)
 
-### QA-1.3: 標準 composition window 抑止モード (in-place overlay 動作確認)
+### QA-1.3: ATOK — ATOK 独自のインラインヒント (`《…》`) 表示
 
 **手順:**
-1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
-2. 日本語入力に切り替え
-3. 「あいう」と入力 (未確定)
-4. Noriba window に overlay で「あいう」が表示されることを確認 (下線付き)
-5. Enter で確定
-6. cell に「あいう」が確定されることを確認
+1. noriba を起動
+2. 「わたし」→ Space を数回押して候補を巡回
+3. `I《私》` / `me《私》` などの pattern が出たら、`《私》` 部分が **淡色 (dimmed)** で描画されることを目視確認
+4. `《》` の外側の文字 (`I` / `me`) はハイライト背景で描画されること
 
-**期待:** 標準 composition window (Windows OS デフォルトの枠付きポップアップ) は出現しない。overlay (noriba 独自描画) で未確定文字が表示される。
+**期待:** attr 3 (Hint) が淡色、attr 1 (TargetConverted) がハイライト背景
 
 **結果:** (実施日 / 結果を記入)
 
-### QA-1.4: Direct2D rendering と IME composition window の z-order
+### QA-1.4: MS-IME — 基本入力回帰確認
 
 **手順:**
-1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
-2. 「かんじ」と入力 → Space で変換
-3. 候補リスト popup (ATOK / MS-IME の candidate window) が noriba Direct2D layer の前面に正しく描画されることを確認
-4. 候補を選択 → Enter で確定
+1. Windows 設定で MS-IME に切り替え
+2. `cargo run -p noriba-gui -- --shell powershell7`
+3. 「にほんご」→ Space → 「日本語」→ Enter
+4. attr 別スタイル (下線 / ハイライト) が MS-IME でも正しく動くこと
 
-**期待:** 候補 popup が Direct2D レイヤーの背後に隠れず、正常に見える。z-order 破綻がない。
+**期待:** ATOK 未使用時も in-place preview が動作、attr は 0/1 のみ観測される想定 (MS-IME は attr 3 は使わない)
 
 **結果:** (実施日 / 結果を記入)
 
-### QA-1.5: IMR_QUERYCHARPOSITION が候補リストの位置決めに効いているか
+### QA-1.5: Google 日本語入力 — 基本入力回帰確認
 
 **手順:**
-1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動 (IMR_QUERYCHARPOSITION 応答有効)
-2. 任意の位置 (画面左下など cursor が画面内の異なる位置) で「かんじ」と入力 → Space で変換
-3. 候補 popup が cursor/composition 文字の直下に来ているか確認
-4. cursor を別の行に移動させて同じテストを繰り返し、popup の位置が cursor に追従するか確認
+1. Windows 設定で Google 日本語入力に切り替え
+2. `cargo run -p noriba-gui -- --shell powershell7`
+3. 短い日本語入力 + 変換 + 確定
 
-**期待:** 候補 popup が cursor の真下 (IMR_QUERYCHARPOSITION で返した pixel 座標) に表示される。cursor 位置の変化に応じて popup 位置も変わる。
+**期待:** in-place preview が動作、attr 別スタイルが正しい
 
 **結果:** (実施日 / 結果を記入)
 
-### QA-1.6: ワイド文字 (全角) の composition overlay 描画
+### QA-1.6: 変換候補リスト popup の位置 (IMR_QUERYCHARPOSITION 効果)
 
 **手順:**
-1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
-2. 日本語入力に切り替え
-3. 「あいう漢字」と入力 (混合: ひらがな + 漢字)
-4. Overlay で全角文字が正しく 2 cell 分描画されるか確認
-5. Space で変換 → 候補「愛居漢字」など → overlay の attr が反転 / ハイライトに変わるか確認
-6. 絵文字 `😊` など multi-scalar character を含む入力も試す
+1. noriba を起動、カーソルを画面右下寄せの列に移動 (テキスト入力を末尾まで進める)
+2. 「へんかん」→ Space で候補リスト popup 表示
+3. 候補リストが composition の**直下** (cursor cell の下) に出ることを目視確認
+4. IMR_QUERYCHARPOSITION が未実装だった時期は左上 (0,0) に出ていたはず — その退行がないこと
 
-**期待:** Overlay での全角文字が正しく幅を持って描画される。attr 別の styling も全角文字の両側に及ぶ。
+**期待:** 候補リストが cursor cell の直下に出る
 
 **結果:** (実施日 / 結果を記入)
 
-### QA-1.7: Composition overlay が grid 幅を超えたときの動作
+### QA-1.7: composition キャンセル (Esc)
 
 **手順:**
-1. `cargo run -p noriba-gui -- --shell powershell7` で noriba 起動
-2. Cursor を画面の右端 (残り 5～10 cell 分) に移動
-3. 「あいうえおかきくけこ」(10 文字以上) と入力
-4. Overlay がどう描画されるか (wrap するか、はみ出すか、省略描画されるか) を確認
-5. 窓をリサイズして grid width を変更し、同じテストを繰り返す
+1. noriba を起動、日本語入力に切り替え
+2. 「あいう」と入力 (未確定)
+3. Esc を押して composition をキャンセル
+4. overlay が消えて何もセルに残らないこと
 
-**期待:** Overlay が grid 幅を超える場合の動作が定義通り (wrap / はみ出し / 省略のいずれか)。画面描画が破綻しない。
+**期待:** WM_IME_ENDCOMPOSITION で `App::end_composition` が呼ばれ、`composition = None` になり overlay が消える
 
 **結果:** (実施日 / 結果を記入)
 
