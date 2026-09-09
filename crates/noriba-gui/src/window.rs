@@ -501,6 +501,7 @@ fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
 /// isolates the trace. Feeds the observation log at
 /// `docs/superpowers/spikes/2026-09-09-ime-inline.md`. Remove together with
 /// the sibling logging in `wnd_proc` when the dedicated in-place plan lands.
+#[allow(dead_code)]
 unsafe fn dump_ime_composition(hwnd: HWND, gcs_flags: u32) {
     let himc = ImmGetContext(hwnd);
     if himc.is_invalid() {
@@ -581,7 +582,6 @@ unsafe fn dump_ime_composition(hwnd: HWND, gcs_flags: u32) {
 /// context as a UTF-16 vector. `None` when the composition is empty or
 /// the IME context is unavailable. `kind` must be `GCS_COMPSTR` or
 /// `GCS_RESULTSTR` (any other value returns None conservatively).
-#[allow(dead_code)]
 unsafe fn read_ime_composition_string(
     hwnd: HWND,
     kind: IME_COMPOSITION_STRING,
@@ -612,7 +612,6 @@ unsafe fn read_ime_composition_string(
 
 /// Fetch `GCS_COMPATTR` (per-wchar attribute bytes). Returns an empty
 /// Vec when the composition is empty or the IME context is unavailable.
-#[allow(dead_code)]
 unsafe fn read_ime_composition_attrs(hwnd: HWND) -> Vec<u8> {
     let himc = ImmGetContext(hwnd);
     if himc.is_invalid() {
@@ -641,7 +640,6 @@ unsafe fn read_ime_composition_attrs(hwnd: HWND) -> Vec<u8> {
 /// Fetch the low word of `GCS_CURSORPOS` (the wchar-unit caret position
 /// within the composition). Zero when the IME context is unavailable —
 /// safe default since the caller will still render at cursor start.
-#[allow(dead_code)]
 unsafe fn read_ime_cursor_wchar(hwnd: HWND) -> usize {
     let himc = ImmGetContext(hwnd);
     if himc.is_invalid() {
@@ -832,36 +830,50 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_IME_STARTCOMPOSITION => {
-            // SPIKE: log start and anchor the composition window (unchanged
-            // behaviour). If NORIBA_IME_SPIKE_SUPPRESS_START=1 in the env,
-            // skip DefWindowProc so the OS never creates the standard
-            // composition window — useful for previewing what in-place
-            // rendering will feel like before we actually draw it.
-            eprintln!("[ime-spike] WM_IME_STARTCOMPOSITION");
+            // Suppress the default composition window so we can render
+            // the preedit ourselves in-place at the terminal cursor.
+            // The IME's internal state and candidate list still work —
+            // proven by the spike Mode 2 test (spike doc §Q3/Q4).
+            call_handler(DispatchOp::ImeStart);
             set_ime_composition_pos(hwnd);
-            if std::env::var_os("NORIBA_IME_SPIKE_SUPPRESS_START").is_some() {
-                eprintln!("[ime-spike]   (suppressed DefWindowProc via env var)");
-                LRESULT(0)
-            } else {
-                DefWindowProcW(hwnd, msg, wparam, lparam)
-            }
+            LRESULT(0)
         }
         WM_IME_COMPOSITION => {
-            // SPIKE: dump the GCS_* buffers so we can observe per-IME
-            // patterns (MS-IME / ATOK / Google 日本語入力). Still re-anchor
-            // the composition window and fall through to DefWindowProc so
-            // the current UX (standard composition window at cursor) works.
             let flags = lparam.0 as u32;
-            eprintln!("[ime-spike] WM_IME_COMPOSITION flags=0x{:x}", flags);
-            dump_ime_composition(hwnd, flags);
+            // Commit path: GCS_RESULTSTR arrives when the user confirms
+            // (Enter or by clicking a candidate). Forward the string to
+            // the shell and let the handler clear its state.
+            if flags & GCS_RESULTSTR.0 != 0 {
+                if let Some(buf) = read_ime_composition_string(hwnd, GCS_RESULTSTR) {
+                    let text = String::from_utf16_lossy(&buf);
+                    call_handler(DispatchOp::ImeResult { text });
+                }
+            }
+            // Preview path: GCS_COMPSTR arrives on every keystroke while
+            // the composition is active. Fetch the string + attrs +
+            // cursor and hand them to the handler; renderer overlays on
+            // top of the grid at the cursor cell.
+            if flags & GCS_COMPSTR.0 != 0 {
+                let text = read_ime_composition_string(hwnd, GCS_COMPSTR)
+                    .map(|buf| String::from_utf16_lossy(&buf))
+                    .unwrap_or_default();
+                let attrs = read_ime_composition_attrs(hwnd);
+                let cursor_wchar = read_ime_cursor_wchar(hwnd);
+                call_handler(DispatchOp::ImeComposition {
+                    text,
+                    attrs,
+                    cursor_wchar,
+                });
+            }
+            // Re-anchor the (now-hidden) composition window so any
+            // IME-drawn UI (candidate list, ATOK suggestion popup) still
+            // knows where the caret is.
             set_ime_composition_pos(hwnd);
-            DefWindowProcW(hwnd, msg, wparam, lparam)
+            LRESULT(0)
         }
         WM_IME_ENDCOMPOSITION => {
-            // SPIKE: log end. Fall through so DefWindowProc closes the
-            // composition window it created on STARTCOMPOSITION.
-            eprintln!("[ime-spike] WM_IME_ENDCOMPOSITION");
-            DefWindowProcW(hwnd, msg, wparam, lparam)
+            call_handler(DispatchOp::ImeEnd);
+            LRESULT(0)
         }
         WM_IME_REQUEST => {
             // SPIKE: log which IMR_* the IME asked for. We do NOT respond
