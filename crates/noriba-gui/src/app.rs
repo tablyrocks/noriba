@@ -13,6 +13,7 @@ use noriba_terminal::{MouseTrackingMode, SelectionMode, TerminalDefaults, SYNC_O
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+use crate::composition::CompositionState;
 use crate::session::Session;
 use crate::window::{
     MouseButton as GuiMouseButton, MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT,
@@ -222,6 +223,11 @@ pub struct App {
     cols: u16,
     /// Fixed row count — see `cols`.
     rows: u16,
+    /// Active IME composition, if any. `Some` between
+    /// `on_ime_start` and (`on_ime_result` OR `on_ime_end`); `None`
+    /// otherwise. Renderer overlays this at the cursor cell during
+    /// `App::render` when present.
+    composition: Option<CompositionState>,
     // Zoom lives on the Renderer (single source of truth after clamp).
     // Access via `self.renderer.zoom_factor()` when composing sizes or
     // translating coordinates.
@@ -289,6 +295,7 @@ impl App {
             blink_visible: true,
             cols,
             rows,
+            composition: None,
         })
     }
 
@@ -674,6 +681,71 @@ impl App {
             let _ = self.session.send(&bytes);
         }
         true
+    }
+
+    /// Begin a new IME composition session. Called from the Runner's
+    /// `on_ime_start` on WM_IME_STARTCOMPOSITION. Resets state so the
+    /// first `update_composition` starts from a clean slate.
+    pub fn begin_composition(&mut self) {
+        self.composition = Some(CompositionState::new(String::new(), Vec::new(), 0));
+    }
+
+    /// Replace the current composition with a fresh snapshot from the
+    /// IME. Called on every WM_IME_COMPOSITION that carries GCS_COMPSTR.
+    /// The IME always sends the full preedit string (not a delta) so we
+    /// simply overwrite.
+    pub fn update_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        self.composition = Some(CompositionState::new(text, attrs, cursor_wchar));
+    }
+
+    /// Commit the composition string as if the user had typed it — the
+    /// UTF-8 bytes go through the same `session.send` path that a
+    /// WM_CHAR would use. Also clears composition state so the renderer
+    /// stops drawing the overlay.
+    pub fn commit_composition(&mut self, text: String) {
+        self.composition = None;
+        if text.is_empty() {
+            return;
+        }
+        self.session.scroll_to_live();
+        let _ = self.session.send(text.as_bytes());
+    }
+
+    /// Clear composition state defensively — called on
+    /// WM_IME_ENDCOMPOSITION. Usually a no-op because
+    /// `commit_composition` already cleared, but handles the "IME
+    /// cancelled without committing" path (Esc during composition).
+    pub fn end_composition(&mut self) {
+        self.composition = None;
+    }
+
+    /// Pixel position + cell metrics of the character at `char_pos`
+    /// (wchar units) within the current composition. Used by
+    /// `IMR_QUERYCHARPOSITION` so the IME's candidate popup can anchor
+    /// to the right column. Returns `None` when no composition is
+    /// active or `char_pos` is past the string end.
+    pub fn composition_char_pixel_pos(&self, char_pos: u32) -> Option<(i32, i32, i32, i32)> {
+        let state = self.composition.as_ref()?;
+        if (char_pos as usize) > state.utf16_len() {
+            return None;
+        }
+        let (cw, ch) = self.renderer.cell_size();
+        let z = self.renderer.zoom_factor();
+        let (cursor_x, cursor_y) = self.cursor_pixel_pos();
+        let cell_w = (cw * z) as i32;
+        let cell_h = (ch * z) as i32;
+        Some((
+            cursor_x + cell_w * char_pos as i32,
+            cursor_y,
+            cell_w,
+            cell_h,
+        ))
+    }
+
+    /// Read-only view of the active composition (renderer / manual QA
+    /// hooks). `None` when no composition is active.
+    pub fn composition(&self) -> Option<&CompositionState> {
+        self.composition.as_ref()
     }
 }
 
