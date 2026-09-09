@@ -1039,6 +1039,14 @@ impl Terminal {
             self.handle_decscusr(params);
             return;
         }
+        // XTVERSION (`ESC[>0q`) queries terminal name and version so the
+        // caller (Ink, tmux, etc.) can pick capability profiles without
+        // waiting for a timeout. Respond with a DCS string identifying
+        // this build; Ink treats a response as "capability-known".
+        if intermediates == [b'>'] && final_byte == b'q' {
+            self.write_xtversion();
+            return;
+        }
         let cols = self.cols;
         let viewport_rows = self.viewport_rows;
         let live_top = self.live_top();
@@ -1180,6 +1188,15 @@ impl Terminal {
         let row_1based = screen.cursor_row.saturating_sub(live_top).saturating_add(1);
         let col_1based = (screen.cursor_col as usize).saturating_add(1);
         let bytes = format!("\x1b[{};{}R", row_1based, col_1based).into_bytes();
+        self.push_response(&bytes);
+    }
+
+    /// Emit the XTVERSION reply. Format: `\EP>|noriba <version>\E\\`
+    /// (DCS `>|` payload terminated by ST). The version string is
+    /// pulled from Cargo's `CARGO_PKG_VERSION` env var at build time so
+    /// tagging bumps automatically flow through.
+    fn write_xtversion(&mut self) {
+        let bytes = format!("\x1bP>|noriba {}\x1b\\", env!("CARGO_PKG_VERSION")).into_bytes();
         self.push_response(&bytes);
     }
 
