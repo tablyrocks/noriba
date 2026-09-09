@@ -3,6 +3,7 @@
 mod app;
 mod cli;
 mod clipboard;
+mod composition;
 mod input;
 mod session;
 mod window;
