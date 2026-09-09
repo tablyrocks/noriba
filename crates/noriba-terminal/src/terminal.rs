@@ -1052,8 +1052,10 @@ impl Terminal {
                 let target = self.active_screen().cursor_col.saturating_sub(n);
                 self.active_screen_mut().cursor_col = target;
             }
-            b'G' => {
-                // CHA: cursor to 1-based absolute column, row unchanged.
+            b'G' | b'`' => {
+                // CHA (`G`) / HPA (`` ` ``): cursor to 1-based absolute
+                // column, row unchanged. VT220 has these as distinct opcodes
+                // but they share behaviour.
                 let col_1b = Self::param_or_default(params, 0, 1);
                 self.active_screen_mut().cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
             }

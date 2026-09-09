@@ -40,3 +40,30 @@ fn cha_clamps_to_last_column() {
     t.feed(b"\x1b[999G");
     assert_eq!(pos(&t), (4, 79));
 }
+
+#[test]
+fn hpa_behaves_identically_to_cha() {
+    let mut t = setup();
+    t.feed(b"\x1b[5;10H");
+    t.feed(b"\x1b[20`"); // HPA to col 20
+    assert_eq!(pos(&t), (4, 19));
+}
+
+#[test]
+fn hpa_default_and_zero_move_to_column_1() {
+    let mut t = setup();
+    t.feed(b"\x1b[5;10H");
+    t.feed(b"\x1b[`");
+    assert_eq!(pos(&t), (4, 0));
+    t.feed(b"\x1b[5;10H");
+    t.feed(b"\x1b[0`");
+    assert_eq!(pos(&t), (4, 0));
+}
+
+#[test]
+fn hpa_clamps_to_last_column() {
+    let mut t = setup();
+    t.feed(b"\x1b[5;10H");
+    t.feed(b"\x1b[999`");
+    assert_eq!(pos(&t), (4, 79));
+}
