@@ -1075,6 +1075,22 @@ impl Terminal {
                 let row_off = row_1b.saturating_sub(1);
                 self.active_screen_mut().cursor_row = (live_top + row_off).min(live_bottom);
             }
+            b'E' => {
+                // CNL: cursor down N lines, col to 0. Clamps to live bottom.
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                let target = self.active_screen().cursor_row + n;
+                let screen = self.active_screen_mut();
+                screen.cursor_row = target.min(live_bottom);
+                screen.cursor_col = 0;
+            }
+            b'F' => {
+                // CPL: cursor up N lines, col to 0. Clamps to live top.
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                let target = self.active_screen().cursor_row.saturating_sub(n);
+                let screen = self.active_screen_mut();
+                screen.cursor_row = target.max(live_top);
+                screen.cursor_col = 0;
+            }
             b'J' => {
                 let mode = params.first().copied().unwrap_or(0);
                 self.erase_in_display(mode);
