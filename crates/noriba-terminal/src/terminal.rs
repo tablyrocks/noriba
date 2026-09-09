@@ -1068,6 +1068,13 @@ impl Terminal {
                 screen.cursor_row = (live_top + row_off).min(live_bottom);
                 screen.cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
             }
+            b'd' => {
+                // VPA: cursor to 1-based absolute row (live-viewport
+                // relative), col unchanged. Clamps to live bottom.
+                let row_1b = Self::param_or_default(params, 0, 1) as usize;
+                let row_off = row_1b.saturating_sub(1);
+                self.active_screen_mut().cursor_row = (live_top + row_off).min(live_bottom);
+            }
             b'J' => {
                 let mode = params.first().copied().unwrap_or(0);
                 self.erase_in_display(mode);

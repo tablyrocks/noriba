@@ -67,3 +67,30 @@ fn hpa_clamps_to_last_column() {
     t.feed(b"\x1b[999`");
     assert_eq!(pos(&t), (4, 79));
 }
+
+#[test]
+fn vpa_moves_cursor_to_absolute_row_leaving_col_unchanged() {
+    let mut t = setup();
+    t.feed(b"\x1b[5;10H"); // CUP row 5 col 10
+    t.feed(b"\x1b[12d"); // VPA row 12
+    assert_eq!(pos(&t), (11, 9));
+}
+
+#[test]
+fn vpa_default_and_zero_move_to_row_1() {
+    let mut t = setup();
+    t.feed(b"\x1b[5;10H");
+    t.feed(b"\x1b[d");
+    assert_eq!(pos(&t), (0, 9));
+    t.feed(b"\x1b[5;10H");
+    t.feed(b"\x1b[0d");
+    assert_eq!(pos(&t), (0, 9));
+}
+
+#[test]
+fn vpa_clamps_to_live_bottom() {
+    let mut t = setup();
+    t.feed(b"\x1b[5;10H");
+    t.feed(b"\x1b[999d");
+    assert_eq!(pos(&t), (23, 9));
+}
