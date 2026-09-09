@@ -1099,6 +1099,15 @@ impl Terminal {
                 let mode = params.first().copied().unwrap_or(0);
                 self.erase_in_line(mode);
             }
+            b'X' => {
+                // ECH — Erase Character: overwrite Ps cells at the cursor
+                // (rightward) with blanks. Cursor does not move. Ink uses
+                // this as its main clear-before-write primitive on the
+                // `/diff` redraw path; missing it manifests as stale glyphs
+                // overlaid under the newly written text.
+                let n = Self::param_or_default(params, 0, 1).max(1);
+                self.erase_characters(n);
+            }
             b'm' => self.apply_sgr(params),
             b'n' => {
                 // DSR — Device Status Report. Public (no intermediates)
@@ -1337,6 +1346,25 @@ impl Terminal {
         let screen = self.active_screen_mut();
         let row = &mut screen.buffer[screen.cursor_row];
         for c in start..end {
+            row.cells[c as usize] = Cell::default();
+        }
+    }
+
+    /// ECH — Erase Character. Blank out `n` cells starting at the cursor,
+    /// rightward. Cursor position is unchanged. `n` is clamped to
+    /// end-of-line so a caller like `\E[999X` at col 10 in an 80-col grid
+    /// erases exactly cols 10..80 rather than panicking or wrapping.
+    /// Cells are reset to `Cell::default()` to match the convention used
+    /// by `erase_in_line` / `erase_in_display` (default fg/bg/attrs);
+    /// callers that want a coloured erase are expected to write into the
+    /// blanks with the desired SGR afterwards, which is what Ink does.
+    fn erase_characters(&mut self, n: u16) {
+        let cols = self.cols;
+        let cursor_col = self.active_screen().cursor_col;
+        let end = cursor_col.saturating_add(n).min(cols);
+        let screen = self.active_screen_mut();
+        let row = &mut screen.buffer[screen.cursor_row];
+        for c in cursor_col..end {
             row.cells[c as usize] = Cell::default();
         }
     }
