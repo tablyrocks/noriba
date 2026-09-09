@@ -1392,9 +1392,18 @@ impl Terminal {
             attrs,
         };
         if width == 2 && col + 1 < cols {
-            // Blank out the continuation cell so a later render doesn't
-            // stamp a stale glyph on top of the wide character.
-            row.cells[(col + 1) as usize] = Cell::default();
+            // Continuation cell inherits leader's bg/fg/attrs so SGR
+            // background highlight covers both halves of a wide character.
+            // ch stays as space and text stays None — the renderer paints
+            // the leader's glyph across both cells, and this cell only
+            // contributes background/attribute fill.
+            row.cells[(col + 1) as usize] = Cell {
+                ch: ' ',
+                text: None,
+                fg,
+                bg,
+                attrs,
+            };
         }
         // Deliberately does NOT set `last_leader` — only genuine cluster
         // leaders from `print_cluster` are valid splice targets. Setting it
@@ -1464,7 +1473,13 @@ impl Terminal {
             attrs,
         };
         if width == 2 && col + 1 < cols {
-            row.cells[(col + 1) as usize] = Cell::default();
+            row.cells[(col + 1) as usize] = Cell {
+                ch: ' ',
+                text: None,
+                fg,
+                bg,
+                attrs,
+            };
         }
         self.last_leader = Some(LastLeader {
             row: row_idx,
