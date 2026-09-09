@@ -83,3 +83,40 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 **期待:** 挙動不変 (回帰なし)
 
 **結果:** (実施日 / 結果を記入)
+
+## Feature 4: 全角文字 continuation cell の bg/fg/attrs 継承
+
+### QA-4.1: 全角文字の背景ハイライトが両側塗られる
+
+**手順:**
+1. `cargo run -p noriba-gui`
+2. PowerShell:
+   ```powershell
+   $e = [char]27; Write-Host "$e[41m あいう漢字 $e[0m"
+   ```
+3. 全角文字部分の背景色を確認
+
+**期待:** 赤背景が全角文字全体 (両半分) を覆う
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-4.2: SGR 前景色 + bold も継承される
+
+**手順:**
+1. `cargo run -p noriba-gui`
+2. `$e = [char]27; Write-Host "$e[1;34;41m あ $e[0m"`
+3. 青太字 + 赤背景で表示される (continuation cell も同じ属性)
+
+**期待:** 描画に片側欠けがない
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-4.3: 絵文字 (multi-scalar cluster) でも継承
+
+**手順:**
+1. `cargo run -p noriba-gui`
+2. `$e = [char]27; Write-Host "$e[42m ❤️ $e[0m"`
+
+**期待:** ❤️ の背景が緑で塗られる
+
+**結果:** (実施日 / 結果を記入)
