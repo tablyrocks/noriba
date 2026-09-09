@@ -6,7 +6,8 @@
 use crate::traits::{Pty, PtyError};
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::fs::File;
+use std::io::{BufWriter, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -81,12 +82,42 @@ impl WindowsPty {
         let alive = Arc::new(AtomicBool::new(true));
         let alive_reader = alive.clone();
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        // Optional PTY-side hex dump. If NORIBA_PTY_DUMP=<path> is set at spawn,
+        // every chunk read from ConPTY is appended to that file in a two-line
+        // "hex + ascii" format. Useful for /diff investigation where the
+        // controlling app (Ink / tmux / vim) emits sequences we need to see
+        // verbatim, not just as parsed events. File is owned by this thread
+        // and dropped on shell exit so no explicit close is needed.
+        let mut pty_dump: Option<BufWriter<File>> = std::env::var("NORIBA_PTY_DUMP")
+            .ok()
+            .and_then(|path| File::create(&path).ok())
+            .map(BufWriter::new);
         thread::spawn(move || {
             let mut buf = [0u8; 4096];
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
+                        if let Some(f) = pty_dump.as_mut() {
+                            let hex: String = buf[..n]
+                                .iter()
+                                .map(|b| format!("{:02x}", b))
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            let asc: String = buf[..n]
+                                .iter()
+                                .map(|b| {
+                                    if (0x20..0x7f).contains(b) {
+                                        *b as char
+                                    } else {
+                                        '.'
+                                    }
+                                })
+                                .collect();
+                            let _ = writeln!(f, "[{} bytes] hex: {}", n, hex);
+                            let _ = writeln!(f, "            asc: {}", asc);
+                            let _ = f.flush();
+                        }
                         if tx.send(buf[..n].to_vec()).is_err() {
                             break;
                         }
