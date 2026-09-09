@@ -62,3 +62,82 @@ mod tests {
         assert_eq!(attr_style(255), AttrStyle::Unknown);
     }
 }
+
+/// A single active IME composition (preedit) session's state. Owned by
+/// `App` while a composition is in progress; `None` between compositions.
+///
+/// `text` is the UTF-8 rendering of the composition string; `attrs` has
+/// one entry per **wchar** (UTF-16 code unit) of the composition string —
+/// that's how IMM32 delivers `GCS_COMPATTR`, so we keep the byte-parallel
+/// layout to make lookups by wchar offset O(1). `cursor_wchar` is the
+/// caret position within the composition, expressed in the same wchar
+/// units as `attrs`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)]
+pub struct CompositionState {
+    pub text: String,
+    pub attrs: Vec<u8>,
+    pub cursor_wchar: usize,
+}
+
+#[allow(dead_code)]
+impl CompositionState {
+    pub fn new(text: String, attrs: Vec<u8>, cursor_wchar: usize) -> Self {
+        Self {
+            text,
+            attrs,
+            cursor_wchar,
+        }
+    }
+
+    /// Length of the composition string in **wchar** (UTF-16 code unit)
+    /// count. This matches the IMM32 convention (`GCS_COMPSTR` is UTF-16,
+    /// `GCS_COMPATTR` has one byte per wchar).
+    pub fn utf16_len(&self) -> usize {
+        self.text.encode_utf16().count()
+    }
+
+    /// `attrs.len()`. Provided as a method so callers can assert
+    /// `utf16_len() == attrs_len()` without unwrapping the Vec.
+    pub fn attrs_len(&self) -> usize {
+        self.attrs.len()
+    }
+}
+
+#[cfg(test)]
+mod composition_state_tests {
+    use super::*;
+
+    #[test]
+    fn utf16_len_counts_wchars_not_bytes_or_chars() {
+        // Two full-width kana + one BMP hiragana = 3 wchars.
+        let s = CompositionState::new("かんじ".into(), vec![0, 0, 0], 3);
+        assert_eq!(s.utf16_len(), 3);
+        assert_eq!(s.attrs_len(), 3);
+    }
+
+    #[test]
+    fn utf16_len_counts_surrogate_pair_as_two_wchars() {
+        // U+1F600 (😀) is 2 wchars in UTF-16.
+        let s = CompositionState::new("😀".into(), vec![0, 0], 2);
+        assert_eq!(s.utf16_len(), 2);
+    }
+
+    #[test]
+    fn empty_state_is_well_formed() {
+        let s = CompositionState::new(String::new(), Vec::new(), 0);
+        assert_eq!(s.utf16_len(), 0);
+        assert_eq!(s.attrs_len(), 0);
+        assert_eq!(s.cursor_wchar, 0);
+    }
+
+    #[test]
+    fn state_captures_atok_hint_layout() {
+        // "I《私》" arrives with attrs [1, 3, 3, 3] and cursor 0 (ATOK
+        // inline suggestion). Store it as-is; the renderer maps attrs
+        // 0/1/3 to visual styles.
+        let s = CompositionState::new("I《私》".into(), vec![1, 3, 3, 3], 0);
+        assert_eq!(s.utf16_len(), 4);
+        assert_eq!(s.attrs, vec![1, 3, 3, 3]);
+    }
+}
