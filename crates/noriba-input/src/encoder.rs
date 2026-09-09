@@ -1,7 +1,7 @@
 use crate::{KeyCode, KeyEvent, Modifiers};
 
 pub fn encode(event: &KeyEvent) -> Vec<u8> {
-    if event.modifiers.ctrl || event.modifiers.alt {
+    if event.modifiers.ctrl || event.modifiers.alt || event.modifiers.shift {
         return encode_with_modifiers(event);
     }
     encode_plain(event.code)
@@ -50,6 +50,17 @@ fn encode_function_key(n: u8) -> Vec<u8> {
 }
 
 fn encode_with_modifiers(event: &KeyEvent) -> Vec<u8> {
+    // Modified Enter: Shift+Enter / Ctrl+Enter (or combinations) send LF
+    // so Claude Code / PSReadLine can distinguish "commit input" (bare
+    // Enter → CR) from "insert newline" (modified Enter → LF). Alt still
+    // adds the ESC prefix on top.
+    if matches!(event.code, KeyCode::Enter) && (event.modifiers.shift || event.modifiers.ctrl) {
+        return if event.modifiers.alt {
+            b"\x1b\n".to_vec()
+        } else {
+            b"\n".to_vec()
+        };
+    }
     let mut base = match event.code {
         KeyCode::Char(ch) if event.modifiers.ctrl => {
             let lowered = ch.to_ascii_lowercase();
@@ -184,5 +195,53 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(encode(&ev), b"\x1b\x03".to_vec());
+    }
+
+    #[test]
+    fn shift_enter_encodes_as_lf() {
+        let ev = KeyEvent::special(KeyCode::Enter).with_modifiers(Modifiers {
+            shift: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev), b"\n".to_vec());
+    }
+
+    #[test]
+    fn ctrl_enter_encodes_as_lf() {
+        let ev = KeyEvent::special(KeyCode::Enter).with_modifiers(Modifiers {
+            ctrl: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev), b"\n".to_vec());
+    }
+
+    #[test]
+    fn ctrl_shift_enter_encodes_as_lf() {
+        let ev = KeyEvent::special(KeyCode::Enter).with_modifiers(Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev), b"\n".to_vec());
+    }
+
+    #[test]
+    fn alt_enter_still_prepends_escape_to_cr() {
+        // Alt-only (no shift/ctrl) keeps the existing behaviour: ESC + \r.
+        let ev = KeyEvent::special(KeyCode::Enter).with_modifiers(Modifiers {
+            alt: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev), b"\x1b\r".to_vec());
+    }
+
+    #[test]
+    fn alt_shift_enter_prepends_escape_to_lf() {
+        let ev = KeyEvent::special(KeyCode::Enter).with_modifiers(Modifiers {
+            alt: true,
+            shift: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev), b"\x1b\n".to_vec());
     }
 }
