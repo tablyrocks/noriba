@@ -59,7 +59,7 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **期待:** Shift+Enter で改行、Enter で送信
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (実機動作確認済み、LGTM)
 
 ### QA-3.2: PSReadLine で Ctrl+Enter が改行になる
 
@@ -71,7 +71,7 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **期待:** PSReadLine が次行入力モードに入る
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (実機動作確認済み、LGTM)
 
 ### QA-3.3: 単独 Enter は送信のまま
 
@@ -82,7 +82,7 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **期待:** 挙動不変 (回帰なし)
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (実機動作確認済み、LGTM)
 
 ## Feature 4: 全角文字 continuation cell の bg/fg/attrs 継承
 
@@ -98,7 +98,7 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **期待:** 赤背景が全角文字全体 (両半分) を覆う
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (実機動作確認済み、LGTM)
 
 ### QA-4.2: SGR 前景色 + bold も継承される
 
@@ -109,7 +109,7 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **期待:** 描画に片側欠けがない
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (実機動作確認済み、LGTM)
 
 ### QA-4.3: 絵文字 (multi-scalar cluster) でも継承
 
@@ -119,4 +119,4 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **期待:** ❤️ の背景が緑で塗られる
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (実機動作確認済み、LGTM)
