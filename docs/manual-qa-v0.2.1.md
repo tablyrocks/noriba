@@ -54,6 +54,43 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **結果:** 2026-09-09: ✅ OK (自動テスト 7/7 緑、QA-5.1 で実 TUI 統合効果を確認済み)
 
+### QA-5.5: DECCKM (`\E[?1h/l`) cursor keys application mode
+
+**背景:** hex dump 調査で Ink が起動時に `\E[?1h` を送っているが noriba 未対応と判明。vim/less/Ink 等が「app mode」に切替えて `\EOA/B/C/D` の cursor key encoding を期待するのに、noriba は常に `\E[A/B/C/D` を送っていた。commit `79c4bd4` で対応。
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell wsl` で noriba 起動
+2. WSL 内で `vim ~/.bashrc` を起動 (vim は起動時に DECCKM を enable する)
+3. Normal mode で `↑` `↓` `←` `→` の 4 方向で navigate — cursor が期待通り 1 行/1 列ずつ動くことを確認
+4. `i` で insert mode に入り、その中でも矢印キーで navigate 可能なことを確認
+5. `Esc` で normal mode に戻り、`:q!` で quit
+6. 通常 PowerShell (app mode 未 enable) に戻って、矢印キーで readline 履歴 navigate も動くことを確認 (回帰なし)
+
+**期待:** vim/PSReadLine の両方で矢印キーが正常動作。vim の insert mode 中に矢印キーで文字化けやゴミ入力が出ないこと。
+
+**結果:** (実施日 / 結果を記入)
+
+### QA-5.6: XTVERSION (`\E[>0q`) terminal identification response
+
+**背景:** hex dump 調査で Ink が起動時に `\E[>0q` を送って terminal capability を判定するが、noriba 未応答 = Ink は timeout 待ちで初期化に数百 ms 遅延していた。commit `a4bdb38` で `\EP>|noriba <version>\E\\` (DCS 形式) を応答するように対応。
+
+**手順:**
+1. `cargo run -p noriba-gui -- --shell wsl`
+2. WSL 内で以下を実行して応答を hex 確認:
+   ```bash
+   printf '\e[>0q' && sleep 0.3 && printf '\n' | od -c | head -3
+   ```
+   もしくは:
+   ```bash
+   stty -icanon -echo; printf '\e[>0q'; sleep 0.3; head -c 32 | xxd; stty sane
+   ```
+3. `\E P > | n o r i b a   0 . 0 . 1 \E \\` 形式の応答が返ることを確認
+4. Claude Code (`claude`) 起動 — 初期化がスムーズに感じるか (subtle、比較用)
+
+**期待:** `\EP>|noriba 0.0.1\E\\` の応答が返る。Claude Code 起動時間が subtle に短縮される (数百 ms)。
+
+**結果:** (実施日 / 結果を記入)
+
 ## Feature 3: Modified Enter (Shift+Enter / Ctrl+Enter → LF)
 
 ### QA-3.1: Claude Code で Shift+Enter が改行 (履歴確定なし) になる
