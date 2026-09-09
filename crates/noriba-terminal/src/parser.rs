@@ -84,7 +84,15 @@ impl Parser {
                 None
             }
             _ => {
-                // Unknown escape: revert to Ground (v0.0.1 keeps it simple)
+                // Unknown escape: revert to Ground (v0.0.1 keeps it simple).
+                // Also log the dropped byte so `/diff` investigation can
+                // spot when Ink relies on ESC-prefix single-byte sequences
+                // like `\E7` (DECSC) or `\E8` (DECRC) that we don't emit.
+                tracing::warn!(
+                    byte_hex = format_args!("{:#x}", byte),
+                    "unhandled ESC-prefix single-byte sequence {:?}, silently dropped",
+                    byte as char
+                );
                 self.state = State::Ground;
                 None
             }
@@ -144,6 +152,12 @@ impl Parser {
             }
             _ => {
                 // Malformed CSI: bail to Ground.
+                tracing::warn!(
+                    byte_hex = format_args!("{:#x}", byte),
+                    partial_params = ?self.params,
+                    "malformed CSI parameter byte {:?}, bailing to Ground",
+                    byte as char
+                );
                 self.state = State::Ground;
                 self.params.clear();
                 self.intermediates.clear();
@@ -169,6 +183,11 @@ impl Parser {
                 Some(ev)
             }
             _ => {
+                tracing::warn!(
+                    byte_hex = format_args!("{:#x}", byte),
+                    "malformed CSI intermediate byte {:?}, bailing to Ground",
+                    byte as char
+                );
                 self.state = State::Ground;
                 self.params.clear();
                 self.intermediates.clear();
@@ -211,6 +230,12 @@ impl Parser {
             _ => {
                 // Stray ESC inside OSC: reset to Ground defensively and drop
                 // the partial payload.
+                tracing::warn!(
+                    byte_hex = format_args!("{:#x}", byte),
+                    osc_len = self.osc_buffer.len(),
+                    "stray ESC inside OSC {:?}, dropping partial payload",
+                    byte as char
+                );
                 self.state = State::Ground;
                 self.osc_buffer.clear();
                 None

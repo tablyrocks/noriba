@@ -1118,7 +1118,15 @@ impl Terminal {
                     }
                 }
             }
-            _ => {}
+            _ => {
+                tracing::warn!(
+                    ?params,
+                    intermediates = ?intermediates.iter().map(|b| *b as char).collect::<String>(),
+                    final_byte_hex = format_args!("{:#x}", final_byte),
+                    "unsupported CSI final byte {:?}, silently dropped",
+                    final_byte as char
+                );
+            }
         }
     }
 
@@ -1202,7 +1210,13 @@ impl Terminal {
                         self.sync_output.start = None;
                     }
                 }
-                _ => {}
+                _ => {
+                    tracing::warn!(
+                        mode = p,
+                        enable,
+                        "unsupported DEC private mode, silently dropped"
+                    );
+                }
             }
         }
     }
