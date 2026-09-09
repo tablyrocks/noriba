@@ -13,7 +13,7 @@ use std::fs::File;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use app::{App, AppError, ClickRoute};
+use app::{App, AppError, ClickRoute, WheelOutcome};
 use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
 use noriba_input::CharDecoder;
@@ -234,15 +234,23 @@ impl WindowHandler for Runner {
         // path every other event already takes.
         self.invalidate();
     }
-    fn on_wheel(&mut self, notches: i32, x: i32, y: i32, mods: u32) {
-        let sent_to_pty = self.app.handle_wheel(notches, x, y, mods);
-        if !sent_to_pty {
-            // Local scroll happened; repaint via the normal path.
-            self.invalidate();
+    fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
+        match self.app.handle_wheel(delta_raw, x, y, mods) {
+            WheelOutcome::NoOp => {
+                // Accumulator not yet at a full notch; nothing changed
+                // on-screen (typical Precision Touchpad path where a
+                // gesture is spread over several small deltas).
+            }
+            WheelOutcome::LocalScrolled => {
+                // Visible viewport changed; repaint via the normal path.
+                self.invalidate();
+            }
+            WheelOutcome::PtyForwarded => {
+                // Child will drive the next repaint via WM_NORIBA_WAKE,
+                // so no invalidate here (avoids a redundant paint
+                // sandwich).
+            }
         }
-        // For the PTY-forwarded case the child will drive the next repaint
-        // via WM_NORIBA_WAKE, so no invalidate here (avoids a redundant
-        // paint sandwich).
     }
     fn on_mouse_down(&mut self, button: MouseButton, x: i32, y: i32, mods: u32) {
         let route = self.app.handle_mouse_click(button, x, y, mods);

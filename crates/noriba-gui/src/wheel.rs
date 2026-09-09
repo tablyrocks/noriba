@@ -14,7 +14,6 @@
 
 const WHEEL_DELTA: i32 = 120;
 
-#[allow(dead_code)] // Wired up in Task 3 (Feature 2 plan).
 pub(crate) fn accumulate_wheel(acc: &mut i32, delta: i32) -> i32 {
     if (*acc > 0 && delta < 0) || (*acc < 0 && delta > 0) {
         *acc = delta;

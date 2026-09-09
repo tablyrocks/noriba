@@ -202,6 +202,19 @@ pub(crate) fn resize_decision(cols: u16, rows: u16, new_w: u32, new_h: u32) -> R
     }
 }
 
+/// What `App::handle_wheel` decided to do with an incoming wheel event.
+/// A three-state outcome so the Runner can invalidate the client area
+/// only for `LocalScrolled` (where the visible viewport changed) and
+/// skip repaint for `NoOp` (accumulator not yet at a full notch — a
+/// common Precision Touchpad path) and `PtyForwarded` (the child will
+/// drive the next repaint via `WM_NORIBA_WAKE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WheelOutcome {
+    NoOp,
+    LocalScrolled,
+    PtyForwarded,
+}
+
 pub struct App {
     session: Session,
     renderer: Renderer,
@@ -228,6 +241,13 @@ pub struct App {
     /// otherwise. Renderer overlays this at the cursor cell during
     /// `App::render` when present.
     composition: Option<CompositionState>,
+    /// Running sum of raw `WM_MOUSEWHEEL` deltas that have not yet
+    /// crossed a `WHEEL_DELTA` (120) threshold. Feeds
+    /// `wheel::accumulate_wheel` so Precision Touchpad's small,
+    /// high-frequency deltas accumulate into whole notches instead of
+    /// being truncated to zero. Reset to the incoming delta on a
+    /// direction reversal; see `wheel::accumulate_wheel` doc.
+    wheel_accumulator: i32,
     // Zoom lives on the Renderer (single source of truth after clamp).
     // Access via `self.renderer.zoom_factor()` when composing sizes or
     // translating coordinates.
@@ -296,6 +316,7 @@ impl App {
             cols,
             rows,
             composition: None,
+            wheel_accumulator: 0,
         })
     }
 
@@ -673,15 +694,22 @@ impl App {
         }
     }
 
-    /// Handle a wheel notch. Returns whether the bytes were forwarded to
-    /// the PTY. Shift always bypasses tracking — Shift+wheel is the
-    /// xterm-compat escape hatch for local scrollback even inside a
-    /// TUI (spec §7.2). Returns `false` for the local-scroll case.
-    pub fn handle_wheel(&mut self, notches: i32, x: i32, y: i32, mods: u32) -> bool {
+    /// Feed a raw `WM_MOUSEWHEEL` delta through the accumulator and
+    /// either scroll locally (mouse-tracking off, or Shift bypass) or
+    /// forward one wheel event per full notch to the PTY (mouse-tracking
+    /// on). Shift is the xterm-compat escape hatch for local scrollback
+    /// even inside a TUI (spec §7.2). Returns a `WheelOutcome` so the
+    /// Runner can invalidate the client area only when the visible
+    /// viewport actually moved.
+    pub fn handle_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) -> WheelOutcome {
+        let notches = crate::wheel::accumulate_wheel(&mut self.wheel_accumulator, delta_raw);
+        if notches == 0 {
+            return WheelOutcome::NoOp;
+        }
         let shift = mods & MOD_SHIFT != 0;
         if shift || self.session.terminal().mouse_tracking() == MouseTrackingMode::Off {
             self.scroll_by(notches * WHEEL_LINES_PER_NOTCH);
-            return false;
+            return WheelOutcome::LocalScrolled;
         }
         let (col, row) = self.pixel_to_cell(x, y);
         // Each notch fires one wheel event, matching xterm behaviour and
@@ -695,7 +723,7 @@ impl App {
             let bytes = encode_wheel(button, col + 1, row + 1, mods_to_input(mods));
             let _ = self.session.send(&bytes);
         }
-        true
+        WheelOutcome::PtyForwarded
     }
 
     /// Begin a new IME composition session. Called from the Runner's

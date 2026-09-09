@@ -23,7 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW, KillTimer,
     LoadCursorW, PostQuitMessage, RegisterClassW, SetTimer, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GWLP_USERDATA, HWND_TOP,
-    IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWNORMAL, WHEEL_DELTA,
+    IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWNORMAL,
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
     WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WM_TIMER,
@@ -67,10 +67,13 @@ pub trait WindowHandler {
     /// early smoke bring-ups) don't have to implement it.
     fn on_blink_tick(&mut self) {}
     /// Mouse-wheel spin at client-area pixel `(x, y)` with `mods`.
-    /// `notches` is the wheel delta in `WHEEL_DELTA` units — positive
-    /// when the wheel is rolled *away* from the user. `mods` uses the
-    /// same `MOD_*` bitfield as `on_key_down`.
-    fn on_wheel(&mut self, _notches: i32, _x: i32, _y: i32, _mods: u32) {}
+    /// `delta_raw` is the raw signed 16-bit `WM_MOUSEWHEEL` delta —
+    /// positive when the wheel is rolled *away* from the user. The
+    /// accumulator on the App side (`wheel::accumulate_wheel`) is
+    /// responsible for turning small (`< WHEEL_DELTA`) deltas from
+    /// Precision Touchpads into whole notches over time. `mods` uses
+    /// the same `MOD_*` bitfield as `on_key_down`.
+    fn on_wheel(&mut self, _delta_raw: i32, _x: i32, _y: i32, _mods: u32) {}
     /// A mouse button went down at client-area pixel `(x, y)`. `mods` is
     /// the same `MOD_CTRL` / `MOD_ALT` / `MOD_SHIFT` bitfield that
     /// `on_key_down` receives. Default no-op keeps handlers that ignore
@@ -386,7 +389,7 @@ enum DispatchOp {
     ImeQueryPos,
     BlinkTick,
     Wheel {
-        notches: i32,
+        delta_raw: i32,
         x: i32,
         y: i32,
         mods: u32,
@@ -463,12 +466,12 @@ fn set_dispatcher<H: WindowHandler>() {
                 None
             }
             DispatchOp::Wheel {
-                notches,
+                delta_raw,
                 x,
                 y,
                 mods,
             } => {
-                h.on_wheel(notches, x, y, mods);
+                h.on_wheel(delta_raw, x, y, mods);
                 None
             }
             DispatchOp::MouseDown(button, x, y, mods) => {
@@ -682,10 +685,13 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_MOUSEWHEEL => {
-            // Wheel delta lives in the high word of wParam as a signed
-            // 16-bit value; each `WHEEL_DELTA` (120) step is one notch.
-            let raw = ((wparam.0 >> 16) as u16) as i16;
-            let notches = raw as i32 / WHEEL_DELTA as i32;
+            // Deliver the raw signed 16-bit wheel delta unchanged — the
+            // accumulator on the App side (via `wheel::accumulate_wheel`)
+            // decides when the sum crosses a WHEEL_DELTA threshold. This
+            // is what lets Precision Touchpad's small-and-frequent deltas
+            // (typically 15-60 units) contribute to scrolling instead of
+            // being truncated to zero by a `raw / WHEEL_DELTA` pre-division.
+            let delta_raw = ((wparam.0 >> 16) as u16) as i16 as i32;
             // The low word carries the MK_ flags including MK_SHIFT / MK_CONTROL.
             let mk = wparam.0 as u32 & 0xFFFF;
             let mods = mods_from_mk(mk);
@@ -696,9 +702,9 @@ unsafe extern "system" fn wnd_proc(
                 y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
             };
             let _ = ScreenToClient(hwnd, &mut pt);
-            if notches != 0 {
+            if delta_raw != 0 {
                 call_handler(DispatchOp::Wheel {
-                    notches,
+                    delta_raw,
                     x: pt.x,
                     y: pt.y,
                     mods,
