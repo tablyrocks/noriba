@@ -484,104 +484,169 @@ git commit -m "docs(spike): record PoC-B Phase 1 findings from manual observatio
 
 | 項目 | 値 |
 |---|---|
-| 実施日 | (YYYY-MM-DD) |
-| OS | Windows 11 Pro 26200.xxxx |
-| CPU | (name / cores / logical processors) |
-| RAM | (GB) |
-| PowerShell version | (`$PSVersionTable.PSVersion`) |
-| noriba commit | (`git rev-parse HEAD`) |
+| 実施日 | 2026-09-10 |
+| Host | DANDY |
+| OS | Microsoft Windows 11 Pro 10.0.26200 |
+| CPU | AMD Ryzen 7 5800X 8-Core Processor (8 cores / 16 logical) |
+| RAM | 63.9 GB (68,595,077,120 bytes) |
+| PowerShell version | 7.6.6 (Core) |
+| noriba commit | 9853569dc4554273b1f3c5bb999f385b4fc10391 (spike/poc-b-multi-conpty HEAD) |
 
 ### bench_n10_normal_load_manual
 
-**Task Manager (target process = `cargo` running the test):**
+**測定方法:** 別 PowerShell 窓で 1s ごとに `Get-Process -like 'conpty_smoke*'` の WorkingSet64 / HandleCount / Threads.Count を採取。窓 A の全ログを controller が解析し baseline / peak / post-load フェーズを識別。
 
-| 項目 | Baseline | Peak (busy) | Δ |
-|---|---|---|---|
-| Working Set (MB) | | | |
-| Handles | | | |
-| Threads | | | |
+**プロセスメトリクス推移 (target = `conpty_smoke-fce4745d34830968.exe`):**
+
+| 項目 | Baseline (spawn 前, 08:18:05-10) | Peak (load 中, 08:18:11-34) | Post-load (08:18:35-43) | Δ Peak vs Baseline |
+|---|---|---|---|---|
+| Working Set (MB) | 5.1 | 6.0-6.2 | 6.1-6.2 | +1.1 (~110 KB/session) |
+| Handles | 71 | 135-136 | 136 | +65 (~6.5/session) |
+| Threads | 5 | 15 | 12 | +10 (1/session; 3 reader threads exited late) |
+| `powershell.exe` child count | 0 | 10 | 10 | +10 (期待通り) |
 
 **Per-session stats (stdout より):**
 
 | session | bytes | lines | alive |
 |---|---|---|---|
-| 00 | | | |
-| 01 | | | |
-| 02 | | | |
-| 03 | | | |
-| 04 | | | |
-| 05 | | | |
-| 06 | | | |
-| 07 | | | |
-| 08 | | | |
-| 09 | | | |
-| **TOTAL** | | | — |
+| 00 | 19,894 | 1,891 | true |
+| 01 | 19,907 | 1,893 | true |
+| 02 | 19,907 | 1,893 | true |
+| 03 | 19,907 | 1,893 | true |
+| 04 | 19,916 | 1,893 | true |
+| 05 | 19,907 | 1,893 | true |
+| 06 | 19,918 | 1,894 | true |
+| 07 | 19,918 | 1,894 | true |
+| 08 | 19,905 | 1,892 | true |
+| 09 | 19,861 | 1,888 | true |
+| **TOTAL** | **199,040** | **18,924** | 10/10 alive |
 
-**Timing:** spawn = __ s, teardown = __ s
+byte 数分散: 19,861-19,918 (0.3% 未満) — starvation なし、極めて uniform。
+
+**Timing:** spawn = 0.115s (10 sessions), teardown = 0.000s (drop 即完), 総実行時間 38.67s
+
+**副次的観察:** load 途中 (08:18:35 頃、pump 開始から ~24s) で threads が 15 → 12 へ 3 本減少したが全 session `alive=true` のまま。reader thread の EOF 誤検知 or PowerShell の一時的な pipe 挙動の可能性 — final review or Phase 2 で深堀り候補。
 
 ### bench_n10_burst_manual
 
-**Task Manager:**
+**プロセスメトリクス推移:**
 
-| 項目 | Baseline | Peak (busy) | Δ |
-|---|---|---|---|
-| Working Set (MB) | | | |
-| Handles | | | |
-| Threads | | | |
+| 項目 | Baseline (08:24:31-35) | Peak (load 中, 08:24:36-59) | Post-load (08:25:00-08) | Δ Peak vs Baseline |
+|---|---|---|---|---|
+| Working Set (MB) | 5.1 | 5.9 | 5.9 | +0.8 (~80 KB/session — Test 1 より軽い) |
+| Handles | 71 | 136 | 136 | +65 (~6.5/session、Test 1 と同一) |
+| Threads | 5 | 15 | 12 | +10 (1/session; Test 1 と同じく途中で -3 = 系統的挙動) |
+| `powershell.exe` child count | 0 | 10 | 10 | +10 |
 
-**Per-session stats:**
+**Per-session stats (完全に均一!):**
 
 | session | bytes | lines | alive |
 |---|---|---|---|
-| 00 | | | |
-| ... | | | |
-| **TOTAL** | | | — |
+| 00 | 529,107 | 30,002 | true |
+| 01 | 529,107 | 30,002 | true |
+| 02 | 529,103 | 30,002 | true |
+| 03 | 529,103 | 30,002 | true |
+| 04 | 529,106 | 30,002 | true |
+| 05 | 529,103 | 30,002 | true |
+| 06 | 529,107 | 30,002 | true |
+| 07 | 529,103 | 30,002 | true |
+| 08 | 529,103 | 30,002 | true |
+| 09 | 529,103 | 30,002 | true |
+| **TOTAL** | **5,291,045** | **300,020** | 10/10 alive |
 
-**Timing:** spawn = __ s, teardown = __ s
+byte 分散: 529,103-529,107 (0.001% 未満) — burst 下でも uniform 分配、全セッションが target 30,000 lines を確実に達成。
+
+**Timing:** spawn 直後即 burst 開始、teardown = 0.000s (drop 即完)、総実行時間 38.62s
+
+**重要観察 (Test 1 との比較):**
+- **Test 1 (throttled): 199,040 bytes / 30s**
+- **Test 2 (burst): 5,291,045 bytes / 30s = 26.6 倍のスループット**
+- **にもかかわらず WS Peak は 5.9MB (Test 1 の 6.2MB より低い)** — mpsc channel + pump_and_count が消費側で追いついており backpressure なし。
+- Threads 15→12 の減少タイミングが Test 1/2 で共に「spawn から約 24s 後」に一致 (Test 1: 24s、Test 2: 24s) — 系統的挙動、final review or Phase 2 で解明候補。
 
 ### bench_n5_runaway_manual
 
-**Task Manager:**
+**プロセスメトリクス推移:**
 
-| 項目 | Baseline | Peak (busy) | Δ |
-|---|---|---|---|
-| Working Set (MB) | | | |
-| Handles | | | |
-| Threads | | | |
+| 項目 | Baseline (08:28:40-44) | Peak (load 中, 08:28:45-09:09) | Post-load (08:29:10-18) | Δ Peak vs Baseline |
+|---|---|---|---|---|
+| Working Set (MB) | 5.1 | 5.9 | 5.9-6.4 (end で +0.5) | +0.8 (~160 KB/session for 5 sessions) |
+| Handles | 71 | 106 | 106 | +35 (~7/session、他テストとほぼ同じ) |
+| Threads | 5 | 10 | 7 | +5 (1/session) → 途中で -3 (系統的) |
+| `powershell.exe` child count | 0 | 5 | 5 | +5 |
 
 **Per-session stats:**
 
 | session | role | bytes | lines | alive |
 |---|---|---|---|---|
-| 00 | runaway | | | |
-| 01 | normal | | | |
-| 02 | normal | | | |
-| 03 | normal | | | |
-| 04 | normal | | | |
+| 00 | runaway | 637,981 | 70,876 | true |
+| 01 | normal | 20,038 | 1,906 | true |
+| 02 | normal | 20,038 | 1,906 | true |
+| 03 | normal | 20,038 | 1,906 | true |
+| 04 | normal | 20,038 | 1,906 | true |
 
-**KEY CHECK:** session 01-04 の lines は概ね 3000 前後? __ (yes / no + 補足)
+**KEY CHECK:** session 01-04 の lines は Test 1 の ~1890/session よりむしろ **多い 1906/session**、全 4 セッション完全一致 → **starvation は完全に無い** ✅
 
-**Timing:** teardown (kills runaway) = __ s
+比較:
+- Test 1 (10 normal 競合): 1,888-1,894 lines/session
+- Test 3 (4 normal + 1 runaway): 1,906 lines/session (+12〜18)
+
+理由: 5 sessions < 10 sessions で CPU 競合が少ないため、PowerShell 側の実行速度がむしろ上がった。runaway (session-00) の高頻度出力にもかかわらず、consumer (`pump_and_count`) は他 4 sessions を round-robin で平等に visit できている。
+
+**Timing:** teardown (kills runaway) = 0.000s、総実行時間 38.55s
 
 ### Q1〜Q7 の Phase 1 回答
 
-- **Q1** (spawn 成否): 10/10 成功 (yes/no + 失敗時のエラー)
-- **Q2** (メモリ): baseline __ MB → peak __ MB → Δ __ MB, per-session ≈ __ MB
-- **Q3** (thread): baseline __ → peak __ → Δ __
-- **Q4** (handle): baseline __ → peak __ → Δ __
-- **Q5** (latency): **Phase 1 では計測せず、Phase 2 送り**
-- **Q6** (runaway): session 01-04 の完了状況 __
-- **Q7** (spawn/teardown): normal spawn __ s, teardown __ s / burst spawn __ s, teardown __ s / runaway teardown __ s
+- **Q1** (spawn 成否, N=10): **10/10 成功、0 failed、0.115s** (Test 1)。Test 2/3 でも spawn 失敗ゼロ。3 テスト全体で spawn 失敗事例なし。
+- **Q2** (メモリ増分): baseline **5.1 MB** → peak **5.9-6.2 MB** → Δ **+0.8-1.1 MB**、per-session ≈ **80-110 KB** (極めて軽い、mpsc buffer は accumulate せず)。
+- **Q3** (スレッド増分): baseline **5** → peak **15 (N=10) / 10 (N=5)** → Δ **+N (exactly 1 reader thread per session)**。Load 途中で 3 threads 減少する系統的挙動あり (詳細は副次的知見)。
+- **Q4** (handle 増分): baseline **71** → peak **106 (N=5) / 136 (N=10)** → Δ **+35/+65** → per-session ≈ **6.5-7 handles**。Windows 1 プロセス上限 (~16k) に対して十分低い。
+- **Q5** (burst read latency, p50/p99): **Phase 1 では計測せず → Phase 2 送り**。Phase 2 の Win32 API 精密計測で採取。
+- **Q6** (runaway 影響): **starvation 完全になし**。session-00 が 70,876 lines/30s の runaway 中でも、他 4 normal sessions は **全て 1,906 lines** で完走 (Test 1 の 10-session normal 1,888-1,894 lines よりむしろ多い)。round-robin scheduling が正しく機能。
+- **Q7** (spawn/teardown): 
+  - Test 1 (N=10, normal): spawn **0.115s**, teardown **0.000s** (drop 即完)
+  - Test 2 (N=10, burst): spawn 直後即負荷、teardown **0.000s**
+  - Test 3 (N=5, runaway): teardown (kills runaway) **0.000s**
+  - drop() が即完なのは PTY child プロセスの kill が async (fire-and-forget) だから — production では意図的な挙動。
 
 ### 判定
 
-- [ ] **✅ Phase 2 実施 GO** — 明白な破綻なし、Phase 2 の定量計測に進む
-- [ ] **⚠️ Phase 2 実施 GO but 条件付き** — 気になる挙動あり (下記) → Phase 2 に反映
-- [ ] **❌ Phase 2 実施 NO-GO** — 明白破綻あり (下記) → 別 PoC を先行
+- [x] **✅ Phase 2 実施 GO** — 明白な破綻なし、Phase 2 の定量計測に進む
+- [ ] ⚠️ Phase 2 実施 GO but 条件付き
+- [ ] ❌ Phase 2 実施 NO-GO
 
-**Notes / 副次的知見:**
+**判定根拠:** 3 テストで N=5/10 の spawn/read/teardown 全て安定、starvation 未発生、per-session overhead 極めて軽い (メモリ ~80-110 KB, handles ~6.5-7, threads exactly 1)。v0.3.0 の複数 terminal 想定 (5-10 セッション) には現行 `noriba-pty` 基盤で十分対応可能。Phase 2 は「本当に大丈夫か」の定量裏取り + N=15 上限探索 + p50/p99 latency の精密計測に絞れる。
 
-(bench 中に見つけた予想外の挙動、Phase 2 に持ち込むべき追加測定、production 側で気になった点など)
+### Notes / 副次的知見
+
+**系統的な「threads -3 late」現象:**
+- 3 テスト全てで、pump ループ開始から ~24 秒後に総 thread 数が -3 減る (Test 1: 15→12, Test 2: 15→12, Test 3: 10→7)
+- セッション数と無関係 (N=10 / N=10 / N=5 全部 -3) → **Rust runtime or portable-pty 内部の transient thread の retire** の可能性
+- 全 session `alive=true` のままなので reader thread の破損ではない
+- Phase 2 で `SetThreadDescription` 経由 or `NtQuerySystemInformation` で per-thread 情報を取れば正体が判明する → Phase 2 の scope に追加検討
+
+**Test 2 (burst) の memory footprint が Test 1 (throttled) より低い件:**
+- Test 1: 199 KB / 30s → WS peak 6.2 MB
+- Test 2: 5.29 MB / 30s (26x throughput) → WS peak 5.9 MB
+- mpsc channel は消費が追いついているので accumulate ゼロ。逆に throttled の Test 1 は read が empty で `try_recv` 空振りが多く、Rust の allocator が少しずつ pool を保持している可能性 (推測)
+- v0.3.0 では **どのモードでも安定** = 良いニュース
+
+**Test 3 (runaway) の end で WS が +0.5 MB 伸びた件 (08:29:16-18):**
+- Pump ループ終了後、drop 直前で WS が 5.9 → 6.4 MB に少し伸びた
+- Runaway session の reader thread が pump 終了後もバッファリングを続け、その分が計上された可能性
+- 実害なし (teardown で全部解放)、Phase 2 でも同じ挙動が出るか要確認
+
+**Phase 2 への持ち込み事項:**
+1. N=15 上限探索 (Phase 1 は N=10 まで、v0.3.0 の実運用想定は 5-10 だが余裕 margin として)
+2. Per-session read latency p50/p95/p99 の精密計測 (Q5)
+3. Rust runtime thread の正体解明 (`SetThreadDescription` or `NtQuery`) — 系統的 -3 現象の原因追跡
+4. CSV 出力による time-series 保存 (現状は最終値 print のみ)
+5. Baseline (idle N-session) の WS/Handles/Threads 計測 — 現状は "session なし" の baseline しか取れていないので、"session あり idle" の baseline も欲しい
+
+**Production 側で気になった点:**
+- `WindowsPty::read` は non-blocking (`try_recv`) で well-designed。Phase 1 で確認済み (task1 review でも触れた)
+- `spawn_with_wake` の reader thread がシンプル。将来 async 化 (tokio) や thread pool 化を検討するときのベースラインとして今のシンプルさは長所
+- 特に blocker なし、v0.3.0 前に手を入れる必要はない
 
 ---
 
