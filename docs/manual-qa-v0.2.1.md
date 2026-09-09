@@ -6,17 +6,17 @@ v0.2.1 の各 Feature について、実機 (Windows 11 + noriba) で確認し�
 
 ## Feature 5: 絶対位置 CSI (CHA/HPA/VPA/CNL/CPL)
 
-### QA-5.1: Claude Code の左側再描画バグ解消
+### QA-5.1: Claude Code の左側再描画バグ解消 (実質 `/diff` レイアウト崩れ)
 
 **手順:**
 1. `cargo run -p noriba-gui -- --shell wsl` で noriba を起動
 2. WSL 内で `claude` (Claude Code CLI) を起動
-3. 長いプロンプトを入力して途中で backspace で削除
-4. 削除された左側の文字が消えることを確認
+3. `/diff` を実行して差分表示
+4. 表示が崩れないことを確認
 
-**期待:** 削除箇所が空白で埋まる (以前は削除前の文字が残っていた)
+**期待:** 差分表示のレイアウト・文字残骸なし
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (実施済み、当初 CSI 5 種 (CHA/HPA/VPA/CNL/CPL) だけでは `/diff` で「文字残骸+レイアウトぐちゃぐちゃ」が残っていたが、hex dump 調査で Ink が `CSI Ps X` (ECH) を大量使用と判明。ECH 追加後はレイアウト崩れ完全解消。残る `48;5;16m` (index 16 = 純黒 bg) による黒矩形は spec 通りの意図描画で cosmetic difference、noriba に bug なし)
 
 ### QA-5.2: Ink ベース TUI (ink-ui のデモ等) の動作確認
 
@@ -28,7 +28,7 @@ v0.2.1 の各 Feature について、実機 (Windows 11 + noriba) で確認し�
 
 **期待:** 描画に破損なし
 
-**結果:** (実施日 / 結果を記入)
+**結果:** (未実施 — QA-5.1 で Claude Code = Ink ベース差分再描画の実質的検証が緑になったため優先度低、必要時に実施)
 
 ### QA-5.3: `printf` で各 CSI を直接送って動作確認
 
@@ -44,7 +44,15 @@ Write-Host "$e[2F" -NoNewline; Write-Host "*"   # CPL
 
 **期待:** 各 `*` が仕様通りの位置に描かれる
 
-**結果:** (実施日 / 結果を記入)
+**結果:** (未実施 — 自動テスト `csi_absolute_position.rs` 17 ケース + `csi_ech.rs` 7 ケースで CSI 単体動作は unit-level で verified、手動確認は QA-5.1 で実 TUI 統合レベル済み)
+
+### QA-5.4: ECH (CSI Ps X) の動作確認 [自動テストで cover 済み]
+
+**背景:** Feature 5 の初期実装 (CHA/HPA/VPA/CNL/CPL 5 種) だけでは Claude Code `/diff` が正しく描画されず、hex dump 調査で ECH の追加実装が必要と判明。commit `5ae9534` で追加。
+
+**自動テスト:** `crates/noriba-terminal/tests/csi_ech.rs` に 7 ケース (default param、指定数、EOL クランプ、cursor 不動、Alt Screen、Ink 差分パターン再現) — 全緑
+
+**結果:** 2026-09-09: ✅ OK (自動テスト 7/7 緑、QA-5.1 で実 TUI 統合効果を確認済み)
 
 ## Feature 3: Modified Enter (Shift+Enter / Ctrl+Enter → LF)
 
