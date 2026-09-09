@@ -7,6 +7,8 @@ mod input;
 mod session;
 mod window;
 
+use std::fs::File;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use app::{App, AppError, ClickRoute};
@@ -330,7 +332,20 @@ impl Runner {
 }
 
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().init();
+    // If NORIBA_TRACE_LOG=<path> is set, write tracing output to that file
+    // instead of stderr. Useful for GUI/subprocess capture where PowerShell
+    // `2> file` redirection doesn't reach the cargo-spawned noriba subprocess.
+    // Level filter can still be set via RUST_LOG (fmt subscriber default = INFO,
+    // so WARN and above already pass through).
+    if let Ok(path) = std::env::var("NORIBA_TRACE_LOG") {
+        let file = File::create(&path).expect("failed to create NORIBA_TRACE_LOG file");
+        tracing_subscriber::fmt()
+            .with_writer(Mutex::new(file))
+            .with_ansi(false)
+            .init();
+    } else {
+        tracing_subscriber::fmt().init();
+    }
 
     // Declare Per-Monitor DPI v2 awareness before *any* window is created.
     // Doing this at startup (rather than via the app manifest) is enough for
