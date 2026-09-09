@@ -174,3 +174,128 @@ fn bench_n10_normal_load_manual() {
     );
     eprintln!("=== bench_n10_normal_load_manual DONE ===");
 }
+
+/// Manual bench: 10 sessions, each running an unthrottled 30000-line
+/// write loop. Aim: see what happens when the mpsc channel between the
+/// reader thread and the consumer is under maximum pressure. Run with:
+///
+///     cargo test -p noriba-pty --test conpty_smoke -- \
+///         --ignored --nocapture bench_n10_burst_manual
+#[test]
+#[ignore]
+fn bench_n10_burst_manual() {
+    const N: usize = 10;
+    const LOAD_SECS: u64 = 30;
+
+    eprintln!("=== Phase 1: bench_n10_burst_manual (N={N}, load={LOAD_SECS}s) ===");
+    eprintln!("[phase1] BEFORE STARTING: note Task Manager values (baseline)");
+    eprintln!("[phase1] Test starts in 5 seconds...");
+    thread::sleep(Duration::from_secs(5));
+
+    let mut sessions: Vec<WindowsPty> = Vec::with_capacity(N);
+    for idx in 0..N {
+        match spawn_ps(idx) {
+            Ok(p) => sessions.push(p),
+            Err(e) => eprintln!("[phase1] spawn-{idx:02} FAILED: {e:?}"),
+        }
+    }
+    assert!(!sessions.is_empty());
+    drain_briefly(&mut sessions, 500);
+
+    // No Start-Sleep — as fast as PowerShell can emit.
+    let burst_script = b"1..30000 | ForEach-Object { Write-Host \"burst-line $_\" }\r\n";
+    for s in sessions.iter_mut() {
+        let _ = s.write(burst_script);
+    }
+    eprintln!("[phase1] burst injected. Watch Task Manager for the next {LOAD_SECS}s.");
+
+    let stats = pump_and_count(&mut sessions, Duration::from_secs(LOAD_SECS));
+    eprintln!("[phase1] --- per-session stats ---");
+    for (idx, (bytes, lines)) in stats.iter().enumerate() {
+        eprintln!(
+            "[phase1]   session-{idx:02}: bytes={bytes:>10} lines={lines:>6} alive={}",
+            sessions[idx].is_alive()
+        );
+    }
+    let total_bytes: u64 = stats.iter().map(|(b, _)| *b).sum();
+    eprintln!("[phase1]   TOTAL bytes={total_bytes}");
+
+    eprintln!("[phase1] AFTER LOAD: note Task Manager PEAK values (this run)");
+    thread::sleep(Duration::from_secs(3));
+    let td_start = Instant::now();
+    drop(sessions);
+    eprintln!(
+        "[phase1] teardown: {:.3}s",
+        td_start.elapsed().as_secs_f64()
+    );
+    eprintln!("=== bench_n10_burst_manual DONE ===");
+}
+
+/// Manual bench: 5 sessions where session-00 runs an infinite
+/// `Write-Host` loop and the other 4 run the same normal load as
+/// bench_n10_normal_load_manual. Aim: verify that the runaway
+/// session does not starve the others. Run with:
+///
+///     cargo test -p noriba-pty --test conpty_smoke -- \
+///         --ignored --nocapture bench_n5_runaway_manual
+///
+/// The runaway session is killed by teardown (drop). Its byte count
+/// is expected to dominate; the key observation is whether the other
+/// 4 sessions still complete their 3000 lines within LOAD_SECS.
+#[test]
+#[ignore]
+fn bench_n5_runaway_manual() {
+    const N: usize = 5;
+    const LOAD_SECS: u64 = 30;
+
+    eprintln!("=== Phase 1: bench_n5_runaway_manual (N={N}, load={LOAD_SECS}s) ===");
+    eprintln!("[phase1] BEFORE STARTING: note Task Manager values (baseline)");
+    eprintln!("[phase1] Test starts in 5 seconds...");
+    thread::sleep(Duration::from_secs(5));
+
+    let mut sessions: Vec<WindowsPty> = Vec::with_capacity(N);
+    for idx in 0..N {
+        match spawn_ps(idx) {
+            Ok(p) => sessions.push(p),
+            Err(e) => eprintln!("[phase1] spawn-{idx:02} FAILED: {e:?}"),
+        }
+    }
+    assert!(sessions.len() >= 2, "runaway test needs >= 2 sessions");
+    drain_briefly(&mut sessions, 500);
+
+    let runaway_script = b"while ($true) { Write-Host \"runaway\" }\r\n";
+    let normal_script =
+        b"1..3000 | ForEach-Object { Write-Host \"line $_\" ; Start-Sleep -Milliseconds 10 }\r\n";
+    for (idx, s) in sessions.iter_mut().enumerate() {
+        let script: &[u8] = if idx == 0 {
+            runaway_script
+        } else {
+            normal_script
+        };
+        let _ = s.write(script);
+    }
+    eprintln!("[phase1] runaway on session-00, normal load on others. Pumping {LOAD_SECS}s...");
+
+    let stats = pump_and_count(&mut sessions, Duration::from_secs(LOAD_SECS));
+    eprintln!("[phase1] --- per-session stats ---");
+    for (idx, (bytes, lines)) in stats.iter().enumerate() {
+        let role = if idx == 0 { "runaway" } else { "normal " };
+        eprintln!(
+            "[phase1]   session-{idx:02} [{role}]: bytes={bytes:>10} lines={lines:>6} alive={}",
+            sessions[idx].is_alive()
+        );
+    }
+    eprintln!(
+        "[phase1] KEY CHECK: sessions 01..04 should each show ~3000 lines. \
+         Significantly fewer = runaway is starving them."
+    );
+
+    thread::sleep(Duration::from_secs(3));
+    let td_start = Instant::now();
+    drop(sessions);
+    eprintln!(
+        "[phase1] teardown (kills runaway): {:.3}s",
+        td_start.elapsed().as_secs_f64()
+    );
+    eprintln!("=== bench_n5_runaway_manual DONE ===");
+}
