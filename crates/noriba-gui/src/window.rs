@@ -370,22 +370,16 @@ enum DispatchOp {
     },
     MouseUp(MouseButton, i32, i32),
     DpiChanged(f32, (i32, i32, i32, i32)),
-    // Not yet constructed — wnd_proc wiring lands in Task 6.
-    #[allow(dead_code)]
     ImeStart,
-    #[allow(dead_code)]
     ImeComposition {
         text: String,
         attrs: Vec<u8>,
         cursor_wchar: usize,
     },
-    #[allow(dead_code)]
     ImeResult {
         text: String,
     },
-    #[allow(dead_code)]
     ImeEnd,
-    #[allow(dead_code)]
     ImeQueryCharPos {
         char_pos: u32,
     },
