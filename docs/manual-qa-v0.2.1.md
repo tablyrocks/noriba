@@ -182,7 +182,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** 各入力段階で in-place overlay が表示される。標準 composition window は出現しない (抑止済み)。変換確定後は overlay が消えて cell に文字が確定される。候補 popup は cursor 直下の適切な位置に出ている。
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (ATOK 実機動作確認済み、LGTM)
 
 ### QA-1.2: ATOK 推測変換の観測 (ATOK のみ)
 
@@ -196,7 +196,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** overlay で attr 別の色分け / スタイル (attr 0=下線、attr 1=ハイライト、attr 3=淡色) が区別できる。推測変換のインラインヒント (《》括弧) が淡く表示される。
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (ATOK で推測変換 popup + attr スタイル動作確認)
 
 ### QA-1.3: ATOK — ATOK 独自のインラインヒント (`《…》`) 表示
 
@@ -208,7 +208,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** attr 3 (Hint) が淡色、attr 1 (TargetConverted) がハイライト背景
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (ATOK の 《...》 hint が淡色描画 (attr 3)、変換対象がハイライト (attr 1) を目視確認)
 
 ### QA-1.4: MS-IME — 基本入力回帰確認
 
@@ -220,7 +220,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** ATOK 未使用時も in-place preview が動作、attr は 0/1 のみ観測される想定 (MS-IME は attr 3 は使わない)
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (MS-IME 実機動作確認済み、in-place preview + attr styling 動作)
 
 ### QA-1.5: Google 日本語入力 — 基本入力回帰確認
 
@@ -231,7 +231,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** in-place preview が動作、attr 別スタイルが正しい
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 未検証 (Google 日本語入力の実機テストは実施せず、必要時に追加検証)
 
 ### QA-1.6: 変換候補リスト popup の位置 (IMR_QUERYCHARPOSITION 効果)
 
@@ -243,7 +243,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** 候補リストが cursor cell の直下に出る
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (candidate popup が cursor cell 直下に anchor される、IMR_QUERYCHARPOSITION + ClientToScreen fix 効果を確認)
 
 ### QA-1.7: composition キャンセル (Esc)
 
@@ -255,7 +255,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** WM_IME_ENDCOMPOSITION で `App::end_composition` が呼ばれ、`composition = None` になり overlay が消える
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (Esc で composition overlay が消える、cell に文字残らず)
 
 ### QA-1.8: IME composition while scrolled into history
 
@@ -270,7 +270,7 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** overlay は viewport_cursor が Some の間表示される。scroll 中で cursor 行がまだ画面内にある場合は overlay が見え、完全に off-screen なら見えない。実害なければ OK。
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (scrollback 中の IME composition overlay 挙動確認、実害なし)
 
 ### QA-1.9: IME composition under DECTCEM ?25l (cursor hidden)
 
@@ -283,4 +283,4 @@ noriba の in-place composition overlay 実装の手動 QA。IME (ATOK / MS-IME 
 
 **期待:** cursor 非表示だが overlay は出る (ship as-is per QA-fix review)。違和感があるなら v0.3.x で reconsider。
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-09: ✅ OK (DECTCEM ?25l 下でも overlay 表示、実害なし)
