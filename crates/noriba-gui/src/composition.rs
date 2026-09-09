@@ -21,7 +21,6 @@ pub enum AttrStyle {
     Unknown,
 }
 
-#[allow(dead_code)]
 pub fn attr_style(attr: u8) -> AttrStyle {
     match attr {
         0 => AttrStyle::Input,
@@ -139,5 +138,110 @@ mod composition_state_tests {
         let s = CompositionState::new("I《私》".into(), vec![1, 3, 3, 3], 0);
         assert_eq!(s.utf16_len(), 4);
         assert_eq!(s.attrs, vec![1, 3, 3, 3]);
+    }
+}
+
+/// A run of consecutive wchars in the composition string that share the
+/// same attribute style. Produced by `segment_attrs`. `end_wchar` is
+/// exclusive — half-open interval `[start_wchar, end_wchar)` — so
+/// `end - start` is the run length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub struct AttrRun {
+    pub start_wchar: usize,
+    pub end_wchar: usize,
+    pub style: AttrStyle,
+}
+
+/// Group consecutive wchars sharing the same attribute style into runs
+/// so the renderer can paint one styled span per run instead of one per
+/// character. Preserves order; empty input yields empty output.
+#[allow(dead_code)]
+pub fn segment_attrs(attrs: &[u8]) -> Vec<AttrRun> {
+    let mut runs: Vec<AttrRun> = Vec::new();
+    let mut start: usize = 0;
+    while start < attrs.len() {
+        let style = attr_style(attrs[start]);
+        let mut end = start + 1;
+        while end < attrs.len() && attr_style(attrs[end]) == style {
+            end += 1;
+        }
+        runs.push(AttrRun {
+            start_wchar: start,
+            end_wchar: end,
+            style,
+        });
+        start = end;
+    }
+    runs
+}
+
+#[cfg(test)]
+mod segment_tests {
+    use super::*;
+
+    #[test]
+    fn empty_produces_no_runs() {
+        assert!(segment_attrs(&[]).is_empty());
+    }
+
+    #[test]
+    fn single_attr_produces_one_run() {
+        let runs = segment_attrs(&[0, 0, 0]);
+        assert_eq!(
+            runs,
+            vec![AttrRun {
+                start_wchar: 0,
+                end_wchar: 3,
+                style: AttrStyle::Input
+            }]
+        );
+    }
+
+    #[test]
+    fn atok_hint_pattern_yields_two_runs() {
+        // "I《私》" = [1, 3, 3, 3] → run1 = TargetConverted [0, 1),
+        // run2 = Hint [1, 4).
+        let runs = segment_attrs(&[1, 3, 3, 3]);
+        assert_eq!(
+            runs,
+            vec![
+                AttrRun {
+                    start_wchar: 0,
+                    end_wchar: 1,
+                    style: AttrStyle::TargetConverted
+                },
+                AttrRun {
+                    start_wchar: 1,
+                    end_wchar: 4,
+                    style: AttrStyle::Hint
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn alternating_attrs_yield_one_run_per_char() {
+        let runs = segment_attrs(&[0, 1, 0, 1]);
+        assert_eq!(runs.len(), 4);
+        assert_eq!(runs[0].style, AttrStyle::Input);
+        assert_eq!(runs[1].style, AttrStyle::TargetConverted);
+    }
+
+    #[test]
+    fn unknown_attrs_group_together_and_separately_from_input() {
+        // Attrs 2, 4, 5 all map to Unknown → one run.
+        let runs = segment_attrs(&[0, 2, 4, 5, 0]);
+        assert_eq!(runs.len(), 3);
+        assert_eq!(runs[0].style, AttrStyle::Input);
+        assert_eq!(
+            runs[1],
+            AttrRun {
+                start_wchar: 1,
+                end_wchar: 4,
+                style: AttrStyle::Unknown
+            }
+        );
+        assert_eq!(runs[2].style, AttrStyle::Input);
     }
 }
