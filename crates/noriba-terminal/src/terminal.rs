@@ -2776,7 +2776,7 @@ mod tests {
     fn resize_while_alternate_active_does_not_panic_after_switch_back() {
         let mut t = Terminal::new(80, 24);
         // Fill primary's row 0 completely at the original 80-col width.
-        let line: String = std::iter::repeat('a').take(80).collect();
+        let line: String = "a".repeat(80);
         t.feed(line.as_bytes());
         t.feed(b"\x1b[?1049h");
         // Widen while the alternate screen is active — before the fix,
