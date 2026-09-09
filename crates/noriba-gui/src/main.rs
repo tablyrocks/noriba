@@ -6,6 +6,7 @@ mod clipboard;
 mod composition;
 mod input;
 mod session;
+mod wheel;
 mod window;
 
 use std::fs::File;
