@@ -197,6 +197,31 @@ impl WindowHandler for Runner {
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
         Some(self.app.cursor_pixel_pos())
     }
+    fn on_ime_start(&mut self) {
+        self.app.begin_composition();
+        // Invalidate so the (empty) overlay is drawn immediately —
+        // matches the visual cadence of typing before the first key
+        // extends the preedit.
+        self.invalidate();
+    }
+    fn on_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        self.app.update_composition(text, attrs, cursor_wchar);
+        self.invalidate();
+    }
+    fn on_ime_result(&mut self, text: String) {
+        self.app.commit_composition(text);
+        // The committed bytes will drive a repaint via WM_NORIBA_WAKE
+        // once the shell echoes them, but invalidate now too so the
+        // overlay disappears without a shell-echo delay.
+        self.invalidate();
+    }
+    fn on_ime_end(&mut self) {
+        self.app.end_composition();
+        self.invalidate();
+    }
+    fn on_ime_query_char_pos(&mut self, char_pos: u32) -> Option<(i32, i32, i32, i32)> {
+        self.app.composition_char_pixel_pos(char_pos)
+    }
     fn on_blink_tick(&mut self) {
         self.app.toggle_blink();
         // Ask Windows to repaint. Using `InvalidateRect` (not calling
