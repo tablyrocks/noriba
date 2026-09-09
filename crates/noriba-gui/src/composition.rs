@@ -21,6 +21,7 @@ pub enum AttrStyle {
     Unknown,
 }
 
+#[allow(dead_code)]
 pub fn attr_style(attr: u8) -> AttrStyle {
     match attr {
         0 => AttrStyle::Input,
@@ -72,14 +73,12 @@ mod tests {
 /// caret position within the composition, expressed in the same wchar
 /// units as `attrs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct CompositionState {
     pub text: String,
     pub attrs: Vec<u8>,
     pub cursor_wchar: usize,
 }
 
-#[allow(dead_code)]
 impl CompositionState {
     pub fn new(text: String, attrs: Vec<u8>, cursor_wchar: usize) -> Self {
         Self {
@@ -146,7 +145,6 @@ mod composition_state_tests {
 /// exclusive — half-open interval `[start_wchar, end_wchar)` — so
 /// `end - start` is the run length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct AttrRun {
     pub start_wchar: usize,
     pub end_wchar: usize,
