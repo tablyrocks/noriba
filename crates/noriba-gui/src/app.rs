@@ -457,7 +457,15 @@ impl App {
         let cols = self.session.cols();
         let lines = self.session.rows();
         let selection = self.session.terminal().selection_screen_spans();
-        self.renderer.draw(&rows, cols, lines, cursor, &selection)?;
+        let composition_overlay = self.composition.as_ref().map(|state| {
+            (
+                state.text.as_str(),
+                state.attrs.as_slice(),
+                state.cursor_wchar,
+            )
+        });
+        self.renderer
+            .draw(&rows, cols, lines, cursor, &selection, composition_overlay)?;
         Ok(())
     }
 

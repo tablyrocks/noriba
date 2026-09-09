@@ -348,6 +348,12 @@ impl Renderer {
     /// col_end_inclusive)` triples the caller pre-translated from
     /// buffer to viewport coords; anything outside the visible rectangle
     /// is expected to be filtered out already. Empty means no highlight.
+    ///
+    /// `composition` is `Some((text, attrs, cursor_wchar))` when an IME
+    /// composition is active; the overlay is painted in the same
+    /// begin/end/present pass as the grid (see `paint_composition_overlay`
+    /// for why a separate pass would corrupt the flip-sequential
+    /// swapchain).
     pub fn draw(
         &mut self,
         rows: &[&Row],
@@ -355,6 +361,7 @@ impl Renderer {
         lines: u16,
         cursor: Option<(u16, u16, CursorStyle)>,
         selection_spans: &[(u16, u16, u16)],
+        composition: Option<(&str, &[u8], usize)>,
     ) -> Result<(), RenderError> {
         // Populate the RGB brush cache in one pre-pass so the render loop can
         // borrow &self immutably while still finding every colour it needs.
@@ -449,6 +456,18 @@ impl Renderer {
                 if cursor_col < cols && cursor_row < lines {
                     let row = rows[cursor_row as usize];
                     self.draw_cursor(ctx, row, cursor_col, cursor_row, style);
+                }
+            }
+
+            // Composition overlay pass. Draws the IME preedit at the
+            // cursor cell with attr-aware styling. Must stay inside this
+            // same begin/end/present pass as the grid above — the
+            // flip-sequential swapchain (BufferCount 2) would otherwise
+            // target the stale N-1 back buffer on a second Present.
+            if let Some((text, attrs, cursor_wchar)) = composition {
+                if let Some((cursor_col, cursor_row, _)) = cursor {
+                    let _ = cursor_wchar; // reserved for a caret indicator inside preedit
+                    self.paint_composition_overlay(ctx, text, attrs, cursor_col, cursor_row, cols);
                 }
             }
 
@@ -584,96 +603,95 @@ impl Renderer {
         }
     }
 
-    /// Draw the IME composition preedit at (cursor_col, cursor_row) on
+    /// Paint the IME composition preedit at (cursor_col, cursor_row) on
     /// top of the already-drawn grid. `text` is the UTF-8 composition
     /// string; `attrs` has one byte per UTF-16 code unit (parallel to
-    /// what IMM32 returns from `GCS_COMPATTR`). `cursor_wchar` is
-    /// reserved for a future caret indicator (Task 10 or beyond).
-    /// `cols` is the terminal grid width in cells — used to clip the
-    /// overlay so it never extends past the right edge (wrap policy for
-    /// long preedits is deferred; see spec §未確定).
+    /// what IMM32 returns from `GCS_COMPATTR`). `cols` is the terminal
+    /// grid width in cells — used to clip the overlay so it never
+    /// extends past the right edge (wrap policy for long preedits is
+    /// deferred; see spec §未確定).
     ///
-    /// Called by `App::render` after the normal `draw()` pass, only
-    /// when a composition is active.
-    pub fn draw_composition_overlay(
-        &mut self,
+    /// Called by `draw()` inline, inside the same begin/end/present pass
+    /// as the grid, so the overlay lands in the SAME back buffer as the
+    /// fresh frame content. A separate begin/end/present pass would
+    /// target the other back buffer under `DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL`
+    /// (`BufferCount: 2`, see `crates/noriba-render/src/swapchain.rs`),
+    /// which still holds stale N-1 frame content — the overlay would
+    /// then paint on top of that stale grid, causing visual corruption.
+    ///
+    /// # Safety
+    /// Must be called from inside an `unsafe` block that holds a valid
+    /// device context between `begin_draw` and `end_draw`, with the zoom
+    /// transform already applied by the caller.
+    unsafe fn paint_composition_overlay(
+        &self,
+        ctx: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
         text: &str,
         attrs: &[u8],
-        _cursor_wchar: usize,
         cursor_col: u16,
         cursor_row: u16,
         cols: u16,
-    ) -> Result<(), RenderError> {
+    ) {
         if text.is_empty() {
-            return Ok(());
+            return;
         }
         let (cw, ch) = self.text.cell_size();
-        self.surface.begin_draw(&self.device);
-        unsafe {
-            let ctx = self.device.d2d_context();
-            ctx.SetTransform(&scale_matrix(self.zoom_factor, self.zoom_factor));
 
-            let mut cell_col = cursor_col;
-            let mut wchar_index: usize = 0;
-            for grapheme in text.chars() {
-                if cell_col >= cols {
-                    break;
-                }
-                let span = char_cell_width(grapheme);
-                let style = if wchar_index < attrs.len() {
-                    overlay_style(attrs[wchar_index])
-                } else {
-                    OverlayStyle::Unknown
-                };
-                let rect = D2D_RECT_F {
-                    left: cell_col as f32 * cw,
-                    top: cursor_row as f32 * ch,
-                    right: (cell_col as f32 + span as f32) * cw,
-                    bottom: (cursor_row as f32 + 1.0) * ch,
-                };
-                // Background pass: pick color by style.
-                let bg_brush = match style {
-                    OverlayStyle::TargetConverted => &self.selection_bg,
-                    _ => &self.default_bg,
-                };
-                ctx.FillRectangle(&rect, bg_brush);
-                // Foreground pass.
-                let fg_brush = match style {
-                    OverlayStyle::Hint => &self.hint_brush,
-                    _ => &self.default_fg,
-                };
-                self.text.draw_char(
-                    ctx,
-                    grapheme,
-                    cell_col as f32 * cw,
-                    cursor_row as f32 * ch,
-                    fg_brush,
-                    span,
-                );
-                // Underline for Input / Unknown (matches the OS's default
-                // composition-window look). Skip for TargetConverted (bg
-                // already carries the emphasis) and Hint (dimmed = de-emph).
-                if matches!(style, OverlayStyle::Input | OverlayStyle::Unknown) {
-                    let thickness = (ch * 0.08).clamp(1.0, 2.0);
-                    let underline = D2D_RECT_F {
-                        left: rect.left,
-                        top: rect.bottom - thickness,
-                        right: rect.right,
-                        bottom: rect.bottom,
-                    };
-                    ctx.FillRectangle(&underline, &self.default_fg);
-                }
-                cell_col = cell_col.saturating_add(span);
-                // Advance wchar index by the number of UTF-16 code units
-                // this scalar takes: 1 for BMP, 2 for surrogate pair.
-                wchar_index += grapheme.len_utf16();
+        let mut cell_col = cursor_col;
+        let mut wchar_index: usize = 0;
+        for grapheme in text.chars() {
+            if cell_col >= cols {
+                break;
             }
-
-            ctx.SetTransform(&scale_matrix(1.0, 1.0));
+            let span = char_cell_width(grapheme);
+            let style = if wchar_index < attrs.len() {
+                overlay_style(attrs[wchar_index])
+            } else {
+                OverlayStyle::Unknown
+            };
+            let rect = D2D_RECT_F {
+                left: cell_col as f32 * cw,
+                top: cursor_row as f32 * ch,
+                right: (cell_col as f32 + span as f32) * cw,
+                bottom: (cursor_row as f32 + 1.0) * ch,
+            };
+            // Background pass: pick color by style.
+            let bg_brush = match style {
+                OverlayStyle::TargetConverted => &self.selection_bg,
+                _ => &self.default_bg,
+            };
+            ctx.FillRectangle(&rect, bg_brush);
+            // Foreground pass.
+            let fg_brush = match style {
+                OverlayStyle::Hint => &self.hint_brush,
+                _ => &self.default_fg,
+            };
+            self.text.draw_char(
+                ctx,
+                grapheme,
+                cell_col as f32 * cw,
+                cursor_row as f32 * ch,
+                fg_brush,
+                span,
+            );
+            // Underline for Input / Unknown (matches the OS's default
+            // composition-window look). Skip for TargetConverted (bg
+            // already carries the emphasis) and Hint (dimmed = de-emph).
+            if matches!(style, OverlayStyle::Input | OverlayStyle::Unknown) {
+                let thickness = (ch * 0.08).clamp(1.0, 2.0);
+                let underline = D2D_RECT_F {
+                    left: rect.left,
+                    top: rect.bottom - thickness,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                };
+                ctx.FillRectangle(&underline, &self.default_fg);
+            }
+            cell_col = cell_col.saturating_add(span);
+            // Advance wchar index by the number of UTF-16 code units
+            // this scalar takes: 1 for BMP, 2 for surrogate pair.
+            wchar_index += grapheme.len_utf16();
         }
-        self.surface.end_draw(&self.device)?;
-        self.surface.present()?;
-        Ok(())
     }
 }
 
