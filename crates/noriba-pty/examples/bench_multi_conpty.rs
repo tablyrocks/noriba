@@ -18,12 +18,14 @@ fn main() {
 mod imp {
     use noriba_pty::{Pty, PtyError, PtySpec, WindowsPty};
     use std::ffi::OsString;
-    use std::path::PathBuf;
+    use std::fs::File;
+    use std::io::{BufWriter, Write as _};
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::sync::Arc;
     use std::thread;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Scenario {
@@ -155,9 +157,6 @@ mod imp {
 
     #[derive(Debug, Clone, Copy)]
     pub struct ResourceSample {
-        // Read from Task 6 onwards (CSV writer). Silenced until then to
-        // keep `cargo clippy -- -D warnings` clean.
-        #[allow(dead_code)]
         pub ts_ms: u64,
         pub working_set_bytes: u64,
         pub handle_count: u32,
@@ -226,6 +225,93 @@ mod imp {
             working_set_bytes,
             handle_count,
             thread_count,
+        }
+    }
+
+    pub fn write_csv(path: &Path, samples: &[ResourceSample]) -> std::io::Result<()> {
+        let f = File::create(path)?;
+        let mut w = BufWriter::new(f);
+        writeln!(w, "ts_ms,working_set_bytes,handle_count,thread_count")?;
+        for s in samples {
+            writeln!(
+                w,
+                "{},{},{},{}",
+                s.ts_ms, s.working_set_bytes, s.handle_count, s.thread_count
+            )?;
+        }
+        w.flush()
+    }
+
+    /// Post-teardown snapshot of one session, passed to `print_summary`.
+    /// Lets the caller drop `sessions` (and measure real teardown time)
+    /// before printing without losing per-session identity or liveness.
+    pub struct SessionSummary {
+        pub name: String,
+        pub alive: bool,
+    }
+
+    pub fn print_summary(
+        scenario: Scenario,
+        sessions: &[SessionSummary],
+        stats: &[SessionStats],
+        samples: &[ResourceSample],
+        spawn_elapsed: Duration,
+        teardown_elapsed: Duration,
+        baseline: ResourceSample,
+    ) {
+        let peak_ws = samples
+            .iter()
+            .map(|s| s.working_set_bytes)
+            .max()
+            .unwrap_or(0);
+        let peak_handles = samples.iter().map(|s| s.handle_count).max().unwrap_or(0);
+        let peak_threads = samples.iter().map(|s| s.thread_count).max().unwrap_or(0);
+
+        println!();
+        println!("=== bench_multi_conpty summary ({:?}) ===", scenario);
+        println!("Sessions spawned:  {}", sessions.len());
+        println!("Spawn elapsed:     {:.3}s", spawn_elapsed.as_secs_f64());
+        println!("Teardown elapsed:  {:.3}s", teardown_elapsed.as_secs_f64());
+        println!();
+        println!(
+            "Baseline (N sessions, quiet): ws={:.1}MB handles={} threads={}",
+            baseline.working_set_bytes as f64 / 1_048_576.0,
+            baseline.handle_count,
+            baseline.thread_count
+        );
+        println!(
+            "Peak    (N sessions, busy):  ws={:.1}MB handles={} threads={}",
+            peak_ws as f64 / 1_048_576.0,
+            peak_handles,
+            peak_threads
+        );
+        println!(
+            "Delta:                        ws={:+.1}MB handles={:+} threads={:+}",
+            (peak_ws as i64 - baseline.working_set_bytes as i64) as f64 / 1_048_576.0,
+            peak_handles as i32 - baseline.handle_count as i32,
+            peak_threads as i32 - baseline.thread_count as i32
+        );
+        println!();
+        println!("Per-session stats:");
+        println!(
+            "  {:<12} {:>10} {:>8} {:>10} {:>10} {:>10} {:>6}",
+            "name", "bytes", "lines", "reads", "p50 (us)", "p99 (us)", "alive"
+        );
+        for (s, st) in sessions.iter().zip(stats.iter()) {
+            println!(
+                "  {:<12} {:>10} {:>8} {:>10} {:>10} {:>10} {:>6}",
+                s.name,
+                st.bytes,
+                st.lines,
+                st.read_calls,
+                st.percentile_us(50.0)
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "-".into()),
+                st.percentile_us(99.0)
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "-".into()),
+                s.alive,
+            );
         }
     }
 
@@ -441,48 +527,43 @@ mod imp {
         sampler_handle.join().ok();
         let samples: Vec<ResourceSample> = sampler_rx.iter().collect();
         eprintln!("[bench] collected {} resource samples", samples.len());
-        // Peaks (Q2/Q3/Q4):
-        let peak_ws = samples
+
+        // Snapshot per-session identity + liveness BEFORE drop so we can
+        // measure real teardown time and still print per-session info
+        // (drop invalidates &sessions).
+        let session_summaries: Vec<SessionSummary> = sessions
             .iter()
-            .map(|s| s.working_set_bytes)
-            .max()
-            .unwrap_or(0);
-        let peak_handles = samples.iter().map(|s| s.handle_count).max().unwrap_or(0);
-        let peak_threads = samples.iter().map(|s| s.thread_count).max().unwrap_or(0);
-        eprintln!(
-            "[bench] peak: ws={:.1}MB, handles={}, threads={}",
-            peak_ws as f64 / 1_048_576.0,
-            peak_handles,
-            peak_threads
-        );
-        eprintln!(
-            "[bench] delta vs baseline: ws={:+.1}MB, handles={:+}, threads={:+}",
-            (peak_ws as i64 - baseline.working_set_bytes as i64) as f64 / 1_048_576.0,
-            peak_handles as i32 - baseline.handle_count as i32,
-            peak_threads as i32 - baseline.thread_count as i32
-        );
+            .map(|s| SessionSummary {
+                name: s.name.clone(),
+                alive: s.pty.is_alive(),
+            })
+            .collect();
 
-        eprintln!("[bench] pump done. Per-session summary:");
-        for (s, st) in sessions.iter().zip(stats.iter()) {
-            eprintln!(
-                "[bench]   {}: bytes={}, lines={}, read_calls={}, empty={}, \
-                 first_ms={:?}, last_ms={:?}, p50={:?}us, p99={:?}us, alive={}",
-                s.name,
-                st.bytes,
-                st.lines,
-                st.read_calls,
-                st.empty_reads,
-                st.first_byte_ms,
-                st.last_byte_ms,
-                st.percentile_us(50.0),
-                st.percentile_us(99.0),
-                s.pty.is_alive(),
-            );
-        }
-
+        // Teardown BEFORE summary so print_summary gets the real elapsed.
         let td_start = Instant::now();
         drop(sessions);
-        eprintln!("[bench] teardown: {:.3}s", td_start.elapsed().as_secs_f64());
+        let teardown_elapsed = td_start.elapsed();
+
+        if let Some(csv_path) = args.csv.as_deref() {
+            match write_csv(csv_path, &samples) {
+                Ok(()) => eprintln!(
+                    "[bench] wrote {} samples to {}",
+                    samples.len(),
+                    csv_path.display()
+                ),
+                Err(e) => eprintln!("[bench] csv write failed: {e}"),
+            }
+        }
+
+        print_summary(
+            args.scenario,
+            &session_summaries,
+            &stats,
+            &samples,
+            spawn_elapsed,
+            teardown_elapsed,
+            baseline,
+        );
     }
 }
 
