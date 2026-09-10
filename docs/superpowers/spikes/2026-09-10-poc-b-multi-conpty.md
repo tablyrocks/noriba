@@ -1535,6 +1535,29 @@ Runaway 計測は Q5 p95 追加より前の run なので p95 列なし。burst 
 
 **特記:** spawn 時間は N に対して概ね線形 (10ms/session)。teardown が全 0.000s なのは、`WindowsPty::drop` が child process の kill を非同期で発火するだけで待たないため (production の意図的な挙動)。
 
+### Q8: 系統的な "threads -3 late" 現象の正体 (Task 9 で回答)
+
+**方法:** Task 9 で `snapshot_thread_ids()` (Toolhelp32 の Thread32Enum で自プロセスの thread ID を列挙) を追加。`spawn_sessions` の直前 (`pre_spawn_ids`) と baseline sampling 直後 (`baseline.live_thread_ids`) の差分を取り、post - pre = **reader thread**、intersection = **runtime thread** として label 化。各 1Hz sample の `live_thread_ids` を CSV に列追加、dip サンプルの ID セットと比較して消えた thread の identity を特定。
+
+**捕獲:** `task9_burst_n05.csv` にて ts=29851ms で tc=10→7 の -3 dip を捕獲 (dip 発生条件: script 完了直前 @ ~29-30s)。
+
+- **Pre-spawn runtime IDs (4):** `[16412, 28796, 9604, 6292]`
+- **Reader IDs (5) (post-spawn additions):** `[304, 36908, 36900, 38340, 38144]`
+- **Sampler thread ID:** `11524` (bench 自身が spawn したもの、baseline sample 直後から constant に存在)
+- **Baseline / peak thread_count:** 4 runtime + 5 reader + 1 sampler = 10 (一致)
+- **Dip @ ts=29851 の live_thread_ids (7):** `[16412, 36908, 36900, 38144, 38340, 304, 11524]`
+- **消えた 3 threads:** `28796`, `9604`, `6292` — **全て pre-spawn runtime thread**
+- **残存 threads:** `16412` (runtime、main と推定) + reader 5 個全部 + sampler
+
+**結論 (Q8):**
+- 「-3 late dip」の正体は **Rust std / portable-pty / OS が抱える runtime worker thread の 3 本が pump 終了近辺で idle-out する** 現象
+- **reader thread (noriba-pty::spawn_with_wake の loop) は 1 本も exit していない** → production コードに bug なし
+- 全 session `alive=true` のまま (Q6 でも確認済み) → PTY 機能は完全に維持されている
+- 影響評価: **無害**。noriba-pty 側の対策不要
+- 未解明の細部: 消えた 3 IDs のうちどれが Rust std runtime か、portable-pty 内部か、OS scheduler か、は `SetThreadDescription` / `NtQuery` を叩かないと分からない。v0.3.0 の実装に影響しないので Q8 close で問題なし
+
+**判定:** ✅ **runtime thread の無害な idle-out**、production 修正 task 不要、Q8 close。Phase 1 で「継続的 -3」だったのが Phase 2 で「1 sample dip のみ」に見えたのは、sampler thread の 1Hz 頻度で「exit の瞬間 → 次 sample 前に新 worker が別 ID で立ち上がり」を捕えるか否かのタイミングの違い (今回の捕獲では次 sample が来る前に pump が終了したため -3 が「最後の値」として残っただけ)。
+
 ### 判断
 
 以下のいずれかに ✅ を付ける:

@@ -155,32 +155,66 @@ mod imp {
         }
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone)]
     pub struct ResourceSample {
         pub ts_ms: u64,
         pub working_set_bytes: u64,
         pub handle_count: u32,
         pub thread_count: u32,
+        /// Snapshot of current-process thread IDs (Task 9: Q8 investigation).
+        pub live_thread_ids: Vec<u32>,
+    }
+
+    /// Enumerate all thread IDs belonging to the current process
+    /// (`Toolhelp32 SNAPTHREAD` filtered by `th32OwnerProcessID`).
+    /// Returns an empty Vec on any Win32 failure so the sampler keeps
+    /// running. Extracted from `sample_now` so Task 9 can label reader
+    /// threads by diffing pre/post-spawn snapshots.
+    pub fn snapshot_thread_ids() -> Vec<u32> {
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+        };
+        use windows::Win32::System::Threading::GetCurrentProcessId;
+        let mut ids = Vec::new();
+        unsafe {
+            let my_pid = GetCurrentProcessId();
+            if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) {
+                let mut te = THREADENTRY32 {
+                    dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+                    ..Default::default()
+                };
+                if Thread32First(snap, &mut te).is_ok() {
+                    loop {
+                        if te.th32OwnerProcessID == my_pid {
+                            ids.push(te.th32ThreadID);
+                        }
+                        te = THREADENTRY32 {
+                            dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+                            ..Default::default()
+                        };
+                        if Thread32Next(snap, &mut te).is_err() {
+                            break;
+                        }
+                    }
+                }
+                let _ = windows::Win32::Foundation::CloseHandle(snap);
+            }
+        }
+        ids
     }
 
     /// Query current process metrics. Uses three separate Win32 calls
     /// (memory info, handle count, thread snapshot); on any failure the
-    /// respective field is left at 0 so the sampler keeps running.
+    /// respective field is left at 0 / empty so the sampler keeps running.
     pub fn sample_now(start: Instant) -> ResourceSample {
-        use windows::Win32::System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
-        };
         use windows::Win32::System::ProcessStatus::{
             K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
         };
-        use windows::Win32::System::Threading::{
-            GetCurrentProcess, GetCurrentProcessId, GetProcessHandleCount,
-        };
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
 
         let ts_ms = start.elapsed().as_millis() as u64;
         let mut working_set_bytes: u64 = 0;
         let mut handle_count: u32 = 0;
-        let mut thread_count: u32 = 0;
 
         unsafe {
             let hproc = GetCurrentProcess();
@@ -195,48 +229,38 @@ mod imp {
             if GetProcessHandleCount(hproc, &mut hc).is_ok() {
                 handle_count = hc;
             }
-
-            let my_pid = GetCurrentProcessId();
-            if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) {
-                let mut te = THREADENTRY32 {
-                    dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
-                    ..Default::default()
-                };
-                if Thread32First(snap, &mut te).is_ok() {
-                    loop {
-                        if te.th32OwnerProcessID == my_pid {
-                            thread_count += 1;
-                        }
-                        te = THREADENTRY32 {
-                            dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
-                            ..Default::default()
-                        };
-                        if Thread32Next(snap, &mut te).is_err() {
-                            break;
-                        }
-                    }
-                }
-                let _ = windows::Win32::Foundation::CloseHandle(snap);
-            }
         }
+
+        let live_thread_ids = snapshot_thread_ids();
+        let thread_count = live_thread_ids.len() as u32;
 
         ResourceSample {
             ts_ms,
             working_set_bytes,
             handle_count,
             thread_count,
+            live_thread_ids,
         }
     }
 
     pub fn write_csv(path: &Path, samples: &[ResourceSample]) -> std::io::Result<()> {
         let f = File::create(path)?;
         let mut w = BufWriter::new(f);
-        writeln!(w, "ts_ms,working_set_bytes,handle_count,thread_count")?;
+        writeln!(
+            w,
+            "ts_ms,working_set_bytes,handle_count,thread_count,live_thread_ids"
+        )?;
         for s in samples {
+            let ids = s
+                .live_thread_ids
+                .iter()
+                .map(|id| id.to_string())
+                .collect::<Vec<_>>()
+                .join(";");
             writeln!(
                 w,
-                "{},{},{},{}",
-                s.ts_ms, s.working_set_bytes, s.handle_count, s.thread_count
+                "{},{},{},{},{}",
+                s.ts_ms, s.working_set_bytes, s.handle_count, s.thread_count, ids
             )?;
         }
         w.flush()
@@ -257,7 +281,7 @@ mod imp {
         samples: &[ResourceSample],
         spawn_elapsed: Duration,
         teardown_elapsed: Duration,
-        baseline: ResourceSample,
+        baseline: &ResourceSample,
     ) {
         let peak_ws = samples
             .iter()
@@ -462,6 +486,16 @@ mod imp {
             args.sessions, args.duration_secs, args.scenario, args.csv
         );
 
+        // Task 9: snapshot thread IDs before any spawn so we can label
+        // "reader threads" (added by spawn) vs "runtime threads" (present
+        // from process start) after the fact.
+        let pre_spawn_ids = snapshot_thread_ids();
+        eprintln!(
+            "[bench] pre-spawn thread ids ({}): {:?}",
+            pre_spawn_ids.len(),
+            pre_spawn_ids
+        );
+
         let spawn_start = std::time::Instant::now();
         let (mut sessions, errors) = spawn_sessions(args.sessions);
         let spawn_elapsed = spawn_start.elapsed();
@@ -516,6 +550,27 @@ mod imp {
             baseline.thread_count
         );
 
+        // Task 9: derive reader-thread IDs from the baseline (post-spawn)
+        // snapshot vs the pre-spawn snapshot. Any ID added between the
+        // two is (with high probability) a reader thread that
+        // `WindowsPty::spawn_with_wake` started. IDs present in both are
+        // pre-existing runtime threads (main + Rust std + libpthread).
+        let pre_set: std::collections::HashSet<u32> = pre_spawn_ids.iter().copied().collect();
+        let post_set: std::collections::HashSet<u32> =
+            baseline.live_thread_ids.iter().copied().collect();
+        let reader_thread_ids: Vec<u32> = post_set.difference(&pre_set).copied().collect();
+        let runtime_thread_ids: Vec<u32> = post_set.intersection(&pre_set).copied().collect();
+        eprintln!(
+            "[bench] reader thread ids ({}, post-spawn additions): {:?}",
+            reader_thread_ids.len(),
+            reader_thread_ids
+        );
+        eprintln!(
+            "[bench] runtime thread ids ({}, present pre-spawn too): {:?}",
+            runtime_thread_ids.len(),
+            runtime_thread_ids
+        );
+
         let stop = Arc::new(AtomicBool::new(false));
         let (sampler_handle, sampler_rx) = spawn_sampler(start, stop.clone());
 
@@ -564,7 +619,7 @@ mod imp {
             &samples,
             spawn_elapsed,
             teardown_elapsed,
-            baseline,
+            &baseline,
         );
     }
 }
