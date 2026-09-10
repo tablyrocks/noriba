@@ -113,10 +113,6 @@ mod imp {
         );
     }
 
-    // `idx` / `name` are read from Task 3/4 onwards (scenario dispatch,
-    // per-session summary); silence dead_code until then so
-    // `cargo clippy -- -D warnings` stays clean.
-    #[allow(dead_code)]
     pub struct BenchSession {
         pub pty: WindowsPty,
         pub idx: usize,
@@ -139,6 +135,46 @@ mod imp {
             idx,
             name: format!("session-{idx:02}"),
         })
+    }
+
+    /// Return the PowerShell script to feed into `session_idx` under
+    /// `scenario`. Scripts terminate on their own except `Runaway`,
+    /// which relies on the harness teardown to kill the child.
+    pub fn script_for(scenario: Scenario, session_idx: usize, _total_sessions: usize) -> String {
+        match scenario {
+            Scenario::Idle => String::new(),
+            Scenario::NormalLoad => {
+                // ~100 lines/s for 30 s. Start-Sleep at 10ms is coarse
+                // enough that PowerShell's scheduler dominates, so treat
+                // "100 lines/s" as target, not guarantee.
+                "1..3000 | ForEach-Object { Write-Host \"line $_\" ; Start-Sleep -Milliseconds 10 }\r\n".to_string()
+            }
+            Scenario::BurstLoad => {
+                // No sleep — as fast as PowerShell can emit. Expect
+                // several MB of output per session.
+                "1..30000 | ForEach-Object { Write-Host \"burst-line $_\" }\r\n".to_string()
+            }
+            Scenario::Runaway => {
+                if session_idx == 0 {
+                    // Never terminates on its own.
+                    "while ($true) { Write-Host \"runaway\" }\r\n".to_string()
+                } else {
+                    "1..3000 | ForEach-Object { Write-Host \"line $_\" ; Start-Sleep -Milliseconds 10 }\r\n".to_string()
+                }
+            }
+        }
+    }
+
+    pub fn send_load(
+        session: &mut BenchSession,
+        scenario: Scenario,
+        total_sessions: usize,
+    ) -> Result<(), PtyError> {
+        let script = script_for(scenario, session.idx, total_sessions);
+        if script.is_empty() {
+            return Ok(());
+        }
+        session.pty.write(script.as_bytes())
     }
 
     /// Spawn `n` PowerShell sessions concurrently (from this thread, in a
@@ -197,6 +233,13 @@ mod imp {
             "[bench] drained {total} startup bytes across {} sessions",
             sessions.len()
         );
+
+        eprintln!("[bench] injecting scenario {:?}...", args.scenario);
+        for s in sessions.iter_mut() {
+            if let Err(e) = send_load(s, args.scenario, args.sessions.max(1)) {
+                eprintln!("[bench] send_load {}: {e:?}", s.name);
+            }
+        }
 
         let td_start = std::time::Instant::now();
         drop(sessions);
