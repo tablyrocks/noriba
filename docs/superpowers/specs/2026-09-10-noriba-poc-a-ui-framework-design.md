@@ -1,8 +1,16 @@
 # noriba PoC-A: v0.3.0 multi-terminal workspace 向け UI framework 選定 設計書
 
+> **⚠️ SUPERSEDED (2026-09-11):** 本 PoC は Phase 0 完了後に中止された。UI フレームワークは採用しない方針で確定。
+>
+> - **後継 spec:** [`2026-09-11-noriba-ui-architecture-decision.md`](2026-09-11-noriba-ui-architecture-decision.md) (単一 D2D + 自作ウィジェット層 + taffy)
+> - **決定の formal record:** [`../../adr/0001-ui-framework-not-adopted.md`](../../adr/0001-ui-framework-not-adopted.md)
+> - **Phase 0 findings (5 候補中 3 が MSRV ハード落選):** [`../spikes/2026-09-10-poc-a-phase0-matrix.md`](../spikes/2026-09-10-poc-a-phase0-matrix.md)
+>
+> 本 doc は歴史的経緯として残す。以降の記述 (Phase 1/2/3 の計画) は実行されない。
+
 **作成日:** 2026-09-10
 **対象バージョン:** v0.3.0 前段 spike (PoC-A)
-**Status:** Draft (brainstorming 完了、implementation plan 待ち)
+**Status:** ~~Draft (brainstorming 完了、implementation plan 待ち)~~ → **SUPERSEDED (2026-09-11)**
 
 **関連ドキュメント:**
 - 上位 design doc: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md)
