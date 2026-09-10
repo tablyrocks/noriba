@@ -19,12 +19,19 @@ Authoritative documents (read these before touching architecture):
 - **Target OS**: Windows 10 22H2 / Windows 11 only. Non-Windows targets build
   the pure-Rust crates but the render/gui/pty Windows modules are `cfg`-gated
   out.
-- **Rust toolchain is pinned to 1.80.0** via `rust-toolchain.toml`. Do not
-  pull dependencies that require a newer edition or rust-version — this is
-  the reason the CLI is hand-rolled instead of using `clap` (whose
-  `clap_lex` transitive dep needs edition2024).
-- **`windows` crate is pinned to `=0.58.0`** in workspace deps. Do not
-  casually bump it; the 0.5x → 0.6x API surface changed significantly.
+- **Rust toolchain is pinned to 1.98.1** via `rust-toolchain.toml` (upgraded
+  from 1.80.0 per ADR 0002; MSRV declarations were dropped since noriba
+  ships as a binary with no downstream consumers). Workspace edition is
+  2024, `resolver = "3"`. Bump the pin along Rust's 6-week cadence — see
+  `docs/superpowers/specs/2026-09-11-noriba-msrv-migration-decision.md`
+  §3-7 for the update policy. The hand-rolled CLI is kept for simplicity
+  (3 flags, avoids clap's binary bloat), not because of MSRV constraints.
+- **`windows` crate is pinned to `=0.62.2`** in workspace deps (bumped from
+  0.58.0 per ADR 0002). Do not casually bump it; each minor version can
+  churn API surface (0.58 → 0.62 relocated `Result`/`HSTRING`/`PCWSTR`,
+  moved handle params to `Option<HWND>`, and split `Matrix3x2` into the
+  separate `windows-numerics` crate). Verify IME handling (ATOK /
+  MS-IME / Google IME) after any bump — IMM32 signatures are drift-prone.
 - Requires MSVC build tools (VS 2022 or Build Tools with the "Desktop
   development with C++" workload).
 
