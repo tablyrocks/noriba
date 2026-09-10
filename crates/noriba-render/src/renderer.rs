@@ -1,21 +1,21 @@
 use noriba_config::{FontConfig, RgbColor, ThemeConfig};
-use noriba_terminal::{char_cell_width, cluster_cell_width, Color, CursorStyle, Row};
+use noriba_terminal::{Color, CursorStyle, Row, char_cell_width, cluster_cell_width};
 use std::collections::HashMap;
-use windows::core::Interface;
 use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1DeviceContext, ID2D1RenderTarget, ID2D1SolidColorBrush, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+    D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE, ID2D1DeviceContext, ID2D1RenderTarget, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    IDWriteFactory, DWRITE_PIXEL_GEOMETRY_RGB, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
+    DWRITE_PIXEL_GEOMETRY_RGB, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, IDWriteFactory,
 };
+use windows::core::Interface;
 
+use crate::RenderError;
 use crate::device::GraphicsDevice;
 use crate::swapchain::RenderSurface;
 use crate::text::TextEngine;
-use crate::RenderError;
 
 /// Cap on the number of unique 24-bit RGB brushes we keep cached at once.
 /// Real terminal frames rarely use more than a few dozen distinct RGB
@@ -455,11 +455,12 @@ impl Renderer {
             }
             // Cursor pass. Rendered last so it always sits on top of the
             // character it points at.
-            if let Some((cursor_col, cursor_row, style)) = cursor {
-                if cursor_col < cols && cursor_row < lines {
-                    let row = rows[cursor_row as usize];
-                    self.draw_cursor(ctx, row, cursor_col, cursor_row, style);
-                }
+            if let Some((cursor_col, cursor_row, style)) = cursor
+                && cursor_col < cols
+                && cursor_row < lines
+            {
+                let row = rows[cursor_row as usize];
+                self.draw_cursor(ctx, row, cursor_col, cursor_row, style);
             }
 
             // Composition overlay pass. Draws the IME preedit at the
@@ -498,54 +499,56 @@ impl Renderer {
         row_idx: u16,
         style: CursorStyle,
     ) {
-        let (cw, ch) = self.text.cell_size();
-        let left = col as f32 * cw;
-        let top = row_idx as f32 * ch;
-        match style {
-            CursorStyle::Block => {
-                let rect = D2D_RECT_F {
-                    left,
-                    top,
-                    right: left + cw,
-                    bottom: top + ch,
-                };
-                ctx.FillRectangle(&rect, &self.default_fg);
-                // Re-stamp the underlying glyph in the background colour so
-                // the character stays legible under the reverse-video block.
-                let cell = &row.cells[col as usize];
-                if cell.ch != ' ' || cell.text.is_some() {
-                    if let Some(text) = cell.text.as_deref() {
-                        let span = cluster_cell_width(text);
-                        self.text
-                            .draw_cluster(ctx, text, left, top, &self.default_bg, span);
-                    } else {
-                        let span = char_cell_width(cell.ch);
-                        self.text
-                            .draw_char(ctx, cell.ch, left, top, &self.default_bg, span);
+        unsafe {
+            let (cw, ch) = self.text.cell_size();
+            let left = col as f32 * cw;
+            let top = row_idx as f32 * ch;
+            match style {
+                CursorStyle::Block => {
+                    let rect = D2D_RECT_F {
+                        left,
+                        top,
+                        right: left + cw,
+                        bottom: top + ch,
+                    };
+                    ctx.FillRectangle(&rect, &self.default_fg);
+                    // Re-stamp the underlying glyph in the background colour so
+                    // the character stays legible under the reverse-video block.
+                    let cell = &row.cells[col as usize];
+                    if cell.ch != ' ' || cell.text.is_some() {
+                        if let Some(text) = cell.text.as_deref() {
+                            let span = cluster_cell_width(text);
+                            self.text
+                                .draw_cluster(ctx, text, left, top, &self.default_bg, span);
+                        } else {
+                            let span = char_cell_width(cell.ch);
+                            self.text
+                                .draw_char(ctx, cell.ch, left, top, &self.default_bg, span);
+                        }
                     }
                 }
-            }
-            CursorStyle::Underscore => {
-                // Bottom 2px stripe. Falls back to 1px on absurdly small
-                // fonts so the cursor never disappears entirely.
-                let thickness = (ch * 0.1).clamp(1.0, 3.0);
-                let rect = D2D_RECT_F {
-                    left,
-                    top: top + ch - thickness,
-                    right: left + cw,
-                    bottom: top + ch,
-                };
-                ctx.FillRectangle(&rect, &self.default_fg);
-            }
-            CursorStyle::Bar => {
-                let thickness = (cw * 0.15).clamp(1.0, 3.0);
-                let rect = D2D_RECT_F {
-                    left,
-                    top,
-                    right: left + thickness,
-                    bottom: top + ch,
-                };
-                ctx.FillRectangle(&rect, &self.default_fg);
+                CursorStyle::Underscore => {
+                    // Bottom 2px stripe. Falls back to 1px on absurdly small
+                    // fonts so the cursor never disappears entirely.
+                    let thickness = (ch * 0.1).clamp(1.0, 3.0);
+                    let rect = D2D_RECT_F {
+                        left,
+                        top: top + ch - thickness,
+                        right: left + cw,
+                        bottom: top + ch,
+                    };
+                    ctx.FillRectangle(&rect, &self.default_fg);
+                }
+                CursorStyle::Bar => {
+                    let thickness = (cw * 0.15).clamp(1.0, 3.0);
+                    let rect = D2D_RECT_F {
+                        left,
+                        top,
+                        right: left + thickness,
+                        bottom: top + ch,
+                    };
+                    ctx.FillRectangle(&rect, &self.default_fg);
+                }
             }
         }
     }
@@ -633,65 +636,67 @@ impl Renderer {
         cursor_row: u16,
         cols: u16,
     ) {
-        if text.is_empty() {
-            return;
-        }
-        let (cw, ch) = self.text.cell_size();
+        unsafe {
+            if text.is_empty() {
+                return;
+            }
+            let (cw, ch) = self.text.cell_size();
 
-        let mut cell_col = cursor_col;
-        let mut wchar_index: usize = 0;
-        for grapheme in text.chars() {
-            if cell_col >= cols {
-                break;
-            }
-            let span = char_cell_width(grapheme);
-            let style = if wchar_index < attrs.len() {
-                overlay_style(attrs[wchar_index])
-            } else {
-                OverlayStyle::Unknown
-            };
-            let rect = D2D_RECT_F {
-                left: cell_col as f32 * cw,
-                top: cursor_row as f32 * ch,
-                right: (cell_col as f32 + span as f32) * cw,
-                bottom: (cursor_row as f32 + 1.0) * ch,
-            };
-            // Background pass: pick color by style.
-            let bg_brush = match style {
-                OverlayStyle::TargetConverted => &self.selection_bg,
-                _ => &self.default_bg,
-            };
-            ctx.FillRectangle(&rect, bg_brush);
-            // Foreground pass.
-            let fg_brush = match style {
-                OverlayStyle::Hint => &self.hint_brush,
-                _ => &self.default_fg,
-            };
-            self.text.draw_char(
-                ctx,
-                grapheme,
-                cell_col as f32 * cw,
-                cursor_row as f32 * ch,
-                fg_brush,
-                span,
-            );
-            // Underline for Input / Unknown (matches the OS's default
-            // composition-window look). Skip for TargetConverted (bg
-            // already carries the emphasis) and Hint (dimmed = de-emph).
-            if matches!(style, OverlayStyle::Input | OverlayStyle::Unknown) {
-                let thickness = (ch * 0.08).clamp(1.0, 2.0);
-                let underline = D2D_RECT_F {
-                    left: rect.left,
-                    top: rect.bottom - thickness,
-                    right: rect.right,
-                    bottom: rect.bottom,
+            let mut cell_col = cursor_col;
+            let mut wchar_index: usize = 0;
+            for grapheme in text.chars() {
+                if cell_col >= cols {
+                    break;
+                }
+                let span = char_cell_width(grapheme);
+                let style = if wchar_index < attrs.len() {
+                    overlay_style(attrs[wchar_index])
+                } else {
+                    OverlayStyle::Unknown
                 };
-                ctx.FillRectangle(&underline, &self.default_fg);
+                let rect = D2D_RECT_F {
+                    left: cell_col as f32 * cw,
+                    top: cursor_row as f32 * ch,
+                    right: (cell_col as f32 + span as f32) * cw,
+                    bottom: (cursor_row as f32 + 1.0) * ch,
+                };
+                // Background pass: pick color by style.
+                let bg_brush = match style {
+                    OverlayStyle::TargetConverted => &self.selection_bg,
+                    _ => &self.default_bg,
+                };
+                ctx.FillRectangle(&rect, bg_brush);
+                // Foreground pass.
+                let fg_brush = match style {
+                    OverlayStyle::Hint => &self.hint_brush,
+                    _ => &self.default_fg,
+                };
+                self.text.draw_char(
+                    ctx,
+                    grapheme,
+                    cell_col as f32 * cw,
+                    cursor_row as f32 * ch,
+                    fg_brush,
+                    span,
+                );
+                // Underline for Input / Unknown (matches the OS's default
+                // composition-window look). Skip for TargetConverted (bg
+                // already carries the emphasis) and Hint (dimmed = de-emph).
+                if matches!(style, OverlayStyle::Input | OverlayStyle::Unknown) {
+                    let thickness = (ch * 0.08).clamp(1.0, 2.0);
+                    let underline = D2D_RECT_F {
+                        left: rect.left,
+                        top: rect.bottom - thickness,
+                        right: rect.right,
+                        bottom: rect.bottom,
+                    };
+                    ctx.FillRectangle(&underline, &self.default_fg);
+                }
+                cell_col = cell_col.saturating_add(span);
+                // Advance wchar index by the number of UTF-16 code units
+                // this scalar takes: 1 for BMP, 2 for surrogate pair.
+                wchar_index += grapheme.len_utf16();
             }
-            cell_col = cell_col.saturating_add(span);
-            // Advance wchar index by the number of UTF-16 code units
-            // this scalar takes: 1 for BMP, 2 for surrogate pair.
-            wchar_index += grapheme.len_utf16();
         }
     }
 }

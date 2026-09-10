@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::schema::{Config, CURRENT_SCHEMA_VERSION};
+use crate::schema::{CURRENT_SCHEMA_VERSION, Config};
 
 /// Default config file location: `%APPDATA%\noriba\config.toml`. When
 /// `APPDATA` is not set (extremely rare on Windows) we fall back to a

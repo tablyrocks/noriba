@@ -16,6 +16,6 @@ pub use parser::{Parser, ParserEvent};
 pub use screen::{ActiveScreen, SavedCursor, Screen};
 pub use selection::{Selection, SelectionMode, SelectionPoint};
 pub use terminal::{
-    char_cell_width, cluster_cell_width, MouseEncoding, MouseTrackingMode, SyncOutput, Terminal,
-    TerminalDefaults, SYNC_OUTPUT_TIMEOUT_MS,
+    MouseEncoding, MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SyncOutput, Terminal,
+    TerminalDefaults, char_cell_width, cluster_cell_width,
 };

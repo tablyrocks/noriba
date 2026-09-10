@@ -1068,10 +1068,10 @@ impl Terminal {
         let Some(value) = params.get(1) else {
             return;
         };
-        if kind == b"0" || kind == b"2" {
-            if let Ok(s) = std::str::from_utf8(value) {
-                self.title = Some(s.to_string());
-            }
+        if (kind == b"0" || kind == b"2")
+            && let Ok(s) = std::str::from_utf8(value)
+        {
+            self.title = Some(s.to_string());
         }
     }
 
@@ -2071,10 +2071,10 @@ fn reflow_lines(
 
     for (line_idx, line) in lines.iter().enumerate() {
         if line.is_empty() {
-            if let Some((cl, off)) = cursor_pos {
-                if cl == line_idx {
-                    cursor_visual = Some((out.len(), off.min(cols - 1)));
-                }
+            if let Some((cl, off)) = cursor_pos
+                && cl == line_idx
+            {
+                cursor_visual = Some((out.len(), off.min(cols - 1)));
             }
             out.push(Row::blank(cols));
             continue;
@@ -2098,16 +2098,16 @@ fn reflow_lines(
             }
             let chunk_end = cell_idx;
 
-            if cursor_visual.is_none() {
-                if let Some((cl, off)) = cursor_pos {
-                    let off = off as usize;
-                    if cl == line_idx && off >= chunk_start && off <= chunk_end {
-                        let vcol: u16 = line[chunk_start..off]
-                            .iter()
-                            .map(|c| char_cell_width(c.ch))
-                            .sum();
-                        cursor_visual = Some((out.len(), vcol));
-                    }
+            if cursor_visual.is_none()
+                && let Some((cl, off)) = cursor_pos
+            {
+                let off = off as usize;
+                if cl == line_idx && off >= chunk_start && off <= chunk_end {
+                    let vcol: u16 = line[chunk_start..off]
+                        .iter()
+                        .map(|c| char_cell_width(c.ch))
+                        .sum();
+                    cursor_visual = Some((out.len(), vcol));
                 }
             }
 
@@ -3801,12 +3801,14 @@ mod tests {
         let start = t.sync_output().started_at().unwrap();
         let one_ms_before = start + Duration::from_millis(149);
         let one_ms_after = start + Duration::from_millis(151);
-        assert!(!t
-            .sync_output()
-            .watchdog_expired_at(one_ms_before, Duration::from_millis(150)));
-        assert!(t
-            .sync_output()
-            .watchdog_expired_at(one_ms_after, Duration::from_millis(150)));
+        assert!(
+            !t.sync_output()
+                .watchdog_expired_at(one_ms_before, Duration::from_millis(150))
+        );
+        assert!(
+            t.sync_output()
+                .watchdog_expired_at(one_ms_after, Duration::from_millis(150))
+        );
         // is_active_at composes the deadline check
         assert!(t.sync_output().is_active_at(one_ms_before));
         assert!(!t.sync_output().is_active_at(one_ms_after));
@@ -3988,7 +3990,7 @@ mod tests {
     #[test]
     fn is_cluster_potentially_incomplete_detects_lone_regional_indicator() {
         assert!(is_cluster_potentially_incomplete("\u{1F1EF}")); // 🇯 alone
-                                                                 // A pair is complete — no need to keep buffering
+        // A pair is complete — no need to keep buffering
         assert!(!is_cluster_potentially_incomplete("🇯🇵"));
     }
 

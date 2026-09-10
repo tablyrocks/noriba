@@ -10,4 +10,4 @@ mod mouse;
 pub use char_decoder::CharDecoder;
 pub use encoder::encode;
 pub use event::{KeyCode, KeyEvent, Modifiers};
-pub use mouse::{encode_mouse_event, encode_wheel, MouseAction, MouseButton, MouseModifiers};
+pub use mouse::{MouseAction, MouseButton, MouseModifiers, encode_mouse_event, encode_wheel};
