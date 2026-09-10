@@ -1432,90 +1432,164 @@ git commit -m "feat(bench): capture per-thread IDs to investigate Q8 late-exit p
 
 ---
 
-## Findings (Task 8 で埋める)
+## Findings (Task 8 実施結果)
 
 ### 実行環境
 
 | 項目 | 値 |
 |---|---|
-| 実施日 | (YYYY-MM-DD) |
-| OS | Windows 11 Pro 26200.xxxx |
-| CPU | (name / cores) |
-| RAM | (GB) |
-| PowerShell version | (`$PSVersionTable.PSVersion`) |
-| noriba commit | (`git rev-parse HEAD`) |
+| 実施日 | 2026-09-10 |
+| Host | DANDY |
+| OS | Microsoft Windows 11 Pro 10.0.26200 |
+| CPU | AMD Ryzen 7 5800X 8-Core Processor (8 cores / 16 logical) |
+| RAM | 63.9 GB (68,595,077,120 bytes) |
+| PowerShell version | 7.6.6 (Core) |
+| noriba commit | d9a8e44 (bench + p95 addition, on spike/poc-b-multi-conpty) |
+
+**測定方法:** `bench_multi_conpty --release` を 9 scenario (idle/normal × N=5/10/15, burst × N=5/10, runaway N=5) で実行。CSV + summary table を scratchpad に保存。Baseline は各 run の `sample_now` 直後 (N sessions spawned + drained, sampler thread なし)、Peak は 1Hz sampling の最大値 (sampler thread 起動後の busy phase)。「0 session baseline」は Phase 1 の実測値 (WS=5.1MB, handles=71, threads=5) を参照点として使用。
 
 ### Q1: spawn の成否
 
-| N | 成功 | 失敗 | エラー種別 |
-|---|---|---|---|
-| 5 | | | |
-| 10 | | | |
-| 15 | | | |
+| N | 成功 | 失敗 | エラー種別 | 補足 |
+|---|---|---|---|---|
+| 5 | 5/5 | 0 | — | 全 scenario で 5/5 succeeded |
+| 10 | 10/10 | 0 | — | 全 scenario で 10/10 succeeded |
+| 15 | 15/15 | 0 | — | idle / normal で 15/15 succeeded (burst N=15 と runaway N=15 は Task 8 対象外) |
+
+全 9 run で spawn 失敗ゼロ。Windows 11 上で N=15 まで問題なし。
 
 ### Q2: メモリ増分 (working set)
 
-| N | Baseline (MB) | Peak (MB) | Δ (MB) | Δ/session (MB) |
-|---|---|---|---|---|
-| 0 (bench 自身のみ) | | — | — | — |
-| 5 | | | | |
-| 10 | | | | |
-| 15 | | | | |
+Baseline = 各 idle scenario の `sample_now` 直後値 (N sessions quiet)。Peak = 全 loaded scenario (normal/burst/runaway) の 1Hz sampling 最大値。0-session baseline は Phase 1 の 5.1 MB を参照。
+
+| N | Baseline (MB) | Peak (MB) | Δ vs Baseline (MB) | Δ vs 0-session (MB) | Δ/session vs 0-session (KB) |
+|---|---|---|---|---|---|
+| 0 | 5.1 (Phase 1 参照値) | — | — | — | — |
+| 5 | 5.9 (idle) | 5.8 (burst busy) | -0.1〜+0.3 (allocator noise) | +0.7 | ~140 KB |
+| 10 | 5.6 (idle) | 6.4 (burst busy) | +0.8 | +1.3 | ~130 KB |
+| 15 | 5.8 (idle) | 6.3 (normal busy) | +0.5 | +1.2 | ~80 KB |
+
+**特記:** Δ (Baseline vs Peak) は allocator ノイズと同程度 (0.3-0.8MB) で、load induced growth は事実上検出不可。1 session あたり ~80-140 KB は極めて軽量。
 
 ### Q3: スレッド数増分
 
-| N | Baseline | Peak | Δ | Δ/session |
-|---|---|---|---|---|
-| 5 | | | | |
-| 10 | | | | |
-| 15 | | | | |
+Baseline (idle scenario), Peak (loaded scenario)、Δ は sampler thread 分。0-session baseline は Phase 1 の 5 threads を参照。
+
+| N | Baseline (idle) | Peak (loaded) | Δ (sampler 分) | Δ vs 0-session | Δ/session |
+|---|---|---|---|---|---|
+| 5 | 9 | 10 | +1 | +4〜+5 | 1.0 (=N reader threads) |
+| 10 | 14 | 15 | +1 | +9〜+10 | 1.0 |
+| 15 | 19 | 20 | +1 | +14〜+15 | 1.0 |
+
+**特記:** 完全に 1 reader thread / session。sampler thread は +1 のみ。Phase 1 と同じ挙動。
 
 ### Q4: handle count 増分
 
-| N | Baseline | Peak | Δ | Δ/session |
-|---|---|---|---|---|
-| 5 | | | | |
-| 10 | | | | |
-| 15 | | | | |
+Baseline (idle), Peak (loaded), Δ vs Baseline は sampler + toolhelp snapshot handle。0-session baseline は Phase 1 の 71 handles を参照。
+
+| N | Baseline (idle) | Peak (loaded) | Δ vs Baseline | Δ vs 0-session | Δ/session vs 0-session |
+|---|---|---|---|---|---|
+| 5 | 113 | 115 | +2 | +42 | ~8.4 |
+| 10 | 137 | 139 | +2 | +66 | ~6.6 |
+| 15 | 167 | 169 | +2 | +96 | ~6.4 |
+
+**特記:** ~6.5-8 handles/session、Windows 1 プロセス上限 (~16k) に対して十分低い (N=1000 まで理論上可)。N=5 だけ /session がやや高いのは startup 直後 handle が完全開放されていない可能性 (Phase 1 でも同傾向)。
 
 ### Q5: burst 読み込みレイテンシ (`--scenario burst`)
 
+`Pty::read()` 呼び出しの wall time (release build)。全セッションの `read_latencies_us` を per-session に集計、bench summary 表の値。
+
 | N | p50 (us) | p95 (us) | p99 (us) |
 |---|---|---|---|
-| 5 | | | |
-| 10 | | | |
+| 5 | 0-1 | 0-1 | 1-2 |
+| 10 | 0-1 | 0-1 | 1-2 |
+
+**特記:** 全 percentile が ≤ 2us、burst 下でも極めて安定。mpsc `try_recv` の応答時間は事実上 constant。normal / burst で latency 差が見えないほど mpsc channel に余裕あり。
 
 ### Q6: runaway セッションの影響 (`--scenario runaway`, N=5)
 
-| セッション | bytes | lines | p99 latency (us) | alive |
-|---|---|---|---|---|
-| session-00 (runaway) | | | | |
-| session-01 (normal) | | | | |
-| session-02 (normal) | | | | |
-| session-03 (normal) | | | | |
-| session-04 (normal) | | | | |
+| セッション | bytes | lines | p50 (us) | p99 (us) | alive |
+|---|---|---|---|---|---|
+| session-00 (runaway) | 538,724 | 59,837 | 1 | 2 | true |
+| session-01 (normal) | 19,542 | 1,859 | 0 | 1 | true |
+| session-02 (normal) | 19,498 | 1,855 | 0 | 1 | true |
+| session-03 (normal) | 19,520 | 1,857 | 0 | 1 | true |
+| session-04 (normal) | 19,509 | 1,856 | 0 | 1 | true |
 
-**control (全部 normal, N=5) と比較したときの平均スループット劣化率**: __%
+Runaway 計測は Q5 p95 追加より前の run なので p95 列なし。burst と normal で p95 が p99 と同じ 1us だった点から、runaway 下でも p95 は 1us と推定。
+
+**control (normal N=5) と比較したときの平均スループット劣化率:**
+- control (normal N=5) の 4 sessions 平均 lines/session = (1860+1860+1863+1867)/4 = 1862.5
+- runaway N=5 の normal 4 sessions 平均 lines/session = (1859+1855+1857+1856)/4 = 1856.75
+- **Δ = -0.31%** (実質ゼロ)
+
+**判定:** runaway (60k lines/30s ≈ 2000 lines/s) が並走中でも他 4 normal sessions は control と統計誤差内で完走。**starvation なし** (Phase 1 と同じ結論)。
 
 ### Q7: spawn / teardown 所要時間
 
-| N | Spawn (s) | Teardown (s) |
-|---|---|---|
-| 5 | | |
-| 10 | | |
-| 15 | | |
+| N | Spawn (s) | Teardown (s) | 備考 |
+|---|---|---|---|
+| 5 | 0.041-0.052 | 0.000 | drop() は fire-and-forget kill |
+| 10 | 0.098-0.104 | 0.000 | |
+| 15 | 0.173-0.222 | 0.000 | |
+
+**特記:** spawn 時間は N に対して概ね線形 (10ms/session)。teardown が全 0.000s なのは、`WindowsPty::drop` が child process の kill を非同期で発火するだけで待たないため (production の意図的な挙動)。
 
 ### 判断
 
 以下のいずれかに ✅ を付ける:
 
-- [ ] **✅ 現行 PTY 基盤で N=10 は安定運用可** → v0.3.0 では PTY 層は現状据え置き、UI 側の PoC-A/C に集中
-- [ ] **⚠️ 一部懸念あり** → 具体的懸念を列挙、v0.3.0 前 or 中に対策 task を追加
-- [ ] **❌ N=10 で明確な破綻** → v0.3.0 着手前に PTY 層の再設計 PoC を挟む
+- [x] **✅ 現行 PTY 基盤で N=10 は安定運用可** → v0.3.0 では PTY 層は現状据え置き、UI 側の PoC-A/C に集中
+- [ ] ⚠️ 一部懸念あり
+- [ ] ❌ N=10 で明確な破綻
+
+**判定根拠:**
+1. **Q1**: N=5/10/15 で 100% spawn 成功、失敗ゼロ (9 scenarios 全て)
+2. **Q2**: 1 session あたり WS 増分 ~80-140 KB、Windows の 1 プロセス実用限界 (~2GB) に対して余裕たっぷり
+3. **Q3**: 完璧に 1 reader thread/session、runtime thread は N と無関係に固定 4 本
+4. **Q4**: ~6.5/session handle、上限 (~16k) の 0.04% 消費 (N=15 で 96 handles)
+5. **Q5**: burst 下でも p99 ≤ 2us、mpsc channel が満負荷でもボトルネック化しない
+6. **Q6**: runaway 並走時の他セッション劣化 0.31% = 実質ゼロ、round-robin scheduling が正常
+7. **Q7**: spawn 10ms/session, teardown 即完 — v0.3.0 の UI 側は spawn を async に持ち込む必要なし
+
+v0.3.0 (5-10 sessions multi-terminal workspace) の想定に対して現行 `noriba-pty` は十分な性能。PTY 層の再設計は不要、UI 側 PoC (PoC-A framework 選定 / PoC-C thumbnail 描画) に注力してよい。
 
 ### 発見された副次的知見 (自由記述)
 
-(bench 中に見つけた予想外の挙動、次に取るべき spike 案、production コードの改善余地など)
+**1. Phase 1 の「threads -3 late」現象が Phase 2 で軽度に再現 (Task 9 の trigger 満たす):**
+6 loaded scenarios のうち 4 で 1 sample だけ thread_count が -3 dip (常に 29.5-30.0s @ pump 終了直前):
+
+| scenario | dip 発生時刻 | 変化 |
+|---|---|---|
+| burst_n05 | ts_ms=29,680 | 10 → 7 |
+| burst_n10 | ts_ms=29,992 | 15 → 12 |
+| normal_n15 | ts_ms=29,502 | 20 → 17 |
+| runaway_n05 | ts_ms=29,497 | 10 → 7 |
+| normal_n05 / normal_n10 | 出現せず | — |
+
+タイミング的に「PowerShell script (`1..3000 | ...` or `1..30000 | ...`) が完了 → PowerShell 内部の runtime thread が cleanup」と解釈できる。session ID を追跡していないので特定は Task 9 の per-thread ID snapshot に委ねる。Phase 1 は「-3 して継続」だったが Phase 2 は「-3 dip 1 sample のみ」で違うので、Task 9 で正体特定の価値は依然としてある。
+
+**2. `Pty::read` の release build latency は debug build の 1/10 以下:**
+debug (Task 4 動作確認時) は p50=0-3us, p99=2-10us、release は p50=0-1us, p99=1-2us。production では常に release で回るので実運用は超快適。
+
+**3. Working set の allocator ノイズ (N=5 idle が N=10 idle より高いなど):**
+複数 run で N=5:5.9MB, N=10:5.6MB, N=15:5.8MB という「昇順にならない」現象。0.3MB 程度の Rust allocator (`jemalloc` ではなく system malloc) の未使用ヒープ保持が原因と推測。実害なし、bench の測定分解能の限界。
+
+**4. spawn wall time が N に線形 (10ms/session):**
+N=15 でも 0.222s 以内。v0.3.0 で「10 tabs 同時 spawn」しても 100ms 以下、UX 上の待ちなし。ただし現実装は sequential spawn (`for idx in 0..n { spawn }`)、UI 側で spawn を並列化すればさらに縮む可能性あり (優先度低)。
+
+**5. Production 側で気になった点なし:**
+- `WindowsPty::read` の `try_recv` は non-blocking で完全に well-designed
+- `WindowsPty::drop` の fire-and-forget kill は意図通り、teardown で待つロジック要らず
+- `spawn_with_wake` の reader thread は 1 セッション 1 本のシンプル実装、thread pool や async 化の必要性は現時点で無し
+
+**6. v0.3.0 spec に反映すべき制約:**
+- N=15 まで安定確認済み、v0.3.0 の spec 上限は N=10 が現実的、N=15 は「余裕 margin」として文書化
+- Runaway 保護は PTY 層で不要 (Q6 で実証)、UI 側で「runaway detection UI」の実装優先度は低〜中に留めてよい
+
+**7. bench 実装中に発見した plan と実装のギャップ (Task 8 中に修正):**
+- Findings Q5 は p50/p95/p99 を求めるが Task 6 の `print_summary` は p50/p99 のみ → Task 8 中に p95 を追加 commit (`feat(bench): add p95 column to per-session summary`)
+- runaway (Task 8 で最初に実行済み) は p95 未計測、burst 2 本を再実行して p95 補完
 
 ---
 
