@@ -759,6 +759,6 @@ mod zoom_tests {
     fn clamp_zoom_clamps_below_min_and_above_max() {
         assert_eq!(clamp_zoom(0.1), 0.5);
         assert_eq!(clamp_zoom(5.0), 3.0);
-        assert_eq!(clamp_zoom(f32::NAN).is_nan(), false);
+        assert!(!clamp_zoom(f32::NAN).is_nan());
     }
 }
