@@ -159,7 +159,7 @@ fn rgb(r: u8, g: u8, b: u8) -> D2D1_COLOR_F {
 ///
 /// - 0..=15   : `theme.palette` (config-driven; theme = ANSI 8+8)
 /// - 16..=231 : a 6x6x6 RGB cube using the standard xterm ramp
-///              (0, 95, 135, 175, 215, 255)
+///   (0, 95, 135, 175, 215, 255)
 /// - 232..=255: 24 grey levels from 8/8/8 up to 238/238/238 in steps of 10
 ///
 /// Only the first 16 slots are theme-controlled because standard themes

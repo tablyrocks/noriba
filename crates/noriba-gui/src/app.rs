@@ -385,6 +385,7 @@ impl App {
     /// Whether the viewport is currently showing history. `App::render`
     /// consults this to hide the cursor while scrolled — matching Windows
     /// Terminal / iTerm behaviour.
+    #[allow(dead_code)] // App::render currently reaches through session directly; kept for future callers
     pub fn is_scrolled(&self) -> bool {
         self.session.is_scrolled()
     }
@@ -800,6 +801,7 @@ impl App {
 
     /// Read-only view of the active composition (renderer / manual QA
     /// hooks). `None` when no composition is active.
+    #[allow(dead_code)] // renderer/QA hook API; not consumed on the main path today
     pub fn composition(&self) -> Option<&CompositionState> {
         self.composition.as_ref()
     }

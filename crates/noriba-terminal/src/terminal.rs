@@ -363,7 +363,7 @@ impl Terminal {
             let is_continuation = cell.ch == ' ' && cell.text.is_none() && c > 0 && {
                 let prev = self.cell(c - 1, cur.row);
                 char_cell_width(prev.ch) == 2
-                    || prev.text.as_deref().map_or(false, |t| {
+                    || prev.text.as_deref().is_some_and(|t| {
                         use unicode_width::UnicodeWidthStr;
                         UnicodeWidthStr::width(t) == 2
                     })
@@ -1036,7 +1036,7 @@ impl Terminal {
                     // have grown via the reconstitution above.
                     let consumed = s.len() - last.len();
                     self.utf8_buf.clear();
-                    self.utf8_buf.extend_from_slice(s[consumed..].as_bytes());
+                    self.utf8_buf.extend_from_slice(&s.as_bytes()[consumed..]);
                 } else {
                     self.print_cluster(last);
                     self.utf8_buf.clear();
@@ -1077,12 +1077,12 @@ impl Terminal {
 
     fn handle_csi(&mut self, params: &[u16], intermediates: &[u8], final_byte: u8) {
         // Private-mode CSIs (`ESC[?...h/l`) drive DEC/xterm modes.
-        if intermediates == [b'?'] {
+        if intermediates == *b"?" {
             self.handle_private_mode(params, final_byte);
             return;
         }
         // DECSCUSR (`ESC[<n> SP q`) selects cursor shape + blink.
-        if intermediates == [b' '] && final_byte == b'q' {
+        if intermediates == *b" " && final_byte == b'q' {
             self.handle_decscusr(params);
             return;
         }
@@ -1090,7 +1090,7 @@ impl Terminal {
         // caller (Ink, tmux, etc.) can pick capability profiles without
         // waiting for a timeout. Respond with a DCS string identifying
         // this build; Ink treats a response as "capability-known".
-        if intermediates == [b'>'] && final_byte == b'q' {
+        if intermediates == *b">" && final_byte == b'q' {
             self.write_xtversion();
             return;
         }
