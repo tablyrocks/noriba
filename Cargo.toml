@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "crates/noriba-terminal",
     "crates/noriba-pty",
@@ -10,20 +10,16 @@ members = [
 ]
 
 [workspace.package]
-edition = "2021"
-rust-version = "1.80"
+edition = "2024"
 license = "MIT OR Apache-2.0"
 authors = ["Yoichiro Tanaka <yoichiro@tably.rocks>"]
 repository = "https://github.com/yoichiro/noriba"
 
 [workspace.dependencies]
-windows = "=0.58.0"
+windows = "=0.62.2"
 thiserror = "1"
 tracing = "0.1"
 serde = { version = "1", features = ["derive"] }
-# toml 0.8+ pulls hashbrown 0.17 which requires edition2024; stay on 0.7
-# until the workspace bumps rust-toolchain past 1.80. The 0.7 API is enough
-# for the serde-based Deserialize we use.
-toml = "0.7"
+toml = "0.8"
 unicode-segmentation = "=1.11.0"
 unicode-properties = { version = "0.1", features = ["emoji"] }

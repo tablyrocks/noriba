@@ -80,12 +80,12 @@ fn pump_and_count(sessions: &mut [WindowsPty], duration: Duration) -> Vec<(u64, 
     while Instant::now() < deadline {
         let mut any = false;
         for (s, (bytes, lines)) in sessions.iter_mut().zip(stats.iter_mut()) {
-            if let Ok(n) = s.read(&mut buf) {
-                if n > 0 {
-                    any = true;
-                    *bytes += n as u64;
-                    *lines += buf[..n].iter().filter(|&&b| b == b'\n').count() as u64;
-                }
+            if let Ok(n) = s.read(&mut buf)
+                && n > 0
+            {
+                any = true;
+                *bytes += n as u64;
+                *lines += buf[..n].iter().filter(|&&b| b == b'\n').count() as u64;
             }
         }
         if !any {

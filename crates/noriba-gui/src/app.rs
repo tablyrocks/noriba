@@ -4,19 +4,19 @@ use std::time::{Duration, Instant};
 
 use noriba_config::{Config, ShellKind};
 use noriba_input::{
-    encode, encode_mouse_event, encode_wheel, KeyEvent, MouseAction as InputMouseAction,
-    MouseButton as InputMouseButton, MouseModifiers,
+    KeyEvent, MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
+    encode, encode_mouse_event, encode_wheel,
 };
 use noriba_pty::{PtySpec, WakeFn, WindowsPty};
 use noriba_render::Renderer;
-use noriba_terminal::{MouseTrackingMode, SelectionMode, TerminalDefaults, SYNC_OUTPUT_TIMEOUT_MS};
+use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use crate::composition::CompositionState;
 use crate::session::Session;
 use crate::window::{
-    MouseButton as GuiMouseButton, MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT,
+    MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton,
     WM_NORIBA_WAKE,
 };
 
@@ -297,7 +297,7 @@ impl App {
         let hwnd_raw = hwnd.0 as isize;
         let wake: WakeFn = Box::new(move || unsafe {
             let _ = PostMessageW(
-                HWND(hwnd_raw as *mut _),
+                Some(HWND(hwnd_raw as *mut _)),
                 WM_NORIBA_WAKE,
                 WPARAM(0),
                 LPARAM(0),
@@ -385,6 +385,7 @@ impl App {
     /// Whether the viewport is currently showing history. `App::render`
     /// consults this to hide the cursor while scrolled — matching Windows
     /// Terminal / iTerm behaviour.
+    #[allow(dead_code)] // App::render currently reaches through session directly; kept for future callers
     pub fn is_scrolled(&self) -> bool {
         self.session.is_scrolled()
     }
@@ -452,10 +453,10 @@ impl App {
         // folded into a single response burst — one syscall per pump
         // rather than one per DSR.
         let response = self.session.drain_terminal_out();
-        if !response.is_empty() {
-            if let Err(err) = self.session.send(&response) {
-                tracing::warn!(?err, "failed to forward terminal response to pty");
-            }
+        if !response.is_empty()
+            && let Err(err) = self.session.send(&response)
+        {
+            tracing::warn!(?err, "failed to forward terminal response to pty");
         }
 
         self.log_title_and_bell();
@@ -800,6 +801,7 @@ impl App {
 
     /// Read-only view of the active composition (renderer / manual QA
     /// hooks). `None` when no composition is active.
+    #[allow(dead_code)] // renderer/QA hook API; not consumed on the main path today
     pub fn composition(&self) -> Option<&CompositionState> {
         self.composition.as_ref()
     }
@@ -961,7 +963,7 @@ mod resize_semantics_tests {
 
 #[cfg(test)]
 mod mouse_route_tests {
-    use super::{route_mouse_pure, ClickRoute};
+    use super::{ClickRoute, route_mouse_pure};
     use noriba_terminal::MouseTrackingMode;
 
     // Shift alone with tracking off → selection
@@ -1004,7 +1006,7 @@ mod mouse_route_tests {
 
 #[cfg(test)]
 mod handle_mouse_drag_tests {
-    use super::{drag_should_route_to_pty, ClickRoute};
+    use super::{ClickRoute, drag_should_route_to_pty};
     use crate::window::{MB_LEFT, MB_MIDDLE, MB_RIGHT};
     use noriba_terminal::MouseTrackingMode;
 

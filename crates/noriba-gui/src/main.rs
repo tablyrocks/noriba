@@ -19,8 +19,8 @@ use noriba_config::Config;
 use noriba_input::CharDecoder;
 use noriba_terminal::SelectionMode;
 use window::{
-    arm_sync_watchdog, cancel_sync_watchdog, run_event_loop, MouseButton, Window, WindowHandler,
-    MB_LEFT, MOD_CTRL, MOD_SHIFT,
+    MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, Window, WindowHandler, arm_sync_watchdog,
+    cancel_sync_watchdog, run_event_loop,
 };
 
 /// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
@@ -145,10 +145,10 @@ impl WindowHandler for Runner {
             // Ctrl+Shift+C via TranslateMessage; drop it so the shell
             // does not get interrupted.
             self.swallow_next_char = true;
-            if let Some(text) = self.app.selected_text() {
-                if !text.is_empty() {
-                    let _ = clipboard::write_text(self.hwnd, &text);
-                }
+            if let Some(text) = self.app.selected_text()
+                && !text.is_empty()
+            {
+                let _ = clipboard::write_text(self.hwnd, &text);
             }
             return;
         }
@@ -353,7 +353,7 @@ impl Runner {
     /// client area dirty so Windows schedules a WM_PAINT.
     fn invalidate(&self) {
         unsafe {
-            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(self.hwnd, None, false);
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(self.hwnd), None, false);
         }
     }
 
@@ -402,7 +402,7 @@ fn main() -> anyhow::Result<()> {
     // as good as before this change.
     unsafe {
         use windows::Win32::UI::HiDpi::{
-            SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
         };
         if let Err(e) = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) {
             tracing::warn!(error = %e, "SetProcessDpiAwarenessContext failed; falling back to default");

@@ -1,16 +1,15 @@
-use windows::core::HSTRING;
-use windows::Win32::Graphics::Direct2D::Common::D2D_POINT_2F;
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1DeviceContext, ID2D1SolidColorBrush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    IDWriteFactory, IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_LINE_METRICS, DWRITE_LINE_SPACING_METHOD_UNIFORM,
-    DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_LINE_METRICS, DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_MEASURING_MODE_NATURAL,
+    IDWriteFactory, IDWriteTextFormat,
 };
+use windows::core::HSTRING;
 
-use crate::device::GraphicsDevice;
 use crate::RenderError;
+use crate::device::GraphicsDevice;
 
 pub struct TextEngine {
     format: IDWriteTextFormat,
@@ -51,7 +50,7 @@ impl TextEngine {
 
             // Measure "M" as a proxy for cell width. For monospace this is stable.
             let layout = factory
-                .CreateTextLayout(HSTRING::from("M").as_wide(), &format, 1000.0, 1000.0)
+                .CreateTextLayout(&HSTRING::from("M"), &format, 1000.0, 1000.0)
                 .map_err(|e| hr("CreateTextLayout", e))?;
             let mut metrics = Default::default();
             layout
@@ -121,7 +120,7 @@ impl TextEngine {
         cell_span: u16,
     ) {
         let s = HSTRING::from(ch.to_string());
-        let wide = s.as_wide();
+        let wide: &[u16] = &s;
         let span = cell_span.max(1) as f32;
         // Snap the glyph's origin to whole pixels. The layout rect's right
         // and bottom edges stay derived from the (possibly fractional)
@@ -145,7 +144,6 @@ impl TextEngine {
                 DWRITE_MEASURING_MODE_NATURAL,
             );
         }
-        let _ = D2D_POINT_2F::default();
     }
 
     /// Draw a full grapheme cluster into the layout rect defined by
@@ -169,7 +167,7 @@ impl TextEngine {
         cell_span: u16,
     ) {
         let s = HSTRING::from(text);
-        let wide = s.as_wide();
+        let wide: &[u16] = &s;
         let span = cell_span.max(1) as f32;
         let left = snap_to_pixel(x);
         let top = snap_to_pixel(y);
@@ -188,7 +186,6 @@ impl TextEngine {
                 DWRITE_MEASURING_MODE_NATURAL,
             );
         }
-        let _ = D2D_POINT_2F::default();
     }
 }
 

@@ -21,9 +21,9 @@ mod imp {
     use std::fs::File;
     use std::io::{BufWriter, Write as _};
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
-    use std::sync::Arc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -172,7 +172,7 @@ mod imp {
     /// threads by diffing pre/post-spawn snapshots.
     pub fn snapshot_thread_ids() -> Vec<u32> {
         use windows::Win32::System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+            CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
         };
         use windows::Win32::System::Threading::GetCurrentProcessId;
         let mut ids = Vec::new();

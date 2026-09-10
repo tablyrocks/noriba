@@ -97,6 +97,7 @@ impl CompositionState {
 
     /// `attrs.len()`. Provided as a method so callers can assert
     /// `utf16_len() == attrs_len()` without unwrapping the Vec.
+    #[allow(dead_code)] // symmetry helper; no current caller
     pub fn attrs_len(&self) -> usize {
         self.attrs.len()
     }

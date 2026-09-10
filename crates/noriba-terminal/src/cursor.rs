@@ -3,18 +3,13 @@
 //! cursor is currently blinking is tracked separately on `Terminal` because
 //! DECSCUSR bundles the two into a single parameter.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CursorStyle {
     /// Full-cell block (default). The most conventional shape.
+    #[default]
     Block,
     /// Thin horizontal line along the bottom of the cell.
     Underscore,
     /// Thin vertical line along the left of the cell.
     Bar,
-}
-
-impl Default for CursorStyle {
-    fn default() -> Self {
-        Self::Block
-    }
 }

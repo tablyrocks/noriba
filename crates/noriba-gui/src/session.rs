@@ -32,6 +32,7 @@ pub struct Session {
 impl Session {
     /// Convenience constructor using `TerminalDefaults::default()`. Kept for
     /// tests and callers that don't have a config to hand.
+    #[allow(dead_code)] // convenience constructor; production path uses with_defaults
     pub fn new(pty: Box<dyn Pty>, cols: u16, rows: u16) -> Self {
         Self::with_defaults(pty, cols, rows, TerminalDefaults::default())
     }
@@ -140,6 +141,7 @@ impl Session {
     /// slides the viewport over the (unchanged) buffer. Either way, we
     /// snap the user's viewport back to live because they'll want to see
     /// whatever the shell redraws in response.
+    #[allow(dead_code)] // reserved for a future dynamic-grid mode; fixed-grid uses App::resize
     pub fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError> {
         let cols = cols.max(1);
         let rows = rows.max(1);
