@@ -19,6 +19,7 @@ mod imp {
     use noriba_pty::{Pty, PtyError, PtySpec, WindowsPty};
     use std::ffi::OsString;
     use std::path::PathBuf;
+    use std::time::Instant;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Scenario {
@@ -117,6 +118,80 @@ mod imp {
         pub pty: WindowsPty,
         pub idx: usize,
         pub name: String,
+    }
+
+    #[derive(Debug, Default)]
+    pub struct SessionStats {
+        pub bytes: u64,
+        pub lines: u64,
+        pub read_calls: u64,
+        pub empty_reads: u64,
+        pub first_byte_ms: Option<u64>,
+        pub last_byte_ms: Option<u64>,
+        pub read_latencies_us: Vec<u32>,
+    }
+
+    impl SessionStats {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// Percentile in microseconds of `read_latencies_us`. Returns None
+        /// on empty. `p` in [0.0, 100.0].
+        pub fn percentile_us(&self, p: f64) -> Option<u32> {
+            if self.read_latencies_us.is_empty() {
+                return None;
+            }
+            let mut v = self.read_latencies_us.clone();
+            v.sort_unstable();
+            let idx = ((p / 100.0) * (v.len() - 1) as f64).round() as usize;
+            Some(v[idx.min(v.len() - 1)])
+        }
+    }
+
+    /// Round-robin over all sessions, calling `pty.read` and accumulating
+    /// stats until `deadline`. Sleeps briefly when nothing was read across
+    /// a full round to avoid burning CPU on a busy-wait.
+    pub fn pump_all(
+        sessions: &mut [BenchSession],
+        stats: &mut [SessionStats],
+        deadline: Instant,
+        start: Instant,
+    ) {
+        assert_eq!(sessions.len(), stats.len(), "stats must be per-session");
+        let mut buf = [0u8; 8192];
+        while Instant::now() < deadline {
+            let mut any_bytes_this_round = false;
+            for (s, st) in sessions.iter_mut().zip(stats.iter_mut()) {
+                let t0 = Instant::now();
+                let res = s.pty.read(&mut buf);
+                let dt_us = t0.elapsed().as_micros().min(u32::MAX as u128) as u32;
+                st.read_calls += 1;
+                match res {
+                    Ok(0) => {
+                        st.empty_reads += 1;
+                    }
+                    Ok(n) => {
+                        any_bytes_this_round = true;
+                        st.bytes += n as u64;
+                        st.lines += buf[..n].iter().filter(|&&b| b == b'\n').count() as u64;
+                        let now_ms = start.elapsed().as_millis() as u64;
+                        if st.first_byte_ms.is_none() {
+                            st.first_byte_ms = Some(now_ms);
+                        }
+                        st.last_byte_ms = Some(now_ms);
+                        st.read_latencies_us.push(dt_us);
+                    }
+                    Err(_) => {
+                        // Ignore per-read errors here; Task 6 reports
+                        // liveness via is_alive() after the loop.
+                    }
+                }
+            }
+            if !any_bytes_this_round {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
     }
 
     /// Spawn one PowerShell 5 session (`powershell.exe -NoLogo -NoExit`).
@@ -241,7 +316,31 @@ mod imp {
             }
         }
 
-        let td_start = std::time::Instant::now();
+        let start = Instant::now();
+        let deadline = start + std::time::Duration::from_secs(args.duration_secs);
+        let mut stats: Vec<SessionStats> =
+            (0..sessions.len()).map(|_| SessionStats::new()).collect();
+        eprintln!("[bench] pumping reads for {}s...", args.duration_secs);
+        pump_all(&mut sessions, &mut stats, deadline, start);
+        eprintln!("[bench] pump done. Per-session summary:");
+        for (s, st) in sessions.iter().zip(stats.iter()) {
+            eprintln!(
+                "[bench]   {}: bytes={}, lines={}, read_calls={}, empty={}, \
+                 first_ms={:?}, last_ms={:?}, p50={:?}us, p99={:?}us, alive={}",
+                s.name,
+                st.bytes,
+                st.lines,
+                st.read_calls,
+                st.empty_reads,
+                st.first_byte_ms,
+                st.last_byte_ms,
+                st.percentile_us(50.0),
+                st.percentile_us(99.0),
+                s.pty.is_alive(),
+            );
+        }
+
+        let td_start = Instant::now();
         drop(sessions);
         eprintln!("[bench] teardown: {:.3}s", td_start.elapsed().as_secs_f64());
     }
