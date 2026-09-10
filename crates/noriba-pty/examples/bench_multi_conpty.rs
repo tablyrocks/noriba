@@ -19,6 +19,10 @@ mod imp {
     use noriba_pty::{Pty, PtyError, PtySpec, WindowsPty};
     use std::ffi::OsString;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::sync::Arc;
+    use std::thread;
     use std::time::Instant;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +151,102 @@ mod imp {
             let idx = ((p / 100.0) * (v.len() - 1) as f64).round() as usize;
             Some(v[idx.min(v.len() - 1)])
         }
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    pub struct ResourceSample {
+        // Read from Task 6 onwards (CSV writer). Silenced until then to
+        // keep `cargo clippy -- -D warnings` clean.
+        #[allow(dead_code)]
+        pub ts_ms: u64,
+        pub working_set_bytes: u64,
+        pub handle_count: u32,
+        pub thread_count: u32,
+    }
+
+    /// Query current process metrics. Uses three separate Win32 calls
+    /// (memory info, handle count, thread snapshot); on any failure the
+    /// respective field is left at 0 so the sampler keeps running.
+    pub fn sample_now(start: Instant) -> ResourceSample {
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+        };
+        use windows::Win32::System::ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+        };
+        use windows::Win32::System::Threading::{
+            GetCurrentProcess, GetCurrentProcessId, GetProcessHandleCount,
+        };
+
+        let ts_ms = start.elapsed().as_millis() as u64;
+        let mut working_set_bytes: u64 = 0;
+        let mut handle_count: u32 = 0;
+        let mut thread_count: u32 = 0;
+
+        unsafe {
+            let hproc = GetCurrentProcess();
+
+            let mut mem = PROCESS_MEMORY_COUNTERS::default();
+            let mem_size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            if K32GetProcessMemoryInfo(hproc, &mut mem, mem_size).as_bool() {
+                working_set_bytes = mem.WorkingSetSize as u64;
+            }
+
+            let mut hc: u32 = 0;
+            if GetProcessHandleCount(hproc, &mut hc).is_ok() {
+                handle_count = hc;
+            }
+
+            let my_pid = GetCurrentProcessId();
+            if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) {
+                let mut te = THREADENTRY32 {
+                    dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+                    ..Default::default()
+                };
+                if Thread32First(snap, &mut te).is_ok() {
+                    loop {
+                        if te.th32OwnerProcessID == my_pid {
+                            thread_count += 1;
+                        }
+                        te = THREADENTRY32 {
+                            dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+                            ..Default::default()
+                        };
+                        if Thread32Next(snap, &mut te).is_err() {
+                            break;
+                        }
+                    }
+                }
+                let _ = windows::Win32::Foundation::CloseHandle(snap);
+            }
+        }
+
+        ResourceSample {
+            ts_ms,
+            working_set_bytes,
+            handle_count,
+            thread_count,
+        }
+    }
+
+    /// Sample every 1s until `stop` becomes true. Samples flow through
+    /// the returned receiver; on shutdown the sender is dropped so the
+    /// receiver observes EOF.
+    pub fn spawn_sampler(
+        start: Instant,
+        stop: Arc<AtomicBool>,
+    ) -> (thread::JoinHandle<()>, mpsc::Receiver<ResourceSample>) {
+        let (tx, rx) = mpsc::channel::<ResourceSample>();
+        let handle = thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let s = sample_now(start);
+                if tx.send(s).is_err() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(1000));
+            }
+        });
+        (handle, rx)
     }
 
     /// Round-robin over all sessions, calling `pty.read` and accumulating
@@ -317,11 +417,51 @@ mod imp {
         }
 
         let start = Instant::now();
+
+        // Take a baseline sample BEFORE injecting load so Q2/Q3/Q4 have
+        // a "N sessions spawned, quiet" reference.
+        let baseline = sample_now(start);
+        eprintln!(
+            "[bench] baseline: ws={:.1}MB, handles={}, threads={}",
+            baseline.working_set_bytes as f64 / 1_048_576.0,
+            baseline.handle_count,
+            baseline.thread_count
+        );
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let (sampler_handle, sampler_rx) = spawn_sampler(start, stop.clone());
+
         let deadline = start + std::time::Duration::from_secs(args.duration_secs);
         let mut stats: Vec<SessionStats> =
             (0..sessions.len()).map(|_| SessionStats::new()).collect();
         eprintln!("[bench] pumping reads for {}s...", args.duration_secs);
         pump_all(&mut sessions, &mut stats, deadline, start);
+
+        stop.store(true, Ordering::Relaxed);
+        sampler_handle.join().ok();
+        let samples: Vec<ResourceSample> = sampler_rx.iter().collect();
+        eprintln!("[bench] collected {} resource samples", samples.len());
+        // Peaks (Q2/Q3/Q4):
+        let peak_ws = samples
+            .iter()
+            .map(|s| s.working_set_bytes)
+            .max()
+            .unwrap_or(0);
+        let peak_handles = samples.iter().map(|s| s.handle_count).max().unwrap_or(0);
+        let peak_threads = samples.iter().map(|s| s.thread_count).max().unwrap_or(0);
+        eprintln!(
+            "[bench] peak: ws={:.1}MB, handles={}, threads={}",
+            peak_ws as f64 / 1_048_576.0,
+            peak_handles,
+            peak_threads
+        );
+        eprintln!(
+            "[bench] delta vs baseline: ws={:+.1}MB, handles={:+}, threads={:+}",
+            (peak_ws as i64 - baseline.working_set_bytes as i64) as f64 / 1_048_576.0,
+            peak_handles as i32 - baseline.handle_count as i32,
+            peak_threads as i32 - baseline.thread_count as i32
+        );
+
         eprintln!("[bench] pump done. Per-session summary:");
         for (s, st) in sessions.iter().zip(stats.iter()) {
             eprintln!(
