@@ -1,7 +1,6 @@
 use noriba_config::{FontConfig, RgbColor, ThemeConfig};
 use noriba_terminal::{Color, CursorStyle, Row, char_cell_width, cluster_cell_width};
 use std::collections::HashMap;
-use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
@@ -11,6 +10,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_PIXEL_GEOMETRY_RGB, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, IDWriteFactory,
 };
 use windows::core::Interface;
+use windows_numerics::Matrix3x2;
 
 use crate::RenderError;
 use crate::device::GraphicsDevice;
@@ -45,11 +45,10 @@ pub(crate) fn clamp_zoom(factor: f32) -> f32 {
 /// translation. Kept tiny and inline-friendly because both the per-frame
 /// transform apply and the identity reset in `draw` route through it.
 ///
-/// In `windows-rs =0.58.0`, `ID2D1DeviceContext::SetTransform` takes
-/// `windows::Foundation::Numerics::Matrix3x2`, not a `D2D_MATRIX_3X2_F`
-/// from the `Direct2D::Common` module (that type does not exist in this
-/// build) — the field layout is otherwise identical: `M11=sx, M22=sy`,
-/// remaining coefficients zero.
+/// `ID2D1DeviceContext::SetTransform` takes `windows_numerics::Matrix3x2`
+/// (relocated from `windows::Foundation::Numerics` in the 0.60+ reorg,
+/// now living in the separate `windows-numerics` crate). Field layout is
+/// unchanged: `M11=sx, M22=sy`, remaining coefficients zero.
 fn scale_matrix(sx: f32, sy: f32) -> Matrix3x2 {
     Matrix3x2 {
         M11: sx,

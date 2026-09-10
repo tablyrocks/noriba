@@ -1,4 +1,3 @@
-use windows::Win32::Graphics::Direct2D::Common::D2D_POINT_2F;
 use windows::Win32::Graphics::Direct2D::{
     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
@@ -51,7 +50,7 @@ impl TextEngine {
 
             // Measure "M" as a proxy for cell width. For monospace this is stable.
             let layout = factory
-                .CreateTextLayout(HSTRING::from("M").as_wide(), &format, 1000.0, 1000.0)
+                .CreateTextLayout(&HSTRING::from("M"), &format, 1000.0, 1000.0)
                 .map_err(|e| hr("CreateTextLayout", e))?;
             let mut metrics = Default::default();
             layout
@@ -121,7 +120,7 @@ impl TextEngine {
         cell_span: u16,
     ) {
         let s = HSTRING::from(ch.to_string());
-        let wide = s.as_wide();
+        let wide: &[u16] = &s;
         let span = cell_span.max(1) as f32;
         // Snap the glyph's origin to whole pixels. The layout rect's right
         // and bottom edges stay derived from the (possibly fractional)
@@ -145,7 +144,6 @@ impl TextEngine {
                 DWRITE_MEASURING_MODE_NATURAL,
             );
         }
-        let _ = D2D_POINT_2F::default();
     }
 
     /// Draw a full grapheme cluster into the layout rect defined by
@@ -169,7 +167,7 @@ impl TextEngine {
         cell_span: u16,
     ) {
         let s = HSTRING::from(text);
-        let wide = s.as_wide();
+        let wide: &[u16] = &s;
         let span = cell_span.max(1) as f32;
         let left = snap_to_pixel(x);
         let top = snap_to_pixel(y);
@@ -188,7 +186,6 @@ impl TextEngine {
                 DWRITE_MEASURING_MODE_NATURAL,
             );
         }
-        let _ = D2D_POINT_2F::default();
     }
 }
 

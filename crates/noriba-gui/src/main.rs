@@ -353,7 +353,7 @@ impl Runner {
     /// client area dirty so Windows schedules a WM_PAINT.
     fn invalidate(&self) {
         unsafe {
-            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(self.hwnd, None, false);
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(self.hwnd), None, false);
         }
     }
 

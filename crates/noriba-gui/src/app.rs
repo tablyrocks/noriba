@@ -297,7 +297,7 @@ impl App {
         let hwnd_raw = hwnd.0 as isize;
         let wake: WakeFn = Box::new(move || unsafe {
             let _ = PostMessageW(
-                HWND(hwnd_raw as *mut _),
+                Some(HWND(hwnd_raw as *mut _)),
                 WM_NORIBA_WAKE,
                 WPARAM(0),
                 LPARAM(0),

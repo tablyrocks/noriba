@@ -13,7 +13,6 @@ unicode-width = "0.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true, features = [
-    "Foundation_Numerics",
     "Win32_Foundation",
     "Win32_Graphics_Direct2D",
     "Win32_Graphics_Direct2D_Common",
@@ -25,3 +24,7 @@ windows = { workspace = true, features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_System_Com",
 ] }
+# Matrix3x2 moved out of `windows` into the separate `windows-numerics` crate
+# in the 0.60+ reorg. `windows` still depends on it internally but no longer
+# re-exports it, so we add it as a direct dep.
+windows-numerics = "0.3"

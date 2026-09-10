@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-use windows::Win32::Foundation::{BOOL, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{
@@ -177,7 +177,7 @@ pub const WM_NORIBA_SYNC_TIMER_ID: usize = 1;
 /// deadline has passed even if the child never sends the closing ESU.
 pub fn arm_sync_watchdog(hwnd: HWND) {
     unsafe {
-        let _ = SetTimer(hwnd, WM_NORIBA_SYNC_TIMER_ID, 50, None);
+        let _ = SetTimer(Some(hwnd), WM_NORIBA_SYNC_TIMER_ID, 50, None);
     }
 }
 
@@ -185,7 +185,7 @@ pub fn arm_sync_watchdog(hwnd: HWND) {
 /// so the timer doesn't keep firing after the sync block has ended.
 pub fn cancel_sync_watchdog(hwnd: HWND) {
     unsafe {
-        let _ = KillTimer(hwnd, WM_NORIBA_SYNC_TIMER_ID);
+        let _ = KillTimer(Some(hwnd), WM_NORIBA_SYNC_TIMER_ID);
     }
 }
 
@@ -219,7 +219,7 @@ pub fn adjust_client_to_outer(client_w: u32, client_h: u32, dpi: u32) -> (i32, i
         let _ = AdjustWindowRectExForDpi(
             &mut rect,
             FIXED_WINDOW_STYLE,
-            BOOL(0),
+            false,
             WINDOW_EX_STYLE(0),
             dpi,
         );
@@ -306,7 +306,7 @@ impl Window {
                 outer_h,
                 None,
                 None,
-                hinstance,
+                Some(hinstance),
                 None,
             )
             .map_err(|e| WindowError::Create(e.to_string()))?;
@@ -331,7 +331,7 @@ impl Window {
             let (outer_w, outer_h) = adjust_client_to_outer(client_w, client_h, dpi);
             let _ = SetWindowPos(
                 self.hwnd,
-                HWND_TOP,
+                Some(HWND_TOP),
                 0,
                 0,
                 outer_w,
@@ -365,7 +365,7 @@ pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
             loop {
                 thread::sleep(Duration::from_millis(BLINK_INTERVAL_MS as u64));
                 let _ = PostMessageW(
-                    HWND(hwnd_raw as *mut _),
+                    Some(HWND(hwnd_raw as *mut _)),
                     WM_NORIBA_BLINK,
                     WPARAM(0),
                     LPARAM(0),
@@ -688,7 +688,7 @@ unsafe extern "system" fn wnd_proc(
                 // Fresh PTY output landed on a background thread. Mark the client
                 // area dirty so Windows dispatches a WM_PAINT and our handler
                 // pumps the pending bytes into the terminal grid.
-                let _ = InvalidateRect(hwnd, None, false);
+                let _ = InvalidateRect(Some(hwnd), None, false);
                 LRESULT(0)
             }
             m if m == WM_NORIBA_BLINK => {
@@ -763,8 +763,8 @@ unsafe extern "system" fn wnd_proc(
                     // Timer expired — kill it so it doesn't repeat, then request
                     // a repaint. If the terminal is still in sync, App::render
                     // will skip again and re-arm.
-                    let _ = KillTimer(hwnd, WM_NORIBA_SYNC_TIMER_ID);
-                    let _ = InvalidateRect(hwnd, None, false);
+                    let _ = KillTimer(Some(hwnd), WM_NORIBA_SYNC_TIMER_ID);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
                 LRESULT(0)
             }
@@ -788,7 +788,7 @@ unsafe extern "system" fn wnd_proc(
                 };
                 let _ = SetWindowPos(
                     hwnd,
-                    HWND_TOP,
+                    Some(HWND_TOP),
                     rect.left,
                     rect.top,
                     rect.right - rect.left,

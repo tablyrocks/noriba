@@ -16,7 +16,7 @@ authors = ["Yoichiro Tanaka <yoichiro@tably.rocks>"]
 repository = "https://github.com/yoichiro/noriba"
 
 [workspace.dependencies]
-windows = "=0.58.0"
+windows = "=0.62.2"
 thiserror = "1"
 tracing = "0.1"
 serde = { version = "1", features = ["derive"] }

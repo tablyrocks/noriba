@@ -23,7 +23,7 @@ pub fn read_text(owner: HWND) -> Option<String> {
     unsafe {
         // `OpenClipboard` fails if another process is holding it; give up
         // rather than spinning.
-        if OpenClipboard(owner).is_err() {
+        if OpenClipboard(Some(owner)).is_err() {
             return None;
         }
         let text = read_locked_text();
@@ -67,7 +67,7 @@ unsafe fn read_locked_text() -> Option<String> {
 /// clipboard.
 pub fn write_text(owner: HWND, text: &str) -> bool {
     unsafe {
-        if OpenClipboard(owner).is_err() {
+        if OpenClipboard(Some(owner)).is_err() {
             return false;
         }
         let ok = write_locked_text(text);
@@ -103,20 +103,20 @@ unsafe fn write_locked_text(text: &str) -> bool {
         if dest.is_null() {
             // Free the allocation we couldn't populate — otherwise it
             // stays reachable via the returned HGLOBAL forever.
-            let _ = GlobalFree(hmem);
+            let _ = GlobalFree(Some(hmem));
             return false;
         }
         ptr::copy_nonoverlapping(utf16.as_ptr(), dest, utf16.len());
         let _ = GlobalUnlock(hmem);
 
         let handle = HANDLE(hmem.0 as *mut _);
-        match SetClipboardData(u32::from(CF_UNICODETEXT.0), handle) {
+        match SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(handle)) {
             Ok(_) => {
                 // Ownership transferred to the clipboard — do NOT free.
                 true
             }
             Err(_) => {
-                let _ = GlobalFree(hmem);
+                let _ = GlobalFree(Some(hmem));
                 false
             }
         }
