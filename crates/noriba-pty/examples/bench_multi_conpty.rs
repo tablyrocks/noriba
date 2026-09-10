@@ -20,8 +20,102 @@ mod imp {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    // `idx` is read from Task 3 onwards (scenario dispatch); silence
-    // dead_code until then so `cargo clippy -- -D warnings` stays clean.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Scenario {
+        Idle,
+        NormalLoad,
+        BurstLoad,
+        Runaway,
+    }
+
+    impl Scenario {
+        pub fn from_arg(s: &str) -> Option<Self> {
+            match s {
+                "idle" => Some(Self::Idle),
+                "normal" => Some(Self::NormalLoad),
+                "burst" => Some(Self::BurstLoad),
+                "runaway" => Some(Self::Runaway),
+                _ => None,
+            }
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct Args {
+        pub sessions: usize,
+        pub duration_secs: u64,
+        pub csv: Option<PathBuf>,
+        pub scenario: Scenario,
+    }
+
+    impl Default for Args {
+        fn default() -> Self {
+            Self {
+                sessions: 5,
+                duration_secs: 30,
+                csv: None,
+                scenario: Scenario::NormalLoad,
+            }
+        }
+    }
+
+    /// Hand-rolled CLI (no clap — see CLAUDE.md rust-version pin at 1.80).
+    /// Supported flags:
+    ///   --sessions N       number of PTYs (default 5)
+    ///   --duration-secs S  test length (default 30)
+    ///   --csv PATH         write per-second sample CSV (default: no CSV)
+    ///   --scenario NAME    idle | normal | burst | runaway (default normal)
+    ///   -h | --help        print usage and exit(0)
+    pub fn parse_args() -> Args {
+        let mut a = Args::default();
+        let mut it = std::env::args().skip(1);
+        while let Some(flag) = it.next() {
+            match flag.as_str() {
+                "-h" | "--help" => {
+                    print_usage();
+                    std::process::exit(0);
+                }
+                "--sessions" => {
+                    let v = it.next().expect("--sessions requires a value");
+                    a.sessions = v.parse().expect("--sessions must be a positive integer");
+                }
+                "--duration-secs" => {
+                    let v = it.next().expect("--duration-secs requires a value");
+                    a.duration_secs = v
+                        .parse()
+                        .expect("--duration-secs must be a positive integer");
+                }
+                "--csv" => {
+                    let v = it.next().expect("--csv requires a path");
+                    a.csv = Some(PathBuf::from(v));
+                }
+                "--scenario" => {
+                    let v = it.next().expect("--scenario requires a name");
+                    a.scenario = Scenario::from_arg(&v).unwrap_or_else(|| {
+                        eprintln!("unknown scenario: {v}");
+                        std::process::exit(2);
+                    });
+                }
+                other => {
+                    eprintln!("unknown argument: {other}");
+                    print_usage();
+                    std::process::exit(2);
+                }
+            }
+        }
+        a
+    }
+
+    fn print_usage() {
+        eprintln!(
+            "usage: bench_multi_conpty [--sessions N] [--duration-secs S] \
+             [--csv PATH] [--scenario idle|normal|burst|runaway]"
+        );
+    }
+
+    // `idx` / `name` are read from Task 3/4 onwards (scenario dispatch,
+    // per-session summary); silence dead_code until then so
+    // `cargo clippy -- -D warnings` stays clean.
     #[allow(dead_code)]
     pub struct BenchSession {
         pub pty: WindowsPty,
@@ -47,38 +141,66 @@ mod imp {
         })
     }
 
-    pub fn run() {
-        eprintln!("[bench] spawning 1 PowerShell session (skeleton)...");
-        let mut session = spawn_powershell(0).expect("spawn failed");
-        eprintln!("[bench] spawned: {}", session.name);
-
-        // Give the shell time to print its banner, then send `echo hello`.
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        session.pty.write(b"echo hello\r\n").expect("write failed");
-
-        // Poll read for up to 2 s, collecting any bytes.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        let mut buf = [0u8; 8192];
-        let mut total = 0usize;
-        while std::time::Instant::now() < deadline {
-            match session.pty.read(&mut buf) {
-                Ok(0) => std::thread::sleep(std::time::Duration::from_millis(20)),
-                Ok(n) => {
-                    total += n;
-                    // Print the raw bytes as best-effort UTF-8.
-                    let s = String::from_utf8_lossy(&buf[..n]);
-                    print!("{s}");
-                }
-                Err(e) => {
-                    eprintln!("[bench] read error: {e:?}");
-                    break;
-                }
+    /// Spawn `n` PowerShell sessions concurrently (from this thread, in a
+    /// tight loop). Returns the successfully-spawned sessions plus any
+    /// errors — the caller decides whether partial success is acceptable.
+    pub fn spawn_sessions(n: usize) -> (Vec<BenchSession>, Vec<PtyError>) {
+        let mut sessions = Vec::with_capacity(n);
+        let mut errors = Vec::new();
+        for idx in 0..n {
+            match spawn_powershell(idx) {
+                Ok(s) => sessions.push(s),
+                Err(e) => errors.push(e),
             }
         }
-        eprintln!("[bench] total bytes read: {total}");
-        eprintln!("[bench] tearing down session...");
-        drop(session);
-        eprintln!("[bench] done.");
+        (sessions, errors)
+    }
+
+    pub fn run() {
+        let args = parse_args();
+        eprintln!(
+            "[bench] config: sessions={}, duration={}s, scenario={:?}, csv={:?}",
+            args.sessions, args.duration_secs, args.scenario, args.csv
+        );
+
+        let spawn_start = std::time::Instant::now();
+        let (mut sessions, errors) = spawn_sessions(args.sessions);
+        let spawn_elapsed = spawn_start.elapsed();
+        eprintln!(
+            "[bench] spawn: {} succeeded, {} failed in {:.3}s",
+            sessions.len(),
+            errors.len(),
+            spawn_elapsed.as_secs_f64()
+        );
+        for e in &errors {
+            eprintln!("[bench]   spawn error: {e:?}");
+        }
+        if sessions.is_empty() {
+            eprintln!("[bench] no sessions spawned; aborting.");
+            std::process::exit(1);
+        }
+
+        // Placeholder: Task 3 will send load; Task 4 will pump reads.
+        // For now, wait 500ms and drain any startup banner bytes.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let mut buf = [0u8; 8192];
+        let mut total = 0usize;
+        for s in sessions.iter_mut() {
+            while let Ok(n) = s.pty.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                total += n;
+            }
+        }
+        eprintln!(
+            "[bench] drained {total} startup bytes across {} sessions",
+            sessions.len()
+        );
+
+        let td_start = std::time::Instant::now();
+        drop(sessions);
+        eprintln!("[bench] teardown: {:.3}s", td_start.elapsed().as_secs_f64());
     }
 }
 
