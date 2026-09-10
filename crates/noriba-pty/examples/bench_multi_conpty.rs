@@ -294,22 +294,24 @@ mod imp {
         println!();
         println!("Per-session stats:");
         println!(
-            "  {:<12} {:>10} {:>8} {:>10} {:>10} {:>10} {:>6}",
-            "name", "bytes", "lines", "reads", "p50 (us)", "p99 (us)", "alive"
+            "  {:<12} {:>10} {:>8} {:>10} {:>10} {:>10} {:>10} {:>6}",
+            "name", "bytes", "lines", "reads", "p50 (us)", "p95 (us)", "p99 (us)", "alive"
         );
         for (s, st) in sessions.iter().zip(stats.iter()) {
+            let fmt_pct = |p: f64| -> String {
+                st.percentile_us(p)
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "-".into())
+            };
             println!(
-                "  {:<12} {:>10} {:>8} {:>10} {:>10} {:>10} {:>6}",
+                "  {:<12} {:>10} {:>8} {:>10} {:>10} {:>10} {:>10} {:>6}",
                 s.name,
                 st.bytes,
                 st.lines,
                 st.read_calls,
-                st.percentile_us(50.0)
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| "-".into()),
-                st.percentile_us(99.0)
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| "-".into()),
+                fmt_pct(50.0),
+                fmt_pct(95.0),
+                fmt_pct(99.0),
                 s.alive,
             );
         }
