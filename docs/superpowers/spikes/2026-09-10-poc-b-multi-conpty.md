@@ -1429,3 +1429,120 @@ git commit -m "feat(bench): capture per-thread IDs to investigate Q8 late-exit p
 - Conventional Commits: `feat(bench):` / `docs(spike):` を使用 ✅
 
 問題なし。実行 handoff に移る。
+
+---
+
+## Findings (Task 8 で埋める)
+
+### 実行環境
+
+| 項目 | 値 |
+|---|---|
+| 実施日 | (YYYY-MM-DD) |
+| OS | Windows 11 Pro 26200.xxxx |
+| CPU | (name / cores) |
+| RAM | (GB) |
+| PowerShell version | (`$PSVersionTable.PSVersion`) |
+| noriba commit | (`git rev-parse HEAD`) |
+
+### Q1: spawn の成否
+
+| N | 成功 | 失敗 | エラー種別 |
+|---|---|---|---|
+| 5 | | | |
+| 10 | | | |
+| 15 | | | |
+
+### Q2: メモリ増分 (working set)
+
+| N | Baseline (MB) | Peak (MB) | Δ (MB) | Δ/session (MB) |
+|---|---|---|---|---|
+| 0 (bench 自身のみ) | | — | — | — |
+| 5 | | | | |
+| 10 | | | | |
+| 15 | | | | |
+
+### Q3: スレッド数増分
+
+| N | Baseline | Peak | Δ | Δ/session |
+|---|---|---|---|---|
+| 5 | | | | |
+| 10 | | | | |
+| 15 | | | | |
+
+### Q4: handle count 増分
+
+| N | Baseline | Peak | Δ | Δ/session |
+|---|---|---|---|---|
+| 5 | | | | |
+| 10 | | | | |
+| 15 | | | | |
+
+### Q5: burst 読み込みレイテンシ (`--scenario burst`)
+
+| N | p50 (us) | p95 (us) | p99 (us) |
+|---|---|---|---|
+| 5 | | | |
+| 10 | | | |
+
+### Q6: runaway セッションの影響 (`--scenario runaway`, N=5)
+
+| セッション | bytes | lines | p99 latency (us) | alive |
+|---|---|---|---|---|
+| session-00 (runaway) | | | | |
+| session-01 (normal) | | | | |
+| session-02 (normal) | | | | |
+| session-03 (normal) | | | | |
+| session-04 (normal) | | | | |
+
+**control (全部 normal, N=5) と比較したときの平均スループット劣化率**: __%
+
+### Q7: spawn / teardown 所要時間
+
+| N | Spawn (s) | Teardown (s) |
+|---|---|---|
+| 5 | | |
+| 10 | | |
+| 15 | | |
+
+### 判断
+
+以下のいずれかに ✅ を付ける:
+
+- [ ] **✅ 現行 PTY 基盤で N=10 は安定運用可** → v0.3.0 では PTY 層は現状据え置き、UI 側の PoC-A/C に集中
+- [ ] **⚠️ 一部懸念あり** → 具体的懸念を列挙、v0.3.0 前 or 中に対策 task を追加
+- [ ] **❌ N=10 で明確な破綻** → v0.3.0 着手前に PTY 層の再設計 PoC を挟む
+
+### 発見された副次的知見 (自由記述)
+
+(bench 中に見つけた予想外の挙動、次に取るべき spike 案、production コードの改善余地など)
+
+---
+
+## 実行コマンド一覧 (Task 8 で使う)
+
+各シナリオごとの実行コマンドを scratchpad に CSV を残しつつ回す (`$sc` は Task 8 実施時のセッション scratchpad を指す):
+
+```powershell
+$sc = "$env:TEMP\claude\C--Users-yoichiro-projects-noriba\<session-id>\scratchpad"
+
+# Q1 / Q2 / Q3 / Q4: N を振って normal scenario で 30 秒
+cargo run -p noriba-pty --example bench_multi_conpty --release -- --sessions 5  --scenario normal --duration-secs 30 --csv "$sc\normal_n05.csv"
+cargo run -p noriba-pty --example bench_multi_conpty --release -- --sessions 10 --scenario normal --duration-secs 30 --csv "$sc\normal_n10.csv"
+cargo run -p noriba-pty --example bench_multi_conpty --release -- --sessions 15 --scenario normal --duration-secs 30 --csv "$sc\normal_n15.csv"
+
+# Q5: burst で latency 確認
+cargo run -p noriba-pty --example bench_multi_conpty --release -- --sessions 5  --scenario burst --duration-secs 30 --csv "$sc\burst_n05.csv"
+cargo run -p noriba-pty --example bench_multi_conpty --release -- --sessions 10 --scenario burst --duration-secs 30 --csv "$sc\burst_n10.csv"
+
+# Q6: runaway 挙動確認 (N=5 で 1 個が while true)
+cargo run -p noriba-pty --example bench_multi_conpty --release -- --sessions 5 --scenario runaway --duration-secs 30 --csv "$sc\runaway_n05.csv"
+
+# Q2/Q3/Q4 baseline (idle) — N セッションを spawn して idle のまま計測
+cargo run -p noriba-pty --example bench_multi_conpty --release -- --sessions 5  --scenario idle --duration-secs 15 --csv "$sc\idle_n05.csv"
+cargo run -p noriba-pty --example bench_multi_conpty --release -- --sessions 10 --scenario idle --duration-secs 15 --csv "$sc\idle_n10.csv"
+cargo run -p noriba-pty --example bench_multi_conpty --release -- --sessions 15 --scenario idle --duration-secs 15 --csv "$sc\idle_n15.csv"
+```
+
+`--release` を付ける理由: debug ビルドだと read loop 自体のオーバーヘッドが支配的になり、PTY 層の真の性能が測れなくなるため。
+
