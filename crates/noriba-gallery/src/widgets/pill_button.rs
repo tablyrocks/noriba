@@ -73,6 +73,23 @@ impl PillButton {
     pub(crate) fn icon_label_gap(&self) -> f32 {
         8.0
     }
+
+    /// Leading-icon glyph size. A const (rather than a local in `draw`)
+    /// so `preferred_width` and `draw` can never disagree.
+    pub const LEADING_ICON_SIZE_PX: f32 = 18.0;
+
+    /// Width that fits the pill's content without clipping: padding on
+    /// both sides, the optional icon and its gap, and the label.
+    pub fn preferred_width(&self) -> f32 {
+        let icon = if self.leading_icon.is_some() {
+            Self::LEADING_ICON_SIZE_PX + self.icon_label_gap()
+        } else {
+            0.0
+        };
+        self.horizontal_pad() * 2.0
+            + icon
+            + crate::widgets::approx_text_width(self.text_style, &self.label)
+    }
 }
 
 #[cfg(test)]
@@ -107,6 +124,25 @@ mod tests {
         let r = Rect::new(10.0, 20.0, 120.0, 36.0);
         let b = PillButton::new(r, "x");
         assert_eq!(b.hit_rect(), r);
+    }
+
+    #[test]
+    fn preferred_width_of_an_empty_label_is_just_the_padding() {
+        let b = PillButton::new(Rect::new(0.0, 0.0, 0.0, 32.0), "");
+        assert_eq!(b.preferred_width(), b.horizontal_pad() * 2.0);
+    }
+
+    #[test]
+    fn preferred_width_accounts_for_the_leading_icon() {
+        let plain = PillButton::new(Rect::new(0.0, 0.0, 0.0, 32.0), "PS5");
+        let with_icon = plain.clone().with_leading_icon(IconName::Add);
+        // Tolerance, not equality: the two widths accumulate their terms
+        // in a different order, so f32 rounding can leave a 1-ULP gap.
+        let delta = with_icon.preferred_width() - plain.preferred_width();
+        assert!(
+            (delta - (PillButton::LEADING_ICON_SIZE_PX + plain.icon_label_gap())).abs() < 0.01,
+            "delta was {delta}"
+        );
     }
 }
 
@@ -210,20 +246,17 @@ mod win_impl {
             let (content_color, content_alpha) = colors.content;
             let pad = self.horizontal_pad();
             let gap = self.icon_label_gap();
-            let icon_size = 18.0_f32;
-
-            // Content group width = (icon? + gap?) + text advance.
-            // We approximate text advance from style size_px * label.chars()
-            // * 0.55 — good enough to center; DirectWrite will re-lay it out
-            //   inside the returned rect via its own alignment.
-            let approx_char_advance = self.text_style.size_px() * 0.55;
-            let label_w = approx_char_advance * self.label.chars().count() as f32;
+            let icon_size = Self::LEADING_ICON_SIZE_PX;
+            let label_w = crate::widgets::approx_text_width(self.text_style, &self.label);
             let icon_w = if self.leading_icon.is_some() {
                 icon_size + gap
             } else {
                 0.0
             };
-            let group_w = (icon_w + label_w).min(self.rect.width - pad * 2.0);
+            // `.max(0.0)`: a pill narrower than its own padding would
+            // otherwise produce a negative content width, which centres the
+            // group outside the pill and hands DirectWrite an inverted rect.
+            let group_w = (icon_w + label_w).min(self.rect.width - pad * 2.0).max(0.0);
             let mut x = self.rect.x + (self.rect.width - group_w) / 2.0;
             let cy = self.rect.y + self.rect.height / 2.0;
 
@@ -238,7 +271,7 @@ mod win_impl {
             let text_rect = Rect::new(
                 x,
                 cy - self.text_style.line_height_px() / 2.0,
-                self.rect.right() - x - pad,
+                (self.rect.right() - x - pad).max(0.0),
                 self.text_style.line_height_px(),
             );
             Text::new(

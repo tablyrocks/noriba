@@ -15,6 +15,7 @@
 pub mod badge;
 pub mod icon_button;
 pub mod pill_button;
+pub mod project_header;
 pub mod project_node;
 pub mod sidebar;
 pub mod sidebar_header;
@@ -23,7 +24,54 @@ pub mod terminal_list_item;
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use pill_button::{PillButton, PillButtonVariant};
+pub use project_header::{ProjectHeader, ProjectHeaderHit, ShellKind};
 pub use project_node::{ProjectNode, ProjectNodeHit};
 pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
 pub use terminal_list_item::TerminalListItem;
+
+use crate::tokens::{FontFamily, TextStyle};
+
+/// Rough text advance estimate, in px.
+///
+/// DirectWrite is the only source of truth for real metrics, but widgets
+/// need a width *before* they can position siblings, and building an
+/// `IDWriteTextLayout` every frame just to centre a 3-character label is
+/// not worth it. Ratios are average-advance / em for the two bundled
+/// families; Material Symbols glyphs are square so their ratio is 1.0.
+pub(crate) fn approx_text_width(style: TextStyle, text: &str) -> f32 {
+    let ratio = match style.family() {
+        // Monospace: this is the exact advance, not an estimate.
+        FontFamily::JetBrainsMono => 0.60,
+        FontFamily::PlusJakartaSans => 0.52,
+        FontFamily::MaterialSymbols => 1.0,
+    };
+    style.size_px() * ratio * text.chars().count() as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn width_scales_linearly_with_character_count() {
+        let one = approx_text_width(TextStyle::LabelMd, "a");
+        let four = approx_text_width(TextStyle::LabelMd, "aaaa");
+        assert!((four - one * 4.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn mono_advance_is_wider_than_sans_at_comparable_sizes() {
+        // LabelLg is 13px mono, BodyMd is 14px sans — the mono glyph is
+        // still the wider of the two.
+        assert!(
+            approx_text_width(TextStyle::LabelLg, "MMM")
+                > approx_text_width(TextStyle::BodyMd, "MMM")
+        );
+    }
+
+    #[test]
+    fn empty_text_has_zero_width() {
+        assert_eq!(approx_text_width(TextStyle::BodyMd, ""), 0.0);
+    }
+}
