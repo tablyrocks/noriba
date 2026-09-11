@@ -42,6 +42,48 @@ pub use terminal_list_item::TerminalListItem;
 
 use crate::tokens::{FontFamily, TextStyle};
 
+/// Shared "clip to the header strip, paint the whole card" idiom used by
+/// both `PreviewCard` and `MainTerminalContainer` to give a header band
+/// square-cornered edges on the sides that meet the body while keeping
+/// the card's own rounded corners at the top.
+///
+/// Windows-only: every consumer lives in a `win_impl` block, so without
+/// the `cfg` this would be dead code (and its D2D-typed imports unused)
+/// on a non-Windows build.
+#[cfg(target_os = "windows")]
+pub(crate) fn draw_clipped_header_band(
+    ctx: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
+    card_rect: crate::primitives::Rect,
+    header_rect: crate::primitives::Rect,
+    radius: crate::tokens::Radius,
+    color: crate::tokens::Rgb,
+) -> Result<(), crate::primitives::DrawError> {
+    use crate::primitives::RoundedRect;
+    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+    use windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
+
+    let clip = D2D_RECT_F {
+        left: header_rect.x,
+        top: header_rect.y,
+        right: header_rect.right(),
+        bottom: header_rect.bottom(),
+    };
+    // PushAxisAlignedClip / PopAxisAlignedClip return `()`, not a Result.
+    unsafe { ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+    // Collect the result rather than `?`-ing out, so the clip is always
+    // popped — even when the paint call fails — instead of being left
+    // stacked on the shared device context for the rest of the frame.
+    let result = RoundedRect {
+        rect: card_rect,
+        radius,
+        fill: Some((color, 1.0)),
+        stroke: None,
+    }
+    .draw(ctx);
+    unsafe { ctx.PopAxisAlignedClip() };
+    result
+}
+
 /// Rough text advance estimate, in px.
 ///
 /// DirectWrite is the only source of truth for real metrics, but widgets

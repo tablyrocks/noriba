@@ -184,38 +184,9 @@ mod win_impl {
     use crate::primitives::{DrawError, ElevationShadow, RoundedRect, StrokeSpec, Text};
     use crate::tokens::Palette;
     use crate::widgets::FakeGridSample;
-    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext,
-    };
+    use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl MainTerminalContainer {
-        /// Same clip-then-paint-the-whole-card idiom as PreviewCard, so
-        /// the header band inherits the container's rounded top corners.
-        fn draw_header_band(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
-            let header = self.header_rect();
-            let clip = D2D_RECT_F {
-                left: header.x,
-                top: header.y,
-                right: header.right(),
-                bottom: header.bottom(),
-            };
-            unsafe { ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
-            let result = RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: Some((palette.terminal_header, 1.0)),
-                stroke: None,
-            }
-            .draw(ctx);
-            unsafe { ctx.PopAxisAlignedClip() };
-            result
-        }
-
         /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
         /// `Radius::Default` (20px) before the frame started.
         pub fn draw(
@@ -239,7 +210,15 @@ mod win_impl {
             self.terminal_renderer()
                 .draw(ctx, fonts, palette, sample, dpi_scale)?;
 
-            self.draw_header_band(ctx, palette)?;
+            // Same clip-then-paint-the-whole-card idiom as PreviewCard, so
+            // the header band inherits the container's rounded top corners.
+            crate::widgets::draw_clipped_header_band(
+                ctx,
+                self.rect,
+                self.header_rect(),
+                Self::RADIUS,
+                palette.terminal_header,
+            )?;
 
             // Session-name pill: dark teal chip with a teal hairline,
             // matching the mockup's `bg-teal-950/80 border-teal-500/40`.

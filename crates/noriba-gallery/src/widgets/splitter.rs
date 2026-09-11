@@ -47,7 +47,11 @@ impl SplitterDragState {
     }
 
     pub fn end(&mut self) {
-        self.dragging = false;
+        // Reset the whole state, not just `dragging`: `SplitterDragState`
+        // derives `PartialEq`, and leaving stale `start_mouse_x` /
+        // `start_width` behind would make two logically-idle states
+        // compare unequal depending on drag history.
+        *self = Self::idle();
     }
 
     pub fn is_dragging(&self) -> bool {
@@ -166,6 +170,17 @@ mod tests {
         d.end();
         assert!(!d.is_dragging());
         assert_eq!(d.sidebar_width_at(400.0), None);
+    }
+
+    #[test]
+    fn ending_a_drag_fully_resets_to_idle() {
+        // Not just `dragging`: a state that has been through a drag must
+        // compare equal to a fresh `idle()`, or downstream `!=` change
+        // detection (Phase 3) would see spurious differences.
+        let mut d = SplitterDragState::idle();
+        d.begin(288.0, 338.0);
+        d.end();
+        assert_eq!(d, SplitterDragState::idle());
     }
 
     #[test]

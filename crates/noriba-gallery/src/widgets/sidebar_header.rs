@@ -70,6 +70,51 @@ impl SidebarHeader {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn header() -> SidebarHeader {
+        SidebarHeader::new(Rect::new(10.0, 20.0, 288.0, SidebarHeader::HEIGHT_PX))
+    }
+
+    #[test]
+    fn add_button_is_right_aligned_and_vertically_centered() {
+        let b = header().add_button();
+        // 36px Md button, 12px inset from the right edge (10 + 288 = 298).
+        assert_eq!(b.rect.width, 36.0);
+        assert_eq!(b.rect.height, 36.0);
+        assert_eq!(b.rect.right(), 298.0 - 12.0);
+        // (52 - 36) / 2 = 8 below the header's top edge.
+        assert_eq!(b.rect.y, 20.0 + 8.0);
+    }
+
+    #[test]
+    fn add_button_carries_the_headers_state() {
+        let h = header().with_add_button_state(InteractionState::Pressed);
+        assert_eq!(h.add_button().state, InteractionState::Pressed);
+        assert_eq!(h.add_button().variant, IconButtonVariant::Filled);
+    }
+
+    #[test]
+    fn hit_test_inside_add_button_returns_add_project() {
+        let h = header();
+        let b = h.add_button();
+        let center = (
+            b.rect.x + b.rect.width / 2.0,
+            b.rect.y + b.rect.height / 2.0,
+        );
+        assert_eq!(h.hit_test(center), Some(SidebarHeaderHit::AddProject));
+    }
+
+    #[test]
+    fn hit_test_over_the_label_returns_none() {
+        let h = header();
+        // Left side of the band, where "PROJECTS" sits.
+        assert_eq!(h.hit_test((30.0, 46.0)), None);
+    }
+}
+
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
@@ -115,50 +160,5 @@ mod win_impl {
 
             Ok(())
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn header() -> SidebarHeader {
-        SidebarHeader::new(Rect::new(10.0, 20.0, 288.0, SidebarHeader::HEIGHT_PX))
-    }
-
-    #[test]
-    fn add_button_is_right_aligned_and_vertically_centered() {
-        let b = header().add_button();
-        // 36px Md button, 12px inset from the right edge (10 + 288 = 298).
-        assert_eq!(b.rect.width, 36.0);
-        assert_eq!(b.rect.height, 36.0);
-        assert_eq!(b.rect.right(), 298.0 - 12.0);
-        // (52 - 36) / 2 = 8 below the header's top edge.
-        assert_eq!(b.rect.y, 20.0 + 8.0);
-    }
-
-    #[test]
-    fn add_button_carries_the_headers_state() {
-        let h = header().with_add_button_state(InteractionState::Pressed);
-        assert_eq!(h.add_button().state, InteractionState::Pressed);
-        assert_eq!(h.add_button().variant, IconButtonVariant::Filled);
-    }
-
-    #[test]
-    fn hit_test_inside_add_button_returns_add_project() {
-        let h = header();
-        let b = h.add_button();
-        let center = (
-            b.rect.x + b.rect.width / 2.0,
-            b.rect.y + b.rect.height / 2.0,
-        );
-        assert_eq!(h.hit_test(center), Some(SidebarHeaderHit::AddProject));
-    }
-
-    #[test]
-    fn hit_test_over_the_label_returns_none() {
-        let h = header();
-        // Left side of the band, where "PROJECTS" sits.
-        assert_eq!(h.hit_test((30.0, 46.0)), None);
     }
 }

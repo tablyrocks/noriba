@@ -284,9 +284,9 @@ mod win_impl {
         D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
     };
     use windows::Win32::Graphics::Direct2D::{
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BUFFER_PRECISION_8BPC_UNORM,
-        D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED, D2D1_COLOR_SPACE_SRGB, D2D1_EXTEND_MODE_CLAMP,
-        D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT, ID2D1DeviceContext,
+        D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
+        D2D1_COLOR_SPACE_SRGB, D2D1_EXTEND_MODE_CLAMP, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+        D2D1_ROUNDED_RECT, ID2D1DeviceContext,
     };
     use windows_numerics::Vector2;
 
@@ -296,35 +296,6 @@ mod win_impl {
     }
 
     impl PreviewCard {
-        /// Draws the header strip WITHOUT square corners: clip to the
-        /// strip, then paint a rounded rect the size of the whole card.
-        /// The clip trims everything below the strip while the card's
-        /// own 20px corners survive at the top.
-        fn draw_header_band(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
-            let header = self.header_rect();
-            let clip = D2D_RECT_F {
-                left: header.x,
-                top: header.y,
-                right: header.right(),
-                bottom: header.bottom(),
-            };
-            // PushAxisAlignedClip / PopAxisAlignedClip return `()`.
-            unsafe { ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
-            let result = RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: Some((palette.terminal_header, 1.0)),
-                stroke: None,
-            }
-            .draw(ctx);
-            unsafe { ctx.PopAxisAlignedClip() };
-            result
-        }
-
         fn draw_gradient_bar(
             &self,
             ctx: &ID2D1DeviceContext,
@@ -407,8 +378,17 @@ mod win_impl {
             self.terminal_renderer()
                 .draw(ctx, fonts, palette, sample, dpi_scale)?;
 
-            // 3) Header band + its contents, over the grid.
-            self.draw_header_band(ctx, palette)?;
+            // 3) Header band + its contents, over the grid. Draws the
+            //    header strip WITHOUT square corners: clip to the strip,
+            //    then paint a rounded rect the size of the whole card, so
+            //    the card's own 20px corners survive at the top.
+            crate::widgets::draw_clipped_header_band(
+                ctx,
+                self.rect,
+                self.header_rect(),
+                Self::RADIUS,
+                palette.terminal_header,
+            )?;
             let header = self.header_rect();
             let name_color = if self.state == InteractionState::Active {
                 palette.primary_teal_soft

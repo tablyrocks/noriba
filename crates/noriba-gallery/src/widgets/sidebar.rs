@@ -20,7 +20,7 @@ pub enum SidebarHit {
 #[derive(Debug, Clone)]
 pub struct Sidebar {
     pub rect: Rect,
-    pub header: SidebarHeader,
+    add_button_state: InteractionState,
     pub nodes: Vec<ProjectNode>,
     /// Pixels the project list is scrolled down by. Always within
     /// `0..=max_scroll()`.
@@ -39,15 +39,9 @@ impl Sidebar {
     pub const RADIUS: Radius = Radius::Default;
 
     pub fn new(rect: Rect) -> Self {
-        let header = SidebarHeader::new(Rect::new(
-            rect.x,
-            rect.y,
-            rect.width,
-            SidebarHeader::HEIGHT_PX,
-        ));
         Self {
             rect,
-            header,
+            add_button_state: InteractionState::Idle,
             nodes: Vec::new(),
             scroll_y: 0.0,
         }
@@ -59,8 +53,23 @@ impl Sidebar {
     }
 
     pub fn with_header_state(mut self, state: InteractionState) -> Self {
-        self.header = self.header.with_add_button_state(state);
+        self.add_button_state = state;
         self
+    }
+
+    /// The header band, built from `self.rect` on demand — the same
+    /// shape as `SidebarHeader::add_button()` and
+    /// `PreviewCard::close_button()`. This is what keeps the header in
+    /// sync when `rect` is reassigned after construction (as the
+    /// layout code in `viewer::widget_sections` does).
+    pub fn header(&self) -> SidebarHeader {
+        SidebarHeader::new(Rect::new(
+            self.rect.x,
+            self.rect.y,
+            self.rect.width,
+            SidebarHeader::HEIGHT_PX,
+        ))
+        .with_add_button_state(self.add_button_state)
     }
 
     /// Clamps to the scrollable range so callers can feed raw wheel
@@ -112,7 +121,7 @@ impl Sidebar {
     }
 
     pub fn hit_test(&self, point: (f32, f32)) -> Option<SidebarHit> {
-        if let Some(hit) = self.header.hit_test(point) {
+        if let Some(hit) = self.header().hit_test(point) {
             return Some(SidebarHit::Header(hit));
         }
         // Nodes are clipped to the list viewport, so a point outside it
@@ -230,11 +239,27 @@ mod tests {
     #[test]
     fn hit_test_routes_the_header_add_button() {
         let s = sidebar();
-        let b = s.header.add_button().rect;
+        let b = s.header().add_button().rect;
         assert_eq!(
             s.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
             Some(SidebarHit::Header(SidebarHeaderHit::AddProject))
         );
+    }
+
+    #[test]
+    fn header_geometry_follows_a_reassigned_rect() {
+        // Regression for the bug where `header` was baked at construction
+        // time: reassigning `rect` (as `viewer::widget_sections` does once
+        // layout is known) must move the header along with it.
+        let mut s = sidebar();
+        let original = s.header().rect;
+        s.rect = Rect::new(50.0, 5.0, 320.0, 700.0);
+        let moved = s.header().rect;
+        assert_ne!(moved, original);
+        assert_eq!(moved.x, s.rect.x);
+        assert_eq!(moved.y, s.rect.y);
+        assert_eq!(moved.width, s.rect.width);
+        assert_eq!(moved.height, SidebarHeader::HEIGHT_PX);
     }
 
     #[test]
@@ -293,7 +318,7 @@ mod win_impl {
             .draw(ctx)?;
 
             // 2) Header band.
-            self.header.draw(ctx, fonts, palette, dpi_scale)?;
+            self.header().draw(ctx, fonts, palette, dpi_scale)?;
 
             // 3) Project list, clipped to the viewport so scrolled-out
             //    nodes don't bleed over the card's rounded bottom edge.
