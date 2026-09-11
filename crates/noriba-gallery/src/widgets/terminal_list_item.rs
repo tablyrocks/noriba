@@ -6,7 +6,13 @@
 //! pill would read as a button, and this is a list row.
 
 use crate::primitives::{InteractionState, Rect, hit_test_rounded_rect};
-use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::tokens::Radius;
+
+// `resolve_look` (below) is the only consumer of these three tokens. It is
+// itself gated to `cfg(any(test, target_os = "windows"))` — mirror that here
+// so the imports don't trip `unused_imports` on a non-Windows, non-test build.
+#[cfg(any(test, target_os = "windows"))]
+use crate::tokens::{Palette, Rgb, TextStyle};
 
 #[derive(Debug, Clone)]
 pub struct TerminalListItem {
@@ -50,6 +56,11 @@ impl TerminalListItem {
 }
 
 /// Surface + text treatment for one row state (spec §6.5).
+///
+/// Pure — no D2D type touches this — but its only callers are `mod tests`
+/// and the Windows-only `draw` impl in `win_impl`, so it is compiled only
+/// where one of those exists; otherwise it is dead code under `-D warnings`.
+#[cfg(any(test, target_os = "windows"))]
 struct RowLook {
     fill: Option<(Rgb, f32)>,
     stroke: Option<(Rgb, f32)>,
@@ -58,6 +69,7 @@ struct RowLook {
     alpha: f32,
 }
 
+#[cfg(any(test, target_os = "windows"))]
 fn resolve_look(state: InteractionState, palette: &Palette) -> RowLook {
     match state {
         // Active wins over everything else: selection must stay
