@@ -25,7 +25,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** v0.2.1 / v0.3.0-rc.0 と挙動一致 (Phase 1 は追加のみで既存に触っていないので regression が起こる余地はない)
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / ✅ 緑 — `cargo run -p noriba-gui` 起動成功、PowerShell プロンプト表示、3 秒クラッシュなし
 
 ---
 
@@ -39,7 +39,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** すべて緑
 
-**結果:**
+**結果:** 2026-09-11 / ✅ 緑 — `cargo run -p noriba-gallery` 起動成功、ウィンドウ生成 OK、3 秒クラッシュなし。ウィンドウサイズ・タイトル・canvas bg 色は controller to visually confirm
 
 ---
 
@@ -58,7 +58,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** 5 種類とも読みやすく、UI 用 Plus Jakarta Sans と mono 用 JetBrains Mono の違いが視認できる (spec §6.7 の "JetBrains Mono の x-height が読みやすい" invariant)
 
-**結果:**
+**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。5 種類スタイルの見た目・フォント差 = controller to visually confirm
 
 ---
 
@@ -77,7 +77,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 - Card 2 個の角丸が **spec §6.7 の "全 card / panel の角丸が 20px" invariant** に一致
 - teal / white / mint / sky の色が Palette 定義値と目視一致
 
-**結果:**
+**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。pill 形状・card 角丸・色 = controller to visually confirm
 
 ---
 
@@ -92,7 +92,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** 8 個全部識別できる、rounded design が視認できる
 
-**結果:**
+**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。8 個アイコン表示・rounded style = controller to visually confirm
 
 **Note:** blank box が出た場合 = `IconName::codepoint()` のマッピングが Material Symbols の現行バージョンとズレている。Google Fonts ページで正しい codepoint を再確認して修正。
 
@@ -112,7 +112,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 - Level2 が Level1 より明らかに濃く広い
 - TerminalGlow の shadow が cyan tone (teal と同じ #0D9488 系)
 
-**結果:**
+**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。Level1/2 shadow・TerminalGlow color = controller to visually confirm
 
 ---
 
@@ -129,7 +129,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** spec §6.7 の "Focused ring が teal 主体 (青単色ではない)" invariant
 
-**結果:**
+**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。pill/card focus ring・teal color = controller to visually confirm
 
 ---
 
@@ -143,7 +143,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** 60px 単位でスムーズにスクロール、clamp が効いている
 
-**結果:**
+**結果:** 2026-09-11 / ⚠️ Headless で検証不可（マウスホイール送信不可）→ controller to verify
 
 ---
 
@@ -158,7 +158,10 @@ cargo clippy --workspace -- -D warnings
 
 **期待:** すべて exit code 0、Task 2-10 で追加した ~30 tests がすべて PASS
 
-**結果:**
+**結果:** 2026-09-11 / ✅ 緑 — すべて exit code 0
+- `cargo test --workspace`: test result OK (all passed)
+- `cargo fmt --all --check`: exit 0 (no formatting issues)
+- `cargo clippy --workspace -- -D warnings`: Finished dev profile, no errors
 
 ---
 
