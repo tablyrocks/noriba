@@ -5,9 +5,11 @@
 //! calls. Pure-data pieces stay compile-clean on non-Windows so unit
 //! tests run in CI.
 
+pub mod icon;
 pub mod rounded_rect;
 pub mod text;
 
+pub use icon::{Icon, IconName};
 pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
 pub use text::Text;
 

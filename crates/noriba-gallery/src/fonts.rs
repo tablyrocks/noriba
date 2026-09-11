@@ -154,6 +154,33 @@ impl FontLoader {
                 .map_err(|e| FontError::Directwrite(format!("CreateTextFormat: {e}")))
         }
     }
+
+    /// Create a text format for Material Symbols at a given effective
+    /// size (px). Kept separate from `text_format(style)` because icons
+    /// aren't a TextStyle — they have per-instance sizing.
+    pub fn create_material_symbols_format(
+        &self,
+        family: &str,
+        size_effective: f32,
+    ) -> Result<IDWriteTextFormat, FontError> {
+        unsafe {
+            let collection: windows::Win32::Graphics::DirectWrite::IDWriteFontCollection = self
+                .collection
+                .cast()
+                .map_err(|e| FontError::Directwrite(format!("cast IDWriteFontCollection: {e}")))?;
+            self.factory
+                .CreateTextFormat(
+                    &HSTRING::from(family),
+                    Some(&collection),
+                    windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT_NORMAL,
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    size_effective,
+                    &HSTRING::from("en-us"),
+                )
+                .map_err(|e| FontError::Directwrite(format!("CreateTextFormat symbols: {e}")))
+        }
+    }
 }
 
 #[cfg(test)]
