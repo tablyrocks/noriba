@@ -11,6 +11,8 @@
 //! compile on any target so unit tests can run in CI without a Windows
 //! host.
 
+pub mod tokens;
+
 /// Semver-ish version string for the crate. Kept for future use by
 /// `noriba-gui` (P3) if it wants to display which primitive set is
 /// bundled.
