@@ -6,7 +6,9 @@
 
 **Architecture:** Widgets live in a new `noriba-gallery::widgets` module. Each widget is a plain struct that owns its geometry (a `Rect`), its per-instance state (an `InteractionState`, plus widget-specific config), and exposes `draw(ctx, fonts, palette, dpi_scale) -> Result<(), DrawError>`. Where a widget composes other widgets (`Sidebar` → `ProjectNode` → `TerminalListItem`), the parent lays out its children with simple absolute-position arithmetic (no taffy — taffy is a P3 concern) and calls their draw methods in Z-order. Hit-testing exposes per-widget enums (`ProjectNodeHit`, `PreviewCarouselHit`, …) so P3 can map them to its app-wide `WidgetId` vocabulary. State transitions live in the P1 `InteractionState` state machine — widgets do not re-implement them. Interactive behaviour (mouse routing, animation ticking) is out of scope for P2 gallery; each widget is rendered as one static snapshot per relevant state.
 
-**Tech Stack:** Rust 1.98.1 (workspace toolchain), `windows` crate `=0.62.2`, Direct2D + DirectWrite (via `noriba-render::GraphicsDevice`), `noriba-gallery` P1 primitives + tokens + fonts. No new workspace dependencies. `noriba-terminal` `Grid` is used only for the `ScaledTerminalRenderer` fake grid sample (already a workspace member).
+**Tech Stack:** Rust 1.98.1 (workspace toolchain), `windows` crate `=0.62.2`, Direct2D + DirectWrite (via `noriba-render::GraphicsDevice`), `noriba-gallery` P1 primitives + tokens + fonts. `noriba-terminal` `Row` / `Cell` / `Color` are used only for the `ScaledTerminalRenderer` fake grid sample (already a workspace member; spec §2 declares this dependency).
+
+**Dependency rule:** P2 adds no third-party crate that the workspace does not already build. Task 9 adds two lines to `crates/noriba-gallery/Cargo.toml` — `noriba-terminal` (a path dep on an existing workspace member) and `windows-numerics = "0.3"` (already a dependency of `noriba-render` at the same version). `Matrix3x2` genuinely does not exist in `windows` 0.62 — `windows::Foundation::Numerics` was removed — so `windows-numerics` is not optional. Nothing beyond those two may be added.
 
 **Spec:** `docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md` — the plan implements §3.2 (13 widgets), §3.3 (gallery viewer showcase layout), §6 (Design Language tokens applied to widgets), §7.1 P2 row (branch, deliverable, acceptance).
 
@@ -473,7 +475,8 @@ Icon-only pill button — spec §3.2 #2。Sidebar の `+`, project の `✎` / `
 
 **Interfaces:**
 - Consumes:
-  - `crate::primitives::{Rect, RoundedRect, StrokeSpec, Icon, IconName, FocusRing, InteractionState, DrawError}`
+  - `crate::primitives::{Rect, RoundedRect, Icon, IconName, FocusRing, InteractionState, DrawError}`
+    (no `StrokeSpec` — icon buttons have no outline variant in the mockup)
   - `crate::tokens::{Palette, Radius}`
   - `crate::fonts::FontLoader`
 - Produces:
@@ -629,7 +632,7 @@ Append to `crates/noriba-gallery/src/widgets/icon_button.rs`:
 mod win_impl {
     use super::*;
     use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, FocusRing, Icon, RoundedRect, StrokeSpec};
+    use crate::primitives::{DrawError, FocusRing, Icon, RoundedRect};
     use crate::tokens::{Palette, Radius};
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
@@ -711,11 +714,6 @@ mod win_impl {
             if self.state == InteractionState::Focused {
                 FocusRing::new(self.rect, Radius::Full).draw(ctx, palette)?;
             }
-
-            // Silence unused-import lint on StrokeSpec if variants never
-            // pull it in future — kept in scope to make adding an outline
-            // variant a one-line change.
-            let _ = std::marker::PhantomData::<StrokeSpec>;
 
             Ok(())
         }
@@ -2673,9 +2671,12 @@ And add a pure-data test to `pill_button.rs`'s `mod tests`:
     fn preferred_width_accounts_for_the_leading_icon() {
         let plain = PillButton::new(Rect::new(0.0, 0.0, 0.0, 32.0), "PS5");
         let with_icon = plain.clone().with_leading_icon(IconName::Add);
-        assert_eq!(
-            with_icon.preferred_width() - plain.preferred_width(),
-            PillButton::LEADING_ICON_SIZE_PX + plain.icon_label_gap()
+        // Tolerance, not equality: the two widths accumulate their terms
+        // in a different order, so f32 rounding can leave a 1-ULP gap.
+        let delta = with_icon.preferred_width() - plain.preferred_width();
+        assert!(
+            (delta - (PillButton::LEADING_ICON_SIZE_PX + plain.icon_label_gap())).abs() < 0.01,
+            "delta was {delta}"
         );
     }
 ```
@@ -2912,8 +2913,11 @@ mod tests {
         let ps7 = h.shell_button(1).unwrap();
         let wsl = h.shell_button(2).unwrap();
         assert!(ps5.rect.x < ps7.rect.x && ps7.rect.x < wsl.rect.x);
-        assert_eq!(ps7.rect.x - ps5.rect.right(), ProjectHeader::GAP_PX);
-        assert_eq!(wsl.rect.right(), 900.0 - ProjectHeader::PAD_X);
+        // Tolerances, not equalities: `shell_group_width` sums the widths
+        // and `shell_button` adds them back one at a time, so the two
+        // paths can differ by an f32 ULP even though the layout is exact.
+        assert!((ps7.rect.x - ps5.rect.right() - ProjectHeader::GAP_PX).abs() < 0.01);
+        assert!((wsl.rect.right() - (900.0 - ProjectHeader::PAD_X)).abs() < 0.01);
         assert_eq!(ps5.label, "PS5");
         assert_eq!(wsl.label, "WSL");
     }
@@ -2931,7 +2935,7 @@ mod tests {
         let delete = h.delete_button().unwrap().rect;
         assert!(rename.x >= name.right());
         assert!(delete.x > rename.x);
-        assert_eq!(delete.x - rename.right(), ProjectHeader::GAP_PX);
+        assert!((delete.x - rename.right() - ProjectHeader::GAP_PX).abs() < 0.01);
     }
 
     #[test]
@@ -3379,7 +3383,7 @@ mod tests {
     fn halving_the_scale_roughly_doubles_the_visible_grid() {
         let full = ScaledTerminalRenderer::new(Rect::new(0.0, 0.0, 800.0, 440.0), 1.0);
         let half = ScaledTerminalRenderer::new(Rect::new(0.0, 0.0, 800.0, 440.0), 0.5);
-        assert_eq!(half.visible_cols(), full.visible_cols() * 2 + 1);
+        assert!(half.visible_cols() >= full.visible_cols() * 2);
         assert!(half.visible_rows() >= full.visible_rows() * 2);
     }
 
@@ -3398,10 +3402,14 @@ mod tests {
 ```
 
 > **Note on `halving_the_scale_roughly_doubles_the_visible_grid`:** the
-> `* 2 + 1` is not a fudge — `(800-16)/7.8 = 100.5 → 100` at 1.0x and
-> `784/3.9 = 201.0 → 201` at 0.5x. Run the test and read the actual
-> numbers before changing the constants; if `CELL_W_PX` moves, this
-> assertion is the canary.
+> assertion is `>=`, not `==`, on purpose. `(800-16)/7.8 = 100.51 → 100` at
+> 1.0x and `784/3.9 = 201.02 → 201` at 0.5x, so the exact relation is
+> `2n + 1` here — but that off-by-one is an artifact of where the floor
+> lands, not a property worth pinning. The claim under test is "a smaller
+> scale shows strictly more grid". **If this test fails, do NOT adjust
+> `CELL_W_PX` / `CELL_H_PX` to make it pass** — those are typography
+> constants derived from `TextStyle::CodeBody`; investigate `visible_cols`
+> instead.
 
 - [ ] **Step 5: pure-data test を実行**
 
