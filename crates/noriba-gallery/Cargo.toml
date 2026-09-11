@@ -16,8 +16,6 @@ path = "src/main.rs"
 
 [dependencies]
 noriba-render = { path = "../noriba-render" }
-noriba-terminal = { path = "../noriba-terminal" }
-noriba-config = { path = "../noriba-config" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = "0.3"
@@ -28,14 +26,10 @@ windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_UI_HiDpi",
     "Win32_UI_WindowsAndMessaging",
-    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_LibraryLoader",
     "Win32_Graphics_Direct2D",
     "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
-    "Win32_Graphics_Imaging",
-    "Win32_System_Com",
 ] }
-windows-numerics = "0.3"

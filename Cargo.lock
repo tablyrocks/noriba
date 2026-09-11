@@ -189,14 +189,11 @@ name = "noriba-gallery"
 version = "0.0.1"
 dependencies = [
  "anyhow",
- "noriba-config",
  "noriba-render",
- "noriba-terminal",
  "thiserror",
  "tracing",
  "tracing-subscriber",
  "windows",
- "windows-numerics",
 ]
 
 [[package]]
