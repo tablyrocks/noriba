@@ -12,6 +12,7 @@
 //! host.
 
 pub mod fonts;
+pub mod primitives;
 pub mod tokens;
 
 /// Semver-ish version string for the crate. Kept for future use by

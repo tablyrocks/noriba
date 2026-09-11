@@ -1,0 +1,19 @@
+//! Primitive drawing operations for gallery / noriba-gui widgets.
+//!
+//! Each primitive is a small data struct (Rect, Radius, colors) plus,
+//! on Windows, a `draw(&ID2D1DeviceContext)` method that issues D2D
+//! calls. Pure-data pieces stay compile-clean on non-Windows so unit
+//! tests run in CI.
+
+pub mod rounded_rect;
+
+pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
+
+/// Errors that primitives can surface during draw. Mirrors
+/// `noriba_render::RenderError` shape so P3 can bubble both up
+/// uniformly.
+#[derive(Debug, thiserror::Error)]
+pub enum DrawError {
+    #[error("D2D: {0}")]
+    D2d(String),
+}
