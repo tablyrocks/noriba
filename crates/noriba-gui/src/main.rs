@@ -6,6 +6,7 @@ mod cli;
 mod clipboard;
 mod composition;
 mod input;
+mod layout;
 mod session;
 mod wheel;
 mod widget_id;

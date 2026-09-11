@@ -17,6 +17,7 @@ noriba-config = { path = "../noriba-config" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 anyhow = "1"
+taffy = { workspace = true }
 tracing-subscriber = "0.3"
 windows = { workspace = true, features = [
     "Win32_Foundation",
