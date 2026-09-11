@@ -29,7 +29,7 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** すべて v0.2.1 と同じ動作 (regression なし)
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / 緑 (LGTM)
 
 ---
 
@@ -45,7 +45,7 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** すべて v0.2.1 と同じ動作
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / 緑 (LGTM)
 
 ---
 
@@ -64,7 +64,7 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** 変換中 hint 表示 + 確定 OK
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / 緑 (LGTM)
 
 ### QA-P0.3.b: ATOK 推測変換 (`IMR_DOCUMENTFEED`)
 
@@ -77,7 +77,7 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** 過去に確定した文脈を ATOK が受け取って推測候補を出す
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / 緑 (LGTM)
 
 ### QA-P0.3.c: ATOK 候補ウィンドウ位置 (`IMR_QUERYCHARPOSITION`)
 
@@ -90,7 +90,7 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** 候補ウィンドウが cursor に追従
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / 緑 (LGTM)
 
 ### QA-P0.3.d: Microsoft IME
 
@@ -98,7 +98,7 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** 変換・確定は OK (推測変換や hint 表示は ATOK 固有機能なのでスキップ)
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / 緑 (LGTM)
 
 ### QA-P0.3.e: Google 日本語入力 (available なら)
 
@@ -106,7 +106,7 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** 変換・確定は OK
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / N/A (Google 日本語入力未インストールのためスキップ; ATOK + MS-IME で IME regression カバー済み)
 
 ---
 
@@ -123,7 +123,7 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** panic 時に MessageBoxW でユーザー通知
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / 緑 (LGTM)
 
 ---
 
@@ -137,7 +137,7 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** anim tick thread は condvar で sleep しており、無駄 CPU 消費なし
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / 緑 (LGTM)
 
 ---
 
@@ -154,15 +154,15 @@ Phase 0 完了時点の manual QA チェックリスト。
 
 **期待:** すべて v0.2.1 と同じ挙動 (WM_PAINT 経由でも視覚的な遅延なし)
 
-**結果:** (実施日 / 結果を記入)
+**結果:** 2026-09-11 / 緑 (LGTM)
 
 ---
 
 ## 完了判定
 
-- [ ] QA-P0.1 〜 P0.6 すべて緑
-- [ ] `cargo test --workspace` 緑
-- [ ] `cargo fmt --all --check` 緑
-- [ ] `cargo clippy --workspace -- -D warnings` 緑
+- [x] QA-P0.1 〜 P0.6 すべて緑 (P0.3.e Google 日本語入力は未インストールのため skip、ATOK + MS-IME で IME regression カバー)
+- [x] `cargo test --workspace` 緑 (Task 5 実装時、386 tests passing)
+- [x] `cargo fmt --all --check` 緑
+- [x] `cargo clippy --workspace -- -D warnings` 緑
 
-すべて緑なら Phase 0 完了 → Phase 1 (Gallery + Primitives) に着手可。
+**Phase 0 完了 (2026-09-11) — v0.3.0-rc.0 として main へ merge 準備完了。次: Phase 1 (Gallery + Primitives)。**
