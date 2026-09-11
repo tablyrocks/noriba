@@ -254,6 +254,15 @@ pub struct App {
     // Zoom lives on the Renderer (single source of truth after clamp).
     // Access via `self.renderer.zoom_factor()` when composing sizes or
     // translating coordinates.
+    /// Widget-level animation state (hover fade, gradient bars, etc.).
+    /// Phase 0 scaffold — empty struct that always reports inactive.
+    animations: crate::animation::AnimationState,
+    /// Which widget currently receives keyboard events (and IME
+    /// compositions). Phase 0 always == WidgetId::MainTerminal since
+    /// no other IME-consuming widgets exist yet.
+    #[allow(dead_code)]
+    // wnd_proc hardcodes MainTerminal in P0; wired up when P3 adds a QueryFocusedWidget dispatch
+    focused_widget: crate::widget_id::WidgetId,
 }
 
 impl App {
@@ -321,7 +330,18 @@ impl App {
             composition: None,
             wheel_accumulator: 0,
             cached_scroll_lines: 3,
+            animations: crate::animation::AnimationState::new(),
+            focused_widget: crate::widget_id::WidgetId::MainTerminal,
         })
+    }
+
+    pub fn animations_mut(&mut self) -> &mut crate::animation::AnimationState {
+        &mut self.animations
+    }
+
+    #[allow(dead_code)] // TODO(P3): call this from wnd_proc once focus can move off MainTerminal
+    pub fn focused_widget(&self) -> crate::widget_id::WidgetId {
+        self.focused_widget
     }
 
     /// Desired client area size in physical pixels for the current

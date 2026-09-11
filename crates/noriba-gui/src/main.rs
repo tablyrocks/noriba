@@ -1,12 +1,15 @@
 #![cfg(target_os = "windows")]
 
+mod animation;
 mod app;
 mod cli;
 mod clipboard;
 mod composition;
 mod input;
+mod layout;
 mod session;
 mod wheel;
+mod widget_id;
 mod window;
 
 use std::fs::File;
@@ -136,7 +139,7 @@ impl WindowHandler for Runner {
             self.swallow_next_char = true;
             if let Some(text) = clipboard::read_text(self.hwnd) {
                 self.app.paste(&text);
-                self.render();
+                self.invalidate();
             }
             return;
         }
@@ -168,7 +171,7 @@ impl WindowHandler for Runner {
         }
         if let Some(ev) = vk_to_key_event(vk, mods) {
             self.app.handle_key(ev);
-            self.render();
+            self.invalidate();
         }
     }
     fn on_char(&mut self, ch: u16) {
@@ -187,12 +190,12 @@ impl WindowHandler for Runner {
         };
         if let Some(ev) = char_to_key_event(scalar, 0) {
             self.app.handle_key(ev);
-            self.render();
+            self.invalidate();
         }
     }
     fn on_resize(&mut self, w: u32, h: u32) {
         self.app.resize(w, h);
-        self.render();
+        self.invalidate();
     }
     fn on_close(&mut self) {}
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
@@ -208,6 +211,23 @@ impl WindowHandler for Runner {
     fn on_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
         self.app.update_composition(text, attrs, cursor_wchar);
         self.invalidate();
+    }
+    fn on_widget_ime_composition(
+        &mut self,
+        widget_id: window::WidgetId,
+        text: String,
+        attrs: Vec<u8>,
+        cursor_wchar: usize,
+    ) {
+        // Phase 0: the only IME-consuming widget is the main terminal.
+        // P3+ will route to sidebar inline edit fields etc. via this
+        // match.
+        match widget_id {
+            window::WidgetId::MainTerminal => {
+                self.app.update_composition(text, attrs, cursor_wchar);
+                self.invalidate();
+            }
+        }
     }
     fn on_ime_result(&mut self, text: String) {
         self.app.commit_composition(text);
@@ -232,6 +252,16 @@ impl WindowHandler for Runner {
         // `app.render` directly) keeps rendering serialised through
         // WM_PAINT — coalescing pending invalidations and matching the
         // path every other event already takes.
+        self.invalidate();
+    }
+    fn on_anim_tick(&mut self) {
+        // Advance any active animations, then invalidate so the next
+        // WM_PAINT re-renders their new state. Phase 0 scaffold — this
+        // is currently a no-op since `AnimationState::is_active()`
+        // always returns false, but the plumbing is in place so P2+
+        // can start adding real animations by only touching
+        // `animation.rs`.
+        self.app.animations_mut().tick(std::time::Instant::now());
         self.invalidate();
     }
     fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
@@ -375,6 +405,70 @@ impl Runner {
     }
 }
 
+/// Install a panic hook that logs the panic to tracing and shows a
+/// MessageBoxW to the user before exiting. Without this, a GUI-only
+/// panic silently kills the window with no user-facing indication.
+///
+/// `MB_TASKMODAL` (rather than `MB_APPLMODAL`) is chosen so the
+/// dialog is modal against the panicking thread only — passing no
+/// parent HWND is safe even if the window is gone. `MB_ICONERROR`
+/// gives the standard error styling.
+fn install_panic_hook() {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_TASKMODAL, MessageBoxW};
+    use windows::core::PCWSTR;
+
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // 1. Log via tracing (same as the default hook plus stderr).
+        tracing::error!(panic = %info, "noriba panicked");
+
+        // 2. Build a user-facing message. Location + payload if
+        //    they're strings; otherwise a generic message.
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("<non-string panic payload>");
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "<unknown location>".to_string());
+        let full_msg = format!(
+            "noriba encountered a fatal error and must exit.\n\n\
+             Location: {}\n\n\
+             Details: {}",
+            location, payload
+        );
+
+        // 3. UTF-16 encode for MessageBoxW.
+        let msg_utf16: Vec<u16> = full_msg.encode_utf16().chain(std::iter::once(0)).collect();
+        let title_utf16: Vec<u16> = "noriba - fatal error"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+
+        // 4. Show the dialog. Pass no parent HWND (None) — the
+        //    window may already be in an inconsistent state.
+        unsafe {
+            MessageBoxW(
+                None,
+                PCWSTR(msg_utf16.as_ptr()),
+                PCWSTR(title_utf16.as_ptr()),
+                MB_OK | MB_ICONERROR | MB_TASKMODAL,
+            );
+        }
+
+        // 5. Also call the default hook so tests / non-GUI runs
+        //    still get the standard stderr dump.
+        default_hook(info);
+
+        // 6. Force exit. Normal panic unwinding would return control
+        //    to the message loop with the window in a broken state.
+        std::process::exit(1);
+    }));
+}
+
 fn main() -> anyhow::Result<()> {
     // If NORIBA_TRACE_LOG=<path> is set, write tracing output to that file
     // instead of stderr. Useful for GUI/subprocess capture where PowerShell
@@ -390,6 +484,11 @@ fn main() -> anyhow::Result<()> {
     } else {
         tracing_subscriber::fmt().init();
     }
+
+    // Install panic hook now that tracing is initialized. Any panic
+    // from here on gets both the tracing dump and a user-facing
+    // MessageBoxW before the process exits.
+    install_panic_hook();
 
     // Declare Per-Monitor DPI v2 awareness before *any* window is created.
     // Doing this at startup (rather than via the app manifest) is enough for

@@ -20,6 +20,7 @@ windows = "=0.62.2"
 thiserror = "1"
 tracing = "0.1"
 serde = { version = "1", features = ["derive"] }
+taffy = "0.9"
 toml = "0.8"
 unicode-segmentation = "=1.11.0"
 unicode-properties = { version = "0.1", features = ["emoji"] }
