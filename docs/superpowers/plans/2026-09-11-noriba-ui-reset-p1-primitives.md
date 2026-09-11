@@ -1905,6 +1905,20 @@ pub struct ElevationShadow {
 
 - [ ] **Step 2: Windows impl block — `new_baked` を書く**
 
+> **PLAN-DOC ERRATUM (post-execution correction — see `chore(gallery):
+> SetTarget-swap PR` for actual pattern):** 以下のコードブロックが使う
+> `rt.CreateCompatibleRenderTarget(...)` → 得られた `ID2D1BitmapRenderTarget`
+> を `ID2D1DeviceContext` に `cast()` する、というアプローチは
+> **実行時に `E_NOINTERFACE` で失敗する** (`ID2D1BitmapRenderTarget` は
+> `ID2D1DeviceContext` を実装しない)。実装時にこの不備が判明し、
+> `crates/noriba-gallery/src/primitives/elevation_shadow.rs` は代わりに
+> `noriba-render/src/swapchain.rs` と同じ **SetTarget-swap** パターン
+> (共有 `ID2D1DeviceContext` 1 つに対して `SetTarget` でオフスクリーン
+> `ID2D1Bitmap`（`D2D1_BITMAP_OPTIONS_TARGET`）を都度差し替えて
+> bake し、最後に元の target へ `SetTarget` で戻す) を採用した。
+> P2 でこのパターンを再利用する場合は、下のコードブロックではなく
+> 実装済みの `elevation_shadow.rs` を参照すること。
+
 Append to `crates/noriba-gallery/src/primitives/elevation_shadow.rs`:
 
 ```rust
