@@ -6,8 +6,10 @@
 //! tests run in CI.
 
 pub mod rounded_rect;
+pub mod text;
 
 pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
+pub use text::Text;
 
 /// Errors that primitives can surface during draw. Mirrors
 /// `noriba_render::RenderError` shape so P3 can bubble both up
