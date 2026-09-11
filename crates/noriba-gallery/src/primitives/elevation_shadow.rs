@@ -2,7 +2,7 @@
 //!
 //! Renders spec §6.4 shadow tokens (Level1 / Level2 / TerminalGlow)
 //! from pre-baked bitmaps. Baking happens once per (level, radius)
-//! combination via `new_baked` — subsequent draws are a fast 9-slice
+//! combination via `new_baked` — subsequent draws are a fast stretched-bake
 //! `DrawBitmap` per layer.
 //!
 //! Why pre-baking: spec v2 §3-7 profiled per-frame D2D Gaussian blur
@@ -13,8 +13,8 @@ use crate::primitives::Rect;
 use crate::tokens::Elevation;
 
 /// A single baked shadow layer. In Phase 1 we hold the raw source rect
-/// dimensions plus a margin (equal to blur_radius) so 9-slice math can
-/// stretch the middle without disturbing the corners.
+/// dimensions plus a margin (equal to blur_radius) so stretched-bake math
+/// can stretch the whole source into the destination rect.
 #[cfg(target_os = "windows")]
 pub struct BakedLayer {
     pub(crate) bitmap: windows::Win32::Graphics::Direct2D::ID2D1Bitmap,
@@ -97,7 +97,7 @@ mod win_impl {
     ///    `CLSID_D2D1GaussianBlur` effect over the first bitmap and draw
     ///    the result into it.
     /// 4. Restore `ctx`'s original target and return the blurred bitmap
-    ///    plus geometry so `draw` can 9-slice it.
+    ///    plus geometry so `draw` can stretch-bake it.
     fn bake_layer(
         device: &GraphicsDevice,
         corner_radius: f32,
@@ -233,9 +233,9 @@ mod win_impl {
             })
         }
 
-        /// Draw the pre-baked shadow behind `target_rect`. Uses a 9-slice
-        /// composition (corners + edges stretched, center stretched) so
-        /// the shadow adapts to any target size.
+        /// Draw the pre-baked shadow behind `target_rect`. Uses a
+        /// stretched-bake composition (whole source stretched into the
+        /// destination) so the shadow adapts to any target size.
         pub fn draw(&self, ctx: &ID2D1DeviceContext, target_rect: Rect) -> Result<(), DrawError> {
             for layer in &self.baked {
                 let m = layer.edge_margin;
@@ -245,11 +245,11 @@ mod win_impl {
                 let dst_right = target_rect.right() + layer.offset_x + m;
                 let dst_bottom = target_rect.bottom() + layer.offset_y + m;
 
-                // 9-slice: 4 corners at native size + 4 edges stretched
-                // in one axis + 1 center stretched in both. Kept
-                // explicit rather than looping because a small,
-                // debuggable amount of code beats a clever generic 9-slice
-                // helper for this one caller.
+                // Stretched-bake: the whole source bitmap is blitted
+                // stretched to fill the whole destination rect in one
+                // shot. Kept explicit rather than looping because a
+                // small, debuggable amount of code beats a clever
+                // generic stretched-bake helper for this one caller.
                 unsafe {
                     // Whole-source blit stretched into the whole destination.
                     // A future optimisation is a true 9-slice; for P1
