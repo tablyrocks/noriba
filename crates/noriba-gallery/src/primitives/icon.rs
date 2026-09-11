@@ -137,8 +137,12 @@ mod win_impl {
                 .create_material_symbols_format(family, size_effective)
                 .map_err(|e| DrawError::D2d(format!("material symbols format: {e}")))?;
             unsafe {
-                let _ = format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                let _ = format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                format
+                    .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)
+                    .map_err(|e| DrawError::D2d(format!("SetTextAlignment: {e}")))?;
+                format
+                    .SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)
+                    .map_err(|e| DrawError::D2d(format!("SetParagraphAlignment: {e}")))?;
             }
 
             let rt: ID2D1RenderTarget = ctx

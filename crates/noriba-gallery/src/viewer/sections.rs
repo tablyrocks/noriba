@@ -143,13 +143,13 @@ fn draw_text_samples(
     let mut x = CANVAS_PAD_X;
     for (label, style) in styles {
         Text::new(
-            Rect::new(x, y, 240.0, 40.0),
+            Rect::new(x, y, 232.0, 40.0),
             label,
             style,
             palette.on_surface,
         )
         .draw(ctx, fonts, 1.0)?;
-        x += 250.0;
+        x += 242.0;
     }
     Ok(())
 }
