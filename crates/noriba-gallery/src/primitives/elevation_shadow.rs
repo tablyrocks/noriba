@@ -214,6 +214,9 @@ mod win_impl {
     }
 
     impl ElevationShadow {
+        /// Must not be called between `RenderSurface::begin_draw` and
+        /// `end_draw` on the same `GraphicsDevice` — the `SetTarget`
+        /// swaps this performs need a clean (non-drawing) device context.
         pub fn new_baked(
             device: &GraphicsDevice,
             level: Elevation,

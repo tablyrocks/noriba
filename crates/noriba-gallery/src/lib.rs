@@ -15,6 +15,9 @@ pub mod fonts;
 pub mod primitives;
 pub mod tokens;
 
+#[cfg(target_os = "windows")]
+pub mod viewer;
+
 /// Semver-ish version string for the crate. Kept for future use by
 /// `noriba-gui` (P3) if it wants to display which primitive set is
 /// bundled.
