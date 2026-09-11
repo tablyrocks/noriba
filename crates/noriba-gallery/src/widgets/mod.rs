@@ -15,7 +15,9 @@
 pub mod badge;
 pub mod icon_button;
 pub mod pill_button;
+pub mod sidebar_header;
 
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use pill_button::{PillButton, PillButtonVariant};
+pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
