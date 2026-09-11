@@ -23,6 +23,7 @@ pub mod project_node;
 pub mod scaled_terminal_renderer;
 pub mod sidebar;
 pub mod sidebar_header;
+pub mod splitter;
 pub mod terminal_list_item;
 
 pub use badge::Badge;
@@ -36,6 +37,7 @@ pub use project_node::{ProjectNode, ProjectNodeHit};
 pub use scaled_terminal_renderer::{FakeGridSample, ScaledTerminalRenderer};
 pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
+pub use splitter::{Splitter, SplitterDragState};
 pub use terminal_list_item::TerminalListItem;
 
 use crate::tokens::{FontFamily, TextStyle};
