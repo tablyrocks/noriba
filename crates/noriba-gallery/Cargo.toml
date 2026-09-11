@@ -1,0 +1,40 @@
+[package]
+name = "noriba-gallery"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+
+# Library part exposes tokens + fonts + primitives so P3 noriba-gui can
+# depend on it. Bin part is the widget development sandbox.
+[lib]
+name = "noriba_gallery"
+path = "src/lib.rs"
+
+[[bin]]
+name = "noriba-gallery"
+path = "src/main.rs"
+
+[dependencies]
+noriba-render = { path = "../noriba-render" }
+noriba-terminal = { path = "../noriba-terminal" }
+noriba-config = { path = "../noriba-config" }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = "0.3"
+anyhow = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_LibraryLoader",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+] }
+windows-numerics = "0.3"
