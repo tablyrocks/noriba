@@ -6,11 +6,13 @@
 //! tests run in CI.
 
 pub mod elevation_shadow;
+pub mod focus_ring;
 pub mod icon;
 pub mod rounded_rect;
 pub mod text;
 
 pub use elevation_shadow::ElevationShadow;
+pub use focus_ring::FocusRing;
 pub use icon::{Icon, IconName};
 pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
 pub use text::Text;
