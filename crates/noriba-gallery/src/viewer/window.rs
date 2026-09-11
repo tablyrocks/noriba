@@ -18,8 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetClientRect,
     GetMessageW, GetWindowLongPtrW, IDC_ARROW, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW,
     SW_SHOW, SetWindowLongPtrW, ShowWindow, TranslateMessage, WHEEL_DELTA, WM_DESTROY,
-    WM_MOUSEWHEEL, WM_NCCREATE, WM_PAINT, WM_SIZE, WNDCLASSEXW, WS_EX_APPWINDOW,
-    WS_OVERLAPPEDWINDOW,
+    WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSEXW, WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -185,18 +184,6 @@ pub fn run() -> Result<()> {
 
 extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
-        if msg == WM_NCCREATE {
-            // Attach the Viewer* provided via CreateWindowExW's lpParam
-            // path. Our Task 11 scaffold does NOT pass lpParam (the
-            // Viewer is attached in `run` after CreateWindowExW returns),
-            // but we still forward the default so DefWindowProcW can
-            // return true. Kept as a placeholder for a future refactor
-            // that constructs Viewer inside NCCREATE like noriba-gui.
-            let _ = wparam;
-            let _ = lparam;
-            return DefWindowProcW(hwnd, msg, wparam, lparam);
-        }
-
         let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Viewer;
         if ptr.is_null() {
             return DefWindowProcW(hwnd, msg, wparam, lparam);

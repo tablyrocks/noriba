@@ -1,7 +1,5 @@
 //! noriba-gallery bin — widget development sandbox entrypoint.
 
-#![cfg_attr(not(target_os = "windows"), allow(unused_imports))]
-
 use anyhow::Result;
 
 #[cfg(target_os = "windows")]
