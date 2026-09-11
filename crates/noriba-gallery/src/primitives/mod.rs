@@ -7,6 +7,7 @@
 
 pub mod elevation_shadow;
 pub mod focus_ring;
+pub mod hit_test;
 pub mod icon;
 pub mod interaction_state;
 pub mod rounded_rect;
@@ -14,6 +15,7 @@ pub mod text;
 
 pub use elevation_shadow::ElevationShadow;
 pub use focus_ring::FocusRing;
+pub use hit_test::{HitTest, hit_test_rounded_rect};
 pub use icon::{Icon, IconName};
 pub use interaction_state::{FadeDir, HoverFade, InteractionEvent, InteractionState};
 pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
