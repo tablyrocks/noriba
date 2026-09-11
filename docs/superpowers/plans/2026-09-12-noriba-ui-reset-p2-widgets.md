@@ -2664,6 +2664,47 @@ with:
             let label_w = crate::widgets::approx_text_width(self.text_style, &self.label);
 ```
 
+Then clamp the two derived widths just below. Task 1's review flagged that a
+pill narrower than `horizontal_pad() * 2` yields a negative `group_w` and a
+negative-width `text_rect`. Replace:
+
+```rust
+            let group_w = (icon_w + label_w).min(self.rect.width - pad * 2.0);
+```
+
+with:
+
+```rust
+            // `.max(0.0)`: a pill narrower than its own padding would
+            // otherwise produce a negative content width, which centres the
+            // group outside the pill and hands DirectWrite an inverted rect.
+            let group_w = (icon_w + label_w).min(self.rect.width - pad * 2.0).max(0.0);
+```
+
+and, in the same function, replace the `text_rect` width expression:
+
+```rust
+                self.rect.right() - x - pad,
+```
+
+with:
+
+```rust
+                (self.rect.right() - x - pad).max(0.0),
+```
+
+Add one pure-data test alongside the others in `pill_button.rs`'s `mod tests`
+to pin the clamp (it exercises `preferred_width`, the only clamped value
+reachable without a D2D context):
+
+```rust
+    #[test]
+    fn preferred_width_of_an_empty_label_is_just_the_padding() {
+        let b = PillButton::new(Rect::new(0.0, 0.0, 0.0, 32.0), "");
+        assert_eq!(b.preferred_width(), b.horizontal_pad() * 2.0);
+    }
+```
+
 And add a pure-data test to `pill_button.rs`'s `mod tests`:
 
 ```rust
