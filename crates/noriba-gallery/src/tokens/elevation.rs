@@ -1,6 +1,9 @@
 //! Elevation / shadow tokens (spec §6.4).
 
-use crate::tokens::palette::Rgb;
+use crate::tokens::palette::{Palette, Rgb};
+
+const PRIMARY_TEAL: Rgb = Palette::mint_and_sky_studio_light().primary_teal;
+const SECONDARY_SKY: Rgb = Palette::mint_and_sky_studio_light().secondary_sky;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ShadowLayer {
@@ -22,7 +25,7 @@ pub enum Elevation {
 
 const LEVEL_1: [ShadowLayer; 2] = [
     ShadowLayer {
-        color: Rgb::new(13, 148, 136),
+        color: PRIMARY_TEAL,
         alpha: 0.05,
         offset_x: 0.0,
         offset_y: 4.0,
@@ -30,7 +33,7 @@ const LEVEL_1: [ShadowLayer; 2] = [
         spread: -2.0,
     },
     ShadowLayer {
-        color: Rgb::new(2, 132, 199),
+        color: SECONDARY_SKY,
         alpha: 0.04,
         offset_x: 0.0,
         offset_y: 2.0,
@@ -41,7 +44,7 @@ const LEVEL_1: [ShadowLayer; 2] = [
 
 const LEVEL_2: [ShadowLayer; 2] = [
     ShadowLayer {
-        color: Rgb::new(13, 148, 136),
+        color: PRIMARY_TEAL,
         alpha: 0.08,
         offset_x: 0.0,
         offset_y: 12.0,
@@ -49,7 +52,7 @@ const LEVEL_2: [ShadowLayer; 2] = [
         spread: -4.0,
     },
     ShadowLayer {
-        color: Rgb::new(2, 132, 199),
+        color: SECONDARY_SKY,
         alpha: 0.06,
         offset_x: 0.0,
         offset_y: 4.0,
@@ -59,7 +62,7 @@ const LEVEL_2: [ShadowLayer; 2] = [
 ];
 
 const TERMINAL_GLOW: [ShadowLayer; 1] = [ShadowLayer {
-    color: Rgb::new(13, 148, 136),
+    color: PRIMARY_TEAL,
     alpha: 0.14,
     offset_x: 0.0,
     offset_y: 8.0,
@@ -91,10 +94,10 @@ mod tests {
     fn level1_has_two_layers_teal_then_sky() {
         let layers = Elevation::Level1.shadow_layers();
         assert_eq!(layers.len(), 2);
-        assert_eq!(layers[0].color, Rgb::new(13, 148, 136));
+        assert_eq!(layers[0].color, PRIMARY_TEAL);
         assert!((layers[0].alpha - 0.05).abs() < f32::EPSILON);
         assert_eq!(layers[0].blur_radius, 20.0);
-        assert_eq!(layers[1].color, Rgb::new(2, 132, 199));
+        assert_eq!(layers[1].color, SECONDARY_SKY);
         assert!((layers[1].alpha - 0.04).abs() < f32::EPSILON);
     }
 
