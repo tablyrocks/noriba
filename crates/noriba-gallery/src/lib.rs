@@ -11,6 +11,7 @@
 //! compile on any target so unit tests can run in CI without a Windows
 //! host.
 
+pub mod fonts;
 pub mod tokens;
 
 /// Semver-ish version string for the crate. Kept for future use by

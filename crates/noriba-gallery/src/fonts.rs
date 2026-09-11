@@ -1,0 +1,187 @@
+//! Custom in-memory font collection for the Mint & Sky Studio design.
+//!
+//! Bundled TTFs (Plus Jakarta Sans, JetBrains Mono, Material Symbols
+//! Rounded) live in `assets/` and are compiled into the binary via
+//! `include_bytes!`. At runtime the `FontLoader` registers them with
+//! DirectWrite through `IDWriteFactory5::CreateInMemoryFontFileLoader`
+//! (Windows 10 1607+) so gallery renders identically regardless of what
+//! the user has installed system-side.
+//!
+//! Windows-only — the bytes are still bundled everywhere but the
+//! loader / factory calls are gated on `target_os = "windows"`.
+
+#![cfg(target_os = "windows")]
+
+use crate::tokens::{FontFamily, TextStyle};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, IDWriteFactory, IDWriteFactory5,
+    IDWriteFontCollection1, IDWriteFontFile, IDWriteFontSet, IDWriteFontSetBuilder1,
+    IDWriteInMemoryFontFileLoader, IDWriteTextFormat,
+};
+use windows::core::{HSTRING, Interface};
+
+#[derive(Debug, thiserror::Error)]
+pub enum FontError {
+    #[error("bundled font missing: {0}")]
+    Missing(String),
+    #[error("DirectWrite: {0}")]
+    Directwrite(String),
+    #[error("IDWriteFactory does not support IDWriteFactory5 (needs Win10 1607+)")]
+    UnsupportedFactory,
+}
+
+/// Bundled font bytes. `include_bytes!` fails at compile time with a
+/// clear error if a file is missing — that becomes the "did you drop the
+/// fonts in assets/?" prompt for a fresh clone.
+const PLUS_JAKARTA_SANS: &[u8] = include_bytes!("../assets/PlusJakartaSans-VariableFont_wght.ttf");
+const JETBRAINS_MONO: &[u8] = include_bytes!("../assets/JetBrainsMono-VariableFont_wght.ttf");
+const MATERIAL_SYMBOLS: &[u8] = include_bytes!("../assets/MaterialSymbolsRounded-VariableFont.ttf");
+
+/// Owns the custom DirectWrite font collection. Passed to primitives so
+/// they can build `IDWriteTextFormat` for any TextStyle without depending
+/// on system-installed fonts.
+pub struct FontLoader {
+    collection: IDWriteFontCollection1,
+    /// The IDWriteFactory5 handle; kept alive because format creation
+    /// goes through it. Cloned via `.clone()` (COM AddRef) into new
+    /// TextFormat creation calls.
+    factory: IDWriteFactory5,
+    /// The in-memory loader itself. Held so it stays registered with
+    /// the factory for the loader's lifetime.
+    _loader: IDWriteInMemoryFontFileLoader,
+}
+
+impl FontLoader {
+    /// Family name embedded in each bundled TTF's `name` table. These
+    /// are what DirectWrite reports via `IDWriteFont::GetFamilyNames`
+    /// when we ask the collection for a font. If a TTF is replaced with
+    /// a different revision that renames the family, update the string
+    /// here to match — otherwise the collection lookup returns null.
+    pub fn family_name(family: FontFamily) -> &'static str {
+        match family {
+            FontFamily::PlusJakartaSans => "Plus Jakarta Sans",
+            FontFamily::JetBrainsMono => "JetBrains Mono",
+            FontFamily::MaterialSymbols => "Material Symbols Rounded",
+        }
+    }
+
+    pub fn new(dwrite_factory: &IDWriteFactory) -> Result<Self, FontError> {
+        unsafe {
+            // Cast base IDWriteFactory to IDWriteFactory5 for the in-memory
+            // loader API. Existing noriba-render code holds an
+            // IDWriteFactory; QueryInterface via .cast() lifts it.
+            let factory: IDWriteFactory5 = dwrite_factory
+                .cast()
+                .map_err(|_| FontError::UnsupportedFactory)?;
+
+            let loader: IDWriteInMemoryFontFileLoader =
+                factory.CreateInMemoryFontFileLoader().map_err(|e| {
+                    FontError::Directwrite(format!("CreateInMemoryFontFileLoader: {e}"))
+                })?;
+            factory
+                .RegisterFontFileLoader(&loader)
+                .map_err(|e| FontError::Directwrite(format!("RegisterFontFileLoader: {e}")))?;
+
+            let set_builder: IDWriteFontSetBuilder1 = factory
+                .CreateFontSetBuilder()
+                .map_err(|e| FontError::Directwrite(format!("CreateFontSetBuilder: {e}")))?;
+
+            for bytes in [PLUS_JAKARTA_SANS, JETBRAINS_MONO, MATERIAL_SYMBOLS] {
+                let file: IDWriteFontFile = loader
+                    .CreateInMemoryFontFileReference(
+                        &factory,
+                        bytes.as_ptr() as *const _,
+                        bytes.len() as u32,
+                        None,
+                    )
+                    .map_err(|e| {
+                        FontError::Directwrite(format!("CreateInMemoryFontFileReference: {e}"))
+                    })?;
+                set_builder
+                    .AddFontFile(&file)
+                    .map_err(|e| FontError::Directwrite(format!("AddFontFile: {e}")))?;
+            }
+
+            let font_set: IDWriteFontSet = set_builder
+                .CreateFontSet()
+                .map_err(|e| FontError::Directwrite(format!("CreateFontSet: {e}")))?;
+            let collection: IDWriteFontCollection1 = factory
+                .CreateFontCollectionFromFontSet(&font_set)
+                .map_err(|e| {
+                    FontError::Directwrite(format!("CreateFontCollectionFromFontSet: {e}"))
+                })?;
+
+            Ok(Self {
+                collection,
+                factory,
+                _loader: loader,
+            })
+        }
+    }
+
+    /// Build an `IDWriteTextFormat` for the given TextStyle at the
+    /// requested `dpi_scale` (1.0 = 96 DPI). Callers should re-request
+    /// after a WM_DPICHANGED.
+    pub fn text_format(
+        &self,
+        style: TextStyle,
+        dpi_scale: f32,
+    ) -> Result<IDWriteTextFormat, FontError> {
+        let family = Self::family_name(style.family());
+        let size = (style.size_px() * dpi_scale.max(0.1)).max(1.0);
+        let weight =
+            windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT(style.weight() as i32);
+        unsafe {
+            // IDWriteFactory5 inherits from IDWriteFactory in COM, so
+            // CreateTextFormat is available directly on self.factory
+            // via windows-rs's inherited-method binding (windows 0.62).
+            // The 2nd argument (collection) is Some(&...) so DirectWrite
+            // resolves the family name inside our custom collection.
+            let collection: windows::Win32::Graphics::DirectWrite::IDWriteFontCollection = self
+                .collection
+                .cast()
+                .map_err(|e| FontError::Directwrite(format!("cast IDWriteFontCollection: {e}")))?;
+            self.factory
+                .CreateTextFormat(
+                    &HSTRING::from(family),
+                    Some(&collection),
+                    weight,
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    size,
+                    &HSTRING::from("en-us"),
+                )
+                .map_err(|e| FontError::Directwrite(format!("CreateTextFormat: {e}")))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn family_name_returns_stable_strings() {
+        assert_eq!(
+            FontLoader::family_name(FontFamily::PlusJakartaSans),
+            "Plus Jakarta Sans"
+        );
+        assert_eq!(
+            FontLoader::family_name(FontFamily::JetBrainsMono),
+            "JetBrains Mono"
+        );
+        assert_eq!(
+            FontLoader::family_name(FontFamily::MaterialSymbols),
+            "Material Symbols Rounded"
+        );
+    }
+
+    #[test]
+    fn bundled_fonts_are_nonempty() {
+        // Cheap sentinel — if `include_bytes!` grabbed an empty file,
+        // downstream would fail with a puzzling DirectWrite error.
+        assert!(super::PLUS_JAKARTA_SANS.len() > 10_000);
+        assert!(super::JETBRAINS_MONO.len() > 10_000);
+        assert!(super::MATERIAL_SYMBOLS.len() > 10_000);
+    }
+}
