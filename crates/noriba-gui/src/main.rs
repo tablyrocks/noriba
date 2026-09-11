@@ -136,7 +136,7 @@ impl WindowHandler for Runner {
             self.swallow_next_char = true;
             if let Some(text) = clipboard::read_text(self.hwnd) {
                 self.app.paste(&text);
-                self.render();
+                self.invalidate();
             }
             return;
         }
@@ -168,7 +168,7 @@ impl WindowHandler for Runner {
         }
         if let Some(ev) = vk_to_key_event(vk, mods) {
             self.app.handle_key(ev);
-            self.render();
+            self.invalidate();
         }
     }
     fn on_char(&mut self, ch: u16) {
@@ -187,12 +187,12 @@ impl WindowHandler for Runner {
         };
         if let Some(ev) = char_to_key_event(scalar, 0) {
             self.app.handle_key(ev);
-            self.render();
+            self.invalidate();
         }
     }
     fn on_resize(&mut self, w: u32, h: u32) {
         self.app.resize(w, h);
-        self.render();
+        self.invalidate();
     }
     fn on_close(&mut self) {}
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
