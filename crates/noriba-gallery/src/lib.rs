@@ -14,6 +14,7 @@
 pub mod fonts;
 pub mod primitives;
 pub mod tokens;
+pub mod widgets;
 
 #[cfg(target_os = "windows")]
 pub mod viewer;
