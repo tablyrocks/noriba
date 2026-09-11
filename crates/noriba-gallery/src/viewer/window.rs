@@ -64,7 +64,8 @@ impl Viewer {
             palette: Palette::mint_and_sky_studio_light(),
             elevation_shadows,
             scroll_y_px: 0.0,
-            canvas_height_px: crate::viewer::sections::calculate_total_height(),
+            canvas_height_px: crate::viewer::sections::calculate_total_height()
+                + crate::viewer::widget_sections::calculate_total_height(),
             client_size: (width, height),
         })
     }
@@ -86,6 +87,14 @@ impl Viewer {
                 &self.elevation_shadows,
                 cw as f32,
                 top_y,
+            );
+            let _ = crate::viewer::widget_sections::draw_widgets_page(
+                ctx,
+                &self.fonts,
+                &self.palette,
+                &self.elevation_shadows,
+                cw as f32,
+                top_y + crate::viewer::sections::calculate_total_height(),
             );
         }
         self.surface

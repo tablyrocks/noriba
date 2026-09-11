@@ -13,9 +13,9 @@ use crate::primitives::{
 use crate::tokens::{Elevation, Palette, Radius, TextStyle};
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
-const CANVAS_PAD_X: f32 = 32.0;
-const SECTION_GAP: f32 = 32.0;
-const CAPTION_HEIGHT: f32 = 32.0;
+pub(crate) const CANVAS_PAD_X: f32 = 32.0;
+pub(crate) const SECTION_GAP: f32 = 32.0;
+pub(crate) const CAPTION_HEIGHT: f32 = 32.0;
 const SAMPLE_ROW_HEIGHT: f32 = 100.0;
 
 /// Total height of the primitives page in device pixels. `Viewer` uses
@@ -111,7 +111,7 @@ pub fn draw_primitives_page(
     Ok(())
 }
 
-fn draw_caption(
+pub(crate) fn draw_caption(
     ctx: &ID2D1DeviceContext,
     fonts: &FontLoader,
     palette: &Palette,

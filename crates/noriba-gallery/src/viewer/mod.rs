@@ -8,6 +8,7 @@
 #![cfg(target_os = "windows")]
 
 pub mod sections;
+pub mod widget_sections;
 pub mod window;
 
 pub use window::run;
