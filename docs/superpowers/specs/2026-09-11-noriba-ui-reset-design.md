@@ -631,6 +631,15 @@ enum Elevation {
 | **P4** | Persist | `feature/ui-reset-p4-persist` | TOML schema (`%APPDATA%\noriba\workspace.toml`)、debounced save、restore | 再起動で Project + TerminalSpec (shell + name + last-known cwd) が復元 | v0.3.1 |
 | **P5** | Dynamic sync + Polish | `feature/ui-reset-p5-dynamic` | cwd 追随 (別 spike 後)、Project 追加/rename/delete UI、キーボードショートカット | 全機能 QA 緑、モックアップ + backend 完全対応 | v0.3.2 |
 
+**実装状況:**
+
+| Phase | 状態 | 手動 QA |
+|---|---|---|
+| P0 | 完了 | [`docs/manual-qa-v0.3.0-rc.0.md`](../../manual-qa-v0.3.0-rc.0.md) |
+| P1 | 完了 | [`docs/manual-qa-v0.3.0-rc.1.md`](../../manual-qa-v0.3.0-rc.1.md) |
+| P2 | 完了 (2026-09-12) | [`docs/manual-qa-v0.3.0-rc.2.md`](../../manual-qa-v0.3.0-rc.2.md) |
+| P3〜P5 | 未着手 | — |
+
 **マイグレーション戦略:**
 - **P0〜P2 は main の現行 UI に影響ゼロ** (追加のみ、既存構造そのまま) — この間 daily use OK
 - **P3 で big-bang merge** (現行 UI 破棄 + 新 UI 全面移行)。ここが唯一の「後戻り不可」ライン
