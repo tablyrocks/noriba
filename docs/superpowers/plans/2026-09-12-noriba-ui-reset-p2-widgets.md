@@ -5423,7 +5423,17 @@ pub fn draw_widgets_page(
     y += 60.0;
 
     // ── buttons & badges ──
-    draw_caption(ctx, fonts, palette, y, "PillButton — Primary / Secondary / Ghost × 6 states")?;
+    // The Active column looks identical to Idle on purpose: spec §6.5
+    // scopes Active to list rows ("list item bg = ..."), and no pill in
+    // this UI is a selection target. Said in the caption so visual QA
+    // does not read it as a bug.
+    draw_caption(
+        ctx,
+        fonts,
+        palette,
+        y,
+        "PillButton — Primary / Secondary / Ghost × 6 states (Active = Idle by design, §6.5)",
+    )?;
     y += CAPTION_HEIGHT;
     for (row, variant) in [
         PillButtonVariant::Primary,
@@ -5832,6 +5842,9 @@ Create `docs/manual-qa-v0.3.0-rc.2.md`:
 
 - [ ] `PillButton` Primary / Secondary / Ghost の 3 行がある
 - [ ] 各行に Idle / Hover / Pressed / Focused / Active / Disabled の 6 状態が並ぶ
+- [ ] **Active 列が Idle 列と同じ見た目** — これは仕様通り。spec §6.5 の Active は
+      「list item bg = ...」と list 行に限定されており、ボタンは選択対象ではない
+      (`TerminalListItem` / `ProjectNode` の Active でのみ sky 系に変わる)
 - [ ] すべて **pill 形状** (角が完全な半円)
 - [ ] Hover は mint 系の薄いウォッシュ、Pressed はそれより濃い
 - [ ] Focused に teal の枠 + 外側のハロが出ている
