@@ -386,6 +386,70 @@ impl Runner {
     }
 }
 
+/// Install a panic hook that logs the panic to tracing and shows a
+/// MessageBoxW to the user before exiting. Without this, a GUI-only
+/// panic silently kills the window with no user-facing indication.
+///
+/// `MB_TASKMODAL` (rather than `MB_APPLMODAL`) is chosen so the
+/// dialog is modal against the panicking thread only — passing no
+/// parent HWND is safe even if the window is gone. `MB_ICONERROR`
+/// gives the standard error styling.
+fn install_panic_hook() {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_TASKMODAL, MessageBoxW};
+    use windows::core::PCWSTR;
+
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // 1. Log via tracing (same as the default hook plus stderr).
+        tracing::error!(panic = %info, "noriba panicked");
+
+        // 2. Build a user-facing message. Location + payload if
+        //    they're strings; otherwise a generic message.
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("<non-string panic payload>");
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "<unknown location>".to_string());
+        let full_msg = format!(
+            "noriba encountered a fatal error and must exit.\n\n\
+             Location: {}\n\n\
+             Details: {}",
+            location, payload
+        );
+
+        // 3. UTF-16 encode for MessageBoxW.
+        let msg_utf16: Vec<u16> = full_msg.encode_utf16().chain(std::iter::once(0)).collect();
+        let title_utf16: Vec<u16> = "noriba - fatal error"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+
+        // 4. Show the dialog. Pass no parent HWND (None) — the
+        //    window may already be in an inconsistent state.
+        unsafe {
+            MessageBoxW(
+                None,
+                PCWSTR(msg_utf16.as_ptr()),
+                PCWSTR(title_utf16.as_ptr()),
+                MB_OK | MB_ICONERROR | MB_TASKMODAL,
+            );
+        }
+
+        // 5. Also call the default hook so tests / non-GUI runs
+        //    still get the standard stderr dump.
+        default_hook(info);
+
+        // 6. Force exit. Normal panic unwinding would return control
+        //    to the message loop with the window in a broken state.
+        std::process::exit(1);
+    }));
+}
+
 fn main() -> anyhow::Result<()> {
     // If NORIBA_TRACE_LOG=<path> is set, write tracing output to that file
     // instead of stderr. Useful for GUI/subprocess capture where PowerShell
@@ -401,6 +465,11 @@ fn main() -> anyhow::Result<()> {
     } else {
         tracing_subscriber::fmt().init();
     }
+
+    // Install panic hook now that tracing is initialized. Any panic
+    // from here on gets both the tracing dump and a user-facing
+    // MessageBoxW before the process exits.
+    install_panic_hook();
 
     // Declare Per-Monitor DPI v2 awareness before *any* window is created.
     // Doing this at startup (rather than via the app manifest) is enough for
