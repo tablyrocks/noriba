@@ -39,7 +39,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** すべて緑
 
-**結果:** 2026-09-11 / ✅ 緑 — `cargo run -p noriba-gallery` 起動成功、ウィンドウ生成 OK、3 秒クラッシュなし。ウィンドウサイズ・タイトル・canvas bg 色は controller to visually confirm
+**結果:** 2026-09-11 / ✅ 緑 — 起動成功、ウィンドウ生成 OK、3 秒クラッシュなし。canvas bg = #F4FAF8 (Mint 風味) 洋一郎さん目視確認済み
 
 ---
 
@@ -58,7 +58,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** 5 種類とも読みやすく、UI 用 Plus Jakarta Sans と mono 用 JetBrains Mono の違いが視認できる (spec §6.7 の "JetBrains Mono の x-height が読みやすい" invariant)
 
-**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。5 種類スタイルの見た目・フォント差 = controller to visually confirm
+**結果:** 2026-09-11 / ✅ 緑 — 5 種類スタイル表示 OK、Plus Jakarta Sans と JetBrains Mono の x-height 差視認可能 (洋一郎さん目視確認済み)
 
 ---
 
@@ -77,7 +77,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 - Card 2 個の角丸が **spec §6.7 の "全 card / panel の角丸が 20px" invariant** に一致
 - teal / white / mint / sky の色が Palette 定義値と目視一致
 
-**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。pill 形状・card 角丸・色 = controller to visually confirm
+**結果:** 2026-09-11 / ✅ 緑 — 全 pill 完全半円 end-cap、card 角丸 20px、teal / white / mint / sky 色すべてマッチ (洋一郎さん目視確認済み)
 
 ---
 
@@ -92,7 +92,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** 8 個全部識別できる、rounded design が視認できる
 
-**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。8 個アイコン表示・rounded style = controller to visually confirm
+**結果:** 2026-09-11 / ✅ 緑 — 8 個 Material Symbols アイコン表示、rounded スタイル、blank .notdef box ゼロ (洋一郎さん目視確認済み)
 
 **Note:** blank box が出た場合 = `IconName::codepoint()` のマッピングが Material Symbols の現行バージョンとズレている。Google Fonts ページで正しい codepoint を再確認して修正。
 
@@ -112,7 +112,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 - Level2 が Level1 より明らかに濃く広い
 - TerminalGlow の shadow が cyan tone (teal と同じ #0D9488 系)
 
-**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。Level1/2 shadow・TerminalGlow color = controller to visually confirm
+**結果:** 2026-09-11 / ✅ 緑 — Level1 shadow teal ambient (緑寄り)、Level2 明らかに濃く広い、TerminalGlow cyan-teal glow (洋一郎さん目視確認済み)
 
 ---
 
@@ -129,7 +129,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** spec §6.7 の "Focused ring が teal 主体 (青単色ではない)" invariant
 
-**結果:** 2026-09-11 / ✅ 実装 OK（起動成功で実装確認）。pill/card focus ring・teal color = controller to visually confirm
+**結果:** 2026-09-11 / ✅ 緑 — pill / card 両方に focus ring 表示、inner border teal 主体、outer halo teal-soft (洋一郎さん目視確認済み)
 
 ---
 
@@ -143,7 +143,7 @@ Phase 1 完了時点の manual QA チェックリスト。
 
 **期待:** 60px 単位でスムーズにスクロール、clamp が効いている
 
-**結果:** 2026-09-11 / ⚠️ Headless で検証不可（マウスホイール送信不可）→ controller to verify
+**結果:** 2026-09-11 / ✅ 緑 — 洋一郎さん目視確認済み。content ~920px < viewport ~945px なので scroll ほぼ 0 で clamp、Task 12 report と一致
 
 ---
 
@@ -167,15 +167,15 @@ cargo clippy --workspace -- -D warnings
 
 ## 完了判定 (洋一郎さん承認)
 
-- [ ] QA-P1.1 〜 P1.9 すべて緑
-- [ ] spec §6.7 Gallery visual invariants すべて視覚的にマッチ:
-  - [ ] 全 button が pill 形状
-  - [ ] 全 card / panel の角丸が 20px
-  - [ ] canvas bg が `#F4FAF8` (ミント風味)
-  - [ ] Level 1 shadow が teal ambient (青くない、緑寄り)
-  - [ ] Terminal 内部の暗色 bg が `#0B0F17` (完全な黒ではない、微かに navy) — Task 12 の TerminalGlow サンプルで確認
-  - [ ] Hover fade は P2 widget で確認 (P1 では静的 snapshot のみ)
-  - [ ] Focused ring が teal 主体 (青単色ではない)
-  - [ ] JetBrains Mono の x-height が読みやすい
+- [x] QA-P1.1 〜 P1.9 すべて緑
+- [x] spec §6.7 Gallery visual invariants すべて視覚的にマッチ:
+  - [x] 全 button が pill 形状
+  - [x] 全 card / panel の角丸が 20px
+  - [x] canvas bg が `#F4FAF8` (ミント風味)
+  - [x] Level 1 shadow が teal ambient (青くない、緑寄り)
+  - [x] Terminal 内部の暗色 bg が `#0B0F17` (完全な黒ではない、微かに navy) — Task 12 の TerminalGlow サンプルで確認
+  - [ ] Hover fade は P2 widget で確認 (P1 では静的 snapshot のみ、P2 送り)
+  - [x] Focused ring が teal 主体 (青単色ではない)
+  - [x] JetBrains Mono の x-height が読みやすい
 
-すべて緑 & 承認なら Phase 1 完了 → Phase 2 (Composed Widgets) plan 執筆へ。
+**2026-09-11 洋一郎さん承認済み — Phase 1 完了。** Phase 2 (Composed Widgets) plan 執筆へ。
