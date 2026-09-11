@@ -32,6 +32,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
+pub use crate::widget_id::WidgetId;
+
 #[derive(Debug, thiserror::Error)]
 pub enum WindowError {
     #[error("failed to register window class: {0}")]
@@ -123,6 +125,19 @@ pub trait WindowHandler {
     /// `GCS_CURSORPOS`). The handler replaces its composition state
     /// wholesale — the IME sends the full string every time.
     fn on_ime_composition(&mut self, _text: String, _attrs: Vec<u8>, _cursor_wchar: usize) {}
+    /// Widget-scoped IME composition update. Called instead of
+    /// `on_ime_composition` when the wnd_proc has a valid focused
+    /// widget id available. The handler routes based on `widget_id`;
+    /// in Phase 0 the only value is `WidgetId::MainTerminal` and
+    /// implementations forward to their existing composition path.
+    fn on_widget_ime_composition(
+        &mut self,
+        _widget_id: WidgetId,
+        _text: String,
+        _attrs: Vec<u8>,
+        _cursor_wchar: usize,
+    ) {
+    }
     /// Fires when `WM_IME_COMPOSITION` carries `GCS_RESULTSTR` — the
     /// user has committed. Handlers forward `text` to the shell (like
     /// WM_CHAR would) and clear their composition state.
@@ -490,7 +505,23 @@ enum DispatchOp {
     DpiChanged(f32, (i32, i32, i32, i32)),
     SettingsWheelChanged,
     ImeStart,
+    // TODO(P3): remove — superseded by `WidgetImeComposition`, kept per
+    // plan-mandated deferred cleanup (no production call site constructs
+    // this anymore, but the legacy `WindowHandler::on_ime_composition`
+    // path stays declared until P3 removes it).
+    #[allow(dead_code)]
     ImeComposition {
+        text: String,
+        attrs: Vec<u8>,
+        cursor_wchar: usize,
+    },
+    /// IME composition update targeted at a specific widget. In Phase 0
+    /// the widget_id is always `WidgetId::MainTerminal`, but the
+    /// variant carries the id explicitly so P3+ can route to sidebar
+    /// inline edit fields etc. Payload is identical to the legacy
+    /// `ImeComposition` variant.
+    WidgetImeComposition {
+        widget_id: WidgetId,
         text: String,
         attrs: Vec<u8>,
         cursor_wchar: usize,
@@ -599,6 +630,15 @@ fn set_dispatcher<H: WindowHandler>() {
                 cursor_wchar,
             } => {
                 h.on_ime_composition(text, attrs, cursor_wchar);
+                None
+            }
+            DispatchOp::WidgetImeComposition {
+                widget_id,
+                text,
+                attrs,
+                cursor_wchar,
+            } => {
+                h.on_widget_ime_composition(widget_id, text, attrs, cursor_wchar);
                 None
             }
             DispatchOp::ImeResult { text } => {
@@ -932,7 +972,11 @@ unsafe extern "system" fn wnd_proc(
                         .unwrap_or_default();
                     let attrs = read_ime_composition_attrs(hwnd);
                     let cursor_wchar = read_ime_cursor_wchar(hwnd);
-                    call_handler(DispatchOp::ImeComposition {
+                    // Phase 0: focused widget is always MainTerminal.
+                    // P3+ will query App::focused_widget() via a
+                    // separate DispatchOp instead of hardcoding here.
+                    call_handler(DispatchOp::WidgetImeComposition {
+                        widget_id: WidgetId::MainTerminal,
                         text,
                         attrs,
                         cursor_wchar,

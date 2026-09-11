@@ -8,6 +8,7 @@ mod composition;
 mod input;
 mod session;
 mod wheel;
+mod widget_id;
 mod window;
 
 use std::fs::File;
@@ -209,6 +210,23 @@ impl WindowHandler for Runner {
     fn on_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
         self.app.update_composition(text, attrs, cursor_wchar);
         self.invalidate();
+    }
+    fn on_widget_ime_composition(
+        &mut self,
+        widget_id: window::WidgetId,
+        text: String,
+        attrs: Vec<u8>,
+        cursor_wchar: usize,
+    ) {
+        // Phase 0: the only IME-consuming widget is the main terminal.
+        // P3+ will route to sidebar inline edit fields etc. via this
+        // match.
+        match widget_id {
+            window::WidgetId::MainTerminal => {
+                self.app.update_composition(text, attrs, cursor_wchar);
+                self.invalidate();
+            }
+        }
     }
     fn on_ime_result(&mut self, text: String) {
         self.app.commit_composition(text);
