@@ -24,7 +24,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR};
 
 use crate::fonts::FontLoader;
-use crate::tokens::Palette;
+use crate::primitives::ElevationShadow;
+use crate::tokens::{Elevation, Palette};
 
 pub struct Viewer {
     hwnd: HWND,
@@ -32,6 +33,11 @@ pub struct Viewer {
     surface: RenderSurface,
     fonts: FontLoader,
     palette: Palette,
+    /// Pre-baked once in `Viewer::new` — `ElevationShadow::new_baked`
+    /// swaps the shared device context's render target and must not be
+    /// called between `begin_draw`/`end_draw` (see its doc comment), so
+    /// `render()` must never bake on the fly.
+    elevation_shadows: [ElevationShadow; 3],
     scroll_y_px: f32,
     canvas_height_px: f32,
     client_size: (u32, u32),
@@ -43,17 +49,23 @@ impl Viewer {
         let surface =
             RenderSurface::new(&device, hwnd, width, height).context("RenderSurface::new")?;
         let fonts = FontLoader::new(device.dwrite_factory()).context("FontLoader::new")?;
+        let elevation_shadows = [
+            ElevationShadow::new_baked(&device, Elevation::Level1, 20.0)
+                .context("bake Level1 shadow")?,
+            ElevationShadow::new_baked(&device, Elevation::Level2, 20.0)
+                .context("bake Level2 shadow")?,
+            ElevationShadow::new_baked(&device, Elevation::TerminalGlow, 20.0)
+                .context("bake TerminalGlow shadow")?,
+        ];
         Ok(Self {
             hwnd,
             device,
             surface,
             fonts,
             palette: Palette::mint_and_sky_studio_light(),
+            elevation_shadows,
             scroll_y_px: 0.0,
-            // Task 12 will grow this to the real content height; the
-            // scaffold uses a placeholder so scroll clamping has a value
-            // to clamp against.
-            canvas_height_px: 1400.0,
+            canvas_height_px: crate::viewer::sections::calculate_total_height(),
             client_size: (width, height),
         })
     }
@@ -64,8 +76,18 @@ impl Viewer {
             let ctx = self.device.d2d_context();
             let [r, g, b, a] = self.palette.canvas_bg.to_rgba_f32(1.0);
             ctx.Clear(Some(&D2D1_COLOR_F { r, g, b, a }));
-            // Task 12: draw sections here, offset by -self.scroll_y_px.
-            let _ = &self.fonts; // silence dead-code until Task 12 uses it
+
+            let (cw, _) = self.client_size;
+            // top_y is negated scroll so scrolling down moves content up.
+            let top_y = -self.scroll_y_px;
+            let _ = crate::viewer::sections::draw_primitives_page(
+                ctx,
+                &self.fonts,
+                &self.palette,
+                &self.elevation_shadows,
+                cw as f32,
+                top_y,
+            );
         }
         self.surface
             .end_draw(&self.device)
