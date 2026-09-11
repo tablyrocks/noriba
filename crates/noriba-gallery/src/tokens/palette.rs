@@ -52,6 +52,10 @@ pub struct Palette {
     pub terminal_bg: Rgb,
     pub terminal_header: Rgb,
     pub terminal_border: Rgb,
+    /// Default terminal body text. Not in spec §6.1 — added in P2 because
+    /// the mockup's terminal output is `gray-300` and the crate forbids
+    /// hardcoded hex outside this file.
+    pub terminal_fg: Rgb,
     // Syntax (dark bg 上のパステル)
     pub syntax_cyan: Rgb,
     pub syntax_mint: Rgb,
@@ -87,6 +91,7 @@ impl Palette {
             terminal_bg: Rgb::new(0x0B, 0x0F, 0x17),
             terminal_header: Rgb::new(0x11, 0x18, 0x27),
             terminal_border: Rgb::new(0x1E, 0x29, 0x3B),
+            terminal_fg: Rgb::new(0xD1, 0xD5, 0xDB),
             syntax_cyan: Rgb::new(0x67, 0xE8, 0xF9),
             syntax_mint: Rgb::new(0x6E, 0xE7, 0xB7),
             syntax_sky: Rgb::new(0x7D, 0xD3, 0xFC),
@@ -135,5 +140,11 @@ mod tests {
     fn light_palette_terminal_bg_matches_spec() {
         let p = Palette::mint_and_sky_studio_light();
         assert_eq!(p.terminal_bg, Rgb::new(0x0B, 0x0F, 0x17));
+    }
+
+    #[test]
+    fn terminal_fg_is_the_mockups_gray_300() {
+        let p = Palette::mint_and_sky_studio_light();
+        assert_eq!(p.terminal_fg, Rgb::new(0xD1, 0xD5, 0xDB));
     }
 }
