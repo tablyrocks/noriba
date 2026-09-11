@@ -254,6 +254,9 @@ pub struct App {
     // Zoom lives on the Renderer (single source of truth after clamp).
     // Access via `self.renderer.zoom_factor()` when composing sizes or
     // translating coordinates.
+    /// Widget-level animation state (hover fade, gradient bars, etc.).
+    /// Phase 0 scaffold — empty struct that always reports inactive.
+    animations: crate::animation::AnimationState,
 }
 
 impl App {
@@ -321,7 +324,12 @@ impl App {
             composition: None,
             wheel_accumulator: 0,
             cached_scroll_lines: 3,
+            animations: crate::animation::AnimationState::new(),
         })
+    }
+
+    pub fn animations_mut(&mut self) -> &mut crate::animation::AnimationState {
+        &mut self.animations
     }
 
     /// Desired client area size in physical pixels for the current

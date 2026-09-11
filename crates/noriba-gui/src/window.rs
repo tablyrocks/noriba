@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -67,6 +68,13 @@ pub trait WindowHandler {
     /// no-op so handlers that don't care about blinking (headless tests,
     /// early smoke bring-ups) don't have to implement it.
     fn on_blink_tick(&mut self) {}
+    /// Called from the wnd_proc's WM_NORIBA_ANIM_TICK arm. The
+    /// implementer should advance its `AnimationState`, then request a
+    /// repaint (typically via `InvalidateRect`). Called at most every
+    /// 16ms while any animation is active. Default impl is a no-op so
+    /// handlers that don't care about animation (headless tests, early
+    /// smoke bring-ups) don't have to implement it.
+    fn on_anim_tick(&mut self) {}
     /// Mouse-wheel spin at client-area pixel `(x, y)` with `mods`.
     /// `delta_raw` is the raw signed 16-bit `WM_MOUSEWHEEL` delta —
     /// positive when the wheel is rolled *away* from the user. The
@@ -158,6 +166,66 @@ pub const WM_NORIBA_WAKE: u32 = WM_APP + 1;
 /// the tick through `PostMessage` — the same path the WakeFn already uses
 /// successfully — sidesteps the problem completely.
 pub const WM_NORIBA_BLINK: u32 = WM_APP + 2;
+
+/// Animation tick, posted from a dedicated background thread while
+/// `AnimationState::is_active()` returns true. Same PostMessage
+/// pattern as WM_NORIBA_BLINK for the same reason (SetTimer has
+/// been observed to silently drop callbacks on Win11). See
+/// `crates/noriba-gui/src/animation.rs` for the state machine.
+pub const WM_NORIBA_ANIM_TICK: u32 = WM_APP + 3;
+
+/// Wake state for the animation tick thread. The thread spawned by
+/// `run_event_loop` sleeps on the condvar until `awake` becomes true;
+/// while awake it posts WM_NORIBA_ANIM_TICK every 16ms.
+/// Runners set this via `set_anim_tick_awake` when their
+/// `AnimationState::is_active()` transitions.
+static ANIM_TICK_WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// Wake or park the animation tick thread. Called by a `WindowHandler`
+/// (typically from `on_anim_tick` or wherever `AnimationState`
+/// transitions) once P2+ starts driving real animations; unused in the
+/// Phase 0 scaffold since `AnimationState::is_active()` always returns
+/// `false`.
+#[allow(dead_code)]
+pub fn set_anim_tick_awake(awake: bool) {
+    let (lock, cvar) = &ANIM_TICK_WAKE;
+    let mut state = lock.lock().unwrap();
+    *state = awake;
+    if awake {
+        cvar.notify_all();
+    }
+}
+
+/// Body of the dedicated animation-tick thread spawned by
+/// `run_event_loop`. Sleeps on `ANIM_TICK_WAKE` until woken, then posts
+/// `WM_NORIBA_ANIM_TICK` every 16ms until put back to sleep.
+fn anim_tick_thread_body(hwnd_isize: isize) {
+    let (lock, cvar) = &ANIM_TICK_WAKE;
+    loop {
+        // Sleep until awake.
+        {
+            let state = lock.lock().unwrap();
+            let _guard = cvar.wait_while(state, |awake| !*awake).unwrap();
+        }
+        // While awake: post WM_NORIBA_ANIM_TICK every 16ms.
+        loop {
+            thread::sleep(Duration::from_millis(16));
+            let state = lock.lock().unwrap();
+            if !*state {
+                break; // back to outer sleep
+            }
+            drop(state);
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(hwnd_isize as *mut _)),
+                    WM_NORIBA_ANIM_TICK,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    }
+}
 
 /// Timer id used for the `?2026` sync-output watchdog, passed to
 /// `SetTimer` / `KillTimer` and compared against `wparam.0` in the
@@ -372,6 +440,14 @@ pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
                 );
             }
         });
+        // Anim tick thread: mirrors the blink thread but wakes on demand
+        // via `set_anim_tick_awake(true)`. Sleeps on a condvar otherwise
+        // so it costs nothing while (as in Phase 0) no animation is
+        // active.
+        let hwnd_isize_for_anim = hwnd.0 as isize;
+        thread::spawn(move || {
+            anim_tick_thread_body(hwnd_isize_for_anim);
+        });
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
@@ -396,6 +472,7 @@ enum DispatchOp {
     Close,
     ImeQueryPos,
     BlinkTick,
+    AnimTick,
     Wheel {
         delta_raw: i32,
         x: i32,
@@ -472,6 +549,10 @@ fn set_dispatcher<H: WindowHandler>() {
             DispatchOp::ImeQueryPos => h.on_ime_query_pos().map(|(x, y)| (x, y, 0, 0)),
             DispatchOp::BlinkTick => {
                 h.on_blink_tick();
+                None
+            }
+            DispatchOp::AnimTick => {
+                h.on_anim_tick();
                 None
             }
             DispatchOp::Wheel {
@@ -697,6 +778,14 @@ unsafe extern "system" fn wnd_proc(
                 // client area; steady-cursor handlers are free to ignore it
                 // (`on_blink_tick` defaults to a no-op).
                 call_handler(DispatchOp::BlinkTick);
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_ANIM_TICK => {
+                // Same pattern as WM_NORIBA_BLINK — the background tick
+                // thread posted this because an animation is active.
+                // Bounce to the handler; it will invalidate to schedule
+                // the next paint.
+                call_handler(DispatchOp::AnimTick);
                 LRESULT(0)
             }
             WM_MOUSEWHEEL => {

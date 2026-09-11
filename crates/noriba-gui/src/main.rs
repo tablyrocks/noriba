@@ -1,5 +1,6 @@
 #![cfg(target_os = "windows")]
 
+mod animation;
 mod app;
 mod cli;
 mod clipboard;
@@ -232,6 +233,16 @@ impl WindowHandler for Runner {
         // `app.render` directly) keeps rendering serialised through
         // WM_PAINT — coalescing pending invalidations and matching the
         // path every other event already takes.
+        self.invalidate();
+    }
+    fn on_anim_tick(&mut self) {
+        // Advance any active animations, then invalidate so the next
+        // WM_PAINT re-renders their new state. Phase 0 scaffold — this
+        // is currently a no-op since `AnimationState::is_active()`
+        // always returns false, but the plumbing is in place so P2+
+        // can start adding real animations by only touching
+        // `animation.rs`.
+        self.app.animations_mut().tick(std::time::Instant::now());
         self.invalidate();
     }
     fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
