@@ -1,0 +1,466 @@
+//! A miniature terminal preview (spec §3.2 #10). Dark card, a 28px
+//! header strip carrying the session name and a close button, a 0.45x
+//! grid below it, and — while active — a teal→sky→mint accent bar
+//! floating near the bottom edge.
+//!
+//! The accent bar is inset from the card's rounded corners rather than
+//! spanning the full width: at `Radius::Default` (20px) a full-bleed bar
+//! would be clipped into a wedge at each end.
+
+use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
+use crate::tokens::{Radius, TextStyle};
+use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, ScaledTerminalRenderer};
+
+// `resolve_border` (below) is the only consumer of `StrokeSpec` + `Palette`
+// in this half of the file. It is itself gated to
+// `cfg(any(test, target_os = "windows"))` — mirror that here so the
+// imports don't trip `unused_imports` on a non-Windows, non-test build.
+#[cfg(any(test, target_os = "windows"))]
+use crate::primitives::StrokeSpec;
+#[cfg(any(test, target_os = "windows"))]
+use crate::tokens::Palette;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewCardHit {
+    /// Anywhere on the card that isn't the close button — P3 maps this
+    /// to "make this terminal active".
+    Card,
+    Close,
+}
+
+#[derive(Debug, Clone)]
+pub struct PreviewCard {
+    pub rect: Rect,
+    pub session_name: String,
+    pub state: InteractionState,
+}
+
+impl PreviewCard {
+    /// Fixed card height (spec §4.3).
+    pub const HEIGHT_PX: f32 = 112.0;
+    pub const HEADER_HEIGHT_PX: f32 = 28.0;
+    pub const HEADER_PAD_X: f32 = 10.0;
+    pub const GRADIENT_BAR_HEIGHT_PX: f32 = 4.0;
+    pub const GRADIENT_BAR_INSET_X: f32 = 16.0;
+    pub const GRADIENT_BAR_BOTTOM_GAP: f32 = 6.0;
+    /// Spec §3.2 #9 calls for 0.4–0.5x; 0.45 is the midpoint.
+    pub const PREVIEW_SCALE: f32 = 0.45;
+    pub const RADIUS: Radius = Radius::Default;
+    pub const NAME_STYLE: TextStyle = TextStyle::LabelSm;
+
+    pub fn new(rect: Rect, session_name: impl Into<String>) -> Self {
+        Self {
+            rect,
+            session_name: session_name.into(),
+            state: InteractionState::Idle,
+        }
+    }
+
+    pub fn with_state(mut self, state: InteractionState) -> Self {
+        self.state = state;
+        self
+    }
+
+    pub fn header_rect(&self) -> Rect {
+        Rect::new(
+            self.rect.x,
+            self.rect.y,
+            self.rect.width,
+            Self::HEADER_HEIGHT_PX,
+        )
+    }
+
+    pub fn body_rect(&self) -> Rect {
+        Rect::new(
+            self.rect.x,
+            self.rect.y + Self::HEADER_HEIGHT_PX,
+            self.rect.width,
+            (self.rect.height - Self::HEADER_HEIGHT_PX).max(0.0),
+        )
+    }
+
+    /// `Some` only while the card is the active terminal (spec §3.2 #10
+    /// — the gradient bar IS the active affordance).
+    pub fn gradient_bar_rect(&self) -> Option<Rect> {
+        if self.state != InteractionState::Active {
+            return None;
+        }
+        Some(Rect::new(
+            self.rect.x + Self::GRADIENT_BAR_INSET_X,
+            self.rect.bottom() - Self::GRADIENT_BAR_BOTTOM_GAP - Self::GRADIENT_BAR_HEIGHT_PX,
+            (self.rect.width - Self::GRADIENT_BAR_INSET_X * 2.0).max(0.0),
+            Self::GRADIENT_BAR_HEIGHT_PX,
+        ))
+    }
+
+    pub fn close_button(&self) -> IconButton {
+        let header = self.header_rect();
+        let dim = IconButtonSize::Sm.dim_px();
+        IconButton::new(
+            Rect::new(
+                header.right() - Self::HEADER_PAD_X - dim,
+                header.y + (header.height - dim) / 2.0,
+                dim,
+                dim,
+            ),
+            IconName::Close,
+        )
+        .with_size(IconButtonSize::Sm)
+        .with_variant(IconButtonVariant::Ghost)
+    }
+
+    pub fn terminal_renderer(&self) -> ScaledTerminalRenderer {
+        ScaledTerminalRenderer::new(self.body_rect(), Self::PREVIEW_SCALE)
+    }
+
+    pub fn hit_test(&self, point: (f32, f32)) -> Option<PreviewCardHit> {
+        let close = self.close_button().rect;
+        if hit_test_rounded_rect(&close, Radius::Full.px(close.height), point) {
+            return Some(PreviewCardHit::Close);
+        }
+        if hit_test_rounded_rect(&self.rect, Self::RADIUS.px(self.rect.height), point) {
+            return Some(PreviewCardHit::Card);
+        }
+        None
+    }
+}
+
+/// Border treatment per state. Active gets the sky ring from the
+/// mockup; hover warms the border to teal; idle is the quiet
+/// terminal border.
+///
+/// Pure — no D2D type touches this — but its only callers are `mod tests`
+/// and the Windows-only `draw` impl in `win_impl`, so it is compiled only
+/// where one of those exists; otherwise it is dead code under `-D warnings`.
+#[cfg(any(test, target_os = "windows"))]
+fn resolve_border(state: InteractionState, palette: &Palette) -> StrokeSpec {
+    match state {
+        InteractionState::Active => StrokeSpec {
+            color: palette.secondary_sky,
+            alpha: 1.0,
+            width_px: 2.0,
+        },
+        InteractionState::Hover | InteractionState::Pressed => StrokeSpec {
+            color: palette.primary_teal_soft,
+            alpha: 0.8,
+            width_px: 1.0,
+        },
+        _ => StrokeSpec {
+            color: palette.terminal_border,
+            alpha: 1.0,
+            width_px: 1.0,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card() -> PreviewCard {
+        PreviewCard::new(
+            Rect::new(0.0, 0.0, 180.0, PreviewCard::HEIGHT_PX),
+            "Next.js :3000",
+        )
+    }
+
+    #[test]
+    fn header_and_body_tile_the_card_without_overlap() {
+        let c = card();
+        assert_eq!(c.header_rect().y, c.rect.y);
+        assert_eq!(c.header_rect().bottom(), c.body_rect().y);
+        assert_eq!(c.body_rect().bottom(), c.rect.bottom());
+    }
+
+    #[test]
+    fn close_button_sits_at_the_right_of_the_header() {
+        let c = card();
+        let b = c.close_button().rect;
+        assert_eq!(b.right(), 180.0 - PreviewCard::HEADER_PAD_X);
+        assert!(b.y >= c.header_rect().y);
+        assert!(b.bottom() <= c.header_rect().bottom());
+    }
+
+    #[test]
+    fn gradient_bar_appears_only_while_active() {
+        assert!(card().gradient_bar_rect().is_none());
+        assert!(
+            card()
+                .with_state(InteractionState::Hover)
+                .gradient_bar_rect()
+                .is_none()
+        );
+        assert!(
+            card()
+                .with_state(InteractionState::Active)
+                .gradient_bar_rect()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn gradient_bar_is_inset_clear_of_the_rounded_corners() {
+        let c = card().with_state(InteractionState::Active);
+        let bar = c.gradient_bar_rect().unwrap();
+        let radius = PreviewCard::RADIUS.px(c.rect.height);
+        assert!(bar.x >= c.rect.x);
+        assert!(bar.right() <= c.rect.right());
+        assert!(PreviewCard::GRADIENT_BAR_INSET_X < radius);
+        assert_eq!(
+            bar.bottom(),
+            c.rect.bottom() - PreviewCard::GRADIENT_BAR_BOTTOM_GAP
+        );
+    }
+
+    #[test]
+    fn terminal_renderer_fills_the_body_at_preview_scale() {
+        let c = card();
+        let r = c.terminal_renderer();
+        assert_eq!(r.rect, c.body_rect());
+        assert_eq!(r.scale, PreviewCard::PREVIEW_SCALE);
+    }
+
+    #[test]
+    fn hit_test_prefers_close_then_card_then_misses() {
+        let c = card();
+        let b = c.close_button().rect;
+        assert_eq!(
+            c.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
+            Some(PreviewCardHit::Close)
+        );
+        assert_eq!(c.hit_test((60.0, 70.0)), Some(PreviewCardHit::Card));
+        assert_eq!(c.hit_test((-5.0, 70.0)), None);
+    }
+
+    #[test]
+    fn active_border_is_wider_than_idle() {
+        let palette = Palette::mint_and_sky_studio_light();
+        let active = resolve_border(InteractionState::Active, &palette);
+        let idle = resolve_border(InteractionState::Idle, &palette);
+        assert!(active.width_px > idle.width_px);
+    }
+
+    #[test]
+    fn active_border_color_differs_from_idle() {
+        let palette = Palette::mint_and_sky_studio_light();
+        let active = resolve_border(InteractionState::Active, &palette);
+        let idle = resolve_border(InteractionState::Idle, &palette);
+        assert_ne!(active.color, idle.color);
+    }
+
+    #[test]
+    fn hover_and_pressed_resolve_to_the_same_stroke() {
+        let palette = Palette::mint_and_sky_studio_light();
+        let hover = resolve_border(InteractionState::Hover, &palette);
+        let pressed = resolve_border(InteractionState::Pressed, &palette);
+        assert_eq!(hover.color, pressed.color);
+        assert_eq!(hover.alpha, pressed.alpha);
+        assert_eq!(hover.width_px, pressed.width_px);
+    }
+
+    #[test]
+    fn idle_focused_and_disabled_resolve_to_the_same_stroke() {
+        let palette = Palette::mint_and_sky_studio_light();
+        let idle = resolve_border(InteractionState::Idle, &palette);
+        let focused = resolve_border(InteractionState::Focused, &palette);
+        let disabled = resolve_border(InteractionState::Disabled, &palette);
+        assert_eq!(idle.color, focused.color);
+        assert_eq!(idle.alpha, focused.alpha);
+        assert_eq!(idle.width_px, focused.width_px);
+        assert_eq!(idle.color, disabled.color);
+        assert_eq!(idle.alpha, disabled.alpha);
+        assert_eq!(idle.width_px, disabled.width_px);
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod win_impl {
+    use super::*;
+    use crate::fonts::FontLoader;
+    use crate::primitives::{DrawError, ElevationShadow, RoundedRect, Text};
+    use crate::tokens::Rgb;
+    use crate::widgets::FakeGridSample;
+    use windows::Win32::Graphics::Direct2D::Common::{
+        D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
+    };
+    use windows::Win32::Graphics::Direct2D::{
+        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BUFFER_PRECISION_8BPC_UNORM,
+        D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED, D2D1_COLOR_SPACE_SRGB, D2D1_EXTEND_MODE_CLAMP,
+        D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT, ID2D1DeviceContext,
+    };
+    use windows_numerics::Vector2;
+
+    fn to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
+        let [r, g, b, a] = rgb.to_rgba_f32(alpha);
+        D2D1_COLOR_F { r, g, b, a }
+    }
+
+    impl PreviewCard {
+        /// Draws the header strip WITHOUT square corners: clip to the
+        /// strip, then paint a rounded rect the size of the whole card.
+        /// The clip trims everything below the strip while the card's
+        /// own 20px corners survive at the top.
+        fn draw_header_band(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            palette: &Palette,
+        ) -> Result<(), DrawError> {
+            let header = self.header_rect();
+            let clip = D2D_RECT_F {
+                left: header.x,
+                top: header.y,
+                right: header.right(),
+                bottom: header.bottom(),
+            };
+            // PushAxisAlignedClip / PopAxisAlignedClip return `()`.
+            unsafe { ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+            let result = RoundedRect {
+                rect: self.rect,
+                radius: Self::RADIUS,
+                fill: Some((palette.terminal_header, 1.0)),
+                stroke: None,
+            }
+            .draw(ctx);
+            unsafe { ctx.PopAxisAlignedClip() };
+            result
+        }
+
+        fn draw_gradient_bar(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            palette: &Palette,
+            bar: Rect,
+        ) -> Result<(), DrawError> {
+            let stops = [
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: to_d2d_color(palette.primary_teal, 1.0),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.5,
+                    color: to_d2d_color(palette.secondary_sky, 1.0),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: to_d2d_color(palette.tertiary_mint, 1.0),
+                },
+            ];
+            unsafe {
+                // The 6-arg inherent overload on ID2D1DeviceContext — the
+                // 3-arg ID2D1RenderTarget one is never selected here.
+                let collection = ctx
+                    .CreateGradientStopCollection(
+                        &stops,
+                        D2D1_COLOR_SPACE_SRGB,
+                        D2D1_COLOR_SPACE_SRGB,
+                        D2D1_BUFFER_PRECISION_8BPC_UNORM,
+                        D2D1_EXTEND_MODE_CLAMP,
+                        D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
+                    )
+                    .map_err(|e| DrawError::D2d(format!("CreateGradientStopCollection: {e}")))?;
+                let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                    startPoint: Vector2 { X: bar.x, Y: bar.y },
+                    endPoint: Vector2 {
+                        X: bar.right(),
+                        Y: bar.y,
+                    },
+                };
+                let brush = ctx
+                    .CreateLinearGradientBrush(&props, None, &collection)
+                    .map_err(|e| DrawError::D2d(format!("CreateLinearGradientBrush: {e}")))?;
+                let radius = bar.height / 2.0;
+                let rounded = D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F {
+                        left: bar.x,
+                        top: bar.y,
+                        right: bar.right(),
+                        bottom: bar.bottom(),
+                    },
+                    radiusX: radius,
+                    radiusY: radius,
+                };
+                ctx.FillRoundedRectangle(&rounded, &brush);
+            }
+            Ok(())
+        }
+
+        pub fn draw(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+            sample: &FakeGridSample,
+            shadow: &ElevationShadow,
+            dpi_scale: f32,
+        ) -> Result<(), DrawError> {
+            // 1) Shadow, then the dark card body.
+            shadow.draw(ctx, self.rect)?;
+            RoundedRect {
+                rect: self.rect,
+                radius: Self::RADIUS,
+                fill: Some((palette.terminal_bg, 1.0)),
+                stroke: None,
+            }
+            .draw(ctx)?;
+
+            // 2) Scaled grid (clips itself to the body rect).
+            self.terminal_renderer()
+                .draw(ctx, fonts, palette, sample, dpi_scale)?;
+
+            // 3) Header band + its contents, over the grid.
+            self.draw_header_band(ctx, palette)?;
+            let header = self.header_rect();
+            let name_color = if self.state == InteractionState::Active {
+                palette.primary_teal_soft
+            } else {
+                palette.terminal_fg
+            };
+            let lh = Self::NAME_STYLE.line_height_px();
+            let close = self.close_button();
+            Text::new(
+                Rect::new(
+                    header.x + Self::HEADER_PAD_X,
+                    header.y + (header.height - lh) / 2.0,
+                    (close.rect.x - header.x - Self::HEADER_PAD_X * 2.0).max(0.0),
+                    lh,
+                ),
+                self.session_name.clone(),
+                Self::NAME_STYLE,
+                name_color,
+            )
+            .draw(ctx, fonts, dpi_scale)?;
+            close
+                .with_tint(palette.terminal_fg)
+                .draw(ctx, fonts, palette, dpi_scale)?;
+
+            // 4) Hover wash — the mockup's `brightness-110`, approximated
+            //    as a low-alpha white veil (D2D has no brightness filter
+            //    outside an effect graph, which is too heavy per frame).
+            if matches!(
+                self.state,
+                InteractionState::Hover | InteractionState::Pressed
+            ) {
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Self::RADIUS,
+                    fill: Some((palette.surface_card, 0.06)),
+                    stroke: None,
+                }
+                .draw(ctx)?;
+            }
+
+            // 5) Border, then the active accent bar on top of everything.
+            RoundedRect {
+                rect: self.rect,
+                radius: Self::RADIUS,
+                fill: None,
+                stroke: Some(resolve_border(self.state, palette)),
+            }
+            .draw(ctx)?;
+            if let Some(bar) = self.gradient_bar_rect() {
+                self.draw_gradient_bar(ctx, palette, bar)?;
+            }
+            Ok(())
+        }
+    }
+}

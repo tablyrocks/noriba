@@ -15,6 +15,7 @@
 pub mod badge;
 pub mod icon_button;
 pub mod pill_button;
+pub mod preview_card;
 pub mod project_header;
 pub mod project_node;
 pub mod scaled_terminal_renderer;
@@ -25,6 +26,7 @@ pub mod terminal_list_item;
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use pill_button::{PillButton, PillButtonVariant};
+pub use preview_card::{PreviewCard, PreviewCardHit};
 pub use project_header::{ProjectHeader, ProjectHeaderHit, ShellKind};
 pub use project_node::{ProjectNode, ProjectNodeHit};
 pub use scaled_terminal_renderer::{FakeGridSample, ScaledTerminalRenderer};
