@@ -12,6 +12,8 @@
 //! (rect, config, state) compile everywhere so unit tests keep running
 //! on non-Windows CI.
 
+pub mod icon_button;
 pub mod pill_button;
 
+pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use pill_button::{PillButton, PillButtonVariant};
