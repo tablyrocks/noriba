@@ -14,6 +14,7 @@
 
 pub mod badge;
 pub mod icon_button;
+pub mod main_terminal_container;
 pub mod pill_button;
 pub mod preview_card;
 pub mod preview_carousel;
@@ -26,6 +27,7 @@ pub mod terminal_list_item;
 
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
+pub use main_terminal_container::{MainTerminalContainer, MainTerminalContainerHit};
 pub use pill_button::{PillButton, PillButtonVariant};
 pub use preview_card::{PreviewCard, PreviewCardHit};
 pub use preview_carousel::{PreviewCarousel, PreviewCarouselHit};
