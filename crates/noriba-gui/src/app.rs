@@ -304,7 +304,7 @@ impl App {
         // `rescale` compares against it to skip redundant rebuilds.
         let dpi_scale = dpi_scale.max(0.1);
         let device = GraphicsDevice::new()?;
-        let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h)?;
+        let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h, dpi_scale)?;
         let painter = GridPainter::new(&device, &config.font, &config.theme, dpi_scale)?;
 
         // HWND wraps a raw pointer that is not `Send`, but the numeric handle

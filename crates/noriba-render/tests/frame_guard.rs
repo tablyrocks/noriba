@@ -68,7 +68,7 @@ fn hidden_window() -> HWND {
 fn a_dropped_frame_leaves_the_context_reusable() {
     let device = GraphicsDevice::new().expect("GraphicsDevice::new should succeed on Windows");
     let hwnd = hidden_window();
-    let surface = RenderSurface::new(&device, hwnd, 64, 64).expect("RenderSurface::new");
+    let surface = RenderSurface::new(&device, hwnd, 64, 64, 1.0).expect("RenderSurface::new");
 
     // Frame 1: dropped without present, simulating an early `?`.
     {
@@ -87,7 +87,7 @@ fn a_dropped_frame_leaves_the_context_reusable() {
 fn consecutive_presented_frames_succeed() {
     let device = GraphicsDevice::new().expect("GraphicsDevice::new should succeed on Windows");
     let hwnd = hidden_window();
-    let surface = RenderSurface::new(&device, hwnd, 64, 64).expect("RenderSurface::new");
+    let surface = RenderSurface::new(&device, hwnd, 64, 64, 1.0).expect("RenderSurface::new");
 
     for _ in 0..3 {
         let frame = surface.begin_frame(&device);

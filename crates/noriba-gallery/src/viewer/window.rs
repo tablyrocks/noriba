@@ -46,7 +46,7 @@ impl Viewer {
     pub fn new(hwnd: HWND, width: u32, height: u32) -> Result<Self> {
         let device = GraphicsDevice::new().context("GraphicsDevice::new")?;
         let surface =
-            RenderSurface::new(&device, hwnd, width, height).context("RenderSurface::new")?;
+            RenderSurface::new(&device, hwnd, width, height, 1.0).context("RenderSurface::new")?;
         let fonts = FontLoader::new(device.dwrite_factory()).context("FontLoader::new")?;
         let elevation_shadows = [
             ElevationShadow::new_baked(&device, Elevation::Level1, 20.0)

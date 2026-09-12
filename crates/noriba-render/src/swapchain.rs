@@ -27,6 +27,27 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
     RenderError::Hr(format!("{msg}: {e}"))
 }
 
+/// Target-bitmap properties at a given DPI scale.
+///
+/// One helper rather than a literal at each call site: the create path
+/// and the resize path both build these, and the resize path runs
+/// synchronously from inside `on_dpi_changed` (via `set_client_size` →
+/// WM_SIZE). Fixing only the create path would therefore revert the
+/// bitmap to 96 DPI on the very first DPI change, silently.
+fn bitmap_props(dpi_scale: f32) -> D2D1_BITMAP_PROPERTIES1 {
+    let dpi = 96.0 * dpi_scale.max(0.1);
+    D2D1_BITMAP_PROPERTIES1 {
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
+        dpiX: dpi,
+        dpiY: dpi,
+        bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        colorContext: std::mem::ManuallyDrop::new(None),
+    }
+}
+
 pub struct RenderSurface {
     swapchain: IDXGISwapChain1,
     target_bitmap: ID2D1Bitmap1,
@@ -37,6 +58,11 @@ pub struct RenderSurface {
     #[allow(dead_code)]
     dcomp_visual: IDCompositionVisual,
     size: (u32, u32),
+    /// DPI scale the target bitmap was built at (1.0 == 96 DPI). Held as
+    /// a field so `resize` cannot lose it — the bitmap is recreated on
+    /// every WM_SIZE and would otherwise fall back to whatever literal
+    /// the resize path happened to carry.
+    dpi_scale: f32,
 }
 
 impl RenderSurface {
@@ -45,6 +71,7 @@ impl RenderSurface {
         hwnd: HWND,
         width: u32,
         height: u32,
+        dpi_scale: f32,
     ) -> Result<Self, RenderError> {
         unsafe {
             let dxgi_device: IDXGIDevice = device
@@ -91,7 +118,8 @@ impl RenderSurface {
                 .map_err(|e| hr("SetRoot", e))?;
             dcomp_device.Commit().map_err(|e| hr("Commit", e))?;
 
-            let target_bitmap = Self::create_target_bitmap(device, &swapchain)?;
+            let dpi_scale = dpi_scale.max(0.1);
+            let target_bitmap = Self::create_target_bitmap(device, &swapchain, dpi_scale)?;
 
             Ok(Self {
                 swapchain,
@@ -100,6 +128,7 @@ impl RenderSurface {
                 dcomp_target,
                 dcomp_visual,
                 size: (width, height),
+                dpi_scale,
             })
         }
     }
@@ -107,19 +136,11 @@ impl RenderSurface {
     unsafe fn create_target_bitmap(
         device: &GraphicsDevice,
         swapchain: &IDXGISwapChain1,
+        dpi_scale: f32,
     ) -> Result<ID2D1Bitmap1, RenderError> {
         unsafe {
             let surface: IDXGISurface = swapchain.GetBuffer(0).map_err(|e| hr("GetBuffer", e))?;
-            let props = D2D1_BITMAP_PROPERTIES1 {
-                pixelFormat: D2D1_PIXEL_FORMAT {
-                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                },
-                dpiX: 96.0,
-                dpiY: 96.0,
-                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                colorContext: std::mem::ManuallyDrop::new(None),
-            };
+            let props = bitmap_props(dpi_scale);
             let bitmap = device
                 .d2d_context
                 .CreateBitmapFromDxgiSurface(&surface, Some(&props))
@@ -175,16 +196,7 @@ impl RenderSurface {
             // Replace target_bitmap with a valid throw-away bitmap (matching
             // the swap-chain pixel format) so the old ID2D1Bitmap1 is dropped
             // *before* we ask DXGI to resize its buffers.
-            let props = D2D1_BITMAP_PROPERTIES1 {
-                pixelFormat: D2D1_PIXEL_FORMAT {
-                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                },
-                dpiX: 96.0,
-                dpiY: 96.0,
-                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                colorContext: std::mem::ManuallyDrop::new(None),
-            };
+            let props = bitmap_props(self.dpi_scale);
             let placeholder = device
                 .d2d_context
                 .CreateBitmap(
@@ -208,7 +220,8 @@ impl RenderSurface {
                     DXGI_SWAP_CHAIN_FLAG(0),
                 )
                 .map_err(|e| hr("ResizeBuffers", e))?;
-            self.target_bitmap = Self::create_target_bitmap(device, &self.swapchain)?;
+            self.target_bitmap =
+                Self::create_target_bitmap(device, &self.swapchain, self.dpi_scale)?;
             self.size = (width, height);
         }
         Ok(())
@@ -216,5 +229,27 @@ impl RenderSurface {
 
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// Adopt a new DPI scale. The swap-chain buffers are unaffected —
+    /// they are always physical pixels — only the target bitmap's DPI
+    /// changes, which is what turns D2D's coordinate space into DIPs at
+    /// the new scale.
+    pub fn set_dpi(&mut self, device: &GraphicsDevice, dpi_scale: f32) -> Result<(), RenderError> {
+        let clamped = dpi_scale.max(0.1);
+        if (clamped - self.dpi_scale).abs() < f32::EPSILON {
+            return Ok(());
+        }
+        self.dpi_scale = clamped;
+        // Recreating the bitmap is what re-reads the DPI; SetTarget then
+        // propagates it to the device context.
+        unsafe { device.d2d_context().SetTarget(None) };
+        self.target_bitmap =
+            unsafe { Self::create_target_bitmap(device, &self.swapchain, clamped) }?;
+        Ok(())
+    }
+
+    pub fn dpi_scale(&self) -> f32 {
+        self.dpi_scale
     }
 }
