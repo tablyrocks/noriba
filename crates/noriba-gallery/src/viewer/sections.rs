@@ -29,7 +29,7 @@ pub fn calculate_total_height() -> f32 {
 }
 
 /// Render every primitive section starting at `top_y` on the canvas
-/// (which the caller has already offset by -scroll_y_px).
+/// (which the caller has already offset by -scroll_y_dip).
 ///
 /// `elevation_shadows` must be pre-baked (via `ElevationShadow::new_baked`)
 /// *before* `begin_draw` — baking swaps the shared device context's

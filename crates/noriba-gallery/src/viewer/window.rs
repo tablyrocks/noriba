@@ -38,7 +38,8 @@ pub struct Viewer {
     /// called between `begin_draw`/`end_draw` (see its doc comment), so
     /// `render()` must never bake on the fly.
     elevation_shadows: [ElevationShadow; 3],
-    scroll_y_px: f32,
+    /// Scroll offset in **DIPs**, matching `canvas_height_dip`.
+    scroll_y_dip: f32,
     /// Total laid-out canvas height in **DIPs**, not pixels: it is the sum
     /// of the `calculate_total_height()` functions, which add up DIP layout
     /// tokens. Anything compared against it must be in DIPs too.
@@ -77,7 +78,7 @@ impl Viewer {
             fonts,
             palette: Palette::mint_and_sky_studio_light(),
             elevation_shadows,
-            scroll_y_px: 0.0,
+            scroll_y_dip: 0.0,
             canvas_height_dip: crate::viewer::sections::calculate_total_height()
                 + crate::viewer::widget_sections::calculate_total_height(),
             client_size: (width, height),
@@ -103,7 +104,7 @@ impl Viewer {
 
             let (cw, _) = self.client_size_dip();
             // top_y is negated scroll so scrolling down moves content up.
-            let top_y = -self.scroll_y_px;
+            let top_y = -self.scroll_y_dip;
             let _ = crate::viewer::sections::draw_primitives_page(
                 ctx,
                 &self.fonts,
@@ -124,12 +125,24 @@ impl Viewer {
         frame.present().context("frame present")
     }
 
-    pub fn on_wheel(&mut self, delta: i32) {
-        let step = (delta as f32) / (WHEEL_DELTA as f32) * -60.0;
-        self.scroll_y_px += step;
+    /// Pull the scroll offset back into the range the current viewport
+    /// allows. Both sides of that range can move, so this has to run after
+    /// any of them changes: the offset itself (`on_wheel`), the viewport in
+    /// pixels (`on_resize`) and the viewport in DIPs (`on_dpi_changed`).
+    /// The DPI path is the non-obvious one — crossing 150% -> 100% grows
+    /// the viewport in DIPs and so shrinks `max_scroll`, which without this
+    /// would leave the canvas parked past its own bottom, showing empty
+    /// space until the next wheel notch happened to nudge it back.
+    fn clamp_scroll(&mut self) {
         let (_, h) = self.client_size_dip();
         let max_scroll = (self.canvas_height_dip - h).max(0.0);
-        self.scroll_y_px = self.scroll_y_px.clamp(0.0, max_scroll);
+        self.scroll_y_dip = self.scroll_y_dip.clamp(0.0, max_scroll);
+    }
+
+    pub fn on_wheel(&mut self, delta: i32) {
+        let step = (delta as f32) / (WHEEL_DELTA as f32) * -60.0;
+        self.scroll_y_dip += step;
+        self.clamp_scroll();
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
@@ -137,6 +150,9 @@ impl Viewer {
 
     pub fn on_resize(&mut self, w: u32, h: u32) -> Result<()> {
         self.client_size = (w, h);
+        // Before the `?` below: a failed surface resize must not leave the
+        // scroll offset stale for the viewport we already recorded.
+        self.clamp_scroll();
         self.surface
             .resize(&self.device, w, h)
             .context("surface resize")?;
@@ -154,6 +170,9 @@ impl Viewer {
     /// their own.
     pub fn on_dpi_changed(&mut self, scale: f32) -> Result<()> {
         self.dpi_scale = scale.max(0.1);
+        // The viewport's size in DIPs just changed even though its size in
+        // pixels did not, so the scroll range moved with it.
+        self.clamp_scroll();
         self.surface
             .set_dpi(&self.device, self.dpi_scale)
             .context("surface set_dpi")?;
