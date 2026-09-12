@@ -222,6 +222,30 @@ props を正しくすれば context 側の明示的な `SetDpi` は不要であ�
 
 zoom と DPI が**別レイヤーで直交**する。
 
+### 4.2.1 `snap_to_pixel` は DPI を受け取る必要がある
+
+`crates/noriba-render/src/text.rs:31` に以下がある:
+
+```rust
+pub(crate) fn snap_to_pixel(v: f32) -> f32 { v.floor() }
+```
+
+`TextEngine::draw_char` / `draw_cluster` がグリフの描画矩形をこれで丸めている。
+**現在は D2D 座標が物理ピクセルなので、これは「物理ピクセル境界へのスナップ」として正しく機能している。**
+
+DIP モデルに切り替えると `floor()` は **DIP 境界**へのスナップになり、150% では
+1 DIP = 1.5 物理ピクセルなのでグリフ原点が半ピクセル位置に落ちてにじむ。したがって:
+
+```rust
+pub(crate) fn snap_to_pixel(v: f32, dpi_scale: f32) -> f32 {
+    (v * dpi_scale).floor() / dpi_scale
+}
+```
+
+純粋関数なので**全 target で単体テストできる** — `dpi_scale = 1.0` で現行と完全一致、
+`dpi_scale = 1.5` で 1/1.5 刻みに落ちること。`TextEngine` は `dpi_scale` をフィールドで保持し、
+`GridPainter` が `RenderSurface` から受け取って渡す。
+
 ### 4.3 決定: zoom は D2D の DPI に合成しない
 
 `SetDpi(96 × dpi × zoom)` として 1 本化する案は検討し、却下した。
@@ -321,11 +345,19 @@ widget #9 は gallery の showcase に**追加**し、両者を並べて見ら�
 
 ```rust
 pub struct ScaledTerminalRenderer<'a> {
-    pub rect: Rect,   // DIP。カード内の配置先
-    pub scale: f32,   // 0.4 / 0.45 / 0.5 / 0.6
-    pub grid: &'a Grid,
+    pub rect: Rect,          // DIP。カード内の配置先
+    pub scale: f32,          // 0.4 / 0.45 / 0.5 / 0.6
+    pub rows: &'a [&'a Row], // 描く行。GridPainter::paint と同じ形
+    pub cols: u16,
+    pub lines: u16,
 }
 ```
+
+**`Grid` 型は存在しない。** `noriba-terminal` の `grid.rs` は「単一バッファ + スライドするビューポート」へ書き換えた際に
+`Grid` 構造体を削除しており、残っているのは `Row` / `Cursor` の値型だけである。
+行の取り出しは `Terminal::visible_row(screen_row) -> Option<&Row>` を 1 行ずつ回して
+`Vec<&Row>` を組む (`visible_rows()` は `noriba-gui::Session` 側のヘルパであって
+`noriba-terminal` の API ではない)。
 
 描画手順:
 
@@ -432,6 +464,7 @@ Step 1 は所有権が大移動するため行数的には最大の変更にな�
 - [ ] `swapchain.rs` に `96.0` のリテラルが 1 箇所 (`bitmap_props` の基準値) しか残っていない
 - [ ] `Text::draw` / `Icon::draw` / `FontLoader::text_format` から `dpi_scale` 引数と `debug_assert` が消えている
 - [ ] `grid_geometry.rs` が dpi 1.0 / 1.5 / 2.0 で緑
+- [ ] `snap_to_pixel` の単体テストが**非 Windows でも走る** (§4.2.1)
 - [ ] **本体 (100% DPI):** 既存 QA doc 2 本 ([rc.0](../../manual-qa-v0.3.0-rc.0.md) / [rc.1](../../manual-qa-v0.3.0-rc.1.md)) を再走し、描画が前後で同一
 - [ ] **本体 (150% DPI):** ウィンドウサイズ / マウス選択の当たり / IME 変換候補窓の位置が、画面**右下**のセルで正しい
 - [ ] **本体:** 100% モニタと 150% モニタの間でウィンドウをドラッグしても破綻しない
@@ -460,8 +493,9 @@ Step 1 は所有権が大移動するため行数的には最大の変更にな�
   `GridPainter::paint` の中に残したまま P3 へ送る
 - **`grid_geometry.rs` が環境差で不安定だった** (GPU / WARP / ドライバ) → サンプル点方式の
   厳密一致を諦め、許容誤差付きの比較に緩める。テスト自体は捨てない
-- **DIP モデルで 150% 時のグリフがぼやけた** → セル原点の物理ピクセル境界へのスナップを検討する。
-  ただし現状もセル幅は非整数なので、悪化しない可能性が高い
+- **§4.2.1 の `snap_to_pixel` 修正を入れてなお 150% でグリフがぼやけた** → セル**原点**
+  (`col * cell_w`) 自体の物理ピクセル境界へのスナップまで踏み込む。現状はグリフ矩形しか
+  スナップしていないため、セル原点の端数は残る
 - **widget #9 で 0.45x が読めないと判定された** → preview card の縮小率そのものを見直す。
   これは UI リセット設計 §4.3 Preview Carousel のパラメータ変更になるため、上位 spec を改訂する
 
