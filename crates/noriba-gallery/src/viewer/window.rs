@@ -71,9 +71,9 @@ impl Viewer {
     }
 
     pub fn render(&mut self) -> Result<()> {
-        self.surface.begin_draw(&self.device);
+        let frame = self.surface.begin_frame(&self.device);
         unsafe {
-            let ctx = self.device.d2d_context();
+            let ctx = frame.context();
             let [r, g, b, a] = self.palette.canvas_bg.to_rgba_f32(1.0);
             ctx.Clear(Some(&D2D1_COLOR_F { r, g, b, a }));
 
@@ -97,11 +97,7 @@ impl Viewer {
                 top_y + crate::viewer::sections::calculate_total_height(),
             );
         }
-        self.surface
-            .end_draw(&self.device)
-            .context("surface end_draw")?;
-        self.surface.present().context("surface present")?;
-        Ok(())
+        frame.present().context("frame present")
     }
 
     pub fn on_wheel(&mut self, delta: i32) {

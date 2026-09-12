@@ -135,13 +135,13 @@ impl RenderSurface {
         crate::frame::Frame::new(device, self)
     }
 
-    pub fn begin_draw(&self, device: &GraphicsDevice) {
+    pub(crate) fn begin_draw(&self, device: &GraphicsDevice) {
         unsafe {
             device.d2d_context.BeginDraw();
         }
     }
 
-    pub fn end_draw(&self, device: &GraphicsDevice) -> Result<(), RenderError> {
+    pub(crate) fn end_draw(&self, device: &GraphicsDevice) -> Result<(), RenderError> {
         unsafe {
             device
                 .d2d_context
@@ -151,7 +151,7 @@ impl RenderSurface {
         Ok(())
     }
 
-    pub fn present(&self) -> Result<(), RenderError> {
+    pub(crate) fn present(&self) -> Result<(), RenderError> {
         unsafe {
             self.swapchain
                 .Present(1, DXGI_PRESENT(0))

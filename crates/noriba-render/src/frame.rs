@@ -51,7 +51,7 @@ impl<'a> Frame<'a> {
     /// Only `RenderSurface::begin_frame` constructs a `Frame`, so the
     /// BeginDraw call and this struct cannot drift apart.
     pub(crate) fn new(device: &'a GraphicsDevice, surface: &'a RenderSurface) -> Self {
-        unsafe { device.d2d_context().BeginDraw() };
+        surface.begin_draw(device);
         Self {
             device,
             surface,
