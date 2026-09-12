@@ -317,7 +317,7 @@ pub fn draw_widgets_page(
     y += ProjectHeader::HEIGHT_PX + 8.0;
     ProjectHeader::new(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
-        "NextGen E-Commerce Platform — Staging Environment (ap-northeast-1)",
+        "NextGen E-Commerce Platform — Staging Environment (ap-northeast-1) / feature-payments-refactor / webhook-retry-backoff-phase-2",
     )
     .draw(ctx, fonts, palette, 1.0)?;
     y += ProjectHeader::HEIGHT_PX + SECTION_GAP;

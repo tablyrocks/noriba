@@ -181,10 +181,17 @@ mod tests {
         // lands a few ulp short. Without a tolerance that elides a label
         // which was supposed to fit exactly. These two numbers are a real
         // pair produced by PillButton's own two paths.
+        //
+        // The measurer is per-grapheme rather than constant so the
+        // pre-fix failure is the one the real bug produces — "P…" — and
+        // not the empty string a constant measurer falls into when the
+        // ellipsis is deemed not to fit either.
         let label_w = 32.210026_f32;
         let budget = 32.20996_f32;
+        let per = label_w / 3.0;
+        let measure = move |s: &str| per * s.graphemes(true).count() as f32;
         assert!(budget < label_w, "the premise of this test");
-        assert_eq!(middle_truncate("PS5", budget, |_| label_w), "PS5");
+        assert_eq!(middle_truncate("PS5", budget, measure), "PS5");
     }
 
     #[test]
