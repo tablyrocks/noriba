@@ -28,7 +28,32 @@ pub trait TextMeasure {
 /// bundled families.
 pub const ELLIPSIS: &str = "…";
 
-/// Shorten `text` from the middle until it measures at most `max_w`.
+/// How much a string may exceed its budget and still count as fitting.
+///
+/// A budget and the width it is compared against reach this module
+/// through different f32 arithmetic: a widget asks `preferred_width` for
+/// `pad * 2 + label`, while its draw path derives the same quantity from
+/// absolute coordinates as `rect.right() - x - pad`. Those agree
+/// mathematically and disagree in the last bits — by up to ~1e-4 px at
+/// the coordinates a real window produces. With no tolerance a widget
+/// sized to exactly its preferred width elides its own label, which is
+/// the bug this module exists to prevent, returning as an ellipsis
+/// instead of as a wrap. Bit-exact agreement cannot be guaranteed in
+/// general, and less so once a layout engine owns the rectangles, so the
+/// tolerance belongs here rather than in each widget.
+///
+/// One hundredth of a pixel is far below anything visible, and
+/// `Text::draw` passes `D2D1_DRAW_TEXT_OPTIONS_CLIP`, so a string that
+/// overruns its rect by this much is clipped, never drawn outside it.
+pub const FIT_TOLERANCE_PX: f32 = 0.01;
+
+/// Whether `w` fits a budget of `max_w`, within `FIT_TOLERANCE_PX`.
+fn fits(w: f32, max_w: f32) -> bool {
+    w <= max_w + FIT_TOLERANCE_PX
+}
+
+/// Shorten `text` from the middle until it measures at most `max_w`,
+/// within `FIT_TOLERANCE_PX`.
 ///
 /// Middle rather than tail because the strings this elides are terminal
 /// and project names, and a terminal name carries its distinguishing part
@@ -45,10 +70,10 @@ pub fn middle_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) ->
     if text.is_empty() {
         return String::new();
     }
-    if measure(text) <= max_w {
+    if fits(measure(text), max_w) {
         return text.to_string();
     }
-    if measure(ELLIPSIS) > max_w {
+    if !fits(measure(ELLIPSIS), max_w) {
         // The box cannot even hold the marker; drawing a lone ellipsis
         // wider than its rect is worse than drawing nothing.
         return String::new();
@@ -65,7 +90,7 @@ pub fn middle_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) ->
     let mut hi = graphemes.len();
     while lo + 1 < hi {
         let mid = (lo + hi) / 2;
-        if measure(&compose(&graphemes, mid)) <= max_w {
+        if fits(measure(&compose(&graphemes, mid)), max_w) {
             lo = mid;
         } else {
             hi = mid;
@@ -142,11 +167,24 @@ mod tests {
         for max_w in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] {
             let out = middle_truncate("abcdefghij", max_w, fake);
             assert!(
-                fake(&out) <= max_w,
+                fits(fake(&out), max_w),
                 "max_w {max_w} produced {out:?} of width {}",
                 fake(&out)
             );
         }
+    }
+
+    #[test]
+    fn a_budget_short_by_a_float_hair_still_fits() {
+        // The bug this guards: a widget sized to exactly its preferred
+        // width derives its text budget through different arithmetic and
+        // lands a few ulp short. Without a tolerance that elides a label
+        // which was supposed to fit exactly. These two numbers are a real
+        // pair produced by PillButton's own two paths.
+        let label_w = 32.210026_f32;
+        let budget = 32.20996_f32;
+        assert!(budget < label_w, "the premise of this test");
+        assert_eq!(middle_truncate("PS5", budget, |_| label_w), "PS5");
     }
 
     #[test]

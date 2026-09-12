@@ -81,16 +81,20 @@ mod win_impl {
             }
             .draw(ctx)?;
 
-            // 2) Centered digit glyph. DirectWrite handles alignment via
-            //    the text_format the caller stored on FontLoader; here we
-            //    just size the rect vertically to the badge's height and
-            //    trust the LabelSm line-height to sit visually centered.
+            // 2) Digit, centred by positioning. DirectWrite lays text out
+            //    from the leading edge and neither `Text` nor
+            //    `FontLoader::text_format` sets an alignment, so a
+            //    full-width rect puts the digit against the left edge.
+            //    Measuring and centring the rect is what actually centres
+            //    it — and it is cheap now that measurement is real.
             let label = format!("{}", self.count);
+            let label_w = fonts.measure(TextStyle::LabelSm, &label);
+            let lh = TextStyle::LabelSm.line_height_px();
             let text_rect = Rect::new(
-                self.rect.x,
-                self.rect.y + (self.rect.height - TextStyle::LabelSm.line_height_px()) / 2.0,
-                self.rect.width,
-                TextStyle::LabelSm.line_height_px(),
+                self.rect.x + (self.rect.width - label_w).max(0.0) / 2.0,
+                self.rect.y + (self.rect.height - lh) / 2.0,
+                label_w.min(self.rect.width),
+                lh,
             );
             let text = Text::new(text_rect, label, TextStyle::LabelSm, palette.primary_teal);
             text.draw(ctx, fonts, dpi_scale)

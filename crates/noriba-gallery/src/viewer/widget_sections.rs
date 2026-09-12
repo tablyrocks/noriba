@@ -47,7 +47,7 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + BUTTON_ROW_H + SECTION_GAP                 // TerminalListItem
         + CAPTION_HEIGHT + 200.0 + SECTION_GAP                        // ProjectNode
         + CAPTION_HEIGHT + SIDEBAR_SAMPLE_H + SECTION_GAP; // Sidebar
-    let right = CAPTION_HEIGHT + ProjectHeader::HEIGHT_PX + SECTION_GAP
+    let right = CAPTION_HEIGHT + ProjectHeader::HEIGHT_PX + ProjectHeader::HEIGHT_PX + 8.0 + SECTION_GAP
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCard
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCarousel
         + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer
@@ -243,7 +243,14 @@ pub fn draw_widgets_page(
             TerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), "Next.js (:3000)")
                 .with_state(InteractionState::Active),
             TerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), "Go Gin API (:8080)"),
-            TerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), "Redis Worker"),
+            // Deliberately too long for the column: this is the sample
+            // that makes middle truncation visible in a manual QA. The
+            // tail matters — the port is what tells two sessions apart —
+            // which is why the ellipsis goes in the middle.
+            TerminalListItem::new(
+                Rect::new(0.0, 0.0, 0.0, 0.0),
+                "Payment Webhook Listener (:4242)",
+            ),
         ]
     };
     // Left to right: collapsed, expanded+active, hover, Default project.
@@ -299,12 +306,18 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "ProjectHeader — name + rename/delete + [+ PS5][+ PS7][+ WSL]",
+        "ProjectHeader — name + rename/delete + [+ PS5][+ PS7][+ WSL] (2nd row: an over-long name)",
     )?;
     y += CAPTION_HEIGHT;
     ProjectHeader::new(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce",
+    )
+    .draw(ctx, fonts, palette, 1.0)?;
+    y += ProjectHeader::HEIGHT_PX + 8.0;
+    ProjectHeader::new(
+        Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
+        "NextGen E-Commerce Platform — Staging Environment (ap-northeast-1)",
     )
     .draw(ctx, fonts, palette, 1.0)?;
     y += ProjectHeader::HEIGHT_PX + SECTION_GAP;

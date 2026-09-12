@@ -109,7 +109,7 @@ Primitive を組み合わせて作る具体的な UI 部品。**dep 順** に (b
 | 7 | `Sidebar` | 縦分割: `SidebarHeader` + Scrollable `[ProjectNode { TerminalListItem[] }]` リスト、白 bg + teal border + Level 1 shadow |
 | 8 | `ProjectHeader` | `Text(project name)` + `IconButton(✎)` + `IconButton(🗑)` (Default project 時は非表示) + spacer + `IconButton×3` (`[+ PS5] [+ PS7] [+ WSL]`) |
 | 9 | `ScaledTerminalRenderer` | **P2.5 へ移動** — 既存 `Renderer::draw_grid` はフレーム所有 (`begin_draw`/`present`) を内包するため入れ子にできない。P2 は `TerminalBackdrop` (静的背景) で代替。詳細は [テキスト計測・省略設計 §5](2026-09-12-noriba-text-measurement-design.md) |
-| 10 | `PreviewCard` | 暗色 `RoundedRect` + `Text(session name, tiny)` + `IconButton(✕)` + `ScaledTerminalRenderer` + Active 時に下端 gradient bar (teal→sky→mint) + Level 1 shadow |
+| 10 | `PreviewCard` | 暗色 `RoundedRect` + `Text(session name, tiny)` + `IconButton(✕)` + `TerminalBackdrop` + Active 時に下端 gradient bar (teal→sky→mint) + Level 1 shadow |
 | 11 | `PreviewCarousel` | `IconButton(<)` + 横スクロール可能な `PreviewCard[]` + `IconButton(>)` + translateX アニメ |
 | 12 | `MainTerminalContainer` | 暗色 `RoundedRect(1.25rem)` + header pill (`Text(name)`) + `IconButton(✕)` + 既存 `Renderer::draw_grid` (フル解像度) + Level 2 shadow + cyan glow |
 | 13 | `Splitter` | 縦棒 hit region + drag state machine + col-resize カーソル変更 |
@@ -204,7 +204,7 @@ WM_PAINT 到達
   │     ├─ ProjectHeader 描画
   │     ├─ PreviewCarousel 描画
   │     │   └─ PreviewCard × N
-  │     │       └─ ScaledTerminalRenderer
+  │     │       └─ TerminalBackdrop
   │     │           ├─ PushTransform (scale × 現在の transform)
   │     │           ├─ 既存 Renderer::draw_grid(&session.terminal, ...)
   │     │           └─ PopTransform

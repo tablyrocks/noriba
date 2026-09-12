@@ -254,10 +254,9 @@ mod win_impl {
                 .draw(ctx)?;
             }
 
-            // Single-line label. The layout rect is exactly one
-            // line-height tall so DirectWrite clips rather than wraps a
-            // long session name (the mockup uses `truncate`; real
-            // ellipsis trimming is a P3 concern).
+            // Single-line label. The rect is exactly one line-height
+            // tall, and `Text::draw` elides an over-long session name
+            // from the middle rather than wrapping or clipping it.
             let lh = look.text_style.line_height_px();
             let text_rect = Rect::new(
                 self.rect.x + Self::PAD_X,
