@@ -203,11 +203,16 @@ impl FontLoader {
 
 /// Width estimate used only when DirectWrite measurement fails.
 ///
-/// Deliberately generous. In intrinsic sizing an over-estimate is a
-/// slightly wide button, while an under-estimate makes a widget elide its
-/// own label — which is precisely the defect this module exists to remove.
+/// The ratio is `1.0`, not some narrower average, because a single
+/// grapheme can be a fullwidth CJK character — session names arrive from
+/// the shell via OSC 0/2 and can contain them — and a fullwidth grapheme
+/// occupies exactly one em. Anything below 1.0 would under-estimate on
+/// content this crate is explicitly designed to accept. (A Latin `M` at
+/// roughly 0.84 em is the smaller reason.) In intrinsic sizing an
+/// over-wide button on the failure path is acceptable; a widget eliding
+/// its own label is not.
 fn fallback_width(style: TextStyle, text: &str) -> f32 {
-    style.size_px() * 0.75 * text.graphemes(true).count() as f32
+    style.size_px() * text.graphemes(true).count() as f32
 }
 
 impl FontLoader {
@@ -288,5 +293,20 @@ mod tests {
         assert!(super::PLUS_JAKARTA_SANS.len() > 10_000);
         assert!(super::JETBRAINS_MONO.len() > 10_000);
         assert!(super::MATERIAL_SYMBOLS.len() > 10_000);
+    }
+
+    #[test]
+    fn the_fallback_never_under_estimates_a_fullwidth_grapheme() {
+        // A fullwidth CJK grapheme occupies exactly one em, so the fallback
+        // ratio may never drop below 1.0 — session names arrive from the
+        // shell via OSC 0/2 and can contain them.
+        for style in [TextStyle::BodyMd, TextStyle::LabelMd, TextStyle::CodeBody] {
+            let one = fallback_width(style, "字");
+            assert!(
+                one >= style.size_px(),
+                "{style:?}: fallback {one} is narrower than one em ({})",
+                style.size_px()
+            );
+        }
     }
 }
