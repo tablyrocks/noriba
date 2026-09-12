@@ -882,7 +882,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Expected: 全部緑。`approx_text_width` のテスト 3 本が消えるので
-**584 passed / 3 ignored**。
+**586 passed / 3 ignored**。
+
+(数え直し: Task 2 の修正ラウンドが 2 本テストを足したため、Task 3 終了時点の
+実測は 587 ではなく 589 だった。589 - 3 = 586。)
 
 `grep -rn approx_text_width crates/` が**何も返さない**ことを確認すること。
 
@@ -991,7 +994,10 @@ Expected: 全て PASS (既存 8 本 + 新規 2 本)。
 
 - [ ] **Step 5: ビルド + test + fmt + clippy**
 
-Expected: 全部緑、**586 passed / 3 ignored** (584 + 2)。
+Expected: 全部緑、**588 passed / 3 ignored** (586 + 2)。
+
+その後 controller が `is_default` 分岐の幅を固定するテストを 1 本追加したので、
+Task 6 が始まる時点の実測ベースラインは **589 passed / 3 ignored**。
 
 - [ ] **Step 5: コミット**
 
@@ -1267,8 +1273,10 @@ windows-numerics = "0.3"
 
 - [ ] **Step 5: ビルド + test + fmt + clippy**
 
-Expected: 全部緑。`scaled_terminal_renderer` のテスト 7 本が消え、
-`terminal_backdrop` の 3 本が入るので **582 passed / 3 ignored**。
+Expected: 全部緑。`scaled_terminal_renderer` のテスト **11 本**が消え
+(`FakeGridSample` の 4 本と `resolve_fg` の 5 本を含む。ファイルごと消えるため
+全部が対象)、`terminal_backdrop` の 3 本が入るので
+589 - 11 + 3 = **581 passed / 3 ignored**。
 
 - [ ] **Step 5: コミット**
 
@@ -1383,7 +1391,7 @@ cargo test --workspace
 cargo build --workspace
 ```
 
-4 つとも exit 0 であること。**582 passed / 3 ignored** (このタスクはテストを増減しない)。
+4 つとも exit 0 であること。**581 passed / 3 ignored** (このタスクはテストを増減しない)。
 1 つでも落ちたら**次に進まず報告**する。
 
 あわせて次を確認する:
