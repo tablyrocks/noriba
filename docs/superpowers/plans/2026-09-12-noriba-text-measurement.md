@@ -316,7 +316,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 Expected: 全部緑。テスト数は 575 + 7 = **582 passed / 3 ignored**。
 
-- [ ] **Step 6: コミット**
+- [ ] **Step 5: コミット**
 
 ```powershell
 git add crates/noriba-gallery/src/text_layout.rs `
@@ -552,7 +552,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 Expected: 全部緑。**586 passed / 3 ignored** (582 + 4)。
 
-- [ ] **Step 6: コミット**
+- [ ] **Step 5: コミット**
 
 ```powershell
 git add crates/noriba-gallery/src/fonts.rs `
@@ -974,7 +974,7 @@ Expected: 全て PASS (既存 8 本 + 新規 2 本)。
 
 Expected: 全部緑、**585 passed / 3 ignored** (583 + 2)。
 
-- [ ] **Step 6: コミット**
+- [ ] **Step 5: コミット**
 
 ```powershell
 git add crates/noriba-gallery/src/widgets/project_header.rs
@@ -1033,16 +1033,26 @@ pub enum BackdropTone {
     Sky,
 }
 
-/// Canned output. Authored to fit, so nothing here is ever elided.
+/// Canned output.
+///
+/// Every line is kept to 22 graphemes or fewer so it fits the NARROWEST
+/// consumer without eliding. The standalone `PreviewCard` in the gallery
+/// is 180px wide, leaving 164px inside the padding; at `LabelSm` (11px
+/// JetBrains Mono, 6.6px advance) that is ~24 characters. `Text` elides
+/// from the middle now, and a mid-string ellipsis in terminal output
+/// would read as a rendering fault rather than as design.
+///
+/// The focused terminal is far wider and will show these short lines with
+/// room to spare — which is what real log output looks like anyway.
 const SAMPLE: &[(&str, BackdropTone)] = &[
-    ("- ready started server on 0.0.0.0:3000", BackdropTone::Mint),
-    ("- info loaded env from .env.local", BackdropTone::Body),
-    ("- event compiled client in 412ms", BackdropTone::Body),
+    ("$ pnpm dev", BackdropTone::Body),
+    ("ready on :3000", BackdropTone::Mint),
+    ("env loaded .env.local", BackdropTone::Body),
+    ("compiled in 412ms", BackdropTone::Body),
     ("GET /api/v1/cart 200", BackdropTone::Sky),
-    ("GET /api/user/session 200", BackdropTone::Sky),
-    ("- event compiled /checkout in 218 ms", BackdropTone::Body),
-    ("[webpack] fast refresh enabled", BackdropTone::Body),
-    ("$ git diff --stat", BackdropTone::Body),
+    ("GET /api/session 200", BackdropTone::Sky),
+    ("compiled /checkout", BackdropTone::Body),
+    ("fast refresh enabled", BackdropTone::Body),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -1201,10 +1211,20 @@ pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
   (中で `PreviewCard::draw` に渡していただけなので、受け取る理由が無くなる)
 - `FakeGridSample` の import を削除する
 
-`viewer/widget_sections.rs`:
+`viewer/widget_sections.rs` — **ここで showcase セクションごと消す。**
+`sample` を消すだけだと、それを使っている ScaledTerminalRenderer のセクションが
+残ってビルドが壊れるため、両方を同じタスクで行う:
+
+- キャプション `"ScaledTerminalRenderer — 0.4x / 0.5x / 0.6x"` と、その下の 3 つの
+  `ScaledTerminalRenderer::new(...).draw(...)` を削除
 - `let sample = FakeGridSample::dev_server();` を削除
 - `PreviewCard` / `PreviewCarousel` / `MainTerminalContainer` の `draw` 呼び出しから
-  `&sample` を落とす (ScaledTerminalRenderer セクション自体の削除は Task 7 Step 2)
+  `&sample` を落とす
+- `calculate_total_height` から ScaledTerminalRenderer のぶんの項
+  (`+ CAPTION_HEIGHT + 160.0 + SECTION_GAP` のうち該当する 1 箇所) を削除
+- **高さの机上検証をやり直す** — 式の各項を手で足し、`draw_widgets_page` が実際に
+  行う `y` の前進と突き合わせ、**式の値が実コンテンツ以上**であることを
+  レポートに書く。式が小さいと最下段までスクロールできなくなる
 
 - [ ] **Step 4: 依存 2 つを削除する**
 
@@ -1231,7 +1251,7 @@ windows-numerics = "0.3"
 Expected: 全部緑。`scaled_terminal_renderer` のテスト 7 本が消え、
 `terminal_backdrop` の 3 本が入るので **581 passed / 3 ignored**。
 
-- [ ] **Step 6: コミット**
+- [ ] **Step 5: コミット**
 
 ```powershell
 git add -A crates/noriba-gallery/
@@ -1286,21 +1306,11 @@ Claude-Session: https://claude.ai/code/session_015AHQWB6kHaUz9Zd1ACSPUX"
 ただし右端が `canvas_width` を超えないことは確認する
 (`CANVAS_PAD_X + 5 * 170 + 幅` が 1280 を超えるようなら pitch を詰める)。
 
-- [ ] **Step 2: ScaledTerminalRenderer の showcase セクションを削除する**
+- [ ] **Step 2: 上位 spec を改訂する**
 
-`widget_sections.rs` から次を削除する:
-
-- キャプション `"ScaledTerminalRenderer — 0.4x / 0.5x / 0.6x"` とその 3 つの描画
-- `let sample = FakeGridSample::dev_server();` と、`sample` を渡していた全引数
-- `calculate_total_height` の `+ CAPTION_HEIGHT + 160.0 + SECTION_GAP` の項
-  (ScaledTerminalRenderer のぶん、1 箇所)
-
-**削除後に高さの机上検証をやり直すこと。** 式の各項を手で足し、
-`draw_widgets_page` が実際に行う `y` の前進と突き合わせ、
-**式の値が実コンテンツ以上**であることを確認してレポートに書く。
-式が小さいと最下段までスクロールできなくなる。
-
-- [ ] **Step 3: 上位 spec を改訂する**
+> ScaledTerminalRenderer の showcase セクションと `calculate_total_height` の
+> 該当項は **Task 6 で削除済み**である (`sample` を消すのと同じタスクで行わないと
+> ビルドが壊れるため)。このタスクでは触らない。
 
 `docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`:
 
@@ -1319,7 +1329,7 @@ Claude-Session: https://claude.ai/code/session_015AHQWB6kHaUz9Zd1ACSPUX"
 §3.2 の見出し「13 種類、P2 で実装」を
 「13 種類 (うち #9 は P2.5、P2 は 12 種類)」に直す。
 
-- [ ] **Step 4: QA doc を更新する**
+- [ ] **Step 3: QA doc を更新する**
 
 `docs/manual-qa-v0.3.0-rc.2.md`:
 
@@ -1342,7 +1352,7 @@ Claude-Session: https://claude.ai/code/session_015AHQWB6kHaUz9Zd1ACSPUX"
 - [ ] ターミナル背景の行が重なっていない
 ```
 
-- [ ] **Step 5: 最終検証**
+- [ ] **Step 4: 最終検証**
 
 ```powershell
 cargo fmt --all --check
@@ -1362,7 +1372,7 @@ Select-String -Path crates\noriba-gallery\src\*.rs,crates\noriba-gallery\src\**\
 
 **何も出ないこと** (spec の受け入れ条件)。
 
-- [ ] **Step 6: コミット**
+- [ ] **Step 5: コミット**
 
 ```powershell
 git add crates/noriba-gallery/src/viewer/widget_sections.rs `
@@ -1373,7 +1383,7 @@ git commit -m "docs(gallery): size showcase pills to content and move widget 9 t
 Claude-Session: https://claude.ai/code/session_015AHQWB6kHaUz9Zd1ACSPUX"
 ```
 
-- [ ] **Step 7: 洋一郎さんの目視 QA (実装者は実行しない)**
+- [ ] **Step 6: 洋一郎さんの目視 QA (実装者は実行しない)**
 
 **gallery を起動するのは洋一郎さんである。** Win32 メッセージループのアプリなので
 サブエージェントからは起動できず、ピクセルも見えない。
