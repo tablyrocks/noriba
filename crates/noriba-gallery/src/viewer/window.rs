@@ -7,18 +7,19 @@
 
 use anyhow::{Context, Result};
 use noriba_render::{GraphicsDevice, RenderSurface};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetClientRect,
     GetMessageW, GetWindowLongPtrW, IDC_ARROW, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW,
-    SW_SHOW, SetWindowLongPtrW, ShowWindow, TranslateMessage, WHEEL_DELTA, WM_DESTROY,
-    WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSEXW, WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TranslateMessage, WHEEL_DELTA, WM_DESTROY, WM_DPICHANGED, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE,
+    WNDCLASSEXW, WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -40,13 +41,18 @@ pub struct Viewer {
     scroll_y_px: f32,
     canvas_height_px: f32,
     client_size: (u32, u32),
+    /// DPI scale relative to 96. Kept so `on_dpi_changed` can hand the
+    /// new value to the surface; the widgets themselves work in DIPs and
+    /// never see it.
+    dpi_scale: f32,
 }
 
 impl Viewer {
-    pub fn new(hwnd: HWND, width: u32, height: u32) -> Result<Self> {
+    pub fn new(hwnd: HWND, width: u32, height: u32, dpi_scale: f32) -> Result<Self> {
+        let dpi_scale = dpi_scale.max(0.1);
         let device = GraphicsDevice::new().context("GraphicsDevice::new")?;
-        let surface =
-            RenderSurface::new(&device, hwnd, width, height, 1.0).context("RenderSurface::new")?;
+        let surface = RenderSurface::new(&device, hwnd, width, height, dpi_scale)
+            .context("RenderSurface::new")?;
         let fonts = FontLoader::new(device.dwrite_factory()).context("FontLoader::new")?;
         let elevation_shadows = [
             ElevationShadow::new_baked(&device, Elevation::Level1, 20.0)
@@ -67,7 +73,17 @@ impl Viewer {
             canvas_height_px: crate::viewer::sections::calculate_total_height()
                 + crate::viewer::widget_sections::calculate_total_height(),
             client_size: (width, height),
+            dpi_scale,
         })
+    }
+
+    /// `client_size` is physical pixels — that is what `WM_SIZE` and
+    /// `GetClientRect` report, and what the swap chain is sized in. Layout
+    /// works in DIPs, so anything comparing against a layout coordinate
+    /// must divide by the scale first.
+    fn client_size_dip(&self) -> (f32, f32) {
+        let (w, h) = self.client_size;
+        (w as f32 / self.dpi_scale, h as f32 / self.dpi_scale)
     }
 
     pub fn render(&mut self) -> Result<()> {
@@ -77,7 +93,7 @@ impl Viewer {
             let [r, g, b, a] = self.palette.canvas_bg.to_rgba_f32(1.0);
             ctx.Clear(Some(&D2D1_COLOR_F { r, g, b, a }));
 
-            let (cw, _) = self.client_size;
+            let (cw, _) = self.client_size_dip();
             // top_y is negated scroll so scrolling down moves content up.
             let top_y = -self.scroll_y_px;
             let _ = crate::viewer::sections::draw_primitives_page(
@@ -85,7 +101,7 @@ impl Viewer {
                 &self.fonts,
                 &self.palette,
                 &self.elevation_shadows,
-                cw as f32,
+                cw,
                 top_y,
             );
             let _ = crate::viewer::widget_sections::draw_widgets_page(
@@ -93,7 +109,7 @@ impl Viewer {
                 &self.fonts,
                 &self.palette,
                 &self.elevation_shadows,
-                cw as f32,
+                cw,
                 top_y + crate::viewer::sections::calculate_total_height(),
             );
         }
@@ -103,8 +119,8 @@ impl Viewer {
     pub fn on_wheel(&mut self, delta: i32) {
         let step = (delta as f32) / (WHEEL_DELTA as f32) * -60.0;
         self.scroll_y_px += step;
-        let (_, h) = self.client_size;
-        let max_scroll = (self.canvas_height_px - h as f32).max(0.0);
+        let (_, h) = self.client_size_dip();
+        let max_scroll = (self.canvas_height_px - h).max(0.0);
         self.scroll_y_px = self.scroll_y_px.clamp(0.0, max_scroll);
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
@@ -116,6 +132,23 @@ impl Viewer {
         self.surface
             .resize(&self.device, w, h)
             .context("surface resize")?;
+        unsafe {
+            let _ = InvalidateRect(Some(self.hwnd), None, false);
+        }
+        Ok(())
+    }
+
+    /// The window has landed on a monitor with a different DPI. Only the
+    /// surface needs telling — it pushes the new DPI onto the Direct2D
+    /// context, which is what rescales every subsequent draw. The baked
+    /// elevation shadows are deliberately not re-baked: they are baked at
+    /// 96 and stretched at draw time, so they follow the context's DPI on
+    /// their own.
+    pub fn on_dpi_changed(&mut self, scale: f32) -> Result<()> {
+        self.dpi_scale = scale.max(0.1);
+        self.surface
+            .set_dpi(&self.device, self.dpi_scale)
+            .context("surface set_dpi")?;
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
@@ -165,7 +198,13 @@ pub fn run() -> Result<()> {
         let cw = (client.right - client.left).max(1) as u32;
         let ch = (client.bottom - client.top).max(1) as u32;
 
-        let viewer = Box::new(Viewer::new(hwnd, cw, ch)?);
+        // Ask the OS what DPI this window was born on, so the first frame
+        // is already the right physical size on a 150% laptop panel
+        // rather than correcting itself only after a monitor drag.
+        let dpi = GetDpiForWindow(hwnd);
+        let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
+
+        let viewer = Box::new(Viewer::new(hwnd, cw, ch, dpi_scale)?);
         let leaked = Box::into_raw(viewer);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, leaked as isize);
 
@@ -206,6 +245,32 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
                 let w = (lparam.0 as u32) & 0xFFFF;
                 let h = ((lparam.0 as u32) >> 16) & 0xFFFF;
                 let _ = viewer.on_resize(w.max(1), h.max(1));
+                LRESULT(0)
+            }
+            WM_DPICHANGED => {
+                // wparam's low word is the new X DPI (Windows guarantees
+                // the Y DPI in the high word matches it for one monitor).
+                // lparam points at the rect the OS suggests for the
+                // window; adopt it so the window lands on the new monitor
+                // at the same physical size, then tell the viewer about
+                // the new scale. A null rect means there is nothing to
+                // adopt — still forward the scale.
+                let dpi_x = (wparam.0 & 0xffff) as u32;
+                let scale = if dpi_x == 0 { 1.0 } else { dpi_x as f32 / 96.0 };
+                let rect_ptr = lparam.0 as *const RECT;
+                if !rect_ptr.is_null() {
+                    let rect = *rect_ptr;
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        rect.left,
+                        rect.top,
+                        rect.right - rect.left,
+                        rect.bottom - rect.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                let _ = viewer.on_dpi_changed(scale);
                 LRESULT(0)
             }
             WM_MOUSEWHEEL => {

@@ -111,6 +111,24 @@ mod win_impl {
         // Captured *before* any SetTarget below so we can put the context
         // back exactly as bake_layer found it, success or failure.
         let saved_target = unsafe { ctx.GetTarget() };
+        // The scratch bitmaps below are allocated in *physical pixels*
+        // (`side_px`) while the shape is drawn in DIP coordinates, so the
+        // bake only lines up while the context sits at 96 DPI. That is not
+        // automatic: `SetTarget` never touches the context's DPI in either
+        // direction — it neither adopts the target bitmap's DPI nor resets
+        // it. So once `RenderSurface` has pushed e.g. 144 DPI onto the
+        // shared context, the bake would inherit it and draw the shape's
+        // `side - margin` edge at 1.5x, overflowing a bitmap allocated at
+        // `side_px` and clipping the shadow. Pin the bake to 96 and restore
+        // the DPI we actually found — never a hardcoded 96, which is the
+        // very assumption being removed elsewhere.
+        let saved_dpi = unsafe {
+            let mut dpi_x = 0.0f32;
+            let mut dpi_y = 0.0f32;
+            ctx.GetDpi(&mut dpi_x, &mut dpi_y);
+            (dpi_x, dpi_y)
+        };
+        unsafe { ctx.SetDpi(96.0, 96.0) };
 
         let result: Result<BakedLayer, DrawError> = (|| unsafe {
             let (size, props) = target_bitmap_props(side_px);
@@ -202,12 +220,14 @@ mod win_impl {
             })
         })();
 
-        // Always restore the context's original target, baking succeeded or not.
+        // Always restore the context's original target and DPI, baking
+        // succeeded or not.
         unsafe {
             match &saved_target {
                 Ok(previous) => ctx.SetTarget(previous),
                 Err(_) => ctx.SetTarget(None::<&ID2D1Image>),
             }
+            ctx.SetDpi(saved_dpi.0, saved_dpi.1);
         }
 
         result
