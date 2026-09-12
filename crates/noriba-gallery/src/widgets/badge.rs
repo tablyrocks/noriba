@@ -61,7 +61,7 @@ mod win_impl {
     use super::*;
     use crate::fonts::FontLoader;
     use crate::primitives::{DrawError, RoundedRect, Text};
-    use crate::tokens::{Palette, Radius, TextStyle};
+    use crate::tokens::{Palette, Radius};
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl Badge {
