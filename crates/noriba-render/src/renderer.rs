@@ -10,10 +10,10 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_PIXEL_GEOMETRY_RGB, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, IDWriteFactory,
 };
 use windows::core::Interface;
-use windows_numerics::Matrix3x2;
 
 use crate::RenderError;
 use crate::device::GraphicsDevice;
+use crate::frame::scale_matrix;
 use crate::swapchain::RenderSurface;
 use crate::text::TextEngine;
 
@@ -38,25 +38,6 @@ pub(crate) fn clamp_zoom(factor: f32) -> f32 {
         1.0
     } else {
         factor.clamp(MIN_ZOOM, MAX_ZOOM)
-    }
-}
-
-/// Build a Direct2D 2D affine transform that scales by `(sx, sy)` with no
-/// translation. Kept tiny and inline-friendly because both the per-frame
-/// transform apply and the identity reset in `draw` route through it.
-///
-/// `ID2D1DeviceContext::SetTransform` takes `windows_numerics::Matrix3x2`
-/// (relocated from `windows::Foundation::Numerics` in the 0.60+ reorg,
-/// now living in the separate `windows-numerics` crate). Field layout is
-/// unchanged: `M11=sx, M22=sy`, remaining coefficients zero.
-fn scale_matrix(sx: f32, sy: f32) -> Matrix3x2 {
-    Matrix3x2 {
-        M11: sx,
-        M12: 0.0,
-        M21: 0.0,
-        M22: sy,
-        M31: 0.0,
-        M32: 0.0,
     }
 }
 

@@ -22,7 +22,10 @@ windows = { workspace = true, features = [
     "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
     "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 # Matrix3x2 moved out of `windows` into the separate `windows-numerics` crate
 # in the 0.60+ reorg. `windows` still depends on it internally but no longer

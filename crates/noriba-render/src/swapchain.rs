@@ -129,6 +129,12 @@ impl RenderSurface {
         }
     }
 
+    /// Begin a frame. The returned guard issues `EndDraw` on drop, so a
+    /// caller may use `?` freely between here and `Frame::present`.
+    pub fn begin_frame<'a>(&'a self, device: &'a GraphicsDevice) -> crate::frame::Frame<'a> {
+        crate::frame::Frame::new(device, self)
+    }
+
     pub fn begin_draw(&self, device: &GraphicsDevice) {
         unsafe {
             device.d2d_context.BeginDraw();
