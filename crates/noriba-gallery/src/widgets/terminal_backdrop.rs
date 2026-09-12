@@ -47,8 +47,10 @@ const SAMPLE: &[(&str, BackdropTone)] = &[
 pub struct TerminalBackdrop {
     pub rect: Rect,
     /// Size is chosen by style, not by a transform. `LabelSm` for a preview
-    /// card, `CodeBody` for the focused terminal — no `SetTransform`
-    /// anywhere, so nothing can collide with a future global DPI transform.
+    /// card, `CodeBody` for the focused terminal — this widget issues no
+    /// `SetTransform`, so nothing here can collide with a future global DPI
+    /// transform. (`ScaledTerminalRenderer` is the one deliberate exception
+    /// in the crate; its module doc says why.)
     pub style: TextStyle,
 }
 

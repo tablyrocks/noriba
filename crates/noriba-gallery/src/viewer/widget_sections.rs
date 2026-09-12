@@ -13,9 +13,11 @@ use crate::tokens::{Palette, TextStyle};
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
     Badge, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PillButton,
-    PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ProjectNode, Sidebar,
-    SidebarHeader, Splitter, SplitterDragState, TerminalListItem,
+    PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ProjectNode,
+    ScaledTerminalRenderer, Sidebar, SidebarHeader, Splitter, SplitterDragState, TerminalListItem,
 };
+use noriba_render::GridPainter;
+use noriba_terminal::{Row, Terminal};
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 /// Every state a button-like widget is shown in, left to right.
@@ -34,6 +36,10 @@ const MAIN_TERMINAL_SAMPLE_H: f32 = 320.0;
 /// Column pitch for the PillButton showcase row. Was `150.0`; widened once
 /// the pill was sized to its own label instead of a hardcoded 132px box.
 const COLUMN_PITCH: f32 = 170.0;
+/// One `ScaledTerminalRenderer` card. Roughly the footprint a P3 preview
+/// card gives its grid, so the judgement made here transfers.
+const SCALED_SAMPLE_W: f32 = 220.0;
+const SCALED_SAMPLE_H: f32 = 160.0;
 
 /// Height of the widgets page. Hand-maintained alongside
 /// `draw_widgets_page` — if you add a section, add its height here or
@@ -51,17 +57,27 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCard
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCarousel
         + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer
+        + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
         + CAPTION_HEIGHT + 160.0 + SECTION_GAP; // Splitter
     header + buttons + sidebar + right + 80.0
 }
 
 /// `elevation_shadows` is the `Viewer`'s pre-baked array, indexed
-/// `[0] = Level1`, `[1] = Level2`, `[2] = TerminalGlow`.
+/// `[0] = Level1`, `[1] = Level2`, `[2] = TerminalGlow`. `painter` and
+/// `sample` are only used by the `ScaledTerminalRenderer` section.
+///
+/// The argument list is long because this is a showcase entry point: it
+/// takes one borrow per `Viewer`-owned resource any section might need.
+/// Bundling them into a context struct would add a type whose only
+/// purpose is to satisfy the lint. Same call made by `GridPainter::paint`.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_widgets_page(
     ctx: &ID2D1DeviceContext,
     fonts: &FontLoader,
     palette: &Palette,
     elevation_shadows: &[ElevationShadow],
+    painter: &mut GridPainter,
+    sample: &Terminal,
     canvas_width: f32,
     top_y: f32,
 ) -> Result<(), DrawError> {
@@ -405,6 +421,39 @@ pub fn draw_widgets_page(
     )
     .draw(ctx, fonts, palette, glow)?;
     y += MAIN_TERMINAL_SAMPLE_H + SECTION_GAP;
+
+    // ── ScaledTerminalRenderer (widget #9) ──
+    // The real `GridPainter` under a scale transform, next door to the
+    // faked `TerminalBackdrop` above so the two can be compared directly.
+    draw_caption(
+        ctx,
+        fonts,
+        palette,
+        y,
+        "ScaledTerminalRenderer — the real renderer at 0.40 / 0.45 / 0.50 / 0.60x",
+    )?;
+    y += CAPTION_HEIGHT;
+    {
+        let cols = sample.cols();
+        // `lines` comes from the collected snapshot rather than from
+        // `viewport_rows()`: `GridPainter::paint` indexes `rows[0..lines]`
+        // directly, so a row the terminal declined to hand over must
+        // shorten the draw instead of running off the end of the slice.
+        let rows: Vec<&Row> = (0..sample.viewport_rows())
+            .filter_map(|r| sample.visible_row(r))
+            .collect();
+        let lines = rows.len() as u16;
+        for (col, scale) in [0.40_f32, 0.45, 0.50, 0.60].iter().enumerate() {
+            let rect = Rect::new(
+                CANVAS_PAD_X + col as f32 * (SCALED_SAMPLE_W + 16.0),
+                y,
+                SCALED_SAMPLE_W,
+                SCALED_SAMPLE_H,
+            );
+            ScaledTerminalRenderer::new(rect, *scale).draw(ctx, painter, &rows, cols, lines)?;
+        }
+    }
+    y += SCALED_SAMPLE_H + SECTION_GAP;
 
     draw_caption(ctx, fonts, palette, y, "Splitter — idle / hover / dragging")?;
     y += CAPTION_HEIGHT;

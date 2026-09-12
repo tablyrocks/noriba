@@ -15,6 +15,9 @@ name = "noriba-gallery"
 path = "src/main.rs"
 
 [dependencies]
+# `GridPainter::new` takes a `FontConfig` / `ThemeConfig`; widget #9 hands
+# it the defaults. Config loading itself has no place in the gallery.
+noriba-config = { path = "../noriba-config" }
 noriba-render = { path = "../noriba-render" }
 noriba-terminal = { path = "../noriba-terminal" }
 thiserror = { workspace = true }

@@ -6,7 +6,9 @@
 //! has no PTY, no blink timer, no IME, no clipboard.
 
 use anyhow::{Context, Result};
-use noriba_render::{GraphicsDevice, RenderSurface};
+use noriba_config::{FontConfig, ThemeConfig};
+use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
+use noriba_terminal::Terminal;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
@@ -38,6 +40,12 @@ pub struct Viewer {
     /// called between `begin_draw`/`end_draw` (see its doc comment), so
     /// `render()` must never bake on the fly.
     elevation_shadows: [ElevationShadow; 3],
+    /// The real terminal renderer, borrowed by widget #9. Built once
+    /// because it owns brushes and a text engine.
+    grid_painter: GridPainter,
+    /// Canned terminal state the scaled-renderer showcase draws. Fixed
+    /// content, so every run poses the same visual question.
+    sample: Terminal,
     /// Scroll offset in **DIPs**, matching `canvas_height_dip`.
     scroll_y_dip: f32,
     /// Total laid-out canvas height in **DIPs**, not pixels: it is the sum
@@ -71,6 +79,17 @@ impl Viewer {
             ElevationShadow::new_baked(&device, Elevation::TerminalGlow, 20.0)
                 .context("bake TerminalGlow shadow")?,
         ];
+        // Built last: `GridPainter::new` pins the shared context's text
+        // rendering params (ClearType / NATURAL_SYMMETRIC), and baking the
+        // elevation shadows swaps that same context's render target. Doing
+        // the painter afterwards keeps those two out of each other's way.
+        let grid_painter = GridPainter::new(
+            &device,
+            &FontConfig::default(),
+            &ThemeConfig::default(),
+            dpi_scale,
+        )
+        .context("GridPainter::new")?;
         Ok(Self {
             hwnd,
             device,
@@ -78,6 +97,8 @@ impl Viewer {
             fonts,
             palette: Palette::mint_and_sky_studio_light(),
             elevation_shadows,
+            grid_painter,
+            sample: crate::sample_terminal::build(60, 18),
             scroll_y_dip: 0.0,
             canvas_height_dip: crate::viewer::sections::calculate_total_height()
                 + crate::viewer::widget_sections::calculate_total_height(),
@@ -118,6 +139,8 @@ impl Viewer {
                 &self.fonts,
                 &self.palette,
                 &self.elevation_shadows,
+                &mut self.grid_painter,
+                &self.sample,
                 cw,
                 top_y + crate::viewer::sections::calculate_total_height(),
             );
@@ -168,8 +191,15 @@ impl Viewer {
     /// elevation shadows are deliberately not re-baked: they are baked at
     /// 96 and stretched at draw time, so they follow the context's DPI on
     /// their own.
+    ///
+    /// The `GridPainter` is the one exception. It does not scale anything
+    /// by DPI either, but it holds the DPI as the basis for snapping glyph
+    /// rects onto physical pixels; left stale after a monitor change, only
+    /// widget #9's text goes soft while the rest of the canvas looks right
+    /// — a symptom nobody would trace back to here.
     pub fn on_dpi_changed(&mut self, scale: f32) -> Result<()> {
         self.dpi_scale = scale.max(0.1);
+        self.grid_painter.set_dpi(self.dpi_scale);
         // The viewport's size in DIPs just changed even though its size in
         // pixels did not, so the scroll range moved with it.
         self.clamp_scroll();
