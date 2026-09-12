@@ -238,8 +238,14 @@ impl GridPainter {
         })
     }
 
-    /// Cell metrics in DIPs. Independent of DPI and of zoom — callers
-    /// compose those themselves when converting to physical pixels.
+    /// Cell metrics. Independent of zoom — callers compose that
+    /// themselves when converting to physical pixels.
+    ///
+    /// TEMPORARY (removed in Task 8): today this returns physical pixels,
+    /// not DIPs — `new` and `rebuild_text_engine_for_dpi` bake `dpi_scale`
+    /// into the TextEngine because the D2D target bitmap is still pinned
+    /// to 96 DPI. A caller must NOT also multiply this by `dpi_scale`, or
+    /// it will double-scale.
     pub fn cell_size(&self) -> (f32, f32) {
         self.text.cell_size()
     }
@@ -275,6 +281,13 @@ impl GridPainter {
     }
 
     /// Paint `rows` into `ctx`, with cell (0, 0) at `origin` (DIPs).
+    ///
+    /// `ctx` must belong to the same `GraphicsDevice` that was passed to
+    /// `new` (or to the last `rebuild_text_engine_for_dpi` call). Every
+    /// brush this painter uses was created against that device's cached
+    /// `render_target`, and Direct2D brushes are device-bound — a context
+    /// from a different device fails at the `FillRectangle`/`DrawText`
+    /// call, not at compile time.
     ///
     /// The caller owns the frame: it must have called `BeginDraw` (via
     /// `RenderSurface::begin_frame`) and is responsible for `Clear`ing
@@ -540,7 +553,8 @@ impl GridPainter {
     /// UTF-16 code unit (parallel to what IMM32 returns from
     /// `GCS_COMPATTR`). `cols` is the terminal grid width in cells — used
     /// to clip the overlay so it never extends past the right edge (wrap
-    /// policy for long preedits is deferred; see spec §未確定).
+    /// policy for long preedits is deferred; see the spec's "undecided"
+    /// section).
     ///
     /// Called by `paint()` inline, inside the same begin/end/present pass
     /// as the grid, so the overlay lands in the SAME back buffer as the
