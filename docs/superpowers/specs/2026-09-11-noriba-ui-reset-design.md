@@ -108,7 +108,7 @@ Primitive を組み合わせて作る具体的な UI 部品。**dep 順** に (b
 | 6 | `ProjectNode` | `Icon(chevron)` + `Text` + `Badge` + `IconButton(🗑, hover-only)` + 展開/折り畳み state |
 | 7 | `Sidebar` | 縦分割: `SidebarHeader` + Scrollable `[ProjectNode { TerminalListItem[] }]` リスト、白 bg + teal border + Level 1 shadow |
 | 8 | `ProjectHeader` | `Text(project name)` + `IconButton(✎)` + `IconButton(🗑)` (Default project 時は非表示) + spacer + `IconButton×3` (`[+ PS5] [+ PS7] [+ WSL]`) |
-| 9 | `ScaledTerminalRenderer` | **P2.5 へ移動** — 既存 `Renderer::draw_grid` はフレーム所有 (`begin_draw`/`present`) を内包するため入れ子にできない。P2 は `TerminalBackdrop` (静的背景) で代替。詳細は [テキスト計測・省略設計 §5](2026-09-12-noriba-text-measurement-design.md) |
+| 9 | `ScaledTerminalRenderer` | **P2.5 で実装済み** — `Renderer` からフレーム所有 (`begin_draw`/`present`) を分離し、借りたコンテキストに描ける形にしたことで入れ子が可能になった。詳細は [レンダー層準備設計 §7](2026-09-12-noriba-render-layer-prep-design.md) |
 | 10 | `PreviewCard` | 暗色 `RoundedRect` + `Text(session name, tiny)` + `IconButton(✕)` + `TerminalBackdrop` + Active 時に下端 gradient bar (teal→sky→mint) + Level 1 shadow |
 | 11 | `PreviewCarousel` | `IconButton(<)` + 横スクロール可能な `PreviewCard[]` + `IconButton(>)` + translateX アニメ |
 | 12 | `MainTerminalContainer` | 暗色 `RoundedRect(1.25rem)` + header pill (`Text(name)`) + `IconButton(✕)` + 既存 `Renderer::draw_grid` (フル解像度) + Level 2 shadow + cyan glow |
@@ -626,6 +626,7 @@ enum Elevation {
 | **P0** | 土台整備 (spec v2 §5 Step 1〜5) | `feature/ui-reset-p0-foundation` | WM_PAINT 一本化 / アニメ tick thread / panic hook / DispatchOp 拡張 / taffy retained substrate | 現行 UI が引き続き動作、IME regression なし、全 test 緑 | v0.3.0-rc.0 |
 | **P1** | Gallery + Primitives | `feature/ui-reset-p1-primitives` | `noriba-gallery` bin 新設、7 primitives 実装、Palette / Typography / Radius / Elevation の token 層 | Gallery で全 primitive がモックアップ tone にマッチと洋一郎さん承認 | v0.3.0-rc.1 |
 | **P2** | Composed Widgets | `feature/ui-reset-p2-widgets` | 13 composed widgets 実装、gallery で 1 個ずつ検証 | 全 widget が gallery で pixel-perfect マッチと洋一郎さん承認 | v0.3.0-rc.2 |
+| **P2.5** | レンダー層の準備 | `feature/ui-reset-p2.5-render-prep` | フレーム所有分離 / DIP モデル / `dpi_scale` 引数削除 / widget #9 | 本体の描画が 100% DPI で同一、150% で本体も gallery も正しいサイズ | v0.3.0-rc.3 |
 | **P3** | App 合成 | `feature/ui-reset-p3-composition` | `noriba-gui` の全書き換え、mockup と同じ画面が動く、in-memory only | 実 app とモックアップの並置比較で一致、基本操作 (Terminal CRUD / Preview promote / Splitter drag / 3-way active sync) が動く | **v0.3.0** 🎉 |
 | **P4** | Persist | `feature/ui-reset-p4-persist` | TOML schema (`%APPDATA%\noriba\workspace.toml`)、debounced save、restore | 再起動で Project + TerminalSpec (shell + name + last-known cwd) が復元 | v0.3.1 |
 | **P5** | Dynamic sync + Polish | `feature/ui-reset-p5-dynamic` | cwd 追随 (別 spike 後)、Project 追加/rename/delete UI、キーボードショートカット | 全機能 QA 緑、モックアップ + backend 完全対応 | v0.3.2 |
@@ -637,6 +638,7 @@ enum Elevation {
 | P0 | 完了 | [`docs/manual-qa-v0.3.0-rc.0.md`](../../manual-qa-v0.3.0-rc.0.md) |
 | P1 | 完了 | [`docs/manual-qa-v0.3.0-rc.1.md`](../../manual-qa-v0.3.0-rc.1.md) |
 | P2 | 完了 (2026-09-12) | [`docs/manual-qa-v0.3.0-rc.2.md`](../../manual-qa-v0.3.0-rc.2.md) |
+| P2.5 | 完了 (2026-09-12) | [`docs/manual-qa-v0.3.0-rc.3.md`](../../manual-qa-v0.3.0-rc.3.md) |
 | P3〜P5 | 未着手 | — |
 
 **マイグレーション戦略:**
