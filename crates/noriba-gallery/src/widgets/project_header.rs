@@ -342,6 +342,33 @@ mod tests {
         // 2 graphemes at 10.0 each.
         assert!((h.name_rect(&m).width - 20.0).abs() < 0.01);
     }
+
+    #[test]
+    fn a_default_project_reclaims_the_action_button_space_for_its_name() {
+        // The default project draws no rename/delete buttons, so its name may
+        // run all the way up to the shell group. Pinning the delta keeps the
+        // `is_default` branch honest: subtracting the action width
+        // unconditionally would silently under-size every default name.
+        let m = FixedAdvance::new(10.0);
+        let long = "an absurdly long project name that cannot possibly fit in the bar";
+        let rect = Rect::new(0.0, 0.0, 900.0, ProjectHeader::HEIGHT_PX);
+        let normal = ProjectHeader::new(rect, long);
+        let default = ProjectHeader::new(rect, long).with_default_flag(true);
+        let freed = (IconButtonSize::Sm.dim_px() + ProjectHeader::GAP_PX) * 2.0;
+        let widened = default.name_rect(&m).width - normal.name_rect(&m).width;
+        assert!(
+            (widened - freed).abs() < 0.01,
+            "default project gained {widened} of name width, expected {freed}"
+        );
+        // Reclaiming that space must not run the name into the shell group.
+        let leftmost_shell = default.shell_button(0, &m).expect("PS5").rect;
+        assert!(
+            default.name_rect(&m).right() <= leftmost_shell.x,
+            "name ends at {} but the shell group starts at {}",
+            default.name_rect(&m).right(),
+            leftmost_shell.x
+        );
+    }
 }
 
 #[cfg(target_os = "windows")]
