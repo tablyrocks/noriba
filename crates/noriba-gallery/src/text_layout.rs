@@ -1,0 +1,163 @@
+//! Pure text layout arithmetic — no Direct2D, no DirectWrite.
+//!
+//! Widgets need to know how wide a string will be before they can place
+//! anything next to it. That measurement can only come from DirectWrite,
+//! but everything built on top of it is ordinary arithmetic. Keeping the
+//! arithmetic here, behind a trait, is what lets it be unit-tested on any
+//! target — the gallery binary cannot be run by CI or by an agent, so
+//! logic that hides behind D2D is logic nobody checks.
+
+use crate::tokens::TextStyle;
+use unicode_segmentation::UnicodeSegmentation;
+
+/// The one thing layout code needs from the font stack.
+///
+/// A trait rather than a concrete `&FontLoader` so pure-data geometry and
+/// its tests never reach DirectWrite: `FontLoader` owns COM objects and
+/// cannot be constructed off-Windows, which would drag every widget's
+/// geometry test behind a `cfg`.
+pub trait TextMeasure {
+    /// Advance width of `text` in `style`, in DIPs at 96 DPI.
+    ///
+    /// Infallible: a failed measurement must degrade to a slightly wrong
+    /// width, never to a missing UI. Implementations log and fall back.
+    fn measure(&self, style: TextStyle, text: &str) -> f32;
+}
+
+/// The character used to mark elided text. One grapheme, present in both
+/// bundled families.
+pub const ELLIPSIS: &str = "…";
+
+/// Shorten `text` from the middle until it measures at most `max_w`.
+///
+/// Middle rather than tail because the strings this elides are terminal
+/// and project names, and a terminal name carries its distinguishing part
+/// at the end — `Payment Webhook (:4242)` truncated at the tail loses the
+/// port that tells it apart from its neighbours.
+///
+/// `measure` is taken as an argument so this function has no DirectWrite
+/// dependency and can be tested with a fake on any target.
+pub fn middle_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    if measure(text) <= max_w {
+        return text.to_string();
+    }
+    if measure(ELLIPSIS) > max_w {
+        // The box cannot even hold the marker; drawing a lone ellipsis
+        // wider than its rect is worse than drawing nothing.
+        return String::new();
+    }
+
+    let graphemes: Vec<&str> = text.graphemes(true).collect();
+
+    // Binary search the largest `k` (graphemes kept, split around the
+    // ellipsis) that still fits. Invariant: `lo` always fits, `hi` never
+    // does. `lo = 0` is the bare ellipsis, checked to fit above; `hi =
+    // len` is the whole string plus an ellipsis, which is wider than the
+    // whole string and so cannot fit.
+    let mut lo = 0usize;
+    let mut hi = graphemes.len();
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2;
+        if measure(&compose(&graphemes, mid)) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    compose(&graphemes, lo)
+}
+
+/// Keep `k` graphemes, `ceil(k/2)` from the front and the rest from the
+/// back, with the ellipsis between them.
+fn compose(graphemes: &[&str], k: usize) -> String {
+    let head = k.div_ceil(2);
+    let tail = k - head;
+    let mut out = String::new();
+    for piece in &graphemes[..head] {
+        out.push_str(piece);
+    }
+    out.push_str(ELLIPSIS);
+    for piece in &graphemes[graphemes.len() - tail..] {
+        out.push_str(piece);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One unit per grapheme. Deliberately not character or byte based —
+    /// it has to agree with what `middle_truncate` splits on.
+    fn fake(text: &str) -> f32 {
+        text.graphemes(true).count() as f32
+    }
+
+    #[test]
+    fn text_that_fits_is_returned_unchanged() {
+        let out = middle_truncate("abcdef", 6.0, fake);
+        assert_eq!(out, "abcdef");
+    }
+
+    #[test]
+    fn one_unit_over_drops_from_the_middle() {
+        // "abcdef" is 6; at 5 the widest fit is 2 head + 2 tail + marker.
+        assert_eq!(middle_truncate("abcdef", 5.0, fake), "ab…ef");
+    }
+
+    #[test]
+    fn result_never_exceeds_the_budget() {
+        for max_w in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] {
+            let out = middle_truncate("abcdefghij", max_w, fake);
+            assert!(
+                fake(&out) <= max_w,
+                "max_w {max_w} produced {out:?} of width {}",
+                fake(&out)
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_the_first_and_last_grapheme_when_there_is_room() {
+        let out = middle_truncate("Payment Webhook (:4242)", 12.0, fake);
+        assert!(out.starts_with('P'), "{out:?}");
+        assert!(out.ends_with(')'), "{out:?}");
+        assert!(out.contains(ELLIPSIS), "{out:?}");
+    }
+
+    #[test]
+    fn a_box_narrower_than_the_marker_yields_nothing() {
+        assert_eq!(middle_truncate("abcdef", 0.5, fake), "");
+    }
+
+    #[test]
+    fn empty_input_yields_empty_output() {
+        assert_eq!(middle_truncate("", 100.0, fake), "");
+    }
+
+    #[test]
+    fn never_splits_a_grapheme_cluster() {
+        // A ZWJ family emoji is a single grapheme made of several scalars.
+        let input = "a👨‍👩‍👦b👩‍💻c";
+        let allowed: Vec<&str> = input.graphemes(true).collect();
+        for max_w in [1.0, 2.0, 3.0, 4.0, 5.0] {
+            let out = middle_truncate(input, max_w, fake);
+            for piece in out.graphemes(true) {
+                assert!(
+                    piece == ELLIPSIS || allowed.contains(&piece),
+                    "max_w {max_w} produced {out:?}, which contains {piece:?} — \
+                     not a grapheme of the input"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_ellipsis_is_a_single_grapheme() {
+        // `compose` assumes this when it reasons about budgets.
+        assert_eq!(ELLIPSIS.graphemes(true).count(), 1);
+    }
+}

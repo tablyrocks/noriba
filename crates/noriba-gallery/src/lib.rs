@@ -13,6 +13,7 @@
 
 pub mod fonts;
 pub mod primitives;
+pub mod text_layout;
 pub mod tokens;
 pub mod widgets;
 

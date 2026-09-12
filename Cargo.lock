@@ -194,6 +194,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "tracing-subscriber",
+ "unicode-segmentation",
  "windows",
  "windows-numerics",
 ]
