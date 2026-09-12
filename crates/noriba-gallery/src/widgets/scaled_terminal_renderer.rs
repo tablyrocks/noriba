@@ -30,6 +30,11 @@ impl ScaledTerminalRenderer {
     /// How many (cols, rows) of a `cell_w` x `cell_h` DIP grid fit in
     /// `rect` once scaled by `scale`. Pure arithmetic so it is testable
     /// on any target.
+    ///
+    /// An estimate offered to callers sizing a rect — **not** something
+    /// `draw` consults. The draw path always paints every row it is
+    /// handed and lets the clip trim the overflow, because a preview is
+    /// judged on what it shows, not on a count agreeing with it.
     pub fn visible_cells(rect: Rect, scale: f32, cell_w: f32, cell_h: f32) -> (u16, u16) {
         let s = scale.max(0.01);
         let cols = (rect.width / (cell_w.max(0.01) * s)).floor().max(0.0);
