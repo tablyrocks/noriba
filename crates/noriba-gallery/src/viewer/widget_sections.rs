@@ -76,7 +76,7 @@ pub fn draw_widgets_page(
         TextStyle::HeadlineMd,
         palette.on_surface,
     )
-    .draw(ctx, fonts, 1.0)?;
+    .draw(ctx, fonts)?;
     y += 60.0;
 
     // ── buttons & badges ──
@@ -113,7 +113,7 @@ pub fn draw_widgets_page(
             // `rect` is a public field and `PillButton` has no `with_rect`
             // builder — assign it directly rather than inventing one.
             b.rect = Rect::new(CANVAS_PAD_X + col as f32 * COLUMN_PITCH, row_y, w, 36.0);
-            b.draw(ctx, fonts, palette, 1.0)?;
+            b.draw(ctx, fonts, palette)?;
         }
     }
     y += BUTTON_ROW_H * 3.0 + SECTION_GAP;
@@ -139,7 +139,7 @@ pub fn draw_widgets_page(
             .with_size(IconButtonSize::Sm)
             .with_variant(variant)
             .with_state(state)
-            .draw(ctx, fonts, palette, 1.0)?;
+            .draw(ctx, fonts, palette)?;
         }
         // Every icon in the set, at Md, after the state run.
         for (col, icon) in [
@@ -165,7 +165,7 @@ pub fn draw_widgets_page(
             )
             .with_size(IconButtonSize::Md)
             .with_variant(variant)
-            .draw(ctx, fonts, palette, 1.0)?;
+            .draw(ctx, fonts, palette)?;
         }
     }
     y += BUTTON_ROW_H * 2.0 + SECTION_GAP;
@@ -176,7 +176,7 @@ pub fn draw_widgets_page(
     for count in [1u32, 10, 999] {
         let w = Badge::preferred_width(count, fonts);
         Badge::new(Rect::new(badge_x, y + 8.0, w, Badge::HEIGHT_PX), count)
-            .draw(ctx, fonts, palette, 1.0)?;
+            .draw(ctx, fonts, palette)?;
         badge_x += w + 16.0;
     }
     y += BUTTON_ROW_H + SECTION_GAP;
@@ -196,7 +196,7 @@ pub fn draw_widgets_page(
         Sidebar::DEFAULT_WIDTH_PX,
         SidebarHeader::HEIGHT_PX,
     ))
-    .draw(ctx, fonts, palette, 1.0)?;
+    .draw(ctx, fonts, palette)?;
     y += SidebarHeader::HEIGHT_PX + SECTION_GAP;
 
     draw_caption(
@@ -226,7 +226,7 @@ pub fn draw_widgets_page(
             "Next.js (:3000)",
         )
         .with_state(state)
-        .draw(ctx, fonts, palette, 1.0)?;
+        .draw(ctx, fonts, palette)?;
     }
     y += BUTTON_ROW_H + SECTION_GAP;
 
@@ -268,7 +268,7 @@ pub fn draw_widgets_page(
     for (col, template) in variants.into_iter().enumerate() {
         let mut node = template.with_items(node_items());
         node.rect = Rect::new(CANVAS_PAD_X + col as f32 * 280.0, y, 264.0, 0.0);
-        node.draw(ctx, fonts, palette, 1.0)?;
+        node.draw(ctx, fonts, palette)?;
     }
     y += 200.0 + SECTION_GAP;
 
@@ -297,7 +297,7 @@ pub fn draw_widgets_page(
             .with_default_flag(true)
             .with_items(node_items()),
     ])
-    .draw(ctx, fonts, palette, level1, 1.0)?;
+    .draw(ctx, fonts, palette, level1)?;
     y += SIDEBAR_SAMPLE_H + SECTION_GAP;
 
     // ── right side family ──
@@ -313,13 +313,13 @@ pub fn draw_widgets_page(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce",
     )
-    .draw(ctx, fonts, palette, 1.0)?;
+    .draw(ctx, fonts, palette)?;
     y += ProjectHeader::HEIGHT_PX + 8.0;
     ProjectHeader::new(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce Platform — Staging Environment (ap-northeast-1) / feature-payments-refactor / webhook-retry-backoff-phase-2",
     )
-    .draw(ctx, fonts, palette, 1.0)?;
+    .draw(ctx, fonts, palette)?;
     y += ProjectHeader::HEIGHT_PX + SECTION_GAP;
 
     draw_caption(
@@ -348,7 +348,7 @@ pub fn draw_widgets_page(
             "Next.js :3000",
         )
         .with_state(state)
-        .draw(ctx, fonts, palette, level1, 1.0)?;
+        .draw(ctx, fonts, palette, level1)?;
     }
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
@@ -388,7 +388,7 @@ pub fn draw_widgets_page(
     ))
     .with_cards(carousel_cards)
     .with_leftmost_index(1)
-    .draw(ctx, fonts, palette, level1, 1.0)?;
+    .draw(ctx, fonts, palette, level1)?;
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
     draw_caption(
@@ -403,7 +403,7 @@ pub fn draw_widgets_page(
         Rect::new(CANVAS_PAD_X, y, content_w, MAIN_TERMINAL_SAMPLE_H),
         "Next.js :3000",
     )
-    .draw(ctx, fonts, palette, glow, 1.0)?;
+    .draw(ctx, fonts, palette, glow)?;
     y += MAIN_TERMINAL_SAMPLE_H + SECTION_GAP;
 
     draw_caption(ctx, fonts, palette, y, "Splitter — idle / hover / dragging")?;

@@ -301,7 +301,6 @@ mod win_impl {
             fonts: &FontLoader,
             palette: &Palette,
             shadow: &ElevationShadow,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             // 1) Shadow under the card, then the card itself.
             shadow.draw(ctx, self.rect)?;
@@ -318,7 +317,7 @@ mod win_impl {
             .draw(ctx)?;
 
             // 2) Header band.
-            self.header().draw(ctx, fonts, palette, dpi_scale)?;
+            self.header().draw(ctx, fonts, palette)?;
 
             // 3) Project list, clipped to the viewport so scrolled-out
             //    nodes don't bleed over the card's rounded bottom edge.
@@ -339,7 +338,7 @@ mod win_impl {
             let mut result = Ok(());
             for index in 0..self.nodes.len() {
                 if let Some(node) = self.positioned_node(index) {
-                    result = node.draw(ctx, fonts, palette, dpi_scale);
+                    result = node.draw(ctx, fonts, palette);
                     if result.is_err() {
                         break;
                     }

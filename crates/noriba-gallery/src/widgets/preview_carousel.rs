@@ -330,10 +330,9 @@ mod win_impl {
             fonts: &FontLoader,
             palette: &Palette,
             shadow: &ElevationShadow,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
-            self.prev_button().draw(ctx, fonts, palette, dpi_scale)?;
-            self.next_button().draw(ctx, fonts, palette, dpi_scale)?;
+            self.prev_button().draw(ctx, fonts, palette)?;
+            self.next_button().draw(ctx, fonts, palette)?;
 
             let viewport = self.viewport_rect();
             // The viewport clip is generous vertically so each card's
@@ -354,7 +353,7 @@ mod win_impl {
                     if card.rect.right() < viewport.x || card.rect.x > viewport.right() {
                         continue;
                     }
-                    result = card.draw(ctx, fonts, palette, shadow, dpi_scale);
+                    result = card.draw(ctx, fonts, palette, shadow);
                     if result.is_err() {
                         break;
                     }

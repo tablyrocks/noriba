@@ -385,7 +385,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             // The header sits directly on the canvas — no surface of its
             // own (the mockup wraps it in the same card as the carousel,
@@ -396,19 +395,18 @@ mod win_impl {
                 Self::NAME_STYLE,
                 palette.on_surface,
             )
-            .draw(ctx, fonts, dpi_scale)?;
+            .draw(ctx, fonts)?;
 
             if let Some(b) = self.rename_button(fonts) {
-                b.draw(ctx, fonts, palette, dpi_scale)?;
+                b.draw(ctx, fonts, palette)?;
             }
             if let Some(b) = self.delete_button(fonts) {
                 // Destructive action reads red (spec §6.1 `error`).
-                b.with_tint(palette.error)
-                    .draw(ctx, fonts, palette, dpi_scale)?;
+                b.with_tint(palette.error).draw(ctx, fonts, palette)?;
             }
             for index in 0..ShellKind::ALL.len() {
                 if let Some(b) = self.shell_button(index, fonts) {
-                    b.draw(ctx, fonts, palette, dpi_scale)?;
+                    b.draw(ctx, fonts, palette)?;
                 }
             }
             Ok(())

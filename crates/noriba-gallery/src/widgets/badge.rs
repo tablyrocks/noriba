@@ -70,7 +70,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             // 1) Mint-subtle chip.
             RoundedRect {
@@ -97,7 +96,7 @@ mod win_impl {
                 lh,
             );
             let text = Text::new(text_rect, label, TextStyle::LabelSm, palette.primary_teal);
-            text.draw(ctx, fonts, dpi_scale)
+            text.draw(ctx, fonts)
         }
     }
 }

@@ -236,7 +236,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             let look = resolve_look(self.state, palette);
 
@@ -271,7 +270,7 @@ mod win_impl {
                 look.text_color,
             )
             .with_alpha(look.alpha)
-            .draw(ctx, fonts, dpi_scale)?;
+            .draw(ctx, fonts)?;
 
             if self.state == InteractionState::Focused {
                 FocusRing::new(self.rect, Self::RADIUS).draw(ctx, palette)?;

@@ -136,16 +136,13 @@ impl FontLoader {
         }
     }
 
-    /// Build an `IDWriteTextFormat` for the given TextStyle at the
-    /// requested `dpi_scale` (1.0 = 96 DPI). Callers should re-request
-    /// after a WM_DPICHANGED.
-    pub fn text_format(
-        &self,
-        style: TextStyle,
-        dpi_scale: f32,
-    ) -> Result<IDWriteTextFormat, FontError> {
+    /// Build an `IDWriteTextFormat` for the given TextStyle.
+    ///
+    /// Sizes are DIPs. Since P2.5 the device context carries the DPI, so
+    /// no scale is applied here and a WM_DPICHANGED needs no re-request.
+    pub fn text_format(&self, style: TextStyle) -> Result<IDWriteTextFormat, FontError> {
         let family = Self::family_name(style.family());
-        let size = (style.size_px() * dpi_scale.max(0.1)).max(1.0);
+        let size = style.size_px().max(1.0);
         let weight =
             windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT(style.weight() as i32);
         unsafe {
@@ -217,11 +214,10 @@ fn fallback_width(style: TextStyle, text: &str) -> f32 {
 }
 
 impl FontLoader {
-    /// Uncached measurement. Always at `dpi_scale = 1.0`: layout is done in
-    /// DIPs, so measurement has to be too. When P2.5 hands DPI to Direct2D
-    /// this stays correct without change.
+    /// Uncached measurement. Sizes are DIPs; the context's DPI does the
+    /// physical scaling.
     fn measure_uncached(&self, style: TextStyle, text: &str) -> Result<f32, FontError> {
-        let format = self.text_format(style, 1.0)?;
+        let format = self.text_format(style)?;
         let wide = HSTRING::from(text);
         // `&wide` derefs to `&[u16]`; `HSTRING::as_wide()` does not exist
         // in windows 0.62.2.

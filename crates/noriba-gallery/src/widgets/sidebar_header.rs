@@ -129,7 +129,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             // 1) "PROJECTS" label. LabelLg (13px mono 600, +0.02em) is
             //    the closest token to the mockup's bold/tracking-wider
@@ -141,10 +140,10 @@ mod win_impl {
                 self.rect.width - Self::LABEL_PAD_X - Self::BUTTON_INSET_X,
                 style.line_height_px(),
             );
-            Text::new(text_rect, "PROJECTS", style, palette.on_teal).draw(ctx, fonts, dpi_scale)?;
+            Text::new(text_rect, "PROJECTS", style, palette.on_teal).draw(ctx, fonts)?;
 
             // 2) The `+` button.
-            self.add_button().draw(ctx, fonts, palette, dpi_scale)?;
+            self.add_button().draw(ctx, fonts, palette)?;
 
             // 3) Bottom hairline. `Radius::Full` on a 1px-tall rect
             //    resolves to a 0.5px radius, i.e. a plain line — this is

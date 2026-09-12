@@ -120,19 +120,14 @@ mod win_impl {
     use windows::core::{HSTRING, Interface};
 
     impl Icon {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
-            dpi_scale: f32,
-        ) -> Result<(), DrawError> {
+        pub fn draw(&self, ctx: &ID2D1DeviceContext, fonts: &FontLoader) -> Result<(), DrawError> {
             // Build a one-shot IDWriteTextFormat for the icon font at
             // the requested size. FontLoader::text_format is TextStyle-
             // scoped and Material Symbols doesn't have a TextStyle
             // entry (icons aren't part of Typography tokens), so we go
             // through the collection directly.
             let family = FontLoader::family_name(FontFamily::MaterialSymbols);
-            let size_effective = (self.size_px * dpi_scale.max(0.1)).max(1.0);
+            let size_effective = self.size_px.max(1.0);
             let format = fonts
                 .create_material_symbols_format(family, size_effective)
                 .map_err(|e| DrawError::D2d(format!("material symbols format: {e}")))?;

@@ -211,7 +211,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             let colors = resolve_colors(self.variant, self.state, palette);
 
@@ -266,7 +265,7 @@ mod win_impl {
                 let icon_rect = Rect::new(x, cy - icon_size / 2.0, icon_size, icon_size);
                 let mut icon = Icon::new(icon_rect, icon_name, icon_size, content_color);
                 icon.alpha = content_alpha;
-                icon.draw(ctx, fonts, dpi_scale)?;
+                icon.draw(ctx, fonts)?;
                 x += icon_size + gap;
             }
 
@@ -283,7 +282,7 @@ mod win_impl {
                 content_color,
             )
             .with_alpha(content_alpha)
-            .draw(ctx, fonts, dpi_scale)?;
+            .draw(ctx, fonts)?;
 
             // 4) Focus ring on top of everything else.
             if self.state == InteractionState::Focused {

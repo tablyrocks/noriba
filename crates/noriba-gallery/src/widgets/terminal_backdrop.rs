@@ -116,7 +116,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             let clip = D2D_RECT_F {
                 left: self.rect.x,
@@ -147,8 +146,8 @@ mod win_impl {
                     (self.rect.width - Self::PAD_PX * 2.0).max(0.0),
                     line_h,
                 );
-                result = Text::new(line, *text, self.style, tone_color(*tone, palette))
-                    .draw(ctx, fonts, dpi_scale);
+                result =
+                    Text::new(line, *text, self.style, tone_color(*tone, palette)).draw(ctx, fonts);
                 if result.is_err() {
                     break;
                 }

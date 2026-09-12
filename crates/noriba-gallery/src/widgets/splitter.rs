@@ -231,8 +231,8 @@ mod win_impl {
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl Splitter {
-        /// No `fonts` / `dpi_scale` parameters: the splitter draws only
-        /// dots, so requiring them would be dead weight at every call site.
+        /// No `fonts` parameter: the splitter draws only
+        /// dots, so requiring it would be dead weight at every call site.
         pub fn draw(&self, ctx: &ID2D1DeviceContext, palette: &Palette) -> Result<(), DrawError> {
             // Track: invisible at rest, mint while hovered, teal-soft
             // while actually dragging.

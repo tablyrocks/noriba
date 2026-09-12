@@ -468,7 +468,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             let row = self.row_rect();
 
@@ -497,7 +496,7 @@ mod win_impl {
                 Self::CHEVRON_SIZE_PX,
                 palette.primary_teal,
             )
-            .draw(ctx, fonts, dpi_scale)?;
+            .draw(ctx, fonts)?;
 
             // 3) Project name. Bold teal while active, medium otherwise.
             let (name_style, name_color) = if self.state == InteractionState::Active {
@@ -521,16 +520,15 @@ mod win_impl {
                 name_style,
                 name_color,
             )
-            .draw(ctx, fonts, dpi_scale)?;
+            .draw(ctx, fonts)?;
 
             // 4) Count badge, then the hover-only delete button.
-            badge.draw(ctx, fonts, palette, dpi_scale)?;
+            badge.draw(ctx, fonts, palette)?;
             if let Some(btn) = self.delete_button() {
                 // Delete is tinted with the error color rather than the
                 // ghost default — destructive actions read red (spec §6.1
                 // `error`).
-                btn.with_tint(palette.error)
-                    .draw(ctx, fonts, palette, dpi_scale)?;
+                btn.with_tint(palette.error).draw(ctx, fonts, palette)?;
             }
 
             // 5) Children + the rail they hang off.
@@ -552,7 +550,7 @@ mod win_impl {
 
                 for index in 0..self.items.len() {
                     if let Some(item) = self.positioned_item(index) {
-                        item.draw(ctx, fonts, palette, dpi_scale)?;
+                        item.draw(ctx, fonts, palette)?;
                     }
                 }
             }

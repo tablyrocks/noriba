@@ -180,7 +180,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             // 1) Background chip.
             if let Some(fill) = resolve_fill(self.variant, self.state, palette) {
@@ -205,7 +204,7 @@ mod win_impl {
             );
             let mut icon = Icon::new(icon_rect, self.icon, icon_dim, color);
             icon.alpha = alpha;
-            icon.draw(ctx, fonts, dpi_scale)?;
+            icon.draw(ctx, fonts)?;
 
             // 3) Focus ring on top.
             if self.state == InteractionState::Focused {

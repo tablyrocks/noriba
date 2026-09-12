@@ -51,7 +51,7 @@ pub fn draw_primitives_page(
         TextStyle::HeadlineMd,
         palette.on_surface,
     )
-    .draw(ctx, fonts, 1.0)?;
+    .draw(ctx, fonts)?;
     y += 60.0;
 
     // ── Section 1: Text ──
@@ -124,7 +124,7 @@ pub(crate) fn draw_caption(
         TextStyle::HeadlineSm,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts, 1.0)
+    .draw(ctx, fonts)
 }
 
 fn draw_text_samples(
@@ -148,7 +148,7 @@ fn draw_text_samples(
             style,
             palette.on_surface,
         )
-        .draw(ctx, fonts, 1.0)?;
+        .draw(ctx, fonts)?;
         x += 242.0;
     }
     Ok(())
@@ -222,7 +222,7 @@ fn draw_icon_samples(
             24.0,
             palette.on_surface,
         )
-        .draw(ctx, fonts, 1.0)?;
+        .draw(ctx, fonts)?;
         x += 56.0;
     }
     Ok(())

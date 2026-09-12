@@ -47,24 +47,13 @@ mod win_impl {
     use windows::core::{HSTRING, Interface};
 
     impl Text {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
-            dpi_scale: f32,
-        ) -> Result<(), DrawError> {
-            // Truncation compares a DIP-space measurement against a
-            // DIP-space rect, so the drawn format has to be at the same
-            // scale. P2 passes 1.0 everywhere; P2.5 moves DPI into Direct2D
-            // and removes this parameter entirely.
-            debug_assert!(
-                (dpi_scale - 1.0).abs() < f32::EPSILON,
-                "Text::draw measures in DIPs; a dpi_scale other than 1.0 would \
-                 make truncation disagree with what is drawn (see P2.5)"
-            );
-
+        pub fn draw(&self, ctx: &ID2D1DeviceContext, fonts: &FontLoader) -> Result<(), DrawError> {
+            // Measurement and drawing are both in DIPs and the device
+            // context's DPI does the physical scaling, so there is no
+            // scale for the two to disagree about. The debug_assert that
+            // used to guard this is gone with the parameter.
             let format = fonts
-                .text_format(self.style, dpi_scale)
+                .text_format(self.style)
                 .map_err(|e| DrawError::D2d(format!("text_format: {e}")))?;
             // Single-line UI text never wraps: a second line would be drawn
             // outside the one-line-tall layout rect this widget reserved.

@@ -192,7 +192,6 @@ mod win_impl {
             fonts: &FontLoader,
             palette: &Palette,
             glow: &ElevationShadow,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             glow.draw(ctx, self.rect)?;
             RoundedRect {
@@ -203,7 +202,7 @@ mod win_impl {
             }
             .draw(ctx)?;
 
-            self.backdrop().draw(ctx, fonts, palette, dpi_scale)?;
+            self.backdrop().draw(ctx, fonts, palette)?;
 
             // Same clip-then-paint-the-whole-card idiom as PreviewCard, so
             // the header band inherits the container's rounded top corners.
@@ -241,11 +240,11 @@ mod win_impl {
                 Self::NAME_STYLE,
                 palette.primary_teal_soft,
             )
-            .draw(ctx, fonts, dpi_scale)?;
+            .draw(ctx, fonts)?;
 
             self.close_button()
                 .with_tint(palette.terminal_fg)
-                .draw(ctx, fonts, palette, dpi_scale)?;
+                .draw(ctx, fonts, palette)?;
 
             // Border last so it sits over both the band and the grid.
             RoundedRect {

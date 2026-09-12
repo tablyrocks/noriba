@@ -357,7 +357,6 @@ mod win_impl {
             fonts: &FontLoader,
             palette: &Palette,
             shadow: &ElevationShadow,
-            dpi_scale: f32,
         ) -> Result<(), DrawError> {
             // 1) Shadow, then the dark card body.
             shadow.draw(ctx, self.rect)?;
@@ -370,7 +369,7 @@ mod win_impl {
             .draw(ctx)?;
 
             // 2) Backdrop (clips itself to the body rect).
-            self.backdrop().draw(ctx, fonts, palette, dpi_scale)?;
+            self.backdrop().draw(ctx, fonts, palette)?;
 
             // 3) Header band + its contents, over the grid. Draws the
             //    header strip WITHOUT square corners: clip to the strip,
@@ -402,10 +401,10 @@ mod win_impl {
                 Self::NAME_STYLE,
                 name_color,
             )
-            .draw(ctx, fonts, dpi_scale)?;
+            .draw(ctx, fonts)?;
             close
                 .with_tint(palette.terminal_fg)
-                .draw(ctx, fonts, palette, dpi_scale)?;
+                .draw(ctx, fonts, palette)?;
 
             // 4) Hover wash — the mockup's `brightness-110`, approximated
             //    as a low-alpha white veil (D2D has no brightness filter
