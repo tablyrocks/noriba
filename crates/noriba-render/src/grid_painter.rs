@@ -42,7 +42,7 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
 
 /// Pin the D2D context's text pipeline to ClearType + subpixel RGB +
 /// `NATURAL_SYMMETRIC` rendering, keeping the per-user gamma / contrast /
-/// cleartype-level values the system already carries. Called at Renderer
+/// cleartype-level values the system already carries. Called at painter
 /// construction and again whenever we drop and rebuild the D2D context
 /// (e.g. on a DPI change).
 ///
@@ -258,8 +258,8 @@ impl GridPainter {
 
     /// Rebuild the DirectWrite text pipeline at a new DPI scale. `scale`
     /// is relative to 96 DPI (1.5 = 150%, 2.0 = 200%) and is expected to
-    /// already be clamped and de-duplicated by the caller (`Renderer`,
-    /// which is the one that owns `dpi_scale`).
+    /// already be clamped and de-duplicated by the caller, which is the
+    /// one that owns `dpi_scale` (`noriba_gui::App::rescale` today).
     ///
     /// The rendering params are reapplied on top because
     /// `SetTextRenderingParams` targets the ID2D1 render target, not the
