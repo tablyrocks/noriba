@@ -16,7 +16,6 @@ use crate::text_layout::TextMeasure;
 use crate::tokens::{FontFamily, TextStyle};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use unicode_segmentation::UnicodeSegmentation;
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_TEXT_METRICS, IDWriteFactory,
     IDWriteFactory5, IDWriteFontCollection1, IDWriteFontFile, IDWriteFontSet,
@@ -203,16 +202,18 @@ impl FontLoader {
 
 /// Width estimate used only when DirectWrite measurement fails.
 ///
-/// The ratio is `1.0`, not some narrower average, because a single
-/// grapheme can be a fullwidth CJK character — session names arrive from
-/// the shell via OSC 0/2 and can contain them — and a fullwidth grapheme
-/// occupies exactly one em. Anything below 1.0 would under-estimate on
-/// content this crate is explicitly designed to accept. (A Latin `M` at
-/// roughly 0.84 em is the smaller reason.) In intrinsic sizing an
-/// over-wide button on the failure path is acceptable; a widget eliding
-/// its own label is not.
+/// Counts Unicode scalars, not graphemes, and charges one full em per
+/// scalar. That is a safe upper bound: no single scalar ever renders
+/// wider than one em (a fullwidth CJK scalar is exactly one em), while
+/// ligatures and combining sequences only ever render a run *narrower*
+/// than the sum of its scalars. Counting graphemes instead would
+/// under-estimate a ZWJ sequence — one grapheme that can render as
+/// several separate glyphs when the font cannot compose it (e.g. a family
+/// emoji), which is exactly the kind of content an OSC 0/2 session title
+/// can carry. On the failure path an over-wide button is acceptable; a
+/// widget eliding its own label is not.
 fn fallback_width(style: TextStyle, text: &str) -> f32 {
-    style.size_px() * text.graphemes(true).count() as f32
+    style.size_px() * text.chars().count() as f32
 }
 
 impl FontLoader {
@@ -296,17 +297,20 @@ mod tests {
     }
 
     #[test]
-    fn the_fallback_never_under_estimates_a_fullwidth_grapheme() {
-        // A fullwidth CJK grapheme occupies exactly one em, so the fallback
-        // ratio may never drop below 1.0 — session names arrive from the
-        // shell via OSC 0/2 and can contain them.
+    fn the_fallback_never_under_estimates_a_fullwidth_scalar() {
+        // A fullwidth CJK scalar occupies exactly one em, so the fallback may
+        // never estimate less than one em per scalar.
         for style in [TextStyle::BodyMd, TextStyle::LabelMd, TextStyle::CodeBody] {
-            let one = fallback_width(style, "字");
-            assert!(
-                one >= style.size_px(),
-                "{style:?}: fallback {one} is narrower than one em ({})",
-                style.size_px()
-            );
+            assert!(fallback_width(style, "字") >= style.size_px());
         }
+    }
+
+    #[test]
+    fn the_fallback_counts_scalars_so_a_composed_grapheme_estimates_wider() {
+        // A ZWJ sequence is one grapheme but several scalars, and an
+        // uncomposed one renders as several emoji. Counting scalars is what
+        // keeps the estimate on the safe side of that.
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F466}";
+        assert!(fallback_width(TextStyle::BodyMd, family) > fallback_width(TextStyle::BodyMd, "a"));
     }
 }
