@@ -1403,7 +1403,12 @@ cargo build --workspace
 Select-String -Path crates\noriba-gallery\src\*.rs,crates\noriba-gallery\src\**\*.rs -Pattern "approx_text_width|ScaledTerminalRenderer|CELL_W_PX|SetTransform|Matrix3x2"
 ```
 
-**何も出ないこと** (spec の受け入れ条件)。
+ヒットが **`terminal_backdrop.rs` の doc comment 1 件だけ**であること
+(spec の受け入れ条件)。その 1 件は「backdrop は `SetTransform` を持たない」と
+設計意図を記録している散文であり、**消してはならない** — 消すと「ここに
+スケール変換を足せばいいのでは」という再発を防いでいる文が失われる。
+確認したいのは、コードとしての `SetTransform` / `Matrix3x2` / `CELL_W_PX` /
+`ScaledTerminalRenderer` / `approx_text_width` の利用が残っていないこと。
 
 - [ ] **Step 5: コミット**
 
