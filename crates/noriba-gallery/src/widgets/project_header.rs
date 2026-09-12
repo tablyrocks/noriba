@@ -97,12 +97,26 @@ impl ProjectHeader {
         self
     }
 
+    /// The name takes whatever is left between the left inset and the shell
+    /// pill group, minus the action buttons that sit after it. Content never
+    /// widens this widget — a terminal or project name arrives from the user
+    /// (spec §1.2: OSC 0/2) and has no length bound, so letting it size the
+    /// box would let one long name push the shell buttons off screen.
     pub fn name_rect(&self, m: &dyn TextMeasure) -> Rect {
         let lh = Self::NAME_STYLE.line_height_px();
+        let left = self.rect.x + Self::PAD_X;
+        let actions = if self.is_default {
+            0.0
+        } else {
+            (IconButtonSize::Sm.dim_px() + Self::GAP_PX) * 2.0
+        };
+        let shell_left = self.rect.right() - Self::PAD_X - self.shell_group_width(m);
+        let available = (shell_left - Self::GAP_PX - actions - left).max(0.0);
+        let natural = m.measure(Self::NAME_STYLE, &self.project_name);
         Rect::new(
-            self.rect.x + Self::PAD_X,
+            left,
             self.rect.y + (self.rect.height - lh) / 2.0,
-            m.measure(Self::NAME_STYLE, &self.project_name),
+            natural.min(available),
             lh,
         )
     }
@@ -302,6 +316,31 @@ mod tests {
             h.shell_button(2, &m).unwrap().state,
             InteractionState::Hover
         );
+    }
+
+    #[test]
+    fn a_long_name_never_pushes_the_actions_into_the_shell_group() {
+        let m = FixedAdvance::new(10.0);
+        let h = ProjectHeader::new(
+            Rect::new(0.0, 0.0, 900.0, ProjectHeader::HEIGHT_PX),
+            "an absurdly long project name that cannot possibly fit in the bar",
+        );
+        let delete = h.delete_button(&m).expect("non-default project has delete");
+        let leftmost_shell = h.shell_button(0, &m).expect("PS5").rect;
+        assert!(
+            delete.rect.right() <= leftmost_shell.x,
+            "delete ends at {} but the shell group starts at {}",
+            delete.rect.right(),
+            leftmost_shell.x
+        );
+    }
+
+    #[test]
+    fn a_short_name_is_not_padded_out_to_the_available_space() {
+        let m = FixedAdvance::new(10.0);
+        let h = ProjectHeader::new(Rect::new(0.0, 0.0, 900.0, ProjectHeader::HEIGHT_PX), "ab");
+        // 2 graphemes at 10.0 each.
+        assert!((h.name_rect(&m).width - 20.0).abs() < 0.01);
     }
 }
 
