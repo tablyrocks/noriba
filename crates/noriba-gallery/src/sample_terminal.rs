@@ -6,9 +6,18 @@
 //! and a wake-up path into the gallery for no gain.
 //!
 //! The content is a deliberate worst case — SGR colour, full-width
-//! Japanese, box drawing and an emoji cluster all in the same frame —
+//! Japanese, box drawing and emoji clusters all in the same frame —
 //! because a preview that stays readable for ASCII log lines and falls
 //! apart on a CJK path has not answered the question.
+//!
+//! "Cluster" here means the multi-codepoint grapheme sequences this
+//! stack already has to shape specially (see
+//! `noriba-terminal/tests/emoji_cluster.rs` and
+//! `noriba-render/tests/device_smoke.rs`): a ZWJ-joined family and a
+//! regional-indicator flag pair, both stored as `Cell::text` rather
+//! than a bare `char`. A single-codepoint emoji would silently skip
+//! `GridPainter`'s `draw_cluster` path, which is exactly the path most
+//! likely to degrade at a 0.4-0.6x scale.
 
 use noriba_terminal::Terminal;
 
@@ -16,7 +25,7 @@ const SAMPLE: &[u8] = b"\x1b[32m$ pnpm dev\x1b[0m\r\n\
 \x1b[38;2;120;200;255m  ready on http://localhost:3000\x1b[0m\r\n\
   env loaded .env.local\r\n\
 \xe2\x94\x8c\xe2\x94\x80 \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\xe3\x81\xae\xe8\xa1\xa8\xe7\xa4\xba \xe2\x94\x80\xe2\x94\x90\r\n\
-\xe2\x94\x94\xe2\x94\x80 \xf0\x9f\x8e\x89 done \xe2\x94\x80\xe2\x94\x80\xe2\x94\x98\r\n\
+\xe2\x94\x94\xe2\x94\x80 \xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x91\xa7 \xf0\x9f\x87\xaf\xf0\x9f\x87\xb5 done \xe2\x94\x80\xe2\x94\x98\r\n\
 \x1b[33m  GET /api/v1/cart 200\x1b[0m\r\n\
 \x1b[33m  GET /api/session 200\x1b[0m\r\n\
   compiled /checkout in 412ms\r\n\
