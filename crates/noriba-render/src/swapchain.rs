@@ -146,6 +146,16 @@ impl RenderSurface {
                 .CreateBitmapFromDxgiSurface(&surface, Some(&props))
                 .map_err(|e| hr("CreateBitmapFromDxgiSurface", e))?;
             device.d2d_context.SetTarget(&bitmap);
+            // Direct2D does NOT read the DPI off the target bitmap:
+            // `SetTarget` leaves the context's own DPI untouched. Measured
+            // on a fresh device — with a 144-DPI target bound, the context
+            // still reports `GetDpi() == 96` and `GetSize()` in 1:1 pixels,
+            // so every draw would land at 100% scale. The context's DPI is
+            // the only thing that scales drawing, so it is set here, at the
+            // single place that owns the target: `new`, `resize` and
+            // `set_dpi` all route through this function.
+            let dpi = 96.0 * dpi_scale.max(0.1);
+            device.d2d_context.SetDpi(dpi, dpi);
             Ok(bitmap)
         }
     }
@@ -241,8 +251,9 @@ impl RenderSurface {
             return Ok(());
         }
         self.dpi_scale = clamped;
-        // Recreating the bitmap is what re-reads the DPI; SetTarget then
-        // propagates it to the device context.
+        // `create_target_bitmap` rebuilds the bitmap at the new DPI and,
+        // crucially, pushes that DPI onto the device context — which is
+        // what actually rescales drawing.
         unsafe { device.d2d_context().SetTarget(None) };
         self.target_bitmap =
             unsafe { Self::create_target_bitmap(device, &self.swapchain, clamped) }?;

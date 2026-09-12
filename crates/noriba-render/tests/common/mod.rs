@@ -27,6 +27,10 @@ pub struct OffscreenTarget {
     pub staging: ID2D1Bitmap1,
     pub width: u32,
     pub height: u32,
+    /// DPI in D2D units (96.0 = 100%). Applied to the shared device
+    /// context inside `draw`, mirroring what `RenderSurface` does for
+    /// the real swap-chain target.
+    dpi: f32,
 }
 
 fn props(dpi: f32, options: D2D1_BITMAP_OPTIONS) -> D2D1_BITMAP_PROPERTIES1 {
@@ -71,20 +75,30 @@ impl OffscreenTarget {
                 staging,
                 width,
                 height,
+                dpi,
             }
         }
     }
 
     /// Point the shared context at this bitmap and run `f` between
     /// BeginDraw and EndDraw.
+    ///
+    /// `SetDpi` is not optional: Direct2D does not adopt a target
+    /// bitmap's DPI on `SetTarget`, so without this the context would
+    /// draw at 96 DPI no matter what the bitmap says. `RenderSurface`
+    /// does the same thing for the real swap-chain target. The context
+    /// is shared and outlives this target, so the DPI is put back to 96
+    /// afterwards.
     pub fn draw<F: FnOnce(&ID2D1DeviceContext)>(&self, device: &GraphicsDevice, f: F) {
         unsafe {
             let ctx = device.d2d_context();
             ctx.SetTarget(&self.target);
+            ctx.SetDpi(self.dpi, self.dpi);
             ctx.BeginDraw();
             f(ctx);
             ctx.EndDraw(None, None).expect("EndDraw");
             ctx.SetTarget(None);
+            ctx.SetDpi(96.0, 96.0);
         }
     }
 
