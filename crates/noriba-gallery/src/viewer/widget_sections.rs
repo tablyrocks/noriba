@@ -169,7 +169,7 @@ pub fn draw_widgets_page(
     y += CAPTION_HEIGHT;
     let mut badge_x = CANVAS_PAD_X;
     for count in [1u32, 10, 999] {
-        let w = Badge::preferred_width(count);
+        let w = Badge::preferred_width(count, fonts);
         Badge::new(Rect::new(badge_x, y + 8.0, w, Badge::HEIGHT_PX), count)
             .draw(ctx, fonts, palette, 1.0)?;
         badge_x += w + 16.0;

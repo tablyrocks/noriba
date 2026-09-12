@@ -4,6 +4,8 @@
 //! given digit count.
 
 use crate::primitives::Rect;
+use crate::text_layout::TextMeasure;
+use crate::tokens::TextStyle;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Badge {
@@ -20,40 +22,37 @@ impl Badge {
         Self { rect, count }
     }
 
-    /// Minimum width to fit `count` at LabelSm mono size, with 8px h-pad
-    /// on each side. Kept as a static helper so a parent widget can size
-    /// its layout row before it knows the actual `Badge` `Rect` (e.g.
-    /// ProjectNode allocating trailing space for the badge).
-    pub fn preferred_width(count: u32) -> f32 {
-        let digits = if count == 0 {
-            1
-        } else {
-            count.checked_ilog10().unwrap_or(0) + 1
-        };
-        // JetBrains Mono LabelSm (11px, 500 weight) ≈ 7px per digit.
-        16.0 + digits as f32 * 7.0
+    /// Minimum width to fit `count`, with 8px of horizontal padding on each
+    /// side. Measured rather than estimated: a badge that under-sizes its
+    /// own digits would elide them.
+    pub fn preferred_width(count: u32, m: &dyn TextMeasure) -> f32 {
+        16.0 + m.measure(TextStyle::LabelSm, &count.to_string())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_layout::FixedAdvance;
 
     #[test]
     fn preferred_width_grows_with_digits() {
-        assert!(Badge::preferred_width(9) < Badge::preferred_width(10));
-        assert!(Badge::preferred_width(99) < Badge::preferred_width(100));
+        let m = FixedAdvance::new(7.0);
+        assert!(Badge::preferred_width(9, &m) < Badge::preferred_width(10, &m));
+        assert!(Badge::preferred_width(99, &m) < Badge::preferred_width(100, &m));
     }
 
     #[test]
     fn preferred_width_for_zero_is_single_digit_wide() {
-        assert_eq!(Badge::preferred_width(0), Badge::preferred_width(1));
+        let m = FixedAdvance::new(7.0);
+        assert_eq!(Badge::preferred_width(0, &m), Badge::preferred_width(1, &m));
     }
 
     #[test]
     fn preferred_width_at_least_covers_horizontal_padding() {
         // 16px of padding + at least one digit worth of glyph.
-        assert!(Badge::preferred_width(1) > 16.0);
+        let m = FixedAdvance::new(7.0);
+        assert!(Badge::preferred_width(1, &m) > 16.0);
     }
 }
 

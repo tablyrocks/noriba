@@ -13,6 +13,7 @@
 //! single source of truth for child geometry.
 
 use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
+use crate::text_layout::TextMeasure;
 use crate::tokens::Radius;
 use crate::widgets::{Badge, IconButton, IconButtonSize, IconButtonVariant, TerminalListItem};
 
@@ -160,9 +161,9 @@ impl ProjectNode {
         )
     }
 
-    pub fn badge(&self) -> Badge {
+    pub fn badge(&self, m: &dyn TextMeasure) -> Badge {
         let row = self.row_rect();
-        let w = Badge::preferred_width(self.items.len() as u32);
+        let w = Badge::preferred_width(self.items.len() as u32, m);
         let r = Rect::new(
             row.right() - Self::PAD_X - self.delete_slot_width() - w,
             row.y + (row.height - Badge::HEIGHT_PX) / 2.0,
@@ -266,6 +267,7 @@ fn resolve_row_surface(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_layout::FixedAdvance;
 
     fn items(n: usize) -> Vec<TerminalListItem> {
         (0..n)
@@ -329,7 +331,8 @@ mod tests {
 
     #[test]
     fn badge_shows_the_child_count() {
-        assert_eq!(node().badge().count, 3);
+        let m = FixedAdvance::new(7.0);
+        assert_eq!(node().badge(&m).count, 3);
     }
 
     #[test]
@@ -353,9 +356,10 @@ mod tests {
 
     #[test]
     fn default_project_badge_sits_flush_right_without_a_delete_slot() {
+        let m = FixedAdvance::new(7.0);
         let plain = node();
         let default_project = node().with_default_flag(true);
-        assert!(default_project.badge().rect.right() > plain.badge().rect.right());
+        assert!(default_project.badge(&m).rect.right() > plain.badge(&m).rect.right());
     }
 
     #[test]
@@ -503,7 +507,8 @@ mod win_impl {
             };
             let chevron = self.chevron_rect();
             let name_left = chevron.right() + Self::PAD_X;
-            let name_right = self.badge().rect.x - Self::TRAILING_GAP_PX;
+            let badge = self.badge(fonts);
+            let name_right = badge.rect.x - Self::TRAILING_GAP_PX;
             let lh = name_style.line_height_px();
             Text::new(
                 Rect::new(
@@ -519,7 +524,7 @@ mod win_impl {
             .draw(ctx, fonts, dpi_scale)?;
 
             // 4) Count badge, then the hover-only delete button.
-            self.badge().draw(ctx, fonts, palette, dpi_scale)?;
+            badge.draw(ctx, fonts, palette, dpi_scale)?;
             if let Some(btn) = self.delete_button() {
                 // Delete is tinted with the error color rather than the
                 // ghost default — destructive actions read red (spec §6.1

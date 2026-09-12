@@ -40,8 +40,8 @@ fn longer_text_is_wider() {
 
 #[test]
 fn monospace_ignores_glyph_shape_and_proportional_does_not() {
-    // The property `approx_text_width` could not express, and the reason
-    // this measurement layer exists.
+    // A per-family average-advance ratio could not express this, and it
+    // is the reason this measurement layer exists.
     let fonts = loader();
 
     let mono_wide = fonts.measure(TextStyle::LabelMd, "MMM");

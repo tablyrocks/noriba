@@ -3,10 +3,9 @@
 //! the session name as a teal pill.
 
 use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
+use crate::text_layout::TextMeasure;
 use crate::tokens::{Radius, TextStyle};
-use crate::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, ScaledTerminalRenderer, approx_text_width,
-};
+use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, ScaledTerminalRenderer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MainTerminalContainerHit {
@@ -63,10 +62,9 @@ impl MainTerminalContainer {
         )
     }
 
-    pub fn name_pill_rect(&self) -> Rect {
+    pub fn name_pill_rect(&self, m: &dyn TextMeasure) -> Rect {
         let header = self.header_rect();
-        let width =
-            approx_text_width(Self::NAME_STYLE, &self.session_name) + Self::NAME_PILL_PAD_X * 2.0;
+        let width = m.measure(Self::NAME_STYLE, &self.session_name) + Self::NAME_PILL_PAD_X * 2.0;
         Rect::new(
             header.x + Self::PAD_X,
             header.y + (header.height - Self::NAME_PILL_HEIGHT_PX) / 2.0,
@@ -117,6 +115,7 @@ impl MainTerminalContainer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_layout::FixedAdvance;
 
     fn container() -> MainTerminalContainer {
         MainTerminalContainer::new(Rect::new(0.0, 0.0, 900.0, 500.0), "Next.js :3000")
@@ -135,9 +134,10 @@ mod tests {
 
     #[test]
     fn name_pill_hugs_the_label_with_padding_on_both_sides() {
+        let m = FixedAdvance::new(10.0);
         let c = container();
-        let pill = c.name_pill_rect();
-        let text = approx_text_width(MainTerminalContainer::NAME_STYLE, "Next.js :3000");
+        let pill = c.name_pill_rect(&m);
+        let text = m.measure(MainTerminalContainer::NAME_STYLE, "Next.js :3000");
         assert_eq!(
             pill.width,
             text + MainTerminalContainer::NAME_PILL_PAD_X * 2.0
@@ -222,7 +222,7 @@ mod win_impl {
 
             // Session-name pill: dark teal chip with a teal hairline,
             // matching the mockup's `bg-teal-950/80 border-teal-500/40`.
-            let pill = self.name_pill_rect();
+            let pill = self.name_pill_rect(fonts);
             RoundedRect {
                 rect: pill,
                 radius: Radius::Full,

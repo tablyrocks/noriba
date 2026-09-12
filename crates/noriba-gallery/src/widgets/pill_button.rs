@@ -4,6 +4,7 @@
 //! the pill.
 
 use crate::primitives::{IconName, InteractionState, Rect};
+use crate::text_layout::TextMeasure;
 use crate::tokens::TextStyle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,21 +81,20 @@ impl PillButton {
 
     /// Width that fits the pill's content without clipping: padding on
     /// both sides, the optional icon and its gap, and the label.
-    pub fn preferred_width(&self) -> f32 {
+    pub fn preferred_width(&self, m: &dyn TextMeasure) -> f32 {
         let icon = if self.leading_icon.is_some() {
             Self::LEADING_ICON_SIZE_PX + self.icon_label_gap()
         } else {
             0.0
         };
-        self.horizontal_pad() * 2.0
-            + icon
-            + crate::widgets::approx_text_width(self.text_style, &self.label)
+        self.horizontal_pad() * 2.0 + icon + m.measure(self.text_style, &self.label)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_layout::FixedAdvance;
 
     #[test]
     fn new_defaults_are_primary_idle_no_icon_body_md() {
@@ -128,17 +128,19 @@ mod tests {
 
     #[test]
     fn preferred_width_of_an_empty_label_is_just_the_padding() {
+        let m = FixedAdvance::new(10.0);
         let b = PillButton::new(Rect::new(0.0, 0.0, 0.0, 32.0), "");
-        assert_eq!(b.preferred_width(), b.horizontal_pad() * 2.0);
+        assert_eq!(b.preferred_width(&m), b.horizontal_pad() * 2.0);
     }
 
     #[test]
     fn preferred_width_accounts_for_the_leading_icon() {
+        let m = FixedAdvance::new(10.0);
         let plain = PillButton::new(Rect::new(0.0, 0.0, 0.0, 32.0), "PS5");
         let with_icon = plain.clone().with_leading_icon(IconName::Add);
         // Tolerance, not equality: the two widths accumulate their terms
         // in a different order, so f32 rounding can leave a 1-ULP gap.
-        let delta = with_icon.preferred_width() - plain.preferred_width();
+        let delta = with_icon.preferred_width(&m) - plain.preferred_width(&m);
         assert!(
             (delta - (PillButton::LEADING_ICON_SIZE_PX + plain.icon_label_gap())).abs() < 0.01,
             "delta was {delta}"
@@ -247,7 +249,7 @@ mod win_impl {
             let pad = self.horizontal_pad();
             let gap = self.icon_label_gap();
             let icon_size = Self::LEADING_ICON_SIZE_PX;
-            let label_w = crate::widgets::approx_text_width(self.text_style, &self.label);
+            let label_w = fonts.measure(self.text_style, &self.label);
             let icon_w = if self.leading_icon.is_some() {
                 icon_size + gap
             } else {

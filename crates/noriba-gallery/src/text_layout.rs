@@ -37,6 +37,10 @@ pub const ELLIPSIS: &str = "…";
 ///
 /// `measure` is taken as an argument so this function has no DirectWrite
 /// dependency and can be tested with a fake on any target.
+///
+/// Assumes `measure` is monotonic non-decreasing in the number of
+/// graphemes — the search's upper bound (the whole string plus an
+/// ellipsis cannot fit if the whole string did not) rests on it.
 pub fn middle_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> String {
     if text.is_empty() {
         return String::new();
@@ -84,6 +88,31 @@ fn compose(graphemes: &[&str], k: usize) -> String {
         out.push_str(piece);
     }
     out
+}
+
+/// A `TextMeasure` for unit tests: every grapheme is `per_grapheme` wide.
+///
+/// Lets widget geometry tests keep running on every target — `FontLoader`
+/// owns COM objects and cannot be built off-Windows. Declared outside
+/// `mod tests` (rather than `pub(super)` inside it) so other modules'
+/// tests can use it too.
+#[cfg(test)]
+pub(crate) struct FixedAdvance {
+    pub per_grapheme: f32,
+}
+
+#[cfg(test)]
+impl FixedAdvance {
+    pub fn new(per_grapheme: f32) -> Self {
+        Self { per_grapheme }
+    }
+}
+
+#[cfg(test)]
+impl TextMeasure for FixedAdvance {
+    fn measure(&self, _style: TextStyle, text: &str) -> f32 {
+        self.per_grapheme * text.graphemes(true).count() as f32
+    }
 }
 
 #[cfg(test)]

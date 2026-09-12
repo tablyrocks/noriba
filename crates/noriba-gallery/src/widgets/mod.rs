@@ -40,8 +40,6 @@ pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
 pub use splitter::{Splitter, SplitterDragState};
 pub use terminal_list_item::TerminalListItem;
 
-use crate::tokens::{FontFamily, TextStyle};
-
 /// Shared "clip to the header strip, paint the whole card" idiom used by
 /// both `PreviewCard` and `MainTerminalContainer` to give a header band
 /// square-cornered edges on the sides that meet the body while keeping
@@ -82,48 +80,4 @@ pub(crate) fn draw_clipped_header_band(
     .draw(ctx);
     unsafe { ctx.PopAxisAlignedClip() };
     result
-}
-
-/// Rough text advance estimate, in px.
-///
-/// DirectWrite is the only source of truth for real metrics, but widgets
-/// need a width *before* they can position siblings, and building an
-/// `IDWriteTextLayout` every frame just to centre a 3-character label is
-/// not worth it. Ratios are average-advance / em for the two bundled
-/// families; Material Symbols glyphs are square so their ratio is 1.0.
-pub(crate) fn approx_text_width(style: TextStyle, text: &str) -> f32 {
-    let ratio = match style.family() {
-        // Monospace: this is the exact advance, not an estimate.
-        FontFamily::JetBrainsMono => 0.60,
-        FontFamily::PlusJakartaSans => 0.52,
-        FontFamily::MaterialSymbols => 1.0,
-    };
-    style.size_px() * ratio * text.chars().count() as f32
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn width_scales_linearly_with_character_count() {
-        let one = approx_text_width(TextStyle::LabelMd, "a");
-        let four = approx_text_width(TextStyle::LabelMd, "aaaa");
-        assert!((four - one * 4.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn mono_advance_is_wider_than_sans_at_comparable_sizes() {
-        // LabelLg is 13px mono, BodyMd is 14px sans — the mono glyph is
-        // still the wider of the two.
-        assert!(
-            approx_text_width(TextStyle::LabelLg, "MMM")
-                > approx_text_width(TextStyle::BodyMd, "MMM")
-        );
-    }
-
-    #[test]
-    fn empty_text_has_zero_width() {
-        assert_eq!(approx_text_width(TextStyle::BodyMd, ""), 0.0);
-    }
 }

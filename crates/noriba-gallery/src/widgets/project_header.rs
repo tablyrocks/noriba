@@ -7,9 +7,10 @@
 //! labels, so they are PillButtons with a leading `+`.
 
 use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
+use crate::text_layout::TextMeasure;
 use crate::tokens::{Radius, TextStyle};
 use crate::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, PillButton, PillButtonVariant, approx_text_width,
+    IconButton, IconButtonSize, IconButtonVariant, PillButton, PillButtonVariant,
 };
 
 /// The shells a terminal can be created with (spec §1.3). Gallery-local:
@@ -96,40 +97,40 @@ impl ProjectHeader {
         self
     }
 
-    pub fn name_rect(&self) -> Rect {
+    pub fn name_rect(&self, m: &dyn TextMeasure) -> Rect {
         let lh = Self::NAME_STYLE.line_height_px();
         Rect::new(
             self.rect.x + Self::PAD_X,
             self.rect.y + (self.rect.height - lh) / 2.0,
-            approx_text_width(Self::NAME_STYLE, &self.project_name),
+            m.measure(Self::NAME_STYLE, &self.project_name),
             lh,
         )
     }
 
-    fn action_rect(&self, slot: usize) -> Rect {
+    fn action_rect(&self, slot: usize, m: &dyn TextMeasure) -> Rect {
         let dim = IconButtonSize::Sm.dim_px();
-        let x = self.name_rect().right() + Self::GAP_PX + slot as f32 * (dim + Self::GAP_PX);
+        let x = self.name_rect(m).right() + Self::GAP_PX + slot as f32 * (dim + Self::GAP_PX);
         Rect::new(x, self.rect.y + (self.rect.height - dim) / 2.0, dim, dim)
     }
 
-    pub fn rename_button(&self) -> Option<IconButton> {
+    pub fn rename_button(&self, m: &dyn TextMeasure) -> Option<IconButton> {
         if self.is_default {
             return None;
         }
         Some(
-            IconButton::new(self.action_rect(0), IconName::Edit)
+            IconButton::new(self.action_rect(0, m), IconName::Edit)
                 .with_size(IconButtonSize::Sm)
                 .with_variant(IconButtonVariant::Ghost)
                 .with_state(self.rename_state),
         )
     }
 
-    pub fn delete_button(&self) -> Option<IconButton> {
+    pub fn delete_button(&self, m: &dyn TextMeasure) -> Option<IconButton> {
         if self.is_default {
             return None;
         }
         Some(
-            IconButton::new(self.action_rect(1), IconName::Delete)
+            IconButton::new(self.action_rect(1, m), IconName::Delete)
                 .with_size(IconButtonSize::Sm)
                 .with_variant(IconButtonVariant::Ghost)
                 .with_state(self.delete_state),
@@ -149,48 +150,48 @@ impl ProjectHeader {
     }
 
     /// Width of every shell pill plus the gaps between them.
-    fn shell_group_width(&self) -> f32 {
+    fn shell_group_width(&self, m: &dyn TextMeasure) -> f32 {
         let widths: f32 = ShellKind::ALL
             .iter()
-            .map(|k| Self::shell_probe(*k, InteractionState::Idle).preferred_width())
+            .map(|k| Self::shell_probe(*k, InteractionState::Idle).preferred_width(m))
             .sum();
         widths + Self::GAP_PX * (ShellKind::ALL.len() - 1) as f32
     }
 
     /// `index` follows `ShellKind::ALL`, laid out left-to-right and
     /// ending flush against the header's right inset.
-    pub fn shell_button(&self, index: usize) -> Option<PillButton> {
+    pub fn shell_button(&self, index: usize, m: &dyn TextMeasure) -> Option<PillButton> {
         let kind = *ShellKind::ALL.get(index)?;
         let state = self.shell_states[index];
-        let mut x = self.rect.right() - Self::PAD_X - self.shell_group_width();
+        let mut x = self.rect.right() - Self::PAD_X - self.shell_group_width(m);
         for previous in &ShellKind::ALL[..index] {
-            x += Self::shell_probe(*previous, InteractionState::Idle).preferred_width()
+            x += Self::shell_probe(*previous, InteractionState::Idle).preferred_width(m)
                 + Self::GAP_PX;
         }
         let mut button = Self::shell_probe(kind, state);
         button.rect = Rect::new(
             x,
             self.rect.y + (self.rect.height - Self::SHELL_BUTTON_HEIGHT_PX) / 2.0,
-            button.preferred_width(),
+            button.preferred_width(m),
             Self::SHELL_BUTTON_HEIGHT_PX,
         );
         Some(button)
     }
 
-    pub fn hit_test(&self, point: (f32, f32)) -> Option<ProjectHeaderHit> {
+    pub fn hit_test(&self, point: (f32, f32), m: &dyn TextMeasure) -> Option<ProjectHeaderHit> {
         for (index, kind) in ShellKind::ALL.iter().enumerate() {
-            if let Some(b) = self.shell_button(index)
+            if let Some(b) = self.shell_button(index, m)
                 && hit_test_rounded_rect(&b.rect, Radius::Full.px(b.rect.height), point)
             {
                 return Some(ProjectHeaderHit::NewTerminal(*kind));
             }
         }
-        if let Some(b) = self.rename_button()
+        if let Some(b) = self.rename_button(m)
             && hit_test_rounded_rect(&b.rect, Radius::Full.px(b.rect.height), point)
         {
             return Some(ProjectHeaderHit::Rename);
         }
-        if let Some(b) = self.delete_button()
+        if let Some(b) = self.delete_button(m)
             && hit_test_rounded_rect(&b.rect, Radius::Full.px(b.rect.height), point)
         {
             return Some(ProjectHeaderHit::Delete);
@@ -202,6 +203,7 @@ impl ProjectHeader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_layout::FixedAdvance;
 
     fn header() -> ProjectHeader {
         ProjectHeader::new(
@@ -212,10 +214,11 @@ mod tests {
 
     #[test]
     fn shell_buttons_run_left_to_right_and_end_at_the_right_inset() {
+        let m = FixedAdvance::new(10.0);
         let h = header();
-        let ps5 = h.shell_button(0).unwrap();
-        let ps7 = h.shell_button(1).unwrap();
-        let wsl = h.shell_button(2).unwrap();
+        let ps5 = h.shell_button(0, &m).unwrap();
+        let ps7 = h.shell_button(1, &m).unwrap();
+        let wsl = h.shell_button(2, &m).unwrap();
         assert!(ps5.rect.x < ps7.rect.x && ps7.rect.x < wsl.rect.x);
         // Tolerances, not equalities: `shell_group_width` sums the widths
         // and `shell_button` adds them back one at a time, so the two
@@ -228,15 +231,17 @@ mod tests {
 
     #[test]
     fn shell_button_index_out_of_range_is_none() {
-        assert!(header().shell_button(3).is_none());
+        let m = FixedAdvance::new(10.0);
+        assert!(header().shell_button(3, &m).is_none());
     }
 
     #[test]
     fn non_default_project_shows_rename_then_delete_after_the_name() {
+        let m = FixedAdvance::new(10.0);
         let h = header();
-        let name = h.name_rect();
-        let rename = h.rename_button().unwrap().rect;
-        let delete = h.delete_button().unwrap().rect;
+        let name = h.name_rect(&m);
+        let rename = h.rename_button(&m).unwrap().rect;
+        let delete = h.delete_button(&m).unwrap().rect;
         assert!(rename.x >= name.right());
         assert!(delete.x > rename.x);
         assert!((delete.x - rename.right() - ProjectHeader::GAP_PX).abs() < 0.01);
@@ -244,48 +249,59 @@ mod tests {
 
     #[test]
     fn default_project_hides_rename_and_delete() {
+        let m = FixedAdvance::new(10.0);
         let h = header().with_default_flag(true);
-        assert!(h.rename_button().is_none());
-        assert!(h.delete_button().is_none());
+        assert!(h.rename_button(&m).is_none());
+        assert!(h.delete_button(&m).is_none());
     }
 
     #[test]
     fn hit_test_maps_each_shell_button_to_its_kind() {
+        let m = FixedAdvance::new(10.0);
         let h = header();
         for (index, kind) in ShellKind::ALL.iter().enumerate() {
-            let b = h.shell_button(index).unwrap().rect;
+            let b = h.shell_button(index, &m).unwrap().rect;
             let p = (b.x + b.width / 2.0, b.y + b.height / 2.0);
-            assert_eq!(h.hit_test(p), Some(ProjectHeaderHit::NewTerminal(*kind)));
+            assert_eq!(
+                h.hit_test(p, &m),
+                Some(ProjectHeaderHit::NewTerminal(*kind))
+            );
         }
     }
 
     #[test]
     fn hit_test_finds_rename_and_delete() {
+        let m = FixedAdvance::new(10.0);
         let h = header();
-        let r = h.rename_button().unwrap().rect;
-        let d = h.delete_button().unwrap().rect;
+        let r = h.rename_button(&m).unwrap().rect;
+        let d = h.delete_button(&m).unwrap().rect;
         assert_eq!(
-            h.hit_test((r.x + r.width / 2.0, r.y + r.height / 2.0)),
+            h.hit_test((r.x + r.width / 2.0, r.y + r.height / 2.0), &m),
             Some(ProjectHeaderHit::Rename)
         );
         assert_eq!(
-            h.hit_test((d.x + d.width / 2.0, d.y + d.height / 2.0)),
+            h.hit_test((d.x + d.width / 2.0, d.y + d.height / 2.0), &m),
             Some(ProjectHeaderHit::Delete)
         );
     }
 
     #[test]
     fn hit_test_over_the_name_returns_none() {
+        let m = FixedAdvance::new(10.0);
         let h = header();
-        let n = h.name_rect();
-        assert_eq!(h.hit_test((n.x + 4.0, n.y + n.height / 2.0)), None);
+        let n = h.name_rect(&m);
+        assert_eq!(h.hit_test((n.x + 4.0, n.y + n.height / 2.0), &m), None);
     }
 
     #[test]
     fn with_shell_state_targets_the_right_button() {
+        let m = FixedAdvance::new(10.0);
         let h = header().with_shell_state(2, InteractionState::Hover);
-        assert_eq!(h.shell_button(0).unwrap().state, InteractionState::Idle);
-        assert_eq!(h.shell_button(2).unwrap().state, InteractionState::Hover);
+        assert_eq!(h.shell_button(0, &m).unwrap().state, InteractionState::Idle);
+        assert_eq!(
+            h.shell_button(2, &m).unwrap().state,
+            InteractionState::Hover
+        );
     }
 }
 
@@ -309,23 +325,23 @@ mod win_impl {
             // own (the mockup wraps it in the same card as the carousel,
             // which is a P3 layout concern).
             Text::new(
-                self.name_rect(),
+                self.name_rect(fonts),
                 self.project_name.clone(),
                 Self::NAME_STYLE,
                 palette.on_surface,
             )
             .draw(ctx, fonts, dpi_scale)?;
 
-            if let Some(b) = self.rename_button() {
+            if let Some(b) = self.rename_button(fonts) {
                 b.draw(ctx, fonts, palette, dpi_scale)?;
             }
-            if let Some(b) = self.delete_button() {
+            if let Some(b) = self.delete_button(fonts) {
                 // Destructive action reads red (spec §6.1 `error`).
                 b.with_tint(palette.error)
                     .draw(ctx, fonts, palette, dpi_scale)?;
             }
             for index in 0..ShellKind::ALL.len() {
-                if let Some(b) = self.shell_button(index) {
+                if let Some(b) = self.shell_button(index, fonts) {
                     b.draw(ctx, fonts, palette, dpi_scale)?;
                 }
             }
