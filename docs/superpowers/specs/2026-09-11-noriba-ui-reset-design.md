@@ -94,7 +94,7 @@ noriba-input     (キー encoding, OS 非依存)
 | 6 | `InteractionState` (enum) | `Idle / Hover / Pressed / Focused / Disabled / Active` の状態機械 |
 | 7 | `HitTest` (trait / helper) | rounded rect / pill 形状のマウス衝突判定 (角丸内部/外部の正確判定) |
 
-### 3.2 Composed Widgets (13 種類 (うち #9 は P2.5、P2 は 12 種類))
+### 3.2 Composed Widgets — 全 13 種類、うち #9 は P2.5 送り (P2 は 12 種類)
 
 Primitive を組み合わせて作る具体的な UI 部品。**dep 順** に (build order 兼):
 
