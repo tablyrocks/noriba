@@ -94,7 +94,7 @@ noriba-input     (キー encoding, OS 非依存)
 | 6 | `InteractionState` (enum) | `Idle / Hover / Pressed / Focused / Disabled / Active` の状態機械 |
 | 7 | `HitTest` (trait / helper) | rounded rect / pill 形状のマウス衝突判定 (角丸内部/外部の正確判定) |
 
-### 3.2 Composed Widgets (13 種類、P2 で実装)
+### 3.2 Composed Widgets (13 種類 (うち #9 は P2.5、P2 は 12 種類))
 
 Primitive を組み合わせて作る具体的な UI 部品。**dep 順** に (build order 兼):
 
@@ -108,7 +108,7 @@ Primitive を組み合わせて作る具体的な UI 部品。**dep 順** に (b
 | 6 | `ProjectNode` | `Icon(chevron)` + `Text` + `Badge` + `IconButton(🗑, hover-only)` + 展開/折り畳み state |
 | 7 | `Sidebar` | 縦分割: `SidebarHeader` + Scrollable `[ProjectNode { TerminalListItem[] }]` リスト、白 bg + teal border + Level 1 shadow |
 | 8 | `ProjectHeader` | `Text(project name)` + `IconButton(✎)` + `IconButton(🗑)` (Default project 時は非表示) + spacer + `IconButton×3` (`[+ PS5] [+ PS7] [+ WSL]`) |
-| 9 | `ScaledTerminalRenderer` | 既存 `Renderer::draw_grid` を `SetTransform(scale)` で 0.4〜0.5x 縮小描画 (PoC-C 延長) |
+| 9 | `ScaledTerminalRenderer` | **P2.5 へ移動** — 既存 `Renderer::draw_grid` はフレーム所有 (`begin_draw`/`present`) を内包するため入れ子にできない。P2 は `TerminalBackdrop` (静的背景) で代替。詳細は [テキスト計測・省略設計 §5](2026-09-12-noriba-text-measurement-design.md) |
 | 10 | `PreviewCard` | 暗色 `RoundedRect` + `Text(session name, tiny)` + `IconButton(✕)` + `ScaledTerminalRenderer` + Active 時に下端 gradient bar (teal→sky→mint) + Level 1 shadow |
 | 11 | `PreviewCarousel` | `IconButton(<)` + 横スクロール可能な `PreviewCard[]` + `IconButton(>)` + translateX アニメ |
 | 12 | `MainTerminalContainer` | 暗色 `RoundedRect(1.25rem)` + header pill (`Text(name)`) + `IconButton(✕)` + 既存 `Renderer::draw_grid` (フル解像度) + Level 2 shadow + cyan glow |
@@ -139,7 +139,6 @@ Primitive を組み合わせて作る具体的な UI 部品。**dep 順** に (b
 
 ─── Widgets: right side ───
   ProjectHeader
-  ScaledTerminalRenderer (0.4x / 0.5x / 0.6x)
   PreviewCard (idle / active / hover)
   PreviewCarousel (5 cards)
   MainTerminalContainer

@@ -31,6 +31,9 @@ const STATES: [InteractionState; 6] = [
 const BUTTON_ROW_H: f32 = 56.0;
 const SIDEBAR_SAMPLE_H: f32 = 380.0;
 const MAIN_TERMINAL_SAMPLE_H: f32 = 320.0;
+/// Column pitch for the PillButton showcase row. Was `150.0`; widened once
+/// the pill was sized to its own label instead of a hardcoded 132px box.
+const COLUMN_PITCH: f32 = 170.0;
 
 /// Height of the widgets page. Hand-maintained alongside
 /// `draw_widgets_page` — if you add a section, add its height here or
@@ -99,14 +102,18 @@ pub fn draw_widgets_page(
     {
         let row_y = y + row as f32 * BUTTON_ROW_H;
         for (col, state) in STATES.into_iter().enumerate() {
-            PillButton::new(
-                Rect::new(CANVAS_PAD_X + col as f32 * 150.0, row_y, 132.0, 36.0),
-                "New Project",
-            )
-            .with_variant(variant)
-            .with_leading_icon(IconName::Add)
-            .with_state(state)
-            .draw(ctx, fonts, palette, 1.0)?;
+            // Size the pill to its own label. 132.0 was hardcoded here and
+            // was 6px short of what "New Project" needs, which is how the
+            // wrapping bug first showed up.
+            let probe = PillButton::new(Rect::new(0.0, 0.0, 0.0, 36.0), "New Project")
+                .with_variant(variant)
+                .with_leading_icon(IconName::Add);
+            let w = probe.preferred_width(fonts);
+            let mut b = probe.with_state(state);
+            // `rect` is a public field and `PillButton` has no `with_rect`
+            // builder — assign it directly rather than inventing one.
+            b.rect = Rect::new(CANVAS_PAD_X + col as f32 * COLUMN_PITCH, row_y, w, 36.0);
+            b.draw(ctx, fonts, palette, 1.0)?;
         }
     }
     y += BUTTON_ROW_H * 3.0 + SECTION_GAP;
