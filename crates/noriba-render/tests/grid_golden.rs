@@ -89,6 +89,25 @@ fn dump_full_grid_snapshot() {
     let cursor = Some((4u16, 1u16, CursorStyle::Block));
     let selection_spans: [(u16, u16, u16); 1] = [(0, 0, 10)];
 
+    // IME composition overlay: `paint_composition_overlay` is a separate
+    // coordinate path from the grid/cursor above, and is the highest-risk
+    // area of the DPI migration (a drift there grows toward the
+    // bottom-right instead of failing loudly). Anchored away from (0, 0)
+    // so a coordinate regression has somewhere to show up, with a mix of
+    // attr bytes 0 (Input, underlined), 1 (TargetConverted, selection
+    // background) and 3 (Hint, dimmed foreground) so all three overlay
+    // styles are pinned. `attrs` is one byte per UTF-16 code unit; all
+    // four kanji below are BMP, so it's one byte per character.
+    let composition_text = "変換候補";
+    let composition_attrs: [u8; 4] = [0, 1, 1, 3];
+    let composition = Some((
+        composition_text,
+        composition_attrs.as_slice(),
+        2usize,
+        6u16,
+        3u16,
+    ));
+
     target.draw(&device, |ctx| {
         unsafe { ctx.Clear(Some(&painter.background())) };
         painter
@@ -100,7 +119,7 @@ fn dump_full_grid_snapshot() {
                 term.viewport_rows(),
                 cursor,
                 &selection_spans,
-                None,
+                composition,
             )
             .expect("paint");
     });
