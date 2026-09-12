@@ -22,7 +22,9 @@ fn graphics_device_initializes_without_error() {
 #[test]
 fn draw_cluster_family_emoji_does_not_panic() {
     let device = GraphicsDevice::new().expect("GraphicsDevice::new should succeed on Windows");
-    let text_engine = TextEngine::new(&device, "Segoe UI", 16.0)
+    // 16.0 DIPs at a 1.0 pixel-snapping basis; this test only cares that
+    // shaping a multi-scalar cluster does not panic.
+    let text_engine = TextEngine::new(&device, "Segoe UI", 16.0, 1.0)
         .expect("TextEngine::new should succeed on Windows");
 
     // A standalone target bitmap (no HWND / swap chain required) so

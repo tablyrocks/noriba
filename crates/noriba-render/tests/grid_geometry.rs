@@ -39,9 +39,8 @@ fn coloured_row(cols: u16, rgb: (u8, u8, u8)) -> Row {
 }
 
 fn painter(device: &GraphicsDevice) -> GridPainter {
-    // The trailing 1.0 is the dpi_scale argument. In Task 2 it bakes DPI
-    // into the font size; from Task 8 it is the pixel-snapping basis.
-    // Either way 1.0 is what these tests want.
+    // The trailing 1.0 is the dpi_scale argument — the pixel-snapping
+    // basis these tests want. It does not scale the font.
     GridPainter::new(device, &FontConfig::default(), &ThemeConfig::default(), 1.0)
         .expect("GridPainter::new")
 }
@@ -183,6 +182,41 @@ fn the_cell_boundary_lands_within_two_pixels_of_the_cell_width() {
         (first_yellow as f32 - cw).abs() <= 2.0,
         "cell 1 starts at x={first_yellow}, expected within 2px of cw={cw}"
     );
+}
+
+/// The point of the DIP model: `cell_size()` is a DIP quantity that does
+/// not move with DPI, and the target bitmap's DPI is what turns it into
+/// physical pixels. So the same cell index lands further out, in
+/// physical pixels, as the DPI rises — with no change to the painter.
+#[test]
+fn a_higher_dpi_puts_the_same_cell_further_out_in_physical_pixels() {
+    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
+    let mut p = painter(&device);
+    let (cw, ch) = p.cell_size();
+
+    for dpi in [1.0_f32, 1.5, 2.0] {
+        let target = OffscreenTarget::new(&device, W, H, dpi);
+        let mut r0 = coloured_row(2, (0, 0, 255));
+        r0.cells[1].bg = Color::Rgb(255, 255, 0);
+        let rows: Vec<&Row> = vec![&r0];
+
+        target.draw(&device, |ctx| {
+            unsafe { ctx.Clear(Some(&p.background())) };
+            p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, &[], None)
+                .expect("paint");
+        });
+        let buf = target.read_back();
+        assert_readback_has_content(&buf);
+
+        // Cell 1's centre in PHYSICAL pixels is (cw * 1.5) * dpi.
+        let x = ((cw * 1.5) * dpi) as u32;
+        let y = ((ch * 0.5) * dpi) as u32;
+        assert_eq!(
+            pixel_at(&buf, W, x, y),
+            (255, 255, 0),
+            "cell 1 centre at dpi {dpi}"
+        );
+    }
 }
 
 fn scale(f: f32) -> windows_numerics::Matrix3x2 {

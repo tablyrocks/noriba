@@ -7,9 +7,11 @@
 //! the preview cards need and which the old shape made impossible.
 //!
 //! What it deliberately does NOT hold:
-//! - `dpi_scale` / `zoom_factor`: both describe how the grid is shown,
-//!   not what the grid is. The caller decides them via the context's
-//!   DPI and `SetTransform`.
+//! - `dpi_scale` / `zoom_factor` as geometry inputs: both describe how
+//!   the grid is shown, not what the grid is. The caller decides them
+//!   via the context's DPI and `SetTransform`. (The DPI scale is still
+//!   handed in, but only as the basis for snapping glyph origins onto
+//!   physical pixels — it scales nothing.)
 //! - the `Clear` call: painting the whole surface is the frame's job.
 //!   `background()` exposes the colour so the caller can do it.
 
@@ -43,8 +45,8 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
 /// Pin the D2D context's text pipeline to ClearType + subpixel RGB +
 /// `NATURAL_SYMMETRIC` rendering, keeping the per-user gamma / contrast /
 /// cleartype-level values the system already carries. Called at painter
-/// construction and again whenever we drop and rebuild the D2D context
-/// (e.g. on a DPI change).
+/// construction; a DPI change no longer rebuilds anything here, so it
+/// does not need reapplying then.
 ///
 /// SAFETY: `ctx` and `factory` must remain valid for the duration of this
 /// call. All DirectWrite / Direct2D calls it wraps are FFI and are marked
@@ -120,15 +122,6 @@ fn build_256_palette(theme_16: &[RgbColor; 16]) -> Vec<(u8, u8, u8)> {
 /// puts cells into whatever `ID2D1DeviceContext` a caller hands it.
 pub struct GridPainter {
     text: TextEngine,
-    /// Font family the caller originally asked for. Kept so
-    /// `rebuild_text_engine_for_dpi` can rebuild `text` at a new scale
-    /// without the caller having to remember what font was in use.
-    font_family: String,
-    /// Base font size in DIPs (matches `FontConfig::size`). The actual
-    /// TextEngine is created at `font_size * dpi_scale` so a
-    /// 150%-scaled monitor renders glyphs 1.5x taller physically
-    /// without needing the D2D context's DPI to move.
-    font_size: f32,
     /// Pre-allocated 256-colour palette (indices 0-255 fully populated).
     palette: Vec<ID2D1SolidColorBrush>,
     default_fg: ID2D1SolidColorBrush,
@@ -151,16 +144,17 @@ pub struct GridPainter {
 }
 
 impl GridPainter {
+    /// `dpi_scale` no longer scales the font — the font size is a DIP
+    /// quantity and the context's DPI does the physical scaling. It is
+    /// still needed so glyph rects can be snapped to physical pixel
+    /// boundaries (see `snap_to_pixel`).
     pub fn new(
         device: &GraphicsDevice,
         font: &FontConfig,
         theme: &ThemeConfig,
         dpi_scale: f32,
     ) -> Result<Self, RenderError> {
-        // TEMPORARY (removed in Task 8): DPI is still baked into the font
-        // size because the D2D target bitmap is still pinned to 96 DPI.
-        let effective_size = (font.size * dpi_scale.max(0.1)).max(1.0);
-        let text = TextEngine::new(device, &font.family, effective_size)?;
+        let text = TextEngine::new(device, &font.family, font.size.max(1.0), dpi_scale)?;
 
         // ID2D1DeviceContext inherits from ID2D1RenderTarget; cast once and
         // stash the render target so on-demand brush creation can reuse it.
@@ -225,8 +219,6 @@ impl GridPainter {
 
         Ok(Self {
             text,
-            font_family: font.family.clone(),
-            font_size: font.size,
             palette,
             default_fg,
             default_bg,
@@ -238,14 +230,9 @@ impl GridPainter {
         })
     }
 
-    /// Cell metrics. Independent of zoom — callers compose that
-    /// themselves when converting to physical pixels.
-    ///
-    /// TEMPORARY (removed in Task 8): today this returns physical pixels,
-    /// not DIPs — `new` and `rebuild_text_engine_for_dpi` bake `dpi_scale`
-    /// into the TextEngine because the D2D target bitmap is still pinned
-    /// to 96 DPI. A caller must NOT also multiply this by `dpi_scale`, or
-    /// it will double-scale.
+    /// Cell metrics in DIPs. Independent of both zoom and DPI — callers
+    /// compose those themselves when converting to physical pixels
+    /// (`noriba_gui::App::present_scale` is the one place that does).
     pub fn cell_size(&self) -> (f32, f32) {
         self.text.cell_size()
     }
@@ -256,38 +243,20 @@ impl GridPainter {
         self.bg_clear
     }
 
-    /// Rebuild the DirectWrite text pipeline at a new DPI scale. `scale`
-    /// is relative to 96 DPI (1.5 = 150%, 2.0 = 200%) and is expected to
-    /// already be clamped and de-duplicated by the caller, which is the
-    /// one that owns `dpi_scale` (`noriba_gui::App::rescale` today).
-    ///
-    /// The rendering params are reapplied on top because
-    /// `SetTextRenderingParams` targets the ID2D1 render target, not the
-    /// text format — recreating the text format alone would silently
-    /// drop back to whatever the OS default happens to be.
-    ///
-    /// TEMPORARY (removed in Task 8): DPI is still baked into the font
-    /// size because the D2D target bitmap is still pinned to 96 DPI.
-    pub fn rebuild_text_engine_for_dpi(
-        &mut self,
-        device: &GraphicsDevice,
-        scale: f32,
-    ) -> Result<(), RenderError> {
-        let effective_size = (self.font_size * scale.max(0.1)).max(1.0);
-        let new_text = TextEngine::new(device, &self.font_family, effective_size)?;
-        self.text = new_text;
-        apply_text_rendering_params(device.d2d_context(), device.dwrite_factory())?;
-        Ok(())
+    /// Adopt a new DPI scale. Unlike before P2.5 this does NOT rebuild
+    /// the text engine: the font size is in DIPs and does not move with
+    /// DPI. Only the pixel-snapping basis changes.
+    pub fn set_dpi(&mut self, dpi_scale: f32) {
+        self.text.set_dpi(dpi_scale);
     }
 
     /// Paint `rows` into `ctx`, with cell (0, 0) at `origin` (DIPs).
     ///
     /// `ctx` must belong to the same `GraphicsDevice` that was passed to
-    /// `new` (or to the last `rebuild_text_engine_for_dpi` call). Every
-    /// brush this painter uses was created against that device's cached
-    /// `render_target`, and Direct2D brushes are device-bound — a context
-    /// from a different device fails at the `FillRectangle`/`DrawText`
-    /// call, not at compile time.
+    /// `new`. Every brush this painter uses was created against that
+    /// device's cached `render_target`, and Direct2D brushes are
+    /// device-bound — a context from a different device fails at the
+    /// `FillRectangle`/`DrawText` call, not at compile time.
     ///
     /// The caller owns the frame: it must have called `BeginDraw` (via
     /// `RenderSurface::begin_frame`) and is responsible for `Clear`ing

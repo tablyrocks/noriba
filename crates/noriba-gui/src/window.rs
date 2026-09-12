@@ -59,9 +59,11 @@ pub trait WindowHandler {
     fn on_char(&mut self, ch: u16);
     fn on_resize(&mut self, w: u32, h: u32);
     fn on_close(&mut self);
-    /// Return the pixel position (client-area coordinates) where the IME
-    /// composition window should anchor. `None` lets the OS pick a
-    /// (usually poor) default. Called when a composition begins.
+    /// Return the position where the IME composition window should
+    /// anchor, in **physical** client-area pixels — IMM32's
+    /// `CFS_POINT` is not DPI-aware and expects physical, as does the
+    /// `ClientToScreen` the wnd_proc applies on top. `None` lets the OS
+    /// pick a (usually poor) default. Called when a composition begins.
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
         None
     }
@@ -149,7 +151,9 @@ pub trait WindowHandler {
     fn on_ime_end(&mut self) {}
     /// The IME asked for the pixel position of the character at
     /// `char_pos` inside the current composition (`IMR_QUERYCHARPOSITION`).
-    /// Return `(x, y, cell_w, cell_h)` in client-area pixels — the
+    /// Return `(x, y, cell_w, cell_h)` in **physical** client-area
+    /// pixels (the IME reads them straight into a `RECT` it passes to
+    /// `ClientToScreen`, neither of which is DPI-aware) — the
     /// composition string starts at the cursor cell, so
     /// `x = cursor_x + cell_w * char_pos`. Return `None` when no
     /// composition is active or the position is out of range; the

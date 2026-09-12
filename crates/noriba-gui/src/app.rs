@@ -299,9 +299,10 @@ impl App {
                 (1u32, 1u32)
             }
         };
-        // `GridPainter` bakes this into its font size, so clamp before
-        // handing it over and store the same value we actually used —
-        // `rescale` compares against it to skip redundant rebuilds.
+        // Clamp once here so the value `App` stores is exactly the one
+        // the surface and painter were built with. Both clamp defensively
+        // too, but `present_scale` reads the stored copy, so it has to be
+        // the same number.
         let dpi_scale = dpi_scale.max(0.1);
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h, dpi_scale)?;
@@ -364,17 +365,13 @@ impl App {
     /// keeping them in one place is what stops a future change from
     /// fixing three of the four sites.
     fn present_scale(&self) -> f32 {
-        // TEMPORARY (Task 8 makes this `self.zoom * self.dpi_scale`):
-        // DPI is still baked into the font size, so `cell_size()` is
-        // still physical pixels and multiplying by dpi here would
-        // double-apply it.
-        self.zoom
+        self.zoom * self.dpi_scale
     }
 
     /// Desired client area size in physical pixels for the current
-    /// grid × zoom × cell metrics. `main.rs` calls this after
-    /// `App::new` (and again after `App::rescale`) and forwards the
-    /// result to `Window::set_client_size`.
+    /// grid × cell metrics (DIPs) × `present_scale`. `main.rs` calls
+    /// this after `App::new` (and again after `App::rescale`) and
+    /// forwards the result to `Window::set_client_size`.
     pub fn desired_client_size(&self) -> (u32, u32) {
         let (cw, ch) = self.painter.cell_size();
         let z = self.present_scale();
@@ -607,33 +604,30 @@ impl App {
         }
     }
 
-    /// Adopt a new DPI scale. Rebuilds the text pipeline and returns
-    /// the new desired client size so the caller (`Runner`) can push
-    /// it through `Window::set_client_size`. Returning the size (rather
+    /// Adopt a new DPI scale: push it into the surface (which is what
+    /// actually scales what reaches the screen) and into the painter
+    /// (which only needs it as a pixel-snapping basis), then return the
+    /// new desired client size so the caller (`Runner`) can push it
+    /// through `Window::set_client_size`. Returning the size (rather
     /// than reaching into a stored `Window` handle) keeps `App` free
     /// of Win32 window ownership.
+    ///
+    /// Order matters: `main.rs` calls this before `set_client_size`,
+    /// whose synchronous `WM_SIZE` → `App::resize` → `surface.resize`
+    /// must already see the new DPI.
     #[must_use]
     pub fn rescale(&mut self, scale: f32) -> Option<(u32, u32)> {
-        // Clamping, de-duplication and the `dpi_scale` bookkeeping used
-        // to live inside `Renderer`; `App` owns `dpi_scale` now, and
-        // `GridPainter::rebuild_text_engine_for_dpi` documents that it
-        // expects its caller to have done both.
-        let clamped = scale.max(0.1);
-        if (clamped - self.dpi_scale).abs() >= f32::EPSILON {
-            if let Err(e) = self
-                .painter
-                .rebuild_text_engine_for_dpi(&self.device, clamped)
-            {
-                tracing::warn!(error = %e, scale, "painter DPI rebuild failed");
-                return None;
-            }
-            self.dpi_scale = clamped;
+        self.dpi_scale = scale.max(0.1);
+        if let Err(e) = self.surface.set_dpi(&self.device, self.dpi_scale) {
+            tracing::warn!(error = %e, scale, "surface DPI update failed");
+            return None;
         }
+        self.painter.set_dpi(self.dpi_scale);
         tracing::info!(scale, "DPI scale changed");
         Some(self.desired_client_size())
     }
 
-    /// Pixel position (client-area coordinates) where an IME composition
+    /// Physical client-area pixel position where an IME composition
     /// window should anchor: the top-left of the current cursor cell,
     /// expressed in the shell's live-viewport coordinates (via
     /// `Terminal::cursor`, not `viewport_cursor`). Using the live position
@@ -843,11 +837,12 @@ impl App {
         self.composition = None;
     }
 
-    /// Pixel position + cell metrics of the character at `char_pos`
-    /// (wchar units) within the current composition. Used by
-    /// `IMR_QUERYCHARPOSITION` so the IME's candidate popup can anchor
-    /// to the right column. Returns `None` when no composition is
-    /// active or `char_pos` is past the string end.
+    /// Physical client-area pixel position + cell metrics of the
+    /// character at `char_pos` (wchar units) within the current
+    /// composition. Used by `IMR_QUERYCHARPOSITION` so the IME's
+    /// candidate popup can anchor to the right column. Returns `None`
+    /// when no composition is active or `char_pos` is past the string
+    /// end.
     pub fn composition_char_pixel_pos(&self, char_pos: u32) -> Option<(i32, i32, i32, i32)> {
         let state = self.composition.as_ref()?;
         if (char_pos as usize) > state.utf16_len() {
@@ -883,11 +878,13 @@ impl App {
     }
 }
 
-/// Convert client-area pixel coordinates (which the OS delivers at the
-/// physical scale that includes DPI + our zoom multiplier) to a
-/// `(col, screen_row)` cell address. Kept as a free function so unit
-/// tests can drive it with arbitrary `cell_w` / `cell_h` / `zoom`
-/// without spinning up a Direct2D device.
+/// Convert client-area pixel coordinates — which the OS delivers in
+/// *physical* client pixels — to a `(col, screen_row)` cell address.
+/// `cell_w` / `cell_h` are DIPs, so the caller passes `present_scale()`
+/// as `zoom`: that is the single factor composing display zoom and DPI
+/// which takes DIPs to physical pixels. Kept as a free function so unit
+/// tests can drive it with arbitrary cell metrics and scale without
+/// spinning up a Direct2D device.
 pub(crate) fn pixel_to_cell_math(
     x: i32,
     y: i32,
@@ -1168,9 +1165,21 @@ mod pixel_to_cell_tests {
 
     #[test]
     fn zoom_one_point_five_scales_hits_back() {
-        // Same 100px cell rendered at 1.5x → visual width 150px.
-        // A click at visible x=300 corresponds to source x=300, which
-        // divides by (100 * 1.5) = 150 → col 2.
+        // The scale argument is `present_scale()` — zoom and DPI already
+        // composed into one factor. A 100 DIP cell at a composed 1.5x is
+        // 150 physical pixels wide, so a click at physical x=300 divides
+        // by 150 → col 2.
+        let (col, _row) = pixel_to_cell_math(300, 0, 100.0, 20.0, 1.5, 80, 24);
+        assert_eq!(col, 2);
+    }
+
+    #[test]
+    fn dpi_and_zoom_compose_into_one_divisor() {
+        // cell_size() is DIPs now, so a 100 DIP cell at 150% DPI and
+        // 1.0 zoom occupies 150 physical pixels. A click at physical
+        // x=300 is therefore col 2 — the same answer the zoom-only case
+        // gives for the same composed factor, which is the point of
+        // folding them into `present_scale`.
         let (col, _row) = pixel_to_cell_math(300, 0, 100.0, 20.0, 1.5, 80, 24);
         assert_eq!(col, 2);
     }

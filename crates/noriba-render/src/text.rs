@@ -15,6 +15,10 @@ pub struct TextEngine {
     format: IDWriteTextFormat,
     cell_width: f32,
     cell_height: f32,
+    /// Basis for pixel-snapping glyph origins, relative to 96 DPI
+    /// (1.5 = 150%). NOT a font-size multiplier: `size` is a DIP
+    /// quantity and the D2D context's DPI does the physical scaling.
+    dpi_scale: f32,
 }
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
@@ -28,12 +32,28 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
 /// fractional-pixel origins. That is exactly the "shimmery text"
 /// symptom we want to remove — snapping origins keeps stroke
 /// placement consistent from cell to cell.
-pub(crate) fn snap_to_pixel(v: f32) -> f32 {
-    v.floor()
+///
+/// `v` is a DIP coordinate. Before P2.5 the D2D context was pinned to
+/// 96 DPI, so DIPs and physical pixels were the same thing and a bare
+/// `floor()` snapped to the device grid. With DPI in the context a DIP
+/// boundary at 150% sits 1.5 physical pixels apart, so flooring in DIP
+/// space leaves glyph origins on half-pixels and the text blurs. Snap
+/// in physical space and convert back.
+pub(crate) fn snap_to_pixel(v: f32, dpi_scale: f32) -> f32 {
+    let dpi = dpi_scale.max(0.1);
+    (v * dpi).floor() / dpi
 }
 
 impl TextEngine {
-    pub fn new(device: &GraphicsDevice, family: &str, size: f32) -> Result<Self, RenderError> {
+    /// `size` is in DIPs. `dpi_scale` never touches it — it only fixes
+    /// the physical pixel grid that glyph origins are snapped onto (see
+    /// `snap_to_pixel`).
+    pub fn new(
+        device: &GraphicsDevice,
+        family: &str,
+        size: f32,
+        dpi_scale: f32,
+    ) -> Result<Self, RenderError> {
         unsafe {
             let factory: &IDWriteFactory = device.dwrite_factory();
             let format = factory
@@ -98,12 +118,20 @@ impl TextEngine {
                 format,
                 cell_width,
                 cell_height,
+                dpi_scale: dpi_scale.max(0.1),
             })
         }
     }
 
     pub fn cell_size(&self) -> (f32, f32) {
         (self.cell_width, self.cell_height)
+    }
+
+    /// Adopt a new pixel-snapping basis after a DPI change. The font is
+    /// deliberately NOT rebuilt: its size is a DIP quantity and does not
+    /// move with DPI, so only the snapping grid changes.
+    pub fn set_dpi(&mut self, dpi_scale: f32) {
+        self.dpi_scale = dpi_scale.max(0.1);
     }
 
     /// Draw one character. `cell_span` is the number of grid cells this glyph
@@ -127,8 +155,8 @@ impl TextEngine {
         // cell metrics so the text still fills the intended cell span; only
         // the top-left anchor is snapped, which is where blur-inducing
         // subpixel drift shows up in practice.
-        let left = snap_to_pixel(x);
-        let top = snap_to_pixel(y);
+        let left = snap_to_pixel(x, self.dpi_scale);
+        let top = snap_to_pixel(y, self.dpi_scale);
         unsafe {
             context.DrawText(
                 wide,
@@ -169,8 +197,8 @@ impl TextEngine {
         let s = HSTRING::from(text);
         let wide: &[u16] = &s;
         let span = cell_span.max(1) as f32;
-        let left = snap_to_pixel(x);
-        let top = snap_to_pixel(y);
+        let left = snap_to_pixel(x, self.dpi_scale);
+        let top = snap_to_pixel(y, self.dpi_scale);
         unsafe {
             context.DrawText(
                 wide,
@@ -195,14 +223,14 @@ mod tests {
 
     #[test]
     fn snap_leaves_whole_numbers_alone() {
-        assert_eq!(snap_to_pixel(0.0), 0.0);
-        assert_eq!(snap_to_pixel(12.0), 12.0);
+        assert_eq!(snap_to_pixel(0.0, 1.0), 0.0);
+        assert_eq!(snap_to_pixel(12.0, 1.0), 12.0);
     }
 
     #[test]
     fn snap_floors_fractional_values() {
-        assert_eq!(snap_to_pixel(8.6), 8.0);
-        assert_eq!(snap_to_pixel(17.999), 17.0);
+        assert_eq!(snap_to_pixel(8.6, 1.0), 8.0);
+        assert_eq!(snap_to_pixel(17.999, 1.0), 17.0);
     }
 
     #[test]
@@ -210,6 +238,36 @@ mod tests {
         // Flooring pushes negatives further from zero, but the renderer
         // never asks about negative pixel origins in practice — this test
         // just pins the behaviour so it can't drift silently.
-        assert_eq!(snap_to_pixel(-0.5), -1.0);
+        assert_eq!(snap_to_pixel(-0.5, 1.0), -1.0);
+    }
+
+    #[test]
+    fn snap_at_dpi_one_matches_a_plain_floor() {
+        assert_eq!(snap_to_pixel(10.0, 1.0), 10.0);
+        assert_eq!(snap_to_pixel(10.7, 1.0), 10.0);
+        assert_eq!(snap_to_pixel(-0.3, 1.0), -1.0);
+    }
+
+    #[test]
+    fn snap_at_dpi_one_point_five_lands_on_physical_pixels() {
+        // A DIP boundary at 150% is 1.5 physical pixels, so snapping to
+        // DIPs would leave glyph origins on half-pixels. Snapping in
+        // physical space and converting back gives 1/1.5 DIP steps.
+        let snapped = snap_to_pixel(10.7, 1.5);
+        let physical = snapped * 1.5;
+        assert!(
+            (physical - physical.round()).abs() < 1e-4,
+            "snapped {snapped} DIPs is {physical} physical pixels, not a whole pixel"
+        );
+        assert!(snapped <= 10.7);
+    }
+
+    #[test]
+    fn snap_never_rounds_up() {
+        for dpi in [1.0_f32, 1.25, 1.5, 2.0] {
+            for v in [0.0_f32, 0.4, 7.9, 100.1] {
+                assert!(snap_to_pixel(v, dpi) <= v + 1e-4, "v={v} dpi={dpi}");
+            }
+        }
     }
 }
