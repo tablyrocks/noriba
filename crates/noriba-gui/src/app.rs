@@ -1174,14 +1174,13 @@ mod pixel_to_cell_tests {
     }
 
     #[test]
-    fn dpi_and_zoom_compose_into_one_divisor() {
-        // cell_size() is DIPs now, so a 100 DIP cell at 150% DPI and
-        // 1.0 zoom occupies 150 physical pixels. A click at physical
-        // x=300 is therefore col 2 — the same answer the zoom-only case
-        // gives for the same composed factor, which is the point of
-        // folding them into `present_scale`.
-        let (col, _row) = pixel_to_cell_math(300, 0, 100.0, 20.0, 1.5, 80, 24);
-        assert_eq!(col, 2);
+    fn a_composed_zoom_and_dpi_factor_divides_once() {
+        // present_scale() hands this function ONE number, not two: a 1.5x zoom
+        // on a 200% display composes to 3.0. A 100 DIP cell therefore occupies
+        // 300 physical pixels, so a click at physical x=300 lands on col 1 —
+        // not col 2, which is what dividing by zoom alone would give.
+        let (col, _row) = pixel_to_cell_math(300, 0, 100.0, 20.0, 3.0, 80, 24);
+        assert_eq!(col, 1);
     }
 
     #[test]
