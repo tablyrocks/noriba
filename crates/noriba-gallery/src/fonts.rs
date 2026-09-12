@@ -12,11 +12,15 @@
 
 #![cfg(target_os = "windows")]
 
+use crate::text_layout::TextMeasure;
 use crate::tokens::{FontFamily, TextStyle};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use unicode_segmentation::UnicodeSegmentation;
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, IDWriteFactory, IDWriteFactory5,
-    IDWriteFontCollection1, IDWriteFontFile, IDWriteFontSet, IDWriteFontSetBuilder1,
-    IDWriteInMemoryFontFileLoader, IDWriteTextFormat,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_TEXT_METRICS, IDWriteFactory,
+    IDWriteFactory5, IDWriteFontCollection1, IDWriteFontFile, IDWriteFontSet,
+    IDWriteFontSetBuilder1, IDWriteInMemoryFontFileLoader, IDWriteTextFormat,
 };
 use windows::core::{HSTRING, Interface};
 
@@ -49,6 +53,19 @@ pub struct FontLoader {
     /// The in-memory loader itself. Held so it stays registered with
     /// the factory for the loader's lifetime.
     _loader: IDWriteInMemoryFontFileLoader,
+    /// Measured widths, keyed style-then-string.
+    ///
+    /// Two levels rather than a `(TextStyle, String)` key so a lookup can
+    /// borrow the `&str` instead of allocating a `String` every frame.
+    ///
+    /// `RefCell` because every caller holds `&FontLoader`; the gallery and
+    /// P3's WM_PAINT loop are both single-threaded, so there is no `Sync`
+    /// requirement to satisfy.
+    ///
+    /// No eviction: the key space is bounded by the distinct (style, string)
+    /// pairs the UI can show, which is the project count plus the terminal
+    /// count plus a fixed set of labels.
+    measure_cache: RefCell<HashMap<TextStyle, HashMap<String, f32>>>,
 }
 
 impl FontLoader {
@@ -115,6 +132,7 @@ impl FontLoader {
                 collection,
                 factory,
                 _loader: loader,
+                measure_cache: RefCell::new(HashMap::new()),
             })
         }
     }
@@ -180,6 +198,66 @@ impl FontLoader {
                 )
                 .map_err(|e| FontError::Directwrite(format!("CreateTextFormat symbols: {e}")))
         }
+    }
+}
+
+/// Width estimate used only when DirectWrite measurement fails.
+///
+/// Deliberately generous. In intrinsic sizing an over-estimate is a
+/// slightly wide button, while an under-estimate makes a widget elide its
+/// own label — which is precisely the defect this module exists to remove.
+fn fallback_width(style: TextStyle, text: &str) -> f32 {
+    style.size_px() * 0.75 * text.graphemes(true).count() as f32
+}
+
+impl FontLoader {
+    /// Uncached measurement. Always at `dpi_scale = 1.0`: layout is done in
+    /// DIPs, so measurement has to be too. When P2.5 hands DPI to Direct2D
+    /// this stays correct without change.
+    fn measure_uncached(&self, style: TextStyle, text: &str) -> Result<f32, FontError> {
+        let format = self.text_format(style, 1.0)?;
+        let wide = HSTRING::from(text);
+        // `&wide` derefs to `&[u16]`; `HSTRING::as_wide()` does not exist
+        // in windows 0.62.2.
+        let layout = unsafe {
+            self.factory
+                .CreateTextLayout(&wide, &format, f32::MAX, f32::MAX)
+                .map_err(|e| FontError::Directwrite(format!("CreateTextLayout: {e}")))?
+        };
+        // GetMetrics fills an out-parameter and returns Result<()>.
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        unsafe {
+            layout
+                .GetMetrics(&mut metrics)
+                .map_err(|e| FontError::Directwrite(format!("GetMetrics: {e}")))?;
+        }
+        Ok(metrics.width)
+    }
+}
+
+impl TextMeasure for FontLoader {
+    fn measure(&self, style: TextStyle, text: &str) -> f32 {
+        if text.is_empty() {
+            return 0.0;
+        }
+        // Scoped so the shared borrow is released before the miss path can
+        // take a mutable one.
+        {
+            let cache = self.measure_cache.borrow();
+            if let Some(hit) = cache.get(&style).and_then(|by_text| by_text.get(text)) {
+                return *hit;
+            }
+        }
+        let width = self.measure_uncached(style, text).unwrap_or_else(|e| {
+            tracing::warn!("text measurement failed, using a fallback estimate: {e}");
+            fallback_width(style, text)
+        });
+        self.measure_cache
+            .borrow_mut()
+            .entry(style)
+            .or_default()
+            .insert(text.to_string(), width);
+        width
     }
 }
 
