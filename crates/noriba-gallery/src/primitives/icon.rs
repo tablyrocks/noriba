@@ -115,7 +115,7 @@ mod win_impl {
     };
     use windows::Win32::Graphics::DirectWrite::{
         DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-        DWRITE_TEXT_ALIGNMENT_CENTER,
+        DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
     };
     use windows::core::{HSTRING, Interface};
 
@@ -143,6 +143,9 @@ mod win_impl {
                 format
                     .SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)
                     .map_err(|e| DrawError::D2d(format!("SetParagraphAlignment: {e}")))?;
+                format
+                    .SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
+                    .map_err(|e| DrawError::D2d(format!("SetWordWrapping: {e}")))?;
             }
 
             let rt: ID2D1RenderTarget = ctx
