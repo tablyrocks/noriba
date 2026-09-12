@@ -253,13 +253,18 @@ mod tests {
         // A DIP boundary at 150% is 1.5 physical pixels, so snapping to
         // DIPs would leave glyph origins on half-pixels. Snapping in
         // physical space and converting back gives 1/1.5 DIP steps.
-        let snapped = snap_to_pixel(10.7, 1.5);
+        //
+        // 11.7 is chosen so a plain `floor()` cannot pass: it gives 11.0,
+        // which sits at 16.5 physical pixels — half a pixel off. (10.7
+        // would floor to 10.0 = 15.0 physical, a whole pixel by accident,
+        // and pin nothing.)
+        let snapped = snap_to_pixel(11.7, 1.5);
         let physical = snapped * 1.5;
         assert!(
             (physical - physical.round()).abs() < 1e-4,
             "snapped {snapped} DIPs is {physical} physical pixels, not a whole pixel"
         );
-        assert!(snapped <= 10.7);
+        assert!(snapped <= 11.7);
     }
 
     #[test]

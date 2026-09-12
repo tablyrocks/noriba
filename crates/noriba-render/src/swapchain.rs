@@ -133,6 +133,12 @@ impl RenderSurface {
         }
     }
 
+    /// Create the target bitmap for the current back buffer, attach it to
+    /// the device context, **and set that context's DPI**. The last part
+    /// is a side effect the name does not promise, and is deliberate: this
+    /// is the only place `RenderSurface` calls `SetTarget`, and `new`,
+    /// `resize` and `set_dpi` all route through it, which makes it the one
+    /// choke point where the context's DPI can be kept correct.
     unsafe fn create_target_bitmap(
         device: &GraphicsDevice,
         swapchain: &IDXGISwapChain1,
@@ -243,8 +249,16 @@ impl RenderSurface {
 
     /// Adopt a new DPI scale. The swap-chain buffers are unaffected —
     /// they are always physical pixels — only the target bitmap's DPI
-    /// changes, which is what turns D2D's coordinate space into DIPs at
-    /// the new scale.
+    /// and the context's DPI change, which is what turns D2D's
+    /// coordinate space into DIPs at the new scale.
+    ///
+    /// The `SetTarget` cycle below does NOT disturb the text pipeline:
+    /// measured across a detach and re-attach, the context keeps
+    /// `antialias=1` (CLEARTYPE), `geometry=1` (RGB) and `mode=5`
+    /// (NATURAL_SYMMETRIC), plus its gamma / contrast / cleartype level.
+    /// That is why `apply_text_rendering_params` does not need
+    /// re-applying here even though the old `rebuild_text_engine_for_dpi`
+    /// used to do so.
     pub fn set_dpi(&mut self, device: &GraphicsDevice, dpi_scale: f32) -> Result<(), RenderError> {
         let clamped = dpi_scale.max(0.1);
         if (clamped - self.dpi_scale).abs() < f32::EPSILON {
