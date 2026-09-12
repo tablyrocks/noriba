@@ -11,6 +11,7 @@ mod session;
 mod wheel;
 mod widget_id;
 mod window;
+mod zoom;
 
 use std::fs::File;
 use std::sync::Mutex;

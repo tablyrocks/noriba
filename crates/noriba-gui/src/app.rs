@@ -8,7 +8,7 @@ use noriba_input::{
     encode, encode_mouse_event, encode_wheel,
 };
 use noriba_pty::{PtySpec, WakeFn, WindowsPty};
-use noriba_render::Renderer;
+use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
@@ -212,7 +212,19 @@ pub enum WheelOutcome {
 
 pub struct App {
     session: Session,
-    renderer: Renderer,
+    /// Graphics device + swap-chain surface + grid painter. Before P2.5
+    /// these were bundled inside `Renderer`, which owned the frame and
+    /// therefore could not be nested inside another one. `App` owns them
+    /// now so `render` can open one frame and draw everything into it.
+    device: GraphicsDevice,
+    surface: RenderSurface,
+    painter: GridPainter,
+    /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Multiplied
+    /// with `zoom` by `present_scale` at every DIP → physical boundary.
+    dpi_scale: f32,
+    /// Display zoom. Applied as a D2D transform at frame start; composed
+    /// into `present_scale` for window sizing and hit testing.
+    zoom: f32,
     // Cached copy of the last observed title so `render` can detect when the
     // shell has changed it via OSC 0 / 2. v0.1.0 only logs the change;
     // v0.2.0 will forward it to the OS window title.
@@ -233,7 +245,7 @@ pub struct App {
     rows: u16,
     /// Active IME composition, if any. `Some` between
     /// `on_ime_start` and (`on_ime_result` OR `on_ime_end`); `None`
-    /// otherwise. Renderer overlays this at the cursor cell during
+    /// otherwise. `render` overlays this at the cursor cell during
     /// `App::render` when present.
     composition: Option<CompositionState>,
     /// Running sum of raw `WM_MOUSEWHEEL` deltas that have not yet
@@ -251,9 +263,6 @@ pub struct App {
     /// the OS SPI returns unsigned; cast to `i32` at multiplication
     /// with `notches`.
     cached_scroll_lines: u32,
-    // Zoom lives on the Renderer (single source of truth after clamp).
-    // Access via `self.renderer.zoom_factor()` when composing sizes or
-    // translating coordinates.
     /// Widget-level animation state (hover fade, gradient bars, etc.).
     /// Phase 0 scaffold — empty struct that always reports inactive.
     animations: crate::animation::AnimationState,
@@ -269,14 +278,14 @@ impl App {
     pub fn new(hwnd: HWND, config: &Config, dpi_scale: f32) -> Result<Self, AppError> {
         let cols = config.grid.cols.max(1);
         let rows = config.grid.rows.max(1);
-        let zoom = config.zoom.factor; // Renderer::new clamps internally.
+        let zoom = config.zoom.factor; // clamped below via zoom::clamp_zoom.
 
-        // The Renderer's swap chain wants an initial physical size. We
-        // ask the OS for the window's current client area rather than
-        // pass a 1x1 placeholder — the window has already been created
-        // by main.rs at some initial size, and matching that avoids a
-        // frame of degenerate paint before `Window::set_client_size`
-        // snaps to the desired grid × zoom size.
+        // The swap chain wants an initial physical size. We ask the OS
+        // for the window's current client area rather than pass a 1x1
+        // placeholder — the window has already been created by main.rs
+        // at some initial size, and matching that avoids a frame of
+        // degenerate paint before `Window::set_client_size` snaps to
+        // the desired grid × zoom size.
         let (initial_w, initial_h) = unsafe {
             use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
             // (falls back to 1x1 if GetClientRect fails, which is what
@@ -290,15 +299,13 @@ impl App {
                 (1u32, 1u32)
             }
         };
-        let renderer = Renderer::new(
-            hwnd,
-            initial_w,
-            initial_h,
-            &config.font,
-            &config.theme,
-            dpi_scale,
-            zoom,
-        )?;
+        // `GridPainter` bakes this into its font size, so clamp before
+        // handing it over and store the same value we actually used —
+        // `rescale` compares against it to skip redundant rebuilds.
+        let dpi_scale = dpi_scale.max(0.1);
+        let device = GraphicsDevice::new()?;
+        let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h)?;
+        let painter = GridPainter::new(&device, &config.font, &config.theme, dpi_scale)?;
 
         // HWND wraps a raw pointer that is not `Send`, but the numeric handle
         // value itself is thread-safe to pass to `PostMessage`. Squash it to
@@ -322,7 +329,11 @@ impl App {
         let session = Session::with_defaults(Box::new(pty), cols, rows, defaults);
         Ok(Self {
             session,
-            renderer,
+            device,
+            surface,
+            painter,
+            dpi_scale,
+            zoom: crate::zoom::clamp_zoom(zoom),
             last_title: None,
             blink_visible: true,
             cols,
@@ -344,13 +355,29 @@ impl App {
         self.focused_widget
     }
 
+    /// The single DIP → physical-client-pixel conversion factor.
+    ///
+    /// Both factors that separate what the renderer measures from what
+    /// Win32 hands us live here: `zoom` (a D2D transform applied at
+    /// frame start) and `dpi_scale` (the context's DPI). Every boundary
+    /// that crosses between the two spaces multiplies by exactly this —
+    /// keeping them in one place is what stops a future change from
+    /// fixing three of the four sites.
+    fn present_scale(&self) -> f32 {
+        // TEMPORARY (Task 8 makes this `self.zoom * self.dpi_scale`):
+        // DPI is still baked into the font size, so `cell_size()` is
+        // still physical pixels and multiplying by dpi here would
+        // double-apply it.
+        self.zoom
+    }
+
     /// Desired client area size in physical pixels for the current
     /// grid × zoom × cell metrics. `main.rs` calls this after
     /// `App::new` (and again after `App::rescale`) and forwards the
     /// result to `Window::set_client_size`.
     pub fn desired_client_size(&self) -> (u32, u32) {
-        let (cw, ch) = self.renderer.cell_size();
-        let z = self.renderer.zoom_factor();
+        let (cw, ch) = self.painter.cell_size();
+        let z = self.present_scale();
         let w = (self.cols as f32 * cw * z).ceil().max(1.0) as u32;
         let h = (self.rows as f32 * ch * z).ceil().max(1.0) as u32;
         (w, h)
@@ -526,8 +553,25 @@ impl App {
                 )
             })
         });
-        self.renderer
-            .draw(&rows, cols, lines, cursor, &selection, composition_overlay)?;
+        let frame = self.surface.begin_frame(&self.device);
+        let ctx = frame.context();
+        frame.set_scale(self.zoom);
+        // Clearing the whole surface is the frame's job, not the grid's.
+        // `SetTransform` does not affect `Clear`, so this is exactly
+        // what the old `Renderer::draw` did at the same point.
+        unsafe { ctx.Clear(Some(&self.painter.background())) };
+        self.painter.paint(
+            ctx,
+            (0.0, 0.0),
+            &rows,
+            cols,
+            lines,
+            cursor,
+            &selection,
+            composition_overlay,
+        )?;
+        frame.reset_transform();
+        frame.present()?;
         Ok(())
     }
 
@@ -558,8 +602,8 @@ impl App {
         if !dec.resize_swapchain {
             return;
         }
-        if let Err(e) = self.renderer.resize(width, height) {
-            tracing::warn!(error = %e, width, height, "renderer resize failed");
+        if let Err(e) = self.surface.resize(&self.device, width, height) {
+            tracing::warn!(error = %e, width, height, "surface resize failed");
         }
     }
 
@@ -570,9 +614,20 @@ impl App {
     /// of Win32 window ownership.
     #[must_use]
     pub fn rescale(&mut self, scale: f32) -> Option<(u32, u32)> {
-        if let Err(e) = self.renderer.rebuild_text_engine_for_dpi(scale) {
-            tracing::warn!(error = %e, scale, "renderer DPI rebuild failed");
-            return None;
+        // Clamping, de-duplication and the `dpi_scale` bookkeeping used
+        // to live inside `Renderer`; `App` owns `dpi_scale` now, and
+        // `GridPainter::rebuild_text_engine_for_dpi` documents that it
+        // expects its caller to have done both.
+        let clamped = scale.max(0.1);
+        if (clamped - self.dpi_scale).abs() >= f32::EPSILON {
+            if let Err(e) = self
+                .painter
+                .rebuild_text_engine_for_dpi(&self.device, clamped)
+            {
+                tracing::warn!(error = %e, scale, "painter DPI rebuild failed");
+                return None;
+            }
+            self.dpi_scale = clamped;
         }
         tracing::info!(scale, "DPI scale changed");
         Some(self.desired_client_size())
@@ -588,8 +643,8 @@ impl App {
     /// the composition window should follow.
     pub fn cursor_pixel_pos(&self) -> (i32, i32) {
         let cur = self.session.terminal().cursor();
-        let (cw, ch) = self.renderer.cell_size();
-        let z = self.renderer.zoom_factor();
+        let (cw, ch) = self.painter.cell_size();
+        let z = self.present_scale();
         let x = (cur.col as f32 * cw * z) as i32;
         let y = (cur.row as f32 * ch * z) as i32;
         (x, y)
@@ -601,16 +656,8 @@ impl App {
     /// window during a drag) round down to `(0, 0)`; values past the
     /// right / bottom edge snap to the last cell.
     fn pixel_to_cell(&self, x: i32, y: i32) -> (u16, u16) {
-        let (cw, ch) = self.renderer.cell_size();
-        pixel_to_cell_math(
-            x,
-            y,
-            cw,
-            ch,
-            self.renderer.zoom_factor(),
-            self.cols,
-            self.rows,
-        )
+        let (cw, ch) = self.painter.cell_size();
+        pixel_to_cell_math(x, y, cw, ch, self.present_scale(), self.cols, self.rows)
     }
 
     /// Begin a mouse selection at the client-area pixel `(x, y)` using
@@ -806,8 +853,8 @@ impl App {
         if (char_pos as usize) > state.utf16_len() {
             return None;
         }
-        let (cw, ch) = self.renderer.cell_size();
-        let z = self.renderer.zoom_factor();
+        let (cw, ch) = self.painter.cell_size();
+        let z = self.present_scale();
         let (cursor_x, cursor_y) = self.cursor_pixel_pos();
         let cell_w = (cw * z) as i32;
         let cell_h = (ch * z) as i32;
@@ -1107,7 +1154,7 @@ mod sync_gate_tests {
 #[cfg(test)]
 mod pixel_to_cell_tests {
     // Kept pure — factor out the zoom-aware math so tests don't need
-    // a live Renderer. Both App::pixel_to_cell and this helper route
+    // a live GridPainter. Both App::pixel_to_cell and this helper route
     // through it.
     use super::pixel_to_cell_math;
 
