@@ -729,6 +729,25 @@ Claude-Session: https://claude.ai/code/session_015AHQWB6kHaUz9Zd1ACSPUX"
 
 ### Steps
 
+- [ ] **Step 0: `middle_truncate` に単調性の事前条件を書き足す**
+
+Task 1 のレビュー指摘。`middle_truncate` の二分探索は
+「`hi = len` は収まらない」を前提に始まるが、これは
+`compose(graphemes, len)` が元の文字列に grapheme を 1 つ挿入したものである以上、
+**`measure` が grapheme 数に対して単調非減少である**ときにのみ成り立つ。
+実際の advance 幅計測では常に真だが、どこにも書かれていない。
+
+`middle_truncate` の doc コメントの末尾に 1 行足す:
+
+```rust
+/// Assumes `measure` is monotonic non-decreasing in the number of
+/// graphemes — the search's upper bound (the whole string plus an
+/// ellipsis cannot fit if the whole string did not) rests on it.
+```
+
+**`TextMeasure` トレイト側には書かない。** トレイトは任意の文字列の幅を返すだけで、
+順序性はそれを消費する探索アルゴリズム固有の要求である。
+
 - [ ] **Step 1: テスト用の偽計測を `text_layout.rs` に足す**
 
 `crate::text_layout` の `mod tests` の**外側**に、`#[cfg(test)]` 付きで置く。
@@ -1350,6 +1369,9 @@ Claude-Session: https://claude.ai/code/session_015AHQWB6kHaUz9Zd1ACSPUX"
 - [ ] `+ PS5` `+ PS7` `+ WSL` の 3 つとも 1 行で収まっている
 - [ ] `ProjectHeader` のプロジェクト名が 1 行で、✎ と 🗑 が shell pill に重なっていない
 - [ ] ターミナル背景の行が重なっていない
+- [ ] **省略された名前の `…` が □ (豆腐) になっていない** — バンドルフォントに
+      U+2026 のグリフが無い場合 `.notdef` が描かれる。`.notdef` にも幅があるため
+      **計測では検出できず、目で見るしかない**
 ```
 
 - [ ] **Step 4: 最終検証**
