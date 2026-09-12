@@ -39,7 +39,15 @@ pub struct Viewer {
     /// `render()` must never bake on the fly.
     elevation_shadows: [ElevationShadow; 3],
     scroll_y_px: f32,
-    canvas_height_px: f32,
+    /// Total laid-out canvas height in **DIPs**, not pixels: it is the sum
+    /// of the `calculate_total_height()` functions, which add up DIP layout
+    /// tokens. Anything compared against it must be in DIPs too.
+    canvas_height_dip: f32,
+    /// Physical client pixels — the unit `WM_SIZE` and `GetClientRect`
+    /// report, and the unit `RenderSurface::resize` consumes, which is why
+    /// it is stored this way rather than in DIPs. **Every DIP consumer must
+    /// go through `client_size_dip()`**; handing this value straight to
+    /// layout code silently mis-scales it on any non-96-DPI monitor.
     client_size: (u32, u32),
     /// DPI scale relative to 96. Kept so `on_dpi_changed` can hand the
     /// new value to the surface; the widgets themselves work in DIPs and
@@ -70,17 +78,17 @@ impl Viewer {
             palette: Palette::mint_and_sky_studio_light(),
             elevation_shadows,
             scroll_y_px: 0.0,
-            canvas_height_px: crate::viewer::sections::calculate_total_height()
+            canvas_height_dip: crate::viewer::sections::calculate_total_height()
                 + crate::viewer::widget_sections::calculate_total_height(),
             client_size: (width, height),
             dpi_scale,
         })
     }
 
-    /// `client_size` is physical pixels — that is what `WM_SIZE` and
-    /// `GetClientRect` report, and what the swap chain is sized in. Layout
-    /// works in DIPs, so anything comparing against a layout coordinate
-    /// must divide by the scale first.
+    /// The client area in DIPs — the single conversion point between the
+    /// physical `client_size` and the DIP coordinate space every layout
+    /// function works in. Use this, never `client_size`, when the value
+    /// meets a layout coordinate.
     fn client_size_dip(&self) -> (f32, f32) {
         let (w, h) = self.client_size;
         (w as f32 / self.dpi_scale, h as f32 / self.dpi_scale)
@@ -120,7 +128,7 @@ impl Viewer {
         let step = (delta as f32) / (WHEEL_DELTA as f32) * -60.0;
         self.scroll_y_px += step;
         let (_, h) = self.client_size_dip();
-        let max_scroll = (self.canvas_height_px - h).max(0.0);
+        let max_scroll = (self.canvas_height_dip - h).max(0.0);
         self.scroll_y_px = self.scroll_y_px.clamp(0.0, max_scroll);
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
