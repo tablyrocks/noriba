@@ -190,6 +190,7 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "noriba-render",
+ "noriba-terminal",
  "thiserror",
  "tracing",
  "tracing-subscriber",

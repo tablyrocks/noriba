@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 noriba-render = { path = "../noriba-render" }
+noriba-terminal = { path = "../noriba-terminal" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = "0.3"
