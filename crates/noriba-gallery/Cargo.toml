@@ -16,7 +16,6 @@ path = "src/main.rs"
 
 [dependencies]
 noriba-render = { path = "../noriba-render" }
-noriba-terminal = { path = "../noriba-terminal" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = "0.3"
@@ -35,6 +34,7 @@ windows = { workspace = true, features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
 ] }
-# Matrix3x2 lives in the separate `windows-numerics` crate as of
-# windows 0.62 — `windows::Foundation::Numerics` no longer exists.
+# Vector2 (used by PreviewCard's gradient bar linear-brush properties) and
+# Matrix3x2 live in the separate `windows-numerics` crate as of windows
+# 0.62 — `windows::Foundation::Numerics` no longer exists.
 windows-numerics = "0.3"

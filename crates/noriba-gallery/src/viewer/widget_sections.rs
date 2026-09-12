@@ -12,9 +12,9 @@ use crate::primitives::{DrawError, ElevationShadow, IconName, InteractionState, 
 use crate::tokens::{Palette, TextStyle};
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
-    Badge, FakeGridSample, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
-    PillButton, PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ProjectNode,
-    ScaledTerminalRenderer, Sidebar, SidebarHeader, Splitter, SplitterDragState, TerminalListItem,
+    Badge, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PillButton,
+    PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ProjectNode, Sidebar,
+    SidebarHeader, Splitter, SplitterDragState, TerminalListItem,
 };
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
@@ -45,7 +45,6 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + 200.0 + SECTION_GAP                        // ProjectNode
         + CAPTION_HEIGHT + SIDEBAR_SAMPLE_H + SECTION_GAP; // Sidebar
     let right = CAPTION_HEIGHT + ProjectHeader::HEIGHT_PX + SECTION_GAP
-        + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // ScaledTerminalRenderer
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCard
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCarousel
         + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer
@@ -65,7 +64,6 @@ pub fn draw_widgets_page(
 ) -> Result<(), DrawError> {
     let level1 = &elevation_shadows[0];
     let glow = &elevation_shadows[2];
-    let sample = FakeGridSample::dev_server();
     let content_w = canvas_width - CANVAS_PAD_X * 2.0;
     let mut y = top_y + 20.0;
 
@@ -309,23 +307,6 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "ScaledTerminalRenderer — 0.4x / 0.5x / 0.6x",
-    )?;
-    y += CAPTION_HEIGHT;
-    for (col, scale) in [0.4f32, 0.5, 0.6].into_iter().enumerate() {
-        ScaledTerminalRenderer::new(
-            Rect::new(CANVAS_PAD_X + col as f32 * 300.0, y, 280.0, 150.0),
-            scale,
-        )
-        .draw(ctx, fonts, palette, &sample, 1.0)?;
-    }
-    y += 160.0 + SECTION_GAP;
-
-    draw_caption(
-        ctx,
-        fonts,
-        palette,
-        y,
         "PreviewCard — idle / hover / active",
     )?;
     y += CAPTION_HEIGHT;
@@ -347,7 +328,7 @@ pub fn draw_widgets_page(
             "Next.js :3000",
         )
         .with_state(state)
-        .draw(ctx, fonts, palette, &sample, level1, 1.0)?;
+        .draw(ctx, fonts, palette, level1, 1.0)?;
     }
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
@@ -387,7 +368,7 @@ pub fn draw_widgets_page(
     ))
     .with_cards(carousel_cards)
     .with_leftmost_index(1)
-    .draw(ctx, fonts, palette, &sample, level1, 1.0)?;
+    .draw(ctx, fonts, palette, level1, 1.0)?;
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
     draw_caption(
@@ -402,7 +383,7 @@ pub fn draw_widgets_page(
         Rect::new(CANVAS_PAD_X, y, content_w, MAIN_TERMINAL_SAMPLE_H),
         "Next.js :3000",
     )
-    .draw(ctx, fonts, palette, &sample, glow, 1.0)?;
+    .draw(ctx, fonts, palette, glow, 1.0)?;
     y += MAIN_TERMINAL_SAMPLE_H + SECTION_GAP;
 
     draw_caption(ctx, fonts, palette, y, "Splitter — idle / hover / dragging")?;

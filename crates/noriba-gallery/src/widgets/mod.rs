@@ -20,10 +20,10 @@ pub mod preview_card;
 pub mod preview_carousel;
 pub mod project_header;
 pub mod project_node;
-pub mod scaled_terminal_renderer;
 pub mod sidebar;
 pub mod sidebar_header;
 pub mod splitter;
+pub mod terminal_backdrop;
 pub mod terminal_list_item;
 
 pub use badge::Badge;
@@ -34,10 +34,10 @@ pub use preview_card::{PreviewCard, PreviewCardHit};
 pub use preview_carousel::{PreviewCarousel, PreviewCarouselHit};
 pub use project_header::{ProjectHeader, ProjectHeaderHit, ShellKind};
 pub use project_node::{ProjectNode, ProjectNodeHit};
-pub use scaled_terminal_renderer::{FakeGridSample, ScaledTerminalRenderer};
 pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
 pub use splitter::{Splitter, SplitterDragState};
+pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
 pub use terminal_list_item::TerminalListItem;
 
 /// Shared "clip to the header strip, paint the whole card" idiom used by

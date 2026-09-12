@@ -318,7 +318,6 @@ mod win_impl {
     use crate::fonts::FontLoader;
     use crate::primitives::{DrawError, ElevationShadow};
     use crate::tokens::Palette;
-    use crate::widgets::FakeGridSample;
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
     use windows::Win32::Graphics::Direct2D::{
         D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext,
@@ -330,7 +329,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            sample: &FakeGridSample,
             shadow: &ElevationShadow,
             dpi_scale: f32,
         ) -> Result<(), DrawError> {
@@ -356,7 +354,7 @@ mod win_impl {
                     if card.rect.right() < viewport.x || card.rect.x > viewport.right() {
                         continue;
                     }
-                    result = card.draw(ctx, fonts, palette, sample, shadow, dpi_scale);
+                    result = card.draw(ctx, fonts, palette, shadow, dpi_scale);
                     if result.is_err() {
                         break;
                     }

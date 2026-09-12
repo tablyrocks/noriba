@@ -9,7 +9,7 @@
 
 use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
 use crate::tokens::{Radius, TextStyle};
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, ScaledTerminalRenderer};
+use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop};
 
 // `resolve_border` (below) is the only consumer of `StrokeSpec` + `Palette`
 // in this half of the file. It is itself gated to
@@ -43,8 +43,6 @@ impl PreviewCard {
     pub const GRADIENT_BAR_HEIGHT_PX: f32 = 4.0;
     pub const GRADIENT_BAR_INSET_X: f32 = 16.0;
     pub const GRADIENT_BAR_BOTTOM_GAP: f32 = 6.0;
-    /// Spec §3.2 #9 calls for 0.4–0.5x; 0.45 is the midpoint.
-    pub const PREVIEW_SCALE: f32 = 0.45;
     pub const RADIUS: Radius = Radius::Default;
     pub const NAME_STYLE: TextStyle = TextStyle::LabelSm;
 
@@ -109,8 +107,8 @@ impl PreviewCard {
         .with_variant(IconButtonVariant::Ghost)
     }
 
-    pub fn terminal_renderer(&self) -> ScaledTerminalRenderer {
-        ScaledTerminalRenderer::new(self.body_rect(), Self::PREVIEW_SCALE)
+    pub fn backdrop(&self) -> TerminalBackdrop {
+        TerminalBackdrop::new(self.body_rect(), TextStyle::LabelSm)
     }
 
     pub fn hit_test(&self, point: (f32, f32)) -> Option<PreviewCardHit> {
@@ -213,11 +211,10 @@ mod tests {
     }
 
     #[test]
-    fn terminal_renderer_fills_the_body_at_preview_scale() {
+    fn backdrop_fills_the_body() {
         let c = card();
-        let r = c.terminal_renderer();
-        assert_eq!(r.rect, c.body_rect());
-        assert_eq!(r.scale, PreviewCard::PREVIEW_SCALE);
+        let b = c.backdrop();
+        assert_eq!(b.rect, c.body_rect());
     }
 
     #[test]
@@ -279,7 +276,6 @@ mod win_impl {
     use crate::fonts::FontLoader;
     use crate::primitives::{DrawError, ElevationShadow, RoundedRect, Text};
     use crate::tokens::Rgb;
-    use crate::widgets::FakeGridSample;
     use windows::Win32::Graphics::Direct2D::Common::{
         D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
     };
@@ -360,7 +356,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            sample: &FakeGridSample,
             shadow: &ElevationShadow,
             dpi_scale: f32,
         ) -> Result<(), DrawError> {
@@ -374,9 +369,8 @@ mod win_impl {
             }
             .draw(ctx)?;
 
-            // 2) Scaled grid (clips itself to the body rect).
-            self.terminal_renderer()
-                .draw(ctx, fonts, palette, sample, dpi_scale)?;
+            // 2) Backdrop (clips itself to the body rect).
+            self.backdrop().draw(ctx, fonts, palette, dpi_scale)?;
 
             // 3) Header band + its contents, over the grid. Draws the
             //    header strip WITHOUT square corners: clip to the strip,

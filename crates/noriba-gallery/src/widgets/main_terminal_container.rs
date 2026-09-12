@@ -5,7 +5,7 @@
 use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
 use crate::text_layout::TextMeasure;
 use crate::tokens::{Radius, TextStyle};
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, ScaledTerminalRenderer};
+use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MainTerminalContainerHit {
@@ -90,9 +90,8 @@ impl MainTerminalContainer {
         .with_state(self.close_state)
     }
 
-    /// Full resolution — this is the focused terminal.
-    pub fn terminal_renderer(&self) -> ScaledTerminalRenderer {
-        ScaledTerminalRenderer::new(self.body_rect(), 1.0)
+    pub fn backdrop(&self) -> TerminalBackdrop {
+        TerminalBackdrop::new(self.body_rect(), TextStyle::CodeBody)
     }
 
     pub fn hit_test(&self, point: (f32, f32)) -> Option<MainTerminalContainerHit> {
@@ -154,10 +153,9 @@ mod tests {
     }
 
     #[test]
-    fn terminal_renderer_is_unscaled_and_fills_the_body() {
+    fn backdrop_fills_the_body() {
         let c = container();
-        assert_eq!(c.terminal_renderer().scale, 1.0);
-        assert_eq!(c.terminal_renderer().rect, c.body_rect());
+        assert_eq!(c.backdrop().rect, c.body_rect());
     }
 
     #[test]
@@ -183,7 +181,6 @@ mod win_impl {
     use crate::fonts::FontLoader;
     use crate::primitives::{DrawError, ElevationShadow, RoundedRect, StrokeSpec, Text};
     use crate::tokens::Palette;
-    use crate::widgets::FakeGridSample;
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl MainTerminalContainer {
@@ -194,7 +191,6 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             fonts: &FontLoader,
             palette: &Palette,
-            sample: &FakeGridSample,
             glow: &ElevationShadow,
             dpi_scale: f32,
         ) -> Result<(), DrawError> {
@@ -207,8 +203,7 @@ mod win_impl {
             }
             .draw(ctx)?;
 
-            self.terminal_renderer()
-                .draw(ctx, fonts, palette, sample, dpi_scale)?;
+            self.backdrop().draw(ctx, fonts, palette, dpi_scale)?;
 
             // Same clip-then-paint-the-whole-card idiom as PreviewCard, so
             // the header band inherits the container's rounded top corners.
