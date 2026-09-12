@@ -113,7 +113,7 @@ fn origin_offsets_every_cell_by_the_same_amount() {
 }
 
 #[test]
-fn a_scale_transform_halves_the_cell_pitch() {
+fn a_scale_transform_shrinks_the_cell_pitch() {
     let device = GraphicsDevice::new().expect("GraphicsDevice::new");
     let mut p = painter(&device);
     let (cw, ch) = p.cell_size();
@@ -140,6 +140,49 @@ fn a_scale_transform_halves_the_cell_pitch() {
     let x = ((cw * 0.45) + (cw * 0.45 * 0.5)) as u32;
     let y = (ch * 0.45 * 0.5) as u32;
     assert_eq!(pixel_at(&buf, W, x, y), (255, 255, 0), "scaled cell 1");
+}
+
+/// Tightens the band the centre-sampling tests above leave open: they
+/// tolerate roughly half a cell of drift, which is enough to catch a
+/// wrong origin or a missing transform but not a sub-cell shift.
+///
+/// The boundary is found by scanning for the colour transition rather
+/// than asserting a colour at a computed edge. Cell widths are
+/// fractional and D2D antialiases a `FillRectangle` edge by default, so
+/// the pixels straddling the boundary are blends — an edge-exact
+/// assertion would be environment-fragile, which is the opposite of
+/// what this file is for. A 2px band absorbs the blend while still
+/// catching any drift bigger than that.
+#[test]
+fn the_cell_boundary_lands_within_two_pixels_of_the_cell_width() {
+    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
+    let mut p = painter(&device);
+    let (cw, ch) = p.cell_size();
+    let target = OffscreenTarget::new(&device, W, H, 1.0);
+
+    // Two adjacent cells in different colours, so the x at which the
+    // second colour first appears IS the cell boundary.
+    let mut r0 = coloured_row(2, (255, 0, 0));
+    r0.cells[1].bg = Color::Rgb(255, 255, 0);
+    let rows: Vec<&Row> = vec![&r0];
+
+    target.draw(&device, |ctx| {
+        unsafe { ctx.Clear(Some(&p.background())) };
+        p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, &[], None)
+            .expect("paint");
+    });
+    let buf = target.read_back();
+    assert_readback_has_content(&buf);
+
+    let y = (ch * 0.5) as u32;
+    let first_yellow = (0..W)
+        .find(|&x| pixel_at(&buf, W, x, y) == (255, 255, 0))
+        .expect("cell 1 should appear somewhere along the scanline");
+
+    assert!(
+        (first_yellow as f32 - cw).abs() <= 2.0,
+        "cell 1 starts at x={first_yellow}, expected within 2px of cw={cw}"
+    );
 }
 
 fn scale(f: f32) -> windows_numerics::Matrix3x2 {
