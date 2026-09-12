@@ -209,8 +209,31 @@ RenderSurface::set_dpi(&mut self, device: &GraphicsDevice, dpi_scale: f32)
 - `TextEngine` は `font.size` をそのまま DIP で使う。`rebuild_text_engine_for_dpi` は削除。
   **DPI が変わってもフォントを作り直す必要がなくなる**
 
-`ID2D1DeviceContext` の DPI は `SetTarget` 時に対象ビットマップの DPI から設定されるため、
-props を正しくすれば context 側の明示的な `SetDpi` は不要である。
+### 4.1.1 訂正: `SetTarget` は DPI を伝播しない — `SetDpi` が必須
+
+**本 spec の初版は「`ID2D1DeviceContext` の DPI は `SetTarget` 時に対象ビットマップの DPI から
+設定されるため、props を正しくすれば context 側の明示的な `SetDpi` は不要である」と記していた。
+これは誤りである。** Task 8 の実装時に実測で否定された:
+
+```
+bitmap own dpi = (144, 144)
+ctx dpi  before SetTarget = (96, 96)   after SetTarget = (96, 96)   size_in_dips = 320x240
+ctx dpi  after explicit SetDpi         →                            size_in_dips = 213.33x160
+```
+
+ビットマップ側の DPI を 144 にしても **context は 96 のまま**で、1 DIP = 1 物理ピクセルのまま描画される。
+`size_in_dips` が動くのは `ID2D1DeviceContext::SetDpi` を明示的に呼んだときだけである。
+
+したがって `create_target_bitmap` の `SetTarget` 直後に
+`ctx.SetDpi(96.0 * dpi_scale, 96.0 * dpi_scale)` を呼ぶ。**`new` / `resize` / `set_dpi` の
+3 経路すべてが `create_target_bitmap` を通る**ため、ここが唯一の絞り込み点になる
+(§4.1 の `bitmap_props` を 1 本に集約したのと同じ構造的理由)。
+
+ビットマップ props 側の DPI も引き続き正しい値を入れる。両者が食い違う状態を作らないため。
+
+**この誤りが放置された場合の症状:** DPI を上げても描画サイズが変わらず、150% 環境で
+100% と同じ大きさのまま表示される — *修正しようとしていた不具合と正反対の結果*になる。
+Task 8 の `grid_geometry` dpi=1.5 ケースがこれを検出した。
 
 ### 4.2 スケールの合成
 
