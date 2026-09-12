@@ -99,7 +99,7 @@ Task 7  gallery + docs + 検証  — 全部
 - Produces:
   - `pub trait TextMeasure { fn measure(&self, style: TextStyle, text: &str) -> f32; }`
   - `pub const ELLIPSIS: &str = "…";`
-  - `pub(crate) fn middle_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> String`
+  - `pub fn middle_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> String`
 
 ### Steps
 
@@ -159,7 +159,7 @@ pub const ELLIPSIS: &str = "…";
 ///
 /// `measure` is taken as an argument so this function has no DirectWrite
 /// dependency and can be tested with a fake on any target.
-pub(crate) fn middle_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> String {
+pub fn middle_truncate(text: &str, max_w: f32, measure: impl Fn(&str) -> f32) -> String {
     if text.is_empty() {
         return String::new();
     }
@@ -301,7 +301,7 @@ pub mod widgets;
 - [ ] **Step 4: テストを実行**
 
 Run: `cargo test -p noriba-gallery text_layout`
-Expected: 7 tests PASS。
+Expected: 8 tests PASS。
 
 **この 7 本は非 Windows でも走る** — それがこのタスクの存在意義である。
 
@@ -314,7 +314,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Expected: 全部緑。テスト数は 575 + 7 = **582 passed / 3 ignored**。
+Expected: 全部緑。テスト数は 575 + 8 = **583 passed / 3 ignored**。
 
 - [ ] **Step 5: コミット**
 
@@ -550,7 +550,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Expected: 全部緑。**586 passed / 3 ignored** (582 + 4)。
+Expected: 全部緑。**587 passed / 3 ignored** (583 + 4)。
 
 - [ ] **Step 5: コミット**
 
@@ -690,7 +690,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Expected: 全部緑、**586 passed / 3 ignored** (このタスクはテストを増やさない —
+Expected: 全部緑、**587 passed / 3 ignored** (このタスクはテストを増やさない —
 `middle_truncate` の挙動は Task 1 で、計測は Task 2 で既に検証済み)。
 
 > **この時点で見た目が中間状態になる。** 幅の見積もりはまだ `approx_text_width` の
@@ -863,7 +863,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Expected: 全部緑。`approx_text_width` のテスト 3 本が消えるので
-**583 passed / 3 ignored**。
+**584 passed / 3 ignored**。
 
 `grep -rn approx_text_width crates/` が**何も返さない**ことを確認すること。
 
@@ -972,7 +972,7 @@ Expected: 全て PASS (既存 8 本 + 新規 2 本)。
 
 - [ ] **Step 5: ビルド + test + fmt + clippy**
 
-Expected: 全部緑、**585 passed / 3 ignored** (583 + 2)。
+Expected: 全部緑、**586 passed / 3 ignored** (584 + 2)。
 
 - [ ] **Step 5: コミット**
 
@@ -1249,7 +1249,7 @@ windows-numerics = "0.3"
 - [ ] **Step 5: ビルド + test + fmt + clippy**
 
 Expected: 全部緑。`scaled_terminal_renderer` のテスト 7 本が消え、
-`terminal_backdrop` の 3 本が入るので **581 passed / 3 ignored**。
+`terminal_backdrop` の 3 本が入るので **582 passed / 3 ignored**。
 
 - [ ] **Step 5: コミット**
 
@@ -1361,7 +1361,7 @@ cargo test --workspace
 cargo build --workspace
 ```
 
-4 つとも exit 0 であること。**581 passed / 3 ignored** (このタスクはテストを増減しない)。
+4 つとも exit 0 であること。**582 passed / 3 ignored** (このタスクはテストを増減しない)。
 1 つでも落ちたら**次に進まず報告**する。
 
 あわせて次を確認する:

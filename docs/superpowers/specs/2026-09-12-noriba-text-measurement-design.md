@@ -207,7 +207,7 @@ RefCell<HashMap<TextStyle, HashMap<String, f32>>>
 ### 4.2 決定: 省略ロジックは計測関数を受け取る純粋関数にする
 
 ```rust
-pub(crate) fn middle_truncate(
+pub fn middle_truncate(
     text: &str,
     max_w: f32,
     measure: impl Fn(&str) -> f32,
