@@ -308,10 +308,13 @@ pub struct TerminalBackdrop { pub rect: Rect, pub style: TextStyle }
 - **gallery から `SetTransform` が完全に消える** → 将来 DPI のグローバル変換を
   入れたときの合成事故のリスクが構造的に無くなる
 - **`CELL_W_PX` が消えるため、行重なりバグが原因ごと消える**
-- **Task 9 で追加した依存 2 つが不要になる** — `noriba-terminal` (`Row`/`Cell`/`Color` 用) と
-  `windows-numerics` (`Matrix3x2` 用)。複製のために足した依存が、複製の削除で戻る。
-  P2.5 が本物のレンダラーを繋ぐ際に再度必要になる見込みだが、
-  **使っていない依存を残すよりは実態に合わせる**
+- **Task 9 で追加した依存のうち `noriba-terminal` (`Row`/`Cell`/`Color` 用) が不要になる**。
+  複製のために足した依存が、複製の削除で戻る。P2.5 が本物のレンダラーを繋ぐ際に
+  再度必要になる見込みだが、**使っていない依存を残すよりは実態に合わせる**。
+  なお `windows-numerics` は**残る** — 当初は `Matrix3x2` 用として一緒に消せると
+  書いていたが、これは誤りだった。`Vector2` を `PreviewCard` のグラデーションバーが
+  使っており、ターミナルレンダラーとは無関係に必要である。消えるのは
+  `Matrix3x2` の利用のみ
 
 ---
 
@@ -417,7 +420,7 @@ QA doc にこの旨を明記する。
 - [ ] `middle_truncate` の単体テストが**非 Windows でも走る** (偽計測関数を使用)
 - [ ] `widgets::approx_text_width` がコードベースから消えている
 - [ ] `ScaledTerminalRenderer` と `CELL_W_PX` が消えている
-- [ ] `noriba-gallery` の `Cargo.toml` から `noriba-terminal` と `windows-numerics` が消えている
+- [ ] `noriba-gallery` の `Cargo.toml` から `noriba-terminal` が消えている (`windows-numerics` は `Vector2` のため残る)
 - [ ] gallery に `SetTransform` の呼び出しが 1 つも無い
 - [ ] **`cargo run -p noriba-gallery` を洋一郎さんが実行し、以下を確認**
   - [ ] `PillButton` のラベルがボタンからはみ出していない

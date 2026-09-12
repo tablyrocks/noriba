@@ -6,7 +6,7 @@
 
 **Architecture:** 計測は `TextMeasure` トレイト越しに渡す。純粋なレイアウト計算 (`middle_truncate`、各 widget の `preferred_width`) はこのトレイトだけに依存し、DirectWrite を知らない — 結果としてそれらのテストは非 Windows でも走る。`FontLoader` が唯一の実装で、`IDWriteTextLayout` の実測をスタイル別 2 段ハッシュにキャッシュする。`Text::draw` は「計測関数を束ねて `middle_truncate` に渡す薄い層」になり、面白いロジックは D2D の向こう側に一切残らない。
 
-**Tech Stack:** Rust 1.98.1 (workspace toolchain), `windows` crate `=0.62.2`, DirectWrite (`IDWriteTextLayout`) + Direct2D。`unicode-segmentation` を `noriba-gallery` に追加 (既に workspace 依存、`noriba-terminal` が使用中)。`noriba-terminal` と `windows-numerics` は **削除** される。
+**Tech Stack:** Rust 1.98.1 (workspace toolchain), `windows` crate `=0.62.2`, DirectWrite (`IDWriteTextLayout`) + Direct2D。`unicode-segmentation` を `noriba-gallery` に追加 (既に workspace 依存、`noriba-terminal` が使用中)。`noriba-terminal` は **削除** される (`windows-numerics` は削除しない — 下記の訂正を参照)。
 
 **Spec:** `docs/superpowers/specs/2026-09-12-noriba-text-measurement-design.md` — 本プランは spec の §3〜§7 を実装する。
 
@@ -16,7 +16,7 @@ spec と CLAUDE.md からの引き写し。全タスクの要件に暗黙に含�
 
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`、workspace edition 2024、`resolver = "3"`)。ピンを動かさない。
 - **`windows` crate:** `=0.62.2` (workspace pin)。動かさない。
-- **依存の増減は本プランが明示するものだけ** — 追加は `unicode-segmentation` のみ、削除は `noriba-terminal` と `windows-numerics`。他は一切触らない。
+- **依存の増減は本プランが明示するものだけ** — 追加は `unicode-segmentation` のみ、削除は `noriba-terminal` のみ。他は一切触らない。
 - **Windows 専用コードは `#[cfg(target_os = "windows")]` でモジュール単位に隔離**。cfg されたコードからしか到達しない item / import には同じ guard が要る。無いと非 Windows ビルドで `dead_code` / `unused_imports` が `-D warnings` に引っかかる。**このマシンでは非 Windows ターゲットをコンパイルできない**ので、cfg の正しさは 4 構成 (Windows/非 Windows × `--tests` あり/なし) の推論で担保する。
 - **`crates/noriba-gui/` を変更しない。** `noriba-terminal` / `noriba-input` / `noriba-pty` / `noriba-render` も同様。本プランは `crates/noriba-gallery/` と `docs/` の中で完結する。
 - **全ての色は `Palette` 経由** — widget ファイルに hex リテラルを書かない。
@@ -43,7 +43,7 @@ crates/noriba-gallery/src/
 
 変更:
 
-- `crates/noriba-gallery/Cargo.toml` — Task 1 で `unicode-segmentation` 追加、Task 6 で `noriba-terminal` と `windows-numerics` 削除
+- `crates/noriba-gallery/Cargo.toml` — Task 1 で `unicode-segmentation` 追加、Task 6 で `noriba-terminal` 削除
 - `crates/noriba-gallery/src/lib.rs` — Task 1: `pub mod text_layout;`
 - `crates/noriba-gallery/src/fonts.rs` — Task 2: `impl TextMeasure for FontLoader` + 計測キャッシュ
 - `crates/noriba-gallery/src/primitives/text.rs` — Task 3: NO_WRAP + CLIP + 中央省略の適用
@@ -1253,23 +1253,26 @@ pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
 
 - [ ] **Step 4: 依存 2 つを削除する**
 
-`crates/noriba-gallery/Cargo.toml` から次の 2 行を削除する:
+`crates/noriba-gallery/Cargo.toml` から次の 1 行を削除する:
 
 ```toml
 noriba-terminal = { path = "../noriba-terminal" }
 ```
-```toml
-windows-numerics = "0.3"
-```
 
-`windows-numerics` の上にあるコメント 2 行 (`# Matrix3x2 lives in ...`) も一緒に消す。
+**削除の根拠**: `Row` / `Cell` / `Color` を使う唯一のコードが消えた。
+P2.5 で本物のレンダラーを繋ぐ際に再び必要になる見込みだが、
+使っていない依存を残すより実態に合わせる。
 
-**削除の根拠**: `Row` / `Cell` / `Color` を使う唯一のコードが消え、
-`Matrix3x2` を使う唯一のコードも消えた。P2.5 で本物のレンダラーを繋ぐ際に
-再び必要になる見込みだが、使っていない依存を残すより実態に合わせる。
+**訂正 (実行中に発覚)**: 本タスクは当初 `windows-numerics` も削除する予定だったが、
+**これは誤りだった**。`windows_numerics::Vector2` を `preview_card.rs` の
+`draw_gradient_bar` が線形グラデーションブラシのために使っており、これは
+ターミナルレンダラーとは無関係な既存コードである。削除すればビルドが壊れる。
+`windows-numerics` は**残す**。消えるのは `Matrix3x2` の利用だけなので、
+依存の上のコメントを `Vector2` が現役であることが分かる文言に更新する。
 
-確認: `grep -rn "noriba_terminal\|windows_numerics\|Matrix3x2\|SetTransform" crates/noriba-gallery/src/`
-が**何も返さない**こと。
+確認: `grep -rn "noriba_terminal\|Matrix3x2\|SetTransform" crates/noriba-gallery/src/`
+が**散文コメント以外に何も返さない**こと。`windows_numerics` は
+`preview_card.rs` の 1 件だけがヒットするのが正しい状態。
 
 - [ ] **Step 5: ビルド + test + fmt + clippy**
 
