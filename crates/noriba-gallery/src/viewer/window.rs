@@ -11,7 +11,7 @@ use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::Terminal;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
-use windows::Win32::Graphics::Gdi::InvalidateRect;
+use windows::Win32::Graphics::Gdi::{InvalidateRect, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
@@ -294,8 +294,7 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
         match msg {
             WM_PAINT => {
                 let _ = viewer.render();
-                // ValidateRect isn't necessary; ID2D1HwndRenderTarget
-                // handles the swap. See noriba-gui pattern for parity.
+                let _ = ValidateRect(Some(hwnd), None);
                 LRESULT(0)
             }
             WM_SIZE => {

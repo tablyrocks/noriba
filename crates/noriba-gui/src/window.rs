@@ -7,7 +7,7 @@ use std::time::Duration;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient};
+use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{
     MK_CONTROL, MK_LBUTTON, MK_MBUTTON, MK_RBUTTON, MK_SHIFT,
@@ -793,6 +793,10 @@ unsafe extern "system" fn wnd_proc(
         match msg {
             WM_PAINT => {
                 call_handler(DispatchOp::Paint);
+                // Validate the update region so Windows stops dispatching WM_PAINT.
+                // Direct2D / SwapChain Present does not clear the GDI update region;
+                // without ValidateRect, the message loop spins continuously at 100% core load.
+                let _ = ValidateRect(Some(hwnd), None);
                 LRESULT(0)
             }
             WM_KEYDOWN => {
