@@ -1056,6 +1056,13 @@ impl App {
     /// even when the user has scrolled back into history — the actual
     /// typing goes to the shell regardless of what they're looking at, so
     /// the composition window should follow.
+    ///
+    /// The grid is painted at `body_rect.origin * present_scale` inside
+    /// `MainTerminalContainer`, so cell (0, 0) is offset from client
+    /// (0, 0) by the sidebar+splitter+header. We add that body origin
+    /// (in physical pixels) so the returned point is client-area
+    /// physical, matching what Win32 IME APIs (`ImmSetCandidateWindow`,
+    /// `CompositionForm`) expect.
     pub fn cursor_pixel_pos(&self) -> (i32, i32) {
         let Some(session) = self.active_session() else {
             return (0, 0);
@@ -1063,8 +1070,12 @@ impl App {
         let cur = session.terminal().cursor();
         let (cw, ch) = self.painter.cell_size();
         let z = self.present_scale();
-        let x = (cur.col as f32 * cw * z) as i32;
-        let y = (cur.row as f32 * ch * z) as i32;
+        let (body_ox, body_oy) = match self.main_terminal_body_rect() {
+            Some(r) => ((r.x * z) as i32, (r.y * z) as i32),
+            None => (0, 0),
+        };
+        let x = body_ox + (cur.col as f32 * cw * z) as i32;
+        let y = body_oy + (cur.row as f32 * ch * z) as i32;
         (x, y)
     }
 
@@ -1073,14 +1084,25 @@ impl App {
     /// values (which happen when the mouse is captured outside the
     /// window during a drag) round down to `(0, 0)`; values past the
     /// right / bottom edge snap to the last cell.
+    ///
+    /// The terminal grid is painted at `body_rect.origin * present_scale`
+    /// (see `widget_tree::draw::paint_active_grid`), not at client (0, 0),
+    /// so cell (0, 0) sits below the sidebar+splitter+header offset. We
+    /// subtract the body origin (in physical pixels) here so callers can
+    /// keep handing us raw client-area pixels and `pixel_to_cell_math`
+    /// stays a pure divide-by-effective-cell operation.
     fn pixel_to_cell(&self, x: i32, y: i32) -> (u16, u16) {
         let (cw, ch) = self.painter.cell_size();
         let z = self.present_scale();
+        let (body_ox, body_oy) = match self.main_terminal_body_rect() {
+            Some(r) => ((r.x * z) as i32, (r.y * z) as i32),
+            None => (0, 0),
+        };
         let (cols, rows) = self
             .active_session()
             .map(|s| (s.cols(), s.rows()))
             .unwrap_or((1, 1));
-        pixel_to_cell_math(x, y, cw, ch, z, cols, rows)
+        pixel_to_cell_math(x - body_ox, y - body_oy, cw, ch, z, cols, rows)
     }
 
     /// Begin a mouse selection at the client-area pixel `(x, y)` using
