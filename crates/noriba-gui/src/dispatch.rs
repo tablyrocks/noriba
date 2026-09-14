@@ -52,6 +52,7 @@ pub enum WidgetAction {
         y_in_body: f32,
         button: MouseButton,
         click_count: u32,
+        mods: u32,
     },
     MainTerminalClose,
 }
@@ -73,6 +74,15 @@ pub struct WidgetHitReport {
 /// `WidgetId::MainTerminal` into body-local coordinates; `None` there
 /// (e.g. no active session laid out yet) makes that case also resolve
 /// to `None`.
+///
+/// `hit_x` / `hit_y` and `main_terminal_body_rect` must be in the same
+/// coordinate space as each other — today that's the raw physical
+/// client pixels `Runner` queried `hit_test_at` with (see its doc for
+/// the pre-existing DIP/physical inconsistency this inherits). The
+/// resulting `x_in_body` / `y_in_body` are therefore in that same
+/// space; `App::dispatch`'s `MainTerminalBody` arm adds `body`'s
+/// origin back to recover the original point before handing it to
+/// `handle_mouse_click` / `begin_selection`.
 pub fn widget_id_to_action(
     widget: WidgetId,
     hit_x: f32,
@@ -103,6 +113,7 @@ pub fn widget_id_to_action(
                 y_in_body: hit_y - body.y,
                 button: ctx.button,
                 click_count: ctx.click_count,
+                mods: ctx.mods,
             })
         }
         WidgetId::MainTerminalClose => Some(WidgetAction::MainTerminalClose),

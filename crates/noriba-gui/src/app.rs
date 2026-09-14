@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use noriba_gui::animation::{AnimationState, SplitterDrag};
 use noriba_gui::composition::CompositionState;
-use noriba_gui::dispatch::WidgetAction;
+use noriba_gui::dispatch::{self, WidgetAction};
 use noriba_gui::hit_test::HitTestMap;
 use noriba_gui::session::Session;
 use noriba_gui::shadows::PhaseShadows;
@@ -96,6 +96,30 @@ fn gui_button_to_input(b: GuiMouseButton) -> InputMouseButton {
         GuiMouseButton::Left => InputMouseButton::Left,
         GuiMouseButton::Middle => InputMouseButton::Middle,
         GuiMouseButton::Right => InputMouseButton::Right,
+    }
+}
+
+/// Translate `dispatch`'s copy of `MouseButton` (lib-side, free of
+/// `windows-rs`) into the window layer's (bin-side, Win32-facing) —
+/// the inverse of `gui_to_dispatch_button` in `main.rs`. `App::dispatch`'s
+/// `MainTerminalBody` arm needs this to reuse `handle_mouse_click`.
+fn dispatch_button_to_gui(b: dispatch::MouseButton) -> GuiMouseButton {
+    match b {
+        dispatch::MouseButton::Left => GuiMouseButton::Left,
+        dispatch::MouseButton::Middle => GuiMouseButton::Middle,
+        dispatch::MouseButton::Right => GuiMouseButton::Right,
+    }
+}
+
+/// Turn a click count into the selection mode a user expects: single =
+/// character, double = word, triple (or more) = line. Used by
+/// `App::dispatch`'s `MainTerminalBody` arm; moved here from `main.rs`
+/// in P3 Task 14 when the selection state machine folded into `dispatch`.
+pub(crate) fn mode_for_click_count(count: u32) -> SelectionMode {
+    match count {
+        1 => SelectionMode::Character,
+        2 => SelectionMode::Word,
+        _ => SelectionMode::Line,
     }
 }
 
@@ -757,10 +781,16 @@ impl App {
         Ok(())
     }
 
-    /// Which widget, if any, covers client-area point `(x, y)` — in
-    /// DIPs, the same coordinate space as the widget tree's rects, NOT
-    /// the physical client pixels `WM_MOUSEMOVE` delivers. Callers
-    /// convert with `present_scale()` first. Queries the hit-test map
+    /// Which widget, if any, covers client-area point `(x, y)`.
+    ///
+    /// The widget tree's rects (and therefore the hit-test map built from
+    /// them) are in DIPs, but `Runner` currently queries this with the
+    /// raw *physical* client pixels `WM_LBUTTONDOWN` / `WM_MOUSEMOVE`
+    /// deliver, unconverted by `present_scale()`. That only coincides
+    /// with DIPs at 100% DPI / no zoom — a pre-existing inconsistency
+    /// (flagged P3 Task 13, not introduced there) left as-is rather than
+    /// fixed opportunistically, since correcting it ripples into every
+    /// hit-tested rect, not just this call site. Queries the hit-test map
     /// built during the most recent successful `render`; `None` before
     /// the first frame or when the point misses every widget.
     pub fn hit_test_at(&self, x: f32, y: f32) -> Option<WidgetId> {
@@ -866,42 +896,54 @@ impl App {
         self.close_terminal(tid);
     }
 
-    /// Skeleton dispatcher for `WidgetAction` (P3 Task 7). Every arm is
-    /// currently an unimplemented debug log; Tasks 8-13 flesh out each
-    /// one in turn.
-    pub fn dispatch(&mut self, action: WidgetAction) {
+    /// Dispatcher for `WidgetAction` (P3 Task 7; fleshed out through
+    /// Task 14). Returns `Some(ClickRoute)` only for `MainTerminalBody` —
+    /// the one action whose caller (`Runner::on_mouse_down`) still needs
+    /// to know the routing decision to keep its own drag/release
+    /// bookkeeping (`pressed_route`, `dragging`) in sync. Every other
+    /// arm is fully self-contained and returns `None`.
+    pub fn dispatch(&mut self, action: WidgetAction) -> Option<ClickRoute> {
         match action {
             WidgetAction::NewProject => {
                 tracing::debug!(?action, "dispatch: unimplemented");
+                None
             }
             WidgetAction::SelectProject(pid) => {
                 self.state.set_active_project(pid);
+                None
             }
             WidgetAction::ToggleProject(pid) => {
                 self.state.toggle_expanded(pid);
                 self.state.set_active_project(pid);
+                None
             }
             WidgetAction::EditProject(_) => {
                 tracing::debug!(?action, "dispatch: unimplemented");
+                None
             }
             WidgetAction::DeleteProject(_) => {
                 tracing::debug!(?action, "dispatch: unimplemented");
+                None
             }
             WidgetAction::NewTerminal(shell) => {
                 if let Err(err) = self.spawn_terminal(shell) {
                     tracing::warn!(?err, ?shell, "failed to spawn terminal");
                 }
+                None
             }
             WidgetAction::SelectTerminal(tid) => {
                 let prev_active = self.state.active_terminal;
                 self.state.set_active_terminal(tid);
                 self.start_gradient_transition(prev_active, self.state.active_terminal);
+                None
             }
             WidgetAction::CloseTerminal(tid) => {
                 self.close_terminal(tid);
+                None
             }
             WidgetAction::CarouselPrev => {
                 self.state.carousel_prev();
+                None
             }
             WidgetAction::CarouselNext => {
                 let session_count = self
@@ -911,15 +953,39 @@ impl App {
                     .map(|p| p.terminals.len())
                     .unwrap_or(0);
                 self.state.carousel_next(session_count);
+                None
             }
             WidgetAction::StartSplitterDrag { at_x } => {
                 self.start_splitter_drag(at_x);
+                None
             }
-            WidgetAction::MainTerminalBody { .. } => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::MainTerminalBody {
+                x_in_body,
+                y_in_body,
+                button,
+                click_count,
+                mods,
+            } => {
+                // No session to select in or forward mouse bytes to.
+                self.state.active_terminal?;
+                // `x_in_body`/`y_in_body` are the hit point minus the
+                // body rect's own origin (see `dispatch::widget_id_to_action`);
+                // adding the origin back recovers the same coordinate
+                // `hit_test_at` was originally queried with, which is
+                // what `handle_mouse_click`/`begin_selection` expect.
+                let body = self.main_terminal_body_rect()?;
+                let x = (x_in_body + body.x) as i32;
+                let y = (y_in_body + body.y) as i32;
+                let gui_button = dispatch_button_to_gui(button);
+                let route = self.handle_mouse_click(gui_button, x, y, mods);
+                if route == ClickRoute::Selection && matches!(button, dispatch::MouseButton::Left) {
+                    self.begin_selection(x, y, mode_for_click_count(click_count));
+                }
+                Some(route)
             }
             WidgetAction::MainTerminalClose => {
                 tracing::debug!(?action, "dispatch: unimplemented");
+                None
             }
         }
     }
@@ -1182,6 +1248,12 @@ impl App {
     /// `on_ime_start` on WM_IME_STARTCOMPOSITION. Resets state so the
     /// first `update_composition` starts from a clean slate.
     pub fn begin_composition(&mut self) {
+        // No active terminal to preedit into — leave composition unset so
+        // the overlay never anchors at the (0, 0) fallback `cursor_pixel_pos`
+        // would otherwise hand it.
+        if self.state.active_terminal.is_none() {
+            return;
+        }
         self.composition = Some(CompositionState::new(String::new(), Vec::new(), 0));
     }
 
@@ -1190,6 +1262,9 @@ impl App {
     /// The IME always sends the full preedit string (not a delta) so we
     /// simply overwrite.
     pub fn update_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        if self.state.active_terminal.is_none() {
+            return;
+        }
         self.composition = Some(CompositionState::new(text, attrs, cursor_wchar));
     }
 

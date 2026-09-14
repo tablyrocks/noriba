@@ -12,12 +12,11 @@ use std::fs::File;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use app::{App, AppError, ClickRoute, WheelOutcome};
+use app::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
 use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
 use noriba_gui::dispatch;
 use noriba_input::CharDecoder;
-use noriba_terminal::SelectionMode;
 use window::{
     MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler, arm_sync_watchdog,
     cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
@@ -72,16 +71,6 @@ fn os_double_click_slop() -> (i32, i32) {
     let x = unsafe { GetSystemMetrics(SM_CXDOUBLECLK) };
     let y = unsafe { GetSystemMetrics(SM_CYDOUBLECLK) };
     (x.max(1), y.max(1))
-}
-
-/// Turn a click count into the selection mode a user expects: single =
-/// character, double = word, triple (or more) = line.
-fn mode_for_click_count(count: u32) -> SelectionMode {
-    match count {
-        1 => SelectionMode::Character,
-        2 => SelectionMode::Word,
-        _ => SelectionMode::Line,
-    }
 }
 
 /// Override the cursor for the current message. Windows re-resolves the
@@ -311,6 +300,29 @@ impl WindowHandler for Runner {
         self.app.set_scroll_lines(window::wheel_scroll_lines());
     }
     fn on_mouse_down(&mut self, button: MouseButton, x: i32, y: i32, mods: u32) {
+        // Consecutive clicks within the OS's double-click interval AND
+        // within its spatial slop count up (1 → single, 2 → word, 3+ →
+        // line). A miss on either resets to 1. Recomputed up front (P3
+        // Task 14) so the hit-test/dispatch block below always sees the
+        // count for *this* click rather than the stale pre-click value.
+        if button == MouseButton::Left {
+            let now = Instant::now();
+            let within_time = self
+                .last_click_at
+                .map(|t| now.duration_since(t) <= os_double_click_interval())
+                .unwrap_or(false);
+            let (slop_x, slop_y) = os_double_click_slop();
+            let within_slop = (x - self.last_click_xy.0).abs() <= slop_x
+                && (y - self.last_click_xy.1).abs() <= slop_y;
+            self.click_count = if within_time && within_slop {
+                self.click_count + 1
+            } else {
+                1
+            };
+            self.last_click_at = Some(now);
+            self.last_click_xy = (x, y);
+        }
+
         if let Some(widget) = self.app.hit_test_at(x as f32, y as f32) {
             let ctx = dispatch::ClickCtx {
                 button: gui_to_dispatch_button(button),
@@ -321,17 +333,26 @@ impl WindowHandler for Runner {
             if let Some(action) =
                 dispatch::widget_id_to_action(widget, x as f32, y as f32, body_rect, &ctx)
             {
-                self.app.dispatch(action);
+                let route = self.app.dispatch(action);
                 self.invalidate();
-                // Selection UI still lives in the pre-P3 path below; Task
-                // 14 will fold it inside `dispatch`. Every other action
-                // is fully handled above, so only MainTerminalBody falls
-                // through.
-                if !matches!(action, dispatch::WidgetAction::MainTerminalBody { .. }) {
-                    return;
+                if matches!(action, dispatch::WidgetAction::MainTerminalBody { .. }) {
+                    // `App::dispatch` already routed the click (PTY bytes
+                    // sent, or `begin_selection` called) — mirror its
+                    // route decision into the Runner-owned drag/release
+                    // bookkeeping that `on_mouse_move` / `on_mouse_up`
+                    // read. `route` is `None` when there was no active
+                    // terminal to click into.
+                    self.pressed_route[button_idx(button)] = route;
+                    if button == MouseButton::Left {
+                        self.dragging = route == Some(ClickRoute::Selection);
+                    }
                 }
+                return;
             }
         }
+        // Structural widget hit (no `WidgetAction` of its own, e.g. bare
+        // Sidebar background) or a hit-test miss (before the first frame
+        // has rendered) falls back to the pre-widget-tree click routing.
         let route = self.app.handle_mouse_click(button, x, y, mods);
         self.pressed_route[button_idx(button)] = Some(route);
         if route == ClickRoute::Pty {
@@ -342,24 +363,6 @@ impl WindowHandler for Runner {
         if button != MouseButton::Left {
             return;
         }
-        // Consecutive clicks within the OS's double-click interval AND
-        // within its spatial slop count up (1 → single, 2 → word, 3+ →
-        // line). A miss on either resets to 1.
-        let now = Instant::now();
-        let within_time = self
-            .last_click_at
-            .map(|t| now.duration_since(t) <= os_double_click_interval())
-            .unwrap_or(false);
-        let (slop_x, slop_y) = os_double_click_slop();
-        let within_slop = (x - self.last_click_xy.0).abs() <= slop_x
-            && (y - self.last_click_xy.1).abs() <= slop_y;
-        self.click_count = if within_time && within_slop {
-            self.click_count + 1
-        } else {
-            1
-        };
-        self.last_click_at = Some(now);
-        self.last_click_xy = (x, y);
         self.dragging = true;
         self.app
             .begin_selection(x, y, mode_for_click_count(self.click_count));

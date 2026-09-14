@@ -163,6 +163,7 @@ fn main_terminal_with_body_rect_maps_to_main_terminal_body_in_local_coords() {
             y_in_body,
             button: MouseButton::Right,
             click_count: 2,
+            mods: 0,
         }) => {
             assert_eq!(x_in_body, 40.0);
             assert_eq!(y_in_body, 40.0);
