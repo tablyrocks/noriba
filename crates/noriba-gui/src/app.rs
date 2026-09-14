@@ -1,3 +1,17 @@
+//! The application core: owns every live `Session`, the UI-routing
+//! `AppState`, and the render/device/painter stack, and wires them
+//! together once per frame.
+//!
+//! `App::render` pumps every session's PTY output, builds a fresh
+//! `WidgetTree` from `AppState` plus the current viewport rect
+//! (`build_widget_tree`), resizes each session in the active project to
+//! that tree's `MainTerminalContainer` body rect
+//! (`resize_all_project_sessions_to_layout`), then walks the tree to
+//! draw it and rebuild the hit-test map (`walk_and_draw`). Input from
+//! `Runner` in `main.rs` either calls an `App` method directly (keys,
+//! wheel, IME) or queries `hit_test_at` and routes the result through
+//! `dispatch` to resolve a `WidgetAction`.
+
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -139,24 +153,6 @@ pub enum AppError {
     /// timer and try again shortly".
     #[error("sync output active, paint deferred")]
     SyncPending,
-}
-
-// `cols` / `rows` are read only by `resize_semantics_tests` — they exist to
-// assert the fixed-grid invariant (resize never changes them), not because
-// `App::resize` consults them.
-#[allow(dead_code)]
-pub(crate) struct ResizeDecision {
-    pub cols: u16,
-    pub rows: u16,
-    pub resize_swapchain: bool,
-}
-
-pub(crate) fn resize_decision(cols: u16, rows: u16, new_w: u32, new_h: u32) -> ResizeDecision {
-    ResizeDecision {
-        cols,
-        rows,
-        resize_swapchain: new_w > 0 && new_h > 0,
-    }
 }
 
 /// What `App::handle_wheel` decided to do with an incoming wheel event.
@@ -477,10 +473,10 @@ impl App {
         self.zoom * self.dpi_scale
     }
 
-    /// Desired client area size in physical pixels for the current
-    /// grid × cell metrics (DIPs) × `present_scale`. `main.rs` calls
-    /// this after `App::new` (and again after `App::rescale`) and
-    /// forwards the result to `Window::set_client_size`.
+    /// Desired client area size in physical pixels for the active
+    /// session's grid × cell metrics (DIPs) × `present_scale`. Called by
+    /// `App::rescale`, which returns the result so `main.rs`'s
+    /// `on_dpi_changed` can forward it to `Window::set_client_size`.
     pub fn desired_client_size(&self) -> (u32, u32) {
         let (cw, ch) = self.painter.cell_size();
         let z = self.present_scale();
@@ -604,17 +600,6 @@ impl App {
     /// visibility is applied on the next `render`.
     pub fn toggle_blink(&mut self) {
         self.blink_visible = !self.blink_visible;
-    }
-
-    /// Whether the terminal is inside an active `?2026` synchronized
-    /// update block whose watchdog has not yet expired. `render` consults
-    /// this at `now` to decide whether to skip the draw this frame while
-    /// still pumping PTY state.
-    #[allow(dead_code)] // App::render calls the should_skip_paint free fn directly (see its comment); kept for API parity / future callers
-    pub fn should_skip_paint_at(&self, now: Instant) -> bool {
-        self.active_session()
-            .map(|session| should_skip_paint(session, now))
-            .unwrap_or(false)
     }
 
     /// Viewport rect for the widget-tree layout, in DIPs. The client
@@ -1023,18 +1008,13 @@ impl App {
         }
     }
 
-    /// Called from the WM_SIZE path. In the fixed-grid model, grid
-    /// dimensions are user-authoritative and never change here — we
-    /// only resize the swapchain backbuffer so Direct2D can paint into
-    /// the new physical extent (which itself only moves when the DPI
-    /// changes or the user provides a different --zoom at startup).
+    /// Called from the WM_SIZE path. Resizes only the swapchain
+    /// backbuffer so Direct2D can paint into the new physical client
+    /// extent; the widget-tree layout picks up the new viewport rect on
+    /// the next `render` via `viewport_rect_dip`, which reads
+    /// `self.surface.size()` fresh every frame.
     pub fn resize(&mut self, width: u32, height: u32) {
-        let (cols, rows) = self
-            .active_session()
-            .map(|s| (s.cols(), s.rows()))
-            .unwrap_or((1, 1));
-        let dec = resize_decision(cols, rows, width, height);
-        if !dec.resize_swapchain {
+        if width == 0 || height == 0 {
             return;
         }
         if let Err(e) = self.surface.resize(&self.device, width, height) {
@@ -1475,31 +1455,6 @@ mod tests {
 }
 
 #[cfg(test)]
-mod resize_semantics_tests {
-    // App::resize should never mutate cols/rows in the fixed-grid model;
-    // grid dimensions are authoritative. Test the invariant via a
-    // free-function version of the resize decision (since spinning up
-    // a full App needs a real HWND).
-    use super::resize_decision;
-
-    #[test]
-    fn resize_does_not_change_grid() {
-        // (cols_before, rows_before, new_swapchain_w, new_swapchain_h)
-        //   → (cols_after, rows_after, should_resize_swapchain)
-        let dec = resize_decision(80, 24, 1200, 600);
-        assert_eq!(dec.cols, 80);
-        assert_eq!(dec.rows, 24);
-        assert!(dec.resize_swapchain);
-    }
-
-    #[test]
-    fn zero_dimensions_skip_swapchain_resize() {
-        let dec = resize_decision(80, 24, 0, 600);
-        assert!(!dec.resize_swapchain);
-    }
-}
-
-#[cfg(test)]
 mod mouse_route_tests {
     use super::{ClickRoute, route_mouse_pure};
     use noriba_terminal::MouseTrackingMode;
@@ -1676,7 +1631,7 @@ mod pixel_to_cell_tests {
 mod splitter_drag_tests {
     // App itself needs a live HWND to construct (GraphicsDevice etc.), so
     // these tests exercise the extracted pure arithmetic directly — the
-    // same pattern as `pixel_to_cell_tests` / `resize_semantics_tests`.
+    // same pattern as `pixel_to_cell_tests`.
     // The full `start_splitter_drag` / `drag_splitter_to` /
     // `end_splitter_drag` loop through a live `App` is manual-QA-only
     // (flagged for Task 17).

@@ -9,11 +9,6 @@ use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
 use crate::widget_id::WidgetId;
 
-// Most fields are read only by later P3 tasks (layout/widget-tree/MRU
-// reorder/carousel) and by `tests/state_semantics.rs`, which compiles
-// against `noriba_gui`'s lib-target copy of this module rather than the
-// bin's — see Task 1's Ruling 2 on the two independent type identities.
-#[allow(dead_code)]
 pub struct AppState {
     pub projects: Vec<Project>,
     pub active_project: Option<ProjectId>,
@@ -70,7 +65,6 @@ impl AppState {
     }
 
     /// Which project owns `tid`, if any.
-    #[allow(dead_code)] // App-level callers land in later P3 tasks (Task 8+)
     pub fn find_project_of(&self, tid: TerminalId) -> Option<ProjectId> {
         self.projects
             .iter()
@@ -80,7 +74,6 @@ impl AppState {
 
     /// MRU-reorder: move the project with `pid` to index 0. A no-op if
     /// it's already there or not found.
-    #[allow(dead_code)] // App-level callers land in P3 Task 10 (MRU reorder)
     pub fn move_project_to_front(&mut self, pid: ProjectId) {
         if let Some(idx) = self.projects.iter().position(|p| p.id == pid)
             && idx != 0

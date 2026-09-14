@@ -113,8 +113,10 @@ Options:
                                or when config already selects WSL)
       --font <FAMILY>          Font family (overrides [font].family)
       --font-size <POINTS>     Font size in points (overrides [font].size)
-      --cols <N>               Terminal column count (overrides [grid].cols)
-      --rows <N>               Terminal row count (overrides [grid].rows)
+      --cols <N>               Initial suggested grid columns for the first terminal.
+                               After that, terminals resize to fit their container.
+      --rows <N>               Initial suggested grid rows for the first terminal.
+                               After that, terminals resize to fit their container.
       --zoom <FACTOR>          Display zoom multiplier (overrides [zoom].factor,
                                clamped to [0.5, 3.0])
   -h, --help                   Print this help

@@ -2,9 +2,11 @@
 //!
 //! `Session` is the seam between the OS-facing PTY (which may be a real
 //! `WindowsPty` in production or a `FakePty` in tests) and the pure-Rust
-//! terminal state. Keeping it Win32-free lets `noriba-gui` grow a
-//! `Vec<Session>` for tabs without further churn, and lets us unit-test the
-//! read/write/resize plumbing without spawning a real shell.
+//! terminal state. Keeping it Win32-free is what let `App` grow from a
+//! single startup session into a `HashMap<TerminalId, Session>` — one
+//! entry per terminal, spread across as many projects as the user has
+//! open — without this module itself changing at all, and lets us
+//! unit-test the read/write/resize plumbing without spawning a real shell.
 //!
 //! ## Viewport
 //!
@@ -95,7 +97,7 @@ impl Session {
     /// Same as `title`, named for the per-frame observation loop that
     /// copies it into the owning `TerminalSpec.name` (`App::sync_terminal_names`).
     pub fn observed_title(&self) -> Option<&str> {
-        self.terminal.title()
+        self.title()
     }
 
     /// Number of BEL bytes received since the last call; consuming.
@@ -157,8 +159,10 @@ impl Session {
     /// model, only a *cols* change reflows the buffer; changing rows
     /// slides the viewport over the (unchanged) buffer. Either way, we
     /// snap the user's viewport back to live because they'll want to see
-    /// whatever the shell redraws in response.
-    #[allow(dead_code)] // reserved for a future dynamic-grid mode; fixed-grid uses App::resize
+    /// whatever the shell redraws in response. Called every frame from
+    /// `App::resize_all_project_sessions_to_layout`; the early return
+    /// above when dimensions are unchanged is what keeps that per-frame
+    /// call cheap.
     pub fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError> {
         let cols = cols.max(1);
         let rows = rows.max(1);
