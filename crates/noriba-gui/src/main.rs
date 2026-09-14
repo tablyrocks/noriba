@@ -323,7 +323,8 @@ impl WindowHandler for Runner {
             self.last_click_xy = (x, y);
         }
 
-        if let Some(widget) = self.app.hit_test_at(x as f32, y as f32) {
+        let (dip_x, dip_y) = self.physical_to_dip(x, y);
+        if let Some(widget) = self.app.hit_test_at(dip_x, dip_y) {
             let ctx = dispatch::ClickCtx {
                 button: gui_to_dispatch_button(button),
                 click_count: self.click_count,
@@ -331,7 +332,7 @@ impl WindowHandler for Runner {
             };
             let body_rect = self.app.main_terminal_body_rect();
             if let Some(action) =
-                dispatch::widget_id_to_action(widget, x as f32, y as f32, body_rect, &ctx)
+                dispatch::widget_id_to_action(widget, dip_x, dip_y, body_rect, &ctx)
             {
                 let route = self.app.dispatch(action);
                 self.invalidate();
@@ -371,11 +372,13 @@ impl WindowHandler for Runner {
     fn on_mouse_move(&mut self, x: i32, y: i32, buttons: u32, mods: u32) {
         if self.app.is_splitter_dragging() {
             set_cursor(IDC_SIZEWE);
-            self.app.drag_splitter_to(x as f32);
+            let (dip_x, _dip_y) = self.physical_to_dip(x, y);
+            self.app.drag_splitter_to(dip_x);
             self.invalidate();
             return;
         }
-        let hit = self.app.hit_test_at(x as f32, y as f32);
+        let (dip_x, dip_y) = self.physical_to_dip(x, y);
+        let hit = self.app.hit_test_at(dip_x, dip_y);
         if hit == Some(WidgetId::Splitter) {
             set_cursor(IDC_SIZEWE);
         } else {
@@ -450,6 +453,18 @@ impl WindowHandler for Runner {
 }
 
 impl Runner {
+    /// Convert Win32's physical client-area pixels (what `WM_LBUTTONDOWN` /
+    /// `WM_MOUSEMOVE` deliver) into the DIPs that `App::hit_test_at` and
+    /// the widget tree's rects are expressed in. Only DPI/zoom-scale-facing
+    /// call sites (hit-test, splitter drag) need this — the selection path
+    /// (`begin_selection` / `update_selection` / `handle_mouse_*`) converts
+    /// physical pixels to cells internally via `pixel_to_cell_math` and
+    /// must keep receiving physical pixels.
+    fn physical_to_dip(&self, x: i32, y: i32) -> (f32, f32) {
+        let s = self.app.present_scale();
+        (x as f32 / s, y as f32 / s)
+    }
+
     /// Shared helper for the handlers that don't render directly. Marks the
     /// client area dirty so Windows schedules a WM_PAINT.
     fn invalidate(&self) {

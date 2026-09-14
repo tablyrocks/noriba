@@ -469,7 +469,7 @@ impl App {
     /// that crosses between the two spaces multiplies by exactly this —
     /// keeping them in one place is what stops a future change from
     /// fixing three of the four sites.
-    fn present_scale(&self) -> f32 {
+    pub fn present_scale(&self) -> f32 {
         self.zoom * self.dpi_scale
     }
 
@@ -802,13 +802,9 @@ impl App {
     /// Which widget, if any, covers client-area point `(x, y)`.
     ///
     /// The widget tree's rects (and therefore the hit-test map built from
-    /// them) are in DIPs, but `Runner` currently queries this with the
-    /// raw *physical* client pixels `WM_LBUTTONDOWN` / `WM_MOUSEMOVE`
-    /// deliver, unconverted by `present_scale()`. That only coincides
-    /// with DIPs at 100% DPI / no zoom — a pre-existing inconsistency
-    /// (flagged P3 Task 13, not introduced there) left as-is rather than
-    /// fixed opportunistically, since correcting it ripples into every
-    /// hit-tested rect, not just this call site. Queries the hit-test map
+    /// them) are in DIPs, so callers must convert Win32's physical client
+    /// pixels via `present_scale()` before querying (see
+    /// `Runner::physical_to_dip` in `main.rs`). Queries the hit-test map
     /// built during the most recent successful `render`; `None` before
     /// the first frame or when the point misses every widget.
     pub fn hit_test_at(&self, x: f32, y: f32) -> Option<WidgetId> {
