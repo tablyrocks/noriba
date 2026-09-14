@@ -72,14 +72,41 @@ impl AppState {
     }
 
     /// Make `tid` the active terminal, and keep `active_project` in sync
-    /// with whichever project owns it.
-    #[allow(dead_code)] // App-level callers land in P3 Task 8 (3-way sync)
+    /// with whichever project owns it (spec §5.2). MRUs the owning
+    /// project to sidebar index 0 and asks the preview carousel to keep
+    /// `tid` in view. A no-op on `tid` not belonging to any project
+    /// (leaves both ids unchanged) — callers only ever pass a live
+    /// terminal id.
     pub fn set_active_terminal(&mut self, tid: TerminalId) {
+        let Some(pid) = self.find_project_of(tid) else {
+            return;
+        };
+        self.active_project = Some(pid);
         self.active_terminal = Some(tid);
-        if let Some(pid) = self.find_project_of(tid) {
-            self.active_project = Some(pid);
+        self.move_project_to_front(pid);
+        self.ensure_preview_visible(tid);
+    }
+
+    /// Make `pid` the active project, MRU-ing it to sidebar index 0.
+    /// Leaves `active_terminal` alone when it still belongs to `pid`;
+    /// otherwise clears it to `None` rather than guessing which of
+    /// `pid`'s terminals (if any) should take over — an explicit
+    /// `set_active_terminal` call picks the next one.
+    pub fn set_active_project(&mut self, pid: ProjectId) {
+        self.move_project_to_front(pid);
+        self.active_project = Some(pid);
+        let terminal_still_owned = self
+            .active_terminal
+            .is_some_and(|tid| self.find_project_of(tid) == Some(pid));
+        if !terminal_still_owned {
+            self.active_terminal = None;
         }
     }
+
+    /// Ask the preview carousel to scroll `tid` into view. Stub for
+    /// Task 8 — Task 12 gives this a real body once `preview_scroll_offset`
+    /// drives actual carousel rendering.
+    fn ensure_preview_visible(&mut self, _tid: TerminalId) {}
 
     /// Remove `tid` from its owning project and hand back the terminal
     /// that should become active in its place: the right neighbour

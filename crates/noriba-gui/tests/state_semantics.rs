@@ -130,6 +130,90 @@ fn close_terminal_returns_none_when_last_terminal_closed() {
 }
 
 #[test]
+fn set_active_terminal_updates_both_ids_and_mrus_the_owner_project() {
+    let (mut s, first_pid) = AppState::seeded();
+    let mut second = Project {
+        id: noriba_gui::state::ids::ProjectId::new(),
+        name: "Second".into(),
+        is_default: false,
+        terminals: vec![],
+    };
+    let second_pid = second.id;
+    let t1 = TerminalId::new();
+    let t2 = TerminalId::new();
+    second.terminals.push(terminal_spec(t1));
+    second.terminals.push(terminal_spec(t2));
+    s.projects.push(second);
+
+    assert_eq!(s.projects[0].id, first_pid);
+
+    s.set_active_terminal(t2);
+
+    assert_eq!(s.active_terminal, Some(t2));
+    assert_eq!(s.active_project, Some(second_pid));
+    assert_eq!(s.projects[0].id, second_pid);
+}
+
+#[test]
+fn set_active_terminal_is_idempotent_when_already_active() {
+    let (mut s, _pid) = AppState::seeded();
+    let a = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(a));
+
+    s.set_active_terminal(a);
+    s.set_active_terminal(a);
+
+    assert_eq!(s.active_terminal, Some(a));
+    assert_eq!(s.projects[0].terminals.len(), 1);
+}
+
+#[test]
+fn set_active_project_leaves_terminal_active_if_still_owned() {
+    let (mut s, first_pid) = AppState::seeded();
+    let a = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(a));
+    let second = Project {
+        id: noriba_gui::state::ids::ProjectId::new(),
+        name: "Second".into(),
+        is_default: false,
+        terminals: vec![],
+    };
+    s.projects.push(second);
+    s.set_active_terminal(a);
+
+    s.set_active_project(first_pid);
+
+    assert_eq!(s.active_terminal, Some(a));
+    assert_eq!(s.active_project, Some(first_pid));
+    assert_eq!(s.projects[0].id, first_pid);
+}
+
+#[test]
+fn set_active_project_clears_terminal_if_new_project_does_not_contain_it() {
+    let (mut s, first_pid) = AppState::seeded();
+    let t1 = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(t1));
+    let mut second = Project {
+        id: noriba_gui::state::ids::ProjectId::new(),
+        name: "Second".into(),
+        is_default: false,
+        terminals: vec![],
+    };
+    let second_pid = second.id;
+    let t2 = TerminalId::new();
+    second.terminals.push(terminal_spec(t2));
+    s.projects.push(second);
+    s.set_active_terminal(t1);
+    assert_eq!(s.active_project, Some(first_pid));
+
+    s.set_active_project(second_pid);
+
+    assert_eq!(s.active_terminal, None);
+    assert_eq!(s.active_project, Some(second_pid));
+    assert_eq!(s.projects[0].id, second_pid);
+}
+
+#[test]
 fn close_terminal_leaves_active_alone_when_closing_a_different_terminal() {
     let (mut s, _pid) = AppState::seeded();
     let a = TerminalId::new();

@@ -661,8 +661,8 @@ impl App {
             WidgetAction::NewProject => {
                 tracing::debug!(?action, "dispatch: unimplemented");
             }
-            WidgetAction::SelectProject(_) => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::SelectProject(pid) => {
+                self.state.set_active_project(pid);
             }
             WidgetAction::ToggleProject(_) => {
                 tracing::debug!(?action, "dispatch: unimplemented");
@@ -676,8 +676,8 @@ impl App {
             WidgetAction::NewTerminal(_) => {
                 tracing::debug!(?action, "dispatch: unimplemented");
             }
-            WidgetAction::SelectTerminal(_) => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::SelectTerminal(tid) => {
+                self.state.set_active_terminal(tid);
             }
             WidgetAction::CloseTerminal(_) => {
                 tracing::debug!(?action, "dispatch: unimplemented");
