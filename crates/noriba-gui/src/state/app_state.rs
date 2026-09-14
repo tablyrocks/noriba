@@ -26,6 +26,16 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Splitter drag lower clamp (spec §4.4). Below this the sidebar's
+    /// project list becomes unreadably narrow.
+    pub const SIDEBAR_MIN_PX: f32 = 200.0;
+    /// Splitter drag upper clamp (spec §4.4). Above this the sidebar
+    /// starts crowding out the main terminal.
+    pub const SIDEBAR_MAX_PX: f32 = 500.0;
+    /// Sidebar width at startup (spec §4.4), matching
+    /// `noriba_gallery::widgets::Sidebar::DEFAULT_WIDTH_PX`.
+    pub const SIDEBAR_INITIAL_PX: f32 = 288.0;
+
     /// Build the initial state: a single default ("General") project,
     /// no terminals yet, nothing active. The caller (`App::new`) inserts
     /// the freshly spawned terminal into the returned project id and
@@ -41,7 +51,7 @@ impl AppState {
             projects: vec![project],
             active_project: Some(pid),
             active_terminal: None,
-            sidebar_width: noriba_gallery::widgets::Sidebar::DEFAULT_WIDTH_PX,
+            sidebar_width: Self::SIDEBAR_INITIAL_PX,
             expanded_projects,
             preview_scroll_offset: 0,
             hover_widget: None,

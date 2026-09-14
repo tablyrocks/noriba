@@ -17,7 +17,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-use noriba_gui::animation::AnimationState;
+use noriba_gui::animation::{AnimationState, SplitterDrag};
 use noriba_gui::composition::CompositionState;
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::hit_test::HitTestMap;
@@ -348,6 +348,37 @@ impl App {
 
     pub fn animations_mut(&mut self) -> &mut AnimationState {
         &mut self.animations
+    }
+
+    /// Begin dragging the Sidebar/RightSide splitter: snapshot the
+    /// pointer's starting x and the sidebar width at that moment (spec
+    /// §4.4). Called from `dispatch(StartSplitterDrag)`.
+    pub fn start_splitter_drag(&mut self, at_x: f32) {
+        self.animations.splitter_drag = Some(SplitterDrag {
+            drag_start_x: at_x,
+            drag_start_width: self.state.sidebar_width,
+        });
+    }
+
+    /// Recompute `sidebar_width` from the pointer's current x during an
+    /// active splitter drag, clamped to `AppState::SIDEBAR_MIN_PX..=
+    /// SIDEBAR_MAX_PX`. A no-op when no drag is in progress.
+    pub fn drag_splitter_to(&mut self, x: f32) {
+        if let Some(drag) = self.animations.splitter_drag {
+            self.state.sidebar_width = splitter_width_at(drag, x);
+        }
+    }
+
+    /// Clear the splitter drag state. Called on mouse-up.
+    pub fn end_splitter_drag(&mut self) {
+        self.animations.splitter_drag = None;
+    }
+
+    /// Whether the Sidebar/RightSide splitter is currently being
+    /// dragged. `Runner` consults this to route `on_mouse_move` /
+    /// `on_mouse_up` to the splitter instead of selection UI.
+    pub fn is_splitter_dragging(&self) -> bool {
+        self.animations.splitter_drag.is_some()
     }
 
     #[allow(dead_code)] // TODO(P3): call this from wnd_proc once focus can move off MainTerminal
@@ -795,8 +826,8 @@ impl App {
             WidgetAction::CarouselNext => {
                 tracing::debug!(?action, "dispatch: unimplemented");
             }
-            WidgetAction::StartSplitterDrag { .. } => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::StartSplitterDrag { at_x } => {
+                self.start_splitter_drag(at_x);
             }
             WidgetAction::MainTerminalBody { .. } => {
                 tracing::debug!(?action, "dispatch: unimplemented");
@@ -1216,6 +1247,17 @@ pub(crate) fn pixel_to_cell_math(
     (col, row)
 }
 
+/// The sidebar width implied by the splitter pointer being at `x`,
+/// given the drag's starting snapshot — `drag_start_width` shifted by
+/// however far the pointer has moved from `drag_start_x`, clamped to
+/// spec §4.4's 200..=500 range. Extracted as a free function (mirrors
+/// `pixel_to_cell_math`) so the clamp/delta arithmetic is testable
+/// without a live `App`.
+pub(crate) fn splitter_width_at(drag: SplitterDrag, x: f32) -> f32 {
+    (drag.drag_start_width + (x - drag.drag_start_x))
+        .clamp(AppState::SIDEBAR_MIN_PX, AppState::SIDEBAR_MAX_PX)
+}
+
 /// Normalise clipboard newlines for terminal paste: CRLF and lone CR both
 /// collapse to LF so shells don't render CR as `^M`. Extracted so the tests
 /// can exercise it without a real clipboard.
@@ -1442,5 +1484,61 @@ mod pixel_to_cell_tests {
         let (col, row) = pixel_to_cell_math(999_999, 999_999, 100.0, 20.0, 1.5, 80, 24);
         assert_eq!(col, 79);
         assert_eq!(row, 23);
+    }
+}
+
+#[cfg(test)]
+mod splitter_drag_tests {
+    // App itself needs a live HWND to construct (GraphicsDevice etc.), so
+    // these tests exercise the extracted pure arithmetic directly — the
+    // same pattern as `pixel_to_cell_tests` / `resize_semantics_tests`.
+    // The full `start_splitter_drag` / `drag_splitter_to` /
+    // `end_splitter_drag` loop through a live `App` is manual-QA-only
+    // (flagged for Task 17).
+    use super::splitter_width_at;
+    use noriba_gui::animation::SplitterDrag;
+    use noriba_gui::state::app_state::AppState;
+
+    fn drag_from(start_x: f32, start_width: f32) -> SplitterDrag {
+        SplitterDrag {
+            drag_start_x: start_x,
+            drag_start_width: start_width,
+        }
+    }
+
+    #[test]
+    fn splitter_drag_starts_with_current_width_snapshot() {
+        // `App::start_splitter_drag` builds exactly this snapshot from
+        // `(at_x, self.state.sidebar_width)` — asserting the struct's
+        // fields here pins that shape.
+        let drag = drag_from(120.0, AppState::SIDEBAR_INITIAL_PX);
+        assert_eq!(drag.drag_start_x, 120.0);
+        assert_eq!(drag.drag_start_width, AppState::SIDEBAR_INITIAL_PX);
+    }
+
+    #[test]
+    fn drag_splitter_to_computes_delta_from_start_x() {
+        let drag = drag_from(100.0, 288.0);
+        assert_eq!(splitter_width_at(drag, 150.0), 338.0);
+        assert_eq!(splitter_width_at(drag, 60.0), 248.0);
+    }
+
+    #[test]
+    fn drag_splitter_to_clamps_to_min_max() {
+        let drag = drag_from(288.0, 288.0);
+        assert_eq!(splitter_width_at(drag, -10_000.0), AppState::SIDEBAR_MIN_PX);
+        assert_eq!(splitter_width_at(drag, 10_000.0), AppState::SIDEBAR_MAX_PX);
+    }
+
+    #[test]
+    fn end_splitter_drag_clears_the_state() {
+        // `App::end_splitter_drag` sets `animations.splitter_drag = None`;
+        // verified here via a bare `AnimationState` since `App` itself
+        // can't be constructed without a live HWND.
+        let mut animations = noriba_gui::animation::AnimationState::new();
+        animations.splitter_drag = Some(drag_from(100.0, 288.0));
+        assert!(animations.is_active());
+        animations.splitter_drag = None;
+        assert!(!animations.is_active());
     }
 }

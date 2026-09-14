@@ -19,9 +19,10 @@ use noriba_gui::dispatch;
 use noriba_input::CharDecoder;
 use noriba_terminal::SelectionMode;
 use window::{
-    MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, Window, WindowHandler, arm_sync_watchdog,
+    MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler, arm_sync_watchdog,
     cancel_sync_watchdog, run_event_loop,
 };
+use windows::Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_SIZEWE, LoadCursorW, SetCursor};
 
 /// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
 /// shortcut (Ctrl+V alone is left to the shell so PSReadLine / readline can
@@ -80,6 +81,19 @@ fn mode_for_click_count(count: u32) -> SelectionMode {
         1 => SelectionMode::Character,
         2 => SelectionMode::Word,
         _ => SelectionMode::Line,
+    }
+}
+
+/// Override the cursor for the current message. Windows re-resolves the
+/// cursor via `WM_SETCURSOR` (which `wnd_proc` leaves unhandled, so
+/// `DefWindowProc` applies the window class's `IDC_ARROW`) before every
+/// `WM_MOUSEMOVE`, so this must be called on every move rather than once
+/// when entering/leaving the Splitter's hit region.
+fn set_cursor(id: windows::core::PCWSTR) {
+    unsafe {
+        if let Ok(cursor) = LoadCursorW(None, id) {
+            let _ = SetCursor(Some(cursor));
+        }
     }
 }
 
@@ -351,6 +365,17 @@ impl WindowHandler for Runner {
         self.invalidate();
     }
     fn on_mouse_move(&mut self, x: i32, y: i32, buttons: u32, mods: u32) {
+        if self.app.is_splitter_dragging() {
+            set_cursor(IDC_SIZEWE);
+            self.app.drag_splitter_to(x as f32);
+            self.invalidate();
+            return;
+        }
+        if self.app.hit_test_at(x as f32, y as f32) == Some(WidgetId::Splitter) {
+            set_cursor(IDC_SIZEWE);
+        } else {
+            set_cursor(IDC_ARROW);
+        }
         let route = self.app.handle_mouse_drag(x, y, buttons, mods);
         if route == ClickRoute::Pty {
             return;
@@ -365,6 +390,11 @@ impl WindowHandler for Runner {
         self.invalidate();
     }
     fn on_mouse_up(&mut self, button: MouseButton, x: i32, y: i32) {
+        if self.app.is_splitter_dragging() {
+            self.app.end_splitter_drag();
+            self.invalidate();
+            return;
+        }
         // WM_LBUTTONUP does not carry modifier state in wParam, so we
         // still reconstruct live keyboard state for the SGR byte's own
         // modifier bits below — but the *route* itself is never
