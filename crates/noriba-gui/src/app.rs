@@ -631,9 +631,9 @@ impl App {
         let (cw, ch) = self.painter.cell_size();
         let Some((cols, rows)) = tree.nodes.iter().find_map(|node| match node {
             WidgetNode::MainTerminalContainer { rect, .. } => {
-                let body = MainTerminalContainer::new(*rect, "").body_rect();
-                let cols = (body.width / cw).floor().max(1.0) as u16;
-                let rows = (body.height / ch).floor().max(1.0) as u16;
+                let area = MainTerminalContainer::new(*rect, "").grid_area_rect();
+                let cols = (area.width / cw).floor().max(1.0) as u16;
+                let rows = (area.height / ch).floor().max(1.0) as u16;
                 Some((cols, rows))
             }
             _ => None,
@@ -826,6 +826,44 @@ impl App {
             }
             _ => None,
         })
+    }
+
+    /// `body_rect` shrunk by `MainTerminalContainer::BODY_PADDING_PX`
+    /// on every side — the safe zone the terminal grid actually paints
+    /// into. Distinct from `main_terminal_body_rect` because that one
+    /// is still what `WidgetAction::MainTerminalBody` uses for its
+    /// body-local coordinate translation (a click in the padding strip
+    /// should still route into the terminal, just clamped to the
+    /// nearest cell by `pixel_to_cell`).
+    fn main_terminal_grid_area_rect(&self) -> Option<Rect> {
+        let tree = self.last_tree.as_ref()?;
+        tree.nodes.iter().find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { rect, .. } => {
+                Some(MainTerminalContainer::new(*rect, "").grid_area_rect())
+            }
+            _ => None,
+        })
+    }
+
+    /// The active session's grid origin (in DIPs) inside the main
+    /// terminal container: `main_terminal_body_rect` shifted so the
+    /// `(cols × cell_w, lines × cell_h)` painted extent is centred on
+    /// the body. Keeps click math and cursor placement aligned with
+    /// what the user actually sees — `paint_active_grid` paints at
+    /// this same origin, so a click hit-test that resolved to
+    /// `WidgetId::MainTerminal` lands on the cell under the cursor
+    /// even in the centred layout, not on the top-left-aligned one
+    /// the old floor-remainder-goes-to-bottom-right code assumed.
+    /// `None` before the first frame or without an active session.
+    fn main_terminal_grid_origin_dip(&self) -> Option<(f32, f32)> {
+        let area = self.main_terminal_grid_area_rect()?;
+        let session = self.active_session()?;
+        let (cw, ch) = self.painter.cell_size();
+        let grid_w = session.cols() as f32 * cw;
+        let grid_h = session.rows() as f32 * ch;
+        let hpad = ((area.width - grid_w) / 2.0).max(0.0);
+        let vpad = ((area.height - grid_h) / 2.0).max(0.0);
+        Some((area.x + hpad, area.y + vpad))
     }
 
     /// Spawn a new terminal running `shell`: build its `ShellChoice` +
@@ -1070,12 +1108,12 @@ impl App {
         let cur = session.terminal().cursor();
         let (cw, ch) = self.painter.cell_size();
         let z = self.present_scale();
-        let (body_ox, body_oy) = match self.main_terminal_body_rect() {
-            Some(r) => ((r.x * z) as i32, (r.y * z) as i32),
+        let (grid_ox, grid_oy) = match self.main_terminal_grid_origin_dip() {
+            Some((x, y)) => ((x * z) as i32, (y * z) as i32),
             None => (0, 0),
         };
-        let x = body_ox + (cur.col as f32 * cw * z) as i32;
-        let y = body_oy + (cur.row as f32 * ch * z) as i32;
+        let x = grid_ox + (cur.col as f32 * cw * z) as i32;
+        let y = grid_oy + (cur.row as f32 * ch * z) as i32;
         (x, y)
     }
 
@@ -1094,15 +1132,15 @@ impl App {
     fn pixel_to_cell(&self, x: i32, y: i32) -> (u16, u16) {
         let (cw, ch) = self.painter.cell_size();
         let z = self.present_scale();
-        let (body_ox, body_oy) = match self.main_terminal_body_rect() {
-            Some(r) => ((r.x * z) as i32, (r.y * z) as i32),
+        let (grid_ox, grid_oy) = match self.main_terminal_grid_origin_dip() {
+            Some((x, y)) => ((x * z) as i32, (y * z) as i32),
             None => (0, 0),
         };
         let (cols, rows) = self
             .active_session()
             .map(|s| (s.cols(), s.rows()))
             .unwrap_or((1, 1));
-        pixel_to_cell_math(x - body_ox, y - body_oy, cw, ch, z, cols, rows)
+        pixel_to_cell_math(x - grid_ox, y - grid_oy, cw, ch, z, cols, rows)
     }
 
     /// Begin a mouse selection at the client-area pixel `(x, y)` using

@@ -30,6 +30,17 @@ impl MainTerminalContainer {
     pub const NAME_PILL_PAD_X: f32 = 12.0;
     pub const RADIUS: Radius = Radius::Default;
     pub const NAME_STYLE: TextStyle = TextStyle::LabelMd;
+    /// Uniform inset from `body_rect` on every side used to keep the
+    /// terminal grid clear of the card's rounded bottom corners.
+    /// A rectangular grid whose bottom-left / bottom-right corners fall
+    /// inside a radius-R rounded rect must be inset by at least
+    /// `R * (1 - 1/√2) ≈ 0.293 · R`; with `RADIUS::Default` = 20 DIP
+    /// that lower bound is ≈ 5.86 DIP. 10 DIP leaves visual and
+    /// glyph-antialias margin above the touch-the-arc point, on all
+    /// four sides for consistent breathing room (the top edge is
+    /// geometrically flush with the header but paying the same padding
+    /// there matches the sides).
+    pub const BODY_PADDING_PX: f32 = 10.0;
 
     pub fn new(rect: Rect, session_name: impl Into<String>) -> Self {
         Self {
@@ -59,6 +70,24 @@ impl MainTerminalContainer {
             self.rect.y + Self::HEADER_HEIGHT_PX,
             self.rect.width,
             (self.rect.height - Self::HEADER_HEIGHT_PX).max(0.0),
+        )
+    }
+
+    /// `body_rect` shrunk by `BODY_PADDING_PX` on every side — the
+    /// safe zone the terminal grid should paint into so it clears the
+    /// card's rounded bottom corners. Callers size cols/rows to this
+    /// rect and centre the grid inside it, not inside the raw
+    /// `body_rect`; the leftover strip between the two is visible as
+    /// the card's own dark fill and softens the transition from
+    /// header pill to grid content.
+    pub fn grid_area_rect(&self) -> Rect {
+        let body = self.body_rect();
+        let pad = Self::BODY_PADDING_PX;
+        Rect::new(
+            body.x + pad,
+            body.y + pad,
+            (body.width - pad * 2.0).max(0.0),
+            (body.height - pad * 2.0).max(0.0),
         )
     }
 

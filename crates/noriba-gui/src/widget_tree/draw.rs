@@ -13,7 +13,9 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use noriba_gallery::fonts::FontLoader;
-use noriba_gallery::primitives::{DrawError, IconName, InteractionState, Rect, RoundedRect};
+use noriba_gallery::primitives::{
+    DrawError, IconName, InteractionState, Rect, RoundedRect, pop_body_clip, push_body_clip,
+};
 use noriba_gallery::tokens::{Palette, Radius};
 use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
@@ -558,6 +560,11 @@ fn draw_preview_card(
 /// `build.rs`'s `card_width()` used to size the card. Returns `false`
 /// (nothing painted) when `tid` has no live session — e.g. its terminal
 /// closed the same frame — so the caller falls back to the fake backdrop.
+///
+/// Wrapped in a `push_body_clip` layer so the grid's per-cell background
+/// `FillRectangle`s honour the card's rounded bottom corners; without
+/// this the corner pixels would be square-painted over the card's
+/// rounded fill from `PreviewCard::draw_below_body`.
 fn paint_card_grid(
     ctx: &ID2D1DeviceContext,
     grid: &mut GridDrawContext<'_>,
@@ -576,7 +583,12 @@ fn paint_card_grid(
     let scale = (body_rect.height / native_h).max(0.01);
     let rows = session.visible_rows();
     let cols = session.cols();
-    ScaledTerminalRenderer::new(body_rect, scale).draw(ctx, grid.painter, &rows, cols, lines)?;
+    let radius_px = GalleryPreviewCard::RADIUS.px(body_rect.height);
+    push_body_clip(ctx, body_rect, radius_px)?;
+    let paint_result =
+        ScaledTerminalRenderer::new(body_rect, scale).draw(ctx, grid.painter, &rows, cols, lines);
+    pop_body_clip(ctx);
+    paint_result?;
     Ok(true)
 }
 
@@ -629,6 +641,10 @@ fn draw_main_terminal_container(
 /// duplicate with a call through here. Returns `false` (nothing painted)
 /// when `tid` has no live session, so the caller falls back to the fake
 /// backdrop.
+///
+/// Wrapped in a `push_body_clip` layer so the grid's per-cell background
+/// `FillRectangle`s honour the container's rounded bottom corners; see
+/// `paint_card_grid` for the sibling wrap and the mechanism.
 fn paint_active_grid(
     ctx: &ID2D1DeviceContext,
     grid: &mut GridDrawContext<'_>,
@@ -664,10 +680,29 @@ fn paint_active_grid(
             )
         })
     });
-    grid.painter
+    let radius_px = MainTerminalContainer::RADIUS.px(body_rect.height);
+    let (cw, ch) = grid.painter.cell_size();
+    // Centre the grid inside body_rect's `grid_area` (body_rect shrunk
+    // by `BODY_PADDING_PX` on every side) so it clears the card's
+    // rounded bottom corners. The floor-rounding remainder is then
+    // split evenly on all four sides of the padded area — the visible
+    // gap between grid edge and body edge is BODY_PADDING_PX plus at
+    // most half a cell.
+    let pad = MainTerminalContainer::BODY_PADDING_PX;
+    let area_x = body_rect.x + pad;
+    let area_y = body_rect.y + pad;
+    let area_w = (body_rect.width - pad * 2.0).max(0.0);
+    let area_h = (body_rect.height - pad * 2.0).max(0.0);
+    let grid_w = cols as f32 * cw;
+    let grid_h = lines as f32 * ch;
+    let grid_ox = area_x + ((area_w - grid_w) / 2.0).max(0.0);
+    let grid_oy = area_y + ((area_h - grid_h) / 2.0).max(0.0);
+    push_body_clip(ctx, body_rect, radius_px)?;
+    let paint_result = grid
+        .painter
         .paint(
             ctx,
-            (body_rect.x, body_rect.y),
+            (grid_ox, grid_oy),
             &rows,
             cols,
             lines,
@@ -675,7 +710,9 @@ fn paint_active_grid(
             &selection,
             composition_overlay,
         )
-        .map_err(|e| DrawError::D2d(format!("grid paint: {e}")))?;
+        .map_err(|e| DrawError::D2d(format!("grid paint: {e}")));
+    pop_body_clip(ctx);
+    paint_result?;
     Ok(true)
 }
 

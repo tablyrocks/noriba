@@ -93,18 +93,117 @@ mod tests {
 }
 
 #[cfg(target_os = "windows")]
+pub use win_impl::{pop_body_clip, push_body_clip};
+
+#[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
     use crate::primitives::DrawError;
+    use std::mem::ManuallyDrop;
     use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
     use windows::Win32::Graphics::Direct2D::{
-        D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1RenderTarget,
+        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
+        D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1Geometry, ID2D1RenderTarget,
     };
     use windows::core::Interface;
+    use windows_numerics::Matrix3x2;
 
     fn to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
         let [r, g, b, a] = rgb.to_rgba_f32(alpha);
         D2D1_COLOR_F { r, g, b, a }
+    }
+
+    /// Push a "card body" clip onto `ctx`: a rectangle with a straight
+    /// top edge and `radius_px`-rounded bottom-left / bottom-right
+    /// corners. That is the shape of a card body seated below its
+    /// header — square where it meets the header seam, rounded where it
+    /// meets the card outline.
+    ///
+    /// Without this, a body painter (the real grid via `GridPainter::paint`,
+    /// which fills every cell background with `FillRectangle`) overpaints
+    /// the card's rounded fill at the bottom corners and squares them off.
+    /// A plain `PushAxisAlignedClip` cannot express a curve; `TerminalBackdrop`
+    /// worked around it by not filling at all, but the real grid has to.
+    ///
+    /// The trick is a rounded-rect geometric layer whose bounds extend
+    /// UP by `radius_px` beyond `body_rect`. The layer's top rounded
+    /// corners land above `body_rect.y` and are cut away by an additional
+    /// axis-aligned clip pinned to `body_rect`, leaving the top edge flat.
+    ///
+    /// Callers MUST pair every successful push with `pop_body_clip`.
+    /// A `radius_px` of 0 collapses to a plain axis clip.
+    pub fn push_body_clip(
+        ctx: &ID2D1DeviceContext,
+        body_rect: Rect,
+        radius_px: f32,
+    ) -> Result<(), DrawError> {
+        let axis = D2D_RECT_F {
+            left: body_rect.x,
+            top: body_rect.y,
+            right: body_rect.right(),
+            bottom: body_rect.bottom(),
+        };
+        let extended = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left: body_rect.x,
+                top: body_rect.y - radius_px,
+                right: body_rect.right(),
+                bottom: body_rect.bottom(),
+            },
+            radiusX: radius_px,
+            radiusY: radius_px,
+        };
+        // Build the geometry BEFORE pushing anything so a failure here
+        // leaves the context's clip stack untouched (no half-pushed
+        // state for `pop_body_clip` to have to unwind).
+        let base_geo: ID2D1Geometry = unsafe {
+            let factory = ctx
+                .GetFactory()
+                .map_err(|e| DrawError::D2d(format!("GetFactory: {e}")))?;
+            factory
+                .CreateRoundedRectangleGeometry(&extended)
+                .map_err(|e| DrawError::D2d(format!("CreateRoundedRectangleGeometry: {e}")))?
+                .cast()
+                .map_err(|e| DrawError::D2d(format!("cast ID2D1Geometry: {e}")))?
+        };
+        let mut params = D2D1_LAYER_PARAMETERS1 {
+            contentBounds: axis,
+            geometricMask: ManuallyDrop::new(Some(base_geo)),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            // D2D row-vector identity: same shape `scaled_terminal_renderer`
+            // constructs by hand, since `windows_numerics` in the pinned
+            // 0.62 crate does not expose an `identity()` constructor.
+            maskTransform: Matrix3x2 {
+                M11: 1.0,
+                M12: 0.0,
+                M21: 0.0,
+                M22: 1.0,
+                M31: 0.0,
+                M32: 0.0,
+            },
+            opacity: 1.0,
+            opacityBrush: ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+        };
+        unsafe {
+            ctx.PushAxisAlignedClip(&axis, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            ctx.PushLayer(&params, None);
+            // D2D retained its own reference to the geometry via PushLayer;
+            // release the one this struct held so the total ref count drops
+            // back to one (D2D's) until the matching `PopLayer`.
+            ManuallyDrop::drop(&mut params.geometricMask);
+            ManuallyDrop::drop(&mut params.opacityBrush);
+        }
+        Ok(())
+    }
+
+    /// Pair for `push_body_clip`. Pops the layer and axis clip in the
+    /// reverse order they were pushed.
+    pub fn pop_body_clip(ctx: &ID2D1DeviceContext) {
+        unsafe {
+            ctx.PopLayer();
+            ctx.PopAxisAlignedClip();
+        }
     }
 
     impl RoundedRect {
