@@ -128,3 +128,20 @@ fn close_terminal_returns_none_when_last_terminal_closed() {
     assert_eq!(s.active_terminal, None);
     assert!(s.projects[0].terminals.is_empty());
 }
+
+#[test]
+fn close_terminal_leaves_active_alone_when_closing_a_different_terminal() {
+    let (mut s, _pid) = AppState::seeded();
+    let a = TerminalId::new();
+    let b = TerminalId::new();
+    let c = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(a));
+    s.projects[0].terminals.push(terminal_spec(b));
+    s.projects[0].terminals.push(terminal_spec(c));
+    s.set_active_terminal(a);
+
+    let new_active = s.close_terminal(c);
+    assert_eq!(new_active, Some(b));
+    assert_eq!(s.active_terminal, Some(a));
+    assert_eq!(s.projects[0].terminals.len(), 2);
+}

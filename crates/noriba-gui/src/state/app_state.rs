@@ -84,8 +84,10 @@ impl AppState {
     /// Remove `tid` from its owning project and hand back the terminal
     /// that should become active in its place: the right neighbour
     /// first, falling back to the left neighbour, then `None` when the
-    /// closed terminal was the project's last one. Updates
-    /// `active_terminal` to match.
+    /// closed terminal was the project's last one. Only updates
+    /// `active_terminal` when `tid` *was* the active terminal (spec
+    /// §5.5) — closing a background terminal must not steal focus away
+    /// from whatever the user is currently looking at.
     #[allow(dead_code)] // App-level callers land in P3 Task 9 (CloseTerminal)
     pub fn close_terminal(&mut self, tid: TerminalId) -> Option<TerminalId> {
         let pid = self.find_project_of(tid)?;
@@ -99,7 +101,9 @@ impl AppState {
         } else {
             None
         };
-        self.active_terminal = new_active;
+        if self.active_terminal == Some(tid) {
+            self.active_terminal = new_active;
+        }
         new_active
     }
 }
