@@ -252,6 +252,10 @@ translateX = -index_of_leftmost_visible × (card_width + gap)
 **Active preview の視野内 auto-scroll:**
 - Sidebar / preview で active を変更した時、その preview が視野外なら auto-scroll して視野内に
 
+**プレビューの縮小率:** プレビューの縮小率は **0.50 以上**とする。実測 2026-09-12
+(P2.5 widget #9): 0.45x は判読困難、0.50x は確実に識別可能。満たし方 (カード拡大 /
+表示枚数 N の削減 / 表示行数の削減) は P3 の合成時に実画面を見て決める。
+
 ### 4.4 Splitter drag 挙動
 
 - Splitter 上で `MouseDown` → `dragging = true`, `drag_start_x = mouse_x`, `drag_start_width = sidebar_width`
