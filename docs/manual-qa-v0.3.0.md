@@ -35,6 +35,8 @@ cargo run -p noriba-gui -- --zoom 1.5         # zoom 1.5x 起動
 | MainTerminalContainer に glow が付いている | [ ] | |
 | "General" project ラベルが Sidebar に表示され、直下に auto-terminal が 1 個ある | [ ] | |
 
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
+
 ---
 
 ## 2. 3-way active sync walk
@@ -48,6 +50,8 @@ cargo run -p noriba-gui -- --zoom 1.5         # zoom 1.5x 起動
 | PreviewCard をクリック → 同上 3 つが同期する | [ ] | |
 | MainTerminalContainer 本体をクリック → active は変わらない (既にそれが active のはず)。フォーカスは `WidgetId::MainTerminal` に固定されたまま (spec §5.4、Sidebar に入力欄が無いため常に main 固定) | [ ] | |
 | いずれの操作後も `focused_widget` が Main 以外に切り替わらないこと (キー入力が正しい terminal に届くかで間接確認) | [ ] | |
+
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
 ---
 
@@ -70,6 +74,8 @@ cargo run -p noriba-gui -- --zoom 1.5         # zoom 1.5x 起動
 | 新規に PS5 + PS7 を spawn → 片方を `exit`、もう片方を `✕` で close (close 順序を変えても active 移譲が壊れない) | [ ] | |
 | 全 terminal を close → empty state に落ちる (§12 と連動) | [ ] | |
 
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
+
 ---
 
 ## 4. Project MRU
@@ -83,6 +89,8 @@ cargo run -p noriba-gui -- --zoom 1.5         # zoom 1.5x 起動
 |---|---|---|
 | "General" project 行をクリック → クラッシュしない | [ ] | |
 | 1 project しか無い状態で並べ替え (reorder) が発生しない、または発生しても見た目上の異常がない | [ ] | |
+
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
 **Note:** 3 project での MRU 先頭並べ替えの本格検証は project-add 機能が入る
 P5 まで **deferred**。
@@ -101,6 +109,8 @@ P5 まで **deferred**。
 | ドラッグ中、Preview 領域と Main 領域がリアルタイムに reflow する (ドラッグ終了を待たない) | [ ] | |
 | ドラッグ終了後、位置が保持される (次のフレームで戻らない) | [ ] | |
 
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
+
 ---
 
 ## 6. PreviewCarousel
@@ -118,6 +128,8 @@ P5 まで **deferred**。
 | terminal 数がちょうど `visible_count` と一致する (スクロール不要) とき、`<` `>` の両方が disable される | [ ] | |
 | カードが可視範囲の**ちょうど端**に来る境界ケース (端の 1 枚が半端に切れない) | [ ] | |
 
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
+
 ---
 
 ## 7. Hover fade + gradient bar
@@ -131,6 +143,8 @@ P5 まで **deferred**。
 | IconButton hover → 同上 fade in | [ ] | |
 | IconButton から外す → 同上 fade out | [ ] | |
 | active preview を切り替える → gradient bar が新しい active カードへ約 200ms かけてスムーズに transfer する | [ ] | |
+
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
 ---
 
@@ -149,6 +163,8 @@ P5 まで **deferred**。
 | MS-IME: preedit 表示 + 確定 (PS5 / PS7 / WSL) | [ ] | |
 | Google 日本語入力: preedit 表示 + 確定 (PS5 / PS7 / WSL、インストールされていれば) | [ ] | |
 
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
+
 ---
 
 ## 9. Keyboard
@@ -163,6 +179,8 @@ P5 まで **deferred**。
 | Shift+PageDown でスクロールバックを戻れる (live へ復帰) | [ ] | |
 | 上記すべて、active_terminal を切り替えた直後でも正しい terminal に効く (spec Task 14: 全入力が `active_terminal` 経由) | [ ] | |
 
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
+
 ---
 
 ## 10. Mouse selection
@@ -175,6 +193,8 @@ P5 まで **deferred**。
 | 2 クリック (word click) → 単語単位選択 | [ ] | |
 | 3 クリック (triple click) → 行単位選択 | [ ] | |
 | 選択後 Ctrl+Shift+C でコピーでき、貼り付け先に正しい文字列が入る | [ ] | |
+
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
 ---
 
@@ -191,6 +211,8 @@ P5 まで **deferred**。
 | 150% DPI で `hit_test_at` のマウス当たり判定がずれない (Task 13 review で指摘: 物理ピクセルで判定しており DIP 変換していない疑い — 画面右下のセルで特に確認) | [ ] | |
 | 150% DPI で IME 候補ウィンドウが画面右下のセルでもキャレット位置に正しく出る | [ ] | |
 
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
+
 ---
 
 ## 12. Empty state
@@ -203,6 +225,8 @@ P5 まで **deferred**。
 | empty state でキー入力してもクラッシュしない | [ ] | |
 | empty state で Ctrl+Shift+V (paste) してもクラッシュしない | [ ] | |
 | empty state で IME を開始してもクラッシュしない | [ ] | |
+
+- **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
 ---
 
