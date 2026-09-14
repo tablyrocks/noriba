@@ -194,10 +194,6 @@ pub struct App {
     /// Display zoom. Applied as a D2D transform at frame start; composed
     /// into `present_scale` for window sizing and hit testing.
     zoom: f32,
-    // Cached copy of the last observed title so `render` can detect when the
-    // shell has changed it via OSC 0 / 2. v0.1.0 only logs the change;
-    // v0.2.0 will forward it to the OS window title.
-    last_title: Option<String>,
     // Cursor blink phase, toggled by `toggle_blink` on the window's blink
     // timer. `true` means "cursor visible" for the current frame; `false`
     // means the blink is in its off phase. Steady (non-blinking) cursor
@@ -351,7 +347,6 @@ impl App {
             painter,
             dpi_scale,
             zoom: crate::zoom::clamp_zoom(zoom),
-            last_title: None,
             blink_visible: true,
             composition: None,
             wheel_accumulator: 0,
@@ -676,6 +671,38 @@ impl App {
         }
     }
 
+    /// Copy each session's live OSC 0/2 title into its owning
+    /// `TerminalSpec.name`. Runs once per frame, right after the pump loop,
+    /// so the sidebar list, `PreviewCard` label, and
+    /// `MainTerminalContainer` name pill — which all read `TerminalSpec.name`
+    /// rather than reaching into `sessions` themselves — reflect a shell's
+    /// `title myshell` (or WSL `printf '\e]0;...\a'`) within one frame.
+    /// Snapshots `(TerminalId, title)` pairs first because `sessions` and
+    /// `state.projects` need to be borrowed independently: the lookup walks
+    /// `&self.sessions` while the write walks `&mut self.state.projects`.
+    fn sync_terminal_names(&mut self) {
+        let updates: Vec<(TerminalId, String)> = self
+            .sessions
+            .iter()
+            .filter_map(|(tid, session)| {
+                session
+                    .observed_title()
+                    .filter(|title| !title.is_empty())
+                    .map(|title| (*tid, title.to_string()))
+            })
+            .collect();
+        for (tid, title) in updates {
+            for project in &mut self.state.projects {
+                if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == tid) {
+                    if spec.name != title {
+                        spec.name = title;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
     pub fn render(&mut self) -> Result<(), AppError> {
         // Always pump PTY bytes into every session's Terminal state —
         // never let the OS buffer fill just because we're waiting for an
@@ -703,10 +730,16 @@ impl App {
             self.terminal_exited(tid);
         }
 
+        // Mirror each session's live OSC 0/2 title into its `TerminalSpec.name`
+        // so the sidebar / PreviewCard / MainTerminalContainer widgets — which
+        // only ever read `TerminalSpec.name` — pick it up without their own
+        // Session lookups.
+        self.sync_terminal_names();
+
         if let Some(tid) = self.state.active_terminal
             && let Some(session) = self.sessions.get_mut(&tid)
         {
-            log_title_and_bell(session, &mut self.last_title);
+            log_bell(session);
         }
 
         let now = Instant::now();
@@ -1355,20 +1388,11 @@ fn palette_to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r, g, b, a }
 }
 
-/// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through
-/// `tracing` only. v0.2.0 will replace this with the OS window title
-/// update and a visual/audio bell. A free function for the same reason
-/// as `should_skip_paint`: `App::render` calls it while `session` is a
-/// direct field borrow, so it takes `last_title` explicitly rather than
-/// reaching back through `&mut self`.
-fn log_title_and_bell(session: &mut Session, last_title: &mut Option<String>) {
-    let current = session.title().map(str::to_owned);
-    if current != *last_title {
-        if let Some(ref t) = current {
-            tracing::info!(title = %t, "window title change");
-        }
-        *last_title = current;
-    }
+/// v0.1.0 surfaces BEL receipts through `tracing` only; v0.2.0 will add a
+/// visual/audio bell. OSC 0/2 title changes are handled separately by
+/// `App::sync_terminal_names`, which copies them into `TerminalSpec.name`
+/// for every session, not just the active one.
+fn log_bell(session: &mut Session) {
     let bells = session.take_bell_events();
     if bells > 0 {
         tracing::info!(count = bells, "BEL received");

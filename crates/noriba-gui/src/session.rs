@@ -92,6 +92,12 @@ impl Session {
         self.terminal.title()
     }
 
+    /// Same as `title`, named for the per-frame observation loop that
+    /// copies it into the owning `TerminalSpec.name` (`App::sync_terminal_names`).
+    pub fn observed_title(&self) -> Option<&str> {
+        self.terminal.title()
+    }
+
     /// Number of BEL bytes received since the last call; consuming.
     pub fn take_bell_events(&mut self) -> u64 {
         self.terminal.take_bell_events()
@@ -398,6 +404,15 @@ mod tests {
         accumulate_scrollback(&mut s, &fake, 3);
         let after: Vec<char> = s.visible_rows().iter().map(|r| r.cells[0].ch).collect();
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn observed_title_returns_none_before_shell_emits_osc() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        assert_eq!(s.observed_title(), None);
+        fake.lock().unwrap().push_incoming(b"\x1b]0;hello\x07");
+        s.pump();
+        assert_eq!(s.observed_title(), Some("hello"));
     }
 
     #[test]
