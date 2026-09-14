@@ -2,6 +2,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
+use noriba_gallery::fonts::FontLoader;
+use noriba_gallery::primitives::Rect;
+use noriba_gallery::tokens::{Palette, Rgb};
+use noriba_gallery::widgets::MainTerminalContainer;
 use noriba_input::{
     KeyEvent, MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
     encode, encode_mouse_event, encode_wheel,
@@ -10,14 +14,22 @@ use noriba_pty::{WakeFn, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-use crate::composition::CompositionState;
-use crate::session::Session;
-use crate::state::app_state::AppState;
-use crate::state::ids::TerminalId;
-use crate::state::project::TerminalSpec;
-use crate::state::shell_choice::ShellChoice;
+use noriba_gui::animation::AnimationState;
+use noriba_gui::composition::CompositionState;
+use noriba_gui::session::Session;
+use noriba_gui::shadows::PhaseShadows;
+use noriba_gui::state::app_state::AppState;
+use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::project::TerminalSpec;
+use noriba_gui::state::shell_choice::ShellChoice;
+use noriba_gui::widget_id::WidgetId;
+use noriba_gui::widget_tree::build::build_widget_tree;
+use noriba_gui::widget_tree::draw::{GridDrawContext, walk_and_draw};
+use noriba_gui::widget_tree::{WidgetNode, WidgetTree};
+
 use crate::window::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton,
     WM_NORIBA_WAKE,
@@ -91,6 +103,10 @@ pub enum AppError {
     Render(#[from] noriba_render::RenderError),
     #[error("pty: {0}")]
     Pty(#[from] noriba_pty::PtyError),
+    #[error("font: {0}")]
+    Font(#[from] noriba_gallery::fonts::FontError),
+    #[error("draw: {0}")]
+    Draw(#[from] noriba_gallery::primitives::DrawError),
     /// Signals that the current frame was intentionally skipped because
     /// the child is inside a `?2026` synchronized update block. Not a
     /// true error — the caller (Runner) treats it as "arm the watchdog
@@ -183,13 +199,21 @@ pub struct App {
     cached_scroll_lines: u32,
     /// Widget-level animation state (hover fade, gradient bars, etc.).
     /// Phase 0 scaffold — empty struct that always reports inactive.
-    animations: crate::animation::AnimationState,
+    animations: AnimationState,
     /// Pre-baked elevation shadows for the P3 widget tree (spec §6.4).
-    /// Baked once here and re-baked in `rescale` on a DPI change; not yet
-    /// consumed by `render` — Task 5 wires `widget_tree::draw::walk_and_draw`
-    /// through it.
-    #[allow(dead_code)] // consumed starting Task 5's cutover
-    shadows: crate::shadows::PhaseShadows,
+    /// Baked once here and re-baked in `rescale` on a DPI change.
+    shadows: PhaseShadows,
+    /// Mint & Sky Studio design tokens (spec §6.1). Built once — the
+    /// palette has no DPI/zoom dependence, unlike `shadows`.
+    palette: Palette,
+    /// Custom DirectWrite font collection backing every P3 widget's
+    /// text (spec §6.2). Built once against the shared `IDWriteFactory`.
+    fonts: FontLoader,
+    /// The widget tree drawn on the most recent successful frame. `None`
+    /// until the first `render` call. Task 6 consumes this to rebuild
+    /// the hit-test map without re-running the taffy layout pass.
+    #[allow(dead_code)] // consumed starting Task 6
+    last_tree: Option<WidgetTree>,
 }
 
 impl App {
@@ -225,8 +249,10 @@ impl App {
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h, dpi_scale)?;
         let painter = GridPainter::new(&device, &config.font, &config.theme, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(&device)
+        let shadows = noriba_gui::shadows::bake_all(&device)
             .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
+        let fonts = FontLoader::new(device.dwrite_factory())?;
+        let palette = Palette::mint_and_sky_studio_light();
 
         // HWND wraps a raw pointer that is not `Send`, but the numeric handle
         // value itself is thread-safe to pass to `PostMessage`. Squash it to
@@ -279,8 +305,11 @@ impl App {
             composition: None,
             wheel_accumulator: 0,
             cached_scroll_lines: 3,
-            animations: crate::animation::AnimationState::new(),
+            animations: AnimationState::new(),
             shadows,
+            palette,
+            fonts,
+            last_tree: None,
         })
     }
 
@@ -297,12 +326,12 @@ impl App {
         self.sessions.get_mut(&tid)
     }
 
-    pub fn animations_mut(&mut self) -> &mut crate::animation::AnimationState {
+    pub fn animations_mut(&mut self) -> &mut AnimationState {
         &mut self.animations
     }
 
     #[allow(dead_code)] // TODO(P3): call this from wnd_proc once focus can move off MainTerminal
-    pub fn focused_widget(&self) -> crate::widget_id::WidgetId {
+    pub fn focused_widget(&self) -> WidgetId {
         self.state.focused_widget
     }
 
@@ -458,104 +487,131 @@ impl App {
             .unwrap_or(false)
     }
 
+    /// Viewport rect for the widget-tree layout, in DIPs. The client
+    /// area (`self.surface.size()`) is physical pixels; dividing by
+    /// `present_scale()` (zoom × DPI, the same composed factor
+    /// `pixel_to_cell_math` uses) undoes both the DPI scaling D2D's
+    /// device context applies and the `frame.set_scale(self.zoom)`
+    /// transform `render` applies below.
+    fn viewport_rect_dip(&self) -> Rect {
+        let (w, h) = self.surface.size();
+        let scale = self.present_scale();
+        Rect::new(0.0, 0.0, w as f32 / scale, h as f32 / scale)
+    }
+
+    /// Resize every live session whose widget-tree node claims a body
+    /// rect different from the session's current grid. Only
+    /// `MainTerminalContainer` (the active session) is populated by
+    /// `build_widget_tree` until Task 12 wires `PreviewCard` iteration —
+    /// walking every node here keeps this correct once that lands.
+    /// `Session::resize` itself no-ops when `(cols, rows)` is unchanged,
+    /// so no extra delta bookkeeping is needed to debounce sub-cell
+    /// layout churn (e.g. during a splitter drag).
+    fn resize_all_project_sessions_to_layout(&mut self, tree: &WidgetTree) {
+        let (cw, ch) = self.painter.cell_size();
+        for node in &tree.nodes {
+            if let WidgetNode::MainTerminalContainer {
+                rect,
+                active_terminal: Some(tid),
+                ..
+            } = node
+            {
+                let body = MainTerminalContainer::new(*rect, "").body_rect();
+                let cols = (body.width / cw).floor().max(1.0) as u16;
+                let rows = (body.height / ch).floor().max(1.0) as u16;
+                if let Some(session) = self.sessions.get_mut(tid)
+                    && let Err(err) = session.resize(cols, rows)
+                {
+                    tracing::warn!(?err, "failed to resize session to its layout rect");
+                }
+            }
+        }
+    }
+
     pub fn render(&mut self) -> Result<(), AppError> {
-        // Reached via a direct `self.sessions` field lookup (not
-        // `active_session_mut()`) deliberately: this method also needs
-        // simultaneous mutable access to `self.painter` / `self.surface`
-        // / `self.device` below, and the borrow checker only allows that
-        // disjoint-field access when the session comes from a direct
-        // field projection rather than an opaque `&mut self` method call
-        // (see task-2-report.md "Ambiguities resolved").
-        let Some(tid) = self.state.active_terminal else {
-            return Ok(());
-        };
-        let Some(session) = self.sessions.get_mut(&tid) else {
-            return Ok(());
-        };
-
-        // Always pump PTY bytes into Terminal state — never let the OS
-        // buffer fill just because we're waiting for an ESU. State stays
-        // fresh even during a skip.
-        session.pump();
-
-        // Forward any host-response bytes the terminal queued while
-        // parsing that feed (DSR/CPR replies, etc.) back into the PTY.
-        // Kept right after the pump so all events from *this* wake are
-        // folded into a single response burst — one syscall per pump
-        // rather than one per DSR.
-        let response = session.drain_terminal_out();
-        if !response.is_empty()
-            && let Err(err) = session.send(&response)
-        {
-            tracing::warn!(?err, "failed to forward terminal response to pty");
+        // Always pump PTY bytes into every session's Terminal state —
+        // never let the OS buffer fill just because we're waiting for an
+        // ESU on the active one. State stays fresh even during a skip.
+        for session in self.sessions.values_mut() {
+            session.pump();
         }
 
-        log_title_and_bell(session, &mut self.last_title);
+        if let Some(tid) = self.state.active_terminal
+            && let Some(session) = self.sessions.get_mut(&tid)
+        {
+            log_title_and_bell(session, &mut self.last_title);
+        }
 
-        if should_skip_paint(session, Instant::now()) {
+        let now = Instant::now();
+        let sync_pending = self
+            .state
+            .active_terminal
+            .and_then(|tid| self.sessions.get(&tid))
+            .is_some_and(|session| should_skip_paint(session, now));
+        if sync_pending {
             // Ask the caller to re-invalidate after a short delay so the
             // 150ms watchdog eventually forces a flush even if ESU never
             // arrives. The Runner arms the actual OS timer (see main.rs).
             return Err(AppError::SyncPending);
         }
 
-        // Cursor visibility: hidden while the user is scrolled into
-        // history (the shell's caret is off-screen from their view),
-        // while the running app has requested DECTCEM hide (`?25l` —
-        // spinners, pagers, TUIs), or while a blinking cursor is in its
-        // off phase; drawn at the viewport's cursor slot otherwise.
-        // `viewport_cursor` translates buffer coords to the current
-        // window position for us and returns `None` when the cursor
-        // sits outside what's on screen — that's what we want to skip
-        // drawing in every case.
-        let hide = session.is_scrolled()
-            || !session.cursor_visible()
-            || (session.cursor_blinking() && !self.blink_visible);
-        let cursor = if hide {
-            None
-        } else {
-            session
-                .terminal()
-                .viewport_cursor()
-                .map(|(col, row)| (col, row, session.cursor_style()))
-        };
-        let rows = session.visible_rows();
-        let cols = session.cols();
-        let lines = session.rows();
-        let selection = session.terminal().selection_screen_spans();
-        // The overlay's anchor is resolved independently of the
-        // blink-gated `cursor` above so the preedit doesn't blink off
-        // along with the terminal cursor's blink-off phase.
-        let composition_overlay = self.composition.as_ref().and_then(|state| {
-            session.terminal().viewport_cursor().map(|(col, row)| {
-                (
-                    state.text.as_str(),
-                    state.attrs.as_slice(),
-                    state.cursor_wchar,
-                    col,
-                    row,
-                )
-            })
-        });
+        // Forward any host-response bytes the active terminal queued
+        // while parsing that feed (DSR/CPR replies, etc.) back into the
+        // PTY. Kept right after the pump so all events from *this* wake
+        // are folded into a single response burst — one syscall per pump
+        // rather than one per DSR.
+        if let Some(tid) = self.state.active_terminal
+            && let Some(session) = self.sessions.get_mut(&tid)
+        {
+            let response = session.drain_terminal_out();
+            if !response.is_empty()
+                && let Err(err) = session.send(&response)
+            {
+                tracing::warn!(?err, "failed to forward terminal response to pty");
+            }
+        }
+
+        let viewport = self.viewport_rect_dip();
+        let cell_metrics = self.painter.cell_size();
+        let tree = build_widget_tree(&self.state, viewport, cell_metrics);
+        self.resize_all_project_sessions_to_layout(&tree);
+
         let frame = self.surface.begin_frame(&self.device);
         let ctx = frame.context();
         frame.set_scale(self.zoom);
-        // Clearing the whole surface is the frame's job, not the grid's.
-        // `SetTransform` does not affect `Clear`, so this is exactly
-        // what the old `Renderer::draw` did at the same point.
-        unsafe { ctx.Clear(Some(&self.painter.background())) };
-        self.painter.paint(
+        // Clearing the whole surface is the frame's job, not any single
+        // widget's. `SetTransform` does not affect `Clear`, so this is
+        // exactly what the old fullscreen-grid `render` did at the same
+        // point, just against the widget-tree canvas colour instead of
+        // the grid painter's theme background.
+        unsafe { ctx.Clear(Some(&palette_to_d2d_color(self.palette.canvas_bg, 1.0))) };
+
+        let blink_visible = self.blink_visible;
+        let composition = self.composition.as_ref();
+        let mut grid_ctx = self
+            .state
+            .active_terminal
+            .and_then(|tid| self.sessions.get(&tid))
+            .map(|session| GridDrawContext {
+                painter: &mut self.painter,
+                session,
+                blink_visible,
+                composition,
+            });
+
+        walk_and_draw(
+            &tree,
             ctx,
-            (0.0, 0.0),
-            &rows,
-            cols,
-            lines,
-            cursor,
-            &selection,
-            composition_overlay,
+            &self.palette,
+            &self.fonts,
+            &self.shadows,
+            &self.animations,
+            grid_ctx.as_mut(),
         )?;
+
         frame.reset_transform();
         frame.present()?;
+        self.last_tree = Some(tree);
         Ok(())
     }
 
@@ -597,7 +653,7 @@ impl App {
             return None;
         }
         self.painter.set_dpi(self.dpi_scale);
-        match crate::shadows::bake_all(&self.device) {
+        match noriba_gui::shadows::bake_all(&self.device) {
             Ok(shadows) => self.shadows = shadows,
             Err(e) => tracing::warn!(error = %e, "shadow rebake failed; keeping prior bake"),
         }
@@ -903,6 +959,16 @@ fn should_skip_paint(session: &Session, now: Instant) -> bool {
     let so = session.terminal().sync_output();
     so.started_at().is_some()
         && !so.watchdog_expired_at(now, Duration::from_millis(SYNC_OUTPUT_TIMEOUT_MS))
+}
+
+/// Convert a `noriba-gallery` design-token colour to a Direct2D colour.
+/// Every widget module bakes its own private copy of this conversion
+/// (see e.g. `noriba_gallery::primitives::rounded_rect::win_impl`) since
+/// it's a two-line leaf; `App::render` needs the same conversion for the
+/// canvas `Clear` call, which happens before any widget draw runs.
+fn palette_to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
+    let [r, g, b, a] = rgb.to_rgba_f32(alpha);
+    D2D1_COLOR_F { r, g, b, a }
 }
 
 /// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through

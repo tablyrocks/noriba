@@ -32,7 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-pub use crate::widget_id::WidgetId;
+pub use noriba_gui::widget_id::WidgetId;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WindowError {
