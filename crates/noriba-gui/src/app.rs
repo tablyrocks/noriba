@@ -51,6 +51,14 @@ use crate::window::{
     WM_NORIBA_WAKE, set_anim_tick_awake,
 };
 
+/// Uniform inset applied to the widget-tree viewport on every side —
+/// keeps the sidebar / preview strip / main terminal container from
+/// sitting flush against the window's client-area edge and gives the
+/// whole app a soft margin. The leftover strip is filled by
+/// `App::render`'s `Clear` with the canvas background, so no widget
+/// has to know it exists.
+const WINDOW_PADDING_DIP: f32 = 12.0;
+
 /// What `App::handle_mouse_*` decided to do with an incoming event.
 /// The Runner uses this to know whether it should still drive its
 /// selection-UI state machine (click count, drag flag) — `Pty` events
@@ -608,10 +616,21 @@ impl App {
     /// `pixel_to_cell_math` uses) undoes both the DPI scaling D2D's
     /// device context applies and the `frame.set_scale(self.zoom)`
     /// transform `render` applies below.
+    ///
+    /// Inset by `WINDOW_PADDING_DIP` on every side so the widget tree
+    /// does not sit flush with the window's client-area edge — the
+    /// leftover strip is filled by `App::render`'s `Clear` with the
+    /// canvas background, giving the whole app a soft margin.
+    /// Downstream (layout engine → widget tree → hit map → pixel_to_cell)
+    /// treats this rect as authoritative, so the inset propagates
+    /// consistently without touching any other call site.
     fn viewport_rect_dip(&self) -> Rect {
         let (w, h) = self.surface.size();
         let scale = self.present_scale();
-        Rect::new(0.0, 0.0, w as f32 / scale, h as f32 / scale)
+        let pad = WINDOW_PADDING_DIP;
+        let inner_w = ((w as f32 / scale) - pad * 2.0).max(0.0);
+        let inner_h = ((h as f32 / scale) - pad * 2.0).max(0.0);
+        Rect::new(pad, pad, inner_w, inner_h)
     }
 
     /// Resize every live session belonging to the active project to
