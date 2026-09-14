@@ -299,7 +299,7 @@ impl App {
         // value itself is thread-safe to pass to `PostMessage`. Squash it to
         // `isize` for the move and reconstitute it inside the closure.
         let hwnd_raw = hwnd.0 as isize;
-        let wake: WakeFn = Box::new(move || unsafe {
+        let wake: WakeFn = std::sync::Arc::new(move || unsafe {
             let _ = PostMessageW(
                 Some(HWND(hwnd_raw as *mut _)),
                 WM_NORIBA_WAKE,
@@ -901,7 +901,7 @@ impl App {
             .unwrap_or((80, 24));
 
         let hwnd_raw = self.hwnd_raw;
-        let wake: WakeFn = Box::new(move || unsafe {
+        let wake: WakeFn = std::sync::Arc::new(move || unsafe {
             let _ = PostMessageW(
                 Some(HWND(hwnd_raw as *mut _)),
                 WM_NORIBA_WAKE,

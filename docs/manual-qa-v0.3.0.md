@@ -28,12 +28,12 @@ cargo run -p noriba-gui -- --zoom 1.5         # zoom 1.5x 起動
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| Canvas 背景色が `#F4FAF8` (mint) である | [ ] | |
-| Sidebar に shadow (Level 1, teal ambient) が付いている | [ ] | |
-| PillButton の形状 (角丸 pill) がモックアップと一致する | [ ] | |
-| Terminal card (PreviewCard / MainTerminalContainer) の角丸が 20px である | [ ] | |
-| MainTerminalContainer に glow が付いている | [ ] | |
-| "General" project ラベルが Sidebar に表示され、直下に auto-terminal が 1 個ある | [ ] | |
+| Canvas 背景色が `#F4FAF8` (mint) である | [x] | |
+| Sidebar に shadow (Level 1, teal ambient) が付いている | [x] | |
+| PillButton の形状 (角丸 pill) がモックアップと一致する | [x] | |
+| Terminal card (PreviewCard / MainTerminalContainer) の角丸が 20px である | [x] | |
+| MainTerminalContainer に glow が付いている | [x] | |
+| "General" project ラベルが Sidebar に表示され、直下に auto-terminal が 1 個ある | [x] | |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
@@ -46,10 +46,10 @@ cargo run -p noriba-gui -- --zoom 1.5         # zoom 1.5x 起動
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| Sidebar のリスト項目をクリック → Sidebar 強調 / Preview gradient bar / Main 描画差し替えの 3 つが同期する | [ ] | |
-| PreviewCard をクリック → 同上 3 つが同期する | [ ] | |
-| MainTerminalContainer 本体をクリック → active は変わらない (既にそれが active のはず)。フォーカスは `WidgetId::MainTerminal` に固定されたまま (spec §5.4、Sidebar に入力欄が無いため常に main 固定) | [ ] | |
-| いずれの操作後も `focused_widget` が Main 以外に切り替わらないこと (キー入力が正しい terminal に届くかで間接確認) | [ ] | |
+| Sidebar のリスト項目をクリック → Sidebar 強調 / Preview gradient bar / Main 描画差し替えの 3 つが同期する | [x] | |
+| PreviewCard をクリック → 同上 3 つが同期する | [x] | |
+| MainTerminalContainer 本体をクリック → active は変わらない (既にそれが active のはず)。フォーカスは `WidgetId::MainTerminal` に固定されたまま (spec §5.4、Sidebar に入力欄が無いため常に main 固定) | [x] | |
+| いずれの操作後も `focused_widget` が Main 以外に切り替わらないこと (キー入力が正しい terminal に届くかで間接確認) | [x] | |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
@@ -65,14 +65,14 @@ cargo run -p noriba-gui -- --zoom 1.5         # zoom 1.5x 起動
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| PS5 spawn → プロンプト表示 | [ ] | |
-| PS7 spawn → プロンプト表示 | [ ] | |
-| WSL spawn → プロンプト表示 | [ ] | |
-| PS5 を PreviewCard `✕` で close → session 消滅、隣接 terminal に active 移譲 (spec §5.5) | [ ] | |
-| PS7 を shell `exit` で close → 同上、`WM_NORIBA_TERMINAL_EXITED` 経由で正しく反映 | [ ] | |
-| WSL を PreviewCard `✕` で close | [ ] | |
-| 新規に PS5 + PS7 を spawn → 片方を `exit`、もう片方を `✕` で close (close 順序を変えても active 移譲が壊れない) | [ ] | |
-| 全 terminal を close → empty state に落ちる (§12 と連動) | [ ] | |
+| PS5 spawn → プロンプト表示 | [x] | |
+| PS7 spawn → プロンプト表示 | [x] | |
+| WSL spawn → プロンプト表示 | [x] | |
+| PS5 を PreviewCard `✕` で close → session 消滅、隣接 terminal に active 移譲 (spec §5.5) | [x] | |
+| PS7 を shell `exit` で close → 同上、child-waiter thread が child.wait() 完了を検知して alive=false + wake、reap ループで反映 | [x] | ConPTY が EOF を master pipe に流さない挙動を回避するため noriba-pty に waiter thread を追加 (2026-09-15) |
+| WSL を PreviewCard `✕` で close | [x] | |
+| 新規に PS5 + PS7 を spawn → 片方を `exit`、もう片方を `✕` で close (close 順序を変えても active 移譲が壊れない) | [x] | |
+| 全 terminal を close → empty state に落ちる (§12 と連動) | [x] | `✕` で全 close した場合は OK |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
