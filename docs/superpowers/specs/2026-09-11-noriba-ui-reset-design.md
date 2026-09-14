@@ -677,6 +677,23 @@ enum Elevation {
 - **P3 で big-bang merge** (現行 UI 破棄 + 新 UI 全面移行)。ここが唯一の「後戻り不可」ライン
 - P3 merge 前は各 branch で単独 QA、merge 後は普段使いで検証
 
+**Tag 慣習 (2026-09-14 に確定):**
+上の "Version" 列には 2 種類の値が混ざっている。**このプロジェクトは実リリースのみに
+git tag を打ち、内部 RC は tag しない**という慣習が確立された。
+
+- `v0.3.0-rc.N` (P0〜P2.5 行) は**内部フェーズラベル**である。git tag ではなく、
+  QA doc のファイル名 (`docs/manual-qa-v0.3.0-rc.N.md`) と本 spec の実装状況表に
+  のみ現れる。
+- `v0.3.0` / `v0.3.1` / `v0.3.2` (P3〜P5 行) は**実リリース**であり、それぞれの
+  Phase 完了時に annotated git tag を打つ。
+
+P0〜P2.5 の一連の成果は、2026-09-14 に **`v0.2.2`** としてまとめて tag された
+(P2.5 完了 + `fix/idle-cpu-validate-rect` [WM_PAINT ビジーループ] +
+`fix/preview-carousel-aspect-ratio` [§4.3 改訂] +
+`fix/card-bottom-corners` [rc.2 見逃し] の 3 前準備込み)。shipping UI は v0.2.1
+と同一のまま基盤だけ更新した「same visible product, much better foundation」
+リリースとして扱う。`git show v0.2.2` に全成果の索引が入っている。
+
 ### 7.2 Docs 成果物
 
 | Doc | 場所 | 状態 |
