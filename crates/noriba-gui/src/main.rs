@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use app::{App, AppError, ClickRoute, WheelOutcome};
 use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
+use noriba_gui::dispatch;
 use noriba_input::CharDecoder;
 use noriba_terminal::SelectionMode;
 use window::{
@@ -91,6 +92,16 @@ fn button_idx(b: MouseButton) -> usize {
         MouseButton::Left => 0,
         MouseButton::Middle => 1,
         MouseButton::Right => 2,
+    }
+}
+
+/// Translate the window layer's `MouseButton` (bin-side, Win32-facing)
+/// into `dispatch`'s copy (lib-side, free of `windows-rs`).
+fn gui_to_dispatch_button(b: MouseButton) -> dispatch::MouseButton {
+    match b {
+        MouseButton::Left => dispatch::MouseButton::Left,
+        MouseButton::Middle => dispatch::MouseButton::Middle,
+        MouseButton::Right => dispatch::MouseButton::Right,
     }
 }
 
@@ -285,6 +296,27 @@ impl WindowHandler for Runner {
         self.app.set_scroll_lines(window::wheel_scroll_lines());
     }
     fn on_mouse_down(&mut self, button: MouseButton, x: i32, y: i32, mods: u32) {
+        if let Some(widget) = self.app.hit_test_at(x as f32, y as f32) {
+            let ctx = dispatch::ClickCtx {
+                button: gui_to_dispatch_button(button),
+                click_count: self.click_count,
+                mods,
+            };
+            let body_rect = self.app.main_terminal_body_rect();
+            if let Some(action) =
+                dispatch::widget_id_to_action(widget, x as f32, y as f32, body_rect, &ctx)
+            {
+                self.app.dispatch(action);
+                self.invalidate();
+                // Selection UI still lives in the pre-P3 path below; Task
+                // 14 will fold it inside `dispatch`. Every other action
+                // is fully handled above, so only MainTerminalBody falls
+                // through.
+                if !matches!(action, dispatch::WidgetAction::MainTerminalBody { .. }) {
+                    return;
+                }
+            }
+        }
         let route = self.app.handle_mouse_click(button, x, y, mods);
         self.pressed_route[button_idx(button)] = Some(route);
         if route == ClickRoute::Pty {

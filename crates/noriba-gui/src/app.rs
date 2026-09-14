@@ -19,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use noriba_gui::animation::AnimationState;
 use noriba_gui::composition::CompositionState;
+use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::hit_test::HitTestMap;
 use noriba_gui::session::Session;
 use noriba_gui::shadows::PhaseShadows;
@@ -211,9 +212,8 @@ pub struct App {
     /// text (spec §6.2). Built once against the shared `IDWriteFactory`.
     fonts: FontLoader,
     /// The widget tree drawn on the most recent successful frame. `None`
-    /// until the first `render` call. Reserved for later P3 tasks that
-    /// need geometry outside of a paint pass.
-    #[allow(dead_code)] // no reader yet — reserved for a later P3 task
+    /// until the first `render` call. Read by `main_terminal_body_rect`
+    /// to translate a `MainTerminal` hit into body-local coordinates.
     last_tree: Option<WidgetTree>,
     /// Every hit-testable widget rect from the most recent successful
     /// `render` call, rebuilt from scratch each frame during the same
@@ -632,9 +632,72 @@ impl App {
     /// convert with `present_scale()` first. Queries the hit-test map
     /// built during the most recent successful `render`; `None` before
     /// the first frame or when the point misses every widget.
-    #[allow(dead_code)] // dispatched starting Task 7
     pub fn hit_test_at(&self, x: f32, y: f32) -> Option<WidgetId> {
         self.hits.query(x, y)
+    }
+
+    /// The main terminal's body rect (below its header) in DIPs, from
+    /// the most recent successful `render`. `None` before the first
+    /// frame or when the current layout has no `MainTerminalContainer`
+    /// node (e.g. the active project has no terminals — spec §4.1's
+    /// `Empty` state). Used by `Runner::on_mouse_down` to translate a
+    /// `WidgetId::MainTerminal` hit into body-local coordinates for
+    /// `WidgetAction::MainTerminalBody`.
+    pub fn main_terminal_body_rect(&self) -> Option<Rect> {
+        let tree = self.last_tree.as_ref()?;
+        tree.nodes.iter().find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { rect, .. } => {
+                Some(MainTerminalContainer::new(*rect, "").body_rect())
+            }
+            _ => None,
+        })
+    }
+
+    /// Skeleton dispatcher for `WidgetAction` (P3 Task 7). Every arm is
+    /// currently an unimplemented debug log; Tasks 8-13 flesh out each
+    /// one in turn.
+    pub fn dispatch(&mut self, action: WidgetAction) {
+        match action {
+            WidgetAction::NewProject => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::SelectProject(_) => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::ToggleProject(_) => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::EditProject(_) => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::DeleteProject(_) => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::NewTerminal(_) => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::SelectTerminal(_) => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::CloseTerminal(_) => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::CarouselPrev => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::CarouselNext => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::StartSplitterDrag { .. } => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::MainTerminalBody { .. } => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+            WidgetAction::MainTerminalClose => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+            }
+        }
     }
 
     /// Called from the WM_SIZE path. In the fixed-grid model, grid

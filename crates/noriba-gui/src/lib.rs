@@ -7,6 +7,7 @@
 
 pub mod animation;
 pub mod composition;
+pub mod dispatch;
 pub mod hit_test;
 pub mod layout;
 pub mod session;

@@ -32,6 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
+use noriba_gui::dispatch::WidgetHitReport;
 pub use noriba_gui::widget_id::WidgetId;
 
 /// Default window size at first open — 1280 DIPs wide × 800 tall. Task 5
@@ -102,6 +103,14 @@ pub trait WindowHandler {
     fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32, _mods: u32) {}
     /// A mouse button was released at client-area pixel `(x, y)`.
     fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
+    /// A widget-tree hit-test resolved a click to a specific widget.
+    /// Default no-op: `Runner` currently performs the hit-test →
+    /// `widget_id_to_action` → `App::dispatch` chain itself inside
+    /// `on_mouse_down` (P3 Task 7) rather than through this path, so
+    /// nothing constructs `DispatchOp::WidgetClick` yet. Declared now so
+    /// a later task can route through the dispatcher without another
+    /// trait-wide signature change.
+    fn on_widget_click(&mut self, _hit: WidgetHitReport) {}
     /// A Per-Monitor-DPI-aware window has been dragged onto a monitor with
     /// a different scale factor (or the user changed the current
     /// monitor's DPI in Settings). `scale` is the new scale relative to
@@ -510,6 +519,11 @@ enum DispatchOp {
         mods: u32,
     },
     MouseUp(MouseButton, i32, i32),
+    /// See `WindowHandler::on_widget_click` — not yet constructed
+    /// anywhere; `Runner::on_mouse_down` drives the hit-test →
+    /// dispatch chain directly instead (P3 Task 7).
+    #[allow(dead_code)]
+    WidgetClick(WidgetHitReport),
     DpiChanged(f32, (i32, i32, i32, i32)),
     SettingsWheelChanged,
     ImeStart,
@@ -618,6 +632,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::MouseUp(button, x, y) => {
                 h.on_mouse_up(button, x, y);
+                None
+            }
+            DispatchOp::WidgetClick(hit) => {
+                h.on_widget_click(hit);
                 None
             }
             DispatchOp::DpiChanged(scale, rect) => {
