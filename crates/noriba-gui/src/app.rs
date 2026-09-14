@@ -768,8 +768,9 @@ impl App {
             WidgetAction::SelectProject(pid) => {
                 self.state.set_active_project(pid);
             }
-            WidgetAction::ToggleProject(_) => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::ToggleProject(pid) => {
+                self.state.toggle_expanded(pid);
+                self.state.set_active_project(pid);
             }
             WidgetAction::EditProject(_) => {
                 tracing::debug!(?action, "dispatch: unimplemented");

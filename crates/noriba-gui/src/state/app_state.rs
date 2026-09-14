@@ -103,6 +103,18 @@ impl AppState {
         }
     }
 
+    /// Flip `pid`'s membership in `expanded_projects` — collapses it if
+    /// currently expanded, expands it otherwise. The default project is
+    /// not special-cased: it toggles and MRUs identically to any other
+    /// (spec §1.3).
+    pub fn toggle_expanded(&mut self, pid: ProjectId) {
+        if self.expanded_projects.contains(&pid) {
+            self.expanded_projects.remove(&pid);
+        } else {
+            self.expanded_projects.insert(pid);
+        }
+    }
+
     /// Ask the preview carousel to scroll `tid` into view. Stub for
     /// Task 8 — Task 12 gives this a real body once `preview_scroll_offset`
     /// drives actual carousel rendering.

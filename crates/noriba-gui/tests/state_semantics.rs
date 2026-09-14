@@ -237,6 +237,53 @@ fn close_terminal_returning_new_active_matches_set_active_terminal_call() {
 }
 
 #[test]
+fn toggle_expanded_inserts_when_absent() {
+    let (mut s, first_pid) = AppState::seeded();
+    let second = Project {
+        id: noriba_gui::state::ids::ProjectId::new(),
+        name: "Second".into(),
+        is_default: false,
+        terminals: vec![],
+    };
+    let second_pid = second.id;
+    s.projects.push(second);
+    assert!(!s.expanded_projects.contains(&second_pid));
+
+    s.toggle_expanded(second_pid);
+
+    assert!(s.expanded_projects.contains(&second_pid));
+    assert!(s.expanded_projects.contains(&first_pid));
+}
+
+#[test]
+fn toggle_expanded_removes_when_present() {
+    let (mut s, first_pid) = AppState::seeded();
+    assert!(s.expanded_projects.contains(&first_pid));
+
+    s.toggle_expanded(first_pid);
+
+    assert!(!s.expanded_projects.contains(&first_pid));
+}
+
+#[test]
+fn toggle_expanded_default_project_works_same_as_others() {
+    let (mut s, default_pid) = AppState::seeded();
+    let named = Project {
+        id: noriba_gui::state::ids::ProjectId::new(),
+        name: "Named".into(),
+        is_default: false,
+        terminals: vec![],
+    };
+    s.projects.push(named);
+    assert!(s.projects[0].is_default);
+
+    s.toggle_expanded(default_pid);
+    s.toggle_expanded(default_pid);
+
+    assert!(s.expanded_projects.contains(&default_pid));
+}
+
+#[test]
 fn close_terminal_leaves_active_alone_when_closing_a_different_terminal() {
     let (mut s, _pid) = AppState::seeded();
     let a = TerminalId::new();
