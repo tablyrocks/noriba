@@ -28,7 +28,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION,
     WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER,
-    WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WS_THICKFRAME,
 };
 use windows::core::{PCWSTR, w};
 
@@ -289,14 +290,21 @@ pub fn cancel_sync_watchdog(hwnd: HWND) {
     }
 }
 
-/// Window style used for the fixed-size grid model. Deliberately excludes
-/// `WS_THICKFRAME` (the resize handle) and `WS_MAXIMIZEBOX` so users
-/// can't drag the window edge or maximise — the grid is authoritative,
-/// and window size is derived from `cols * cell * zoom`. Kept as a
-/// constant so both `CreateWindowExW` and `AdjustWindowRectExForDpi`
-/// use identical style bits.
-pub const FIXED_WINDOW_STYLE: WINDOW_STYLE =
-    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
+/// Window style used by noriba's top-level window. Equivalent to
+/// `WS_OVERLAPPEDWINDOW`: title bar, system menu, minimise/maximise
+/// buttons, and a resize border so users can drag the edge. The P3
+/// composition pipeline reflows sessions to fit their container on
+/// every `WM_SIZE`, so window size is no longer derived from
+/// `cols * cell * zoom`. Kept as a constant so both `CreateWindowExW`
+/// and `AdjustWindowRectExForDpi` use identical style bits.
+pub const FIXED_WINDOW_STYLE: WINDOW_STYLE = WINDOW_STYLE(
+    WS_OVERLAPPED.0
+        | WS_CAPTION.0
+        | WS_SYSMENU.0
+        | WS_MINIMIZEBOX.0
+        | WS_MAXIMIZEBOX.0
+        | WS_THICKFRAME.0,
+);
 
 /// Convert a desired *client area* size to the outer window rect Windows
 /// wants for `CreateWindowExW` / `SetWindowPos`, accounting for the title
