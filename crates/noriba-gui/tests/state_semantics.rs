@@ -284,6 +284,88 @@ fn toggle_expanded_default_project_works_same_as_others() {
 }
 
 #[test]
+fn ensure_preview_visible_no_op_if_already_visible() {
+    let (mut s, _pid) = AppState::seeded();
+    let ids: Vec<TerminalId> = (0..5).map(|_| TerminalId::new()).collect();
+    for id in &ids {
+        s.projects[0].terminals.push(terminal_spec(*id));
+    }
+    s.preview_visible_count = 3;
+    s.preview_scroll_offset = 1;
+
+    s.ensure_preview_visible(ids[2]); // index 2 is already within [1, 4)
+
+    assert_eq!(s.preview_scroll_offset, 1);
+}
+
+#[test]
+fn ensure_preview_visible_shifts_right_when_active_beyond_offset() {
+    let (mut s, _pid) = AppState::seeded();
+    let ids: Vec<TerminalId> = (0..6).map(|_| TerminalId::new()).collect();
+    for id in &ids {
+        s.projects[0].terminals.push(terminal_spec(*id));
+    }
+    s.preview_visible_count = 3;
+    s.preview_scroll_offset = 0;
+
+    s.ensure_preview_visible(ids[5]); // index 5 >= offset(0) + visible(3)
+
+    assert_eq!(s.preview_scroll_offset, 3);
+}
+
+#[test]
+fn ensure_preview_visible_shifts_left_when_active_before_offset() {
+    let (mut s, _pid) = AppState::seeded();
+    let ids: Vec<TerminalId> = (0..6).map(|_| TerminalId::new()).collect();
+    for id in &ids {
+        s.projects[0].terminals.push(terminal_spec(*id));
+    }
+    s.preview_visible_count = 3;
+    s.preview_scroll_offset = 4;
+
+    s.ensure_preview_visible(ids[1]); // index 1 < offset(4)
+
+    assert_eq!(s.preview_scroll_offset, 1);
+}
+
+#[test]
+fn ensure_preview_visible_when_fewer_terminals_than_visible_clamps_to_zero() {
+    let (mut s, _pid) = AppState::seeded();
+    let ids: Vec<TerminalId> = (0..2).map(|_| TerminalId::new()).collect();
+    for id in &ids {
+        s.projects[0].terminals.push(terminal_spec(*id));
+    }
+    s.preview_visible_count = 5;
+    s.preview_scroll_offset = 0;
+
+    s.ensure_preview_visible(ids[1]); // every index is already < visible_count
+
+    assert_eq!(s.preview_scroll_offset, 0);
+}
+
+#[test]
+fn carousel_prev_saturates_at_zero() {
+    let (mut s, _pid) = AppState::seeded();
+    s.preview_scroll_offset = 0;
+
+    s.carousel_prev();
+
+    assert_eq!(s.preview_scroll_offset, 0);
+}
+
+#[test]
+fn carousel_next_clamps_to_max_offset() {
+    let (mut s, _pid) = AppState::seeded();
+    // 6 sessions, 3 visible -> max offset is 3.
+    s.preview_visible_count = 3;
+    s.preview_scroll_offset = 3;
+
+    s.carousel_next(6);
+
+    assert_eq!(s.preview_scroll_offset, 3);
+}
+
+#[test]
 fn close_terminal_leaves_active_alone_when_closing_a_different_terminal() {
     let (mut s, _pid) = AppState::seeded();
     let a = TerminalId::new();

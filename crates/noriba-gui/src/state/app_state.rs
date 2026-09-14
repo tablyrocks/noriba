@@ -21,6 +21,14 @@ pub struct AppState {
     pub sidebar_width: f32,
     pub expanded_projects: HashSet<ProjectId>,
     pub preview_scroll_offset: usize,
+    /// How many `PreviewCard`s fit in the carousel viewport, as of the most
+    /// recent `build_widget_tree` pass (spec §4.3). Cached here — rather
+    /// than recomputed — so `ensure_preview_visible` / `carousel_next` can
+    /// clamp `preview_scroll_offset` without needing a `Rect` or cell
+    /// metrics to hand. One frame stale by construction: a click dispatch
+    /// reads whatever `build_widget_tree` last computed, and the next
+    /// `render` refreshes it before the frame after that is drawn.
+    pub preview_visible_count: usize,
     pub hover_widget: Option<WidgetId>,
     pub focused_widget: WidgetId,
 }
@@ -54,6 +62,7 @@ impl AppState {
             sidebar_width: Self::SIDEBAR_INITIAL_PX,
             expanded_projects,
             preview_scroll_offset: 0,
+            preview_visible_count: 0,
             hover_widget: None,
             focused_widget: WidgetId::MainTerminal,
         };
@@ -125,10 +134,49 @@ impl AppState {
         }
     }
 
-    /// Ask the preview carousel to scroll `tid` into view. Stub for
-    /// Task 8 — Task 12 gives this a real body once `preview_scroll_offset`
-    /// drives actual carousel rendering.
-    fn ensure_preview_visible(&mut self, _tid: TerminalId) {}
+    /// Ask the preview carousel to scroll `tid` into view (spec §4.3):
+    /// shift `preview_scroll_offset` left or right just far enough that
+    /// `tid`'s card index falls inside `[offset, offset + preview_visible_count)`.
+    /// A no-op when `tid` doesn't belong to any project, or is already
+    /// visible — including whenever the project has no more terminals than
+    /// fit in the viewport, since every index is then trivially `<
+    /// preview_visible_count`.
+    pub fn ensure_preview_visible(&mut self, tid: TerminalId) {
+        let Some(pid) = self.find_project_of(tid) else {
+            return;
+        };
+        let Some(project) = self.projects.iter().find(|p| p.id == pid) else {
+            return;
+        };
+        let Some(index) = project.terminals.iter().position(|t| t.id == tid) else {
+            return;
+        };
+        let visible = self.preview_visible_count.max(1);
+        if index < self.preview_scroll_offset {
+            self.preview_scroll_offset = index;
+        } else if index >= self.preview_scroll_offset + visible {
+            self.preview_scroll_offset = index + 1 - visible;
+        }
+    }
+
+    /// Scroll the preview carousel one card left. Saturates at 0 — the
+    /// `<` nav button is disabled there so this is reachable only via a
+    /// stray dispatch, not a normal click (spec §4.3).
+    pub fn carousel_prev(&mut self) {
+        self.preview_scroll_offset = self.preview_scroll_offset.saturating_sub(1);
+    }
+
+    /// Scroll the preview carousel one card right, clamped so the track
+    /// never scrolls past the last full page. `session_count` is the
+    /// active project's terminal count — the caller (`App::dispatch`)
+    /// looks it up since `AppState` alone doesn't know which project is
+    /// active without another traversal at the call site.
+    pub fn carousel_next(&mut self, session_count: usize) {
+        if session_count > self.preview_visible_count {
+            let max_offset = session_count - self.preview_visible_count;
+            self.preview_scroll_offset = (self.preview_scroll_offset + 1).min(max_offset);
+        }
+    }
 
     /// Remove `tid` from its owning project and hand back the terminal
     /// that should become active in its place: the right neighbour

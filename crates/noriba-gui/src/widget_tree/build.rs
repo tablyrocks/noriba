@@ -1,14 +1,16 @@
 //! Shapes `widget_tree::node::WidgetNode`s from `AppState`, backed by a
 //! `layout::LayoutEngine` taffy pass (spec §4.1).
 
-use noriba_gallery::primitives::Rect;
+use noriba_gallery::primitives::{InteractionState, Rect};
 use noriba_gallery::widgets::{
-    PreviewCarousel as GalleryPreviewCarousel, ProjectNode as GalleryProjectNode,
-    Sidebar as GallerySidebar, TerminalListItem as GalleryTerminalListItem,
+    PreviewCard as GalleryPreviewCard, PreviewCarousel as GalleryPreviewCarousel,
+    ProjectNode as GalleryProjectNode, Sidebar as GallerySidebar,
+    TerminalListItem as GalleryTerminalListItem,
 };
 
 use crate::layout::{LayoutEngine, LayoutSlot};
 use crate::state::app_state::AppState;
+use crate::state::ids::TerminalId;
 use crate::state::project::Project;
 use crate::widget_tree::WidgetTree;
 use crate::widget_tree::node::{PreviewCardLayout, ProjectRow, TerminalRow, WidgetNode};
@@ -20,7 +22,7 @@ use crate::widget_tree::node::{PreviewCardLayout, ProjectRow, TerminalRow, Widge
 /// later tasks (preview-card scaling, terminal grid sizing) don't need to
 /// change this signature — Task 3 doesn't consume it yet.
 pub fn build_widget_tree(
-    state: &AppState,
+    state: &mut AppState,
     viewport: Rect,
     _cell_metrics: (f32, f32),
 ) -> WidgetTree {
@@ -47,6 +49,7 @@ pub fn build_widget_tree(
         .unwrap_or(true);
 
     if is_empty {
+        state.preview_visible_count = 0;
         nodes.push(WidgetNode::Empty {
             rect: right_side_rect,
         });
@@ -59,10 +62,13 @@ pub fn build_widget_tree(
             project_name: active_project.map(|p| p.name.clone()),
             is_default: active_project.map(|p| p.is_default).unwrap_or(false),
         });
-        nodes.push(build_preview_carousel(
+        let (carousel_node, visible_count) = build_preview_carousel(
+            state,
             slots[&LayoutSlot::PreviewCarousel],
             main_terminal_container_rect,
-        ));
+        );
+        state.preview_visible_count = visible_count;
+        nodes.push(carousel_node);
         nodes.push(WidgetNode::MainTerminalContainer {
             rect: main_terminal_container_rect,
             active_terminal: state.active_terminal,
@@ -153,18 +159,58 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
         .collect()
 }
 
-/// Shapes the carousel's chrome (viewport / nav-button rects) from the
-/// gallery widget's own geometry so it stays pixel-identical to spec
-/// §4.3. Card layout is left to Task 12 — `cards` is always empty here.
-fn build_preview_carousel(rect: Rect, main_rect: Rect) -> WidgetNode {
-    let carousel = GalleryPreviewCarousel::new(rect, main_rect);
-    WidgetNode::PreviewCarousel {
+/// Shapes the carousel's chrome (viewport / nav-button rects) AND its
+/// `PreviewCardLayout`s from the gallery widget's own geometry (spec
+/// §4.3): one card per terminal in the active project, positioned by
+/// `GalleryPreviewCarousel::positioned_card` starting at
+/// `state.preview_scroll_offset` so build.rs never re-derives the
+/// card-width / translate-x formulas itself. Returns the node alongside
+/// `visible_count` so the caller can cache it onto `AppState` for
+/// `ensure_preview_visible` / `carousel_next` to consult next frame.
+fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (WidgetNode, usize) {
+    let terminals = active_project(state)
+        .map(|p| p.terminals.as_slice())
+        .unwrap_or(&[]);
+    let terminal_ids: Vec<TerminalId> = terminals.iter().map(|t| t.id).collect();
+    let gallery_cards: Vec<GalleryPreviewCard> = terminals
+        .iter()
+        .map(|t| {
+            let s = if state.active_terminal == Some(t.id) {
+                InteractionState::Active
+            } else {
+                InteractionState::Idle
+            };
+            GalleryPreviewCard::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.name.clone()).with_state(s)
+        })
+        .collect();
+
+    let carousel = GalleryPreviewCarousel::new(rect, main_rect)
+        .with_cards(gallery_cards)
+        .with_leftmost_index(state.preview_scroll_offset);
+
+    let visible_count = carousel.visible_count();
+    let cards: Vec<PreviewCardLayout> = (carousel.leftmost_index
+        ..carousel.leftmost_index + visible_count)
+        .filter_map(|index| {
+            let positioned = carousel.positioned_card(index)?;
+            let tid = *terminal_ids.get(index)?;
+            Some(PreviewCardLayout {
+                tid,
+                rect: positioned.rect,
+                name: positioned.session_name,
+                active: state.active_terminal == Some(tid),
+            })
+        })
+        .collect();
+
+    let node = WidgetNode::PreviewCarousel {
         rect,
         viewport_rect: carousel.viewport_rect(),
         prev_rect: carousel.prev_button().rect,
         next_rect: carousel.next_button().rect,
-        cards: Vec::<PreviewCardLayout>::new(),
-        prev_enabled: false,
-        next_enabled: false,
-    }
+        cards,
+        prev_enabled: carousel.prev_button().state != InteractionState::Disabled,
+        next_enabled: carousel.next_button().state != InteractionState::Disabled,
+    };
+    (node, visible_count)
 }

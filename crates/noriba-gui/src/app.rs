@@ -643,7 +643,7 @@ impl App {
 
         let viewport = self.viewport_rect_dip();
         let cell_metrics = self.painter.cell_size();
-        let tree = build_widget_tree(&self.state, viewport, cell_metrics);
+        let tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
         self.resize_all_project_sessions_to_layout(&tree);
 
         let frame = self.surface.begin_frame(&self.device);
@@ -658,16 +658,12 @@ impl App {
 
         let blink_visible = self.blink_visible;
         let composition = self.composition.as_ref();
-        let mut grid_ctx = self
-            .state
-            .active_terminal
-            .and_then(|tid| self.sessions.get(&tid))
-            .map(|session| GridDrawContext {
-                painter: &mut self.painter,
-                session,
-                blink_visible,
-                composition,
-            });
+        let mut grid_ctx = GridDrawContext {
+            painter: &mut self.painter,
+            sessions: &self.sessions,
+            blink_visible,
+            composition,
+        };
 
         let mut hits = HitTestMap::new();
         walk_and_draw(
@@ -677,7 +673,7 @@ impl App {
             &self.fonts,
             &self.shadows,
             &self.animations,
-            grid_ctx.as_mut(),
+            Some(&mut grid_ctx),
             &mut hits,
         )?;
 
@@ -821,10 +817,16 @@ impl App {
                 self.close_terminal(tid);
             }
             WidgetAction::CarouselPrev => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+                self.state.carousel_prev();
             }
             WidgetAction::CarouselNext => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+                let session_count = self
+                    .state
+                    .active_project
+                    .and_then(|pid| self.state.projects.iter().find(|p| p.id == pid))
+                    .map(|p| p.terminals.len())
+                    .unwrap_or(0);
+                self.state.carousel_next(session_count);
             }
             WidgetAction::StartSplitterDrag { at_x } => {
                 self.start_splitter_drag(at_x);

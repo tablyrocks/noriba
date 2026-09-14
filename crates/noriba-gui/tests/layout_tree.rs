@@ -56,8 +56,8 @@ fn find_splitter(tree: &WidgetTree) -> Rect {
 
 #[test]
 fn root_row_is_sidebar_splitter_rightside() {
-    let (state, vp) = seeded_viewport();
-    let tree = build_widget_tree(&state, vp, (8.0, 16.0));
+    let (mut state, vp) = seeded_viewport();
+    let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
     let sidebar = find_sidebar(&tree);
     let splitter = find_splitter(&tree);
     assert_eq!(sidebar.width, 288.0);
@@ -67,8 +67,8 @@ fn root_row_is_sidebar_splitter_rightside() {
 
 #[test]
 fn preview_carousel_has_fixed_140_height_below_project_header() {
-    let (state, vp) = seeded_viewport_with_terminal();
-    let tree = build_widget_tree(&state, vp, (8.0, 16.0));
+    let (mut state, vp) = seeded_viewport_with_terminal();
+    let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
     let header = tree
         .nodes
         .iter()
@@ -91,8 +91,8 @@ fn preview_carousel_has_fixed_140_height_below_project_header() {
 
 #[test]
 fn main_terminal_container_takes_remaining_vertical() {
-    let (state, vp) = seeded_viewport_with_terminal();
-    let tree = build_widget_tree(&state, vp, (8.0, 16.0));
+    let (mut state, vp) = seeded_viewport_with_terminal();
+    let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
     let carousel = tree
         .nodes
         .iter()
@@ -116,8 +116,8 @@ fn main_terminal_container_takes_remaining_vertical() {
 
 #[test]
 fn empty_state_replaces_all_right_side_when_no_terminals() {
-    let (state, vp) = seeded_viewport();
-    let tree = build_widget_tree(&state, vp, (8.0, 16.0));
+    let (mut state, vp) = seeded_viewport();
+    let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
 
     assert!(
         tree.nodes
@@ -161,9 +161,9 @@ fn sidebar_width_change_moves_only_the_split() {
     let (mut state, vp) = seeded_viewport();
 
     state.sidebar_width = 200.0;
-    let narrow = build_widget_tree(&state, vp, (8.0, 16.0));
+    let narrow = build_widget_tree(&mut state, vp, (8.0, 16.0));
     state.sidebar_width = 500.0;
-    let wide = build_widget_tree(&state, vp, (8.0, 16.0));
+    let wide = build_widget_tree(&mut state, vp, (8.0, 16.0));
 
     assert_eq!(find_sidebar(&narrow).width, 200.0);
     assert_eq!(find_sidebar(&wide).width, 500.0);
