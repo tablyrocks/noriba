@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
@@ -13,6 +14,9 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use crate::composition::CompositionState;
 use crate::session::Session;
+use crate::state::app_state::AppState;
+use crate::state::ids::TerminalId;
+use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::ShellChoice;
 use crate::window::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton,
@@ -127,7 +131,14 @@ pub enum WheelOutcome {
 }
 
 pub struct App {
-    session: Session,
+    /// Every live shell session, keyed by its `TerminalId`. Exactly one
+    /// entry exists in P3 Task 2 (the auto-created startup terminal);
+    /// later tasks populate this as the user opens more terminals.
+    sessions: HashMap<TerminalId, Session>,
+    /// UI + session-routing state (spec §5.1): which project/terminal is
+    /// active, sidebar/carousel bookkeeping, focus/hover. Carries no
+    /// PTY/Session handles itself — those live in `sessions` above.
+    state: AppState,
     /// Graphics device + swap-chain surface + grid painter. Before P2.5
     /// these were bundled inside `Renderer`, which owned the frame and
     /// therefore could not be nested inside another one. `App` owns them
@@ -150,15 +161,6 @@ pub struct App {
     // means the blink is in its off phase. Steady (non-blinking) cursor
     // styles ignore this because `render` always shows them.
     blink_visible: bool,
-    /// Fixed column count — set from `Config::grid.cols` at construction
-    /// and never mutated after. Window client width is derived as
-    /// `cols * cell_w * zoom` and re-applied on DPI change. Kept as
-    /// App-owned state so `desired_client_size` doesn't have to reach
-    /// through `session.cols()` (which reflects the current PTY-side
-    /// grid, always equal to this in the fixed-grid model).
-    cols: u16,
-    /// Fixed row count — see `cols`.
-    rows: u16,
     /// Active IME composition, if any. `Some` between
     /// `on_ime_start` and (`on_ime_result` OR `on_ime_end`); `None`
     /// otherwise. `render` overlays this at the cursor cell during
@@ -244,8 +246,27 @@ impl App {
             scrollback_lines: config.scrollback.lines,
         };
         let session = Session::with_defaults(Box::new(pty), cols, rows, defaults);
+
+        // Seed AppState with the single default ("General") project, then
+        // register the terminal we just spawned as its one member and
+        // make it the active terminal.
+        let (mut state, pid) = AppState::seeded();
+        let tid = TerminalId::new();
+        if let Some(project) = state.projects.iter_mut().find(|p| p.id == pid) {
+            project.terminals.push(TerminalSpec {
+                id: tid,
+                shell,
+                name: String::new(),
+                cwd: None,
+            });
+        }
+        state.active_terminal = Some(tid);
+        let mut sessions = HashMap::new();
+        sessions.insert(tid, session);
+
         Ok(Self {
-            session,
+            sessions,
+            state,
             device,
             surface,
             painter,
@@ -253,14 +274,25 @@ impl App {
             zoom: crate::zoom::clamp_zoom(zoom),
             last_title: None,
             blink_visible: true,
-            cols,
-            rows,
             composition: None,
             wheel_accumulator: 0,
             cached_scroll_lines: 3,
             animations: crate::animation::AnimationState::new(),
             focused_widget: crate::widget_id::WidgetId::MainTerminal,
         })
+    }
+
+    /// The session driving the currently active terminal, if any.
+    pub fn active_session(&self) -> Option<&Session> {
+        let tid = self.state.active_terminal?;
+        self.sessions.get(&tid)
+    }
+
+    /// Mutable access to the session driving the currently active
+    /// terminal, if any.
+    pub fn active_session_mut(&mut self) -> Option<&mut Session> {
+        let tid = self.state.active_terminal?;
+        self.sessions.get_mut(&tid)
     }
 
     pub fn animations_mut(&mut self) -> &mut crate::animation::AnimationState {
@@ -291,20 +323,27 @@ impl App {
     pub fn desired_client_size(&self) -> (u32, u32) {
         let (cw, ch) = self.painter.cell_size();
         let z = self.present_scale();
-        let w = (self.cols as f32 * cw * z).ceil().max(1.0) as u32;
-        let h = (self.rows as f32 * ch * z).ceil().max(1.0) as u32;
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((1, 1));
+        let w = (cols as f32 * cw * z).ceil().max(1.0) as u32;
+        let h = (rows as f32 * ch * z).ceil().max(1.0) as u32;
         (w, h)
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {
-        let app_mode = self.session.terminal().cursor_key_app_mode();
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
+        let app_mode = session.terminal().cursor_key_app_mode();
         let bytes = encode(&ev, app_mode);
         if !bytes.is_empty() {
             // Any keypress that will be sent to the shell also snaps the
             // viewport back to the live tail: browsing history must never
             // eat what the user is trying to type.
-            self.session.scroll_to_live();
-            let _ = self.session.send(&bytes);
+            session.scroll_to_live();
+            let _ = session.send(&bytes);
         }
     }
 
@@ -312,7 +351,9 @@ impl App {
     /// or back toward live (negative). Called from the mouse-wheel path in
     /// `Runner::on_wheel`.
     pub fn scroll_by(&mut self, rows: i32) {
-        self.session.scroll_by(rows);
+        if let Some(session) = self.active_session_mut() {
+            session.scroll_by(rows);
+        }
     }
 
     /// Update the cached "lines per wheel notch" — called by the
@@ -327,19 +368,27 @@ impl App {
     /// Scroll one visible screen upward into history. Bound to
     /// Shift+PageUp in the GUI.
     pub fn scroll_page_up(&mut self) {
-        self.session.scroll_by(self.session.rows() as i32);
+        if let Some(session) = self.active_session_mut() {
+            let rows = session.rows() as i32;
+            session.scroll_by(rows);
+        }
     }
 
     /// Scroll one visible screen back toward live. Bound to Shift+PageDown
     /// in the GUI.
     pub fn scroll_page_down(&mut self) {
-        self.session.scroll_by(-(self.session.rows() as i32));
+        if let Some(session) = self.active_session_mut() {
+            let rows = session.rows() as i32;
+            session.scroll_by(-rows);
+        }
     }
 
     /// Snap directly back to the live tail, ignoring any current offset.
     #[allow(dead_code)] // reserved for a future explicit "jump to end" shortcut
     pub fn scroll_to_live(&mut self) {
-        self.session.scroll_to_live();
+        if let Some(session) = self.active_session_mut() {
+            session.scroll_to_live();
+        }
     }
 
     /// Whether the viewport is currently showing history. `App::render`
@@ -347,7 +396,9 @@ impl App {
     /// Terminal / iTerm behaviour.
     #[allow(dead_code)] // App::render currently reaches through session directly; kept for future callers
     pub fn is_scrolled(&self) -> bool {
-        self.session.is_scrolled()
+        self.active_session()
+            .map(|s| s.is_scrolled())
+            .unwrap_or(false)
     }
 
     /// Paste clipboard-style text into the running shell. Windows clipboards
@@ -362,12 +413,15 @@ impl App {
         if normalised.is_empty() {
             return;
         }
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
         // Drain any pending shell output first so `bracketed_paste_active`
         // reflects the latest `ESC[?2004h/l` the shell sent. Without this,
         // pasting shortly after the prompt appears would still see the
         // default `false` and send raw text.
-        self.session.pump();
-        let bracketed = self.session.bracketed_paste_active();
+        session.pump();
+        let bracketed = session.bracketed_paste_active();
         tracing::info!(
             bracketed_paste_active = bracketed,
             raw_len = text.len(),
@@ -379,9 +433,9 @@ impl App {
             buf.extend_from_slice(b"\x1b[200~");
             buf.extend_from_slice(normalised.as_bytes());
             buf.extend_from_slice(b"\x1b[201~");
-            let _ = self.session.send(&buf);
+            let _ = session.send(&buf);
         } else {
-            let _ = self.session.send(normalised.as_bytes());
+            let _ = session.send(normalised.as_bytes());
         }
     }
 
@@ -395,33 +449,48 @@ impl App {
     /// update block whose watchdog has not yet expired. `render` consults
     /// this at `now` to decide whether to skip the draw this frame while
     /// still pumping PTY state.
+    #[allow(dead_code)] // App::render calls the should_skip_paint free fn directly (see its comment); kept for API parity / future callers
     pub fn should_skip_paint_at(&self, now: Instant) -> bool {
-        let so = self.session.terminal().sync_output();
-        so.started_at().is_some()
-            && !so.watchdog_expired_at(now, Duration::from_millis(SYNC_OUTPUT_TIMEOUT_MS))
+        self.active_session()
+            .map(|session| should_skip_paint(session, now))
+            .unwrap_or(false)
     }
 
     pub fn render(&mut self) -> Result<(), AppError> {
+        // Reached via a direct `self.sessions` field lookup (not
+        // `active_session_mut()`) deliberately: this method also needs
+        // simultaneous mutable access to `self.painter` / `self.surface`
+        // / `self.device` below, and the borrow checker only allows that
+        // disjoint-field access when the session comes from a direct
+        // field projection rather than an opaque `&mut self` method call
+        // (see task-2-report.md "Ambiguities resolved").
+        let Some(tid) = self.state.active_terminal else {
+            return Ok(());
+        };
+        let Some(session) = self.sessions.get_mut(&tid) else {
+            return Ok(());
+        };
+
         // Always pump PTY bytes into Terminal state — never let the OS
         // buffer fill just because we're waiting for an ESU. State stays
         // fresh even during a skip.
-        self.session.pump();
+        session.pump();
 
         // Forward any host-response bytes the terminal queued while
         // parsing that feed (DSR/CPR replies, etc.) back into the PTY.
         // Kept right after the pump so all events from *this* wake are
         // folded into a single response burst — one syscall per pump
         // rather than one per DSR.
-        let response = self.session.drain_terminal_out();
+        let response = session.drain_terminal_out();
         if !response.is_empty()
-            && let Err(err) = self.session.send(&response)
+            && let Err(err) = session.send(&response)
         {
             tracing::warn!(?err, "failed to forward terminal response to pty");
         }
 
-        self.log_title_and_bell();
+        log_title_and_bell(session, &mut self.last_title);
 
-        if self.should_skip_paint_at(Instant::now()) {
+        if should_skip_paint(session, Instant::now()) {
             // Ask the caller to re-invalidate after a short delay so the
             // 150ms watchdog eventually forces a flush even if ESU never
             // arrives. The Runner arms the actual OS timer (see main.rs).
@@ -437,26 +506,26 @@ impl App {
         // window position for us and returns `None` when the cursor
         // sits outside what's on screen — that's what we want to skip
         // drawing in every case.
-        let hide = self.session.is_scrolled()
-            || !self.session.cursor_visible()
-            || (self.session.cursor_blinking() && !self.blink_visible);
+        let hide = session.is_scrolled()
+            || !session.cursor_visible()
+            || (session.cursor_blinking() && !self.blink_visible);
         let cursor = if hide {
             None
         } else {
-            self.session
+            session
                 .terminal()
                 .viewport_cursor()
-                .map(|(col, row)| (col, row, self.session.cursor_style()))
+                .map(|(col, row)| (col, row, session.cursor_style()))
         };
-        let rows = self.session.visible_rows();
-        let cols = self.session.cols();
-        let lines = self.session.rows();
-        let selection = self.session.terminal().selection_screen_spans();
+        let rows = session.visible_rows();
+        let cols = session.cols();
+        let lines = session.rows();
+        let selection = session.terminal().selection_screen_spans();
         // The overlay's anchor is resolved independently of the
         // blink-gated `cursor` above so the preedit doesn't blink off
         // along with the terminal cursor's blink-off phase.
         let composition_overlay = self.composition.as_ref().and_then(|state| {
-            self.session.terminal().viewport_cursor().map(|(col, row)| {
+            session.terminal().viewport_cursor().map(|(col, row)| {
                 (
                     state.text.as_str(),
                     state.attrs.as_slice(),
@@ -488,30 +557,17 @@ impl App {
         Ok(())
     }
 
-    /// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through
-    /// `tracing` only. v0.2.0 will replace this with the OS window title
-    /// update and a visual/audio bell.
-    fn log_title_and_bell(&mut self) {
-        let current = self.session.title().map(str::to_owned);
-        if current != self.last_title {
-            if let Some(ref t) = current {
-                tracing::info!(title = %t, "window title change");
-            }
-            self.last_title = current;
-        }
-        let bells = self.session.take_bell_events();
-        if bells > 0 {
-            tracing::info!(count = bells, "BEL received");
-        }
-    }
-
     /// Called from the WM_SIZE path. In the fixed-grid model, grid
     /// dimensions are user-authoritative and never change here — we
     /// only resize the swapchain backbuffer so Direct2D can paint into
     /// the new physical extent (which itself only moves when the DPI
     /// changes or the user provides a different --zoom at startup).
     pub fn resize(&mut self, width: u32, height: u32) {
-        let dec = resize_decision(self.cols, self.rows, width, height);
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((1, 1));
+        let dec = resize_decision(cols, rows, width, height);
         if !dec.resize_swapchain {
             return;
         }
@@ -552,7 +608,10 @@ impl App {
     /// typing goes to the shell regardless of what they're looking at, so
     /// the composition window should follow.
     pub fn cursor_pixel_pos(&self) -> (i32, i32) {
-        let cur = self.session.terminal().cursor();
+        let Some(session) = self.active_session() else {
+            return (0, 0);
+        };
+        let cur = session.terminal().cursor();
         let (cw, ch) = self.painter.cell_size();
         let z = self.present_scale();
         let x = (cur.col as f32 * cw * z) as i32;
@@ -567,33 +626,44 @@ impl App {
     /// right / bottom edge snap to the last cell.
     fn pixel_to_cell(&self, x: i32, y: i32) -> (u16, u16) {
         let (cw, ch) = self.painter.cell_size();
-        pixel_to_cell_math(x, y, cw, ch, self.present_scale(), self.cols, self.rows)
+        let z = self.present_scale();
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((1, 1));
+        pixel_to_cell_math(x, y, cw, ch, z, cols, rows)
     }
 
     /// Begin a mouse selection at the client-area pixel `(x, y)` using
     /// `mode`. Called on WM_LBUTTONDOWN by `Runner`.
     pub fn begin_selection(&mut self, x: i32, y: i32, mode: SelectionMode) {
         let (col, row) = self.pixel_to_cell(x, y);
-        self.session.begin_selection(row, col, mode);
+        if let Some(session) = self.active_session_mut() {
+            session.begin_selection(row, col, mode);
+        }
     }
 
     /// Extend the active selection to client-area pixel `(x, y)`. Called
     /// on WM_MOUSEMOVE with the left button held.
     pub fn update_selection(&mut self, x: i32, y: i32) {
         let (col, row) = self.pixel_to_cell(x, y);
-        self.session.update_selection(row, col);
+        if let Some(session) = self.active_session_mut() {
+            session.update_selection(row, col);
+        }
     }
 
     /// Discard any active selection.
     #[allow(dead_code)] // callers land as Feature 6 grows (Escape to cancel etc.)
     pub fn clear_selection(&mut self) {
-        self.session.clear_selection();
+        if let Some(session) = self.active_session_mut() {
+            session.clear_selection();
+        }
     }
 
     /// Selection text ready for the clipboard, if any. `Runner` writes
     /// this out via `clipboard::write_text` on Ctrl+Shift+C.
     pub fn selected_text(&self) -> Option<String> {
-        self.session.selected_text()
+        self.active_session().and_then(|s| s.selected_text())
     }
 
     /// Decide whether an incoming mouse event should drive local
@@ -601,7 +671,11 @@ impl App {
     /// Shift always forces `Selection`, even when the child app has
     /// requested mouse tracking — the xterm/WT/WezTerm escape hatch.
     pub fn route_mouse(&self, mods: u32) -> ClickRoute {
-        route_mouse_pure(self.session.terminal().mouse_tracking(), mods)
+        let tracking = self
+            .active_session()
+            .map(|s| s.terminal().mouse_tracking())
+            .unwrap_or(MouseTrackingMode::Off);
+        route_mouse_pure(tracking, mods)
     }
 
     /// Handle a mouse button press. Returns whether the event was
@@ -625,7 +699,9 @@ impl App {
                     row + 1,
                     mods_to_input(mods),
                 );
-                let _ = self.session.send(&bytes);
+                if let Some(session) = self.active_session_mut() {
+                    let _ = session.send(&bytes);
+                }
                 ClickRoute::Pty
             }
         }
@@ -636,7 +712,11 @@ impl App {
     /// (?1002) — Normal tracking (?1000) reports press/release but not
     /// drag.
     pub fn handle_mouse_drag(&mut self, x: i32, y: i32, buttons: u32, mods: u32) -> ClickRoute {
-        match drag_should_route_to_pty(self.session.terminal().mouse_tracking(), buttons, mods) {
+        let tracking = self
+            .active_session()
+            .map(|s| s.terminal().mouse_tracking())
+            .unwrap_or(MouseTrackingMode::Off);
+        match drag_should_route_to_pty(tracking, buttons, mods) {
             ClickRoute::Selection => ClickRoute::Selection,
             ClickRoute::Pty => {
                 let (col, row) = self.pixel_to_cell(x, y);
@@ -647,7 +727,9 @@ impl App {
                     row + 1,
                     mods_to_input(mods),
                 );
-                let _ = self.session.send(&bytes);
+                if let Some(session) = self.active_session_mut() {
+                    let _ = session.send(&bytes);
+                }
                 ClickRoute::Pty
             }
         }
@@ -679,7 +761,9 @@ impl App {
                     row + 1,
                     mods_to_input(mods),
                 );
-                let _ = self.session.send(&bytes);
+                if let Some(session) = self.active_session_mut() {
+                    let _ = session.send(&bytes);
+                }
                 ClickRoute::Pty
             }
         }
@@ -698,7 +782,11 @@ impl App {
             return WheelOutcome::NoOp;
         }
         let shift = mods & MOD_SHIFT != 0;
-        if shift || self.session.terminal().mouse_tracking() == MouseTrackingMode::Off {
+        let tracking = self
+            .active_session()
+            .map(|s| s.terminal().mouse_tracking())
+            .unwrap_or(MouseTrackingMode::Off);
+        if shift || tracking == MouseTrackingMode::Off {
             self.scroll_by(notches * self.cached_scroll_lines as i32);
             return WheelOutcome::LocalScrolled;
         }
@@ -710,9 +798,11 @@ impl App {
         } else {
             InputMouseButton::WheelDown
         };
-        for _ in 0..notches.unsigned_abs() as usize {
-            let bytes = encode_wheel(button, col + 1, row + 1, mods_to_input(mods));
-            let _ = self.session.send(&bytes);
+        if let Some(session) = self.active_session_mut() {
+            for _ in 0..notches.unsigned_abs() as usize {
+                let bytes = encode_wheel(button, col + 1, row + 1, mods_to_input(mods));
+                let _ = session.send(&bytes);
+            }
         }
         WheelOutcome::PtyForwarded
     }
@@ -741,8 +831,11 @@ impl App {
         if text.is_empty() {
             return;
         }
-        self.session.scroll_to_live();
-        let _ = self.session.send(text.as_bytes());
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
+        session.scroll_to_live();
+        let _ = session.send(text.as_bytes());
     }
 
     /// Clear composition state defensively — called on
@@ -790,7 +883,39 @@ impl App {
     /// balance between "enough context for prediction" and "not the
     /// whole scrollback".
     pub fn document_feed_context(&self) -> Option<String> {
-        Some(self.session.terminal().extract_line_around_caret(24, 24))
+        let session = self.active_session()?;
+        Some(session.terminal().extract_line_around_caret(24, 24))
+    }
+}
+
+/// Whether the terminal is inside an active `?2026` synchronized update
+/// block whose watchdog has not yet expired at `now`. Extracted as a free
+/// function (rather than an `App` method) so `App::render` can call it
+/// while still holding a direct field borrow of the active `Session` —
+/// see the comment at the top of `App::render`.
+fn should_skip_paint(session: &Session, now: Instant) -> bool {
+    let so = session.terminal().sync_output();
+    so.started_at().is_some()
+        && !so.watchdog_expired_at(now, Duration::from_millis(SYNC_OUTPUT_TIMEOUT_MS))
+}
+
+/// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through
+/// `tracing` only. v0.2.0 will replace this with the OS window title
+/// update and a visual/audio bell. A free function for the same reason
+/// as `should_skip_paint`: `App::render` calls it while `session` is a
+/// direct field borrow, so it takes `last_title` explicitly rather than
+/// reaching back through `&mut self`.
+fn log_title_and_bell(session: &mut Session, last_title: &mut Option<String>) {
+    let current = session.title().map(str::to_owned);
+    if current != *last_title {
+        if let Some(ref t) = current {
+            tracing::info!(title = %t, "window title change");
+        }
+        *last_title = current;
+    }
+    let bells = session.take_bell_events();
+    if bells > 0 {
+        tracing::info!(count = bells, "BEL received");
     }
 }
 

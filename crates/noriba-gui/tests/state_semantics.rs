@@ -1,0 +1,130 @@
+#![cfg(target_os = "windows")]
+
+use noriba_gui::state::app_state::AppState;
+use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::project::{DEFAULT_PROJECT_NAME, Project, TerminalSpec};
+use noriba_gui::state::shell_choice::ShellChoice;
+
+fn terminal_spec(id: TerminalId) -> TerminalSpec {
+    TerminalSpec {
+        id,
+        shell: ShellChoice::PowerShell5,
+        name: String::new(),
+        cwd: None,
+    }
+}
+
+#[test]
+fn seeded_produces_a_default_project_with_the_general_name() {
+    let (s, pid) = AppState::seeded();
+    assert_eq!(s.projects.len(), 1);
+    assert_eq!(s.projects[0].id, pid);
+    assert_eq!(s.projects[0].name, DEFAULT_PROJECT_NAME);
+    assert!(s.projects[0].is_default);
+    assert_eq!(s.active_project, Some(pid));
+    assert!(s.active_terminal.is_none());
+}
+
+#[test]
+fn find_project_of_returns_the_owner() {
+    let (mut s, first_pid) = AppState::seeded();
+    let second = Project {
+        id: noriba_gui::state::ids::ProjectId::new(),
+        name: "Second".into(),
+        is_default: false,
+        terminals: vec![],
+    };
+    let second_pid = second.id;
+    s.projects.push(second);
+
+    let tid = TerminalId::new();
+    s.projects[1].terminals.push(terminal_spec(tid));
+
+    assert_eq!(s.find_project_of(tid), Some(second_pid));
+    assert_ne!(s.find_project_of(tid), Some(first_pid));
+}
+
+#[test]
+fn find_project_of_returns_none_when_absent() {
+    let (s, _pid) = AppState::seeded();
+    assert_eq!(s.find_project_of(TerminalId::new()), None);
+}
+
+#[test]
+fn move_project_to_front_makes_pid_index_0() {
+    let (mut s, first_pid) = AppState::seeded();
+    let second = Project {
+        id: noriba_gui::state::ids::ProjectId::new(),
+        name: "Second".into(),
+        is_default: false,
+        terminals: vec![],
+    };
+    let second_pid = second.id;
+    s.projects.push(second);
+
+    assert_eq!(s.projects[0].id, first_pid);
+    s.move_project_to_front(second_pid);
+    assert_eq!(s.projects[0].id, second_pid);
+    assert_eq!(s.projects[1].id, first_pid);
+}
+
+#[test]
+fn move_project_to_front_is_a_noop_when_already_at_front() {
+    let (mut s, first_pid) = AppState::seeded();
+    let second = Project {
+        id: noriba_gui::state::ids::ProjectId::new(),
+        name: "Second".into(),
+        is_default: false,
+        terminals: vec![],
+    };
+    s.projects.push(second);
+
+    s.move_project_to_front(first_pid);
+    assert_eq!(s.projects[0].id, first_pid);
+    assert_eq!(s.projects.len(), 2);
+}
+
+#[test]
+fn close_terminal_transfers_active_right_first() {
+    let (mut s, _pid) = AppState::seeded();
+    let a = TerminalId::new();
+    let b = TerminalId::new();
+    let c = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(a));
+    s.projects[0].terminals.push(terminal_spec(b));
+    s.projects[0].terminals.push(terminal_spec(c));
+    s.set_active_terminal(b);
+
+    let new_active = s.close_terminal(b);
+    assert_eq!(new_active, Some(c));
+    assert_eq!(s.active_terminal, Some(c));
+    assert_eq!(s.projects[0].terminals.len(), 2);
+}
+
+#[test]
+fn close_terminal_falls_back_to_left_when_no_right() {
+    let (mut s, _pid) = AppState::seeded();
+    let a = TerminalId::new();
+    let b = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(a));
+    s.projects[0].terminals.push(terminal_spec(b));
+    s.set_active_terminal(b);
+
+    let new_active = s.close_terminal(b);
+    assert_eq!(new_active, Some(a));
+    assert_eq!(s.active_terminal, Some(a));
+    assert_eq!(s.projects[0].terminals.len(), 1);
+}
+
+#[test]
+fn close_terminal_returns_none_when_last_terminal_closed() {
+    let (mut s, _pid) = AppState::seeded();
+    let a = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(a));
+    s.set_active_terminal(a);
+
+    let new_active = s.close_terminal(a);
+    assert_eq!(new_active, None);
+    assert_eq!(s.active_terminal, None);
+    assert!(s.projects[0].terminals.is_empty());
+}

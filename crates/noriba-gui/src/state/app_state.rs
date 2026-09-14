@@ -1,0 +1,105 @@
+//! Top-level UI + session-routing state (spec §5.1). Owned by `App`
+//! alongside the `HashMap<TerminalId, Session>` of live sessions — this
+//! struct itself carries no `Session`/PTY handles, only the ids and UI
+//! bookkeeping needed to route input and lay out the widget tree.
+
+use std::collections::HashSet;
+
+use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::project::Project;
+use crate::widget_id::WidgetId;
+
+// Most fields are read only by later P3 tasks (layout/widget-tree/MRU
+// reorder/carousel) and by `tests/state_semantics.rs`, which compiles
+// against `noriba_gui`'s lib-target copy of this module rather than the
+// bin's — see Task 1's Ruling 2 on the two independent type identities.
+#[allow(dead_code)]
+pub struct AppState {
+    pub projects: Vec<Project>,
+    pub active_project: Option<ProjectId>,
+    pub active_terminal: Option<TerminalId>,
+    pub sidebar_width: f32,
+    pub expanded_projects: HashSet<ProjectId>,
+    pub preview_scroll_offset: usize,
+    pub hover_widget: Option<WidgetId>,
+    pub focused_widget: WidgetId,
+}
+
+impl AppState {
+    /// Build the initial state: a single default ("General") project,
+    /// no terminals yet, nothing active. The caller (`App::new`) inserts
+    /// the freshly spawned terminal into the returned project id and
+    /// then sets `active_terminal` itself — `seeded` deliberately leaves
+    /// it `None` so that invariant is visible to callers/tests rather
+    /// than silently assumed here.
+    pub fn seeded() -> (Self, ProjectId) {
+        let project = Project::default_seed();
+        let pid = project.id;
+        let mut expanded_projects = HashSet::new();
+        expanded_projects.insert(pid);
+        let state = Self {
+            projects: vec![project],
+            active_project: Some(pid),
+            active_terminal: None,
+            sidebar_width: noriba_gallery::widgets::Sidebar::DEFAULT_WIDTH_PX,
+            expanded_projects,
+            preview_scroll_offset: 0,
+            hover_widget: None,
+            focused_widget: WidgetId::MainTerminal,
+        };
+        (state, pid)
+    }
+
+    /// Which project owns `tid`, if any.
+    #[allow(dead_code)] // App-level callers land in later P3 tasks (Task 8+)
+    pub fn find_project_of(&self, tid: TerminalId) -> Option<ProjectId> {
+        self.projects
+            .iter()
+            .find(|p| p.terminals.iter().any(|t| t.id == tid))
+            .map(|p| p.id)
+    }
+
+    /// MRU-reorder: move the project with `pid` to index 0. A no-op if
+    /// it's already there or not found.
+    #[allow(dead_code)] // App-level callers land in P3 Task 10 (MRU reorder)
+    pub fn move_project_to_front(&mut self, pid: ProjectId) {
+        if let Some(idx) = self.projects.iter().position(|p| p.id == pid)
+            && idx != 0
+        {
+            let project = self.projects.remove(idx);
+            self.projects.insert(0, project);
+        }
+    }
+
+    /// Make `tid` the active terminal, and keep `active_project` in sync
+    /// with whichever project owns it.
+    #[allow(dead_code)] // App-level callers land in P3 Task 8 (3-way sync)
+    pub fn set_active_terminal(&mut self, tid: TerminalId) {
+        self.active_terminal = Some(tid);
+        if let Some(pid) = self.find_project_of(tid) {
+            self.active_project = Some(pid);
+        }
+    }
+
+    /// Remove `tid` from its owning project and hand back the terminal
+    /// that should become active in its place: the right neighbour
+    /// first, falling back to the left neighbour, then `None` when the
+    /// closed terminal was the project's last one. Updates
+    /// `active_terminal` to match.
+    #[allow(dead_code)] // App-level callers land in P3 Task 9 (CloseTerminal)
+    pub fn close_terminal(&mut self, tid: TerminalId) -> Option<TerminalId> {
+        let pid = self.find_project_of(tid)?;
+        let project = self.projects.iter_mut().find(|p| p.id == pid)?;
+        let idx = project.terminals.iter().position(|t| t.id == tid)?;
+        project.terminals.remove(idx);
+        let new_active = if idx < project.terminals.len() {
+            Some(project.terminals[idx].id)
+        } else if idx > 0 {
+            Some(project.terminals[idx - 1].id)
+        } else {
+            None
+        };
+        self.active_terminal = new_active;
+        new_active
+    }
+}
