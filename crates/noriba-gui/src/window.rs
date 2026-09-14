@@ -34,6 +34,10 @@ use windows::core::{PCWSTR, w};
 
 pub use noriba_gui::widget_id::WidgetId;
 
+/// Default window size at first open — 1280 DIPs wide × 800 tall. Task 5
+/// (FIRST LIGHT) fixed value; user is free to resize afterwards.
+pub const INITIAL_CLIENT_SIZE: (u32, u32) = (1280, 800);
+
 #[derive(Debug, thiserror::Error)]
 pub enum WindowError {
     #[error("failed to register window class: {0}")]

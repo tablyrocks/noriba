@@ -535,7 +535,11 @@ fn main() -> anyhow::Result<()> {
     // window opens at a fixed friendly default and the taffy layout pass
     // fills it, rather than the fixed-grid model's "size the window to
     // cols × cell" dance.
-    let window = Window::create(&format!("noriba v{}", env!("CARGO_PKG_VERSION")), 1280, 800)?;
+    let window = Window::create(
+        &format!("noriba v{}", env!("CARGO_PKG_VERSION")),
+        window::INITIAL_CLIENT_SIZE.0,
+        window::INITIAL_CLIENT_SIZE.1,
+    )?;
     let hwnd = window.hwnd();
     // Ask the OS what DPI this window was born on so the first frame
     // renders at the correct physical size. Without this, a laptop
