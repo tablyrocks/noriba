@@ -10,9 +10,10 @@
 //! every call site already so Task 5 only has to start passing `Some`.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use noriba_gallery::fonts::FontLoader;
-use noriba_gallery::primitives::{DrawError, IconName, InteractionState, Rect};
+use noriba_gallery::primitives::{DrawError, IconName, InteractionState, Rect, RoundedRect};
 use noriba_gallery::tokens::{Palette, Radius};
 use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
@@ -70,6 +71,7 @@ pub fn walk_and_draw(
     mut grid: Option<&mut GridDrawContext<'_>>,
     hits: &mut HitTestMap,
 ) -> Result<(), DrawError> {
+    let now = Instant::now();
     for node in &tree.nodes {
         match node {
             WidgetNode::Sidebar { rect, project_rows } => draw_sidebar(
@@ -78,6 +80,7 @@ pub fn walk_and_draw(
                 palette,
                 shadows,
                 animations,
+                now,
                 hits,
                 *rect,
                 project_rows,
@@ -92,6 +95,8 @@ pub fn walk_and_draw(
                 ctx,
                 fonts,
                 palette,
+                animations,
+                now,
                 hits,
                 *rect,
                 *pid,
@@ -111,6 +116,8 @@ pub fn walk_and_draw(
                 fonts,
                 palette,
                 shadows,
+                animations,
+                now,
                 hits,
                 grid.as_deref_mut(),
                 *rect,
@@ -130,6 +137,8 @@ pub fn walk_and_draw(
                 fonts,
                 palette,
                 shadows,
+                animations,
+                now,
                 hits,
                 grid.as_deref_mut(),
                 *rect,
@@ -140,6 +149,34 @@ pub fn walk_and_draw(
         }
     }
     Ok(())
+}
+
+/// A translucent mint wash over `rect`, scaled by `value` (0.0 = invisible,
+/// 1.0 = the same 0.7-alpha wash `resolve_row_surface`/`resolve_fill` use
+/// for a *discrete* `InteractionState::Hover` elsewhere in
+/// `noriba-gallery`). Drawn as a top-layer pass in `noriba-gui` — rather
+/// than threaded into each gallery widget's own `draw` — because none of
+/// the P3 widgets carry a continuous hover value today; this keeps that
+/// (larger) API change out of Task 13's scope while still giving every
+/// hit-testable control the fade the mockup calls for. A no-op for
+/// `value <= 0.0` so idle widgets pay nothing extra.
+fn draw_hover_overlay(
+    ctx: &ID2D1DeviceContext,
+    palette: &Palette,
+    rect: Rect,
+    radius: Radius,
+    value: f32,
+) -> Result<(), DrawError> {
+    if value <= 0.0 {
+        return Ok(());
+    }
+    RoundedRect {
+        rect,
+        radius,
+        fill: Some((palette.surface_mint_subtle, 0.7 * value.clamp(0.0, 1.0))),
+        stroke: None,
+    }
+    .draw(ctx)
 }
 
 /// Rebuilds a `noriba_gallery::widgets::Sidebar` from the tree's
@@ -154,7 +191,8 @@ fn draw_sidebar(
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
-    _animations: &AnimationState,
+    animations: &AnimationState,
+    now: Instant,
     hits: &mut HitTestMap,
     rect: Rect,
     project_rows: &[ProjectRow],
@@ -188,7 +226,36 @@ fn draw_sidebar(
         }
     }
 
-    sidebar.draw(ctx, fonts, palette, &shadows.level1)
+    sidebar.draw(ctx, fonts, palette, &shadows.level1)?;
+
+    draw_hover_overlay(
+        ctx,
+        palette,
+        add_button,
+        Radius::Full,
+        animations.hover_value(WidgetId::NewProjectButton, now),
+    )?;
+    for row in project_rows {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            row.rect,
+            GalleryProjectNode::ROW_RADIUS,
+            animations.hover_value(WidgetId::SidebarProject(row.pid), now),
+        )?;
+        if row.expanded {
+            for terminal in &row.terminals {
+                draw_hover_overlay(
+                    ctx,
+                    palette,
+                    terminal.rect,
+                    GalleryTerminalListItem::RADIUS,
+                    animations.hover_value(WidgetId::TerminalListItem(terminal.tid), now),
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn project_row_to_node(row: &ProjectRow) -> GalleryProjectNode {
@@ -232,6 +299,8 @@ fn draw_project_header_bar(
     ctx: &ID2D1DeviceContext,
     fonts: &FontLoader,
     palette: &Palette,
+    animations: &AnimationState,
+    now: Instant,
     hits: &mut HitTestMap,
     rect: Rect,
     pid: Option<ProjectId>,
@@ -241,6 +310,8 @@ fn draw_project_header_bar(
     let header = ProjectHeader::new(rect, project_name.unwrap_or("")).with_default_flag(is_default);
 
     hits.push(rect, 0.0, WidgetId::ProjectHeader);
+    let mut edit_button = None;
+    let mut delete_button = None;
     if let Some(pid) = pid {
         if let Some(btn) = header.rename_button(fonts) {
             hits.push(
@@ -248,6 +319,7 @@ fn draw_project_header_bar(
                 Radius::Full.px(btn.rect.height),
                 WidgetId::EditProjectButton(pid),
             );
+            edit_button = Some((btn.rect, pid));
         }
         if let Some(btn) = header.delete_button(fonts) {
             hits.push(
@@ -255,8 +327,10 @@ fn draw_project_header_bar(
                 Radius::Full.px(btn.rect.height),
                 WidgetId::DeleteProjectButton(pid),
             );
+            delete_button = Some((btn.rect, pid));
         }
     }
+    let mut shell_buttons: Vec<(Rect, NewTerminalShell)> = Vec::new();
     for (index, shell) in NEW_TERMINAL_SHELLS.iter().enumerate() {
         if let Some(btn) = header.shell_button(index, fonts) {
             hits.push(
@@ -264,10 +338,40 @@ fn draw_project_header_bar(
                 Radius::Full.px(btn.rect.height),
                 WidgetId::NewTerminalButton(*shell),
             );
+            shell_buttons.push((btn.rect, *shell));
         }
     }
 
-    header.draw(ctx, fonts, palette)
+    header.draw(ctx, fonts, palette)?;
+
+    if let Some((rect, pid)) = edit_button {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::EditProjectButton(pid), now),
+        )?;
+    }
+    if let Some((rect, pid)) = delete_button {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::DeleteProjectButton(pid), now),
+        )?;
+    }
+    for (rect, shell) in shell_buttons {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::NewTerminalButton(shell), now),
+        )?;
+    }
+    Ok(())
 }
 
 /// Draws the nav buttons directly from `prev_rect` / `next_rect` /
@@ -287,6 +391,8 @@ fn draw_preview_carousel(
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
+    animations: &AnimationState,
+    now: Instant,
     hits: &mut HitTestMap,
     mut grid: Option<&mut GridDrawContext<'_>>,
     rect: Rect,
@@ -341,6 +447,24 @@ fn draw_preview_carousel(
         .with_variant(IconButtonVariant::Ghost)
         .with_state(nav_state(next_enabled))
         .draw(ctx, fonts, palette)?;
+    if prev_enabled {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            prev_rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::CarouselPrev, now),
+        )?;
+    }
+    if next_enabled {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            next_rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::CarouselNext, now),
+        )?;
+    }
 
     // Generous vertical clip so each card's Level 1 shadow isn't sheared
     // off at the top and bottom, matching the gallery widget's own
@@ -357,7 +481,16 @@ fn draw_preview_carousel(
         if card.rect.right() < viewport_rect.x || card.rect.x > viewport_rect.right() {
             continue;
         }
-        result = draw_preview_card(ctx, fonts, palette, shadows, grid.as_deref_mut(), card);
+        result = draw_preview_card(
+            ctx,
+            fonts,
+            palette,
+            shadows,
+            animations,
+            now,
+            grid.as_deref_mut(),
+            card,
+        );
         if result.is_err() {
             break;
         }
@@ -366,11 +499,14 @@ fn draw_preview_carousel(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_preview_card(
     ctx: &ID2D1DeviceContext,
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
+    animations: &AnimationState,
+    now: Instant,
     grid: Option<&mut GridDrawContext<'_>>,
     card: &PreviewCardLayout,
 ) -> Result<(), DrawError> {
@@ -379,7 +515,10 @@ fn draw_preview_card(
     } else {
         InteractionState::Idle
     };
-    let widget = GalleryPreviewCard::new(card.rect, card.name.clone()).with_state(state);
+    let gradient_alpha = animations.gradient_value(card.tid, now);
+    let widget = GalleryPreviewCard::new(card.rect, card.name.clone())
+        .with_state(state)
+        .with_gradient_alpha(gradient_alpha);
 
     widget.draw_below_body(ctx, fonts, palette, &shadows.level1)?;
     let painted = match grid {
@@ -389,7 +528,23 @@ fn draw_preview_card(
     if !painted {
         widget.backdrop().draw(ctx, fonts, palette)?;
     }
-    widget.draw_above_body(ctx, fonts, palette)
+    widget.draw_above_body(ctx, fonts, palette)?;
+
+    draw_hover_overlay(
+        ctx,
+        palette,
+        card.rect,
+        GalleryPreviewCard::RADIUS,
+        animations.hover_value(WidgetId::PreviewCard(card.tid), now),
+    )?;
+    let close = widget.close_button().rect;
+    draw_hover_overlay(
+        ctx,
+        palette,
+        close,
+        Radius::Full,
+        animations.hover_value(WidgetId::CloseTerminalButton(card.tid), now),
+    )
 }
 
 /// A miniature of the session's live grid, shrunk to fit `body_rect`
@@ -431,6 +586,8 @@ fn draw_main_terminal_container(
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
+    animations: &AnimationState,
+    now: Instant,
     hits: &mut HitTestMap,
     grid: Option<&mut GridDrawContext<'_>>,
     rect: Rect,
@@ -455,7 +612,15 @@ fn draw_main_terminal_container(
     if !painted {
         container.backdrop().draw(ctx, fonts, palette)?;
     }
-    container.draw_above_body(ctx, fonts, palette)
+    container.draw_above_body(ctx, fonts, palette)?;
+
+    draw_hover_overlay(
+        ctx,
+        palette,
+        close,
+        Radius::Full,
+        animations.hover_value(WidgetId::MainTerminalClose, now),
+    )
 }
 
 /// The real terminal grid, painted into `body_rect`. Mirrors the

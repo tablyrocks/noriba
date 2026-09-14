@@ -20,7 +20,7 @@ use noriba_input::CharDecoder;
 use noriba_terminal::SelectionMode;
 use window::{
     MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler, arm_sync_watchdog,
-    cancel_sync_watchdog, run_event_loop,
+    cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
 };
 use windows::Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_SIZEWE, LoadCursorW, SetCursor};
 
@@ -277,12 +277,13 @@ impl WindowHandler for Runner {
     }
     fn on_anim_tick(&mut self) {
         // Advance any active animations, then invalidate so the next
-        // WM_PAINT re-renders their new state. Phase 0 scaffold — this
-        // is currently a no-op since `AnimationState::is_active()`
-        // always returns false, but the plumbing is in place so P2+
-        // can start adding real animations by only touching
-        // `animation.rs`.
-        self.app.animations_mut().tick(std::time::Instant::now());
+        // WM_PAINT re-renders their new state.
+        self.app.animations_mut().tick(Instant::now());
+        // Put the tick thread back to sleep once every hover fade and
+        // gradient-bar transition has finished — otherwise it would
+        // keep posting WM_NORIBA_ANIM_TICK (and this handler would keep
+        // invalidating) forever after the very first hover.
+        set_anim_tick_awake(self.app.animations_mut().is_active());
         self.invalidate();
     }
     fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
@@ -371,10 +372,16 @@ impl WindowHandler for Runner {
             self.invalidate();
             return;
         }
-        if self.app.hit_test_at(x as f32, y as f32) == Some(WidgetId::Splitter) {
+        let hit = self.app.hit_test_at(x as f32, y as f32);
+        if hit == Some(WidgetId::Splitter) {
             set_cursor(IDC_SIZEWE);
         } else {
             set_cursor(IDC_ARROW);
+        }
+        let prev_hover = self.app.hover_widget();
+        if hit != prev_hover {
+            self.app.on_hover_change(prev_hover, hit);
+            self.invalidate();
         }
         let route = self.app.handle_mouse_drag(x, y, buttons, mods);
         if route == ClickRoute::Pty {

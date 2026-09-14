@@ -34,7 +34,7 @@ use noriba_gui::widget_tree::{WidgetNode, WidgetTree};
 
 use crate::window::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton,
-    WM_NORIBA_WAKE,
+    WM_NORIBA_WAKE, set_anim_tick_awake,
 };
 
 /// What `App::handle_mouse_*` decided to do with an incoming event.
@@ -309,6 +309,16 @@ impl App {
         let mut sessions = HashMap::new();
         sessions.insert(tid, session);
 
+        // Seed the startup terminal's accent bar as already fully faded
+        // in (a start time far enough in the past that `HoverFade`'s
+        // duration has already elapsed) rather than leaving
+        // `animations.gradient_bars` empty — otherwise the very first
+        // frame would show no bar at all until the user switched
+        // terminals once, since `gradient_value` defaults to 0.0 for an
+        // id that has never been animated.
+        let mut animations = AnimationState::new();
+        animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
+
         Ok(Self {
             sessions,
             state,
@@ -322,7 +332,7 @@ impl App {
             composition: None,
             wheel_accumulator: 0,
             cached_scroll_lines: 3,
-            animations: AnimationState::new(),
+            animations,
             shadows,
             palette,
             fonts,
@@ -384,6 +394,56 @@ impl App {
     #[allow(dead_code)] // TODO(P3): call this from wnd_proc once focus can move off MainTerminal
     pub fn focused_widget(&self) -> WidgetId {
         self.state.focused_widget
+    }
+
+    /// The widget the pointer was over as of the most recent
+    /// `on_hover_change` call. `Runner::on_mouse_move` reads this each
+    /// move to decide whether `hit_test_at`'s fresh result actually
+    /// changed anything before paying for a fade-start + invalidate.
+    pub fn hover_widget(&self) -> Option<WidgetId> {
+        self.state.hover_widget
+    }
+
+    /// Update which widget is hovered: fade out `prev`'s wash (if any),
+    /// fade in `next`'s (if any), and record `next` on `AppState` so the
+    /// next `build_widget_tree` / hit-test pass agrees with what's being
+    /// drawn. Called from `Runner::on_mouse_move` whenever
+    /// `hit_test_at`'s result differs from the previous frame's.
+    /// `prev` and `next` are taken as given rather than re-read from
+    /// `self.state.hover_widget` so a caller that already has both in
+    /// hand (as `Runner` does) doesn't pay for a redundant lookup.
+    pub fn on_hover_change(&mut self, prev: Option<WidgetId>, next: Option<WidgetId>) {
+        if prev == next {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(p) = prev {
+            self.animations.start_hover_out(p, now);
+        }
+        if let Some(n) = next {
+            self.animations.start_hover_in(n, now);
+        }
+        self.state.hover_widget = next;
+        set_anim_tick_awake(self.animations.is_active());
+    }
+
+    /// Start the `PreviewCard` accent-bar hand-off: fade out `prev`'s
+    /// bar (if it had one) and fade in `next`'s (if any is now active).
+    /// Called from every path that can change `AppState::active_terminal`
+    /// (`dispatch(SelectTerminal)`, `spawn_terminal`, `close_terminal`)
+    /// so the bar visibly transfers instead of jump-cutting.
+    fn start_gradient_transition(&mut self, prev: Option<TerminalId>, next: Option<TerminalId>) {
+        if prev == next {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(p) = prev {
+            self.animations.start_gradient_out(p, now);
+        }
+        if let Some(n) = next {
+            self.animations.start_gradient_in(n, now);
+        }
+        set_anim_tick_awake(self.animations.is_active());
     }
 
     /// The single DIP → physical-client-pixel conversion factor.
@@ -773,7 +833,9 @@ impl App {
         }
 
         self.sessions.insert(tid, session);
+        let prev_active = self.state.active_terminal;
         self.state.set_active_terminal(tid);
+        self.start_gradient_transition(prev_active, self.state.active_terminal);
         Ok(tid)
     }
 
@@ -784,8 +846,15 @@ impl App {
     /// `AppState::close_terminal` already updates `active_terminal`
     /// itself, so there is nothing else to reconcile here.
     pub fn close_terminal(&mut self, tid: TerminalId) {
+        let was_active = self.state.active_terminal == Some(tid);
         self.sessions.remove(&tid);
         self.state.close_terminal(tid);
+        // Only the active terminal's bar needs a hand-off — closing a
+        // background card (spec §5.5) never touches `active_terminal`,
+        // so its (nonexistent) bar has nothing to fade.
+        if was_active {
+            self.start_gradient_transition(Some(tid), self.state.active_terminal);
+        }
     }
 
     /// Routed from `App::render`'s per-frame reap of exited sessions.
@@ -824,7 +893,9 @@ impl App {
                 }
             }
             WidgetAction::SelectTerminal(tid) => {
+                let prev_active = self.state.active_terminal;
                 self.state.set_active_terminal(tid);
+                self.start_gradient_transition(prev_active, self.state.active_terminal);
             }
             WidgetAction::CloseTerminal(tid) => {
                 self.close_terminal(tid);

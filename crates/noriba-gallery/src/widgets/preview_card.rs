@@ -33,6 +33,12 @@ pub struct PreviewCard {
     pub rect: Rect,
     pub session_name: String,
     pub state: InteractionState,
+    /// Explicit accent-bar alpha override (P3 Task 13's `GradientBarAnim`
+    /// hands this in mid-transition). `None` falls back to the old
+    /// discrete rule — 1.0 while `state == Active`, 0.0 otherwise — so
+    /// every caller that never calls `with_gradient_alpha` (the gallery
+    /// bin, this module's own tests) keeps its exact pre-Task-13 look.
+    gradient_alpha: Option<f32>,
 }
 
 impl PreviewCard {
@@ -51,12 +57,32 @@ impl PreviewCard {
             rect,
             session_name: session_name.into(),
             state: InteractionState::Idle,
+            gradient_alpha: None,
         }
     }
 
     pub fn with_state(mut self, state: InteractionState) -> Self {
         self.state = state;
         self
+    }
+
+    /// Drive the accent bar's alpha from an animation rather than the
+    /// discrete `state == Active` rule — 0.0..1.0, clamped. Used during
+    /// an active-terminal transition so the outgoing card's bar can
+    /// fade out even though its `state` has already flipped away from
+    /// `Active` for this frame.
+    pub fn with_gradient_alpha(mut self, alpha: f32) -> Self {
+        self.gradient_alpha = Some(alpha.clamp(0.0, 1.0));
+        self
+    }
+
+    fn effective_gradient_alpha(&self) -> f32 {
+        self.gradient_alpha
+            .unwrap_or(if self.state == InteractionState::Active {
+                1.0
+            } else {
+                0.0
+            })
     }
 
     pub fn header_rect(&self) -> Rect {
@@ -77,10 +103,12 @@ impl PreviewCard {
         )
     }
 
-    /// `Some` only while the card is the active terminal (spec §3.2 #10
-    /// — the gradient bar IS the active affordance).
+    /// `Some` while the accent bar has any visible alpha — normally
+    /// only while the card is the active terminal (spec §3.2 #10 — the
+    /// gradient bar IS the active affordance), but also mid-fade when
+    /// `with_gradient_alpha` was used to animate a hand-off.
     pub fn gradient_bar_rect(&self) -> Option<Rect> {
-        if self.state != InteractionState::Active {
+        if self.effective_gradient_alpha() <= 0.0 {
             return None;
         }
         Some(Rect::new(
@@ -211,6 +239,43 @@ mod tests {
     }
 
     #[test]
+    fn gradient_bar_visible_with_explicit_alpha_even_when_idle() {
+        assert!(
+            card()
+                .with_gradient_alpha(0.5)
+                .gradient_bar_rect()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn gradient_bar_hidden_with_explicit_zero_alpha_even_when_active() {
+        assert!(
+            card()
+                .with_state(InteractionState::Active)
+                .with_gradient_alpha(0.0)
+                .gradient_bar_rect()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn gradient_alpha_clamps_to_0_1() {
+        assert!(
+            card()
+                .with_gradient_alpha(5.0)
+                .gradient_bar_rect()
+                .is_some()
+        );
+        assert!(
+            card()
+                .with_gradient_alpha(-5.0)
+                .gradient_bar_rect()
+                .is_none()
+        );
+    }
+
+    #[test]
     fn backdrop_fills_the_body() {
         let c = card();
         let b = c.backdrop();
@@ -297,19 +362,20 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             palette: &Palette,
             bar: Rect,
+            alpha: f32,
         ) -> Result<(), DrawError> {
             let stops = [
                 D2D1_GRADIENT_STOP {
                     position: 0.0,
-                    color: to_d2d_color(palette.primary_teal, 1.0),
+                    color: to_d2d_color(palette.primary_teal, alpha),
                 },
                 D2D1_GRADIENT_STOP {
                     position: 0.5,
-                    color: to_d2d_color(palette.secondary_sky, 1.0),
+                    color: to_d2d_color(palette.secondary_sky, alpha),
                 },
                 D2D1_GRADIENT_STOP {
                     position: 1.0,
-                    color: to_d2d_color(palette.tertiary_mint, 1.0),
+                    color: to_d2d_color(palette.tertiary_mint, alpha),
                 },
             ];
             unsafe {
@@ -442,7 +508,7 @@ mod win_impl {
             }
             .draw(ctx)?;
             if let Some(bar) = self.gradient_bar_rect() {
-                self.draw_gradient_bar(ctx, palette, bar)?;
+                self.draw_gradient_bar(ctx, palette, bar, self.effective_gradient_alpha())?;
             }
             Ok(())
         }
