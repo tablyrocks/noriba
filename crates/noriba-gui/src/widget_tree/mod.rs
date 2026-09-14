@@ -3,6 +3,7 @@
 //! taffy pass. See `build::build_widget_tree` for the entry point.
 
 pub mod build;
+pub mod draw;
 pub mod node;
 
 use noriba_gallery::primitives::Rect;

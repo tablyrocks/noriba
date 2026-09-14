@@ -184,12 +184,18 @@ mod win_impl {
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl MainTerminalContainer {
+        /// Shadow + card fill + header band — everything that must be
+        /// painted BEFORE the body (real grid or fake backdrop). Split out
+        /// so `noriba-gui`'s P3 draw walk can inject `GridPainter`'s real
+        /// grid between this and `draw_above_body` (see `draw` below for
+        /// the gallery's own fake-grid composition of the same halves).
+        ///
         /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
         /// `Radius::Default` (20px) before the frame started.
-        pub fn draw(
+        pub fn draw_below_body(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            _fonts: &FontLoader,
             palette: &Palette,
             glow: &ElevationShadow,
         ) -> Result<(), DrawError> {
@@ -202,8 +208,6 @@ mod win_impl {
             }
             .draw(ctx)?;
 
-            self.backdrop().draw(ctx, fonts, palette)?;
-
             // Same clip-then-paint-the-whole-card idiom as PreviewCard, so
             // the header band inherits the container's rounded top corners.
             crate::widgets::draw_clipped_header_band(
@@ -212,8 +216,18 @@ mod win_impl {
                 self.header_rect(),
                 Self::RADIUS,
                 palette.terminal_header,
-            )?;
+            )
+        }
 
+        /// Name pill + close button + border — everything painted AFTER
+        /// the body, over whatever grid `draw_below_body`'s caller drew
+        /// in between.
+        pub fn draw_above_body(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+        ) -> Result<(), DrawError> {
             // Session-name pill: dark teal chip with a teal hairline,
             // matching the mockup's `bg-teal-950/80 border-teal-500/40`.
             let pill = self.name_pill_rect(fonts);
@@ -259,6 +273,23 @@ mod win_impl {
             }
             .draw(ctx)?;
             Ok(())
+        }
+
+        /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
+        /// `Radius::Default` (20px) before the frame started. Convenience
+        /// wrapper used by the gallery bin, which has no real grid to
+        /// inject — it draws the same fake `TerminalBackdrop` P2 always
+        /// drew between the two halves.
+        pub fn draw(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+            glow: &ElevationShadow,
+        ) -> Result<(), DrawError> {
+            self.draw_below_body(ctx, fonts, palette, glow)?;
+            self.backdrop().draw(ctx, fonts, palette)?;
+            self.draw_above_body(ctx, fonts, palette)
         }
     }
 }

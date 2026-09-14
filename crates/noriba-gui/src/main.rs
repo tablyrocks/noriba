@@ -8,6 +8,7 @@ mod composition;
 mod input;
 mod layout;
 mod session;
+mod shadows;
 mod state;
 mod wheel;
 mod widget_id;

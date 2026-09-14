@@ -5,7 +5,11 @@
 
 #![cfg(target_os = "windows")]
 
+pub mod animation;
+pub mod composition;
 pub mod layout;
+pub mod session;
+pub mod shadows;
 pub mod state;
 pub mod widget_id;
 pub mod widget_tree;

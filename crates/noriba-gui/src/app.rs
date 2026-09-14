@@ -184,6 +184,12 @@ pub struct App {
     /// Widget-level animation state (hover fade, gradient bars, etc.).
     /// Phase 0 scaffold — empty struct that always reports inactive.
     animations: crate::animation::AnimationState,
+    /// Pre-baked elevation shadows for the P3 widget tree (spec §6.4).
+    /// Baked once here and re-baked in `rescale` on a DPI change; not yet
+    /// consumed by `render` — Task 5 wires `widget_tree::draw::walk_and_draw`
+    /// through it.
+    #[allow(dead_code)] // consumed starting Task 5's cutover
+    shadows: crate::shadows::PhaseShadows,
 }
 
 impl App {
@@ -219,6 +225,8 @@ impl App {
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h, dpi_scale)?;
         let painter = GridPainter::new(&device, &config.font, &config.theme, dpi_scale)?;
+        let shadows = crate::shadows::bake_all(&device)
+            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
 
         // HWND wraps a raw pointer that is not `Send`, but the numeric handle
         // value itself is thread-safe to pass to `PostMessage`. Squash it to
@@ -272,6 +280,7 @@ impl App {
             wheel_accumulator: 0,
             cached_scroll_lines: 3,
             animations: crate::animation::AnimationState::new(),
+            shadows,
         })
     }
 
@@ -588,6 +597,10 @@ impl App {
             return None;
         }
         self.painter.set_dpi(self.dpi_scale);
+        match crate::shadows::bake_all(&self.device) {
+            Ok(shadows) => self.shadows = shadows,
+            Err(e) => tracing::warn!(error = %e, "shadow rebake failed; keeping prior bake"),
+        }
         tracing::info!(scale, "DPI scale changed");
         Some(self.desired_client_size())
     }
