@@ -550,31 +550,44 @@ impl App {
         Rect::new(0.0, 0.0, w as f32 / scale, h as f32 / scale)
     }
 
-    /// Resize every live session whose widget-tree node claims a body
-    /// rect different from the session's current grid. Only
-    /// `MainTerminalContainer` (the active session) is populated by
-    /// `build_widget_tree` until Task 12 wires `PreviewCard` iteration —
-    /// walking every node here keeps this correct once that lands.
-    /// `Session::resize` itself no-ops when `(cols, rows)` is unchanged,
-    /// so no extra delta bookkeeping is needed to debounce sub-cell
-    /// layout churn (e.g. during a splitter drag).
+    /// Resize every live session belonging to the active project to
+    /// `MainTerminalContainer`'s body-rect cell dimensions — not to each
+    /// session's own `PreviewCard` rect, which is a scaled-down miniature
+    /// rather than a second independent grid size. Every session renders
+    /// at "main terminal grid size" so a `PreviewCard`'s `ScaledTerminalRenderer`
+    /// always downscales from a consistent, correctly-proportioned source;
+    /// letting background sessions drift to whatever `(cols, rows)` they
+    /// were last active at would otherwise skew their preview aspect and
+    /// overflow the card body (bounded by `ScaledTerminalRenderer`'s own
+    /// clip, but still visibly wrong). `Session::resize` itself no-ops
+    /// when `(cols, rows)` is unchanged, so no extra delta bookkeeping is
+    /// needed to debounce sub-cell layout churn (e.g. during a splitter
+    /// drag).
     fn resize_all_project_sessions_to_layout(&mut self, tree: &WidgetTree) {
         let (cw, ch) = self.painter.cell_size();
-        for node in &tree.nodes {
-            if let WidgetNode::MainTerminalContainer {
-                rect,
-                active_terminal: Some(tid),
-                ..
-            } = node
-            {
+        let Some((cols, rows)) = tree.nodes.iter().find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { rect, .. } => {
                 let body = MainTerminalContainer::new(*rect, "").body_rect();
                 let cols = (body.width / cw).floor().max(1.0) as u16;
                 let rows = (body.height / ch).floor().max(1.0) as u16;
-                if let Some(session) = self.sessions.get_mut(tid)
-                    && let Err(err) = session.resize(cols, rows)
-                {
-                    tracing::warn!(?err, "failed to resize session to its layout rect");
-                }
+                Some((cols, rows))
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+
+        let Some(pid) = self.state.active_project else {
+            return;
+        };
+        let Some(project) = self.state.projects.iter().find(|p| p.id == pid) else {
+            return;
+        };
+        for terminal in &project.terminals {
+            if let Some(session) = self.sessions.get_mut(&terminal.id)
+                && let Err(err) = session.resize(cols, rows)
+            {
+                tracing::warn!(?err, tid = ?terminal.id, "failed to resize session to its layout rect");
             }
         }
     }
