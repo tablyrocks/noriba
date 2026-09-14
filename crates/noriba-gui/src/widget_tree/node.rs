@@ -50,6 +50,11 @@ pub enum WidgetNode {
     },
     ProjectHeaderBar {
         rect: Rect,
+        /// `None` only when there is no active project — mirrors
+        /// `project_name`'s optionality even though in practice this
+        /// variant is only emitted from the branch where an active
+        /// project is known to exist (see `build_widget_tree`).
+        pid: Option<ProjectId>,
         project_name: Option<String>,
         is_default: bool,
     },

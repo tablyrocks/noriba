@@ -19,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use noriba_gui::animation::AnimationState;
 use noriba_gui::composition::CompositionState;
+use noriba_gui::hit_test::HitTestMap;
 use noriba_gui::session::Session;
 use noriba_gui::shadows::PhaseShadows;
 use noriba_gui::state::app_state::AppState;
@@ -210,10 +211,16 @@ pub struct App {
     /// text (spec §6.2). Built once against the shared `IDWriteFactory`.
     fonts: FontLoader,
     /// The widget tree drawn on the most recent successful frame. `None`
-    /// until the first `render` call. Task 6 consumes this to rebuild
-    /// the hit-test map without re-running the taffy layout pass.
-    #[allow(dead_code)] // consumed starting Task 6
+    /// until the first `render` call. Reserved for later P3 tasks that
+    /// need geometry outside of a paint pass.
+    #[allow(dead_code)] // no reader yet — reserved for a later P3 task
     last_tree: Option<WidgetTree>,
+    /// Every hit-testable widget rect from the most recent successful
+    /// `render` call, rebuilt from scratch each frame during the same
+    /// paint walk that draws the widget tree (`widget_tree::draw::walk_and_draw`).
+    /// `hit_test_at` queries this between frames — mouse events don't
+    /// re-run layout or drawing just to answer "what's under the cursor".
+    hits: HitTestMap,
 }
 
 impl App {
@@ -310,6 +317,7 @@ impl App {
             palette,
             fonts,
             last_tree: None,
+            hits: HitTestMap::new(),
         })
     }
 
@@ -599,6 +607,7 @@ impl App {
                 composition,
             });
 
+        let mut hits = HitTestMap::new();
         walk_and_draw(
             &tree,
             ctx,
@@ -607,12 +616,25 @@ impl App {
             &self.shadows,
             &self.animations,
             grid_ctx.as_mut(),
+            &mut hits,
         )?;
 
         frame.reset_transform();
         frame.present()?;
         self.last_tree = Some(tree);
+        self.hits = hits;
         Ok(())
+    }
+
+    /// Which widget, if any, covers client-area point `(x, y)` — in
+    /// DIPs, the same coordinate space as the widget tree's rects, NOT
+    /// the physical client pixels `WM_MOUSEMOVE` delivers. Callers
+    /// convert with `present_scale()` first. Queries the hit-test map
+    /// built during the most recent successful `render`; `None` before
+    /// the first frame or when the point misses every widget.
+    #[allow(dead_code)] // dispatched starting Task 7
+    pub fn hit_test_at(&self, x: f32, y: f32) -> Option<WidgetId> {
+        self.hits.query(x, y)
     }
 
     /// Called from the WM_SIZE path. In the fixed-grid model, grid

@@ -11,18 +11,22 @@
 
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{DrawError, Rect};
-use noriba_gallery::tokens::Palette;
+use noriba_gallery::tokens::{Palette, Radius};
 use noriba_gallery::widgets::{
-    MainTerminalContainer, PreviewCarousel, ProjectHeader, ProjectNode as GalleryProjectNode,
-    Sidebar, Splitter, TerminalListItem as GalleryTerminalListItem,
+    MainTerminalContainer, PreviewCard as GalleryPreviewCard, PreviewCarousel, ProjectHeader,
+    ProjectNode as GalleryProjectNode, Sidebar, Splitter,
+    TerminalListItem as GalleryTerminalListItem,
 };
 use noriba_render::GridPainter;
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 use crate::animation::AnimationState;
 use crate::composition::CompositionState;
+use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
+use crate::state::ids::ProjectId;
+use crate::widget_id::{NewTerminalShell, WidgetId};
 
 use super::node::{PreviewCardLayout, ProjectRow, TerminalRow};
 use super::{WidgetNode, WidgetTree};
@@ -41,6 +45,9 @@ pub struct GridDrawContext<'a> {
 /// Walk `tree.nodes` back-to-front, drawing each one. `grid` is consumed
 /// by whichever node currently hosts the active terminal
 /// (`WidgetNode::MainTerminalContainer`); every other variant ignores it.
+/// `hits` accumulates every hit-testable sub-rect as each node is drawn,
+/// in the same back-to-front order — see `HitTestMap::query` for how that
+/// order determines which widget wins on overlap.
 #[allow(clippy::too_many_arguments)]
 pub fn walk_and_draw(
     tree: &WidgetTree,
@@ -50,6 +57,7 @@ pub fn walk_and_draw(
     shadows: &PhaseShadows,
     animations: &AnimationState,
     mut grid: Option<&mut GridDrawContext<'_>>,
+    hits: &mut HitTestMap,
 ) -> Result<(), DrawError> {
     for node in &tree.nodes {
         match node {
@@ -59,24 +67,30 @@ pub fn walk_and_draw(
                 palette,
                 shadows,
                 animations,
+                hits,
                 *rect,
                 project_rows,
             )?,
-            WidgetNode::Splitter { rect } => draw_splitter(ctx, palette, *rect)?,
+            WidgetNode::Splitter { rect } => draw_splitter(ctx, palette, hits, *rect)?,
             WidgetNode::ProjectHeaderBar {
                 rect,
+                pid,
                 project_name,
                 is_default,
             } => draw_project_header_bar(
                 ctx,
                 fonts,
                 palette,
+                hits,
                 *rect,
+                *pid,
                 project_name.as_deref(),
                 *is_default,
             )?,
             WidgetNode::PreviewCarousel {
                 rect,
+                prev_rect,
+                next_rect,
                 cards,
                 prev_enabled,
                 next_enabled,
@@ -86,7 +100,10 @@ pub fn walk_and_draw(
                 fonts,
                 palette,
                 shadows,
+                hits,
                 *rect,
+                *prev_rect,
+                *next_rect,
                 cards,
                 *prev_enabled,
                 *next_enabled,
@@ -98,6 +115,7 @@ pub fn walk_and_draw(
                 fonts,
                 palette,
                 shadows,
+                hits,
                 grid.as_deref_mut(),
                 *rect,
                 session_name.as_deref(),
@@ -114,19 +132,47 @@ pub fn walk_and_draw(
 /// trusting the rects already computed onto `ProjectRow` — that is fine
 /// here because both this function and `widget_tree::build::build_project_rows`
 /// feed the same `Sidebar` stacking math, so the two stay pixel-identical.
+#[allow(clippy::too_many_arguments)]
 fn draw_sidebar(
     ctx: &ID2D1DeviceContext,
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
     _animations: &AnimationState,
+    hits: &mut HitTestMap,
     rect: Rect,
     project_rows: &[ProjectRow],
 ) -> Result<(), DrawError> {
     let nodes: Vec<GalleryProjectNode> = project_rows.iter().map(project_row_to_node).collect();
-    Sidebar::new(rect)
-        .with_nodes(nodes)
-        .draw(ctx, fonts, palette, &shadows.level1)
+    let sidebar = Sidebar::new(rect).with_nodes(nodes);
+
+    hits.push(rect, Radius::Default.px(rect.height), WidgetId::Sidebar);
+    let header = sidebar.header();
+    hits.push(header.rect, 0.0, WidgetId::SidebarHeader);
+    let add_button = header.add_button().rect;
+    hits.push(
+        add_button,
+        Radius::Full.px(add_button.height),
+        WidgetId::NewProjectButton,
+    );
+    for row in project_rows {
+        hits.push(
+            row.rect,
+            GalleryProjectNode::ROW_RADIUS.px(row.rect.height),
+            WidgetId::SidebarProject(row.pid),
+        );
+        if row.expanded {
+            for terminal in &row.terminals {
+                hits.push(
+                    terminal.rect,
+                    GalleryTerminalListItem::RADIUS.px(terminal.rect.height),
+                    WidgetId::TerminalListItem(terminal.tid),
+                );
+            }
+        }
+    }
+
+    sidebar.draw(ctx, fonts, palette, &shadows.level1)
 }
 
 fn project_row_to_node(row: &ProjectRow) -> GalleryProjectNode {
@@ -147,21 +193,65 @@ fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem {
     GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone()).with_state(state)
 }
 
-fn draw_splitter(ctx: &ID2D1DeviceContext, palette: &Palette, rect: Rect) -> Result<(), DrawError> {
+fn draw_splitter(
+    ctx: &ID2D1DeviceContext,
+    palette: &Palette,
+    hits: &mut HitTestMap,
+    rect: Rect,
+) -> Result<(), DrawError> {
+    hits.push(rect, 0.0, WidgetId::Splitter);
     Splitter::new(rect).draw(ctx, palette)
 }
 
+/// Left-to-right order in the header, mirroring
+/// `noriba_gallery::widgets::ShellKind::ALL`.
+const NEW_TERMINAL_SHELLS: [NewTerminalShell; 3] = [
+    NewTerminalShell::Ps5,
+    NewTerminalShell::Ps7,
+    NewTerminalShell::Wsl,
+];
+
+#[allow(clippy::too_many_arguments)]
 fn draw_project_header_bar(
     ctx: &ID2D1DeviceContext,
     fonts: &FontLoader,
     palette: &Palette,
+    hits: &mut HitTestMap,
     rect: Rect,
+    pid: Option<ProjectId>,
     project_name: Option<&str>,
     is_default: bool,
 ) -> Result<(), DrawError> {
-    ProjectHeader::new(rect, project_name.unwrap_or(""))
-        .with_default_flag(is_default)
-        .draw(ctx, fonts, palette)
+    let header = ProjectHeader::new(rect, project_name.unwrap_or("")).with_default_flag(is_default);
+
+    hits.push(rect, 0.0, WidgetId::ProjectHeader);
+    if let Some(pid) = pid {
+        if let Some(btn) = header.rename_button(fonts) {
+            hits.push(
+                btn.rect,
+                Radius::Full.px(btn.rect.height),
+                WidgetId::EditProjectButton(pid),
+            );
+        }
+        if let Some(btn) = header.delete_button(fonts) {
+            hits.push(
+                btn.rect,
+                Radius::Full.px(btn.rect.height),
+                WidgetId::DeleteProjectButton(pid),
+            );
+        }
+    }
+    for (index, shell) in NEW_TERMINAL_SHELLS.iter().enumerate() {
+        if let Some(btn) = header.shell_button(index, fonts) {
+            hits.push(
+                btn.rect,
+                Radius::Full.px(btn.rect.height),
+                WidgetId::NewTerminalButton(*shell),
+            );
+        }
+    }
+
+    header.draw(ctx, fonts, palette)
 }
 
 /// `cards` is always empty until Task 12 wires real preview-card layout
@@ -175,7 +265,10 @@ fn draw_preview_carousel(
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
+    hits: &mut HitTestMap,
     rect: Rect,
+    prev_rect: Rect,
+    next_rect: Rect,
     cards: &[PreviewCardLayout],
     _prev_enabled: bool,
     _next_enabled: bool,
@@ -184,22 +277,61 @@ fn draw_preview_carousel(
         cards.is_empty(),
         "Task 12 wires real PreviewCard layout into the draw walk"
     );
+
+    hits.push(rect, 0.0, WidgetId::PreviewCarousel);
+    hits.push(
+        prev_rect,
+        Radius::Full.px(prev_rect.height),
+        WidgetId::CarouselPrev,
+    );
+    hits.push(
+        next_rect,
+        Radius::Full.px(next_rect.height),
+        WidgetId::CarouselNext,
+    );
+    for card in cards {
+        hits.push(
+            card.rect,
+            Radius::Default.px(card.rect.height),
+            WidgetId::PreviewCard(card.tid),
+        );
+        let close = GalleryPreviewCard::new(card.rect, card.name.clone())
+            .close_button()
+            .rect;
+        hits.push(
+            close,
+            Radius::Full.px(close.height),
+            WidgetId::CloseTerminalButton(card.tid),
+        );
+    }
+
     // `main_rect` only drives `card_width()`, which is never consulted
     // while `cards` is empty — a degenerate placeholder is safe here.
     let carousel = PreviewCarousel::new(rect, Rect::new(0.0, 0.0, 0.0, 0.0));
     carousel.draw(ctx, fonts, palette, &shadows.level1)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_main_terminal_container(
     ctx: &ID2D1DeviceContext,
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
+    hits: &mut HitTestMap,
     grid: Option<&mut GridDrawContext<'_>>,
     rect: Rect,
     session_name: Option<&str>,
 ) -> Result<(), DrawError> {
     let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""));
+
+    hits.push(container.body_rect(), 0.0, WidgetId::MainTerminal);
+    let close = container.close_button().rect;
+    hits.push(
+        close,
+        Radius::Full.px(close.height),
+        WidgetId::MainTerminalClose,
+    );
+
     container.draw_below_body(ctx, fonts, palette, &shadows.terminal_glow)?;
     match grid {
         Some(grid) => paint_active_grid(ctx, grid, container.body_rect())?,
@@ -264,7 +396,6 @@ fn draw_empty_state(
     rect: Rect,
 ) -> Result<(), DrawError> {
     use noriba_gallery::primitives::RoundedRect;
-    use noriba_gallery::tokens::Radius;
     // Placeholder chrome for "active project has no terminals" (spec
     // §4.1). No copy/CTA yet — Task 9 (NewTerminal) is what would make
     // this state reachable and worth designing further.
@@ -308,6 +439,7 @@ mod tests {
                 },
                 WidgetNode::ProjectHeaderBar {
                     rect: Rect::new(294.0, 0.0, 906.0, 50.0),
+                    pid: Some(crate::state::ids::ProjectId::new()),
                     project_name: Some("General".into()),
                     is_default: true,
                 },

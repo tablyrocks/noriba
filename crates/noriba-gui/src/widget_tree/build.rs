@@ -55,6 +55,7 @@ pub fn build_widget_tree(
 
         nodes.push(WidgetNode::ProjectHeaderBar {
             rect: slots[&LayoutSlot::ProjectHeaderBar],
+            pid: active_project.map(|p| p.id),
             project_name: active_project.map(|p| p.name.clone()),
             is_default: active_project.map(|p| p.is_default).unwrap_or(false),
         });
