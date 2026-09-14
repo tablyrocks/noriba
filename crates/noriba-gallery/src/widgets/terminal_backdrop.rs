@@ -8,6 +8,14 @@
 //! it; the previous attempt at reimplementing the cell loop here produced
 //! a worse renderer and a hardcoded cell width that overlapped its own
 //! lines.
+//!
+//! **Precondition:** the caller MUST have already painted the body's
+//! background (typically as part of the card's own `RoundedRect` fill).
+//! Previously this widget also filled the body with a plain rectangle,
+//! which was redundant with the caller's fill AND squared off the card's
+//! rounded bottom corners (fix/card-bottom-corners, 2026-09-14). The
+//! caller's rounded fill is what gives the bottom corners the right
+//! shape; this widget only draws sample lines on top of it.
 
 use crate::primitives::Rect;
 use crate::tokens::TextStyle;
@@ -99,7 +107,7 @@ mod win_impl {
     use crate::fonts::FontLoader;
     use crate::primitives::{DrawError, Text};
     use crate::tokens::{Palette, Rgb};
-    use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
+    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
     use windows::Win32::Graphics::Direct2D::{
         D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext,
     };
@@ -125,18 +133,14 @@ mod win_impl {
                 right: self.rect.right(),
                 bottom: self.rect.bottom(),
             };
-            // Mint the brush BEFORE pushing the clip: a `?` between push and
-            // pop would return with the clip still stacked on the shared
-            // context and corrupt the rest of the frame.
-            let [r, g, b, a] = palette.terminal_bg.to_rgba_f32(1.0);
-            let bg = unsafe {
-                ctx.CreateSolidColorBrush(&D2D1_COLOR_F { r, g, b, a }, None)
-                    .map_err(|e| DrawError::D2d(format!("terminal bg brush: {e}")))?
-            };
+            // Clip guards the sample lines from horizontal overflow if a
+            // future sample were widened. The body's background colour is
+            // NOT painted here — the caller's own rounded card fill
+            // provides it, and painting a plain rectangle here would square
+            // off the card's rounded bottom corners (see module doc).
             // PushAxisAlignedClip / PopAxisAlignedClip return `()`.
             unsafe {
                 ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                ctx.FillRectangle(&clip, &bg);
             }
 
             let line_h = self.style.line_height_px();

@@ -233,14 +233,18 @@ P2.5 の途中で、`PreviewCard` と `MainTerminalContainer` の**下端 2 角�
 (`fix/card-bottom-corners`) で直す方針。**このセクションが無いと、rc.4 以降も同じ
 穴を素通りし続けるため、今回追加する。**
 
-- [ ] `PreviewCard` の四辺すべてで、角の丸みが枠線 (border) と塗り (fill) で
-      一致している (現状、下端 2 角だけ塗りが四角いことが既知)
-- [ ] `MainTerminalContainer` の四辺すべてで、角の丸みが枠線と塗りで一致している
-      (同上)
+- [x] `PreviewCard` の四辺すべてで、角の丸みが枠線 (border) と塗り (fill) で
+      一致している (2026-09-14 修正済み)
+- [x] `MainTerminalContainer` の四辺すべてで、角の丸みが枠線と塗りで一致している
+      (同上、同じ `TerminalBackdrop` を共有しているため同時に修正された)
 - [ ] 上記以外のカード形状 widget (Sidebar など) で同様の角ズレが無いか
 
-**結果:** 下端の角ズレは**既知の欠陥として記録済み** (2026-09-12、fix は別 branch
-で対応予定・回帰ではない)。他の widget に同種の問題が無いかは ( 記入 ) — 未実施。
+**結果 (2026-09-14, fix/card-bottom-corners):**
+`TerminalBackdrop::draw` から冗長かつ有害な `FillRectangle` を削除して解決。
+呼び出し側 (`PreviewCard::draw` / `MainTerminalContainer::draw`) は既にステップ 2
+で `RoundedRect(card_rect, radius, fill=terminal_bg)` を描いており、その角丸塗りが
+そのまま下端まで生きるようになった。他の widget に同種の問題が無いかは
+( 記入 ) — 未実施。
 
 ---
 
