@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use noriba_config::{Config, ShellKind};
 use noriba_pty::PtySpec;
 
+use crate::widget_id::NewTerminalShell;
+
 /// Which shell App should spawn on startup. Derived from
 /// `Config::shell` — the config supplies the *what*, this enum supplies the
 /// *how* (per-shell command line, environment setup).
@@ -33,6 +35,21 @@ impl ShellChoice {
             ShellKind::Wsl => ShellChoice::Wsl {
                 distribution: config.shell.distribution.clone(),
             },
+        }
+    }
+
+    /// Map a `NewTerminalButton` widget's shell choice (spec §4.2's
+    /// `[+ PS5] [+ PS7] [+ WSL]` row) to the full `ShellChoice` used to
+    /// build a `PtySpec`. WSL always launches the user's default
+    /// distribution — `NewTerminalShell` deliberately carries no distro
+    /// name (it must stay `Copy`; see `widget_id.rs`), so per-distro WSL
+    /// launches remain a `config.toml` / CLI-only feature reached via
+    /// `ShellChoice::from_config`.
+    pub fn from_new_shell(shell: NewTerminalShell) -> Self {
+        match shell {
+            NewTerminalShell::Ps5 => ShellChoice::PowerShell5,
+            NewTerminalShell::Ps7 => ShellChoice::PowerShell7,
+            NewTerminalShell::Wsl => ShellChoice::Wsl { distribution: None },
         }
     }
 
@@ -89,6 +106,31 @@ pub fn powershell_args() -> Vec<OsString> {
         "-Command".into(),
         "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8".into(),
     ]
+}
+
+#[cfg(test)]
+mod from_new_shell_tests {
+    use super::*;
+
+    #[test]
+    fn maps_ps5_and_ps7_directly() {
+        assert!(matches!(
+            ShellChoice::from_new_shell(NewTerminalShell::Ps5),
+            ShellChoice::PowerShell5
+        ));
+        assert!(matches!(
+            ShellChoice::from_new_shell(NewTerminalShell::Ps7),
+            ShellChoice::PowerShell7
+        ));
+    }
+
+    #[test]
+    fn maps_wsl_to_the_default_distribution() {
+        assert!(matches!(
+            ShellChoice::from_new_shell(NewTerminalShell::Wsl),
+            ShellChoice::Wsl { distribution: None }
+        ));
+    }
 }
 
 #[cfg(test)]

@@ -214,6 +214,29 @@ fn set_active_project_clears_terminal_if_new_project_does_not_contain_it() {
 }
 
 #[test]
+fn close_terminal_returning_new_active_matches_set_active_terminal_call() {
+    // App::close_terminal's contract: it calls state.close_terminal(tid)
+    // and trusts the return value without a follow-up set_active_terminal
+    // call. This proves that contract holds — the return value already
+    // equals the post-call active_terminal, and re-asserting it via
+    // set_active_terminal is a no-op.
+    let (mut s, _pid) = AppState::seeded();
+    let a = TerminalId::new();
+    let b = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(a));
+    s.projects[0].terminals.push(terminal_spec(b));
+    s.set_active_terminal(a);
+
+    let new_active = s.close_terminal(a);
+    assert_eq!(new_active, Some(b));
+    assert_eq!(s.active_terminal, new_active);
+
+    s.set_active_terminal(new_active.unwrap());
+    assert_eq!(s.active_terminal, new_active);
+    assert_eq!(s.projects[0].id, s.active_project.unwrap());
+}
+
+#[test]
 fn close_terminal_leaves_active_alone_when_closing_a_different_terminal() {
     let (mut s, _pid) = AppState::seeded();
     let a = TerminalId::new();

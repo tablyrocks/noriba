@@ -115,7 +115,6 @@ impl AppState {
     /// `active_terminal` when `tid` *was* the active terminal (spec
     /// §5.5) — closing a background terminal must not steal focus away
     /// from whatever the user is currently looking at.
-    #[allow(dead_code)] // App-level callers land in P3 Task 9 (CloseTerminal)
     pub fn close_terminal(&mut self, tid: TerminalId) -> Option<TerminalId> {
         let pid = self.find_project_of(tid)?;
         let project = self.projects.iter_mut().find(|p| p.id == pid)?;

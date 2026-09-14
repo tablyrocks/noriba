@@ -63,6 +63,17 @@ impl Session {
         self.rows
     }
 
+    /// Whether the underlying PTY — and therefore the shell process — is
+    /// still alive. `false` once the reader thread has observed EOF or a
+    /// read error. `App::render`'s pump loop polls this every frame to
+    /// reap exited terminals (spec §5.5): the same `WakeFn` that nudges a
+    /// repaint on fresh output also fires once more on EOF (see
+    /// `noriba_pty::WindowsPty::spawn_with_wake`), so the next `WM_PAINT`
+    /// after a shell exits is guaranteed to observe this go `false`.
+    pub fn is_alive(&self) -> bool {
+        self.pty.is_alive()
+    }
+
     /// Borrow the underlying terminal — used by `App::render` to snapshot
     /// visible rows and the cursor position for the renderer.
     pub fn terminal(&self) -> &Terminal {
@@ -259,6 +270,14 @@ mod tests {
         let (s, _) = session_with_fake(0, 0);
         assert_eq!(s.cols(), 1);
         assert_eq!(s.rows(), 1);
+    }
+
+    #[test]
+    fn is_alive_reflects_the_underlying_pty() {
+        let (s, fake) = session_with_fake(4, 3);
+        assert!(s.is_alive());
+        fake.lock().unwrap().kill();
+        assert!(!s.is_alive());
     }
 
     #[test]

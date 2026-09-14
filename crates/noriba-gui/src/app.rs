@@ -27,7 +27,7 @@ use noriba_gui::state::app_state::AppState;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::project::TerminalSpec;
 use noriba_gui::state::shell_choice::ShellChoice;
-use noriba_gui::widget_id::WidgetId;
+use noriba_gui::widget_id::{NewTerminalShell, WidgetId};
 use noriba_gui::widget_tree::build::build_widget_tree;
 use noriba_gui::widget_tree::draw::{GridDrawContext, walk_and_draw};
 use noriba_gui::widget_tree::{WidgetNode, WidgetTree};
@@ -221,6 +221,16 @@ pub struct App {
     /// `hit_test_at` queries this between frames — mouse events don't
     /// re-run layout or drawing just to answer "what's under the cursor".
     hits: HitTestMap,
+    /// The window handle, squashed to `isize` the same way `App::new`'s
+    /// startup `WakeFn` closure captures it. Stored so `spawn_terminal`
+    /// can build a fresh `WakeFn` for each terminal opened after startup
+    /// without `App` needing to hold a non-`Send` `HWND` directly.
+    hwnd_raw: isize,
+    /// `TerminalDefaults` derived from `config.toml` at startup (cursor
+    /// style/blink, scrollback length). Every terminal — the startup one
+    /// and any `spawn_terminal` creates later — is built with the same
+    /// defaults.
+    terminal_defaults: TerminalDefaults,
 }
 
 impl App {
@@ -318,6 +328,8 @@ impl App {
             fonts,
             last_tree: None,
             hits: HitTestMap::new(),
+            hwnd_raw,
+            terminal_defaults: defaults,
         })
     }
 
@@ -544,6 +556,25 @@ impl App {
             session.pump();
         }
 
+        // Reap any session whose shell has exited since the last frame
+        // (spec §5.5). `WindowsPty`'s reader thread already calls the
+        // `WakeFn` one final time on EOF (see
+        // `noriba_pty::WindowsPty::spawn_with_wake`), so the
+        // WM_NORIBA_WAKE → WM_PAINT → `App::render` chain already fires
+        // promptly when a shell exits — no separate "terminal exited"
+        // window message is needed. `terminal_exited` is exactly the
+        // `CloseTerminal` path: shell EOF and clicking a PreviewCard's
+        // close button converge on the same cleanup.
+        let exited_terminals: Vec<TerminalId> = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| !session.is_alive())
+            .map(|(tid, _)| *tid)
+            .collect();
+        for tid in exited_terminals {
+            self.terminal_exited(tid);
+        }
+
         if let Some(tid) = self.state.active_terminal
             && let Some(session) = self.sessions.get_mut(&tid)
         {
@@ -653,6 +684,79 @@ impl App {
         })
     }
 
+    /// Spawn a new terminal running `shell`: build its `ShellChoice` +
+    /// `PtySpec`, launch the ConPTY, register a `Session`, attach its
+    /// `TerminalSpec` to the active project, and make it the active
+    /// terminal (spec §5.5) — mirrors what `App::new` does for the
+    /// startup terminal, just triggered from a `[+ PS7]`-style sidebar
+    /// button instead of process start. Falls back to an 80x24 grid when
+    /// there is no active session to inherit dimensions from (e.g. every
+    /// terminal has been closed).
+    pub fn spawn_terminal(&mut self, shell: NewTerminalShell) -> Result<TerminalId, AppError> {
+        let shell_choice = ShellChoice::from_new_shell(shell);
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((80, 24));
+
+        let hwnd_raw = self.hwnd_raw;
+        let wake: WakeFn = Box::new(move || unsafe {
+            let _ = PostMessageW(
+                Some(HWND(hwnd_raw as *mut _)),
+                WM_NORIBA_WAKE,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        });
+        let pty = WindowsPty::spawn_with_wake(shell_choice.to_pty_spec(cols, rows), Some(wake))?;
+        let session = Session::with_defaults(Box::new(pty), cols, rows, self.terminal_defaults);
+
+        let tid = TerminalId::new();
+        debug_assert!(
+            !self.sessions.contains_key(&tid),
+            "fresh TerminalId collided with an existing session"
+        );
+
+        let active_pid = self.state.active_project;
+        if let Some(project) = self
+            .state
+            .projects
+            .iter_mut()
+            .find(|p| Some(p.id) == active_pid)
+        {
+            project.terminals.push(TerminalSpec {
+                id: tid,
+                shell: shell_choice,
+                name: String::new(),
+                cwd: None,
+            });
+        }
+
+        self.sessions.insert(tid, session);
+        self.state.set_active_terminal(tid);
+        Ok(tid)
+    }
+
+    /// Close terminal `tid`: drop its `Session` (which drops the PTY —
+    /// killing the reader thread and, via ConPTY teardown, the shell
+    /// process) and let `AppState::close_terminal` pick the next active
+    /// terminal (right neighbour, then left, then `None`; spec §5.5).
+    /// `AppState::close_terminal` already updates `active_terminal`
+    /// itself, so there is nothing else to reconcile here.
+    pub fn close_terminal(&mut self, tid: TerminalId) {
+        self.sessions.remove(&tid);
+        self.state.close_terminal(tid);
+    }
+
+    /// Routed from `App::render`'s per-frame reap of exited sessions.
+    /// Identical to `close_terminal` — shell EOF takes exactly the same
+    /// path as clicking a PreviewCard's ✕ — and idempotent when `tid`
+    /// was already removed (e.g. the user closed it manually the same
+    /// frame the shell happened to exit).
+    pub fn terminal_exited(&mut self, tid: TerminalId) {
+        self.close_terminal(tid);
+    }
+
     /// Skeleton dispatcher for `WidgetAction` (P3 Task 7). Every arm is
     /// currently an unimplemented debug log; Tasks 8-13 flesh out each
     /// one in turn.
@@ -673,14 +777,16 @@ impl App {
             WidgetAction::DeleteProject(_) => {
                 tracing::debug!(?action, "dispatch: unimplemented");
             }
-            WidgetAction::NewTerminal(_) => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::NewTerminal(shell) => {
+                if let Err(err) = self.spawn_terminal(shell) {
+                    tracing::warn!(?err, ?shell, "failed to spawn terminal");
+                }
             }
             WidgetAction::SelectTerminal(tid) => {
                 self.state.set_active_terminal(tid);
             }
-            WidgetAction::CloseTerminal(_) => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::CloseTerminal(tid) => {
+                self.close_terminal(tid);
             }
             WidgetAction::CarouselPrev => {
                 tracing::debug!(?action, "dispatch: unimplemented");
