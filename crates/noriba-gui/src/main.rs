@@ -8,6 +8,7 @@ mod composition;
 mod input;
 mod layout;
 mod session;
+mod state;
 mod wheel;
 mod widget_id;
 mod window;
@@ -221,13 +222,13 @@ impl WindowHandler for Runner {
         cursor_wchar: usize,
     ) {
         // Phase 0: the only IME-consuming widget is the main terminal.
-        // P3+ will route to sidebar inline edit fields etc. via this
-        // match.
-        match widget_id {
-            window::WidgetId::MainTerminal => {
-                self.app.update_composition(text, attrs, cursor_wchar);
-                self.invalidate();
-            }
+        // P3+ will route to sidebar inline edit fields etc. here.
+        // WidgetId grew more variants in P3 Task 1 (sidebar, carousel,
+        // ...) but none of them consume IME composition yet, so
+        // anything else is a no-op.
+        if widget_id == window::WidgetId::MainTerminal {
+            self.app.update_composition(text, attrs, cursor_wchar);
+            self.invalidate();
         }
     }
     fn on_ime_result(&mut self, text: String) {

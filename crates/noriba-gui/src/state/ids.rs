@@ -1,0 +1,47 @@
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ProjectId(Uuid);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TerminalId(Uuid);
+
+impl ProjectId {
+    // A `Default` impl would return the nil UUID, which is misleading for
+    // an opaque id type meant to always be freshly generated.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+    #[allow(dead_code)] // exercised by tests; real callers land in later P3 tasks
+    pub fn as_u128(self) -> u128 {
+        self.0.as_u128()
+    }
+}
+impl TerminalId {
+    #[allow(dead_code)] // constructed by later P3 tasks (AppState session spawn)
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+    #[allow(dead_code)] // exercised by tests; real callers land in later P3 tasks
+    pub fn as_u128(self) -> u128 {
+        self.0.as_u128()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fresh_ids_are_distinct() {
+        assert_ne!(ProjectId::new().as_u128(), ProjectId::new().as_u128());
+        assert_ne!(TerminalId::new().as_u128(), TerminalId::new().as_u128());
+    }
+    #[test]
+    fn ids_are_copy() {
+        let a = ProjectId::new();
+        let _b = a;
+        let _c = a;
+    }
+}

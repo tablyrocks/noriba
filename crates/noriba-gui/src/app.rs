@@ -1,13 +1,11 @@
-use std::ffi::OsString;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use noriba_config::{Config, ShellKind};
+use noriba_config::Config;
 use noriba_input::{
     KeyEvent, MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
     encode, encode_mouse_event, encode_wheel,
 };
-use noriba_pty::{PtySpec, WakeFn, WindowsPty};
+use noriba_pty::{WakeFn, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -15,6 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use crate::composition::CompositionState;
 use crate::session::Session;
+use crate::state::shell_choice::ShellChoice;
 use crate::window::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton,
     WM_NORIBA_WAKE,
@@ -94,89 +93,6 @@ pub enum AppError {
     /// timer and try again shortly".
     #[error("sync output active, paint deferred")]
     SyncPending,
-}
-
-/// Which shell App should spawn on startup. Derived from
-/// `Config::shell` — the config supplies the *what*, this enum supplies the
-/// *how* (per-shell command line, environment setup).
-#[derive(Debug, Clone)]
-enum ShellChoice {
-    /// Windows PowerShell 5.1 via `powershell.exe`.
-    PowerShell5,
-    /// PowerShell 7 via `pwsh.exe` — resolved through PATH; a missing
-    /// `pwsh.exe` surfaces as a `PtyError::Spawn(...)` from the ConPTY
-    /// layer rather than a silent fallback.
-    PowerShell7,
-    Wsl {
-        /// `wsl.exe -d <name>`. `None` uses the user's default distribution.
-        distribution: Option<String>,
-    },
-}
-
-impl ShellChoice {
-    fn from_config(config: &Config) -> Self {
-        match config.shell.kind {
-            ShellKind::PowerShell5 => ShellChoice::PowerShell5,
-            ShellKind::PowerShell7 => ShellChoice::PowerShell7,
-            ShellKind::Wsl => ShellChoice::Wsl {
-                distribution: config.shell.distribution.clone(),
-            },
-        }
-    }
-
-    fn to_pty_spec(&self, cols: u16, rows: u16) -> PtySpec {
-        match self {
-            ShellChoice::PowerShell5 => PtySpec {
-                exe: PathBuf::from("powershell.exe"),
-                args: powershell_args(),
-                cols,
-                rows,
-            },
-            ShellChoice::PowerShell7 => PtySpec {
-                exe: PathBuf::from("pwsh.exe"),
-                args: powershell_args(),
-                cols,
-                rows,
-            },
-            ShellChoice::Wsl { distribution } => {
-                let mut args: Vec<OsString> = Vec::new();
-                if let Some(d) = distribution {
-                    args.push("-d".into());
-                    args.push(d.into());
-                }
-                // WSL distros default to UTF-8 locales, so no extra
-                // initialisation is needed on that side.
-                PtySpec {
-                    exe: PathBuf::from("wsl.exe"),
-                    args,
-                    cols,
-                    rows,
-                }
-            }
-        }
-    }
-}
-
-/// Argument set shared by PowerShell 5 and 7 launches. Deliberately does
-/// NOT include `-NoProfile`: users configure their custom prompts
-/// (oh-my-posh, starship, hand-written `function prompt`), PSReadLine
-/// options, and imported modules (posh-git, Terminal-Icons, ...) in
-/// `$PROFILE`, and Windows Terminal loads those by default — noriba must
-/// match, or those customisations silently vanish.
-///
-/// `[Console]::InputEncoding` / `OutputEncoding` are forced to UTF-8 so
-/// the bytes `noriba_input::encode` emits (UTF-8) round-trip Japanese and
-/// other non-ASCII input without going through CP932. PowerShell runs
-/// `$PROFILE` first and then `-Command`, so this assignment overrides
-/// whatever the user's profile set for the console encodings even when
-/// the profile is loaded.
-fn powershell_args() -> Vec<OsString> {
-    vec![
-        "-NoLogo".into(),
-        "-NoExit".into(),
-        "-Command".into(),
-        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8".into(),
-    ]
 }
 
 // `cols` / `rows` are read only by `resize_semantics_tests` — they exist to
@@ -939,64 +855,6 @@ mod tests {
     #[test]
     fn normalise_paste_newlines_leaves_lf_alone() {
         assert_eq!(normalise_paste_newlines("a\nb\nc"), "a\nb\nc");
-    }
-}
-
-#[cfg(test)]
-mod powershell_args_tests {
-    use super::*;
-
-    // The `$PROFILE` script is where users configure their custom prompt
-    // (oh-my-posh, starship, hand-written `function prompt`), PSReadLine
-    // options, and imported modules like posh-git / Terminal-Icons. Windows
-    // Terminal launches pwsh without `-NoProfile`, so all of that is applied
-    // for the user's session. noriba must match, or those customisations
-    // silently vanish and the shell falls back to the plain `PS C:\path>`
-    // prompt — the exact symptom that motivated this test.
-    #[test]
-    fn powershell_args_does_not_include_noprofile() {
-        let args = powershell_args();
-        assert!(
-            !args.iter().any(|a| a == "-NoProfile"),
-            "powershell_args must load $PROFILE so user-defined prompts and modules apply; \
-             got {:?}",
-            args
-        );
-    }
-
-    // Even with `$PROFILE` loaded, UTF-8 must still be forced on both console
-    // encodings so `noriba_input::encode` bytes round-trip Japanese / other
-    // non-ASCII characters without going through CP932. `-Command` executes
-    // AFTER any profile scripts, so this assignment overrides whatever the
-    // user's profile might have set for `[Console]::*Encoding`.
-    #[test]
-    fn powershell_args_still_forces_utf8_encoding() {
-        let args = powershell_args();
-        let has_command_flag = args.iter().any(|a| a == "-Command");
-        let has_utf8_expr = args.iter().any(|a| {
-            a.to_string_lossy().contains(
-                "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8",
-            )
-        });
-        assert!(has_command_flag, "expected -Command flag; got {:?}", args);
-        assert!(
-            has_utf8_expr,
-            "expected UTF-8 encoding assignment in args; got {:?}",
-            args
-        );
-    }
-
-    // `-NoExit` keeps the interactive prompt alive after `-Command` runs.
-    // Without it, the shell would execute the UTF-8 assignment and exit
-    // immediately, closing the terminal.
-    #[test]
-    fn powershell_args_keeps_shell_interactive_via_noexit() {
-        let args = powershell_args();
-        assert!(
-            args.iter().any(|a| a == "-NoExit"),
-            "powershell_args must include -NoExit so the shell stays interactive; got {:?}",
-            args
-        );
     }
 }
 

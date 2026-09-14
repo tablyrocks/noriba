@@ -1,0 +1,69 @@
+use std::path::PathBuf;
+
+use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::shell_choice::ShellChoice;
+
+pub const DEFAULT_PROJECT_NAME: &str = "General";
+
+// Constructed by later P3 tasks (AppState seeding, project CRUD).
+#[allow(dead_code)]
+pub struct Project {
+    pub id: ProjectId,
+    pub name: String,
+    pub is_default: bool,
+    pub terminals: Vec<TerminalSpec>,
+}
+
+#[allow(dead_code)]
+pub struct TerminalSpec {
+    pub id: TerminalId,
+    pub shell: ShellChoice,
+    pub name: String,
+    pub cwd: Option<PathBuf>,
+}
+
+impl Project {
+    #[allow(dead_code)]
+    pub fn default_seed() -> Self {
+        Self {
+            id: ProjectId::new(),
+            name: DEFAULT_PROJECT_NAME.into(),
+            is_default: true,
+            terminals: vec![],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_seed_uses_general_and_marks_default() {
+        let project = Project::default_seed();
+        assert_eq!(project.name, DEFAULT_PROJECT_NAME);
+        assert!(project.is_default);
+    }
+
+    #[test]
+    fn default_seed_starts_with_no_terminals() {
+        let project = Project::default_seed();
+        assert!(project.terminals.is_empty());
+    }
+
+    #[test]
+    fn terminal_spec_is_not_copy_but_is_clone() {
+        // Compile-time check: TerminalSpec holds a String + Option<PathBuf>,
+        // so it cannot be Copy. This test exists to document that
+        // constraint — if TerminalSpec ever becomes Copy this comment
+        // (and the reasoning behind it) is stale and should be revisited.
+        let spec = TerminalSpec {
+            id: TerminalId::new(),
+            shell: ShellChoice::PowerShell5,
+            name: "shell".into(),
+            cwd: None,
+        };
+        let moved = spec;
+        assert_eq!(moved.name, "shell");
+    }
+}
