@@ -982,14 +982,17 @@ impl App {
             } => {
                 // No session to select in or forward mouse bytes to.
                 self.state.active_terminal?;
-                // `x_in_body`/`y_in_body` are the hit point minus the
-                // body rect's own origin (see `dispatch::widget_id_to_action`);
-                // adding the origin back recovers the same coordinate
-                // `hit_test_at` was originally queried with, which is
-                // what `handle_mouse_click`/`begin_selection` expect.
+                // `x_in_body`/`y_in_body` are in DIP, relative to the
+                // body rect's origin (see `dispatch::widget_id_to_action`).
+                // Adding the origin back recovers the hit point in DIP;
+                // multiplying by `present_scale()` recovers the physical
+                // client-pixel coordinate `handle_mouse_click` /
+                // `begin_selection` expect (both feed `pixel_to_cell_math`,
+                // which divides by `present_scale()` internally).
                 let body = self.main_terminal_body_rect()?;
-                let x = (x_in_body + body.x) as i32;
-                let y = (y_in_body + body.y) as i32;
+                let scale = self.present_scale();
+                let x = ((x_in_body + body.x) * scale) as i32;
+                let y = ((y_in_body + body.y) * scale) as i32;
                 let gui_button = dispatch_button_to_gui(button);
                 let route = self.handle_mouse_click(gui_button, x, y, mods);
                 if route == ClickRoute::Selection && matches!(button, dispatch::MouseButton::Left) {

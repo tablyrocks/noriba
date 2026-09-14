@@ -76,13 +76,12 @@ pub struct WidgetHitReport {
 /// to `None`.
 ///
 /// `hit_x` / `hit_y` and `main_terminal_body_rect` must be in the same
-/// coordinate space as each other — today that's the raw physical
-/// client pixels `Runner` queried `hit_test_at` with (see its doc for
-/// the pre-existing DIP/physical inconsistency this inherits). The
-/// resulting `x_in_body` / `y_in_body` are therefore in that same
-/// space; `App::dispatch`'s `MainTerminalBody` arm adds `body`'s
-/// origin back to recover the original point before handing it to
-/// `handle_mouse_click` / `begin_selection`.
+/// coordinate space as each other — the DIP space `Runner::physical_to_dip`
+/// hands `hit_test_at`. The resulting `x_in_body` / `y_in_body` are
+/// therefore also in DIP relative to the body origin. `App::dispatch`'s
+/// `MainTerminalBody` arm adds `body`'s origin back and multiplies by
+/// `App::present_scale()` to reach the physical client-pixel coordinate
+/// `handle_mouse_click` / `begin_selection` want.
 pub fn widget_id_to_action(
     widget: WidgetId,
     hit_x: f32,
