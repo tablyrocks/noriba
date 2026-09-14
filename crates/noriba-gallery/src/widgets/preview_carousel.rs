@@ -1,11 +1,28 @@
 //! Horizontal preview strip (spec §3.2 #11, mechanics in spec §4.3).
-//! Always fits exactly `VISIBLE_COUNT` cards in the viewport; the nav
-//! buttons shift the track one card at a time and are disabled whenever
-//! there is nothing to scroll to.
+//!
+//! Cards are true miniatures of `MainTerminalContainer`: the card's
+//! height is fixed and the width is derived so the card's body aspect
+//! ratio matches the main terminal's body aspect ratio exactly. Nothing
+//! else drives the width — the carousel viewport size only affects how
+//! many cards are visible, not how large each card is.
+//!
+//! **Trade-off recorded**: widget #9's P2.5 measurement (2026-09-12) put
+//! reliable legibility at scale ≥ 0.50×. At today's card_height (112) and
+//! typical main heights, this formula produces scales around 0.30× —
+//! below that legibility threshold. The upper spec §4.3 records why that
+//! trade-off was accepted here (aspect fidelity over letter-legibility;
+//! previews as "recognition, not reading").
+//!
+//! How many cards are visible is derived from the resulting card width;
+//! the nav buttons scroll one card at a time and are disabled when
+//! everything already fits.
 
 use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
 use crate::tokens::Radius;
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, PreviewCard, PreviewCardHit};
+use crate::widgets::{
+    IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PreviewCard,
+    PreviewCardHit,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewCarouselHit {
@@ -18,6 +35,11 @@ pub enum PreviewCarouselHit {
 #[derive(Debug, Clone)]
 pub struct PreviewCarousel {
     pub rect: Rect,
+    /// The `MainTerminalContainer` these cards preview. Its body aspect
+    /// ratio drives `card_width` (spec §4.3), so this is not just a copy
+    /// for reference — the carousel is coupled to a specific main
+    /// terminal, and callers must update it on resize alongside `rect`.
+    pub main_rect: Rect,
     pub cards: Vec<PreviewCard>,
     /// Index of the leftmost card currently in the viewport.
     pub leftmost_index: usize,
@@ -26,15 +48,14 @@ pub struct PreviewCarousel {
 }
 
 impl PreviewCarousel {
-    /// Cards visible at once (spec §4.3 "N=5").
-    pub const VISIBLE_COUNT: usize = 5;
     pub const NAV_BUTTON_WIDTH_PX: f32 = 28.0;
     pub const NAV_GAP_PX: f32 = 8.0;
     pub const CARD_GAP_PX: f32 = 12.0;
 
-    pub fn new(rect: Rect) -> Self {
+    pub fn new(rect: Rect, main_rect: Rect) -> Self {
         Self {
             rect,
+            main_rect,
             cards: Vec::new(),
             leftmost_index: 0,
             prev_state: InteractionState::Idle,
@@ -71,10 +92,35 @@ impl PreviewCarousel {
         )
     }
 
-    /// spec §4.3: `(visible_area - (N-1) * gap) / N`.
+    /// spec §4.3: `main.width × (card body height / main body height)`.
+    ///
+    /// Body heights (chrome excluded) drive the ratio so the preview's
+    /// body reads as a faithful miniature of the main terminal's body,
+    /// not distorted by the two containers' different header heights.
+    ///
+    /// A degenerate `main_rect` (zero or near-zero width or body) can
+    /// only reduce the result to zero, never NaN — division uses a
+    /// clamped denominator.
     pub fn card_width(&self) -> f32 {
-        let n = Self::VISIBLE_COUNT as f32;
-        ((self.viewport_rect().width - (n - 1.0) * Self::CARD_GAP_PX) / n).max(0.0)
+        let card_body_h = (PreviewCard::HEIGHT_PX - PreviewCard::HEADER_HEIGHT_PX).max(1.0);
+        let main_body_h =
+            (self.main_rect.height - MainTerminalContainer::HEADER_HEIGHT_PX).max(1.0);
+        (self.main_rect.width * card_body_h / main_body_h).max(0.0)
+    }
+
+    /// How many cards fit in the viewport at the current `card_width`.
+    /// Purely width-driven since spec §4.3's revision: cards are sized
+    /// to preview the main terminal, so how many are visible is the
+    /// consequence, not the input.
+    pub fn visible_count(&self) -> usize {
+        let cw = self.card_width();
+        let viewport_w = self.viewport_rect().width;
+        if cw <= 0.0 || viewport_w < cw {
+            return 0;
+        }
+        // n cards need `n × card_width + (n − 1) × gap` DIPs; solve for n.
+        let n = ((viewport_w + Self::CARD_GAP_PX) / (cw + Self::CARD_GAP_PX)).floor();
+        (n.max(0.0) as usize).min(self.cards.len())
     }
 
     /// spec §4.3: `-leftmost_index * (card_width + gap)`.
@@ -83,11 +129,11 @@ impl PreviewCarousel {
     }
 
     pub fn can_scroll(&self) -> bool {
-        self.cards.len() > Self::VISIBLE_COUNT
+        self.cards.len() > self.visible_count()
     }
 
     pub fn max_leftmost_index(&self) -> usize {
-        self.cards.len().saturating_sub(Self::VISIBLE_COUNT)
+        self.cards.len().saturating_sub(self.visible_count())
     }
 
     pub fn card_rect(&self, index: usize) -> Option<Rect> {
@@ -186,6 +232,7 @@ impl PreviewCarousel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::MainTerminalContainer;
 
     fn cards(n: usize) -> Vec<PreviewCard> {
         (0..n)
@@ -193,9 +240,15 @@ mod tests {
             .collect()
     }
 
+    /// Default fixture: carousel 1000 DIP wide, main 800 × 320 DIP.
+    /// card_width = 800 × 84 / 276 ≈ 243.48; visible_count = 3 in the
+    /// ≈928 DIP viewport.
     fn carousel(n: usize) -> PreviewCarousel {
-        PreviewCarousel::new(Rect::new(0.0, 0.0, 1000.0, PreviewCard::HEIGHT_PX))
-            .with_cards(cards(n))
+        PreviewCarousel::new(
+            Rect::new(0.0, 0.0, 1000.0, PreviewCard::HEIGHT_PX),
+            Rect::new(0.0, 0.0, 800.0, 320.0),
+        )
+        .with_cards(cards(n))
     }
 
     #[test]
@@ -207,21 +260,71 @@ mod tests {
     }
 
     #[test]
-    fn card_width_matches_the_spec_formula() {
-        let c = carousel(7);
-        let n = PreviewCarousel::VISIBLE_COUNT as f32;
-        let expected = (c.viewport_rect().width - (n - 1.0) * PreviewCarousel::CARD_GAP_PX) / n;
-        assert_eq!(c.card_width(), expected);
+    fn card_width_matches_main_body_aspect_ratio() {
+        // main = 800 × 320 → main_body_h = 320 − 44 = 276
+        // card_width = 800 × (112 − 28) / 276 = 800 × 84 / 276 ≈ 243.48
+        let c = carousel(5);
+        let expected = 800.0 * 84.0 / 276.0;
+        assert!((c.card_width() - expected).abs() < 0.01);
     }
 
     #[test]
-    fn exactly_five_cards_span_the_viewport() {
-        let c = carousel(5);
-        let first = c.card_rect(0).unwrap();
-        let last = c.card_rect(4).unwrap();
+    fn card_width_scales_with_a_shorter_main() {
+        // A shorter main terminal → the same fixed card_height covers a
+        // larger fraction of it → wider cards. Sanity check that the
+        // formula is not accidentally width-only.
+        let tall = PreviewCarousel::new(
+            Rect::new(0.0, 0.0, 1000.0, PreviewCard::HEIGHT_PX),
+            Rect::new(0.0, 0.0, 800.0, 500.0),
+        );
+        let short = PreviewCarousel::new(
+            Rect::new(0.0, 0.0, 1000.0, PreviewCard::HEIGHT_PX),
+            Rect::new(0.0, 0.0, 800.0, 200.0),
+        );
+        assert!(short.card_width() > tall.card_width());
+    }
+
+    #[test]
+    fn card_width_zero_when_main_is_degenerate() {
+        // A zero-width main terminal must not blow up the division.
+        let c = PreviewCarousel::new(
+            Rect::new(0.0, 0.0, 1000.0, PreviewCard::HEIGHT_PX),
+            Rect::new(0.0, 0.0, 0.0, 320.0),
+        )
+        .with_cards(cards(5));
+        assert_eq!(c.card_width(), 0.0);
+    }
+
+    #[test]
+    fn visible_count_is_width_driven() {
+        // viewport_w = 1000 − 72 = 928. card_width ≈ 243.48.
+        // n = floor((928 + 12) / (243.48 + 12)) = floor(940 / 255.48) = 3.
+        let c = carousel(7);
+        assert_eq!(c.visible_count(), 3);
+    }
+
+    #[test]
+    fn visible_count_is_zero_when_card_wider_than_viewport() {
+        // Make card wider than viewport: card_width = main.width × 84 / (main.height − 44).
+        // Pick main = 4000 × 100 → card = 4000 × 84 / 56 = 6000 > 928.
+        let c = PreviewCarousel::new(
+            Rect::new(0.0, 0.0, 1000.0, PreviewCard::HEIGHT_PX),
+            Rect::new(0.0, 0.0, 4000.0, 100.0),
+        )
+        .with_cards(cards(5));
+        assert_eq!(c.visible_count(), 0);
+    }
+
+    #[test]
+    fn exactly_visible_count_cards_fit_the_viewport_left_aligned() {
+        // With visible_count = 3 the first three cards sit flush left and
+        // the third one ends before the viewport's right edge.
+        let c = carousel(3);
         let viewport = c.viewport_rect();
+        let first = c.card_rect(0).unwrap();
+        let last = c.card_rect(2).unwrap();
         assert_eq!(first.x, viewport.x);
-        assert!((last.right() - viewport.right()).abs() < 0.01);
+        assert!(last.right() <= viewport.right() + 0.01);
     }
 
     #[test]
@@ -235,14 +338,16 @@ mod tests {
 
     #[test]
     fn leftmost_index_is_clamped_to_the_last_full_page() {
+        // 7 cards, visible = 3 → max leftmost = 4.
         let c = carousel(7).with_leftmost_index(99);
-        assert_eq!(c.leftmost_index, 2);
-        assert_eq!(c.max_leftmost_index(), 2);
+        assert_eq!(c.leftmost_index, 4);
+        assert_eq!(c.max_leftmost_index(), 4);
     }
 
     #[test]
     fn nav_is_disabled_when_every_card_already_fits() {
-        let c = carousel(5);
+        // 3 cards, visible = 3 → nothing to scroll.
+        let c = carousel(3);
         assert!(!c.can_scroll());
         assert_eq!(c.prev_button().state, InteractionState::Disabled);
         assert_eq!(c.next_button().state, InteractionState::Disabled);
@@ -250,11 +355,12 @@ mod tests {
 
     #[test]
     fn nav_disables_only_at_the_edge_it_has_reached() {
+        // 8 cards, visible = 3 → max leftmost = 5.
         let at_start = carousel(8).with_leftmost_index(0);
         assert_eq!(at_start.prev_button().state, InteractionState::Disabled);
         assert_ne!(at_start.next_button().state, InteractionState::Disabled);
 
-        let at_end = carousel(8).with_leftmost_index(3);
+        let at_end = carousel(8).with_leftmost_index(5);
         assert_ne!(at_end.prev_button().state, InteractionState::Disabled);
         assert_eq!(at_end.next_button().state, InteractionState::Disabled);
     }
@@ -276,7 +382,7 @@ mod tests {
 
     #[test]
     fn hit_test_ignores_a_disabled_nav_button() {
-        let c = carousel(5);
+        let c = carousel(2);
         let p = c.prev_button().rect;
         assert_eq!(
             c.hit_test((p.x + p.width / 2.0, p.y + p.height / 2.0)),
@@ -286,29 +392,38 @@ mod tests {
 
     #[test]
     fn hit_test_maps_cards_and_their_close_buttons_by_index() {
+        // Card 1 is inside the viewport at leftmost = 0 (visible = 2).
         let c = carousel(8);
-        let card2 = c.positioned_card(2).unwrap();
+        let card1 = c.positioned_card(1).unwrap();
         assert_eq!(
             c.hit_test((
-                card2.rect.x + card2.rect.width / 2.0,
-                card2.rect.bottom() - 20.0
+                card1.rect.x + card1.rect.width / 2.0,
+                card1.rect.bottom() - 20.0
             )),
-            Some(PreviewCarouselHit::Card(2))
+            Some(PreviewCarouselHit::Card(1))
         );
-        let close = card2.close_button().rect;
+        let close = card1.close_button().rect;
         assert_eq!(
             c.hit_test((close.x + close.width / 2.0, close.y + close.height / 2.0)),
-            Some(PreviewCarouselHit::CardClose(2))
+            Some(PreviewCarouselHit::CardClose(1))
         );
     }
 
     #[test]
     fn hit_test_ignores_cards_scrolled_out_of_the_viewport() {
+        // 8 cards, visible = 2, leftmost = 3 → cards 0..3 are all off screen.
         let c = carousel(8).with_leftmost_index(3);
         let card0 = c.positioned_card(0).unwrap();
-        // Card 0 is now left of the viewport.
         assert!(card0.rect.right() < c.viewport_rect().x);
         assert_eq!(c.hit_test((card0.rect.x + 10.0, card0.rect.y + 60.0)), None);
+    }
+
+    #[test]
+    fn body_aspect_reference_matches_main_terminal_containers_header() {
+        // Guard: the formula uses MainTerminalContainer::HEADER_HEIGHT_PX to
+        // isolate the body. If that constant ever moves this test fails and
+        // whoever changed it must revisit the aspect derivation.
+        assert_eq!(MainTerminalContainer::HEADER_HEIGHT_PX, 44.0);
     }
 }
 

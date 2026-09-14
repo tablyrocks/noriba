@@ -396,12 +396,14 @@ pub fn draw_widgets_page(
         }
     })
     .collect();
-    PreviewCarousel::new(Rect::new(
-        CANVAS_PAD_X,
-        y,
-        content_w,
-        PreviewCard::HEIGHT_PX,
-    ))
+    // Use the MainTerminalContainer showcase's dimensions as the virtual
+    // main terminal that drives card sizing, so what the gallery shows here
+    // is what P3 would produce given the same widths. Position doesn't
+    // matter to card_width(), only width and height.
+    PreviewCarousel::new(
+        Rect::new(CANVAS_PAD_X, y, content_w, PreviewCard::HEIGHT_PX),
+        Rect::new(0.0, 0.0, content_w, MAIN_TERMINAL_SAMPLE_H),
+    )
     .with_cards(carousel_cards)
     .with_leftmost_index(1)
     .draw(ctx, fonts, palette, level1)?;

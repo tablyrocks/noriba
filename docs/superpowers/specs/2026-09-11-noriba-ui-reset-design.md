@@ -45,7 +45,7 @@ Brainstorming session (12 質問 + 6 セクション設計合意) を経て確�
 
 - 3 zone: **Sidebar / Splitter / RightSide** (RightSide = ProjectHeader + PreviewCarousel + MainTerminal の縦 3 段)
 - **Sidebar 幅は Splitter で drag 可能**、min 200px / max 500px (persist 対象)
-- **Preview は N=5 fit の水平カルーセル**、`<` `>` ボタンで scroll
+- **Preview は本物のミニチュアを並べる水平カルーセル**、`<` `>` ボタンで scroll (詳細は §4.3。当初は N=5 固定 fit だったが §4.3 の改訂で撤回された)
 - **空状態** (project 内 terminal 0 個) = 右側完全ブランク (Mint canvas bg のみ)
 
 ### 1.5 ビジュアル言語
@@ -229,7 +229,8 @@ WM_PAINT 到達
 
 ### 4.3 Preview Carousel メカニクス
 
-視野内に **常に N 個** (mockup では N=5) fit させる:
+**カード寸法は「本物のミニチュア」として `MainTerminalContainer` に追随する。**
+可視枚数 N は結果であって入力ではない。
 
 ```
 CarouselViewport 幅 W (splitter 位置で決まる)
@@ -237,24 +238,50 @@ CarouselViewport 幅 W (splitter 位置で決まる)
   ├─ CarouselViewport (visible area)  幅 W - 56 - 8 (gap)
   └─ IconButton(>)  幅 28px
 
-card_width = (visible_area_width - (N-1)×gap) / N  where N = 5
-card_height = 112px (fixed per mockup)
+card_height   = 112 DIP (固定、mockup 準拠)
+card_width    = main.width × (card_height − card_header) / (main.height − main_header)
+                (body 同士のアスペクト比一致。chrome は含めない)
 
-translateX = -index_of_leftmost_visible × (card_width + gap)
+visible_count = floor((viewport_width + gap) / (card_width + gap))
+translateX    = -leftmost_index × (card_width + gap)
 ```
 
+**式の意図:**
+- **プレビューは本物のミニチュア。** 本物 (`MainTerminalContainer`) の body アスペクト比と
+  カードの body アスペクト比を一致させる。ウィンドウ変更で本物が横長になればカードも横長
+  に、縦長になればカードも縦長に、比率が保たれる。
+- **可視枚数は動的。** spec 初版の「常に N=5 fit」は撤回された。同時に見える枚数は
+  card_width と viewport_width の比から自然に決まり、余りは右に空白、足りない分は
+  スクロールで補う。
+
+**⚠️ P2.5 の 0.50x 判定との関係 (2026-09-14 の意図的トレードオフ):**
+widget #9 の P2.5 実測 (2026-09-12) は「縮小率 ≥ 0.50 で判読可能」と結論した。上の式は
+今の `card_height=112` と典型的な `main.height` (300〜900 DIP) の組み合わせで
+約 **0.30× を返す** — その閾値を下回る。三律背反 (aspect 一致 / 0.50x / カード小型) の
+うち「0.50x 判読性」を撤回したのが本改訂 (fix/preview-carousel-aspect-ratio) である。
+
+  - 撤回の理由: 「aspect 一致で本物のミニチュアに見える」ことは**認識** (identify what
+    process is running) には十分で、プレビューは**読む**ためではなく**識別**するために
+    ある、という洋一郎さん判断。文字を追う必要が生じたら active promote してメイン化。
+  - widget #9 の P2.5 判定 (`docs/manual-qa-v0.3.0-rc.3.md` §7) は**そのまま有効**。
+    scaled_terminal_renderer 単体の可読性の測定として保存する。撤回したのは
+    「その 0.50 制約を PreviewCarousel の card_width に適用する」判断のみ。
+  - P3 で実画面を見て「やっぱり識別も難しい」と判定された場合は、card_height を
+    大きくする / カルーセルを可変高さにする / ホバーで拡大する等の追加検討に入る。
+
 **スクロール発動条件:**
-- Session 数 ≤ N (=5) → `<` `>` **無効化** (disabled visual + click ignore)
-- N (=5) 超 → `>` クリック時に translateX を 1 card 分右に (index++)
-- N (=5) 超 → `<` クリック時に 1 card 分左に (index--)
+- Session 数 ≤ `visible_count` → `<` `>` **無効化** (disabled visual + click ignore)
+- Session 数 > `visible_count` → `>` クリックで translateX を 1 card 分右に (index++)
+- Session 数 > `visible_count` → `<` クリックで 1 card 分左に (index--)
 - キーボード shortcut は Phase 5 で決める
 
 **Active preview の視野内 auto-scroll:**
 - Sidebar / preview で active を変更した時、その preview が視野外なら auto-scroll して視野内に
 
-**プレビューの縮小率:** プレビューの縮小率は **0.50 以上**とする。実測 2026-09-12
-(P2.5 widget #9): 0.45x は判読困難、0.50x は確実に識別可能。満たし方 (カード拡大 /
-表示枚数 N の削減 / 表示行数の削減) は P3 の合成時に実画面を見て決める。
+**改訂履歴:**
+- 初版: 「常に N=5 fit」の水平カルーセル、`card_width = (visible_area - (N-1)×gap) / N`。
+- 2026-09-14 (fix/preview-carousel-aspect-ratio): 「本物のアスペクト比一致」に書き換え。
+  一時的に「0.50x 下限」も併記していたが、上のトレードオフに基づき同日中に撤回。
 
 ### 4.4 Splitter drag 挙動
 
@@ -672,7 +699,7 @@ Phase 実施時に個別に片付ける項目:
 | 1 | **cwd 検出手段** (OSC 7 profile inject vs 独自 hook vs タイトル parse) | P5 | 別 spike (`docs/superpowers/spikes/YYYY-MM-DD-cwd-detection.md`) |
 | 2 | **キーボードショートカット inventory** (最小限 vs 豪華) | P5 | P5 plan 内で提案 → 承認 |
 | 3 | **Splitter min/max/persist の細部** (min 200px でいい？ initial 288px で妥当？) | P3 | P3 実装時に体感で決める |
-| 4 | **Preview strip の N=5 固定を可変にする？** | Backlog | v0.4.0+ で検討 |
+| 4 | ~~**Preview strip の N=5 固定を可変にする？**~~ **解決済み (2026-09-14, fix/preview-carousel-aspect-ratio)** — §4.3 の card_width 式改訂で可視枚数は動的になった | — | — |
 | 5 | **Default project の実際の表示名** ("Default"? "General"? "Sandbox"?) | P3 | P3 plan で確定 |
 | 6 | **Session crash 時の recovery / notification UX** | P4 | P4 plan 内で仕様化 |
 | 7 | **Preview 数が多い時 (10+) の performance** | P3 完了時 | Profile 実測 → 必要なら spec v2 §6 の "Windows Terminal AtlasEngine 方式" へ昇格 |
