@@ -1,46 +1,252 @@
-//! Taffy-based layout engine wrapper for noriba's widget tree.
-//! Phase 0 scaffold — establishes the TaffyTree host and verifies
-//! the dependency resolves and the basic API compiles. Real layout
-//! tree construction for the sidebar / project header / preview
-//! carousel / main terminal will land in P3 (App composition).
+//! Taffy-based layout engine for noriba's P3 widget tree (spec §4.1):
+//! Sidebar / Splitter / RightSide, with RightSide itself split into
+//! ProjectHeaderBar / PreviewCarousel / MainTerminalContainer.
 //!
-//! See docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md
-//! §4.1 for the target layout tree.
+//! `LayoutEngine` owns the retained taffy tree and hands back absolute
+//! (viewport-relative) rects keyed by `LayoutSlot`. It knows nothing about
+//! `widget_tree::node::WidgetNode` — `widget_tree::build` is the only
+//! consumer of `compute`'s result and is responsible for turning slot
+//! rects into widget-tree nodes (including the empty-state swap of the
+//! whole RightSide for a single `Empty` node).
 
-use taffy::prelude::*;
+use std::collections::HashMap;
 
-/// Owns the retained taffy tree that computes layouts for noriba's
-/// widget hierarchy. Phase 0 exposes only `new` and a smoke-test
-/// `compute_placeholder` — P3 will grow this to build the actual
-/// 3-zone tree (Sidebar / Splitter / RightSide).
+use noriba_gallery::primitives::Rect as GalleryRect;
+use taffy::prelude::{
+    AvailableSpace, Display, FlexDirection, NodeId, Size, Style, TaffyTree, auto, length, percent,
+};
+
+use crate::state::app_state::AppState;
+
+/// Fixed width of the sidebar/right-side drag handle (spec §4.1).
+///
+/// Used only through `LayoutEngine`, which has no caller in the bin crate
+/// yet (Task 5 wires up App::render) — `allow(dead_code)` mirrors the P0
+/// scaffold's stance until then.
 #[allow(dead_code)]
+const SPLITTER_WIDTH_PX: f32 = 6.0;
+/// Fixed height of the project header bar in the right column (spec §4.1's
+/// "~50px" note).
+#[allow(dead_code)]
+const PROJECT_HEADER_BAR_HEIGHT_PX: f32 = 50.0;
+/// Fixed height of the preview carousel strip (spec §4.1).
+#[allow(dead_code)]
+const PREVIEW_CAROUSEL_HEIGHT_PX: f32 = 140.0;
+
+/// Named slots of the P3 taffy tree, keyed independently of
+/// `widget_tree::node::WidgetNode` so this module stays decoupled from the
+/// widget-tree shaping logic in `widget_tree::build`. `pub(crate)` because
+/// only `widget_tree::build` needs to read `LayoutEngine::compute`'s
+/// result.
+///
+/// The bin crate's copy of this module has no caller yet (Task 5 cuts
+/// `App::render` over to the widget-tree pipeline) — `allow(dead_code)`
+/// mirrors the P0 scaffold's stance until then.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum LayoutSlot {
+    Sidebar,
+    Splitter,
+    RightSide,
+    ProjectHeaderBar,
+    PreviewCarousel,
+    MainTerminalContainer,
+}
+
+/// Owns the retained taffy tree that computes layouts for noriba's widget
+/// hierarchy (spec §4.1). Built once; `compute` reassigns only the root's
+/// viewport size and the sidebar's width before recomputing, since those
+/// are the only two taffy-visible inputs the app changes at runtime.
+#[allow(dead_code)] // bin crate: no caller until Task 5 wires up App::render
 pub struct LayoutEngine {
     tree: TaffyTree<()>,
     root: NodeId,
+    sidebar: NodeId,
+    splitter: NodeId,
+    right_side: NodeId,
+    project_header_bar: NodeId,
+    preview_carousel: NodeId,
+    main_terminal_container: NodeId,
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // bin crate: no caller until Task 5 wires up App::render
 impl LayoutEngine {
-    /// Create a new layout engine with an empty root node (default
-    /// style, no children). P3 will replace this with the actual
-    /// noriba UI tree construction.
+    /// Build the retained tree with placeholder sizes; `compute` overwrites
+    /// the viewport- and sidebar-width-dependent styles on every call.
     pub fn new() -> Self {
-        let mut tree = TaffyTree::new();
-        let root = tree.new_leaf(Style::default()).expect("new_leaf");
-        Self { tree, root }
+        let mut tree: TaffyTree<()> = TaffyTree::new();
+
+        let project_header_bar = tree
+            .new_leaf(Style {
+                size: Size {
+                    width: auto(),
+                    height: length(PROJECT_HEADER_BAR_HEIGHT_PX),
+                },
+                flex_shrink: 0.0,
+                ..Default::default()
+            })
+            .expect("new_leaf: project_header_bar");
+        let preview_carousel = tree
+            .new_leaf(Style {
+                size: Size {
+                    width: auto(),
+                    height: length(PREVIEW_CAROUSEL_HEIGHT_PX),
+                },
+                flex_shrink: 0.0,
+                ..Default::default()
+            })
+            .expect("new_leaf: preview_carousel");
+        let main_terminal_container = tree
+            .new_leaf(Style {
+                flex_grow: 1.0,
+                ..Default::default()
+            })
+            .expect("new_leaf: main_terminal_container");
+        let right_side = tree
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.0,
+                    size: Size {
+                        width: auto(),
+                        height: percent(1.0_f32),
+                    },
+                    ..Default::default()
+                },
+                &[
+                    project_header_bar,
+                    preview_carousel,
+                    main_terminal_container,
+                ],
+            )
+            .expect("new_with_children: right_side");
+        let sidebar = tree
+            .new_leaf(Style {
+                flex_shrink: 0.0,
+                size: Size {
+                    width: length(noriba_gallery::widgets::Sidebar::DEFAULT_WIDTH_PX),
+                    height: percent(1.0_f32),
+                },
+                ..Default::default()
+            })
+            .expect("new_leaf: sidebar");
+        let splitter = tree
+            .new_leaf(Style {
+                flex_shrink: 0.0,
+                size: Size {
+                    width: length(SPLITTER_WIDTH_PX),
+                    height: percent(1.0_f32),
+                },
+                ..Default::default()
+            })
+            .expect("new_leaf: splitter");
+        let root = tree
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Row,
+                    ..Default::default()
+                },
+                &[sidebar, splitter, right_side],
+            )
+            .expect("new_with_children: root");
+
+        Self {
+            tree,
+            root,
+            sidebar,
+            splitter,
+            right_side,
+            project_header_bar,
+            preview_carousel,
+            main_terminal_container,
+        }
     }
 
-    /// Compute the layout given a viewport size. Phase 0 smoke test —
-    /// just verifies compute_layout runs without panicking. P3 will
-    /// use the actual result for widget rect assignment.
-    pub fn compute_placeholder(&mut self, viewport_w: f32, viewport_h: f32) {
-        let available = Size {
-            width: AvailableSpace::Definite(viewport_w),
-            height: AvailableSpace::Definite(viewport_h),
-        };
+    /// Recompute every slot's rect for `viewport`, injecting the current
+    /// `state.sidebar_width` into the sidebar node first (spec §4.1:
+    /// "Sidebar 幅は splitter state を毎フレーム taffy node に注入"). Rects are
+    /// absolute — offset by `viewport.x` / `viewport.y`, not just by their
+    /// taffy parent — so callers never need to know the tree shape.
+    pub(crate) fn compute(
+        &mut self,
+        state: &AppState,
+        viewport: GalleryRect,
+    ) -> HashMap<LayoutSlot, GalleryRect> {
         self.tree
-            .compute_layout(self.root, available)
+            .set_style(
+                self.root,
+                Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Row,
+                    size: Size {
+                        width: length(viewport.width),
+                        height: length(viewport.height),
+                    },
+                    ..Default::default()
+                },
+            )
+            .expect("set_style: root");
+        self.tree
+            .set_style(
+                self.sidebar,
+                Style {
+                    flex_shrink: 0.0,
+                    size: Size {
+                        width: length(state.sidebar_width),
+                        height: percent(1.0_f32),
+                    },
+                    ..Default::default()
+                },
+            )
+            .expect("set_style: sidebar");
+
+        self.tree
+            .compute_layout(
+                self.root,
+                Size {
+                    width: AvailableSpace::Definite(viewport.width),
+                    height: AvailableSpace::Definite(viewport.height),
+                },
+            )
             .expect("compute_layout");
+
+        let root_origin = (viewport.x, viewport.y);
+        let sidebar_rect = self.absolute_rect(self.sidebar, root_origin);
+        let splitter_rect = self.absolute_rect(self.splitter, root_origin);
+        let right_side_rect = self.absolute_rect(self.right_side, root_origin);
+        let right_side_origin = (right_side_rect.x, right_side_rect.y);
+
+        let mut result = HashMap::new();
+        result.insert(LayoutSlot::Sidebar, sidebar_rect);
+        result.insert(LayoutSlot::Splitter, splitter_rect);
+        result.insert(LayoutSlot::RightSide, right_side_rect);
+        result.insert(
+            LayoutSlot::ProjectHeaderBar,
+            self.absolute_rect(self.project_header_bar, right_side_origin),
+        );
+        result.insert(
+            LayoutSlot::PreviewCarousel,
+            self.absolute_rect(self.preview_carousel, right_side_origin),
+        );
+        result.insert(
+            LayoutSlot::MainTerminalContainer,
+            self.absolute_rect(self.main_terminal_container, right_side_origin),
+        );
+        result
+    }
+
+    /// `node`'s taffy layout (parent-relative) shifted by `parent_origin`
+    /// to become viewport-absolute.
+    fn absolute_rect(&self, node: NodeId, parent_origin: (f32, f32)) -> GalleryRect {
+        let layout = self.tree.layout(node).expect("layout");
+        GalleryRect::new(
+            parent_origin.0 + layout.location.x,
+            parent_origin.1 + layout.location.y,
+            layout.size.width,
+            layout.size.height,
+        )
     }
 }
 
@@ -53,27 +259,66 @@ impl Default for LayoutEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::app_state::AppState;
 
-    #[test]
-    fn new_layout_engine_has_empty_root() {
-        let engine = LayoutEngine::new();
-        // The tree has exactly the root node.
-        assert_eq!(engine.tree.total_node_count(), 1);
-        assert_eq!(engine.tree.child_count(engine.root), 0);
+    fn seeded_viewport() -> (AppState, GalleryRect) {
+        let (mut state, _pid) = AppState::seeded();
+        state.sidebar_width = 288.0;
+        (state, GalleryRect::new(0.0, 0.0, 1280.0, 720.0))
     }
 
     #[test]
-    fn compute_placeholder_does_not_panic() {
+    fn sidebar_and_splitter_sit_flush_against_each_other() {
+        let (state, vp) = seeded_viewport();
         let mut engine = LayoutEngine::new();
-        engine.compute_placeholder(1280.0, 720.0);
-        // If we reach here, compute_layout succeeded.
+        let slots = engine.compute(&state, vp);
+        let sidebar = slots[&LayoutSlot::Sidebar];
+        let splitter = slots[&LayoutSlot::Splitter];
+        assert_eq!(sidebar.width, 288.0);
+        assert_eq!(splitter.x, sidebar.right());
+        assert_eq!(splitter.width, SPLITTER_WIDTH_PX);
     }
 
     #[test]
-    fn compute_placeholder_accepts_various_viewports() {
+    fn right_side_fills_the_remaining_width() {
+        let (state, vp) = seeded_viewport();
         let mut engine = LayoutEngine::new();
-        engine.compute_placeholder(400.0, 300.0);
-        engine.compute_placeholder(1920.0, 1080.0);
-        engine.compute_placeholder(0.1, 0.1); // degenerate but valid
+        let slots = engine.compute(&state, vp);
+        let right_side = slots[&LayoutSlot::RightSide];
+        assert_eq!(right_side.x, slots[&LayoutSlot::Splitter].right());
+        assert_eq!(right_side.right(), vp.right());
+    }
+
+    #[test]
+    fn right_side_children_stack_vertically_with_fixed_and_flexible_heights() {
+        let (state, vp) = seeded_viewport();
+        let mut engine = LayoutEngine::new();
+        let slots = engine.compute(&state, vp);
+        let header = slots[&LayoutSlot::ProjectHeaderBar];
+        let carousel = slots[&LayoutSlot::PreviewCarousel];
+        let main = slots[&LayoutSlot::MainTerminalContainer];
+        assert_eq!(header.height, PROJECT_HEADER_BAR_HEIGHT_PX);
+        assert_eq!(carousel.height, PREVIEW_CAROUSEL_HEIGHT_PX);
+        assert_eq!(carousel.y, header.bottom());
+        assert_eq!(main.y, carousel.bottom());
+        assert_eq!(main.bottom(), slots[&LayoutSlot::RightSide].bottom());
+    }
+
+    #[test]
+    fn sidebar_width_changes_move_only_the_split() {
+        let (mut state, vp) = seeded_viewport();
+        let mut engine = LayoutEngine::new();
+
+        state.sidebar_width = 200.0;
+        let narrow = engine.compute(&state, vp);
+        state.sidebar_width = 500.0;
+        let wide = engine.compute(&state, vp);
+
+        assert_eq!(narrow[&LayoutSlot::Sidebar].width, 200.0);
+        assert_eq!(wide[&LayoutSlot::Sidebar].width, 500.0);
+        assert!(wide[&LayoutSlot::Splitter].x > narrow[&LayoutSlot::Splitter].x);
+        // The right edge of the whole tree never moves.
+        assert_eq!(narrow[&LayoutSlot::RightSide].right(), vp.right());
+        assert_eq!(wide[&LayoutSlot::RightSide].right(), vp.right());
     }
 }
