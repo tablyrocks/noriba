@@ -70,6 +70,16 @@ impl<'a> Frame<'a> {
         unsafe { self.context().SetTransform(&scale_matrix(factor, factor)) };
     }
 
+    /// Restore the identity transform. `set_scale` leaves whatever factor
+    /// it was given on the context for the rest of the frame — nothing
+    /// about `SetTransform` resets itself between draw calls — so a
+    /// caller that scales for one thing (e.g. a preview widget) and then
+    /// hands off to the next draw path without calling this would leak
+    /// that scale into drawing that never asked for it. This is the
+    /// standard way to leave the context in a clean, known state before
+    /// the next caller — an outer widget, or the next widget in a
+    /// composed frame — so it never has to guess what transform it
+    /// inherited.
     pub fn reset_transform(&self) {
         unsafe { self.context().SetTransform(&scale_matrix(1.0, 1.0)) };
     }

@@ -5,6 +5,9 @@
 //! needs to know. `GridPainter` works in DIPs and the caller applies
 //! zoom with `Frame::set_scale`.
 
+/// Minimum and maximum zoom accepted from CLI / config. Kept generous
+/// enough for presentation use but bounded to avoid ridiculous window
+/// sizes or vanishingly small text.
 pub const MIN_ZOOM: f32 = 0.5;
 pub const MAX_ZOOM: f32 = 3.0;
 

@@ -365,13 +365,16 @@ impl WindowHandler for Runner {
         // output, resize, or a fresh mouse-down elsewhere.
     }
     fn on_dpi_changed(&mut self, scale: f32, _suggested_rect: (i32, i32, i32, i32)) {
-        // Rebuild the DirectWrite text engine at the new scale so glyphs
-        // render at the correct physical size on the new monitor, then
-        // resize the window to match the grid at the new cell metrics.
-        // The suggested rect has already been applied by the window
-        // layer, but that rect reflects the *old* cell size scaled up —
-        // `App::rescale` recomputes against the fresh metrics and we
-        // snap to that instead.
+        // DPI now lives in Direct2D, not DirectWrite: `App::rescale` just
+        // updates `dpi_scale` and calls `RenderSurface::set_dpi`, which
+        // rebinds the target bitmap at the new DPI and pushes it onto the
+        // device context (see `swapchain.rs`). There is no text-engine
+        // rebuild anymore. `desired_client_size` is DIP-based — grid ×
+        // cell metrics (DIPs) × `present_scale` (zoom × dpi_scale) — so
+        // the window is resized to match that instead of the suggested
+        // rect: the suggested rect has already been applied by the window
+        // layer, but it reflects the *old* cell size scaled up, while
+        // `App::rescale` recomputes against the fresh metrics.
         if let Some((client_w, client_h)) = self.app.rescale(scale) {
             self.window.set_client_size(client_w, client_h);
         }

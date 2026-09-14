@@ -264,13 +264,22 @@ impl RenderSurface {
         if (clamped - self.dpi_scale).abs() < f32::EPSILON {
             return Ok(());
         }
+        // No pre-detach here: `create_target_bitmap` already does
+        // `SetTarget(&new_bitmap)` unconditionally on success, so the old
+        // target only needs to go away once the new one exists to replace
+        // it. Detaching first (`SetTarget(None)`) before creating the
+        // replacement would leave the context targetless — and therefore
+        // unable to draw at all — for the rest of the session if
+        // `create_target_bitmap` then failed, since nothing re-attaches
+        // the old bitmap on that path. Leaving the old target bound until
+        // the new one is ready means a failure here is a no-op: the
+        // surface stays exactly as paintable as it was before the call.
+        let new_bitmap = unsafe { Self::create_target_bitmap(device, &self.swapchain, clamped) }?;
+        self.target_bitmap = new_bitmap;
+        // Only commit the new scale once the bitmap that backs it exists,
+        // so a failed call above never leaves `dpi_scale` describing a
+        // bitmap that was never created.
         self.dpi_scale = clamped;
-        // `create_target_bitmap` rebuilds the bitmap at the new DPI and,
-        // crucially, pushes that DPI onto the device context — which is
-        // what actually rescales drawing.
-        unsafe { device.d2d_context().SetTarget(None) };
-        self.target_bitmap =
-            unsafe { Self::create_target_bitmap(device, &self.swapchain, clamped) }?;
         Ok(())
     }
 
