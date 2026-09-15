@@ -1086,8 +1086,8 @@ impl Terminal {
             && let Ok(s) = std::str::from_utf8(value)
         {
             self.title = Some(s.to_string());
-        } else if kind == b"7" {
-            self.cwd = parse_osc7_payload(value);
+        } else if kind == b"7" && let Some(cwd) = parse_osc7_payload(value) {
+            self.cwd = Some(cwd);
         }
     }
 
@@ -2297,26 +2297,27 @@ fn parse_osc7_payload(bytes: &[u8]) -> Option<String> {
     Some(percent_decode(raw))
 }
 
-/// Decode `%HH` sequences in-place. Any invalid `%HH` is left as-is
-/// so a shell that emits raw bytes still round-trips.
+/// Decode `%HH` sequences. Any invalid `%HH` is left as-is so a shell
+/// that emits raw bytes still round-trips. Accumulates decoded bytes into
+/// a buffer and converts to UTF-8 at the end to handle multibyte sequences.
 fn percent_decode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
     let bytes = s.as_bytes();
+    let mut buf: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             let hi = (bytes[i + 1] as char).to_digit(16);
             let lo = (bytes[i + 2] as char).to_digit(16);
             if let (Some(h), Some(l)) = (hi, lo) {
-                out.push(((h * 16 + l) as u8) as char);
+                buf.push((h * 16 + l) as u8);
                 i += 3;
                 continue;
             }
         }
-        out.push(bytes[i] as char);
+        buf.push(bytes[i]);
         i += 1;
     }
-    out
+    String::from_utf8_lossy(&buf).into_owned()
 }
 
 // -------------------------------------------------------------------
@@ -3041,6 +3042,27 @@ mod tests {
         t.feed(b"\x1b]7;file://host/first\x07");
         t.feed(b"\x1b]7;file://host/second\x07");
         assert_eq!(t.cwd(), Some("/second"));
+    }
+
+    #[test]
+    fn malformed_osc_7_after_valid_preserves_prior_cwd() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]7;file://host/home/yoichiro\x07");
+        assert_eq!(t.cwd(), Some("/home/yoichiro"));
+        // Malformed follow-up (no file:// scheme) must not clobber the valid cwd.
+        t.feed(b"\x1b]7;not-a-url\x07");
+        assert_eq!(t.cwd(), Some("/home/yoichiro"));
+        // Empty payload also non-destructive.
+        t.feed(b"\x1b]7;\x07");
+        assert_eq!(t.cwd(), Some("/home/yoichiro"));
+    }
+
+    #[test]
+    fn osc_7_percent_decodes_multibyte_utf8() {
+        let mut t = Terminal::new(80, 24);
+        // "/home/やま" — 2 Japanese chars, 6 UTF-8 bytes, encoded as 6 %HH pairs.
+        t.feed(b"\x1b]7;file://host/home/%E3%82%84%E3%81%BE\x07");
+        assert_eq!(t.cwd(), Some("/home/やま"));
     }
 
     #[test]
