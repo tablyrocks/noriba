@@ -25,6 +25,12 @@ pub enum ShellChoice {
         /// `wsl.exe -d <name>`. `None` uses the user's default distribution.
         distribution: Option<String>,
     },
+    // Future ShellChoice variants (SSH / cmd / fish / nu) will hook OSC 7
+    // through the same mechanism as the existing three: PowerShell adds
+    // the injection to its `-Command` string, cmd.exe would use
+    // `/K "prompt $E]7;file://%COMPUTERNAME%$P$E\$P$G"` (spike §5.3), and
+    // WSL uses the post-spawn ShellInit::SendBytes flow introduced in
+    // Task 6. See docs/superpowers/spikes/2026-09-15-cwd-detection.md.
 }
 
 impl ShellChoice {
