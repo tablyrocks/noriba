@@ -16,7 +16,6 @@ hover fade / gradient bar アニメーション、IME/keyboard/mouse の `active
 ```powershell
 cargo run -p noriba-gui                       # PS5 (default shell)
 cargo run -p noriba-gui -- --shell wsl        # WSL default distro
-cargo run -p noriba-gui -- --zoom 1.5         # zoom 1.5x 起動
 ```
 
 ---
@@ -87,8 +86,8 @@ cargo run -p noriba-gui -- --zoom 1.5         # zoom 1.5x 起動
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| "General" project 行をクリック → クラッシュしない | [ ] | |
-| 1 project しか無い状態で並べ替え (reorder) が発生しない、または発生しても見た目上の異常がない | [ ] | |
+| "General" project 行をクリック → クラッシュしない | [x] | |
+| 1 project しか無い状態で並べ替え (reorder) が発生しない、または発生しても見た目上の異常がない | [x] | |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
@@ -103,11 +102,12 @@ P5 まで **deferred**。
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| Splitter 上にマウスを乗せるとカーソルが col-resize になる | [ ] | |
-| 左方向にドラッグ → 200px で clamp する (それ以上狭くならない) | [ ] | |
-| 右方向にドラッグ → 500px で clamp する (それ以上広くならない) | [ ] | |
-| ドラッグ中、Preview 領域と Main 領域がリアルタイムに reflow する (ドラッグ終了を待たない) | [ ] | |
-| ドラッグ終了後、位置が保持される (次のフレームで戻らない) | [ ] | |
+| Splitter 上にマウスを乗せるとカーソルが col-resize になる | [x] | |
+| 左方向にドラッグ → 200px で clamp する (それ以上狭くならない) | [x] | |
+| 右方向にドラッグ → 500px で clamp する (それ以上広くならない) | [x] | |
+| ドラッグ中、Preview 領域と Main 領域がリアルタイムに reflow する (ドラッグ終了を待たない) | [x] | |
+| ドラッグ終了後、位置が保持される (次のフレームで戻らない) | [x] | |
+| Main terminal container のヘッダーピル (`C:\WINDOWS\...powershell.exe` など長いパス) が container 幅を超えず、close ボタンを覆わない (中央 ellipsize される) | [x] | 修正: `MainTerminalContainer::name_pill_rect` に width clamp を追加、Text の elide に委ねる (2026-09-15) |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
@@ -119,14 +119,14 @@ P5 まで **deferred**。
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| `visible_count` が現在のウィンドウ幅について spec §4.3 の式と一致する枚数になっている | [ ] | |
-| `>` クリックで 1 カード分スクロールする | [ ] | |
-| `<` クリックで 1 カード分逆方向にスクロールする | [ ] | |
-| 左端 (scroll_offset = 0) で `<` が disable される | [ ] | |
-| 右端 (これ以上スクロールできない) で `>` が disable される | [ ] | |
-| 画面外の Preview に対応する Sidebar リスト項目をクリック → carousel が自動スクロールしてそのカードを可視範囲に入れる (spec §5.2 `ensure_preview_visible`) | [ ] | |
-| terminal 数がちょうど `visible_count` と一致する (スクロール不要) とき、`<` `>` の両方が disable される | [ ] | |
-| カードが可視範囲の**ちょうど端**に来る境界ケース (端の 1 枚が半端に切れない) | [ ] | |
+| `visible_count` が現在のウィンドウ幅について spec §4.3 の式と一致する枚数になっている | [x] | |
+| `>` クリックで 1 カード分スクロールする | [x] | |
+| `<` クリックで 1 カード分逆方向にスクロールする | [x] | |
+| 左端 (scroll_offset = 0) で `<` が disable される | [x] | |
+| 右端 (これ以上スクロールできない) で `>` が disable される | [x] | |
+| 画面外の Preview に対応する Sidebar リスト項目をクリック → carousel が自動スクロールしてそのカードを可視範囲に入れる (spec §5.2 `ensure_preview_visible`) | [x] | |
+| terminal 数がちょうど `visible_count` と一致する (スクロール不要) とき、`<` `>` の両方が disable される | [x] | |
+| カードが可視範囲の**ちょうど端**に来る境界ケース (端の 1 枚が半端に切れない) | [x] | |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
@@ -138,11 +138,11 @@ P5 まで **deferred**。
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| PillButton hover → 約 100ms で fade in する | [ ] | |
-| PillButton から外す → 約 100ms で fade out する | [ ] | |
-| IconButton hover → 同上 fade in | [ ] | |
-| IconButton から外す → 同上 fade out | [ ] | |
-| active preview を切り替える → gradient bar が新しい active カードへ約 200ms かけてスムーズに transfer する | [ ] | |
+| PillButton hover → 約 100ms で fade in する | [x] | |
+| PillButton から外す → 約 100ms で fade out する | [x] | |
+| IconButton hover → 同上 fade in | [x] | |
+| IconButton から外す → 同上 fade out | [x] | |
+| active preview を切り替える → gradient bar が新しい active カードへ約 200ms かけてスムーズに transfer する | [x] | |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
@@ -154,14 +154,14 @@ P5 まで **deferred**。
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| ATOK: preedit がカーソル位置に表示される (PS5) | [ ] | |
-| ATOK: 変換確定が正しく terminal に入力される (PS5) | [ ] | |
-| ATOK: 候補ウィンドウがカーソル位置に anchor される (`IMR_QUERYCHARPOSITION`) (PS5) | [ ] | |
-| ATOK: 推測変換 (`IMR_DOCUMENTFEED`) が確定済み文脈から妥当な候補を出す (PS5) | [ ] | |
-| ATOK: 上記 4 項目 (PS7) | [ ] | |
-| ATOK: 上記 4 項目 (WSL) | [ ] | |
-| MS-IME: preedit 表示 + 確定 (PS5 / PS7 / WSL) | [ ] | |
-| Google 日本語入力: preedit 表示 + 確定 (PS5 / PS7 / WSL、インストールされていれば) | [ ] | |
+| ATOK: preedit がカーソル位置に表示される (PS5) | [x] | |
+| ATOK: 変換確定が正しく terminal に入力される (PS5) | [x] | |
+| ATOK: 候補ウィンドウがカーソル位置に anchor される (`IMR_QUERYCHARPOSITION`) (PS5) | [x] | |
+| ATOK: 推測変換 (`IMR_DOCUMENTFEED`) が確定済み文脈から妥当な候補を出す (PS5) | [x] | |
+| ATOK: 上記 4 項目 (PS7) | [x] | |
+| ATOK: 上記 4 項目 (WSL) | [x] | |
+| MS-IME: preedit 表示 + 確定 (PS5 / PS7 / WSL) | [x] | |
+| Google 日本語入力: preedit 表示 + 確定 (PS5 / PS7 / WSL、インストールされていれば) | N/A | Google 日本語入力は環境未インストールのため QA 対象外 (2026-09-15) |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
@@ -173,11 +173,11 @@ P5 まで **deferred**。
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| Ctrl+Shift+V でペーストできる | [ ] | |
-| Ctrl+Shift+C でコピーできる | [ ] | |
-| Shift+PageUp でスクロールバックを遡れる | [ ] | |
-| Shift+PageDown でスクロールバックを戻れる (live へ復帰) | [ ] | |
-| 上記すべて、active_terminal を切り替えた直後でも正しい terminal に効く (spec Task 14: 全入力が `active_terminal` 経由) | [ ] | |
+| Ctrl+Shift+V でペーストできる | [x] | |
+| Ctrl+Shift+C でコピーできる | [x] | |
+| Shift+PageUp でスクロールバックを遡れる | [x] | |
+| Shift+PageDown でスクロールバックを戻れる (live へ復帰) | [x] | |
+| 上記すべて、active_terminal を切り替えた直後でも正しい terminal に効く (spec Task 14: 全入力が `active_terminal` 経由) | [x] | |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
@@ -189,23 +189,23 @@ P5 まで **deferred**。
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| 1 クリック + drag → 文字単位選択 | [ ] | |
-| 2 クリック (word click) → 単語単位選択 | [ ] | |
-| 3 クリック (triple click) → 行単位選択 | [ ] | |
-| 選択後 Ctrl+Shift+C でコピーでき、貼り付け先に正しい文字列が入る | [ ] | |
+| 1 クリック + drag → 文字単位選択 | [x] | |
+| 2 クリック (word click) → 単語単位選択 | [x] | |
+| 3 クリック (triple click) → 行単位選択 | [x] | |
+| 選択後 Ctrl+Shift+C でコピーでき、貼り付け先に正しい文字列が入る | [x] | |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
 ---
 
-## 11. Zoom + DPI
+## 11. DPI
 
-**手順:** `cargo run -p noriba-gui -- --zoom 1.5` で起動する。100% と 150% の
-モニタ間でウィンドウをドラッグする。
+**手順:** 100% と 150% の モニタ間でウィンドウをドラッグする。
+(旧 `--zoom` 機能はシングルターミナル時代の名残として 2026-09-15 に削除、
+P3 のマルチターミナル構成では不要と判断。詳細は該当 commit を参照。)
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| `--zoom 1.5` 起動でレイアウト全体 (Sidebar / Preview / Main / フォント) が 1.5x スケールする | [ ] | |
 | 100% → 150% モニタへドラッグ → スムーズに追随、描画artefact なし (P2.5 の成果、rc.3 §3 の回帰確認) | [ ] | |
 | 150% → 100% モニタへドラッグ (縮小方向) → 同上、描画 artefact なし | [ ] | |
 | 150% DPI で `hit_test_at` のマウス当たり判定がずれない (Task 13 review で指摘: 物理ピクセルで判定しており DIP 変換していない疑い — 画面右下のセルで特に確認) | [ ] | |

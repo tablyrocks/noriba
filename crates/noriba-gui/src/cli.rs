@@ -25,7 +25,6 @@ where
     let mut distribution: Option<String> = None;
     let mut cols: Option<u16> = None;
     let mut rows: Option<u16> = None;
-    let mut zoom_factor: Option<f32> = None;
     let mut show_help = false;
     let mut show_version = false;
     let mut unknown_arg: Option<String> = None;
@@ -60,10 +59,6 @@ where
             s if s.starts_with("--rows=") => {
                 rows = s["--rows=".len()..].parse().ok();
             }
-            "--zoom" => zoom_factor = iter.next().and_then(|v| v.parse().ok()),
-            s if s.starts_with("--zoom=") => {
-                zoom_factor = s["--zoom=".len()..].parse().ok();
-            }
             other => {
                 unknown_arg = Some(other.to_string());
             }
@@ -81,7 +76,6 @@ where
         distribution,
         cols,
         rows,
-        zoom_factor,
     };
 
     Cli {
@@ -117,8 +111,6 @@ Options:
                                After that, terminals resize to fit their container.
       --rows <N>               Initial suggested grid rows for the first terminal.
                                After that, terminals resize to fit their container.
-      --zoom <FACTOR>          Display zoom multiplier (overrides [zoom].factor,
-                               clamped to [0.5, 3.0])
   -h, --help                   Print this help
   -V, --version                Print version
 ";
@@ -232,20 +224,6 @@ mod tests {
         let cli = parse_str(&["--cols=100", "--rows=30"]);
         assert_eq!(cli.overrides.cols, Some(100));
         assert_eq!(cli.overrides.rows, Some(30));
-    }
-
-    #[test]
-    fn zoom_captured_from_space_and_equals_forms() {
-        let cli_space = parse_str(&["--zoom", "1.5"]);
-        assert_eq!(cli_space.overrides.zoom_factor, Some(1.5));
-        let cli_eq = parse_str(&["--zoom=2.0"]);
-        assert_eq!(cli_eq.overrides.zoom_factor, Some(2.0));
-    }
-
-    #[test]
-    fn zoom_with_invalid_number_is_silently_ignored() {
-        let cli = parse_str(&["--zoom=huge"]);
-        assert!(cli.overrides.zoom_factor.is_none());
     }
 
     #[test]

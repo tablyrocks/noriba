@@ -14,7 +14,6 @@ pub struct CliOverrides {
     pub distribution: Option<String>,
     pub cols: Option<u16>,
     pub rows: Option<u16>,
-    pub zoom_factor: Option<f32>,
 }
 
 impl Config {
@@ -39,9 +38,6 @@ impl Config {
         }
         if let Some(rows) = cli.rows {
             self.grid.rows = rows;
-        }
-        if let Some(zoom) = cli.zoom_factor {
-            self.zoom.factor = zoom;
         }
     }
 }
@@ -129,15 +125,5 @@ mod tests {
         });
         assert_eq!(cfg.grid.cols, 120);
         assert_eq!(cfg.grid.rows, 40);
-    }
-
-    #[test]
-    fn zoom_factor_override_replaces_zoom() {
-        let mut cfg = Config::default();
-        cfg.apply_cli(&CliOverrides {
-            zoom_factor: Some(1.5),
-            ..CliOverrides::default()
-        });
-        assert_eq!(cfg.zoom.factor, 1.5);
     }
 }

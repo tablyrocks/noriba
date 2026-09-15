@@ -25,5 +25,5 @@ pub use color::RgbColor;
 pub use loader::default_path;
 pub use schema::{
     CURRENT_SCHEMA_VERSION, Config, CursorConfig, FontConfig, GridConfig, ScrollbackConfig,
-    ShellConfig, ShellKind, ThemeConfig, ZoomConfig,
+    ShellConfig, ShellKind, ThemeConfig,
 };

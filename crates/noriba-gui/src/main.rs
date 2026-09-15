@@ -6,7 +6,6 @@ mod clipboard;
 mod input;
 mod wheel;
 mod window;
-mod zoom;
 
 use std::fs::File;
 use std::sync::Mutex;

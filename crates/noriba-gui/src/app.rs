@@ -192,12 +192,9 @@ pub struct App {
     device: GraphicsDevice,
     surface: RenderSurface,
     painter: GridPainter,
-    /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Multiplied
-    /// with `zoom` by `present_scale` at every DIP → physical boundary.
+    /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via
+    /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,
-    /// Display zoom. Applied as a D2D transform at frame start; composed
-    /// into `present_scale` for window sizing and hit testing.
-    zoom: f32,
     // Cursor blink phase, toggled by `toggle_blink` on the window's blink
     // timer. `true` means "cursor visible" for the current frame; `false`
     // means the blink is in its off phase. Steady (non-blinking) cursor
@@ -230,7 +227,7 @@ pub struct App {
     /// Baked once here and re-baked in `rescale` on a DPI change.
     shadows: PhaseShadows,
     /// Mint & Sky Studio design tokens (spec §6.1). Built once — the
-    /// palette has no DPI/zoom dependence, unlike `shadows`.
+    /// palette has no DPI dependence, unlike `shadows`.
     palette: Palette,
     /// Custom DirectWrite font collection backing every P3 widget's
     /// text (spec §6.2). Built once against the shared `IDWriteFactory`.
@@ -261,14 +258,13 @@ impl App {
     pub fn new(hwnd: HWND, config: &Config, dpi_scale: f32) -> Result<Self, AppError> {
         let cols = config.grid.cols.max(1);
         let rows = config.grid.rows.max(1);
-        let zoom = config.zoom.factor; // clamped below via zoom::clamp_zoom.
 
         // The swap chain wants an initial physical size. We ask the OS
         // for the window's current client area rather than pass a 1x1
         // placeholder — the window has already been created by main.rs
         // at some initial size, and matching that avoids a frame of
         // degenerate paint before `Window::set_client_size` snaps to
-        // the desired grid × zoom size.
+        // the desired grid size on a DPI change.
         let (initial_w, initial_h) = unsafe {
             use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
             // (falls back to 1x1 if GetClientRect fails, which is what
@@ -350,7 +346,6 @@ impl App {
             surface,
             painter,
             dpi_scale,
-            zoom: crate::zoom::clamp_zoom(zoom),
             blink_visible: true,
             composition: None,
             wheel_accumulator: 0,
@@ -471,14 +466,13 @@ impl App {
 
     /// The single DIP → physical-client-pixel conversion factor.
     ///
-    /// Both factors that separate what the renderer measures from what
-    /// Win32 hands us live here: `zoom` (a D2D transform applied at
-    /// frame start) and `dpi_scale` (the context's DPI). Every boundary
-    /// that crosses between the two spaces multiplies by exactly this —
-    /// keeping them in one place is what stops a future change from
-    /// fixing three of the four sites.
+    /// Currently just `dpi_scale` (the context's DPI). Kept as a
+    /// dedicated method rather than exposing the field directly so a
+    /// future factor (accessibility scale, per-view zoom, …) can be
+    /// composed in one place without touching every DIP-vs-physical
+    /// boundary site.
     pub fn present_scale(&self) -> f32 {
-        self.zoom * self.dpi_scale
+        self.dpi_scale
     }
 
     /// Desired client area size in physical pixels for the active
@@ -612,10 +606,8 @@ impl App {
 
     /// Viewport rect for the widget-tree layout, in DIPs. The client
     /// area (`self.surface.size()`) is physical pixels; dividing by
-    /// `present_scale()` (zoom × DPI, the same composed factor
-    /// `pixel_to_cell_math` uses) undoes both the DPI scaling D2D's
-    /// device context applies and the `frame.set_scale(self.zoom)`
-    /// transform `render` applies below.
+    /// `present_scale()` (= DPI, the same factor `pixel_to_cell_math`
+    /// uses) undoes the DPI scaling D2D's device context applies.
     ///
     /// Inset by `WINDOW_PADDING_DIP` on every side so the widget tree
     /// does not sit flush with the window's client-area edge — the
@@ -782,12 +774,12 @@ impl App {
 
         let frame = self.surface.begin_frame(&self.device);
         let ctx = frame.context();
-        frame.set_scale(self.zoom);
         // Clearing the whole surface is the frame's job, not any single
-        // widget's. `SetTransform` does not affect `Clear`, so this is
-        // exactly what the old fullscreen-grid `render` did at the same
-        // point, just against the widget-tree canvas colour instead of
-        // the grid painter's theme background.
+        // widget's. No explicit transform is set here — the D2D context
+        // sits at identity (`ScaledTerminalRenderer` is the only widget
+        // that touches `SetTransform` and always resets itself), and
+        // `frame.reset_transform` below reasserts identity in case a
+        // future widget forgets.
         unsafe { ctx.Clear(Some(&palette_to_d2d_color(self.palette.canvas_bg, 1.0))) };
 
         let blink_visible = self.blink_visible;
@@ -1460,21 +1452,20 @@ fn log_bell(session: &mut Session) {
 /// Convert client-area pixel coordinates — which the OS delivers in
 /// *physical* client pixels — to a `(col, screen_row)` cell address.
 /// `cell_w` / `cell_h` are DIPs, so the caller passes `present_scale()`
-/// as `zoom`: that is the single factor composing display zoom and DPI
-/// which takes DIPs to physical pixels. Kept as a free function so unit
-/// tests can drive it with arbitrary cell metrics and scale without
-/// spinning up a Direct2D device.
+/// as `scale`: the factor that takes DIPs to physical pixels. Kept as
+/// a free function so unit tests can drive it with arbitrary cell
+/// metrics and scale without spinning up a Direct2D device.
 pub(crate) fn pixel_to_cell_math(
     x: i32,
     y: i32,
     cell_w: f32,
     cell_h: f32,
-    zoom: f32,
+    scale: f32,
     cols: u16,
     rows: u16,
 ) -> (u16, u16) {
-    let effective_w = (cell_w * zoom).max(1.0);
-    let effective_h = (cell_h * zoom).max(1.0);
+    let effective_w = (cell_w * scale).max(1.0);
+    let effective_h = (cell_h * scale).max(1.0);
     let col = if x <= 0 {
         0
     } else {
@@ -1657,13 +1648,13 @@ mod sync_gate_tests {
 
 #[cfg(test)]
 mod pixel_to_cell_tests {
-    // Kept pure — factor out the zoom-aware math so tests don't need
+    // Kept pure — factor out the scale-aware math so tests don't need
     // a live GridPainter. Both App::pixel_to_cell and this helper route
     // through it.
     use super::pixel_to_cell_math;
 
     #[test]
-    fn zoom_one_matches_direct_division() {
+    fn scale_one_matches_direct_division() {
         // 100px wide cell, click at x=250 → col 2
         let (col, row) = pixel_to_cell_math(250, 50, 100.0, 20.0, 1.0, 80, 24);
         assert_eq!(col, 2);
@@ -1671,22 +1662,19 @@ mod pixel_to_cell_tests {
     }
 
     #[test]
-    fn zoom_one_point_five_scales_hits_back() {
-        // The scale argument is `present_scale()` — zoom and DPI already
-        // composed into one factor. A 100 DIP cell at a composed 1.5x is
-        // 150 physical pixels wide, so a click at physical x=300 divides
-        // by 150 → col 2.
+    fn scale_one_point_five_scales_hits_back() {
+        // The scale argument is `present_scale()`. A 100 DIP cell at
+        // scale 1.5 is 150 physical pixels wide, so a click at physical
+        // x=300 divides by 150 → col 2.
         let (col, _row) = pixel_to_cell_math(300, 0, 100.0, 20.0, 1.5, 80, 24);
         assert_eq!(col, 2);
     }
 
     #[test]
-    fn a_composed_zoom_and_dpi_factor_divides_once() {
-        // present_scale() hands this function ONE number, not two: a 1.5x zoom
-        // on a 200% display composes to 3.0. A 100 DIP cell therefore occupies
-        // 300 physical pixels, so a click at physical x=300 lands on col 1 —
-        // not col 2, which is what dividing by zoom alone would give.
-        let (col, _row) = pixel_to_cell_math(300, 0, 100.0, 20.0, 3.0, 80, 24);
+    fn a_two_hundred_percent_display_divides_once() {
+        // 200% DPI puts a 100 DIP cell at 200 physical pixels wide, so a
+        // click at physical x=200 lands on col 1.
+        let (col, _row) = pixel_to_cell_math(200, 0, 100.0, 20.0, 2.0, 80, 24);
         assert_eq!(col, 1);
     }
 
