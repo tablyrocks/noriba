@@ -327,7 +327,7 @@ _(**SKIPPED (env limit):** WSL 未インストール PC が手元にないため
 
 ## cwd tracking QA (v0.3.2 addendum)
 
-### cwd tracking section 1 — PowerShell 5
+## §10. cwd tracking — PowerShell 5
 
 **手順:** `--shell ps5` で起動 (または UI から PS5 terminal 追加)
 
@@ -336,16 +336,16 @@ _(**SKIPPED (env limit):** WSL 未インストール PC が手元にないため
 - [ ] `cd C:\Users\<name>\Desktop` を実行 → workspace.toml が `C:\\Users\\<name>\\Desktop` に更新されること
 - [ ] noriba を ✕ で閉じ、再度起動 → 該当 terminal のプロンプトが `PS C:\Users\<name>\Desktop>` (or 同等) から始まること
 
-### cwd tracking section 2 — PowerShell 7 (`--shell pwsh`)
+## §11. cwd tracking — PowerShell 7 (--shell pwsh)
 
-**手順:** §1 と同じ内容を pwsh.exe で確認
+**手順:** §10 と同じ内容を pwsh.exe で確認
 
 - [ ] `cd C:\Windows` を実行
 - [ ] `%APPDATA%\noriba\workspace.toml` を開き、該当 terminal の `cwd = 'C:\\Windows'` が入っていること (500ms 以内)
 - [ ] `cd C:\Users\<name>\Desktop` を実行 → workspace.toml が `C:\\Users\\<name>\\Desktop` に更新されること
 - [ ] noriba を ✕ で閉じ、再度起動 → 該当 terminal のプロンプトが `PS C:\Users\<name>\Desktop>` (or 同等) から始まること
 
-### cwd tracking section 3 — WSL default shell
+## §12. cwd tracking — WSL default shell
 
 **手順:** `--shell wsl` で起動
 
@@ -353,16 +353,16 @@ _(**SKIPPED (env limit):** WSL 未インストール PC が手元にないため
 - [ ] `cd /home/<user>/projects` を実行 → 更新されること
 - [ ] 閉じて再起動 → WSL terminal が `/home/<user>/projects` から始まること (プロンプトの path 表示で確認)
 
-### cwd tracking section 4 — WSL zsh
+## §13. cwd tracking — WSL zsh
 
-**手順:** §3 と同じ内容を、WSL 既定 shell が zsh の distro で確認
+**手順:** §12 と同じ内容を、WSL 既定 shell が zsh の distro で確認
 
 - [ ] `cd /tmp` を実行 → workspace.toml に `cwd = '/tmp'` が入ること
 - [ ] `cd /home/<user>/projects` を実行 → 更新されること
 - [ ] 起動時に `_noriba_osc7` 関数の定義行が 1 行 echo されること (許容範囲、spec §6 で文書化予定)
 - [ ] 閉じて再起動 → WSL terminal が `/home/<user>/projects` から始まること (プロンプトの path 表示で確認)
 
-### cwd tracking section 5 — `$PROFILE` 尊重 (PowerShell)
+## §14. `$PROFILE` 尊重 (PowerShell)
 
 **手順:** `$PROFILE` に custom prompt を仕込む
 
@@ -371,7 +371,7 @@ _(**SKIPPED (env limit):** WSL 未インストール PC が手元にないため
 - [ ] プロンプトが `MY-PROMPT C:\... > ` になっていること (noriba の OSC 7 wrap が additive に効いており、user prompt が上書きされていないこと)
 - [ ] cd 後にプロンプトが更新され、かつ workspace.toml の cwd も更新されること
 
-### cwd tracking section 6 — cwd restore path — 存在しない dir
+## §15. cwd restore path — 存在しない dir
 
 **手順:** 存在しない directory を cwd として指定した場合のハンドリング
 
@@ -384,7 +384,7 @@ _(**SKIPPED (env limit):** WSL 未インストール PC が手元にないため
 ## v0.3.2 completion checklist (spec §11.2)
 
 - [ ] All 12+9 functional sections green (no regression from v0.3.0/v0.3.1)
-- [ ] cwd tracking sections 1-6 green
+- [ ] cwd tracking sections (§10-§15) green
 - [ ] `cargo test --workspace` green
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings` green
 - [ ] OSC 7 cwd detection verified across 4 shell backends
