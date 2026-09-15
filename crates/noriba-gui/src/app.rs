@@ -252,6 +252,10 @@ pub struct App {
     /// and any `spawn_terminal` creates later — is built with the same
     /// defaults.
     terminal_defaults: TerminalDefaults,
+    /// Set by `App::new` (Task 5). Taken by `WM_CLOSE` (Task 6). `None`
+    /// means either pre-Task-5 landing state or post-shutdown —
+    /// `mark_dirty` is a no-op in both cases.
+    pub(crate) save: Option<noriba_gui::state::persist::SaveHandle>,
 }
 
 impl App {
@@ -357,7 +361,18 @@ impl App {
             hits: HitTestMap::new(),
             hwnd_raw,
             terminal_defaults: defaults,
+            save: None,
         })
+    }
+
+    /// Push the current `AppState` snapshot to the background save thread,
+    /// if one has been spawned (`save` is `None` before Task 5 wires
+    /// `App::new` to spawn it, and after `WM_CLOSE` takes it for shutdown
+    /// flush — both cases make this a no-op).
+    fn mark_dirty(&self) {
+        if let Some(save) = self.save.as_ref() {
+            save.mark_dirty(noriba_gui::state::persist::snapshot(&self.state));
+        }
     }
 
     /// The session driving the currently active terminal, if any.
@@ -393,6 +408,7 @@ impl App {
     pub fn drag_splitter_to(&mut self, x: f32) {
         if let Some(drag) = self.animations.splitter_drag {
             self.state.sidebar_width = splitter_width_at(drag, x);
+            self.mark_dirty();
         }
     }
 
@@ -670,15 +686,20 @@ impl App {
                     .map(|title| (*tid, title.to_string()))
             })
             .collect();
+        let mut changed = false;
         for (tid, title) in updates {
             for project in &mut self.state.projects {
                 if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == tid) {
                     if spec.name != title {
                         spec.name = title;
+                        changed = true;
                     }
                     break;
                 }
             }
+        }
+        if changed {
+            self.mark_dirty();
         }
     }
 
@@ -912,6 +933,7 @@ impl App {
         let prev_active = self.state.active_terminal;
         self.state.set_active_terminal(tid);
         self.start_gradient_transition(prev_active, self.state.active_terminal);
+        self.mark_dirty();
         Ok(tid)
     }
 
@@ -931,6 +953,7 @@ impl App {
         if was_active {
             self.start_gradient_transition(Some(tid), self.state.active_terminal);
         }
+        self.mark_dirty();
     }
 
     /// Routed from `App::render`'s per-frame reap of exited sessions.
@@ -956,11 +979,13 @@ impl App {
             }
             WidgetAction::SelectProject(pid) => {
                 self.state.set_active_project(pid);
+                self.mark_dirty();
                 None
             }
             WidgetAction::ToggleProject(pid) => {
                 self.state.toggle_expanded(pid);
                 self.state.set_active_project(pid);
+                self.mark_dirty();
                 None
             }
             WidgetAction::EditProject(_) => {
@@ -981,6 +1006,7 @@ impl App {
                 let prev_active = self.state.active_terminal;
                 self.state.set_active_terminal(tid);
                 self.start_gradient_transition(prev_active, self.state.active_terminal);
+                self.mark_dirty();
                 None
             }
             WidgetAction::CloseTerminal(tid) => {
