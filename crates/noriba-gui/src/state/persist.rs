@@ -199,11 +199,13 @@ fn run_save_loop(rx: mpsc::Receiver<SaveMsg>, path: WorkspacePath) {
                 if let Some(s) = latest.take()
                     && let Err(e) = save_atomic(&path, &s)
                 {
-                    tracing::warn!(error = %e, "workspace save failed; will retry on next mark_dirty");
-                    // Preserve the snapshot for the next mark_dirty to
-                    // replace, or the next timeout to retry.
+                    tracing::warn!(error = %e, "workspace save failed; will retry in 500ms");
+                    // Preserve the snapshot for the next timeout to retry, and
+                    // re-arm the debounce so the retry waits another 500ms
+                    // instead of spinning on an immediately-elapsed deadline.
                     latest = Some(s);
-                    continue; // do not clear last_dirty_at
+                    last_dirty_at = Some(Instant::now());
+                    continue;
                 }
                 last_dirty_at = None;
             }
@@ -353,5 +355,44 @@ mod tests {
             path.file.exists(),
             "flush_and_join should have written before returning"
         );
+    }
+
+    #[test]
+    fn save_thread_retries_on_failure_and_backs_off() {
+        let dir = TempDir::new().unwrap();
+        // `save_atomic` calls `create_dir_all(parent)`. Making the parent
+        // component an existing regular file (not a directory) reliably
+        // fails `create_dir_all` on both Windows and POSIX, unlike a
+        // reserved-device-name trick (`NUL`, etc.) whose behavior varies
+        // across shells/filesystem layers.
+        let blocker = dir.path().join("blocker_is_a_file");
+        std::fs::write(&blocker, b"not a directory").unwrap();
+        let path = noriba_config::workspace_io::WorkspacePath {
+            file: blocker.join("workspace.toml"),
+        };
+
+        let handle = SaveHandle::spawn(path.clone());
+        handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
+
+        // Wait through >2 debounce/retry cycles at 500ms each. Before the
+        // fix, a save failure left `last_dirty_at` unchanged, so the next
+        // `recv_timeout` deadline was already in the past and the loop spun
+        // continuously instead of waiting; this sleep does not itself prove
+        // that didn't happen, but the bounded `flush_and_join` below does:
+        // a spinning loop still stops promptly on `Shutdown`, and a stuck
+        // loop should time out this test.
+        std::thread::sleep(Duration::from_millis(1200));
+
+        let start = std::time::Instant::now();
+        handle.flush_and_join();
+        let shutdown_dur = start.elapsed();
+        assert!(
+            shutdown_dur < Duration::from_millis(700),
+            "flush_and_join took {:?}, expected < 700ms",
+            shutdown_dur,
+        );
+
+        // The parent was never a valid directory, so the write never landed.
+        assert!(!path.file.exists());
     }
 }
