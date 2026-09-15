@@ -100,11 +100,34 @@ impl ShellChoice {
 /// whatever the user's profile set for the console encodings even when
 /// the profile is loaded.
 pub fn powershell_args() -> Vec<OsString> {
+    // Command string executed AFTER $PROFILE. `;` chains three actions:
+    //   1. Force UTF-8 on both console encodings (unchanged from v0.3.1).
+    //   2. Snapshot whatever `prompt` function the user's $PROFILE ended
+    //      up with (oh-my-posh, starship, hand-written function, ...).
+    //   3. Wrap it: new `prompt` emits an OSC 7 sequence right before
+    //      calling the user's snapshot and returns whatever it returned.
+    //
+    // OSC 7 payload: `ESC ] 7 ; file://<host><path> ESC \`
+    // - host  = [System.Net.Dns]::GetHostName() (lowercased on Windows)
+    // - path  = (Get-Location).Path (raw Windows separators; noriba's
+    //           OSC 7 parser preserves them verbatim)
+    // - [char]27 supplies the raw ESC through the argv boundary without
+    //   smuggling literal ESC bytes.
+    let command = concat!(
+        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; ",
+        "$noribaOldPrompt = $Function:prompt; ",
+        "function prompt { ",
+        "$p = (Get-Location).Path; ",
+        "$h = [System.Net.Dns]::GetHostName(); ",
+        "[Console]::Out.Write(\"$([char]27)]7;file://$h$p$([char]27)\\\"); ",
+        "& $noribaOldPrompt ",
+        "}",
+    );
     vec![
         "-NoLogo".into(),
         "-NoExit".into(),
         "-Command".into(),
-        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8".into(),
+        command.into(),
     ]
 }
 
@@ -187,6 +210,55 @@ mod powershell_args_tests {
             args.iter().any(|a| a == "-NoExit"),
             "powershell_args must include -NoExit so the shell stays interactive; got {:?}",
             args
+        );
+    }
+
+    // OSC 7 injection: prompt override must be additive to respect $PROFILE
+    // (spike Section 5.3, findings Section 6 pitfall).
+    #[test]
+    fn powershell_args_includes_osc_7_additive_prompt_wrap() {
+        let args = powershell_args();
+        let combined: String = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        // Snapshot marker of the user's post-$PROFILE prompt.
+        assert!(
+            combined.contains("$Function:prompt"),
+            "expected additive prompt wrap referencing $Function:prompt; got {combined:?}"
+        );
+        // OSC 7 escape sequence -- [char]27 produces ESC, followed by ]7;file://...
+        assert!(
+            combined.contains("[char]27") && combined.contains("]7;file://"),
+            "expected OSC 7 escape emission in prompt; got {combined:?}"
+        );
+        // Host acquired via Dns.GetHostName().
+        assert!(
+            combined.contains("System.Net.Dns"),
+            "expected host acquired via System.Net.Dns; got {combined:?}"
+        );
+        // Path acquired via Get-Location.
+        assert!(
+            combined.contains("Get-Location"),
+            "expected path acquired via Get-Location; got {combined:?}"
+        );
+    }
+
+    // UTF-8 encoding assignment must survive since Task 4 is an additive extension.
+    #[test]
+    fn powershell_args_still_sets_utf8_after_prompt_injection() {
+        let args = powershell_args();
+        let combined: String = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            combined.contains(
+                "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8"
+            ),
+            "UTF-8 encoding assignment must survive the prompt injection; got {combined:?}"
         );
     }
 }
