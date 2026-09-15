@@ -671,7 +671,8 @@ enum Elevation {
 | P2 | 完了 (2026-09-12) | [`docs/manual-qa-v0.3.0-rc.2.md`](../../manual-qa-v0.3.0-rc.2.md) |
 | P2.5 | 完了 (2026-09-12) | [`docs/manual-qa-v0.3.0-rc.3.md`](../../manual-qa-v0.3.0-rc.3.md) |
 | P3 | **完了 (2026-09-15)** — v0.3.0 tag | [`docs/manual-qa-v0.3.0.md`](../../manual-qa-v0.3.0.md) (全 12 セクション green) |
-| P4〜P5 | 未着手 | — |
+| P4 | **完了 (2026-09-15)** — v0.3.1 tag | [`docs/manual-qa-v0.3.1.md`](../../manual-qa-v0.3.1.md) (§6, §9 skipped: env limits) |
+| P5 | **完了 (2026-09-16)** — v0.3.2 tag | [`docs/manual-qa-v0.3.2.md`](../../manual-qa-v0.3.2.md) (Persist §6/§9 still skipped: env limits) |
 
 **マイグレーション戦略:**
 - **P0〜P2 は main の現行 UI に影響ゼロ** (追加のみ、既存構造そのまま) — この間 daily use OK
