@@ -19,6 +19,8 @@ pub use hit_test::{HitTest, hit_test_rounded_rect};
 pub use icon::{Icon, IconName};
 pub use interaction_state::{FadeDir, HoverFade, InteractionEvent, InteractionState};
 pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
+#[cfg(target_os = "windows")]
+pub use rounded_rect::{pop_body_clip, push_body_clip};
 pub use text::Text;
 
 /// Errors that primitives can surface during draw. Mirrors

@@ -5,14 +5,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.0.1 skeleton PoC**: single
-interactive PowerShell or WSL session inside a Direct2D-rendered Win32 window.
-The multi-process daemon architecture (see design doc) is not yet implemented.
+management. Rust + `windows-rs`. Currently at **v0.3.0**: multi-terminal,
+multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
+laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
+active sync (sidebar row / preview card / main terminal), splitter drag, hover
++ gradient animations, in-memory only. Persistence (workspace TOML) is v0.3.1;
+cwd tracking and Project CRUD UI are v0.3.2.
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
-- v0.0.1 plan: `docs/superpowers/plans/2026-09-05-noriba-v0.0.1.md`
-- Manual QA: `docs/manual-qa-v0.0.1.md`
+- UI Reset (P0–P5) design: `docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`
+- P3 composition plan (current pipeline): `docs/superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`
 
 ## Environment constraints
 
@@ -42,82 +46,154 @@ cargo run -p noriba-gui                       # launch the terminal
 cargo run -p noriba-gui -- --shell wsl        # launch attached to WSL default distro
 cargo run -p noriba-gui -- --shell wsl -d Ubuntu
 
+cargo run -p noriba-gallery                   # widget showcase (P1/P2 QA + audit)
+
 cargo test --workspace                        # all tests
 cargo test -p noriba-terminal                 # one crate
 cargo test -p noriba-input encode             # one test by name substring
 cargo fmt --all --check
-cargo clippy --workspace -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Close the GUI window with ✕ to terminate the shell and exit.
 
 ## Workspace layout and dependency direction
 
-Five crates. Dependency arrows point downward; a crate never depends on a
+Seven crates. Dependency arrows point downward; a crate never depends on a
 crate above it.
 
 ```
-noriba-gui  (bin: `noriba`, Windows-only)
+noriba-gui       (bin: `noriba`, Windows-only)
+  ├── noriba-gallery (Windows-only draw impls; pure data structs compile everywhere)
+  │     ├── noriba-render
+  │     ├── noriba-terminal
+  │     └── noriba-config
   ├── noriba-render   (Windows-only, Direct2D/DirectWrite/DirectComposition)
   │     └── noriba-terminal
   ├── noriba-pty      (ConPTY via portable-pty on Windows; FakePty for tests)
   ├── noriba-input    (pure Rust, OS-independent)
-  └── noriba-terminal (pure Rust, OS-independent)
+  ├── noriba-terminal (pure Rust, OS-independent)
+  └── noriba-config   (pure Rust, OS-independent — TOML schema + CLI overrides)
 ```
 
-Deliberate split: **`noriba-terminal` and `noriba-input` carry NO
-`windows-rs` dependency** and are fully OS-independent. All Windows-specific
-code in the other crates is gated with `#[cfg(target_os = "windows")]` at
-the module level. Preserve this — it protects test/CI velocity and keeps
-future portability cheap.
+`noriba-gallery` owns the design tokens (Palette, Typography, Radius,
+Elevation), the 7 primitives (RoundedRect, Text, Icon, IconButton, …), and
+the 13 composed widgets (Sidebar, PreviewCard, MainTerminalContainer, …).
+It also ships its own `noriba-gallery` binary — a widget showcase used to
+audit each widget in isolation without the full app around it.
 
-## Runtime data flow (v0.0.1)
+Deliberate splits:
+- **`noriba-terminal`, `noriba-input`, `noriba-config` carry NO `windows-rs`
+  dependency** and are fully OS-independent.
+- **`noriba-gallery`'s pure-data structs and tokens compile on any target**;
+  every Direct2D-typed impl block is gated with `#[cfg(target_os = "windows")]`.
+- All Windows-specific code in the remaining crates is gated with
+  `#[cfg(target_os = "windows")]` at the module level.
 
-`App` in `crates/noriba-gui/src/app.rs` wires the whole thing together:
+Preserve these — they protect test/CI velocity and keep future portability
+cheap.
+
+## Runtime data flow (P3 composition, v0.3.0)
+
+`App` in `crates/noriba-gui/src/app.rs` wires the whole thing together
+around **one `AppState` + one `HashMap<TerminalId, Session>` + a
+per-frame taffy widget tree**:
 
 ```
 Win32 message loop (window.rs)
   ├─ WM_KEYDOWN / WM_CHAR ─→ input::vk_to_key_event / char_to_key_event
-  │                            ─→ noriba_input::encode(&KeyEvent)  ── bytes ──┐
-  │                                                                            ▼
-  │                                                              WindowsPty::write
-  │                                                                            │
-  │                                                                    (ConPTY child)
-  │                                                                            │
-  │  ┌──── background reader thread ← WindowsPty::spawn_with_wake ─────────────┘
-  │  │       reads chunks → mpsc::channel → calls WakeFn on every chunk
-  │  │
-  │  └── WakeFn = PostMessage(hwnd, WM_NORIBA_WAKE, …)   (thread-safe)
+  │                            ─→ App::handle_key → active_session's PTY.write
+  │                                                                    │
+  │                                                            (ConPTY child)
+  │
+  ├─ WM_MOUSEDOWN ─→ App::hit_test_at(x, y) → WidgetId
+  │                    │
+  │                    ↓ widget_id_to_action (dispatch.rs)
+  │                    ↓
+  │                    App::dispatch(WidgetAction) → state / spawn / close / …
+  │
+  │  ┌──── background reader thread per PTY ← WindowsPty::spawn_with_wake ──┐
+  │  │       reads chunks → mpsc::channel → WakeFn on every chunk           │
+  │  │  ┌── waiter thread per PTY: blocks on child.wait() ──────────────────┤
+  │  │  │  on exit: alive=false, WakeFn (so App::render reaps the session)  │
+  │  └──└─ WakeFn = PostMessage(hwnd, WM_NORIBA_WAKE, …)   (thread-safe)   ─┘
   │
   ├─ WM_NORIBA_WAKE (= WM_APP + 1) ─→ InvalidateRect ─→ WM_PAINT
   │
-  └─ WM_PAINT ─→ App::render ─→ App::pump_pty ─→ Terminal::feed
-                                                    │
-                                                    └─ Parser → Grid (+ Scrollback)
-                              ─→ Renderer::draw_grid(&Grid)
+  └─ WM_PAINT ─→ App::render
+                    ├─ pump every session (Session.pump → Terminal.feed → Parser → Grid)
+                    ├─ reap sessions whose alive flipped false (terminal_exited)
+                    ├─ sync OSC 0/2 titles into TerminalSpec.name
+                    ├─ viewport_rect_dip = surface.size() / dpi_scale, inset by WINDOW_PADDING_DIP
+                    ├─ build_widget_tree(&mut state, viewport, cell_metrics)
+                    │     ├─ taffy layout → LayoutSlot rects (Sidebar / Splitter /
+                    │     │                                    RightSide / ProjectHeaderBar /
+                    │     │                                    PreviewCarousel / MainTerminalContainer)
+                    │     └─ WidgetNode variants shaped from AppState + slot rects
+                    ├─ resize_all_project_sessions_to_layout (grid → main container's grid_area)
+                    ├─ frame.begin → Clear(canvas_bg) → walk_and_draw(tree, ctx, …)
+                    │     │  ├─ Sidebar / Splitter / ProjectHeaderBar / PreviewCarousel /
+                    │     │  │   MainTerminalContainer draw impls in noriba-gallery
+                    │     │  ├─ Preview / Main grid painted by noriba-render's GridPainter
+                    │     │  │   (wrapped in push_body_clip so per-cell FillRectangles honour
+                    │     │  │    the card's rounded bottom corners)
+                    │     │  └─ each hit-testable rect pushed onto HitTestMap alongside its draw
+                    │     └─ frame.present → DXGI Present → dcomp
+                    └─ swap in the new HitTestMap for next frame's mouse events
 ```
 
 Key patterns that are easy to break:
 
 - **The `WakeFn` pattern** is how background shell output triggers a repaint
-  without user input. If you rework the PTY reader or the message loop,
-  preserve the "reader thread posts `WM_NORIBA_WAKE`, wnd_proc invalidates,
+  without user input, and how a shell that exits (`exit` / Ctrl-D) surfaces
+  to the reap loop. `WakeFn` is `Arc<dyn Fn + Send + Sync>` so the same
+  closure clones into both the reader thread and the child-waiter thread.
+  If you rework the PTY reader or the message loop, preserve the
+  "reader / waiter thread posts `WM_NORIBA_WAKE`, wnd_proc invalidates,
   next `WM_PAINT` drains" chain. The `HWND` is squashed to `isize` for the
-  cross-thread `Send` boundary and reconstituted inside the closure — do not
-  try to move `HWND` directly.
-- **The renderer sizes to the client area, not `CreateWindowExW`'s
-  width/height.** Ask the window via `Window::client_size()` after creation.
-  There is a fix commit specifically for this — see `52af214` / `95cb570`.
-- **PowerShell is launched with `[Console]::InputEncoding = OutputEncoding =
-  UTF8`** so bytes produced by `noriba_input::encode` (UTF-8) round-trip
-  Japanese and other non-ASCII input without going through CP932. WSL
-  distros default to UTF-8 locales so they get no extra initialisation.
-- **Terminal grid resize discards existing cell content** in v0.0.1 (cursor,
-  SGR state, and scrollback are preserved). This is a documented scope
-  compromise, not a bug — see `Terminal::resize`.
-- **`WindowHandler` is dispatched via a monomorphised `DispatchFn`**, not a
-  `dyn` trait object, because `SetWindowLongPtrW` only stores a thin
-  pointer. If you add handler methods, extend `DispatchOp` and the
+  cross-thread `Send` boundary and reconstituted inside the closure — do
+  not try to move `HWND` directly.
+- **Sessions are reaped by polling `alive`, not by a dedicated
+  `WM_NORIBA_TERMINAL_EXITED`.** `App::render`'s first pass detects any
+  session whose `is_alive()` flipped false and calls `terminal_exited(tid)`
+  (which routes through the same `close_terminal` path as clicking a
+  PreviewCard's ✕). The waiter thread is what guarantees `alive` flips
+  quickly enough on Windows ConPTY, whose master pipe does not always
+  push EOF on child exit.
+- **The widget-tree layout is the single source of truth for geometry.**
+  `App::viewport_rect_dip` (surface pixels / DPI, inset by
+  `WINDOW_PADDING_DIP`) feeds `build_widget_tree`; every downstream
+  consumer — hit test, click dispatch, `main_terminal_grid_origin_dip`,
+  `pixel_to_cell`, `cursor_pixel_pos` — reads from
+  `App::last_tree`. Do not re-derive rects from `surface.size()` or from
+  configuration in parallel; add a helper on `App` and route through it.
+- **Grid painter draws into `main_terminal_grid_area_rect` (body_rect
+  shrunk by `MainTerminalContainer::BODY_PADDING_PX`)**, centred with
+  the floor-rounding remainder split evenly on all four sides so the
+  grid clears the card's rounded bottom corners on every side. Click
+  math and cursor placement go through the same origin — a change to
+  one MUST update `main_terminal_grid_origin_dip` (in `app.rs`) so the
+  other stays in sync.
+- **DPI change is Windows' job, not `App::rescale`'s.** The
+  `WM_DPICHANGED` handler in `window.rs` applies the OS-supplied
+  suggested rect via `SetWindowPos`; `App::rescale(scale)` only
+  updates `dpi_scale`, the surface DPI, the painter's pixel-snapping
+  basis, and rebakes shadows. Do NOT compute a follow-up size from the
+  current grid — in P3 composition `cols/rows` are derived from the
+  container, so a size computed against the OLD DPI viewport collapses
+  the window on 150% → 100% (v0.2.0 fixed-grid contract; obsolete).
+- **PowerShell is launched with `[Console]::InputEncoding =
+  OutputEncoding = UTF8`** so bytes produced by `noriba_input::encode`
+  (UTF-8) round-trip Japanese and other non-ASCII input without going
+  through CP932. WSL distros default to UTF-8 locales so they get no
+  extra initialisation.
+- **Terminal grid resize discards existing cell content** (cursor, SGR
+  state, and scrollback are preserved). This is a documented scope
+  compromise, not a bug — see `Terminal::resize`. `resize_all_project_sessions_to_layout`
+  debounces at 1-cell granularity, so splitter drag does not thrash.
+- **`WindowHandler` is dispatched via a monomorphised `DispatchFn`**,
+  not a `dyn` trait object, because `SetWindowLongPtrW` only stores a
+  thin pointer. If you add handler methods, extend `DispatchOp` and the
   `dispatch<H>` shim in `window.rs` together.
 
 ## Testing conventions
@@ -128,12 +204,33 @@ Key patterns that are easy to break:
 - Windows-integration smoke tests live under `crates/*/tests/`
   (e.g. `noriba-pty/tests/conpty_smoke.rs`,
   `noriba-render/tests/device_smoke.rs`) and only compile/run on Windows.
+- **Widget-tree tests** live under `crates/noriba-gui/tests/`
+  (`layout_tree.rs`, `hit_test.rs`, `dispatch_matrix.rs`, `state_semantics.rs`)
+  and drive the composition pipeline without a real Direct2D device — the
+  taffy layout + `WidgetNode` shape + hit-test math are all pure Rust.
+- **Gallery widget tests** live inline in each `noriba-gallery` widget
+  module; drawing is `#[cfg(target_os = "windows")]`, but geometry
+  helpers (`name_pill_rect`, `card_rect`, `visible_count`, …) are
+  pure and get unit-tested on any target.
 - CI treats clippy warnings as errors (`-D warnings`) — keep the tree clean.
 
 ## When adding a shell backend
 
-`ShellChoice` in `crates/noriba-gui/src/app.rs` is the extension point. A
-new variant needs (a) a case in `to_pty_spec` producing a `PtySpec`,
-(b) CLI plumbing in `crates/noriba-gui/src/cli.rs`, and (c) a note about
-whatever console-encoding dance the shell needs so UTF-8 round-trips
-(see the PowerShell case for the template).
+`ShellChoice` in `crates/noriba-gui/src/state/shell_choice.rs` is the
+extension point. `NewTerminalShell` in `crates/noriba-gui/src/widget_id.rs`
+is its `+ PillButton`-facing enum (the values the sidebar's shell-launch
+pills dispatch as `WidgetAction::NewTerminal(shell)`).
+
+A new variant needs:
+1. A case in `ShellChoice::to_pty_spec` producing a `PtySpec` (encoding /
+   argv / cwd fed to `noriba-pty`).
+2. A `NewTerminalShell` variant if it should be launchable from the
+   ProjectHeaderBar's pill row (add to `NEW_TERMINAL_SHELLS` in
+   `widget_tree/draw.rs` so a pill actually renders for it).
+3. `ShellChoice::from_new_shell` mapping in `state/shell_choice.rs` so
+   `App::spawn_terminal(shell)` finds the right variant.
+4. CLI plumbing in `crates/noriba-gui/src/cli.rs` if you want a startup
+   flag (`--shell <kind>`); mirror `ShellKind` in `crates/noriba-config`.
+5. A note about whatever console-encoding dance the shell needs so
+   UTF-8 round-trips (see the PowerShell case in `spawn_command` /
+   `PtySpec` for the template).

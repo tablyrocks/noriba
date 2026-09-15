@@ -33,6 +33,12 @@ pub struct PreviewCard {
     pub rect: Rect,
     pub session_name: String,
     pub state: InteractionState,
+    /// Explicit accent-bar alpha override (P3 Task 13's `GradientBarAnim`
+    /// hands this in mid-transition). `None` falls back to the old
+    /// discrete rule — 1.0 while `state == Active`, 0.0 otherwise — so
+    /// every caller that never calls `with_gradient_alpha` (the gallery
+    /// bin, this module's own tests) keeps its exact pre-Task-13 look.
+    gradient_alpha: Option<f32>,
 }
 
 impl PreviewCard {
@@ -51,12 +57,32 @@ impl PreviewCard {
             rect,
             session_name: session_name.into(),
             state: InteractionState::Idle,
+            gradient_alpha: None,
         }
     }
 
     pub fn with_state(mut self, state: InteractionState) -> Self {
         self.state = state;
         self
+    }
+
+    /// Drive the accent bar's alpha from an animation rather than the
+    /// discrete `state == Active` rule — 0.0..1.0, clamped. Used during
+    /// an active-terminal transition so the outgoing card's bar can
+    /// fade out even though its `state` has already flipped away from
+    /// `Active` for this frame.
+    pub fn with_gradient_alpha(mut self, alpha: f32) -> Self {
+        self.gradient_alpha = Some(alpha.clamp(0.0, 1.0));
+        self
+    }
+
+    fn effective_gradient_alpha(&self) -> f32 {
+        self.gradient_alpha
+            .unwrap_or(if self.state == InteractionState::Active {
+                1.0
+            } else {
+                0.0
+            })
     }
 
     pub fn header_rect(&self) -> Rect {
@@ -77,10 +103,12 @@ impl PreviewCard {
         )
     }
 
-    /// `Some` only while the card is the active terminal (spec §3.2 #10
-    /// — the gradient bar IS the active affordance).
+    /// `Some` while the accent bar has any visible alpha — normally
+    /// only while the card is the active terminal (spec §3.2 #10 — the
+    /// gradient bar IS the active affordance), but also mid-fade when
+    /// `with_gradient_alpha` was used to animate a hand-off.
     pub fn gradient_bar_rect(&self) -> Option<Rect> {
-        if self.state != InteractionState::Active {
+        if self.effective_gradient_alpha() <= 0.0 {
             return None;
         }
         Some(Rect::new(
@@ -211,6 +239,43 @@ mod tests {
     }
 
     #[test]
+    fn gradient_bar_visible_with_explicit_alpha_even_when_idle() {
+        assert!(
+            card()
+                .with_gradient_alpha(0.5)
+                .gradient_bar_rect()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn gradient_bar_hidden_with_explicit_zero_alpha_even_when_active() {
+        assert!(
+            card()
+                .with_state(InteractionState::Active)
+                .with_gradient_alpha(0.0)
+                .gradient_bar_rect()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn gradient_alpha_clamps_to_0_1() {
+        assert!(
+            card()
+                .with_gradient_alpha(5.0)
+                .gradient_bar_rect()
+                .is_some()
+        );
+        assert!(
+            card()
+                .with_gradient_alpha(-5.0)
+                .gradient_bar_rect()
+                .is_none()
+        );
+    }
+
+    #[test]
     fn backdrop_fills_the_body() {
         let c = card();
         let b = c.backdrop();
@@ -297,19 +362,20 @@ mod win_impl {
             ctx: &ID2D1DeviceContext,
             palette: &Palette,
             bar: Rect,
+            alpha: f32,
         ) -> Result<(), DrawError> {
             let stops = [
                 D2D1_GRADIENT_STOP {
                     position: 0.0,
-                    color: to_d2d_color(palette.primary_teal, 1.0),
+                    color: to_d2d_color(palette.primary_teal, alpha),
                 },
                 D2D1_GRADIENT_STOP {
                     position: 0.5,
-                    color: to_d2d_color(palette.secondary_sky, 1.0),
+                    color: to_d2d_color(palette.secondary_sky, alpha),
                 },
                 D2D1_GRADIENT_STOP {
                     position: 1.0,
-                    color: to_d2d_color(palette.tertiary_mint, 1.0),
+                    color: to_d2d_color(palette.tertiary_mint, alpha),
                 },
             ];
             unsafe {
@@ -351,30 +417,41 @@ mod win_impl {
             Ok(())
         }
 
-        pub fn draw(
+        /// Shadow + card fill — everything painted BEFORE the body (real
+        /// grid or fake backdrop). Split out so `noriba-gui`'s P3 draw
+        /// walk can inject the real scaled grid between this and
+        /// `draw_above_body`; see `MainTerminalContainer::draw_below_body`
+        /// for the sibling split and why it exists.
+        pub fn draw_below_body(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            _fonts: &FontLoader,
             palette: &Palette,
-            shadow: &ElevationShadow,
+            glow: &ElevationShadow,
         ) -> Result<(), DrawError> {
-            // 1) Shadow, then the dark card body.
-            shadow.draw(ctx, self.rect)?;
+            glow.draw(ctx, self.rect)?;
             RoundedRect {
                 rect: self.rect,
                 radius: Self::RADIUS,
                 fill: Some((palette.terminal_bg, 1.0)),
                 stroke: None,
             }
-            .draw(ctx)?;
+            .draw(ctx)
+        }
 
-            // 2) Backdrop (clips itself to the body rect).
-            self.backdrop().draw(ctx, fonts, palette)?;
-
-            // 3) Header band + its contents, over the grid. Draws the
-            //    header strip WITHOUT square corners: clip to the strip,
-            //    then paint a rounded rect the size of the whole card, so
-            //    the card's own 20px corners survive at the top.
+        /// Header band + name + close button, hover wash, border, and the
+        /// active accent bar — everything painted AFTER the body, over
+        /// whatever grid `draw_below_body`'s caller drew in between.
+        pub fn draw_above_body(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+        ) -> Result<(), DrawError> {
+            // Header band + its contents, over the grid. Draws the
+            // header strip WITHOUT square corners: clip to the strip,
+            // then paint a rounded rect the size of the whole card, so
+            // the card's own 20px corners survive at the top.
             crate::widgets::draw_clipped_header_band(
                 ctx,
                 self.rect,
@@ -406,9 +483,9 @@ mod win_impl {
                 .with_tint(palette.terminal_fg)
                 .draw(ctx, fonts, palette)?;
 
-            // 4) Hover wash — the mockup's `brightness-110`, approximated
-            //    as a low-alpha white veil (D2D has no brightness filter
-            //    outside an effect graph, which is too heavy per frame).
+            // Hover wash — the mockup's `brightness-110`, approximated
+            // as a low-alpha white veil (D2D has no brightness filter
+            // outside an effect graph, which is too heavy per frame).
             if matches!(
                 self.state,
                 InteractionState::Hover | InteractionState::Pressed
@@ -422,7 +499,7 @@ mod win_impl {
                 .draw(ctx)?;
             }
 
-            // 5) Border, then the active accent bar on top of everything.
+            // Border, then the active accent bar on top of everything.
             RoundedRect {
                 rect: self.rect,
                 radius: Self::RADIUS,
@@ -431,9 +508,24 @@ mod win_impl {
             }
             .draw(ctx)?;
             if let Some(bar) = self.gradient_bar_rect() {
-                self.draw_gradient_bar(ctx, palette, bar)?;
+                self.draw_gradient_bar(ctx, palette, bar, self.effective_gradient_alpha())?;
             }
             Ok(())
+        }
+
+        /// Convenience wrapper used by the gallery bin, which has no real
+        /// grid to inject — it draws the same fake `TerminalBackdrop` P2
+        /// always drew between the two halves.
+        pub fn draw(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+            shadow: &ElevationShadow,
+        ) -> Result<(), DrawError> {
+            self.draw_below_body(ctx, fonts, palette, shadow)?;
+            self.backdrop().draw(ctx, fonts, palette)?;
+            self.draw_above_body(ctx, fonts, palette)
         }
     }
 }

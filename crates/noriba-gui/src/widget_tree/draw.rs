@@ -1,0 +1,831 @@
+//! Draw walk for the P3 widget tree (spec §4.1). `walk_and_draw` iterates
+//! `WidgetTree::nodes` in Z-order and dispatches each variant to the
+//! matching `noriba-gallery` widget's own `draw` (or `draw_below_body` /
+//! `draw_above_body` split, for the two nodes that host a live terminal
+//! grid — see `main_terminal_container.rs` / `preview_card.rs`'s module
+//! docs for why that split exists).
+//!
+//! Task 4 scaffold: built, unit-tested, but not yet called from
+//! `App::render` — Task 5 does the cutover. `grid` is threaded through
+//! every call site already so Task 5 only has to start passing `Some`.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use noriba_gallery::fonts::FontLoader;
+use noriba_gallery::primitives::{
+    DrawError, IconName, InteractionState, Rect, RoundedRect, pop_body_clip, push_body_clip,
+};
+use noriba_gallery::tokens::{Palette, Radius};
+use noriba_gallery::widgets::{
+    IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
+    PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectNode as GalleryProjectNode,
+    ScaledTerminalRenderer, Sidebar, Splitter, TerminalListItem as GalleryTerminalListItem,
+};
+use noriba_render::GridPainter;
+use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use windows::Win32::Graphics::Direct2D::{D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext};
+
+use crate::animation::AnimationState;
+use crate::composition::CompositionState;
+use crate::hit_test::HitTestMap;
+use crate::session::Session;
+use crate::shadows::PhaseShadows;
+use crate::state::ids::{ProjectId, TerminalId};
+use crate::widget_id::{NewTerminalShell, WidgetId};
+
+use super::node::{PreviewCardLayout, ProjectRow, TerminalRow};
+use super::{WidgetNode, WidgetTree};
+
+/// The App-owned bundle a live terminal grid is painted from. `None` at
+/// every call site until `App::render` has an active session to hand in
+/// (Task 5); `walk_and_draw` falls back to each widget's own fake
+/// backdrop when it is absent, exactly like the gallery bin does.
+///
+/// Holds every live session (not just the active one) as of Task 12:
+/// `MainTerminalContainer` looks up its own `active_terminal` id and
+/// every `PreviewCard` looks up its own `tid`, both against the same
+/// map — a HashMap borrow rather than a lookup-closure because `App`
+/// already owns exactly this map (`sessions: HashMap<TerminalId,
+/// Session>`) and handing out a reference to it is simpler than
+/// threading a `dyn Fn` through every draw call for the same data.
+pub struct GridDrawContext<'a> {
+    pub painter: &'a mut GridPainter,
+    pub sessions: &'a HashMap<TerminalId, Session>,
+    pub blink_visible: bool,
+    pub composition: Option<&'a CompositionState>,
+}
+
+/// Walk `tree.nodes` back-to-front, drawing each one. `grid` is consumed
+/// by whichever node currently hosts the active terminal
+/// (`WidgetNode::MainTerminalContainer`); every other variant ignores it.
+/// `hits` accumulates every hit-testable sub-rect as each node is drawn,
+/// in the same back-to-front order — see `HitTestMap::query` for how that
+/// order determines which widget wins on overlap.
+#[allow(clippy::too_many_arguments)]
+pub fn walk_and_draw(
+    tree: &WidgetTree,
+    ctx: &ID2D1DeviceContext,
+    palette: &Palette,
+    fonts: &FontLoader,
+    shadows: &PhaseShadows,
+    animations: &AnimationState,
+    mut grid: Option<&mut GridDrawContext<'_>>,
+    hits: &mut HitTestMap,
+) -> Result<(), DrawError> {
+    let now = Instant::now();
+    for node in &tree.nodes {
+        match node {
+            WidgetNode::Sidebar { rect, project_rows } => draw_sidebar(
+                ctx,
+                fonts,
+                palette,
+                shadows,
+                animations,
+                now,
+                hits,
+                *rect,
+                project_rows,
+            )?,
+            WidgetNode::Splitter { rect } => draw_splitter(ctx, palette, hits, *rect)?,
+            WidgetNode::ProjectHeaderBar {
+                rect,
+                pid,
+                project_name,
+                is_default,
+            } => draw_project_header_bar(
+                ctx,
+                fonts,
+                palette,
+                animations,
+                now,
+                hits,
+                *rect,
+                *pid,
+                project_name.as_deref(),
+                *is_default,
+            )?,
+            WidgetNode::PreviewCarousel {
+                rect,
+                viewport_rect,
+                prev_rect,
+                next_rect,
+                cards,
+                prev_enabled,
+                next_enabled,
+            } => draw_preview_carousel(
+                ctx,
+                fonts,
+                palette,
+                shadows,
+                animations,
+                now,
+                hits,
+                grid.as_deref_mut(),
+                *rect,
+                *viewport_rect,
+                *prev_rect,
+                *next_rect,
+                cards,
+                *prev_enabled,
+                *next_enabled,
+            )?,
+            WidgetNode::MainTerminalContainer {
+                rect,
+                active_terminal,
+                session_name,
+            } => draw_main_terminal_container(
+                ctx,
+                fonts,
+                palette,
+                shadows,
+                animations,
+                now,
+                hits,
+                grid.as_deref_mut(),
+                *rect,
+                *active_terminal,
+                session_name.as_deref(),
+            )?,
+            WidgetNode::Empty { rect } => draw_empty_state(ctx, palette, *rect)?,
+        }
+    }
+    Ok(())
+}
+
+/// A translucent mint wash over `rect`, scaled by `value` (0.0 = invisible,
+/// 1.0 = the same 0.7-alpha wash `resolve_row_surface`/`resolve_fill` use
+/// for a *discrete* `InteractionState::Hover` elsewhere in
+/// `noriba-gallery`). Drawn as a top-layer pass in `noriba-gui` — rather
+/// than threaded into each gallery widget's own `draw` — because none of
+/// the P3 widgets carry a continuous hover value today; this keeps that
+/// (larger) API change out of Task 13's scope while still giving every
+/// hit-testable control the fade the mockup calls for. A no-op for
+/// `value <= 0.0` so idle widgets pay nothing extra.
+fn draw_hover_overlay(
+    ctx: &ID2D1DeviceContext,
+    palette: &Palette,
+    rect: Rect,
+    radius: Radius,
+    value: f32,
+) -> Result<(), DrawError> {
+    if value <= 0.0 {
+        return Ok(());
+    }
+    RoundedRect {
+        rect,
+        radius,
+        fill: Some((palette.surface_mint_subtle, 0.7 * value.clamp(0.0, 1.0))),
+        stroke: None,
+    }
+    .draw(ctx)
+}
+
+/// Rebuilds a `noriba_gallery::widgets::Sidebar` from the tree's
+/// `ProjectRow`s and draws it. `Sidebar::draw` re-derives every child's
+/// geometry from its own stacking logic (`positioned_node`) rather than
+/// trusting the rects already computed onto `ProjectRow` — that is fine
+/// here because both this function and `widget_tree::build::build_project_rows`
+/// feed the same `Sidebar` stacking math, so the two stay pixel-identical.
+#[allow(clippy::too_many_arguments)]
+fn draw_sidebar(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    shadows: &PhaseShadows,
+    animations: &AnimationState,
+    now: Instant,
+    hits: &mut HitTestMap,
+    rect: Rect,
+    project_rows: &[ProjectRow],
+) -> Result<(), DrawError> {
+    let nodes: Vec<GalleryProjectNode> = project_rows.iter().map(project_row_to_node).collect();
+    let sidebar = Sidebar::new(rect).with_nodes(nodes);
+
+    hits.push(rect, Radius::Default.px(rect.height), WidgetId::Sidebar);
+    let header = sidebar.header();
+    hits.push(header.rect, 0.0, WidgetId::SidebarHeader);
+    let add_button = header.add_button().rect;
+    hits.push(
+        add_button,
+        Radius::Full.px(add_button.height),
+        WidgetId::NewProjectButton,
+    );
+    for row in project_rows {
+        hits.push(
+            row.rect,
+            GalleryProjectNode::ROW_RADIUS.px(row.rect.height),
+            WidgetId::SidebarProject(row.pid),
+        );
+        if row.expanded {
+            for terminal in &row.terminals {
+                hits.push(
+                    terminal.rect,
+                    GalleryTerminalListItem::RADIUS.px(terminal.rect.height),
+                    WidgetId::TerminalListItem(terminal.tid),
+                );
+            }
+        }
+    }
+
+    sidebar.draw(ctx, fonts, palette, &shadows.level1)?;
+
+    draw_hover_overlay(
+        ctx,
+        palette,
+        add_button,
+        Radius::Full,
+        animations.hover_value(WidgetId::NewProjectButton, now),
+    )?;
+    for row in project_rows {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            row.rect,
+            GalleryProjectNode::ROW_RADIUS,
+            animations.hover_value(WidgetId::SidebarProject(row.pid), now),
+        )?;
+        if row.expanded {
+            for terminal in &row.terminals {
+                draw_hover_overlay(
+                    ctx,
+                    palette,
+                    terminal.rect,
+                    GalleryTerminalListItem::RADIUS,
+                    animations.hover_value(WidgetId::TerminalListItem(terminal.tid), now),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn project_row_to_node(row: &ProjectRow) -> GalleryProjectNode {
+    let items: Vec<GalleryTerminalListItem> =
+        row.terminals.iter().map(terminal_row_to_item).collect();
+    GalleryProjectNode::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone())
+        .with_expanded(row.expanded)
+        .with_items(items)
+}
+
+fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem {
+    use noriba_gallery::primitives::InteractionState;
+    let state = if row.active {
+        InteractionState::Active
+    } else {
+        InteractionState::Idle
+    };
+    GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone()).with_state(state)
+}
+
+fn draw_splitter(
+    ctx: &ID2D1DeviceContext,
+    palette: &Palette,
+    hits: &mut HitTestMap,
+    rect: Rect,
+) -> Result<(), DrawError> {
+    hits.push(rect, 0.0, WidgetId::Splitter);
+    Splitter::new(rect).draw(ctx, palette)
+}
+
+/// Left-to-right order in the header, mirroring
+/// `noriba_gallery::widgets::ShellKind::ALL`.
+const NEW_TERMINAL_SHELLS: [NewTerminalShell; 3] = [
+    NewTerminalShell::Ps5,
+    NewTerminalShell::Ps7,
+    NewTerminalShell::Wsl,
+];
+
+#[allow(clippy::too_many_arguments)]
+fn draw_project_header_bar(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    animations: &AnimationState,
+    now: Instant,
+    hits: &mut HitTestMap,
+    rect: Rect,
+    pid: Option<ProjectId>,
+    project_name: Option<&str>,
+    is_default: bool,
+) -> Result<(), DrawError> {
+    let header = ProjectHeader::new(rect, project_name.unwrap_or("")).with_default_flag(is_default);
+
+    hits.push(rect, 0.0, WidgetId::ProjectHeader);
+    let mut edit_button = None;
+    let mut delete_button = None;
+    if let Some(pid) = pid {
+        if let Some(btn) = header.rename_button(fonts) {
+            hits.push(
+                btn.rect,
+                Radius::Full.px(btn.rect.height),
+                WidgetId::EditProjectButton(pid),
+            );
+            edit_button = Some((btn.rect, pid));
+        }
+        if let Some(btn) = header.delete_button(fonts) {
+            hits.push(
+                btn.rect,
+                Radius::Full.px(btn.rect.height),
+                WidgetId::DeleteProjectButton(pid),
+            );
+            delete_button = Some((btn.rect, pid));
+        }
+    }
+    let mut shell_buttons: Vec<(Rect, NewTerminalShell)> = Vec::new();
+    for (index, shell) in NEW_TERMINAL_SHELLS.iter().enumerate() {
+        if let Some(btn) = header.shell_button(index, fonts) {
+            hits.push(
+                btn.rect,
+                Radius::Full.px(btn.rect.height),
+                WidgetId::NewTerminalButton(*shell),
+            );
+            shell_buttons.push((btn.rect, *shell));
+        }
+    }
+
+    header.draw(ctx, fonts, palette)?;
+
+    if let Some((rect, pid)) = edit_button {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::EditProjectButton(pid), now),
+        )?;
+    }
+    if let Some((rect, pid)) = delete_button {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::DeleteProjectButton(pid), now),
+        )?;
+    }
+    for (rect, shell) in shell_buttons {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::NewTerminalButton(shell), now),
+        )?;
+    }
+    Ok(())
+}
+
+/// Draws the nav buttons directly from `prev_rect` / `next_rect` /
+/// `prev_enabled` / `next_enabled` (already resolved by
+/// `widget_tree::build::build_preview_carousel` against the real card
+/// count) rather than reconstructing a `noriba_gallery::widgets::PreviewCarousel`
+/// here — that widget would need `main_rect` and `state.preview_scroll_offset`
+/// to re-derive the exact same geometry `build.rs` already computed, and
+/// two independent derivations of the same layout is exactly the kind of
+/// drift this split is meant to avoid. Each visible card is drawn with
+/// `PreviewCard::draw_below_body` → the real scaled grid (or the fake
+/// backdrop when no session exists for `card.tid`, e.g. mid-close) →
+/// `draw_above_body`, mirroring `draw_main_terminal_container`'s split.
+#[allow(clippy::too_many_arguments)]
+fn draw_preview_carousel(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    shadows: &PhaseShadows,
+    animations: &AnimationState,
+    now: Instant,
+    hits: &mut HitTestMap,
+    mut grid: Option<&mut GridDrawContext<'_>>,
+    rect: Rect,
+    viewport_rect: Rect,
+    prev_rect: Rect,
+    next_rect: Rect,
+    cards: &[PreviewCardLayout],
+    prev_enabled: bool,
+    next_enabled: bool,
+) -> Result<(), DrawError> {
+    hits.push(rect, 0.0, WidgetId::PreviewCarousel);
+    hits.push(
+        prev_rect,
+        Radius::Full.px(prev_rect.height),
+        WidgetId::CarouselPrev,
+    );
+    hits.push(
+        next_rect,
+        Radius::Full.px(next_rect.height),
+        WidgetId::CarouselNext,
+    );
+    for card in cards {
+        hits.push(
+            card.rect,
+            Radius::Default.px(card.rect.height),
+            WidgetId::PreviewCard(card.tid),
+        );
+        let close = GalleryPreviewCard::new(card.rect, card.name.clone())
+            .close_button()
+            .rect;
+        hits.push(
+            close,
+            Radius::Full.px(close.height),
+            WidgetId::CloseTerminalButton(card.tid),
+        );
+    }
+
+    let nav_state = |enabled: bool| {
+        if enabled {
+            InteractionState::Idle
+        } else {
+            InteractionState::Disabled
+        }
+    };
+    IconButton::new(prev_rect, IconName::ChevronLeft)
+        .with_size(IconButtonSize::Sm)
+        .with_variant(IconButtonVariant::Ghost)
+        .with_state(nav_state(prev_enabled))
+        .draw(ctx, fonts, palette)?;
+    IconButton::new(next_rect, IconName::ChevronRight)
+        .with_size(IconButtonSize::Sm)
+        .with_variant(IconButtonVariant::Ghost)
+        .with_state(nav_state(next_enabled))
+        .draw(ctx, fonts, palette)?;
+    if prev_enabled {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            prev_rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::CarouselPrev, now),
+        )?;
+    }
+    if next_enabled {
+        draw_hover_overlay(
+            ctx,
+            palette,
+            next_rect,
+            Radius::Full,
+            animations.hover_value(WidgetId::CarouselNext, now),
+        )?;
+    }
+
+    // Generous vertical clip so each card's Level 1 shadow isn't sheared
+    // off at the top and bottom, matching the gallery widget's own
+    // viewport clip.
+    let clip = D2D_RECT_F {
+        left: viewport_rect.x,
+        top: viewport_rect.y - 24.0,
+        right: viewport_rect.right(),
+        bottom: viewport_rect.bottom() + 24.0,
+    };
+    unsafe { ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+    let mut result = Ok(());
+    for card in cards {
+        if card.rect.right() < viewport_rect.x || card.rect.x > viewport_rect.right() {
+            continue;
+        }
+        result = draw_preview_card(
+            ctx,
+            fonts,
+            palette,
+            shadows,
+            animations,
+            now,
+            grid.as_deref_mut(),
+            card,
+        );
+        if result.is_err() {
+            break;
+        }
+    }
+    unsafe { ctx.PopAxisAlignedClip() };
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_preview_card(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    shadows: &PhaseShadows,
+    animations: &AnimationState,
+    now: Instant,
+    grid: Option<&mut GridDrawContext<'_>>,
+    card: &PreviewCardLayout,
+) -> Result<(), DrawError> {
+    let state = if card.active {
+        InteractionState::Active
+    } else {
+        InteractionState::Idle
+    };
+    let gradient_alpha = animations.gradient_value(card.tid, now);
+    let widget = GalleryPreviewCard::new(card.rect, card.name.clone())
+        .with_state(state)
+        .with_gradient_alpha(gradient_alpha);
+
+    widget.draw_below_body(ctx, fonts, palette, &shadows.level1)?;
+    let painted = match grid {
+        Some(grid) => paint_card_grid(ctx, grid, card.tid, widget.body_rect())?,
+        None => false,
+    };
+    if !painted {
+        widget.backdrop().draw(ctx, fonts, palette)?;
+    }
+    widget.draw_above_body(ctx, fonts, palette)?;
+
+    draw_hover_overlay(
+        ctx,
+        palette,
+        card.rect,
+        GalleryPreviewCard::RADIUS,
+        animations.hover_value(WidgetId::PreviewCard(card.tid), now),
+    )?;
+    let close = widget.close_button().rect;
+    draw_hover_overlay(
+        ctx,
+        palette,
+        close,
+        Radius::Full,
+        animations.hover_value(WidgetId::CloseTerminalButton(card.tid), now),
+    )
+}
+
+/// A miniature of the session's live grid, shrunk to fit `body_rect`
+/// exactly along its height — the same axis `PreviewCard::HEIGHT_PX` is
+/// fixed on — via `ScaledTerminalRenderer`. Any resulting width mismatch
+/// (the grid's native aspect vs. the card body's) is trimmed by
+/// `ScaledTerminalRenderer::draw`'s own clip to `body_rect`, so this never
+/// needs `main_rect` to hand: it derives the scale from the session's own
+/// `rows` and the painter's cell metrics, matching the actual pixels the
+/// active terminal renders at rather than re-deriving the aspect ratio
+/// `build.rs`'s `card_width()` used to size the card. Returns `false`
+/// (nothing painted) when `tid` has no live session — e.g. its terminal
+/// closed the same frame — so the caller falls back to the fake backdrop.
+///
+/// Wrapped in a `push_body_clip` layer so the grid's per-cell background
+/// `FillRectangle`s honour the card's rounded bottom corners; without
+/// this the corner pixels would be square-painted over the card's
+/// rounded fill from `PreviewCard::draw_below_body`.
+fn paint_card_grid(
+    ctx: &ID2D1DeviceContext,
+    grid: &mut GridDrawContext<'_>,
+    tid: TerminalId,
+    body_rect: Rect,
+) -> Result<bool, DrawError> {
+    let Some(session) = grid.sessions.get(&tid) else {
+        return Ok(false);
+    };
+    let (_, cell_h) = grid.painter.cell_size();
+    let lines = session.rows();
+    let native_h = lines as f32 * cell_h;
+    if native_h <= 0.0 {
+        return Ok(false);
+    }
+    let scale = (body_rect.height / native_h).max(0.01);
+    let rows = session.visible_rows();
+    let cols = session.cols();
+    let radius_px = GalleryPreviewCard::RADIUS.px(body_rect.height);
+    push_body_clip(ctx, body_rect, radius_px)?;
+    let paint_result =
+        ScaledTerminalRenderer::new(body_rect, scale).draw(ctx, grid.painter, &rows, cols, lines);
+    pop_body_clip(ctx);
+    paint_result?;
+    Ok(true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_main_terminal_container(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    shadows: &PhaseShadows,
+    animations: &AnimationState,
+    now: Instant,
+    hits: &mut HitTestMap,
+    grid: Option<&mut GridDrawContext<'_>>,
+    rect: Rect,
+    active_terminal: Option<TerminalId>,
+    session_name: Option<&str>,
+) -> Result<(), DrawError> {
+    let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""));
+
+    hits.push(container.body_rect(), 0.0, WidgetId::MainTerminal);
+    let close = container.close_button().rect;
+    hits.push(
+        close,
+        Radius::Full.px(close.height),
+        WidgetId::MainTerminalClose,
+    );
+
+    container.draw_below_body(ctx, fonts, palette, &shadows.terminal_glow)?;
+    let painted = match (grid, active_terminal) {
+        (Some(grid), Some(tid)) => paint_active_grid(ctx, grid, tid, container.body_rect())?,
+        _ => false,
+    };
+    if !painted {
+        container.backdrop().draw(ctx, fonts, palette)?;
+    }
+    container.draw_above_body(ctx, fonts, palette)?;
+
+    draw_hover_overlay(
+        ctx,
+        palette,
+        close,
+        Radius::Full,
+        animations.hover_value(WidgetId::MainTerminalClose, now),
+    )
+}
+
+/// The real terminal grid, painted into `body_rect`. Mirrors the
+/// cursor-visibility / composition-overlay logic `App::render` uses today
+/// for the pre-P3 fullscreen path — Task 5's cutover replaces that
+/// duplicate with a call through here. Returns `false` (nothing painted)
+/// when `tid` has no live session, so the caller falls back to the fake
+/// backdrop.
+///
+/// Wrapped in a `push_body_clip` layer so the grid's per-cell background
+/// `FillRectangle`s honour the container's rounded bottom corners; see
+/// `paint_card_grid` for the sibling wrap and the mechanism.
+fn paint_active_grid(
+    ctx: &ID2D1DeviceContext,
+    grid: &mut GridDrawContext<'_>,
+    tid: TerminalId,
+    body_rect: Rect,
+) -> Result<bool, DrawError> {
+    let Some(session) = grid.sessions.get(&tid) else {
+        return Ok(false);
+    };
+    let rows = session.visible_rows();
+    let cols = session.cols();
+    let lines = session.rows();
+    let selection = session.terminal().selection_screen_spans();
+    let hide = session.is_scrolled()
+        || !session.cursor_visible()
+        || (session.cursor_blinking() && !grid.blink_visible);
+    let cursor = if hide {
+        None
+    } else {
+        session
+            .terminal()
+            .viewport_cursor()
+            .map(|(col, row)| (col, row, session.cursor_style()))
+    };
+    let composition_overlay = grid.composition.as_ref().and_then(|state| {
+        session.terminal().viewport_cursor().map(|(col, row)| {
+            (
+                state.text.as_str(),
+                state.attrs.as_slice(),
+                state.cursor_wchar,
+                col,
+                row,
+            )
+        })
+    });
+    let radius_px = MainTerminalContainer::RADIUS.px(body_rect.height);
+    let (cw, ch) = grid.painter.cell_size();
+    // Centre the grid inside body_rect's `grid_area` (body_rect shrunk
+    // by `BODY_PADDING_PX` on every side) so it clears the card's
+    // rounded bottom corners. The floor-rounding remainder is then
+    // split evenly on all four sides of the padded area — the visible
+    // gap between grid edge and body edge is BODY_PADDING_PX plus at
+    // most half a cell.
+    let pad = MainTerminalContainer::BODY_PADDING_PX;
+    let area_x = body_rect.x + pad;
+    let area_y = body_rect.y + pad;
+    let area_w = (body_rect.width - pad * 2.0).max(0.0);
+    let area_h = (body_rect.height - pad * 2.0).max(0.0);
+    let grid_w = cols as f32 * cw;
+    let grid_h = lines as f32 * ch;
+    let grid_ox = area_x + ((area_w - grid_w) / 2.0).max(0.0);
+    let grid_oy = area_y + ((area_h - grid_h) / 2.0).max(0.0);
+    push_body_clip(ctx, body_rect, radius_px)?;
+    let paint_result = grid
+        .painter
+        .paint(
+            ctx,
+            (grid_ox, grid_oy),
+            &rows,
+            cols,
+            lines,
+            cursor,
+            &selection,
+            composition_overlay,
+        )
+        .map_err(|e| DrawError::D2d(format!("grid paint: {e}")));
+    pop_body_clip(ctx);
+    paint_result?;
+    Ok(true)
+}
+
+fn draw_empty_state(
+    ctx: &ID2D1DeviceContext,
+    palette: &Palette,
+    rect: Rect,
+) -> Result<(), DrawError> {
+    use noriba_gallery::primitives::RoundedRect;
+    // Placeholder chrome for "active project has no terminals" (spec
+    // §4.1). No copy/CTA yet — Task 9 (NewTerminal) is what would make
+    // this state reachable and worth designing further.
+    RoundedRect {
+        rect,
+        radius: Radius::Default,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: None,
+    }
+    .draw(ctx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::ids::TerminalId;
+
+    fn fixture_tree() -> WidgetTree {
+        let root_rect = Rect::new(0.0, 0.0, 1200.0, 800.0);
+        WidgetTree {
+            root_rect,
+            nodes: vec![
+                WidgetNode::Sidebar {
+                    rect: Rect::new(0.0, 0.0, 288.0, 800.0),
+                    project_rows: vec![ProjectRow {
+                        pid: crate::state::ids::ProjectId::new(),
+                        rect: Rect::new(0.0, 52.0, 264.0, 32.0),
+                        name: "General".into(),
+                        terminal_count: 1,
+                        expanded: true,
+                        terminals: vec![TerminalRow {
+                            tid: TerminalId::new(),
+                            rect: Rect::new(0.0, 88.0, 240.0, 34.0),
+                            name: "PowerShell".into(),
+                            active: true,
+                        }],
+                    }],
+                },
+                WidgetNode::Splitter {
+                    rect: Rect::new(288.0, 0.0, 6.0, 800.0),
+                },
+                WidgetNode::ProjectHeaderBar {
+                    rect: Rect::new(294.0, 0.0, 906.0, 50.0),
+                    pid: Some(crate::state::ids::ProjectId::new()),
+                    project_name: Some("General".into()),
+                    is_default: true,
+                },
+                WidgetNode::PreviewCarousel {
+                    rect: Rect::new(294.0, 50.0, 906.0, 112.0),
+                    viewport_rect: Rect::new(322.0, 50.0, 850.0, 112.0),
+                    prev_rect: Rect::new(294.0, 50.0, 28.0, 112.0),
+                    next_rect: Rect::new(1172.0, 50.0, 28.0, 112.0),
+                    cards: Vec::new(),
+                    prev_enabled: false,
+                    next_enabled: false,
+                },
+                WidgetNode::MainTerminalContainer {
+                    rect: Rect::new(294.0, 162.0, 906.0, 638.0),
+                    active_terminal: Some(TerminalId::new()),
+                    session_name: Some("PowerShell".into()),
+                },
+                WidgetNode::Empty {
+                    rect: Rect::new(294.0, 0.0, 906.0, 800.0),
+                },
+            ],
+        }
+    }
+
+    /// `walk_and_draw` needs a live `ID2D1DeviceContext`, which unit tests
+    /// cannot construct — so this test walks the fixture tree itself and
+    /// asserts every `WidgetNode` variant is present exactly once. The
+    /// match is exhaustive (a new variant is a compile error, not a
+    /// silent miss); this pins the fixture so it can't quietly drift out
+    /// of sync with the variant set `walk_and_draw` dispatches over.
+    #[test]
+    fn walks_1_node_per_variant() {
+        let tree = fixture_tree();
+        assert_eq!(tree.nodes.len(), 6);
+
+        let mut seen = [false; 6];
+        for node in &tree.nodes {
+            let idx = match node {
+                WidgetNode::Sidebar { .. } => 0,
+                WidgetNode::Splitter { .. } => 1,
+                WidgetNode::ProjectHeaderBar { .. } => 2,
+                WidgetNode::PreviewCarousel { .. } => 3,
+                WidgetNode::MainTerminalContainer { .. } => 4,
+                WidgetNode::Empty { .. } => 5,
+            };
+            assert!(!seen[idx], "variant at index {idx} appeared twice");
+            seen[idx] = true;
+        }
+        assert!(seen.iter().all(|&s| s), "not every variant was visited");
+    }
+
+    #[test]
+    fn project_row_to_node_carries_expanded_and_items() {
+        let tree = fixture_tree();
+        let WidgetNode::Sidebar { project_rows, .. } = &tree.nodes[0] else {
+            unreachable!("fixture's first node is Sidebar");
+        };
+        let node = project_row_to_node(&project_rows[0]);
+        assert!(node.expanded);
+        assert_eq!(node.items.len(), 1);
+        assert_eq!(node.items[0].name, "PowerShell");
+    }
+}

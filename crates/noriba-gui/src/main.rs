@@ -1,31 +1,26 @@
 #![cfg(target_os = "windows")]
 
-mod animation;
 mod app;
 mod cli;
 mod clipboard;
-mod composition;
 mod input;
-mod layout;
-mod session;
 mod wheel;
-mod widget_id;
 mod window;
-mod zoom;
 
 use std::fs::File;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use app::{App, AppError, ClickRoute, WheelOutcome};
+use app::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
 use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
+use noriba_gui::dispatch;
 use noriba_input::CharDecoder;
-use noriba_terminal::SelectionMode;
 use window::{
-    MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, Window, WindowHandler, arm_sync_watchdog,
-    cancel_sync_watchdog, run_event_loop,
+    MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler, arm_sync_watchdog,
+    cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
 };
+use windows::Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_SIZEWE, LoadCursorW, SetCursor};
 
 /// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
 /// shortcut (Ctrl+V alone is left to the shell so PSReadLine / readline can
@@ -77,13 +72,16 @@ fn os_double_click_slop() -> (i32, i32) {
     (x.max(1), y.max(1))
 }
 
-/// Turn a click count into the selection mode a user expects: single =
-/// character, double = word, triple (or more) = line.
-fn mode_for_click_count(count: u32) -> SelectionMode {
-    match count {
-        1 => SelectionMode::Character,
-        2 => SelectionMode::Word,
-        _ => SelectionMode::Line,
+/// Override the cursor for the current message. Windows re-resolves the
+/// cursor via `WM_SETCURSOR` (which `wnd_proc` leaves unhandled, so
+/// `DefWindowProc` applies the window class's `IDC_ARROW`) before every
+/// `WM_MOUSEMOVE`, so this must be called on every move rather than once
+/// when entering/leaving the Splitter's hit region.
+fn set_cursor(id: windows::core::PCWSTR) {
+    unsafe {
+        if let Ok(cursor) = LoadCursorW(None, id) {
+            let _ = SetCursor(Some(cursor));
+        }
     }
 }
 
@@ -99,9 +97,18 @@ fn button_idx(b: MouseButton) -> usize {
     }
 }
 
+/// Translate the window layer's `MouseButton` (bin-side, Win32-facing)
+/// into `dispatch`'s copy (lib-side, free of `windows-rs`).
+fn gui_to_dispatch_button(b: MouseButton) -> dispatch::MouseButton {
+    match b {
+        MouseButton::Left => dispatch::MouseButton::Left,
+        MouseButton::Middle => dispatch::MouseButton::Middle,
+        MouseButton::Right => dispatch::MouseButton::Right,
+    }
+}
+
 struct Runner {
     app: App,
-    window: Window,
     char_decoder: CharDecoder,
     hwnd: windows::Win32::Foundation::HWND,
     /// Set when a WM_KEYDOWN was handled as a terminal-level shortcut
@@ -221,13 +228,13 @@ impl WindowHandler for Runner {
         cursor_wchar: usize,
     ) {
         // Phase 0: the only IME-consuming widget is the main terminal.
-        // P3+ will route to sidebar inline edit fields etc. via this
-        // match.
-        match widget_id {
-            window::WidgetId::MainTerminal => {
-                self.app.update_composition(text, attrs, cursor_wchar);
-                self.invalidate();
-            }
+        // P3+ will route to sidebar inline edit fields etc. here.
+        // WidgetId grew more variants in P3 Task 1 (sidebar, carousel,
+        // ...) but none of them consume IME composition yet, so
+        // anything else is a no-op.
+        if widget_id == window::WidgetId::MainTerminal {
+            self.app.update_composition(text, attrs, cursor_wchar);
+            self.invalidate();
         }
     }
     fn on_ime_result(&mut self, text: String) {
@@ -257,12 +264,13 @@ impl WindowHandler for Runner {
     }
     fn on_anim_tick(&mut self) {
         // Advance any active animations, then invalidate so the next
-        // WM_PAINT re-renders their new state. Phase 0 scaffold — this
-        // is currently a no-op since `AnimationState::is_active()`
-        // always returns false, but the plumbing is in place so P2+
-        // can start adding real animations by only touching
-        // `animation.rs`.
-        self.app.animations_mut().tick(std::time::Instant::now());
+        // WM_PAINT re-renders their new state.
+        self.app.animations_mut().tick(Instant::now());
+        // Put the tick thread back to sleep once every hover fade and
+        // gradient-bar transition has finished — otherwise it would
+        // keep posting WM_NORIBA_ANIM_TICK (and this handler would keep
+        // invalidating) forever after the very first hover.
+        set_anim_tick_awake(self.app.animations_mut().is_active());
         self.invalidate();
     }
     fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
@@ -290,6 +298,60 @@ impl WindowHandler for Runner {
         self.app.set_scroll_lines(window::wheel_scroll_lines());
     }
     fn on_mouse_down(&mut self, button: MouseButton, x: i32, y: i32, mods: u32) {
+        // Consecutive clicks within the OS's double-click interval AND
+        // within its spatial slop count up (1 → single, 2 → word, 3+ →
+        // line). A miss on either resets to 1. Recomputed up front (P3
+        // Task 14) so the hit-test/dispatch block below always sees the
+        // count for *this* click rather than the stale pre-click value.
+        if button == MouseButton::Left {
+            let now = Instant::now();
+            let within_time = self
+                .last_click_at
+                .map(|t| now.duration_since(t) <= os_double_click_interval())
+                .unwrap_or(false);
+            let (slop_x, slop_y) = os_double_click_slop();
+            let within_slop = (x - self.last_click_xy.0).abs() <= slop_x
+                && (y - self.last_click_xy.1).abs() <= slop_y;
+            self.click_count = if within_time && within_slop {
+                self.click_count + 1
+            } else {
+                1
+            };
+            self.last_click_at = Some(now);
+            self.last_click_xy = (x, y);
+        }
+
+        let (dip_x, dip_y) = self.physical_to_dip(x, y);
+        if let Some(widget) = self.app.hit_test_at(dip_x, dip_y) {
+            let ctx = dispatch::ClickCtx {
+                button: gui_to_dispatch_button(button),
+                click_count: self.click_count,
+                mods,
+            };
+            let body_rect = self.app.main_terminal_body_rect();
+            if let Some(action) =
+                dispatch::widget_id_to_action(widget, dip_x, dip_y, body_rect, &ctx)
+            {
+                let route = self.app.dispatch(action);
+                self.invalidate();
+                if matches!(action, dispatch::WidgetAction::MainTerminalBody { .. }) {
+                    // `App::dispatch` already routed the click (PTY bytes
+                    // sent, or `begin_selection` called) — mirror its
+                    // route decision into the Runner-owned drag/release
+                    // bookkeeping that `on_mouse_move` / `on_mouse_up`
+                    // read. `route` is `None` when there was no active
+                    // terminal to click into.
+                    self.pressed_route[button_idx(button)] = route;
+                    if button == MouseButton::Left {
+                        self.dragging = route == Some(ClickRoute::Selection);
+                    }
+                }
+                return;
+            }
+        }
+        // Structural widget hit (no `WidgetAction` of its own, e.g. bare
+        // Sidebar background) or a hit-test miss (before the first frame
+        // has rendered) falls back to the pre-widget-tree click routing.
         let route = self.app.handle_mouse_click(button, x, y, mods);
         self.pressed_route[button_idx(button)] = Some(route);
         if route == ClickRoute::Pty {
@@ -300,30 +362,31 @@ impl WindowHandler for Runner {
         if button != MouseButton::Left {
             return;
         }
-        // Consecutive clicks within the OS's double-click interval AND
-        // within its spatial slop count up (1 → single, 2 → word, 3+ →
-        // line). A miss on either resets to 1.
-        let now = Instant::now();
-        let within_time = self
-            .last_click_at
-            .map(|t| now.duration_since(t) <= os_double_click_interval())
-            .unwrap_or(false);
-        let (slop_x, slop_y) = os_double_click_slop();
-        let within_slop = (x - self.last_click_xy.0).abs() <= slop_x
-            && (y - self.last_click_xy.1).abs() <= slop_y;
-        self.click_count = if within_time && within_slop {
-            self.click_count + 1
-        } else {
-            1
-        };
-        self.last_click_at = Some(now);
-        self.last_click_xy = (x, y);
         self.dragging = true;
         self.app
             .begin_selection(x, y, mode_for_click_count(self.click_count));
         self.invalidate();
     }
     fn on_mouse_move(&mut self, x: i32, y: i32, buttons: u32, mods: u32) {
+        if self.app.is_splitter_dragging() {
+            set_cursor(IDC_SIZEWE);
+            let (dip_x, _dip_y) = self.physical_to_dip(x, y);
+            self.app.drag_splitter_to(dip_x);
+            self.invalidate();
+            return;
+        }
+        let (dip_x, dip_y) = self.physical_to_dip(x, y);
+        let hit = self.app.hit_test_at(dip_x, dip_y);
+        if hit == Some(WidgetId::Splitter) {
+            set_cursor(IDC_SIZEWE);
+        } else {
+            set_cursor(IDC_ARROW);
+        }
+        let prev_hover = self.app.hover_widget();
+        if hit != prev_hover {
+            self.app.on_hover_change(prev_hover, hit);
+            self.invalidate();
+        }
         let route = self.app.handle_mouse_drag(x, y, buttons, mods);
         if route == ClickRoute::Pty {
             return;
@@ -338,6 +401,11 @@ impl WindowHandler for Runner {
         self.invalidate();
     }
     fn on_mouse_up(&mut self, button: MouseButton, x: i32, y: i32) {
+        if self.app.is_splitter_dragging() {
+            self.app.end_splitter_drag();
+            self.invalidate();
+            return;
+        }
         // WM_LBUTTONUP does not carry modifier state in wParam, so we
         // still reconstruct live keyboard state for the SGR byte's own
         // modifier bits below — but the *route* itself is never
@@ -365,24 +433,30 @@ impl WindowHandler for Runner {
         // output, resize, or a fresh mouse-down elsewhere.
     }
     fn on_dpi_changed(&mut self, scale: f32, _suggested_rect: (i32, i32, i32, i32)) {
-        // DPI now lives in Direct2D, not DirectWrite: `App::rescale` just
-        // updates `dpi_scale` and calls `RenderSurface::set_dpi`, which
-        // rebinds the target bitmap at the new DPI and pushes it onto the
-        // device context (see `swapchain.rs`). There is no text-engine
-        // rebuild anymore. `desired_client_size` is DIP-based — grid ×
-        // cell metrics (DIPs) × `present_scale` (zoom × dpi_scale) — so
-        // the window is resized to match that instead of the suggested
-        // rect: the suggested rect has already been applied by the window
-        // layer, but it reflects the *old* cell size scaled up, while
-        // `App::rescale` recomputes against the fresh metrics.
-        if let Some((client_w, client_h)) = self.app.rescale(scale) {
-            self.window.set_client_size(client_w, client_h);
-        }
+        // The `WM_DPICHANGED` handler in `window.rs` has already applied
+        // the OS-supplied suggested rect via `SetWindowPos`, preserving
+        // the perceived (DIP) window size across the monitor change.
+        // All we owe here is a DPI update to the render surface and
+        // painter; the widget tree reflows on the next frame via
+        // `resize_all_project_sessions_to_layout`.
+        self.app.rescale(scale);
         self.invalidate();
     }
 }
 
 impl Runner {
+    /// Convert Win32's physical client-area pixels (what `WM_LBUTTONDOWN` /
+    /// `WM_MOUSEMOVE` deliver) into the DIPs that `App::hit_test_at` and
+    /// the widget tree's rects are expressed in. Only DPI/zoom-scale-facing
+    /// call sites (hit-test, splitter drag) need this — the selection path
+    /// (`begin_selection` / `update_selection` / `handle_mouse_*`) converts
+    /// physical pixels to cells internally via `pixel_to_cell_math` and
+    /// must keep receiving physical pixels.
+    fn physical_to_dip(&self, x: i32, y: i32) -> (f32, f32) {
+        let s = self.app.present_scale();
+        (x as f32 / s, y as f32 / s)
+    }
+
     /// Shared helper for the handlers that don't render directly. Marks the
     /// client area dirty so Windows schedules a WM_PAINT.
     fn invalidate(&self) {
@@ -536,15 +610,14 @@ fn main() -> anyhow::Result<()> {
     let mut config = Config::load_or_default();
     config.apply_cli(&parsed.overrides);
 
-    // Placeholder initial client size — we don't yet know the true
-    // cell metrics (they need a live DirectWrite factory) so we open
-    // small, then resize immediately below once App::new has measured
-    // the cell.
-    let placeholder = 200u32;
+    // P3's widget-tree layout is viewport-driven, not grid-driven: the
+    // window opens at a fixed friendly default and the taffy layout pass
+    // fills it, rather than the fixed-grid model's "size the window to
+    // cols × cell" dance.
     let window = Window::create(
         &format!("noriba v{}", env!("CARGO_PKG_VERSION")),
-        placeholder,
-        placeholder,
+        window::INITIAL_CLIENT_SIZE.0,
+        window::INITIAL_CLIENT_SIZE.1,
     )?;
     let hwnd = window.hwnd();
     // Ask the OS what DPI this window was born on so the first frame
@@ -556,24 +629,10 @@ fn main() -> anyhow::Result<()> {
     // if the query fails.
     let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
     let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
-    let mut app = App::new(hwnd, &config, dpi_scale)?;
-
-    // Snap the window to the correct client size now that cell metrics are
-    // known. `set_client_size` fires WM_SIZE synchronously via SetWindowPos,
-    // but we haven't registered our WindowHandler yet (that happens inside
-    // `run_event_loop` below), so the message goes to DefWindowProc and the
-    // swap chain never sees the new dimensions. We call `app.resize` right
-    // after to sync the swap chain by hand — the same work the WM_SIZE
-    // handler would have done. Once `run_event_loop` is running, subsequent
-    // WM_SIZE messages (e.g. from a DPI change) go through the handler.
-    let (client_w, client_h) = app.desired_client_size();
-    warn_if_larger_than_screen(client_w, client_h);
-    window.set_client_size(client_w, client_h);
-    app.resize(client_w, client_h);
+    let app = App::new(hwnd, &config, dpi_scale)?;
 
     let mut runner = Runner {
         app,
-        window,
         char_decoder: CharDecoder::new(),
         hwnd,
         swallow_next_char: false,
@@ -589,25 +648,4 @@ fn main() -> anyhow::Result<()> {
     runner.app.set_scroll_lines(window::wheel_scroll_lines());
     run_event_loop(hwnd, &mut runner);
     Ok(())
-}
-
-/// Log a warning if the target client size is larger than the primary
-/// display. We do not clamp — the user asked for `--cols 500 --zoom 3`,
-/// they get what they asked for — but a warning helps diagnose "why is
-/// the terminal off-screen".
-fn warn_if_larger_than_screen(client_w: u32, client_h: u32) {
-    unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
-        let sw = GetSystemMetrics(SM_CXSCREEN).max(1) as u32;
-        let sh = GetSystemMetrics(SM_CYSCREEN).max(1) as u32;
-        if client_w > sw || client_h > sh {
-            tracing::warn!(
-                client_w,
-                client_h,
-                screen_w = sw,
-                screen_h = sh,
-                "target window client size exceeds primary display; parts of the grid may be off-screen"
-            );
-        }
-    }
 }

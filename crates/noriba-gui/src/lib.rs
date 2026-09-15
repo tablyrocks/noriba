@@ -1,0 +1,17 @@
+//! noriba-gui library surface — the shared module set that both
+//! `main.rs` (the bin) and `tests/*.rs` (integration tests) pull from.
+//! The bin file wires up the event loop; everything referenced from
+//! tests must go through this file.
+
+#![cfg(target_os = "windows")]
+
+pub mod animation;
+pub mod composition;
+pub mod dispatch;
+pub mod hit_test;
+pub mod layout;
+pub mod session;
+pub mod shadows;
+pub mod state;
+pub mod widget_id;
+pub mod widget_tree;

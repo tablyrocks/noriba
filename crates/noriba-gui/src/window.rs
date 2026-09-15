@@ -23,16 +23,22 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
     GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOP, IDC_ARROW, KillTimer, LoadCursorW,
-    MSG, PostQuitMessage, RegisterClassW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-    SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION,
+    MSG, PostQuitMessage, RegisterClassW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION,
     WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER,
-    WNDCLASSW, WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WS_THICKFRAME,
 };
 use windows::core::{PCWSTR, w};
 
-pub use crate::widget_id::WidgetId;
+use noriba_gui::dispatch::WidgetHitReport;
+pub use noriba_gui::widget_id::WidgetId;
+
+/// Default window size at first open — 1280 DIPs wide × 800 tall. Task 5
+/// (FIRST LIGHT) fixed value; user is free to resize afterwards.
+pub const INITIAL_CLIENT_SIZE: (u32, u32) = (1280, 800);
 
 #[derive(Debug, thiserror::Error)]
 pub enum WindowError {
@@ -98,6 +104,14 @@ pub trait WindowHandler {
     fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32, _mods: u32) {}
     /// A mouse button was released at client-area pixel `(x, y)`.
     fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
+    /// A widget-tree hit-test resolved a click to a specific widget.
+    /// Default no-op: `Runner` currently performs the hit-test →
+    /// `widget_id_to_action` → `App::dispatch` chain itself inside
+    /// `on_mouse_down` (P3 Task 7) rather than through this path, so
+    /// nothing constructs `DispatchOp::WidgetClick` yet. Declared now so
+    /// a later task can route through the dispatcher without another
+    /// trait-wide signature change.
+    fn on_widget_click(&mut self, _hit: WidgetHitReport) {}
     /// A Per-Monitor-DPI-aware window has been dragged onto a monitor with
     /// a different scale factor (or the user changed the current
     /// monitor's DPI in Settings). `scale` is the new scale relative to
@@ -276,14 +290,21 @@ pub fn cancel_sync_watchdog(hwnd: HWND) {
     }
 }
 
-/// Window style used for the fixed-size grid model. Deliberately excludes
-/// `WS_THICKFRAME` (the resize handle) and `WS_MAXIMIZEBOX` so users
-/// can't drag the window edge or maximise — the grid is authoritative,
-/// and window size is derived from `cols * cell * zoom`. Kept as a
-/// constant so both `CreateWindowExW` and `AdjustWindowRectExForDpi`
-/// use identical style bits.
-pub const FIXED_WINDOW_STYLE: WINDOW_STYLE =
-    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
+/// Window style used by noriba's top-level window. Equivalent to
+/// `WS_OVERLAPPEDWINDOW`: title bar, system menu, minimise/maximise
+/// buttons, and a resize border so users can drag the edge. The P3
+/// composition pipeline reflows sessions to fit their container on
+/// every `WM_SIZE`, so window size is no longer derived from
+/// `cols * cell * zoom`. Kept as a constant so both `CreateWindowExW`
+/// and `AdjustWindowRectExForDpi` use identical style bits.
+pub const FIXED_WINDOW_STYLE: WINDOW_STYLE = WINDOW_STYLE(
+    WS_OVERLAPPED.0
+        | WS_CAPTION.0
+        | WS_SYSMENU.0
+        | WS_MINIMIZEBOX.0
+        | WS_MAXIMIZEBOX.0
+        | WS_THICKFRAME.0,
+);
 
 /// Convert a desired *client area* size to the outer window rect Windows
 /// wants for `CreateWindowExW` / `SetWindowPos`, accounting for the title
@@ -405,28 +426,6 @@ impl Window {
     pub fn hwnd(&self) -> HWND {
         self.hwnd
     }
-
-    /// Resize the window so its *client area* becomes `client_w × client_h`
-    /// pixels at the current monitor's DPI. Called by `App::rescale`
-    /// after a DPI change and by startup once the real cell metrics
-    /// (which need a live GraphicsDevice + TextEngine) are known.
-    pub fn set_client_size(&self, client_w: u32, client_h: u32) {
-        unsafe {
-            use windows::Win32::UI::HiDpi::GetDpiForWindow;
-            let dpi = GetDpiForWindow(self.hwnd);
-            let dpi = if dpi == 0 { 96 } else { dpi };
-            let (outer_w, outer_h) = adjust_client_to_outer(client_w, client_h, dpi);
-            let _ = SetWindowPos(
-                self.hwnd,
-                Some(HWND_TOP),
-                0,
-                0,
-                outer_w,
-                outer_h,
-                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE,
-            );
-        }
-    }
 }
 
 thread_local! {
@@ -506,6 +505,11 @@ enum DispatchOp {
         mods: u32,
     },
     MouseUp(MouseButton, i32, i32),
+    /// See `WindowHandler::on_widget_click` — not yet constructed
+    /// anywhere; `Runner::on_mouse_down` drives the hit-test →
+    /// dispatch chain directly instead (P3 Task 7).
+    #[allow(dead_code)]
+    WidgetClick(WidgetHitReport),
     DpiChanged(f32, (i32, i32, i32, i32)),
     SettingsWheelChanged,
     ImeStart,
@@ -614,6 +618,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::MouseUp(button, x, y) => {
                 h.on_mouse_up(button, x, y);
+                None
+            }
+            DispatchOp::WidgetClick(hit) => {
+                h.on_widget_click(hit);
                 None
             }
             DispatchOp::DpiChanged(scale, rect) => {

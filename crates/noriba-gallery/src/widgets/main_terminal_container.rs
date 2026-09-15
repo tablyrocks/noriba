@@ -30,6 +30,17 @@ impl MainTerminalContainer {
     pub const NAME_PILL_PAD_X: f32 = 12.0;
     pub const RADIUS: Radius = Radius::Default;
     pub const NAME_STYLE: TextStyle = TextStyle::LabelMd;
+    /// Uniform inset from `body_rect` on every side used to keep the
+    /// terminal grid clear of the card's rounded bottom corners.
+    /// A rectangular grid whose bottom-left / bottom-right corners fall
+    /// inside a radius-R rounded rect must be inset by at least
+    /// `R * (1 - 1/√2) ≈ 0.293 · R`; with `RADIUS::Default` = 20 DIP
+    /// that lower bound is ≈ 5.86 DIP. 10 DIP leaves visual and
+    /// glyph-antialias margin above the touch-the-arc point, on all
+    /// four sides for consistent breathing room (the top edge is
+    /// geometrically flush with the header but paying the same padding
+    /// there matches the sides).
+    pub const BODY_PADDING_PX: f32 = 10.0;
 
     pub fn new(rect: Rect, session_name: impl Into<String>) -> Self {
         Self {
@@ -62,11 +73,42 @@ impl MainTerminalContainer {
         )
     }
 
+    /// `body_rect` shrunk by `BODY_PADDING_PX` on every side — the
+    /// safe zone the terminal grid should paint into so it clears the
+    /// card's rounded bottom corners. Callers size cols/rows to this
+    /// rect and centre the grid inside it, not inside the raw
+    /// `body_rect`; the leftover strip between the two is visible as
+    /// the card's own dark fill and softens the transition from
+    /// header pill to grid content.
+    pub fn grid_area_rect(&self) -> Rect {
+        let body = self.body_rect();
+        let pad = Self::BODY_PADDING_PX;
+        Rect::new(
+            body.x + pad,
+            body.y + pad,
+            (body.width - pad * 2.0).max(0.0),
+            (body.height - pad * 2.0).max(0.0),
+        )
+    }
+
     pub fn name_pill_rect(&self, m: &dyn TextMeasure) -> Rect {
         let header = self.header_rect();
-        let width = m.measure(Self::NAME_STYLE, &self.session_name) + Self::NAME_PILL_PAD_X * 2.0;
+        let pill_x = header.x + Self::PAD_X;
+        // Cap the pill so it can never overlap the close button — leave
+        // one `PAD_X` gap between the pill's right edge and the close
+        // button's left edge. Without this cap the pill would inherit
+        // the raw text width and, for a long session name (typical of
+        // `C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe`)
+        // against a narrow container (e.g. after a splitter drag right),
+        // spill past the close button and, at the extreme, out of the
+        // container itself. `Text` inside the pill elides to its own
+        // rect so shrinking the pill also shrinks the visible text.
+        let close_x = self.close_button().rect.x;
+        let available = (close_x - pill_x - Self::PAD_X).max(0.0);
+        let natural = m.measure(Self::NAME_STYLE, &self.session_name) + Self::NAME_PILL_PAD_X * 2.0;
+        let width = natural.min(available);
         Rect::new(
-            header.x + Self::PAD_X,
+            pill_x,
             header.y + (header.height - Self::NAME_PILL_HEIGHT_PX) / 2.0,
             width,
             Self::NAME_PILL_HEIGHT_PX,
@@ -145,6 +187,23 @@ mod tests {
     }
 
     #[test]
+    fn name_pill_clamps_when_it_would_collide_with_the_close_button() {
+        // A narrow container with a session name longer than the header
+        // can fit. Without the clamp the pill's raw text-width would
+        // extend past — or right through — the close button; with the
+        // clamp it stops one PAD_X short of the close button's left
+        // edge. Regression for the splitter-drag overflow (2026-09-15).
+        let m = FixedAdvance::new(10.0);
+        let narrow = MainTerminalContainer::new(
+            Rect::new(0.0, 0.0, 300.0, 500.0),
+            "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        );
+        let pill = narrow.name_pill_rect(&m);
+        let close_x = narrow.close_button().rect.x;
+        assert!(pill.right() <= close_x - MainTerminalContainer::PAD_X + 0.01);
+    }
+
+    #[test]
     fn close_button_sits_at_the_right_of_the_header() {
         let c = container();
         let b = c.close_button().rect;
@@ -184,12 +243,18 @@ mod win_impl {
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl MainTerminalContainer {
+        /// Shadow + card fill + header band — everything that must be
+        /// painted BEFORE the body (real grid or fake backdrop). Split out
+        /// so `noriba-gui`'s P3 draw walk can inject `GridPainter`'s real
+        /// grid between this and `draw_above_body` (see `draw` below for
+        /// the gallery's own fake-grid composition of the same halves).
+        ///
         /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
         /// `Radius::Default` (20px) before the frame started.
-        pub fn draw(
+        pub fn draw_below_body(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            _fonts: &FontLoader,
             palette: &Palette,
             glow: &ElevationShadow,
         ) -> Result<(), DrawError> {
@@ -202,8 +267,6 @@ mod win_impl {
             }
             .draw(ctx)?;
 
-            self.backdrop().draw(ctx, fonts, palette)?;
-
             // Same clip-then-paint-the-whole-card idiom as PreviewCard, so
             // the header band inherits the container's rounded top corners.
             crate::widgets::draw_clipped_header_band(
@@ -212,8 +275,18 @@ mod win_impl {
                 self.header_rect(),
                 Self::RADIUS,
                 palette.terminal_header,
-            )?;
+            )
+        }
 
+        /// Name pill + close button + border — everything painted AFTER
+        /// the body, over whatever grid `draw_below_body`'s caller drew
+        /// in between.
+        pub fn draw_above_body(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+        ) -> Result<(), DrawError> {
             // Session-name pill: dark teal chip with a teal hairline,
             // matching the mockup's `bg-teal-950/80 border-teal-500/40`.
             let pill = self.name_pill_rect(fonts);
@@ -259,6 +332,23 @@ mod win_impl {
             }
             .draw(ctx)?;
             Ok(())
+        }
+
+        /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
+        /// `Radius::Default` (20px) before the frame started. Convenience
+        /// wrapper used by the gallery bin, which has no real grid to
+        /// inject — it draws the same fake `TerminalBackdrop` P2 always
+        /// drew between the two halves.
+        pub fn draw(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+            glow: &ElevationShadow,
+        ) -> Result<(), DrawError> {
+            self.draw_below_body(ctx, fonts, palette, glow)?;
+            self.backdrop().draw(ctx, fonts, palette)?;
+            self.draw_above_body(ctx, fonts, palette)
         }
     }
 }

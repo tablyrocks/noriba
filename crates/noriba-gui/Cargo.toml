@@ -14,11 +14,13 @@ noriba-pty = { path = "../noriba-pty" }
 noriba-input = { path = "../noriba-input" }
 noriba-render = { path = "../noriba-render" }
 noriba-config = { path = "../noriba-config" }
+noriba-gallery = { path = "../noriba-gallery" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 anyhow = "1"
 taffy = { workspace = true }
 tracing-subscriber = "0.3"
+uuid = { version = "1", features = ["v4"] }
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_UI_HiDpi",

@@ -142,9 +142,15 @@ impl PreviewCarousel {
         }
         let viewport = self.viewport_rect();
         let width = self.card_width();
+        // Centre the card vertically inside the carousel so its middle
+        // aligns with the nav buttons (which `nav_rect` centres by the
+        // same formula). Anchoring the card to `viewport.y` would leave
+        // the whole `HEIGHT_PX - viewport.height` slack pooled below the
+        // card, offsetting the card's vertical centre from the chevrons'.
+        let y = viewport.y + (viewport.height - PreviewCard::HEIGHT_PX) / 2.0;
         Some(Rect::new(
             viewport.x + self.translate_x() + index as f32 * (width + Self::CARD_GAP_PX),
-            viewport.y,
+            y,
             width,
             PreviewCard::HEIGHT_PX,
         ))
@@ -416,6 +422,28 @@ mod tests {
         let card0 = c.positioned_card(0).unwrap();
         assert!(card0.rect.right() < c.viewport_rect().x);
         assert_eq!(c.hit_test((card0.rect.x + 10.0, card0.rect.y + 60.0)), None);
+    }
+
+    #[test]
+    fn card_and_nav_button_share_the_same_vertical_centre() {
+        // Regression for the vertical mismatch between the card and the
+        // chevron buttons: the card was top-aligned in the carousel rect
+        // while `nav_rect` centres its buttons vertically, so the two
+        // slid apart by (carousel.height - card.height) / 2. Pin the
+        // shared centre-y so a future layout tweak cannot silently
+        // reintroduce the drift.
+        let c = PreviewCarousel::new(
+            // Carousel taller than the card on purpose, so the drift
+            // this test protects against would actually be observable.
+            Rect::new(0.0, 0.0, 1000.0, PreviewCard::HEIGHT_PX + 40.0),
+            Rect::new(0.0, 0.0, 800.0, 320.0),
+        )
+        .with_cards(cards(3));
+        let card = c.card_rect(0).unwrap();
+        let card_centre_y = card.y + card.height / 2.0;
+        let nav = c.prev_button().rect;
+        let nav_centre_y = nav.y + nav.height / 2.0;
+        assert!((card_centre_y - nav_centre_y).abs() < 0.01);
     }
 
     #[test]

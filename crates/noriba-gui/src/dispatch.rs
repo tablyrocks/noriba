@@ -1,0 +1,120 @@
+//! Translates a hit-tested `WidgetId` into a semantic `WidgetAction`
+//! (spec §4.2 / P3 Task 7). `widget_id_to_action` is a pure mapping —
+//! `App::dispatch` is the sole consumer that actually acts on the
+//! result. Tasks 8-13 flesh out each `WidgetAction` arm's behaviour;
+//! Task 7 itself only wires the plumbing end to end.
+
+use noriba_gallery::primitives::Rect;
+
+use crate::state::ids::{ProjectId, TerminalId};
+use crate::widget_id::{NewTerminalShell, WidgetId};
+
+/// Which mouse button produced a widget click. Mirrors
+/// `crate::window::MouseButton` (the Win32-facing enum) but lives here
+/// so `dispatch` stays free of any `windows-rs` / wnd_proc dependency —
+/// `Runner` converts between the two at the call site.
+#[derive(Debug, Clone, Copy)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+}
+
+/// Everything about a click that `widget_id_to_action` needs beyond the
+/// hit-tested widget itself and its pixel position.
+#[derive(Debug, Clone, Copy)]
+pub struct ClickCtx {
+    pub button: MouseButton,
+    pub click_count: u32,
+    pub mods: u32,
+}
+
+/// The semantic action a widget click resolves to. `App::dispatch`
+/// matches on this; Task 7 leaves every arm as an unimplemented debug
+/// log, and Tasks 8-13 flip each on in turn.
+#[derive(Debug, Clone, Copy)]
+pub enum WidgetAction {
+    NewProject,
+    SelectProject(ProjectId),
+    ToggleProject(ProjectId),
+    EditProject(ProjectId),
+    DeleteProject(ProjectId),
+    NewTerminal(NewTerminalShell),
+    SelectTerminal(TerminalId),
+    CloseTerminal(TerminalId),
+    CarouselPrev,
+    CarouselNext,
+    StartSplitterDrag {
+        at_x: f32,
+    },
+    MainTerminalBody {
+        x_in_body: f32,
+        y_in_body: f32,
+        button: MouseButton,
+        click_count: u32,
+        mods: u32,
+    },
+    MainTerminalClose,
+}
+
+/// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
+/// path (see `crate::window::DispatchOp::WidgetClick`).
+#[derive(Debug, Clone, Copy)]
+pub struct WidgetHitReport {
+    pub widget: WidgetId,
+    pub x: f32,
+    pub y: f32,
+    pub ctx: ClickCtx,
+}
+
+/// Map a hit-tested `WidgetId` (plus the pixel position it was hit at)
+/// into a `WidgetAction`, or `None` for structural widgets that carry
+/// no click behaviour of their own (their children are the actionable
+/// hit-test entries). `main_terminal_body_rect` is required to resolve
+/// `WidgetId::MainTerminal` into body-local coordinates; `None` there
+/// (e.g. no active session laid out yet) makes that case also resolve
+/// to `None`.
+///
+/// `hit_x` / `hit_y` and `main_terminal_body_rect` must be in the same
+/// coordinate space as each other — the DIP space `Runner::physical_to_dip`
+/// hands `hit_test_at`. The resulting `x_in_body` / `y_in_body` are
+/// therefore also in DIP relative to the body origin. `App::dispatch`'s
+/// `MainTerminalBody` arm adds `body`'s origin back and multiplies by
+/// `App::present_scale()` to reach the physical client-pixel coordinate
+/// `handle_mouse_click` / `begin_selection` want.
+pub fn widget_id_to_action(
+    widget: WidgetId,
+    hit_x: f32,
+    hit_y: f32,
+    main_terminal_body_rect: Option<Rect>,
+    ctx: &ClickCtx,
+) -> Option<WidgetAction> {
+    match widget {
+        WidgetId::Sidebar
+        | WidgetId::SidebarHeader
+        | WidgetId::ProjectHeader
+        | WidgetId::PreviewCarousel => None,
+        WidgetId::NewProjectButton => Some(WidgetAction::NewProject),
+        WidgetId::SidebarProject(pid) => Some(WidgetAction::ToggleProject(pid)),
+        WidgetId::TerminalListItem(tid) => Some(WidgetAction::SelectTerminal(tid)),
+        WidgetId::Splitter => Some(WidgetAction::StartSplitterDrag { at_x: hit_x }),
+        WidgetId::EditProjectButton(pid) => Some(WidgetAction::EditProject(pid)),
+        WidgetId::DeleteProjectButton(pid) => Some(WidgetAction::DeleteProject(pid)),
+        WidgetId::NewTerminalButton(shell) => Some(WidgetAction::NewTerminal(shell)),
+        WidgetId::CarouselPrev => Some(WidgetAction::CarouselPrev),
+        WidgetId::CarouselNext => Some(WidgetAction::CarouselNext),
+        WidgetId::PreviewCard(tid) => Some(WidgetAction::SelectTerminal(tid)),
+        WidgetId::CloseTerminalButton(tid) => Some(WidgetAction::CloseTerminal(tid)),
+        WidgetId::MainTerminal => {
+            let body = main_terminal_body_rect?;
+            Some(WidgetAction::MainTerminalBody {
+                x_in_body: hit_x - body.x,
+                y_in_body: hit_y - body.y,
+                button: ctx.button,
+                click_count: ctx.click_count,
+                mods: ctx.mods,
+            })
+        }
+        WidgetId::MainTerminalClose => Some(WidgetAction::MainTerminalClose),
+    }
+}

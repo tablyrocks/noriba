@@ -7,11 +7,11 @@
 //! the preview cards need and which the old shape made impossible.
 //!
 //! What it deliberately does NOT hold:
-//! - `dpi_scale` / `zoom_factor` as geometry inputs: both describe how
-//!   the grid is shown, not what the grid is. The caller decides them
-//!   via the context's DPI and `SetTransform`. (The DPI scale is still
-//!   handed in, but only as the basis for snapping glyph origins onto
-//!   physical pixels — it scales nothing.)
+//! - `dpi_scale` as a geometry input: it describes how the grid is
+//!   shown, not what the grid is. The caller decides it via the
+//!   context's DPI. (The DPI scale is still handed in, but only as the
+//!   basis for snapping glyph origins onto physical pixels — it scales
+//!   nothing.)
 //! - the `Clear` call: painting the whole surface is the frame's job.
 //!   `background()` exposes the colour so the caller can do it.
 
@@ -230,9 +230,9 @@ impl GridPainter {
         })
     }
 
-    /// Cell metrics in DIPs. Independent of both zoom and DPI — callers
-    /// compose those themselves when converting to physical pixels
-    /// (`noriba_gui::App::present_scale` is the one place that does).
+    /// Cell metrics in DIPs. Independent of DPI — the caller composes
+    /// it when converting to physical pixels (`noriba_gui::App::present_scale`
+    /// is the one place that does).
     pub fn cell_size(&self) -> (f32, f32) {
         self.text.cell_size()
     }
@@ -535,8 +535,8 @@ impl GridPainter {
     ///
     /// # Safety
     /// Must be called from inside an `unsafe` block that holds a valid
-    /// device context between `begin_draw` and `end_draw`, with the zoom
-    /// transform already applied by the caller.
+    /// device context between `begin_draw` and `end_draw`, with any
+    /// caller-specific transform already applied.
     #[allow(clippy::too_many_arguments)]
     unsafe fn paint_composition_overlay(
         &self,

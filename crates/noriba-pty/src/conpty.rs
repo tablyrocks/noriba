@@ -22,10 +22,15 @@ pub struct PtySpec {
 }
 
 /// Callback invoked by the reader thread every time a chunk of PTY output has
-/// been enqueued for the consumer. Used by the GUI to nudge the message loop
-/// (e.g. `PostMessage(WM_APP+1)`) so that repaints follow shell output even
-/// when the user is not typing.
-pub type WakeFn = Box<dyn Fn() + Send + 'static>;
+/// been enqueued for the consumer, AND by the child-waiter thread once the
+/// shell process exits. Used by the GUI to nudge the message loop (e.g.
+/// `PostMessage(WM_APP+1)`) so that repaints follow shell output — and shell
+/// exits — even when the user is not typing.
+///
+/// `Arc` (rather than `Box`) so the same closure can be cloned into both the
+/// reader thread and the waiter thread; `Sync` because both threads may fire
+/// it concurrently on shell EOF.
+pub type WakeFn = Arc<dyn Fn() + Send + Sync + 'static>;
 
 pub struct WindowsPty {
     master: Box<dyn MasterPty + Send>,
@@ -64,7 +69,7 @@ impl WindowsPty {
         for a in &spec.args {
             cmd.arg(a);
         }
-        let _child = pair
+        let mut child = pair
             .slave
             .spawn_command(cmd)
             .map_err(|e| io_err("spawn_command", e))?;
@@ -81,6 +86,10 @@ impl WindowsPty {
 
         let alive = Arc::new(AtomicBool::new(true));
         let alive_reader = alive.clone();
+        // Reader and waiter both need to fire `wake` — reader on fresh
+        // output, waiter on shell exit. Clone the `Arc` for the reader now
+        // and move the original into the waiter thread below.
+        let wake_reader = wake.as_ref().map(Arc::clone);
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         // Optional PTY-side hex dump. If NORIBA_PTY_DUMP=<path> is set at spawn,
         // every chunk read from ConPTY is appended to that file in a two-line
@@ -121,7 +130,7 @@ impl WindowsPty {
                         if tx.send(buf[..n].to_vec()).is_err() {
                             break;
                         }
-                        if let Some(w) = wake.as_ref() {
+                        if let Some(w) = wake_reader.as_ref() {
                             w();
                         }
                     }
@@ -129,8 +138,28 @@ impl WindowsPty {
                 }
             }
             alive_reader.store(false, Ordering::Relaxed);
-            if let Some(w) = wake.as_ref() {
+            if let Some(w) = wake_reader.as_ref() {
                 // Final wake so the consumer can observe the EOF/Closed state.
+                w();
+            }
+        });
+
+        // Waiter thread — blocks on the child process handle so a shell that
+        // exits cleanly (`exit`, Ctrl-D, natural termination) still surfaces
+        // `alive = false` even when Windows ConPTY does not push EOF down the
+        // master pipe fast enough for the reader thread's `read` to unblock.
+        // Without this the App::render reap loop never sees the session go
+        // dead and the terminal stays visible in the sidebar forever after
+        // `exit`. Redundant when the reader thread wins the race (both paths
+        // set `alive = false` and fire the wake); the AtomicBool store is
+        // idempotent and one extra WM_NORIBA_WAKE causes at most one extra
+        // paint, so a double-fire is harmless.
+        let alive_waiter = alive.clone();
+        let wake_waiter = wake;
+        thread::spawn(move || {
+            let _ = child.wait();
+            alive_waiter.store(false, Ordering::Relaxed);
+            if let Some(w) = wake_waiter.as_ref() {
                 w();
             }
         });

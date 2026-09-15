@@ -1,18 +1,52 @@
 //! Identifiers for widgets that participate in IME / focus / hit-test
-//! routing. Phase 0 only defines `MainTerminal` since the current UI
-//! has a single interactive surface — later Phases will add variants
-//! for the sidebar's edit fields, project rename inline input, etc.
+//! routing. Phase 0 defined only `MainTerminal` since the UI had a
+//! single interactive surface; Phase 3 expands this to the full
+//! sidebar / carousel / project-list widget set introduced by the
+//! mockup-based UI reset.
+
+use crate::state::ids::{ProjectId, TerminalId};
+
+/// Which concrete shell a `NewTerminalButton` widget spawns. Kept
+/// separate from `state::shell_choice::ShellChoice` because the WSL
+/// variant there carries a `String` distro name and so isn't `Copy` —
+/// `WidgetId` needs every payload to be `Copy` to stay `Copy` itself.
+// Variants constructed by later P3 tasks (sidebar new-terminal buttons).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NewTerminalShell {
+    Ps5,
+    Ps7,
+    Wsl,
+}
 
 /// A widget within noriba's UI that can receive input events and
 /// keyboard focus. Values are stable across the app's lifetime so
 /// event streams can be tagged (`DispatchOp::WidgetImeComposition`
 /// carries one). Compared for equality only — no ordering meaning.
+// Most variants are constructed by later P3 tasks (widget-tree build,
+// hit-test, dispatch); only `MainTerminal` is in use today.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WidgetId {
-    /// The main terminal canvas — currently the only IME-consuming
-    /// widget. Every keystroke and every IME composition flows here
-    /// while it's focused.
+    Sidebar,
+    SidebarHeader,
+    NewProjectButton,
+    SidebarProject(ProjectId),
+    TerminalListItem(TerminalId),
+    Splitter,
+    ProjectHeader,
+    EditProjectButton(ProjectId),
+    DeleteProjectButton(ProjectId),
+    NewTerminalButton(NewTerminalShell),
+    PreviewCarousel,
+    CarouselPrev,
+    CarouselNext,
+    PreviewCard(TerminalId),
+    CloseTerminalButton(TerminalId),
+    /// The main terminal canvas — the only IME-consuming widget
+    /// carried over unchanged from Phase 0.
     MainTerminal,
+    MainTerminalClose,
 }
 
 #[cfg(test)]
@@ -31,5 +65,24 @@ mod tests {
         let a = WidgetId::MainTerminal;
         let _b = a;
         let _c = a; // Still usable after being copied
+    }
+
+    #[test]
+    fn payload_carrying_variant_is_copy() {
+        // Regression guard: a payload-carrying variant must also stay
+        // Copy, which in turn requires every payload newtype (ProjectId,
+        // TerminalId) to be Copy.
+        let a = WidgetId::SidebarProject(ProjectId::new());
+        let _b = a;
+        let _c = a; // Still usable after being copied
+    }
+
+    #[test]
+    fn distinct_variants_are_not_equal() {
+        assert_ne!(WidgetId::Sidebar, WidgetId::MainTerminal);
+        assert_ne!(
+            WidgetId::NewTerminalButton(NewTerminalShell::Ps5),
+            WidgetId::NewTerminalButton(NewTerminalShell::Wsl)
+        );
     }
 }

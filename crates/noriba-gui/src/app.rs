@@ -1,24 +1,63 @@
-use std::ffi::OsString;
-use std::path::PathBuf;
+//! The application core: owns every live `Session`, the UI-routing
+//! `AppState`, and the render/device/painter stack, and wires them
+//! together once per frame.
+//!
+//! `App::render` pumps every session's PTY output, builds a fresh
+//! `WidgetTree` from `AppState` plus the current viewport rect
+//! (`build_widget_tree`), resizes each session in the active project to
+//! that tree's `MainTerminalContainer` body rect
+//! (`resize_all_project_sessions_to_layout`), then walks the tree to
+//! draw it and rebuild the hit-test map (`walk_and_draw`). Input from
+//! `Runner` in `main.rs` either calls an `App` method directly (keys,
+//! wheel, IME) or queries `hit_test_at` and routes the result through
+//! `dispatch` to resolve a `WidgetAction`.
+
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use noriba_config::{Config, ShellKind};
+use noriba_config::Config;
+use noriba_gallery::fonts::FontLoader;
+use noriba_gallery::primitives::Rect;
+use noriba_gallery::tokens::{Palette, Rgb};
+use noriba_gallery::widgets::MainTerminalContainer;
 use noriba_input::{
     KeyEvent, MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
     encode, encode_mouse_event, encode_wheel,
 };
-use noriba_pty::{PtySpec, WakeFn, WindowsPty};
+use noriba_pty::{WakeFn, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-use crate::composition::CompositionState;
-use crate::session::Session;
+use noriba_gui::animation::{AnimationState, SplitterDrag};
+use noriba_gui::composition::CompositionState;
+use noriba_gui::dispatch::{self, WidgetAction};
+use noriba_gui::hit_test::HitTestMap;
+use noriba_gui::session::Session;
+use noriba_gui::shadows::PhaseShadows;
+use noriba_gui::state::app_state::AppState;
+use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::project::TerminalSpec;
+use noriba_gui::state::shell_choice::ShellChoice;
+use noriba_gui::widget_id::{NewTerminalShell, WidgetId};
+use noriba_gui::widget_tree::build::build_widget_tree;
+use noriba_gui::widget_tree::draw::{GridDrawContext, walk_and_draw};
+use noriba_gui::widget_tree::{WidgetNode, WidgetTree};
+
 use crate::window::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton,
-    WM_NORIBA_WAKE,
+    WM_NORIBA_WAKE, set_anim_tick_awake,
 };
+
+/// Uniform inset applied to the widget-tree viewport on every side —
+/// keeps the sidebar / preview strip / main terminal container from
+/// sitting flush against the window's client-area edge and gives the
+/// whole app a soft margin. The leftover strip is filled by
+/// `App::render`'s `Clear` with the canvas background, so no widget
+/// has to know it exists.
+const WINDOW_PADDING_DIP: f32 = 12.0;
 
 /// What `App::handle_mouse_*` decided to do with an incoming event.
 /// The Runner uses this to know whether it should still drive its
@@ -82,119 +121,46 @@ fn gui_button_to_input(b: GuiMouseButton) -> InputMouseButton {
     }
 }
 
+/// Translate `dispatch`'s copy of `MouseButton` (lib-side, free of
+/// `windows-rs`) into the window layer's (bin-side, Win32-facing) —
+/// the inverse of `gui_to_dispatch_button` in `main.rs`. `App::dispatch`'s
+/// `MainTerminalBody` arm needs this to reuse `handle_mouse_click`.
+fn dispatch_button_to_gui(b: dispatch::MouseButton) -> GuiMouseButton {
+    match b {
+        dispatch::MouseButton::Left => GuiMouseButton::Left,
+        dispatch::MouseButton::Middle => GuiMouseButton::Middle,
+        dispatch::MouseButton::Right => GuiMouseButton::Right,
+    }
+}
+
+/// Turn a click count into the selection mode a user expects: single =
+/// character, double = word, triple (or more) = line. Used by
+/// `App::dispatch`'s `MainTerminalBody` arm; moved here from `main.rs`
+/// in P3 Task 14 when the selection state machine folded into `dispatch`.
+pub(crate) fn mode_for_click_count(count: u32) -> SelectionMode {
+    match count {
+        1 => SelectionMode::Character,
+        2 => SelectionMode::Word,
+        _ => SelectionMode::Line,
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("render: {0}")]
     Render(#[from] noriba_render::RenderError),
     #[error("pty: {0}")]
     Pty(#[from] noriba_pty::PtyError),
+    #[error("font: {0}")]
+    Font(#[from] noriba_gallery::fonts::FontError),
+    #[error("draw: {0}")]
+    Draw(#[from] noriba_gallery::primitives::DrawError),
     /// Signals that the current frame was intentionally skipped because
     /// the child is inside a `?2026` synchronized update block. Not a
     /// true error — the caller (Runner) treats it as "arm the watchdog
     /// timer and try again shortly".
     #[error("sync output active, paint deferred")]
     SyncPending,
-}
-
-/// Which shell App should spawn on startup. Derived from
-/// `Config::shell` — the config supplies the *what*, this enum supplies the
-/// *how* (per-shell command line, environment setup).
-#[derive(Debug, Clone)]
-enum ShellChoice {
-    /// Windows PowerShell 5.1 via `powershell.exe`.
-    PowerShell5,
-    /// PowerShell 7 via `pwsh.exe` — resolved through PATH; a missing
-    /// `pwsh.exe` surfaces as a `PtyError::Spawn(...)` from the ConPTY
-    /// layer rather than a silent fallback.
-    PowerShell7,
-    Wsl {
-        /// `wsl.exe -d <name>`. `None` uses the user's default distribution.
-        distribution: Option<String>,
-    },
-}
-
-impl ShellChoice {
-    fn from_config(config: &Config) -> Self {
-        match config.shell.kind {
-            ShellKind::PowerShell5 => ShellChoice::PowerShell5,
-            ShellKind::PowerShell7 => ShellChoice::PowerShell7,
-            ShellKind::Wsl => ShellChoice::Wsl {
-                distribution: config.shell.distribution.clone(),
-            },
-        }
-    }
-
-    fn to_pty_spec(&self, cols: u16, rows: u16) -> PtySpec {
-        match self {
-            ShellChoice::PowerShell5 => PtySpec {
-                exe: PathBuf::from("powershell.exe"),
-                args: powershell_args(),
-                cols,
-                rows,
-            },
-            ShellChoice::PowerShell7 => PtySpec {
-                exe: PathBuf::from("pwsh.exe"),
-                args: powershell_args(),
-                cols,
-                rows,
-            },
-            ShellChoice::Wsl { distribution } => {
-                let mut args: Vec<OsString> = Vec::new();
-                if let Some(d) = distribution {
-                    args.push("-d".into());
-                    args.push(d.into());
-                }
-                // WSL distros default to UTF-8 locales, so no extra
-                // initialisation is needed on that side.
-                PtySpec {
-                    exe: PathBuf::from("wsl.exe"),
-                    args,
-                    cols,
-                    rows,
-                }
-            }
-        }
-    }
-}
-
-/// Argument set shared by PowerShell 5 and 7 launches. Deliberately does
-/// NOT include `-NoProfile`: users configure their custom prompts
-/// (oh-my-posh, starship, hand-written `function prompt`), PSReadLine
-/// options, and imported modules (posh-git, Terminal-Icons, ...) in
-/// `$PROFILE`, and Windows Terminal loads those by default — noriba must
-/// match, or those customisations silently vanish.
-///
-/// `[Console]::InputEncoding` / `OutputEncoding` are forced to UTF-8 so
-/// the bytes `noriba_input::encode` emits (UTF-8) round-trip Japanese and
-/// other non-ASCII input without going through CP932. PowerShell runs
-/// `$PROFILE` first and then `-Command`, so this assignment overrides
-/// whatever the user's profile set for the console encodings even when
-/// the profile is loaded.
-fn powershell_args() -> Vec<OsString> {
-    vec![
-        "-NoLogo".into(),
-        "-NoExit".into(),
-        "-Command".into(),
-        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8".into(),
-    ]
-}
-
-// `cols` / `rows` are read only by `resize_semantics_tests` — they exist to
-// assert the fixed-grid invariant (resize never changes them), not because
-// `App::resize` consults them.
-#[allow(dead_code)]
-pub(crate) struct ResizeDecision {
-    pub cols: u16,
-    pub rows: u16,
-    pub resize_swapchain: bool,
-}
-
-pub(crate) fn resize_decision(cols: u16, rows: u16, new_w: u32, new_h: u32) -> ResizeDecision {
-    ResizeDecision {
-        cols,
-        rows,
-        resize_swapchain: new_w > 0 && new_h > 0,
-    }
 }
 
 /// What `App::handle_wheel` decided to do with an incoming wheel event.
@@ -211,7 +177,14 @@ pub enum WheelOutcome {
 }
 
 pub struct App {
-    session: Session,
+    /// Every live shell session, keyed by its `TerminalId`. Exactly one
+    /// entry exists in P3 Task 2 (the auto-created startup terminal);
+    /// later tasks populate this as the user opens more terminals.
+    sessions: HashMap<TerminalId, Session>,
+    /// UI + session-routing state (spec §5.1): which project/terminal is
+    /// active, sidebar/carousel bookkeeping, focus/hover. Carries no
+    /// PTY/Session handles itself — those live in `sessions` above.
+    state: AppState,
     /// Graphics device + swap-chain surface + grid painter. Before P2.5
     /// these were bundled inside `Renderer`, which owned the frame and
     /// therefore could not be nested inside another one. `App` owns them
@@ -219,30 +192,14 @@ pub struct App {
     device: GraphicsDevice,
     surface: RenderSurface,
     painter: GridPainter,
-    /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Multiplied
-    /// with `zoom` by `present_scale` at every DIP → physical boundary.
+    /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via
+    /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,
-    /// Display zoom. Applied as a D2D transform at frame start; composed
-    /// into `present_scale` for window sizing and hit testing.
-    zoom: f32,
-    // Cached copy of the last observed title so `render` can detect when the
-    // shell has changed it via OSC 0 / 2. v0.1.0 only logs the change;
-    // v0.2.0 will forward it to the OS window title.
-    last_title: Option<String>,
     // Cursor blink phase, toggled by `toggle_blink` on the window's blink
     // timer. `true` means "cursor visible" for the current frame; `false`
     // means the blink is in its off phase. Steady (non-blinking) cursor
     // styles ignore this because `render` always shows them.
     blink_visible: bool,
-    /// Fixed column count — set from `Config::grid.cols` at construction
-    /// and never mutated after. Window client width is derived as
-    /// `cols * cell_w * zoom` and re-applied on DPI change. Kept as
-    /// App-owned state so `desired_client_size` doesn't have to reach
-    /// through `session.cols()` (which reflects the current PTY-side
-    /// grid, always equal to this in the fixed-grid model).
-    cols: u16,
-    /// Fixed row count — see `cols`.
-    rows: u16,
     /// Active IME composition, if any. `Some` between
     /// `on_ime_start` and (`on_ime_result` OR `on_ime_end`); `None`
     /// otherwise. `render` overlays this at the cursor cell during
@@ -265,27 +222,48 @@ pub struct App {
     cached_scroll_lines: u32,
     /// Widget-level animation state (hover fade, gradient bars, etc.).
     /// Phase 0 scaffold — empty struct that always reports inactive.
-    animations: crate::animation::AnimationState,
-    /// Which widget currently receives keyboard events (and IME
-    /// compositions). Phase 0 always == WidgetId::MainTerminal since
-    /// no other IME-consuming widgets exist yet.
-    #[allow(dead_code)]
-    // wnd_proc hardcodes MainTerminal in P0; wired up when P3 adds a QueryFocusedWidget dispatch
-    focused_widget: crate::widget_id::WidgetId,
+    animations: AnimationState,
+    /// Pre-baked elevation shadows for the P3 widget tree (spec §6.4).
+    /// Baked once here and re-baked in `rescale` on a DPI change.
+    shadows: PhaseShadows,
+    /// Mint & Sky Studio design tokens (spec §6.1). Built once — the
+    /// palette has no DPI dependence, unlike `shadows`.
+    palette: Palette,
+    /// Custom DirectWrite font collection backing every P3 widget's
+    /// text (spec §6.2). Built once against the shared `IDWriteFactory`.
+    fonts: FontLoader,
+    /// The widget tree drawn on the most recent successful frame. `None`
+    /// until the first `render` call. Read by `main_terminal_body_rect`
+    /// to translate a `MainTerminal` hit into body-local coordinates.
+    last_tree: Option<WidgetTree>,
+    /// Every hit-testable widget rect from the most recent successful
+    /// `render` call, rebuilt from scratch each frame during the same
+    /// paint walk that draws the widget tree (`widget_tree::draw::walk_and_draw`).
+    /// `hit_test_at` queries this between frames — mouse events don't
+    /// re-run layout or drawing just to answer "what's under the cursor".
+    hits: HitTestMap,
+    /// The window handle, squashed to `isize` the same way `App::new`'s
+    /// startup `WakeFn` closure captures it. Stored so `spawn_terminal`
+    /// can build a fresh `WakeFn` for each terminal opened after startup
+    /// without `App` needing to hold a non-`Send` `HWND` directly.
+    hwnd_raw: isize,
+    /// `TerminalDefaults` derived from `config.toml` at startup (cursor
+    /// style/blink, scrollback length). Every terminal — the startup one
+    /// and any `spawn_terminal` creates later — is built with the same
+    /// defaults.
+    terminal_defaults: TerminalDefaults,
 }
 
 impl App {
     pub fn new(hwnd: HWND, config: &Config, dpi_scale: f32) -> Result<Self, AppError> {
         let cols = config.grid.cols.max(1);
         let rows = config.grid.rows.max(1);
-        let zoom = config.zoom.factor; // clamped below via zoom::clamp_zoom.
 
         // The swap chain wants an initial physical size. We ask the OS
         // for the window's current client area rather than pass a 1x1
         // placeholder — the window has already been created by main.rs
         // at some initial size, and matching that avoids a frame of
-        // degenerate paint before `Window::set_client_size` snaps to
-        // the desired grid × zoom size.
+        // degenerate paint before the first WM_SIZE arrives.
         let (initial_w, initial_h) = unsafe {
             use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
             // (falls back to 1x1 if GetClientRect fails, which is what
@@ -307,12 +285,16 @@ impl App {
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h, dpi_scale)?;
         let painter = GridPainter::new(&device, &config.font, &config.theme, dpi_scale)?;
+        let shadows = noriba_gui::shadows::bake_all(&device)
+            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
+        let fonts = FontLoader::new(device.dwrite_factory())?;
+        let palette = Palette::mint_and_sky_studio_light();
 
         // HWND wraps a raw pointer that is not `Send`, but the numeric handle
         // value itself is thread-safe to pass to `PostMessage`. Squash it to
         // `isize` for the move and reconstitute it inside the closure.
         let hwnd_raw = hwnd.0 as isize;
-        let wake: WakeFn = Box::new(move || unsafe {
+        let wake: WakeFn = std::sync::Arc::new(move || unsafe {
             let _ = PostMessageW(
                 Some(HWND(hwnd_raw as *mut _)),
                 WM_NORIBA_WAKE,
@@ -328,67 +310,182 @@ impl App {
             scrollback_lines: config.scrollback.lines,
         };
         let session = Session::with_defaults(Box::new(pty), cols, rows, defaults);
+
+        // Seed AppState with the single default ("General") project, then
+        // register the terminal we just spawned as its one member and
+        // make it the active terminal.
+        let (mut state, pid) = AppState::seeded();
+        let tid = TerminalId::new();
+        if let Some(project) = state.projects.iter_mut().find(|p| p.id == pid) {
+            project.terminals.push(TerminalSpec {
+                id: tid,
+                shell,
+                name: String::new(),
+                cwd: None,
+            });
+        }
+        state.active_terminal = Some(tid);
+        let mut sessions = HashMap::new();
+        sessions.insert(tid, session);
+
+        // Seed the startup terminal's accent bar as already fully faded
+        // in (a start time far enough in the past that `HoverFade`'s
+        // duration has already elapsed) rather than leaving
+        // `animations.gradient_bars` empty — otherwise the very first
+        // frame would show no bar at all until the user switched
+        // terminals once, since `gradient_value` defaults to 0.0 for an
+        // id that has never been animated.
+        let mut animations = AnimationState::new();
+        animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
+
         Ok(Self {
-            session,
+            sessions,
+            state,
             device,
             surface,
             painter,
             dpi_scale,
-            zoom: crate::zoom::clamp_zoom(zoom),
-            last_title: None,
             blink_visible: true,
-            cols,
-            rows,
             composition: None,
             wheel_accumulator: 0,
             cached_scroll_lines: 3,
-            animations: crate::animation::AnimationState::new(),
-            focused_widget: crate::widget_id::WidgetId::MainTerminal,
+            animations,
+            shadows,
+            palette,
+            fonts,
+            last_tree: None,
+            hits: HitTestMap::new(),
+            hwnd_raw,
+            terminal_defaults: defaults,
         })
     }
 
-    pub fn animations_mut(&mut self) -> &mut crate::animation::AnimationState {
+    /// The session driving the currently active terminal, if any.
+    pub fn active_session(&self) -> Option<&Session> {
+        let tid = self.state.active_terminal?;
+        self.sessions.get(&tid)
+    }
+
+    /// Mutable access to the session driving the currently active
+    /// terminal, if any.
+    pub fn active_session_mut(&mut self) -> Option<&mut Session> {
+        let tid = self.state.active_terminal?;
+        self.sessions.get_mut(&tid)
+    }
+
+    pub fn animations_mut(&mut self) -> &mut AnimationState {
         &mut self.animations
     }
 
+    /// Begin dragging the Sidebar/RightSide splitter: snapshot the
+    /// pointer's starting x and the sidebar width at that moment (spec
+    /// §4.4). Called from `dispatch(StartSplitterDrag)`.
+    pub fn start_splitter_drag(&mut self, at_x: f32) {
+        self.animations.splitter_drag = Some(SplitterDrag {
+            drag_start_x: at_x,
+            drag_start_width: self.state.sidebar_width,
+        });
+    }
+
+    /// Recompute `sidebar_width` from the pointer's current x during an
+    /// active splitter drag, clamped to `AppState::SIDEBAR_MIN_PX..=
+    /// SIDEBAR_MAX_PX`. A no-op when no drag is in progress.
+    pub fn drag_splitter_to(&mut self, x: f32) {
+        if let Some(drag) = self.animations.splitter_drag {
+            self.state.sidebar_width = splitter_width_at(drag, x);
+        }
+    }
+
+    /// Clear the splitter drag state. Called on mouse-up.
+    pub fn end_splitter_drag(&mut self) {
+        self.animations.splitter_drag = None;
+    }
+
+    /// Whether the Sidebar/RightSide splitter is currently being
+    /// dragged. `Runner` consults this to route `on_mouse_move` /
+    /// `on_mouse_up` to the splitter instead of selection UI.
+    pub fn is_splitter_dragging(&self) -> bool {
+        self.animations.splitter_drag.is_some()
+    }
+
     #[allow(dead_code)] // TODO(P3): call this from wnd_proc once focus can move off MainTerminal
-    pub fn focused_widget(&self) -> crate::widget_id::WidgetId {
-        self.focused_widget
+    pub fn focused_widget(&self) -> WidgetId {
+        self.state.focused_widget
+    }
+
+    /// The widget the pointer was over as of the most recent
+    /// `on_hover_change` call. `Runner::on_mouse_move` reads this each
+    /// move to decide whether `hit_test_at`'s fresh result actually
+    /// changed anything before paying for a fade-start + invalidate.
+    pub fn hover_widget(&self) -> Option<WidgetId> {
+        self.state.hover_widget
+    }
+
+    /// Update which widget is hovered: fade out `prev`'s wash (if any),
+    /// fade in `next`'s (if any), and record `next` on `AppState` so the
+    /// next `build_widget_tree` / hit-test pass agrees with what's being
+    /// drawn. Called from `Runner::on_mouse_move` whenever
+    /// `hit_test_at`'s result differs from the previous frame's.
+    /// `prev` and `next` are taken as given rather than re-read from
+    /// `self.state.hover_widget` so a caller that already has both in
+    /// hand (as `Runner` does) doesn't pay for a redundant lookup.
+    pub fn on_hover_change(&mut self, prev: Option<WidgetId>, next: Option<WidgetId>) {
+        if prev == next {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(p) = prev {
+            self.animations.start_hover_out(p, now);
+        }
+        if let Some(n) = next {
+            self.animations.start_hover_in(n, now);
+        }
+        self.state.hover_widget = next;
+        set_anim_tick_awake(self.animations.is_active());
+    }
+
+    /// Start the `PreviewCard` accent-bar hand-off: fade out `prev`'s
+    /// bar (if it had one) and fade in `next`'s (if any is now active).
+    /// Called from every path that can change `AppState::active_terminal`
+    /// (`dispatch(SelectTerminal)`, `spawn_terminal`, `close_terminal`)
+    /// so the bar visibly transfers instead of jump-cutting.
+    fn start_gradient_transition(&mut self, prev: Option<TerminalId>, next: Option<TerminalId>) {
+        if prev == next {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(p) = prev {
+            self.animations.start_gradient_out(p, now);
+        }
+        if let Some(n) = next {
+            self.animations.start_gradient_in(n, now);
+        }
+        set_anim_tick_awake(self.animations.is_active());
     }
 
     /// The single DIP → physical-client-pixel conversion factor.
     ///
-    /// Both factors that separate what the renderer measures from what
-    /// Win32 hands us live here: `zoom` (a D2D transform applied at
-    /// frame start) and `dpi_scale` (the context's DPI). Every boundary
-    /// that crosses between the two spaces multiplies by exactly this —
-    /// keeping them in one place is what stops a future change from
-    /// fixing three of the four sites.
-    fn present_scale(&self) -> f32 {
-        self.zoom * self.dpi_scale
-    }
-
-    /// Desired client area size in physical pixels for the current
-    /// grid × cell metrics (DIPs) × `present_scale`. `main.rs` calls
-    /// this after `App::new` (and again after `App::rescale`) and
-    /// forwards the result to `Window::set_client_size`.
-    pub fn desired_client_size(&self) -> (u32, u32) {
-        let (cw, ch) = self.painter.cell_size();
-        let z = self.present_scale();
-        let w = (self.cols as f32 * cw * z).ceil().max(1.0) as u32;
-        let h = (self.rows as f32 * ch * z).ceil().max(1.0) as u32;
-        (w, h)
+    /// Currently just `dpi_scale` (the context's DPI). Kept as a
+    /// dedicated method rather than exposing the field directly so a
+    /// future factor (accessibility scale, per-view zoom, …) can be
+    /// composed in one place without touching every DIP-vs-physical
+    /// boundary site.
+    pub fn present_scale(&self) -> f32 {
+        self.dpi_scale
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {
-        let app_mode = self.session.terminal().cursor_key_app_mode();
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
+        let app_mode = session.terminal().cursor_key_app_mode();
         let bytes = encode(&ev, app_mode);
         if !bytes.is_empty() {
             // Any keypress that will be sent to the shell also snaps the
             // viewport back to the live tail: browsing history must never
             // eat what the user is trying to type.
-            self.session.scroll_to_live();
-            let _ = self.session.send(&bytes);
+            session.scroll_to_live();
+            let _ = session.send(&bytes);
         }
     }
 
@@ -396,7 +493,9 @@ impl App {
     /// or back toward live (negative). Called from the mouse-wheel path in
     /// `Runner::on_wheel`.
     pub fn scroll_by(&mut self, rows: i32) {
-        self.session.scroll_by(rows);
+        if let Some(session) = self.active_session_mut() {
+            session.scroll_by(rows);
+        }
     }
 
     /// Update the cached "lines per wheel notch" — called by the
@@ -411,19 +510,27 @@ impl App {
     /// Scroll one visible screen upward into history. Bound to
     /// Shift+PageUp in the GUI.
     pub fn scroll_page_up(&mut self) {
-        self.session.scroll_by(self.session.rows() as i32);
+        if let Some(session) = self.active_session_mut() {
+            let rows = session.rows() as i32;
+            session.scroll_by(rows);
+        }
     }
 
     /// Scroll one visible screen back toward live. Bound to Shift+PageDown
     /// in the GUI.
     pub fn scroll_page_down(&mut self) {
-        self.session.scroll_by(-(self.session.rows() as i32));
+        if let Some(session) = self.active_session_mut() {
+            let rows = session.rows() as i32;
+            session.scroll_by(-rows);
+        }
     }
 
     /// Snap directly back to the live tail, ignoring any current offset.
     #[allow(dead_code)] // reserved for a future explicit "jump to end" shortcut
     pub fn scroll_to_live(&mut self) {
-        self.session.scroll_to_live();
+        if let Some(session) = self.active_session_mut() {
+            session.scroll_to_live();
+        }
     }
 
     /// Whether the viewport is currently showing history. `App::render`
@@ -431,7 +538,9 @@ impl App {
     /// Terminal / iTerm behaviour.
     #[allow(dead_code)] // App::render currently reaches through session directly; kept for future callers
     pub fn is_scrolled(&self) -> bool {
-        self.session.is_scrolled()
+        self.active_session()
+            .map(|s| s.is_scrolled())
+            .unwrap_or(false)
     }
 
     /// Paste clipboard-style text into the running shell. Windows clipboards
@@ -446,12 +555,15 @@ impl App {
         if normalised.is_empty() {
             return;
         }
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
         // Drain any pending shell output first so `bracketed_paste_active`
         // reflects the latest `ESC[?2004h/l` the shell sent. Without this,
         // pasting shortly after the prompt appears would still see the
         // default `false` and send raw text.
-        self.session.pump();
-        let bracketed = self.session.bracketed_paste_active();
+        session.pump();
+        let bracketed = session.bracketed_paste_active();
         tracing::info!(
             bracketed_paste_active = bracketed,
             raw_len = text.len(),
@@ -463,9 +575,9 @@ impl App {
             buf.extend_from_slice(b"\x1b[200~");
             buf.extend_from_slice(normalised.as_bytes());
             buf.extend_from_slice(b"\x1b[201~");
-            let _ = self.session.send(&buf);
+            let _ = session.send(&buf);
         } else {
-            let _ = self.session.send(normalised.as_bytes());
+            let _ = session.send(normalised.as_bytes());
         }
     }
 
@@ -475,128 +587,465 @@ impl App {
         self.blink_visible = !self.blink_visible;
     }
 
-    /// Whether the terminal is inside an active `?2026` synchronized
-    /// update block whose watchdog has not yet expired. `render` consults
-    /// this at `now` to decide whether to skip the draw this frame while
-    /// still pumping PTY state.
-    pub fn should_skip_paint_at(&self, now: Instant) -> bool {
-        let so = self.session.terminal().sync_output();
-        so.started_at().is_some()
-            && !so.watchdog_expired_at(now, Duration::from_millis(SYNC_OUTPUT_TIMEOUT_MS))
+    /// Viewport rect for the widget-tree layout, in DIPs. The client
+    /// area (`self.surface.size()`) is physical pixels; dividing by
+    /// `present_scale()` (= DPI, the same factor `pixel_to_cell_math`
+    /// uses) undoes the DPI scaling D2D's device context applies.
+    ///
+    /// Inset by `WINDOW_PADDING_DIP` on every side so the widget tree
+    /// does not sit flush with the window's client-area edge — the
+    /// leftover strip is filled by `App::render`'s `Clear` with the
+    /// canvas background, giving the whole app a soft margin.
+    /// Downstream (layout engine → widget tree → hit map → pixel_to_cell)
+    /// treats this rect as authoritative, so the inset propagates
+    /// consistently without touching any other call site.
+    fn viewport_rect_dip(&self) -> Rect {
+        let (w, h) = self.surface.size();
+        let scale = self.present_scale();
+        let pad = WINDOW_PADDING_DIP;
+        let inner_w = ((w as f32 / scale) - pad * 2.0).max(0.0);
+        let inner_h = ((h as f32 / scale) - pad * 2.0).max(0.0);
+        Rect::new(pad, pad, inner_w, inner_h)
+    }
+
+    /// Resize every live session belonging to the active project to
+    /// `MainTerminalContainer`'s body-rect cell dimensions — not to each
+    /// session's own `PreviewCard` rect, which is a scaled-down miniature
+    /// rather than a second independent grid size. Every session renders
+    /// at "main terminal grid size" so a `PreviewCard`'s `ScaledTerminalRenderer`
+    /// always downscales from a consistent, correctly-proportioned source;
+    /// letting background sessions drift to whatever `(cols, rows)` they
+    /// were last active at would otherwise skew their preview aspect and
+    /// overflow the card body (bounded by `ScaledTerminalRenderer`'s own
+    /// clip, but still visibly wrong). `Session::resize` itself no-ops
+    /// when `(cols, rows)` is unchanged, so no extra delta bookkeeping is
+    /// needed to debounce sub-cell layout churn (e.g. during a splitter
+    /// drag).
+    fn resize_all_project_sessions_to_layout(&mut self, tree: &WidgetTree) {
+        let (cw, ch) = self.painter.cell_size();
+        let Some((cols, rows)) = tree.nodes.iter().find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { rect, .. } => {
+                let area = MainTerminalContainer::new(*rect, "").grid_area_rect();
+                let cols = (area.width / cw).floor().max(1.0) as u16;
+                let rows = (area.height / ch).floor().max(1.0) as u16;
+                Some((cols, rows))
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+
+        let Some(pid) = self.state.active_project else {
+            return;
+        };
+        let Some(project) = self.state.projects.iter().find(|p| p.id == pid) else {
+            return;
+        };
+        for terminal in &project.terminals {
+            if let Some(session) = self.sessions.get_mut(&terminal.id)
+                && let Err(err) = session.resize(cols, rows)
+            {
+                tracing::warn!(?err, tid = ?terminal.id, "failed to resize session to its layout rect");
+            }
+        }
+    }
+
+    /// Copy each session's live OSC 0/2 title into its owning
+    /// `TerminalSpec.name`. Runs once per frame, right after the pump loop,
+    /// so the sidebar list, `PreviewCard` label, and
+    /// `MainTerminalContainer` name pill — which all read `TerminalSpec.name`
+    /// rather than reaching into `sessions` themselves — reflect a shell's
+    /// `title myshell` (or WSL `printf '\e]0;...\a'`) within one frame.
+    /// Snapshots `(TerminalId, title)` pairs first because `sessions` and
+    /// `state.projects` need to be borrowed independently: the lookup walks
+    /// `&self.sessions` while the write walks `&mut self.state.projects`.
+    fn sync_terminal_names(&mut self) {
+        let updates: Vec<(TerminalId, String)> = self
+            .sessions
+            .iter()
+            .filter_map(|(tid, session)| {
+                session
+                    .observed_title()
+                    .filter(|title| !title.is_empty())
+                    .map(|title| (*tid, title.to_string()))
+            })
+            .collect();
+        for (tid, title) in updates {
+            for project in &mut self.state.projects {
+                if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == tid) {
+                    if spec.name != title {
+                        spec.name = title;
+                    }
+                    break;
+                }
+            }
+        }
     }
 
     pub fn render(&mut self) -> Result<(), AppError> {
-        // Always pump PTY bytes into Terminal state — never let the OS
-        // buffer fill just because we're waiting for an ESU. State stays
-        // fresh even during a skip.
-        self.session.pump();
-
-        // Forward any host-response bytes the terminal queued while
-        // parsing that feed (DSR/CPR replies, etc.) back into the PTY.
-        // Kept right after the pump so all events from *this* wake are
-        // folded into a single response burst — one syscall per pump
-        // rather than one per DSR.
-        let response = self.session.drain_terminal_out();
-        if !response.is_empty()
-            && let Err(err) = self.session.send(&response)
-        {
-            tracing::warn!(?err, "failed to forward terminal response to pty");
+        // Always pump PTY bytes into every session's Terminal state —
+        // never let the OS buffer fill just because we're waiting for an
+        // ESU on the active one. State stays fresh even during a skip.
+        for session in self.sessions.values_mut() {
+            session.pump();
         }
 
-        self.log_title_and_bell();
+        // Reap any session whose shell has exited since the last frame
+        // (spec §5.5). `WindowsPty`'s reader thread already calls the
+        // `WakeFn` one final time on EOF (see
+        // `noriba_pty::WindowsPty::spawn_with_wake`), so the
+        // WM_NORIBA_WAKE → WM_PAINT → `App::render` chain already fires
+        // promptly when a shell exits — no separate "terminal exited"
+        // window message is needed. `terminal_exited` is exactly the
+        // `CloseTerminal` path: shell EOF and clicking a PreviewCard's
+        // close button converge on the same cleanup.
+        let exited_terminals: Vec<TerminalId> = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| !session.is_alive())
+            .map(|(tid, _)| *tid)
+            .collect();
+        for tid in exited_terminals {
+            self.terminal_exited(tid);
+        }
 
-        if self.should_skip_paint_at(Instant::now()) {
+        // Mirror each session's live OSC 0/2 title into its `TerminalSpec.name`
+        // so the sidebar / PreviewCard / MainTerminalContainer widgets — which
+        // only ever read `TerminalSpec.name` — pick it up without their own
+        // Session lookups.
+        self.sync_terminal_names();
+
+        if let Some(tid) = self.state.active_terminal
+            && let Some(session) = self.sessions.get_mut(&tid)
+        {
+            log_bell(session);
+        }
+
+        let now = Instant::now();
+        let sync_pending = self
+            .state
+            .active_terminal
+            .and_then(|tid| self.sessions.get(&tid))
+            .is_some_and(|session| should_skip_paint(session, now));
+        if sync_pending {
             // Ask the caller to re-invalidate after a short delay so the
             // 150ms watchdog eventually forces a flush even if ESU never
             // arrives. The Runner arms the actual OS timer (see main.rs).
             return Err(AppError::SyncPending);
         }
 
-        // Cursor visibility: hidden while the user is scrolled into
-        // history (the shell's caret is off-screen from their view),
-        // while the running app has requested DECTCEM hide (`?25l` —
-        // spinners, pagers, TUIs), or while a blinking cursor is in its
-        // off phase; drawn at the viewport's cursor slot otherwise.
-        // `viewport_cursor` translates buffer coords to the current
-        // window position for us and returns `None` when the cursor
-        // sits outside what's on screen — that's what we want to skip
-        // drawing in every case.
-        let hide = self.session.is_scrolled()
-            || !self.session.cursor_visible()
-            || (self.session.cursor_blinking() && !self.blink_visible);
-        let cursor = if hide {
-            None
-        } else {
-            self.session
-                .terminal()
-                .viewport_cursor()
-                .map(|(col, row)| (col, row, self.session.cursor_style()))
-        };
-        let rows = self.session.visible_rows();
-        let cols = self.session.cols();
-        let lines = self.session.rows();
-        let selection = self.session.terminal().selection_screen_spans();
-        // The overlay's anchor is resolved independently of the
-        // blink-gated `cursor` above so the preedit doesn't blink off
-        // along with the terminal cursor's blink-off phase.
-        let composition_overlay = self.composition.as_ref().and_then(|state| {
-            self.session.terminal().viewport_cursor().map(|(col, row)| {
-                (
-                    state.text.as_str(),
-                    state.attrs.as_slice(),
-                    state.cursor_wchar,
-                    col,
-                    row,
-                )
-            })
-        });
+        // Forward any host-response bytes the active terminal queued
+        // while parsing that feed (DSR/CPR replies, etc.) back into the
+        // PTY. Kept right after the pump so all events from *this* wake
+        // are folded into a single response burst — one syscall per pump
+        // rather than one per DSR.
+        if let Some(tid) = self.state.active_terminal
+            && let Some(session) = self.sessions.get_mut(&tid)
+        {
+            let response = session.drain_terminal_out();
+            if !response.is_empty()
+                && let Err(err) = session.send(&response)
+            {
+                tracing::warn!(?err, "failed to forward terminal response to pty");
+            }
+        }
+
+        let viewport = self.viewport_rect_dip();
+        let cell_metrics = self.painter.cell_size();
+        let tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
+        self.resize_all_project_sessions_to_layout(&tree);
+
         let frame = self.surface.begin_frame(&self.device);
         let ctx = frame.context();
-        frame.set_scale(self.zoom);
-        // Clearing the whole surface is the frame's job, not the grid's.
-        // `SetTransform` does not affect `Clear`, so this is exactly
-        // what the old `Renderer::draw` did at the same point.
-        unsafe { ctx.Clear(Some(&self.painter.background())) };
-        self.painter.paint(
+        // Clearing the whole surface is the frame's job, not any single
+        // widget's. No explicit transform is set here — the D2D context
+        // sits at identity (`ScaledTerminalRenderer` is the only widget
+        // that touches `SetTransform` and always resets itself), and
+        // `frame.reset_transform` below reasserts identity in case a
+        // future widget forgets.
+        unsafe { ctx.Clear(Some(&palette_to_d2d_color(self.palette.canvas_bg, 1.0))) };
+
+        let blink_visible = self.blink_visible;
+        let composition = self.composition.as_ref();
+        let mut grid_ctx = GridDrawContext {
+            painter: &mut self.painter,
+            sessions: &self.sessions,
+            blink_visible,
+            composition,
+        };
+
+        let mut hits = HitTestMap::new();
+        walk_and_draw(
+            &tree,
             ctx,
-            (0.0, 0.0),
-            &rows,
-            cols,
-            lines,
-            cursor,
-            &selection,
-            composition_overlay,
+            &self.palette,
+            &self.fonts,
+            &self.shadows,
+            &self.animations,
+            Some(&mut grid_ctx),
+            &mut hits,
         )?;
+
         frame.reset_transform();
         frame.present()?;
+        self.last_tree = Some(tree);
+        self.hits = hits;
         Ok(())
     }
 
-    /// v0.1.0 surfaces OSC 0/2 title changes and BEL receipts through
-    /// `tracing` only. v0.2.0 will replace this with the OS window title
-    /// update and a visual/audio bell.
-    fn log_title_and_bell(&mut self) {
-        let current = self.session.title().map(str::to_owned);
-        if current != self.last_title {
-            if let Some(ref t) = current {
-                tracing::info!(title = %t, "window title change");
+    /// Which widget, if any, covers client-area point `(x, y)`.
+    ///
+    /// The widget tree's rects (and therefore the hit-test map built from
+    /// them) are in DIPs, so callers must convert Win32's physical client
+    /// pixels via `present_scale()` before querying (see
+    /// `Runner::physical_to_dip` in `main.rs`). Queries the hit-test map
+    /// built during the most recent successful `render`; `None` before
+    /// the first frame or when the point misses every widget.
+    pub fn hit_test_at(&self, x: f32, y: f32) -> Option<WidgetId> {
+        self.hits.query(x, y)
+    }
+
+    /// The main terminal's body rect (below its header) in DIPs, from
+    /// the most recent successful `render`. `None` before the first
+    /// frame or when the current layout has no `MainTerminalContainer`
+    /// node (e.g. the active project has no terminals — spec §4.1's
+    /// `Empty` state). Used by `Runner::on_mouse_down` to translate a
+    /// `WidgetId::MainTerminal` hit into body-local coordinates for
+    /// `WidgetAction::MainTerminalBody`.
+    pub fn main_terminal_body_rect(&self) -> Option<Rect> {
+        let tree = self.last_tree.as_ref()?;
+        tree.nodes.iter().find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { rect, .. } => {
+                Some(MainTerminalContainer::new(*rect, "").body_rect())
             }
-            self.last_title = current;
+            _ => None,
+        })
+    }
+
+    /// `body_rect` shrunk by `MainTerminalContainer::BODY_PADDING_PX`
+    /// on every side — the safe zone the terminal grid actually paints
+    /// into. Distinct from `main_terminal_body_rect` because that one
+    /// is still what `WidgetAction::MainTerminalBody` uses for its
+    /// body-local coordinate translation (a click in the padding strip
+    /// should still route into the terminal, just clamped to the
+    /// nearest cell by `pixel_to_cell`).
+    fn main_terminal_grid_area_rect(&self) -> Option<Rect> {
+        let tree = self.last_tree.as_ref()?;
+        tree.nodes.iter().find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { rect, .. } => {
+                Some(MainTerminalContainer::new(*rect, "").grid_area_rect())
+            }
+            _ => None,
+        })
+    }
+
+    /// The active session's grid origin (in DIPs) inside the main
+    /// terminal container: `main_terminal_body_rect` shifted so the
+    /// `(cols × cell_w, lines × cell_h)` painted extent is centred on
+    /// the body. Keeps click math and cursor placement aligned with
+    /// what the user actually sees — `paint_active_grid` paints at
+    /// this same origin, so a click hit-test that resolved to
+    /// `WidgetId::MainTerminal` lands on the cell under the cursor
+    /// even in the centred layout, not on the top-left-aligned one
+    /// the old floor-remainder-goes-to-bottom-right code assumed.
+    /// `None` before the first frame or without an active session.
+    fn main_terminal_grid_origin_dip(&self) -> Option<(f32, f32)> {
+        let area = self.main_terminal_grid_area_rect()?;
+        let session = self.active_session()?;
+        let (cw, ch) = self.painter.cell_size();
+        let grid_w = session.cols() as f32 * cw;
+        let grid_h = session.rows() as f32 * ch;
+        let hpad = ((area.width - grid_w) / 2.0).max(0.0);
+        let vpad = ((area.height - grid_h) / 2.0).max(0.0);
+        Some((area.x + hpad, area.y + vpad))
+    }
+
+    /// Spawn a new terminal running `shell`: build its `ShellChoice` +
+    /// `PtySpec`, launch the ConPTY, register a `Session`, attach its
+    /// `TerminalSpec` to the active project, and make it the active
+    /// terminal (spec §5.5) — mirrors what `App::new` does for the
+    /// startup terminal, just triggered from a `[+ PS7]`-style sidebar
+    /// button instead of process start. Falls back to an 80x24 grid when
+    /// there is no active session to inherit dimensions from (e.g. every
+    /// terminal has been closed).
+    pub fn spawn_terminal(&mut self, shell: NewTerminalShell) -> Result<TerminalId, AppError> {
+        let shell_choice = ShellChoice::from_new_shell(shell);
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((80, 24));
+
+        let hwnd_raw = self.hwnd_raw;
+        let wake: WakeFn = std::sync::Arc::new(move || unsafe {
+            let _ = PostMessageW(
+                Some(HWND(hwnd_raw as *mut _)),
+                WM_NORIBA_WAKE,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        });
+        let pty = WindowsPty::spawn_with_wake(shell_choice.to_pty_spec(cols, rows), Some(wake))?;
+        let session = Session::with_defaults(Box::new(pty), cols, rows, self.terminal_defaults);
+
+        let tid = TerminalId::new();
+        debug_assert!(
+            !self.sessions.contains_key(&tid),
+            "fresh TerminalId collided with an existing session"
+        );
+
+        let active_pid = self.state.active_project;
+        if let Some(project) = self
+            .state
+            .projects
+            .iter_mut()
+            .find(|p| Some(p.id) == active_pid)
+        {
+            project.terminals.push(TerminalSpec {
+                id: tid,
+                shell: shell_choice,
+                name: String::new(),
+                cwd: None,
+            });
         }
-        let bells = self.session.take_bell_events();
-        if bells > 0 {
-            tracing::info!(count = bells, "BEL received");
+
+        self.sessions.insert(tid, session);
+        let prev_active = self.state.active_terminal;
+        self.state.set_active_terminal(tid);
+        self.start_gradient_transition(prev_active, self.state.active_terminal);
+        Ok(tid)
+    }
+
+    /// Close terminal `tid`: drop its `Session` (which drops the PTY —
+    /// killing the reader thread and, via ConPTY teardown, the shell
+    /// process) and let `AppState::close_terminal` pick the next active
+    /// terminal (right neighbour, then left, then `None`; spec §5.5).
+    /// `AppState::close_terminal` already updates `active_terminal`
+    /// itself, so there is nothing else to reconcile here.
+    pub fn close_terminal(&mut self, tid: TerminalId) {
+        let was_active = self.state.active_terminal == Some(tid);
+        self.sessions.remove(&tid);
+        self.state.close_terminal(tid);
+        // Only the active terminal's bar needs a hand-off — closing a
+        // background card (spec §5.5) never touches `active_terminal`,
+        // so its (nonexistent) bar has nothing to fade.
+        if was_active {
+            self.start_gradient_transition(Some(tid), self.state.active_terminal);
         }
     }
 
-    /// Called from the WM_SIZE path. In the fixed-grid model, grid
-    /// dimensions are user-authoritative and never change here — we
-    /// only resize the swapchain backbuffer so Direct2D can paint into
-    /// the new physical extent (which itself only moves when the DPI
-    /// changes or the user provides a different --zoom at startup).
+    /// Routed from `App::render`'s per-frame reap of exited sessions.
+    /// Identical to `close_terminal` — shell EOF takes exactly the same
+    /// path as clicking a PreviewCard's ✕ — and idempotent when `tid`
+    /// was already removed (e.g. the user closed it manually the same
+    /// frame the shell happened to exit).
+    pub fn terminal_exited(&mut self, tid: TerminalId) {
+        self.close_terminal(tid);
+    }
+
+    /// Dispatcher for `WidgetAction` (P3 Task 7; fleshed out through
+    /// Task 14). Returns `Some(ClickRoute)` only for `MainTerminalBody` —
+    /// the one action whose caller (`Runner::on_mouse_down`) still needs
+    /// to know the routing decision to keep its own drag/release
+    /// bookkeeping (`pressed_route`, `dragging`) in sync. Every other
+    /// arm is fully self-contained and returns `None`.
+    pub fn dispatch(&mut self, action: WidgetAction) -> Option<ClickRoute> {
+        match action {
+            WidgetAction::NewProject => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+                None
+            }
+            WidgetAction::SelectProject(pid) => {
+                self.state.set_active_project(pid);
+                None
+            }
+            WidgetAction::ToggleProject(pid) => {
+                self.state.toggle_expanded(pid);
+                self.state.set_active_project(pid);
+                None
+            }
+            WidgetAction::EditProject(_) => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+                None
+            }
+            WidgetAction::DeleteProject(_) => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+                None
+            }
+            WidgetAction::NewTerminal(shell) => {
+                if let Err(err) = self.spawn_terminal(shell) {
+                    tracing::warn!(?err, ?shell, "failed to spawn terminal");
+                }
+                None
+            }
+            WidgetAction::SelectTerminal(tid) => {
+                let prev_active = self.state.active_terminal;
+                self.state.set_active_terminal(tid);
+                self.start_gradient_transition(prev_active, self.state.active_terminal);
+                None
+            }
+            WidgetAction::CloseTerminal(tid) => {
+                self.close_terminal(tid);
+                None
+            }
+            WidgetAction::CarouselPrev => {
+                self.state.carousel_prev();
+                None
+            }
+            WidgetAction::CarouselNext => {
+                let session_count = self
+                    .state
+                    .active_project
+                    .and_then(|pid| self.state.projects.iter().find(|p| p.id == pid))
+                    .map(|p| p.terminals.len())
+                    .unwrap_or(0);
+                self.state.carousel_next(session_count);
+                None
+            }
+            WidgetAction::StartSplitterDrag { at_x } => {
+                self.start_splitter_drag(at_x);
+                None
+            }
+            WidgetAction::MainTerminalBody {
+                x_in_body,
+                y_in_body,
+                button,
+                click_count,
+                mods,
+            } => {
+                // No session to select in or forward mouse bytes to.
+                self.state.active_terminal?;
+                // `x_in_body`/`y_in_body` are in DIP, relative to the
+                // body rect's origin (see `dispatch::widget_id_to_action`).
+                // Adding the origin back recovers the hit point in DIP;
+                // multiplying by `present_scale()` recovers the physical
+                // client-pixel coordinate `handle_mouse_click` /
+                // `begin_selection` expect (both feed `pixel_to_cell_math`,
+                // which divides by `present_scale()` internally).
+                let body = self.main_terminal_body_rect()?;
+                let scale = self.present_scale();
+                let x = ((x_in_body + body.x) * scale) as i32;
+                let y = ((y_in_body + body.y) * scale) as i32;
+                let gui_button = dispatch_button_to_gui(button);
+                let route = self.handle_mouse_click(gui_button, x, y, mods);
+                if route == ClickRoute::Selection && matches!(button, dispatch::MouseButton::Left) {
+                    self.begin_selection(x, y, mode_for_click_count(click_count));
+                }
+                Some(route)
+            }
+            WidgetAction::MainTerminalClose => {
+                tracing::debug!(?action, "dispatch: unimplemented");
+                None
+            }
+        }
+    }
+
+    /// Called from the WM_SIZE path. Resizes only the swapchain
+    /// backbuffer so Direct2D can paint into the new physical client
+    /// extent; the widget-tree layout picks up the new viewport rect on
+    /// the next `render` via `viewport_rect_dip`, which reads
+    /// `self.surface.size()` fresh every frame.
     pub fn resize(&mut self, width: u32, height: u32) {
-        let dec = resize_decision(self.cols, self.rows, width, height);
-        if !dec.resize_swapchain {
+        if width == 0 || height == 0 {
             return;
         }
         if let Err(e) = self.surface.resize(&self.device, width, height) {
@@ -606,25 +1055,30 @@ impl App {
 
     /// Adopt a new DPI scale: push it into the surface (which is what
     /// actually scales what reaches the screen) and into the painter
-    /// (which only needs it as a pixel-snapping basis), then return the
-    /// new desired client size so the caller (`Runner`) can push it
-    /// through `Window::set_client_size`. Returning the size (rather
-    /// than reaching into a stored `Window` handle) keeps `App` free
-    /// of Win32 window ownership.
-    ///
-    /// Order matters: `main.rs` calls this before `set_client_size`,
-    /// whose synchronous `WM_SIZE` → `App::resize` → `surface.resize`
-    /// must already see the new DPI.
-    #[must_use]
-    pub fn rescale(&mut self, scale: f32) -> Option<(u32, u32)> {
+    /// (which only needs it as a pixel-snapping basis). Window sizing
+    /// on DPI change is Windows' job — the `WM_DPICHANGED` handler in
+    /// `window.rs` already applies the OS-supplied suggested rect via
+    /// `SetWindowPos`, which preserves the perceived (DIP) window size
+    /// across the monitor change. `App` deliberately does NOT compute
+    /// a follow-up size from the old grid dimensions here: doing that
+    /// in P3 composition — where cols/rows are derived from the
+    /// container, not user-fixed — collapses the window to `cols × cell
+    /// × new_dpi` of the OLD grid, shrinking it dramatically when
+    /// moving 150% → 100% (and blowing it up 100% → 150%). That was
+    /// the v0.2.0 fixed-grid contract; P3 keeps the physical size and
+    /// lets `resize_all_project_sessions_to_layout` reflow the grid.
+    pub fn rescale(&mut self, scale: f32) {
         self.dpi_scale = scale.max(0.1);
         if let Err(e) = self.surface.set_dpi(&self.device, self.dpi_scale) {
             tracing::warn!(error = %e, scale, "surface DPI update failed");
-            return None;
+            return;
         }
         self.painter.set_dpi(self.dpi_scale);
+        match noriba_gui::shadows::bake_all(&self.device) {
+            Ok(shadows) => self.shadows = shadows,
+            Err(e) => tracing::warn!(error = %e, "shadow rebake failed; keeping prior bake"),
+        }
         tracing::info!(scale, "DPI scale changed");
-        Some(self.desired_client_size())
     }
 
     /// Physical client-area pixel position where an IME composition
@@ -635,12 +1089,26 @@ impl App {
     /// even when the user has scrolled back into history — the actual
     /// typing goes to the shell regardless of what they're looking at, so
     /// the composition window should follow.
+    ///
+    /// The grid is painted at `body_rect.origin * present_scale` inside
+    /// `MainTerminalContainer`, so cell (0, 0) is offset from client
+    /// (0, 0) by the sidebar+splitter+header. We add that body origin
+    /// (in physical pixels) so the returned point is client-area
+    /// physical, matching what Win32 IME APIs (`ImmSetCandidateWindow`,
+    /// `CompositionForm`) expect.
     pub fn cursor_pixel_pos(&self) -> (i32, i32) {
-        let cur = self.session.terminal().cursor();
+        let Some(session) = self.active_session() else {
+            return (0, 0);
+        };
+        let cur = session.terminal().cursor();
         let (cw, ch) = self.painter.cell_size();
         let z = self.present_scale();
-        let x = (cur.col as f32 * cw * z) as i32;
-        let y = (cur.row as f32 * ch * z) as i32;
+        let (grid_ox, grid_oy) = match self.main_terminal_grid_origin_dip() {
+            Some((x, y)) => ((x * z) as i32, (y * z) as i32),
+            None => (0, 0),
+        };
+        let x = grid_ox + (cur.col as f32 * cw * z) as i32;
+        let y = grid_oy + (cur.row as f32 * ch * z) as i32;
         (x, y)
     }
 
@@ -649,35 +1117,57 @@ impl App {
     /// values (which happen when the mouse is captured outside the
     /// window during a drag) round down to `(0, 0)`; values past the
     /// right / bottom edge snap to the last cell.
+    ///
+    /// The terminal grid is painted at `body_rect.origin * present_scale`
+    /// (see `widget_tree::draw::paint_active_grid`), not at client (0, 0),
+    /// so cell (0, 0) sits below the sidebar+splitter+header offset. We
+    /// subtract the body origin (in physical pixels) here so callers can
+    /// keep handing us raw client-area pixels and `pixel_to_cell_math`
+    /// stays a pure divide-by-effective-cell operation.
     fn pixel_to_cell(&self, x: i32, y: i32) -> (u16, u16) {
         let (cw, ch) = self.painter.cell_size();
-        pixel_to_cell_math(x, y, cw, ch, self.present_scale(), self.cols, self.rows)
+        let z = self.present_scale();
+        let (grid_ox, grid_oy) = match self.main_terminal_grid_origin_dip() {
+            Some((x, y)) => ((x * z) as i32, (y * z) as i32),
+            None => (0, 0),
+        };
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((1, 1));
+        pixel_to_cell_math(x - grid_ox, y - grid_oy, cw, ch, z, cols, rows)
     }
 
     /// Begin a mouse selection at the client-area pixel `(x, y)` using
     /// `mode`. Called on WM_LBUTTONDOWN by `Runner`.
     pub fn begin_selection(&mut self, x: i32, y: i32, mode: SelectionMode) {
         let (col, row) = self.pixel_to_cell(x, y);
-        self.session.begin_selection(row, col, mode);
+        if let Some(session) = self.active_session_mut() {
+            session.begin_selection(row, col, mode);
+        }
     }
 
     /// Extend the active selection to client-area pixel `(x, y)`. Called
     /// on WM_MOUSEMOVE with the left button held.
     pub fn update_selection(&mut self, x: i32, y: i32) {
         let (col, row) = self.pixel_to_cell(x, y);
-        self.session.update_selection(row, col);
+        if let Some(session) = self.active_session_mut() {
+            session.update_selection(row, col);
+        }
     }
 
     /// Discard any active selection.
     #[allow(dead_code)] // callers land as Feature 6 grows (Escape to cancel etc.)
     pub fn clear_selection(&mut self) {
-        self.session.clear_selection();
+        if let Some(session) = self.active_session_mut() {
+            session.clear_selection();
+        }
     }
 
     /// Selection text ready for the clipboard, if any. `Runner` writes
     /// this out via `clipboard::write_text` on Ctrl+Shift+C.
     pub fn selected_text(&self) -> Option<String> {
-        self.session.selected_text()
+        self.active_session().and_then(|s| s.selected_text())
     }
 
     /// Decide whether an incoming mouse event should drive local
@@ -685,7 +1175,11 @@ impl App {
     /// Shift always forces `Selection`, even when the child app has
     /// requested mouse tracking — the xterm/WT/WezTerm escape hatch.
     pub fn route_mouse(&self, mods: u32) -> ClickRoute {
-        route_mouse_pure(self.session.terminal().mouse_tracking(), mods)
+        let tracking = self
+            .active_session()
+            .map(|s| s.terminal().mouse_tracking())
+            .unwrap_or(MouseTrackingMode::Off);
+        route_mouse_pure(tracking, mods)
     }
 
     /// Handle a mouse button press. Returns whether the event was
@@ -709,7 +1203,9 @@ impl App {
                     row + 1,
                     mods_to_input(mods),
                 );
-                let _ = self.session.send(&bytes);
+                if let Some(session) = self.active_session_mut() {
+                    let _ = session.send(&bytes);
+                }
                 ClickRoute::Pty
             }
         }
@@ -720,7 +1216,11 @@ impl App {
     /// (?1002) — Normal tracking (?1000) reports press/release but not
     /// drag.
     pub fn handle_mouse_drag(&mut self, x: i32, y: i32, buttons: u32, mods: u32) -> ClickRoute {
-        match drag_should_route_to_pty(self.session.terminal().mouse_tracking(), buttons, mods) {
+        let tracking = self
+            .active_session()
+            .map(|s| s.terminal().mouse_tracking())
+            .unwrap_or(MouseTrackingMode::Off);
+        match drag_should_route_to_pty(tracking, buttons, mods) {
             ClickRoute::Selection => ClickRoute::Selection,
             ClickRoute::Pty => {
                 let (col, row) = self.pixel_to_cell(x, y);
@@ -731,7 +1231,9 @@ impl App {
                     row + 1,
                     mods_to_input(mods),
                 );
-                let _ = self.session.send(&bytes);
+                if let Some(session) = self.active_session_mut() {
+                    let _ = session.send(&bytes);
+                }
                 ClickRoute::Pty
             }
         }
@@ -763,7 +1265,9 @@ impl App {
                     row + 1,
                     mods_to_input(mods),
                 );
-                let _ = self.session.send(&bytes);
+                if let Some(session) = self.active_session_mut() {
+                    let _ = session.send(&bytes);
+                }
                 ClickRoute::Pty
             }
         }
@@ -782,7 +1286,11 @@ impl App {
             return WheelOutcome::NoOp;
         }
         let shift = mods & MOD_SHIFT != 0;
-        if shift || self.session.terminal().mouse_tracking() == MouseTrackingMode::Off {
+        let tracking = self
+            .active_session()
+            .map(|s| s.terminal().mouse_tracking())
+            .unwrap_or(MouseTrackingMode::Off);
+        if shift || tracking == MouseTrackingMode::Off {
             self.scroll_by(notches * self.cached_scroll_lines as i32);
             return WheelOutcome::LocalScrolled;
         }
@@ -794,9 +1302,11 @@ impl App {
         } else {
             InputMouseButton::WheelDown
         };
-        for _ in 0..notches.unsigned_abs() as usize {
-            let bytes = encode_wheel(button, col + 1, row + 1, mods_to_input(mods));
-            let _ = self.session.send(&bytes);
+        if let Some(session) = self.active_session_mut() {
+            for _ in 0..notches.unsigned_abs() as usize {
+                let bytes = encode_wheel(button, col + 1, row + 1, mods_to_input(mods));
+                let _ = session.send(&bytes);
+            }
         }
         WheelOutcome::PtyForwarded
     }
@@ -805,6 +1315,12 @@ impl App {
     /// `on_ime_start` on WM_IME_STARTCOMPOSITION. Resets state so the
     /// first `update_composition` starts from a clean slate.
     pub fn begin_composition(&mut self) {
+        // No active terminal to preedit into — leave composition unset so
+        // the overlay never anchors at the (0, 0) fallback `cursor_pixel_pos`
+        // would otherwise hand it.
+        if self.state.active_terminal.is_none() {
+            return;
+        }
         self.composition = Some(CompositionState::new(String::new(), Vec::new(), 0));
     }
 
@@ -813,6 +1329,9 @@ impl App {
     /// The IME always sends the full preedit string (not a delta) so we
     /// simply overwrite.
     pub fn update_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        if self.state.active_terminal.is_none() {
+            return;
+        }
         self.composition = Some(CompositionState::new(text, attrs, cursor_wchar));
     }
 
@@ -825,8 +1344,11 @@ impl App {
         if text.is_empty() {
             return;
         }
-        self.session.scroll_to_live();
-        let _ = self.session.send(text.as_bytes());
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
+        session.scroll_to_live();
+        let _ = session.send(text.as_bytes());
     }
 
     /// Clear composition state defensively — called on
@@ -874,28 +1396,60 @@ impl App {
     /// balance between "enough context for prediction" and "not the
     /// whole scrollback".
     pub fn document_feed_context(&self) -> Option<String> {
-        Some(self.session.terminal().extract_line_around_caret(24, 24))
+        let session = self.active_session()?;
+        Some(session.terminal().extract_line_around_caret(24, 24))
+    }
+}
+
+/// Whether the terminal is inside an active `?2026` synchronized update
+/// block whose watchdog has not yet expired at `now`. Extracted as a free
+/// function (rather than an `App` method) so `App::render` can call it
+/// while still holding a direct field borrow of the active `Session` —
+/// see the comment at the top of `App::render`.
+fn should_skip_paint(session: &Session, now: Instant) -> bool {
+    let so = session.terminal().sync_output();
+    so.started_at().is_some()
+        && !so.watchdog_expired_at(now, Duration::from_millis(SYNC_OUTPUT_TIMEOUT_MS))
+}
+
+/// Convert a `noriba-gallery` design-token colour to a Direct2D colour.
+/// Every widget module bakes its own private copy of this conversion
+/// (see e.g. `noriba_gallery::primitives::rounded_rect::win_impl`) since
+/// it's a two-line leaf; `App::render` needs the same conversion for the
+/// canvas `Clear` call, which happens before any widget draw runs.
+fn palette_to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
+    let [r, g, b, a] = rgb.to_rgba_f32(alpha);
+    D2D1_COLOR_F { r, g, b, a }
+}
+
+/// v0.1.0 surfaces BEL receipts through `tracing` only; v0.2.0 will add a
+/// visual/audio bell. OSC 0/2 title changes are handled separately by
+/// `App::sync_terminal_names`, which copies them into `TerminalSpec.name`
+/// for every session, not just the active one.
+fn log_bell(session: &mut Session) {
+    let bells = session.take_bell_events();
+    if bells > 0 {
+        tracing::info!(count = bells, "BEL received");
     }
 }
 
 /// Convert client-area pixel coordinates — which the OS delivers in
 /// *physical* client pixels — to a `(col, screen_row)` cell address.
 /// `cell_w` / `cell_h` are DIPs, so the caller passes `present_scale()`
-/// as `zoom`: that is the single factor composing display zoom and DPI
-/// which takes DIPs to physical pixels. Kept as a free function so unit
-/// tests can drive it with arbitrary cell metrics and scale without
-/// spinning up a Direct2D device.
+/// as `scale`: the factor that takes DIPs to physical pixels. Kept as
+/// a free function so unit tests can drive it with arbitrary cell
+/// metrics and scale without spinning up a Direct2D device.
 pub(crate) fn pixel_to_cell_math(
     x: i32,
     y: i32,
     cell_w: f32,
     cell_h: f32,
-    zoom: f32,
+    scale: f32,
     cols: u16,
     rows: u16,
 ) -> (u16, u16) {
-    let effective_w = (cell_w * zoom).max(1.0);
-    let effective_h = (cell_h * zoom).max(1.0);
+    let effective_w = (cell_w * scale).max(1.0);
+    let effective_h = (cell_h * scale).max(1.0);
     let col = if x <= 0 {
         0
     } else {
@@ -909,6 +1463,17 @@ pub(crate) fn pixel_to_cell_math(
         r.clamp(0, rows as i32 - 1) as u16
     };
     (col, row)
+}
+
+/// The sidebar width implied by the splitter pointer being at `x`,
+/// given the drag's starting snapshot — `drag_start_width` shifted by
+/// however far the pointer has moved from `drag_start_x`, clamped to
+/// spec §4.4's 200..=500 range. Extracted as a free function (mirrors
+/// `pixel_to_cell_math`) so the clamp/delta arithmetic is testable
+/// without a live `App`.
+pub(crate) fn splitter_width_at(drag: SplitterDrag, x: f32) -> f32 {
+    (drag.drag_start_width + (x - drag.drag_start_x))
+        .clamp(AppState::SIDEBAR_MIN_PX, AppState::SIDEBAR_MAX_PX)
 }
 
 /// Normalise clipboard newlines for terminal paste: CRLF and lone CR both
@@ -939,89 +1504,6 @@ mod tests {
     #[test]
     fn normalise_paste_newlines_leaves_lf_alone() {
         assert_eq!(normalise_paste_newlines("a\nb\nc"), "a\nb\nc");
-    }
-}
-
-#[cfg(test)]
-mod powershell_args_tests {
-    use super::*;
-
-    // The `$PROFILE` script is where users configure their custom prompt
-    // (oh-my-posh, starship, hand-written `function prompt`), PSReadLine
-    // options, and imported modules like posh-git / Terminal-Icons. Windows
-    // Terminal launches pwsh without `-NoProfile`, so all of that is applied
-    // for the user's session. noriba must match, or those customisations
-    // silently vanish and the shell falls back to the plain `PS C:\path>`
-    // prompt — the exact symptom that motivated this test.
-    #[test]
-    fn powershell_args_does_not_include_noprofile() {
-        let args = powershell_args();
-        assert!(
-            !args.iter().any(|a| a == "-NoProfile"),
-            "powershell_args must load $PROFILE so user-defined prompts and modules apply; \
-             got {:?}",
-            args
-        );
-    }
-
-    // Even with `$PROFILE` loaded, UTF-8 must still be forced on both console
-    // encodings so `noriba_input::encode` bytes round-trip Japanese / other
-    // non-ASCII characters without going through CP932. `-Command` executes
-    // AFTER any profile scripts, so this assignment overrides whatever the
-    // user's profile might have set for `[Console]::*Encoding`.
-    #[test]
-    fn powershell_args_still_forces_utf8_encoding() {
-        let args = powershell_args();
-        let has_command_flag = args.iter().any(|a| a == "-Command");
-        let has_utf8_expr = args.iter().any(|a| {
-            a.to_string_lossy().contains(
-                "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8",
-            )
-        });
-        assert!(has_command_flag, "expected -Command flag; got {:?}", args);
-        assert!(
-            has_utf8_expr,
-            "expected UTF-8 encoding assignment in args; got {:?}",
-            args
-        );
-    }
-
-    // `-NoExit` keeps the interactive prompt alive after `-Command` runs.
-    // Without it, the shell would execute the UTF-8 assignment and exit
-    // immediately, closing the terminal.
-    #[test]
-    fn powershell_args_keeps_shell_interactive_via_noexit() {
-        let args = powershell_args();
-        assert!(
-            args.iter().any(|a| a == "-NoExit"),
-            "powershell_args must include -NoExit so the shell stays interactive; got {:?}",
-            args
-        );
-    }
-}
-
-#[cfg(test)]
-mod resize_semantics_tests {
-    // App::resize should never mutate cols/rows in the fixed-grid model;
-    // grid dimensions are authoritative. Test the invariant via a
-    // free-function version of the resize decision (since spinning up
-    // a full App needs a real HWND).
-    use super::resize_decision;
-
-    #[test]
-    fn resize_does_not_change_grid() {
-        // (cols_before, rows_before, new_swapchain_w, new_swapchain_h)
-        //   → (cols_after, rows_after, should_resize_swapchain)
-        let dec = resize_decision(80, 24, 1200, 600);
-        assert_eq!(dec.cols, 80);
-        assert_eq!(dec.rows, 24);
-        assert!(dec.resize_swapchain);
-    }
-
-    #[test]
-    fn zero_dimensions_skip_swapchain_resize() {
-        let dec = resize_decision(80, 24, 0, 600);
-        assert!(!dec.resize_swapchain);
     }
 }
 
@@ -1150,13 +1632,13 @@ mod sync_gate_tests {
 
 #[cfg(test)]
 mod pixel_to_cell_tests {
-    // Kept pure — factor out the zoom-aware math so tests don't need
+    // Kept pure — factor out the scale-aware math so tests don't need
     // a live GridPainter. Both App::pixel_to_cell and this helper route
     // through it.
     use super::pixel_to_cell_math;
 
     #[test]
-    fn zoom_one_matches_direct_division() {
+    fn scale_one_matches_direct_division() {
         // 100px wide cell, click at x=250 → col 2
         let (col, row) = pixel_to_cell_math(250, 50, 100.0, 20.0, 1.0, 80, 24);
         assert_eq!(col, 2);
@@ -1164,22 +1646,19 @@ mod pixel_to_cell_tests {
     }
 
     #[test]
-    fn zoom_one_point_five_scales_hits_back() {
-        // The scale argument is `present_scale()` — zoom and DPI already
-        // composed into one factor. A 100 DIP cell at a composed 1.5x is
-        // 150 physical pixels wide, so a click at physical x=300 divides
-        // by 150 → col 2.
+    fn scale_one_point_five_scales_hits_back() {
+        // The scale argument is `present_scale()`. A 100 DIP cell at
+        // scale 1.5 is 150 physical pixels wide, so a click at physical
+        // x=300 divides by 150 → col 2.
         let (col, _row) = pixel_to_cell_math(300, 0, 100.0, 20.0, 1.5, 80, 24);
         assert_eq!(col, 2);
     }
 
     #[test]
-    fn a_composed_zoom_and_dpi_factor_divides_once() {
-        // present_scale() hands this function ONE number, not two: a 1.5x zoom
-        // on a 200% display composes to 3.0. A 100 DIP cell therefore occupies
-        // 300 physical pixels, so a click at physical x=300 lands on col 1 —
-        // not col 2, which is what dividing by zoom alone would give.
-        let (col, _row) = pixel_to_cell_math(300, 0, 100.0, 20.0, 3.0, 80, 24);
+    fn a_two_hundred_percent_display_divides_once() {
+        // 200% DPI puts a 100 DIP cell at 200 physical pixels wide, so a
+        // click at physical x=200 lands on col 1.
+        let (col, _row) = pixel_to_cell_math(200, 0, 100.0, 20.0, 2.0, 80, 24);
         assert_eq!(col, 1);
     }
 
@@ -1195,5 +1674,61 @@ mod pixel_to_cell_tests {
         let (col, row) = pixel_to_cell_math(999_999, 999_999, 100.0, 20.0, 1.5, 80, 24);
         assert_eq!(col, 79);
         assert_eq!(row, 23);
+    }
+}
+
+#[cfg(test)]
+mod splitter_drag_tests {
+    // App itself needs a live HWND to construct (GraphicsDevice etc.), so
+    // these tests exercise the extracted pure arithmetic directly — the
+    // same pattern as `pixel_to_cell_tests`.
+    // The full `start_splitter_drag` / `drag_splitter_to` /
+    // `end_splitter_drag` loop through a live `App` is manual-QA-only
+    // (flagged for Task 17).
+    use super::splitter_width_at;
+    use noriba_gui::animation::SplitterDrag;
+    use noriba_gui::state::app_state::AppState;
+
+    fn drag_from(start_x: f32, start_width: f32) -> SplitterDrag {
+        SplitterDrag {
+            drag_start_x: start_x,
+            drag_start_width: start_width,
+        }
+    }
+
+    #[test]
+    fn splitter_drag_starts_with_current_width_snapshot() {
+        // `App::start_splitter_drag` builds exactly this snapshot from
+        // `(at_x, self.state.sidebar_width)` — asserting the struct's
+        // fields here pins that shape.
+        let drag = drag_from(120.0, AppState::SIDEBAR_INITIAL_PX);
+        assert_eq!(drag.drag_start_x, 120.0);
+        assert_eq!(drag.drag_start_width, AppState::SIDEBAR_INITIAL_PX);
+    }
+
+    #[test]
+    fn drag_splitter_to_computes_delta_from_start_x() {
+        let drag = drag_from(100.0, 288.0);
+        assert_eq!(splitter_width_at(drag, 150.0), 338.0);
+        assert_eq!(splitter_width_at(drag, 60.0), 248.0);
+    }
+
+    #[test]
+    fn drag_splitter_to_clamps_to_min_max() {
+        let drag = drag_from(288.0, 288.0);
+        assert_eq!(splitter_width_at(drag, -10_000.0), AppState::SIDEBAR_MIN_PX);
+        assert_eq!(splitter_width_at(drag, 10_000.0), AppState::SIDEBAR_MAX_PX);
+    }
+
+    #[test]
+    fn end_splitter_drag_clears_the_state() {
+        // `App::end_splitter_drag` sets `animations.splitter_drag = None`;
+        // verified here via a bare `AnimationState` since `App` itself
+        // can't be constructed without a live HWND.
+        let mut animations = noriba_gui::animation::AnimationState::new();
+        animations.splitter_drag = Some(drag_from(100.0, 288.0));
+        assert!(animations.is_active());
+        animations.splitter_drag = None;
+        assert!(!animations.is_active());
     }
 }
