@@ -33,6 +33,34 @@ pub enum ShellChoice {
     // Task 6. See docs/superpowers/spikes/2026-09-15-cwd-detection.md.
 }
 
+/// What noriba writes to the pty *after* spawn, on top of whatever the
+/// argv already carries. `None` for shells whose OSC 7 hook is installed
+/// via argv (PowerShell's `-Command`, cmd's `prompt $E]7;...`). `SendBytes`
+/// for shells where argv can't reach — WSL, where the shell inside the
+/// distro is determined at runtime, so we send a shell-agnostic wrapper
+/// (`$BASH_VERSION` / `$ZSH_VERSION` branching) via `pty.write`.
+#[derive(Debug, Clone)]
+pub enum ShellInit {
+    None,
+    SendBytes(Vec<u8>),
+}
+
+/// Shell-agnostic OSC 7 hook installer for WSL. Reads `$BASH_VERSION` /
+/// `$ZSH_VERSION` at runtime and installs the right prompt callback.
+/// fish / nu aren't detected here — those distros' users see no cwd
+/// tracking until v0.4.0 (spec §9).
+const WSL_OSC7_INSTALLER: &str = "\
+if [ -n \"$BASH_VERSION\" ]; then \
+  _noriba_osc7() { printf '\\e]7;file://%s%s\\e\\\\' \"$HOSTNAME\" \"$PWD\"; }; \
+  case \":$PROMPT_COMMAND:\" in *:_noriba_osc7:*) ;; \
+    *) PROMPT_COMMAND=\"_noriba_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}\" ;; \
+  esac; \
+elif [ -n \"$ZSH_VERSION\" ]; then \
+  _noriba_osc7() { printf '\\e]7;file://%s%s\\e\\\\' \"$HOST\" \"$PWD\"; }; \
+  autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook precmd _noriba_osc7 \
+    || precmd_functions+=(_noriba_osc7); \
+fi\r\n";
+
 impl ShellChoice {
     pub fn from_config(config: &Config) -> Self {
         match config.shell.kind {
@@ -59,20 +87,26 @@ impl ShellChoice {
         }
     }
 
-    pub fn to_pty_spec(&self, cols: u16, rows: u16) -> PtySpec {
+    pub fn to_pty_spec(&self, cols: u16, rows: u16) -> (PtySpec, ShellInit) {
         match self {
-            ShellChoice::PowerShell5 => PtySpec {
-                exe: PathBuf::from("powershell.exe"),
-                args: powershell_args(),
-                cols,
-                rows,
-            },
-            ShellChoice::PowerShell7 => PtySpec {
-                exe: PathBuf::from("pwsh.exe"),
-                args: powershell_args(),
-                cols,
-                rows,
-            },
+            ShellChoice::PowerShell5 => (
+                PtySpec {
+                    exe: PathBuf::from("powershell.exe"),
+                    args: powershell_args(),
+                    cols,
+                    rows,
+                },
+                ShellInit::None,
+            ),
+            ShellChoice::PowerShell7 => (
+                PtySpec {
+                    exe: PathBuf::from("pwsh.exe"),
+                    args: powershell_args(),
+                    cols,
+                    rows,
+                },
+                ShellInit::None,
+            ),
             ShellChoice::Wsl { distribution } => {
                 let mut args: Vec<OsString> = Vec::new();
                 if let Some(d) = distribution {
@@ -80,13 +114,17 @@ impl ShellChoice {
                     args.push(d.into());
                 }
                 // WSL distros default to UTF-8 locales, so no extra
-                // initialisation is needed on that side.
-                PtySpec {
-                    exe: PathBuf::from("wsl.exe"),
-                    args,
-                    cols,
-                    rows,
-                }
+                // initialisation is needed on that side. The OSC 7 hook is
+                // installed separately, via post-spawn ShellInit::SendBytes.
+                (
+                    PtySpec {
+                        exe: PathBuf::from("wsl.exe"),
+                        args,
+                        cols,
+                        rows,
+                    },
+                    ShellInit::SendBytes(WSL_OSC7_INSTALLER.as_bytes().to_vec()),
+                )
             }
         }
     }
@@ -135,6 +173,43 @@ pub fn powershell_args() -> Vec<OsString> {
         "-Command".into(),
         command.into(),
     ]
+}
+
+#[cfg(test)]
+mod wsl_init_bytes_tests {
+    use super::*;
+
+    #[test]
+    fn powershell_variants_produce_no_init_bytes() {
+        let (_, init5) = ShellChoice::PowerShell5.to_pty_spec(80, 24);
+        let (_, init7) = ShellChoice::PowerShell7.to_pty_spec(80, 24);
+        assert!(matches!(init5, ShellInit::None));
+        assert!(matches!(init7, ShellInit::None));
+    }
+
+    #[test]
+    fn wsl_variant_produces_shell_agnostic_osc7_init() {
+        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24);
+        let ShellInit::SendBytes(bytes) = init else {
+            panic!("expected SendBytes for WSL");
+        };
+        let s = std::str::from_utf8(&bytes).unwrap();
+        // Both shell hooks must be present so the wrapper works on both bash and zsh.
+        assert!(
+            s.contains("$BASH_VERSION") && s.contains("PROMPT_COMMAND"),
+            "expected bash-specific PROMPT_COMMAND branch; got {s:?}"
+        );
+        assert!(
+            s.contains("$ZSH_VERSION") && s.contains("precmd_functions"),
+            "expected zsh-specific precmd_functions branch; got {s:?}"
+        );
+        assert!(
+            s.contains("\\e]7;file://"),
+            "expected OSC 7 escape sequence in the printf; got {s:?}"
+        );
+        // Trailing CRLF so the shell actually executes it.
+        assert!(s.ends_with("\r\n"), "expected trailing CRLF; got {s:?}");
+    }
 }
 
 #[cfg(test)]
