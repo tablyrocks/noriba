@@ -15,6 +15,7 @@ use app::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
 use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
 use noriba_gui::dispatch;
+use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_input::CharDecoder;
 use window::{
     MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler, arm_sync_watchdog,
@@ -205,7 +206,14 @@ impl WindowHandler for Runner {
         self.app.resize(w, h);
         self.invalidate();
     }
-    fn on_close(&mut self) {}
+    fn on_close(&mut self) {
+        // Take ownership out of App and consume it; flush_and_join sends
+        // Flush (500ms ack deadline) + Shutdown and joins the save thread
+        // with a bounded wait so shutdown never hangs.
+        if let Some(save) = self.app.save.take() {
+            save.flush_and_join();
+        }
+    }
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
         Some(self.app.cursor_pixel_pos())
     }
@@ -610,6 +618,32 @@ fn main() -> anyhow::Result<()> {
     let mut config = Config::load_or_default();
     config.apply_cli(&parsed.overrides);
 
+    // Load the persisted workspace (v0.3.1 P4), if any. A missing or
+    // broken file is silent/quarantined inside `load` and comes back as
+    // `None`, which routes `App::new` into first-run mode.
+    let workspace =
+        noriba_config::workspace_io::load(&noriba_config::workspace_io::WorkspacePath::default());
+
+    // A persisted workspace is authoritative over each terminal's shell
+    // (it already recorded what was actually running), so --shell is
+    // ignored whenever a workspace was restored — warn rather than
+    // silently dropping the flag (spec §6.3).
+    let cli_shell = parsed.overrides.shell_kind.map(|kind| match kind {
+        noriba_config::ShellKind::PowerShell5 => ShellChoice::PowerShell5,
+        noriba_config::ShellKind::PowerShell7 => ShellChoice::PowerShell7,
+        noriba_config::ShellKind::Wsl => ShellChoice::Wsl {
+            distribution: parsed.overrides.distribution.clone(),
+        },
+    });
+    let cli_shell = if workspace.is_some() && cli_shell.is_some() {
+        tracing::warn!(
+            "workspace restored from %APPDATA%\\noriba\\workspace.toml; --shell ignored"
+        );
+        None
+    } else {
+        cli_shell
+    };
+
     // P3's widget-tree layout is viewport-driven, not grid-driven: the
     // window opens at a fixed friendly default and the taffy layout pass
     // fills it, rather than the fixed-grid model's "size the window to
@@ -629,7 +663,7 @@ fn main() -> anyhow::Result<()> {
     // if the query fails.
     let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
     let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
-    let app = App::new(hwnd, &config, dpi_scale)?;
+    let app = App::new(hwnd, &config, dpi_scale, workspace, cli_shell)?;
 
     let mut runner = Runner {
         app,
