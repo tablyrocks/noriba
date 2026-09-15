@@ -714,7 +714,7 @@ Phase 実施時に個別に片付ける項目:
 
 | # | 項目 | 影響 Phase | 決着方式 |
 |---|---|---|---|
-| 1 | **cwd 検出手段** (OSC 7 profile inject vs 独自 hook vs タイトル parse) | P5 | 別 spike (`docs/superpowers/spikes/YYYY-MM-DD-cwd-detection.md`) |
+| 1 | ~~**cwd 検出手段** (OSC 7 profile inject vs 独自 hook vs タイトル parse)~~ **解決済み (2026-09-15, [`docs/superpowers/spikes/2026-09-15-cwd-detection.md`](../spikes/2026-09-15-cwd-detection.md))** — OSC 7 injection を採用。PowerShell (`function prompt` override) / cmd.exe (`prompt $E]7;...`) / WSL bash (`PROMPT_COMMAND`) / WSL zsh (`precmd_functions`) の 4 パターンで実測 OK。fish は v0.4.0 送り。P5 plan の Shell Integration タスクで実装 | — | — |
 | 2 | **キーボードショートカット inventory** (最小限 vs 豪華) | P5 | P5 plan 内で提案 → 承認 |
 | 3 | ~~**Splitter min/max/persist の細部** (min 200px でいい？ initial 288px で妥当？)~~ **解決済み (2026-09-15, P3)** — min 200 / max 500 DIP で clamp、initial 288 DIP、persist は P4 (v0.3.1) 送り。`AppState::SIDEBAR_MIN_PX` / `SIDEBAR_MAX_PX` / `sidebar_width` 参照 | — | — |
 | 4 | ~~**Preview strip の N=5 固定を可変にする？**~~ **解決済み (2026-09-14, fix/preview-carousel-aspect-ratio)** — §4.3 の card_width 式改訂で可視枚数は動的になった | — | — |
