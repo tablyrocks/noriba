@@ -1,0 +1,357 @@
+//! Workspace persistence adapter (spec §5). Bridges `AppState` (runtime UI
+//! state) and `WorkspaceState` (serialized schema), plus a background save
+//! thread that debounces mutations at 500ms.
+
+use std::collections::HashSet;
+use std::sync::mpsc;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use noriba_config::workspace::{
+    CURRENT_WORKSPACE_SCHEMA_VERSION, PersistedProject, PersistedShellChoice,
+    PersistedTerminalSpec, WorkspaceState,
+};
+use noriba_config::workspace_io::{WorkspacePath, save_atomic};
+
+use crate::state::app_state::AppState;
+use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::project::{Project, TerminalSpec};
+use crate::state::shell_choice::ShellChoice;
+use crate::widget_id::WidgetId;
+
+// ─── AppState → WorkspaceState ──────────────────────────────────────────
+
+pub fn snapshot(state: &AppState) -> WorkspaceState {
+    let mut expanded: Vec<uuid::Uuid> = state
+        .expanded_projects
+        .iter()
+        .map(|p| p.into_uuid())
+        .collect();
+    expanded.sort(); // stable TOML output (spec §4.3)
+    WorkspaceState {
+        schema_version: CURRENT_WORKSPACE_SCHEMA_VERSION,
+        sidebar_width: state.sidebar_width,
+        active_project: state.active_project.map(|p| p.into_uuid()),
+        active_terminal: state.active_terminal.map(|t| t.into_uuid()),
+        expanded_projects: expanded,
+        projects: state.projects.iter().map(persisted_project).collect(),
+    }
+}
+
+fn persisted_project(p: &Project) -> PersistedProject {
+    PersistedProject {
+        id: p.id.into_uuid(),
+        name: p.name.clone(),
+        is_default: p.is_default,
+        terminals: p.terminals.iter().map(persisted_terminal).collect(),
+    }
+}
+
+fn persisted_terminal(t: &TerminalSpec) -> PersistedTerminalSpec {
+    PersistedTerminalSpec {
+        id: t.id.into_uuid(),
+        name: t.name.clone(),
+        cwd: t.cwd.clone(),
+        shell: persisted_shell(&t.shell),
+    }
+}
+
+fn persisted_shell(s: &ShellChoice) -> PersistedShellChoice {
+    match s {
+        ShellChoice::PowerShell5 => PersistedShellChoice::PowerShell5,
+        ShellChoice::PowerShell7 => PersistedShellChoice::PowerShell7,
+        // Field rename: gui-side `distribution` ↔ config-side `distro`.
+        ShellChoice::Wsl { distribution } => PersistedShellChoice::Wsl {
+            distro: distribution.clone(),
+        },
+    }
+}
+
+// ─── WorkspaceState → AppState ──────────────────────────────────────────
+
+impl AppState {
+    pub fn from_workspace(ws: &WorkspaceState) -> Self {
+        let projects: Vec<Project> = ws.projects.iter().map(project_from_persisted).collect();
+        let expanded_projects: HashSet<ProjectId> = ws
+            .expanded_projects
+            .iter()
+            .copied()
+            .map(ProjectId::from_uuid)
+            .collect();
+        Self {
+            projects,
+            active_project: ws.active_project.map(ProjectId::from_uuid),
+            active_terminal: ws.active_terminal.map(TerminalId::from_uuid),
+            sidebar_width: ws.sidebar_width,
+            expanded_projects,
+            preview_scroll_offset: 0, // ensure_preview_visible derives this from active_terminal
+            preview_visible_count: 0, // build_widget_tree refreshes this on frame 1
+            hover_widget: None,
+            focused_widget: WidgetId::MainTerminal, // spec §5.4 fixed on restore
+        }
+    }
+}
+
+fn project_from_persisted(p: &PersistedProject) -> Project {
+    Project {
+        id: ProjectId::from_uuid(p.id),
+        name: p.name.clone(),
+        is_default: p.is_default,
+        terminals: p.terminals.iter().map(terminal_from_persisted).collect(),
+    }
+}
+
+fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
+    TerminalSpec {
+        id: TerminalId::from_uuid(t.id),
+        name: t.name.clone(),
+        cwd: t.cwd.clone(),
+        shell: shell_from_persisted(&t.shell),
+    }
+}
+
+fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
+    match s {
+        PersistedShellChoice::PowerShell5 => ShellChoice::PowerShell5,
+        PersistedShellChoice::PowerShell7 => ShellChoice::PowerShell7,
+        // Field rename: config-side `distro` ↔ gui-side `distribution`.
+        PersistedShellChoice::Wsl { distro } => ShellChoice::Wsl {
+            distribution: distro.clone(),
+        },
+    }
+}
+
+// ─── SaveHandle: background debounced save thread ────────────────────────
+
+enum SaveMsg {
+    Dirty(WorkspaceState),
+    Flush(mpsc::Sender<()>),
+    Shutdown,
+}
+
+pub struct SaveHandle {
+    tx: mpsc::Sender<SaveMsg>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl SaveHandle {
+    pub fn spawn(path: WorkspacePath) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("noriba-workspace-save".into())
+            .spawn(move || run_save_loop(rx, path))
+            .expect("save thread spawn");
+        Self {
+            tx,
+            thread: Some(thread),
+        }
+    }
+
+    pub fn mark_dirty(&self, snapshot: WorkspaceState) {
+        // Ignore send errors: the save thread being gone means shutdown is
+        // already underway; another mark_dirty is a no-op in that state.
+        let _ = self.tx.send(SaveMsg::Dirty(snapshot));
+    }
+
+    /// Consume the handle: send Flush (sync ack, 500ms deadline) then
+    /// Shutdown, join the thread. Called from WM_CLOSE (Task 6).
+    pub fn flush_and_join(mut self) {
+        let (ack_tx, ack_rx) = mpsc::channel();
+        if self.tx.send(SaveMsg::Flush(ack_tx)).is_ok() {
+            let _ = ack_rx.recv_timeout(Duration::from_millis(500));
+        }
+        let _ = self.tx.send(SaveMsg::Shutdown);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn run_save_loop(rx: mpsc::Receiver<SaveMsg>, path: WorkspacePath) {
+    let debounce = Duration::from_millis(500);
+    let idle = Duration::from_secs(3600);
+    let mut latest: Option<WorkspaceState> = None;
+    let mut last_dirty_at: Option<Instant> = None;
+
+    loop {
+        let timeout = match last_dirty_at {
+            Some(t) => (t + debounce).saturating_duration_since(Instant::now()),
+            None => idle,
+        };
+        match rx.recv_timeout(timeout) {
+            Ok(SaveMsg::Dirty(snap)) => {
+                latest = Some(snap);
+                last_dirty_at = Some(Instant::now());
+            }
+            Ok(SaveMsg::Flush(ack)) => {
+                if let Some(s) = latest.take()
+                    && let Err(e) = save_atomic(&path, &s)
+                {
+                    tracing::warn!(error = %e, "workspace save failed during flush");
+                    // Do not restore latest — flush's job is best-effort;
+                    // dropping the pending snapshot is acceptable on shutdown.
+                }
+                last_dirty_at = None;
+                let _ = ack.send(());
+            }
+            Ok(SaveMsg::Shutdown) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if let Some(s) = latest.take()
+                    && let Err(e) = save_atomic(&path, &s)
+                {
+                    tracing::warn!(error = %e, "workspace save failed; will retry on next mark_dirty");
+                    // Preserve the snapshot for the next mark_dirty to
+                    // replace, or the next timeout to retry.
+                    latest = Some(s);
+                    continue; // do not clear last_dirty_at
+                }
+                last_dirty_at = None;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::app_state::AppState;
+    use crate::state::ids::{ProjectId, TerminalId};
+    use crate::state::project::{Project, TerminalSpec};
+    use crate::state::shell_choice::ShellChoice;
+    use noriba_config::workspace::CURRENT_WORKSPACE_SCHEMA_VERSION;
+    use std::time::Duration;
+    use tempfile::TempDir;
+
+    fn seeded_with_one_wsl() -> AppState {
+        let (mut state, pid) = AppState::seeded();
+        let tid = TerminalId::new();
+        let spec = TerminalSpec {
+            id: tid,
+            shell: ShellChoice::Wsl {
+                distribution: Some("Ubuntu".into()),
+            },
+            name: "wsl".into(),
+            cwd: None,
+        };
+        state
+            .projects
+            .iter_mut()
+            .find(|p| p.id == pid)
+            .unwrap()
+            .terminals
+            .push(spec);
+        state.active_terminal = Some(tid);
+        state
+    }
+
+    #[test]
+    fn snapshot_captures_persisted_fields() {
+        let state = seeded_with_one_wsl();
+        let ws = snapshot(&state);
+        assert_eq!(ws.schema_version, CURRENT_WORKSPACE_SCHEMA_VERSION);
+        assert_eq!(ws.sidebar_width, AppState::SIDEBAR_INITIAL_PX);
+        assert_eq!(ws.projects.len(), 1);
+        assert_eq!(ws.projects[0].name, "General");
+        assert!(ws.projects[0].is_default);
+        assert_eq!(ws.projects[0].terminals.len(), 1);
+        assert_eq!(ws.projects[0].terminals[0].name, "wsl");
+        assert_eq!(ws.projects[0].terminals[0].cwd, None);
+        assert!(matches!(
+            ws.projects[0].terminals[0].shell,
+            noriba_config::workspace::PersistedShellChoice::Wsl { distro: Some(ref d) } if d == "Ubuntu"
+        ));
+    }
+
+    #[test]
+    fn expanded_projects_are_sorted_in_snapshot() {
+        // Insert projects in reverse order, confirm snapshot Vec is sorted by Uuid bytes.
+        let (mut state, _) = AppState::seeded();
+        let extra_ids = [ProjectId::new(), ProjectId::new(), ProjectId::new()];
+        for id in extra_ids {
+            state.projects.push(Project {
+                id,
+                name: format!("p-{}", id.into_uuid()),
+                is_default: false,
+                terminals: vec![],
+            });
+            state.expanded_projects.insert(id);
+        }
+        let ws = snapshot(&state);
+        let mut sorted = ws.expanded_projects.clone();
+        sorted.sort();
+        assert_eq!(ws.expanded_projects, sorted);
+    }
+
+    #[test]
+    fn snapshot_then_from_workspace_round_trips() {
+        let orig = seeded_with_one_wsl();
+        let ws = snapshot(&orig);
+        let round = AppState::from_workspace(&ws);
+        assert_eq!(round.projects.len(), orig.projects.len());
+        assert_eq!(round.sidebar_width, orig.sidebar_width);
+        assert_eq!(round.active_project, orig.active_project);
+        assert_eq!(round.active_terminal, orig.active_terminal);
+        assert_eq!(round.expanded_projects, orig.expanded_projects);
+        // Ephemeral / derived fields reset to defaults on restore
+        assert_eq!(round.preview_scroll_offset, 0);
+        assert_eq!(round.preview_visible_count, 0);
+        assert!(round.hover_widget.is_none());
+    }
+
+    #[test]
+    fn save_thread_writes_after_debounce() {
+        let dir = TempDir::new().unwrap();
+        let path = noriba_config::workspace_io::WorkspacePath {
+            file: dir.path().join("workspace.toml"),
+        };
+        let handle = SaveHandle::spawn(path.clone());
+        handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
+        // 500ms debounce + generous slack for CI
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(
+            path.file.exists(),
+            "workspace.toml should have been written"
+        );
+        handle.flush_and_join();
+    }
+
+    #[test]
+    fn coalesces_burst_of_marks() {
+        let dir = TempDir::new().unwrap();
+        let path = noriba_config::workspace_io::WorkspacePath {
+            file: dir.path().join("workspace.toml"),
+        };
+        let handle = SaveHandle::spawn(path.clone());
+        // 20 marks in rapid succession → still only 1 write after the last one
+        // stops resetting the debounce timer.
+        for _ in 0..20 {
+            handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
+            std::thread::sleep(Duration::from_millis(20)); // < 500ms debounce
+        }
+        std::thread::sleep(Duration::from_millis(900));
+        let mtime_1 = std::fs::metadata(&path.file).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let mtime_2 = std::fs::metadata(&path.file).unwrap().modified().unwrap();
+        // File written once, mtime stable across a second look after the burst.
+        assert_eq!(mtime_1, mtime_2);
+        handle.flush_and_join();
+    }
+
+    #[test]
+    fn flush_and_join_writes_pending_snapshot_synchronously() {
+        let dir = TempDir::new().unwrap();
+        let path = noriba_config::workspace_io::WorkspacePath {
+            file: dir.path().join("workspace.toml"),
+        };
+        let handle = SaveHandle::spawn(path.clone());
+        handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
+        // Do NOT sleep: flush_and_join must persist the pending snapshot before
+        // returning, even though the debounce timer has not fired.
+        handle.flush_and_join();
+        assert!(
+            path.file.exists(),
+            "flush_and_join should have written before returning"
+        );
+    }
+}

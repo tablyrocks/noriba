@@ -254,6 +254,7 @@ dependencies = [
  "noriba-render",
  "noriba-terminal",
  "taffy",
+ "tempfile",
  "thiserror",
  "tracing",
  "tracing-subscriber",

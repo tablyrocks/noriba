@@ -17,6 +17,12 @@ impl ProjectId {
     pub fn as_u128(self) -> u128 {
         self.0.as_u128()
     }
+    pub fn from_uuid(u: Uuid) -> Self {
+        Self(u)
+    }
+    pub fn into_uuid(self) -> Uuid {
+        self.0
+    }
 }
 impl TerminalId {
     #[allow(dead_code)] // constructed by later P3 tasks (AppState session spawn)
@@ -27,6 +33,12 @@ impl TerminalId {
     #[allow(dead_code)] // exercised by tests; real callers land in later P3 tasks
     pub fn as_u128(self) -> u128 {
         self.0.as_u128()
+    }
+    pub fn from_uuid(u: Uuid) -> Self {
+        Self(u)
+    }
+    pub fn into_uuid(self) -> Uuid {
+        self.0
     }
 }
 
@@ -43,5 +55,11 @@ mod tests {
         let a = ProjectId::new();
         let _b = a;
         let _c = a;
+    }
+    #[test]
+    fn round_trip_through_uuid() {
+        let orig = ProjectId::new();
+        let round = ProjectId::from_uuid(orig.into_uuid());
+        assert_eq!(orig, round);
     }
 }
