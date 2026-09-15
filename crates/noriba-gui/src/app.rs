@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
+use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::Rect;
 use noriba_gallery::tokens::{Palette, Rgb};
@@ -24,7 +25,7 @@ use noriba_input::{
     KeyEvent, MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
     encode, encode_mouse_event, encode_wheel,
 };
-use noriba_pty::{WakeFn, WindowsPty};
+use noriba_pty::{PtySpec, WakeFn, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -258,8 +259,142 @@ pub struct App {
     pub(crate) save: Option<noriba_gui::state::persist::SaveHandle>,
 }
 
+/// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
+/// `cols` x `rows` — the same `ShellChoice::to_pty_spec` call `App::new`
+/// (pre-Task-5) and `App::spawn_terminal` already used, extracted so
+/// `restore_from_workspace` and `first_run` share it too.
+fn pty_spec_for(spec: &TerminalSpec, cols: u16, rows: u16) -> PtySpec {
+    spec.shell.to_pty_spec(cols, rows)
+}
+
+/// Spawn a ConPTY-backed `Session` for `pty_spec`, wired to post
+/// `WM_NORIBA_WAKE` to `hwnd_raw` on every output chunk / exit. Extracted
+/// in Task 5 from the wake-closure construction that `App::new` and
+/// `App::spawn_terminal` used to duplicate, so `restore_from_workspace`
+/// and `first_run` can reuse it too.
+fn spawn_session(
+    pty_spec: PtySpec,
+    hwnd_raw: isize,
+    cols: u16,
+    rows: u16,
+    defaults: TerminalDefaults,
+) -> Result<Session, AppError> {
+    let wake: WakeFn = std::sync::Arc::new(move || unsafe {
+        let _ = PostMessageW(
+            Some(HWND(hwnd_raw as *mut _)),
+            WM_NORIBA_WAKE,
+            WPARAM(0),
+            LPARAM(0),
+        );
+    });
+    let pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
+    Ok(Session::with_defaults(Box::new(pty), cols, rows, defaults))
+}
+
+/// Rebuild every persisted project/terminal from a loaded workspace,
+/// spawning a ConPTY session for each `TerminalSpec` in
+/// `project.terminals[]` order (spec §6.2). A terminal whose shell fails
+/// to spawn (e.g. a WSL distro that was uninstalled since last run) is
+/// logged and dropped from `AppState` rather than aborting the whole
+/// restore — `initial_dirty` (the returned `bool`) tells `App::new`
+/// whether to persist that pruned state right away.
+fn restore_from_workspace(
+    ws: WorkspaceState,
+    hwnd_raw: isize,
+    cols: u16,
+    rows: u16,
+    defaults: TerminalDefaults,
+) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
+    let mut state = AppState::from_workspace(&ws);
+    let mut sessions = HashMap::new();
+
+    // Collect failed spec ids and remove them after the walk — mutating
+    // `state.projects` while iterating it above is awkward.
+    let mut failed: Vec<TerminalId> = Vec::new();
+    for project in &state.projects {
+        for spec in &project.terminals {
+            let pty_spec = pty_spec_for(spec, cols, rows);
+            match spawn_session(pty_spec, hwnd_raw, cols, rows, defaults) {
+                Ok(session) => {
+                    sessions.insert(spec.id, session);
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        terminal_id = %spec.id.into_uuid(),
+                        shell = ?spec.shell,
+                        error = %e,
+                        "restore: failed to spawn shell for persisted terminal; skipping"
+                    );
+                    failed.push(spec.id);
+                }
+            }
+        }
+    }
+    let partial_failure = !failed.is_empty();
+    for tid in failed {
+        state.close_terminal(tid);
+    }
+
+    if let Some(tid) = state.active_terminal {
+        state.ensure_preview_visible(tid);
+    }
+
+    let session_count: usize = state.projects.iter().map(|p| p.terminals.len()).sum();
+    tracing::info!(
+        projects = state.projects.len(),
+        sessions = session_count,
+        "workspace restored"
+    );
+
+    Ok((state, sessions, partial_failure))
+}
+
+/// No persisted workspace: seed the single default ("General") project
+/// and spawn one terminal for it, using `cli_shell` (the `--shell` flag)
+/// when given, else the config file's `[shell]` default. Always reports
+/// `initial_dirty = true` so `App::new` persists this freshly-seeded
+/// state on the very first save tick rather than waiting for the user to
+/// mutate something.
+fn first_run(
+    cli_shell: Option<ShellChoice>,
+    config: &Config,
+    hwnd_raw: isize,
+    cols: u16,
+    rows: u16,
+    defaults: TerminalDefaults,
+) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
+    let (mut state, pid) = AppState::seeded();
+    let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
+    let spec = TerminalSpec {
+        id: TerminalId::new(),
+        shell,
+        name: String::new(),
+        cwd: None,
+    };
+    let pty_spec = pty_spec_for(&spec, cols, rows);
+    let session = spawn_session(pty_spec, hwnd_raw, cols, rows, defaults)?;
+    let tid = spec.id;
+    state
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .expect("seeded() always returns the id of its own project")
+        .terminals
+        .push(spec);
+    state.active_terminal = Some(tid);
+    let mut sessions = HashMap::new();
+    sessions.insert(tid, session);
+    Ok((state, sessions, true))
+}
+
 impl App {
-    pub fn new(hwnd: HWND, config: &Config, dpi_scale: f32) -> Result<Self, AppError> {
+    pub fn new(
+        hwnd: HWND,
+        config: &Config,
+        dpi_scale: f32,
+        workspace: Option<WorkspaceState>,
+        cli_shell: Option<ShellChoice>,
+    ) -> Result<Self, AppError> {
         let cols = config.grid.cols.max(1);
         let rows = config.grid.rows.max(1);
 
@@ -298,51 +433,36 @@ impl App {
         // value itself is thread-safe to pass to `PostMessage`. Squash it to
         // `isize` for the move and reconstitute it inside the closure.
         let hwnd_raw = hwnd.0 as isize;
-        let wake: WakeFn = std::sync::Arc::new(move || unsafe {
-            let _ = PostMessageW(
-                Some(HWND(hwnd_raw as *mut _)),
-                WM_NORIBA_WAKE,
-                WPARAM(0),
-                LPARAM(0),
-            );
-        });
-        let shell = ShellChoice::from_config(config);
-        let pty = WindowsPty::spawn_with_wake(shell.to_pty_spec(cols, rows), Some(wake))?;
         let defaults = TerminalDefaults {
             cursor_style: config.cursor.style.into(),
             cursor_blinking: config.cursor.blinking,
             scrollback_lines: config.scrollback.lines,
         };
-        let session = Session::with_defaults(Box::new(pty), cols, rows, defaults);
 
-        // Seed AppState with the single default ("General") project, then
-        // register the terminal we just spawned as its one member and
-        // make it the active terminal.
-        let (mut state, pid) = AppState::seeded();
-        let tid = TerminalId::new();
-        if let Some(project) = state.projects.iter_mut().find(|p| p.id == pid) {
-            project.terminals.push(TerminalSpec {
-                id: tid,
-                shell,
-                name: String::new(),
-                cwd: None,
-            });
-        }
-        state.active_terminal = Some(tid);
-        let mut sessions = HashMap::new();
-        sessions.insert(tid, session);
+        // Restore every persisted project/terminal, or seed a single
+        // default project + one CLI-specified terminal when no workspace
+        // exists yet (spec §6).
+        let (state, sessions, initial_dirty) = match workspace {
+            Some(ws) => restore_from_workspace(ws, hwnd_raw, cols, rows, defaults)?,
+            None => first_run(cli_shell, config, hwnd_raw, cols, rows, defaults)?,
+        };
 
-        // Seed the startup terminal's accent bar as already fully faded
-        // in (a start time far enough in the past that `HoverFade`'s
-        // duration has already elapsed) rather than leaving
-        // `animations.gradient_bars` empty — otherwise the very first
-        // frame would show no bar at all until the user switched
-        // terminals once, since `gradient_value` defaults to 0.0 for an
-        // id that has never been animated.
+        // Seed the active terminal's accent bar as already fully faded in
+        // (a start time far enough in the past that `HoverFade`'s duration
+        // has already elapsed) rather than leaving `animations.gradient_bars`
+        // empty — otherwise the very first frame would show no bar at all
+        // until the user switched terminals once, since `gradient_value`
+        // defaults to 0.0 for an id that has never been animated.
         let mut animations = AnimationState::new();
-        animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
+        if let Some(tid) = state.active_terminal {
+            animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
+        }
 
-        Ok(Self {
+        let save = noriba_gui::state::persist::SaveHandle::spawn(
+            noriba_config::workspace_io::WorkspacePath::default(),
+        );
+
+        let app = Self {
             sessions,
             state,
             device,
@@ -361,8 +481,12 @@ impl App {
             hits: HitTestMap::new(),
             hwnd_raw,
             terminal_defaults: defaults,
-            save: None,
-        })
+            save: Some(save),
+        };
+        if initial_dirty {
+            app.mark_dirty();
+        }
+        Ok(app)
     }
 
     /// Push the current `AppState` snapshot to the background save thread,
@@ -896,17 +1020,11 @@ impl App {
             .map(|s| (s.cols(), s.rows()))
             .unwrap_or((80, 24));
 
-        let hwnd_raw = self.hwnd_raw;
-        let wake: WakeFn = std::sync::Arc::new(move || unsafe {
-            let _ = PostMessageW(
-                Some(HWND(hwnd_raw as *mut _)),
-                WM_NORIBA_WAKE,
-                WPARAM(0),
-                LPARAM(0),
-            );
-        });
-        let pty = WindowsPty::spawn_with_wake(shell_choice.to_pty_spec(cols, rows), Some(wake))?;
-        let session = Session::with_defaults(Box::new(pty), cols, rows, self.terminal_defaults);
+        // Task 5: reuses the free-function wake-closure + spawn helper that
+        // `restore_from_workspace` / `first_run` also call, instead of
+        // duplicating it here.
+        let pty_spec = shell_choice.to_pty_spec(cols, rows);
+        let session = spawn_session(pty_spec, self.hwnd_raw, cols, rows, self.terminal_defaults)?;
 
         let tid = TerminalId::new();
         debug_assert!(
