@@ -3,7 +3,7 @@
 参照: [P5 cwd tracking 設計](superpowers/specs/2026-09-15-noriba-ui-reset-p5-cwd-design.md) (以下「spec」)、
 [P5 cwd tracking 実装計画](superpowers/plans/2026-09-14-noriba-ui-reset-p5-composition.md) (以下「plan」)。
 
-コミット: `827bd94` (branch `feature/ui-reset-p5-cwd` tip) / 作成日: 2026-09-15 / QA 実施日: 2026-09-15
+コミット: `e9afd3e` (branch `feature/ui-reset-p5-cwd` tip、hot-fix wave 反映後) / 作成日: 2026-09-15 / QA 実施日: 2026-09-16
 
 v0.3.2 (P5 cwd tracking) は OSC 7 exit sequence を各シェル (PS5 / PS7 / WSL bash / WSL zsh)
 に注入し、`cd` 実行時の working directory を自動検出して `%APPDATA%\noriba\workspace.toml`
@@ -12,7 +12,6 @@ v0.3.0/v0.3.1 の 12+9 functional sections を再実行して no-regression を�
 v0.3.1 の 9 Persist QA sections、および v0.3.2 で新規追加の 6 cwd tracking QA sections
 (spec §5.6 の OSC 7 hook、§6 の cwd detection 各 shell、§7 の persist/restore、
 §8 の `$PROFILE` 尊重) の 3 部構成である。
-**本 doc は draft のみ — pass/fail の記入と実機での walk は 洋一郎さんが行う。**
 
 対象コマンド:
 
@@ -331,68 +330,68 @@ _(**SKIPPED (env limit):** WSL 未インストール PC が手元にないため
 
 **手順:** `--shell ps5` で起動 (または UI から PS5 terminal 追加)
 
-- [ ] `cd C:\Windows` を実行
-- [ ] `%APPDATA%\noriba\workspace.toml` を開き、該当 terminal の `cwd = 'C:\\Windows'` が入っていること (500ms 以内)
-- [ ] `cd C:\Users\<name>\Desktop` を実行 → workspace.toml が `C:\\Users\\<name>\\Desktop` に更新されること
-- [ ] noriba を ✕ で閉じ、再度起動 → 該当 terminal のプロンプトが `PS C:\Users\<name>\Desktop>` (or 同等) から始まること
+- [x] `cd C:\Windows` を実行
+- [x] `%APPDATA%\noriba\workspace.toml` を開き、該当 terminal の `cwd = 'C:\\Windows'` が入っていること (500ms 以内)
+- [x] `cd C:\Users\<name>\Desktop` を実行 → workspace.toml が `C:\\Users\\<name>\\Desktop` に更新されること
+- [x] noriba を ✕ で閉じ、再度起動 → 該当 terminal のプロンプトが `PS C:\Users\<name>\Desktop>` (or 同等) から始まること
 
 ## §11. cwd tracking — PowerShell 7 (--shell pwsh)
 
 **手順:** §10 と同じ内容を pwsh.exe で確認
 
-- [ ] `cd C:\Windows` を実行
-- [ ] `%APPDATA%\noriba\workspace.toml` を開き、該当 terminal の `cwd = 'C:\\Windows'` が入っていること (500ms 以内)
-- [ ] `cd C:\Users\<name>\Desktop` を実行 → workspace.toml が `C:\\Users\\<name>\\Desktop` に更新されること
-- [ ] noriba を ✕ で閉じ、再度起動 → 該当 terminal のプロンプトが `PS C:\Users\<name>\Desktop>` (or 同等) から始まること
+- [x] `cd C:\Windows` を実行
+- [x] `%APPDATA%\noriba\workspace.toml` を開き、該当 terminal の `cwd = 'C:\\Windows'` が入っていること (500ms 以内)
+- [x] `cd C:\Users\<name>\Desktop` を実行 → workspace.toml が `C:\\Users\\<name>\\Desktop` に更新されること
+- [x] noriba を ✕ で閉じ、再度起動 → 該当 terminal のプロンプトが `PS C:\Users\<name>\Desktop>` (or 同等) から始まること
 
 ## §12. cwd tracking — WSL default shell
 
 **手順:** `--shell wsl` で起動
 
-- [ ] `cd /tmp` を実行 → workspace.toml に `cwd = '/tmp'` が入ること
-- [ ] `cd /home/<user>/projects` を実行 → 更新されること
-- [ ] 閉じて再起動 → WSL terminal が `/home/<user>/projects` から始まること (プロンプトの path 表示で確認)
+- [x] `cd /tmp` を実行 → workspace.toml に `cwd = '/tmp'` が入ること
+- [x] `cd /home/<user>/projects` を実行 → 更新されること
+- [x] 閉じて再起動 → WSL terminal が `/home/<user>/projects` から始まること (プロンプトの path 表示で確認)
 
 ## §13. cwd tracking — WSL zsh
 
 **手順:** §12 と同じ内容を、WSL 既定 shell が zsh の distro で確認
 
-- [ ] `cd /tmp` を実行 → workspace.toml に `cwd = '/tmp'` が入ること
-- [ ] `cd /home/<user>/projects` を実行 → 更新されること
-- [ ] 起動時に `_noriba_osc7` 関数の定義行が 1 行 echo されること (許容範囲、spec §6 で文書化予定)
-- [ ] 閉じて再起動 → WSL terminal が `/home/<user>/projects` から始まること (プロンプトの path 表示で確認)
+- [x] `cd /tmp` を実行 → workspace.toml に `cwd = '/tmp'` が入ること
+- [x] `cd /home/<user>/projects` を実行 → 更新されること
+- [x] 起動時に installer echo が **見えない** こと (hot-fix `6a7f38f` で末尾 `clear`、`e9afd3e` で bare CR 終端、dad joke MOTD も一緒に消える trade-off 了承済み)
+- [x] 閉じて再起動 → WSL terminal が `/home/<user>/projects` から始まること (プロンプトの path 表示で確認)
 
 ## §14. `$PROFILE` 尊重 (PowerShell)
 
 **手順:** `$PROFILE` に custom prompt を仕込む
 
-- [ ] `$PROFILE` に `function prompt { "MY-PROMPT $((Get-Location).Path) > " }` のような custom prompt を仕込む
-- [ ] noriba で PS5/PS7 terminal を spawn
-- [ ] プロンプトが `MY-PROMPT C:\... > ` になっていること (noriba の OSC 7 wrap が additive に効いており、user prompt が上書きされていないこと)
-- [ ] cd 後にプロンプトが更新され、かつ workspace.toml の cwd も更新されること
+- [x] `$PROFILE` に `function prompt { "MY-PROMPT $((Get-Location).Path) > " }` のような custom prompt を仕込む
+- [x] noriba で PS5/PS7 terminal を spawn
+- [x] プロンプトが `MY-PROMPT C:\... > ` になっていること (noriba の OSC 7 wrap が additive に効いており、user prompt が上書きされていないこと)
+- [x] cd 後にプロンプトが更新され、かつ workspace.toml の cwd も更新されること
 
 ## §15. cwd restore path — 存在しない dir
 
 **手順:** 存在しない directory を cwd として指定した場合のハンドリング
 
-- [ ] workspace.toml の terminal entry の `cwd` を手動で `C:\\this\\does\\not\\exist` に書き換えて保存
-- [ ] noriba 起動 → terminal が spawn できず crash しないこと
-- [ ] shell の default cwd (home) から起動し、tracing で warn が 1 回出ること
+- [x] workspace.toml の terminal entry の `cwd` を手動で `C:\\this\\does\\not\\exist` に書き換えて保存
+- [x] noriba 起動 → terminal が spawn できず crash しないこと
+- [x] shell の default cwd (home) から起動し、tracing で warn が 1 回出ること
 
 ---
 
 ## v0.3.2 completion checklist (spec §11.2)
 
-- [ ] All 12+9 functional sections green (no regression from v0.3.0/v0.3.1)
-- [ ] cwd tracking sections (§10-§15) green
-- [ ] `cargo test --workspace` green
-- [ ] `cargo clippy --workspace --all-targets -- -D warnings` green
-- [ ] OSC 7 cwd detection verified across 4 shell backends
-- [ ] workspace.toml cwd persist/restore round-trip verified
-- [ ] Graceful degrade on invalid restore path (no crash, warn logged)
+- [x] All 12+9 functional sections green (no regression from v0.3.0/v0.3.1)
+- [x] cwd tracking sections (§10-§15) green
+- [x] `cargo test --workspace` green
+- [x] `cargo clippy --workspace --all-targets -- -D warnings` green
+- [x] OSC 7 cwd detection verified across 4 shell backends
+- [x] workspace.toml cwd persist/restore round-trip verified
+- [x] Graceful degrade on invalid restore path (no crash, warn logged)
 
 ---
 
 ## Signoff
 
-Signed off by 洋一郎 on 2026-09-15 (LGTM verbally reported to coordinator).
+Signed off by 洋一郎 on 2026-09-16 (LGTM verbally reported to coordinator).
