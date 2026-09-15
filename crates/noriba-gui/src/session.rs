@@ -100,6 +100,17 @@ impl Session {
         self.title()
     }
 
+    /// Latest working directory requested by the shell via OSC 7.
+    pub fn cwd(&self) -> Option<&str> {
+        self.terminal.cwd()
+    }
+
+    /// Same as `cwd`, named for the per-frame observation loop that copies
+    /// it into the owning `TerminalSpec.cwd` (`App::sync_terminal_cwds`).
+    pub fn observed_cwd(&self) -> Option<&str> {
+        self.cwd()
+    }
+
     /// Number of BEL bytes received since the last call; consuming.
     pub fn take_bell_events(&mut self) -> u64 {
         self.terminal.take_bell_events()
@@ -417,6 +428,31 @@ mod tests {
         fake.lock().unwrap().push_incoming(b"\x1b]0;hello\x07");
         s.pump();
         assert_eq!(s.observed_title(), Some("hello"));
+    }
+
+    #[test]
+    fn observed_cwd_returns_none_before_shell_emits_osc_7() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        assert_eq!(s.observed_cwd(), None);
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7;file://host/tmp\x07");
+        s.pump();
+        assert_eq!(s.observed_cwd(), Some("/tmp"));
+    }
+
+    #[test]
+    fn observed_cwd_reflects_latest_osc_7_after_multiple_pumps() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7;file://host/first\x07");
+        s.pump();
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7;file://host/second\x07");
+        s.pump();
+        assert_eq!(s.observed_cwd(), Some("/second"));
     }
 
     #[test]
