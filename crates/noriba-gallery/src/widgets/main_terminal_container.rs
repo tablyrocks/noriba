@@ -93,9 +93,22 @@ impl MainTerminalContainer {
 
     pub fn name_pill_rect(&self, m: &dyn TextMeasure) -> Rect {
         let header = self.header_rect();
-        let width = m.measure(Self::NAME_STYLE, &self.session_name) + Self::NAME_PILL_PAD_X * 2.0;
+        let pill_x = header.x + Self::PAD_X;
+        // Cap the pill so it can never overlap the close button — leave
+        // one `PAD_X` gap between the pill's right edge and the close
+        // button's left edge. Without this cap the pill would inherit
+        // the raw text width and, for a long session name (typical of
+        // `C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe`)
+        // against a narrow container (e.g. after a splitter drag right),
+        // spill past the close button and, at the extreme, out of the
+        // container itself. `Text` inside the pill elides to its own
+        // rect so shrinking the pill also shrinks the visible text.
+        let close_x = self.close_button().rect.x;
+        let available = (close_x - pill_x - Self::PAD_X).max(0.0);
+        let natural = m.measure(Self::NAME_STYLE, &self.session_name) + Self::NAME_PILL_PAD_X * 2.0;
+        let width = natural.min(available);
         Rect::new(
-            header.x + Self::PAD_X,
+            pill_x,
             header.y + (header.height - Self::NAME_PILL_HEIGHT_PX) / 2.0,
             width,
             Self::NAME_PILL_HEIGHT_PX,
@@ -171,6 +184,23 @@ mod tests {
             text + MainTerminalContainer::NAME_PILL_PAD_X * 2.0
         );
         assert_eq!(pill.x, MainTerminalContainer::PAD_X);
+    }
+
+    #[test]
+    fn name_pill_clamps_when_it_would_collide_with_the_close_button() {
+        // A narrow container with a session name longer than the header
+        // can fit. Without the clamp the pill's raw text-width would
+        // extend past — or right through — the close button; with the
+        // clamp it stops one PAD_X short of the close button's left
+        // edge. Regression for the splitter-drag overflow (2026-09-15).
+        let m = FixedAdvance::new(10.0);
+        let narrow = MainTerminalContainer::new(
+            Rect::new(0.0, 0.0, 300.0, 500.0),
+            "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        );
+        let pill = narrow.name_pill_rect(&m);
+        let close_x = narrow.close_button().rect.x;
+        assert!(pill.right() <= close_x - MainTerminalContainer::PAD_X + 0.01);
     }
 
     #[test]
