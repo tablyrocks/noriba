@@ -13,6 +13,7 @@
 //! `dispatch` to resolve a `WidgetAction`.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
@@ -827,6 +828,41 @@ impl App {
         }
     }
 
+    /// Mirror `Session::observed_cwd` into `TerminalSpec.cwd` once per
+    /// frame. Same shape as `sync_terminal_names` but for OSC 7 payloads.
+    /// A cwd update marks the workspace dirty so P4's debounced save
+    /// picks it up. WSL emits OSC 7 twice per prompt (bracketed-paste
+    /// redraw side effect — see spike §6), so the `spec.cwd != new_cwd`
+    /// guard short-circuits the redundant write.
+    fn sync_terminal_cwds(&mut self) {
+        let updates: Vec<(TerminalId, PathBuf)> = self
+            .sessions
+            .iter()
+            .filter_map(|(tid, session)| {
+                session
+                    .observed_cwd()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| (*tid, PathBuf::from(s)))
+            })
+            .collect();
+        let mut changed = false;
+        for (tid, cwd) in updates {
+            for project in &mut self.state.projects {
+                if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == tid) {
+                    let new_cwd = Some(cwd);
+                    if spec.cwd != new_cwd {
+                        spec.cwd = new_cwd;
+                        changed = true;
+                    }
+                    break;
+                }
+            }
+        }
+        if changed {
+            self.mark_dirty();
+        }
+    }
+
     pub fn render(&mut self) -> Result<(), AppError> {
         // Always pump PTY bytes into every session's Terminal state —
         // never let the OS buffer fill just because we're waiting for an
@@ -859,6 +895,7 @@ impl App {
         // only ever read `TerminalSpec.name` — pick it up without their own
         // Session lookups.
         self.sync_terminal_names();
+        self.sync_terminal_cwds();
 
         if let Some(tid) = self.state.active_terminal
             && let Some(session) = self.sessions.get_mut(&tid)
