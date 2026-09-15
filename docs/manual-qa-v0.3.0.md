@@ -206,10 +206,10 @@ P3 のマルチターミナル構成では不要と判断。詳細は該当 comm
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| 100% → 150% モニタへドラッグ → スムーズに追随、描画artefact なし (P2.5 の成果、rc.3 §3 の回帰確認) | [ ] | |
-| 150% → 100% モニタへドラッグ (縮小方向) → 同上、描画 artefact なし | [ ] | |
-| 150% DPI で `hit_test_at` のマウス当たり判定がずれない (Task 13 review で指摘: 物理ピクセルで判定しており DIP 変換していない疑い — 画面右下のセルで特に確認) | [ ] | |
-| 150% DPI で IME 候補ウィンドウが画面右下のセルでもキャレット位置に正しく出る | [ ] | |
+| 100% → 150% モニタへドラッグ → スムーズに追随、描画artefact なし (P2.5 の成果、rc.3 §3 の回帰確認) | [x] | |
+| 150% → 100% モニタへドラッグ (縮小方向) → 同上、描画 artefact なし | [x] | 修正: `App::rescale` の `desired_client_size` / `Window::set_client_size` 経路を廃止、OS suggested rect に一任 (2026-09-15) |
+| 150% DPI で `hit_test_at` のマウス当たり判定がずれない (Task 13 review で指摘: 物理ピクセルで判定しており DIP 変換していない疑い — 画面右下のセルで特に確認) | [x] | |
+| 150% DPI で IME 候補ウィンドウが画面右下のセルでもキャレット位置に正しく出る | [x] | |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 
@@ -221,10 +221,11 @@ P3 のマルチターミナル構成では不要と判断。詳細は該当 comm
 
 | Check | Pass/Fail | Notes |
 |---|---|---|
-| 右側が empty state になる (canvas 背景のみ、MainTerminalContainer が無い) | [ ] | |
-| empty state でキー入力してもクラッシュしない | [ ] | |
-| empty state で Ctrl+Shift+V (paste) してもクラッシュしない | [ ] | |
-| empty state で IME を開始してもクラッシュしない | [ ] | |
+| 右側が empty state になる (canvas 背景のみ、MainTerminalContainer が無い) | [x] | |
+| empty state でキー入力してもクラッシュしない | [x] | |
+| empty state で Ctrl+Shift+V (paste) してもクラッシュしない | [x] | |
+| empty state で IME を開始してもクラッシュしない | [x] | |
+| empty state でも ProjectHeaderBar と `+ PS5 / + PS7 / + WSL` shell 起動 pill button が残り、新規 terminal を追加できる | [x] | 修正: `build_widget_tree` が空状態でも `ProjectHeaderBar` を必ず emit、`Empty` はその下領域のみ覆う (2026-09-15) |
 
 - **スクリーンショット:** _(fail 時は該当画像パスを貼るか添付)_
 

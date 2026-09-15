@@ -47,21 +47,35 @@ pub fn build_widget_tree(
     let is_empty = active_project
         .map(|p| p.terminals.is_empty())
         .unwrap_or(true);
+    let project_header_bar_rect = slots[&LayoutSlot::ProjectHeaderBar];
+
+    // Always emit ProjectHeaderBar so the shell-launch pill buttons
+    // (+ PS5 / + PS7 / + WSL) stay reachable in the empty state —
+    // otherwise closing the last terminal in a project would strand
+    // the user with no UI to add another one.
+    nodes.push(WidgetNode::ProjectHeaderBar {
+        rect: project_header_bar_rect,
+        pid: active_project.map(|p| p.id),
+        project_name: active_project.map(|p| p.name.clone()),
+        is_default: active_project.map(|p| p.is_default).unwrap_or(false),
+    });
 
     if is_empty {
         state.preview_visible_count = 0;
+        // Empty covers everything below the header — the preview
+        // carousel and main terminal container are meaningless without
+        // any terminals to show.
         nodes.push(WidgetNode::Empty {
-            rect: right_side_rect,
+            rect: Rect::new(
+                right_side_rect.x,
+                project_header_bar_rect.bottom(),
+                right_side_rect.width,
+                (right_side_rect.bottom() - project_header_bar_rect.bottom()).max(0.0),
+            ),
         });
     } else {
         let main_terminal_container_rect = slots[&LayoutSlot::MainTerminalContainer];
 
-        nodes.push(WidgetNode::ProjectHeaderBar {
-            rect: slots[&LayoutSlot::ProjectHeaderBar],
-            pid: active_project.map(|p| p.id),
-            project_name: active_project.map(|p| p.name.clone()),
-            is_default: active_project.map(|p| p.is_default).unwrap_or(false),
-        });
         let (carousel_node, visible_count) = build_preview_carousel(
             state,
             slots[&LayoutSlot::PreviewCarousel],

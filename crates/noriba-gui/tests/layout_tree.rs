@@ -115,7 +115,14 @@ fn main_terminal_container_takes_remaining_vertical() {
 }
 
 #[test]
-fn empty_state_replaces_all_right_side_when_no_terminals() {
+fn empty_state_keeps_project_header_and_covers_below_it() {
+    // Regression for the "empty state strands the user" bug (2026-09-15):
+    // closing the last terminal used to replace the WHOLE right-side
+    // column with a single Empty node, hiding the ProjectHeaderBar and
+    // with it the + PS5 / + PS7 / + WSL shell-launch pill buttons —
+    // leaving no UI to add a new terminal back. The header must survive
+    // empty state so the launch buttons stay reachable; the Empty node
+    // then covers only the region below the header.
     let (mut state, vp) = seeded_viewport();
     let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
 
@@ -125,10 +132,10 @@ fn empty_state_replaces_all_right_side_when_no_terminals() {
             .any(|n| matches!(n, WidgetNode::Empty { .. }))
     );
     assert!(
-        !tree
-            .nodes
+        tree.nodes
             .iter()
-            .any(|n| matches!(n, WidgetNode::ProjectHeaderBar { .. }))
+            .any(|n| matches!(n, WidgetNode::ProjectHeaderBar { .. })),
+        "ProjectHeaderBar must survive empty state so shell-launch buttons stay reachable"
     );
     assert!(
         !tree
@@ -143,6 +150,14 @@ fn empty_state_replaces_all_right_side_when_no_terminals() {
             .any(|n| matches!(n, WidgetNode::MainTerminalContainer { .. }))
     );
 
+    let header = tree
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::ProjectHeaderBar { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .expect("ProjectHeaderBar node");
     let empty_rect = tree
         .nodes
         .iter()
@@ -154,6 +169,9 @@ fn empty_state_replaces_all_right_side_when_no_terminals() {
     let splitter = find_splitter(&tree);
     assert_eq!(empty_rect.x, splitter.right());
     assert_eq!(empty_rect.right(), vp.right());
+    // Empty starts right below the header, not at the top of the right side.
+    assert_eq!(empty_rect.y, header.bottom());
+    assert_eq!(empty_rect.bottom(), vp.bottom());
 }
 
 #[test]
