@@ -670,7 +670,8 @@ enum Elevation {
 | P1 | 完了 | [`docs/manual-qa-v0.3.0-rc.1.md`](../../manual-qa-v0.3.0-rc.1.md) |
 | P2 | 完了 (2026-09-12) | [`docs/manual-qa-v0.3.0-rc.2.md`](../../manual-qa-v0.3.0-rc.2.md) |
 | P2.5 | 完了 (2026-09-12) | [`docs/manual-qa-v0.3.0-rc.3.md`](../../manual-qa-v0.3.0-rc.3.md) |
-| P3〜P5 | 未着手 | — |
+| P3 | **完了 (2026-09-15)** — v0.3.0 tag | [`docs/manual-qa-v0.3.0.md`](../../manual-qa-v0.3.0.md) (全 12 セクション green) |
+| P4〜P5 | 未着手 | — |
 
 **マイグレーション戦略:**
 - **P0〜P2 は main の現行 UI に影響ゼロ** (追加のみ、既存構造そのまま) — この間 daily use OK
@@ -715,11 +716,11 @@ Phase 実施時に個別に片付ける項目:
 |---|---|---|---|
 | 1 | **cwd 検出手段** (OSC 7 profile inject vs 独自 hook vs タイトル parse) | P5 | 別 spike (`docs/superpowers/spikes/YYYY-MM-DD-cwd-detection.md`) |
 | 2 | **キーボードショートカット inventory** (最小限 vs 豪華) | P5 | P5 plan 内で提案 → 承認 |
-| 3 | **Splitter min/max/persist の細部** (min 200px でいい？ initial 288px で妥当？) | P3 | P3 実装時に体感で決める |
+| 3 | ~~**Splitter min/max/persist の細部** (min 200px でいい？ initial 288px で妥当？)~~ **解決済み (2026-09-15, P3)** — min 200 / max 500 DIP で clamp、initial 288 DIP、persist は P4 (v0.3.1) 送り。`AppState::SIDEBAR_MIN_PX` / `SIDEBAR_MAX_PX` / `sidebar_width` 参照 | — | — |
 | 4 | ~~**Preview strip の N=5 固定を可変にする？**~~ **解決済み (2026-09-14, fix/preview-carousel-aspect-ratio)** — §4.3 の card_width 式改訂で可視枚数は動的になった | — | — |
-| 5 | **Default project の実際の表示名** ("Default"? "General"? "Sandbox"?) | P3 | P3 plan で確定 |
+| 5 | ~~**Default project の実際の表示名** ("Default"? "General"? "Sandbox"?)~~ **解決済み (2026-09-15, P3)** — `"General"` に確定 (`AppState::seed_default_project` 参照) | — | — |
 | 6 | **Session crash 時の recovery / notification UX** | P4 | P4 plan 内で仕様化 |
-| 7 | **Preview 数が多い時 (10+) の performance** | P3 完了時 | Profile 実測 → 必要なら spec v2 §6 の "Windows Terminal AtlasEngine 方式" へ昇格 |
+| 7 | **Preview 数が多い時 (10+) の performance** | P3 完了時 → **繰延** | P3 QA では 8 terminal でスムーズだった (`docs/manual-qa-v0.3.0.md` §6)。10+ での profile 実測は実運用で該当ケース報告があった時に着手する形に繰延。必要なら spec v2 §6 の "Windows Terminal AtlasEngine 方式" へ昇格 |
 | 8 | **animation の詳細タイミング** (fade 100ms は妥当？ gradient bar 出現速度は？) | P2 | Gallery で目視調整 |
 
 ---
