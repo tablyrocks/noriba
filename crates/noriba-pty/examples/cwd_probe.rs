@@ -228,6 +228,7 @@ mod imp {
             args: shell.args.clone(),
             cols: 120,
             rows: 40,
+            cwd: None,
         };
         let mut pty = WindowsPty::spawn(spec)?;
         // Allow banner / login prompt to appear, then drain.

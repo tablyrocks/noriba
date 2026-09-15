@@ -18,6 +18,7 @@ fn conpty_spawns_powershell_and_reads_some_output_within_timeout() {
         ],
         cols: 80,
         rows: 24,
+        cwd: None,
     };
     let mut pty = WindowsPty::spawn(spec).expect("spawn should succeed");
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -50,6 +51,7 @@ fn spawn_ps(idx: usize) -> Result<WindowsPty, PtyError> {
         args: vec![OsString::from("-NoLogo"), OsString::from("-NoExit")],
         cols: 120,
         rows: 40,
+        cwd: None,
     };
     let pty = WindowsPty::spawn(spec)?;
     eprintln!("[phase1] spawned session-{idx:02}");

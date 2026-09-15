@@ -3,7 +3,7 @@
 //! depending on the bin-only `app` module.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use noriba_config::{Config, ShellKind};
 use noriba_pty::PtySpec;
@@ -87,7 +87,12 @@ impl ShellChoice {
         }
     }
 
-    pub fn to_pty_spec(&self, cols: u16, rows: u16) -> (PtySpec, ShellInit) {
+    pub fn to_pty_spec(
+        &self,
+        cols: u16,
+        rows: u16,
+        restore_cwd: Option<&Path>,
+    ) -> (PtySpec, ShellInit) {
         match self {
             ShellChoice::PowerShell5 => (
                 PtySpec {
@@ -95,6 +100,7 @@ impl ShellChoice {
                     args: powershell_args(),
                     cols,
                     rows,
+                    cwd: restore_cwd.map(Path::to_path_buf),
                 },
                 ShellInit::None,
             ),
@@ -104,11 +110,18 @@ impl ShellChoice {
                     args: powershell_args(),
                     cols,
                     rows,
+                    cwd: restore_cwd.map(Path::to_path_buf),
                 },
                 ShellInit::None,
             ),
             ShellChoice::Wsl { distribution } => {
                 let mut args: Vec<OsString> = Vec::new();
+                // `--cd <path>` MUST come first — wsl.exe rejects positional
+                // args if a --cd comes after -d in some versions.
+                if let Some(p) = restore_cwd {
+                    args.push("--cd".into());
+                    args.push(p.as_os_str().to_os_string());
+                }
                 if let Some(d) = distribution {
                     args.push("-d".into());
                     args.push(d.into());
@@ -116,12 +129,16 @@ impl ShellChoice {
                 // WSL distros default to UTF-8 locales, so no extra
                 // initialisation is needed on that side. The OSC 7 hook is
                 // installed separately, via post-spawn ShellInit::SendBytes.
+                // `PtySpec.cwd` stays `None` here — it would set the Win32
+                // wsl.exe launcher's cwd, not the shell's cwd inside the
+                // distro; `--cd` above is the only way to set that.
                 (
                     PtySpec {
                         exe: PathBuf::from("wsl.exe"),
                         args,
                         cols,
                         rows,
+                        cwd: None,
                     },
                     ShellInit::SendBytes(WSL_OSC7_INSTALLER.as_bytes().to_vec()),
                 )
@@ -181,15 +198,15 @@ mod wsl_init_bytes_tests {
 
     #[test]
     fn powershell_variants_produce_no_init_bytes() {
-        let (_, init5) = ShellChoice::PowerShell5.to_pty_spec(80, 24);
-        let (_, init7) = ShellChoice::PowerShell7.to_pty_spec(80, 24);
+        let (_, init5) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None);
+        let (_, init7) = ShellChoice::PowerShell7.to_pty_spec(80, 24, None);
         assert!(matches!(init5, ShellInit::None));
         assert!(matches!(init7, ShellInit::None));
     }
 
     #[test]
     fn wsl_variant_produces_shell_agnostic_osc7_init() {
-        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24);
+        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None);
         let ShellInit::SendBytes(bytes) = init else {
             panic!("expected SendBytes for WSL");
         };
@@ -234,6 +251,55 @@ mod from_new_shell_tests {
             ShellChoice::from_new_shell(NewTerminalShell::Wsl),
             ShellChoice::Wsl { distribution: None }
         ));
+    }
+}
+
+#[cfg(test)]
+mod restore_cwd_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn powershell_carries_restore_cwd_into_ptyspec() {
+        let cwd = Path::new(r"C:\Users\yoichiro\projects\noriba");
+        let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, Some(cwd));
+        assert_eq!(spec.cwd.as_deref(), Some(cwd));
+    }
+
+    #[test]
+    fn wsl_carries_restore_cwd_as_dashcd_argv_not_ptyspec_cwd() {
+        let cwd = Path::new("/home/yoichiro/projects/noriba");
+        let (spec, _) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, Some(cwd));
+        assert_eq!(spec.cwd, None, "WSL must not set the Win32 process cwd");
+        // Arg list should start with --cd <path> (before any -d <distro>).
+        assert_eq!(spec.args.first().and_then(|a| a.to_str()), Some("--cd"));
+        assert_eq!(
+            spec.args.get(1).and_then(|a| a.to_str()),
+            Some("/home/yoichiro/projects/noriba")
+        );
+    }
+
+    #[test]
+    fn wsl_with_distribution_and_restore_cwd_orders_dashcd_first() {
+        let cwd = Path::new("/tmp");
+        let (spec, _) = ShellChoice::Wsl {
+            distribution: Some("Ubuntu".into()),
+        }
+        .to_pty_spec(80, 24, Some(cwd));
+        let args: Vec<String> = spec
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(&args[..], &["--cd", "/tmp", "-d", "Ubuntu"]);
+    }
+
+    #[test]
+    fn no_restore_cwd_leaves_ptyspec_and_args_unchanged() {
+        let (ps, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None);
+        assert!(ps.cwd.is_none());
+        let (wsl, _) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None);
+        assert!(wsl.args.iter().all(|a| a != "--cd"));
     }
 }
 

@@ -265,7 +265,7 @@ pub struct App {
 /// (pre-Task-5) and `App::spawn_terminal` already used, extracted so
 /// `restore_from_workspace` and `first_run` share it too.
 fn pty_spec_for(spec: &TerminalSpec, cols: u16, rows: u16) -> (PtySpec, ShellInit) {
-    spec.shell.to_pty_spec(cols, rows)
+    spec.shell.to_pty_spec(cols, rows, spec.cwd.as_deref())
 }
 
 /// Spawn a ConPTY-backed `Session` for `pty_spec`, wired to post
@@ -1070,7 +1070,7 @@ impl App {
         // Task 5: reuses the free-function wake-closure + spawn helper that
         // `restore_from_workspace` / `first_run` also call, instead of
         // duplicating it here.
-        let (pty_spec, init) = shell_choice.to_pty_spec(cols, rows);
+        let (pty_spec, init) = shell_choice.to_pty_spec(cols, rows, None);
         let session = spawn_session(
             pty_spec,
             init,
