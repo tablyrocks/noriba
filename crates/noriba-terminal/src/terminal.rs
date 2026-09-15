@@ -1086,7 +1086,9 @@ impl Terminal {
             && let Ok(s) = std::str::from_utf8(value)
         {
             self.title = Some(s.to_string());
-        } else if kind == b"7" && let Some(cwd) = parse_osc7_payload(value) {
+        } else if kind == b"7"
+            && let Some(cwd) = parse_osc7_payload(value)
+        {
             self.cwd = Some(cwd);
         }
     }
