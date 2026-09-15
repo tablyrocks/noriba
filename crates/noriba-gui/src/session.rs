@@ -246,37 +246,50 @@ impl Session {
     }
 }
 
+/// Adapter that lets a caller keep a handle on a `FakePty` after the
+/// `Session` takes ownership of it as a boxed `dyn Pty`.
+struct SharedFake(std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>);
+
+impl Pty for SharedFake {
+    fn write(&mut self, data: &[u8]) -> Result<(), PtyError> {
+        self.0.lock().unwrap().write(data)
+    }
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, PtyError> {
+        self.0.lock().unwrap().read(buf)
+    }
+    fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError> {
+        self.0.lock().unwrap().resize(cols, rows)
+    }
+    fn is_alive(&self) -> bool {
+        self.0.lock().unwrap().is_alive()
+    }
+}
+
+/// Build a `Session` backed by a `FakePty`, returning a shared handle the
+/// caller can use to push bytes as if a shell had written them.
+///
+/// This is unconditionally `pub` (not `#[cfg(test)]`-gated) because `App`
+/// (in the `noriba` bin crate) cannot be constructed inside an integration
+/// test — it needs a live HWND and Direct2D device — so the only way to
+/// exercise the `Session`-facing half of the OSC 7 cwd pipeline from
+/// `crates/noriba-gui/tests/*.rs` is through this crate's public surface.
+pub fn session_with_fake(
+    cols: u16,
+    rows: u16,
+) -> (
+    Session,
+    std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
+) {
+    let fake = std::sync::Arc::new(std::sync::Mutex::new(noriba_pty::FakePty::new()));
+    let session = Session::new(Box::new(SharedFake(fake.clone())), cols, rows);
+    (session, fake)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use noriba_pty::FakePty;
     use std::sync::{Arc, Mutex};
-
-    /// Adapter that lets a test keep a handle on a `FakePty` after the
-    /// Session takes ownership. Only used from `#[cfg(test)]`, so the
-    /// runtime cost of the mutex is fine.
-    struct SharedFake(Arc<Mutex<FakePty>>);
-
-    impl Pty for SharedFake {
-        fn write(&mut self, data: &[u8]) -> Result<(), PtyError> {
-            self.0.lock().unwrap().write(data)
-        }
-        fn read(&mut self, buf: &mut [u8]) -> Result<usize, PtyError> {
-            self.0.lock().unwrap().read(buf)
-        }
-        fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError> {
-            self.0.lock().unwrap().resize(cols, rows)
-        }
-        fn is_alive(&self) -> bool {
-            self.0.lock().unwrap().is_alive()
-        }
-    }
-
-    fn session_with_fake(cols: u16, rows: u16) -> (Session, Arc<Mutex<FakePty>>) {
-        let fake = Arc::new(Mutex::new(FakePty::new()));
-        let session = Session::new(Box::new(SharedFake(fake.clone())), cols, rows);
-        (session, fake)
-    }
 
     #[test]
     fn new_reports_requested_dimensions() {

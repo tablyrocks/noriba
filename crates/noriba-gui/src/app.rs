@@ -13,7 +13,6 @@
 //! `dispatch` to resolve a `WidgetAction`.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
@@ -844,31 +843,12 @@ impl App {
     /// picks it up. WSL emits OSC 7 twice per prompt (bracketed-paste
     /// redraw side effect — see spike §6), so the `spec.cwd != new_cwd`
     /// guard short-circuits the redundant write.
+    ///
+    /// The actual comparison/update logic lives in
+    /// `noriba_gui::cwd_sync::sync_terminal_cwds` so it can be exercised
+    /// from an integration test without constructing a full `App`.
     fn sync_terminal_cwds(&mut self) {
-        let updates: Vec<(TerminalId, PathBuf)> = self
-            .sessions
-            .iter()
-            .filter_map(|(tid, session)| {
-                session
-                    .observed_cwd()
-                    .filter(|s| !s.is_empty())
-                    .map(|s| (*tid, PathBuf::from(s)))
-            })
-            .collect();
-        let mut changed = false;
-        for (tid, cwd) in updates {
-            for project in &mut self.state.projects {
-                if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == tid) {
-                    let new_cwd = Some(cwd);
-                    if spec.cwd != new_cwd {
-                        spec.cwd = new_cwd;
-                        changed = true;
-                    }
-                    break;
-                }
-            }
-        }
-        if changed {
+        if noriba_gui::cwd_sync::sync_terminal_cwds(&self.sessions, &mut self.state.projects) {
             self.mark_dirty();
         }
     }
