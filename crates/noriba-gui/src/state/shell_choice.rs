@@ -49,6 +49,11 @@ pub enum ShellInit {
 /// `$ZSH_VERSION` at runtime and installs the right prompt callback.
 /// fish / nu aren't detected here — those distros' users see no cwd
 /// tracking until v0.4.0 (spec §9).
+///
+/// Trailing `clear` wipes the visible echo of this installer command
+/// (WSL sends it as post-spawn stdin, which readline echoes back onto
+/// the screen). Trade-off: WSL's login MOTD (dad joke) is also cleared
+/// on every terminal creation.
 const WSL_OSC7_INSTALLER: &str = "\
 if [ -n \"$BASH_VERSION\" ]; then \
   _noriba_osc7() { printf '\\e]7;file://%s%s\\e\\\\' \"$HOSTNAME\" \"$PWD\"; }; \
@@ -59,7 +64,7 @@ elif [ -n \"$ZSH_VERSION\" ]; then \
   _noriba_osc7() { printf '\\e]7;file://%s%s\\e\\\\' \"$HOST\" \"$PWD\"; }; \
   autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook precmd _noriba_osc7 \
     || precmd_functions+=(_noriba_osc7); \
-fi\r\n";
+fi; clear\r\n";
 
 impl ShellChoice {
     pub fn from_config(config: &Config) -> Self {
@@ -226,6 +231,11 @@ mod wsl_init_bytes_tests {
         );
         // Trailing CRLF so the shell actually executes it.
         assert!(s.ends_with("\r\n"), "expected trailing CRLF; got {s:?}");
+        // Trailing `clear` hides the readline echo of the installer.
+        assert!(
+            s.contains("; clear"),
+            "expected trailing `clear` command; got {s:?}"
+        );
     }
 }
 
