@@ -20,6 +20,7 @@ mod color;
 mod loader;
 mod schema;
 pub mod workspace;
+pub mod workspace_io;
 
 pub use cli::CliOverrides;
 pub use color::RgbColor;
