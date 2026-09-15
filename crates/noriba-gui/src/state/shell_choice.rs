@@ -54,6 +54,10 @@ pub enum ShellInit {
 /// (WSL sends it as post-spawn stdin, which readline echoes back onto
 /// the screen). Trade-off: WSL's login MOTD (dad joke) is also cleared
 /// on every terminal creation.
+///
+/// Terminated by a bare `\r` (CR), not `\r\n`: POSIX ttys treat CR as
+/// the Enter key, and a trailing LF is read as an extra keystroke that
+/// fires an empty command and an extra prompt redraw.
 const WSL_OSC7_INSTALLER: &str = "\
 if [ -n \"$BASH_VERSION\" ]; then \
   _noriba_osc7() { printf '\\e]7;file://%s%s\\e\\\\' \"$HOSTNAME\" \"$PWD\"; }; \
@@ -64,7 +68,7 @@ elif [ -n \"$ZSH_VERSION\" ]; then \
   _noriba_osc7() { printf '\\e]7;file://%s%s\\e\\\\' \"$HOST\" \"$PWD\"; }; \
   autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook precmd _noriba_osc7 \
     || precmd_functions+=(_noriba_osc7); \
-fi; clear\r\n";
+fi; clear\r";
 
 impl ShellChoice {
     pub fn from_config(config: &Config) -> Self {
@@ -229,8 +233,14 @@ mod wsl_init_bytes_tests {
             s.contains("\\e]7;file://"),
             "expected OSC 7 escape sequence in the printf; got {s:?}"
         );
-        // Trailing CRLF so the shell actually executes it.
-        assert!(s.ends_with("\r\n"), "expected trailing CRLF; got {s:?}");
+        // Bare CR (Enter key on a POSIX tty) so the shell executes the
+        // installer exactly once. A trailing LF would fire a second
+        // empty-command Enter and print a duplicate prompt.
+        assert!(s.ends_with('\r'), "expected trailing CR; got {s:?}");
+        assert!(
+            !s.ends_with("\r\n") && !s.contains('\n'),
+            "installer must not carry any LF; got {s:?}"
+        );
         // Trailing `clear` hides the readline echo of the installer.
         assert!(
             s.contains("; clear"),
