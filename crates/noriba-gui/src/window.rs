@@ -23,9 +23,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
     GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOP, IDC_ARROW, KillTimer, LoadCursorW,
-    MSG, PostQuitMessage, RegisterClassW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-    SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION,
+    MSG, PostQuitMessage, RegisterClassW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION,
     WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER,
     WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
@@ -425,28 +425,6 @@ impl Window {
 
     pub fn hwnd(&self) -> HWND {
         self.hwnd
-    }
-
-    /// Resize the window so its *client area* becomes `client_w × client_h`
-    /// pixels at the current monitor's DPI. Called by `App::rescale`
-    /// after a DPI change and by startup once the real cell metrics
-    /// (which need a live GraphicsDevice + TextEngine) are known.
-    pub fn set_client_size(&self, client_w: u32, client_h: u32) {
-        unsafe {
-            use windows::Win32::UI::HiDpi::GetDpiForWindow;
-            let dpi = GetDpiForWindow(self.hwnd);
-            let dpi = if dpi == 0 { 96 } else { dpi };
-            let (outer_w, outer_h) = adjust_client_to_outer(client_w, client_h, dpi);
-            let _ = SetWindowPos(
-                self.hwnd,
-                Some(HWND_TOP),
-                0,
-                0,
-                outer_w,
-                outer_h,
-                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE,
-            );
-        }
     }
 }
 

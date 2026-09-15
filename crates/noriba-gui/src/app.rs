@@ -263,8 +263,7 @@ impl App {
         // for the window's current client area rather than pass a 1x1
         // placeholder — the window has already been created by main.rs
         // at some initial size, and matching that avoids a frame of
-        // degenerate paint before `Window::set_client_size` snaps to
-        // the desired grid size on a DPI change.
+        // degenerate paint before the first WM_SIZE arrives.
         let (initial_w, initial_h) = unsafe {
             use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
             // (falls back to 1x1 if GetClientRect fails, which is what
@@ -473,22 +472,6 @@ impl App {
     /// boundary site.
     pub fn present_scale(&self) -> f32 {
         self.dpi_scale
-    }
-
-    /// Desired client area size in physical pixels for the active
-    /// session's grid × cell metrics (DIPs) × `present_scale`. Called by
-    /// `App::rescale`, which returns the result so `main.rs`'s
-    /// `on_dpi_changed` can forward it to `Window::set_client_size`.
-    pub fn desired_client_size(&self) -> (u32, u32) {
-        let (cw, ch) = self.painter.cell_size();
-        let z = self.present_scale();
-        let (cols, rows) = self
-            .active_session()
-            .map(|s| (s.cols(), s.rows()))
-            .unwrap_or((1, 1));
-        let w = (cols as f32 * cw * z).ceil().max(1.0) as u32;
-        let h = (rows as f32 * ch * z).ceil().max(1.0) as u32;
-        (w, h)
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {
@@ -1072,21 +1055,23 @@ impl App {
 
     /// Adopt a new DPI scale: push it into the surface (which is what
     /// actually scales what reaches the screen) and into the painter
-    /// (which only needs it as a pixel-snapping basis), then return the
-    /// new desired client size so the caller (`Runner`) can push it
-    /// through `Window::set_client_size`. Returning the size (rather
-    /// than reaching into a stored `Window` handle) keeps `App` free
-    /// of Win32 window ownership.
-    ///
-    /// Order matters: `main.rs` calls this before `set_client_size`,
-    /// whose synchronous `WM_SIZE` → `App::resize` → `surface.resize`
-    /// must already see the new DPI.
-    #[must_use]
-    pub fn rescale(&mut self, scale: f32) -> Option<(u32, u32)> {
+    /// (which only needs it as a pixel-snapping basis). Window sizing
+    /// on DPI change is Windows' job — the `WM_DPICHANGED` handler in
+    /// `window.rs` already applies the OS-supplied suggested rect via
+    /// `SetWindowPos`, which preserves the perceived (DIP) window size
+    /// across the monitor change. `App` deliberately does NOT compute
+    /// a follow-up size from the old grid dimensions here: doing that
+    /// in P3 composition — where cols/rows are derived from the
+    /// container, not user-fixed — collapses the window to `cols × cell
+    /// × new_dpi` of the OLD grid, shrinking it dramatically when
+    /// moving 150% → 100% (and blowing it up 100% → 150%). That was
+    /// the v0.2.0 fixed-grid contract; P3 keeps the physical size and
+    /// lets `resize_all_project_sessions_to_layout` reflow the grid.
+    pub fn rescale(&mut self, scale: f32) {
         self.dpi_scale = scale.max(0.1);
         if let Err(e) = self.surface.set_dpi(&self.device, self.dpi_scale) {
             tracing::warn!(error = %e, scale, "surface DPI update failed");
-            return None;
+            return;
         }
         self.painter.set_dpi(self.dpi_scale);
         match noriba_gui::shadows::bake_all(&self.device) {
@@ -1094,7 +1079,6 @@ impl App {
             Err(e) => tracing::warn!(error = %e, "shadow rebake failed; keeping prior bake"),
         }
         tracing::info!(scale, "DPI scale changed");
-        Some(self.desired_client_size())
     }
 
     /// Physical client-area pixel position where an IME composition

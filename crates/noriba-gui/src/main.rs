@@ -109,7 +109,6 @@ fn gui_to_dispatch_button(b: MouseButton) -> dispatch::MouseButton {
 
 struct Runner {
     app: App,
-    window: Window,
     char_decoder: CharDecoder,
     hwnd: windows::Win32::Foundation::HWND,
     /// Set when a WM_KEYDOWN was handled as a terminal-level shortcut
@@ -434,19 +433,13 @@ impl WindowHandler for Runner {
         // output, resize, or a fresh mouse-down elsewhere.
     }
     fn on_dpi_changed(&mut self, scale: f32, _suggested_rect: (i32, i32, i32, i32)) {
-        // DPI now lives in Direct2D, not DirectWrite: `App::rescale` just
-        // updates `dpi_scale` and calls `RenderSurface::set_dpi`, which
-        // rebinds the target bitmap at the new DPI and pushes it onto the
-        // device context (see `swapchain.rs`). There is no text-engine
-        // rebuild anymore. `desired_client_size` is DIP-based — grid ×
-        // cell metrics (DIPs) × `present_scale` (zoom × dpi_scale) — so
-        // the window is resized to match that instead of the suggested
-        // rect: the suggested rect has already been applied by the window
-        // layer, but it reflects the *old* cell size scaled up, while
-        // `App::rescale` recomputes against the fresh metrics.
-        if let Some((client_w, client_h)) = self.app.rescale(scale) {
-            self.window.set_client_size(client_w, client_h);
-        }
+        // The `WM_DPICHANGED` handler in `window.rs` has already applied
+        // the OS-supplied suggested rect via `SetWindowPos`, preserving
+        // the perceived (DIP) window size across the monitor change.
+        // All we owe here is a DPI update to the render surface and
+        // painter; the widget tree reflows on the next frame via
+        // `resize_all_project_sessions_to_layout`.
+        self.app.rescale(scale);
         self.invalidate();
     }
 }
@@ -640,7 +633,6 @@ fn main() -> anyhow::Result<()> {
 
     let mut runner = Runner {
         app,
-        window,
         char_decoder: CharDecoder::new(),
         hwnd,
         swallow_next_char: false,
