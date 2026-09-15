@@ -20,7 +20,7 @@ tracing = { workspace = true }
 anyhow = "1"
 taffy = { workspace = true }
 tracing-subscriber = "0.3"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "serde"] }
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_UI_HiDpi",
