@@ -19,6 +19,11 @@ pub struct PtySpec {
     pub args: Vec<OsString>,
     pub cols: u16,
     pub rows: u16,
+    /// Working directory to launch the child process in. `None` inherits
+    /// noriba's own cwd. WSL launches must leave this `None` and pass
+    /// `--cd <path>` in `args` instead — the WSL init cwd is inside the
+    /// distro, not on the Win32 side.
+    pub cwd: Option<PathBuf>,
 }
 
 /// Callback invoked by the reader thread every time a chunk of PTY output has
@@ -68,6 +73,9 @@ impl WindowsPty {
         let mut cmd = CommandBuilder::new(&spec.exe);
         for a in &spec.args {
             cmd.arg(a);
+        }
+        if let Some(cwd) = &spec.cwd {
+            cmd.cwd(cwd);
         }
         let mut child = pair
             .slave

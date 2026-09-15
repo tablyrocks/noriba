@@ -25,7 +25,7 @@ use noriba_input::{
     KeyEvent, MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
     encode, encode_mouse_event, encode_wheel,
 };
-use noriba_pty::{PtySpec, WakeFn, WindowsPty};
+use noriba_pty::{Pty, PtySpec, WakeFn, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -41,7 +41,7 @@ use noriba_gui::shadows::PhaseShadows;
 use noriba_gui::state::app_state::AppState;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::project::TerminalSpec;
-use noriba_gui::state::shell_choice::ShellChoice;
+use noriba_gui::state::shell_choice::{ShellChoice, ShellInit};
 use noriba_gui::widget_id::{NewTerminalShell, WidgetId};
 use noriba_gui::widget_tree::build::build_widget_tree;
 use noriba_gui::widget_tree::draw::{GridDrawContext, walk_and_draw};
@@ -263,8 +263,8 @@ pub struct App {
 /// `cols` x `rows` — the same `ShellChoice::to_pty_spec` call `App::new`
 /// (pre-Task-5) and `App::spawn_terminal` already used, extracted so
 /// `restore_from_workspace` and `first_run` share it too.
-fn pty_spec_for(spec: &TerminalSpec, cols: u16, rows: u16) -> PtySpec {
-    spec.shell.to_pty_spec(cols, rows)
+fn pty_spec_for(spec: &TerminalSpec, cols: u16, rows: u16) -> (PtySpec, ShellInit) {
+    spec.shell.to_pty_spec(cols, rows, spec.cwd.as_deref())
 }
 
 /// Spawn a ConPTY-backed `Session` for `pty_spec`, wired to post
@@ -274,6 +274,7 @@ fn pty_spec_for(spec: &TerminalSpec, cols: u16, rows: u16) -> PtySpec {
 /// and `first_run` can reuse it too.
 fn spawn_session(
     pty_spec: PtySpec,
+    init: ShellInit,
     hwnd_raw: isize,
     cols: u16,
     rows: u16,
@@ -287,7 +288,16 @@ fn spawn_session(
             LPARAM(0),
         );
     });
-    let pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
+    let mut pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
+    if let ShellInit::SendBytes(bytes) = init {
+        // Best-effort: shell may not be ready to read for a few ms after
+        // spawn; portable-pty buffers writes so the bytes reach stdin once
+        // the master pipe drains. A write failure here isn't fatal — the
+        // shell still works, cwd tracking just doesn't fire for it.
+        if let Err(e) = pty.write(&bytes) {
+            tracing::warn!(target: "noriba", "cwd hook install failed: {e:?}");
+        }
+    }
     Ok(Session::with_defaults(Box::new(pty), cols, rows, defaults))
 }
 
@@ -313,8 +323,8 @@ fn restore_from_workspace(
     let mut failed: Vec<TerminalId> = Vec::new();
     for project in &state.projects {
         for spec in &project.terminals {
-            let pty_spec = pty_spec_for(spec, cols, rows);
-            match spawn_session(pty_spec, hwnd_raw, cols, rows, defaults) {
+            let (pty_spec, init) = pty_spec_for(spec, cols, rows);
+            match spawn_session(pty_spec, init, hwnd_raw, cols, rows, defaults) {
                 Ok(session) => {
                     sessions.insert(spec.id, session);
                 }
@@ -371,8 +381,8 @@ fn first_run(
         name: String::new(),
         cwd: None,
     };
-    let pty_spec = pty_spec_for(&spec, cols, rows);
-    let session = spawn_session(pty_spec, hwnd_raw, cols, rows, defaults)?;
+    let (pty_spec, init) = pty_spec_for(&spec, cols, rows);
+    let session = spawn_session(pty_spec, init, hwnd_raw, cols, rows, defaults)?;
     let tid = spec.id;
     state
         .projects
@@ -827,6 +837,22 @@ impl App {
         }
     }
 
+    /// Mirror `Session::observed_cwd` into `TerminalSpec.cwd` once per
+    /// frame. Same shape as `sync_terminal_names` but for OSC 7 payloads.
+    /// A cwd update marks the workspace dirty so P4's debounced save
+    /// picks it up. WSL emits OSC 7 twice per prompt (bracketed-paste
+    /// redraw side effect — see spike §6), so the `spec.cwd != new_cwd`
+    /// guard short-circuits the redundant write.
+    ///
+    /// The actual comparison/update logic lives in
+    /// `noriba_gui::cwd_sync::sync_terminal_cwds` so it can be exercised
+    /// from an integration test without constructing a full `App`.
+    fn sync_terminal_cwds(&mut self) {
+        if noriba_gui::cwd_sync::sync_terminal_cwds(&self.sessions, &mut self.state.projects) {
+            self.mark_dirty();
+        }
+    }
+
     pub fn render(&mut self) -> Result<(), AppError> {
         // Always pump PTY bytes into every session's Terminal state —
         // never let the OS buffer fill just because we're waiting for an
@@ -859,6 +885,7 @@ impl App {
         // only ever read `TerminalSpec.name` — pick it up without their own
         // Session lookups.
         self.sync_terminal_names();
+        self.sync_terminal_cwds();
 
         if let Some(tid) = self.state.active_terminal
             && let Some(session) = self.sessions.get_mut(&tid)
@@ -1023,8 +1050,15 @@ impl App {
         // Task 5: reuses the free-function wake-closure + spawn helper that
         // `restore_from_workspace` / `first_run` also call, instead of
         // duplicating it here.
-        let pty_spec = shell_choice.to_pty_spec(cols, rows);
-        let session = spawn_session(pty_spec, self.hwnd_raw, cols, rows, self.terminal_defaults)?;
+        let (pty_spec, init) = shell_choice.to_pty_spec(cols, rows, None);
+        let session = spawn_session(
+            pty_spec,
+            init,
+            self.hwnd_raw,
+            cols,
+            rows,
+            self.terminal_defaults,
+        )?;
 
         let tid = TerminalId::new();
         debug_assert!(

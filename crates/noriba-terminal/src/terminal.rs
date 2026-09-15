@@ -202,6 +202,11 @@ pub struct Terminal {
     bracketed_paste: bool,
     /// Latest window title requested via OSC 0 / 2.
     title: Option<String>,
+    /// Latest cwd requested by the shell via OSC 7 (`file://<host><path>`).
+    /// `<path>` is stored verbatim (native separators preserved, percent
+    /// escapes decoded, `file://` scheme + host label stripped). `None`
+    /// until the shell has emitted an OSC 7 payload at least once.
+    cwd: Option<String>,
     /// Count of BEL (0x07) receipts since the last `take_bell_events` call.
     bell_count: u64,
     /// Cursor shape, driven by DECSCUSR (`ESC[<n> q`).
@@ -272,6 +277,7 @@ impl Terminal {
             last_leader: None,
             bracketed_paste: false,
             title: None,
+            cwd: None,
             bell_count: 0,
             cursor_style: defaults.cursor_style,
             cursor_blinking: defaults.cursor_blinking,
@@ -408,6 +414,13 @@ impl Terminal {
     /// when no title has been set yet.
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
+    }
+
+    /// Latest cwd requested by the shell via OSC 7. `None` when no OSC 7
+    /// payload has been received yet, or when every received payload has
+    /// failed validation (missing `file://` scheme, empty path, ...).
+    pub fn cwd(&self) -> Option<&str> {
+        self.cwd.as_deref()
     }
 
     /// Consume and return the number of BEL (0x07) bytes received since
@@ -1060,7 +1073,8 @@ impl Terminal {
 
     /// Handle an OSC (Operating System Command). v0.1.0 recognises the
     /// title-setting family (`0`, `2`) and stores the new title on the
-    /// terminal; other OSC kinds are ignored.
+    /// terminal; OSC 7 sets the current working directory; other OSC kinds
+    /// are ignored.
     fn handle_osc(&mut self, params: &[Vec<u8>]) {
         let Some(kind) = params.first() else {
             return;
@@ -1072,6 +1086,10 @@ impl Terminal {
             && let Ok(s) = std::str::from_utf8(value)
         {
             self.title = Some(s.to_string());
+        } else if kind == b"7"
+            && let Some(cwd) = parse_osc7_payload(value)
+        {
+            self.cwd = Some(cwd);
         }
     }
 
@@ -2242,6 +2260,68 @@ fn is_cluster_potentially_incomplete(cluster: &str) -> bool {
     false
 }
 
+/// Extract the path from an OSC 7 payload. Returns `None` when the payload
+/// is malformed. Format: `file://<host><path>` where <host> is an optional
+/// ASCII label ([A-Za-z0-9._-]+) followed by either a `/` (Unix path) or
+/// a drive letter + `:` (Windows path).
+fn parse_osc7_payload(bytes: &[u8]) -> Option<String> {
+    let s = std::str::from_utf8(bytes).ok()?;
+    let rest = s.strip_prefix("file://")?;
+    // Find the earliest path separator: either `/` (Unix) or `:` (Windows drive letter).
+    // For Windows paths like "DANDYC:\path", path starts at the drive letter ('C'),
+    // which is the character before the ':'.
+    let slash_pos = rest.find('/');
+    let colon_pos = rest.find(':');
+    let path_start = match (slash_pos, colon_pos) {
+        (Some(s), Some(c)) => {
+            if s < c {
+                s // Unix path: `/` comes first
+            } else {
+                // Windows path: `:` comes first. Path includes the drive letter.
+                let before_colon = &rest[..c];
+                let last_char = before_colon.chars().last()?;
+                c - last_char.len_utf8()
+            }
+        }
+        (Some(s), None) => s,
+        (None, Some(c)) => {
+            // Windows path only. Path includes the drive letter.
+            let before_colon = &rest[..c];
+            let last_char = before_colon.chars().last()?;
+            c - last_char.len_utf8()
+        }
+        (None, None) => return None,
+    };
+    let raw = &rest[path_start..];
+    if raw.is_empty() {
+        return None;
+    }
+    Some(percent_decode(raw))
+}
+
+/// Decode `%HH` sequences. Any invalid `%HH` is left as-is so a shell
+/// that emits raw bytes still round-trips. Accumulates decoded bytes into
+/// a buffer and converts to UTF-8 at the end to handle multibyte sequences.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut buf: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                buf.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        buf.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 // -------------------------------------------------------------------
 // Selection helpers (free functions to avoid &self borrow gymnastics
 // inside the selection API).
@@ -2908,6 +2988,90 @@ mod tests {
         t.set_cursor(Cursor { col: 2, row: 1 });
         t.feed(b"\x1b[?25h");
         assert_eq!(t.cursor(), Cursor { col: 2, row: 1 });
+    }
+
+    #[test]
+    fn cwd_is_none_before_shell_emits_osc_7() {
+        let t = Terminal::new(80, 24);
+        assert_eq!(t.cwd(), None);
+    }
+
+    #[test]
+    fn osc_7_bel_terminated_sets_cwd() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]7;file://host/home/yoichiro\x07");
+        assert_eq!(t.cwd(), Some("/home/yoichiro"));
+    }
+
+    #[test]
+    fn osc_7_st_terminated_sets_cwd() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]7;file://host/home/yoichiro\x1b\\");
+        assert_eq!(t.cwd(), Some("/home/yoichiro"));
+    }
+
+    #[test]
+    fn osc_7_strips_windows_style_host_prefix() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]7;file://DANDYC:\\Users\\yoichiro\x1b\\");
+        assert_eq!(t.cwd(), Some("C:\\Users\\yoichiro"));
+    }
+
+    #[test]
+    fn osc_7_percent_decodes_payload() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]7;file://host/home/yo%20ichiro\x07");
+        assert_eq!(t.cwd(), Some("/home/yo ichiro"));
+    }
+
+    #[test]
+    fn osc_7_without_file_scheme_is_ignored() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]7;not-a-url\x07");
+        assert_eq!(t.cwd(), None);
+    }
+
+    #[test]
+    fn osc_7_empty_payload_is_ignored() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]7;\x07");
+        assert_eq!(t.cwd(), None);
+    }
+
+    #[test]
+    fn later_osc_7_replaces_the_cwd() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]7;file://host/first\x07");
+        t.feed(b"\x1b]7;file://host/second\x07");
+        assert_eq!(t.cwd(), Some("/second"));
+    }
+
+    #[test]
+    fn malformed_osc_7_after_valid_preserves_prior_cwd() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]7;file://host/home/yoichiro\x07");
+        assert_eq!(t.cwd(), Some("/home/yoichiro"));
+        // Malformed follow-up (no file:// scheme) must not clobber the valid cwd.
+        t.feed(b"\x1b]7;not-a-url\x07");
+        assert_eq!(t.cwd(), Some("/home/yoichiro"));
+        // Empty payload also non-destructive.
+        t.feed(b"\x1b]7;\x07");
+        assert_eq!(t.cwd(), Some("/home/yoichiro"));
+    }
+
+    #[test]
+    fn osc_7_percent_decodes_multibyte_utf8() {
+        let mut t = Terminal::new(80, 24);
+        // "/home/やま" — 2 Japanese chars, 6 UTF-8 bytes, encoded as 6 %HH pairs.
+        t.feed(b"\x1b]7;file://host/home/%E3%82%84%E3%81%BE\x07");
+        assert_eq!(t.cwd(), Some("/home/やま"));
+    }
+
+    #[test]
+    fn osc_0_does_not_touch_cwd() {
+        let mut t = Terminal::new(80, 24);
+        t.feed(b"\x1b]0;my title\x07");
+        assert_eq!(t.cwd(), None);
     }
 
     // ---------- Wide-char / UTF-8 ----------

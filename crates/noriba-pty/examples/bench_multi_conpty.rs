@@ -415,6 +415,7 @@ mod imp {
             args: vec![OsString::from("-NoLogo"), OsString::from("-NoExit")],
             cols: 120,
             rows: 40,
+            cwd: None,
         };
         let pty = WindowsPty::spawn(spec)?;
         Ok(BenchSession {

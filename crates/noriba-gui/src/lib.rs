@@ -7,6 +7,7 @@
 
 pub mod animation;
 pub mod composition;
+pub mod cwd_sync;
 pub mod dispatch;
 pub mod hit_test;
 pub mod layout;
