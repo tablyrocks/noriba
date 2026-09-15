@@ -73,7 +73,9 @@ mod tests {
                     id: uuid::uuid!("01937a1b-3fe2-7001-8000-000000000001"),
                     name: "wsl".into(),
                     cwd: None,
-                    shell: PersistedShellChoice::Wsl { distro: Some("Ubuntu".into()) },
+                    shell: PersistedShellChoice::Wsl {
+                        distro: Some("Ubuntu".into()),
+                    },
                 }],
             }],
         }
@@ -100,7 +102,9 @@ mod tests {
             PersistedShellChoice::PowerShell5,
             PersistedShellChoice::PowerShell7,
             PersistedShellChoice::Wsl { distro: None },
-            PersistedShellChoice::Wsl { distro: Some("Ubuntu".into()) },
+            PersistedShellChoice::Wsl {
+                distro: Some("Ubuntu".into()),
+            },
         ] {
             let text = toml::to_string(&shell).unwrap();
             let parsed: PersistedShellChoice = toml::from_str(&text).unwrap();
@@ -137,6 +141,9 @@ kind = "wsl"
 "#;
         let ws: WorkspaceState = toml::from_str(text).unwrap();
         assert_eq!(ws.projects[0].terminals[0].cwd, None);
-        assert!(matches!(ws.projects[0].terminals[0].shell, PersistedShellChoice::Wsl { distro: None }));
+        assert!(matches!(
+            ws.projects[0].terminals[0].shell,
+            PersistedShellChoice::Wsl { distro: None }
+        ));
     }
 }

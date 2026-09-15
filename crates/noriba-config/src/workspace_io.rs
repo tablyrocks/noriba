@@ -17,7 +17,9 @@ impl WorkspacePath {
     // inherent `WorkspacePath::default()` associated function.
     #[allow(clippy::should_implement_trait)]
     pub fn default() -> Self {
-        Self { file: default_workspace_path() }
+        Self {
+            file: default_workspace_path(),
+        }
     }
 }
 
@@ -173,7 +175,9 @@ mod tests {
 
     fn tmp_workspace_path() -> (TempDir, WorkspacePath) {
         let dir = TempDir::new().unwrap();
-        let path = WorkspacePath { file: dir.path().join("workspace.toml") };
+        let path = WorkspacePath {
+            file: dir.path().join("workspace.toml"),
+        };
         (dir, path)
     }
 
@@ -209,10 +213,15 @@ mod tests {
         assert!(result.is_none());
         // Original file gone; a .broken.<timestamp> sibling appears.
         assert!(!path.file.exists(), "broken file should have been renamed");
-        let siblings: Vec<_> = fs::read_dir(dir.path()).unwrap().collect::<Result<_, _>>().unwrap();
+        let siblings: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
         assert!(
             siblings.iter().any(|e| {
-                e.file_name().to_string_lossy().starts_with("workspace.toml.broken.")
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("workspace.toml.broken.")
             }),
             "expected a workspace.toml.broken.<ts> sibling; got {:?}",
             siblings.iter().map(|e| e.file_name()).collect::<Vec<_>>(),
@@ -222,7 +231,8 @@ mod tests {
     #[test]
     fn schema_mismatch_is_quarantined_and_load_returns_none() {
         let (_dir, path) = tmp_workspace_path();
-        let text = "schema_version = 999\nsidebar_width = 200.0\nexpanded_projects = []\nprojects = []\n";
+        let text =
+            "schema_version = 999\nsidebar_width = 200.0\nexpanded_projects = []\nprojects = []\n";
         fs::write(&path.file, text).unwrap();
         assert!(load(&path).is_none());
         assert!(!path.file.exists());
@@ -237,7 +247,10 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .filter(|n| n.to_string_lossy().starts_with("workspace.toml.tmp."))
             .collect();
-        assert!(tmp_leftovers.is_empty(), "no .tmp file should remain: {tmp_leftovers:?}");
+        assert!(
+            tmp_leftovers.is_empty(),
+            "no .tmp file should remain: {tmp_leftovers:?}"
+        );
     }
 
     #[test]
