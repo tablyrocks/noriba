@@ -33,8 +33,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use noriba_gui::dispatch::WidgetHitReport;
-pub use noriba_gui::widget_id::WidgetId;
+use crate::dispatch::WidgetHitReport;
+pub use crate::widget_id::WidgetId;
 
 /// Default window size at first open — 1280 DIPs wide × 800 tall. Task 5
 /// (FIRST LIGHT) fixed value; user is free to resize afterwards.
@@ -344,7 +344,7 @@ pub fn adjust_client_to_outer(client_w: u32, client_h: u32, dpi: u32) -> (i32, i
 /// a full page per notch"), clamp to `u32::MAX / 2` so downstream
 /// `notches * lines` arithmetic cannot overflow — the caller then
 /// treats the result as effectively "one screenful per notch".
-pub(crate) fn wheel_scroll_lines() -> u32 {
+pub fn wheel_scroll_lines() -> u32 {
     use windows::Win32::UI::WindowsAndMessaging::{
         SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
     };
@@ -1085,7 +1085,7 @@ unsafe extern "system" fn wnd_proc(
     }
 }
 
-pub(crate) fn modifiers() -> u32 {
+pub fn modifiers() -> u32 {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
     let ctrl = unsafe { (GetKeyState(VK_CONTROL.0 as i32) as u16) & 0x8000 != 0 };
     let alt = unsafe { (GetKeyState(VK_MENU.0 as i32) as u16) & 0x8000 != 0 };

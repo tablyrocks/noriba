@@ -537,6 +537,30 @@ mod windows_impl {
     }
 }
 
+/// `FontMetrics` adapter over `FontLoader`, pinned to `TextStyle::BodyMd`
+/// — the only style `TextField::draw` renders with (`windows_impl`
+/// above hardcodes it for every `Text::new` call). A newtype rather than
+/// `impl FontMetrics for FontLoader` directly because `FontLoader` itself
+/// serves every `TextStyle`, not just this one; wrapping keeps that
+/// BodyMd assumption visible at the call site (`noriba-gui`'s modal
+/// draw code) instead of silently baked into the font stack.
+#[cfg(target_os = "windows")]
+pub struct BodyMdFontMetrics<'a>(pub &'a crate::fonts::FontLoader);
+
+#[cfg(target_os = "windows")]
+impl FontMetrics for BodyMdFontMetrics<'_> {
+    fn char_advance_dip(&self, ch: char) -> f32 {
+        use crate::text_layout::TextMeasure;
+        let mut buf = [0u8; 4];
+        self.0
+            .measure(crate::tokens::TextStyle::BodyMd, ch.encode_utf8(&mut buf))
+    }
+
+    fn line_height_dip(&self) -> f32 {
+        crate::tokens::TextStyle::BodyMd.line_height_px()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -25,6 +25,8 @@ pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
 #[cfg(target_os = "windows")]
 pub use rounded_rect::{pop_body_clip, push_body_clip};
 pub use text::Text;
+#[cfg(target_os = "windows")]
+pub use text_field::BodyMdFontMetrics;
 pub use text_field::{CompositionSnapshot, CursorDir, FontMetrics, KeyMods, TextField};
 
 /// Errors that primitives can surface during draw. Mirrors

@@ -7,26 +7,21 @@ use std::time::{Duration, Instant};
 use noriba_gallery::primitives::{CursorDir, KeyMods, ModalButtonKind, Rect, TextField};
 use noriba_gallery::widgets::ModalFrame;
 
+use crate::app::App;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 
-/// What a `ModalAnimation::Closing`'s `on_complete` closure runs against.
-///
-/// The natural type here would be the application root `App`, but `App`
-/// lives in `crates/noriba-gui/src/app.rs`, which is only compiled into
-/// the `noriba` *binary* target (pulled in via `main.rs`'s `mod app;`,
-/// alongside bin-only siblings `window.rs` / `wheel.rs` that `app.rs`
-/// itself depends on) — it is not part of the `noriba_gui` *library*
-/// target that this module belongs to. Routing through a trait here
-/// avoids dragging that whole bin-only module tree into the library.
-/// Task 10's animation driver has `App` implement this trait and invoke
-/// `on_complete(&mut self)` once the closing animation finishes.
-pub trait ModalHost {}
-
-/// Closure run once a `ModalAnimation::Closing` finishes (Task 10's driver).
-pub type ModalOnComplete = Box<dyn FnOnce(&mut dyn ModalHost) + Send>;
+/// Closure run once a `ModalAnimation::Closing` finishes
+/// (`App::drive_modal_animation`, Task 10). Task 6 originally routed this
+/// through a `ModalHost` marker trait because `App` (then bin-only, in
+/// `main.rs`'s `mod app;`) was unreachable from this library-target
+/// module — Task 10 (R6 path B) hoisted `app` (and its bin-only
+/// siblings `window`, `wheel`, `clipboard`, `cli`, `input`) into
+/// `lib.rs` as `pub mod`s, so `App` is a normal same-crate type here now
+/// and the bridge trait is gone.
+pub type ModalOnComplete = Box<dyn FnOnce(&mut App) + Send>;
 
 pub struct Modal {
     pub form: ModalForm,
@@ -373,7 +368,7 @@ impl Modal {
         }
     }
 
-    fn primary_enabled(&self, projects: &[Project]) -> bool {
+    pub(crate) fn primary_enabled(&self, projects: &[Project]) -> bool {
         // Name-entry primary is enabled only when validation passes.
         match &self.form {
             ModalForm::NewProject { text_field } => {

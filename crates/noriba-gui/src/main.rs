@@ -1,27 +1,21 @@
 #![cfg(target_os = "windows")]
 
-mod app;
-mod cli;
-mod clipboard;
-mod input;
-mod wheel;
-mod window;
-
 use std::fs::File;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use app::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
-use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
 use noriba_gallery::primitives::KeyMods;
+use noriba_gui::app::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
 use noriba_gui::dispatch;
+use noriba_gui::input::{char_to_key_event, vk_to_key_event};
 use noriba_gui::state::shell_choice::ShellChoice;
-use noriba_input::CharDecoder;
-use window::{
-    MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler, arm_sync_watchdog,
-    cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
+use noriba_gui::window::{
+    self as window, MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler,
+    arm_sync_watchdog, cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
 };
+use noriba_gui::{cli, clipboard};
+use noriba_input::CharDecoder;
 use windows::Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_SIZEWE, LoadCursorW, SetCursor};
 
 /// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
@@ -294,11 +288,14 @@ impl WindowHandler for Runner {
         // Advance any active animations, then invalidate so the next
         // WM_PAINT re-renders their new state.
         self.app.animations_mut().tick(Instant::now());
-        // Put the tick thread back to sleep once every hover fade and
-        // gradient-bar transition has finished — otherwise it would
-        // keep posting WM_NORIBA_ANIM_TICK (and this handler would keep
-        // invalidating) forever after the very first hover.
-        set_anim_tick_awake(self.app.animations_mut().is_active());
+        // Put the tick thread back to sleep once every hover fade,
+        // gradient-bar transition, and modal open/close animation has
+        // finished — otherwise it would keep posting WM_NORIBA_ANIM_TICK
+        // (and this handler would keep invalidating) forever after the
+        // very first hover or modal open.
+        let hover_animating = self.app.animations_mut().is_active();
+        let modal_animating = self.app.is_modal_animating();
+        set_anim_tick_awake(hover_animating || modal_animating);
         self.invalidate();
     }
     fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
