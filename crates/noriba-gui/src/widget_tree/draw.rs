@@ -34,7 +34,7 @@ use crate::shadows::PhaseShadows;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
-use super::node::{PreviewCardLayout, ProjectRow, TerminalRow};
+use super::node::{ModalFormView, PreviewCardLayout, ProjectRow, TerminalRow};
 use super::{WidgetNode, WidgetTree};
 
 /// The App-owned bundle a live terminal grid is painted from. `None` at
@@ -69,8 +69,8 @@ pub struct GridDrawContext<'a> {
 /// map instead of `hits` while `modal_active` is `true`, and only
 /// `WidgetId::ModalScrim` / `ModalTextField` / `ModalPrimaryButton` /
 /// `ModalSecondaryButton` / `ModalDestructiveButton` are pushed into the
-/// real one. The child-widget pushes for `WidgetNode::Modal` itself are
-/// deferred until `form_view` is populated (Task 7/9).
+/// real one — the latter four sourced from `WidgetNode::Modal`'s
+/// `form_view` (populated by `Modal::build_form_view`, Task 9).
 #[allow(clippy::too_many_arguments)]
 pub fn walk_and_draw(
     tree: &WidgetTree,
@@ -208,16 +208,41 @@ pub fn walk_and_draw(
             }
             WidgetNode::Modal {
                 rect,
-                form_view: _,
+                form_view,
                 animation_alpha: _,
                 animation_scale: _,
             } => {
-                // Real draw wired in Tasks 6-10 as forms and animation
-                // come online. Child widget ids (ModalTextField,
-                // ModalPrimaryButton, ModalSecondaryButton,
-                // ModalDestructiveButton) are pushed here once
-                // `form_view` is populated (Task 7/9).
+                // Real chrome (frame, title, body copy) is wired in
+                // Task 10 once animation comes online. Child hit-test
+                // entries are pushed now that `form_view` is populated.
                 let _ = rect;
+                if modal_active {
+                    match form_view.as_ref() {
+                        ModalFormView::NameEntry {
+                            text_field_view,
+                            buttons,
+                            ..
+                        } => {
+                            hits.push(text_field_view.rect, 0.0, text_field_view.widget_id);
+                            for button in buttons {
+                                hits.push(
+                                    button.rect,
+                                    Radius::Default.px(button.rect.height),
+                                    button.widget_id,
+                                );
+                            }
+                        }
+                        ModalFormView::Confirm { buttons, .. } => {
+                            for button in buttons {
+                                hits.push(
+                                    button.rect,
+                                    Radius::Default.px(button.rect.height),
+                                    button.widget_id,
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
     }

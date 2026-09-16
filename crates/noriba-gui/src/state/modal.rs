@@ -4,10 +4,13 @@
 
 use std::time::{Duration, Instant};
 
-use noriba_gallery::primitives::{CursorDir, KeyMods, Rect, TextField};
+use noriba_gallery::primitives::{CursorDir, KeyMods, ModalButtonKind, Rect, TextField};
+use noriba_gallery::widgets::ModalFrame;
 
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::project::Project;
 use crate::widget_id::WidgetId;
+use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 
 /// What a `ModalAnimation::Closing`'s `on_complete` closure runs against.
 ///
@@ -240,6 +243,192 @@ impl Modal {
         let n = self.focusable_count();
         self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
     }
+
+    /// This modal's centred frame rect for `viewport` (spec §9.2). Shared
+    /// by `build_form_view` (button/text-field rects are relative to it)
+    /// and `widget_tree::build::build_widget_tree` (the `WidgetNode::Modal`
+    /// node's own `rect`), so the two never drift apart.
+    pub fn frame_rect(&self, viewport: Rect) -> Rect {
+        ModalFrame::center_in_viewport(viewport, self.desired_size())
+    }
+
+    /// Builds this modal's render-time snapshot: a name-entry prompt
+    /// (new/rename project) or a yes/no confirmation (delete project,
+    /// close terminal, exit app) — spec §9.2. Shared entry point for both
+    /// the draw walker and the hit-test walker so their child geometry
+    /// never disagrees.
+    pub fn build_form_view(&self, projects: &[Project], viewport: Rect) -> ModalFormView {
+        let frame = ModalFrame {
+            rect: self.frame_rect(viewport),
+            title: self.title().to_string(),
+        };
+
+        match &self.form {
+            ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
+                let body = frame.body_rect();
+                let tf_rect = Rect::new(
+                    body.x + ModalFrame::BODY_PADDING_DIP,
+                    body.y + ModalFrame::BODY_PADDING_DIP + 24.0, // room for "Name:" label
+                    body.width - ModalFrame::BODY_PADDING_DIP * 2.0,
+                    32.0,
+                );
+                let btn_rects = frame.footer_button_rects(2);
+                ModalFormView::NameEntry {
+                    title: self.title().to_string(),
+                    text_field_view: TextFieldView {
+                        rect: tf_rect,
+                        text: text_field.text.clone(),
+                        cursor_pos: text_field.cursor_pos,
+                        selection: text_field.selection.clone(),
+                        focused: self.focused_ordinal == 0,
+                        placeholder: text_field.placeholder.clone(),
+                        ime: text_field.ime.clone(),
+                        widget_id: WidgetId::ModalTextField,
+                    },
+                    buttons: [
+                        // Right-most = Primary (Create/Save)
+                        ButtonView {
+                            rect: btn_rects[1],
+                            label: self.primary_label().into(),
+                            kind: ModalButtonKind::Primary,
+                            enabled: self.primary_enabled(projects),
+                            focused: self.focused_ordinal == 1,
+                            widget_id: WidgetId::ModalPrimaryButton,
+                        },
+                        // Left-of = Secondary (Cancel)
+                        ButtonView {
+                            rect: btn_rects[0],
+                            label: "Cancel".into(),
+                            kind: ModalButtonKind::Secondary,
+                            enabled: true,
+                            focused: self.focused_ordinal == 2,
+                            widget_id: WidgetId::ModalSecondaryButton,
+                        },
+                    ],
+                }
+            }
+            _ => {
+                let btn_rects = frame.footer_button_rects(2);
+                ModalFormView::Confirm {
+                    title: self.title().to_string(),
+                    body_lines: self.body_lines(),
+                    buttons: [
+                        ButtonView {
+                            rect: btn_rects[0],
+                            label: "Cancel".into(),
+                            kind: ModalButtonKind::Secondary,
+                            enabled: true,
+                            focused: self.focused_ordinal == 0,
+                            widget_id: WidgetId::ModalSecondaryButton,
+                        },
+                        ButtonView {
+                            rect: btn_rects[1],
+                            label: self.destructive_label().into(),
+                            kind: ModalButtonKind::Destructive,
+                            enabled: true,
+                            focused: self.focused_ordinal == 1,
+                            widget_id: WidgetId::ModalDestructiveButton,
+                        },
+                    ],
+                }
+            }
+        }
+    }
+
+    fn desired_size(&self) -> (f32, f32) {
+        match &self.form {
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
+                (ModalFrame::DEFAULT_WIDTH_DIP, 180.0)
+            }
+            ModalForm::DeleteProject { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
+            ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+            ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        }
+    }
+
+    fn title(&self) -> &'static str {
+        match &self.form {
+            ModalForm::NewProject { .. } => "New project",
+            ModalForm::RenameProject { .. } => "Rename project",
+            ModalForm::DeleteProject { .. } => "Delete project?",
+            ModalForm::CloseTerminal { .. } => "Close terminal?",
+            ModalForm::ExitApp { .. } => "Quit noriba?",
+        }
+    }
+
+    fn primary_label(&self) -> &'static str {
+        match &self.form {
+            ModalForm::NewProject { .. } => "Create",
+            ModalForm::RenameProject { .. } => "Save",
+            _ => "OK",
+        }
+    }
+
+    fn destructive_label(&self) -> &'static str {
+        match &self.form {
+            ModalForm::DeleteProject { .. } => "Delete",
+            ModalForm::CloseTerminal { .. } => "Close",
+            ModalForm::ExitApp { .. } => "Quit",
+            _ => "OK",
+        }
+    }
+
+    fn primary_enabled(&self, projects: &[Project]) -> bool {
+        // Name-entry primary is enabled only when validation passes.
+        match &self.form {
+            ModalForm::NewProject { text_field } => {
+                let name = text_field.text.trim();
+                !name.is_empty() && !name_conflicts(projects, name, None)
+            }
+            ModalForm::RenameProject { pid, text_field } => {
+                let name = text_field.text.trim();
+                !name.is_empty() && !name_conflicts(projects, name, Some(*pid))
+            }
+            _ => true,
+        }
+    }
+
+    fn body_lines(&self) -> Vec<String> {
+        match &self.form {
+            ModalForm::DeleteProject {
+                project_name,
+                child_terminal_count,
+                ..
+            } => {
+                let count_line = match *child_terminal_count {
+                    0 => format!("\"{}\" has no terminals.", project_name),
+                    1 => format!(
+                        "\"{}\" will be removed along with 1 running terminal.",
+                        project_name
+                    ),
+                    n => format!(
+                        "\"{}\" will be removed along with {} running terminals.",
+                        project_name, n
+                    ),
+                };
+                vec![count_line, "This cannot be undone.".into()]
+            }
+            ModalForm::CloseTerminal { terminal_name, .. } => {
+                vec![
+                    format!("Close \"{}\"?", terminal_name),
+                    "The running shell will be terminated.".into(),
+                ]
+            }
+            ModalForm::ExitApp { terminal_count } => {
+                vec![
+                    format!("{} running terminal(s) will be closed.", terminal_count),
+                    "Quit anyway?".into(),
+                ]
+            }
+            _ => vec![],
+        }
+    }
+}
+
+fn name_conflicts(projects: &[Project], name: &str, exclude: Option<ProjectId>) -> bool {
+    projects
+        .iter()
+        .any(|p| Some(p.id) != exclude && p.name.eq_ignore_ascii_case(name))
 }
 
 /// What a keypress should do to the topmost modal (spec §3.5 / §5.2).

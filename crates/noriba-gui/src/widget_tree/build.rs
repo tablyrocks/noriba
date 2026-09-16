@@ -90,11 +90,23 @@ pub fn build_widget_tree(
         });
     }
 
-    // Modals are emitted in Task 6 once `modal_stack` is added to
-    // `AppState`: the top entry's `Scrim` (full viewport, opacity from
-    // `Modal::scrim_opacity`) is pushed first, then its
-    // `WidgetNode::Modal` (built via `Modal::build_form_view`) so it
-    // draws on top of the scrim.
+    // The top modal's `Scrim` (full viewport, opacity from
+    // `Modal::scrim_opacity`) is pushed first, then its `WidgetNode::Modal`
+    // (built via `Modal::build_form_view`), so it draws on top of the
+    // scrim and above every background node pushed so far.
+    if let Some(top) = state.modal_stack.last() {
+        nodes.push(WidgetNode::Scrim {
+            rect: viewport,
+            opacity: top.scrim_opacity(),
+            close_on_click: top.scrim_close_ok,
+        });
+        nodes.push(WidgetNode::Modal {
+            rect: top.frame_rect(viewport),
+            form_view: Box::new(top.build_form_view(&state.projects, viewport)),
+            animation_alpha: top.scrim_opacity(),
+            animation_scale: top.animation.scale(),
+        });
+    }
 
     WidgetTree {
         root_rect: viewport,

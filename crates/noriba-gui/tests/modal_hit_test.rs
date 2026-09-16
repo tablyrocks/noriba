@@ -1,0 +1,70 @@
+//! `Modal::build_form_view` output shape and `scrim_close_ok` policy
+//! (spec §9.2). `build_form_view` is the shared entry point the draw
+//! walker and the hit-test walker (`widget_tree::draw::walk_and_draw`'s
+//! `modal_active` branch) both consume — asserting on its returned
+//! rects/widget_ids here pins that contract without needing a live
+//! `ID2D1DeviceContext` to drive `walk_and_draw` itself.
+
+use noriba_gallery::primitives::Rect;
+use noriba_gui::state::ids::{ProjectId, TerminalId};
+use noriba_gui::state::modal::Modal;
+use noriba_gui::widget_id::WidgetId;
+use noriba_gui::widget_tree::node::ModalFormView;
+
+const VIEWPORT: Rect = Rect {
+    x: 0.0,
+    y: 0.0,
+    width: 1000.0,
+    height: 800.0,
+};
+
+#[test]
+fn build_form_view_name_entry_has_text_field_and_two_buttons() {
+    let m = Modal::new_project();
+    let view = m.build_form_view(&[], VIEWPORT);
+    let ModalFormView::NameEntry {
+        text_field_view,
+        buttons,
+        ..
+    } = view
+    else {
+        panic!("NewProject must build a NameEntry view");
+    };
+
+    assert_eq!(text_field_view.widget_id, WidgetId::ModalTextField);
+    assert!(text_field_view.rect.width > 0.0);
+    assert!(text_field_view.rect.height > 0.0);
+
+    assert_eq!(buttons[0].widget_id, WidgetId::ModalPrimaryButton);
+    assert_eq!(buttons[1].widget_id, WidgetId::ModalSecondaryButton);
+    for button in &buttons {
+        assert!(button.rect.width > 0.0);
+        assert!(button.rect.height > 0.0);
+    }
+    // Primary (rightmost) sits to the right of Secondary (Cancel).
+    assert!(buttons[0].rect.x > buttons[1].rect.x);
+}
+
+#[test]
+fn scrim_close_ok_true_for_name_entry() {
+    let m = Modal::new_project();
+    assert!(m.scrim_close_ok);
+}
+
+#[test]
+fn scrim_close_ok_false_for_delete_project() {
+    let m = Modal::delete_project(ProjectId::new(), "x".into(), 1);
+    assert!(!m.scrim_close_ok);
+}
+
+#[test]
+fn scrim_close_ok_false_for_close_terminal() {
+    let m = Modal::close_terminal(TerminalId::new(), "sh".into());
+    assert!(!m.scrim_close_ok);
+}
+
+#[test]
+fn scrim_close_ok_false_for_exit_app() {
+    let m = Modal::exit_app(3);
+    assert!(!m.scrim_close_ok);
+}
