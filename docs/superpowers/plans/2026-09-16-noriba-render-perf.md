@@ -365,7 +365,7 @@ git commit -m "perf(render): eliminate heap allocations in draw_char and draw_cl
 - [x] **Step 1: Run full test suite across workspace**
 
 Run: `cargo test --workspace`
-Expected: All tests pass. _(2026-09-16 verified: all suites green, 45+170+79+50+…+208 tests pass across the workspace, 0 failed.)_
+Expected: All tests pass. _(2026-09-16 verified: all workspace suites green, 0 failed.)_
 
 - [x] **Step 2: Run clippy and format check**
 
@@ -381,7 +381,7 @@ Expected: Zero warnings, zero formatting diffs. _(2026-09-16 verified: fmt clean
 Run: `cargo test -p noriba-render --test grid_golden -- --ignored --nocapture`
 Expected: PASS with `grid_golden hash: 9a272229094168dd`.
 
-- [x] **Step 4: Commit any cleanups if needed** _(N/A — fmt & clippy clean on first run. The follow-up `docs(render): update grid_golden baseline to post-optimization hash` commit replaces this step.)_
+- [x] **Step 4: Commit any cleanups if needed** _(N/A — fmt & clippy clean on first run. The follow-up commit `a0c4c47 docs(render): reconcile grid_golden baseline with post-optimization hash 9a272229094168dd` replaces this step.)_
 
 If fmt or clippy required minor reflowing:
 ```powershell

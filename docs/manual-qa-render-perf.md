@@ -3,7 +3,7 @@
 参照: [grid render 性能最適化 設計書](superpowers/specs/2026-09-16-noriba-render-perf-design.md) (以下「spec」)、
 [grid render 性能最適化 実装計画](superpowers/plans/2026-09-16-noriba-render-perf.md) (以下「plan」)。
 
-Branch: `feature/perf-grid-render` (tip `a0c4c47`) / 作成日: 2026-09-16 / QA 実施日: 2026-09-16
+Branch: `feature/perf-grid-render` / QA を実施した working tree の parent commit: `a0c4c47` / 本 QA doc 自体は `35f935b` で commit / 作成日: 2026-09-16 / QA 実施日: 2026-09-16
 
 v0.3.2 の上に載せる non-feature な性能改善パッチの QA。可視プロダクト仕様は v0.3.2
 と同一 (spec §1)。本 doc は plan Task 4 の 5 sections を実測することで、`GridPainter`
@@ -119,6 +119,29 @@ gallery は grid painter を直接使わないため perf の直接的影響は�
 - [x] `grid_golden.rs` hash `9a272229094168dd` に一致 (plan Task 3 Step 3、spec §5.1)
 - [x] pre/post PPM 差分プロファイル (≤ 1/255 delta, ≤ 1% channels, セル境界に局在) を spec §4.2 の許容範囲内で確認済み
 - [x] v0.3.2 の既存機能 (Cold-start / 3-way sync / IME / DPI 等) に regression なし (Task 4 Step 1-5 に内包)
+
+---
+
+## Merge procedure — 3-way merge の罠に注意
+
+本 QA sign-off は `feature/perf-grid-render` のコード内容 (背景 RLE-span 化 + UTF-16 スタックエンコーディング) を前提とする。ただし現在の `main` は revert commits `95e9b5c` / `03ae749` を含むため、`main` 側で naïve に `git merge feature/perf-grid-render` を走らせると:
+
+- Merge base: `e21c01a` (perf 適用済み)
+- main 側: perf を revert 済み
+- feature 側: perf をそのまま、doc を追加
+- 3-way merge の結果: **perf が消えて doc だけ残る** 破綻状態 (本 QA doc の sign-off promise がコードと矛盾する tree)
+
+これを避けるため、必ず **revert-of-revert 方式** で main に取り込むこと:
+
+```powershell
+git checkout main
+git revert --no-edit 95e9b5c   # revert2 (text.rs) を undo → perf2 復元
+git revert --no-edit 03ae749   # revert1 (grid_painter.rs) を undo → perf1 復元
+# feature branch の doc commits を上に cherry-pick
+git cherry-pick $(git log feature/perf-grid-render --format=%H ^e21c01a --reverse)
+```
+
+merge 後は `cargo test -p noriba-render --test grid_golden -- --ignored --nocapture` で hash が `9a272229094168dd` に戻ることを確認する。
 
 ---
 
