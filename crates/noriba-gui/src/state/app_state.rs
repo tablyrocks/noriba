@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::modal::Modal;
 use crate::state::project::Project;
 use crate::widget_id::WidgetId;
 
@@ -26,6 +27,13 @@ pub struct AppState {
     pub preview_visible_count: usize,
     pub hover_widget: Option<WidgetId>,
     pub focused_widget: WidgetId,
+    /// Stack of open modals (spec §3.5) — the top entry gates all
+    /// foreground input; empty means no modal is showing.
+    pub modal_stack: Vec<Modal>,
+    /// Focus saved on each `modal_stack` push, restored (in LIFO order)
+    /// on pop, so closing a modal returns focus to whatever widget had
+    /// it beforehand rather than resetting to a fixed default.
+    pub focus_before_modal: Vec<WidgetId>,
 }
 
 impl AppState {
@@ -60,6 +68,8 @@ impl AppState {
             preview_visible_count: 0,
             hover_widget: None,
             focused_widget: WidgetId::MainTerminal,
+            modal_stack: Vec::new(),
+            focus_before_modal: Vec::new(),
         };
         (state, pid)
     }
@@ -194,5 +204,175 @@ impl AppState {
             self.active_terminal = new_active;
         }
         new_active
+    }
+
+    /// Create a new project with `name` and return its id. The project
+    /// is initialized with no terminals and is automatically added to
+    /// `expanded_projects`.
+    pub fn add_project(&mut self, name: String) -> ProjectId {
+        let pid = ProjectId::new();
+        let project = Project {
+            id: pid,
+            name,
+            is_default: false,
+            terminals: Vec::new(),
+        };
+        self.projects.push(project);
+        self.expanded_projects.insert(pid);
+        pid
+    }
+
+    /// Rename the project with `pid` to `new_name`. Returns `Err` if
+    /// the project is not found, or if it is the default ("General")
+    /// project — the default project cannot be renamed (spec change,
+    /// Manual QA finding S1).
+    pub fn rename_project(&mut self, pid: ProjectId, new_name: String) -> Result<(), &'static str> {
+        let project = self
+            .projects
+            .iter_mut()
+            .find(|p| p.id == pid)
+            .ok_or("project not found")?;
+        if project.is_default {
+            return Err("default project cannot be renamed");
+        }
+        project.name = new_name;
+        Ok(())
+    }
+
+    /// Remove the project with `pid` and all its child terminals,
+    /// returning the list of terminal ids that must be closed. If `pid`
+    /// was the active project, `active_project` is updated to the first
+    /// remaining project (or `None` if no projects remain). If `pid`
+    /// was not found, returns an empty list (no-op).
+    pub fn delete_project_cascade(&mut self, pid: ProjectId) -> Vec<TerminalId> {
+        let mut removed_terminals = Vec::new();
+        if let Some(idx) = self.projects.iter().position(|p| p.id == pid) {
+            for t in &self.projects[idx].terminals {
+                removed_terminals.push(t.id);
+            }
+            self.projects.remove(idx);
+            if self.active_project == Some(pid) {
+                self.active_project = self.projects.first().map(|p| p.id);
+                self.active_terminal = None;
+            }
+            self.expanded_projects.remove(&pid);
+        }
+        removed_terminals
+    }
+
+    /// Remove the project with `pid` and all its child terminals.
+    /// Convenience wrapper around `delete_project_cascade` for callers
+    /// who don't need the list of removed terminal ids.
+    pub fn remove_project(&mut self, pid: ProjectId) {
+        self.delete_project_cascade(pid);
+    }
+
+    /// Check whether `name` (trimmed) conflicts with any existing project
+    /// name (case-insensitive). If `exclude` is `Some(pid)`, that project
+    /// is skipped — allowing rename to a project's current name.
+    pub fn project_name_conflict(&self, name: &str, exclude: Option<ProjectId>) -> bool {
+        let name = name.trim();
+        self.projects
+            .iter()
+            .any(|p| Some(p.id) != exclude && p.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Count the total number of terminals across all projects.
+    pub fn live_terminal_count(&self) -> usize {
+        self.projects.iter().map(|p| p.terminals.len()).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::project::TerminalSpec;
+    use crate::state::shell_choice::ShellChoice;
+
+    #[test]
+    fn add_project_appends_and_returns_id() {
+        let (mut state, _) = AppState::seeded();
+        let pid = state.add_project("new".into());
+        assert_eq!(state.projects.last().unwrap().id, pid);
+        assert_eq!(state.projects.last().unwrap().name, "new");
+        assert!(!state.projects.last().unwrap().is_default);
+    }
+
+    #[test]
+    fn rename_project_updates_name() {
+        let (mut state, _seed) = AppState::seeded();
+        let pid = state.add_project("temp".into());
+        state.rename_project(pid, "renamed".into()).unwrap();
+        assert_eq!(
+            state.projects.iter().find(|p| p.id == pid).unwrap().name,
+            "renamed"
+        );
+    }
+
+    #[test]
+    fn rename_project_missing_returns_err() {
+        let (mut state, _) = AppState::seeded();
+        let bogus = ProjectId::new();
+        assert!(state.rename_project(bogus, "x".into()).is_err());
+    }
+
+    #[test]
+    fn rename_default_project_returns_err() {
+        let (mut state, pid) = AppState::seeded();
+        assert!(state.rename_project(pid, "renamed default".into()).is_err());
+        assert_eq!(
+            state.projects.iter().find(|p| p.id == pid).unwrap().name,
+            crate::state::project::DEFAULT_PROJECT_NAME
+        );
+    }
+
+    #[test]
+    fn project_name_conflict_is_case_insensitive() {
+        let (mut state, _seed) = AppState::seeded();
+        let pid = state.add_project("temp".into());
+        state.rename_project(pid, "MyProject".into()).unwrap();
+        assert!(state.project_name_conflict("myproject", None));
+        assert!(!state.project_name_conflict("myproject", Some(pid)));
+    }
+
+    #[test]
+    fn delete_project_cascade_returns_child_terminal_ids() {
+        let (mut state, _default_pid) = AppState::seeded();
+        let pid = state.add_project("temp".into());
+        let tid1 = TerminalId::new();
+        let tid2 = TerminalId::new();
+        let proj = state.projects.iter_mut().find(|p| p.id == pid).unwrap();
+        proj.terminals.push(TerminalSpec {
+            id: tid1,
+            shell: ShellChoice::PowerShell7,
+            name: "sh".into(),
+            cwd: None,
+        });
+        proj.terminals.push(TerminalSpec {
+            id: tid2,
+            shell: ShellChoice::PowerShell7,
+            name: "sh".into(),
+            cwd: None,
+        });
+        let removed = state.delete_project_cascade(pid);
+        assert_eq!(removed.len(), 2);
+        assert!(removed.contains(&tid1));
+        assert!(!state.projects.iter().any(|p| p.id == pid));
+    }
+
+    #[test]
+    fn live_terminal_count_totals_across_projects() {
+        let (mut state, pid_a) = AppState::seeded();
+        let pid_b = state.add_project("b".into());
+        for p in state.projects.iter_mut() {
+            p.terminals.push(TerminalSpec {
+                id: TerminalId::new(),
+                shell: ShellChoice::PowerShell7,
+                name: "sh".into(),
+                cwd: None,
+            });
+        }
+        let _ = (pid_a, pid_b);
+        assert_eq!(state.live_terminal_count(), 2);
     }
 }

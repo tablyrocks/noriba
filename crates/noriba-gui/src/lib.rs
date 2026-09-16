@@ -6,13 +6,19 @@
 #![cfg(target_os = "windows")]
 
 pub mod animation;
+pub mod app;
+pub mod cli;
+pub mod clipboard;
 pub mod composition;
 pub mod cwd_sync;
 pub mod dispatch;
 pub mod hit_test;
+pub mod input;
 pub mod layout;
 pub mod session;
 pub mod shadows;
 pub mod state;
+pub mod wheel;
 pub mod widget_id;
 pub mod widget_tree;
+pub mod window;

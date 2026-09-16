@@ -65,6 +65,8 @@ pub struct Palette {
     // Error
     pub error: Rgb,
     pub error_container: Rgb,
+    // Destructive (danger red for delete confirmations, etc.)
+    pub danger: Rgb,
 }
 
 impl Palette {
@@ -99,6 +101,7 @@ impl Palette {
             syntax_rose: Rgb::new(0xFD, 0xA4, 0xAF),
             error: Rgb::new(0xBA, 0x1A, 0x1A),
             error_container: Rgb::new(0xFF, 0xDA, 0xD6),
+            danger: Rgb::new(0xDC, 0x26, 0x26),
         }
     }
 }
@@ -146,5 +149,17 @@ mod tests {
     fn terminal_fg_is_the_mockups_gray_300() {
         let p = Palette::mint_and_sky_studio_light();
         assert_eq!(p.terminal_fg, Rgb::new(0xD1, 0xD5, 0xDB));
+    }
+
+    #[test]
+    fn danger_is_red_family() {
+        let palette = Palette::mint_and_sky_studio_light();
+        // R > 0.5, G < 0.3, B < 0.3
+        let r = palette.danger.r as f32 / 255.0;
+        let g = palette.danger.g as f32 / 255.0;
+        let b = palette.danger.b as f32 / 255.0;
+        assert!(r > 0.5, "danger.r should be > 0.5, was {}", r);
+        assert!(g < 0.3, "danger.g should be < 0.3, was {}", g);
+        assert!(b < 0.3, "danger.b should be < 0.3, was {}", b);
     }
 }

@@ -7,6 +7,7 @@
 
 #![cfg(target_os = "windows")]
 
+pub mod modal_sections;
 pub mod sections;
 pub mod widget_sections;
 pub mod window;

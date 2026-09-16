@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use noriba_config::Config;
 use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::fonts::FontLoader;
-use noriba_gallery::primitives::Rect;
+use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods, Rect};
 use noriba_gallery::tokens::{Palette, Rgb};
 use noriba_gallery::widgets::MainTerminalContainer;
 use noriba_input::{
@@ -28,28 +28,34 @@ use noriba_input::{
 use noriba_pty::{Pty, PtySpec, WakeFn, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::Win32::UI::Input::Ime::{
+    CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, CPS_CANCEL, ImmGetContext,
+    ImmNotifyIME, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow,
+    NI_COMPOSITIONSTR,
+};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, PostQuitMessage};
 
-use noriba_gui::animation::{AnimationState, SplitterDrag};
-use noriba_gui::composition::CompositionState;
-use noriba_gui::dispatch::{self, WidgetAction};
-use noriba_gui::hit_test::HitTestMap;
-use noriba_gui::session::Session;
-use noriba_gui::shadows::PhaseShadows;
-use noriba_gui::state::app_state::AppState;
-use noriba_gui::state::ids::TerminalId;
-use noriba_gui::state::project::TerminalSpec;
-use noriba_gui::state::shell_choice::{ShellChoice, ShellInit};
-use noriba_gui::widget_id::{NewTerminalShell, WidgetId};
-use noriba_gui::widget_tree::build::build_widget_tree;
-use noriba_gui::widget_tree::draw::{GridDrawContext, walk_and_draw};
-use noriba_gui::widget_tree::{WidgetNode, WidgetTree};
+use crate::animation::{AnimationState, SplitterDrag};
+use crate::composition::CompositionState;
+use crate::dispatch::{self, WidgetAction};
+use crate::hit_test::HitTestMap;
+use crate::session::Session;
+use crate::shadows::PhaseShadows;
+use crate::state::app_state::AppState;
+use crate::state::ids::TerminalId;
+use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
+use crate::state::project::TerminalSpec;
+use crate::state::shell_choice::{ShellChoice, ShellInit};
+use crate::widget_id::{NewTerminalShell, WidgetId};
+use crate::widget_tree::build::build_widget_tree;
+use crate::widget_tree::draw::{GridDrawContext, walk_and_draw};
+use crate::widget_tree::{WidgetNode, WidgetTree};
 
 use crate::window::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton,
-    WM_NORIBA_WAKE, set_anim_tick_awake,
+    WM_NORIBA_WAKE, dip_to_px, set_anim_tick_awake,
 };
 
 /// Uniform inset applied to the widget-tree viewport on every side —
@@ -138,7 +144,7 @@ fn dispatch_button_to_gui(b: dispatch::MouseButton) -> GuiMouseButton {
 /// character, double = word, triple (or more) = line. Used by
 /// `App::dispatch`'s `MainTerminalBody` arm; moved here from `main.rs`
 /// in P3 Task 14 when the selection state machine folded into `dispatch`.
-pub(crate) fn mode_for_click_count(count: u32) -> SelectionMode {
+pub fn mode_for_click_count(count: u32) -> SelectionMode {
     match count {
         1 => SelectionMode::Character,
         2 => SelectionMode::Word,
@@ -256,7 +262,7 @@ pub struct App {
     /// Set by `App::new` (Task 5). Taken by `WM_CLOSE` (Task 6). `None`
     /// means either pre-Task-5 landing state or post-shutdown —
     /// `mark_dirty` is a no-op in both cases.
-    pub(crate) save: Option<noriba_gui::state::persist::SaveHandle>,
+    pub save: Option<crate::state::persist::SaveHandle>,
 }
 
 /// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
@@ -397,6 +403,20 @@ fn first_run(
     Ok((state, sessions, true))
 }
 
+/// Bridges the wnd_proc-facing `CompositionState` (IMM32 wchar/attr
+/// layout, `noriba-gui`-local) into the widget-facing `CompositionSnapshot`
+/// (`noriba-gallery`'s `TextField::on_composition_update` input) so a
+/// single IMM32 read feeds either destination.
+impl From<&CompositionState> for CompositionSnapshot {
+    fn from(cs: &CompositionState) -> Self {
+        Self {
+            text: cs.text.clone(),
+            attrs: cs.attrs.clone(),
+            cursor_wchar: cs.cursor_wchar,
+        }
+    }
+}
+
 impl App {
     pub fn new(
         hwnd: HWND,
@@ -434,7 +454,7 @@ impl App {
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h, dpi_scale)?;
         let painter = GridPainter::new(&device, &config.font, &config.theme, dpi_scale)?;
-        let shadows = noriba_gui::shadows::bake_all(&device)
+        let shadows = crate::shadows::bake_all(&device)
             .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
         let fonts = FontLoader::new(device.dwrite_factory())?;
         let palette = Palette::mint_and_sky_studio_light();
@@ -468,7 +488,7 @@ impl App {
             animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
         }
 
-        let save = noriba_gui::state::persist::SaveHandle::spawn(
+        let save = crate::state::persist::SaveHandle::spawn(
             noriba_config::workspace_io::WorkspacePath::default(),
         );
 
@@ -505,7 +525,7 @@ impl App {
     /// flush — both cases make this a no-op).
     fn mark_dirty(&self) {
         if let Some(save) = self.save.as_ref() {
-            save.mark_dirty(noriba_gui::state::persist::snapshot(&self.state));
+            save.mark_dirty(crate::state::persist::snapshot(&self.state));
         }
     }
 
@@ -591,7 +611,7 @@ impl App {
             self.animations.start_hover_in(n, now);
         }
         self.state.hover_widget = next;
-        set_anim_tick_awake(self.animations.is_active());
+        self.refresh_anim_tick_awake();
     }
 
     /// Start the `PreviewCard` accent-bar hand-off: fade out `prev`'s
@@ -610,7 +630,7 @@ impl App {
         if let Some(n) = next {
             self.animations.start_gradient_in(n, now);
         }
-        set_anim_tick_awake(self.animations.is_active());
+        self.refresh_anim_tick_awake();
     }
 
     /// The single DIP → physical-client-pixel conversion factor.
@@ -622,6 +642,454 @@ impl App {
     /// boundary site.
     pub fn present_scale(&self) -> f32 {
         self.dpi_scale
+    }
+
+    /// Entry point for both `WM_KEYDOWN` (`vk` set, `ch: None`) and
+    /// `WM_CHAR` (`vk: 0`, `ch` the decoded scalar) when a modal is on
+    /// top of `AppState::modal_stack` — the modal gates all foreground
+    /// input, so the Runner calls this *before* falling back to
+    /// `vk_to_key_event` / `char_to_key_event` / `handle_key`. Returns
+    /// `false` (and does nothing) when no modal is open, so the Runner
+    /// knows to run its normal terminal-routing path instead.
+    pub fn dispatch_key_maybe_modal(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> bool {
+        let Some(top_modal) = self.state.modal_stack.last() else {
+            return false;
+        };
+        let action = handle_modal_key(top_modal, vk, mods, ch);
+        self.route_key_to_modal(action);
+        true
+    }
+
+    /// Apply a `ModalKeyAction` decided by `handle_modal_key` to the
+    /// current top modal. `Cancel` / `Confirm` are stubs for now — Task
+    /// 10's animation driver wires the real close semantics (including
+    /// invoking `Modal`'s `on_complete`); here they just pop the stack.
+    fn route_key_to_modal(&mut self, action: ModalKeyAction) {
+        match action {
+            ModalKeyAction::Cancel => {
+                self.close_top_modal_cancel();
+                return;
+            }
+            ModalKeyAction::Confirm => {
+                self.confirm_top_modal();
+                return;
+            }
+            _ => {}
+        }
+        let font_metrics = BodyMdFontMetrics(&self.fonts);
+        let Some(modal) = self.state.modal_stack.last_mut() else {
+            return;
+        };
+        match action {
+            ModalKeyAction::FocusPrev => modal.focus_prev(),
+            ModalKeyAction::FocusNext => modal.focus_next(),
+            ModalKeyAction::TextInsertChar(c) => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.insert_char(c);
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextDeleteBack => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.delete_backward();
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextDeleteFwd => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.delete_forward();
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextCursor(dir, mods) => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.move_cursor(dir, mods);
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextSelectAll => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.select_all();
+                    // select_all leaves cursor at end; keep it in view.
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextCut => {
+                if let Some(text) = modal.text_field_mut().and_then(|tf| tf.cut()) {
+                    let _ = crate::clipboard::write_text(HWND(self.hwnd_raw as *mut _), &text);
+                    if let Some(tf) = modal.text_field_mut() {
+                        tf.ensure_caret_visible(&font_metrics);
+                    }
+                }
+            }
+            ModalKeyAction::TextCopy => {
+                if let Some(text) = modal.text_field_mut().and_then(|tf| tf.copy()) {
+                    let _ = crate::clipboard::write_text(HWND(self.hwnd_raw as *mut _), &text);
+                }
+            }
+            ModalKeyAction::TextPaste => {
+                if let Some(text) = crate::clipboard::read_text(HWND(self.hwnd_raw as *mut _))
+                    && let Some(tf) = modal.text_field_mut()
+                {
+                    tf.paste(&text);
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::Ignore => {}
+            ModalKeyAction::Cancel | ModalKeyAction::Confirm => unreachable!("handled above"),
+        }
+        // Every arm above except `Ignore` (and the two handled earlier)
+        // either moves the caret or edits the text, so the IME candidate
+        // window must follow to the new position (B5).
+        if !matches!(action, ModalKeyAction::Ignore) {
+            self.refresh_ime_windows();
+        }
+    }
+
+    /// Handle a `WM_CLOSE` request (Task 21). If a modal is already open,
+    /// this `WM_CLOSE` (e.g. a repeated Alt+F4) is ignored until the user
+    /// resolves it — checked first so it can't race past whatever the
+    /// open modal is asking about, regardless of live terminal count.
+    /// Otherwise: with no live terminals there is nothing to confirm, so
+    /// flush the workspace synchronously and quit immediately; with any
+    /// live terminal, push the `ExitApp` confirmation modal instead.
+    pub fn on_close_request(&mut self) {
+        // A modal is already open — ignore this WM_CLOSE (e.g. a
+        // repeated Alt+F4) regardless of live terminal count, so it
+        // can't bypass whatever the open modal is asking the user to
+        // resolve.
+        if !self.state.modal_stack.is_empty() {
+            return;
+        }
+        let count = self.state.live_terminal_count();
+        if count == 0 {
+            if let Some(save) = &self.save {
+                save.flush_sync();
+            }
+            unsafe {
+                PostQuitMessage(0);
+            }
+            return;
+        }
+        self.push_modal(Modal::exit_app(count));
+    }
+
+    /// Push `modal` onto `AppState::modal_stack`: save the currently
+    /// focused widget so it can be restored on close, focus the modal's
+    /// own initial control, and make sure the anim-tick thread is awake
+    /// to drive its `Opening` fade (spec §9.2). Later tasks (16-21) call
+    /// this from the button handlers that open each modal form.
+    pub fn push_modal(&mut self, modal: Modal) {
+        self.state
+            .focus_before_modal
+            .push(self.state.focused_widget);
+        let initial_focus = modal.initial_focus();
+        self.state.modal_stack.push(modal);
+        self.set_focused_widget(initial_focus);
+        // Rename modals arrive with `cursor_pos` at the end of a
+        // pre-filled name; scroll so the caret is visible from the
+        // start (otherwise a 100-char name would open with the caret
+        // painted outside the field).
+        let font_metrics = BodyMdFontMetrics(&self.fonts);
+        if let Some(top) = self.state.modal_stack.last_mut()
+            && let Some(tf) = top.text_field_mut()
+        {
+            tf.ensure_caret_visible(&font_metrics);
+        }
+        self.invalidate();
+        self.refresh_anim_tick_awake();
+    }
+
+    /// Dismiss the top modal as a cancellation (Escape, scrim click, the
+    /// secondary/Cancel button) — starts the `Closing` fade with a no-op
+    /// `on_complete`; `drive_modal_animation` finishes the pop once it's
+    /// done.
+    pub fn close_top_modal_cancel(&mut self) {
+        self.close_top_modal_confirm_with(|_app| {});
+    }
+
+    /// Start the top modal's closing animation with `on_complete` to run
+    /// once it finishes (`drive_modal_animation` pops the stack, restores
+    /// focus, then invokes it). Used both for plain cancellation
+    /// (`close_top_modal_cancel`'s no-op closure) and for confirmed
+    /// actions that need to mutate `App` only after the modal is
+    /// visually gone (Tasks 16-21).
+    pub fn close_top_modal_confirm_with<F>(&mut self, on_complete: F)
+    where
+        F: FnOnce(&mut App) + Send + 'static,
+    {
+        let Some(modal) = self.state.modal_stack.last_mut() else {
+            return;
+        };
+        modal.animation = ModalAnimation::Closing {
+            started_at: Instant::now(),
+            on_complete: Box::new(on_complete),
+        };
+        self.refresh_anim_tick_awake();
+    }
+
+    /// Confirm the top modal (Enter, or the primary/destructive button).
+    /// Semantics differ by form: a name-entry form (`NewProject` /
+    /// `RenameProject`) always fires its primary action on Enter, but
+    /// only when validation passes; a confirm form (`DeleteProject` /
+    /// `CloseTerminal` / `ExitApp`) fires whichever button
+    /// `focused_ordinal` currently sits on — the destructive action at
+    /// ordinal 1, otherwise a plain cancel.
+    pub fn confirm_top_modal(&mut self) {
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        match &modal.form {
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
+                if modal.primary_enabled(&self.state.projects) {
+                    self.commit_primary_action();
+                }
+            }
+            ModalForm::DeleteProject { .. }
+            | ModalForm::CloseTerminal { .. }
+            | ModalForm::ExitApp { .. } => {
+                if modal.focused_ordinal == 1 {
+                    self.commit_destructive_action();
+                } else {
+                    self.close_top_modal_cancel();
+                }
+            }
+        }
+    }
+
+    /// Commit the top modal's name-entry primary action: `NewProject`
+    /// creates and activates the project once the closing animation
+    /// finishes; `RenameProject` renames it, or cancels if the trimmed
+    /// name is unchanged. Re-validates (empty name / conflict) rather
+    /// than trusting `confirm_top_modal`'s
+    /// `primary_enabled` gate alone — defensive because this also runs
+    /// as the mouse-click path for `WidgetAction::ModalPrimary`, not just
+    /// the Enter key.
+    fn commit_primary_action(&mut self) {
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        match &modal.form {
+            ModalForm::NewProject { text_field } => {
+                let name = text_field.text.trim().to_string();
+                if name.is_empty() || self.state.project_name_conflict(&name, None) {
+                    return;
+                }
+                self.close_top_modal_confirm_with(move |app| {
+                    let pid = app.state.add_project(name);
+                    app.state.set_active_project(pid);
+                    app.mark_dirty();
+                    app.invalidate();
+                });
+            }
+            ModalForm::RenameProject { pid, text_field } => {
+                let pid = *pid;
+                let name = text_field.text.trim().to_string();
+                if name.is_empty() || self.state.project_name_conflict(&name, Some(pid)) {
+                    return;
+                }
+                let unchanged = self
+                    .state
+                    .projects
+                    .iter()
+                    .find(|p| p.id == pid)
+                    .is_some_and(|p| p.name == name);
+                if unchanged {
+                    self.close_top_modal_cancel();
+                    return;
+                }
+                self.close_top_modal_confirm_with(move |app| {
+                    let _ = app.state.rename_project(pid, name);
+                    app.mark_dirty();
+                    app.invalidate();
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// Commit the top modal's destructive confirm action. `DeleteProject`
+    /// cascades through `AppState::delete_project_cascade` and drops each
+    /// child terminal's `Session` (killing its PTY) once the closing
+    /// animation finishes; `CloseTerminal` reuses `App::close_terminal`
+    /// (the same single point of truth as the PreviewCard ✕ button);
+    /// `ExitApp` flushes the workspace synchronously, drops every
+    /// session (killing its PTY), and posts `WM_QUIT`.
+    fn commit_destructive_action(&mut self) {
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        match &modal.form {
+            ModalForm::DeleteProject { pid, .. } => {
+                let pid = *pid;
+                self.close_top_modal_confirm_with(move |app| {
+                    let terminal_ids = app.state.delete_project_cascade(pid);
+                    for tid in terminal_ids {
+                        app.sessions.remove(&tid);
+                    }
+                    app.mark_dirty();
+                    app.invalidate();
+                });
+            }
+            ModalForm::CloseTerminal { tid, .. } => {
+                let tid = *tid;
+                self.close_top_modal_confirm_with(move |app| {
+                    app.close_terminal(tid);
+                });
+            }
+            ModalForm::ExitApp { .. } => {
+                self.close_top_modal_confirm_with(|app| {
+                    if let Some(save) = &app.save {
+                        save.flush_sync();
+                    }
+                    let tids: Vec<_> = app.sessions.keys().copied().collect();
+                    for tid in tids {
+                        app.sessions.remove(&tid);
+                    }
+                    unsafe {
+                        PostQuitMessage(0);
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// Advance the top modal's open/close animation. Called at the top
+    /// of every `App::render`, before the widget tree (and therefore the
+    /// alpha/scale it reads from `Modal::animation`) is built:
+    /// `Opening` flips to `Idle` once its 140ms have elapsed;
+    /// `Closing` — once its 100ms have elapsed — pops the modal,
+    /// restores the focus `push_modal` saved, and finally runs the
+    /// closing `on_complete` (Tasks 16-21 mutate `App` there, e.g.
+    /// deleting the project the confirm modal was about).
+    ///
+    /// Only requests a repaint (`invalidate`) when it was called with an
+    /// animation still in flight — an `Idle` modal just sitting on
+    /// screen must not keep re-invalidating every frame, which would
+    /// spin the message loop even while nothing changes. Repaint cadence
+    /// during an actual `Opening`/`Closing` run comes from the anim-tick
+    /// thread (`refresh_anim_tick_awake` keeps it awake for exactly that
+    /// window).
+    pub fn drive_modal_animation(&mut self) {
+        let Some(top) = self.state.modal_stack.last_mut() else {
+            return;
+        };
+        let was_animating = !matches!(top.animation, ModalAnimation::Idle);
+        match &mut top.animation {
+            ModalAnimation::Opening { .. } => {
+                if top.animation.is_done() {
+                    top.animation = ModalAnimation::Idle;
+                }
+            }
+            ModalAnimation::Idle => {}
+            ModalAnimation::Closing { .. } => {
+                if top.animation.is_done() {
+                    let closed = self
+                        .state
+                        .modal_stack
+                        .pop()
+                        .expect("checked non-empty above");
+                    let restored_focus = self
+                        .state
+                        .focus_before_modal
+                        .pop()
+                        .unwrap_or(WidgetId::MainTerminal);
+                    self.set_focused_widget(restored_focus);
+                    if let ModalAnimation::Closing { on_complete, .. } = closed.animation {
+                        on_complete(self);
+                    }
+                }
+            }
+        }
+        if was_animating {
+            self.invalidate();
+        }
+    }
+
+    /// Whether the top-of-stack modal has an `Opening`/`Closing`
+    /// animation in flight. `false` when idle or when there is no modal
+    /// at all. `Runner::on_anim_tick` (`main.rs`) reads this alongside
+    /// `AnimationState::is_active` to decide whether the anim-tick
+    /// thread should keep posting `WM_NORIBA_ANIM_TICK`.
+    pub fn is_modal_animating(&self) -> bool {
+        self.state
+            .modal_stack
+            .last()
+            .map(|m| !matches!(m.animation, ModalAnimation::Idle))
+            .unwrap_or(false)
+    }
+
+    /// Recompute whether the anim-tick thread should stay awake: any
+    /// hover/gradient fade (`AnimationState::is_active`) or modal
+    /// open/close animation (`is_modal_animating`) keeps it running.
+    /// Every site that can start or stop one of those animations calls
+    /// this so the awake bit never goes stale — in particular, without
+    /// this a modal `Opening` fade that started between two unrelated
+    /// hover events could get put back to sleep by
+    /// `on_hover_change`/`start_gradient_transition`'s own (hover-only)
+    /// recompute.
+    fn refresh_anim_tick_awake(&self) {
+        set_anim_tick_awake(self.animations.is_active() || self.is_modal_animating());
+    }
+
+    /// Change which widget has input focus, dropping any in-flight IME
+    /// composition tied to the widget losing it — a modal opening or
+    /// closing must not leave a stale preedit overlay targeting a widget
+    /// that no longer has focus. When the widget losing focus was an
+    /// actual IME target (`ModalTextField` or `MainTerminal`), also tell
+    /// IMM32 itself to cancel — otherwise the IME can carry a live
+    /// composition across the focus change and resurrect it against
+    /// whatever now has focus.
+    fn set_focused_widget(&mut self, wid: WidgetId) {
+        let old = self.state.focused_widget;
+        if old == wid {
+            return;
+        }
+        if matches!(old, WidgetId::ModalTextField | WidgetId::MainTerminal) {
+            if old == WidgetId::ModalTextField
+                && let Some(modal) = self.state.modal_stack.last_mut()
+                && let Some(tf) = modal.text_field_mut()
+            {
+                tf.on_composition_cancel();
+            }
+            self.cancel_imm32_composition();
+        }
+        self.composition = None;
+        self.state.focused_widget = wid;
+    }
+
+    /// Cancel any in-flight IMM32 composition at the OS level
+    /// (`NI_COMPOSITIONSTR` / `CPS_CANCEL`). Shared by `set_focused_widget`
+    /// (focus leaving an IME target) and the `on_widget_ime_*` fallthrough
+    /// arms (a composition event arrives while a modal is open but not
+    /// focused on its `TextField`) — both cases must stop the IME from
+    /// carrying a live composition into a context that isn't expecting
+    /// one.
+    fn cancel_imm32_composition(&self) {
+        unsafe {
+            let hwnd = HWND(self.hwnd_raw as *mut _);
+            let himc = ImmGetContext(hwnd);
+            if !himc.is_invalid() {
+                let _ = ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                let _ = ImmReleaseContext(hwnd, himc);
+            }
+        }
+    }
+
+    /// Mark the client area dirty so Windows schedules a repaint.
+    /// Mirrors `Runner::invalidate` in `main.rs`; kept as a private
+    /// helper here too so modal lifecycle methods (`push_modal`,
+    /// `drive_modal_animation`) can request one without routing back
+    /// through the Runner.
+    fn invalidate(&self) {
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(
+                Some(HWND(self.hwnd_raw as *mut _)),
+                None,
+                false,
+            );
+        }
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {
@@ -845,15 +1313,22 @@ impl App {
     /// guard short-circuits the redundant write.
     ///
     /// The actual comparison/update logic lives in
-    /// `noriba_gui::cwd_sync::sync_terminal_cwds` so it can be exercised
+    /// `crate::cwd_sync::sync_terminal_cwds` so it can be exercised
     /// from an integration test without constructing a full `App`.
     fn sync_terminal_cwds(&mut self) {
-        if noriba_gui::cwd_sync::sync_terminal_cwds(&self.sessions, &mut self.state.projects) {
+        if crate::cwd_sync::sync_terminal_cwds(&self.sessions, &mut self.state.projects) {
             self.mark_dirty();
         }
     }
 
     pub fn render(&mut self) -> Result<(), AppError> {
+        // Advance the top modal's open/close animation before anything
+        // else reads `AppState::modal_stack` this frame — `build_widget_tree`
+        // (below) shapes `WidgetNode::Modal`'s alpha/scale from
+        // `Modal::animation`, so a transition decided here must land
+        // before that read, not after.
+        self.drive_modal_animation();
+
         // Always pump PTY bytes into every session's Terminal state —
         // never let the OS buffer fill just because we're waiting for an
         // ESU on the active one. State stays fresh even during a skip.
@@ -937,7 +1412,14 @@ impl App {
         // future widget forgets.
         unsafe { ctx.Clear(Some(&palette_to_d2d_color(self.palette.canvas_bg, 1.0))) };
 
-        let blink_visible = self.blink_visible;
+        // A modal gates all foreground input while it's open, so the
+        // terminal caret reads as inactive too — force the "off" blink
+        // phase rather than let a stale phase happen to show it lit.
+        let blink_visible = if self.state.modal_stack.is_empty() {
+            self.blink_visible
+        } else {
+            false
+        };
         let composition = self.composition.as_ref();
         let mut grid_ctx = GridDrawContext {
             painter: &mut self.painter,
@@ -956,6 +1438,7 @@ impl App {
             &self.animations,
             Some(&mut grid_ctx),
             &mut hits,
+            !self.state.modal_stack.is_empty(),
         )?;
 
         frame.reset_transform();
@@ -1089,6 +1572,25 @@ impl App {
         Ok(tid)
     }
 
+    /// Push a `Modal::close_terminal` confirmation for `tid` instead of
+    /// tearing it down directly — `commit_destructive_action` calls
+    /// `close_terminal` once the user confirms.
+    fn request_close_terminal(&mut self, tid: TerminalId) {
+        let name = self.terminal_name(tid).unwrap_or_else(|| "shell".into());
+        self.push_modal(Modal::close_terminal(tid, name));
+    }
+
+    /// Looks up `tid`'s display name across all projects, for the
+    /// `Modal::close_terminal` confirmation prompt.
+    fn terminal_name(&self, tid: TerminalId) -> Option<String> {
+        self.state
+            .projects
+            .iter()
+            .flat_map(|p| &p.terminals)
+            .find(|t| t.id == tid)
+            .map(|t| t.name.clone())
+    }
+
     /// Close terminal `tid`: drop its `Session` (which drops the PTY —
     /// killing the reader thread and, via ConPTY teardown, the shell
     /// process) and let `AppState::close_terminal` pick the next active
@@ -1126,7 +1628,7 @@ impl App {
     pub fn dispatch(&mut self, action: WidgetAction) -> Option<ClickRoute> {
         match action {
             WidgetAction::NewProject => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+                self.push_modal(Modal::new_project());
                 None
             }
             WidgetAction::SelectProject(pid) => {
@@ -1140,12 +1642,29 @@ impl App {
                 self.mark_dirty();
                 None
             }
-            WidgetAction::EditProject(_) => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::EditProject(pid) => {
+                // `EditProjectButton` is only ever drawn for non-default
+                // projects (S1); this guard is defensive against a stray
+                // dispatch for one that isn't.
+                let project = self.state.projects.iter().find(|p| p.id == pid)?;
+                if project.is_default {
+                    return None;
+                }
+                let name = project.name.clone();
+                self.push_modal(Modal::rename_project(pid, &name));
                 None
             }
-            WidgetAction::DeleteProject(_) => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::DeleteProject(pid) => {
+                // `DeleteProjectButton` is only ever drawn for non-default
+                // projects (Task 17); this guard is defensive against a
+                // stray dispatch for one that isn't.
+                let project = self.state.projects.iter().find(|p| p.id == pid)?;
+                if project.is_default {
+                    return None;
+                }
+                let name = project.name.clone();
+                let count = project.terminals.len();
+                self.push_modal(Modal::delete_project(pid, name, count));
                 None
             }
             WidgetAction::NewTerminal(shell) => {
@@ -1162,7 +1681,7 @@ impl App {
                 None
             }
             WidgetAction::CloseTerminal(tid) => {
-                self.close_terminal(tid);
+                self.request_close_terminal(tid);
                 None
             }
             WidgetAction::CarouselPrev => {
@@ -1211,7 +1730,43 @@ impl App {
                 Some(route)
             }
             WidgetAction::MainTerminalClose => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+                if let Some(tid) = self.state.active_terminal {
+                    self.request_close_terminal(tid);
+                }
+                None
+            }
+            WidgetAction::ModalScrimClick => {
+                if let Some(modal) = self.state.modal_stack.last()
+                    && modal.scrim_close_ok
+                {
+                    self.close_top_modal_cancel();
+                }
+                None
+            }
+            WidgetAction::ModalConfirm => {
+                self.confirm_top_modal();
+                None
+            }
+            WidgetAction::ModalPrimary => {
+                self.commit_primary_action();
+                None
+            }
+            WidgetAction::ModalDestructive => {
+                self.commit_destructive_action();
+                None
+            }
+            WidgetAction::ModalCancel => {
+                self.close_top_modal_cancel();
+                None
+            }
+            WidgetAction::ModalFocusTextField => {
+                if self.state.modal_stack.last_mut().is_some() {
+                    self.set_focused_widget(WidgetId::ModalTextField);
+                    if let Some(modal) = self.state.modal_stack.last_mut() {
+                        modal.focused_ordinal = 0;
+                    }
+                    self.invalidate();
+                }
                 None
             }
         }
@@ -1252,7 +1807,7 @@ impl App {
             return;
         }
         self.painter.set_dpi(self.dpi_scale);
-        match noriba_gui::shadows::bake_all(&self.device) {
+        match crate::shadows::bake_all(&self.device) {
             Ok(shadows) => self.shadows = shadows,
             Err(e) => tracing::warn!(error = %e, "shadow rebake failed; keeping prior bake"),
         }
@@ -1535,6 +2090,136 @@ impl App {
     /// cancelled without committing" path (Esc during composition).
     pub fn end_composition(&mut self) {
         self.composition = None;
+    }
+
+    /// Widget-generic `WM_IME_COMPOSITION` (`GCS_COMPSTR`) routing (spec
+    /// §3.5 / §4.5). `focused_widget` decides the destination: a modal's
+    /// `TextField` when it is `ModalTextField`, otherwise the terminal's
+    /// existing inline-preedit overlay.
+    pub fn on_widget_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        if self.state.focused_widget == WidgetId::ModalTextField {
+            let cs = CompositionState::new(text, attrs, cursor_wchar);
+            let snapshot: CompositionSnapshot = (&cs).into();
+            let font_metrics = BodyMdFontMetrics(&self.fonts);
+            if let Some(modal) = self.state.modal_stack.last_mut()
+                && let Some(tf) = modal.text_field_mut()
+            {
+                tf.on_composition_update(&snapshot);
+                tf.ensure_caret_visible(&font_metrics);
+            }
+            self.update_ime_windows_for_text_field();
+            return;
+        }
+        if !self.state.modal_stack.is_empty() {
+            // A modal is open but focus isn't on its TextField (e.g. a
+            // Confirm modal's Cancel/Delete button) — there is no IME
+            // target to preedit into. Cancel at the IMM32 level too, so
+            // a stray keystroke can't resurrect a phantom composition
+            // once the modal closes and focus returns to the terminal.
+            self.cancel_imm32_composition();
+            return;
+        }
+        self.update_composition(text, attrs, cursor_wchar);
+    }
+
+    /// Widget-generic `WM_IME_COMPOSITION` (`GCS_RESULTSTR`) commit,
+    /// mirroring `on_widget_ime_composition`'s routing. A focused modal
+    /// `TextField` gets the committed text inserted in place of its
+    /// preedit; otherwise it falls back to `commit_composition`, which
+    /// sends the bytes to the active terminal session.
+    pub fn on_widget_ime_result(&mut self, text: String) {
+        if self.state.focused_widget == WidgetId::ModalTextField {
+            let font_metrics = BodyMdFontMetrics(&self.fonts);
+            if let Some(modal) = self.state.modal_stack.last_mut()
+                && let Some(tf) = modal.text_field_mut()
+            {
+                tf.on_composition_commit(&text);
+                tf.ensure_caret_visible(&font_metrics);
+            }
+            return;
+        }
+        if !self.state.modal_stack.is_empty() {
+            self.cancel_imm32_composition();
+            return;
+        }
+        self.commit_composition(text);
+    }
+
+    /// Widget-generic `WM_IME_ENDCOMPOSITION`, mirroring
+    /// `on_widget_ime_composition`'s routing. Handles the IME's
+    /// "cancelled without committing" path (Esc during composition) for
+    /// whichever widget is focused.
+    pub fn on_widget_ime_end(&mut self) {
+        if self.state.focused_widget == WidgetId::ModalTextField {
+            if let Some(modal) = self.state.modal_stack.last_mut()
+                && let Some(tf) = modal.text_field_mut()
+            {
+                tf.on_composition_cancel();
+            }
+            return;
+        }
+        if !self.state.modal_stack.is_empty() {
+            self.cancel_imm32_composition();
+            return;
+        }
+        self.end_composition();
+    }
+
+    /// Reposition the IMM32 composition/candidate windows at the
+    /// focused modal `TextField`'s caret. Stubbed in Task 11 (no-op);
+    /// Task 12 implements the `ImmSetCompositionWindow` /
+    /// `ImmSetCandidateWindow` calls.
+    pub fn update_ime_windows_for_text_field(&self) {
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        let Some(text_field) = modal.text_field() else {
+            return;
+        };
+        let font_metrics = BodyMdFontMetrics(&self.fonts);
+        let caret_rect = text_field.cursor_pixel_rect(&font_metrics);
+        let scale = self.dpi_scale;
+
+        let point = POINT {
+            x: dip_to_px(caret_rect.x, scale),
+            y: dip_to_px(caret_rect.y + caret_rect.height, scale),
+        };
+        let excl = RECT {
+            left: dip_to_px(caret_rect.x, scale),
+            top: dip_to_px(caret_rect.y, scale),
+            right: dip_to_px(caret_rect.x + caret_rect.width, scale),
+            bottom: dip_to_px(caret_rect.y + caret_rect.height, scale),
+        };
+
+        unsafe {
+            let hwnd = HWND(self.hwnd_raw as *mut _);
+            let himc = ImmGetContext(hwnd);
+            if himc.is_invalid() {
+                return;
+            }
+            let cf = COMPOSITIONFORM {
+                dwStyle: CFS_POINT,
+                ptCurrentPos: point,
+                rcArea: RECT::default(),
+            };
+            let _ = ImmSetCompositionWindow(himc, &cf);
+            let candf = CANDIDATEFORM {
+                dwIndex: 0,
+                dwStyle: CFS_EXCLUDE,
+                ptCurrentPos: point,
+                rcArea: excl,
+            };
+            let _ = ImmSetCandidateWindow(himc, &candf);
+            let _ = ImmReleaseContext(hwnd, himc);
+        }
+    }
+
+    /// Refresh IME composition/candidate window positions if a modal
+    /// `TextField` is currently focused.
+    pub fn refresh_ime_windows(&self) {
+        if matches!(self.state.focused_widget, WidgetId::ModalTextField) {
+            self.update_ime_windows_for_text_field();
+        }
     }
 
     /// Physical client-area pixel position + cell metrics of the
@@ -1864,8 +2549,8 @@ mod splitter_drag_tests {
     // `end_splitter_drag` loop through a live `App` is manual-QA-only
     // (flagged for Task 17).
     use super::splitter_width_at;
-    use noriba_gui::animation::SplitterDrag;
-    use noriba_gui::state::app_state::AppState;
+    use crate::animation::SplitterDrag;
+    use crate::state::app_state::AppState;
 
     fn drag_from(start_x: f32, start_width: f32) -> SplitterDrag {
         SplitterDrag {
@@ -1903,7 +2588,7 @@ mod splitter_drag_tests {
         // `App::end_splitter_drag` sets `animations.splitter_drag = None`;
         // verified here via a bare `AnimationState` since `App` itself
         // can't be constructed without a live HWND.
-        let mut animations = noriba_gui::animation::AnimationState::new();
+        let mut animations = crate::animation::AnimationState::new();
         animations.splitter_drag = Some(drag_from(100.0, 288.0));
         assert!(animations.is_active());
         animations.splitter_drag = None;

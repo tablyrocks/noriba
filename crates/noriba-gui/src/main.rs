@@ -1,26 +1,21 @@
 #![cfg(target_os = "windows")]
 
-mod app;
-mod cli;
-mod clipboard;
-mod input;
-mod wheel;
-mod window;
-
 use std::fs::File;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use app::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
-use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
+use noriba_gallery::primitives::KeyMods;
+use noriba_gui::app::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
 use noriba_gui::dispatch;
+use noriba_gui::input::{char_to_key_event, vk_to_key_event};
 use noriba_gui::state::shell_choice::ShellChoice;
-use noriba_input::CharDecoder;
-use window::{
-    MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler, arm_sync_watchdog,
-    cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
+use noriba_gui::window::{
+    self as window, MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler,
+    arm_sync_watchdog, cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
 };
+use noriba_gui::{cli, clipboard};
+use noriba_input::CharDecoder;
 use windows::Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_SIZEWE, LoadCursorW, SetCursor};
 
 /// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
@@ -144,6 +139,18 @@ impl WindowHandler for Runner {
         self.render();
     }
     fn on_key_down(&mut self, vk: u32, mods: u32) {
+        // A modal on top of `AppState::modal_stack` gates all foreground
+        // input (spec §3.5) — route there first, before any of the
+        // terminal-facing shortcuts below, and skip them entirely when it
+        // consumed the key.
+        let key_mods = KeyMods {
+            shift: mods & MOD_SHIFT != 0,
+            ctrl: mods & MOD_CTRL != 0,
+        };
+        if self.app.dispatch_key_maybe_modal(vk, key_mods, None) {
+            self.invalidate();
+            return;
+        }
         if is_paste_shortcut(vk, mods) {
             self.swallow_next_char = true;
             if let Some(text) = clipboard::read_text(self.hwnd) {
@@ -197,6 +204,13 @@ impl WindowHandler for Runner {
         let Some(scalar) = self.char_decoder.feed(ch) else {
             return;
         };
+        if self
+            .app
+            .dispatch_key_maybe_modal(0, KeyMods::default(), Some(scalar))
+        {
+            self.invalidate();
+            return;
+        }
         if let Some(ev) = char_to_key_event(scalar, 0) {
             self.app.handle_key(ev);
             self.invalidate();
@@ -206,13 +220,9 @@ impl WindowHandler for Runner {
         self.app.resize(w, h);
         self.invalidate();
     }
-    fn on_close(&mut self) {
-        // Take ownership out of App and consume it; flush_and_join sends
-        // Flush (500ms ack deadline) + Shutdown and joins the save thread
-        // with a bounded wait so shutdown never hangs.
-        if let Some(save) = self.app.save.take() {
-            save.flush_and_join();
-        }
+    fn on_close_request(&mut self) {
+        self.app.on_close_request();
+        self.invalidate();
     }
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
         Some(self.app.cursor_pixel_pos())
@@ -228,32 +238,23 @@ impl WindowHandler for Runner {
         self.app.update_composition(text, attrs, cursor_wchar);
         self.invalidate();
     }
-    fn on_widget_ime_composition(
-        &mut self,
-        widget_id: window::WidgetId,
-        text: String,
-        attrs: Vec<u8>,
-        cursor_wchar: usize,
-    ) {
-        // Phase 0: the only IME-consuming widget is the main terminal.
-        // P3+ will route to sidebar inline edit fields etc. here.
-        // WidgetId grew more variants in P3 Task 1 (sidebar, carousel,
-        // ...) but none of them consume IME composition yet, so
-        // anything else is a no-op.
-        if widget_id == window::WidgetId::MainTerminal {
-            self.app.update_composition(text, attrs, cursor_wchar);
-            self.invalidate();
-        }
+    fn on_widget_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        // `App::on_widget_ime_composition` resolves the destination from
+        // `AppState::focused_widget` (main terminal vs. a modal's
+        // `TextField`) — see spec §3.5.
+        self.app
+            .on_widget_ime_composition(text, attrs, cursor_wchar);
+        self.invalidate();
     }
     fn on_ime_result(&mut self, text: String) {
-        self.app.commit_composition(text);
+        self.app.on_widget_ime_result(text);
         // The committed bytes will drive a repaint via WM_NORIBA_WAKE
         // once the shell echoes them, but invalidate now too so the
         // overlay disappears without a shell-echo delay.
         self.invalidate();
     }
     fn on_ime_end(&mut self) {
-        self.app.end_composition();
+        self.app.on_widget_ime_end();
         self.invalidate();
     }
     fn on_ime_query_char_pos(&mut self, char_pos: u32) -> Option<(i32, i32, i32, i32)> {
@@ -274,11 +275,14 @@ impl WindowHandler for Runner {
         // Advance any active animations, then invalidate so the next
         // WM_PAINT re-renders their new state.
         self.app.animations_mut().tick(Instant::now());
-        // Put the tick thread back to sleep once every hover fade and
-        // gradient-bar transition has finished — otherwise it would
-        // keep posting WM_NORIBA_ANIM_TICK (and this handler would keep
-        // invalidating) forever after the very first hover.
-        set_anim_tick_awake(self.app.animations_mut().is_active());
+        // Put the tick thread back to sleep once every hover fade,
+        // gradient-bar transition, and modal open/close animation has
+        // finished — otherwise it would keep posting WM_NORIBA_ANIM_TICK
+        // (and this handler would keep invalidating) forever after the
+        // very first hover or modal open.
+        let hover_animating = self.app.animations_mut().is_active();
+        let modal_animating = self.app.is_modal_animating();
+        set_anim_tick_awake(hover_animating || modal_animating);
         self.invalidate();
     }
     fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
@@ -448,6 +452,7 @@ impl WindowHandler for Runner {
         // painter; the widget tree reflows on the next frame via
         // `resize_all_project_sessions_to_layout`.
         self.app.rescale(scale);
+        self.app.refresh_ime_windows();
         self.invalidate();
     }
 }
@@ -609,6 +614,11 @@ fn main() -> anyhow::Result<()> {
     if let Some(bad) = parsed.unknown_arg.as_deref() {
         eprintln!("noriba: unknown argument `{bad}`\n\n{}", cli::HELP_TEXT);
         std::process::exit(2);
+    }
+    // Manual QA finding P1: a synthetic panic to verify the panic hook's
+    // `MessageBoxW` + exit(1) behavior, installed above at `install_panic_hook()`.
+    if parsed.panic_test {
+        panic!("Manual QA panic test triggered by --panic-test flag");
     }
 
     // Load user config, then let the CLI flags override any values the user

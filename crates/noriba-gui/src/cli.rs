@@ -12,6 +12,10 @@ pub struct Cli {
     pub show_help: bool,
     pub show_version: bool,
     pub unknown_arg: Option<String>,
+    /// Trigger a synthetic panic right after startup, to manually verify
+    /// the panic hook's `MessageBoxW` + exit(1) behavior (Manual QA
+    /// finding P1). Never set outside of that manual test.
+    pub panic_test: bool,
 }
 
 pub fn parse<I, S>(args: I) -> Cli
@@ -28,6 +32,7 @@ where
     let mut show_help = false;
     let mut show_version = false;
     let mut unknown_arg: Option<String> = None;
+    let mut panic_test = false;
 
     let mut iter = args.into_iter().map(Into::into).peekable();
 
@@ -35,6 +40,7 @@ where
         match arg.as_str() {
             "-h" | "--help" => show_help = true,
             "-V" | "--version" => show_version = true,
+            "--panic-test" => panic_test = true,
             "--shell" => shell_raw = iter.next(),
             s if s.starts_with("--shell=") => {
                 shell_raw = Some(s["--shell=".len()..].to_string());
@@ -83,6 +89,7 @@ where
         show_help,
         show_version,
         unknown_arg,
+        panic_test,
     }
 }
 
@@ -113,6 +120,8 @@ Options:
                                After that, terminals resize to fit their container.
   -h, --help                   Print this help
   -V, --version                Print version
+      --panic-test             Trigger a synthetic panic on startup to
+                               manually verify the panic hook's message box
 ";
 
 #[cfg(test)]
@@ -131,6 +140,13 @@ mod tests {
         assert!(cli.overrides.shell_kind.is_none());
         assert!(cli.overrides.distribution.is_none());
         assert!(!cli.show_help);
+        assert!(!cli.panic_test);
+    }
+
+    #[test]
+    fn panic_test_flag_is_captured() {
+        let cli = parse_str(&["--panic-test"]);
+        assert!(cli.panic_test);
     }
 
     #[test]

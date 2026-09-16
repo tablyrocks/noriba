@@ -4,6 +4,27 @@
 use crate::primitives::Rect;
 use crate::tokens::{Rgb, TextStyle};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextAlign {
+    #[default]
+    Leading,
+    Center,
+    Trailing,
+}
+
+/// How `Text::draw` handles content wider than `rect`. `Middle` (the
+/// long-standing default, spec's elision rule for terminal/project names)
+/// elides with `…`; `None` draws the content as-is, relying on the
+/// caller to clip and/or scroll — used by `TextField`, whose content is
+/// live-edited text rather than a display label (Manual QA finding B8:
+/// eliding a text field mid-edit as "…" is disorienting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TruncateMode {
+    #[default]
+    Middle,
+    None,
+}
+
 #[derive(Debug, Clone)]
 pub struct Text {
     pub rect: Rect,
@@ -11,6 +32,8 @@ pub struct Text {
     pub style: TextStyle,
     pub color: Rgb,
     pub alpha: f32,
+    pub align: TextAlign,
+    pub truncate: TruncateMode,
 }
 
 impl Text {
@@ -21,11 +44,23 @@ impl Text {
             style,
             color,
             alpha: 1.0,
+            align: TextAlign::default(),
+            truncate: TruncateMode::default(),
         }
     }
 
     pub fn with_alpha(mut self, alpha: f32) -> Self {
         self.alpha = alpha;
+        self
+    }
+
+    pub fn with_align(mut self, align: TextAlign) -> Self {
+        self.align = align;
+        self
+    }
+
+    pub fn with_truncate(mut self, truncate: TruncateMode) -> Self {
+        self.truncate = truncate;
         self
     }
 }
@@ -42,7 +77,8 @@ mod win_impl {
         ID2D1RenderTarget,
     };
     use windows::Win32::Graphics::DirectWrite::{
-        DWRITE_MEASURING_MODE_NATURAL, DWRITE_WORD_WRAPPING_NO_WRAP,
+        DWRITE_MEASURING_MODE_NATURAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+        DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
     };
     use windows::core::{HSTRING, Interface};
 
@@ -61,14 +97,30 @@ mod win_impl {
                 format
                     .SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
                     .map_err(|e| DrawError::D2d(format!("SetWordWrapping: {e}")))?;
+                let d2d_align = match self.align {
+                    TextAlign::Leading => DWRITE_TEXT_ALIGNMENT_LEADING,
+                    TextAlign::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                    TextAlign::Trailing => DWRITE_TEXT_ALIGNMENT_TRAILING,
+                };
+                format
+                    .SetTextAlignment(d2d_align)
+                    .map_err(|e| DrawError::D2d(format!("SetTextAlignment: {e}")))?;
             }
 
-            // Elide from the middle if it does not fit. `middle_truncate`
-            // takes the measurement as a closure so its logic stays testable
+            // Elide from the middle if it does not fit and the caller
+            // opted in (the default). `middle_truncate` takes the
+            // measurement as a closure so its logic stays testable
             // off-Windows; this is the only place the two are joined.
-            let shown = middle_truncate(&self.content, self.rect.width, |candidate| {
-                fonts.measure(self.style, candidate)
-            });
+            // `TruncateMode::None` callers (e.g. `TextField`) are
+            // responsible for their own clipping/scrolling instead.
+            let shown = match self.truncate {
+                TruncateMode::Middle => {
+                    middle_truncate(&self.content, self.rect.width, |candidate| {
+                        fonts.measure(self.style, candidate)
+                    })
+                }
+                TruncateMode::None => self.content.clone(),
+            };
 
             let rt: ID2D1RenderTarget = ctx
                 .cast()

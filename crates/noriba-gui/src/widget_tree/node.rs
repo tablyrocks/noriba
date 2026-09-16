@@ -2,9 +2,12 @@
 //! `widget_tree::build::build_widget_tree` is the sole producer; Task 4's
 //! draw walk and Task 6's hit-test rebuild are the consumers.
 
-use noriba_gallery::primitives::Rect;
+use std::ops::Range;
+
+use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect};
 
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::widget_id::WidgetId;
 
 /// One row in the sidebar's project list, already positioned (spec
 /// §4.1's `ProjectNode`).
@@ -17,6 +20,11 @@ pub struct ProjectRow {
     /// Empty when `expanded` is false — collapsed rows have no on-screen
     /// child geometry to hit-test or draw.
     pub terminals: Vec<TerminalRow>,
+    /// `None` for the default project, which cannot be renamed (spec
+    /// change, Manual QA finding S1) — mirrors `delete_button_rect`.
+    pub edit_button_rect: Option<Rect>,
+    /// `None` for the default project, which cannot be deleted.
+    pub delete_button_rect: Option<Rect>,
 }
 
 /// One terminal row nested under an expanded `ProjectRow` (spec §4.1's
@@ -76,5 +84,72 @@ pub enum WidgetNode {
     /// no terminals (spec §4.1).
     Empty {
         rect: Rect,
+    },
+    /// Full-viewport dim behind an open modal (v0.3.3). Emitted just
+    /// beneath the topmost `Modal` node whenever `AppState::modal_stack`
+    /// (Task 6) is non-empty.
+    Scrim {
+        rect: Rect,
+        opacity: f32,
+        close_on_click: bool,
+    },
+    /// The topmost modal dialog (v0.3.3). `form_view` is a render-time
+    /// snapshot — never mutated by the draw walk — so `TextField`'s IME
+    /// state stays owned by `AppState::modal_stack` between frames. Boxed
+    /// because `ModalFormView` is far larger than every other
+    /// `WidgetNode` variant (clippy::large_enum_variant).
+    Modal {
+        rect: Rect,
+        form_view: Box<ModalFormView>,
+        animation_alpha: f32,
+        animation_scale: f32,
+    },
+}
+
+/// Snapshot of a modal's text field, handed to the draw walker so it
+/// never mutates the live `TextField` mid-render (spec §9.2).
+pub struct TextFieldView {
+    pub rect: Rect,
+    pub text: String,
+    pub cursor_pos: usize,
+    pub selection: Option<Range<usize>>,
+    pub focused: bool,
+    pub placeholder: String,
+    pub ime: Option<CompositionSnapshot>,
+    pub widget_id: WidgetId,
+    /// Snapshot of `TextField::scroll_offset_dip` (Manual QA finding
+    /// B8 follow-up) so the draw walker paints with the same scroll
+    /// the state layer computed via `ensure_caret_visible`.
+    pub scroll_offset_dip: f32,
+}
+
+/// Snapshot of one modal action button (spec §9.2 `ModalButton`).
+pub struct ButtonView {
+    pub rect: Rect,
+    pub label: String,
+    pub kind: ModalButtonKind,
+    pub enabled: bool,
+    pub focused: bool,
+    pub widget_id: WidgetId,
+}
+
+/// The two modal forms noriba's UI needs (spec §9.2): a name-entry
+/// prompt (new/rename project) and a yes/no confirmation (delete
+/// project, close terminal, exit app).
+pub enum ModalFormView {
+    NameEntry {
+        title: String,
+        text_field_view: TextFieldView,
+        buttons: [ButtonView; 2],
+        /// Inline validation message shown below the text field, e.g.
+        /// when the entered name conflicts with an existing project
+        /// (spec change, Manual QA finding B7). `None` when the current
+        /// text has no conflict.
+        error_text: Option<String>,
+    },
+    Confirm {
+        title: String,
+        body_lines: Vec<String>,
+        buttons: [ButtonView; 2],
     },
 }

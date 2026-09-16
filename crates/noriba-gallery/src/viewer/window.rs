@@ -101,7 +101,8 @@ impl Viewer {
             sample: crate::sample_terminal::build(60, 18),
             scroll_y_dip: 0.0,
             canvas_height_dip: crate::viewer::sections::calculate_total_height()
-                + crate::viewer::widget_sections::calculate_total_height(),
+                + crate::viewer::widget_sections::calculate_total_height()
+                + crate::viewer::modal_sections::calculate_total_height(),
             client_size: (width, height),
             dpi_scale,
         })
@@ -143,6 +144,16 @@ impl Viewer {
                 &self.sample,
                 cw,
                 top_y + crate::viewer::sections::calculate_total_height(),
+            );
+            let _ = crate::viewer::modal_sections::draw_modals_page(
+                ctx,
+                &self.fonts,
+                &self.palette,
+                &self.elevation_shadows,
+                cw,
+                top_y
+                    + crate::viewer::sections::calculate_total_height()
+                    + crate::viewer::widget_sections::calculate_total_height(),
             );
         }
         frame.present().context("frame present")

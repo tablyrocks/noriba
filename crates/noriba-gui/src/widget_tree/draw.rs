@@ -14,17 +14,22 @@ use std::time::Instant;
 
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{
-    DrawError, IconName, InteractionState, Rect, RoundedRect, pop_body_clip, push_body_clip,
+    BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, IconName, InteractionState,
+    ModalButton, ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign,
+    TextField as GalleryTextField, pop_body_clip, push_body_clip,
 };
-use noriba_gallery::tokens::{Palette, Radius};
+use noriba_gallery::tokens::{Palette, Radius, Rgb, TextStyle};
 use noriba_gallery::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer,
+    IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
     PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectNode as GalleryProjectNode,
     ScaledTerminalRenderer, Sidebar, Splitter, TerminalListItem as GalleryTerminalListItem,
 };
 use noriba_render::GridPainter;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::Win32::Graphics::Direct2D::{D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext};
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
+use windows::Win32::Graphics::Direct2D::{
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1RenderTarget,
+};
+use windows::core::Interface;
 
 use crate::animation::AnimationState;
 use crate::composition::CompositionState;
@@ -34,7 +39,9 @@ use crate::shadows::PhaseShadows;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
-use super::node::{PreviewCardLayout, ProjectRow, TerminalRow};
+use super::node::{
+    ButtonView, ModalFormView, PreviewCardLayout, ProjectRow, TerminalRow, TextFieldView,
+};
 use super::{WidgetNode, WidgetTree};
 
 /// The App-owned bundle a live terminal grid is painted from. `None` at
@@ -62,6 +69,15 @@ pub struct GridDrawContext<'a> {
 /// `hits` accumulates every hit-testable sub-rect as each node is drawn,
 /// in the same back-to-front order — see `HitTestMap::query` for how that
 /// order determines which widget wins on overlap.
+///
+/// `modal_active` gates which widgets land in `hits`: once a modal is on
+/// top (spec §9.2), everything underneath the scrim must stop being
+/// clickable, so background nodes push their hit-rects into a throwaway
+/// map instead of `hits` while `modal_active` is `true`, and only
+/// `WidgetId::ModalScrim` / `ModalTextField` / `ModalPrimaryButton` /
+/// `ModalSecondaryButton` / `ModalDestructiveButton` are pushed into the
+/// real one — the latter four sourced from `WidgetNode::Modal`'s
+/// `form_view` (populated by `Modal::build_form_view`, Task 9).
 #[allow(clippy::too_many_arguments)]
 pub fn walk_and_draw(
     tree: &WidgetTree,
@@ -72,39 +88,62 @@ pub fn walk_and_draw(
     animations: &AnimationState,
     mut grid: Option<&mut GridDrawContext<'_>>,
     hits: &mut HitTestMap,
+    modal_active: bool,
 ) -> Result<(), DrawError> {
     let now = Instant::now();
+    let mut background_hits = HitTestMap::new();
     for node in &tree.nodes {
         match node {
-            WidgetNode::Sidebar { rect, project_rows } => draw_sidebar(
-                ctx,
-                fonts,
-                palette,
-                shadows,
-                animations,
-                now,
-                hits,
-                *rect,
-                project_rows,
-            )?,
-            WidgetNode::Splitter { rect } => draw_splitter(ctx, palette, hits, *rect)?,
+            WidgetNode::Sidebar { rect, project_rows } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_sidebar(
+                    ctx,
+                    fonts,
+                    palette,
+                    shadows,
+                    animations,
+                    now,
+                    target,
+                    *rect,
+                    project_rows,
+                )?
+            }
+            WidgetNode::Splitter { rect } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_splitter(ctx, palette, target, *rect)?
+            }
             WidgetNode::ProjectHeaderBar {
                 rect,
                 pid,
                 project_name,
                 is_default,
-            } => draw_project_header_bar(
-                ctx,
-                fonts,
-                palette,
-                animations,
-                now,
-                hits,
-                *rect,
-                *pid,
-                project_name.as_deref(),
-                *is_default,
-            )?,
+            } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_project_header_bar(
+                    ctx,
+                    fonts,
+                    palette,
+                    animations,
+                    now,
+                    target,
+                    *rect,
+                    *pid,
+                    project_name.as_deref(),
+                    *is_default,
+                )?
+            }
             WidgetNode::PreviewCarousel {
                 rect,
                 viewport_rect,
@@ -113,41 +152,118 @@ pub fn walk_and_draw(
                 cards,
                 prev_enabled,
                 next_enabled,
-            } => draw_preview_carousel(
-                ctx,
-                fonts,
-                palette,
-                shadows,
-                animations,
-                now,
-                hits,
-                grid.as_deref_mut(),
-                *rect,
-                *viewport_rect,
-                *prev_rect,
-                *next_rect,
-                cards,
-                *prev_enabled,
-                *next_enabled,
-            )?,
+            } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_preview_carousel(
+                    ctx,
+                    fonts,
+                    palette,
+                    shadows,
+                    animations,
+                    now,
+                    target,
+                    grid.as_deref_mut(),
+                    *rect,
+                    *viewport_rect,
+                    *prev_rect,
+                    *next_rect,
+                    cards,
+                    *prev_enabled,
+                    *next_enabled,
+                )?
+            }
             WidgetNode::MainTerminalContainer {
                 rect,
                 active_terminal,
                 session_name,
-            } => draw_main_terminal_container(
-                ctx,
-                fonts,
-                palette,
-                shadows,
-                animations,
-                now,
-                hits,
-                grid.as_deref_mut(),
-                *rect,
-                *active_terminal,
-                session_name.as_deref(),
-            )?,
+            } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_main_terminal_container(
+                    ctx,
+                    fonts,
+                    palette,
+                    shadows,
+                    animations,
+                    now,
+                    target,
+                    grid.as_deref_mut(),
+                    *rect,
+                    *active_terminal,
+                    session_name.as_deref(),
+                )?
+            }
             WidgetNode::Empty { rect } => draw_empty_state(ctx, palette, *rect)?,
+            WidgetNode::Scrim {
+                rect,
+                opacity,
+                close_on_click: _,
+            } => {
+                draw_scrim(ctx, *rect, *opacity)?;
+                if modal_active {
+                    hits.push(*rect, 0.0, WidgetId::ModalScrim);
+                }
+            }
+            WidgetNode::Modal {
+                rect,
+                form_view,
+                animation_alpha,
+                // Scale is intentionally not applied: `Modal::build_form_view`
+                // positions the text field / buttons against the
+                // *unscaled* `rect` (see `Modal::frame_rect`), and
+                // `TextField::draw` / the manual button draw below have
+                // no transform hook of their own. Scaling only the
+                // background would pull it out from under children that
+                // never moved, so the ~4% Opening/Closing scale (spec
+                // §9.2) is dropped in favour of a pure alpha fade — the
+                // brief's own documented fallback when scale can't be
+                // applied cleanly.
+                animation_scale: _,
+            } => {
+                draw_modal(
+                    ctx,
+                    fonts,
+                    palette,
+                    &shadows.level2,
+                    *rect,
+                    form_view,
+                    *animation_alpha,
+                )?;
+                if modal_active {
+                    match form_view.as_ref() {
+                        ModalFormView::NameEntry {
+                            text_field_view,
+                            buttons,
+                            ..
+                        } => {
+                            hits.push(text_field_view.rect, 0.0, text_field_view.widget_id);
+                            for button in buttons {
+                                hits.push(
+                                    button.rect,
+                                    Radius::Default.px(button.rect.height),
+                                    button.widget_id,
+                                );
+                            }
+                        }
+                        ModalFormView::Confirm { buttons, .. } => {
+                            for button in buttons {
+                                hits.push(
+                                    button.rect,
+                                    Radius::Default.px(button.rect.height),
+                                    button.widget_id,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     Ok(())
@@ -217,6 +333,22 @@ fn draw_sidebar(
             GalleryProjectNode::ROW_RADIUS.px(row.rect.height),
             WidgetId::SidebarProject(row.pid),
         );
+        // Pushed after the row so they win the reverse-Z-order hit test
+        // (spec: last-pushed / most-specific wins) within their small area.
+        if let Some(r) = row.edit_button_rect {
+            hits.push(
+                r,
+                Radius::Full.px(r.height),
+                WidgetId::EditProjectButton(row.pid),
+            );
+        }
+        if let Some(r) = row.delete_button_rect {
+            hits.push(
+                r,
+                Radius::Full.px(r.height),
+                WidgetId::DeleteProjectButton(row.pid),
+            );
+        }
         if row.expanded {
             for terminal in &row.terminals {
                 hits.push(
@@ -245,6 +377,33 @@ fn draw_sidebar(
             GalleryProjectNode::ROW_RADIUS,
             animations.hover_value(WidgetId::SidebarProject(row.pid), now),
         )?;
+        if let Some(r) = row.edit_button_rect {
+            IconButton::new(r, IconName::Edit)
+                .with_size(IconButtonSize::Sm)
+                .with_variant(IconButtonVariant::Ghost)
+                .draw(ctx, fonts, palette)?;
+            draw_hover_overlay(
+                ctx,
+                palette,
+                r,
+                Radius::Full,
+                animations.hover_value(WidgetId::EditProjectButton(row.pid), now),
+            )?;
+        }
+        if let Some(r) = row.delete_button_rect {
+            IconButton::new(r, IconName::Delete)
+                .with_size(IconButtonSize::Sm)
+                .with_variant(IconButtonVariant::Ghost)
+                .with_tint(palette.error)
+                .draw(ctx, fonts, palette)?;
+            draw_hover_overlay(
+                ctx,
+                palette,
+                r,
+                Radius::Full,
+                animations.hover_value(WidgetId::DeleteProjectButton(row.pid), now),
+            )?;
+        }
         if row.expanded {
             for terminal in &row.terminals {
                 draw_hover_overlay(
@@ -734,6 +893,284 @@ fn draw_empty_state(
     .draw(ctx)
 }
 
+fn to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
+    let [r, g, b, a] = rgb.to_rgba_f32(alpha);
+    D2D1_COLOR_F { r, g, b, a }
+}
+
+/// Full-viewport dim behind an open modal (spec §9.2): a flat black
+/// fill at `0.4 * opacity`, `opacity` being `Modal::scrim_opacity`'s
+/// wall-clock fade so the scrim and the modal above it fade in/out
+/// together.
+fn draw_scrim(ctx: &ID2D1DeviceContext, rect: Rect, opacity: f32) -> Result<(), DrawError> {
+    let rt: ID2D1RenderTarget = ctx
+        .cast()
+        .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
+    let alpha = (0.4 * opacity).clamp(0.0, 1.0);
+    let brush = unsafe {
+        rt.CreateSolidColorBrush(&to_d2d_color(Rgb::new(0, 0, 0), alpha), None)
+            .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush scrim: {e}")))?
+    };
+    let d2d_rect = D2D_RECT_F {
+        left: rect.x,
+        top: rect.y,
+        right: rect.right(),
+        bottom: rect.bottom(),
+    };
+    unsafe { ctx.FillRectangle(&d2d_rect, &brush) };
+    Ok(())
+}
+
+fn modal_title(form_view: &ModalFormView) -> &str {
+    match form_view {
+        ModalFormView::NameEntry { title, .. } => title,
+        ModalFormView::Confirm { title, .. } => title,
+    }
+}
+
+/// The topmost modal dialog (spec §9.2): background + shadow, title,
+/// then either a name-entry text field or a confirm body, plus the
+/// footer buttons either form carries. `alpha` is `Modal::scrim_opacity`
+/// applied to the frame background and to every piece of drawn text;
+/// see the call site in `walk_and_draw` for why the animation's ~4%
+/// scale is not also applied here.
+fn draw_modal(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    shadow: &ElevationShadow,
+    rect: Rect,
+    form_view: &ModalFormView,
+    alpha: f32,
+) -> Result<(), DrawError> {
+    shadow.draw(ctx, rect)?;
+
+    // `ModalFrame::CORNER_RADIUS_DIP` (12px) has no matching `Radius`
+    // enum preset, so the background is filled directly rather than via
+    // `RoundedRect`.
+    let rt: ID2D1RenderTarget = ctx
+        .cast()
+        .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
+    let bg_rounded = D2D1_ROUNDED_RECT {
+        rect: D2D_RECT_F {
+            left: rect.x,
+            top: rect.y,
+            right: rect.right(),
+            bottom: rect.bottom(),
+        },
+        radiusX: ModalFrame::CORNER_RADIUS_DIP,
+        radiusY: ModalFrame::CORNER_RADIUS_DIP,
+    };
+    let bg_brush = unsafe {
+        rt.CreateSolidColorBrush(&to_d2d_color(palette.surface_card, alpha), None)
+            .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush modal bg: {e}")))?
+    };
+    unsafe { ctx.FillRoundedRectangle(&bg_rounded, &bg_brush) };
+
+    let frame = ModalFrame {
+        rect,
+        title: modal_title(form_view).to_string(),
+    };
+    let title_rect = frame.title_rect();
+    Text::new(
+        Rect::new(
+            title_rect.x + ModalFrame::BODY_PADDING_DIP,
+            title_rect.y + ModalFrame::TITLE_TOP_PADDING_DIP,
+            (title_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+            (title_rect.height - ModalFrame::TITLE_TOP_PADDING_DIP).max(0.0),
+        ),
+        frame.title.clone(),
+        TextStyle::HeadlineSm,
+        palette.on_surface,
+    )
+    .with_alpha(alpha)
+    .draw(ctx, fonts)?;
+
+    match form_view {
+        ModalFormView::NameEntry {
+            text_field_view,
+            buttons,
+            error_text,
+            ..
+        } => {
+            draw_modal_text_field(ctx, fonts, palette, text_field_view)?;
+            if let Some(msg) = error_text {
+                draw_modal_field_error(ctx, fonts, palette, text_field_view, msg)?;
+            }
+            for button in buttons {
+                draw_modal_button(ctx, fonts, palette, button)?;
+            }
+        }
+        ModalFormView::Confirm {
+            body_lines,
+            buttons,
+            ..
+        } => {
+            draw_modal_body_lines(ctx, fonts, palette, &frame, body_lines, alpha)?;
+            for button in buttons {
+                draw_modal_button(ctx, fonts, palette, button)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Draws a modal's name-entry field by rebuilding a throwaway
+/// `noriba_gallery::primitives::TextField` from the render-time
+/// `TextFieldView` snapshot and reusing its own `draw` — the two share
+/// every field `TextField::draw` reads (`rect`/`text`/`cursor_pos`/
+/// `selection`/`focused`/`placeholder`/`ime`). `TextField::draw` has no
+/// alpha parameter, so this always paints at full opacity even while the
+/// surrounding frame is still fading in — an acceptable trade-off given
+/// the fade is ~140ms.
+fn draw_modal_text_field(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    view: &TextFieldView,
+) -> Result<(), DrawError> {
+    let field = GalleryTextField {
+        rect: view.rect,
+        text: view.text.clone(),
+        cursor_pos: view.cursor_pos,
+        selection: view.selection.clone(),
+        focused: view.focused,
+        placeholder: view.placeholder.clone(),
+        ime: view.ime.clone(),
+        max_len: None,
+        scroll_offset_dip: view.scroll_offset_dip,
+    };
+    let metrics = BodyMdFontMetrics(fonts);
+    field.draw(ctx, fonts, palette, &metrics)?;
+    if view.focused {
+        FocusRing::new(view.rect, Radius::Sm).draw(ctx, palette)?;
+    }
+    Ok(())
+}
+
+/// Draws a name-conflict validation message below the modal's text
+/// field (Manual QA finding B7) so a disabled Create/Save button has a
+/// visible reason rather than just silently refusing to enable.
+fn draw_modal_field_error(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    text_field_view: &TextFieldView,
+    message: &str,
+) -> Result<(), DrawError> {
+    let line_h = TextStyle::BodyMd.line_height_px();
+    Text::new(
+        Rect::new(
+            text_field_view.rect.x,
+            text_field_view.rect.bottom() + 6.0,
+            text_field_view.rect.width,
+            line_h,
+        ),
+        message.to_string(),
+        TextStyle::BodyMd,
+        palette.danger,
+    )
+    .draw(ctx, fonts)?;
+    Ok(())
+}
+
+/// Draws one modal footer button (spec §9.2 `ModalButton`) by rebuilding
+/// a throwaway `noriba_gallery::primitives::ModalButton` from the
+/// render-time `ButtonView` snapshot — mirrors `draw_modal_text_field`'s
+/// approach. `ModalButton` has no `draw` of its own (Task 1 only gave it
+/// `fill_color`/`text_color`/`hit_test`), so this composes `RoundedRect`
+/// + `Text` directly instead.
+fn draw_modal_button(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    button: &ButtonView,
+) -> Result<(), DrawError> {
+    let btn = ModalButton {
+        rect: button.rect,
+        label: button.label.clone(),
+        kind: button.kind,
+        enabled: button.enabled,
+        focused: button.focused,
+        interaction: if button.enabled {
+            InteractionState::Idle
+        } else {
+            InteractionState::Disabled
+        },
+    };
+    // Secondary buttons have no fill contrast against the modal
+    // background (both are `surface_card`), so unlike Primary/Destructive
+    // they need a stroke drawn unconditionally — not just when the
+    // FocusRing happens to be covering the same button.
+    let stroke = match btn.kind {
+        ModalButtonKind::Secondary => Some(StrokeSpec {
+            color: palette.primary_teal,
+            alpha: 1.0,
+            width_px: 2.0,
+        }),
+        ModalButtonKind::Primary | ModalButtonKind::Destructive => None,
+    };
+    RoundedRect {
+        rect: btn.rect,
+        radius: Radius::Sm,
+        fill: Some((btn.fill_color(palette), if btn.enabled { 1.0 } else { 0.5 })),
+        stroke,
+    }
+    .draw(ctx)?;
+
+    let line_h = TextStyle::LabelLg.line_height_px();
+    Text::new(
+        Rect::new(
+            btn.rect.x,
+            btn.rect.y + (btn.rect.height - line_h) / 2.0,
+            btn.rect.width,
+            line_h,
+        ),
+        btn.label.clone(),
+        TextStyle::LabelLg,
+        btn.text_color(palette),
+    )
+    .with_align(TextAlign::Center)
+    .draw(ctx, fonts)?;
+
+    if btn.focused {
+        FocusRing::new(btn.rect, Radius::Sm).draw(ctx, palette)?;
+    }
+    Ok(())
+}
+
+/// Draws a confirm modal's body copy (spec §9.2), one `Text` per line
+/// starting just below the frame's title, inside its `body_rect`.
+fn draw_modal_body_lines(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    frame: &ModalFrame,
+    body_lines: &[String],
+    alpha: f32,
+) -> Result<(), DrawError> {
+    let body = frame.body_rect();
+    let line_h = TextStyle::BodyMd.line_height_px();
+    let mut y = body.y + ModalFrame::BODY_PADDING_DIP;
+    for line in body_lines {
+        Text::new(
+            Rect::new(
+                body.x + ModalFrame::BODY_PADDING_DIP,
+                y,
+                (body.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+                line_h,
+            ),
+            line.clone(),
+            TextStyle::BodyMd,
+            palette.on_surface,
+        )
+        .with_alpha(alpha)
+        .draw(ctx, fonts)?;
+        y += line_h + 4.0;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -758,6 +1195,8 @@ mod tests {
                             name: "PowerShell".into(),
                             active: true,
                         }],
+                        edit_button_rect: None,
+                        delete_button_rect: None,
                     }],
                 },
                 WidgetNode::Splitter {
@@ -810,6 +1249,9 @@ mod tests {
                 WidgetNode::PreviewCarousel { .. } => 3,
                 WidgetNode::MainTerminalContainer { .. } => 4,
                 WidgetNode::Empty { .. } => 5,
+                WidgetNode::Scrim { .. } | WidgetNode::Modal { .. } => {
+                    unreachable!("fixture_tree does not emit Scrim/Modal nodes")
+                }
             };
             assert!(!seen[idx], "variant at index {idx} appeared twice");
             seen[idx] = true;
