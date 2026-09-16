@@ -20,11 +20,6 @@ pub struct ProjectRow {
     /// Empty when `expanded` is false — collapsed rows have no on-screen
     /// child geometry to hit-test or draw.
     pub terminals: Vec<TerminalRow>,
-    /// `None` for the default project, which cannot be renamed (spec
-    /// change, Manual QA finding S1) — mirrors `delete_button_rect`.
-    pub edit_button_rect: Option<Rect>,
-    /// `None` for the default project, which cannot be deleted.
-    pub delete_button_rect: Option<Rect>,
 }
 
 /// One terminal row nested under an expanded `ProjectRow` (spec §4.1's

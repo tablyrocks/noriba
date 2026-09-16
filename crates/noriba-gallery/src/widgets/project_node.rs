@@ -1,7 +1,6 @@
 //! One project in the sidebar tree (spec §3.2 #6): a header row
-//! (chevron + name + count Badge + hover-only delete) plus, when
-//! expanded, the project's TerminalListItem rows indented behind a
-//! 2px rail.
+//! (chevron + name + count Badge) plus, when expanded, the project's
+//! TerminalListItem rows indented behind a 2px rail.
 //!
 //! `rect` describes only the node's horizontal band and its top edge;
 //! the vertical extent is derived (`total_height`) so the Sidebar can
@@ -11,11 +10,17 @@
 //! built them with — that field is IGNORED. `positioned_item` hands
 //! back a copy carrying the rect this node computed, so the node is the
 //! single source of truth for child geometry.
+//!
+//! Note (2026-09-17 spec revision): the row no longer carries per-row
+//! rename/delete action icons. Those affordances live only in
+//! `ProjectHeaderBar`. See
+//! `docs/superpowers/specs/2026-09-16-noriba-v0.3.3-project-crud-design.md`
+//! "Spec revision (2026-09-17)" section for the rationale.
 
 use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
 use crate::text_layout::TextMeasure;
 use crate::tokens::Radius;
-use crate::widgets::{Badge, IconButton, IconButtonSize, IconButtonVariant, TerminalListItem};
+use crate::widgets::{Badge, TerminalListItem};
 
 // `resolve_row_surface` (below) is the only consumer of these two tokens. It
 // is itself gated to `cfg(any(test, target_os = "windows"))` — mirror that
@@ -33,8 +38,6 @@ pub enum ProjectNodeHit {
     /// The row itself (anywhere not covered by a more specific target) —
     /// P3 maps this to "make this the active project".
     Row,
-    /// The hover-only trash button.
-    Delete,
     /// A child terminal row, by index into `items`.
     Terminal(usize),
 }
@@ -49,7 +52,6 @@ pub struct ProjectNode {
     /// The Default project: cannot be renamed or deleted (spec §1.2).
     pub is_default: bool,
     pub state: InteractionState,
-    pub delete_state: InteractionState,
     pub items: Vec<TerminalListItem>,
 }
 
@@ -65,8 +67,6 @@ impl ProjectNode {
     pub const RAIL_TO_ITEM_PX: f32 = 8.0;
     pub const CHEVRON_SIZE_PX: f32 = 18.0;
     pub const PAD_X: f32 = 8.0;
-    /// Gap between the trailing badge and the delete button.
-    pub const TRAILING_GAP_PX: f32 = 6.0;
     pub const ROW_RADIUS: Radius = Radius::Sm;
 
     pub fn new(rect: Rect, name: impl Into<String>) -> Self {
@@ -76,7 +76,6 @@ impl ProjectNode {
             expanded: false,
             is_default: false,
             state: InteractionState::Idle,
-            delete_state: InteractionState::Idle,
             items: Vec::new(),
         }
     }
@@ -93,11 +92,6 @@ impl ProjectNode {
 
     pub fn with_state(mut self, state: InteractionState) -> Self {
         self.state = state;
-        self
-    }
-
-    pub fn with_delete_state(mut self, state: InteractionState) -> Self {
-        self.delete_state = state;
         self
     }
 
@@ -125,47 +119,11 @@ impl ProjectNode {
         )
     }
 
-    /// The delete slot is reserved (but possibly unpainted) for every
-    /// non-default project so the badge does not jump sideways when the
-    /// row is hovered.
-    fn delete_slot_width(&self) -> f32 {
-        if self.is_default {
-            0.0
-        } else {
-            IconButtonSize::Sm.dim_px() + Self::TRAILING_GAP_PX
-        }
-    }
-
-    fn delete_rect(&self) -> Rect {
-        let row = self.row_rect();
-        let dim = IconButtonSize::Sm.dim_px();
-        Rect::new(
-            row.right() - Self::PAD_X - dim,
-            row.y + (row.height - dim) / 2.0,
-            dim,
-            dim,
-        )
-    }
-
-    /// `None` for the default project (never deletable) and when the row
-    /// is not hovered — the trash can is a hover-only affordance.
-    pub fn delete_button(&self) -> Option<IconButton> {
-        if self.is_default || self.state != InteractionState::Hover {
-            return None;
-        }
-        Some(
-            IconButton::new(self.delete_rect(), IconName::Delete)
-                .with_size(IconButtonSize::Sm)
-                .with_variant(IconButtonVariant::Ghost)
-                .with_state(self.delete_state),
-        )
-    }
-
     pub fn badge(&self, m: &dyn TextMeasure) -> Badge {
         let row = self.row_rect();
         let w = Badge::preferred_width(self.items.len() as u32, m);
         let r = Rect::new(
-            row.right() - Self::PAD_X - self.delete_slot_width() - w,
+            row.right() - Self::PAD_X - w,
             row.y + (row.height - Badge::HEIGHT_PX) / 2.0,
             w,
             Badge::HEIGHT_PX,
@@ -209,13 +167,9 @@ impl ProjectNode {
     }
 
     pub fn hit_test(&self, point: (f32, f32)) -> Option<ProjectNodeHit> {
-        // Most specific first: delete button, then chevron, then children,
-        // then the row as a catch-all.
-        if let Some(btn) = self.delete_button()
-            && hit_test_rounded_rect(&btn.rect, Radius::Full.px(btn.rect.height), point)
-        {
-            return Some(ProjectNodeHit::Delete);
-        }
+        // Most specific first: chevron, then children, then the row as a
+        // catch-all. Per-row rename/delete icons live in ProjectHeaderBar
+        // now (2026-09-17 spec revision), so they don't appear here.
         if hit_test_rounded_rect(&self.chevron_rect(), 0.0, point) {
             return Some(ProjectNodeHit::Chevron);
         }
@@ -336,30 +290,14 @@ mod tests {
     }
 
     #[test]
-    fn default_project_never_offers_delete() {
-        let n = node()
-            .with_default_flag(true)
-            .with_state(InteractionState::Hover);
-        assert!(n.delete_button().is_none());
-    }
-
-    #[test]
-    fn delete_button_appears_only_while_the_row_is_hovered() {
-        assert!(node().delete_button().is_none());
-        assert!(
-            node()
-                .with_state(InteractionState::Hover)
-                .delete_button()
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn default_project_badge_sits_flush_right_without_a_delete_slot() {
+    fn badge_sits_flush_right_regardless_of_default_flag() {
+        // 2026-09-17 spec revision: rows no longer reserve slots for
+        // rename/delete icons, so the badge lands at the same x for both
+        // default and non-default projects.
         let m = FixedAdvance::new(7.0);
-        let plain = node();
-        let default_project = node().with_default_flag(true);
-        assert!(default_project.badge(&m).rect.right() > plain.badge(&m).rect.right());
+        let plain = node().badge(&m);
+        let default_project = node().with_default_flag(true).badge(&m);
+        assert_eq!(plain.rect.right(), default_project.rect.right());
     }
 
     #[test]
@@ -377,16 +315,6 @@ mod tests {
         assert_eq!(
             n.hit_test((r1.x + 20.0, r1.y + r1.height / 2.0)),
             Some(ProjectNodeHit::Terminal(1))
-        );
-    }
-
-    #[test]
-    fn hit_test_delete_wins_over_the_row() {
-        let n = node().with_state(InteractionState::Hover);
-        let btn = n.delete_button().unwrap().rect;
-        assert_eq!(
-            n.hit_test((btn.x + btn.width / 2.0, btn.y + btn.height / 2.0)),
-            Some(ProjectNodeHit::Delete)
         );
     }
 
@@ -507,7 +435,7 @@ mod win_impl {
             let chevron = self.chevron_rect();
             let name_left = chevron.right() + Self::PAD_X;
             let badge = self.badge(fonts);
-            let name_right = badge.rect.x - Self::TRAILING_GAP_PX;
+            let name_right = badge.rect.x - Self::PAD_X;
             let lh = name_style.line_height_px();
             Text::new(
                 Rect::new(
@@ -522,14 +450,9 @@ mod win_impl {
             )
             .draw(ctx, fonts)?;
 
-            // 4) Count badge, then the hover-only delete button.
+            // 4) Count badge. Per-row rename/delete icons were removed in
+            //    the 2026-09-17 spec revision — see this module's header.
             badge.draw(ctx, fonts, palette)?;
-            if let Some(btn) = self.delete_button() {
-                // Delete is tinted with the error color rather than the
-                // ghost default — destructive actions read red (spec §6.1
-                // `error`).
-                btn.with_tint(palette.error).draw(ctx, fonts, palette)?;
-            }
 
             // 5) Children + the rail they hang off.
             if self.expanded && !self.items.is_empty() {
