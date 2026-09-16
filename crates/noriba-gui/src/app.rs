@@ -801,11 +801,36 @@ impl App {
         }
     }
 
-    /// Stub: the real per-form mutation (create/rename a project) lands
-    /// in Tasks 16-17. For now, confirming just closes the modal like a
-    /// cancel.
+    /// Commit the top modal's name-entry primary action: `NewProject`
+    /// creates and activates the project once the closing animation
+    /// finishes; `RenameProject` is wired in Task 17. Re-validates (empty
+    /// name / conflict) rather than trusting `confirm_top_modal`'s
+    /// `primary_enabled` gate alone — defensive because this also runs
+    /// as the mouse-click path for `WidgetAction::ModalConfirm`, not just
+    /// the Enter key.
     fn commit_primary_action(&mut self) {
-        self.close_top_modal_cancel();
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        match &modal.form {
+            ModalForm::NewProject { text_field } => {
+                let name = text_field.text.trim().to_string();
+                if name.is_empty() || self.state.project_name_conflict(&name, None) {
+                    return;
+                }
+                self.close_top_modal_confirm_with(move |app| {
+                    let pid = app.state.add_project(name);
+                    app.state.set_active_project(pid);
+                    app.mark_dirty();
+                    app.invalidate();
+                });
+            }
+            ModalForm::RenameProject { pid, text_field } => {
+                // Task 17 wires this.
+                let _ = (pid, text_field);
+            }
+            _ => {}
+        }
     }
 
     /// Stub: the real per-form mutation (delete a project / close a
@@ -1436,7 +1461,7 @@ impl App {
     pub fn dispatch(&mut self, action: WidgetAction) -> Option<ClickRoute> {
         match action {
             WidgetAction::NewProject => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+                self.push_modal(Modal::new_project());
                 None
             }
             WidgetAction::SelectProject(pid) => {
@@ -1522,6 +1547,32 @@ impl App {
             }
             WidgetAction::MainTerminalClose => {
                 tracing::debug!(?action, "dispatch: unimplemented");
+                None
+            }
+            WidgetAction::ModalScrimClick => {
+                if let Some(modal) = self.state.modal_stack.last()
+                    && modal.scrim_close_ok
+                {
+                    self.close_top_modal_cancel();
+                }
+                None
+            }
+            WidgetAction::ModalConfirm => {
+                self.confirm_top_modal();
+                None
+            }
+            WidgetAction::ModalCancel => {
+                self.close_top_modal_cancel();
+                None
+            }
+            WidgetAction::ModalFocusTextField => {
+                if self.state.modal_stack.last_mut().is_some() {
+                    self.set_focused_widget(WidgetId::ModalTextField);
+                    if let Some(modal) = self.state.modal_stack.last_mut() {
+                        modal.focused_ordinal = 0;
+                    }
+                    self.invalidate();
+                }
                 None
             }
         }

@@ -55,6 +55,18 @@ pub enum WidgetAction {
         mods: u32,
     },
     MainTerminalClose,
+    /// The topmost modal's scrim was clicked — closes it as a
+    /// cancellation when `Modal::scrim_close_ok` allows it (Task 16).
+    ModalScrimClick,
+    /// The topmost modal's primary (name-entry forms) or destructive
+    /// (confirm forms) button was clicked (Task 16).
+    ModalConfirm,
+    /// The topmost modal's secondary (Cancel) button was clicked (Task
+    /// 16).
+    ModalCancel,
+    /// The topmost modal's text field was clicked — moves focus onto it
+    /// without otherwise mutating the modal (Task 16).
+    ModalFocusTextField,
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -116,13 +128,11 @@ pub fn widget_id_to_action(
             })
         }
         WidgetId::MainTerminalClose => Some(WidgetAction::MainTerminalClose),
-        // Modal foundation (v0.3.3): real actions (submit / cancel /
-        // scrim-close / IME routing) land in Task 7 once
-        // `AppState::modal_stack` exists to act on.
-        WidgetId::ModalScrim
-        | WidgetId::ModalTextField
-        | WidgetId::ModalPrimaryButton
-        | WidgetId::ModalSecondaryButton
-        | WidgetId::ModalDestructiveButton => None,
+        WidgetId::ModalScrim => Some(WidgetAction::ModalScrimClick),
+        WidgetId::ModalPrimaryButton | WidgetId::ModalDestructiveButton => {
+            Some(WidgetAction::ModalConfirm)
+        }
+        WidgetId::ModalSecondaryButton => Some(WidgetAction::ModalCancel),
+        WidgetId::ModalTextField => Some(WidgetAction::ModalFocusTextField),
     }
 }
