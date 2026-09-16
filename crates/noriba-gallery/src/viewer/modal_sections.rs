@@ -1,0 +1,481 @@
+//! Layout of the Modals showcase section (Task 14, v0.3.3 spec §9.2).
+//!
+//! Draws 9 static snapshots — two NameEntry forms, four Confirm forms,
+//! and three animation-alpha samples — from `noriba-gallery` primitives
+//! only (`ModalFrame`, `ModalButton`, `TextField`, `RoundedRect`, `Text`).
+//! `noriba-gui`'s `Modal` state machine / `ModalFormView` cannot be
+//! imported here (dependency direction runs the other way — see
+//! CLAUDE.md's workspace layout), so this module hand-composes the same
+//! chrome instead: it mirrors `noriba_gui::widget_tree::draw`'s
+//! `draw_modal` / `draw_modal_button` / `draw_modal_body_lines`, kept in
+//! sync by eye rather than by shared code.
+//!
+//! Per `noriba_gui::state::modal::ModalAnimation`, the open/close
+//! animation only fades alpha — the ~4% scale is deliberately dropped
+//! (scaling the frame would pull it out from under a text field/buttons
+//! that never moved) — so the three animation entries below vary `alpha`
+//! only, matching that established behavior rather than the plan's
+//! original "alpha + scale" sketch.
+
+#![cfg(target_os = "windows")]
+
+use crate::fonts::FontLoader;
+use crate::primitives::{
+    BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, InteractionState, ModalButton,
+    ModalButtonKind, Rect, RoundedRect, Text, TextField,
+};
+use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::viewer::sections::CANVAS_PAD_X;
+use crate::widgets::ModalFrame;
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
+use windows::Win32::Graphics::Direct2D::{
+    D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1RenderTarget,
+};
+use windows::core::Interface;
+
+const MODAL_GAP_X: f32 = 40.0;
+const LABEL_HEIGHT: f32 = 22.0;
+const ROW_GAP: f32 = 32.0;
+
+/// Total height of the modals page in DIPs. Hand-maintained alongside
+/// `draw_modals_page` — mirror any row change here too.
+pub fn calculate_total_height() -> f32 {
+    let header = 20.0 + 60.0;
+    let row = |h: f32| LABEL_HEIGHT + h + ROW_GAP;
+    // NameEntry row, Delete row, Close/Exit row, two animation rows.
+    header + row(180.0) + row(220.0) + row(200.0) + row(200.0) + row(200.0) + 40.0
+}
+
+struct ShowcaseButton {
+    label: String,
+    kind: ModalButtonKind,
+    enabled: bool,
+    focused: bool,
+}
+
+enum ModalBody {
+    NameEntry {
+        field: TextField,
+        buttons: [ShowcaseButton; 2],
+    },
+    Confirm {
+        lines: Vec<String>,
+        buttons: [ShowcaseButton; 2],
+    },
+}
+
+pub fn draw_modals_page(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    elevation_shadows: &[ElevationShadow],
+    canvas_width: f32,
+    top_y: f32,
+) -> Result<(), DrawError> {
+    let _ = canvas_width;
+    // Level2 matches noriba_gui::widget_tree::draw::draw_modal's own
+    // shadow choice for the modal card.
+    let shadow = &elevation_shadows[1];
+    let mut y = top_y + 20.0;
+
+    Text::new(
+        Rect::new(CANVAS_PAD_X, y, 800.0, 40.0),
+        "Modals (Task 14)",
+        TextStyle::HeadlineMd,
+        palette.on_surface,
+    )
+    .draw(ctx, fonts)?;
+    y += 60.0;
+
+    let col0 = CANVAS_PAD_X;
+    let col1 = CANVAS_PAD_X + ModalFrame::DEFAULT_WIDTH_DIP + MODAL_GAP_X;
+
+    // ── Row 1: NameEntry ──
+    y += LABEL_HEIGHT;
+    {
+        let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "");
+        field.focused = true;
+        field.placeholder = "Project name".into();
+        draw_modal_showcase(
+            ctx,
+            fonts,
+            palette,
+            shadow,
+            Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 180.0),
+            "NameEntry (New Project)",
+            "New project",
+            1.0,
+            ModalBody::NameEntry {
+                field,
+                buttons: [
+                    ShowcaseButton {
+                        label: "Cancel".into(),
+                        kind: ModalButtonKind::Secondary,
+                        enabled: true,
+                        focused: false,
+                    },
+                    ShowcaseButton {
+                        label: "Create".into(),
+                        kind: ModalButtonKind::Primary,
+                        enabled: false, // empty name fails Modal::primary_enabled
+                        focused: false,
+                    },
+                ],
+            },
+        )?;
+    }
+    {
+        let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "my-project");
+        field.focused = true;
+        draw_modal_showcase(
+            ctx,
+            fonts,
+            palette,
+            shadow,
+            Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 180.0),
+            "NameEntry (Rename Project)",
+            "Rename project",
+            1.0,
+            ModalBody::NameEntry {
+                field,
+                buttons: [
+                    ShowcaseButton {
+                        label: "Cancel".into(),
+                        kind: ModalButtonKind::Secondary,
+                        enabled: true,
+                        focused: false,
+                    },
+                    ShowcaseButton {
+                        label: "Save".into(),
+                        kind: ModalButtonKind::Primary,
+                        enabled: true,
+                        focused: false,
+                    },
+                ],
+            },
+        )?;
+    }
+    y += 180.0 + ROW_GAP;
+
+    // ── Row 2: Delete Project confirms ──
+    y += LABEL_HEIGHT;
+    draw_modal_showcase(
+        ctx,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
+        "Confirm (Delete Project, 3 terminals)",
+        "Delete project?",
+        1.0,
+        ModalBody::Confirm {
+            lines: vec![
+                "\"my-project\" will be removed along with 3 running terminals.".into(),
+                "This cannot be undone.".into(),
+            ],
+            buttons: confirm_buttons("Delete", true),
+        },
+    )?;
+    draw_modal_showcase(
+        ctx,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
+        "Confirm (Delete Project, 0 terminals)",
+        "Delete project?",
+        1.0,
+        ModalBody::Confirm {
+            lines: vec![
+                "\"empty\" has no terminals.".into(),
+                "This cannot be undone.".into(),
+            ],
+            buttons: confirm_buttons("Delete", true),
+        },
+    )?;
+    y += 220.0 + ROW_GAP;
+
+    // ── Row 3: Close Terminal / Exit App confirms ──
+    y += LABEL_HEIGHT;
+    draw_modal_showcase(
+        ctx,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Confirm (Close Terminal)",
+        "Close terminal?",
+        1.0,
+        ModalBody::Confirm {
+            lines: vec![
+                "Close \"shell-1\"?".into(),
+                "The running shell will be terminated.".into(),
+            ],
+            buttons: confirm_buttons("Close", true),
+        },
+    )?;
+    draw_modal_showcase(
+        ctx,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Confirm (Exit App, 5 terminals)",
+        "Quit noriba?",
+        1.0,
+        ModalBody::Confirm {
+            lines: vec![
+                "5 running terminal(s) will be closed.".into(),
+                "Quit anyway?".into(),
+            ],
+            buttons: confirm_buttons("Quit", true),
+        },
+    )?;
+    y += 200.0 + ROW_GAP;
+
+    // ── Row 4/5: animation alpha samples (Opening / Idle / Closing) ──
+    // Reuses the ExitApp form's content — only `alpha` changes — since
+    // the animation drives the whole frame's opacity regardless of which
+    // form is open.
+    y += LABEL_HEIGHT;
+    draw_modal_showcase(
+        ctx,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Animation Opening 50%",
+        "Quit noriba?",
+        0.5,
+        ModalBody::Confirm {
+            lines: vec![
+                "5 running terminal(s) will be closed.".into(),
+                "Quit anyway?".into(),
+            ],
+            buttons: confirm_buttons("Quit", true),
+        },
+    )?;
+    draw_modal_showcase(
+        ctx,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col1, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Animation Idle",
+        "Quit noriba?",
+        1.0,
+        ModalBody::Confirm {
+            lines: vec![
+                "5 running terminal(s) will be closed.".into(),
+                "Quit anyway?".into(),
+            ],
+            buttons: confirm_buttons("Quit", true),
+        },
+    )?;
+    y += 200.0 + ROW_GAP;
+
+    y += LABEL_HEIGHT;
+    draw_modal_showcase(
+        ctx,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+        "Animation Closing 50%",
+        "Quit noriba?",
+        0.5,
+        ModalBody::Confirm {
+            lines: vec![
+                "5 running terminal(s) will be closed.".into(),
+                "Quit anyway?".into(),
+            ],
+            buttons: confirm_buttons("Quit", true),
+        },
+    )?;
+
+    Ok(())
+}
+
+/// Standard Confirm footer: Cancel (Secondary, left) + a destructive
+/// action (right), matching `Modal::{delete_project,close_terminal,
+/// exit_app}`'s shared default focus — Cancel starts focused
+/// (`focused_ordinal: 0`).
+fn confirm_buttons(destructive_label: &str, cancel_focused: bool) -> [ShowcaseButton; 2] {
+    [
+        ShowcaseButton {
+            label: "Cancel".into(),
+            kind: ModalButtonKind::Secondary,
+            enabled: true,
+            focused: cancel_focused,
+        },
+        ShowcaseButton {
+            label: destructive_label.into(),
+            kind: ModalButtonKind::Destructive,
+            enabled: true,
+            focused: !cancel_focused,
+        },
+    ]
+}
+
+/// Draws one modal card: a per-entry caption above `rect`, then the
+/// frame (shadow + rounded bg + title) and its body (name-entry field or
+/// confirm lines) plus footer buttons, all at `alpha`.
+#[allow(clippy::too_many_arguments)]
+fn draw_modal_showcase(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    shadow: &ElevationShadow,
+    rect: Rect,
+    label: &str,
+    title: &str,
+    alpha: f32,
+    body: ModalBody,
+) -> Result<(), DrawError> {
+    Text::new(
+        Rect::new(rect.x, rect.y - LABEL_HEIGHT, rect.width, LABEL_HEIGHT),
+        label,
+        TextStyle::LabelLg,
+        palette.on_surface_variant,
+    )
+    .draw(ctx, fonts)?;
+
+    shadow.draw(ctx, rect)?;
+
+    // `ModalFrame::CORNER_RADIUS_DIP` (12px) has no matching `Radius`
+    // preset, so the background is filled directly — same approach
+    // `noriba_gui::widget_tree::draw::draw_modal` uses.
+    let rt: ID2D1RenderTarget = ctx
+        .cast()
+        .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
+    let bg_rounded = D2D1_ROUNDED_RECT {
+        rect: D2D_RECT_F {
+            left: rect.x,
+            top: rect.y,
+            right: rect.right(),
+            bottom: rect.bottom(),
+        },
+        radiusX: ModalFrame::CORNER_RADIUS_DIP,
+        radiusY: ModalFrame::CORNER_RADIUS_DIP,
+    };
+    let bg_brush = unsafe {
+        rt.CreateSolidColorBrush(&to_d2d_color(palette.surface_card, alpha), None)
+            .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush modal bg: {e}")))?
+    };
+    unsafe { ctx.FillRoundedRectangle(&bg_rounded, &bg_brush) };
+
+    let frame = ModalFrame {
+        rect,
+        title: title.to_string(),
+    };
+    let title_rect = frame.title_rect();
+    Text::new(
+        Rect::new(
+            title_rect.x + ModalFrame::BODY_PADDING_DIP,
+            title_rect.y,
+            (title_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+            title_rect.height,
+        ),
+        title.to_string(),
+        TextStyle::HeadlineSm,
+        palette.on_surface,
+    )
+    .with_alpha(alpha)
+    .draw(ctx, fonts)?;
+
+    let body_rect = frame.body_rect();
+    let btn_rects = frame.footer_button_rects(2);
+    match body {
+        ModalBody::NameEntry { mut field, buttons } => {
+            field.rect = Rect::new(
+                body_rect.x + ModalFrame::BODY_PADDING_DIP,
+                body_rect.y + ModalFrame::BODY_PADDING_DIP + 24.0,
+                (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+                32.0,
+            );
+            let metrics = BodyMdFontMetrics(fonts);
+            field.draw(ctx, fonts, palette, &metrics)?;
+            if field.focused {
+                FocusRing::new(field.rect, Radius::Sm).draw(ctx, palette)?;
+            }
+            draw_showcase_button(ctx, fonts, palette, &buttons[0], btn_rects[0])?;
+            draw_showcase_button(ctx, fonts, palette, &buttons[1], btn_rects[1])?;
+        }
+        ModalBody::Confirm { lines, buttons } => {
+            let line_h = TextStyle::BodyMd.line_height_px();
+            let mut ly = body_rect.y + ModalFrame::BODY_PADDING_DIP;
+            for line in &lines {
+                Text::new(
+                    Rect::new(
+                        body_rect.x + ModalFrame::BODY_PADDING_DIP,
+                        ly,
+                        (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+                        line_h,
+                    ),
+                    line.clone(),
+                    TextStyle::BodyMd,
+                    palette.on_surface,
+                )
+                .with_alpha(alpha)
+                .draw(ctx, fonts)?;
+                ly += line_h + 4.0;
+            }
+            draw_showcase_button(ctx, fonts, palette, &buttons[0], btn_rects[0])?;
+            draw_showcase_button(ctx, fonts, palette, &buttons[1], btn_rects[1])?;
+        }
+    }
+
+    Ok(())
+}
+
+fn draw_showcase_button(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    button: &ShowcaseButton,
+    rect: Rect,
+) -> Result<(), DrawError> {
+    let btn = ModalButton {
+        rect,
+        label: button.label.clone(),
+        kind: button.kind,
+        enabled: button.enabled,
+        focused: button.focused,
+        interaction: if button.enabled {
+            InteractionState::Idle
+        } else {
+            InteractionState::Disabled
+        },
+    };
+    RoundedRect {
+        rect: btn.rect,
+        radius: Radius::Sm,
+        fill: Some((btn.fill_color(palette), if btn.enabled { 1.0 } else { 0.5 })),
+        stroke: None,
+    }
+    .draw(ctx)?;
+
+    let line_h = TextStyle::LabelLg.line_height_px();
+    Text::new(
+        Rect::new(
+            btn.rect.x,
+            btn.rect.y + (btn.rect.height - line_h) / 2.0,
+            btn.rect.width,
+            line_h,
+        ),
+        btn.label.clone(),
+        TextStyle::LabelLg,
+        btn.text_color(palette),
+    )
+    .draw(ctx, fonts)?;
+
+    if btn.focused {
+        FocusRing::new(btn.rect, Radius::Sm).draw(ctx, palette)?;
+    }
+    Ok(())
+}
+
+fn to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
+    let [r, g, b, a] = rgb.to_rgba_f32(alpha);
+    D2D1_COLOR_F { r, g, b, a }
+}
