@@ -155,6 +155,18 @@ impl SaveHandle {
         let _ = self.tx.send(SaveMsg::Dirty(snapshot));
     }
 
+    /// Issue one synchronous save: cancels any pending debounced timer,
+    /// sends a Flush message, and blocks until the background thread
+    /// acknowledges completion. Idempotent on clean state (no-op).
+    pub fn flush_sync(&self) {
+        let (ack_tx, ack_rx) = mpsc::channel();
+        if self.tx.send(SaveMsg::Flush(ack_tx)).is_err() {
+            // Background thread has exited; nothing to do.
+            return;
+        }
+        let _ = ack_rx.recv();
+    }
+
     /// Consume the handle: send Flush (sync ack, 500ms deadline) then
     /// Shutdown, join the thread. Called from WM_CLOSE (Task 6).
     pub fn flush_and_join(mut self) {
@@ -396,5 +408,32 @@ mod tests {
 
         // The parent was never a valid directory, so the write never landed.
         assert!(!path.file.exists());
+    }
+
+    #[test]
+    fn flush_sync_on_clean_state_is_noop() {
+        let dir = TempDir::new().unwrap();
+        let path = noriba_config::workspace_io::WorkspacePath {
+            file: dir.path().join("workspace.toml"),
+        };
+        let handle = SaveHandle::spawn(path);
+        // Must not panic, must not error; idempotent on clean state.
+        handle.flush_sync();
+        handle.flush_and_join();
+    }
+
+    #[test]
+    fn flush_sync_after_mark_dirty_writes_file() {
+        let dir = TempDir::new().unwrap();
+        let path = noriba_config::workspace_io::WorkspacePath {
+            file: dir.path().join("workspace.toml"),
+        };
+        let handle = SaveHandle::spawn(path.clone());
+        handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
+        // flush_sync must persist the pending snapshot before returning,
+        // without waiting for the 500ms debounce timer.
+        handle.flush_sync();
+        assert!(path.file.exists(), "flush_sync must have written the file");
+        handle.flush_and_join();
     }
 }
