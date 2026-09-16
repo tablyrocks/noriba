@@ -15,8 +15,8 @@ use std::time::Instant;
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{
     BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, IconName, InteractionState,
-    ModalButton, Rect, RoundedRect, Text, TextField as GalleryTextField, pop_body_clip,
-    push_body_clip,
+    ModalButton, ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign,
+    TextField as GalleryTextField, pop_body_clip, push_body_clip,
 };
 use noriba_gallery::tokens::{Palette, Radius, Rgb, TextStyle};
 use noriba_gallery::widgets::{
@@ -975,9 +975,9 @@ fn draw_modal(
     Text::new(
         Rect::new(
             title_rect.x + ModalFrame::BODY_PADDING_DIP,
-            title_rect.y,
+            title_rect.y + ModalFrame::TITLE_TOP_PADDING_DIP,
             (title_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
-            title_rect.height,
+            (title_rect.height - ModalFrame::TITLE_TOP_PADDING_DIP).max(0.0),
         ),
         frame.title.clone(),
         TextStyle::HeadlineSm,
@@ -1067,11 +1067,23 @@ fn draw_modal_button(
             InteractionState::Disabled
         },
     };
+    // Secondary buttons have no fill contrast against the modal
+    // background (both are `surface_card`), so unlike Primary/Destructive
+    // they need a stroke drawn unconditionally — not just when the
+    // FocusRing happens to be covering the same button.
+    let stroke = match btn.kind {
+        ModalButtonKind::Secondary => Some(StrokeSpec {
+            color: palette.primary_teal,
+            alpha: 1.0,
+            width_px: 2.0,
+        }),
+        ModalButtonKind::Primary | ModalButtonKind::Destructive => None,
+    };
     RoundedRect {
         rect: btn.rect,
         radius: Radius::Sm,
         fill: Some((btn.fill_color(palette), if btn.enabled { 1.0 } else { 0.5 })),
-        stroke: None,
+        stroke,
     }
     .draw(ctx)?;
 
@@ -1087,6 +1099,7 @@ fn draw_modal_button(
         TextStyle::LabelLg,
         btn.text_color(palette),
     )
+    .with_align(TextAlign::Center)
     .draw(ctx, fonts)?;
 
     if btn.focused {

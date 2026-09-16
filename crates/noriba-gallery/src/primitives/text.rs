@@ -4,6 +4,14 @@
 use crate::primitives::Rect;
 use crate::tokens::{Rgb, TextStyle};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextAlign {
+    #[default]
+    Leading,
+    Center,
+    Trailing,
+}
+
 #[derive(Debug, Clone)]
 pub struct Text {
     pub rect: Rect,
@@ -11,6 +19,7 @@ pub struct Text {
     pub style: TextStyle,
     pub color: Rgb,
     pub alpha: f32,
+    pub align: TextAlign,
 }
 
 impl Text {
@@ -21,11 +30,17 @@ impl Text {
             style,
             color,
             alpha: 1.0,
+            align: TextAlign::default(),
         }
     }
 
     pub fn with_alpha(mut self, alpha: f32) -> Self {
         self.alpha = alpha;
+        self
+    }
+
+    pub fn with_align(mut self, align: TextAlign) -> Self {
+        self.align = align;
         self
     }
 }
@@ -42,7 +57,8 @@ mod win_impl {
         ID2D1RenderTarget,
     };
     use windows::Win32::Graphics::DirectWrite::{
-        DWRITE_MEASURING_MODE_NATURAL, DWRITE_WORD_WRAPPING_NO_WRAP,
+        DWRITE_MEASURING_MODE_NATURAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+        DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
     };
     use windows::core::{HSTRING, Interface};
 
@@ -61,6 +77,14 @@ mod win_impl {
                 format
                     .SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
                     .map_err(|e| DrawError::D2d(format!("SetWordWrapping: {e}")))?;
+                let d2d_align = match self.align {
+                    TextAlign::Leading => DWRITE_TEXT_ALIGNMENT_LEADING,
+                    TextAlign::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                    TextAlign::Trailing => DWRITE_TEXT_ALIGNMENT_TRAILING,
+                };
+                format
+                    .SetTextAlignment(d2d_align)
+                    .map_err(|e| DrawError::D2d(format!("SetTextAlignment: {e}")))?;
             }
 
             // Elide from the middle if it does not fit. `middle_truncate`

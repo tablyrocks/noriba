@@ -10,6 +10,7 @@ pub struct ModalFrame {
 
 impl ModalFrame {
     pub const TITLE_HEIGHT_DIP: f32 = 44.0;
+    pub const TITLE_TOP_PADDING_DIP: f32 = 8.0;
     pub const FOOTER_HEIGHT_DIP: f32 = 56.0;
     pub const BODY_PADDING_DIP: f32 = 20.0;
     pub const CORNER_RADIUS_DIP: f32 = 12.0;

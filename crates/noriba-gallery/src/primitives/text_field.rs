@@ -45,6 +45,18 @@ pub struct TextField {
 }
 
 impl TextField {
+    /// Horizontal breathing room between the field's border and its
+    /// text/caret content, on both sides.
+    pub const INNER_PADDING_DIP: f32 = 12.0;
+
+    fn content_left_x(&self) -> f32 {
+        self.rect.x + Self::INNER_PADDING_DIP
+    }
+
+    fn content_right_x(&self) -> f32 {
+        self.rect.x + self.rect.width - Self::INNER_PADDING_DIP
+    }
+
     pub fn new(rect: Rect, initial: &str) -> Self {
         Self {
             rect,
@@ -234,7 +246,7 @@ impl TextField {
     /// `selection_rect_dip` so both agree on the same per-char advance
     /// math.
     fn x_at_offset(&self, byte_offset: usize, font: &dyn FontMetrics) -> f32 {
-        let mut x = self.rect.x;
+        let mut x = self.content_left_x();
         for ch in self.text[..byte_offset].chars() {
             x += font.char_advance_dip(ch);
         }
@@ -391,7 +403,12 @@ mod windows_impl {
             if self.text.is_empty() && !self.focused && !self.placeholder.is_empty() {
                 // 3: placeholder, shown only while empty and unfocused.
                 Text::new(
-                    Rect::new(self.rect.x, text_y, self.rect.width, line_h),
+                    Rect::new(
+                        self.content_left_x(),
+                        text_y,
+                        (self.content_right_x() - self.content_left_x()).max(0.0),
+                        line_h,
+                    ),
                     self.placeholder.clone(),
                     TextStyle::BodyMd,
                     palette.on_surface_variant,
@@ -417,7 +434,12 @@ mod windows_impl {
                 let after = &self.text[self.cursor_pos..];
                 if !before.is_empty() {
                     Text::new(
-                        Rect::new(self.rect.x, text_y, self.rect.width, line_h),
+                        Rect::new(
+                            self.content_left_x(),
+                            text_y,
+                            (self.content_right_x() - self.content_left_x()).max(0.0),
+                            line_h,
+                        ),
                         before,
                         TextStyle::BodyMd,
                         palette.on_surface,
@@ -436,7 +458,7 @@ mod windows_impl {
                         Rect::new(
                             after_x,
                             text_y,
-                            (self.rect.right() - after_x).max(0.0),
+                            (self.content_right_x() - after_x).max(0.0),
                             line_h,
                         ),
                         after,
@@ -777,7 +799,7 @@ mod tests {
     fn cursor_pixel_rect_at_empty() {
         let t = tf("");
         let r = t.cursor_pixel_rect(&FixedFont);
-        assert!((r.x - t.rect.x).abs() < 0.01);
+        assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP)).abs() < 0.01);
     }
 
     #[test]
@@ -785,7 +807,7 @@ mod tests {
         let mut t = tf("aあ");
         t.cursor_pos = 4;
         let r = t.cursor_pixel_rect(&FixedFont);
-        assert!((r.x - (t.rect.x + 16.0)).abs() < 0.01);
+        assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 16.0)).abs() < 0.01);
     }
 
     #[test]
@@ -799,7 +821,7 @@ mod tests {
         let mut t = tf("hello");
         t.selection = Some(1..4);
         let r = t.selection_rect_dip(&FixedFont).unwrap();
-        assert!((r.x - (t.rect.x + 8.0)).abs() < 0.01);
+        assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 8.0)).abs() < 0.01);
         assert!((r.width - 24.0).abs() < 0.01);
     }
 
@@ -813,7 +835,7 @@ mod tests {
         let (anchor, cursor) = (4, 1);
         t.selection = Some(anchor..cursor);
         let r = t.selection_rect_dip(&FixedFont).unwrap();
-        assert!((r.x - (t.rect.x + 8.0)).abs() < 0.01);
+        assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 8.0)).abs() < 0.01);
         assert!((r.width - 24.0).abs() < 0.01);
     }
 }
