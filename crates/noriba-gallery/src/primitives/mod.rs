@@ -5,6 +5,7 @@
 //! calls. Pure-data pieces stay compile-clean on non-Windows so unit
 //! tests run in CI.
 
+pub mod button;
 pub mod elevation_shadow;
 pub mod focus_ring;
 pub mod hit_test;
@@ -13,6 +14,7 @@ pub mod interaction_state;
 pub mod rounded_rect;
 pub mod text;
 
+pub use button::{ModalButton, ModalButtonKind};
 pub use elevation_shadow::ElevationShadow;
 pub use focus_ring::FocusRing;
 pub use hit_test::{HitTest, hit_test_rounded_rect};
