@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use noriba_config::Config;
 use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::fonts::FontLoader;
-use noriba_gallery::primitives::{KeyMods, Rect};
+use noriba_gallery::primitives::{CompositionSnapshot, KeyMods, Rect};
 use noriba_gallery::tokens::{Palette, Rgb};
 use noriba_gallery::widgets::MainTerminalContainer;
 use noriba_input::{
@@ -396,6 +396,20 @@ fn first_run(
     let mut sessions = HashMap::new();
     sessions.insert(tid, session);
     Ok((state, sessions, true))
+}
+
+/// Bridges the wnd_proc-facing `CompositionState` (IMM32 wchar/attr
+/// layout, `noriba-gui`-local) into the widget-facing `CompositionSnapshot`
+/// (`noriba-gallery`'s `TextField::on_composition_update` input) so a
+/// single IMM32 read feeds either destination.
+impl From<&CompositionState> for CompositionSnapshot {
+    fn from(cs: &CompositionState) -> Self {
+        Self {
+            text: cs.text.clone(),
+            attrs: cs.attrs.clone(),
+            cursor_wchar: cs.cursor_wchar,
+        }
+    }
 }
 
 impl App {
@@ -1828,6 +1842,64 @@ impl App {
     pub fn end_composition(&mut self) {
         self.composition = None;
     }
+
+    /// Widget-generic `WM_IME_COMPOSITION` (`GCS_COMPSTR`) routing (spec
+    /// §3.5 / §4.5). `focused_widget` decides the destination: a modal's
+    /// `TextField` when it is `ModalTextField`, otherwise the terminal's
+    /// existing inline-preedit overlay.
+    pub fn on_widget_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        if self.state.focused_widget == WidgetId::ModalTextField {
+            let cs = CompositionState::new(text, attrs, cursor_wchar);
+            let snapshot: CompositionSnapshot = (&cs).into();
+            if let Some(modal) = self.state.modal_stack.last_mut()
+                && let Some(tf) = modal.text_field_mut()
+            {
+                tf.on_composition_update(&snapshot);
+            }
+            self.update_ime_windows_for_text_field();
+            return;
+        }
+        self.update_composition(text, attrs, cursor_wchar);
+    }
+
+    /// Widget-generic `WM_IME_COMPOSITION` (`GCS_RESULTSTR`) commit,
+    /// mirroring `on_widget_ime_composition`'s routing. A focused modal
+    /// `TextField` gets the committed text inserted in place of its
+    /// preedit; otherwise it falls back to `commit_composition`, which
+    /// sends the bytes to the active terminal session.
+    pub fn on_widget_ime_result(&mut self, text: String) {
+        if self.state.focused_widget == WidgetId::ModalTextField {
+            if let Some(modal) = self.state.modal_stack.last_mut()
+                && let Some(tf) = modal.text_field_mut()
+            {
+                tf.on_composition_commit(&text);
+            }
+            return;
+        }
+        self.commit_composition(text);
+    }
+
+    /// Widget-generic `WM_IME_ENDCOMPOSITION`, mirroring
+    /// `on_widget_ime_composition`'s routing. Handles the IME's
+    /// "cancelled without committing" path (Esc during composition) for
+    /// whichever widget is focused.
+    pub fn on_widget_ime_end(&mut self) {
+        if self.state.focused_widget == WidgetId::ModalTextField {
+            if let Some(modal) = self.state.modal_stack.last_mut()
+                && let Some(tf) = modal.text_field_mut()
+            {
+                tf.on_composition_cancel();
+            }
+            return;
+        }
+        self.end_composition();
+    }
+
+    /// Reposition the IMM32 composition/candidate windows at the
+    /// focused modal `TextField`'s caret. Stubbed in Task 11 (no-op);
+    /// Task 12 implements the `ImmSetCompositionWindow` /
+    /// `ImmSetCandidateWindow` calls.
+    pub fn update_ime_windows_for_text_field(&self) {}
 
     /// Physical client-area pixel position + cell metrics of the
     /// character at `char_pos` (wchar units) within the current

@@ -142,18 +142,12 @@ pub trait WindowHandler {
     /// wholesale — the IME sends the full string every time.
     fn on_ime_composition(&mut self, _text: String, _attrs: Vec<u8>, _cursor_wchar: usize) {}
     /// Widget-scoped IME composition update. Called instead of
-    /// `on_ime_composition` when the wnd_proc has a valid focused
-    /// widget id available. The handler routes based on `widget_id`;
-    /// in Phase 0 the only value is `WidgetId::MainTerminal` and
-    /// implementations forward to their existing composition path.
-    fn on_widget_ime_composition(
-        &mut self,
-        _widget_id: WidgetId,
-        _text: String,
-        _attrs: Vec<u8>,
-        _cursor_wchar: usize,
-    ) {
-    }
+    /// `on_ime_composition` (superseded, kept only for the legacy
+    /// `DispatchOp::ImeComposition` variant). The widget id is NOT
+    /// carried on the wire — the wnd_proc has no notion of focus, so the
+    /// handler resolves which widget is focused itself (spec §3.5,
+    /// `AppState::focused_widget`) and routes the update there.
+    fn on_widget_ime_composition(&mut self, _text: String, _attrs: Vec<u8>, _cursor_wchar: usize) {}
     /// Fires when `WM_IME_COMPOSITION` carries `GCS_RESULTSTR` — the
     /// user has committed. Handlers forward `text` to the shell (like
     /// WM_CHAR would) and clear their composition state.
@@ -523,13 +517,13 @@ enum DispatchOp {
         attrs: Vec<u8>,
         cursor_wchar: usize,
     },
-    /// IME composition update targeted at a specific widget. In Phase 0
-    /// the widget_id is always `WidgetId::MainTerminal`, but the
-    /// variant carries the id explicitly so P3+ can route to sidebar
-    /// inline edit fields etc. Payload is identical to the legacy
-    /// `ImeComposition` variant.
+    /// IME composition update. Unlike the legacy `ImeComposition`
+    /// variant, focus resolution is the handler's job: the wnd_proc has
+    /// no notion of which widget is focused, so `widget_id` is
+    /// deliberately NOT carried on the wire — the handler reads
+    /// `AppState::focused_widget` itself (spec §3.5) and routes the
+    /// update to the terminal or a modal's `TextField` accordingly.
     WidgetImeComposition {
-        widget_id: WidgetId,
         text: String,
         attrs: Vec<u8>,
         cursor_wchar: usize,
@@ -645,12 +639,11 @@ fn set_dispatcher<H: WindowHandler>() {
                 None
             }
             DispatchOp::WidgetImeComposition {
-                widget_id,
                 text,
                 attrs,
                 cursor_wchar,
             } => {
-                h.on_widget_ime_composition(widget_id, text, attrs, cursor_wchar);
+                h.on_widget_ime_composition(text, attrs, cursor_wchar);
                 None
             }
             DispatchOp::ImeResult { text } => {
@@ -988,11 +981,11 @@ unsafe extern "system" fn wnd_proc(
                         .unwrap_or_default();
                     let attrs = read_ime_composition_attrs(hwnd);
                     let cursor_wchar = read_ime_cursor_wchar(hwnd);
-                    // Phase 0: focused widget is always MainTerminal.
-                    // P3+ will query App::focused_widget() via a
-                    // separate DispatchOp instead of hardcoding here.
+                    // Focus resolution happens on the handler side (see
+                    // `WindowHandler::on_widget_ime_composition`) via
+                    // `AppState::focused_widget` — the wnd_proc itself has
+                    // no notion of which widget is focused.
                     call_handler(DispatchOp::WidgetImeComposition {
-                        widget_id: WidgetId::MainTerminal,
                         text,
                         attrs,
                         cursor_wchar,

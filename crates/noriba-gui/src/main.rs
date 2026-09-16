@@ -242,32 +242,23 @@ impl WindowHandler for Runner {
         self.app.update_composition(text, attrs, cursor_wchar);
         self.invalidate();
     }
-    fn on_widget_ime_composition(
-        &mut self,
-        widget_id: window::WidgetId,
-        text: String,
-        attrs: Vec<u8>,
-        cursor_wchar: usize,
-    ) {
-        // Phase 0: the only IME-consuming widget is the main terminal.
-        // P3+ will route to sidebar inline edit fields etc. here.
-        // WidgetId grew more variants in P3 Task 1 (sidebar, carousel,
-        // ...) but none of them consume IME composition yet, so
-        // anything else is a no-op.
-        if widget_id == window::WidgetId::MainTerminal {
-            self.app.update_composition(text, attrs, cursor_wchar);
-            self.invalidate();
-        }
+    fn on_widget_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        // `App::on_widget_ime_composition` resolves the destination from
+        // `AppState::focused_widget` (main terminal vs. a modal's
+        // `TextField`) — see spec §3.5.
+        self.app
+            .on_widget_ime_composition(text, attrs, cursor_wchar);
+        self.invalidate();
     }
     fn on_ime_result(&mut self, text: String) {
-        self.app.commit_composition(text);
+        self.app.on_widget_ime_result(text);
         // The committed bytes will drive a repaint via WM_NORIBA_WAKE
         // once the shell echoes them, but invalidate now too so the
         // overlay disappears without a shell-echo delay.
         self.invalidate();
     }
     fn on_ime_end(&mut self) {
-        self.app.end_composition();
+        self.app.on_widget_ime_end();
         self.invalidate();
     }
     fn on_ime_query_char_pos(&mut self, char_pos: u32) -> Option<(i32, i32, i32, i32)> {
