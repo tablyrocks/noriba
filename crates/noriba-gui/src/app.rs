@@ -852,11 +852,35 @@ impl App {
         }
     }
 
-    /// Stub: the real per-form mutation (delete a project / close a
-    /// terminal / exit the app) lands in Tasks 18-19 and 21. For now,
-    /// confirming just closes the modal like a cancel.
+    /// Commit the top modal's destructive confirm action. `DeleteProject`
+    /// cascades through `AppState::delete_project_cascade` and drops each
+    /// child terminal's `Session` (killing its PTY) once the closing
+    /// animation finishes; `CloseTerminal` / `ExitApp` land in Tasks 19
+    /// and 21.
     fn commit_destructive_action(&mut self) {
-        self.close_top_modal_cancel();
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        match &modal.form {
+            ModalForm::DeleteProject { pid, .. } => {
+                let pid = *pid;
+                self.close_top_modal_confirm_with(move |app| {
+                    let terminal_ids = app.state.delete_project_cascade(pid);
+                    for tid in terminal_ids {
+                        app.sessions.remove(&tid);
+                    }
+                    app.mark_dirty();
+                    app.invalidate();
+                });
+            }
+            ModalForm::CloseTerminal { .. } => {
+                // Filled in Task 19.
+            }
+            ModalForm::ExitApp { .. } => {
+                // Filled in Task 21.
+            }
+            _ => {}
+        }
     }
 
     /// Advance the top modal's open/close animation. Called at the top
@@ -1506,8 +1530,17 @@ impl App {
                 }
                 None
             }
-            WidgetAction::DeleteProject(_) => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::DeleteProject(pid) => {
+                // `DeleteProjectButton` is only ever drawn for non-default
+                // projects (Task 17); this guard is defensive against a
+                // stray dispatch for one that isn't.
+                let project = self.state.projects.iter().find(|p| p.id == pid)?;
+                if project.is_default {
+                    return None;
+                }
+                let name = project.name.clone();
+                let count = project.terminals.len();
+                self.push_modal(Modal::delete_project(pid, name, count));
                 None
             }
             WidgetAction::NewTerminal(shell) => {

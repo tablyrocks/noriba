@@ -6,7 +6,10 @@
 //! `App::commit_primary_action`'s `ModalForm::NewProject` arm performs.
 
 use noriba_gui::state::app_state::AppState;
+use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::modal::Modal;
+use noriba_gui::state::project::TerminalSpec;
+use noriba_gui::state::shell_choice::ShellChoice;
 
 #[test]
 fn new_project_confirm_adds_project() {
@@ -102,5 +105,54 @@ fn rename_general_project_is_allowed() {
     assert_eq!(
         state.projects.iter().find(|p| p.id == pid).unwrap().name,
         "renamed default"
+    );
+}
+
+#[test]
+fn delete_project_cascades_to_child_terminals() {
+    let (mut state, _default) = AppState::seeded();
+    let pid = state.add_project("temp".into());
+    let tid1 = TerminalId::new();
+    let tid2 = TerminalId::new();
+    let proj = state.projects.iter_mut().find(|p| p.id == pid).unwrap();
+    proj.terminals.push(TerminalSpec {
+        id: tid1,
+        shell: ShellChoice::PowerShell7,
+        name: "sh".into(),
+        cwd: None,
+    });
+    proj.terminals.push(TerminalSpec {
+        id: tid2,
+        shell: ShellChoice::PowerShell7,
+        name: "sh".into(),
+        cwd: None,
+    });
+    let removed = state.delete_project_cascade(pid);
+    assert_eq!(removed, vec![tid1, tid2]);
+    assert!(!state.projects.iter().any(|p| p.id == pid));
+}
+
+#[test]
+fn delete_project_switches_active_project() {
+    let (mut state, seed) = AppState::seeded();
+    let pid = state.add_project("temp".into());
+    state.active_project = Some(pid);
+    state.delete_project_cascade(pid);
+    // Active project falls back to first remaining.
+    assert_eq!(state.active_project, Some(seed));
+}
+
+#[test]
+fn default_project_delete_button_would_not_emit() {
+    // This is a shape-level assertion — build_widget_tree gates on
+    // is_default in Task 17. Verify the flag is set as expected.
+    let (state, seed) = AppState::seeded();
+    assert!(
+        state
+            .projects
+            .iter()
+            .find(|p| p.id == seed)
+            .unwrap()
+            .is_default
     );
 }
