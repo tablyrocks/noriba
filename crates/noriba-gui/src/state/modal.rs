@@ -182,6 +182,15 @@ impl Modal {
         }
     }
 
+    pub fn text_field(&self) -> Option<&TextField> {
+        match &self.form {
+            ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
+                Some(text_field)
+            }
+            _ => None,
+        }
+    }
+
     pub fn initial_focus(&self) -> WidgetId {
         match self.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {

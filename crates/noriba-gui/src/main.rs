@@ -456,6 +456,7 @@ impl WindowHandler for Runner {
         // painter; the widget tree reflows on the next frame via
         // `resize_all_project_sessions_to_layout`.
         self.app.rescale(scale);
+        self.app.refresh_ime_windows();
         self.invalidate();
     }
 }

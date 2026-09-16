@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use noriba_config::Config;
 use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::fonts::FontLoader;
-use noriba_gallery::primitives::{CompositionSnapshot, KeyMods, Rect};
+use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods, Rect};
 use noriba_gallery::tokens::{Palette, Rgb};
 use noriba_gallery::widgets::MainTerminalContainer;
 use noriba_input::{
@@ -28,8 +28,12 @@ use noriba_input::{
 use noriba_pty::{Pty, PtySpec, WakeFn, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
+use windows::Win32::UI::Input::Ime::{
+    CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, ImmGetContext, ImmReleaseContext,
+    ImmSetCandidateWindow, ImmSetCompositionWindow,
+};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use crate::animation::{AnimationState, SplitterDrag};
@@ -50,7 +54,7 @@ use crate::widget_tree::{WidgetNode, WidgetTree};
 
 use crate::window::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton,
-    WM_NORIBA_WAKE, set_anim_tick_awake,
+    WM_NORIBA_WAKE, dip_to_px, set_anim_tick_awake,
 };
 
 /// Uniform inset applied to the widget-tree viewport on every side —
@@ -1899,7 +1903,54 @@ impl App {
     /// focused modal `TextField`'s caret. Stubbed in Task 11 (no-op);
     /// Task 12 implements the `ImmSetCompositionWindow` /
     /// `ImmSetCandidateWindow` calls.
-    pub fn update_ime_windows_for_text_field(&self) {}
+    pub fn update_ime_windows_for_text_field(&self) {
+        let Some(modal) = self.state.modal_stack.last() else { return; };
+        let Some(text_field) = modal.text_field() else { return; };
+        let font_metrics = BodyMdFontMetrics(&self.fonts);
+        let caret_rect = text_field.cursor_pixel_rect(&font_metrics);
+        let scale = self.dpi_scale;
+
+        let point = POINT {
+            x: dip_to_px(caret_rect.x, scale),
+            y: dip_to_px(caret_rect.y + caret_rect.height, scale),
+        };
+        let excl = RECT {
+            left: dip_to_px(caret_rect.x, scale),
+            top: dip_to_px(caret_rect.y, scale),
+            right: dip_to_px(caret_rect.x + caret_rect.width, scale),
+            bottom: dip_to_px(caret_rect.y + caret_rect.height, scale),
+        };
+
+        unsafe {
+            let hwnd = HWND(self.hwnd_raw as *mut _);
+            let himc = ImmGetContext(hwnd);
+            if himc.is_invalid() {
+                return;
+            }
+            let cf = COMPOSITIONFORM {
+                dwStyle: CFS_POINT,
+                ptCurrentPos: point,
+                rcArea: RECT::default(),
+            };
+            let _ = ImmSetCompositionWindow(himc, &cf);
+            let candf = CANDIDATEFORM {
+                dwIndex: 0,
+                dwStyle: CFS_EXCLUDE,
+                ptCurrentPos: point,
+                rcArea: excl,
+            };
+            let _ = ImmSetCandidateWindow(himc, &candf);
+            let _ = ImmReleaseContext(hwnd, himc);
+        }
+    }
+
+    /// Refresh IME composition/candidate window positions if a modal
+    /// `TextField` is currently focused.
+    pub fn refresh_ime_windows(&self) {
+        if matches!(self.state.focused_widget, WidgetId::ModalTextField) {
+            self.update_ime_windows_for_text_field();
+        }
+    }
 
     /// Physical client-area pixel position + cell metrics of the
     /// character at `char_pos` (wchar units) within the current

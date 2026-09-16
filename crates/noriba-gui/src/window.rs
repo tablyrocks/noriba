@@ -40,6 +40,11 @@ pub use crate::widget_id::WidgetId;
 /// (FIRST LIGHT) fixed value; user is free to resize afterwards.
 pub const INITIAL_CLIENT_SIZE: (u32, u32) = (1280, 800);
 
+/// Convert a device-independent pixel value to physical pixels using the given DPI scale.
+pub fn dip_to_px(dip: f32, dpi_scale: f32) -> i32 {
+    (dip * dpi_scale).round() as i32
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WindowError {
     #[error("failed to register window class: {0}")]
