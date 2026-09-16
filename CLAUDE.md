@@ -14,11 +14,11 @@ tracking (OSC 7) in v0.3.2; Modal foundation + Project CRUD (New / Rename /
 Delete cascade) + delete-confirm modals (CloseTerminal / ExitApp) + panic
 hook in v0.3.3. Rename/Delete affordances live on `ProjectHeaderBar` only —
 Sidebar row icons were removed in the 2026-09-17 spec revision. Next up is
-v0.3.4 keyboard shortcuts, then v0.3.5 crash recovery UX, then v0.3.6
-window geometry persist (global, `settings.toml`); v0.4.0 is the Terminal
+v0.3.4 window geometry persist (global, `settings.toml`), then v0.3.5
+crash recovery UX, then v0.3.6 keyboard shortcuts; v0.4.0 is the Terminal
 appearance settings UI (Font + Theme presets + Cursor). Authoritative
 roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md` (2026-09-17
-revision).
+revision, includes a v0.3.4 ⇔ v0.3.6 swap made the same day).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
