@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use app::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
 use input::{char_to_key_event, vk_to_key_event};
 use noriba_config::Config;
+use noriba_gallery::primitives::KeyMods;
 use noriba_gui::dispatch;
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_input::CharDecoder;
@@ -144,6 +145,18 @@ impl WindowHandler for Runner {
         self.render();
     }
     fn on_key_down(&mut self, vk: u32, mods: u32) {
+        // A modal on top of `AppState::modal_stack` gates all foreground
+        // input (spec §3.5) — route there first, before any of the
+        // terminal-facing shortcuts below, and skip them entirely when it
+        // consumed the key.
+        let key_mods = KeyMods {
+            shift: mods & MOD_SHIFT != 0,
+            ctrl: mods & MOD_CTRL != 0,
+        };
+        if self.app.dispatch_key_maybe_modal(vk, key_mods, None) {
+            self.invalidate();
+            return;
+        }
         if is_paste_shortcut(vk, mods) {
             self.swallow_next_char = true;
             if let Some(text) = clipboard::read_text(self.hwnd) {
@@ -197,6 +210,13 @@ impl WindowHandler for Runner {
         let Some(scalar) = self.char_decoder.feed(ch) else {
             return;
         };
+        if self
+            .app
+            .dispatch_key_maybe_modal(0, KeyMods::default(), Some(scalar))
+        {
+            self.invalidate();
+            return;
+        }
         if let Some(ev) = char_to_key_event(scalar, 0) {
             self.app.handle_key(ev);
             self.invalidate();

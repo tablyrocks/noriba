@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use noriba_config::Config;
 use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::fonts::FontLoader;
-use noriba_gallery::primitives::Rect;
+use noriba_gallery::primitives::{KeyMods, Rect};
 use noriba_gallery::tokens::{Palette, Rgb};
 use noriba_gallery::widgets::MainTerminalContainer;
 use noriba_input::{
@@ -40,6 +40,7 @@ use noriba_gui::session::Session;
 use noriba_gui::shadows::PhaseShadows;
 use noriba_gui::state::app_state::AppState;
 use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::modal::{ModalKeyAction, handle_modal_key};
 use noriba_gui::state::project::TerminalSpec;
 use noriba_gui::state::shell_choice::{ShellChoice, ShellInit};
 use noriba_gui::widget_id::{NewTerminalShell, WidgetId};
@@ -622,6 +623,107 @@ impl App {
     /// boundary site.
     pub fn present_scale(&self) -> f32 {
         self.dpi_scale
+    }
+
+    /// Entry point for both `WM_KEYDOWN` (`vk` set, `ch: None`) and
+    /// `WM_CHAR` (`vk: 0`, `ch` the decoded scalar) when a modal is on
+    /// top of `AppState::modal_stack` — the modal gates all foreground
+    /// input, so the Runner calls this *before* falling back to
+    /// `vk_to_key_event` / `char_to_key_event` / `handle_key`. Returns
+    /// `false` (and does nothing) when no modal is open, so the Runner
+    /// knows to run its normal terminal-routing path instead.
+    pub fn dispatch_key_maybe_modal(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> bool {
+        let Some(top_modal) = self.state.modal_stack.last() else {
+            return false;
+        };
+        let action = handle_modal_key(top_modal, vk, mods, ch);
+        self.route_key_to_modal(action);
+        true
+    }
+
+    /// Apply a `ModalKeyAction` decided by `handle_modal_key` to the
+    /// current top modal. `Cancel` / `Confirm` are stubs for now — Task
+    /// 10's animation driver wires the real close semantics (including
+    /// invoking `Modal`'s `on_complete`); here they just pop the stack.
+    fn route_key_to_modal(&mut self, action: ModalKeyAction) {
+        match action {
+            ModalKeyAction::Cancel => {
+                self.close_top_modal_cancel();
+                return;
+            }
+            ModalKeyAction::Confirm => {
+                self.confirm_top_modal();
+                return;
+            }
+            _ => {}
+        }
+        let Some(modal) = self.state.modal_stack.last_mut() else {
+            return;
+        };
+        match action {
+            ModalKeyAction::FocusPrev => modal.focus_prev(),
+            ModalKeyAction::FocusNext => modal.focus_next(),
+            ModalKeyAction::TextInsertChar(c) => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.insert_char(c);
+                }
+            }
+            ModalKeyAction::TextDeleteBack => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.delete_backward();
+                }
+            }
+            ModalKeyAction::TextDeleteFwd => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.delete_forward();
+                }
+            }
+            ModalKeyAction::TextCursor(dir, mods) => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.move_cursor(dir, mods);
+                }
+            }
+            ModalKeyAction::TextSelectAll => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.select_all();
+                }
+            }
+            ModalKeyAction::TextCut => {
+                if let Some(text) = modal.text_field_mut().and_then(|tf| tf.cut()) {
+                    let _ = crate::clipboard::write_text(HWND(self.hwnd_raw as *mut _), &text);
+                }
+            }
+            ModalKeyAction::TextCopy => {
+                if let Some(text) = modal.text_field_mut().and_then(|tf| tf.copy()) {
+                    let _ = crate::clipboard::write_text(HWND(self.hwnd_raw as *mut _), &text);
+                }
+            }
+            ModalKeyAction::TextPaste => {
+                if let Some(text) = crate::clipboard::read_text(HWND(self.hwnd_raw as *mut _))
+                    && let Some(tf) = modal.text_field_mut()
+                {
+                    tf.paste(&text);
+                }
+            }
+            ModalKeyAction::Ignore => {}
+            ModalKeyAction::Cancel | ModalKeyAction::Confirm => unreachable!("handled above"),
+        }
+    }
+
+    /// Dismiss the top modal as a cancellation (Escape, scrim click, the
+    /// secondary/Cancel button). Pops immediately without invoking
+    /// `on_complete` — Task 10's animation driver adds the closing
+    /// animation and defers the pop until it finishes.
+    fn close_top_modal_cancel(&mut self) {
+        self.state.modal_stack.pop();
+    }
+
+    /// Confirm the top modal (Enter, or the primary/destructive button).
+    /// Pops immediately without invoking `on_complete` — Task 10 adds the
+    /// real per-form confirm semantics (create/rename/delete/close) plus
+    /// the closing animation.
+    fn confirm_top_modal(&mut self) {
+        self.state.modal_stack.pop();
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) {

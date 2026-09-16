@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use noriba_gallery::primitives::{Rect, TextField};
+use noriba_gallery::primitives::{CursorDir, KeyMods, Rect, TextField};
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::widget_id::WidgetId;
@@ -195,5 +195,97 @@ impl Modal {
 
     pub fn scrim_opacity(&self) -> f32 {
         self.animation.alpha()
+    }
+
+    /// Move focus to the previous control. Trivial ordinal decrement for
+    /// now (no wrap-around, no per-form focus-order table) — Task 8 adds
+    /// the real focus-trap semantics.
+    pub fn focus_prev(&mut self) {
+        self.focused_ordinal = self.focused_ordinal.saturating_sub(1);
+    }
+
+    /// Move focus to the next control. Trivial ordinal increment for now
+    /// (no wrap-around, no per-form focus-order table) — Task 8 adds the
+    /// real focus-trap semantics.
+    pub fn focus_next(&mut self) {
+        self.focused_ordinal += 1;
+    }
+}
+
+/// What a keypress should do to the topmost modal (spec §3.5 / §5.2).
+/// `App::route_key_to_modal` applies the variant; `handle_modal_key`
+/// below is the pure decision function so the mapping is unit-testable
+/// without an `App`.
+pub enum ModalKeyAction {
+    Cancel,
+    Confirm,
+    FocusPrev,
+    FocusNext,
+    TextCursor(CursorDir, KeyMods),
+    TextDeleteBack,
+    TextDeleteFwd,
+    TextSelectAll,
+    TextCut,
+    TextCopy,
+    TextPaste,
+    TextInsertChar(char),
+    Ignore,
+}
+
+// No canonical VK_* constant module exists in noriba-gui today —
+// `crates/noriba-gui/src/input.rs` and `main.rs`'s paste/copy shortcut
+// consts both inline the raw hex literals instead. Follow that
+// precedent here rather than inventing a shared module for this one
+// caller.
+const VK_ESCAPE: u32 = 0x1B;
+const VK_RETURN: u32 = 0x0D;
+const VK_TAB: u32 = 0x09;
+const VK_LEFT: u32 = 0x25;
+const VK_RIGHT: u32 = 0x27;
+const VK_HOME: u32 = 0x24;
+const VK_END: u32 = 0x23;
+const VK_BACK: u32 = 0x08;
+const VK_DELETE: u32 = 0x2E;
+const VK_A: u32 = 0x41;
+const VK_C: u32 = 0x43;
+const VK_V: u32 = 0x56;
+const VK_X: u32 = 0x58;
+
+/// Decide what a keypress should do to `modal`, given the raw virtual-key
+/// code (`0` when the event originated as a `WM_CHAR` rather than a
+/// `WM_KEYDOWN` — see `App::dispatch_key_maybe_modal`), the shift/ctrl
+/// modifiers captured at `WM_KEYDOWN` time, and the decoded character (if
+/// any) captured at `WM_CHAR` time. Pure and side-effect free so it is
+/// testable without an `App`.
+pub fn handle_modal_key(modal: &Modal, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+    let focused_is_text_field = matches!(
+        modal.form,
+        ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
+    ) && modal.focused_ordinal == 0;
+
+    match vk {
+        VK_ESCAPE => ModalKeyAction::Cancel,
+        VK_RETURN => ModalKeyAction::Confirm,
+        VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
+        VK_TAB => ModalKeyAction::FocusNext,
+        VK_LEFT if focused_is_text_field => ModalKeyAction::TextCursor(CursorDir::Left, mods),
+        VK_RIGHT if focused_is_text_field => ModalKeyAction::TextCursor(CursorDir::Right, mods),
+        VK_HOME if focused_is_text_field => ModalKeyAction::TextCursor(CursorDir::Home, mods),
+        VK_END if focused_is_text_field => ModalKeyAction::TextCursor(CursorDir::End, mods),
+        VK_BACK if focused_is_text_field => ModalKeyAction::TextDeleteBack,
+        VK_DELETE if focused_is_text_field => ModalKeyAction::TextDeleteFwd,
+        VK_A if focused_is_text_field && mods.ctrl => ModalKeyAction::TextSelectAll,
+        VK_C if focused_is_text_field && mods.ctrl => ModalKeyAction::TextCopy,
+        VK_V if focused_is_text_field && mods.ctrl => ModalKeyAction::TextPaste,
+        VK_X if focused_is_text_field && mods.ctrl => ModalKeyAction::TextCut,
+        _ => {
+            if focused_is_text_field
+                && let Some(c) = ch
+                && !c.is_control()
+            {
+                return ModalKeyAction::TextInsertChar(c);
+            }
+            ModalKeyAction::Ignore
+        }
     }
 }
