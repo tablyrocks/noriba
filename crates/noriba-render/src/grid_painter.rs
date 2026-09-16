@@ -299,19 +299,30 @@ impl GridPainter {
         let (cw, ch) = self.text.cell_size();
         unsafe {
             // Background pass.
+            // 1. Fill entire grid with default background in a single draw call.
+            let grid_rect = D2D_RECT_F {
+                left: origin.0,
+                top: origin.1,
+                right: origin.0 + cols as f32 * cw,
+                bottom: origin.1 + lines as f32 * ch,
+            };
+            ctx.FillRectangle(&grid_rect, &self.default_bg);
+
+            // 2. Only paint spans with non-default background colors. Contiguous
+            // cells with the same color on the same line are coalesced into a
+            // single FillRectangle call.
             for r in 0..lines {
                 let row = rows[r as usize];
-                for c in 0..cols {
-                    let cell = &row.cells[c as usize];
-                    let brush = self.brush_for_bg(&cell.bg);
+                for_each_non_default_bg_span(row, cols, |start_c, end_c, bg| {
+                    let brush = self.brush_for_bg(bg);
                     let rect = D2D_RECT_F {
-                        left: origin.0 + c as f32 * cw,
+                        left: origin.0 + start_c as f32 * cw,
                         top: origin.1 + r as f32 * ch,
-                        right: origin.0 + (c as f32 + 1.0) * cw,
+                        right: origin.0 + end_c as f32 * cw,
                         bottom: origin.1 + (r as f32 + 1.0) * ch,
                     };
                     ctx.FillRectangle(&rect, brush);
-                }
+                });
             }
             // Selection highlight pass. Runs between bg and fg so text
             // stays legible on top of the fill, and only covers the
@@ -626,6 +637,33 @@ enum OverlayStyle {
     Unknown,         // fall back to Input
 }
 
+/// Scan `row` up to `cols` and invoke `f(start_col, end_col_exclusive, color)`
+/// for each contiguous span of non-default background color. Cells with
+/// `Color::Default` are skipped because the caller already clears the entire
+/// grid background in one shot.
+pub(crate) fn for_each_non_default_bg_span(
+    row: &Row,
+    cols: u16,
+    mut f: impl FnMut(u16, u16, &Color),
+) {
+    let mut c = 0;
+    let limit = (cols as usize).min(row.cells.len());
+    while c < limit {
+        let cell = &row.cells[c];
+        if cell.bg == Color::Default {
+            c += 1;
+            continue;
+        }
+        let span_bg = &cell.bg;
+        let start_c = c as u16;
+        c += 1;
+        while c < limit && &row.cells[c].bg == span_bg {
+            c += 1;
+        }
+        f(start_c, c as u16, span_bg);
+    }
+}
+
 fn overlay_style(attr: u8) -> OverlayStyle {
     match attr {
         0 => OverlayStyle::Input,
@@ -655,5 +693,45 @@ mod overlay_style_tests {
         for attr in [2, 4, 5, 255] {
             assert_eq!(overlay_style(attr), OverlayStyle::Unknown, "attr {}", attr);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bg_spans_skips_default_bg_and_merges_contiguous_colors() {
+        use noriba_terminal::{Color, Row};
+        let mut row = Row::blank(8);
+        // cells: [Default, Default, Red, Red, Red, Blue, Default, Blue]
+        row.cells[2].bg = Color::Indexed(1);
+        row.cells[3].bg = Color::Indexed(1);
+        row.cells[4].bg = Color::Indexed(1);
+        row.cells[5].bg = Color::Indexed(4);
+        row.cells[7].bg = Color::Indexed(4);
+
+        let mut spans = Vec::new();
+        for_each_non_default_bg_span(&row, 8, |start, end, color| {
+            spans.push((start, end, *color));
+        });
+
+        assert_eq!(
+            spans,
+            vec![
+                (2, 5, Color::Indexed(1)),
+                (5, 6, Color::Indexed(4)),
+                (7, 8, Color::Indexed(4)),
+            ]
+        );
+    }
+
+    #[test]
+    fn bg_spans_empty_when_all_default() {
+        use noriba_terminal::Row;
+        let row = Row::blank(10);
+        let mut count = 0;
+        for_each_non_default_bg_span(&row, 10, |_, _, _| count += 1);
+        assert_eq!(count, 0);
     }
 }
