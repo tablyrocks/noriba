@@ -1904,8 +1904,12 @@ impl App {
     /// Task 12 implements the `ImmSetCompositionWindow` /
     /// `ImmSetCandidateWindow` calls.
     pub fn update_ime_windows_for_text_field(&self) {
-        let Some(modal) = self.state.modal_stack.last() else { return; };
-        let Some(text_field) = modal.text_field() else { return; };
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        let Some(text_field) = modal.text_field() else {
+            return;
+        };
         let font_metrics = BodyMdFontMetrics(&self.fonts);
         let caret_rect = text_field.cursor_pixel_rect(&font_metrics);
         let scale = self.dpi_scale;
