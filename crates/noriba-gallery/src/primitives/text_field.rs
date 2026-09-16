@@ -264,7 +264,11 @@ impl TextField {
         let caret_unscrolled =
             self.unscrolled_x_at_offset(self.cursor_pos, font) - self.content_left_x();
         let visible_width = (self.content_right_x() - self.content_left_x()).max(0.0);
-        (caret_unscrolled - visible_width).max(0.0)
+        // Keep the caret at least CARET_TAIL_DIP inside the right edge —
+        // otherwise a 1-dip caret painted exactly at content_right_x
+        // sits on top of the PushAxisAlignedClip boundary and vanishes.
+        const CARET_TAIL_DIP: f32 = 4.0;
+        (caret_unscrolled - visible_width + CARET_TAIL_DIP).max(0.0)
     }
 
     /// x-coordinate (DIP) the caret would occupy if placed at
@@ -494,13 +498,15 @@ mod windows_impl {
             let before = &self.text[..self.cursor_pos];
             let after = &self.text[self.cursor_pos..];
             if !before.is_empty() {
+                // Give DrawText the FULL text width — not just what's
+                // currently visible — so `D2D1_DRAW_TEXT_OPTIONS_CLIP`
+                // does not truncate mid-glyph when the field is scrolled.
+                // The outer `PushAxisAlignedClip` is what actually hides
+                // anything painted past the field's inner edge.
+                let before_width =
+                    self.unscrolled_x_at_offset(self.cursor_pos, font) - self.content_left_x();
                 Text::new(
-                    Rect::new(
-                        self.x_at_offset(0, font),
-                        text_y,
-                        (self.content_right_x() - self.content_left_x()).max(0.0),
-                        line_h,
-                    ),
+                    Rect::new(self.x_at_offset(0, font), text_y, before_width, line_h),
                     before,
                     TextStyle::BodyMd,
                     palette.on_surface,
@@ -519,13 +525,10 @@ mod windows_impl {
             }
 
             if !after.is_empty() {
+                let after_width = self.unscrolled_x_at_offset(self.text.len(), font)
+                    - self.unscrolled_x_at_offset(self.cursor_pos, font);
                 Text::new(
-                    Rect::new(
-                        after_x,
-                        text_y,
-                        (self.content_right_x() - after_x).max(0.0),
-                        line_h,
-                    ),
+                    Rect::new(after_x, text_y, after_width, line_h),
                     after,
                     TextStyle::BodyMd,
                     palette.on_surface,
@@ -905,12 +908,14 @@ mod tests {
         // 30 chars * 8dip = 240dip, wider than the 176dip visible area —
         // the field must scroll so the caret at the end stays visible
         // rather than drawing past the border (Manual QA finding B8).
+        // The caret is pinned CARET_TAIL_DIP (4dip) inside the right edge
+        // so a 1-dip bar isn't erased by the PushAxisAlignedClip boundary.
         let text: String = "x".repeat(30);
         let mut t = tf(&text);
         t.cursor_pos = t.text.len();
         let r = t.cursor_pixel_rect(&FixedFont);
         let content_right = t.rect.x + t.rect.width - TextField::INNER_PADDING_DIP;
-        assert!((r.x - content_right).abs() < 0.01);
+        assert!((r.x - (content_right - 4.0)).abs() < 0.01);
     }
 
     #[test]
