@@ -7,7 +7,7 @@ use noriba_gui::state::project::TerminalSpec;
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_gui::widget_tree::WidgetTree;
 use noriba_gui::widget_tree::build::build_widget_tree;
-use noriba_gui::widget_tree::node::WidgetNode;
+use noriba_gui::widget_tree::node::{ProjectRow, WidgetNode};
 
 fn terminal_spec(id: TerminalId) -> TerminalSpec {
     TerminalSpec {
@@ -172,6 +172,47 @@ fn empty_state_keeps_project_header_and_covers_below_it() {
     // Empty starts right below the header, not at the top of the right side.
     assert_eq!(empty_rect.y, header.bottom());
     assert_eq!(empty_rect.bottom(), vp.bottom());
+}
+
+/// 2026-09-17 spec revision: per-row rename/delete icon导线 was removed
+/// from the sidebar's project list — both actions live on ProjectHeaderBar
+/// only. This test is the compile-time + runtime guard: if someone adds a
+/// new field to `ProjectRow` (e.g. re-introducing `edit_button_rect` or
+/// `delete_button_rect`), the exhaustive destructure below stops compiling
+/// until the revision is reconsidered.
+#[test]
+fn sidebar_project_row_has_no_action_icon_slots() {
+    let (mut state, vp) = seeded_viewport();
+    let pid = state.add_project("Regression Guard".into());
+    state.set_active_project(pid);
+    let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
+
+    let rows = tree
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::Sidebar { project_rows, .. } => Some(project_rows),
+            _ => None,
+        })
+        .expect("Sidebar node");
+
+    for row in rows {
+        // Adding a new field to ProjectRow forces this line to fail
+        // compilation with `pattern does not cover all fields`.
+        let ProjectRow {
+            pid: _,
+            rect: _,
+            name: _,
+            terminal_count: _,
+            expanded: _,
+            terminals: _,
+        } = row;
+    }
+
+    assert!(
+        rows.iter().any(|r| r.name == "Regression Guard"),
+        "expected the newly added non-default project row to appear"
+    );
 }
 
 #[test]
