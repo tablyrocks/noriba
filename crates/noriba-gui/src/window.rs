@@ -69,7 +69,10 @@ pub trait WindowHandler {
     fn on_key_down(&mut self, vk: u32, mods: u32);
     fn on_char(&mut self, ch: u16);
     fn on_resize(&mut self, w: u32, h: u32);
-    fn on_close(&mut self);
+    /// `WM_CLOSE` was received. The handler decides whether to actually
+    /// quit (flush + `PostQuitMessage`) or push a confirmation modal —
+    /// wnd_proc no longer quits unilaterally (see the `WM_CLOSE` arm).
+    fn on_close_request(&mut self);
     /// Return the position where the IME composition window should
     /// anchor, in **physical** client-area pixels — IMM32's
     /// `CFS_POINT` is not DPI-aware and expects physical, as does the
@@ -486,7 +489,7 @@ enum DispatchOp {
     KeyDown(u32, u32),
     Char(u16),
     Resize(u32, u32),
-    Close,
+    CloseRequest,
     ImeQueryPos,
     BlinkTick,
     AnimTick,
@@ -580,8 +583,8 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_resize(w, ht);
                 None
             }
-            DispatchOp::Close => {
-                h.on_close();
+            DispatchOp::CloseRequest => {
+                h.on_close_request();
                 None
             }
             DispatchOp::ImeQueryPos => h.on_ime_query_pos().map(|(x, y)| (x, y, 0, 0)),
@@ -1070,8 +1073,10 @@ unsafe extern "system" fn wnd_proc(
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
             WM_CLOSE => {
-                call_handler(DispatchOp::Close);
-                PostQuitMessage(0);
+                // The handler decides whether to quit (zero live terminals)
+                // or push an `ExitApp` confirmation modal — no unilateral
+                // `PostQuitMessage` here (Task 21).
+                call_handler(DispatchOp::CloseRequest);
                 LRESULT(0)
             }
             WM_DESTROY => {

@@ -34,7 +34,7 @@ use windows::Win32::UI::Input::Ime::{
     CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, ImmGetContext, ImmReleaseContext,
     ImmSetCandidateWindow, ImmSetCompositionWindow,
 };
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, PostQuitMessage};
 
 use crate::animation::{AnimationState, SplitterDrag};
 use crate::composition::CompositionState;
@@ -728,6 +728,28 @@ impl App {
         }
     }
 
+    /// Handle a `WM_CLOSE` request (Task 21): with no live terminals there
+    /// is nothing to confirm, so flush the workspace synchronously and
+    /// quit immediately. Otherwise push the `ExitApp` confirmation modal —
+    /// unless one is already open, in which case this `WM_CLOSE` (e.g. a
+    /// repeated Alt+F4) is simply ignored until the user resolves it.
+    pub fn on_close_request(&mut self) {
+        let count = self.state.live_terminal_count();
+        if count == 0 {
+            if let Some(save) = &self.save {
+                save.flush_sync();
+            }
+            unsafe {
+                PostQuitMessage(0);
+            }
+            return;
+        }
+        if !self.state.modal_stack.is_empty() {
+            return;
+        }
+        self.push_modal(Modal::exit_app(count));
+    }
+
     /// Push `modal` onto `AppState::modal_stack`: save the currently
     /// focused widget so it can be restored on close, focus the modal's
     /// own initial control, and make sure the anim-tick thread is awake
@@ -857,7 +879,8 @@ impl App {
     /// child terminal's `Session` (killing its PTY) once the closing
     /// animation finishes; `CloseTerminal` reuses `App::close_terminal`
     /// (the same single point of truth as the PreviewCard ✕ button);
-    /// `ExitApp` lands in Task 21.
+    /// `ExitApp` flushes the workspace synchronously, drops every
+    /// session (killing its PTY), and posts `WM_QUIT`.
     fn commit_destructive_action(&mut self) {
         let Some(modal) = self.state.modal_stack.last() else {
             return;
@@ -881,7 +904,18 @@ impl App {
                 });
             }
             ModalForm::ExitApp { .. } => {
-                // Filled in Task 21.
+                self.close_top_modal_confirm_with(|app| {
+                    if let Some(save) = &app.save {
+                        save.flush_sync();
+                    }
+                    let tids: Vec<_> = app.sessions.keys().copied().collect();
+                    for tid in tids {
+                        app.sessions.remove(&tid);
+                    }
+                    unsafe {
+                        PostQuitMessage(0);
+                    }
+                });
             }
             _ => {}
         }

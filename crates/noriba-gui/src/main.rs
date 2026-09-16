@@ -220,13 +220,9 @@ impl WindowHandler for Runner {
         self.app.resize(w, h);
         self.invalidate();
     }
-    fn on_close(&mut self) {
-        // Take ownership out of App and consume it; flush_and_join sends
-        // Flush (500ms ack deadline) + Shutdown and joins the save thread
-        // with a bounded wait so shutdown never hangs.
-        if let Some(save) = self.app.save.take() {
-            save.flush_and_join();
-        }
+    fn on_close_request(&mut self) {
+        self.app.on_close_request();
+        self.invalidate();
     }
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
         Some(self.app.cursor_pixel_pos())

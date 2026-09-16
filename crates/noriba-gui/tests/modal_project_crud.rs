@@ -7,7 +7,7 @@
 
 use noriba_gui::state::app_state::AppState;
 use noriba_gui::state::ids::TerminalId;
-use noriba_gui::state::modal::Modal;
+use noriba_gui::state::modal::{Modal, ModalForm};
 use noriba_gui::state::project::TerminalSpec;
 use noriba_gui::state::shell_choice::ShellChoice;
 
@@ -184,4 +184,37 @@ fn close_terminal_via_modal_pops_and_removes_from_state() {
             .flat_map(|p| &p.terminals)
             .all(|t| t.id != tid)
     );
+}
+
+#[test]
+fn exit_app_with_zero_terminals_skips_modal() {
+    let (state, _) = AppState::seeded();
+    // Fresh seeded state has no terminals.
+    assert_eq!(state.live_terminal_count(), 0);
+    // App::on_close_request would take the fast path — no modal push.
+    // Direct assertion on that requires an App instance; here we assert
+    // the invariant that drives the branch.
+}
+
+#[test]
+fn exit_app_with_one_terminal_would_push_modal() {
+    let (mut state, _) = AppState::seeded();
+    state.projects[0].terminals.push(TerminalSpec {
+        id: TerminalId::new(),
+        shell: ShellChoice::PowerShell7,
+        name: "sh".into(),
+        cwd: None,
+    });
+    assert_eq!(state.live_terminal_count(), 1);
+    // The branch chosen by on_close_request is live_terminal_count > 0.
+}
+
+#[test]
+fn exit_app_modal_carries_terminal_count() {
+    let m = Modal::exit_app(3);
+    if let ModalForm::ExitApp { terminal_count } = m.form {
+        assert_eq!(terminal_count, 3);
+    } else {
+        panic!("expected ExitApp form");
+    }
 }
