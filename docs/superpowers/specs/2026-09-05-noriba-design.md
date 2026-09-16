@@ -433,6 +433,11 @@ v0.1.0 は単一セッションでの体験完成が目標なので、まずそ�
 
 ## 11. 開発ロードマップ
 
+> **2026-09-16 注記:** v0.3.3 以降のスコープと Backlog の再優先化は
+> [`2026-09-16-noriba-roadmap-v2.md`](2026-09-16-noriba-roadmap-v2.md) が
+> 最新の権威 doc となる。本節の v0.4.0 以降の記述は歴史的経緯として残すが、
+> 現行のスコープは roadmap-v2 §3-§5 を参照のこと。
+
 v0.1.0 (MVP) の定義は 2026-09-05 に見直し、「単一セッションを他のモダンターミナル並みに
 仕上げる」フェーズとした。**v0.2.0 は 2026-09-07 に方針転換し、「ターミナル基盤 (単一
 セッション) の仕上げ」フェーズとして再構成**。当初 v0.2.0 に置いていた複数タブ・
@@ -465,9 +470,9 @@ CPL `F`) の追加実装により Ink ベース TUI (Claude Code 等) の差分�
 | **v0.2.0** | ターミナル基盤の仕上げ (固定グリッド + `--zoom` CLI、DECTCEM カーソル可視制御 `?25`、TUI アプリ対応 = Alt Screen `?1049` + Mouse Tracking `?1000/1002/1006` + Synchronized Output `?2026`、絵文字 cell 幅整合、PowerShell 5/7 選択) | ✅ 実装完了 (Feature 1-5 全緑、未タグ) |
 | **v0.2.1** | 単一セッション体験の詰め (IMM32 in-place composition による日本語 IME インライン描画 + ATOK 推測変換対応として `WM_IME_REQUEST` の `IMR_DOCUMENTFEED` / `IMR_QUERYCHARPOSITION` / `IMR_RECONVERTSTRING` 応答を追加し context-aware クライアント判定を通す、Precision Touchpad の accumulator ベース smooth scroll + `SPI_GETWHEELSCROLLLINES` 尊重、Shift+Enter / Ctrl+Enter → LF エンコードで Claude Code / PSReadLine の複数行入力に対応、全角文字 continuation cell の bg/fg/attrs を leader から継承して SGR 背景ハイライトの片側欠けを解消、絶対位置 CSI CHA/HPA/VPA/CNL/CPL 追加で Ink ベース TUI の差分再描画による左側破壊を解消) | ✅ 実装完了 (F1 IMM32 in-place composition + IMR_QUERYCHARPOSITION + IMR_DOCUMENTFEED は 2026-09-09 実装完了 & 手動 QA 緑 (ATOK/MS-IME OK、Google 日本語入力未検証)・未タグ、F3 Modified Enter + F4 全角 continuation cell 属性継承 + F5 絶対位置 CSI CHA/HPA/VPA/CNL/CPL + ECH `CSI Ps X` は 2026-09-09 実装完了 & 手動 QA 緑・未タグ — F5 は当初 CSI 5 種のみで Claude Code `/diff` レイアウトが崩れたため hex dump 調査で ECH 追加要と判明、追加後解消。残る純黒 bg 描画は Ink が `48;5;16m` を明示指定する spec 通りの意図描画で bug なし。追補として DECCKM `CSI ?1` cursor keys app mode + XTVERSION `CSI >0q` 応答は同 hex dump で Ink が使用と判明した高影響シーケンスへの対応で 2026-09-09 実装完了 & 手動 QA 緑 (vim 矢印キー + printf 応答 hex 確認済み)。F2 Precision Touchpad accumulator + `SPI_GETWHEELSCROLLLINES` 尊重 + `WM_SETTINGCHANGE` 実時間反映 (`WheelOutcome` enum で NoOp/LocalScrolled/PtyForwarded を区別、Precision Touchpad の高頻度 delta で無駄 repaint を抑止) は 2026-09-09 実装完了 & 手動 QA 緑 5/5 (OS 3 行スクロール確認、Precision Touchpad 丸め落ち解消、設定変更 3→8 の実時間反映、TUI mouse tracking 内 1 notch = 1 event の xterm 互換保持、Shift+wheel bypass 動作維持)・未タグ) |
 | **v0.3.0** | 複数セッション統合 UI (Sidebar + PreviewCarousel + MainTerminalContainer による 3-way 同期、N sessions 併走、Splitter drag、hover fade + gradient bar アニメーション、in-memory only; ワークスペース保存/復元は v0.3.1、cwd 追随 + Project CRUD UI は v0.3.2 へ繰延) | ✅ **実装完了 (2026-09-15、tag: `v0.3.0`)**。P0〜P3 の 5 phase 全 QA green。設計は `docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`、実装計画は `docs/superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md`、最終 QA は `docs/manual-qa-v0.3.0.md` 参照。P0〜P2.5 分は 2026-09-14 に `v0.2.2` としてまとめて tag 済み |
-| **v0.3.1** | 永続化 (TOML schema `%APPDATA%\noriba\workspace.toml`、debounced save、restore) — spec §7.1 P4 | 未着手 |
-| **v0.3.2** | Dynamic sync + Polish (cwd 追随 [別 spike 後]、Project 追加/rename/delete UI、キーボードショートカット) — spec §7.1 P5 | 未着手 |
-| **v0.4.0** | リモート (SSH セッション種別、接続プロファイル、ブックマーク) | |
+| **v0.3.1** | 永続化 (TOML schema `%APPDATA%\noriba\workspace.toml`、debounced save、restore) — spec §7.1 P4 | ✅ **実装完了 (2026-09-15、tag: `v0.3.1`)** |
+| **v0.3.2** | Dynamic sync + Polish (cwd 追随 [別 spike 後]、Project 追加/rename/delete UI、キーボードショートカット) — spec §7.1 P5 | ✅ **実装完了 (2026-09-16、tag: `v0.3.2`)** — ただし **cwd 追随のみで着地**、Project CRUD UI は v0.3.3、キーボードショートカットは v0.3.4 に再スケジュール (roadmap-v2 §3 参照)。追加で grid render 性能改善 `v0.3.2-perf1` (未タグ、main HEAD) を 2026-09-16 に反映 |
+| **v0.4.0** | リモート (SSH セッション種別、接続プロファイル、ブックマーク) | ⚠️ **Backlog へ降格 (2026-09-16、roadmap-v2 §5.1)**。SSH / fish / nushell は user demand ベースで復活判定。v0.4.0 の実スコープは roadmap-v2 §4 |
 | **v0.5.0** | 探索性 UX (コマンドパレット、履歴検索、ブロック単位履歴) | |
 | **v0.6.0+** | polish (アクセシビリティ、パフォーマンスチューニング、i18n、リガチャ表示) | |
 | **v1.0.0** | 安定化 (docs、インストーラ、Windows Store 検討、`noribasvc` 分離の必要性を再評価) | |

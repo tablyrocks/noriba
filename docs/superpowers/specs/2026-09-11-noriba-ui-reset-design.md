@@ -660,7 +660,7 @@ enum Elevation {
 | **P2.5** | レンダー層の準備 | `feature/ui-reset-p2.5-render-prep` | フレーム所有分離 / DIP モデル / `dpi_scale` 引数削除 / widget #9 | 本体の描画が 100% DPI で同一、150% で本体も gallery も正しいサイズ | v0.3.0-rc.3 |
 | **P3** | App 合成 | `feature/ui-reset-p3-composition` | `noriba-gui` の全書き換え、mockup と同じ画面が動く、in-memory only | 実 app とモックアップの並置比較で一致、基本操作 (Terminal CRUD / Preview promote / Splitter drag / 3-way active sync) が動く | **v0.3.0** 🎉 |
 | **P4** | Persist | `feature/ui-reset-p4-persist` | TOML schema (`%APPDATA%\noriba\workspace.toml`)、debounced save、restore | 再起動で Project + TerminalSpec (shell + name + last-known cwd) が復元 | v0.3.1 |
-| **P5** | Dynamic sync + Polish | `feature/ui-reset-p5-dynamic` | cwd 追随 (別 spike 後)、Project 追加/rename/delete UI、キーボードショートカット | 全機能 QA 緑、モックアップ + backend 完全対応 | v0.3.2 |
+| **P5** | Dynamic sync + Polish | `feature/ui-reset-p5-dynamic` | cwd 追随 (別 spike 後)、~~Project 追加/rename/delete UI、キーボードショートカット~~ **実際は cwd tracking のみで着地** (Project CRUD → v0.3.3、shortcuts → v0.3.4、[roadmap-v2 §3](../specs/2026-09-16-noriba-roadmap-v2.md) 参照) | 全機能 QA 緑、モックアップ + backend 完全対応 | v0.3.2 |
 
 **実装状況:**
 
@@ -716,7 +716,7 @@ Phase 実施時に個別に片付ける項目:
 | # | 項目 | 影響 Phase | 決着方式 |
 |---|---|---|---|
 | 1 | ~~**cwd 検出手段** (OSC 7 profile inject vs 独自 hook vs タイトル parse)~~ **解決済み (2026-09-15, [`docs/superpowers/spikes/2026-09-15-cwd-detection.md`](../spikes/2026-09-15-cwd-detection.md))** — OSC 7 injection を採用。PowerShell (`function prompt` override) / cmd.exe (`prompt $E]7;...`) / WSL bash (`PROMPT_COMMAND`) / WSL zsh (`precmd_functions`) の 4 パターンで実測 OK。fish は v0.4.0 送り。P5 plan の Shell Integration タスクで実装 | — | — |
-| 2 | **キーボードショートカット inventory** (最小限 vs 豪華) | P5 | P5 plan 内で提案 → 承認 |
+| 2 | **キーボードショートカット inventory** (最小限 vs 豪華) | ~~P5~~ → **v0.3.4** | P5 で明示的 non-goal 化 (P5 plan §1308)、v0.3.4 で実装 ([roadmap-v2 §3.2](2026-09-16-noriba-roadmap-v2.md) 参照) |
 | 3 | ~~**Splitter min/max/persist の細部** (min 200px でいい？ initial 288px で妥当？)~~ **解決済み (2026-09-15, P3)** — min 200 / max 500 DIP で clamp、initial 288 DIP、persist は P4 (v0.3.1) 送り。`AppState::SIDEBAR_MIN_PX` / `SIDEBAR_MAX_PX` / `sidebar_width` 参照 | — | — |
 | 4 | ~~**Preview strip の N=5 固定を可変にする？**~~ **解決済み (2026-09-14, fix/preview-carousel-aspect-ratio)** — §4.3 の card_width 式改訂で可視枚数は動的になった | — | — |
 | 5 | ~~**Default project の実際の表示名** ("Default"? "General"? "Sandbox"?)~~ **解決済み (2026-09-15, P3)** — `"General"` に確定 (`AppState::seed_default_project` 参照) | — | — |
@@ -732,7 +732,7 @@ Phase 実施時に個別に片付ける項目:
 
 | バージョン | スコープ (旧) | スコープ (リセット後の提案) |
 |---|---|---|
-| v0.4.0 | リモート (SSH セッション種別) | **維持** — SSH shell を `ShellChoice` に追加、Terminal 作成時の 4 個目のボタンとして `[+ SSH]` |
+| v0.4.0 | リモート (SSH セッション種別) | ⚠️ ~~維持~~ → **Backlog へ降格 (2026-09-16 洋一郎さん判断)**。SSH / fish / nushell の shell backend 系はすべて Backlog、user demand ベース (件数 ≥ 3 or 具体 pain point) で復活判定。v0.4.0 の実スコープは [roadmap-v2 §4](../specs/2026-09-16-noriba-roadmap-v2.md) 参照 |
 | v0.5.0 | 探索性 UX (コマンドパレット、履歴検索、ブロック単位履歴) | **保留** — モックアップに含まれてないので、必要が生じた時に再度モックアップから discovery |
 | v0.6.0+ | polish (アクセシビリティ、i18n、リガチャ表示、dark theme) | **維持** — dark theme はここで追加 |
 | v1.0.0 | 安定化 (docs、インストーラ、Windows Store、`noribasvc` 分離再評価) | **維持** — `noribasvc` は本リセット後の設計だと必要性がさらに薄まるので再評価 |

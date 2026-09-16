@@ -10,7 +10,8 @@ multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
 + gradient animations, in-memory only. Persistence (workspace TOML) is v0.3.1;
-cwd tracking and Project CRUD UI are v0.3.2.
+cwd tracking is v0.3.2. Project CRUD UI is planned for v0.3.3
+(see `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
