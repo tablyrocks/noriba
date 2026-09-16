@@ -116,5 +116,13 @@ pub fn widget_id_to_action(
             })
         }
         WidgetId::MainTerminalClose => Some(WidgetAction::MainTerminalClose),
+        // Modal foundation (v0.3.3): real actions (submit / cancel /
+        // scrim-close / IME routing) land in Task 7 once
+        // `AppState::modal_stack` exists to act on.
+        WidgetId::ModalScrim
+        | WidgetId::ModalTextField
+        | WidgetId::ModalPrimaryButton
+        | WidgetId::ModalSecondaryButton
+        | WidgetId::ModalDestructiveButton => None,
     }
 }

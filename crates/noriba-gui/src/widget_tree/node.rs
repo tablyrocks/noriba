@@ -2,9 +2,12 @@
 //! `widget_tree::build::build_widget_tree` is the sole producer; Task 4's
 //! draw walk and Task 6's hit-test rebuild are the consumers.
 
-use noriba_gallery::primitives::Rect;
+use std::ops::Range;
+
+use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect};
 
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::widget_id::WidgetId;
 
 /// One row in the sidebar's project list, already positioned (spec
 /// §4.1's `ProjectNode`).
@@ -76,5 +79,63 @@ pub enum WidgetNode {
     /// no terminals (spec §4.1).
     Empty {
         rect: Rect,
+    },
+    /// Full-viewport dim behind an open modal (v0.3.3). Emitted just
+    /// beneath the topmost `Modal` node whenever `AppState::modal_stack`
+    /// (Task 6) is non-empty.
+    Scrim {
+        rect: Rect,
+        opacity: f32,
+        close_on_click: bool,
+    },
+    /// The topmost modal dialog (v0.3.3). `form_view` is a render-time
+    /// snapshot — never mutated by the draw walk — so `TextField`'s IME
+    /// state stays owned by `AppState::modal_stack` between frames. Boxed
+    /// because `ModalFormView` is far larger than every other
+    /// `WidgetNode` variant (clippy::large_enum_variant).
+    Modal {
+        rect: Rect,
+        form_view: Box<ModalFormView>,
+        animation_alpha: f32,
+        animation_scale: f32,
+    },
+}
+
+/// Snapshot of a modal's text field, handed to the draw walker so it
+/// never mutates the live `TextField` mid-render (spec §9.2).
+pub struct TextFieldView {
+    pub rect: Rect,
+    pub text: String,
+    pub cursor_pos: usize,
+    pub selection: Option<Range<usize>>,
+    pub focused: bool,
+    pub placeholder: String,
+    pub ime: Option<CompositionSnapshot>,
+    pub widget_id: WidgetId,
+}
+
+/// Snapshot of one modal action button (spec §9.2 `ModalButton`).
+pub struct ButtonView {
+    pub rect: Rect,
+    pub label: String,
+    pub kind: ModalButtonKind,
+    pub enabled: bool,
+    pub focused: bool,
+    pub widget_id: WidgetId,
+}
+
+/// The two modal forms noriba's UI needs (spec §9.2): a name-entry
+/// prompt (new/rename project) and a yes/no confirmation (delete
+/// project, close terminal, exit app).
+pub enum ModalFormView {
+    NameEntry {
+        title: String,
+        text_field_view: TextFieldView,
+        buttons: [ButtonView; 2],
+    },
+    Confirm {
+        title: String,
+        body_lines: Vec<String>,
+        buttons: [ButtonView; 2],
     },
 }

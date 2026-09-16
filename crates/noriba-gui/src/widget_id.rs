@@ -47,6 +47,16 @@ pub enum WidgetId {
     /// carried over unchanged from Phase 0.
     MainTerminal,
     MainTerminalClose,
+    /// Modal foundation (v0.3.3): the scrim behind an open modal, its
+    /// text field, and its (at most two) action buttons. Only
+    /// hit-testable while a modal is on top of `AppState::modal_stack`
+    /// (Task 6) — see `widget_tree::draw::walk_and_draw`'s
+    /// `modal_active` gating.
+    ModalScrim,
+    ModalTextField,
+    ModalPrimaryButton,
+    ModalSecondaryButton,
+    ModalDestructiveButton,
 }
 
 #[cfg(test)]

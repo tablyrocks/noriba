@@ -62,6 +62,15 @@ pub struct GridDrawContext<'a> {
 /// `hits` accumulates every hit-testable sub-rect as each node is drawn,
 /// in the same back-to-front order — see `HitTestMap::query` for how that
 /// order determines which widget wins on overlap.
+///
+/// `modal_active` gates which widgets land in `hits`: once a modal is on
+/// top (spec §9.2), everything underneath the scrim must stop being
+/// clickable, so background nodes push their hit-rects into a throwaway
+/// map instead of `hits` while `modal_active` is `true`, and only
+/// `WidgetId::ModalScrim` / `ModalTextField` / `ModalPrimaryButton` /
+/// `ModalSecondaryButton` / `ModalDestructiveButton` are pushed into the
+/// real one. The child-widget pushes for `WidgetNode::Modal` itself are
+/// deferred until `form_view` is populated (Task 7/9).
 #[allow(clippy::too_many_arguments)]
 pub fn walk_and_draw(
     tree: &WidgetTree,
@@ -72,39 +81,62 @@ pub fn walk_and_draw(
     animations: &AnimationState,
     mut grid: Option<&mut GridDrawContext<'_>>,
     hits: &mut HitTestMap,
+    modal_active: bool,
 ) -> Result<(), DrawError> {
     let now = Instant::now();
+    let mut background_hits = HitTestMap::new();
     for node in &tree.nodes {
         match node {
-            WidgetNode::Sidebar { rect, project_rows } => draw_sidebar(
-                ctx,
-                fonts,
-                palette,
-                shadows,
-                animations,
-                now,
-                hits,
-                *rect,
-                project_rows,
-            )?,
-            WidgetNode::Splitter { rect } => draw_splitter(ctx, palette, hits, *rect)?,
+            WidgetNode::Sidebar { rect, project_rows } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_sidebar(
+                    ctx,
+                    fonts,
+                    palette,
+                    shadows,
+                    animations,
+                    now,
+                    target,
+                    *rect,
+                    project_rows,
+                )?
+            }
+            WidgetNode::Splitter { rect } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_splitter(ctx, palette, target, *rect)?
+            }
             WidgetNode::ProjectHeaderBar {
                 rect,
                 pid,
                 project_name,
                 is_default,
-            } => draw_project_header_bar(
-                ctx,
-                fonts,
-                palette,
-                animations,
-                now,
-                hits,
-                *rect,
-                *pid,
-                project_name.as_deref(),
-                *is_default,
-            )?,
+            } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_project_header_bar(
+                    ctx,
+                    fonts,
+                    palette,
+                    animations,
+                    now,
+                    target,
+                    *rect,
+                    *pid,
+                    project_name.as_deref(),
+                    *is_default,
+                )?
+            }
             WidgetNode::PreviewCarousel {
                 rect,
                 viewport_rect,
@@ -113,41 +145,80 @@ pub fn walk_and_draw(
                 cards,
                 prev_enabled,
                 next_enabled,
-            } => draw_preview_carousel(
-                ctx,
-                fonts,
-                palette,
-                shadows,
-                animations,
-                now,
-                hits,
-                grid.as_deref_mut(),
-                *rect,
-                *viewport_rect,
-                *prev_rect,
-                *next_rect,
-                cards,
-                *prev_enabled,
-                *next_enabled,
-            )?,
+            } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_preview_carousel(
+                    ctx,
+                    fonts,
+                    palette,
+                    shadows,
+                    animations,
+                    now,
+                    target,
+                    grid.as_deref_mut(),
+                    *rect,
+                    *viewport_rect,
+                    *prev_rect,
+                    *next_rect,
+                    cards,
+                    *prev_enabled,
+                    *next_enabled,
+                )?
+            }
             WidgetNode::MainTerminalContainer {
                 rect,
                 active_terminal,
                 session_name,
-            } => draw_main_terminal_container(
-                ctx,
-                fonts,
-                palette,
-                shadows,
-                animations,
-                now,
-                hits,
-                grid.as_deref_mut(),
-                *rect,
-                *active_terminal,
-                session_name.as_deref(),
-            )?,
+            } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_main_terminal_container(
+                    ctx,
+                    fonts,
+                    palette,
+                    shadows,
+                    animations,
+                    now,
+                    target,
+                    grid.as_deref_mut(),
+                    *rect,
+                    *active_terminal,
+                    session_name.as_deref(),
+                )?
+            }
             WidgetNode::Empty { rect } => draw_empty_state(ctx, palette, *rect)?,
+            WidgetNode::Scrim {
+                rect,
+                opacity,
+                close_on_click: _,
+            } => {
+                // Fill viewport with black at 0.4 * opacity.
+                // Real draw wired in Task 10.
+                let _ = (rect, opacity);
+                if modal_active {
+                    hits.push(*rect, 0.0, WidgetId::ModalScrim);
+                }
+            }
+            WidgetNode::Modal {
+                rect,
+                form_view: _,
+                animation_alpha: _,
+                animation_scale: _,
+            } => {
+                // Real draw wired in Tasks 6-10 as forms and animation
+                // come online. Child widget ids (ModalTextField,
+                // ModalPrimaryButton, ModalSecondaryButton,
+                // ModalDestructiveButton) are pushed here once
+                // `form_view` is populated (Task 7/9).
+                let _ = rect;
+            }
         }
     }
     Ok(())
@@ -810,6 +881,9 @@ mod tests {
                 WidgetNode::PreviewCarousel { .. } => 3,
                 WidgetNode::MainTerminalContainer { .. } => 4,
                 WidgetNode::Empty { .. } => 5,
+                WidgetNode::Scrim { .. } | WidgetNode::Modal { .. } => {
+                    unreachable!("fixture_tree does not emit Scrim/Modal nodes")
+                }
             };
             assert!(!seen[idx], "variant at index {idx} appeared twice");
             seen[idx] = true;
