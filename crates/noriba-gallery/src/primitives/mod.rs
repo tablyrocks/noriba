@@ -13,6 +13,7 @@ pub mod icon;
 pub mod interaction_state;
 pub mod rounded_rect;
 pub mod text;
+pub mod text_field;
 
 pub use button::{ModalButton, ModalButtonKind};
 pub use elevation_shadow::ElevationShadow;
@@ -24,6 +25,7 @@ pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
 #[cfg(target_os = "windows")]
 pub use rounded_rect::{pop_body_clip, push_body_clip};
 pub use text::Text;
+pub use text_field::{CompositionSnapshot, CursorDir, FontMetrics, KeyMods, TextField};
 
 /// Errors that primitives can surface during draw. Mirrors
 /// `noriba_render::RenderError` shape so P3 can bubble both up
