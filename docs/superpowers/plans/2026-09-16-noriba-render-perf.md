@@ -395,32 +395,32 @@ git commit -am "chore: format and clippy cleanups"
 **Files:**
 - Verify: `noriba-gui` and `noriba-gallery` applications
 
-- [ ] **Step 1: Launch noriba and maximize window**
+- [x] **Step 1: Launch noriba and maximize window**
 
 Run: `cargo run -p noriba-gui`
 - Maximize the window.
 - Type characters rapidly (e.g. `ls -la`, typing long command lines, holding down keys, BackSpace).
 - Verify: Immediate responsive cursor and characters with zero sluggishness or delay.
 
-- [ ] **Step 2: High-frequency terminal output**
+- [x] **Step 2: High-frequency terminal output**
 
 Inside maximized terminal:
 - Run `Get-ChildItem -Recurse C:\Windows\System32` (or bash equivalent).
 - Verify: Smooth, fast scroll without freezing or stuttering.
 
-- [ ] **Step 3: Japanese IME inline conversion**
+- [x] **Step 3: Japanese IME inline conversion**
 
 Inside maximized terminal:
 - Switch to Japanese input (ATOK / MS-IME).
 - Type `henkankouho` and press Space to convert.
 - Verify: Preedit overlay, underlines, and target highlight are positioned accurately.
 
-- [ ] **Step 4: PreviewCarousel thumbnail check**
+- [x] **Step 4: PreviewCarousel thumbnail check**
 
 - Spawn 2 additional terminals (`+ WSL` or `+ PS5`).
 - Verify: Preview cards in carousel render scaled-down terminals correctly with proper active highlight.
 
-- [ ] **Step 5: Widget showcase audit**
+- [x] **Step 5: Widget showcase audit**
 
 Run: `cargo run -p noriba-gallery`
 - Verify: All 13 composed widgets in the gallery render correctly.
