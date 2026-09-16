@@ -164,15 +164,16 @@ v0.3.3 のリリースには **3 つの Gate すべてが green** である必�
 - [OK] 新しい名前 "updated-name" を入力 + Rename クリック → Sidebar のプロジェクト名が更新される
 - [OK] Rename 後もプロジェクトの全ターミナルが保持される
 - [OK] 既存プロジェクト名（case-insensitive）にリネームしようとする → inline エラー表示、Rename disabled
-- [OK] "General" プロジェクト行 → Edit（鉛筆）ボタンが表示されない、ProjectHeaderBar にも Rename ボタンが表示されない（S1: General は rename も delete も不可に spec 変更済み）
+- [ ] Sidebar のプロジェクト行には Rename (鉛筆) アイコンが**一切表示されない**（全プロジェクト共通、2026-09-17 spec revision）
+- [ ] Rename の導線は `ProjectHeaderBar` の Rename アイコンのみ。非 General プロジェクトを active にすると出現、General を active にすると非表示（S1 + 2026-09-17 revision）
 - [OK] Cancel → モーダルが閉じ、名前は変わらない
 
 ### Delete Project
 
 - [OK] ターミナル 0 個のプロジェクトを削除 → Sidebar から消え、次のプロジェクト（存在すれば）が active になる
 - [OK] 稼働ターミナル 3 個のプロジェクトを削除 → モーダルに "...along with 3 running terminals" 表示、Confirm → 3 個のターミナルが全て kill され、プロジェクトが削除される
-- [OK] 非 General プロジェクト → Delete ボタンが行に表示される
-- [OK] General プロジェクト → Delete ボタンが行に表示されない（General は削除不可）
+- [ ] Sidebar のプロジェクト行には Delete (ゴミ箱) アイコンが**一切表示されない**（全プロジェクト共通、2026-09-17 spec revision）
+- [ ] Delete の導線は `ProjectHeaderBar` の Delete アイコンのみ。非 General プロジェクトを active にすると出現、General を active にすると非表示
 - [OK] active プロジェクトを削除 → active_project が projects[0]（General または次に利用可能なもの）に切り替わる
 - [OK] Cancel → モーダルが閉じ、プロジェクトとターミナルは変わらない
 

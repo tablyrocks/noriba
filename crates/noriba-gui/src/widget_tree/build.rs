@@ -133,10 +133,11 @@ fn active_terminal_name(state: &AppState) -> Option<String> {
 /// Positions every project's row (and, when expanded, its terminal rows)
 /// by delegating to `noriba_gallery::widgets::Sidebar`'s own stacking
 /// logic rather than re-deriving the geometry here.
+///
+/// Per-row rename/delete action icons were removed in the 2026-09-17
+/// spec revision (see the v0.3.3 design doc), so the row itself carries
+/// no button rects — those affordances live only on `ProjectHeaderBar`.
 fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
-    const ICON_BTN: f32 = 24.0;
-    const GAP: f32 = 4.0;
-
     let gallery_nodes: Vec<GalleryProjectNode> = state
         .projects
         .iter()
@@ -183,39 +184,6 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
             } else {
                 Vec::new()
             };
-            // The header band is the row's top `ROW_HEIGHT_PX` — `positioned.rect`
-            // spans the full node including expanded children, so the button
-            // rects must be derived from the band, not the whole node rect.
-            let row_band = Rect::new(
-                positioned.rect.x,
-                positioned.rect.y,
-                positioned.rect.width,
-                GalleryProjectNode::ROW_HEIGHT_PX,
-            );
-            let edit_x = row_band.x + row_band.width - GAP - ICON_BTN;
-            let delete_x = edit_x - GAP - ICON_BTN;
-            // The default ("General") project can be neither renamed nor
-            // deleted (spec change, Manual QA finding S1).
-            let edit_button_rect = if project.is_default {
-                None
-            } else {
-                Some(Rect::new(
-                    edit_x,
-                    row_band.y + (row_band.height - ICON_BTN) / 2.0,
-                    ICON_BTN,
-                    ICON_BTN,
-                ))
-            };
-            let delete_button_rect = if project.is_default {
-                None
-            } else {
-                Some(Rect::new(
-                    delete_x,
-                    row_band.y + (row_band.height - ICON_BTN) / 2.0,
-                    ICON_BTN,
-                    ICON_BTN,
-                ))
-            };
 
             ProjectRow {
                 pid: project.id,
@@ -224,8 +192,6 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                 terminal_count: project.terminals.len(),
                 expanded,
                 terminals,
-                edit_button_rect,
-                delete_button_rect,
             }
         })
         .collect()
