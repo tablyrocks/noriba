@@ -22,7 +22,7 @@
 use crate::fonts::FontLoader;
 use crate::primitives::{
     BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, InteractionState, ModalButton,
-    ModalButtonKind, Rect, RoundedRect, Text, TextField,
+    ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField,
 };
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::viewer::sections::CANVAS_PAD_X;
@@ -372,9 +372,9 @@ fn draw_modal_showcase(
     Text::new(
         Rect::new(
             title_rect.x + ModalFrame::BODY_PADDING_DIP,
-            title_rect.y,
+            title_rect.y + ModalFrame::TITLE_TOP_PADDING_DIP,
             (title_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
-            title_rect.height,
+            (title_rect.height - ModalFrame::TITLE_TOP_PADDING_DIP).max(0.0),
         ),
         title.to_string(),
         TextStyle::HeadlineSm,
@@ -447,11 +447,19 @@ fn draw_showcase_button(
             InteractionState::Disabled
         },
     };
+    let stroke = match btn.kind {
+        ModalButtonKind::Secondary => Some(StrokeSpec {
+            color: palette.primary_teal,
+            alpha: 1.0,
+            width_px: 2.0,
+        }),
+        ModalButtonKind::Primary | ModalButtonKind::Destructive => None,
+    };
     RoundedRect {
         rect: btn.rect,
         radius: Radius::Sm,
         fill: Some((btn.fill_color(palette), if btn.enabled { 1.0 } else { 0.5 })),
-        stroke: None,
+        stroke,
     }
     .draw(ctx)?;
 
@@ -467,6 +475,7 @@ fn draw_showcase_button(
         TextStyle::LabelLg,
         btn.text_color(palette),
     )
+    .with_align(TextAlign::Center)
     .draw(ctx, fonts)?;
 
     if btn.focused {
