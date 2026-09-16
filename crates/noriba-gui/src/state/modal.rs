@@ -315,6 +315,7 @@ impl Modal {
                         placeholder: text_field.placeholder.clone(),
                         ime: text_field.ime.clone(),
                         widget_id: WidgetId::ModalTextField,
+                        scroll_offset_dip: text_field.scroll_offset_dip,
                     },
                     error_text: name_conflict_error,
                     buttons: [

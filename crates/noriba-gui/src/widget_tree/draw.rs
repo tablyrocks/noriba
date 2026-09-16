@@ -1038,6 +1038,7 @@ fn draw_modal_text_field(
         placeholder: view.placeholder.clone(),
         ime: view.ime.clone(),
         max_len: None,
+        scroll_offset_dip: view.scroll_offset_dip,
     };
     let metrics = BodyMdFontMetrics(fonts);
     field.draw(ctx, fonts, palette, &metrics)?;

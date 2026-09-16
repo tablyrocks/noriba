@@ -117,6 +117,10 @@ pub struct TextFieldView {
     pub placeholder: String,
     pub ime: Option<CompositionSnapshot>,
     pub widget_id: WidgetId,
+    /// Snapshot of `TextField::scroll_offset_dip` (Manual QA finding
+    /// B8 follow-up) so the draw walker paints with the same scroll
+    /// the state layer computed via `ensure_caret_visible`.
+    pub scroll_offset_dip: f32,
 }
 
 /// Snapshot of one modal action button (spec §9.2 `ModalButton`).

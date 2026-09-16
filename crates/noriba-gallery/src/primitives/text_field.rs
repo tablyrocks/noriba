@@ -42,6 +42,13 @@ pub struct TextField {
     pub placeholder: String,
     pub ime: Option<CompositionSnapshot>,
     pub max_len: Option<usize>,
+    /// Horizontal scroll offset (DIP) applied to text/caret/selection
+    /// drawing. Persistent across frames — mutating the caret does NOT
+    /// automatically re-scroll; call `ensure_caret_visible(font)` from
+    /// the caller after mutations to keep the caret in view. This is
+    /// how standard single-line text inputs behave (caret can move
+    /// freely inside the visible window without shifting the text).
+    pub scroll_offset_dip: f32,
 }
 
 impl TextField {
@@ -67,6 +74,7 @@ impl TextField {
             placeholder: String::new(),
             ime: None,
             max_len: Some(64),
+            scroll_offset_dip: 0.0,
         }
     }
 
@@ -252,23 +260,37 @@ impl TextField {
         x
     }
 
-    /// Horizontal scroll (DIP) that keeps the caret inside the field's
-    /// visible content area (Manual QA finding B8). Recomputed fresh
-    /// from `self.cursor_pos` on every call rather than stored — the
-    /// field never needs an explicit "refresh scroll" step, and
-    /// `cursor_pixel_rect`/`selection_rect_dip` (which the IME candidate
-    /// window and the draw path both read) are always consistent.
-    /// Pins the caret at the near edge once the text overflows, which
-    /// is the same behavior standard single-line text inputs use.
-    fn scroll_offset_dip(&self, font: &dyn FontMetrics) -> f32 {
-        let caret_unscrolled =
+    /// Keep the caret inside the visible content area (Manual QA
+    /// finding B8, standard-input follow-up).
+    ///
+    /// Behaviour matches native single-line text inputs: the caret may
+    /// move freely *inside* the current visible window without shifting
+    /// the text. Only when the caret would leave the window does the
+    /// scroll advance (in either direction). Callers must invoke this
+    /// after any mutation that changes `cursor_pos` or `text` —
+    /// `App::apply_modal_key_action` and IME commit paths both do so.
+    pub fn ensure_caret_visible(&mut self, font: &dyn FontMetrics) {
+        // Keep the caret CARET_TAIL_DIP inside the right edge so a
+        // 1-dip caret painted exactly at content_right_x isn't erased
+        // by the PushAxisAlignedClip boundary the draw path uses.
+        const CARET_TAIL_DIP: f32 = 4.0;
+        let caret_offset =
             self.unscrolled_x_at_offset(self.cursor_pos, font) - self.content_left_x();
         let visible_width = (self.content_right_x() - self.content_left_x()).max(0.0);
-        // Keep the caret at least CARET_TAIL_DIP inside the right edge —
-        // otherwise a 1-dip caret painted exactly at content_right_x
-        // sits on top of the PushAxisAlignedClip boundary and vanishes.
-        const CARET_TAIL_DIP: f32 = 4.0;
-        (caret_unscrolled - visible_width + CARET_TAIL_DIP).max(0.0)
+        if caret_offset < self.scroll_offset_dip {
+            // Caret slipped off the left edge — scroll back so the caret
+            // sits flush against the visible left.
+            self.scroll_offset_dip = caret_offset.max(0.0);
+        } else if caret_offset > self.scroll_offset_dip + visible_width - CARET_TAIL_DIP {
+            self.scroll_offset_dip = (caret_offset - visible_width + CARET_TAIL_DIP).max(0.0);
+        }
+        // When text shrinks, avoid an unnecessary blank tail on the
+        // right by clamping scroll to no more than "text end at right".
+        let text_end = self.unscrolled_x_at_offset(self.text.len(), font) - self.content_left_x();
+        let max_scroll = (text_end - visible_width + CARET_TAIL_DIP).max(0.0);
+        if self.scroll_offset_dip > max_scroll {
+            self.scroll_offset_dip = max_scroll;
+        }
     }
 
     /// x-coordinate (DIP) the caret would occupy if placed at
@@ -277,7 +299,7 @@ impl TextField {
     /// `selection_rect_dip` so both agree on the same per-char advance
     /// math and the same scroll.
     fn x_at_offset(&self, byte_offset: usize, font: &dyn FontMetrics) -> f32 {
-        self.unscrolled_x_at_offset(byte_offset, font) - self.scroll_offset_dip(font)
+        self.unscrolled_x_at_offset(byte_offset, font) - self.scroll_offset_dip
     }
 
     pub fn caret_x_dip(&self, font: &dyn FontMetrics) -> f32 {
@@ -906,13 +928,14 @@ mod tests {
     #[test]
     fn caret_pins_to_right_edge_once_text_overflows() {
         // 30 chars * 8dip = 240dip, wider than the 176dip visible area —
-        // the field must scroll so the caret at the end stays visible
-        // rather than drawing past the border (Manual QA finding B8).
-        // The caret is pinned CARET_TAIL_DIP (4dip) inside the right edge
+        // once `ensure_caret_visible` runs, the field scrolls so the
+        // caret at the end stays visible (Manual QA finding B8). The
+        // caret is pinned CARET_TAIL_DIP (4dip) inside the right edge
         // so a 1-dip bar isn't erased by the PushAxisAlignedClip boundary.
         let text: String = "x".repeat(30);
         let mut t = tf(&text);
         t.cursor_pos = t.text.len();
+        t.ensure_caret_visible(&FixedFont);
         let r = t.cursor_pixel_rect(&FixedFont);
         let content_right = t.rect.x + t.rect.width - TextField::INNER_PADDING_DIP;
         assert!((r.x - (content_right - 4.0)).abs() < 0.01);
@@ -923,9 +946,35 @@ mod tests {
         let text: String = "x".repeat(30);
         let mut t = tf(&text);
         t.cursor_pos = t.text.len();
+        t.ensure_caret_visible(&FixedFont);
         t.move_cursor(CursorDir::Home, KeyMods::default());
+        t.ensure_caret_visible(&FixedFont);
         let r = t.cursor_pixel_rect(&FixedFont);
         assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP)).abs() < 0.01);
+    }
+
+    #[test]
+    fn stateful_scroll_left_arrow_moves_caret_without_shifting_text() {
+        // Standard single-line input behaviour (洋一郎さん Manual QA follow-up):
+        // once the caret is at the right edge with text overflowing,
+        // pressing Left should move the caret leftward inside the visible
+        // window WITHOUT shifting the visible text — until the caret
+        // reaches the visible left edge, only then does scroll advance.
+        let text: String = "x".repeat(30);
+        let mut t = tf(&text);
+        t.cursor_pos = t.text.len();
+        t.ensure_caret_visible(&FixedFont);
+        let scroll_at_end = t.scroll_offset_dip;
+        assert!(scroll_at_end > 0.0);
+        // Move Left once — scroll must NOT change; only caret_x moves.
+        t.move_cursor(CursorDir::Left, KeyMods::default());
+        t.ensure_caret_visible(&FixedFont);
+        assert!(
+            (t.scroll_offset_dip - scroll_at_end).abs() < 0.01,
+            "scroll advanced instead of caret moving: {} → {}",
+            scroll_at_end,
+            t.scroll_offset_dip
+        );
     }
 
     #[test]

@@ -676,6 +676,7 @@ impl App {
             }
             _ => {}
         }
+        let font_metrics = BodyMdFontMetrics(&self.fonts);
         let Some(modal) = self.state.modal_stack.last_mut() else {
             return;
         };
@@ -685,31 +686,40 @@ impl App {
             ModalKeyAction::TextInsertChar(c) => {
                 if let Some(tf) = modal.text_field_mut() {
                     tf.insert_char(c);
+                    tf.ensure_caret_visible(&font_metrics);
                 }
             }
             ModalKeyAction::TextDeleteBack => {
                 if let Some(tf) = modal.text_field_mut() {
                     tf.delete_backward();
+                    tf.ensure_caret_visible(&font_metrics);
                 }
             }
             ModalKeyAction::TextDeleteFwd => {
                 if let Some(tf) = modal.text_field_mut() {
                     tf.delete_forward();
+                    tf.ensure_caret_visible(&font_metrics);
                 }
             }
             ModalKeyAction::TextCursor(dir, mods) => {
                 if let Some(tf) = modal.text_field_mut() {
                     tf.move_cursor(dir, mods);
+                    tf.ensure_caret_visible(&font_metrics);
                 }
             }
             ModalKeyAction::TextSelectAll => {
                 if let Some(tf) = modal.text_field_mut() {
                     tf.select_all();
+                    // select_all leaves cursor at end; keep it in view.
+                    tf.ensure_caret_visible(&font_metrics);
                 }
             }
             ModalKeyAction::TextCut => {
                 if let Some(text) = modal.text_field_mut().and_then(|tf| tf.cut()) {
                     let _ = crate::clipboard::write_text(HWND(self.hwnd_raw as *mut _), &text);
+                    if let Some(tf) = modal.text_field_mut() {
+                        tf.ensure_caret_visible(&font_metrics);
+                    }
                 }
             }
             ModalKeyAction::TextCopy => {
@@ -722,6 +732,7 @@ impl App {
                     && let Some(tf) = modal.text_field_mut()
                 {
                     tf.paste(&text);
+                    tf.ensure_caret_visible(&font_metrics);
                 }
             }
             ModalKeyAction::Ignore => {}
@@ -775,6 +786,16 @@ impl App {
         let initial_focus = modal.initial_focus();
         self.state.modal_stack.push(modal);
         self.set_focused_widget(initial_focus);
+        // Rename modals arrive with `cursor_pos` at the end of a
+        // pre-filled name; scroll so the caret is visible from the
+        // start (otherwise a 100-char name would open with the caret
+        // painted outside the field).
+        let font_metrics = BodyMdFontMetrics(&self.fonts);
+        if let Some(top) = self.state.modal_stack.last_mut()
+            && let Some(tf) = top.text_field_mut()
+        {
+            tf.ensure_caret_visible(&font_metrics);
+        }
         self.invalidate();
         self.refresh_anim_tick_awake();
     }
@@ -2079,10 +2100,12 @@ impl App {
         if self.state.focused_widget == WidgetId::ModalTextField {
             let cs = CompositionState::new(text, attrs, cursor_wchar);
             let snapshot: CompositionSnapshot = (&cs).into();
+            let font_metrics = BodyMdFontMetrics(&self.fonts);
             if let Some(modal) = self.state.modal_stack.last_mut()
                 && let Some(tf) = modal.text_field_mut()
             {
                 tf.on_composition_update(&snapshot);
+                tf.ensure_caret_visible(&font_metrics);
             }
             self.update_ime_windows_for_text_field();
             return;
@@ -2106,10 +2129,12 @@ impl App {
     /// sends the bytes to the active terminal session.
     pub fn on_widget_ime_result(&mut self, text: String) {
         if self.state.focused_widget == WidgetId::ModalTextField {
+            let font_metrics = BodyMdFontMetrics(&self.fonts);
             if let Some(modal) = self.state.modal_stack.last_mut()
                 && let Some(tf) = modal.text_field_mut()
             {
                 tf.on_composition_commit(&text);
+                tf.ensure_caret_visible(&font_metrics);
             }
             return;
         }
