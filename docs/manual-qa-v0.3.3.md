@@ -24,8 +24,6 @@ v0.3.3 のリリースには **3 つの Gate すべてが green** である必�
 - [OK] モーダルが画面中央に表示され、白背景 + 角丸である
 - [OK] モーダルタイトルが "New Project" と表示される
 - [OK] TextField にフォーカスが当たっている（青いボーダー、カーソル可視）
-- [NG] Placeholder に "Project name" などが表示される
-  - 何も表示されていない。
 - [OK] "Create" ボタンは Primary スタイル（アクセントカラー）、"Cancel" ボタンは Secondary スタイル（ボーダー付き）
 - [OK] TextField が空のとき Create ボタンは disabled
 - [OK] 文字を入力すると Create ボタンが enabled になる

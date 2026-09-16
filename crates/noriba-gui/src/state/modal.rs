@@ -105,8 +105,7 @@ fn ease_out_cubic(t: f32) -> f32 {
 
 impl Modal {
     pub fn new_project() -> Self {
-        let mut text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), "");
-        text_field.placeholder = "Project name".into();
+        let text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), "");
         Self {
             form: ModalForm::NewProject { text_field },
             animation: ModalAnimation::Opening {
@@ -291,7 +290,10 @@ impl Modal {
                 let body = frame.body_rect();
                 let tf_rect = Rect::new(
                     body.x + ModalFrame::BODY_PADDING_DIP,
-                    body.y + ModalFrame::BODY_PADDING_DIP + 24.0, // room for "Name:" label
+                    // Sit at the top of the body area so inline-error text
+                    // (drawn below the field, QA finding B7) clears the
+                    // footer buttons without collision.
+                    body.y + ModalFrame::BODY_PADDING_DIP,
                     body.width - ModalFrame::BODY_PADDING_DIP * 2.0,
                     32.0,
                 );

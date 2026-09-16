@@ -95,7 +95,6 @@ pub fn draw_modals_page(
     {
         let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "");
         field.focused = true;
-        field.placeholder = "Project name".into();
         draw_modal_showcase(
             ctx,
             fonts,
@@ -389,7 +388,7 @@ fn draw_modal_showcase(
         ModalBody::NameEntry { mut field, buttons } => {
             field.rect = Rect::new(
                 body_rect.x + ModalFrame::BODY_PADDING_DIP,
-                body_rect.y + ModalFrame::BODY_PADDING_DIP + 24.0,
+                body_rect.y + ModalFrame::BODY_PADDING_DIP,
                 (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
                 32.0,
             );
