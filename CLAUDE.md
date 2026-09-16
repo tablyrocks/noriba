@@ -5,19 +5,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.3.0**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.3.3**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
-+ gradient animations, in-memory only. Persistence (workspace TOML) is v0.3.1;
-cwd tracking is v0.3.2. Project CRUD UI is planned for v0.3.3
-(see `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`).
++ gradient animations. Persistence (workspace TOML) landed in v0.3.1; cwd
+tracking (OSC 7) in v0.3.2; Modal foundation + Project CRUD (New / Rename /
+Delete cascade) + delete-confirm modals (CloseTerminal / ExitApp) + panic
+hook in v0.3.3. Rename/Delete affordances live on `ProjectHeaderBar` only —
+Sidebar row icons were removed in the 2026-09-17 spec revision. Next up is
+v0.3.4 keyboard shortcuts, then v0.3.5 crash recovery UX, then v0.3.6
+window geometry persist (global, `settings.toml`); v0.4.0 is the Terminal
+appearance settings UI (Font + Theme presets + Cursor). Authoritative
+roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md` (2026-09-17
+revision).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
 - UI Reset (P0–P5) design: `docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`
 - P3 composition plan (current pipeline): `docs/superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`
+- v0.3.3 design (Modal foundation + Project CRUD): `docs/superpowers/specs/2026-09-16-noriba-v0.3.3-project-crud-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`
 
 ## Environment constraints
 
