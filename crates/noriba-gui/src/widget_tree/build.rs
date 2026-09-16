@@ -94,15 +94,16 @@ pub fn build_widget_tree(
     // `Modal::scrim_opacity`) is pushed first, then its `WidgetNode::Modal`
     // (built via `Modal::build_form_view`), so it draws on top of the
     // scrim and above every background node pushed so far.
-    if let Some(top) = state.modal_stack.last() {
+    if let Some(top) = state.modal_stack.last_mut() {
         nodes.push(WidgetNode::Scrim {
             rect: viewport,
             opacity: top.scrim_opacity(),
             close_on_click: top.scrim_close_ok,
         });
+        let form_view = top.build_form_view(&state.projects, viewport);
         nodes.push(WidgetNode::Modal {
             rect: top.frame_rect(viewport),
-            form_view: Box::new(top.build_form_view(&state.projects, viewport)),
+            form_view: Box::new(form_view),
             animation_alpha: top.scrim_opacity(),
             animation_scale: top.animation.scale(),
         });

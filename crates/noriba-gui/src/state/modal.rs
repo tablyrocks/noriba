@@ -261,13 +261,19 @@ impl Modal {
     /// close terminal, exit app) — spec §9.2. Shared entry point for both
     /// the draw walker and the hit-test walker so their child geometry
     /// never disagrees.
-    pub fn build_form_view(&self, projects: &[Project], viewport: Rect) -> ModalFormView {
+    pub fn build_form_view(&mut self, projects: &[Project], viewport: Rect) -> ModalFormView {
+        let title = self.title().to_string();
+        let focused_ordinal = self.focused_ordinal;
+        let primary_enabled = self.primary_enabled(projects);
+        let primary_label = self.primary_label();
+        let destructive_label = self.destructive_label();
+        let body_lines = self.body_lines();
         let frame = ModalFrame {
             rect: self.frame_rect(viewport),
-            title: self.title().to_string(),
+            title: title.clone(),
         };
 
-        match &self.form {
+        match &mut self.form {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
                 let body = frame.body_rect();
                 let tf_rect = Rect::new(
@@ -276,15 +282,21 @@ impl Modal {
                     body.width - ModalFrame::BODY_PADDING_DIP * 2.0,
                     32.0,
                 );
+                // Keep the underlying TextField's own rect in sync with
+                // the geometry just computed — `update_ime_windows_for_text_field`
+                // reads `TextField::cursor_pixel_rect` (which is relative
+                // to `self.rect`) to position the IMM32 candidate window,
+                // and this is the only place that rect is ever assigned.
+                text_field.rect = tf_rect;
                 let btn_rects = frame.footer_button_rects(2);
                 ModalFormView::NameEntry {
-                    title: self.title().to_string(),
+                    title,
                     text_field_view: TextFieldView {
                         rect: tf_rect,
                         text: text_field.text.clone(),
                         cursor_pos: text_field.cursor_pos,
                         selection: text_field.selection.clone(),
-                        focused: self.focused_ordinal == 0,
+                        focused: focused_ordinal == 0,
                         placeholder: text_field.placeholder.clone(),
                         ime: text_field.ime.clone(),
                         widget_id: WidgetId::ModalTextField,
@@ -293,10 +305,10 @@ impl Modal {
                         // Right-most = Primary (Create/Save)
                         ButtonView {
                             rect: btn_rects[1],
-                            label: self.primary_label().into(),
+                            label: primary_label.into(),
                             kind: ModalButtonKind::Primary,
-                            enabled: self.primary_enabled(projects),
-                            focused: self.focused_ordinal == 1,
+                            enabled: primary_enabled,
+                            focused: focused_ordinal == 1,
                             widget_id: WidgetId::ModalPrimaryButton,
                         },
                         // Left-of = Secondary (Cancel)
@@ -305,7 +317,7 @@ impl Modal {
                             label: "Cancel".into(),
                             kind: ModalButtonKind::Secondary,
                             enabled: true,
-                            focused: self.focused_ordinal == 2,
+                            focused: focused_ordinal == 2,
                             widget_id: WidgetId::ModalSecondaryButton,
                         },
                     ],
@@ -314,23 +326,23 @@ impl Modal {
             _ => {
                 let btn_rects = frame.footer_button_rects(2);
                 ModalFormView::Confirm {
-                    title: self.title().to_string(),
-                    body_lines: self.body_lines(),
+                    title,
+                    body_lines,
                     buttons: [
                         ButtonView {
                             rect: btn_rects[0],
                             label: "Cancel".into(),
                             kind: ModalButtonKind::Secondary,
                             enabled: true,
-                            focused: self.focused_ordinal == 0,
+                            focused: focused_ordinal == 0,
                             widget_id: WidgetId::ModalSecondaryButton,
                         },
                         ButtonView {
                             rect: btn_rects[1],
-                            label: self.destructive_label().into(),
+                            label: destructive_label.into(),
                             kind: ModalButtonKind::Destructive,
                             enabled: true,
-                            focused: self.focused_ordinal == 1,
+                            focused: focused_ordinal == 1,
                             widget_id: WidgetId::ModalDestructiveButton,
                         },
                     ],

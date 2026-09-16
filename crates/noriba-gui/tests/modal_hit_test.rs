@@ -20,7 +20,7 @@ const VIEWPORT: Rect = Rect {
 
 #[test]
 fn build_form_view_name_entry_has_text_field_and_two_buttons() {
-    let m = Modal::new_project();
+    let mut m = Modal::new_project();
     let view = m.build_form_view(&[], VIEWPORT);
     let ModalFormView::NameEntry {
         text_field_view,
@@ -43,6 +43,26 @@ fn build_form_view_name_entry_has_text_field_and_two_buttons() {
     }
     // Primary (rightmost) sits to the right of Secondary (Cancel).
     assert!(buttons[0].rect.x > buttons[1].rect.x);
+}
+
+#[test]
+fn build_form_view_syncs_underlying_text_field_rect() {
+    // Regression: `TextField::cursor_pixel_rect` (which positions the
+    // IMM32 candidate window) reads `TextField.rect` directly, not the
+    // `text_field_view.rect` this method hands the draw walker — the two
+    // must stay in sync or the candidate window renders at the TextField's
+    // stale default of (0, 0, 360, 32) instead of its real on-screen spot.
+    let mut m = Modal::new_project();
+    let view = m.build_form_view(&[], VIEWPORT);
+    let ModalFormView::NameEntry {
+        text_field_view, ..
+    } = view
+    else {
+        panic!("NewProject must build a NameEntry view");
+    };
+    let tf_rect = m.text_field().expect("NewProject has a text field").rect;
+    assert_eq!(tf_rect, text_field_view.rect);
+    assert!(tf_rect.x > 0.0);
 }
 
 #[test]

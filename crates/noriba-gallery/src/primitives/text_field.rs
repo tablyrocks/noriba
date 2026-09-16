@@ -217,6 +217,9 @@ impl TextField {
 
     pub fn on_composition_commit(&mut self, s: &str) {
         self.ime = None;
+        if s.is_empty() {
+            return;
+        }
         self.delete_selection_if_any();
         self.text.insert_str(self.cursor_pos, s);
         self.cursor_pos += s.len();
@@ -734,6 +737,16 @@ mod tests {
         });
         t.on_composition_commit("あ");
         assert_eq!(t.text, "あ");
+        assert!(t.ime.is_none());
+    }
+
+    #[test]
+    fn on_composition_commit_empty_preserves_selection() {
+        let mut t = tf("hello");
+        t.selection = Some(1..4);
+        t.on_composition_commit("");
+        assert_eq!(t.text, "hello");
+        assert_eq!(t.selection, Some(1..4));
         assert!(t.ime.is_none());
     }
 

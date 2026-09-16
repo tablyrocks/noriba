@@ -31,8 +31,9 @@ use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::UI::Input::Ime::{
-    CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, ImmGetContext, ImmReleaseContext,
-    ImmSetCandidateWindow, ImmSetCompositionWindow,
+    CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, CPS_CANCEL, ImmGetContext,
+    ImmNotifyIME, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow,
+    NI_COMPOSITIONSTR,
 };
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, PostQuitMessage};
 
@@ -728,12 +729,21 @@ impl App {
         }
     }
 
-    /// Handle a `WM_CLOSE` request (Task 21): with no live terminals there
-    /// is nothing to confirm, so flush the workspace synchronously and
-    /// quit immediately. Otherwise push the `ExitApp` confirmation modal —
-    /// unless one is already open, in which case this `WM_CLOSE` (e.g. a
-    /// repeated Alt+F4) is simply ignored until the user resolves it.
+    /// Handle a `WM_CLOSE` request (Task 21). If a modal is already open,
+    /// this `WM_CLOSE` (e.g. a repeated Alt+F4) is ignored until the user
+    /// resolves it — checked first so it can't race past whatever the
+    /// open modal is asking about, regardless of live terminal count.
+    /// Otherwise: with no live terminals there is nothing to confirm, so
+    /// flush the workspace synchronously and quit immediately; with any
+    /// live terminal, push the `ExitApp` confirmation modal instead.
     pub fn on_close_request(&mut self) {
+        // A modal is already open — ignore this WM_CLOSE (e.g. a
+        // repeated Alt+F4) regardless of live terminal count, so it
+        // can't bypass whatever the open modal is asking the user to
+        // resolve.
+        if !self.state.modal_stack.is_empty() {
+            return;
+        }
         let count = self.state.live_terminal_count();
         if count == 0 {
             if let Some(save) = &self.save {
@@ -742,9 +752,6 @@ impl App {
             unsafe {
                 PostQuitMessage(0);
             }
-            return;
-        }
-        if !self.state.modal_stack.is_empty() {
             return;
         }
         self.push_modal(Modal::exit_app(count));
@@ -829,7 +836,7 @@ impl App {
     /// name is unchanged. Re-validates (empty name / conflict) rather
     /// than trusting `confirm_top_modal`'s
     /// `primary_enabled` gate alone — defensive because this also runs
-    /// as the mouse-click path for `WidgetAction::ModalConfirm`, not just
+    /// as the mouse-click path for `WidgetAction::ModalPrimary`, not just
     /// the Enter key.
     fn commit_primary_action(&mut self) {
         let Some(modal) = self.state.modal_stack.last() else {
@@ -1002,12 +1009,45 @@ impl App {
     /// Change which widget has input focus, dropping any in-flight IME
     /// composition tied to the widget losing it — a modal opening or
     /// closing must not leave a stale preedit overlay targeting a widget
-    /// that no longer has focus.
+    /// that no longer has focus. When the widget losing focus was an
+    /// actual IME target (`ModalTextField` or `MainTerminal`), also tell
+    /// IMM32 itself to cancel — otherwise the IME can carry a live
+    /// composition across the focus change and resurrect it against
+    /// whatever now has focus.
     fn set_focused_widget(&mut self, wid: WidgetId) {
-        if self.state.focused_widget != wid {
-            self.composition = None;
+        let old = self.state.focused_widget;
+        if old == wid {
+            return;
         }
+        if matches!(old, WidgetId::ModalTextField | WidgetId::MainTerminal) {
+            if old == WidgetId::ModalTextField
+                && let Some(modal) = self.state.modal_stack.last_mut()
+                && let Some(tf) = modal.text_field_mut()
+            {
+                tf.on_composition_cancel();
+            }
+            self.cancel_imm32_composition();
+        }
+        self.composition = None;
         self.state.focused_widget = wid;
+    }
+
+    /// Cancel any in-flight IMM32 composition at the OS level
+    /// (`NI_COMPOSITIONSTR` / `CPS_CANCEL`). Shared by `set_focused_widget`
+    /// (focus leaving an IME target) and the `on_widget_ime_*` fallthrough
+    /// arms (a composition event arrives while a modal is open but not
+    /// focused on its `TextField`) — both cases must stop the IME from
+    /// carrying a live composition into a context that isn't expecting
+    /// one.
+    fn cancel_imm32_composition(&self) {
+        unsafe {
+            let hwnd = HWND(self.hwnd_raw as *mut _);
+            let himc = ImmGetContext(hwnd);
+            if !himc.is_invalid() {
+                let _ = ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                let _ = ImmReleaseContext(hwnd, himc);
+            }
+        }
     }
 
     /// Mark the client area dirty so Windows schedules a repaint.
@@ -1680,6 +1720,14 @@ impl App {
                 self.confirm_top_modal();
                 None
             }
+            WidgetAction::ModalPrimary => {
+                self.commit_primary_action();
+                None
+            }
+            WidgetAction::ModalDestructive => {
+                self.commit_destructive_action();
+                None
+            }
             WidgetAction::ModalCancel => {
                 self.close_top_modal_cancel();
                 None
@@ -2033,6 +2081,15 @@ impl App {
             self.update_ime_windows_for_text_field();
             return;
         }
+        if !self.state.modal_stack.is_empty() {
+            // A modal is open but focus isn't on its TextField (e.g. a
+            // Confirm modal's Cancel/Delete button) — there is no IME
+            // target to preedit into. Cancel at the IMM32 level too, so
+            // a stray keystroke can't resurrect a phantom composition
+            // once the modal closes and focus returns to the terminal.
+            self.cancel_imm32_composition();
+            return;
+        }
         self.update_composition(text, attrs, cursor_wchar);
     }
 
@@ -2050,6 +2107,10 @@ impl App {
             }
             return;
         }
+        if !self.state.modal_stack.is_empty() {
+            self.cancel_imm32_composition();
+            return;
+        }
         self.commit_composition(text);
     }
 
@@ -2064,6 +2125,10 @@ impl App {
             {
                 tf.on_composition_cancel();
             }
+            return;
+        }
+        if !self.state.modal_stack.is_empty() {
+            self.cancel_imm32_composition();
             return;
         }
         self.end_composition();

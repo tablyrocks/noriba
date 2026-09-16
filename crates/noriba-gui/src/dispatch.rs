@@ -58,9 +58,17 @@ pub enum WidgetAction {
     /// The topmost modal's scrim was clicked — closes it as a
     /// cancellation when `Modal::scrim_close_ok` allows it (Task 16).
     ModalScrimClick,
-    /// The topmost modal's primary (name-entry forms) or destructive
-    /// (confirm forms) button was clicked (Task 16).
+    /// Enter was pressed while a modal is open — respects
+    /// `Modal::focused_ordinal` (keyboard focus may sit on Cancel).
     ModalConfirm,
+    /// The topmost modal's primary (name-entry forms) button was
+    /// clicked directly — always fires the primary action regardless of
+    /// keyboard focus, since a mouse click is its own focus signal.
+    ModalPrimary,
+    /// The topmost modal's destructive (confirm forms) button was
+    /// clicked directly — always fires the destructive action regardless
+    /// of keyboard focus, for the same reason as `ModalPrimary`.
+    ModalDestructive,
     /// The topmost modal's secondary (Cancel) button was clicked (Task
     /// 16).
     ModalCancel,
@@ -129,9 +137,8 @@ pub fn widget_id_to_action(
         }
         WidgetId::MainTerminalClose => Some(WidgetAction::MainTerminalClose),
         WidgetId::ModalScrim => Some(WidgetAction::ModalScrimClick),
-        WidgetId::ModalPrimaryButton | WidgetId::ModalDestructiveButton => {
-            Some(WidgetAction::ModalConfirm)
-        }
+        WidgetId::ModalPrimaryButton => Some(WidgetAction::ModalPrimary),
+        WidgetId::ModalDestructiveButton => Some(WidgetAction::ModalDestructive),
         WidgetId::ModalSecondaryButton => Some(WidgetAction::ModalCancel),
         WidgetId::ModalTextField => Some(WidgetAction::ModalFocusTextField),
     }
