@@ -803,8 +803,9 @@ impl App {
 
     /// Commit the top modal's name-entry primary action: `NewProject`
     /// creates and activates the project once the closing animation
-    /// finishes; `RenameProject` is wired in Task 17. Re-validates (empty
-    /// name / conflict) rather than trusting `confirm_top_modal`'s
+    /// finishes; `RenameProject` renames it, or cancels if the trimmed
+    /// name is unchanged. Re-validates (empty name / conflict) rather
+    /// than trusting `confirm_top_modal`'s
     /// `primary_enabled` gate alone — defensive because this also runs
     /// as the mouse-click path for `WidgetAction::ModalConfirm`, not just
     /// the Enter key.
@@ -826,8 +827,26 @@ impl App {
                 });
             }
             ModalForm::RenameProject { pid, text_field } => {
-                // Task 17 wires this.
-                let _ = (pid, text_field);
+                let pid = *pid;
+                let name = text_field.text.trim().to_string();
+                if name.is_empty() || self.state.project_name_conflict(&name, Some(pid)) {
+                    return;
+                }
+                let unchanged = self
+                    .state
+                    .projects
+                    .iter()
+                    .find(|p| p.id == pid)
+                    .is_some_and(|p| p.name == name);
+                if unchanged {
+                    self.close_top_modal_cancel();
+                    return;
+                }
+                self.close_top_modal_confirm_with(move |app| {
+                    let _ = app.state.rename_project(pid, name);
+                    app.mark_dirty();
+                    app.invalidate();
+                });
             }
             _ => {}
         }
@@ -1475,8 +1494,16 @@ impl App {
                 self.mark_dirty();
                 None
             }
-            WidgetAction::EditProject(_) => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+            WidgetAction::EditProject(pid) => {
+                if let Some(name) = self
+                    .state
+                    .projects
+                    .iter()
+                    .find(|p| p.id == pid)
+                    .map(|p| p.name.clone())
+                {
+                    self.push_modal(Modal::rename_project(pid, &name));
+                }
                 None
             }
             WidgetAction::DeleteProject(_) => {

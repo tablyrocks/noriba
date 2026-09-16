@@ -333,6 +333,22 @@ fn draw_sidebar(
             GalleryProjectNode::ROW_RADIUS.px(row.rect.height),
             WidgetId::SidebarProject(row.pid),
         );
+        // Pushed after the row so they win the reverse-Z-order hit test
+        // (spec: last-pushed / most-specific wins) within their small area.
+        if let Some(r) = row.edit_button_rect {
+            hits.push(
+                r,
+                Radius::Full.px(r.height),
+                WidgetId::EditProjectButton(row.pid),
+            );
+        }
+        if let Some(r) = row.delete_button_rect {
+            hits.push(
+                r,
+                Radius::Full.px(r.height),
+                WidgetId::DeleteProjectButton(row.pid),
+            );
+        }
         if row.expanded {
             for terminal in &row.terminals {
                 hits.push(
@@ -361,6 +377,33 @@ fn draw_sidebar(
             GalleryProjectNode::ROW_RADIUS,
             animations.hover_value(WidgetId::SidebarProject(row.pid), now),
         )?;
+        if let Some(r) = row.edit_button_rect {
+            IconButton::new(r, IconName::Edit)
+                .with_size(IconButtonSize::Sm)
+                .with_variant(IconButtonVariant::Ghost)
+                .draw(ctx, fonts, palette)?;
+            draw_hover_overlay(
+                ctx,
+                palette,
+                r,
+                Radius::Full,
+                animations.hover_value(WidgetId::EditProjectButton(row.pid), now),
+            )?;
+        }
+        if let Some(r) = row.delete_button_rect {
+            IconButton::new(r, IconName::Delete)
+                .with_size(IconButtonSize::Sm)
+                .with_variant(IconButtonVariant::Ghost)
+                .with_tint(palette.error)
+                .draw(ctx, fonts, palette)?;
+            draw_hover_overlay(
+                ctx,
+                palette,
+                r,
+                Radius::Full,
+                animations.hover_value(WidgetId::DeleteProjectButton(row.pid), now),
+            )?;
+        }
         if row.expanded {
             for terminal in &row.terminals {
                 draw_hover_overlay(
@@ -1108,6 +1151,8 @@ mod tests {
                             name: "PowerShell".into(),
                             active: true,
                         }],
+                        edit_button_rect: None,
+                        delete_button_rect: None,
                     }],
                 },
                 WidgetNode::Splitter {

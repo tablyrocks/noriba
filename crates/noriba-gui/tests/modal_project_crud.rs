@@ -76,3 +76,31 @@ fn new_project_empty_name_flagged() {
     assert!("   ".trim().is_empty());
     let _ = state;
 }
+
+#[test]
+fn rename_project_updates_name() {
+    let (mut state, pid) = AppState::seeded();
+    state.rename_project(pid, "hello".into()).unwrap();
+    assert_eq!(
+        state.projects.iter().find(|p| p.id == pid).unwrap().name,
+        "hello"
+    );
+}
+
+#[test]
+fn rename_general_project_is_allowed() {
+    let (mut state, pid) = AppState::seeded();
+    assert!(
+        state
+            .projects
+            .iter()
+            .find(|p| p.id == pid)
+            .unwrap()
+            .is_default
+    );
+    state.rename_project(pid, "renamed default".into()).unwrap();
+    assert_eq!(
+        state.projects.iter().find(|p| p.id == pid).unwrap().name,
+        "renamed default"
+    );
+}
