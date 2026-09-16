@@ -44,6 +44,40 @@ pub(crate) fn snap_to_pixel(v: f32, dpi_scale: f32) -> f32 {
     (v * dpi).floor() / dpi
 }
 
+/// Encode a single `char` into UTF-16 using a stack-allocated buffer without
+/// any heap allocation.
+pub(crate) fn encode_char_utf16(ch: char, buf: &mut [u16; 2]) -> &[u16] {
+    ch.encode_utf16(buf)
+}
+
+/// Encode a grapheme cluster string into UTF-16 using `stack_buf` when length <= 32,
+/// only spilling to `heap_buf` for abnormally long clusters.
+pub(crate) fn encode_cluster_utf16<'a>(
+    text: &str,
+    stack_buf: &'a mut [u16; 32],
+    heap_buf: &'a mut Option<Vec<u16>>,
+) -> &'a [u16] {
+    let mut len = 0;
+    for u in text.encode_utf16() {
+        if len < stack_buf.len() && heap_buf.is_none() {
+            stack_buf[len] = u;
+            len += 1;
+        } else {
+            let v = heap_buf.get_or_insert_with(|| {
+                let mut vec = Vec::with_capacity(text.len());
+                vec.extend_from_slice(&stack_buf[..len]);
+                vec
+            });
+            v.push(u);
+        }
+    }
+    if let Some(h) = heap_buf.as_deref() {
+        h
+    } else {
+        &stack_buf[..len]
+    }
+}
+
 impl TextEngine {
     /// `size` is in DIPs. `dpi_scale` never touches it — it only fixes
     /// the physical pixel grid that glyph origins are snapped onto (see
@@ -147,8 +181,8 @@ impl TextEngine {
         brush: &ID2D1SolidColorBrush,
         cell_span: u16,
     ) {
-        let s = HSTRING::from(ch.to_string());
-        let wide: &[u16] = &s;
+        let mut buf = [0u16; 2];
+        let wide = encode_char_utf16(ch, &mut buf);
         let span = cell_span.max(1) as f32;
         // Snap the glyph's origin to whole pixels. The layout rect's right
         // and bottom edges stay derived from the (possibly fractional)
@@ -194,8 +228,9 @@ impl TextEngine {
         brush: &ID2D1SolidColorBrush,
         cell_span: u16,
     ) {
-        let s = HSTRING::from(text);
-        let wide: &[u16] = &s;
+        let mut stack_buf = [0u16; 32];
+        let mut heap_buf = None;
+        let wide = encode_cluster_utf16(text, &mut stack_buf, &mut heap_buf);
         let span = cell_span.max(1) as f32;
         let left = snap_to_pixel(x, self.dpi_scale);
         let top = snap_to_pixel(y, self.dpi_scale);
@@ -219,7 +254,45 @@ impl TextEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::snap_to_pixel;
+    use super::{encode_char_utf16, encode_cluster_utf16, snap_to_pixel};
+
+    #[test]
+    fn encode_char_utf16_handles_bmp_and_astral_scalars() {
+        let mut buf = [0u16; 2];
+        // BMP character: 1 code unit
+        let res = encode_char_utf16('A', &mut buf);
+        assert_eq!(res, &[0x0041]);
+
+        // Japanese Kanji (BMP): 1 code unit
+        let res = encode_char_utf16('漢', &mut buf);
+        assert_eq!(res, &[0x6F22]);
+
+        // Emoji (Astral, surrogate pair): 2 code units
+        let res = encode_char_utf16('🦀', &mut buf);
+        assert_eq!(res, &[0xD83E, 0xDD80]);
+    }
+
+    #[test]
+    fn encode_cluster_utf16_stack_and_fallback() {
+        let mut stack_buf = [0u16; 32];
+        let mut heap_buf = None;
+
+        // Standard emoji cluster (e.g. 🎉)
+        let s = encode_cluster_utf16("🎉", &mut stack_buf, &mut heap_buf);
+        assert_eq!(s, &[0xD83C, 0xDF89]);
+        assert!(heap_buf.is_none());
+
+        // ZWJ family sequence (👨‍👩‍👧‍👦 = 7 chars, 11 UTF-16 code units)
+        let s = encode_cluster_utf16("👨‍👩‍👧‍👦", &mut stack_buf, &mut heap_buf);
+        assert_eq!(s.len(), 11);
+        assert!(heap_buf.is_none());
+
+        // Extremely long cluster (> 32 code units) triggers heap fallback
+        let long_cluster = "a".repeat(35);
+        let s = encode_cluster_utf16(&long_cluster, &mut stack_buf, &mut heap_buf);
+        assert_eq!(s.len(), 35);
+        assert!(heap_buf.is_some());
+    }
 
     #[test]
     fn snap_leaves_whole_numbers_alone() {
