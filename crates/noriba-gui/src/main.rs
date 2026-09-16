@@ -615,6 +615,11 @@ fn main() -> anyhow::Result<()> {
         eprintln!("noriba: unknown argument `{bad}`\n\n{}", cli::HELP_TEXT);
         std::process::exit(2);
     }
+    // Manual QA finding P1: a synthetic panic to verify the panic hook's
+    // `MessageBoxW` + exit(1) behavior, installed above at `install_panic_hook()`.
+    if parsed.panic_test {
+        panic!("Manual QA panic test triggered by --panic-test flag");
+    }
 
     // Load user config, then let the CLI flags override any values the user
     // wanted to change for this run only. A missing file is silent; a

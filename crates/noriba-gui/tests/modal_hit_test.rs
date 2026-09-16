@@ -65,6 +65,39 @@ fn build_form_view_syncs_underlying_text_field_rect() {
     assert!(tf_rect.x > 0.0);
 }
 
+fn project_named(name: &str) -> noriba_gui::state::project::Project {
+    noriba_gui::state::project::Project {
+        id: ProjectId::new(),
+        name: name.into(),
+        is_default: false,
+        terminals: vec![],
+    }
+}
+
+#[test]
+fn build_form_view_flags_conflicting_new_project_name() {
+    let existing = project_named("Existing");
+    let mut m = Modal::new_project();
+    m.text_field_mut().unwrap().text = "existing".into(); // case-insensitive match
+    let view = m.build_form_view(&[existing], VIEWPORT);
+    let ModalFormView::NameEntry { error_text, .. } = view else {
+        panic!("NewProject must build a NameEntry view");
+    };
+    assert!(error_text.is_some());
+}
+
+#[test]
+fn build_form_view_has_no_error_for_unique_name() {
+    let existing = project_named("Existing");
+    let mut m = Modal::new_project();
+    m.text_field_mut().unwrap().text = "brand new".into();
+    let view = m.build_form_view(&[existing], VIEWPORT);
+    let ModalFormView::NameEntry { error_text, .. } = view else {
+        panic!("NewProject must build a NameEntry view");
+    };
+    assert!(error_text.is_none());
+}
+
 #[test]
 fn scrim_close_ok_true_for_name_entry() {
     let m = Modal::new_project();

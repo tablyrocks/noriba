@@ -223,13 +223,18 @@ impl AppState {
     }
 
     /// Rename the project with `pid` to `new_name`. Returns `Err` if
-    /// the project is not found.
+    /// the project is not found, or if it is the default ("General")
+    /// project — the default project cannot be renamed (spec change,
+    /// Manual QA finding S1).
     pub fn rename_project(&mut self, pid: ProjectId, new_name: String) -> Result<(), &'static str> {
         let project = self
             .projects
             .iter_mut()
             .find(|p| p.id == pid)
             .ok_or("project not found")?;
+        if project.is_default {
+            return Err("default project cannot be renamed");
+        }
         project.name = new_name;
         Ok(())
     }
@@ -295,7 +300,8 @@ mod tests {
 
     #[test]
     fn rename_project_updates_name() {
-        let (mut state, pid) = AppState::seeded();
+        let (mut state, _seed) = AppState::seeded();
+        let pid = state.add_project("temp".into());
         state.rename_project(pid, "renamed".into()).unwrap();
         assert_eq!(
             state.projects.iter().find(|p| p.id == pid).unwrap().name,
@@ -311,8 +317,19 @@ mod tests {
     }
 
     #[test]
-    fn project_name_conflict_is_case_insensitive() {
+    fn rename_default_project_returns_err() {
         let (mut state, pid) = AppState::seeded();
+        assert!(state.rename_project(pid, "renamed default".into()).is_err());
+        assert_eq!(
+            state.projects.iter().find(|p| p.id == pid).unwrap().name,
+            crate::state::project::DEFAULT_PROJECT_NAME
+        );
+    }
+
+    #[test]
+    fn project_name_conflict_is_case_insensitive() {
+        let (mut state, _seed) = AppState::seeded();
+        let pid = state.add_project("temp".into());
         state.rename_project(pid, "MyProject".into()).unwrap();
         assert!(state.project_name_conflict("myproject", None));
         assert!(!state.project_name_conflict("myproject", Some(pid)));

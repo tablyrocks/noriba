@@ -105,10 +105,10 @@ fn ease_out_cubic(t: f32) -> f32 {
 
 impl Modal {
     pub fn new_project() -> Self {
+        let mut text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), "");
+        text_field.placeholder = "Project name".into();
         Self {
-            form: ModalForm::NewProject {
-                text_field: TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), ""),
-            },
+            form: ModalForm::NewProject { text_field },
             animation: ModalAnimation::Opening {
                 started_at: Instant::now(),
             },
@@ -118,11 +118,10 @@ impl Modal {
     }
 
     pub fn rename_project(pid: ProjectId, current_name: &str) -> Self {
+        let mut text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), current_name);
+        text_field.selection = Some(0..current_name.len());
         Self {
-            form: ModalForm::RenameProject {
-                pid,
-                text_field: TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), current_name),
-            },
+            form: ModalForm::RenameProject { pid, text_field },
             animation: ModalAnimation::Opening {
                 started_at: Instant::now(),
             },
@@ -273,6 +272,20 @@ impl Modal {
             title: title.clone(),
         };
 
+        let name_conflict_error = match &self.form {
+            ModalForm::NewProject { text_field } => {
+                let name = text_field.text.trim();
+                (!name.is_empty() && name_conflicts(projects, name, None))
+                    .then(|| "A project with that name already exists.".to_string())
+            }
+            ModalForm::RenameProject { pid, text_field } => {
+                let name = text_field.text.trim();
+                (!name.is_empty() && name_conflicts(projects, name, Some(*pid)))
+                    .then(|| "A project with that name already exists.".to_string())
+            }
+            _ => None,
+        };
+
         match &mut self.form {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
                 let body = frame.body_rect();
@@ -301,6 +314,7 @@ impl Modal {
                         ime: text_field.ime.clone(),
                         widget_id: WidgetId::ModalTextField,
                     },
+                    error_text: name_conflict_error,
                     buttons: [
                         // Right-most = Primary (Create/Save)
                         ButtonView {
@@ -451,6 +465,7 @@ fn name_conflicts(projects: &[Project], name: &str, exclude: Option<ProjectId>) 
 /// `App::route_key_to_modal` applies the variant; `handle_modal_key`
 /// below is the pure decision function so the mapping is unit-testable
 /// without an `App`.
+#[derive(Debug)]
 pub enum ModalKeyAction {
     Cancel,
     Confirm,

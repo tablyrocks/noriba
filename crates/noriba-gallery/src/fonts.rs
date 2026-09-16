@@ -233,7 +233,12 @@ impl FontLoader {
                 .GetMetrics(&mut metrics)
                 .map_err(|e| FontError::Directwrite(format!("GetMetrics: {e}")))?;
         }
-        Ok(metrics.width)
+        // `width` excludes trailing whitespace (DirectWrite measures the
+        // formatted glyph run, not the layout box), so a lone space
+        // measures as 0 and collapses to no advance at all. Use
+        // `widthIncludingTrailingWhitespace` so space (and any string
+        // ending in whitespace) gets its real advance.
+        Ok(metrics.widthIncludingTrailingWhitespace)
     }
 }
 

@@ -194,12 +194,18 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
             );
             let edit_x = row_band.x + row_band.width - GAP - ICON_BTN;
             let delete_x = edit_x - GAP - ICON_BTN;
-            let edit_button_rect = Some(Rect::new(
-                edit_x,
-                row_band.y + (row_band.height - ICON_BTN) / 2.0,
-                ICON_BTN,
-                ICON_BTN,
-            ));
+            // The default ("General") project can be neither renamed nor
+            // deleted (spec change, Manual QA finding S1).
+            let edit_button_rect = if project.is_default {
+                None
+            } else {
+                Some(Rect::new(
+                    edit_x,
+                    row_band.y + (row_band.height - ICON_BTN) / 2.0,
+                    ICON_BTN,
+                    ICON_BTN,
+                ))
+            };
             let delete_button_rect = if project.is_default {
                 None
             } else {

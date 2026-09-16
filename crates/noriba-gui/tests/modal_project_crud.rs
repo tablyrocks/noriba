@@ -82,7 +82,8 @@ fn new_project_empty_name_flagged() {
 
 #[test]
 fn rename_project_updates_name() {
-    let (mut state, pid) = AppState::seeded();
+    let (mut state, _seed) = AppState::seeded();
+    let pid = state.add_project("MyProj".into());
     state.rename_project(pid, "hello".into()).unwrap();
     assert_eq!(
         state.projects.iter().find(|p| p.id == pid).unwrap().name,
@@ -91,7 +92,7 @@ fn rename_project_updates_name() {
 }
 
 #[test]
-fn rename_general_project_is_allowed() {
+fn rename_general_project_is_rejected() {
     let (mut state, pid) = AppState::seeded();
     assert!(
         state
@@ -101,10 +102,10 @@ fn rename_general_project_is_allowed() {
             .unwrap()
             .is_default
     );
-    state.rename_project(pid, "renamed default".into()).unwrap();
+    assert!(state.rename_project(pid, "renamed default".into()).is_err());
     assert_eq!(
         state.projects.iter().find(|p| p.id == pid).unwrap().name,
-        "renamed default"
+        noriba_gui::state::project::DEFAULT_PROJECT_NAME
     );
 }
 

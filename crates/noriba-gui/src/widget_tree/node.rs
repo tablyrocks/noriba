@@ -20,9 +20,8 @@ pub struct ProjectRow {
     /// Empty when `expanded` is false — collapsed rows have no on-screen
     /// child geometry to hit-test or draw.
     pub terminals: Vec<TerminalRow>,
-    /// Always `Some` — every project, including the default, can be
-    /// renamed from the sidebar (unlike `ProjectHeaderBar`'s rename
-    /// button, which is unavailable for the default project).
+    /// `None` for the default project, which cannot be renamed (spec
+    /// change, Manual QA finding S1) — mirrors `delete_button_rect`.
     pub edit_button_rect: Option<Rect>,
     /// `None` for the default project, which cannot be deleted.
     pub delete_button_rect: Option<Rect>,
@@ -138,6 +137,11 @@ pub enum ModalFormView {
         title: String,
         text_field_view: TextFieldView,
         buttons: [ButtonView; 2],
+        /// Inline validation message shown below the text field, e.g.
+        /// when the entered name conflicts with an existing project
+        /// (spec change, Manual QA finding B7). `None` when the current
+        /// text has no conflict.
+        error_text: Option<String>,
     },
     Confirm {
         title: String,

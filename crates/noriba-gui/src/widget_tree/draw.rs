@@ -990,9 +990,13 @@ fn draw_modal(
         ModalFormView::NameEntry {
             text_field_view,
             buttons,
+            error_text,
             ..
         } => {
             draw_modal_text_field(ctx, fonts, palette, text_field_view)?;
+            if let Some(msg) = error_text {
+                draw_modal_field_error(ctx, fonts, palette, text_field_view, msg)?;
+            }
             for button in buttons {
                 draw_modal_button(ctx, fonts, palette, button)?;
             }
@@ -1040,6 +1044,32 @@ fn draw_modal_text_field(
     if view.focused {
         FocusRing::new(view.rect, Radius::Sm).draw(ctx, palette)?;
     }
+    Ok(())
+}
+
+/// Draws a name-conflict validation message below the modal's text
+/// field (Manual QA finding B7) so a disabled Create/Save button has a
+/// visible reason rather than just silently refusing to enable.
+fn draw_modal_field_error(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    text_field_view: &TextFieldView,
+    message: &str,
+) -> Result<(), DrawError> {
+    let line_h = TextStyle::BodyMd.line_height_px();
+    Text::new(
+        Rect::new(
+            text_field_view.rect.x,
+            text_field_view.rect.bottom() + 6.0,
+            text_field_view.rect.width,
+            line_h,
+        ),
+        message.to_string(),
+        TextStyle::BodyMd,
+        palette.danger,
+    )
+    .draw(ctx, fonts)?;
     Ok(())
 }
 

@@ -12,6 +12,19 @@ pub enum TextAlign {
     Trailing,
 }
 
+/// How `Text::draw` handles content wider than `rect`. `Middle` (the
+/// long-standing default, spec's elision rule for terminal/project names)
+/// elides with `…`; `None` draws the content as-is, relying on the
+/// caller to clip and/or scroll — used by `TextField`, whose content is
+/// live-edited text rather than a display label (Manual QA finding B8:
+/// eliding a text field mid-edit as "…" is disorienting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TruncateMode {
+    #[default]
+    Middle,
+    None,
+}
+
 #[derive(Debug, Clone)]
 pub struct Text {
     pub rect: Rect,
@@ -20,6 +33,7 @@ pub struct Text {
     pub color: Rgb,
     pub alpha: f32,
     pub align: TextAlign,
+    pub truncate: TruncateMode,
 }
 
 impl Text {
@@ -31,6 +45,7 @@ impl Text {
             color,
             alpha: 1.0,
             align: TextAlign::default(),
+            truncate: TruncateMode::default(),
         }
     }
 
@@ -41,6 +56,11 @@ impl Text {
 
     pub fn with_align(mut self, align: TextAlign) -> Self {
         self.align = align;
+        self
+    }
+
+    pub fn with_truncate(mut self, truncate: TruncateMode) -> Self {
+        self.truncate = truncate;
         self
     }
 }
@@ -87,12 +107,20 @@ mod win_impl {
                     .map_err(|e| DrawError::D2d(format!("SetTextAlignment: {e}")))?;
             }
 
-            // Elide from the middle if it does not fit. `middle_truncate`
-            // takes the measurement as a closure so its logic stays testable
+            // Elide from the middle if it does not fit and the caller
+            // opted in (the default). `middle_truncate` takes the
+            // measurement as a closure so its logic stays testable
             // off-Windows; this is the only place the two are joined.
-            let shown = middle_truncate(&self.content, self.rect.width, |candidate| {
-                fonts.measure(self.style, candidate)
-            });
+            // `TruncateMode::None` callers (e.g. `TextField`) are
+            // responsible for their own clipping/scrolling instead.
+            let shown = match self.truncate {
+                TruncateMode::Middle => {
+                    middle_truncate(&self.content, self.rect.width, |candidate| {
+                        fonts.measure(self.style, candidate)
+                    })
+                }
+                TruncateMode::None => self.content.clone(),
+            };
 
             let rt: ID2D1RenderTarget = ctx
                 .cast()

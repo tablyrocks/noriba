@@ -727,6 +727,12 @@ impl App {
             ModalKeyAction::Ignore => {}
             ModalKeyAction::Cancel | ModalKeyAction::Confirm => unreachable!("handled above"),
         }
+        // Every arm above except `Ignore` (and the two handled earlier)
+        // either moves the caret or edits the text, so the IME candidate
+        // window must follow to the new position (B5).
+        if !matches!(action, ModalKeyAction::Ignore) {
+            self.refresh_ime_windows();
+        }
     }
 
     /// Handle a `WM_CLOSE` request (Task 21). If a modal is already open,
@@ -1616,15 +1622,15 @@ impl App {
                 None
             }
             WidgetAction::EditProject(pid) => {
-                if let Some(name) = self
-                    .state
-                    .projects
-                    .iter()
-                    .find(|p| p.id == pid)
-                    .map(|p| p.name.clone())
-                {
-                    self.push_modal(Modal::rename_project(pid, &name));
+                // `EditProjectButton` is only ever drawn for non-default
+                // projects (S1); this guard is defensive against a stray
+                // dispatch for one that isn't.
+                let project = self.state.projects.iter().find(|p| p.id == pid)?;
+                if project.is_default {
+                    return None;
                 }
+                let name = project.name.clone();
+                self.push_modal(Modal::rename_project(pid, &name));
                 None
             }
             WidgetAction::DeleteProject(pid) => {

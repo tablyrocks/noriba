@@ -87,6 +87,51 @@ fn confirm_modal_initial_focus_prevents_destructive_default() {
 }
 
 #[test]
+fn shift_left_on_text_field_maps_to_text_cursor_with_shift() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    let mods = KeyMods {
+        shift: true,
+        ctrl: false,
+    };
+    match handle_modal_key(&m, VK_LEFT, mods, None) {
+        ModalKeyAction::TextCursor(CursorDir::Left, got_mods) => assert!(got_mods.shift),
+        other => panic!("expected TextCursor(Left, shift), got {other:?}"),
+    }
+}
+
+#[test]
+fn shift_right_on_text_field_maps_to_text_cursor_with_shift() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    let mods = KeyMods {
+        shift: true,
+        ctrl: false,
+    };
+    match handle_modal_key(&m, VK_RIGHT, mods, None) {
+        ModalKeyAction::TextCursor(CursorDir::Right, got_mods) => assert!(got_mods.shift),
+        other => panic!("expected TextCursor(Right, shift), got {other:?}"),
+    }
+}
+
+#[test]
+fn shift_ctrl_right_on_text_field_still_maps_to_text_cursor_with_shift() {
+    // Word-boundary jump is not implemented (out of scope) — Ctrl is
+    // simply ignored, but Shift must still be forwarded so the
+    // selection grows by one char rather than not growing at all.
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    let mods = KeyMods {
+        shift: true,
+        ctrl: true,
+    };
+    match handle_modal_key(&m, VK_RIGHT, mods, None) {
+        ModalKeyAction::TextCursor(CursorDir::Right, got_mods) => assert!(got_mods.shift),
+        other => panic!("expected TextCursor(Right, shift), got {other:?}"),
+    }
+}
+
+#[test]
 fn text_field_ctrl_a_selects_all() {
     let mut m = Modal::new_project();
     m.focused_ordinal = 0; // TextField

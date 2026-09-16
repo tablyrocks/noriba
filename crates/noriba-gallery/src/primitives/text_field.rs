@@ -241,16 +241,39 @@ impl TextField {
         self.ime = None;
     }
 
-    /// x-coordinate (DIP) the caret would occupy if placed at
-    /// `byte_offset` into `self.text`. Shared by `caret_x_dip` and
-    /// `selection_rect_dip` so both agree on the same per-char advance
-    /// math.
-    fn x_at_offset(&self, byte_offset: usize, font: &dyn FontMetrics) -> f32 {
+    /// Unscrolled x-coordinate (DIP) `byte_offset` would occupy if the
+    /// field never scrolled — i.e. `content_left_x()` plus the summed
+    /// advance of every char before it.
+    fn unscrolled_x_at_offset(&self, byte_offset: usize, font: &dyn FontMetrics) -> f32 {
         let mut x = self.content_left_x();
         for ch in self.text[..byte_offset].chars() {
             x += font.char_advance_dip(ch);
         }
         x
+    }
+
+    /// Horizontal scroll (DIP) that keeps the caret inside the field's
+    /// visible content area (Manual QA finding B8). Recomputed fresh
+    /// from `self.cursor_pos` on every call rather than stored — the
+    /// field never needs an explicit "refresh scroll" step, and
+    /// `cursor_pixel_rect`/`selection_rect_dip` (which the IME candidate
+    /// window and the draw path both read) are always consistent.
+    /// Pins the caret at the near edge once the text overflows, which
+    /// is the same behavior standard single-line text inputs use.
+    fn scroll_offset_dip(&self, font: &dyn FontMetrics) -> f32 {
+        let caret_unscrolled =
+            self.unscrolled_x_at_offset(self.cursor_pos, font) - self.content_left_x();
+        let visible_width = (self.content_right_x() - self.content_left_x()).max(0.0);
+        (caret_unscrolled - visible_width).max(0.0)
+    }
+
+    /// x-coordinate (DIP) the caret would occupy if placed at
+    /// `byte_offset` into `self.text`, after applying the field's
+    /// current horizontal scroll. Shared by `caret_x_dip` and
+    /// `selection_rect_dip` so both agree on the same per-char advance
+    /// math and the same scroll.
+    fn x_at_offset(&self, byte_offset: usize, font: &dyn FontMetrics) -> f32 {
+        self.unscrolled_x_at_offset(byte_offset, font) - self.scroll_offset_dip(font)
     }
 
     pub fn caret_x_dip(&self, font: &dyn FontMetrics) -> f32 {
@@ -289,9 +312,12 @@ impl TextField {
 mod windows_impl {
     use super::*;
     use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, RoundedRect, StrokeSpec, Text};
+    use crate::primitives::{DrawError, RoundedRect, StrokeSpec, Text, TruncateMode};
     use crate::tokens::{Palette, Radius, TextStyle};
-    use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
+    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+    use windows::Win32::Graphics::Direct2D::{
+        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext,
+    };
 
     /// Visual treatment for a run of composition wchars, resolved from
     /// the raw `GCS_COMPATTR` byte. Duplicated (rather than shared with
@@ -415,58 +441,97 @@ mod windows_impl {
                 )
                 .draw(ctx, fonts)?;
             } else {
-                // 4: selection highlight, under the glyphs so they stay legible.
-                if let Some(rect) = self.selection_rect_dip(font) {
-                    RoundedRect {
-                        rect,
-                        // Degenerate on a text-height-tall rect — same
-                        // "Radius::Full as a plain-rect substitute" trick
-                        // `sidebar_header`'s hairline uses; there is no
-                        // `Radius::None`.
-                        radius: Radius::Full,
-                        fill: Some((palette.primary_teal_soft, 0.5)),
-                        stroke: None,
-                    }
-                    .draw(ctx)?;
-                }
+                // Selection/text/IME/caret can all sit outside the field
+                // once scrolled (see `x_at_offset`) — clip everything
+                // from here on to the content area so nothing paints
+                // past the field's own border (Manual QA finding B8).
+                let content_rect = D2D_RECT_F {
+                    left: self.content_left_x(),
+                    top: self.rect.y,
+                    right: self.content_right_x(),
+                    bottom: self.rect.bottom(),
+                };
+                unsafe {
+                    ctx.PushAxisAlignedClip(&content_rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE)
+                };
+                let result = self.draw_content(ctx, fonts, palette, font, text_y, line_h);
+                unsafe { ctx.PopAxisAlignedClip() };
+                result?;
+            }
 
-                let before = &self.text[..self.cursor_pos];
-                let after = &self.text[self.cursor_pos..];
-                if !before.is_empty() {
-                    Text::new(
-                        Rect::new(
-                            self.content_left_x(),
-                            text_y,
-                            (self.content_right_x() - self.content_left_x()).max(0.0),
-                            line_h,
-                        ),
-                        before,
-                        TextStyle::BodyMd,
-                        palette.on_surface,
-                    )
-                    .draw(ctx, fonts)?;
-                }
+            Ok(())
+        }
 
-                // 5: inline IME composition overlay, styled per GCS_COMPATTR run.
-                let mut after_x = self.x_at_offset(self.cursor_pos, font);
-                if self.ime.is_some() {
-                    after_x = self.draw_composition(ctx, fonts, palette, font, after_x)?;
+        /// Selection highlight, text (split around the cursor so the IME
+        /// composition overlay can be inserted between the two halves),
+        /// and caret — everything the caller wraps in a clip to the
+        /// field's content area. Split out from `draw` only so that clip
+        /// push/pop can wrap a single fallible call with `?`.
+        fn draw_content(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+            font: &dyn FontMetrics,
+            text_y: f32,
+            line_h: f32,
+        ) -> Result<(), DrawError> {
+            // 4: selection highlight, under the glyphs so they stay legible.
+            if let Some(rect) = self.selection_rect_dip(font) {
+                RoundedRect {
+                    rect,
+                    // Degenerate on a text-height-tall rect — same
+                    // "Radius::Full as a plain-rect substitute" trick
+                    // `sidebar_header`'s hairline uses; there is no
+                    // `Radius::None`.
+                    radius: Radius::Full,
+                    fill: Some((palette.primary_teal_soft, 0.5)),
+                    stroke: None,
                 }
+                .draw(ctx)?;
+            }
 
-                if !after.is_empty() {
-                    Text::new(
-                        Rect::new(
-                            after_x,
-                            text_y,
-                            (self.content_right_x() - after_x).max(0.0),
-                            line_h,
-                        ),
-                        after,
-                        TextStyle::BodyMd,
-                        palette.on_surface,
-                    )
-                    .draw(ctx, fonts)?;
-                }
+            let before = &self.text[..self.cursor_pos];
+            let after = &self.text[self.cursor_pos..];
+            if !before.is_empty() {
+                Text::new(
+                    Rect::new(
+                        self.x_at_offset(0, font),
+                        text_y,
+                        (self.content_right_x() - self.content_left_x()).max(0.0),
+                        line_h,
+                    ),
+                    before,
+                    TextStyle::BodyMd,
+                    palette.on_surface,
+                )
+                // Live-edited content scrolls into view rather than
+                // eliding to "…" mid-edit — the clip above is what keeps
+                // it from bleeding past the field.
+                .with_truncate(TruncateMode::None)
+                .draw(ctx, fonts)?;
+            }
+
+            // 5: inline IME composition overlay, styled per GCS_COMPATTR run.
+            let mut after_x = self.x_at_offset(self.cursor_pos, font);
+            if self.ime.is_some() {
+                after_x = self.draw_composition(ctx, fonts, palette, font, after_x)?;
+            }
+
+            if !after.is_empty() {
+                Text::new(
+                    Rect::new(
+                        after_x,
+                        text_y,
+                        (self.content_right_x() - after_x).max(0.0),
+                        line_h,
+                    ),
+                    after,
+                    TextStyle::BodyMd,
+                    palette.on_surface,
+                )
+                .with_truncate(TruncateMode::None)
+                .draw(ctx, fonts)?;
             }
 
             // 6: caret — unconditional 1dip bar while focused. Blinking
@@ -823,6 +888,39 @@ mod tests {
         let r = t.selection_rect_dip(&FixedFont).unwrap();
         assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 8.0)).abs() < 0.01);
         assert!((r.width - 24.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn scroll_stays_at_zero_when_text_fits() {
+        // 200-wide field, 24dip padding both sides → 176dip visible; a
+        // 5-char string at 8dip/char (40dip) fits comfortably.
+        let mut t = tf("hello");
+        t.cursor_pos = t.text.len();
+        let r = t.cursor_pixel_rect(&FixedFont);
+        assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 40.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn caret_pins_to_right_edge_once_text_overflows() {
+        // 30 chars * 8dip = 240dip, wider than the 176dip visible area —
+        // the field must scroll so the caret at the end stays visible
+        // rather than drawing past the border (Manual QA finding B8).
+        let text: String = "x".repeat(30);
+        let mut t = tf(&text);
+        t.cursor_pos = t.text.len();
+        let r = t.cursor_pixel_rect(&FixedFont);
+        let content_right = t.rect.x + t.rect.width - TextField::INNER_PADDING_DIP;
+        assert!((r.x - content_right).abs() < 0.01);
+    }
+
+    #[test]
+    fn caret_scrolls_back_into_view_on_home() {
+        let text: String = "x".repeat(30);
+        let mut t = tf(&text);
+        t.cursor_pos = t.text.len();
+        t.move_cursor(CursorDir::Home, KeyMods::default());
+        let r = t.cursor_pixel_rect(&FixedFont);
+        assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP)).abs() < 0.01);
     }
 
     #[test]
