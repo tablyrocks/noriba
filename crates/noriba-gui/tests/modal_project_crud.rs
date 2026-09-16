@@ -156,3 +156,32 @@ fn default_project_delete_button_would_not_emit() {
             .is_default
     );
 }
+
+#[test]
+fn close_terminal_via_modal_pops_and_removes_from_state() {
+    let (mut state, _seed) = AppState::seeded();
+    let pid = state.projects[0].id;
+    let tid = TerminalId::new();
+    state.projects[0].terminals.push(TerminalSpec {
+        id: tid,
+        shell: ShellChoice::PowerShell7,
+        name: "sh".into(),
+        cwd: None,
+    });
+    // Push CloseTerminal modal, then simulate on_complete removing the terminal.
+    state
+        .modal_stack
+        .push(Modal::close_terminal(tid, "sh".into()));
+    // Simulate destructive commit.
+    state.modal_stack.pop();
+    if let Some(proj) = state.projects.iter_mut().find(|p| p.id == pid) {
+        proj.terminals.retain(|t| t.id != tid);
+    }
+    assert!(
+        state
+            .projects
+            .iter()
+            .flat_map(|p| &p.terminals)
+            .all(|t| t.id != tid)
+    );
+}

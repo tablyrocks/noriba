@@ -855,8 +855,9 @@ impl App {
     /// Commit the top modal's destructive confirm action. `DeleteProject`
     /// cascades through `AppState::delete_project_cascade` and drops each
     /// child terminal's `Session` (killing its PTY) once the closing
-    /// animation finishes; `CloseTerminal` / `ExitApp` land in Tasks 19
-    /// and 21.
+    /// animation finishes; `CloseTerminal` reuses `App::close_terminal`
+    /// (the same single point of truth as the PreviewCard ✕ button);
+    /// `ExitApp` lands in Task 21.
     fn commit_destructive_action(&mut self) {
         let Some(modal) = self.state.modal_stack.last() else {
             return;
@@ -873,8 +874,11 @@ impl App {
                     app.invalidate();
                 });
             }
-            ModalForm::CloseTerminal { .. } => {
-                // Filled in Task 19.
+            ModalForm::CloseTerminal { tid, .. } => {
+                let tid = *tid;
+                self.close_top_modal_confirm_with(move |app| {
+                    app.close_terminal(tid);
+                });
             }
             ModalForm::ExitApp { .. } => {
                 // Filled in Task 21.
@@ -1467,6 +1471,25 @@ impl App {
         Ok(tid)
     }
 
+    /// Push a `Modal::close_terminal` confirmation for `tid` instead of
+    /// tearing it down directly — `commit_destructive_action` calls
+    /// `close_terminal` once the user confirms.
+    fn request_close_terminal(&mut self, tid: TerminalId) {
+        let name = self.terminal_name(tid).unwrap_or_else(|| "shell".into());
+        self.push_modal(Modal::close_terminal(tid, name));
+    }
+
+    /// Looks up `tid`'s display name across all projects, for the
+    /// `Modal::close_terminal` confirmation prompt.
+    fn terminal_name(&self, tid: TerminalId) -> Option<String> {
+        self.state
+            .projects
+            .iter()
+            .flat_map(|p| &p.terminals)
+            .find(|t| t.id == tid)
+            .map(|t| t.name.clone())
+    }
+
     /// Close terminal `tid`: drop its `Session` (which drops the PTY —
     /// killing the reader thread and, via ConPTY teardown, the shell
     /// process) and let `AppState::close_terminal` pick the next active
@@ -1557,7 +1580,7 @@ impl App {
                 None
             }
             WidgetAction::CloseTerminal(tid) => {
-                self.close_terminal(tid);
+                self.request_close_terminal(tid);
                 None
             }
             WidgetAction::CarouselPrev => {
@@ -1606,7 +1629,9 @@ impl App {
                 Some(route)
             }
             WidgetAction::MainTerminalClose => {
-                tracing::debug!(?action, "dispatch: unimplemented");
+                if let Some(tid) = self.state.active_terminal {
+                    self.request_close_terminal(tid);
+                }
                 None
             }
             WidgetAction::ModalScrimClick => {
