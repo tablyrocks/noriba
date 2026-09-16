@@ -1,8 +1,12 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 追記あり — §3.4 / §3.5 / §4 / §5.2)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
+
+**Revision history:**
+- 2026-09-16: 初版承認
+- 2026-09-17: v0.3.3 完了に伴う進捗反映 + 洋一郎さん指示による 2 機能追加 (Window geometry persist を新 v0.3.6 に挿入、既存 v0.3.6 = P4 hardening を v0.3.7 へ後倒し、v0.4.0 主軸を「ターミナル設定 UI (Font + Theme + Cursor)」に確定、Backlog "dark theme" を Theme プリセット選択として v0.4.0 に統合)
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -47,6 +51,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | v0.3.1 | Persist (workspace.toml, debounced save, restore) | ✅ 2026-09-15 tag | `v0.3.1` |
 | v0.3.2 | cwd tracking (OSC 7 injection for PowerShell 5/7, cmd.exe, WSL bash, WSL zsh) | ✅ 2026-09-16 tag | `v0.3.2` |
 | v0.3.2-perf1 | Grid render performance (背景 RLE span coalescing + UTF-16 stack encoding) | ✅ 2026-09-16 main HEAD、未 tag | — |
+| v0.3.3 | Modal 基盤 (Scrim / ModalFrame / TextField / Modal buttons / focus trap / open+close animation / IME 対応) + Project CRUD (New / Rename / Delete cascade) + 削除確認 modal (CloseTerminal / ExitApp) + panic hook。2026-09-17 spec revision で Sidebar 行の rename/delete icon を廃止し `ProjectHeaderBar` に一本化 | ✅ 2026-09-17 main HEAD、未 tag | — |
 
 ---
 
@@ -134,18 +139,51 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.4 v0.3.6 — 残 P4 backlog 消化
+### 3.4 v0.3.6 — ウィンドウジオメトリ (サイズ + 位置) 保存/復元 【2026-09-17 追加】
+
+**Scope**
+- **グローバル 1 セット** (アプリ全体で同一。per-workspace override は Backlog、洋一郎さん 2026-09-17 決裁)
+- 保存対象: window の x / y / width / height / maximized フラグ
+- 保存タイミング: `WM_EXITSIZEMOVE` (移動/リサイズ完了) をトリガに debounced save (v0.3.1 async writer 再利用)
+- 復元タイミング: 起動時に読み込み → `CreateWindowExW` の初期 rect に反映
+- 保存先: **`settings.toml` を新設** (user-global、`workspace.toml` とは分離)
+  - `workspace.toml` はプロジェクト構造専用の意味論を保つため、user-global 設定は別ファイルに切り出す
+  - 場所は `%APPDATA%\noriba\settings.toml` (Windows convention)
+- Multi-monitor / DPI 変化への robust fallback:
+  - 保存された rect が現行モニタ配置から完全に外れていたら primary monitor 中央にフォールバック
+  - `WM_DPICHANGED` 発火時は OS 提示 suggested rect を優先し、保存 rect は非適用
+  - Maximized 状態で保存されていた場合は復元後即 `ShowWindow(SW_MAXIMIZE)`
+
+**依存関係**: v0.3.1 debounced writer / TOML schema loader を settings.toml 側にも展開 (共通化 or ミラー実装は brainstorming で判断)
+
+**Branch**: `feature/v0.3.6-window-geometry` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.3.6-window-geometry-design.md`
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.3.6-window-geometry.md`
+- QA: `docs/manual-qa-v0.3.6.md`
+
+**Non-goals**
+- Per-workspace の window override (v0.4.0+ 保留、まず global で運用フィードバック取る)
+- Multi-window (v1.0+ 保留)
+- Snap layout / タイル配置 (Windows 11 native 機能に任せる)
+
+**推定作業量**: 小 (persist 拡張 + Win32 rect capture のみ、UI 追加なし)
+
+---
+
+### 3.5 v0.3.7 — 残 P4 backlog 消化 【2026-09-17 リナンバー: 旧 v0.3.6】
 
 **Scope**
 - P4 spec §10.2 で「実運用ケース報告待ち」として繰延した項目群を一括見直し
   - Save fail backoff 戦略 (現状 unlimited retry、warn log 溢れ懸念)
   - Partial parse (破損 project/terminal 単位 skip、design doc §9.2 完全実装)
   - 自動 backup / snapshot rotation
-- 実際に該当ケース報告があった項目のみ着手する。なければ **v0.3.6 スキップ** → v0.4.0 へ直進。
+- 実際に該当ケース報告があった項目のみ着手する。なければ **v0.3.7 スキップ** → v0.4.0 へ直進。
 
 **依存関係**: なし
 
-**Branch**: `feature/v0.3.6-persist-hardening` (発動時)
+**Branch**: `feature/v0.3.7-persist-hardening` (発動時)
 
 **推定作業量**: 小 (発動時のみ実装)
 
@@ -155,9 +193,9 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 | バージョン | スコープ | 判断根拠 |
 |---|---|---|
-| **v0.4.0** | Backlog 復活項目の消化 (§5 参照) + 定期メンテ (deps 更新、Rust toolchain bump 等) | user demand 待ち |
+| **v0.4.0** 【2026-09-17 主軸確定】 | **ターミナル設定 UI** — Settings modal を新設し、以下 3 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size)、(2) **Theme プリセット選択** (Nord / Dracula / Solarized Dark+Light / Monokai / noriba default light+dark など複数プリセットを同梱、Backlog "dark theme" を統合)、(3) Cursor shape (Block / Underline / Bar) + blink on/off。noriba-config 既存 FontConfig + RgbColor を runtime mutation 可能に拡張。settings.toml 保存先は v0.3.6 で新設したものと同一 | 2026-09-17 洋一郎さん指示 |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
-| **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / dark theme / user-configurable key map) | 実運用フィードバックベースで優先度判定 |
+| **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
 
 ---
@@ -181,7 +219,9 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 |---|---|---|
 | **Read Only モード** | design doc §11.2 | v0.3.0 のマルチセッション + status line 設計が固まった (= 現状 v0.3.0 完了で条件クリア済み)、次に洋一郎さんの再 brainstorming 起動待ち |
 | **コマンドパレット / 履歴検索 / ブロック単位履歴** | 元 v0.5.0 | モックアップ discovery 完了 |
-| **dark theme** | 元 v0.6.0+ | 実運用需要 or 洋一郎さん判断 |
+| ~~**dark theme**~~ | ~~元 v0.6.0+~~ | **2026-09-17: v0.4.0 の Theme プリセット選択に統合済み → 本 Backlog から撤去** |
+| **Per-workspace window geometry override** 【2026-09-17 追加】 | v0.3.6 non-goal | v0.3.6 の global 実装がリリースされた後、複数 workspace 利用時に「プロジェクトごとに配置を変えたい」需要が実運用で出た場合 |
+| **Fine-grained color editor** (ANSI 16 色個別編集 / カスタムテーマ作成 UI) 【2026-09-17 追加】 | v0.6.0+ 内訳 | v0.4.0 プリセット選択でカバーできない需要が出た場合 (プリセット追加要望とどちらが多いかで判定) |
 
 ### 5.3 UX / 品質改善 (実運用トリガー待ち)
 
