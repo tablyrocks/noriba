@@ -947,9 +947,6 @@ impl App {
         };
 
         let mut hits = HitTestMap::new();
-        // `modal_active` stays `false` until `AppState::modal_stack`
-        // lands (Task 6), which will replace this with
-        // `!self.state.modal_stack.is_empty()`.
         walk_and_draw(
             &tree,
             ctx,
@@ -959,7 +956,7 @@ impl App {
             &self.animations,
             Some(&mut grid_ctx),
             &mut hits,
-            false,
+            !self.state.modal_stack.is_empty(),
         )?;
 
         frame.reset_transform();

@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::modal::Modal;
 use crate::state::project::Project;
 use crate::widget_id::WidgetId;
 
@@ -26,6 +27,13 @@ pub struct AppState {
     pub preview_visible_count: usize,
     pub hover_widget: Option<WidgetId>,
     pub focused_widget: WidgetId,
+    /// Stack of open modals (spec §3.5) — the top entry gates all
+    /// foreground input; empty means no modal is showing.
+    pub modal_stack: Vec<Modal>,
+    /// Focus saved on each `modal_stack` push, restored (in LIFO order)
+    /// on pop, so closing a modal returns focus to whatever widget had
+    /// it beforehand rather than resetting to a fixed default.
+    pub focus_before_modal: Vec<WidgetId>,
 }
 
 impl AppState {
@@ -60,6 +68,8 @@ impl AppState {
             preview_visible_count: 0,
             hover_widget: None,
             focused_widget: WidgetId::MainTerminal,
+            modal_stack: Vec::new(),
+            focus_before_modal: Vec::new(),
         };
         (state, pid)
     }

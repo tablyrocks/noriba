@@ -88,6 +88,8 @@ impl AppState {
             preview_visible_count: 0, // build_widget_tree refreshes this on frame 1
             hover_widget: None,
             focused_widget: WidgetId::MainTerminal, // spec §5.4 fixed on restore
+            modal_stack: Vec::new(),
+            focus_before_modal: Vec::new(),
         }
     }
 }
