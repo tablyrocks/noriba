@@ -197,18 +197,48 @@ impl Modal {
         self.animation.alpha()
     }
 
-    /// Move focus to the previous control. Trivial ordinal decrement for
-    /// now (no wrap-around, no per-form focus-order table) — Task 8 adds
-    /// the real focus-trap semantics.
-    pub fn focus_prev(&mut self) {
-        self.focused_ordinal = self.focused_ordinal.saturating_sub(1);
+    pub fn focusable_count(&self) -> usize {
+        match self.form {
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 3,
+            ModalForm::DeleteProject { .. }
+            | ModalForm::CloseTerminal { .. }
+            | ModalForm::ExitApp { .. } => 2,
+        }
     }
 
-    /// Move focus to the next control. Trivial ordinal increment for now
-    /// (no wrap-around, no per-form focus-order table) — Task 8 adds the
-    /// real focus-trap semantics.
+    pub fn focused_widget_id(&self) -> WidgetId {
+        match self.form {
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
+                match self.focused_ordinal {
+                    0 => WidgetId::ModalTextField,
+                    1 => WidgetId::ModalPrimaryButton,
+                    2 => WidgetId::ModalSecondaryButton,
+                    _ => WidgetId::ModalTextField,
+                }
+            }
+            ModalForm::DeleteProject { .. } => match self.focused_ordinal {
+                0 => WidgetId::ModalSecondaryButton,
+                1 => WidgetId::ModalDestructiveButton,
+                _ => WidgetId::ModalSecondaryButton,
+            },
+            ModalForm::CloseTerminal { .. } | ModalForm::ExitApp { .. } => {
+                match self.focused_ordinal {
+                    0 => WidgetId::ModalSecondaryButton,
+                    1 => WidgetId::ModalDestructiveButton,
+                    _ => WidgetId::ModalSecondaryButton,
+                }
+            }
+        }
+    }
+
     pub fn focus_next(&mut self) {
-        self.focused_ordinal += 1;
+        let n = self.focusable_count();
+        self.focused_ordinal = (self.focused_ordinal + 1) % n;
+    }
+
+    pub fn focus_prev(&mut self) {
+        let n = self.focusable_count();
+        self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
     }
 }
 

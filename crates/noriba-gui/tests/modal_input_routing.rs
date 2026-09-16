@@ -1,10 +1,20 @@
-use noriba_gallery::primitives::KeyMods;
+use noriba_gallery::primitives::{CursorDir, KeyMods};
 use noriba_gui::state::modal::{Modal, ModalKeyAction, handle_modal_key};
 use noriba_gui::widget_id::WidgetId;
 
 const VK_ESCAPE: u32 = 0x1B;
 const VK_RETURN: u32 = 0x0D;
 const VK_TAB: u32 = 0x09;
+const VK_LEFT: u32 = 0x25;
+const VK_RIGHT: u32 = 0x27;
+const VK_HOME: u32 = 0x24;
+const VK_END: u32 = 0x23;
+const VK_BACK: u32 = 0x08;
+const VK_DELETE: u32 = 0x2E;
+const VK_A: u32 = 0x41;
+const VK_C: u32 = 0x43;
+const VK_V: u32 = 0x56;
+const VK_X: u32 = 0x58;
 
 #[test]
 fn escape_maps_to_cancel() {
@@ -74,4 +84,132 @@ fn confirm_modal_initial_focus_prevents_destructive_default() {
     // by focused_ordinal — Cancel-focused Confirm == cancel.
     assert_eq!(m.focused_ordinal, 0);
     assert_eq!(m.initial_focus(), WidgetId::ModalSecondaryButton);
+}
+
+#[test]
+fn text_field_ctrl_a_selects_all() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    let mods = KeyMods {
+        ctrl: true,
+        shift: false,
+    };
+    assert!(matches!(
+        handle_modal_key(&m, VK_A, mods, None),
+        ModalKeyAction::TextSelectAll
+    ));
+}
+
+#[test]
+fn text_field_ctrl_c_copies() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    let mods = KeyMods {
+        ctrl: true,
+        shift: false,
+    };
+    assert!(matches!(
+        handle_modal_key(&m, VK_C, mods, None),
+        ModalKeyAction::TextCopy
+    ));
+}
+
+#[test]
+fn text_field_ctrl_v_pastes() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    let mods = KeyMods {
+        ctrl: true,
+        shift: false,
+    };
+    assert!(matches!(
+        handle_modal_key(&m, VK_V, mods, None),
+        ModalKeyAction::TextPaste
+    ));
+}
+
+#[test]
+fn text_field_ctrl_x_cuts() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    let mods = KeyMods {
+        ctrl: true,
+        shift: false,
+    };
+    assert!(matches!(
+        handle_modal_key(&m, VK_X, mods, None),
+        ModalKeyAction::TextCut
+    ));
+}
+
+#[test]
+fn text_field_left_arrow_moves_cursor() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    if let ModalKeyAction::TextCursor(dir, _) =
+        handle_modal_key(&m, VK_LEFT, KeyMods::default(), None)
+    {
+        assert_eq!(dir, CursorDir::Left);
+    } else {
+        panic!("Expected TextCursor(Left, _)");
+    }
+}
+
+#[test]
+fn text_field_right_arrow_moves_cursor() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    if let ModalKeyAction::TextCursor(dir, _) =
+        handle_modal_key(&m, VK_RIGHT, KeyMods::default(), None)
+    {
+        assert_eq!(dir, CursorDir::Right);
+    } else {
+        panic!("Expected TextCursor(Right, _)");
+    }
+}
+
+#[test]
+fn text_field_home_key_moves_cursor() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    if let ModalKeyAction::TextCursor(dir, _) =
+        handle_modal_key(&m, VK_HOME, KeyMods::default(), None)
+    {
+        assert_eq!(dir, CursorDir::Home);
+    } else {
+        panic!("Expected TextCursor(Home, _)");
+    }
+}
+
+#[test]
+fn text_field_end_key_moves_cursor() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    if let ModalKeyAction::TextCursor(dir, _) =
+        handle_modal_key(&m, VK_END, KeyMods::default(), None)
+    {
+        assert_eq!(dir, CursorDir::End);
+    } else {
+        panic!("Expected TextCursor(End, _)");
+    }
+}
+
+#[test]
+fn text_field_backspace_deletes_back() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    assert!(matches!(
+        handle_modal_key(&m, VK_BACK, KeyMods::default(), None),
+        ModalKeyAction::TextDeleteBack
+    ));
+}
+
+#[test]
+fn text_field_delete_deletes_forward() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0; // TextField
+    assert!(matches!(
+        handle_modal_key(&m, VK_DELETE, KeyMods::default(), None),
+        ModalKeyAction::TextDeleteFwd
+    ));
 }
