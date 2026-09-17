@@ -216,6 +216,17 @@ pub trait WindowHandler {
     fn on_ime_document_feed(&mut self) -> Option<String> {
         None
     }
+    /// Task 14 (v0.3.6): WM_SYSKEYDOWN — Windows sends this instead of
+    /// WM_KEYDOWN when Alt is held. Runner dispatches Alt-modified
+    /// shortcuts through here so bare Alt+X reaches the shortcut table.
+    /// Default no-op keeps existing implementors unaffected.
+    fn on_sys_key_down(&mut self, _vk: u32, _mods: u32) {}
+    /// Task 14 (v0.3.6): WM_KEYUP — the Alt+Tab-style project cycle
+    /// (Ctrl+Shift+←/→) uses this to commit the MRU reorder when Ctrl
+    /// is released. Only VK_CONTROL / VK_LCONTROL / VK_RCONTROL matter
+    /// to the current caller; other releases can be ignored.
+    /// Default no-op keeps existing implementors unaffected.
+    fn on_key_up(&mut self, _vk: u32) {}
 }
 
 /// How often (ms) the blink tick fires. 400ms matches the DEC / xterm
@@ -607,6 +618,7 @@ pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
 type DispatchFn = fn(*mut (), DispatchOp) -> Option<(i32, i32, i32, i32)>;
 
 #[derive(Clone)]
+#[allow(dead_code)]
 enum DispatchOp {
     Paint,
     KeyDown(u32, u32),
@@ -673,6 +685,8 @@ enum DispatchOp {
     },
     ImeDocumentFeed,
     Move(i32, i32),
+    SysKeyDown { vk: u32, mods: u32 },
+    KeyUp { vk: u32 },
 }
 
 thread_local! {
@@ -803,6 +817,14 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::Move(x, y) => {
                 h.on_window_move(x, y);
+                None
+            }
+            DispatchOp::SysKeyDown { vk, mods } => {
+                h.on_sys_key_down(vk, mods);
+                None
+            }
+            DispatchOp::KeyUp { vk } => {
+                h.on_key_up(vk);
                 None
             }
         }
@@ -1325,4 +1347,56 @@ fn mods_from_mk(mk: u32) -> u32 {
         m |= MOD_CTRL;
     }
     m
+}
+
+#[cfg(test)]
+mod handler_ext_tests {
+    use super::*;
+
+    struct RecordingHandler {
+        sys: Vec<(u32, u32)>,
+        up: Vec<u32>,
+    }
+    impl WindowHandler for RecordingHandler {
+        fn on_paint(&mut self) {}
+        fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
+        fn on_char(&mut self, _ch: u16) {}
+        fn on_resize(&mut self, _w: u32, _h: u32) {}
+        fn on_close_request(&mut self) {}
+        fn on_sys_key_down(&mut self, vk: u32, mods: u32) {
+            self.sys.push((vk, mods));
+        }
+        fn on_key_up(&mut self, vk: u32) {
+            self.up.push(vk);
+        }
+    }
+
+    #[test]
+    fn sys_key_down_and_key_up_default_no_op_handlers_compile() {
+        struct MinimalHandler;
+        impl WindowHandler for MinimalHandler {
+            fn on_paint(&mut self) {}
+            fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
+            fn on_char(&mut self, _ch: u16) {}
+            fn on_resize(&mut self, _w: u32, _h: u32) {}
+            fn on_close_request(&mut self) {}
+        }
+        let _h = MinimalHandler;
+    }
+
+    #[test]
+    fn mod_alt_is_a_distinct_bit_from_shift_and_ctrl() {
+        assert_ne!(MOD_ALT, MOD_SHIFT);
+        assert_ne!(MOD_ALT, MOD_CTRL);
+        assert_eq!(MOD_ALT & (MOD_SHIFT | MOD_CTRL), 0, "MOD_ALT must not overlap");
+    }
+
+    #[test]
+    fn recording_handler_receives_delegated_events() {
+        let mut h = RecordingHandler { sys: vec![], up: vec![] };
+        h.on_sys_key_down(0x48, MOD_ALT); // Alt+H
+        h.on_key_up(0x11); // VK_CONTROL
+        assert_eq!(h.sys, vec![(0x48, MOD_ALT)]);
+        assert_eq!(h.up, vec![0x11]);
+    }
 }
