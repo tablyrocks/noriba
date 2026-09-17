@@ -189,7 +189,7 @@ fn set_active_project_leaves_terminal_active_if_still_owned() {
 }
 
 #[test]
-fn set_active_project_clears_terminal_if_new_project_does_not_contain_it() {
+fn set_active_project_activates_first_terminal_of_new_project() {
     let (mut s, first_pid) = AppState::seeded();
     let t1 = TerminalId::new();
     s.projects[0].terminals.push(terminal_spec(t1));
@@ -201,10 +201,37 @@ fn set_active_project_clears_terminal_if_new_project_does_not_contain_it() {
     };
     let second_pid = second.id;
     let t2 = TerminalId::new();
+    let t3 = TerminalId::new();
     second.terminals.push(terminal_spec(t2));
+    second.terminals.push(terminal_spec(t3));
     s.projects.push(second);
     s.set_active_terminal(t1);
     assert_eq!(s.active_project, Some(first_pid));
+    assert_eq!(s.active_terminal, Some(t1));
+
+    s.set_active_project(second_pid);
+
+    assert_eq!(s.active_terminal, Some(t2));
+    assert_eq!(s.active_project, Some(second_pid));
+    assert_eq!(s.projects[0].id, second_pid);
+}
+
+#[test]
+fn set_active_project_clears_terminal_if_new_project_has_no_terminals() {
+    let (mut s, first_pid) = AppState::seeded();
+    let t1 = TerminalId::new();
+    s.projects[0].terminals.push(terminal_spec(t1));
+    let second = Project {
+        id: noriba_gui::state::ids::ProjectId::new(),
+        name: "Second".into(),
+        is_default: false,
+        terminals: vec![],
+    };
+    let second_pid = second.id;
+    s.projects.push(second);
+    s.set_active_terminal(t1);
+    assert_eq!(s.active_project, Some(first_pid));
+    assert_eq!(s.active_terminal, Some(t1));
 
     s.set_active_project(second_pid);
 

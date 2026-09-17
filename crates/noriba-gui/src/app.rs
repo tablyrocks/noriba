@@ -997,10 +997,12 @@ impl App {
             ModalForm::DeleteProject { pid, .. } => {
                 let pid = *pid;
                 self.close_top_modal_confirm_with(move |app| {
+                    let prev_active = app.state.active_terminal;
                     let terminal_ids = app.state.delete_project_cascade(pid);
                     for tid in terminal_ids {
                         app.sessions.remove(&tid);
                     }
+                    app.start_gradient_transition(prev_active, app.state.active_terminal);
                     app.mark_dirty();
                     app.invalidate();
                 });
@@ -1783,13 +1785,17 @@ impl App {
                 None
             }
             WidgetAction::SelectProject(pid) => {
+                let prev_active = self.state.active_terminal;
                 self.state.set_active_project(pid);
+                self.start_gradient_transition(prev_active, self.state.active_terminal);
                 self.mark_dirty();
                 None
             }
             WidgetAction::ToggleProject(pid) => {
+                let prev_active = self.state.active_terminal;
                 self.state.toggle_expanded(pid);
                 self.state.set_active_project(pid);
+                self.start_gradient_transition(prev_active, self.state.active_terminal);
                 self.mark_dirty();
                 None
             }
