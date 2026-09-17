@@ -23,6 +23,7 @@ pub mod workspace;
 pub mod workspace_io;
 
 pub mod paths;
+pub mod settings;
 
 pub use cli::CliOverrides;
 pub use color::RgbColor;

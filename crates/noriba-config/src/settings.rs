@@ -1,0 +1,105 @@
+use serde::{Deserialize, Serialize};
+
+pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SettingsState {
+    pub schema_version: u32,
+    pub window: Option<WindowGeometry>,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        Self {
+            schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
+            window: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindowGeometry {
+    pub normal_x: i32,
+    pub normal_y: i32,
+    pub normal_width: i32,
+    pub normal_height: i32,
+    pub show_state: WindowShowState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowShowState {
+    Normal,
+    Maximized,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_settings_round_trips_through_toml() {
+        let s = SettingsState::default();
+        let text = toml::to_string(&s).expect("serialize default");
+        let parsed: SettingsState = toml::from_str(&text).expect("parse default");
+        assert_eq!(s, parsed);
+    }
+
+    #[test]
+    fn empty_toml_yields_defaults() {
+        let parsed: SettingsState = toml::from_str("").expect("parse empty");
+        assert_eq!(parsed, SettingsState::default());
+        assert_eq!(parsed.window, None);
+    }
+
+    #[test]
+    fn window_missing_yields_none() {
+        let parsed: SettingsState =
+            toml::from_str("schema_version = 1\n").expect("parse schema-only");
+        assert_eq!(parsed.window, None);
+    }
+
+    #[test]
+    fn window_full_round_trip() {
+        let s = SettingsState {
+            schema_version: 1,
+            window: Some(WindowGeometry {
+                normal_x: 100,
+                normal_y: 200,
+                normal_width: 1200,
+                normal_height: 800,
+                show_state: WindowShowState::Maximized,
+            }),
+        };
+        let text = toml::to_string(&s).expect("serialize");
+        let parsed: SettingsState = toml::from_str(&text).expect("parse");
+        assert_eq!(s, parsed);
+    }
+
+    #[test]
+    fn show_state_variants_parse_lowercase() {
+        let normal: SettingsState = toml::from_str(
+            "schema_version = 1\n[window]\nnormal_x = 0\nnormal_y = 0\n\
+             normal_width = 100\nnormal_height = 100\nshow_state = \"normal\"\n",
+        )
+        .expect("parse normal");
+        assert_eq!(normal.window.unwrap().show_state, WindowShowState::Normal);
+
+        let max: SettingsState = toml::from_str(
+            "schema_version = 1\n[window]\nnormal_x = 0\nnormal_y = 0\n\
+             normal_width = 100\nnormal_height = 100\nshow_state = \"maximized\"\n",
+        )
+        .expect("parse maximized");
+        assert_eq!(max.window.unwrap().show_state, WindowShowState::Maximized);
+    }
+
+    #[test]
+    fn show_state_unknown_string_yields_parse_error() {
+        let err = toml::from_str::<SettingsState>(
+            "schema_version = 1\n[window]\nnormal_x = 0\nnormal_y = 0\n\
+             normal_width = 100\nnormal_height = 100\nshow_state = \"foo\"\n",
+        );
+        assert!(err.is_err(), "unknown show_state variant must not parse");
+    }
+}
