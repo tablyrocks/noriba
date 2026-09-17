@@ -1829,6 +1829,8 @@ impl App {
     /// the next `render` via `viewport_rect_dip`, which reads
     /// `self.surface.size()` fresh every frame.
     pub fn resize(&mut self, width: u32, height: u32) {
+        // Minimize fires WM_SIZE(0, 0); mark_settings_dirty happens via the
+        // accompanying WM_MOVE path instead.
         if width == 0 || height == 0 {
             return;
         }
