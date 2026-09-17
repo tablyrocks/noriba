@@ -12,8 +12,8 @@ use noriba_gui::dispatch;
 use noriba_gui::input::{char_to_key_event, vk_to_key_event};
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_gui::window::{
-    self as window, MB_LEFT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window, WindowHandler,
-    arm_sync_watchdog, cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
+    self as window, MB_LEFT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window,
+    WindowHandler, arm_sync_watchdog, cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
 };
 use noriba_gui::{cli, clipboard};
 use noriba_input::CharDecoder;
@@ -104,6 +104,26 @@ fn gui_to_dispatch_button(b: MouseButton) -> dispatch::MouseButton {
     }
 }
 
+/// Direction of a Ctrl+Shift+←/→ project-cycle step.
+#[derive(Debug, Clone, Copy)]
+enum CycleDirection {
+    Prev,
+    Next,
+}
+
+/// In-progress Ctrl+Shift+←/→ project cycle. Created on the first press
+/// and dropped once committed (Ctrl release, Task 17) or superseded by a
+/// modal-opening shortcut (spec §3.4).
+struct ProjectCycle {
+    /// MRU order captured at cycle start and frozen for its duration, so
+    /// successive presses index into a stable list rather than the live
+    /// (mutation-in-progress) `AppState.projects` order.
+    snapshot: Vec<noriba_gui::state::ids::ProjectId>,
+    /// Index into `snapshot` of the project the cycle is currently
+    /// previewing. Advances by +/-1 with wraparound per press.
+    current: usize,
+}
+
 struct Runner {
     app: App,
     char_decoder: CharDecoder,
@@ -133,6 +153,9 @@ struct Runner {
     /// WM_MBUTTONDOWN / WM_RBUTTONDOWN wires that Feature 3's Minor M2
     /// flags as follow-up work.
     pressed_route: [Option<ClickRoute>; 3],
+    /// Set while a Ctrl+Shift+←/→ project cycle is in progress; `None`
+    /// otherwise. See `ProjectCycle` and `Runner::step_project_cycle`.
+    cycling_project: Option<ProjectCycle>,
 }
 
 impl WindowHandler for Runner {
@@ -140,57 +163,7 @@ impl WindowHandler for Runner {
         self.render();
     }
     fn on_key_down(&mut self, vk: u32, mods: u32) {
-        // A modal on top of `AppState::modal_stack` gates all foreground
-        // input (spec §3.5) — route there first, before any of the
-        // terminal-facing shortcuts below, and skip them entirely when it
-        // consumed the key.
-        let key_mods = KeyMods {
-            shift: mods & MOD_SHIFT != 0,
-            ctrl: mods & MOD_CTRL != 0,
-            alt: false,
-        };
-        if self.app.dispatch_key_maybe_modal(vk, key_mods, None) {
-            self.invalidate();
-            return;
-        }
-        if is_paste_shortcut(vk, mods) {
-            self.swallow_next_char = true;
-            if let Some(text) = clipboard::read_text(self.hwnd) {
-                self.app.paste(&text);
-                self.invalidate();
-            }
-            return;
-        }
-        if is_copy_shortcut(vk, mods) {
-            // Windows will still hand us WM_CHAR (0x03 SYN) for
-            // Ctrl+Shift+C via TranslateMessage; drop it so the shell
-            // does not get interrupted.
-            self.swallow_next_char = true;
-            if let Some(text) = self.app.selected_text()
-                && !text.is_empty()
-            {
-                let _ = clipboard::write_text(self.hwnd, &text);
-            }
-            return;
-        }
-        // Scroll-history shortcuts stay local: they must never reach the
-        // shell (PSReadLine would misinterpret Shift+PgUp as a history
-        // search) and they specifically do NOT snap the viewport back to
-        // live — that's the whole point of using them.
-        if is_scroll_page_up_shortcut(vk, mods) {
-            self.app.scroll_page_up();
-            self.invalidate();
-            return;
-        }
-        if is_scroll_page_down_shortcut(vk, mods) {
-            self.app.scroll_page_down();
-            self.invalidate();
-            return;
-        }
-        if let Some(ev) = vk_to_key_event(vk, mods) {
-            self.app.handle_key(ev);
-            self.invalidate();
-        }
+        self.route_key(vk, mods, false);
     }
     fn on_char(&mut self, ch: u16) {
         if self.swallow_next_char {
@@ -503,6 +476,131 @@ impl Runner {
             }
         }
     }
+
+    /// Shared key-routing path for both `WM_KEYDOWN` (`is_syskey = false`)
+    /// and `WM_SYSKEYDOWN` (`is_syskey = true`, Task 17). Order matters:
+    ///
+    /// 1. Modal (spec §3.5) — gates all foreground input; skipped for
+    ///    syskeys since Alt combos never target a modal text field.
+    /// 2. App shortcuts (`shortcut::key_to_shortcut`) — Ctrl+Shift+←/→
+    ///    project cycling is intercepted here to update `cycling_project`
+    ///    rather than going through `App::dispatch_shortcut`; any other
+    ///    shortcut that opens a modal first commits an in-progress cycle
+    ///    (spec §3.4) so its MRU reorder is not lost.
+    /// 3. PTY fallback (paste/copy/scroll/`handle_key`) — `WM_KEYDOWN`
+    ///    only. Syskeys never reach the shell.
+    fn route_key(&mut self, vk: u32, mods_bits: u32, is_syskey: bool) {
+        let key_mods = KeyMods {
+            shift: mods_bits & MOD_SHIFT != 0,
+            ctrl: mods_bits & MOD_CTRL != 0,
+            alt: mods_bits & MOD_ALT != 0,
+        };
+
+        if !is_syskey && self.app.dispatch_key_maybe_modal(vk, key_mods, None) {
+            self.invalidate();
+            return;
+        }
+
+        if let Some(action) = noriba_gui::shortcut::key_to_shortcut(vk, key_mods) {
+            match action {
+                noriba_gui::shortcut::ShortcutAction::CycleProjectPrev => {
+                    self.step_project_cycle(CycleDirection::Prev);
+                    self.invalidate();
+                    return;
+                }
+                noriba_gui::shortcut::ShortcutAction::CycleProjectNext => {
+                    self.step_project_cycle(CycleDirection::Next);
+                    self.invalidate();
+                    return;
+                }
+                other => {
+                    let opens_modal = matches!(
+                        other,
+                        noriba_gui::shortcut::ShortcutAction::OpenShellPicker
+                            | noriba_gui::shortcut::ShortcutAction::OpenNewProject
+                            | noriba_gui::shortcut::ShortcutAction::RenameActiveProject
+                            | noriba_gui::shortcut::ShortcutAction::DeleteActiveProject
+                            | noriba_gui::shortcut::ShortcutAction::CloseActiveTerminal
+                    );
+                    if opens_modal && self.cycling_project.is_some() {
+                        self.cycling_project = None;
+                        self.app.commit_cycle_mru();
+                    }
+                    self.app.dispatch_shortcut(other);
+                    self.invalidate();
+                    return;
+                }
+            }
+        }
+
+        if is_syskey {
+            return;
+        }
+
+        if is_paste_shortcut(vk, mods_bits) {
+            self.swallow_next_char = true;
+            if let Some(text) = clipboard::read_text(self.hwnd) {
+                self.app.paste(&text);
+                self.invalidate();
+            }
+            return;
+        }
+        if is_copy_shortcut(vk, mods_bits) {
+            // Windows will still hand us WM_CHAR (0x03 SYN) for
+            // Ctrl+Shift+C via TranslateMessage; drop it so the shell
+            // does not get interrupted.
+            self.swallow_next_char = true;
+            if let Some(text) = self.app.selected_text()
+                && !text.is_empty()
+            {
+                let _ = clipboard::write_text(self.hwnd, &text);
+            }
+            return;
+        }
+        // Scroll-history shortcuts stay local: they must never reach the
+        // shell (PSReadLine would misinterpret Shift+PgUp as a history
+        // search) and they specifically do NOT snap the viewport back to
+        // live — that's the whole point of using them.
+        if is_scroll_page_up_shortcut(vk, mods_bits) {
+            self.app.scroll_page_up();
+            self.invalidate();
+            return;
+        }
+        if is_scroll_page_down_shortcut(vk, mods_bits) {
+            self.app.scroll_page_down();
+            self.invalidate();
+            return;
+        }
+        if let Some(ev) = vk_to_key_event(vk, mods_bits) {
+            self.app.handle_key(ev);
+            self.invalidate();
+        }
+    }
+
+    /// Advance the in-progress project cycle by one step, starting a new
+    /// one anchored on the currently active project if none is in
+    /// progress yet. No-ops when fewer than 2 projects exist (nothing to
+    /// cycle to).
+    fn step_project_cycle(&mut self, dir: CycleDirection) {
+        let cycle = self.cycling_project.get_or_insert_with(|| {
+            let snapshot = self.app.snapshot_project_ids();
+            let active = self.app.state().active_project;
+            let current = active
+                .and_then(|pid| snapshot.iter().position(|p| *p == pid))
+                .unwrap_or(0);
+            ProjectCycle { snapshot, current }
+        });
+        let n = cycle.snapshot.len();
+        if n < 2 {
+            return;
+        }
+        cycle.current = match dir {
+            CycleDirection::Next => (cycle.current + 1) % n,
+            CycleDirection::Prev => (cycle.current + n - 1) % n,
+        };
+        let pid = cycle.snapshot[cycle.current];
+        self.app.cycle_step(pid);
+    }
 }
 
 /// Install a panic hook that logs the panic to tracing and shows a
@@ -726,6 +824,7 @@ fn main() -> anyhow::Result<()> {
         click_count: 0,
         dragging: false,
         pressed_route: [None, None, None],
+        cycling_project: None,
     };
     // Seed the wheel scroll-lines cache from the OS setting so the very
     // first wheel event honors the user's preference (Task 5 refreshes

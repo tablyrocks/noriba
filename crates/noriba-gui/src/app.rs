@@ -1828,6 +1828,13 @@ impl App {
         self.close_terminal(tid);
     }
 
+    /// Read-only access to the UI/session-routing state. Task 16 uses
+    /// this from the Runner to read `active_project` when anchoring a
+    /// project cycle.
+    pub fn state(&self) -> &AppState {
+        &self.state
+    }
+
     /// Delegates to `AppState::snapshot_project_ids`. Task 16 calls this
     /// from the Runner to capture the cycle's snapshot.
     pub fn snapshot_project_ids(&self) -> Vec<ProjectId> {
