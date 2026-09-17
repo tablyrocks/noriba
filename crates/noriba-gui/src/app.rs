@@ -929,6 +929,10 @@ impl App {
                     self.close_top_modal_cancel();
                 }
             }
+            // Task 9/13 (v0.3.6) wire the real "activate focused shell
+            // button" dispatch; placeholder keeps this match exhaustive
+            // until then.
+            ModalForm::ShellPicker { .. } => {}
         }
     }
 

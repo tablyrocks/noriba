@@ -10,7 +10,7 @@ use noriba_gallery::widgets::ModalFrame;
 use crate::app::App;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
-use crate::widget_id::WidgetId;
+use crate::widget_id::{NewTerminalShell, WidgetId};
 use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 
 /// Closure run once a `ModalAnimation::Closing` finishes
@@ -49,6 +49,11 @@ pub enum ModalForm {
     },
     ExitApp {
         terminal_count: usize,
+    },
+    /// Task 8 (v0.3.6): shell selection modal opened by Ctrl+Shift+T.
+    /// Initial focus lands on `last_spawned` (or PS7 when None).
+    ShellPicker {
+        last_spawned: Option<NewTerminalShell>,
     },
 }
 
@@ -171,6 +176,24 @@ impl Modal {
         }
     }
 
+    /// Focus starts on `last_spawned`'s button (or PS7, index 1, when
+    /// `None` — spec §3.8 default).
+    pub fn shell_picker(last_spawned: Option<NewTerminalShell>) -> Self {
+        let focused_ordinal = match last_spawned {
+            Some(NewTerminalShell::Ps5) => 0,
+            Some(NewTerminalShell::Ps7) | None => 1,
+            Some(NewTerminalShell::Wsl) => 2,
+        };
+        Self {
+            form: ModalForm::ShellPicker { last_spawned },
+            animation: ModalAnimation::Opening {
+                started_at: Instant::now(),
+            },
+            scrim_close_ok: true,
+            focused_ordinal,
+        }
+    }
+
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         match &mut self.form {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
@@ -194,6 +217,7 @@ impl Modal {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
                 WidgetId::ModalTextField
             }
+            ModalForm::ShellPicker { .. } => self.focused_widget_id(),
             _ => WidgetId::ModalSecondaryButton,
         }
     }
@@ -208,6 +232,7 @@ impl Modal {
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. } => 2,
+            ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
         }
     }
 
@@ -233,6 +258,13 @@ impl Modal {
                     _ => WidgetId::ModalSecondaryButton,
                 }
             }
+            ModalForm::ShellPicker { .. } => match self.focused_ordinal {
+                0 => WidgetId::ShellPickerButton(0),
+                1 => WidgetId::ShellPickerButton(1),
+                2 => WidgetId::ShellPickerButton(2),
+                3 => WidgetId::ShellPickerCancelButton,
+                _ => WidgetId::ShellPickerButton(1), // fallback = PS7
+            },
         }
     }
 
@@ -340,6 +372,11 @@ impl Modal {
                     ],
                 }
             }
+            ModalForm::ShellPicker { .. } => {
+                // Task 12 builds the real three-button-row + Cancel shape;
+                // Task 8's tests never reach this arm.
+                todo!("Task 12: ModalFormView::ShellPicker")
+            }
             _ => {
                 let btn_rects = frame.footer_button_rects(2);
                 ModalFormView::Confirm {
@@ -376,6 +413,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+            ModalForm::ShellPicker { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
         }
     }
 
@@ -386,6 +424,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => "Delete project?",
             ModalForm::CloseTerminal { .. } => "Close terminal?",
             ModalForm::ExitApp { .. } => "Quit noriba?",
+            ModalForm::ShellPicker { .. } => "新しいターミナル",
         }
     }
 
@@ -393,6 +432,7 @@ impl Modal {
         match &self.form {
             ModalForm::NewProject { .. } => "Create",
             ModalForm::RenameProject { .. } => "Save",
+            ModalForm::ShellPicker { .. } => "",
             _ => "OK",
         }
     }
@@ -402,6 +442,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => "Delete",
             ModalForm::CloseTerminal { .. } => "Close",
             ModalForm::ExitApp { .. } => "Quit",
+            ModalForm::ShellPicker { .. } => "",
             _ => "OK",
         }
     }
@@ -569,5 +610,61 @@ mod tests {
             .expect("composition update should populate ime");
         assert_eq!(ime.text, "かんじ");
         assert_eq!(ime.cursor_wchar, 3);
+    }
+}
+
+#[cfg(test)]
+mod shell_picker_tests {
+    use super::*;
+    use crate::widget_id::{NewTerminalShell, WidgetId};
+
+    #[test]
+    fn shell_picker_initial_focus_defaults_to_ps7_when_last_none() {
+        let modal = Modal::shell_picker(None);
+        assert_eq!(modal.focused_ordinal, 1, "PS7 = index 1 is the default");
+        assert_eq!(modal.focused_widget_id(), WidgetId::ShellPickerButton(1));
+    }
+
+    #[test]
+    fn shell_picker_initial_focus_follows_last_spawned_ps5() {
+        let modal = Modal::shell_picker(Some(NewTerminalShell::Ps5));
+        assert_eq!(modal.focused_ordinal, 0);
+        assert_eq!(modal.focused_widget_id(), WidgetId::ShellPickerButton(0));
+    }
+
+    #[test]
+    fn shell_picker_initial_focus_follows_last_spawned_wsl() {
+        let modal = Modal::shell_picker(Some(NewTerminalShell::Wsl));
+        assert_eq!(modal.focused_ordinal, 2);
+        assert_eq!(modal.focused_widget_id(), WidgetId::ShellPickerButton(2));
+    }
+
+    #[test]
+    fn shell_picker_focus_next_wraps_over_4_positions() {
+        let mut modal = Modal::shell_picker(Some(NewTerminalShell::Ps5)); // start 0
+        modal.focus_next();
+        assert_eq!(modal.focused_ordinal, 1);
+        modal.focus_next();
+        assert_eq!(modal.focused_ordinal, 2);
+        modal.focus_next();
+        assert_eq!(modal.focused_ordinal, 3);
+        assert_eq!(modal.focused_widget_id(), WidgetId::ShellPickerCancelButton);
+        modal.focus_next();
+        assert_eq!(modal.focused_ordinal, 0, "wrap 3→0");
+    }
+
+    #[test]
+    fn shell_picker_focus_prev_wraps() {
+        let mut modal = Modal::shell_picker(Some(NewTerminalShell::Ps5));
+        modal.focus_prev();
+        assert_eq!(modal.focused_ordinal, 3);
+    }
+
+    #[test]
+    fn shell_picker_scrim_close_is_allowed() {
+        // ShellPicker is a non-destructive picker — scrim click should
+        // cancel (spec §3.8 UX).
+        let modal = Modal::shell_picker(None);
+        assert!(modal.scrim_close_ok);
     }
 }
