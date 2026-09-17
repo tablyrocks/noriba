@@ -87,8 +87,20 @@ mod tests {
     const VK_W: u32 = 0x57;
     const VK_A: u32 = 0x41;
 
-    fn alt() -> KeyMods { KeyMods { shift: false, ctrl: false, alt: true } }
-    fn ctrl_shift() -> KeyMods { KeyMods { shift: true, ctrl: true, alt: false } }
+    fn alt() -> KeyMods {
+        KeyMods {
+            shift: false,
+            ctrl: false,
+            alt: true,
+        }
+    }
+    fn ctrl_shift() -> KeyMods {
+        KeyMods {
+            shift: true,
+            ctrl: true,
+            alt: false,
+        }
+    }
 
     #[test]
     fn alt_1_maps_to_select_terminal_1() {
@@ -108,23 +120,50 @@ mod tests {
 
     #[test]
     fn alt_left_and_right_map_to_focus_prev_next_terminal() {
-        assert_eq!(key_to_shortcut(VK_LEFT, alt()), Some(ShortcutAction::FocusPrevTerminal));
-        assert_eq!(key_to_shortcut(VK_RIGHT, alt()), Some(ShortcutAction::FocusNextTerminal));
+        assert_eq!(
+            key_to_shortcut(VK_LEFT, alt()),
+            Some(ShortcutAction::FocusPrevTerminal)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_RIGHT, alt()),
+            Some(ShortcutAction::FocusNextTerminal)
+        );
     }
 
     #[test]
     fn ctrl_shift_arrows_map_to_cycle_project() {
-        assert_eq!(key_to_shortcut(VK_LEFT, ctrl_shift()), Some(ShortcutAction::CycleProjectPrev));
-        assert_eq!(key_to_shortcut(VK_RIGHT, ctrl_shift()), Some(ShortcutAction::CycleProjectNext));
+        assert_eq!(
+            key_to_shortcut(VK_LEFT, ctrl_shift()),
+            Some(ShortcutAction::CycleProjectPrev)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_RIGHT, ctrl_shift()),
+            Some(ShortcutAction::CycleProjectNext)
+        );
     }
 
     #[test]
     fn ctrl_shift_letters_map_to_project_ops() {
-        assert_eq!(key_to_shortcut(VK_T, ctrl_shift()), Some(ShortcutAction::OpenShellPicker));
-        assert_eq!(key_to_shortcut(VK_W, ctrl_shift()), Some(ShortcutAction::CloseActiveTerminal));
-        assert_eq!(key_to_shortcut(VK_N, ctrl_shift()), Some(ShortcutAction::OpenNewProject));
-        assert_eq!(key_to_shortcut(VK_R, ctrl_shift()), Some(ShortcutAction::RenameActiveProject));
-        assert_eq!(key_to_shortcut(VK_DELETE, ctrl_shift()), Some(ShortcutAction::DeleteActiveProject));
+        assert_eq!(
+            key_to_shortcut(VK_T, ctrl_shift()),
+            Some(ShortcutAction::OpenShellPicker)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_W, ctrl_shift()),
+            Some(ShortcutAction::CloseActiveTerminal)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_N, ctrl_shift()),
+            Some(ShortcutAction::OpenNewProject)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_R, ctrl_shift()),
+            Some(ShortcutAction::RenameActiveProject)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_DELETE, ctrl_shift()),
+            Some(ShortcutAction::DeleteActiveProject)
+        );
     }
 
     #[test]
@@ -132,15 +171,27 @@ mod tests {
         // Ctrl+Alt+1 must NOT hit SelectTerminalByIndex — that combo could
         // clash with future user configs, and the Alt-modified table is
         // Alt-only by spec.
-        let mods = KeyMods { shift: false, ctrl: true, alt: true };
+        let mods = KeyMods {
+            shift: false,
+            ctrl: true,
+            alt: true,
+        };
         assert_eq!(key_to_shortcut(VK_1, mods), None);
-        let mods = KeyMods { shift: true, ctrl: false, alt: true };
+        let mods = KeyMods {
+            shift: true,
+            ctrl: false,
+            alt: true,
+        };
         assert_eq!(key_to_shortcut(VK_1, mods), None);
     }
 
     #[test]
     fn ctrl_only_arrow_returns_none_so_shell_word_navigation_is_preserved() {
-        let ctrl_only = KeyMods { shift: false, ctrl: true, alt: false };
+        let ctrl_only = KeyMods {
+            shift: false,
+            ctrl: true,
+            alt: false,
+        };
         assert_eq!(key_to_shortcut(VK_LEFT, ctrl_only), None);
         assert_eq!(key_to_shortcut(VK_RIGHT, ctrl_only), None);
     }

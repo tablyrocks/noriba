@@ -543,7 +543,7 @@ mod cycle_api_tests {
 
     #[test]
     fn cycle_step_falls_back_to_target_projects_first_terminal_when_current_terminal_not_in_target()
-     {
+    {
         // Sanity check for the active_terminal fallback branch.
         let (mut state, [a, b, _c]) = app_state_with_three_projects();
         // With projects still terminal-less, cycling should just set

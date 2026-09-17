@@ -30,14 +30,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
     GWLP_USERDATA, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HICON, HWND_TOP, ICON_BIG,
     ICON_SMALL, IDC_ARROW, IMAGE_ICON, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MSG,
-    PostQuitMessage, RegisterClassW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE,
-    WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
+    PostQuitMessage, RegisterClassW, SC_KEYMENU, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
     WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETICON, WM_SETTINGCHANGE, WM_SIZE,
     WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
-    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, SC_KEYMENU,
+    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::{PCWSTR, w};
 
@@ -685,8 +685,13 @@ enum DispatchOp {
     },
     ImeDocumentFeed,
     Move(i32, i32),
-    SysKeyDown { vk: u32, mods: u32 },
-    KeyUp { vk: u32 },
+    SysKeyDown {
+        vk: u32,
+        mods: u32,
+    },
+    KeyUp {
+        vk: u32,
+    },
 }
 
 thread_local! {
@@ -1289,7 +1294,9 @@ unsafe extern "system" fn wnd_proc(
                 call_handler(DispatchOp::SysKeyDown { vk, mods });
                 // Alt+F4 must still terminate the app — let DefWindowProc handle VK_F4
                 // (it emits WM_CLOSE, which our existing wnd_proc arm consumes).
-                if vk == 0x73 /* VK_F4 */ {
+                if vk == 0x73
+                /* VK_F4 */
+                {
                     return DefWindowProcW(hwnd, msg, wparam, lparam);
                 }
                 LRESULT(0)
@@ -1423,12 +1430,19 @@ mod handler_ext_tests {
     fn mod_alt_is_a_distinct_bit_from_shift_and_ctrl() {
         assert_ne!(MOD_ALT, MOD_SHIFT);
         assert_ne!(MOD_ALT, MOD_CTRL);
-        assert_eq!(MOD_ALT & (MOD_SHIFT | MOD_CTRL), 0, "MOD_ALT must not overlap");
+        assert_eq!(
+            MOD_ALT & (MOD_SHIFT | MOD_CTRL),
+            0,
+            "MOD_ALT must not overlap"
+        );
     }
 
     #[test]
     fn recording_handler_receives_delegated_events() {
-        let mut h = RecordingHandler { sys: vec![], up: vec![] };
+        let mut h = RecordingHandler {
+            sys: vec![],
+            up: vec![],
+        };
         h.on_sys_key_down(0x48, MOD_ALT); // Alt+H
         h.on_key_up(0x11); // VK_CONTROL
         assert_eq!(h.sys, vec![(0x48, MOD_ALT)]);

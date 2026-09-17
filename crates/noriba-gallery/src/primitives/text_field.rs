@@ -1002,7 +1002,11 @@ mod tests {
 
     #[test]
     fn alt_is_independent_of_ctrl_and_shift() {
-        let mods = KeyMods { shift: false, ctrl: false, alt: true };
+        let mods = KeyMods {
+            shift: false,
+            ctrl: false,
+            alt: true,
+        };
         assert!(mods.alt);
         assert!(!mods.ctrl);
         assert!(!mods.shift);

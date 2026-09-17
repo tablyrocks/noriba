@@ -165,6 +165,20 @@ impl WindowHandler for Runner {
     fn on_key_down(&mut self, vk: u32, mods: u32) {
         self.route_key(vk, mods, false);
     }
+    fn on_sys_key_down(&mut self, vk: u32, mods: u32) {
+        self.route_key(vk, mods, true);
+    }
+    fn on_key_up(&mut self, vk: u32) {
+        const VK_CONTROL: u32 = 0x11;
+        const VK_LCONTROL: u32 = 0xA2;
+        const VK_RCONTROL: u32 = 0xA3;
+        if matches!(vk, VK_CONTROL | VK_LCONTROL | VK_RCONTROL)
+            && self.cycling_project.take().is_some()
+        {
+            self.app.commit_cycle_mru();
+            self.invalidate();
+        }
+    }
     fn on_char(&mut self, ch: u16) {
         if self.swallow_next_char {
             self.swallow_next_char = false;

@@ -792,7 +792,11 @@ mod shell_picker_tests {
         let action = handle_modal_key(
             &modal,
             0x09,
-            KeyMods { shift: true, ctrl: false, alt: false },
+            KeyMods {
+                shift: true,
+                ctrl: false,
+                alt: false,
+            },
             None,
         );
         assert!(matches!(action, ModalKeyAction::FocusPrev));

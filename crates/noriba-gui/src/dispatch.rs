@@ -172,13 +172,22 @@ mod tests {
             mods: 0,
         };
         let action = widget_id_to_action(WidgetId::ShellPickerButton(0), 0.0, 0.0, None, &ctx);
-        assert_eq!(action, Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Ps5)));
+        assert_eq!(
+            action,
+            Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Ps5))
+        );
 
         let action = widget_id_to_action(WidgetId::ShellPickerButton(1), 0.0, 0.0, None, &ctx);
-        assert_eq!(action, Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Ps7)));
+        assert_eq!(
+            action,
+            Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Ps7))
+        );
 
         let action = widget_id_to_action(WidgetId::ShellPickerButton(2), 0.0, 0.0, None, &ctx);
-        assert_eq!(action, Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Wsl)));
+        assert_eq!(
+            action,
+            Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Wsl))
+        );
     }
 
     #[test]
