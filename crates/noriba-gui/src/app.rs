@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
-use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, DragDropSettings, SettingsState};
+use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState};
 use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods, Rect};
@@ -273,9 +273,10 @@ pub struct App {
     pub settings_save: Option<crate::state::persist::SaveHandle<SettingsState>>,
     /// Live snapshot of user-global settings (v0.3.4 window geometry +
     /// v0.3.5 drag_drop). Loaded at startup by `main.rs` and passed to
-    /// `App::new`. Read-only in v0.3.5; the v0.4.0 Settings modal will
-    /// add a `mark_settings_dirty`-style setter that mutates this AND
-    /// pushes to `settings_save`.
+    /// `App::new`. Read-only from within `App` in v0.3.5; v0.4.0's
+    /// Settings modal will add a setter that mutates this snapshot
+    /// before calling `mark_settings_dirty`, which already persists
+    /// both window geometry AND `self.settings.drag_drop`.
     settings: SettingsState,
 }
 
@@ -580,7 +581,7 @@ impl App {
         save.mark_dirty(SettingsState {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
             window: Some(geometry),
-            drag_drop: DragDropSettings::default(),
+            drag_drop: self.settings.drag_drop,
         });
     }
 
