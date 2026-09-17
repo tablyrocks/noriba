@@ -131,10 +131,15 @@ fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
 // ─── Persistable: abstracts the atomic-write function per state type ─────
 
 pub trait Persistable: Serialize + Clone + Send + PartialEq + 'static {
+    /// Human-readable name used in save-thread naming and log messages.
+    const LABEL: &'static str;
+
     fn save_atomic(path: &Path, state: &Self) -> io::Result<()>;
 }
 
 impl Persistable for WorkspaceState {
+    const LABEL: &'static str = "workspace";
+
     fn save_atomic(path: &Path, state: &Self) -> io::Result<()> {
         workspace_io::save_atomic(
             &WorkspacePath {
@@ -146,6 +151,8 @@ impl Persistable for WorkspaceState {
 }
 
 impl Persistable for SettingsState {
+    const LABEL: &'static str = "settings";
+
     fn save_atomic(path: &Path, state: &Self) -> io::Result<()> {
         settings_io::save_atomic(path, state)
     }
@@ -168,7 +175,7 @@ impl<T: Persistable> SaveHandle<T> {
     pub fn spawn(path: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel();
         let thread = thread::Builder::new()
-            .name("noriba-workspace-save".into())
+            .name(format!("noriba-{}-save", T::LABEL))
             .spawn(move || run_save_loop(rx, path))
             .expect("save thread spawn");
         Self {
@@ -229,7 +236,7 @@ fn run_save_loop<T: Persistable>(rx: mpsc::Receiver<SaveMsg<T>>, path: PathBuf) 
                 if let Some(s) = latest.take()
                     && let Err(e) = T::save_atomic(&path, &s)
                 {
-                    tracing::warn!(error = %e, "workspace save failed during flush");
+                    tracing::warn!(error = %e, "{} save failed during flush", T::LABEL);
                     // Do not restore latest — flush's job is best-effort;
                     // dropping the pending snapshot is acceptable on shutdown.
                 }
@@ -241,7 +248,7 @@ fn run_save_loop<T: Persistable>(rx: mpsc::Receiver<SaveMsg<T>>, path: PathBuf) 
                 if let Some(s) = latest.take()
                     && let Err(e) = T::save_atomic(&path, &s)
                 {
-                    tracing::warn!(error = %e, "workspace save failed; will retry in 500ms");
+                    tracing::warn!(error = %e, "{} save failed; will retry in 500ms", T::LABEL);
                     // Preserve the snapshot for the next timeout to retry, and
                     // re-arm the debounce so the retry waits another 500ms
                     // instead of spinning on an immediately-elapsed deadline.
