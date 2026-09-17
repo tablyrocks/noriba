@@ -46,7 +46,7 @@ use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
 use crate::state::app_state::AppState;
-use crate::state::ids::TerminalId;
+use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
 use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::{ShellChoice, ShellInit};
@@ -1770,6 +1770,34 @@ impl App {
     /// frame the shell happened to exit).
     pub fn terminal_exited(&mut self, tid: TerminalId) {
         self.close_terminal(tid);
+    }
+
+    /// Delegates to `AppState::snapshot_project_ids`. Task 16 calls this
+    /// from the Runner to capture the cycle's snapshot.
+    pub fn snapshot_project_ids(&self) -> Vec<ProjectId> {
+        self.state.snapshot_project_ids()
+    }
+
+    /// Delegates to `AppState::cycle_step`. Task 16 calls this on each
+    /// Ctrl+Shift+←/→ press while cycling. Does NOT mark the workspace
+    /// dirty — the MRU write is deferred to `commit_cycle_mru`.
+    pub fn cycle_step(&mut self, pid: ProjectId) {
+        self.state.cycle_step(pid);
+    }
+
+    /// Task 17 calls this on WM_KEYUP (Ctrl release) to flush the cycle:
+    /// promotes the current `active_project` to MRU front and marks the
+    /// workspace dirty so the reorder is persisted. Guarded no-op when
+    /// no active project (unreachable in practice — the default seed
+    /// guarantees at least one).
+    // Not unit-tested at App level (matches existing App-mutator
+    // convention); Task 19's integration test verifies the end-to-end
+    // MRU commit through the Runner path.
+    pub fn commit_cycle_mru(&mut self) {
+        if let Some(pid) = self.state.active_project {
+            self.state.move_project_to_front(pid);
+            self.mark_dirty();
+        }
     }
 
     /// Dispatcher for `WidgetAction` (P3 Task 7; fleshed out through

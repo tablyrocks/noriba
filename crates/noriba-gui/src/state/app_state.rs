@@ -308,6 +308,39 @@ impl AppState {
     pub fn live_terminal_count(&self) -> usize {
         self.projects.iter().map(|p| p.terminals.len()).sum()
     }
+
+    /// v0.3.6 Task 3: snapshot current MRU order of project ids. Runner
+    /// captures this on Ctrl+Shift+←/→'s first press and reuses it until
+    /// Ctrl is released, so cycling doesn't reorder the list mid-cycle.
+    pub fn snapshot_project_ids(&self) -> Vec<ProjectId> {
+        self.projects.iter().map(|p| p.id).collect()
+    }
+
+    /// v0.3.6 Task 3: activate `pid` WITHOUT MRU reorder. Used while an
+    /// Alt+Tab-style project cycle is in progress; the MRU commit is
+    /// deferred to `App::commit_cycle_mru` when Ctrl is released.
+    /// Mirrors `set_active_project`'s active_terminal fallback: if the
+    /// current `active_terminal` no longer belongs to `pid`, switch to
+    /// that project's first terminal (or `None` when empty).
+    pub fn cycle_step(&mut self, pid: ProjectId) {
+        // Deliberately does NOT call move_project_to_front.
+        self.active_project = Some(pid);
+        let terminal_still_owned = self
+            .active_terminal
+            .is_some_and(|tid| self.find_project_of(tid) == Some(pid));
+        if !terminal_still_owned {
+            let next_tid = self
+                .projects
+                .iter()
+                .find(|p| p.id == pid)
+                .and_then(|p| p.terminals.first())
+                .map(|t| t.id);
+            self.active_terminal = next_tid;
+            if let Some(tid) = next_tid {
+                self.ensure_preview_visible(tid);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -401,5 +434,51 @@ mod tests {
         }
         let _ = (pid_a, pid_b);
         assert_eq!(state.live_terminal_count(), 2);
+    }
+}
+
+#[cfg(test)]
+mod cycle_api_tests {
+    use super::*;
+
+    fn app_state_with_three_projects() -> (AppState, [ProjectId; 3]) {
+        let (mut state, a) = AppState::seeded();
+        let b = state.add_project("B".into());
+        let c = state.add_project("C".into());
+        (state, [a, b, c])
+    }
+
+    #[test]
+    fn snapshot_project_ids_returns_current_vec_order() {
+        let (state, [a, b, c]) = app_state_with_three_projects();
+        assert_eq!(state.snapshot_project_ids(), vec![a, b, c]);
+    }
+
+    #[test]
+    fn cycle_step_activates_target_without_reordering_mru() {
+        let (mut state, [a, b, c]) = app_state_with_three_projects();
+        let snapshot_before = state.snapshot_project_ids();
+        state.cycle_step(c);
+        assert_eq!(state.active_project, Some(c));
+        assert_eq!(
+            state.snapshot_project_ids(),
+            snapshot_before,
+            "cycle_step must NOT reorder AppState.projects"
+        );
+        let _ = (a, b);
+    }
+
+    #[test]
+    fn cycle_step_falls_back_to_target_projects_first_terminal_when_current_terminal_not_in_target()
+     {
+        // Sanity check for the active_terminal fallback branch.
+        let (mut state, [a, b, _c]) = app_state_with_three_projects();
+        // With projects still terminal-less, cycling should just set
+        // active_project = target and active_terminal = None (since target
+        // has zero terminals, the "first terminal" of `b` is None).
+        state.cycle_step(b);
+        assert_eq!(state.active_project, Some(b));
+        assert_eq!(state.active_terminal, None);
+        let _ = a;
     }
 }
