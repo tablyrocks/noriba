@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり — 3 機能追加 + 各種 swap + v0.3.5 外部ファイル D&D 追加 + macOS 対応 Backlog 追加)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 ボックスキャレットのマルチバイト文字幅追従を追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -11,6 +11,7 @@
 - 2026-09-17 (3rd pass): v0.3.5 と v0.3.6 を swap — Keyboard shortcut inventory (日常操作の生産性向上に直結) を先行 v0.3.5 に、Session crash recovery (異常系 UX) を v0.3.6 に。依存関係は独立 (どちらも完了済みの v0.3.3 modal 基盤に依存) のため swap 副作用なし
 - 2026-09-17 (4th pass): 外部ファイルドラッグ＆ドロップ機能 (ウィンドウ外からの D&D でメインターミナルへ絶対パス入力) を新 v0.3.5 として挿入。既存 v0.3.5〜v0.3.7 を 1 つずつ後倒し (v0.3.6: ショートカット, v0.3.7: crash recovery, v0.3.8: P4 backlog)
 - 2026-09-17 (5th pass): 洋一郎さん指示により「macOS 対応」を Backlog (§5.4) に追加
+- 2026-09-18: 洋一郎さん指示により「マルチバイト文字上のボックスキャレット幅連動」をロードマップに追加 (v0.3.8 残 P4 backlog 消化、または v0.4.0 カーソル設定/表示改善スコープとして整理)
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -216,7 +217,10 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
   - Save fail backoff 戦略 (現状 unlimited retry、warn log 溢れ懸念)
   - Partial parse (破損 project/terminal 単位 skip、design doc §9.2 完全実装)
   - 自動 backup / snapshot rotation
-- 実際に該当ケース報告があった項目のみ着手する。なければ **v0.3.8 スキップ** → v0.4.0 へ直進。
+- **マルチバイト文字上のボックスキャレット幅連動** 【2026-09-18 追加】
+  - ボックス形状キャレット（`CursorStyle::Block`）において、キャレット位置に全角/マルチバイト文字（2セル幅）がある場合、キャレット幅を1セル固定ではなく文字のセル幅（2セル等）に合わせて描画する改善。
+  - ※ ターミナル設定 UI (カーソル形状・点滅設定) を扱う **v0.4.0 と合わせて実施するか、本 v0.3.8 の残作業として先行消化するか** は着手時に判断。
+- 実際に該当ケース報告があった項目のみ着手する。なければ **v0.3.8 スキップ** → v0.4.0 へ直進（キャレット幅連動も v0.4.0 側で消化）。
 
 **依存関係**: なし
 
@@ -230,7 +234,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 | バージョン | スコープ | 判断根拠 |
 |---|---|---|
-| **v0.4.0** 【2026-09-17 主軸確定】 | **ターミナル設定 UI** — Settings modal を新設し、以下 3 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size)、(2) **Theme プリセット選択** (Nord / Dracula / Solarized Dark+Light / Monokai / noriba default light+dark など複数プリセットを同梱、Backlog "dark theme" を統合)、(3) Cursor shape (Block / Underline / Bar) + blink on/off。noriba-config 既存 FontConfig + RgbColor を runtime mutation 可能に拡張。settings.toml 保存先は v0.3.4 で新設したものと同一 | 2026-09-17 洋一郎さん指示 |
+| **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 追記】 | **ターミナル設定 UI + キャレット表示改善** — Settings modal を新設し、以下 3 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size)、(2) **Theme プリセット選択** (Nord / Dracula / Solarized Dark+Light / Monokai / noriba default light+dark など複数プリセットを同梱、Backlog "dark theme" を統合)、(3) Cursor shape (Block / Underline / Bar) + blink on/off。合わせて **ボックスキャレット時のマルチバイト文字幅連動**（全角文字等にキャレットがある場合、キャレット幅を文字幅に合わせて描画。v0.3.8 未消化の場合にここで実施）を含む。noriba-config 既存 FontConfig + RgbColor を runtime mutation 可能に拡張。settings.toml 保存先は v0.3.4 で新設したものと同一 | 2026-09-17 / 2026-09-18 洋一郎さん指示 |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
