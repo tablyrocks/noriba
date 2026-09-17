@@ -662,6 +662,7 @@ fn main() -> anyhow::Result<()> {
         &format!("noriba v{}", env!("CARGO_PKG_VERSION")),
         window::INITIAL_CLIENT_SIZE.0,
         window::INITIAL_CLIENT_SIZE.1,
+        None,
     )?;
     let hwnd = window.hwnd();
     // Ask the OS what DPI this window was born on so the first frame
