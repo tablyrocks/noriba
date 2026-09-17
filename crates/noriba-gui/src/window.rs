@@ -1,4 +1,7 @@
 use std::cell::RefCell;
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::thread;
@@ -20,12 +23,15 @@ use windows::Win32::UI::Input::Ime::{
     RECONVERTSTRING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+use windows::Win32::UI::Shell::{
+    DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
     GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOP, IDC_ARROW, KillTimer, LoadCursorW,
     MSG, PostQuitMessage, RegisterClassW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetTimer,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION,
+    WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION,
     WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE,
     WM_TIMER, WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
@@ -130,6 +136,13 @@ pub trait WindowHandler {
     fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32, _mods: u32) {}
     /// A mouse button was released at client-area pixel `(x, y)`.
     fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
+    /// A file drop landed on the window. `paths` is every path the
+    /// user dragged (usually 1, sometimes many). `(x, y)` is the drop
+    /// point in **client-area pixels** — same coord space as
+    /// `on_mouse_down`. Handlers decide whether the location is
+    /// meaningful (main terminal body? sidebar?) and act accordingly.
+    /// Default no-op so headless tests / gallery bin can ignore.
+    fn on_drop_files(&mut self, _paths: Vec<PathBuf>, _x: i32, _y: i32) {}
     /// A widget-tree hit-test resolved a click to a specific widget.
     /// Default no-op: `Runner` currently performs the hit-test →
     /// `widget_id_to_action` → `App::dispatch` chain itself inside
@@ -485,6 +498,9 @@ impl Window {
             } else {
                 SW_SHOWNORMAL
             };
+            // Enable OS file drops for the whole client area. Per-widget
+            // rejection happens later in App::on_drop_files (Task 8).
+            DragAcceptFiles(hwnd, true);
             let _ = ShowWindow(hwnd, show_cmd);
             Ok(Self { hwnd })
         }
@@ -572,6 +588,11 @@ enum DispatchOp {
         mods: u32,
     },
     MouseUp(MouseButton, i32, i32),
+    DropFiles {
+        paths: Vec<PathBuf>,
+        x: i32,
+        y: i32,
+    },
     /// See `WindowHandler::on_widget_click` — not yet constructed
     /// anywhere; `Runner::on_mouse_down` drives the hit-test →
     /// dispatch chain directly instead (P3 Task 7).
@@ -686,6 +707,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::MouseUp(button, x, y) => {
                 h.on_mouse_up(button, x, y);
+                None
+            }
+            DispatchOp::DropFiles { paths, x, y } => {
+                h.on_drop_files(paths, x, y);
                 None
             }
             DispatchOp::WidgetClick(hit) => {
@@ -978,6 +1003,34 @@ unsafe extern "system" fn wnd_proc(
                 // care.
                 let _ = ReleaseCapture();
                 call_handler(DispatchOp::MouseUp(MouseButton::Left, x, y));
+                LRESULT(0)
+            }
+            WM_DROPFILES => {
+                let hdrop = HDROP(wparam.0 as *mut _);
+                // 1st query: 0xFFFFFFFF (== u32::MAX) -> total file count.
+                let count = DragQueryFileW(hdrop, 0xFFFFFFFF, None);
+                let mut paths: Vec<PathBuf> = Vec::with_capacity(count as usize);
+                for i in 0..count {
+                    // 2nd query with None buffer -> required wchar count
+                    // (NUL char excluded). +1 for the terminator.
+                    let needed = DragQueryFileW(hdrop, i, None);
+                    let mut buf = vec![0u16; needed as usize + 1];
+                    let copied = DragQueryFileW(hdrop, i, Some(&mut buf));
+                    if copied > 0 {
+                        buf.truncate(copied as usize);
+                        paths.push(PathBuf::from(OsString::from_wide(&buf)));
+                    }
+                }
+                let mut pt = POINT::default();
+                let _ = DragQueryPoint(hdrop, &mut pt); // client-area coords
+                DragFinish(hdrop); // MUST come before call_handler for leak safety
+                if !paths.is_empty() {
+                    call_handler(DispatchOp::DropFiles {
+                        paths,
+                        x: pt.x,
+                        y: pt.y,
+                    });
+                }
                 LRESULT(0)
             }
             WM_TIMER => {

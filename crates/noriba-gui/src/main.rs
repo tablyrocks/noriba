@@ -1,6 +1,7 @@
 #![cfg(target_os = "windows")]
 
 use std::fs::File;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -456,6 +457,10 @@ impl WindowHandler for Runner {
         // `resize_all_project_sessions_to_layout`.
         self.app.rescale(scale);
         self.app.refresh_ime_windows();
+        self.invalidate();
+    }
+    fn on_drop_files(&mut self, paths: Vec<PathBuf>, x: i32, y: i32) {
+        self.app.on_drop_files(paths, x, y);
         self.invalidate();
     }
 }
