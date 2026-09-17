@@ -751,6 +751,13 @@ fn persisted_window_from_geometry(
 fn is_geometry_on_screen(pw: &window::PersistedWindow) -> bool {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
+    // An empty/degenerate rect is treated by `MonitorFromRect` as
+    // intersecting the upper-left monitor, so reject it before ever
+    // calling into Win32 — a hand-edited settings.toml with
+    // normal_width/height <= 0 must fall back to the primary-center default.
+    if pw.normal_width <= 0 || pw.normal_height <= 0 {
+        return false;
+    }
     let rect = RECT {
         left: pw.normal_x,
         top: pw.normal_y,
