@@ -144,6 +144,39 @@ fn delete_project_switches_active_project() {
 }
 
 #[test]
+fn delete_project_activates_first_terminal_of_remaining_project() {
+    let (mut state, seed) = AppState::seeded();
+    let seed_tid = TerminalId::new();
+    state.projects[0].terminals.push(TerminalSpec {
+        id: seed_tid,
+        shell: ShellChoice::PowerShell7,
+        name: "seed_sh".into(),
+        cwd: None,
+    });
+    let pid = state.add_project("temp".into());
+    let temp_tid = TerminalId::new();
+    state
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .terminals
+        .push(TerminalSpec {
+            id: temp_tid,
+            shell: ShellChoice::PowerShell7,
+            name: "temp_sh".into(),
+            cwd: None,
+        });
+    state.active_project = Some(pid);
+    state.active_terminal = Some(temp_tid);
+
+    state.delete_project_cascade(pid);
+
+    assert_eq!(state.active_project, Some(seed));
+    assert_eq!(state.active_terminal, Some(seed_tid));
+}
+
+#[test]
 fn default_project_delete_button_would_not_emit() {
     // This is a shape-level assertion — build_widget_tree gates on
     // is_default in Task 17. Verify the flag is set as expected.

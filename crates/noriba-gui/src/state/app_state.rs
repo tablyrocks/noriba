@@ -111,9 +111,9 @@ impl AppState {
 
     /// Make `pid` the active project, MRU-ing it to sidebar index 0.
     /// Leaves `active_terminal` alone when it still belongs to `pid`;
-    /// otherwise clears it to `None` rather than guessing which of
-    /// `pid`'s terminals (if any) should take over — an explicit
-    /// `set_active_terminal` call picks the next one.
+    /// otherwise sets it to the first terminal of `pid` (or `None` if
+    /// `pid` has no terminals). When a new terminal becomes active,
+    /// ensures it is visible in the preview carousel.
     pub fn set_active_project(&mut self, pid: ProjectId) {
         self.move_project_to_front(pid);
         self.active_project = Some(pid);
@@ -121,7 +121,16 @@ impl AppState {
             .active_terminal
             .is_some_and(|tid| self.find_project_of(tid) == Some(pid));
         if !terminal_still_owned {
-            self.active_terminal = None;
+            let next_tid = self
+                .projects
+                .iter()
+                .find(|p| p.id == pid)
+                .and_then(|p| p.terminals.first())
+                .map(|t| t.id);
+            self.active_terminal = next_tid;
+            if let Some(tid) = next_tid {
+                self.ensure_preview_visible(tid);
+            }
         }
     }
 
@@ -253,7 +262,25 @@ impl AppState {
             self.projects.remove(idx);
             if self.active_project == Some(pid) {
                 self.active_project = self.projects.first().map(|p| p.id);
-                self.active_terminal = None;
+                self.active_terminal = self
+                    .projects
+                    .first()
+                    .and_then(|p| p.terminals.first())
+                    .map(|t| t.id);
+                if let Some(tid) = self.active_terminal {
+                    self.ensure_preview_visible(tid);
+                }
+            } else if let Some(active) = self.active_terminal
+                && removed_terminals.contains(&active)
+            {
+                self.active_terminal = self
+                    .active_project
+                    .and_then(|apid| self.projects.iter().find(|p| p.id == apid))
+                    .and_then(|p| p.terminals.first())
+                    .map(|t| t.id);
+                if let Some(tid) = self.active_terminal {
+                    self.ensure_preview_visible(tid);
+                }
             }
             self.expanded_projects.remove(&pid);
         }
