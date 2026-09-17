@@ -2017,6 +2017,10 @@ impl App {
                 }
                 None
             }
+            WidgetAction::ShellPickerConfirm(_shell) => {
+                // Task 11 replaces this with the real body.
+                None
+            }
         }
     }
 

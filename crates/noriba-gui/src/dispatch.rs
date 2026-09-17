@@ -13,7 +13,7 @@ use crate::widget_id::{NewTerminalShell, WidgetId};
 /// `crate::window::MouseButton` (the Win32-facing enum) but lives here
 /// so `dispatch` stays free of any `windows-rs` / wnd_proc dependency —
 /// `Runner` converts between the two at the call site.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseButton {
     Left,
     Middle,
@@ -32,7 +32,7 @@ pub struct ClickCtx {
 /// The semantic action a widget click resolves to. `App::dispatch`
 /// matches on this; Task 7 leaves every arm as an unimplemented debug
 /// log, and Tasks 8-13 flip each on in turn.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WidgetAction {
     NewProject,
     SelectProject(ProjectId),
@@ -75,6 +75,10 @@ pub enum WidgetAction {
     /// The topmost modal's text field was clicked — moves focus onto it
     /// without otherwise mutating the modal (Task 16).
     ModalFocusTextField,
+    /// Task 7 (v0.3.6): a ShellPicker button was activated (click or
+    /// keyboard `1`/`2`/`3`). Carries the chosen shell so `App::dispatch`
+    /// can call `spawn_terminal(shell)` after popping the modal.
+    ShellPickerConfirm(NewTerminalShell),
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -141,5 +145,50 @@ pub fn widget_id_to_action(
         WidgetId::ModalDestructiveButton => Some(WidgetAction::ModalDestructive),
         WidgetId::ModalSecondaryButton => Some(WidgetAction::ModalCancel),
         WidgetId::ModalTextField => Some(WidgetAction::ModalFocusTextField),
+        WidgetId::ShellPickerButton(idx) => {
+            let shell = match idx {
+                0 => NewTerminalShell::Ps5,
+                1 => NewTerminalShell::Ps7,
+                2 => NewTerminalShell::Wsl,
+                _ => return None, // defensive: silently drop malformed ids
+            };
+            Some(WidgetAction::ShellPickerConfirm(shell))
+        }
+        WidgetId::ShellPickerCancelButton => Some(WidgetAction::ModalCancel),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_picker_button_maps_to_confirm_action() {
+        use crate::widget_id::NewTerminalShell;
+
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let action = widget_id_to_action(WidgetId::ShellPickerButton(0), 0.0, 0.0, None, &ctx);
+        assert_eq!(action, Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Ps5)));
+
+        let action = widget_id_to_action(WidgetId::ShellPickerButton(1), 0.0, 0.0, None, &ctx);
+        assert_eq!(action, Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Ps7)));
+
+        let action = widget_id_to_action(WidgetId::ShellPickerButton(2), 0.0, 0.0, None, &ctx);
+        assert_eq!(action, Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Wsl)));
+    }
+
+    #[test]
+    fn shell_picker_cancel_button_maps_to_modal_cancel() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let action = widget_id_to_action(WidgetId::ShellPickerCancelButton, 0.0, 0.0, None, &ctx);
+        assert_eq!(action, Some(WidgetAction::ModalCancel));
     }
 }
