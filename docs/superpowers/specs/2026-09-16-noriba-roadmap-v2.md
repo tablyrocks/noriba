@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 3 度追記あり — 2 機能追加 + v0.3.4 ⇔ v0.3.6 swap + v0.3.5 ⇔ v0.3.6 swap)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 4 度追記あり — 3 機能追加 + 各種 swap + v0.3.5 外部ファイル D&D 追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -9,6 +9,7 @@
 - 2026-09-17: v0.3.3 完了に伴う進捗反映 + 洋一郎さん指示による 2 機能追加 (Window geometry persist を新 v0.3.6 に挿入、既存 v0.3.6 = P4 hardening を v0.3.7 へ後倒し、v0.4.0 主軸を「ターミナル設定 UI (Font + Theme + Cursor)」に確定、Backlog "dark theme" を Theme プリセット選択として v0.4.0 に統合)
 - 2026-09-17 (2nd pass): v0.3.4 と v0.3.6 を swap — Window geometry (小、独立、実運用即恩恵) を先行 v0.3.4 に、Keyboard shortcut inventory (中規模、shortcut 定着の学習コスト後回し可能) を v0.3.6 に。依存関係は独立 (Window geometry: v0.3.1 persist / Shortcuts: v0.3.3 modal、どちらも既に完了) のため swap 副作用なし
 - 2026-09-17 (3rd pass): v0.3.5 と v0.3.6 を swap — Keyboard shortcut inventory (日常操作の生産性向上に直結) を先行 v0.3.5 に、Session crash recovery (異常系 UX) を v0.3.6 に。依存関係は独立 (どちらも完了済みの v0.3.3 modal 基盤に依存) のため swap 副作用なし
+- 2026-09-17 (4th pass): 外部ファイルドラッグ＆ドロップ機能 (ウィンドウ外からの D&D でメインターミナルへ絶対パス入力) を新 v0.3.5 として挿入。既存 v0.3.5〜v0.3.7 を 1 つずつ後倒し (v0.3.6: ショートカット, v0.3.7: crash recovery, v0.3.8: P4 backlog)
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -87,7 +88,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 **Non-goals**
 - コマンドパレット (v0.5.0 送り、モックアップ discovery 待ち)
-- キーボードショートカット inventory (v0.3.5 送り、Project CRUD の flow を参照可能にしてから設計)
+- キーボードショートカット inventory (v0.3.6 送り、Project CRUD の flow を参照可能にしてから設計)
 - Undo/redo (v0.4.0+ 送り、P4 §640 準拠)
 
 **推定作業量**: 中〜大 (modal 基盤の greenfield + 3 種 modal + delete confirm 2 種)
@@ -127,7 +128,38 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.3 v0.3.5 — キーボードショートカット inventory 【2026-09-17 swap で v0.3.6 → v0.3.5】
+### 3.3 v0.3.5 — 外部ファイルドラッグ＆ドロップ (絶対パス入力) 【2026-09-17 追加】
+
+**Scope**
+- noriba ウィンドウ外（エクスプローラー等）からのファイルドラッグ＆ドロップ対応
+- **ドロップ受付判定**:
+  - `DragAcceptFiles(hwnd, TRUE)` による Win32 `WM_DROPFILES` 処理
+  - ドロップ位置が `MainTerminalContainer`（グリッド領域）内の場合のみ処理。Sidebar や PreviewCarousel 上でのドロップは無視 (no-op)
+- **絶対パス入力**:
+  - `DragQueryFileW` でドロップされた全ファイルの絶対パスを取得
+  - 空白含有パスは自動でダブルクォート (`"C:\path with spaces\file.txt"`) で囲む
+  - 複数ファイル同時ドロップ時はスペース区切りで連結
+  - アクティブな PTY セッションに入力文字列として送信 (キーボード入力やペーストと同等)
+
+**依存関係**: なし (Win32 API + 既存 hit-test + PTY 入力のみ、新規 UI ウィジェット描画なし)
+
+**Branch**: `feature/v0.3.5-drag-drop` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.3.5-drag-drop-design.md`
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.3.5-drag-drop.md`
+- QA: `docs/manual-qa-v0.3.5.md`
+
+**Non-goals**
+- ファイル内容の読み込みやアップロード転送 (パス文字列の入力のみ)
+- OLE `IDropTarget` によるドラッグオーバー時のカーソル変更やハイライト視覚フィードバック (将来の改善候補)
+- ディレクトリ個別展開や glob 展開 (OS から渡された絶対パスをそのまま渡す)
+
+**推定作業量**: 小 (Win32 drop メッセージ + hit-test 判定 + PTY write のみ)
+
+---
+
+### 3.4 v0.3.6 — キーボードショートカット inventory 【2026-09-17 リナンバー: 旧 v0.3.5】
 
 **Scope**
 - Open Item #2 (ui-reset spec §8) の完全消化
@@ -141,7 +173,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 **依存関係**: v0.3.3 の Project CRUD + 削除確認 modal が入っていること (shortcut のトリガー対象になる)
 
-**Branch**: `feature/v0.3.5-shortcuts` 単一
+**Branch**: `feature/v0.3.6-shortcuts` 単一
 
 **Non-goals (Backlog 送り)**
 - Chord bindings (Ctrl+K Ctrl+X 等) — 需要が明確化してから
@@ -152,7 +184,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.4 v0.3.6 — Session crash recovery / notification UX 【2026-09-17 swap で v0.3.5 → v0.3.6】
+### 3.5 v0.3.7 — Session crash recovery / notification UX 【2026-09-17 リナンバー: 旧 v0.3.6】
 
 **Scope**
 - Open Item #6 (ui-reset spec §8) の消化
@@ -164,7 +196,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 **依存関係**: v0.3.3 modal 基盤 (トースト系 overlay も同一 rendering 層に載せる)
 
-**Branch**: `feature/v0.3.6-crash-recovery` 単一
+**Branch**: `feature/v0.3.7-crash-recovery` 単一
 
 **Non-goals**
 - ヘルスチェック / heartbeat による pre-crash 検知 — v0.6.0+ polish
@@ -174,18 +206,18 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.5 v0.3.7 — 残 P4 backlog 消化 【2026-09-17 リナンバー: 旧 v0.3.6】
+### 3.6 v0.3.8 — 残 P4 backlog 消化 【2026-09-17 リナンバー: 旧 v0.3.7】
 
 **Scope**
 - P4 spec §10.2 で「実運用ケース報告待ち」として繰延した項目群を一括見直し
   - Save fail backoff 戦略 (現状 unlimited retry、warn log 溢れ懸念)
   - Partial parse (破損 project/terminal 単位 skip、design doc §9.2 完全実装)
   - 自動 backup / snapshot rotation
-- 実際に該当ケース報告があった項目のみ着手する。なければ **v0.3.7 スキップ** → v0.4.0 へ直進。
+- 実際に該当ケース報告があった項目のみ着手する。なければ **v0.3.8 スキップ** → v0.4.0 へ直進。
 
 **依存関係**: なし
 
-**Branch**: `feature/v0.3.7-persist-hardening` (発動時)
+**Branch**: `feature/v0.3.8-persist-hardening` (発動時)
 
 **推定作業量**: 小 (発動時のみ実装)
 
@@ -244,9 +276,9 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | 対象 file | 該当 section | 更新内容 |
 |---|---|---|
 | [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 | v0.3.1 / v0.3.2 の "未着手" 記述 | "✅ 実装完了 (詳細は本 roadmap-v2 doc §2 参照)" に更新。v0.4.0 以降は本 doc §3-§5 へ pointer |
-| [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §7.1 P5 行 Deliverable 欄 | "Project 追加/rename/delete UI、キーボードショートカット" が含まれるが実装されていない | "cwd tracking のみで着地、Project CRUD / shortcuts は v0.3.3 / v0.3.5 へ再スケジュール (roadmap-v2 §3 参照、shortcuts は 2026-09-17 swap で v0.3.5 へ)" に更新 |
+| [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §7.1 P5 行 Deliverable 欄 | "Project 追加/rename/delete UI、キーボードショートカット" が含まれるが実装されていない | "cwd tracking のみで着地、Project CRUD / shortcuts は v0.3.3 / v0.3.6 へ再スケジュール (roadmap-v2 §3 参照、shortcuts は v0.3.5 D&D 挿入により v0.3.6 へ)" に更新 |
 | [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §9 | v0.4.0 SSH 主軸記述 | "SSH は Backlog へ降格 (roadmap-v2 §5.1 参照)" に更新 |
-| [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §8 Open Item #2 | "キーボードショートカット inventory — P5 決着" | "v0.3.5 へ再スケジュール (roadmap-v2 §3.3 参照、2026-09-17 swap 済み)" に更新 |
+| [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §8 Open Item #2 | "キーボードショートカット inventory — P5 決着" | "v0.3.6 へ再スケジュール (roadmap-v2 §3.4 参照)" に更新 |
 | [`CLAUDE.md`](../../../CLAUDE.md) line 13 | "cwd tracking and Project CRUD UI are v0.3.2" | "cwd tracking is v0.3.2; Project CRUD UI is v0.3.3 (see roadmap-v2)" に訂正 |
 
 ---

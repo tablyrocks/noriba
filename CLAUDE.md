@@ -17,10 +17,11 @@ Sidebar row icons were removed in the 2026-09-17 spec revision. v0.3.4 (2026-09-
 user-global `%APPDATA%\noriba\settings.toml` new file; window x/y/size/maximized
 persist via WINDOWPLACEMENT; `SaveHandle<T: Persistable>` generalized to serve
 both workspace and settings; off-screen restore falls back to primary monitor
-center at default 1280×800. Next up is v0.3.5 keyboard shortcuts, then
-v0.3.6 crash recovery UX; v0.4.0 is the Terminal appearance settings UI (Font +
-Theme presets + Cursor). Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
-(2026-09-17 revision, includes v0.3.4 ⇔ v0.3.6 and v0.3.5 ⇔ v0.3.6 swaps).
+center at default 1280×800. Next up is v0.3.5 file drag-and-drop, then
+v0.3.6 keyboard shortcuts, then v0.3.7 crash recovery UX; v0.4.0 is the
+Terminal appearance settings UI (Font + Theme presets + Cursor). Authoritative
+roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
+(2026-09-17 revision, includes v0.3.5 file D&D insertion).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
