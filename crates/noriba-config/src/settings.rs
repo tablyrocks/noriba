@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::workspace::PersistedShellChoice;
+
 pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -8,6 +10,7 @@ pub struct SettingsState {
     pub schema_version: u32,
     pub window: Option<WindowGeometry>,
     pub drag_drop: DragDropSettings,
+    pub last_spawned_shell: Option<PersistedShellChoice>,
 }
 
 impl Default for SettingsState {
@@ -16,6 +19,7 @@ impl Default for SettingsState {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
             window: None,
             drag_drop: DragDropSettings::default(),
+            last_spawned_shell: None,
         }
     }
 }
@@ -87,6 +91,7 @@ mod tests {
                 show_state: WindowShowState::Maximized,
             }),
             drag_drop: DragDropSettings::default(),
+            last_spawned_shell: None,
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -133,6 +138,7 @@ mod tests {
             drag_drop: DragDropSettings {
                 wsl_translate_paths: true,
             },
+            last_spawned_shell: None,
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -147,5 +153,42 @@ mod tests {
         let parsed: SettingsState = toml::from_str(text).expect("parse");
         assert_eq!(parsed.drag_drop, DragDropSettings::default());
         assert!(!parsed.drag_drop.wsl_translate_paths);
+    }
+}
+
+#[cfg(test)]
+mod last_spawned_shell_tests {
+    use super::*;
+
+    #[test]
+    fn last_spawned_shell_defaults_to_none() {
+        let s: SettingsState = toml::from_str("").expect("empty toml is valid");
+        assert!(s.last_spawned_shell.is_none());
+    }
+
+    #[test]
+    fn last_spawned_shell_round_trips_ps7() {
+        // PersistedShellChoice is internally tagged (`kind`) with
+        // snake_case variant names, so a unit variant serializes as a
+        // one-key table, not a bare string.
+        let toml_str = "[last_spawned_shell]\nkind = \"power_shell7\"\n";
+        let s: SettingsState = toml::from_str(toml_str).unwrap();
+        assert!(matches!(
+            s.last_spawned_shell,
+            Some(PersistedShellChoice::PowerShell7)
+        ));
+
+        let back = toml::to_string(&s).unwrap();
+        assert!(back.contains("last_spawned_shell"));
+    }
+
+    #[test]
+    fn last_spawned_shell_wsl_round_trips() {
+        let toml_str = "[last_spawned_shell]\nkind = \"wsl\"\n";
+        let s: SettingsState = toml::from_str(toml_str).unwrap();
+        assert!(matches!(
+            s.last_spawned_shell,
+            Some(PersistedShellChoice::Wsl { .. })
+        ));
     }
 }

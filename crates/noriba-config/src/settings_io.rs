@@ -112,6 +112,7 @@ mod tests {
                 show_state: WindowShowState::Normal,
             }),
             drag_drop: crate::settings::DragDropSettings::default(),
+            last_spawned_shell: None,
         }
     }
 

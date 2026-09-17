@@ -22,7 +22,7 @@ use crate::state::app_state::AppState;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::{Project, TerminalSpec};
 use crate::state::shell_choice::ShellChoice;
-use crate::widget_id::WidgetId;
+use crate::widget_id::{NewTerminalShell, WidgetId};
 
 // ─── AppState → WorkspaceState ──────────────────────────────────────────
 
@@ -126,6 +126,24 @@ fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
         PersistedShellChoice::Wsl { distro } => ShellChoice::Wsl {
             distribution: distro.clone(),
         },
+    }
+}
+
+// ─── SettingsState ↔ last_spawned_shell ──────────────────────────────────
+
+pub(crate) fn persisted_to_new_terminal_shell(p: &PersistedShellChoice) -> NewTerminalShell {
+    match p {
+        PersistedShellChoice::PowerShell5 => NewTerminalShell::Ps5,
+        PersistedShellChoice::PowerShell7 => NewTerminalShell::Ps7,
+        PersistedShellChoice::Wsl { .. } => NewTerminalShell::Wsl,
+    }
+}
+
+pub(crate) fn new_terminal_shell_to_persisted(shell: NewTerminalShell) -> PersistedShellChoice {
+    match shell {
+        NewTerminalShell::Ps5 => PersistedShellChoice::PowerShell5,
+        NewTerminalShell::Ps7 => PersistedShellChoice::PowerShell7,
+        NewTerminalShell::Wsl => PersistedShellChoice::Wsl { distro: None },
     }
 }
 
@@ -480,6 +498,7 @@ mod tests {
                 show_state: WindowShowState::Normal,
             }),
             drag_drop: DragDropSettings::default(),
+            last_spawned_shell: None,
         };
         handle.mark_dirty(state.clone());
 
@@ -521,6 +540,7 @@ mod tests {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
             window: None,
             drag_drop: DragDropSettings::default(),
+            last_spawned_shell: None,
         };
         s_handle.mark_dirty(state.clone());
 
