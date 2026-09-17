@@ -30,6 +30,12 @@ impl Rect {
     pub fn bottom(&self) -> f32 {
         self.y + self.height
     }
+    /// True iff the point (x, y) is inside this rect (right / bottom
+    /// edges exclusive, matching the DIP hit-test convention used by
+    /// `HitTestMap`).
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && y >= self.y && x < self.right() && y < self.bottom()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
