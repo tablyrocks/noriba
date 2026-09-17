@@ -856,6 +856,22 @@ mod shell_picker_tests {
                 assert_eq!(shell_buttons[2].widget_id, WidgetId::ShellPickerButton(2));
                 assert_eq!(cancel_button.widget_id, WidgetId::ShellPickerCancelButton);
                 assert!(shell_buttons[1].focused, "PS7 focused by default");
+
+                for btn in &shell_buttons {
+                    assert!(btn.rect.width > 0.0 && btn.rect.height > 0.0);
+                }
+                assert!(cancel_button.rect.width > 0.0 && cancel_button.rect.height > 0.0);
+                for i in 0..2 {
+                    assert!(
+                        shell_buttons[i + 1].rect.x
+                            >= shell_buttons[i].rect.x + shell_buttons[i].rect.width,
+                        "shell buttons must not overlap"
+                    );
+                }
+                assert!(
+                    cancel_button.rect.y >= shell_buttons[0].rect.y + shell_buttons[0].rect.height,
+                    "cancel button must sit below the shell button row"
+                );
             }
             _ => panic!("expected ShellPicker view"),
         }

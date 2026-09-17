@@ -261,8 +261,23 @@ pub fn walk_and_draw(
                                 );
                             }
                         }
-                        ModalFormView::ShellPicker { .. } => {
-                            todo!("Task 13: register ShellPicker hit-test rects")
+                        ModalFormView::ShellPicker {
+                            shell_buttons,
+                            cancel_button,
+                            ..
+                        } => {
+                            for button in shell_buttons {
+                                hits.push(
+                                    button.rect,
+                                    Radius::Default.px(button.rect.height),
+                                    button.widget_id,
+                                );
+                            }
+                            hits.push(
+                                cancel_button.rect,
+                                Radius::Default.px(cancel_button.rect.height),
+                                cancel_button.widget_id,
+                            );
                         }
                     }
                 }
@@ -974,7 +989,25 @@ fn draw_modal(
                 draw_modal_button(ctx, fonts, palette, button)?;
             }
         }
-        ModalFormView::ShellPicker { .. } => todo!("Task 13: draw ShellPicker modal"),
+        ModalFormView::ShellPicker {
+            prompt,
+            shell_buttons,
+            cancel_button,
+            ..
+        } => {
+            draw_modal_body_lines(
+                ctx,
+                fonts,
+                palette,
+                &frame,
+                std::slice::from_ref(prompt),
+                alpha,
+            )?;
+            for button in shell_buttons {
+                draw_modal_button(ctx, fonts, palette, button)?;
+            }
+            draw_modal_button(ctx, fonts, palette, cancel_button)?;
+        }
     }
     Ok(())
 }
