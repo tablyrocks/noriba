@@ -13,6 +13,7 @@
 //! `dispatch` to resolve a `WidgetAction`.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
@@ -275,7 +276,6 @@ pub struct App {
     /// `App::new`. Read-only in v0.3.5; the v0.4.0 Settings modal will
     /// add a `mark_settings_dirty`-style setter that mutates this AND
     /// pushes to `settings_save`.
-    #[allow(dead_code)] // read by Task 8's `App::on_drop_files`
     settings: SettingsState,
 }
 
@@ -601,8 +601,6 @@ impl App {
     /// `None` when no active project / terminal is set. Used by the
     /// v0.3.5 file-drop gate to decide whether WSL path translation
     /// applies (see `crate::drop`).
-    // Wired up by Task 7/8 of the v0.3.5 drag-drop SDD plan.
-    #[allow(dead_code)]
     fn active_terminal_shell(&self) -> Option<&ShellChoice> {
         let tid = self.state.active_terminal?;
         let pid = self.state.active_project?;
@@ -1293,6 +1291,55 @@ impl App {
         }
     }
 
+    /// Handle a file drop from the OS. `paths` is what the user
+    /// dragged (1+), `(x, y)` is the drop location in **client-area
+    /// pixels**. Silently ignored unless all three gates pass:
+    ///   1. no modal is open
+    ///   2. an active terminal exists in the active project
+    ///   3. the drop landed inside `MainTerminalContainer.body_rect`
+    ///
+    /// When accepted, the paths are formatted (optional WSL
+    /// translation, whitespace-quoting, space-joined) and injected
+    /// through `send_as_paste` — the same bracketed-paste path
+    /// `paste()` uses.
+    pub fn on_drop_files(&mut self, paths: Vec<PathBuf>, x: i32, y: i32) {
+        let scale = self.present_scale();
+        let drop_dip = (x as f32 / scale, y as f32 / scale);
+        let modal_open = !self.state.modal_stack.is_empty();
+        // Clone the shell out so we don't hold an immutable borrow of
+        // `self` across the mutable `send_as_paste` call below.
+        let shell_owned = self.active_terminal_shell().cloned();
+        let body_rect = self.main_terminal_body_rect_dip();
+
+        let decision = crate::drop::decide_drop_action(
+            modal_open,
+            shell_owned.as_ref(),
+            body_rect,
+            drop_dip,
+            &self.settings.drag_drop,
+        );
+
+        let translate_wsl = match decision {
+            crate::drop::DropDecision::Ignore(reason) => {
+                tracing::debug!(reason, files = paths.len(), "drop ignored");
+                return;
+            }
+            crate::drop::DropDecision::Send { translate_wsl } => translate_wsl,
+        };
+
+        let payload = crate::drop::format_drop_payload(&paths, translate_wsl);
+        if payload.is_empty() {
+            return;
+        }
+        tracing::info!(
+            files = paths.len(),
+            translate_wsl,
+            payload_len = payload.len(),
+            "drop accepted -> sending to active session"
+        );
+        self.send_as_paste(&payload);
+    }
+
     /// Flip the blink phase. Called from the blink-timer tick; the resulting
     /// visibility is applied on the next `render`.
     pub fn toggle_blink(&mut self) {
@@ -1576,8 +1623,6 @@ impl App {
     /// terminal body. Kept as a distinct, private accessor so the drop
     /// gate's call site reads self-documenting without implying it
     /// shares `main_terminal_body_rect`'s public click-routing contract.
-    // Wired up by Task 7/8 of the v0.3.5 drag-drop SDD plan.
-    #[allow(dead_code)]
     fn main_terminal_body_rect_dip(&self) -> Option<Rect> {
         self.main_terminal_body_rect()
     }
