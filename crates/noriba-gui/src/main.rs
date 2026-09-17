@@ -1,6 +1,7 @@
 #![cfg(target_os = "windows")]
 
 use std::fs::File;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -458,6 +459,10 @@ impl WindowHandler for Runner {
         self.app.refresh_ime_windows();
         self.invalidate();
     }
+    fn on_drop_files(&mut self, paths: Vec<PathBuf>, x: i32, y: i32) {
+        self.app.on_drop_files(paths, x, y);
+        self.invalidate();
+    }
 }
 
 impl Runner {
@@ -701,7 +706,14 @@ fn main() -> anyhow::Result<()> {
     // if the query fails.
     let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
     let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
-    let app = App::new(hwnd, &config, dpi_scale, workspace, cli_shell)?;
+    let app = App::new(
+        hwnd,
+        &config,
+        dpi_scale,
+        workspace,
+        cli_shell,
+        settings.unwrap_or_default(),
+    )?;
 
     let mut runner = Runner {
         app,

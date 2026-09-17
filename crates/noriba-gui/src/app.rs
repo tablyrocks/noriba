@@ -13,6 +13,7 @@
 //! `dispatch` to resolve a `WidgetAction`.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
@@ -270,6 +271,13 @@ pub struct App {
     /// paths (`on_close_request`, the `ExitApp` modal confirm) right
     /// after the workspace flush.
     pub settings_save: Option<crate::state::persist::SaveHandle<SettingsState>>,
+    /// Live snapshot of user-global settings (v0.3.4 window geometry +
+    /// v0.3.5 drag_drop). Loaded at startup by `main.rs` and passed to
+    /// `App::new`. Read-only from within `App` in v0.3.5; v0.4.0's
+    /// Settings modal will add a setter that mutates this snapshot
+    /// before calling `mark_settings_dirty`, which already persists
+    /// both window geometry AND `self.settings.drag_drop`.
+    settings: SettingsState,
 }
 
 /// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
@@ -431,6 +439,7 @@ impl App {
         dpi_scale: f32,
         workspace: Option<WorkspaceState>,
         cli_shell: Option<ShellChoice>,
+        settings: SettingsState,
     ) -> Result<Self, AppError> {
         let cols = config.grid.cols.max(1);
         let rows = config.grid.rows.max(1);
@@ -523,6 +532,7 @@ impl App {
             terminal_defaults: defaults,
             save: Some(save),
             settings_save: Some(settings_save),
+            settings,
         };
         if initial_dirty {
             app.mark_dirty();
@@ -571,6 +581,7 @@ impl App {
         save.mark_dirty(SettingsState {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
             window: Some(geometry),
+            drag_drop: self.settings.drag_drop,
         });
     }
 
@@ -585,6 +596,21 @@ impl App {
     pub fn active_session_mut(&mut self) -> Option<&mut Session> {
         let tid = self.state.active_terminal?;
         self.sessions.get_mut(&tid)
+    }
+
+    /// The `ShellChoice` bound to the currently active terminal, if any.
+    /// `None` when no active project / terminal is set. Used by the
+    /// v0.3.5 file-drop gate to decide whether WSL path translation
+    /// applies (see `crate::drop`).
+    fn active_terminal_shell(&self) -> Option<&ShellChoice> {
+        let tid = self.state.active_terminal?;
+        let pid = self.state.active_project?;
+        let project = self.state.projects.iter().find(|p| p.id == pid)?;
+        project
+            .terminals
+            .iter()
+            .find(|t| t.id == tid)
+            .map(|t| &t.shell)
     }
 
     pub fn animations_mut(&mut self) -> &mut AnimationState {
@@ -1224,30 +1250,95 @@ impl App {
         if normalised.is_empty() {
             return;
         }
-        let Some(session) = self.active_session_mut() else {
-            return;
-        };
-        // Drain any pending shell output first so `bracketed_paste_active`
-        // reflects the latest `ESC[?2004h/l` the shell sent. Without this,
-        // pasting shortly after the prompt appears would still see the
-        // default `false` and send raw text.
-        session.pump();
-        let bracketed = session.bracketed_paste_active();
         tracing::info!(
-            bracketed_paste_active = bracketed,
             raw_len = text.len(),
             normalised_len = normalised.len(),
             "paste"
         );
+        self.send_as_paste(&normalised);
+    }
+
+    /// Send `text` as if the user had pasted it: wraps with
+    /// `ESC[200~` / `ESC[201~` when the shell has opted into xterm
+    /// bracketed-paste mode, otherwise sends raw. Empty text is a
+    /// no-op. Shared between `paste()` (clipboard) and
+    /// `on_drop_files()` (v0.3.5 external drop).
+    fn send_as_paste(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
+        // Drain any pending shell output so `bracketed_paste_active`
+        // reflects the latest `ESC[?2004h/l` the shell sent. Without
+        // this, sending shortly after the prompt appears would still
+        // see the default `false` and send raw text.
+        session.pump();
+        let bracketed = session.bracketed_paste_active();
+        tracing::info!(
+            bracketed_paste_active = bracketed,
+            payload_len = text.len(),
+            "send_as_paste"
+        );
         if bracketed {
-            let mut buf = Vec::with_capacity(normalised.len() + 12);
+            let mut buf = Vec::with_capacity(text.len() + 12);
             buf.extend_from_slice(b"\x1b[200~");
-            buf.extend_from_slice(normalised.as_bytes());
+            buf.extend_from_slice(text.as_bytes());
             buf.extend_from_slice(b"\x1b[201~");
             let _ = session.send(&buf);
         } else {
-            let _ = session.send(normalised.as_bytes());
+            let _ = session.send(text.as_bytes());
         }
+    }
+
+    /// Handle a file drop from the OS. `paths` is what the user
+    /// dragged (1+), `(x, y)` is the drop location in **client-area
+    /// pixels**. Silently ignored unless all three gates pass:
+    ///   1. no modal is open
+    ///   2. an active terminal exists in the active project
+    ///   3. the drop landed inside `MainTerminalContainer.body_rect`
+    ///
+    /// When accepted, the paths are formatted (optional WSL
+    /// translation, whitespace-quoting, space-joined) and injected
+    /// through `send_as_paste` — the same bracketed-paste path
+    /// `paste()` uses.
+    pub fn on_drop_files(&mut self, paths: Vec<PathBuf>, x: i32, y: i32) {
+        let scale = self.present_scale();
+        let drop_dip = (x as f32 / scale, y as f32 / scale);
+        let modal_open = !self.state.modal_stack.is_empty();
+        // Clone the shell out so we don't hold an immutable borrow of
+        // `self` across the mutable `send_as_paste` call below.
+        let shell_owned = self.active_terminal_shell().cloned();
+        let body_rect = self.main_terminal_body_rect_dip();
+
+        let decision = crate::drop::decide_drop_action(
+            modal_open,
+            shell_owned.as_ref(),
+            body_rect,
+            drop_dip,
+            &self.settings.drag_drop,
+        );
+
+        let translate_wsl = match decision {
+            crate::drop::DropDecision::Ignore(reason) => {
+                tracing::debug!(reason, files = paths.len(), "drop ignored");
+                return;
+            }
+            crate::drop::DropDecision::Send { translate_wsl } => translate_wsl,
+        };
+
+        let payload = crate::drop::format_drop_payload(&paths, translate_wsl);
+        if payload.is_empty() {
+            return;
+        }
+        tracing::info!(
+            files = paths.len(),
+            translate_wsl,
+            payload_len = payload.len(),
+            "drop accepted -> sending to active session"
+        );
+        self.send_as_paste(&payload);
     }
 
     /// Flip the blink phase. Called from the blink-timer tick; the resulting
@@ -1526,6 +1617,15 @@ impl App {
             }
             _ => None,
         })
+    }
+
+    /// Alias of `main_terminal_body_rect` for the v0.3.5 file-drop path
+    /// (see `crate::drop`), which rejects a drop that lands outside the
+    /// terminal body. Kept as a distinct, private accessor so the drop
+    /// gate's call site reads self-documenting without implying it
+    /// shares `main_terminal_body_rect`'s public click-routing contract.
+    fn main_terminal_body_rect_dip(&self) -> Option<Rect> {
+        self.main_terminal_body_rect()
     }
 
     /// `body_rect` shrunk by `MainTerminalContainer::BODY_PADDING_PX`

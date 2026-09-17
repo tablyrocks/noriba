@@ -12,6 +12,8 @@ pub mod clipboard;
 pub mod composition;
 pub mod cwd_sync;
 pub mod dispatch;
+#[allow(dead_code)]
+pub mod drop;
 pub mod hit_test;
 pub mod input;
 pub mod layout;

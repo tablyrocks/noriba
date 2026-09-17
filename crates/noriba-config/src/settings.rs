@@ -7,6 +7,7 @@ pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 1;
 pub struct SettingsState {
     pub schema_version: u32,
     pub window: Option<WindowGeometry>,
+    pub drag_drop: DragDropSettings,
 }
 
 impl Default for SettingsState {
@@ -14,8 +15,22 @@ impl Default for SettingsState {
         Self {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
             window: None,
+            drag_drop: DragDropSettings::default(),
         }
     }
+}
+
+/// Drag-and-drop settings (v0.3.5+). Persisted under `[drag_drop]` in
+/// `settings.toml`. Runtime-mutable from v0.4.0 Settings modal onward.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DragDropSettings {
+    /// When true, Windows-style paths dropped onto a WSL session are
+    /// translated to `/mnt/<drive>/...` before being sent as input.
+    /// Default false — most WSL topologies (Docker Desktop, custom bind
+    /// mounts) don't map cleanly to `/mnt`, so verbatim is the safe
+    /// default; users on standard WSL2 opt in.
+    pub wsl_translate_paths: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,6 +86,7 @@ mod tests {
                 normal_height: 800,
                 show_state: WindowShowState::Maximized,
             }),
+            drag_drop: DragDropSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -101,5 +117,35 @@ mod tests {
              normal_width = 100\nnormal_height = 100\nshow_state = \"foo\"\n",
         );
         assert!(err.is_err(), "unknown show_state variant must not parse");
+    }
+
+    #[test]
+    fn drag_drop_defaults_to_false() {
+        let s = SettingsState::default();
+        assert!(!s.drag_drop.wsl_translate_paths);
+    }
+
+    #[test]
+    fn drag_drop_true_round_trips_through_toml() {
+        let s = SettingsState {
+            schema_version: 1,
+            window: None,
+            drag_drop: DragDropSettings {
+                wsl_translate_paths: true,
+            },
+        };
+        let text = toml::to_string(&s).expect("serialize");
+        let parsed: SettingsState = toml::from_str(&text).expect("parse");
+        assert_eq!(s, parsed);
+    }
+
+    #[test]
+    fn missing_drag_drop_section_yields_default() {
+        // v0.3.4 settings.toml has no [drag_drop] table.
+        // #[serde(default)] must fill it with DragDropSettings::default().
+        let text = "schema_version = 1\n";
+        let parsed: SettingsState = toml::from_str(text).expect("parse");
+        assert_eq!(parsed.drag_drop, DragDropSettings::default());
+        assert!(!parsed.drag_drop.wsl_translate_paths);
     }
 }

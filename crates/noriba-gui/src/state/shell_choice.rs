@@ -96,6 +96,13 @@ impl ShellChoice {
         }
     }
 
+    /// True iff this shell runs inside a WSL distribution. Used by the
+    /// v0.3.5 file-drop path to decide whether Windows paths need
+    /// translating to `/mnt/<drive>/...` before being sent as input.
+    pub fn is_wsl(&self) -> bool {
+        matches!(self, ShellChoice::Wsl { .. })
+    }
+
     pub fn to_pty_spec(
         &self,
         cols: u16,
@@ -427,5 +434,35 @@ mod powershell_args_tests {
             ),
             "UTF-8 encoding assignment must survive the prompt injection; got {combined:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod is_wsl_tests {
+    use super::*;
+
+    #[test]
+    fn is_wsl_returns_true_for_wsl_without_distro() {
+        assert!(ShellChoice::Wsl { distribution: None }.is_wsl());
+    }
+
+    #[test]
+    fn is_wsl_returns_true_for_wsl_with_distro() {
+        assert!(
+            ShellChoice::Wsl {
+                distribution: Some("Ubuntu".into()),
+            }
+            .is_wsl()
+        );
+    }
+
+    #[test]
+    fn is_wsl_returns_false_for_powershell5() {
+        assert!(!ShellChoice::PowerShell5.is_wsl());
+    }
+
+    #[test]
+    fn is_wsl_returns_false_for_powershell7() {
+        assert!(!ShellChoice::PowerShell7.is_wsl());
     }
 }
