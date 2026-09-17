@@ -262,7 +262,7 @@ pub struct App {
     /// Set by `App::new` (Task 5). Taken by `WM_CLOSE` (Task 6). `None`
     /// means either pre-Task-5 landing state or post-shutdown —
     /// `mark_dirty` is a no-op in both cases.
-    pub save: Option<crate::state::persist::SaveHandle>,
+    pub save: Option<crate::state::persist::SaveHandle<WorkspaceState>>,
 }
 
 /// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
@@ -488,8 +488,8 @@ impl App {
             animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
         }
 
-        let save = crate::state::persist::SaveHandle::spawn(
-            noriba_config::workspace_io::WorkspacePath::default(),
+        let save = crate::state::persist::SaveHandle::<WorkspaceState>::spawn(
+            noriba_config::workspace_io::default_workspace_path(),
         );
 
         let app = Self {

@@ -3,15 +3,20 @@
 //! thread that debounces mutations at 500ms.
 
 use std::collections::HashSet;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use noriba_config::settings::SettingsState;
+use noriba_config::settings_io;
 use noriba_config::workspace::{
     CURRENT_WORKSPACE_SCHEMA_VERSION, PersistedProject, PersistedShellChoice,
     PersistedTerminalSpec, WorkspaceState,
 };
-use noriba_config::workspace_io::{WorkspacePath, save_atomic};
+use noriba_config::workspace_io::{self, WorkspacePath};
+use serde::Serialize;
 
 use crate::state::app_state::AppState;
 use crate::state::ids::{ProjectId, TerminalId};
@@ -123,21 +128,44 @@ fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
     }
 }
 
+// ─── Persistable: abstracts the atomic-write function per state type ─────
+
+pub trait Persistable: Serialize + Clone + Send + PartialEq + 'static {
+    fn save_atomic(path: &Path, state: &Self) -> io::Result<()>;
+}
+
+impl Persistable for WorkspaceState {
+    fn save_atomic(path: &Path, state: &Self) -> io::Result<()> {
+        workspace_io::save_atomic(
+            &WorkspacePath {
+                file: path.to_path_buf(),
+            },
+            state,
+        )
+    }
+}
+
+impl Persistable for SettingsState {
+    fn save_atomic(path: &Path, state: &Self) -> io::Result<()> {
+        settings_io::save_atomic(path, state)
+    }
+}
+
 // ─── SaveHandle: background debounced save thread ────────────────────────
 
-enum SaveMsg {
-    Dirty(WorkspaceState),
+enum SaveMsg<T> {
+    Dirty(T),
     Flush(mpsc::Sender<()>),
     Shutdown,
 }
 
-pub struct SaveHandle {
-    tx: mpsc::Sender<SaveMsg>,
+pub struct SaveHandle<T: Persistable> {
+    tx: mpsc::Sender<SaveMsg<T>>,
     thread: Option<JoinHandle<()>>,
 }
 
-impl SaveHandle {
-    pub fn spawn(path: WorkspacePath) -> Self {
+impl<T: Persistable> SaveHandle<T> {
+    pub fn spawn(path: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel();
         let thread = thread::Builder::new()
             .name("noriba-workspace-save".into())
@@ -149,7 +177,7 @@ impl SaveHandle {
         }
     }
 
-    pub fn mark_dirty(&self, snapshot: WorkspaceState) {
+    pub fn mark_dirty(&self, snapshot: T) {
         // Ignore send errors: the save thread being gone means shutdown is
         // already underway; another mark_dirty is a no-op in that state.
         let _ = self.tx.send(SaveMsg::Dirty(snapshot));
@@ -181,10 +209,10 @@ impl SaveHandle {
     }
 }
 
-fn run_save_loop(rx: mpsc::Receiver<SaveMsg>, path: WorkspacePath) {
+fn run_save_loop<T: Persistable>(rx: mpsc::Receiver<SaveMsg<T>>, path: PathBuf) {
     let debounce = Duration::from_millis(500);
     let idle = Duration::from_secs(3600);
-    let mut latest: Option<WorkspaceState> = None;
+    let mut latest: Option<T> = None;
     let mut last_dirty_at: Option<Instant> = None;
 
     loop {
@@ -199,7 +227,7 @@ fn run_save_loop(rx: mpsc::Receiver<SaveMsg>, path: WorkspacePath) {
             }
             Ok(SaveMsg::Flush(ack)) => {
                 if let Some(s) = latest.take()
-                    && let Err(e) = save_atomic(&path, &s)
+                    && let Err(e) = T::save_atomic(&path, &s)
                 {
                     tracing::warn!(error = %e, "workspace save failed during flush");
                     // Do not restore latest — flush's job is best-effort;
@@ -211,7 +239,7 @@ fn run_save_loop(rx: mpsc::Receiver<SaveMsg>, path: WorkspacePath) {
             Ok(SaveMsg::Shutdown) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if let Some(s) = latest.take()
-                    && let Err(e) = save_atomic(&path, &s)
+                    && let Err(e) = T::save_atomic(&path, &s)
                 {
                     tracing::warn!(error = %e, "workspace save failed; will retry in 500ms");
                     // Preserve the snapshot for the next timeout to retry, and
@@ -318,27 +346,20 @@ mod tests {
     #[test]
     fn save_thread_writes_after_debounce() {
         let dir = TempDir::new().unwrap();
-        let path = noriba_config::workspace_io::WorkspacePath {
-            file: dir.path().join("workspace.toml"),
-        };
-        let handle = SaveHandle::spawn(path.clone());
+        let path = dir.path().join("workspace.toml");
+        let handle = SaveHandle::<WorkspaceState>::spawn(path.clone());
         handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
         // 500ms debounce + generous slack for CI
         std::thread::sleep(Duration::from_millis(900));
-        assert!(
-            path.file.exists(),
-            "workspace.toml should have been written"
-        );
+        assert!(path.exists(), "workspace.toml should have been written");
         handle.flush_and_join();
     }
 
     #[test]
     fn coalesces_burst_of_marks() {
         let dir = TempDir::new().unwrap();
-        let path = noriba_config::workspace_io::WorkspacePath {
-            file: dir.path().join("workspace.toml"),
-        };
-        let handle = SaveHandle::spawn(path.clone());
+        let path = dir.path().join("workspace.toml");
+        let handle = SaveHandle::<WorkspaceState>::spawn(path.clone());
         // 20 marks in rapid succession → still only 1 write after the last one
         // stops resetting the debounce timer.
         for _ in 0..20 {
@@ -346,9 +367,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20)); // < 500ms debounce
         }
         std::thread::sleep(Duration::from_millis(900));
-        let mtime_1 = std::fs::metadata(&path.file).unwrap().modified().unwrap();
+        let mtime_1 = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::thread::sleep(Duration::from_millis(200));
-        let mtime_2 = std::fs::metadata(&path.file).unwrap().modified().unwrap();
+        let mtime_2 = std::fs::metadata(&path).unwrap().modified().unwrap();
         // File written once, mtime stable across a second look after the burst.
         assert_eq!(mtime_1, mtime_2);
         handle.flush_and_join();
@@ -357,16 +378,14 @@ mod tests {
     #[test]
     fn flush_and_join_writes_pending_snapshot_synchronously() {
         let dir = TempDir::new().unwrap();
-        let path = noriba_config::workspace_io::WorkspacePath {
-            file: dir.path().join("workspace.toml"),
-        };
-        let handle = SaveHandle::spawn(path.clone());
+        let path = dir.path().join("workspace.toml");
+        let handle = SaveHandle::<WorkspaceState>::spawn(path.clone());
         handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
         // Do NOT sleep: flush_and_join must persist the pending snapshot before
         // returning, even though the debounce timer has not fired.
         handle.flush_and_join();
         assert!(
-            path.file.exists(),
+            path.exists(),
             "flush_and_join should have written before returning"
         );
     }
@@ -381,11 +400,9 @@ mod tests {
         // across shells/filesystem layers.
         let blocker = dir.path().join("blocker_is_a_file");
         std::fs::write(&blocker, b"not a directory").unwrap();
-        let path = noriba_config::workspace_io::WorkspacePath {
-            file: blocker.join("workspace.toml"),
-        };
+        let path = blocker.join("workspace.toml");
 
-        let handle = SaveHandle::spawn(path.clone());
+        let handle = SaveHandle::<WorkspaceState>::spawn(path.clone());
         handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
 
         // Wait through >2 debounce/retry cycles at 500ms each. Before the
@@ -407,16 +424,14 @@ mod tests {
         );
 
         // The parent was never a valid directory, so the write never landed.
-        assert!(!path.file.exists());
+        assert!(!path.exists());
     }
 
     #[test]
     fn flush_sync_on_clean_state_is_noop() {
         let dir = TempDir::new().unwrap();
-        let path = noriba_config::workspace_io::WorkspacePath {
-            file: dir.path().join("workspace.toml"),
-        };
-        let handle = SaveHandle::spawn(path);
+        let path = dir.path().join("workspace.toml");
+        let handle = SaveHandle::<WorkspaceState>::spawn(path);
         // Must not panic, must not error; idempotent on clean state.
         handle.flush_sync();
         handle.flush_and_join();
@@ -425,15 +440,84 @@ mod tests {
     #[test]
     fn flush_sync_after_mark_dirty_writes_file() {
         let dir = TempDir::new().unwrap();
-        let path = noriba_config::workspace_io::WorkspacePath {
-            file: dir.path().join("workspace.toml"),
-        };
-        let handle = SaveHandle::spawn(path.clone());
+        let path = dir.path().join("workspace.toml");
+        let handle = SaveHandle::<WorkspaceState>::spawn(path.clone());
         handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
         // flush_sync must persist the pending snapshot before returning,
         // without waiting for the 500ms debounce timer.
         handle.flush_sync();
-        assert!(path.file.exists(), "flush_sync must have written the file");
+        assert!(path.exists(), "flush_sync must have written the file");
         handle.flush_and_join();
+    }
+
+    #[test]
+    fn settings_save_thread_writes_after_debounce() {
+        use noriba_config::settings::{
+            CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState, WindowGeometry, WindowShowState,
+        };
+        use noriba_config::settings_io;
+
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.toml");
+        let handle = SaveHandle::<SettingsState>::spawn(path.clone());
+
+        let state = SettingsState {
+            schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
+            window: Some(WindowGeometry {
+                normal_x: 10,
+                normal_y: 20,
+                normal_width: 640,
+                normal_height: 480,
+                show_state: WindowShowState::Normal,
+            }),
+        };
+        handle.mark_dirty(state.clone());
+
+        // Wait past the 500ms debounce with slack.
+        std::thread::sleep(Duration::from_millis(800));
+
+        let loaded = settings_io::load(&path).expect("state persisted");
+        assert_eq!(loaded, state);
+
+        handle.flush_and_join();
+    }
+
+    #[test]
+    fn settings_and_workspace_saves_are_independent() {
+        use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState};
+        use noriba_config::settings_io;
+
+        let dir = TempDir::new().unwrap();
+
+        // Point the workspace save at a read-only parent to force write failure.
+        // On Windows the simplest reproducible failure is to point at a path whose
+        // parent does not exist AND cannot be created (nested under a file). We use
+        // a name whose first component is a file so `create_dir_all` fails.
+        let file_as_parent = dir.path().join("blocking-file");
+        std::fs::write(&file_as_parent, b"x").unwrap();
+        let ws_path = file_as_parent.join("workspace.toml");
+        let ws_handle = SaveHandle::<WorkspaceState>::spawn(ws_path);
+
+        // Settings save has a real writable path.
+        let s_path = dir.path().join("settings.toml");
+        let s_handle = SaveHandle::<SettingsState>::spawn(s_path.clone());
+
+        // `WorkspaceState` has no `Default` impl; reuse the same seeded
+        // snapshot helper the other workspace tests in this file use.
+        ws_handle.mark_dirty(snapshot(&seeded_with_one_wsl()));
+        let state = SettingsState {
+            schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
+            window: None,
+        };
+        s_handle.mark_dirty(state.clone());
+
+        std::thread::sleep(Duration::from_millis(800));
+
+        // Settings still wrote successfully despite workspace failing.
+        let loaded = settings_io::load(&s_path).expect("settings persisted");
+        assert_eq!(loaded, state);
+
+        s_handle.flush_and_join();
+        ws_handle.flush_and_join();
     }
 }
