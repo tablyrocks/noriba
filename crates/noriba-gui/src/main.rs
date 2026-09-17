@@ -147,6 +147,7 @@ impl WindowHandler for Runner {
         let key_mods = KeyMods {
             shift: mods & MOD_SHIFT != 0,
             ctrl: mods & MOD_CTRL != 0,
+            alt: false,
         };
         if self.app.dispatch_key_maybe_modal(vk, key_mods, None) {
             self.invalidate();

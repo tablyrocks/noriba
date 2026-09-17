@@ -10,6 +10,7 @@ use crate::primitives::Rect;
 pub struct KeyMods {
     pub shift: bool,
     pub ctrl: bool,
+    pub alt: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -989,5 +990,21 @@ mod tests {
         let r = t.selection_rect_dip(&FixedFont).unwrap();
         assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 8.0)).abs() < 0.01);
         assert!((r.width - 24.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn alt_defaults_to_false() {
+        let mods = KeyMods::default();
+        assert!(!mods.alt, "KeyMods::default() must not have Alt set");
+        assert!(!mods.ctrl);
+        assert!(!mods.shift);
+    }
+
+    #[test]
+    fn alt_is_independent_of_ctrl_and_shift() {
+        let mods = KeyMods { shift: false, ctrl: false, alt: true };
+        assert!(mods.alt);
+        assert!(!mods.ctrl);
+        assert!(!mods.shift);
     }
 }
