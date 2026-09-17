@@ -10,6 +10,13 @@ use crate::state::modal::Modal;
 use crate::state::project::Project;
 use crate::widget_id::WidgetId;
 
+/// v0.3.6 Task 5: direction for the Alt+←/→ terminal cycle
+/// (`AppState::focus_terminal_in_active_project`).
+pub enum TerminalCycleDir {
+    Prev,
+    Next,
+}
+
 pub struct AppState {
     pub projects: Vec<Project>,
     pub active_project: Option<ProjectId>,
@@ -365,6 +372,41 @@ impl AppState {
         let tid = term.id;
         self.set_active_terminal(tid);
     }
+
+    /// v0.3.6 Task 5: Alt+←/→. Moves `active_terminal` to the
+    /// previous/next terminal (Vec order) within the active project,
+    /// wrapping at both ends. No-op when there is no active project, the
+    /// project has fewer than 2 terminals, or `active_terminal` no longer
+    /// belongs to the active project. When the active project has ≥ 2
+    /// terminals but `active_terminal` is `None`, activates the first
+    /// terminal instead of stepping — matching `select_terminal_by_index`'s
+    /// fallback rather than treating "no selection" as an index to offset.
+    pub fn focus_terminal_in_active_project(&mut self, dir: TerminalCycleDir) {
+        let Some(pid) = self.active_project else {
+            return;
+        };
+        let Some(project) = self.projects.iter().find(|p| p.id == pid) else {
+            return;
+        };
+        if project.terminals.len() < 2 {
+            return;
+        }
+        let Some(cur_tid) = self.active_terminal else {
+            let first = project.terminals[0].id;
+            self.set_active_terminal(first);
+            return;
+        };
+        let Some(cur_idx) = project.terminals.iter().position(|t| t.id == cur_tid) else {
+            return;
+        };
+        let n = project.terminals.len();
+        let next_idx = match dir {
+            TerminalCycleDir::Next => (cur_idx + 1) % n,
+            TerminalCycleDir::Prev => (cur_idx + n - 1) % n,
+        };
+        let next_tid = project.terminals[next_idx].id;
+        self.set_active_terminal(next_tid);
+    }
 }
 
 #[cfg(test)]
@@ -558,6 +600,45 @@ mod dispatch_shortcut_tests {
         let (mut state, _terms) = state_with_terminals(0);
         let before = state.active_terminal;
         state.select_terminal_by_index(1);
+        assert_eq!(state.active_terminal, before);
+    }
+
+    #[test]
+    fn focus_next_terminal_moves_to_next_wraps_at_end() {
+        let (mut state, terms) = state_with_terminals(3);
+        state.set_active_terminal(terms[0]);
+
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
+        assert_eq!(state.active_terminal, Some(terms[1]));
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
+        assert_eq!(state.active_terminal, Some(terms[2]));
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
+        assert_eq!(state.active_terminal, Some(terms[0]), "wrap end→start");
+    }
+
+    #[test]
+    fn focus_prev_terminal_moves_to_prev_wraps_at_start() {
+        let (mut state, terms) = state_with_terminals(3);
+        state.set_active_terminal(terms[0]);
+
+        state.focus_terminal_in_active_project(TerminalCycleDir::Prev);
+        assert_eq!(state.active_terminal, Some(terms[2]), "wrap start→end");
+    }
+
+    #[test]
+    fn focus_next_terminal_with_one_terminal_is_noop() {
+        let (mut state, terms) = state_with_terminals(1);
+        state.set_active_terminal(terms[0]);
+
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
+        assert_eq!(state.active_terminal, Some(terms[0]));
+    }
+
+    #[test]
+    fn focus_next_terminal_on_empty_project_is_noop() {
+        let (mut state, _terms) = state_with_terminals(0);
+        let before = state.active_terminal;
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
         assert_eq!(state.active_terminal, before);
     }
 }

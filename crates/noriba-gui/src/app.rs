@@ -46,7 +46,7 @@ use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
 use crate::shortcut::ShortcutAction;
-use crate::state::app_state::AppState;
+use crate::state::app_state::{AppState, TerminalCycleDir};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
 use crate::state::project::TerminalSpec;
@@ -1823,13 +1823,21 @@ impl App {
             ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                 unreachable!("cycle actions are handled by Runner state (see route_key step 2)")
             }
-            // Placeholder arms: Tasks 5, 6, and 11 replace each of these
-            // in turn. `true` keeps PTY forwarding suppressed during
+            ShortcutAction::FocusPrevTerminal => {
+                self.state
+                    .focus_terminal_in_active_project(TerminalCycleDir::Prev);
+                true
+            }
+            ShortcutAction::FocusNextTerminal => {
+                self.state
+                    .focus_terminal_in_active_project(TerminalCycleDir::Next);
+                true
+            }
+            // Placeholder arms: Tasks 6 and 11 replace each of these in
+            // turn. `true` keeps PTY forwarding suppressed during
             // incremental rollout so Alt/Ctrl+Shift-modified keys never
             // leak to the shell mid-implementation.
-            ShortcutAction::FocusPrevTerminal
-            | ShortcutAction::FocusNextTerminal
-            | ShortcutAction::OpenShellPicker
+            ShortcutAction::OpenShellPicker
             | ShortcutAction::CloseActiveTerminal
             | ShortcutAction::OpenNewProject
             | ShortcutAction::RenameActiveProject
