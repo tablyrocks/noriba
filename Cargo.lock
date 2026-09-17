@@ -253,6 +253,7 @@ dependencies = [
  "noriba-pty",
  "noriba-render",
  "noriba-terminal",
+ "serde",
  "taffy",
  "tempfile",
  "thiserror",

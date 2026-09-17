@@ -27,8 +27,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
     WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_IME_COMPOSITION,
     WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER,
-    WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE,
+    WM_TIMER, WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
     WS_THICKFRAME,
 };
 use windows::core::{PCWSTR, w};
@@ -39,6 +39,19 @@ pub use crate::widget_id::WidgetId;
 /// Default window size at first open — 1280 DIPs wide × 800 tall. Task 5
 /// (FIRST LIGHT) fixed value; user is free to resize afterwards.
 pub const INITIAL_CLIENT_SIZE: (u32, u32) = (1280, 800);
+
+/// Persisted window geometry restored at startup by [`Window::create`].
+///
+/// Constructed by the caller from whatever persistence layer holds the last
+/// saved state; `window.rs` does not depend on `noriba-config` types directly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PersistedWindow {
+    pub normal_x: i32,
+    pub normal_y: i32,
+    pub normal_width: i32,
+    pub normal_height: i32,
+    pub maximized: bool,
+}
 
 /// Convert a device-independent pixel value to physical pixels using the given DPI scale.
 pub fn dip_to_px(dip: f32, dpi_scale: f32) -> i32 {
@@ -93,6 +106,11 @@ pub trait WindowHandler {
     /// handlers that don't care about animation (headless tests, early
     /// smoke bring-ups) don't have to implement it.
     fn on_anim_tick(&mut self) {}
+    /// The window moved (`WM_MOVE`). `x`/`y` are the client-area's top-left
+    /// corner in screen coordinates. Default no-op keeps handlers that
+    /// don't persist window position (headless tests, early smoke
+    /// bring-ups) tidy.
+    fn on_window_move(&mut self, _x: i32, _y: i32) {}
     /// Mouse-wheel spin at client-area pixel `(x, y)` with `mods`.
     /// `delta_raw` is the raw signed 16-bit `WM_MOUSEWHEEL` delta —
     /// positive when the wheel is rolled *away* from the user. The
@@ -377,7 +395,12 @@ impl Window {
     /// `client_w × client_h` pixels. The outer window rect is derived
     /// via `AdjustWindowRectExForDpi` so the title bar / borders don't
     /// eat into the grid.
-    pub fn create(title: &str, client_w: u32, client_h: u32) -> Result<Self, WindowError> {
+    pub fn create(
+        title: &str,
+        client_w: u32,
+        client_h: u32,
+        restore: Option<PersistedWindow>,
+    ) -> Result<Self, WindowError> {
         unsafe {
             let hinstance: HINSTANCE = GetModuleHandleW(None)
                 .map_err(|e| WindowError::Class(e.to_string()))?
@@ -420,7 +443,49 @@ impl Window {
                 None,
             )
             .map_err(|e| WindowError::Create(e.to_string()))?;
-            let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+
+            // The window is created without WS_VISIBLE (FIXED_WINDOW_STYLE
+            // doesn't include it), so it isn't on screen yet. Apply the
+            // restored placement before ShowWindow to avoid a
+            // "default rect -> jump to saved rect" flicker.
+            let show_cmd = if let Some(pw) = restore {
+                use std::mem::size_of;
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    SW_SHOWMAXIMIZED, SetWindowPlacement, WINDOWPLACEMENT, WINDOWPLACEMENT_FLAGS,
+                };
+
+                let wp = WINDOWPLACEMENT {
+                    length: size_of::<WINDOWPLACEMENT>() as u32,
+                    flags: WINDOWPLACEMENT_FLAGS(0),
+                    showCmd: if pw.maximized {
+                        SW_SHOWMAXIMIZED.0 as u32
+                    } else {
+                        SW_SHOWNORMAL.0 as u32
+                    },
+                    ptMinPosition: POINT { x: -1, y: -1 },
+                    ptMaxPosition: POINT { x: -1, y: -1 },
+                    rcNormalPosition: RECT {
+                        left: pw.normal_x,
+                        top: pw.normal_y,
+                        right: pw.normal_x + pw.normal_width,
+                        bottom: pw.normal_y + pw.normal_height,
+                    },
+                };
+                if let Err(e) = SetWindowPlacement(hwnd, &wp) {
+                    tracing::warn!(
+                        ?e,
+                        "SetWindowPlacement failed, falling back to SW_SHOWNORMAL"
+                    );
+                    SW_SHOWNORMAL
+                } else if pw.maximized {
+                    SW_SHOWMAXIMIZED
+                } else {
+                    SW_SHOWNORMAL
+                }
+            } else {
+                SW_SHOWNORMAL
+            };
+            let _ = ShowWindow(hwnd, show_cmd);
             Ok(Self { hwnd })
         }
     }
@@ -544,6 +609,7 @@ enum DispatchOp {
         char_pos: u32,
     },
     ImeDocumentFeed,
+    Move(i32, i32),
 }
 
 thread_local! {
@@ -666,6 +732,10 @@ fn set_dispatcher<H: WindowHandler>() {
             DispatchOp::ImeDocumentFeed => {
                 let ctx = h.on_ime_document_feed();
                 IME_LAST_DOC_FEED.with(|slot| *slot.borrow_mut() = ctx);
+                None
+            }
+            DispatchOp::Move(x, y) => {
+                h.on_window_move(x, y);
                 None
             }
         }
@@ -820,6 +890,12 @@ unsafe extern "system" fn wnd_proc(
                 let w = (lparam.0 as u32) & 0xffff;
                 let h = ((lparam.0 as u32) >> 16) & 0xffff;
                 call_handler(DispatchOp::Resize(w, h));
+                LRESULT(0)
+            }
+            WM_MOVE => {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                call_handler(DispatchOp::Move(x, y));
                 LRESULT(0)
             }
             m if m == WM_NORIBA_WAKE => {

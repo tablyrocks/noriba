@@ -15,6 +15,7 @@ noriba-input = { path = "../noriba-input" }
 noriba-render = { path = "../noriba-render" }
 noriba-config = { path = "../noriba-config" }
 noriba-gallery = { path = "../noriba-gallery" }
+serde = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 anyhow = "1"

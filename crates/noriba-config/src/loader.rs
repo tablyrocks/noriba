@@ -6,10 +6,7 @@ use crate::schema::{CURRENT_SCHEMA_VERSION, Config};
 /// `APPDATA` is not set (extremely rare on Windows) we fall back to a
 /// relative path so the process still starts.
 pub fn default_path() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("noriba").join("config.toml")
+    crate::paths::config_dir().join("config.toml")
 }
 
 impl Config {
