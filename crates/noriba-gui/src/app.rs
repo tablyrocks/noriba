@@ -878,10 +878,18 @@ impl App {
     /// unit-tested at App level (same convention as `commit_cycle_mru`);
     /// Task 19's integration test verifies the end-to-end flow.
     pub fn confirm_shell_picker(&mut self, shell: NewTerminalShell) {
-        // Pop the modal first so `spawn_terminal` sees an empty modal
-        // stack — matches the mouse-driven ModalPrimary flow.
-        self.close_top_modal_cancel();
-        let _ = self.spawn_terminal(shell);
+        // Defer the spawn into the modal's on_complete closure so:
+        //   1. Auto-repeat re-entry (held 1/2/3 or Enter) just overwrites
+        //      the pending closure — no duplicate spawn, no stalled
+        //      animation (see `close_top_modal_confirm_with`).
+        //   2. `spawn_terminal` runs AFTER the modal is popped, so the
+        //      next Ctrl+Shift+T (or any code inspecting `modal_stack`
+        //      after the spawn) sees an empty stack.
+        // Matches NewProject/RenameProject's ModalPrimary →
+        // `commit_primary_action` convention exactly.
+        self.close_top_modal_confirm_with(move |app| {
+            let _ = app.spawn_terminal(shell);
+        });
     }
 
     pub fn push_modal(&mut self, modal: Modal) {
