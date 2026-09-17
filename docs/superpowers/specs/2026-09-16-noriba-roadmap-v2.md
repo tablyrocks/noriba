@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 2 度追記あり — 2 機能追加 + v0.3.4 ⇔ v0.3.6 swap)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 3 度追記あり — 2 機能追加 + v0.3.4 ⇔ v0.3.6 swap + v0.3.5 ⇔ v0.3.6 swap)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -8,6 +8,7 @@
 - 2026-09-16: 初版承認
 - 2026-09-17: v0.3.3 完了に伴う進捗反映 + 洋一郎さん指示による 2 機能追加 (Window geometry persist を新 v0.3.6 に挿入、既存 v0.3.6 = P4 hardening を v0.3.7 へ後倒し、v0.4.0 主軸を「ターミナル設定 UI (Font + Theme + Cursor)」に確定、Backlog "dark theme" を Theme プリセット選択として v0.4.0 に統合)
 - 2026-09-17 (2nd pass): v0.3.4 と v0.3.6 を swap — Window geometry (小、独立、実運用即恩恵) を先行 v0.3.4 に、Keyboard shortcut inventory (中規模、shortcut 定着の学習コスト後回し可能) を v0.3.6 に。依存関係は独立 (Window geometry: v0.3.1 persist / Shortcuts: v0.3.3 modal、どちらも既に完了) のため swap 副作用なし
+- 2026-09-17 (3rd pass): v0.3.5 と v0.3.6 を swap — Keyboard shortcut inventory (日常操作の生産性向上に直結) を先行 v0.3.5 に、Session crash recovery (異常系 UX) を v0.3.6 に。依存関係は独立 (どちらも完了済みの v0.3.3 modal 基盤に依存) のため swap 副作用なし
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -86,7 +87,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 **Non-goals**
 - コマンドパレット (v0.5.0 送り、モックアップ discovery 待ち)
-- キーボードショートカット inventory (v0.3.6 送り、Project CRUD の flow を参照可能にしてから設計)
+- キーボードショートカット inventory (v0.3.5 送り、Project CRUD の flow を参照可能にしてから設計)
 - Undo/redo (v0.4.0+ 送り、P4 §640 準拠)
 
 **推定作業量**: 中〜大 (modal 基盤の greenfield + 3 種 modal + delete confirm 2 種)
@@ -126,29 +127,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.3 v0.3.5 — Session crash recovery / notification UX
-
-**Scope**
-- Open Item #6 (ui-reset spec §8) の消化
-- PTY 死亡時の通知 UI
-  - 右下オーバーレイのトースト通知 (何秒後に fade out)
-  - トースト内 CTA: "再接続" / "削除" / "無視" のいずれかを選択
-- 再接続動作は元 `PtySpec` を保持している前提で `WindowsPty::spawn_with_wake` を再実行
-- 通知が閉じられた terminal の PreviewCard には "dead" バッジを追加 (既存 alive フラグ活用)
-
-**依存関係**: v0.3.3 modal 基盤 (トースト系 overlay も同一 rendering 層に載せる)
-
-**Branch**: `feature/v0.3.5-crash-recovery` 単一
-
-**Non-goals**
-- ヘルスチェック / heartbeat による pre-crash 検知 — v0.6.0+ polish
-- クラッシュログの永続化・エクスポート — v0.4.x 以降 (実運用要件次第)
-
-**推定作業量**: 中 (通知 overlay の新規実装、再接続 pathway、既存 reap ロジックの拡張)
-
----
-
-### 3.4 v0.3.6 — キーボードショートカット inventory 【2026-09-17 swap で v0.3.4 → v0.3.6】
+### 3.3 v0.3.5 — キーボードショートカット inventory 【2026-09-17 swap で v0.3.6 → v0.3.5】
 
 **Scope**
 - Open Item #2 (ui-reset spec §8) の完全消化
@@ -162,7 +141,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 **依存関係**: v0.3.3 の Project CRUD + 削除確認 modal が入っていること (shortcut のトリガー対象になる)
 
-**Branch**: `feature/v0.3.6-shortcuts` 単一
+**Branch**: `feature/v0.3.5-shortcuts` 単一
 
 **Non-goals (Backlog 送り)**
 - Chord bindings (Ctrl+K Ctrl+X 等) — 需要が明確化してから
@@ -170,6 +149,28 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 - Vim/Emacs mode — 出て来たら別 spike
 
 **推定作業量**: 小〜中 (key event → action dispatch の table 追加、既存 dispatch loop の拡張)
+
+---
+
+### 3.4 v0.3.6 — Session crash recovery / notification UX 【2026-09-17 swap で v0.3.5 → v0.3.6】
+
+**Scope**
+- Open Item #6 (ui-reset spec §8) の消化
+- PTY 死亡時の通知 UI
+  - 右下オーバーレイのトースト通知 (何秒後に fade out)
+  - トースト内 CTA: "再接続" / "削除" / "無視" のいずれかを選択
+- 再接続動作は元 `PtySpec` を保持している前提で `WindowsPty::spawn_with_wake` を再実行
+- 通知が閉じられた terminal の PreviewCard には "dead" バッジを追加 (既存 alive フラグ活用)
+
+**依存関係**: v0.3.3 modal 基盤 (トースト系 overlay も同一 rendering 層に載せる)
+
+**Branch**: `feature/v0.3.6-crash-recovery` 単一
+
+**Non-goals**
+- ヘルスチェック / heartbeat による pre-crash 検知 — v0.6.0+ polish
+- クラッシュログの永続化・エクスポート — v0.4.x 以降 (実運用要件次第)
+
+**推定作業量**: 中 (通知 overlay の新規実装、再接続 pathway、既存 reap ロジックの拡張)
 
 ---
 
@@ -243,9 +244,9 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | 対象 file | 該当 section | 更新内容 |
 |---|---|---|
 | [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 | v0.3.1 / v0.3.2 の "未着手" 記述 | "✅ 実装完了 (詳細は本 roadmap-v2 doc §2 参照)" に更新。v0.4.0 以降は本 doc §3-§5 へ pointer |
-| [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §7.1 P5 行 Deliverable 欄 | "Project 追加/rename/delete UI、キーボードショートカット" が含まれるが実装されていない | "cwd tracking のみで着地、Project CRUD / shortcuts は v0.3.3 / v0.3.6 へ再スケジュール (roadmap-v2 §3 参照、shortcuts は 2026-09-17 swap で v0.3.4 → v0.3.6)" に更新 |
+| [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §7.1 P5 行 Deliverable 欄 | "Project 追加/rename/delete UI、キーボードショートカット" が含まれるが実装されていない | "cwd tracking のみで着地、Project CRUD / shortcuts は v0.3.3 / v0.3.5 へ再スケジュール (roadmap-v2 §3 参照、shortcuts は 2026-09-17 swap で v0.3.5 へ)" に更新 |
 | [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §9 | v0.4.0 SSH 主軸記述 | "SSH は Backlog へ降格 (roadmap-v2 §5.1 参照)" に更新 |
-| [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §8 Open Item #2 | "キーボードショートカット inventory — P5 決着" | "v0.3.6 へ再スケジュール (roadmap-v2 §3.4 参照、2026-09-17 swap 済み)" に更新 |
+| [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](2026-09-11-noriba-ui-reset-design.md) §8 Open Item #2 | "キーボードショートカット inventory — P5 決着" | "v0.3.5 へ再スケジュール (roadmap-v2 §3.3 参照、2026-09-17 swap 済み)" に更新 |
 | [`CLAUDE.md`](../../../CLAUDE.md) line 13 | "cwd tracking and Project CRUD UI are v0.3.2" | "cwd tracking is v0.3.2; Project CRUD UI is v0.3.3 (see roadmap-v2)" に訂正 |
 
 ---
