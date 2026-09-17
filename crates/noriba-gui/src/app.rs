@@ -597,6 +597,23 @@ impl App {
         self.sessions.get_mut(&tid)
     }
 
+    /// The `ShellChoice` bound to the currently active terminal, if any.
+    /// `None` when no active project / terminal is set. Used by the
+    /// v0.3.5 file-drop gate to decide whether WSL path translation
+    /// applies (see `crate::drop`).
+    // Wired up by Task 7/8 of the v0.3.5 drag-drop SDD plan.
+    #[allow(dead_code)]
+    fn active_terminal_shell(&self) -> Option<&ShellChoice> {
+        let tid = self.state.active_terminal?;
+        let pid = self.state.active_project?;
+        let project = self.state.projects.iter().find(|p| p.id == pid)?;
+        project
+            .terminals
+            .iter()
+            .find(|t| t.id == tid)
+            .map(|t| &t.shell)
+    }
+
     pub fn animations_mut(&mut self) -> &mut AnimationState {
         &mut self.animations
     }
@@ -1536,6 +1553,17 @@ impl App {
             }
             _ => None,
         })
+    }
+
+    /// Alias of `main_terminal_body_rect` for the v0.3.5 file-drop path
+    /// (see `crate::drop`), which rejects a drop that lands outside the
+    /// terminal body. Kept as a distinct, private accessor so the drop
+    /// gate's call site reads self-documenting without implying it
+    /// shares `main_terminal_body_rect`'s public click-routing contract.
+    // Wired up by Task 7/8 of the v0.3.5 drag-drop SDD plan.
+    #[allow(dead_code)]
+    fn main_terminal_body_rect_dip(&self) -> Option<Rect> {
+        self.main_terminal_body_rect()
     }
 
     /// `body_rect` shrunk by `MainTerminalContainer::BODY_PADDING_PX`
