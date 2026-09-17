@@ -373,9 +373,46 @@ impl Modal {
                 }
             }
             ModalForm::ShellPicker { .. } => {
-                // Task 12 builds the real three-button-row + Cancel shape;
-                // Task 8's tests never reach this arm.
-                todo!("Task 12: ModalFormView::ShellPicker")
+                let body = frame.body_rect();
+                let pad = ModalFrame::BODY_PADDING_DIP;
+                let button_width = 100.0;
+                let button_height = 40.0;
+                let gap = 12.0;
+                let row_width = 3.0 * button_width + 2.0 * gap;
+                let row_x = body.x + (body.width - row_width) / 2.0;
+                let row_y = body.y + pad + 24.0; // 24 = prompt line height
+                let cancel_width = 96.0;
+                let cancel_height = 32.0;
+                let cancel_x = body.x + (body.width - cancel_width) / 2.0;
+                let cancel_y = row_y + button_height + 20.0;
+
+                let mk_shell = |idx: u8, label: &str| ButtonView {
+                    rect: Rect::new(
+                        row_x + (idx as f32) * (button_width + gap),
+                        row_y,
+                        button_width,
+                        button_height,
+                    ),
+                    label: format!("{}. {}", idx + 1, label),
+                    kind: ModalButtonKind::Primary,
+                    enabled: true,
+                    focused: focused_ordinal == idx as usize,
+                    widget_id: WidgetId::ShellPickerButton(idx),
+                };
+                let cancel_button = ButtonView {
+                    rect: Rect::new(cancel_x, cancel_y, cancel_width, cancel_height),
+                    label: "Cancel".into(),
+                    kind: ModalButtonKind::Secondary,
+                    enabled: true,
+                    focused: focused_ordinal == 3,
+                    widget_id: WidgetId::ShellPickerCancelButton,
+                };
+                ModalFormView::ShellPicker {
+                    title,
+                    prompt: "使用するシェルを選択:".into(),
+                    shell_buttons: [mk_shell(0, "PS 5"), mk_shell(1, "PS 7"), mk_shell(2, "WSL")],
+                    cancel_button,
+                }
             }
             _ => {
                 let btn_rects = frame.footer_button_rects(2);
@@ -796,5 +833,31 @@ mod shell_picker_tests {
             Some('a'),
         );
         assert!(matches!(action, ModalKeyAction::Ignore));
+    }
+
+    #[test]
+    fn build_form_view_produces_shell_picker_variant_with_4_hit_targets() {
+        use crate::state::project::Project;
+        use noriba_gallery::primitives::Rect;
+
+        let mut modal = Modal::shell_picker(None);
+        let projects: Vec<Project> = vec![];
+        let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
+        let view = modal.build_form_view(&projects, viewport);
+
+        match view {
+            ModalFormView::ShellPicker {
+                shell_buttons,
+                cancel_button,
+                ..
+            } => {
+                assert_eq!(shell_buttons[0].widget_id, WidgetId::ShellPickerButton(0));
+                assert_eq!(shell_buttons[1].widget_id, WidgetId::ShellPickerButton(1));
+                assert_eq!(shell_buttons[2].widget_id, WidgetId::ShellPickerButton(2));
+                assert_eq!(cancel_button.widget_id, WidgetId::ShellPickerCancelButton);
+                assert!(shell_buttons[1].focused, "PS7 focused by default");
+            }
+            _ => panic!("expected ShellPicker view"),
+        }
     }
 }

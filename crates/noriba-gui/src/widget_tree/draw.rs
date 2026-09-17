@@ -261,6 +261,9 @@ pub fn walk_and_draw(
                                 );
                             }
                         }
+                        ModalFormView::ShellPicker { .. } => {
+                            todo!("Task 13: register ShellPicker hit-test rects")
+                        }
                     }
                 }
             }
@@ -884,6 +887,7 @@ fn modal_title(form_view: &ModalFormView) -> &str {
     match form_view {
         ModalFormView::NameEntry { title, .. } => title,
         ModalFormView::Confirm { title, .. } => title,
+        ModalFormView::ShellPicker { title, .. } => title,
     }
 }
 
@@ -970,6 +974,7 @@ fn draw_modal(
                 draw_modal_button(ctx, fonts, palette, button)?;
             }
         }
+        ModalFormView::ShellPicker { .. } => todo!("Task 13: draw ShellPicker modal"),
     }
     Ok(())
 }
