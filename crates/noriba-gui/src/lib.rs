@@ -18,6 +18,7 @@ pub mod hit_test;
 pub mod input;
 pub mod layout;
 pub mod session;
+pub mod shortcut;
 pub mod shadows;
 pub mod state;
 pub mod wheel;
