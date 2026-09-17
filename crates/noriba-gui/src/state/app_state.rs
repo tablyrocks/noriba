@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::Modal;
 use crate::state::project::Project;
-use crate::widget_id::WidgetId;
+use crate::widget_id::{NewTerminalShell, WidgetId};
 
 /// v0.3.6 Task 5: direction for the Alt+←/→ terminal cycle
 /// (`AppState::focus_terminal_in_active_project`).
@@ -41,6 +41,12 @@ pub struct AppState {
     /// on pop, so closing a modal returns focus to whatever widget had
     /// it beforehand rather than resetting to a fixed default.
     pub focus_before_modal: Vec<WidgetId>,
+    /// Task 10 (v0.3.6): the shell kind of the most recent successful
+    /// spawn (via ProjectHeaderBar pill, ShellPickerModal, or CLI
+    /// --shell). Consumed by `Modal::shell_picker(last_spawned)` to
+    /// preselect the same choice next time. Persisted through
+    /// settings.toml (Task 18).
+    pub last_spawned_shell: Option<NewTerminalShell>,
 }
 
 impl AppState {
@@ -77,6 +83,7 @@ impl AppState {
             focused_widget: WidgetId::MainTerminal,
             modal_stack: Vec::new(),
             focus_before_modal: Vec::new(),
+            last_spawned_shell: None,
         };
         (state, pid)
     }
@@ -640,5 +647,11 @@ mod dispatch_shortcut_tests {
         let before = state.active_terminal;
         state.focus_terminal_in_active_project(TerminalCycleDir::Next);
         assert_eq!(state.active_terminal, before);
+    }
+
+    #[test]
+    fn app_state_seeded_starts_with_no_last_spawned_shell() {
+        let (state, _pid) = AppState::seeded();
+        assert_eq!(state.last_spawned_shell, None);
     }
 }

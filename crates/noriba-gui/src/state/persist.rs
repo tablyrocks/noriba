@@ -95,6 +95,7 @@ impl AppState {
             focused_widget: WidgetId::MainTerminal, // spec §5.4 fixed on restore
             modal_stack: Vec::new(),
             focus_before_modal: Vec::new(),
+            last_spawned_shell: None, // Task 18: will be populated from settings.toml
         }
     }
 }

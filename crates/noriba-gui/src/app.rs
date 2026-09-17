@@ -1745,6 +1745,12 @@ impl App {
         self.state.set_active_terminal(tid);
         self.start_gradient_transition(prev_active, self.state.active_terminal);
         self.mark_dirty();
+        // Task 10: record the shell choice. Task 19's integration test verifies
+        // this recording end-to-end. mark_dirty() already queued workspace
+        // persistence; Task 18 will thread through settings.toml persistence.
+        self.state.last_spawned_shell = Some(shell);
+        // TODO(Task 18): call mark_settings_dirty() instead of relying on
+        // mark_dirty()'s workspace persistence.
         Ok(tid)
     }
 
