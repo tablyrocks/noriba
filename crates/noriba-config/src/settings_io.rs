@@ -111,6 +111,7 @@ mod tests {
                 normal_height: 800,
                 show_state: WindowShowState::Normal,
             }),
+            drag_drop: crate::settings::DragDropSettings::default(),
         }
     }
 
