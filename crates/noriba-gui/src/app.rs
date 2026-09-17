@@ -929,10 +929,17 @@ impl App {
                     self.close_top_modal_cancel();
                 }
             }
-            // Task 9/13 (v0.3.6) wire the real "activate focused shell
-            // button" dispatch; placeholder keeps this match exhaustive
-            // until then.
-            ModalForm::ShellPicker { .. } => {}
+            // ShellPicker's confirm paths (Enter → ModalKeyAction::ShellPickerConfirm
+            // handled in route_key_to_modal, click → WidgetAction::ShellPickerConfirm
+            // handled in App::dispatch) bypass this generic confirm_top_modal entirely
+            // (Tasks 9 & 11). This arm exists only for exhaustive-match satisfaction;
+            // reaching it means a routing bug in one of those paths, so panic loudly
+            // rather than silently no-op.
+            ModalForm::ShellPicker { .. } => {
+                unreachable!(
+                    "ShellPicker confirms via ShellPickerConfirm (Tasks 9/11), not confirm_top_modal"
+                );
+            }
         }
     }
 
