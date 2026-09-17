@@ -1813,7 +1813,10 @@ impl App {
     // convention): `SelectTerminalByIndex`'s logic lives on
     // `AppState::select_terminal_by_index` and is covered there. Task 19's
     // integration test exercises this wrapper end-to-end through the
-    // Runner path.
+    // Runner path. The OpenNewProject / RenameActiveProject /
+    // DeleteActiveProject / CloseActiveTerminal arms are not unit-tested at
+    // App level (matches existing App-mutator convention; Task 19's
+    // integration test verifies the end-to-end modal-opening flow).
     pub fn dispatch_shortcut(&mut self, action: ShortcutAction) -> bool {
         match action {
             ShortcutAction::SelectTerminalByIndex(i) => {
@@ -1833,15 +1836,30 @@ impl App {
                     .focus_terminal_in_active_project(TerminalCycleDir::Next);
                 true
             }
-            // Placeholder arms: Tasks 6 and 11 replace each of these in
-            // turn. `true` keeps PTY forwarding suppressed during
-            // incremental rollout so Alt/Ctrl+Shift-modified keys never
-            // leak to the shell mid-implementation.
-            ShortcutAction::OpenShellPicker
-            | ShortcutAction::CloseActiveTerminal
-            | ShortcutAction::OpenNewProject
-            | ShortcutAction::RenameActiveProject
-            | ShortcutAction::DeleteActiveProject => true,
+            ShortcutAction::OpenNewProject => {
+                self.dispatch(WidgetAction::NewProject);
+                true
+            }
+            ShortcutAction::RenameActiveProject => {
+                if let Some(pid) = self.state.active_project {
+                    self.dispatch(WidgetAction::EditProject(pid));
+                }
+                true
+            }
+            ShortcutAction::DeleteActiveProject => {
+                if let Some(pid) = self.state.active_project {
+                    self.dispatch(WidgetAction::DeleteProject(pid));
+                }
+                true
+            }
+            ShortcutAction::CloseActiveTerminal => {
+                if let Some(tid) = self.state.active_terminal {
+                    self.dispatch(WidgetAction::CloseTerminal(tid));
+                }
+                true
+            }
+            // Task 11 replaces this with `self.push_shell_picker_modal(); true`.
+            ShortcutAction::OpenShellPicker => true,
         }
     }
 
