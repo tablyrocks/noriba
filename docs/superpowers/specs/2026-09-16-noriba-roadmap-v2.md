@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 4 度追記あり — 3 機能追加 + 各種 swap + v0.3.5 外部ファイル D&D 追加)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり — 3 機能追加 + 各種 swap + v0.3.5 外部ファイル D&D 追加 + macOS 対応 Backlog 追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -10,6 +10,7 @@
 - 2026-09-17 (2nd pass): v0.3.4 と v0.3.6 を swap — Window geometry (小、独立、実運用即恩恵) を先行 v0.3.4 に、Keyboard shortcut inventory (中規模、shortcut 定着の学習コスト後回し可能) を v0.3.6 に。依存関係は独立 (Window geometry: v0.3.1 persist / Shortcuts: v0.3.3 modal、どちらも既に完了) のため swap 副作用なし
 - 2026-09-17 (3rd pass): v0.3.5 と v0.3.6 を swap — Keyboard shortcut inventory (日常操作の生産性向上に直結) を先行 v0.3.5 に、Session crash recovery (異常系 UX) を v0.3.6 に。依存関係は独立 (どちらも完了済みの v0.3.3 modal 基盤に依存) のため swap 副作用なし
 - 2026-09-17 (4th pass): 外部ファイルドラッグ＆ドロップ機能 (ウィンドウ外からの D&D でメインターミナルへ絶対パス入力) を新 v0.3.5 として挿入。既存 v0.3.5〜v0.3.7 を 1 つずつ後倒し (v0.3.6: ショートカット, v0.3.7: crash recovery, v0.3.8: P4 backlog)
+- 2026-09-17 (5th pass): 洋一郎さん指示により「macOS 対応」を Backlog (§5.4) に追加
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -268,6 +269,12 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **workspace.toml GUI 編集 UI** | P4 spec §641 | 現状 debug/support 用途で外部エディタ想定、常時 UI は不要 |
 | **UUID v7 化** | P4 spec §643 | 差し迫った理由なし、schema バージョン変更時に検討 |
 | **ヘルスチェック / heartbeat による pre-crash 検知** | 本 doc §3.3 | 実運用でクラッシュ頻度が問題化した場合 |
+
+### 5.4 プラットフォーム対応 (クロスプラットフォーム拡張) 【2026-09-17 追加】
+
+| 項目 | 元位置 | 復活判定基準 / 概要 |
+|---|---|---|
+| **macOS 対応** (Metal / CoreText 描画, POSIX PTY, Cocoa/AppKit ウィンドウ基盤) | 新規 Backlog (2026-09-17 洋一郎さん指示) | OSS 公開後の Mac ユーザー需要、または macOS 環境での利用ニーズ発生時。現行の純粋 Rust クレート (`noriba-terminal`, `noriba-input`, `noriba-config`) はクロスプラットフォームでコンパイル可能。GUI / レンダリング (Metal/wgpu/Cocoa) および PTY (POSIX openpty) レイヤーの抽象化・新規バックエンド実装が必要 |
 
 ---
 
