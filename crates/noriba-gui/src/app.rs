@@ -746,13 +746,8 @@ impl App {
                 self.confirm_top_modal();
                 return;
             }
-            ModalKeyAction::ShellPickerConfirm(_shell) => {
-                // Task 11 adds confirm_shell_picker; this stub keeps the
-                // compiler happy without exercising the modal end-to-end
-                // yet. Cancel the modal via the existing close animation
-                // path so the app is at least in a consistent state
-                // during incremental rollout.
-                self.close_top_modal_cancel();
+            ModalKeyAction::ShellPickerConfirm(shell) => {
+                self.confirm_shell_picker(shell);
                 return;
             }
             _ => {}
@@ -865,6 +860,30 @@ impl App {
     /// own initial control, and make sure the anim-tick thread is awake
     /// to drive its `Opening` fade (spec §9.2). Later tasks (16-21) call
     /// this from the button handlers that open each modal form.
+    /// Task 11 (v0.3.6): open the ShellPicker modal, preselecting
+    /// `last_spawned_shell` so a `Ctrl+Shift+T` after a WSL spawn opens
+    /// with WSL already focused. Called from `dispatch_shortcut`'s
+    /// `OpenShellPicker` arm (Ctrl+Shift+T) and — later — from the
+    /// ProjectHeaderBar's "+ new terminal (pick shell)" affordance once
+    /// that surface is added; for v0.3.6 the ProjectHeaderBar keeps its
+    /// per-shell pills as the direct-spawn path.
+    pub fn push_shell_picker_modal(&mut self) {
+        let last = self.state.last_spawned_shell;
+        self.push_modal(Modal::shell_picker(last));
+    }
+
+    /// Task 11 (v0.3.6): commit the shell choice — close the modal and
+    /// spawn the terminal. `spawn_terminal` (Task 10) records
+    /// `last_spawned_shell` and marks the workspace dirty. Not
+    /// unit-tested at App level (same convention as `commit_cycle_mru`);
+    /// Task 19's integration test verifies the end-to-end flow.
+    pub fn confirm_shell_picker(&mut self, shell: NewTerminalShell) {
+        // Pop the modal first so `spawn_terminal` sees an empty modal
+        // stack — matches the mouse-driven ModalPrimary flow.
+        self.close_top_modal_cancel();
+        let _ = self.spawn_terminal(shell);
+    }
+
     pub fn push_modal(&mut self, modal: Modal) {
         self.state
             .focus_before_modal
@@ -1886,8 +1905,10 @@ impl App {
                 }
                 true
             }
-            // Task 11 replaces this with `self.push_shell_picker_modal(); true`.
-            ShortcutAction::OpenShellPicker => true,
+            ShortcutAction::OpenShellPicker => {
+                self.push_shell_picker_modal();
+                true
+            }
         }
     }
 
@@ -2045,8 +2066,8 @@ impl App {
                 }
                 None
             }
-            WidgetAction::ShellPickerConfirm(_shell) => {
-                // Task 11 replaces this with the real body.
+            WidgetAction::ShellPickerConfirm(shell) => {
+                self.confirm_shell_picker(shell);
                 None
             }
         }
