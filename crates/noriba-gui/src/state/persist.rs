@@ -460,7 +460,8 @@ mod tests {
     #[test]
     fn settings_save_thread_writes_after_debounce() {
         use noriba_config::settings::{
-            CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState, WindowGeometry, WindowShowState,
+            CURRENT_SETTINGS_SCHEMA_VERSION, DragDropSettings, SettingsState, WindowGeometry,
+            WindowShowState,
         };
         use noriba_config::settings_io;
 
@@ -477,6 +478,7 @@ mod tests {
                 normal_height: 480,
                 show_state: WindowShowState::Normal,
             }),
+            drag_drop: DragDropSettings::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -491,7 +493,9 @@ mod tests {
 
     #[test]
     fn settings_and_workspace_saves_are_independent() {
-        use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState};
+        use noriba_config::settings::{
+            CURRENT_SETTINGS_SCHEMA_VERSION, DragDropSettings, SettingsState,
+        };
         use noriba_config::settings_io;
 
         let dir = TempDir::new().unwrap();
@@ -515,6 +519,7 @@ mod tests {
         let state = SettingsState {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
             window: None,
+            drag_drop: DragDropSettings::default(),
         };
         s_handle.mark_dirty(state.clone());
 

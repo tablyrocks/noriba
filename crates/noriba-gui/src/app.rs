@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
-use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState};
+use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, DragDropSettings, SettingsState};
 use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods, Rect};
@@ -571,6 +571,7 @@ impl App {
         save.mark_dirty(SettingsState {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
             window: Some(geometry),
+            drag_drop: DragDropSettings::default(),
         });
     }
 
