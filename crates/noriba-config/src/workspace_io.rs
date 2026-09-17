@@ -26,10 +26,7 @@ impl WorkspacePath {
 /// Default: `%APPDATA%\noriba\workspace.toml`. Falls back to `.\noriba\workspace.toml`
 /// when APPDATA is unset (matches `default_path()` for config.toml).
 pub fn default_workspace_path() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("noriba").join("workspace.toml")
+    crate::paths::config_dir().join("workspace.toml")
 }
 
 /// Load the workspace. Returns `None` for:

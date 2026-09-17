@@ -22,6 +22,8 @@ mod schema;
 pub mod workspace;
 pub mod workspace_io;
 
+pub mod paths;
+
 pub use cli::CliOverrides;
 pub use color::RgbColor;
 pub use loader::default_path;
