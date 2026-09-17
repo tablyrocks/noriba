@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.3.4**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.3.5**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -17,11 +17,16 @@ Sidebar row icons were removed in the 2026-09-17 spec revision. v0.3.4 (2026-09-
 user-global `%APPDATA%\noriba\settings.toml` new file; window x/y/size/maximized
 persist via WINDOWPLACEMENT; `SaveHandle<T: Persistable>` generalized to serve
 both workspace and settings; off-screen restore falls back to primary monitor
-center at default 1280×800. Next up is v0.3.5 file drag-and-drop, then
-v0.3.6 keyboard shortcuts, then v0.3.7 crash recovery UX; v0.4.0 is the
-Terminal appearance settings UI (Font + Theme presets + Cursor). Authoritative
-roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
-(2026-09-17 revision, includes v0.3.5 file D&D insertion).
+center at default 1280×800. v0.3.5 (2026-09-17): external file drag-and-drop
+from Explorer to MainTerminal — `WM_DROPFILES` → `App::on_drop_files` → gate
+(modal / active session / body_rect) → `format_drop_payload` (whitespace-quote
++ optional WSL translation) → `send_as_paste` (shared with clipboard paste
+via a refactor); `settings.toml` gained `[drag_drop] wsl_translate_paths`
+(default false, opt-in for standard WSL2 users); no Enter auto-send.
+Next up is v0.3.6 keyboard shortcuts, then v0.3.7 crash recovery UX; v0.4.0
+is the Terminal appearance settings UI (Font + Theme presets + Cursor).
+Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
+(2026-09-17 revision).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
@@ -29,7 +34,8 @@ Authoritative documents (read these before touching architecture):
 - P3 composition plan (current pipeline): `docs/superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md`
 - v0.3.3 design (Modal foundation + Project CRUD): `docs/superpowers/specs/2026-09-16-noriba-v0.3.3-project-crud-design.md`
 - v0.3.4 design (window geometry): `docs/superpowers/specs/2026-09-17-noriba-v0.3.4-window-geometry-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`
+- v0.3.5 design (external file drag-and-drop): `docs/superpowers/specs/2026-09-17-noriba-v0.3.5-drag-drop-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`
 
 ## Environment constraints
 

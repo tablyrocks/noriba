@@ -55,6 +55,8 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | v0.3.2 | cwd tracking (OSC 7 injection for PowerShell 5/7, cmd.exe, WSL bash, WSL zsh) | ✅ 2026-09-16 tag | `v0.3.2` |
 | v0.3.2-perf1 | Grid render performance (背景 RLE span coalescing + UTF-16 stack encoding) | ✅ 2026-09-16 main HEAD、未 tag | — |
 | v0.3.3 | Modal 基盤 (Scrim / ModalFrame / TextField / Modal buttons / focus trap / open+close animation / IME 対応) + Project CRUD (New / Rename / Delete cascade) + 削除確認 modal (CloseTerminal / ExitApp) + panic hook。2026-09-17 spec revision で Sidebar 行の rename/delete icon を廃止し `ProjectHeaderBar` に一本化 | ✅ 2026-09-17 main HEAD、未 tag | — |
+| v0.3.4 | ウィンドウジオメトリ (x/y/width/height/maximized) の保存/復元 (`WINDOWPLACEMENT` 経由)、`%APPDATA%\noriba\settings.toml` 新設、`SaveHandle<T: Persistable>` generic 化、off-screen fallback (primary monitor center + 1280×800) | ✅ 2026-09-17 main HEAD、未 tag | — |
+| v0.3.5 | 外部ファイル drag & drop (Explorer → MainTerminal): `WM_DROPFILES` → gate (modal / active session / body_rect) → `format_drop_payload` (空白 quote + 空 opt-in WSL 変換) → `send_as_paste` (paste path と共通化)、`settings.toml` に `[drag_drop] wsl_translate_paths` (default false) を追加、Enter 自動送信なし、26 項目 manual QA all pass | ✅ 2026-09-17 main HEAD、未 tag | — |
 
 ---
 
