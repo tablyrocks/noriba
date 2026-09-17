@@ -701,7 +701,14 @@ fn main() -> anyhow::Result<()> {
     // if the query fails.
     let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
     let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
-    let app = App::new(hwnd, &config, dpi_scale, workspace, cli_shell)?;
+    let app = App::new(
+        hwnd,
+        &config,
+        dpi_scale,
+        workspace,
+        cli_shell,
+        settings.unwrap_or_default(),
+    )?;
 
     let mut runner = Runner {
         app,

@@ -270,6 +270,13 @@ pub struct App {
     /// paths (`on_close_request`, the `ExitApp` modal confirm) right
     /// after the workspace flush.
     pub settings_save: Option<crate::state::persist::SaveHandle<SettingsState>>,
+    /// Live snapshot of user-global settings (v0.3.4 window geometry +
+    /// v0.3.5 drag_drop). Loaded at startup by `main.rs` and passed to
+    /// `App::new`. Read-only in v0.3.5; the v0.4.0 Settings modal will
+    /// add a `mark_settings_dirty`-style setter that mutates this AND
+    /// pushes to `settings_save`.
+    #[allow(dead_code)] // read by Task 8's `App::on_drop_files`
+    settings: SettingsState,
 }
 
 /// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
@@ -431,6 +438,7 @@ impl App {
         dpi_scale: f32,
         workspace: Option<WorkspaceState>,
         cli_shell: Option<ShellChoice>,
+        settings: SettingsState,
     ) -> Result<Self, AppError> {
         let cols = config.grid.cols.max(1);
         let rows = config.grid.rows.max(1);
@@ -523,6 +531,7 @@ impl App {
             terminal_defaults: defaults,
             save: Some(save),
             settings_save: Some(settings_save),
+            settings,
         };
         if initial_dirty {
             app.mark_dirty();
