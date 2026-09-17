@@ -57,6 +57,14 @@ pub enum WidgetId {
     ModalPrimaryButton,
     ModalSecondaryButton,
     ModalDestructiveButton,
+    /// Task 7 (v0.3.6): one of the three shell-picker buttons in
+    /// `ShellPickerModal`. 0=PS5, 1=PS7, 2=WSL. Kept as `u8` (not
+    /// `NewTerminalShell`) so `WidgetId` stays `Copy` — Visitor pattern
+    /// in `hit_test.rs` and `widget_tree` depends on that.
+    ShellPickerButton(u8),
+    /// Task 7 (v0.3.6): the Cancel button in `ShellPickerModal`. Maps to
+    /// `WidgetAction::ModalCancel`, same as the existing modal cancel path.
+    ShellPickerCancelButton,
 }
 
 #[cfg(test)]

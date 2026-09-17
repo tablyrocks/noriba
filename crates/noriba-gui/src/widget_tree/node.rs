@@ -147,4 +147,12 @@ pub enum ModalFormView {
         body_lines: Vec<String>,
         buttons: [ButtonView; 2],
     },
+    /// Task 12 (v0.3.6): shell selection UI — 3 shell buttons in a row
+    /// plus a Cancel button below.
+    ShellPicker {
+        title: String,
+        prompt: String,
+        shell_buttons: [ButtonView; 3],
+        cancel_button: ButtonView,
+    },
 }

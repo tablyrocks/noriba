@@ -8,7 +8,14 @@ use std::collections::HashSet;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::Modal;
 use crate::state::project::Project;
-use crate::widget_id::WidgetId;
+use crate::widget_id::{NewTerminalShell, WidgetId};
+
+/// v0.3.6 Task 5: direction for the Alt+←/→ terminal cycle
+/// (`AppState::focus_terminal_in_active_project`).
+pub enum TerminalCycleDir {
+    Prev,
+    Next,
+}
 
 pub struct AppState {
     pub projects: Vec<Project>,
@@ -34,6 +41,12 @@ pub struct AppState {
     /// on pop, so closing a modal returns focus to whatever widget had
     /// it beforehand rather than resetting to a fixed default.
     pub focus_before_modal: Vec<WidgetId>,
+    /// Task 10 (v0.3.6): the shell kind of the most recent successful
+    /// spawn (via ProjectHeaderBar pill, ShellPickerModal, or CLI
+    /// --shell). Consumed by `Modal::shell_picker(last_spawned)` to
+    /// preselect the same choice next time. Persisted through
+    /// settings.toml (Task 18).
+    pub last_spawned_shell: Option<NewTerminalShell>,
 }
 
 impl AppState {
@@ -70,6 +83,7 @@ impl AppState {
             focused_widget: WidgetId::MainTerminal,
             modal_stack: Vec::new(),
             focus_before_modal: Vec::new(),
+            last_spawned_shell: None,
         };
         (state, pid)
     }
@@ -308,6 +322,98 @@ impl AppState {
     pub fn live_terminal_count(&self) -> usize {
         self.projects.iter().map(|p| p.terminals.len()).sum()
     }
+
+    /// v0.3.6 Task 3: snapshot current MRU order of project ids. Runner
+    /// captures this on Ctrl+Shift+←/→'s first press and reuses it until
+    /// Ctrl is released, so cycling doesn't reorder the list mid-cycle.
+    pub fn snapshot_project_ids(&self) -> Vec<ProjectId> {
+        self.projects.iter().map(|p| p.id).collect()
+    }
+
+    /// v0.3.6 Task 3: activate `pid` WITHOUT MRU reorder. Used while an
+    /// Alt+Tab-style project cycle is in progress; the MRU commit is
+    /// deferred to `App::commit_cycle_mru` when Ctrl is released.
+    /// Mirrors `set_active_project`'s active_terminal fallback: if the
+    /// current `active_terminal` no longer belongs to `pid`, switch to
+    /// that project's first terminal (or `None` when empty).
+    pub fn cycle_step(&mut self, pid: ProjectId) {
+        // Deliberately does NOT call move_project_to_front.
+        self.active_project = Some(pid);
+        let terminal_still_owned = self
+            .active_terminal
+            .is_some_and(|tid| self.find_project_of(tid) == Some(pid));
+        if !terminal_still_owned {
+            let next_tid = self
+                .projects
+                .iter()
+                .find(|p| p.id == pid)
+                .and_then(|p| p.terminals.first())
+                .map(|t| t.id);
+            self.active_terminal = next_tid;
+            if let Some(tid) = next_tid {
+                self.ensure_preview_visible(tid);
+            }
+        }
+    }
+
+    /// v0.3.6 Task 4: Alt+N (N in 1..=9). Activates the N-th terminal
+    /// (1-based) of the active project. No-op — leaves `active_terminal`
+    /// unchanged — when: there is no active project, `one_based_idx` is 0,
+    /// `one_based_idx` exceeds the project's terminal count, or the
+    /// project has no terminals at all. Deliberately does NOT fall back to
+    /// "last tab" for an out-of-range index (unlike Windows Terminal's
+    /// Ctrl+9) — spec §3.2 out-of-range is a no-op.
+    pub fn select_terminal_by_index(&mut self, one_based_idx: usize) {
+        let Some(pid) = self.active_project else {
+            return;
+        };
+        let Some(project) = self.projects.iter().find(|p| p.id == pid) else {
+            return;
+        };
+        let Some(idx0) = one_based_idx.checked_sub(1) else {
+            return;
+        };
+        let Some(term) = project.terminals.get(idx0) else {
+            return;
+        };
+        let tid = term.id;
+        self.set_active_terminal(tid);
+    }
+
+    /// v0.3.6 Task 5: Alt+←/→. Moves `active_terminal` to the
+    /// previous/next terminal (Vec order) within the active project,
+    /// wrapping at both ends. No-op when there is no active project, the
+    /// project has fewer than 2 terminals, or `active_terminal` no longer
+    /// belongs to the active project. When the active project has ≥ 2
+    /// terminals but `active_terminal` is `None`, activates the first
+    /// terminal instead of stepping — matching `select_terminal_by_index`'s
+    /// fallback rather than treating "no selection" as an index to offset.
+    pub fn focus_terminal_in_active_project(&mut self, dir: TerminalCycleDir) {
+        let Some(pid) = self.active_project else {
+            return;
+        };
+        let Some(project) = self.projects.iter().find(|p| p.id == pid) else {
+            return;
+        };
+        if project.terminals.len() < 2 {
+            return;
+        }
+        let Some(cur_tid) = self.active_terminal else {
+            let first = project.terminals[0].id;
+            self.set_active_terminal(first);
+            return;
+        };
+        let Some(cur_idx) = project.terminals.iter().position(|t| t.id == cur_tid) else {
+            return;
+        };
+        let n = project.terminals.len();
+        let next_idx = match dir {
+            TerminalCycleDir::Next => (cur_idx + 1) % n,
+            TerminalCycleDir::Prev => (cur_idx + n - 1) % n,
+        };
+        let next_tid = project.terminals[next_idx].id;
+        self.set_active_terminal(next_tid);
+    }
 }
 
 #[cfg(test)]
@@ -401,5 +507,151 @@ mod tests {
         }
         let _ = (pid_a, pid_b);
         assert_eq!(state.live_terminal_count(), 2);
+    }
+}
+
+#[cfg(test)]
+mod cycle_api_tests {
+    use super::*;
+
+    fn app_state_with_three_projects() -> (AppState, [ProjectId; 3]) {
+        let (mut state, a) = AppState::seeded();
+        let b = state.add_project("B".into());
+        let c = state.add_project("C".into());
+        (state, [a, b, c])
+    }
+
+    #[test]
+    fn snapshot_project_ids_returns_current_vec_order() {
+        let (state, [a, b, c]) = app_state_with_three_projects();
+        assert_eq!(state.snapshot_project_ids(), vec![a, b, c]);
+    }
+
+    #[test]
+    fn cycle_step_activates_target_without_reordering_mru() {
+        let (mut state, [a, b, c]) = app_state_with_three_projects();
+        let snapshot_before = state.snapshot_project_ids();
+        state.cycle_step(c);
+        assert_eq!(state.active_project, Some(c));
+        assert_eq!(
+            state.snapshot_project_ids(),
+            snapshot_before,
+            "cycle_step must NOT reorder AppState.projects"
+        );
+        let _ = (a, b);
+    }
+
+    #[test]
+    fn cycle_step_falls_back_to_target_projects_first_terminal_when_current_terminal_not_in_target()
+    {
+        // Sanity check for the active_terminal fallback branch.
+        let (mut state, [a, b, _c]) = app_state_with_three_projects();
+        // With projects still terminal-less, cycling should just set
+        // active_project = target and active_terminal = None (since target
+        // has zero terminals, the "first terminal" of `b` is None).
+        state.cycle_step(b);
+        assert_eq!(state.active_project, Some(b));
+        assert_eq!(state.active_terminal, None);
+        let _ = a;
+    }
+}
+
+#[cfg(test)]
+mod dispatch_shortcut_tests {
+    use super::*;
+    use crate::state::project::TerminalSpec;
+    use crate::state::shell_choice::ShellChoice;
+
+    fn state_with_terminals(count: usize) -> (AppState, Vec<TerminalId>) {
+        let (mut state, _pid) = AppState::seeded();
+        let mut ids = Vec::with_capacity(count);
+        for i in 0..count {
+            let tid = TerminalId::new();
+            state.projects[0].terminals.push(TerminalSpec {
+                id: tid,
+                shell: ShellChoice::PowerShell5,
+                name: format!("terminal-{}", i),
+                cwd: None,
+            });
+            ids.push(tid);
+        }
+        (state, ids)
+    }
+
+    #[test]
+    fn select_terminal_by_index_within_range_activates_that_terminal() {
+        let (mut state, terms) = state_with_terminals(3);
+        state.select_terminal_by_index(2);
+        assert_eq!(state.active_terminal, Some(terms[1]));
+    }
+
+    #[test]
+    fn select_terminal_by_index_out_of_range_is_noop() {
+        let (mut state, _terms) = state_with_terminals(3);
+        let before = state.active_terminal;
+        state.select_terminal_by_index(5);
+        assert_eq!(state.active_terminal, before);
+    }
+
+    #[test]
+    fn select_terminal_by_index_9_with_5_terminals_is_noop_not_last() {
+        // Windows Terminal maps Ctrl+9 to "last tab"; noriba explicitly does NOT.
+        let (mut state, _terms) = state_with_terminals(5);
+        let before = state.active_terminal;
+        state.select_terminal_by_index(9);
+        assert_eq!(state.active_terminal, before);
+    }
+
+    #[test]
+    fn select_terminal_by_index_on_empty_project_is_noop() {
+        let (mut state, _terms) = state_with_terminals(0);
+        let before = state.active_terminal;
+        state.select_terminal_by_index(1);
+        assert_eq!(state.active_terminal, before);
+    }
+
+    #[test]
+    fn focus_next_terminal_moves_to_next_wraps_at_end() {
+        let (mut state, terms) = state_with_terminals(3);
+        state.set_active_terminal(terms[0]);
+
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
+        assert_eq!(state.active_terminal, Some(terms[1]));
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
+        assert_eq!(state.active_terminal, Some(terms[2]));
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
+        assert_eq!(state.active_terminal, Some(terms[0]), "wrap end→start");
+    }
+
+    #[test]
+    fn focus_prev_terminal_moves_to_prev_wraps_at_start() {
+        let (mut state, terms) = state_with_terminals(3);
+        state.set_active_terminal(terms[0]);
+
+        state.focus_terminal_in_active_project(TerminalCycleDir::Prev);
+        assert_eq!(state.active_terminal, Some(terms[2]), "wrap start→end");
+    }
+
+    #[test]
+    fn focus_next_terminal_with_one_terminal_is_noop() {
+        let (mut state, terms) = state_with_terminals(1);
+        state.set_active_terminal(terms[0]);
+
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
+        assert_eq!(state.active_terminal, Some(terms[0]));
+    }
+
+    #[test]
+    fn focus_next_terminal_on_empty_project_is_noop() {
+        let (mut state, _terms) = state_with_terminals(0);
+        let before = state.active_terminal;
+        state.focus_terminal_in_active_project(TerminalCycleDir::Next);
+        assert_eq!(state.active_terminal, before);
+    }
+
+    #[test]
+    fn app_state_seeded_starts_with_no_last_spawned_shell() {
+        let (state, _pid) = AppState::seeded();
+        assert_eq!(state.last_spawned_shell, None);
     }
 }

@@ -10,7 +10,7 @@ use noriba_gallery::widgets::ModalFrame;
 use crate::app::App;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
-use crate::widget_id::WidgetId;
+use crate::widget_id::{NewTerminalShell, WidgetId};
 use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
 
 /// Closure run once a `ModalAnimation::Closing` finishes
@@ -49,6 +49,11 @@ pub enum ModalForm {
     },
     ExitApp {
         terminal_count: usize,
+    },
+    /// Task 8 (v0.3.6): shell selection modal opened by Ctrl+Shift+T.
+    /// Initial focus lands on `last_spawned` (or PS7 when None).
+    ShellPicker {
+        last_spawned: Option<NewTerminalShell>,
     },
 }
 
@@ -171,6 +176,24 @@ impl Modal {
         }
     }
 
+    /// Focus starts on `last_spawned`'s button (or PS7, index 1, when
+    /// `None` — spec §3.8 default).
+    pub fn shell_picker(last_spawned: Option<NewTerminalShell>) -> Self {
+        let focused_ordinal = match last_spawned {
+            Some(NewTerminalShell::Ps5) => 0,
+            Some(NewTerminalShell::Ps7) | None => 1,
+            Some(NewTerminalShell::Wsl) => 2,
+        };
+        Self {
+            form: ModalForm::ShellPicker { last_spawned },
+            animation: ModalAnimation::Opening {
+                started_at: Instant::now(),
+            },
+            scrim_close_ok: true,
+            focused_ordinal,
+        }
+    }
+
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         match &mut self.form {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
@@ -194,6 +217,7 @@ impl Modal {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
                 WidgetId::ModalTextField
             }
+            ModalForm::ShellPicker { .. } => self.focused_widget_id(),
             _ => WidgetId::ModalSecondaryButton,
         }
     }
@@ -208,6 +232,7 @@ impl Modal {
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. } => 2,
+            ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
         }
     }
 
@@ -233,6 +258,13 @@ impl Modal {
                     _ => WidgetId::ModalSecondaryButton,
                 }
             }
+            ModalForm::ShellPicker { .. } => match self.focused_ordinal {
+                0 => WidgetId::ShellPickerButton(0),
+                1 => WidgetId::ShellPickerButton(1),
+                2 => WidgetId::ShellPickerButton(2),
+                3 => WidgetId::ShellPickerCancelButton,
+                _ => WidgetId::ShellPickerButton(1), // fallback = PS7
+            },
         }
     }
 
@@ -340,6 +372,48 @@ impl Modal {
                     ],
                 }
             }
+            ModalForm::ShellPicker { .. } => {
+                let body = frame.body_rect();
+                let pad = ModalFrame::BODY_PADDING_DIP;
+                let button_width = 100.0;
+                let button_height = 40.0;
+                let gap = 12.0;
+                let row_width = 3.0 * button_width + 2.0 * gap;
+                let row_x = body.x + (body.width - row_width) / 2.0;
+                let row_y = body.y + pad + 24.0; // 24 = prompt line height
+                let cancel_width = 96.0;
+                let cancel_height = 32.0;
+                let cancel_x = body.x + (body.width - cancel_width) / 2.0;
+                let cancel_y = row_y + button_height + 20.0;
+
+                let mk_shell = |idx: u8, label: &str| ButtonView {
+                    rect: Rect::new(
+                        row_x + (idx as f32) * (button_width + gap),
+                        row_y,
+                        button_width,
+                        button_height,
+                    ),
+                    label: format!("{}. {}", idx + 1, label),
+                    kind: ModalButtonKind::Primary,
+                    enabled: true,
+                    focused: focused_ordinal == idx as usize,
+                    widget_id: WidgetId::ShellPickerButton(idx),
+                };
+                let cancel_button = ButtonView {
+                    rect: Rect::new(cancel_x, cancel_y, cancel_width, cancel_height),
+                    label: "Cancel".into(),
+                    kind: ModalButtonKind::Secondary,
+                    enabled: true,
+                    focused: focused_ordinal == 3,
+                    widget_id: WidgetId::ShellPickerCancelButton,
+                };
+                ModalFormView::ShellPicker {
+                    title,
+                    prompt: "使用するシェルを選択:".into(),
+                    shell_buttons: [mk_shell(0, "PS 5"), mk_shell(1, "PS 7"), mk_shell(2, "WSL")],
+                    cancel_button,
+                }
+            }
             _ => {
                 let btn_rects = frame.footer_button_rects(2);
                 ModalFormView::Confirm {
@@ -376,6 +450,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+            ModalForm::ShellPicker { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
         }
     }
 
@@ -386,6 +461,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => "Delete project?",
             ModalForm::CloseTerminal { .. } => "Close terminal?",
             ModalForm::ExitApp { .. } => "Quit noriba?",
+            ModalForm::ShellPicker { .. } => "新しいターミナル",
         }
     }
 
@@ -393,6 +469,7 @@ impl Modal {
         match &self.form {
             ModalForm::NewProject { .. } => "Create",
             ModalForm::RenameProject { .. } => "Save",
+            ModalForm::ShellPicker { .. } => "",
             _ => "OK",
         }
     }
@@ -402,6 +479,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => "Delete",
             ModalForm::CloseTerminal { .. } => "Close",
             ModalForm::ExitApp { .. } => "Quit",
+            ModalForm::ShellPicker { .. } => "",
             _ => "OK",
         }
     }
@@ -482,6 +560,10 @@ pub enum ModalKeyAction {
     TextCopy,
     TextPaste,
     TextInsertChar(char),
+    /// Task 9 (v0.3.6): a shell was picked via `1`/`2`/`3` or the currently-focused
+    /// ShellPicker button was activated with Enter. Runner routes this
+    /// through `App::confirm_shell_picker(shell)` (Task 11).
+    ShellPickerConfirm(NewTerminalShell),
     Ignore,
 }
 
@@ -511,6 +593,11 @@ const VK_X: u32 = 0x58;
 /// any) captured at `WM_CHAR` time. Pure and side-effect free so it is
 /// testable without an `App`.
 pub fn handle_modal_key(modal: &Modal, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+    // ShellPicker handling is standalone — no text field, no cursor.
+    if let ModalForm::ShellPicker { .. } = modal.form {
+        return handle_shell_picker_key(modal, vk, mods);
+    }
+
     let focused_is_text_field = matches!(
         modal.form,
         ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
@@ -543,6 +630,34 @@ pub fn handle_modal_key(modal: &Modal, vk: u32, mods: KeyMods, ch: Option<char>)
     }
 }
 
+/// Decide what a keypress should do to a `ShellPicker` modal. `1`/`2`/`3`
+/// confirm immediately regardless of current focus (spec §3.8 keyboard UX
+/// — numeric shortcuts bypass Tab-focus entirely); Enter confirms whichever
+/// button is currently focused (Cancel at ordinal 3 maps to `Cancel`, not
+/// a confirm).
+fn handle_shell_picker_key(modal: &Modal, vk: u32, mods: KeyMods) -> ModalKeyAction {
+    const VK_1: u32 = 0x31;
+    const VK_2: u32 = 0x32;
+    const VK_3: u32 = 0x33;
+
+    match vk {
+        VK_ESCAPE => ModalKeyAction::Cancel,
+        VK_1 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps5),
+        VK_2 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7),
+        VK_3 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Wsl),
+        VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
+        VK_TAB => ModalKeyAction::FocusNext,
+        VK_RETURN => match modal.focused_ordinal {
+            0 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps5),
+            1 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7),
+            2 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Wsl),
+            3 => ModalKeyAction::Cancel,
+            _ => ModalKeyAction::Ignore,
+        },
+        _ => ModalKeyAction::Ignore,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -569,5 +684,200 @@ mod tests {
             .expect("composition update should populate ime");
         assert_eq!(ime.text, "かんじ");
         assert_eq!(ime.cursor_wchar, 3);
+    }
+}
+
+#[cfg(test)]
+mod shell_picker_tests {
+    use super::*;
+    use crate::widget_id::{NewTerminalShell, WidgetId};
+
+    #[test]
+    fn shell_picker_initial_focus_defaults_to_ps7_when_last_none() {
+        let modal = Modal::shell_picker(None);
+        assert_eq!(modal.focused_ordinal, 1, "PS7 = index 1 is the default");
+        assert_eq!(modal.focused_widget_id(), WidgetId::ShellPickerButton(1));
+    }
+
+    #[test]
+    fn shell_picker_initial_focus_follows_last_spawned_ps5() {
+        let modal = Modal::shell_picker(Some(NewTerminalShell::Ps5));
+        assert_eq!(modal.focused_ordinal, 0);
+        assert_eq!(modal.focused_widget_id(), WidgetId::ShellPickerButton(0));
+    }
+
+    #[test]
+    fn shell_picker_initial_focus_follows_last_spawned_wsl() {
+        let modal = Modal::shell_picker(Some(NewTerminalShell::Wsl));
+        assert_eq!(modal.focused_ordinal, 2);
+        assert_eq!(modal.focused_widget_id(), WidgetId::ShellPickerButton(2));
+    }
+
+    #[test]
+    fn shell_picker_focus_next_wraps_over_4_positions() {
+        let mut modal = Modal::shell_picker(Some(NewTerminalShell::Ps5)); // start 0
+        modal.focus_next();
+        assert_eq!(modal.focused_ordinal, 1);
+        modal.focus_next();
+        assert_eq!(modal.focused_ordinal, 2);
+        modal.focus_next();
+        assert_eq!(modal.focused_ordinal, 3);
+        assert_eq!(modal.focused_widget_id(), WidgetId::ShellPickerCancelButton);
+        modal.focus_next();
+        assert_eq!(modal.focused_ordinal, 0, "wrap 3→0");
+    }
+
+    #[test]
+    fn shell_picker_focus_prev_wraps() {
+        let mut modal = Modal::shell_picker(Some(NewTerminalShell::Ps5));
+        modal.focus_prev();
+        assert_eq!(modal.focused_ordinal, 3);
+    }
+
+    #[test]
+    fn shell_picker_scrim_close_is_allowed() {
+        // ShellPicker is a non-destructive picker — scrim click should
+        // cancel (spec §3.8 UX).
+        let modal = Modal::shell_picker(None);
+        assert!(modal.scrim_close_ok);
+    }
+
+    #[test]
+    fn shell_picker_key_1_fires_confirm_ps5_ignoring_focus() {
+        let mut modal = Modal::shell_picker(Some(NewTerminalShell::Wsl)); // focus on WSL
+        let action = handle_modal_key(
+            &modal,
+            0x31, // VK_1
+            KeyMods::default(),
+            Some('1'),
+        );
+        assert!(matches!(
+            action,
+            ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps5)
+        ));
+        // Focus untouched by the pure fn — Runner applies the action.
+        let _ = &mut modal;
+    }
+
+    #[test]
+    fn shell_picker_key_2_fires_confirm_ps7() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&modal, 0x32, KeyMods::default(), Some('2'));
+        assert!(matches!(
+            action,
+            ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7)
+        ));
+    }
+
+    #[test]
+    fn shell_picker_key_3_fires_confirm_wsl() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&modal, 0x33, KeyMods::default(), Some('3'));
+        assert!(matches!(
+            action,
+            ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Wsl)
+        ));
+    }
+
+    #[test]
+    fn shell_picker_key_tab_moves_focus_next() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&modal, 0x09, KeyMods::default(), None);
+        assert!(matches!(action, ModalKeyAction::FocusNext));
+    }
+
+    #[test]
+    fn shell_picker_key_shift_tab_moves_focus_prev() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(
+            &modal,
+            0x09,
+            KeyMods {
+                shift: true,
+                ctrl: false,
+                alt: false,
+            },
+            None,
+        );
+        assert!(matches!(action, ModalKeyAction::FocusPrev));
+    }
+
+    #[test]
+    fn shell_picker_key_enter_on_ps7_button_confirms_ps7() {
+        let modal = Modal::shell_picker(Some(NewTerminalShell::Ps7)); // focus PS7
+        let action = handle_modal_key(&modal, 0x0D, KeyMods::default(), None);
+        assert!(matches!(
+            action,
+            ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7)
+        ));
+    }
+
+    #[test]
+    fn shell_picker_key_enter_on_cancel_cancels() {
+        let mut modal = Modal::shell_picker(None);
+        modal.focused_ordinal = 3; // Cancel
+        let action = handle_modal_key(&modal, 0x0D, KeyMods::default(), None);
+        assert!(matches!(action, ModalKeyAction::Cancel));
+    }
+
+    #[test]
+    fn shell_picker_key_esc_cancels() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&modal, 0x1B, KeyMods::default(), None);
+        assert!(matches!(action, ModalKeyAction::Cancel));
+    }
+
+    #[test]
+    fn shell_picker_text_typing_a_is_ignored() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(
+            &modal,
+            0x41, // VK_A
+            KeyMods::default(),
+            Some('a'),
+        );
+        assert!(matches!(action, ModalKeyAction::Ignore));
+    }
+
+    #[test]
+    fn build_form_view_produces_shell_picker_variant_with_4_hit_targets() {
+        use crate::state::project::Project;
+        use noriba_gallery::primitives::Rect;
+
+        let mut modal = Modal::shell_picker(None);
+        let projects: Vec<Project> = vec![];
+        let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
+        let view = modal.build_form_view(&projects, viewport);
+
+        match view {
+            ModalFormView::ShellPicker {
+                shell_buttons,
+                cancel_button,
+                ..
+            } => {
+                assert_eq!(shell_buttons[0].widget_id, WidgetId::ShellPickerButton(0));
+                assert_eq!(shell_buttons[1].widget_id, WidgetId::ShellPickerButton(1));
+                assert_eq!(shell_buttons[2].widget_id, WidgetId::ShellPickerButton(2));
+                assert_eq!(cancel_button.widget_id, WidgetId::ShellPickerCancelButton);
+                assert!(shell_buttons[1].focused, "PS7 focused by default");
+
+                for btn in &shell_buttons {
+                    assert!(btn.rect.width > 0.0 && btn.rect.height > 0.0);
+                }
+                assert!(cancel_button.rect.width > 0.0 && cancel_button.rect.height > 0.0);
+                for i in 0..2 {
+                    assert!(
+                        shell_buttons[i + 1].rect.x
+                            >= shell_buttons[i].rect.x + shell_buttons[i].rect.width,
+                        "shell buttons must not overlap"
+                    );
+                }
+                assert!(
+                    cancel_button.rect.y >= shell_buttons[0].rect.y + shell_buttons[0].rect.height,
+                    "cancel button must sit below the shell button row"
+                );
+            }
+            _ => panic!("expected ShellPicker view"),
+        }
     }
 }

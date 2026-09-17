@@ -45,8 +45,9 @@ use crate::dispatch::{self, WidgetAction};
 use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
-use crate::state::app_state::AppState;
-use crate::state::ids::TerminalId;
+use crate::shortcut::ShortcutAction;
+use crate::state::app_state::{AppState, TerminalCycleDir};
+use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
 use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::{ShellChoice, ShellInit};
@@ -745,6 +746,10 @@ impl App {
                 self.confirm_top_modal();
                 return;
             }
+            ModalKeyAction::ShellPickerConfirm(shell) => {
+                self.confirm_shell_picker(shell);
+                return;
+            }
             _ => {}
         }
         let font_metrics = BodyMdFontMetrics(&self.fonts);
@@ -807,7 +812,9 @@ impl App {
                 }
             }
             ModalKeyAction::Ignore => {}
-            ModalKeyAction::Cancel | ModalKeyAction::Confirm => unreachable!("handled above"),
+            ModalKeyAction::Cancel
+            | ModalKeyAction::Confirm
+            | ModalKeyAction::ShellPickerConfirm(_) => unreachable!("handled above"),
         }
         // Every arm above except `Ignore` (and the two handled earlier)
         // either moves the caret or edits the text, so the IME candidate
@@ -853,6 +860,38 @@ impl App {
     /// own initial control, and make sure the anim-tick thread is awake
     /// to drive its `Opening` fade (spec §9.2). Later tasks (16-21) call
     /// this from the button handlers that open each modal form.
+    /// Task 11 (v0.3.6): open the ShellPicker modal, preselecting
+    /// `last_spawned_shell` so a `Ctrl+Shift+T` after a WSL spawn opens
+    /// with WSL already focused. Called from `dispatch_shortcut`'s
+    /// `OpenShellPicker` arm (Ctrl+Shift+T) and — later — from the
+    /// ProjectHeaderBar's "+ new terminal (pick shell)" affordance once
+    /// that surface is added; for v0.3.6 the ProjectHeaderBar keeps its
+    /// per-shell pills as the direct-spawn path.
+    pub fn push_shell_picker_modal(&mut self) {
+        let last = self.state.last_spawned_shell;
+        self.push_modal(Modal::shell_picker(last));
+    }
+
+    /// Task 11 (v0.3.6): commit the shell choice — close the modal and
+    /// spawn the terminal. `spawn_terminal` (Task 10) records
+    /// `last_spawned_shell` and marks the workspace dirty. Not
+    /// unit-tested at App level (same convention as `commit_cycle_mru`);
+    /// Task 19's integration test verifies the end-to-end flow.
+    pub fn confirm_shell_picker(&mut self, shell: NewTerminalShell) {
+        // Defer the spawn into the modal's on_complete closure so:
+        //   1. Auto-repeat re-entry (held 1/2/3 or Enter) just overwrites
+        //      the pending closure — no duplicate spawn, no stalled
+        //      animation (see `close_top_modal_confirm_with`).
+        //   2. `spawn_terminal` runs AFTER the modal is popped, so the
+        //      next Ctrl+Shift+T (or any code inspecting `modal_stack`
+        //      after the spawn) sees an empty stack.
+        // Matches NewProject/RenameProject's ModalPrimary →
+        // `commit_primary_action` convention exactly.
+        self.close_top_modal_confirm_with(move |app| {
+            let _ = app.spawn_terminal(shell);
+        });
+    }
+
     pub fn push_modal(&mut self, modal: Modal) {
         self.state
             .focus_before_modal
@@ -927,6 +966,17 @@ impl App {
                 } else {
                     self.close_top_modal_cancel();
                 }
+            }
+            // ShellPicker's confirm paths (Enter → ModalKeyAction::ShellPickerConfirm
+            // handled in route_key_to_modal, click → WidgetAction::ShellPickerConfirm
+            // handled in App::dispatch) bypass this generic confirm_top_modal entirely
+            // (Tasks 9 & 11). This arm exists only for exhaustive-match satisfaction;
+            // reaching it means a routing bug in one of those paths, so panic loudly
+            // rather than silently no-op.
+            ModalForm::ShellPicker { .. } => {
+                unreachable!(
+                    "ShellPicker confirms via ShellPickerConfirm (Tasks 9/11), not confirm_top_modal"
+                );
             }
         }
     }
@@ -1722,6 +1772,12 @@ impl App {
         self.state.set_active_terminal(tid);
         self.start_gradient_transition(prev_active, self.state.active_terminal);
         self.mark_dirty();
+        // Task 10: record the shell choice. Task 19's integration test verifies
+        // this recording end-to-end. mark_dirty() already queued workspace
+        // persistence; Task 18 will thread through settings.toml persistence.
+        self.state.last_spawned_shell = Some(shell);
+        // TODO(Task 18): call mark_settings_dirty() instead of relying on
+        // mark_dirty()'s workspace persistence.
         Ok(tid)
     }
 
@@ -1770,6 +1826,105 @@ impl App {
     /// frame the shell happened to exit).
     pub fn terminal_exited(&mut self, tid: TerminalId) {
         self.close_terminal(tid);
+    }
+
+    /// Read-only access to the UI/session-routing state. Task 16 uses
+    /// this from the Runner to read `active_project` when anchoring a
+    /// project cycle.
+    pub fn state(&self) -> &AppState {
+        &self.state
+    }
+
+    /// Delegates to `AppState::snapshot_project_ids`. Task 16 calls this
+    /// from the Runner to capture the cycle's snapshot.
+    pub fn snapshot_project_ids(&self) -> Vec<ProjectId> {
+        self.state.snapshot_project_ids()
+    }
+
+    /// Delegates to `AppState::cycle_step`. Task 16 calls this on each
+    /// Ctrl+Shift+←/→ press while cycling. Does NOT mark the workspace
+    /// dirty — the MRU write is deferred to `commit_cycle_mru`.
+    pub fn cycle_step(&mut self, pid: ProjectId) {
+        self.state.cycle_step(pid);
+    }
+
+    /// Task 17 calls this on WM_KEYUP (Ctrl release) to flush the cycle:
+    /// promotes the current `active_project` to MRU front and marks the
+    /// workspace dirty so the reorder is persisted. Guarded no-op when
+    /// no active project (unreachable in practice — the default seed
+    /// guarantees at least one).
+    // Not unit-tested at App level (matches existing App-mutator
+    // convention); Task 19's integration test verifies the end-to-end
+    // MRU commit through the Runner path.
+    pub fn commit_cycle_mru(&mut self) {
+        if let Some(pid) = self.state.active_project {
+            self.state.move_project_to_front(pid);
+            self.mark_dirty();
+        }
+    }
+
+    /// Runner calls this after modal + cycle handling but before the PTY
+    /// fallback (spec §3.1). Returns `true` when the shortcut was
+    /// recognised — even for no-op cases like an out-of-range index — so
+    /// the Runner does NOT forward the key to the PTY. `CycleProjectPrev`
+    /// / `CycleProjectNext` are consumed by the Runner earlier via
+    /// `snapshot_project_ids` / `cycle_step` / `commit_cycle_mru` and are
+    /// unreachable here.
+    //
+    // Not unit-tested at App level (matches `commit_cycle_mru`'s
+    // convention): `SelectTerminalByIndex`'s logic lives on
+    // `AppState::select_terminal_by_index` and is covered there. Task 19's
+    // integration test exercises this wrapper end-to-end through the
+    // Runner path. The OpenNewProject / RenameActiveProject /
+    // DeleteActiveProject / CloseActiveTerminal arms are not unit-tested at
+    // App level (matches existing App-mutator convention; Task 19's
+    // integration test verifies the end-to-end modal-opening flow).
+    pub fn dispatch_shortcut(&mut self, action: ShortcutAction) -> bool {
+        match action {
+            ShortcutAction::SelectTerminalByIndex(i) => {
+                self.state.select_terminal_by_index(i as usize);
+                true
+            }
+            ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
+                unreachable!("cycle actions are handled by Runner state (see route_key step 2)")
+            }
+            ShortcutAction::FocusPrevTerminal => {
+                self.state
+                    .focus_terminal_in_active_project(TerminalCycleDir::Prev);
+                true
+            }
+            ShortcutAction::FocusNextTerminal => {
+                self.state
+                    .focus_terminal_in_active_project(TerminalCycleDir::Next);
+                true
+            }
+            ShortcutAction::OpenNewProject => {
+                self.dispatch(WidgetAction::NewProject);
+                true
+            }
+            ShortcutAction::RenameActiveProject => {
+                if let Some(pid) = self.state.active_project {
+                    self.dispatch(WidgetAction::EditProject(pid));
+                }
+                true
+            }
+            ShortcutAction::DeleteActiveProject => {
+                if let Some(pid) = self.state.active_project {
+                    self.dispatch(WidgetAction::DeleteProject(pid));
+                }
+                true
+            }
+            ShortcutAction::CloseActiveTerminal => {
+                if let Some(tid) = self.state.active_terminal {
+                    self.dispatch(WidgetAction::CloseTerminal(tid));
+                }
+                true
+            }
+            ShortcutAction::OpenShellPicker => {
+                self.push_shell_picker_modal();
+                true
+            }
+        }
     }
 
     /// Dispatcher for `WidgetAction` (P3 Task 7; fleshed out through
@@ -1924,6 +2079,10 @@ impl App {
                     }
                     self.invalidate();
                 }
+                None
+            }
+            WidgetAction::ShellPickerConfirm(shell) => {
+                self.confirm_shell_picker(shell);
                 None
             }
         }

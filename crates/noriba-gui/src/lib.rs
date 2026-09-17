@@ -19,6 +19,7 @@ pub mod input;
 pub mod layout;
 pub mod session;
 pub mod shadows;
+pub mod shortcut;
 pub mod state;
 pub mod wheel;
 pub mod widget_id;

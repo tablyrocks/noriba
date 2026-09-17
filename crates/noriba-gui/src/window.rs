@@ -30,14 +30,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
     GWLP_USERDATA, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HICON, HWND_TOP, ICON_BIG,
     ICON_SMALL, IDC_ARROW, IMAGE_ICON, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MSG,
-    PostQuitMessage, RegisterClassW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE,
-    WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
-    WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    PostQuitMessage, RegisterClassW, SC_KEYMENU, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
+    WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETICON, WM_SETTINGCHANGE, WM_SIZE,
-    WM_TIMER, WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
-    WS_THICKFRAME,
+    WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::{PCWSTR, w};
 
@@ -216,6 +216,17 @@ pub trait WindowHandler {
     fn on_ime_document_feed(&mut self) -> Option<String> {
         None
     }
+    /// Task 14 (v0.3.6): WM_SYSKEYDOWN — Windows sends this instead of
+    /// WM_KEYDOWN when Alt is held. Runner dispatches Alt-modified
+    /// shortcuts through here so bare Alt+X reaches the shortcut table.
+    /// Default no-op keeps existing implementors unaffected.
+    fn on_sys_key_down(&mut self, _vk: u32, _mods: u32) {}
+    /// Task 14 (v0.3.6): WM_KEYUP — the Alt+Tab-style project cycle
+    /// (Ctrl+Shift+←/→) uses this to commit the MRU reorder when Ctrl
+    /// is released. Only VK_CONTROL / VK_LCONTROL / VK_RCONTROL matter
+    /// to the current caller; other releases can be ignored.
+    /// Default no-op keeps existing implementors unaffected.
+    fn on_key_up(&mut self, _vk: u32) {}
 }
 
 /// How often (ms) the blink tick fires. 400ms matches the DEC / xterm
@@ -607,6 +618,7 @@ pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
 type DispatchFn = fn(*mut (), DispatchOp) -> Option<(i32, i32, i32, i32)>;
 
 #[derive(Clone)]
+#[allow(dead_code)]
 enum DispatchOp {
     Paint,
     KeyDown(u32, u32),
@@ -673,6 +685,13 @@ enum DispatchOp {
     },
     ImeDocumentFeed,
     Move(i32, i32),
+    SysKeyDown {
+        vk: u32,
+        mods: u32,
+    },
+    KeyUp {
+        vk: u32,
+    },
 }
 
 thread_local! {
@@ -803,6 +822,14 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::Move(x, y) => {
                 h.on_window_move(x, y);
+                None
+            }
+            DispatchOp::SysKeyDown { vk, mods } => {
+                h.on_sys_key_down(vk, mods);
+                None
+            }
+            DispatchOp::KeyUp { vk } => {
+                h.on_key_up(vk);
                 None
             }
         }
@@ -1254,6 +1281,43 @@ unsafe extern "system" fn wnd_proc(
                 PostQuitMessage(0);
                 LRESULT(0)
             }
+            WM_SYSKEYDOWN => {
+                // Alt+X delivers here (Windows steers WM_KEYDOWN to WM_SYSKEYDOWN
+                // whenever Alt is down). Route to `on_sys_key_down` so shortcut.rs
+                // can pick up Alt-modified keys; return 0 to prevent DefWindowProc
+                // from re-triggering the menu-focus dance and stealing keys.
+                let vk = wparam.0 as u32;
+                // MOD_ALT bit: WM_SYSKEYDOWN's context code (bit 29 of lparam) is
+                // always 1 while Alt is held, so treat that as authoritative.
+                let alt_held = (lparam.0 as u32 >> 29) & 1 != 0;
+                let mods = modifiers() | if alt_held { MOD_ALT } else { 0 };
+                call_handler(DispatchOp::SysKeyDown { vk, mods });
+                // Alt+F4 must still terminate the app — let DefWindowProc handle VK_F4
+                // (it emits WM_CLOSE, which our existing wnd_proc arm consumes).
+                if vk == 0x73
+                /* VK_F4 */
+                {
+                    return DefWindowProcW(hwnd, msg, wparam, lparam);
+                }
+                LRESULT(0)
+            }
+            WM_KEYUP => {
+                let vk = wparam.0 as u32;
+                call_handler(DispatchOp::KeyUp { vk });
+                // Return 0 to consume. DefWindowProc's WM_KEYUP handling is only for
+                // menu accelerators, which noriba doesn't use.
+                LRESULT(0)
+            }
+            WM_SYSCOMMAND => {
+                // Suppress the SC_KEYMENU beep on bare Alt press+release. noriba has
+                // no menu bar to activate. Alt+Space (SC_KEYMENU with wparam 0x0020)
+                // is also dropped — noriba's window has no system menu we want to
+                // surface via Alt+Space.
+                if (wparam.0 & 0xFFF0) == SC_KEYMENU as usize {
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
     }
@@ -1325,4 +1389,63 @@ fn mods_from_mk(mk: u32) -> u32 {
         m |= MOD_CTRL;
     }
     m
+}
+
+#[cfg(test)]
+mod handler_ext_tests {
+    use super::*;
+
+    struct RecordingHandler {
+        sys: Vec<(u32, u32)>,
+        up: Vec<u32>,
+    }
+    impl WindowHandler for RecordingHandler {
+        fn on_paint(&mut self) {}
+        fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
+        fn on_char(&mut self, _ch: u16) {}
+        fn on_resize(&mut self, _w: u32, _h: u32) {}
+        fn on_close_request(&mut self) {}
+        fn on_sys_key_down(&mut self, vk: u32, mods: u32) {
+            self.sys.push((vk, mods));
+        }
+        fn on_key_up(&mut self, vk: u32) {
+            self.up.push(vk);
+        }
+    }
+
+    #[test]
+    fn sys_key_down_and_key_up_default_no_op_handlers_compile() {
+        struct MinimalHandler;
+        impl WindowHandler for MinimalHandler {
+            fn on_paint(&mut self) {}
+            fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
+            fn on_char(&mut self, _ch: u16) {}
+            fn on_resize(&mut self, _w: u32, _h: u32) {}
+            fn on_close_request(&mut self) {}
+        }
+        let _h = MinimalHandler;
+    }
+
+    #[test]
+    fn mod_alt_is_a_distinct_bit_from_shift_and_ctrl() {
+        assert_ne!(MOD_ALT, MOD_SHIFT);
+        assert_ne!(MOD_ALT, MOD_CTRL);
+        assert_eq!(
+            MOD_ALT & (MOD_SHIFT | MOD_CTRL),
+            0,
+            "MOD_ALT must not overlap"
+        );
+    }
+
+    #[test]
+    fn recording_handler_receives_delegated_events() {
+        let mut h = RecordingHandler {
+            sys: vec![],
+            up: vec![],
+        };
+        h.on_sys_key_down(0x48, MOD_ALT); // Alt+H
+        h.on_key_up(0x11); // VK_CONTROL
+        assert_eq!(h.sys, vec![(0x48, MOD_ALT)]);
+        assert_eq!(h.up, vec![0x11]);
+    }
 }
