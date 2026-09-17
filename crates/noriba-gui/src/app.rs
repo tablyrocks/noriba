@@ -1251,29 +1251,45 @@ impl App {
         if normalised.is_empty() {
             return;
         }
-        let Some(session) = self.active_session_mut() else {
-            return;
-        };
-        // Drain any pending shell output first so `bracketed_paste_active`
-        // reflects the latest `ESC[?2004h/l` the shell sent. Without this,
-        // pasting shortly after the prompt appears would still see the
-        // default `false` and send raw text.
-        session.pump();
-        let bracketed = session.bracketed_paste_active();
         tracing::info!(
-            bracketed_paste_active = bracketed,
             raw_len = text.len(),
             normalised_len = normalised.len(),
             "paste"
         );
+        self.send_as_paste(&normalised);
+    }
+
+    /// Send `text` as if the user had pasted it: wraps with
+    /// `ESC[200~` / `ESC[201~` when the shell has opted into xterm
+    /// bracketed-paste mode, otherwise sends raw. Empty text is a
+    /// no-op. Shared between `paste()` (clipboard) and
+    /// `on_drop_files()` (v0.3.5 external drop).
+    fn send_as_paste(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
+        // Drain any pending shell output so `bracketed_paste_active`
+        // reflects the latest `ESC[?2004h/l` the shell sent. Without
+        // this, sending shortly after the prompt appears would still
+        // see the default `false` and send raw text.
+        session.pump();
+        let bracketed = session.bracketed_paste_active();
+        tracing::info!(
+            bracketed_paste_active = bracketed,
+            payload_len = text.len(),
+            "send_as_paste"
+        );
         if bracketed {
-            let mut buf = Vec::with_capacity(normalised.len() + 12);
+            let mut buf = Vec::with_capacity(text.len() + 12);
             buf.extend_from_slice(b"\x1b[200~");
-            buf.extend_from_slice(normalised.as_bytes());
+            buf.extend_from_slice(text.as_bytes());
             buf.extend_from_slice(b"\x1b[201~");
             let _ = session.send(&buf);
         } else {
-            let _ = session.send(normalised.as_bytes());
+            let _ = session.send(text.as_bytes());
         }
     }
 
