@@ -34,10 +34,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE,
     WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
-    WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETICON, WM_SETTINGCHANGE, WM_SIZE,
-    WM_TIMER, WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
-    WS_THICKFRAME,
+    WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, SC_KEYMENU,
 };
 use windows::core::{PCWSTR, w};
 
@@ -1275,6 +1275,41 @@ unsafe extern "system" fn wnd_proc(
             WM_DESTROY => {
                 PostQuitMessage(0);
                 LRESULT(0)
+            }
+            WM_SYSKEYDOWN => {
+                // Alt+X delivers here (Windows steers WM_KEYDOWN to WM_SYSKEYDOWN
+                // whenever Alt is down). Route to `on_sys_key_down` so shortcut.rs
+                // can pick up Alt-modified keys; return 0 to prevent DefWindowProc
+                // from re-triggering the menu-focus dance and stealing keys.
+                let vk = wparam.0 as u32;
+                // MOD_ALT bit: WM_SYSKEYDOWN's context code (bit 29 of lparam) is
+                // always 1 while Alt is held, so treat that as authoritative.
+                let alt_held = (lparam.0 as u32 >> 29) & 1 != 0;
+                let mods = modifiers() | if alt_held { MOD_ALT } else { 0 };
+                call_handler(DispatchOp::SysKeyDown { vk, mods });
+                // Alt+F4 must still terminate the app — let DefWindowProc handle VK_F4
+                // (it emits WM_CLOSE, which our existing wnd_proc arm consumes).
+                if vk == 0x73 /* VK_F4 */ {
+                    return DefWindowProcW(hwnd, msg, wparam, lparam);
+                }
+                LRESULT(0)
+            }
+            WM_KEYUP => {
+                let vk = wparam.0 as u32;
+                call_handler(DispatchOp::KeyUp { vk });
+                // Return 0 to consume. DefWindowProc's WM_KEYUP handling is only for
+                // menu accelerators, which noriba doesn't use.
+                LRESULT(0)
+            }
+            WM_SYSCOMMAND => {
+                // Suppress the SC_KEYMENU beep on bare Alt press+release. noriba has
+                // no menu bar to activate. Alt+Space (SC_KEYMENU with wparam 0x0020)
+                // is also dropped — noriba's window has no system menu we want to
+                // surface via Alt+Space.
+                if (wparam.0 & 0xFFF0) == SC_KEYMENU as usize {
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
             }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
