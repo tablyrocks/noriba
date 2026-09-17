@@ -746,6 +746,15 @@ impl App {
                 self.confirm_top_modal();
                 return;
             }
+            ModalKeyAction::ShellPickerConfirm(_shell) => {
+                // Task 11 adds confirm_shell_picker; this stub keeps the
+                // compiler happy without exercising the modal end-to-end
+                // yet. Cancel the modal via the existing close animation
+                // path so the app is at least in a consistent state
+                // during incremental rollout.
+                self.close_top_modal_cancel();
+                return;
+            }
             _ => {}
         }
         let font_metrics = BodyMdFontMetrics(&self.fonts);
@@ -808,7 +817,9 @@ impl App {
                 }
             }
             ModalKeyAction::Ignore => {}
-            ModalKeyAction::Cancel | ModalKeyAction::Confirm => unreachable!("handled above"),
+            ModalKeyAction::Cancel
+            | ModalKeyAction::Confirm
+            | ModalKeyAction::ShellPickerConfirm(_) => unreachable!("handled above"),
         }
         // Every arm above except `Ignore` (and the two handled earlier)
         // either moves the caret or edits the text, so the IME candidate

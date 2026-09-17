@@ -523,6 +523,10 @@ pub enum ModalKeyAction {
     TextCopy,
     TextPaste,
     TextInsertChar(char),
+    /// Task 9 (v0.3.6): a shell was picked via `1`/`2`/`3` or the currently-focused
+    /// ShellPicker button was activated with Enter. Runner routes this
+    /// through `App::confirm_shell_picker(shell)` (Task 11).
+    ShellPickerConfirm(NewTerminalShell),
     Ignore,
 }
 
@@ -552,6 +556,11 @@ const VK_X: u32 = 0x58;
 /// any) captured at `WM_CHAR` time. Pure and side-effect free so it is
 /// testable without an `App`.
 pub fn handle_modal_key(modal: &Modal, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+    // ShellPicker handling is standalone — no text field, no cursor.
+    if let ModalForm::ShellPicker { .. } = modal.form {
+        return handle_shell_picker_key(modal, vk, mods);
+    }
+
     let focused_is_text_field = matches!(
         modal.form,
         ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
@@ -581,6 +590,34 @@ pub fn handle_modal_key(modal: &Modal, vk: u32, mods: KeyMods, ch: Option<char>)
             }
             ModalKeyAction::Ignore
         }
+    }
+}
+
+/// Decide what a keypress should do to a `ShellPicker` modal. `1`/`2`/`3`
+/// confirm immediately regardless of current focus (spec §3.8 keyboard UX
+/// — numeric shortcuts bypass Tab-focus entirely); Enter confirms whichever
+/// button is currently focused (Cancel at ordinal 3 maps to `Cancel`, not
+/// a confirm).
+fn handle_shell_picker_key(modal: &Modal, vk: u32, mods: KeyMods) -> ModalKeyAction {
+    const VK_1: u32 = 0x31;
+    const VK_2: u32 = 0x32;
+    const VK_3: u32 = 0x33;
+
+    match vk {
+        VK_ESCAPE => ModalKeyAction::Cancel,
+        VK_1 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps5),
+        VK_2 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7),
+        VK_3 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Wsl),
+        VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
+        VK_TAB => ModalKeyAction::FocusNext,
+        VK_RETURN => match modal.focused_ordinal {
+            0 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps5),
+            1 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7),
+            2 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Wsl),
+            3 => ModalKeyAction::Cancel,
+            _ => ModalKeyAction::Ignore,
+        },
+        _ => ModalKeyAction::Ignore,
     }
 }
 
@@ -666,5 +703,98 @@ mod shell_picker_tests {
         // cancel (spec §3.8 UX).
         let modal = Modal::shell_picker(None);
         assert!(modal.scrim_close_ok);
+    }
+
+    #[test]
+    fn shell_picker_key_1_fires_confirm_ps5_ignoring_focus() {
+        let mut modal = Modal::shell_picker(Some(NewTerminalShell::Wsl)); // focus on WSL
+        let action = handle_modal_key(
+            &modal,
+            0x31, // VK_1
+            KeyMods::default(),
+            Some('1'),
+        );
+        assert!(matches!(
+            action,
+            ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps5)
+        ));
+        // Focus untouched by the pure fn — Runner applies the action.
+        let _ = &mut modal;
+    }
+
+    #[test]
+    fn shell_picker_key_2_fires_confirm_ps7() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&modal, 0x32, KeyMods::default(), Some('2'));
+        assert!(matches!(
+            action,
+            ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7)
+        ));
+    }
+
+    #[test]
+    fn shell_picker_key_3_fires_confirm_wsl() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&modal, 0x33, KeyMods::default(), Some('3'));
+        assert!(matches!(
+            action,
+            ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Wsl)
+        ));
+    }
+
+    #[test]
+    fn shell_picker_key_tab_moves_focus_next() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&modal, 0x09, KeyMods::default(), None);
+        assert!(matches!(action, ModalKeyAction::FocusNext));
+    }
+
+    #[test]
+    fn shell_picker_key_shift_tab_moves_focus_prev() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(
+            &modal,
+            0x09,
+            KeyMods { shift: true, ctrl: false, alt: false },
+            None,
+        );
+        assert!(matches!(action, ModalKeyAction::FocusPrev));
+    }
+
+    #[test]
+    fn shell_picker_key_enter_on_ps7_button_confirms_ps7() {
+        let modal = Modal::shell_picker(Some(NewTerminalShell::Ps7)); // focus PS7
+        let action = handle_modal_key(&modal, 0x0D, KeyMods::default(), None);
+        assert!(matches!(
+            action,
+            ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7)
+        ));
+    }
+
+    #[test]
+    fn shell_picker_key_enter_on_cancel_cancels() {
+        let mut modal = Modal::shell_picker(None);
+        modal.focused_ordinal = 3; // Cancel
+        let action = handle_modal_key(&modal, 0x0D, KeyMods::default(), None);
+        assert!(matches!(action, ModalKeyAction::Cancel));
+    }
+
+    #[test]
+    fn shell_picker_key_esc_cancels() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&modal, 0x1B, KeyMods::default(), None);
+        assert!(matches!(action, ModalKeyAction::Cancel));
+    }
+
+    #[test]
+    fn shell_picker_text_typing_a_is_ignored() {
+        let modal = Modal::shell_picker(None);
+        let action = handle_modal_key(
+            &modal,
+            0x41, // VK_A
+            KeyMods::default(),
+            Some('a'),
+        );
+        assert!(matches!(action, ModalKeyAction::Ignore));
     }
 }
