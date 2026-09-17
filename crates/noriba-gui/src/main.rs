@@ -220,6 +220,9 @@ impl WindowHandler for Runner {
         self.app.resize(w, h);
         self.invalidate();
     }
+    fn on_window_move(&mut self, _x: i32, _y: i32) {
+        self.app.mark_settings_dirty();
+    }
     fn on_close_request(&mut self) {
         self.app.on_close_request();
         self.invalidate();
@@ -654,6 +657,30 @@ fn main() -> anyhow::Result<()> {
         cli_shell
     };
 
+    // Load the persisted window geometry (v0.3.4), if any. A missing or
+    // broken file is silent/quarantined inside `load` and comes back as
+    // `None`, in which case the window opens at the OS/style default
+    // (`Window::create`'s `restore = None` path). A saved geometry that
+    // no longer intersects any monitor (e.g. a display was unplugged, or
+    // the file was hand-edited) is replaced by a centered default on the
+    // primary monitor rather than opening off-screen and unreachable.
+    let settings =
+        noriba_config::settings_io::load(&noriba_config::settings_io::default_settings_path());
+    let restore = settings
+        .as_ref()
+        .and_then(|s| s.window.clone())
+        .map(persisted_window_from_geometry)
+        .map(|pw| {
+            if is_geometry_on_screen(&pw) {
+                pw
+            } else {
+                tracing::info!(
+                    "saved window geometry is off-screen, falling back to primary monitor center"
+                );
+                compute_primary_center_default()
+            }
+        });
+
     // P3's widget-tree layout is viewport-driven, not grid-driven: the
     // window opens at a fixed friendly default and the taffy layout pass
     // fills it, rather than the fixed-grid model's "size the window to
@@ -662,7 +689,7 @@ fn main() -> anyhow::Result<()> {
         &format!("noriba v{}", env!("CARGO_PKG_VERSION")),
         window::INITIAL_CLIENT_SIZE.0,
         window::INITIAL_CLIENT_SIZE.1,
-        None,
+        restore,
     )?;
     let hwnd = window.hwnd();
     // Ask the OS what DPI this window was born on so the first frame
@@ -693,4 +720,83 @@ fn main() -> anyhow::Result<()> {
     runner.app.set_scroll_lines(window::wheel_scroll_lines());
     run_event_loop(hwnd, &mut runner);
     Ok(())
+}
+
+/// Convert the persist-facing `WindowGeometry` (settings.toml schema)
+/// into `window`'s `PersistedWindow` (the `Window::create` restore
+/// contract) — kept as a standalone conversion so `window.rs` does not
+/// need to depend on `noriba-config` types directly.
+#[cfg(target_os = "windows")]
+fn persisted_window_from_geometry(
+    g: noriba_config::settings::WindowGeometry,
+) -> window::PersistedWindow {
+    window::PersistedWindow {
+        normal_x: g.normal_x,
+        normal_y: g.normal_y,
+        normal_width: g.normal_width,
+        normal_height: g.normal_height,
+        maximized: matches!(
+            g.show_state,
+            noriba_config::settings::WindowShowState::Maximized
+        ),
+    }
+}
+
+/// Whether `pw`'s normal-position rect intersects any monitor. A saved
+/// geometry that fails this (display unplugged, hand-edited settings
+/// file with an absurd offset) must not be handed to `SetWindowPlacement`
+/// as-is — the window would open somewhere the user can never reach or
+/// see.
+#[cfg(target_os = "windows")]
+fn is_geometry_on_screen(pw: &window::PersistedWindow) -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
+    let rect = RECT {
+        left: pw.normal_x,
+        top: pw.normal_y,
+        right: pw.normal_x + pw.normal_width,
+        bottom: pw.normal_y + pw.normal_height,
+    };
+    // `is_invalid` returns true when the monitor handle is null (no intersection).
+    let hmon = unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) };
+    !hmon.is_invalid()
+}
+
+/// The off-screen-fallback default: `INITIAL_CLIENT_SIZE`, centered on
+/// the primary monitor's work area (excludes the taskbar). Falls back to
+/// a zero-origin rect of the same size if `GetMonitorInfoW` itself fails
+/// — better than propagating an error this deep into startup.
+#[cfg(target_os = "windows")]
+fn compute_primary_center_default() -> window::PersistedWindow {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    };
+    let hmon = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // If GetMonitorInfoW fails, fall back to a safe zero-origin default rect.
+    let ok = unsafe { GetMonitorInfoW(hmon, &mut mi) }.as_bool();
+    let (cx, cy) = if ok {
+        (
+            (mi.rcWork.left + mi.rcWork.right) / 2,
+            (mi.rcWork.top + mi.rcWork.bottom) / 2,
+        )
+    } else {
+        (
+            window::INITIAL_CLIENT_SIZE.0 as i32 / 2,
+            window::INITIAL_CLIENT_SIZE.1 as i32 / 2,
+        )
+    };
+    let w = window::INITIAL_CLIENT_SIZE.0 as i32;
+    let h = window::INITIAL_CLIENT_SIZE.1 as i32;
+    window::PersistedWindow {
+        normal_x: cx - w / 2,
+        normal_y: cy - h / 2,
+        normal_width: w,
+        normal_height: h,
+        maximized: false,
+    }
 }

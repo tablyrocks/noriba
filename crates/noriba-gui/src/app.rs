@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
+use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState};
 use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods, Rect};
@@ -48,6 +49,7 @@ use crate::state::ids::TerminalId;
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
 use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::{ShellChoice, ShellInit};
+use crate::state::window_snapshot::normalize_placement;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 use crate::widget_tree::build::build_widget_tree;
 use crate::widget_tree::draw::{GridDrawContext, walk_and_draw};
@@ -263,6 +265,11 @@ pub struct App {
     /// means either pre-Task-5 landing state or post-shutdown —
     /// `mark_dirty` is a no-op in both cases.
     pub save: Option<crate::state::persist::SaveHandle<WorkspaceState>>,
+    /// Background save handle for `settings.toml` (window geometry).
+    /// Spawned alongside `save` in `App::new`; flushed on both close
+    /// paths (`on_close_request`, the `ExitApp` modal confirm) right
+    /// after the workspace flush.
+    pub settings_save: Option<crate::state::persist::SaveHandle<SettingsState>>,
 }
 
 /// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
@@ -491,6 +498,9 @@ impl App {
         let save = crate::state::persist::SaveHandle::<WorkspaceState>::spawn(
             noriba_config::workspace_io::default_workspace_path(),
         );
+        let settings_save = crate::state::persist::SaveHandle::<SettingsState>::spawn(
+            noriba_config::settings_io::default_settings_path(),
+        );
 
         let app = Self {
             sessions,
@@ -512,6 +522,7 @@ impl App {
             hwnd_raw,
             terminal_defaults: defaults,
             save: Some(save),
+            settings_save: Some(settings_save),
         };
         if initial_dirty {
             app.mark_dirty();
@@ -527,6 +538,40 @@ impl App {
         if let Some(save) = self.save.as_ref() {
             save.mark_dirty(crate::state::persist::snapshot(&self.state));
         }
+    }
+
+    /// Snapshot the window's current placement via `GetWindowPlacement`
+    /// and push it to the background settings-save thread, if one has
+    /// been spawned. Called from every code path that responds to
+    /// `WM_SIZE` / `WM_MOVE` (`App::resize`, `Runner::on_window_move` in
+    /// `main.rs`). `pub` because `Runner` — the `WindowHandler` impl —
+    /// lives in the `noriba-gui` bin crate, a separate crate from this
+    /// lib, so it cannot reach a private method here.
+    ///
+    /// A `GetWindowPlacement` failure is logged and swallowed rather than
+    /// propagated — losing one geometry snapshot is harmless, and this is
+    /// called from hot paths (every resize/move) that must never panic.
+    pub fn mark_settings_dirty(&self) {
+        let Some(save) = self.settings_save.as_ref() else {
+            return;
+        };
+        let hwnd = HWND(self.hwnd_raw as *mut _);
+        let mut wp = windows::Win32::UI::WindowsAndMessaging::WINDOWPLACEMENT {
+            length: std::mem::size_of::<windows::Win32::UI::WindowsAndMessaging::WINDOWPLACEMENT>()
+                as u32,
+            ..Default::default()
+        };
+        if unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowPlacement(hwnd, &mut wp) }
+            .is_err()
+        {
+            tracing::debug!("GetWindowPlacement failed, skipping settings snapshot");
+            return;
+        }
+        let geometry = normalize_placement(wp);
+        save.mark_dirty(SettingsState {
+            schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
+            window: Some(geometry),
+        });
     }
 
     /// The session driving the currently active terminal, if any.
@@ -766,6 +811,9 @@ impl App {
             if let Some(save) = &self.save {
                 save.flush_sync();
             }
+            if let Some(save) = self.settings_save.as_ref() {
+                save.flush_sync();
+            }
             unsafe {
                 PostQuitMessage(0);
             }
@@ -940,6 +988,9 @@ impl App {
             ModalForm::ExitApp { .. } => {
                 self.close_top_modal_confirm_with(|app| {
                     if let Some(save) = &app.save {
+                        save.flush_sync();
+                    }
+                    if let Some(save) = app.settings_save.as_ref() {
                         save.flush_sync();
                     }
                     let tids: Vec<_> = app.sessions.keys().copied().collect();
@@ -1784,6 +1835,7 @@ impl App {
         if let Err(e) = self.surface.resize(&self.device, width, height) {
             tracing::warn!(error = %e, width, height, "surface resize failed");
         }
+        self.mark_settings_dirty();
     }
 
     /// Adopt a new DPI scale: push it into the surface (which is what
