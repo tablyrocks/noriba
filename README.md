@@ -1,41 +1,114 @@
 # noriba
 
-A Windows-native terminal application focused on high-quality session and tab management.
+A Windows-native terminal application focused on high-quality session and project management. Built with Rust, `windows-rs`, and Direct2D.
 
 ## Status
 
-v0.0.1 skeleton PoC. Runs a single interactive PowerShell session inside a
-Direct2D-rendered Win32 window. Keyboard input is routed through a ConPTY
-backend and the terminal grid, cursor movement, colors, and scrollback are
-implemented in pure Rust.
+Currently at **v0.3.5** (Feature complete through Milestone v0.3.5).
 
-See:
-- Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
-- Plan: `docs/superpowers/plans/2026-09-05-noriba-v0.0.1.md`
-- Manual QA: `docs/manual-qa-v0.0.1.md`
+noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
+
+Authoritative roadmap & design docs:
+- Roadmap: [`docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md)
+- Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
+- UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
+- Developer Guide: [`CLAUDE.md`](CLAUDE.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md)
+
+## Key Features
+
+- **Multi-Project & Multi-Session Management**:
+  - Organize multiple terminal sessions grouped into projects.
+  - Collapsible **Sidebar** for fast project switching and shell launching (PowerShell, WSL).
+  - **PreviewCarousel** offering real-time card previews of inactive sessions with 3-way synchronization (Sidebar row, preview card, and main terminal).
+  - Resizable layout using draggable splitters, managed by a Taffy flexbox layout tree.
+- **Modern Windows-Native Rendering Engine**:
+  - Direct2D, DirectWrite, and DirectComposition GPU-accelerated rendering for low latency and crisp text.
+  - Run-length encoded background span coalescing and optimized UTF-16 stack conversions for high throughput.
+  - Windows ConPTY integration with dedicated background reader and waiter threads.
+- **Modal Dialogs & Project Lifecycle (v0.3.3)**:
+  - Custom non-blocking modal overlay system (scrim backdrop, focus trapping, smooth entry/exit animations, IME support).
+  - Full Project CRUD: New project modal, rename modal, and delete-cascade confirmation.
+  - Safe exit confirmations for terminal closures and application exit.
+- **State & Geometry Persistence (v0.3.1, v0.3.4)**:
+  - Project structures, terminal lists, and layouts auto-persisted to `workspace.toml` with debounced asynchronous writing.
+  - Window position, dimensions, and maximized state stored in `%APPDATA%\noriba\settings.toml` via Win32 `WINDOWPLACEMENT`.
+  - Multi-monitor aware restoration with automatic fallback to primary display when moved off-screen.
+- **External File Drag & Drop (v0.3.5)**:
+  - Drag files or folders from Windows Explorer directly onto the terminal grid.
+  - Automatic whitespace quotation and optional WSL path translation (`wsl_translate_paths` in `settings.toml`).
+- **Input & Japanese / CJK Support**:
+  - Native IMM32 inline composition support (MS-IME, ATOK, Google Japanese Input).
+  - UTF-8 console streams for PowerShell and WSL environments.
+  - Terminal bracketed paste mode support.
+- **Component Showcase (`noriba-gallery`)**:
+  - Standalone gallery executable to preview design tokens (palette, typography, elevation) and UI primitives in isolation.
+
+## Architecture
+
+The project is structured as a modular Cargo workspace consisting of 7 crates:
+
+```
+noriba-gui       (main executable: `noriba`, Win32 window & event loop, taffy layout, App state)
+  ├── noriba-gallery (design system tokens, primitives, composite widgets, gallery preview app)
+  │     ├── noriba-render
+  │     ├── noriba-terminal
+  │     └── noriba-config
+  ├── noriba-render   (Direct2D / DirectWrite / DirectComposition hardware renderer, GridPainter)
+  │     └── noriba-terminal
+  ├── noriba-pty      (ConPTY via portable-pty on Windows; FakePty for tests)
+  ├── noriba-input    (pure Rust, OS-independent: keyboard/mouse encoding, escape sequences)
+  ├── noriba-terminal (pure Rust, OS-independent: terminal grid, VT parser, scrollback)
+  └── noriba-config   (pure Rust, OS-independent: TOML schema & CLI arguments)
+```
 
 ## Prerequisites
 
-- Windows 10 22H2 or Windows 11
-- Rust 1.80 (pinned by `rust-toolchain.toml`; `rustup` will install it on first build)
-- MSVC build tools (Visual Studio 2022 or later, or Build Tools for Visual
-  Studio with the "Desktop development with C++" / Native Desktop workload)
+- **OS**: Windows 10 (version 22H2 or later) or Windows 11 (MSVC x64).
+- **Rust**: Version **1.98.1** (pinned via [`rust-toolchain.toml`](rust-toolchain.toml); Rust edition 2024 with `resolver = "3"`).
+- **C++ Build Tools**: Visual Studio 2022 or Build Tools for Visual Studio with the "Desktop development with C++" workload.
 
-## Run
+## Usage
+
+### Launching noriba
 
 ```powershell
+# Launch default shell (PowerShell in UTF-8 mode)
 cargo run -p noriba-gui
+
+# Launch attached to WSL default distribution
+cargo run -p noriba-gui -- --shell wsl
+
+# Launch attached to a specific WSL distribution (e.g. Ubuntu)
+cargo run -p noriba-gui -- --shell wsl -d Ubuntu
 ```
 
-Close the window with ✕ to terminate the shell and exit.
-
-## Development
+### Launching the Widget Gallery
 
 ```powershell
-cargo test --workspace
-cargo fmt --all --check
-cargo clippy --workspace -- -D warnings
+cargo run -p noriba-gallery
 ```
+
+## Development & Testing
+
+```powershell
+# Run the test suite across all workspace crates
+cargo test --workspace
+
+# Check formatting
+cargo fmt --all --check
+
+# Run Clippy lints
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+## Roadmap Highlights
+
+Development follows the [noriba roadmap v2](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md):
+- **v0.3.6**: Comprehensive keyboard shortcut inventory (navigation, tab creation/switching, project management).
+- **v0.3.7**: Session crash recovery & notification toast UX.
+- **v0.4.0**: Terminal appearance settings UI (font family/size, theme presets Nord/Dracula/Solarized/Monokai, cursor styles).
+- **v0.5.0**: Command palette & search history.
 
 ## License
 
