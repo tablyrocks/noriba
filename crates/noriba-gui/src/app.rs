@@ -45,6 +45,7 @@ use crate::dispatch::{self, WidgetAction};
 use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
+use crate::shortcut::ShortcutAction;
 use crate::state::app_state::AppState;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
@@ -1797,6 +1798,42 @@ impl App {
         if let Some(pid) = self.state.active_project {
             self.state.move_project_to_front(pid);
             self.mark_dirty();
+        }
+    }
+
+    /// Runner calls this after modal + cycle handling but before the PTY
+    /// fallback (spec §3.1). Returns `true` when the shortcut was
+    /// recognised — even for no-op cases like an out-of-range index — so
+    /// the Runner does NOT forward the key to the PTY. `CycleProjectPrev`
+    /// / `CycleProjectNext` are consumed by the Runner earlier via
+    /// `snapshot_project_ids` / `cycle_step` / `commit_cycle_mru` and are
+    /// unreachable here.
+    //
+    // Not unit-tested at App level (matches `commit_cycle_mru`'s
+    // convention): `SelectTerminalByIndex`'s logic lives on
+    // `AppState::select_terminal_by_index` and is covered there. Task 19's
+    // integration test exercises this wrapper end-to-end through the
+    // Runner path.
+    pub fn dispatch_shortcut(&mut self, action: ShortcutAction) -> bool {
+        match action {
+            ShortcutAction::SelectTerminalByIndex(i) => {
+                self.state.select_terminal_by_index(i as usize);
+                true
+            }
+            ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
+                unreachable!("cycle actions are handled by Runner state (see route_key step 2)")
+            }
+            // Placeholder arms: Tasks 5, 6, and 11 replace each of these
+            // in turn. `true` keeps PTY forwarding suppressed during
+            // incremental rollout so Alt/Ctrl+Shift-modified keys never
+            // leak to the shell mid-implementation.
+            ShortcutAction::FocusPrevTerminal
+            | ShortcutAction::FocusNextTerminal
+            | ShortcutAction::OpenShellPicker
+            | ShortcutAction::CloseActiveTerminal
+            | ShortcutAction::OpenNewProject
+            | ShortcutAction::RenameActiveProject
+            | ShortcutAction::DeleteActiveProject => true,
         }
     }
 

@@ -341,6 +341,30 @@ impl AppState {
             }
         }
     }
+
+    /// v0.3.6 Task 4: Alt+N (N in 1..=9). Activates the N-th terminal
+    /// (1-based) of the active project. No-op — leaves `active_terminal`
+    /// unchanged — when: there is no active project, `one_based_idx` is 0,
+    /// `one_based_idx` exceeds the project's terminal count, or the
+    /// project has no terminals at all. Deliberately does NOT fall back to
+    /// "last tab" for an out-of-range index (unlike Windows Terminal's
+    /// Ctrl+9) — spec §3.2 out-of-range is a no-op.
+    pub fn select_terminal_by_index(&mut self, one_based_idx: usize) {
+        let Some(pid) = self.active_project else {
+            return;
+        };
+        let Some(project) = self.projects.iter().find(|p| p.id == pid) else {
+            return;
+        };
+        let Some(idx0) = one_based_idx.checked_sub(1) else {
+            return;
+        };
+        let Some(term) = project.terminals.get(idx0) else {
+            return;
+        };
+        let tid = term.id;
+        self.set_active_terminal(tid);
+    }
 }
 
 #[cfg(test)]
@@ -480,5 +504,60 @@ mod cycle_api_tests {
         assert_eq!(state.active_project, Some(b));
         assert_eq!(state.active_terminal, None);
         let _ = a;
+    }
+}
+
+#[cfg(test)]
+mod dispatch_shortcut_tests {
+    use super::*;
+    use crate::state::project::TerminalSpec;
+    use crate::state::shell_choice::ShellChoice;
+
+    fn state_with_terminals(count: usize) -> (AppState, Vec<TerminalId>) {
+        let (mut state, _pid) = AppState::seeded();
+        let mut ids = Vec::with_capacity(count);
+        for i in 0..count {
+            let tid = TerminalId::new();
+            state.projects[0].terminals.push(TerminalSpec {
+                id: tid,
+                shell: ShellChoice::PowerShell5,
+                name: format!("terminal-{}", i),
+                cwd: None,
+            });
+            ids.push(tid);
+        }
+        (state, ids)
+    }
+
+    #[test]
+    fn select_terminal_by_index_within_range_activates_that_terminal() {
+        let (mut state, terms) = state_with_terminals(3);
+        state.select_terminal_by_index(2);
+        assert_eq!(state.active_terminal, Some(terms[1]));
+    }
+
+    #[test]
+    fn select_terminal_by_index_out_of_range_is_noop() {
+        let (mut state, _terms) = state_with_terminals(3);
+        let before = state.active_terminal;
+        state.select_terminal_by_index(5);
+        assert_eq!(state.active_terminal, before);
+    }
+
+    #[test]
+    fn select_terminal_by_index_9_with_5_terminals_is_noop_not_last() {
+        // Windows Terminal maps Ctrl+9 to "last tab"; noriba explicitly does NOT.
+        let (mut state, _terms) = state_with_terminals(5);
+        let before = state.active_terminal;
+        state.select_terminal_by_index(9);
+        assert_eq!(state.active_terminal, before);
+    }
+
+    #[test]
+    fn select_terminal_by_index_on_empty_project_is_noop() {
+        let (mut state, _terms) = state_with_terminals(0);
+        let before = state.active_terminal;
+        state.select_terminal_by_index(1);
+        assert_eq!(state.active_terminal, before);
     }
 }
