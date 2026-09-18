@@ -597,6 +597,7 @@ impl App {
                 .state
                 .last_spawned_shell
                 .map(crate::state::persist::new_terminal_shell_to_persisted),
+            terminal: self.settings.terminal.clone(),
         });
     }
 
