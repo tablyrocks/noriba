@@ -155,4 +155,32 @@ pub enum ModalFormView {
         shell_buttons: [ButtonView; 3],
         cancel_button: ButtonView,
     },
+    /// Task 4 (v0.4.0): Terminal Settings modal dialog (spec §3.3).
+    TerminalSettings(Box<TerminalSettingsView>),
 }
+
+pub type ColorSchemeOptionView = (Rect, &'static str, [noriba_gallery::tokens::Rgb; 3], bool, bool, WidgetId);
+
+/// Snapshot of the Terminal Settings modal dialog (v0.4.0, spec §3.3).
+pub struct TerminalSettingsView {
+    pub title: String,
+    pub selected_font: String,
+    pub font_badge_rect: Rect,
+    pub font_filter: TextFieldView,
+    pub font_size: TextFieldView,
+    pub size_minus_rect: Rect,
+    pub size_minus_focused: bool,
+    pub size_plus_rect: Rect,
+    pub size_plus_focused: bool,
+    pub candidate_list_rect: Rect,
+    pub candidate_rows: Vec<(Rect, String, bool, WidgetId)>,
+    pub scroll_track_rect: Rect,
+    pub scroll_thumb_rect: Rect,
+    pub cursor_styles: Vec<(Rect, &'static str, bool, bool, WidgetId)>,
+    pub cursor_blink: (Rect, String, bool, bool, WidgetId),
+    pub color_schemes: Vec<ColorSchemeOptionView>,
+    pub wsl_dnd: (Rect, String, bool, bool, WidgetId),
+    pub cancel_button: ButtonView,
+    pub save_button: ButtonView,
+}
+

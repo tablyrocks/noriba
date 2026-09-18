@@ -11,7 +11,9 @@ use crate::app::App;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
 use crate::widget_id::{NewTerminalShell, WidgetId};
-use crate::widget_tree::node::{ButtonView, ModalFormView, TextFieldView};
+use crate::widget_tree::node::{ButtonView, ModalFormView, TerminalSettingsView, TextFieldView};
+
+pub mod terminal_settings;
 
 /// Closure run once a `ModalAnimation::Closing` finishes
 /// (`App::drive_modal_animation`, Task 10). Task 6 originally routed this
@@ -55,6 +57,8 @@ pub enum ModalForm {
     ShellPicker {
         last_spawned: Option<NewTerminalShell>,
     },
+    /// Task 4 (v0.4.0): Terminal settings modal dialog.
+    TerminalSettings(Box<terminal_settings::TerminalSettingsState>),
 }
 
 pub enum ModalAnimation {
@@ -194,11 +198,38 @@ impl Modal {
         }
     }
 
+    /// Task 4 (v0.4.0): Terminal settings modal.
+    pub fn terminal_settings(
+        current: &noriba_config::settings::TerminalSettings,
+        wsl_paths: bool,
+        fonts: std::sync::Arc<Vec<String>>,
+    ) -> Self {
+        Self {
+            form: ModalForm::TerminalSettings(Box::new(
+                terminal_settings::TerminalSettingsState::new(current, wsl_paths, fonts),
+            )),
+            animation: ModalAnimation::Opening {
+                started_at: Instant::now(),
+            },
+            scrim_close_ok: true,
+            focused_ordinal: 0,
+        }
+    }
+
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         match &mut self.form {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
                 Some(text_field)
             }
+            ModalForm::TerminalSettings(state) => match state.focused_control {
+                terminal_settings::TerminalSettingsFocus::FontFilter => {
+                    Some(&mut state.font_filter)
+                }
+                terminal_settings::TerminalSettingsFocus::FontSizeField => {
+                    Some(&mut state.font_size_field)
+                }
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -208,16 +239,26 @@ impl Modal {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
                 Some(text_field)
             }
+            ModalForm::TerminalSettings(state) => match state.focused_control {
+                terminal_settings::TerminalSettingsFocus::FontFilter => {
+                    Some(&state.font_filter)
+                }
+                terminal_settings::TerminalSettingsFocus::FontSizeField => {
+                    Some(&state.font_size_field)
+                }
+                _ => None,
+            },
             _ => None,
         }
     }
 
     pub fn initial_focus(&self) -> WidgetId {
-        match self.form {
+        match &self.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
                 WidgetId::ModalTextField
             }
             ModalForm::ShellPicker { .. } => self.focused_widget_id(),
+            ModalForm::TerminalSettings(_) => WidgetId::TerminalSettingsFontFilter,
             _ => WidgetId::ModalSecondaryButton,
         }
     }
@@ -227,17 +268,18 @@ impl Modal {
     }
 
     pub fn focusable_count(&self) -> usize {
-        match self.form {
+        match &self.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 3,
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. } => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
+            ModalForm::TerminalSettings(_) => 11,
         }
     }
 
     pub fn focused_widget_id(&self) -> WidgetId {
-        match self.form {
+        match &self.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
                 match self.focused_ordinal {
                     0 => WidgetId::ModalTextField,
@@ -265,17 +307,28 @@ impl Modal {
                 3 => WidgetId::ShellPickerCancelButton,
                 _ => WidgetId::ShellPickerButton(1), // fallback = PS7
             },
+            ModalForm::TerminalSettings(state) => state.focused_widget_id(),
         }
     }
 
     pub fn focus_next(&mut self) {
-        let n = self.focusable_count();
-        self.focused_ordinal = (self.focused_ordinal + 1) % n;
+        match &mut self.form {
+            ModalForm::TerminalSettings(state) => state.focus_next(),
+            _ => {
+                let n = self.focusable_count();
+                self.focused_ordinal = (self.focused_ordinal + 1) % n;
+            }
+        }
     }
 
     pub fn focus_prev(&mut self) {
-        let n = self.focusable_count();
-        self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
+        match &mut self.form {
+            ModalForm::TerminalSettings(state) => state.focus_prev(),
+            _ => {
+                let n = self.focusable_count();
+                self.focused_ordinal = (self.focused_ordinal + n - 1) % n;
+            }
+        }
     }
 
     /// This modal's centred frame rect for `viewport` (spec §9.2). Shared
@@ -414,6 +467,180 @@ impl Modal {
                     cancel_button,
                 }
             }
+            ModalForm::TerminalSettings(state) => {
+                let rect = frame.rect;
+                let x0 = rect.x + ModalFrame::BODY_PADDING_DIP;
+
+                // 1. Font section
+                let mut cur_y = rect.y + 46.0;
+                let font_badge_rect = Rect::new(x0 + 96.0, cur_y, 140.0, 20.0);
+
+                cur_y += 24.0;
+                let filter_rect = Rect::new(x0, cur_y, 300.0, 30.0);
+                state.font_filter.rect = filter_rect;
+                let size_rect = Rect::new(x0 + 320.0, cur_y, 60.0, 30.0);
+                state.font_size_field.rect = size_rect;
+                let minus_rect = Rect::new(x0 + 386.0, cur_y, 28.0, 30.0);
+                let plus_rect = Rect::new(x0 + 418.0, cur_y, 28.0, 30.0);
+
+                cur_y += 34.0;
+                let list_rect = Rect::new(x0, cur_y, 300.0, 92.0);
+                let row_h = 21.0;
+                let mut candidate_rows = Vec::new();
+                for i in 0..4 {
+                    let item_idx = state.font_list_scroll_top + i;
+                    if item_idx < state.filtered_font_indices.len() {
+                        let font_idx = state.filtered_font_indices[item_idx];
+                        if let Some(font_name) = state.available_fonts.get(font_idx) {
+                            let row_y = list_rect.y + 3.0 + i as f32 * (row_h + 1.0);
+                            let row_rect = Rect::new(list_rect.x + 3.0, row_y, list_rect.width - 16.0, row_h);
+                            let is_selected = item_idx == state.font_list_selected_row;
+                            candidate_rows.push((
+                                row_rect,
+                                font_name.clone(),
+                                is_selected,
+                                WidgetId::TerminalSettingsFontItem(item_idx),
+                            ));
+                        }
+                    }
+                }
+
+                let track_rect = Rect::new(list_rect.right() - 8.0, list_rect.y + 4.0, 4.0, list_rect.height - 8.0);
+                let total_candidates = state.filtered_font_indices.len();
+                let (thumb_h, thumb_y) = if total_candidates <= 4 {
+                    (track_rect.height, track_rect.y)
+                } else {
+                    let h = (track_rect.height * 4.0 / total_candidates as f32).clamp(16.0, track_rect.height);
+                    let max_scroll = total_candidates - 4;
+                    let y = track_rect.y + (track_rect.height - h) * (state.font_list_scroll_top as f32 / max_scroll as f32);
+                    (h, y)
+                };
+                let thumb_rect = Rect::new(track_rect.x, thumb_y, 4.0, thumb_h);
+
+                // 2. Cursor section
+                cur_y = rect.y + 208.0;
+                cur_y += 20.0;
+                let cursor_styles_raw = [
+                    ("Block", noriba_config::SerdeCursorStyle::Block),
+                    ("Underscore", noriba_config::SerdeCursorStyle::Underscore),
+                    ("Bar", noriba_config::SerdeCursorStyle::Bar),
+                ];
+                let mut cursor_styles = Vec::new();
+                for (i, (label, style)) in cursor_styles_raw.into_iter().enumerate() {
+                    let btn_rect = Rect::new(x0 + i as f32 * 84.0, cur_y, 80.0, 28.0);
+                    let is_active = state.cursor_style == style;
+                    let is_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::CursorStyle(i as u8);
+                    cursor_styles.push((btn_rect, label, is_active, is_focused, WidgetId::TerminalSettingsCursorStyle(i as u8)));
+                }
+
+                let blink_rect = Rect::new(x0 + 3.0 * 84.0 + 16.0, cur_y, 116.0, 28.0);
+                let blink_label = if state.cursor_blinking {
+                    "Blinking: ON".to_string()
+                } else {
+                    "Blinking: OFF".to_string()
+                };
+                let blink_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::CursorBlink;
+                let cursor_blink = (blink_rect, blink_label, state.cursor_blinking, blink_focused, WidgetId::TerminalSettingsCursorBlink);
+
+                // 3. Color scheme section
+                cur_y = rect.y + 266.0;
+                cur_y += 20.0;
+                let schemes = noriba_config::color_scheme::builtin_color_schemes();
+                let scheme_w = 116.0;
+                let scheme_h = 32.0;
+                let scheme_gap = 8.0;
+                let row_0_y = cur_y;
+                let row_1_y = cur_y + scheme_h + 6.0;
+                let mut color_schemes = Vec::new();
+                for (idx, s) in schemes.iter().enumerate() {
+                    let (col, r_y) = if idx < 4 { (idx, row_0_y) } else { (idx - 4, row_1_y) };
+                    let btn_x = x0 + col as f32 * (scheme_w + scheme_gap);
+                    let btn_rect = Rect::new(btn_x, r_y, scheme_w, scheme_h);
+                    let is_selected = s.id.eq_ignore_ascii_case(&state.selected_scheme_id);
+                    let is_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::ColorScheme(idx as u8);
+                    let dots = [
+                        noriba_gallery::tokens::Rgb::new(s.preview_dots[0].0, s.preview_dots[0].1, s.preview_dots[0].2),
+                        noriba_gallery::tokens::Rgb::new(s.preview_dots[1].0, s.preview_dots[1].1, s.preview_dots[1].2),
+                        noriba_gallery::tokens::Rgb::new(s.preview_dots[2].0, s.preview_dots[2].1, s.preview_dots[2].2),
+                    ];
+                    color_schemes.push((btn_rect, s.display_name, dots, is_selected, is_focused, WidgetId::TerminalSettingsColorScheme(idx as u8)));
+                }
+
+                // 4. Drag & Drop section
+                cur_y = rect.y + 372.0;
+                cur_y += 20.0;
+                let wsl_rect = Rect::new(x0, cur_y, 230.0, 28.0);
+                let wsl_label = if state.wsl_translate_paths {
+                    "WSL Path Translation: Enabled".to_string()
+                } else {
+                    "WSL Path Translation: Disabled".to_string()
+                };
+                let wsl_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::WslTranslatePaths;
+                let wsl_dnd = (wsl_rect, wsl_label, state.wsl_translate_paths, wsl_focused, WidgetId::TerminalSettingsWslDrop);
+
+                // 5. Footer buttons
+                let footer_y = rect.y + rect.height - ModalFrame::FOOTER_HEIGHT_DIP + (ModalFrame::FOOTER_HEIGHT_DIP - 32.0) / 2.0;
+                let save_rect = Rect::new(rect.x + rect.width - 20.0 - 96.0, footer_y, 96.0, 32.0);
+                let cancel_rect = Rect::new(save_rect.x - 8.0 - 96.0, footer_y, 96.0, 32.0);
+                let cancel_button = ButtonView {
+                    rect: cancel_rect,
+                    label: "Cancel".into(),
+                    kind: ModalButtonKind::Secondary,
+                    enabled: true,
+                    focused: state.focused_control == terminal_settings::TerminalSettingsFocus::Cancel,
+                    widget_id: WidgetId::TerminalSettingsCancel,
+                };
+                let save_button = ButtonView {
+                    rect: save_rect,
+                    label: "Save".into(),
+                    kind: ModalButtonKind::Primary,
+                    enabled: true,
+                    focused: state.focused_control == terminal_settings::TerminalSettingsFocus::Save,
+                    widget_id: WidgetId::TerminalSettingsSave,
+                };
+
+                ModalFormView::TerminalSettings(Box::new(TerminalSettingsView {
+                    title,
+                    selected_font: state.selected_font.clone(),
+                    font_badge_rect,
+                    font_filter: TextFieldView {
+                        rect: filter_rect,
+                        text: state.font_filter.text.clone(),
+                        cursor_pos: state.font_filter.cursor_pos,
+                        selection: state.font_filter.selection.clone(),
+                        focused: state.focused_control == terminal_settings::TerminalSettingsFocus::FontFilter,
+                        placeholder: state.font_filter.placeholder.clone(),
+                        ime: state.font_filter.ime.clone(),
+                        widget_id: WidgetId::TerminalSettingsFontFilter,
+                        scroll_offset_dip: state.font_filter.scroll_offset_dip,
+                    },
+                    font_size: TextFieldView {
+                        rect: size_rect,
+                        text: state.font_size_field.text.clone(),
+                        cursor_pos: state.font_size_field.cursor_pos,
+                        selection: state.font_size_field.selection.clone(),
+                        focused: state.focused_control == terminal_settings::TerminalSettingsFocus::FontSizeField,
+                        placeholder: state.font_size_field.placeholder.clone(),
+                        ime: state.font_size_field.ime.clone(),
+                        widget_id: WidgetId::TerminalSettingsFontSizeField,
+                        scroll_offset_dip: state.font_size_field.scroll_offset_dip,
+                    },
+                    size_minus_rect: minus_rect,
+                    size_minus_focused: state.focused_control == terminal_settings::TerminalSettingsFocus::FontSizeMinus,
+                    size_plus_rect: plus_rect,
+                    size_plus_focused: state.focused_control == terminal_settings::TerminalSettingsFocus::FontSizePlus,
+                    candidate_list_rect: list_rect,
+                    candidate_rows,
+                    scroll_track_rect: track_rect,
+                    scroll_thumb_rect: thumb_rect,
+                    cursor_styles,
+                    cursor_blink,
+                    color_schemes,
+                    wsl_dnd,
+                    cancel_button,
+                    save_button,
+                }))
+            }
             _ => {
                 let btn_rects = frame.footer_button_rects(2);
                 ModalFormView::Confirm {
@@ -451,6 +678,7 @@ impl Modal {
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ShellPicker { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+            ModalForm::TerminalSettings(_) => (540.0, 520.0),
         }
     }
 
@@ -462,6 +690,7 @@ impl Modal {
             ModalForm::CloseTerminal { .. } => "Close terminal?",
             ModalForm::ExitApp { .. } => "Quit noriba?",
             ModalForm::ShellPicker { .. } => "New terminal",
+            ModalForm::TerminalSettings(_) => "Terminal Settings",
         }
     }
 
@@ -564,6 +793,8 @@ pub enum ModalKeyAction {
     /// ShellPicker button was activated with Enter. Runner routes this
     /// through `App::confirm_shell_picker(shell)` (Task 11).
     ShellPickerConfirm(NewTerminalShell),
+    /// Task 4 (v0.4.0): Terminal Settings confirmed with updated settings and WSL translation flag.
+    TerminalSettingsConfirm(noriba_config::settings::TerminalSettings, bool),
     Ignore,
 }
 
@@ -592,7 +823,11 @@ const VK_X: u32 = 0x58;
 /// modifiers captured at `WM_KEYDOWN` time, and the decoded character (if
 /// any) captured at `WM_CHAR` time. Pure and side-effect free so it is
 /// testable without an `App`.
-pub fn handle_modal_key(modal: &Modal, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+pub fn handle_modal_key(modal: &mut Modal, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        return state.handle_key(vk, mods, ch);
+    }
+
     // ShellPicker handling is standalone — no text field, no cursor.
     if let ModalForm::ShellPicker { .. } = modal.form {
         return handle_shell_picker_key(modal, vk, mods);
@@ -746,7 +981,7 @@ mod shell_picker_tests {
     fn shell_picker_key_1_fires_confirm_ps5_ignoring_focus() {
         let mut modal = Modal::shell_picker(Some(NewTerminalShell::Wsl)); // focus on WSL
         let action = handle_modal_key(
-            &modal,
+            &mut modal,
             0x31, // VK_1
             KeyMods::default(),
             Some('1'),
@@ -761,8 +996,8 @@ mod shell_picker_tests {
 
     #[test]
     fn shell_picker_key_2_fires_confirm_ps7() {
-        let modal = Modal::shell_picker(None);
-        let action = handle_modal_key(&modal, 0x32, KeyMods::default(), Some('2'));
+        let mut modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&mut modal, 0x32, KeyMods::default(), Some('2'));
         assert!(matches!(
             action,
             ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7)
@@ -771,8 +1006,8 @@ mod shell_picker_tests {
 
     #[test]
     fn shell_picker_key_3_fires_confirm_wsl() {
-        let modal = Modal::shell_picker(None);
-        let action = handle_modal_key(&modal, 0x33, KeyMods::default(), Some('3'));
+        let mut modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&mut modal, 0x33, KeyMods::default(), Some('3'));
         assert!(matches!(
             action,
             ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Wsl)
@@ -781,16 +1016,16 @@ mod shell_picker_tests {
 
     #[test]
     fn shell_picker_key_tab_moves_focus_next() {
-        let modal = Modal::shell_picker(None);
-        let action = handle_modal_key(&modal, 0x09, KeyMods::default(), None);
+        let mut modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&mut modal, 0x09, KeyMods::default(), None);
         assert!(matches!(action, ModalKeyAction::FocusNext));
     }
 
     #[test]
     fn shell_picker_key_shift_tab_moves_focus_prev() {
-        let modal = Modal::shell_picker(None);
+        let mut modal = Modal::shell_picker(None);
         let action = handle_modal_key(
-            &modal,
+            &mut modal,
             0x09,
             KeyMods {
                 shift: true,
@@ -804,8 +1039,8 @@ mod shell_picker_tests {
 
     #[test]
     fn shell_picker_key_enter_on_ps7_button_confirms_ps7() {
-        let modal = Modal::shell_picker(Some(NewTerminalShell::Ps7)); // focus PS7
-        let action = handle_modal_key(&modal, 0x0D, KeyMods::default(), None);
+        let mut modal = Modal::shell_picker(Some(NewTerminalShell::Ps7)); // focus PS7
+        let action = handle_modal_key(&mut modal, 0x0D, KeyMods::default(), None);
         assert!(matches!(
             action,
             ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7)
@@ -816,22 +1051,22 @@ mod shell_picker_tests {
     fn shell_picker_key_enter_on_cancel_cancels() {
         let mut modal = Modal::shell_picker(None);
         modal.focused_ordinal = 3; // Cancel
-        let action = handle_modal_key(&modal, 0x0D, KeyMods::default(), None);
+        let action = handle_modal_key(&mut modal, 0x0D, KeyMods::default(), None);
         assert!(matches!(action, ModalKeyAction::Cancel));
     }
 
     #[test]
     fn shell_picker_key_esc_cancels() {
-        let modal = Modal::shell_picker(None);
-        let action = handle_modal_key(&modal, 0x1B, KeyMods::default(), None);
+        let mut modal = Modal::shell_picker(None);
+        let action = handle_modal_key(&mut modal, 0x1B, KeyMods::default(), None);
         assert!(matches!(action, ModalKeyAction::Cancel));
     }
 
     #[test]
     fn shell_picker_text_typing_a_is_ignored() {
-        let modal = Modal::shell_picker(None);
+        let mut modal = Modal::shell_picker(None);
         let action = handle_modal_key(
-            &modal,
+            &mut modal,
             0x41, // VK_A
             KeyMods::default(),
             Some('a'),

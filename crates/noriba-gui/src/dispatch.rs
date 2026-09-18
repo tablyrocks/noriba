@@ -154,7 +154,19 @@ pub fn widget_id_to_action(
             };
             Some(WidgetAction::ShellPickerConfirm(shell))
         }
-        WidgetId::ShellPickerCancelButton => Some(WidgetAction::ModalCancel),
+        WidgetId::ShellPickerCancelButton | WidgetId::TerminalSettingsCancel => {
+            Some(WidgetAction::ModalCancel)
+        }
+        WidgetId::TerminalSettingsFontFilter
+        | WidgetId::TerminalSettingsFontItem(_)
+        | WidgetId::TerminalSettingsFontSizeField
+        | WidgetId::TerminalSettingsFontSizeMinus
+        | WidgetId::TerminalSettingsFontSizePlus
+        | WidgetId::TerminalSettingsCursorStyle(_)
+        | WidgetId::TerminalSettingsCursorBlink
+        | WidgetId::TerminalSettingsColorScheme(_)
+        | WidgetId::TerminalSettingsWslDrop
+        | WidgetId::TerminalSettingsSave => None,
     }
 }
 

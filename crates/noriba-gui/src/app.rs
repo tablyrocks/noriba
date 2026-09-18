@@ -739,7 +739,7 @@ impl App {
     /// `false` (and does nothing) when no modal is open, so the Runner
     /// knows to run its normal terminal-routing path instead.
     pub fn dispatch_key_maybe_modal(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> bool {
-        let Some(top_modal) = self.state.modal_stack.last() else {
+        let Some(top_modal) = self.state.modal_stack.last_mut() else {
             return false;
         };
         let action = handle_modal_key(top_modal, vk, mods, ch);
@@ -763,6 +763,10 @@ impl App {
             }
             ModalKeyAction::ShellPickerConfirm(shell) => {
                 self.confirm_shell_picker(shell);
+                return;
+            }
+            ModalKeyAction::TerminalSettingsConfirm(_settings, _wsl) => {
+                self.close_top_modal_cancel();
                 return;
             }
             _ => {}
@@ -829,7 +833,8 @@ impl App {
             ModalKeyAction::Ignore => {}
             ModalKeyAction::Cancel
             | ModalKeyAction::Confirm
-            | ModalKeyAction::ShellPickerConfirm(_) => unreachable!("handled above"),
+            | ModalKeyAction::ShellPickerConfirm(_)
+            | ModalKeyAction::TerminalSettingsConfirm(_, _) => unreachable!("handled above"),
         }
         // Every arm above except `Ignore` (and the two handled earlier)
         // either moves the caret or edits the text, so the IME candidate
@@ -992,6 +997,9 @@ impl App {
                 unreachable!(
                     "ShellPicker confirms via ShellPickerConfirm (Tasks 9/11), not confirm_top_modal"
                 );
+            }
+            ModalForm::TerminalSettings(_) => {
+                self.close_top_modal_cancel();
             }
         }
     }

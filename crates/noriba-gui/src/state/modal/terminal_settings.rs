@@ -1,0 +1,511 @@
+//! State machine for the Terminal Settings modal dialog (spec §3.3).
+
+use std::sync::Arc;
+
+use noriba_config::SerdeCursorStyle;
+use noriba_config::color_scheme::builtin_color_schemes;
+use noriba_config::settings::{CursorSettings, FontSettings, TerminalSettings};
+use noriba_gallery::primitives::{CursorDir, KeyMods, Rect, TextField};
+
+use crate::state::modal::ModalKeyAction;
+use crate::widget_id::WidgetId;
+
+const VK_ESCAPE: u32 = 0x1B;
+const VK_RETURN: u32 = 0x0D;
+const VK_TAB: u32 = 0x09;
+const VK_SPACE: u32 = 0x20;
+const VK_LEFT: u32 = 0x25;
+const VK_UP: u32 = 0x26;
+const VK_RIGHT: u32 = 0x27;
+const VK_DOWN: u32 = 0x28;
+const VK_HOME: u32 = 0x24;
+const VK_END: u32 = 0x23;
+const VK_BACK: u32 = 0x08;
+const VK_DELETE: u32 = 0x2E;
+const VK_A: u32 = 0x41;
+const VK_1: u32 = 0x31;
+const VK_2: u32 = 0x32;
+const VK_3: u32 = 0x33;
+
+/// Which control within the Terminal Settings modal currently owns keyboard focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminalSettingsFocus {
+    FontFilter,
+    FontList,
+    FontSizeField,
+    FontSizeMinus,
+    FontSizePlus,
+    CursorStyle(u8), // 0: Block, 1: Underscore, 2: Bar
+    CursorBlink,
+    ColorScheme(u8), // 0..6
+    WslTranslatePaths,
+    Cancel,
+    Save,
+}
+
+/// State of the Terminal Settings modal dialog.
+pub struct TerminalSettingsState {
+    pub available_fonts: Arc<Vec<String>>,
+    pub font_filter: TextField,
+    pub filtered_font_indices: Vec<usize>,
+    pub selected_font: String,
+    pub font_list_selected_row: usize,
+    pub font_list_scroll_top: usize,
+    pub font_size: f32,
+    pub font_size_field: TextField,
+    pub cursor_style: SerdeCursorStyle,
+    pub cursor_blinking: bool,
+    pub selected_scheme_id: String,
+    pub wsl_translate_paths: bool,
+    pub focused_control: TerminalSettingsFocus,
+}
+
+impl TerminalSettingsState {
+    pub fn new(
+        current: &TerminalSettings,
+        wsl_paths: bool,
+        available_fonts: Arc<Vec<String>>,
+    ) -> Self {
+        let filtered_font_indices: Vec<usize> = (0..available_fonts.len()).collect();
+        let selected_font = current.font.family.clone();
+        let mut font_list_selected_row = 0;
+        let mut font_list_scroll_top = 0;
+
+        if let Some(pos) = available_fonts
+            .iter()
+            .position(|f| f.eq_ignore_ascii_case(&selected_font))
+        {
+            font_list_selected_row = pos;
+            if font_list_selected_row >= 4 {
+                font_list_scroll_top = font_list_selected_row - 3;
+            }
+        }
+
+        let mut font_filter = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "");
+        font_filter.placeholder = "Search font...".into();
+        font_filter.focused = true;
+
+        let font_size = current.font.size;
+        let mut font_size_field =
+            TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), &format!("{:.1}", font_size));
+        font_size_field.focused = false;
+
+        Self {
+            available_fonts,
+            font_filter,
+            filtered_font_indices,
+            selected_font,
+            font_list_selected_row,
+            font_list_scroll_top,
+            font_size,
+            font_size_field,
+            cursor_style: current.cursor.style,
+            cursor_blinking: current.cursor.blinking,
+            selected_scheme_id: current.color_scheme.clone(),
+            wsl_translate_paths: wsl_paths,
+            focused_control: TerminalSettingsFocus::FontFilter,
+        }
+    }
+
+    pub fn focused_widget_id(&self) -> WidgetId {
+        match self.focused_control {
+            TerminalSettingsFocus::FontFilter => WidgetId::TerminalSettingsFontFilter,
+            TerminalSettingsFocus::FontList => {
+                WidgetId::TerminalSettingsFontItem(self.font_list_selected_row)
+            }
+            TerminalSettingsFocus::FontSizeField => WidgetId::TerminalSettingsFontSizeField,
+            TerminalSettingsFocus::FontSizeMinus => WidgetId::TerminalSettingsFontSizeMinus,
+            TerminalSettingsFocus::FontSizePlus => WidgetId::TerminalSettingsFontSizePlus,
+            TerminalSettingsFocus::CursorStyle(idx) => WidgetId::TerminalSettingsCursorStyle(idx),
+            TerminalSettingsFocus::CursorBlink => WidgetId::TerminalSettingsCursorBlink,
+            TerminalSettingsFocus::ColorScheme(idx) => WidgetId::TerminalSettingsColorScheme(idx),
+            TerminalSettingsFocus::WslTranslatePaths => WidgetId::TerminalSettingsWslDrop,
+            TerminalSettingsFocus::Cancel => WidgetId::TerminalSettingsCancel,
+            TerminalSettingsFocus::Save => WidgetId::TerminalSettingsSave,
+        }
+    }
+
+    pub fn current_cursor_style_idx(&self) -> u8 {
+        match self.cursor_style {
+            SerdeCursorStyle::Block => 0,
+            SerdeCursorStyle::Underscore => 1,
+            SerdeCursorStyle::Bar => 2,
+        }
+    }
+
+    pub fn current_scheme_idx(&self) -> u8 {
+        builtin_color_schemes()
+            .iter()
+            .position(|s| s.id.eq_ignore_ascii_case(&self.selected_scheme_id))
+            .unwrap_or(0) as u8
+    }
+
+    pub fn focus_next(&mut self) {
+        let cursor_idx = self.current_cursor_style_idx();
+        let scheme_idx = self.current_scheme_idx();
+        self.focused_control = match self.focused_control {
+            TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::FontList,
+            TerminalSettingsFocus::FontList => TerminalSettingsFocus::FontSizeField,
+            TerminalSettingsFocus::FontSizeField => TerminalSettingsFocus::FontSizeMinus,
+            TerminalSettingsFocus::FontSizeMinus => TerminalSettingsFocus::FontSizePlus,
+            TerminalSettingsFocus::FontSizePlus => TerminalSettingsFocus::CursorStyle(cursor_idx),
+            TerminalSettingsFocus::CursorStyle(_) => TerminalSettingsFocus::CursorBlink,
+            TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::ColorScheme(scheme_idx),
+            TerminalSettingsFocus::ColorScheme(_) => TerminalSettingsFocus::WslTranslatePaths,
+            TerminalSettingsFocus::WslTranslatePaths => TerminalSettingsFocus::Cancel,
+            TerminalSettingsFocus::Cancel => TerminalSettingsFocus::Save,
+            TerminalSettingsFocus::Save => TerminalSettingsFocus::FontFilter,
+        };
+        self.sync_focus();
+    }
+
+    pub fn focus_prev(&mut self) {
+        let cursor_idx = self.current_cursor_style_idx();
+        let scheme_idx = self.current_scheme_idx();
+        self.focused_control = match self.focused_control {
+            TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::Save,
+            TerminalSettingsFocus::Save => TerminalSettingsFocus::Cancel,
+            TerminalSettingsFocus::Cancel => TerminalSettingsFocus::WslTranslatePaths,
+            TerminalSettingsFocus::WslTranslatePaths => {
+                TerminalSettingsFocus::ColorScheme(scheme_idx)
+            }
+            TerminalSettingsFocus::ColorScheme(_) => TerminalSettingsFocus::CursorBlink,
+            TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::CursorStyle(cursor_idx),
+            TerminalSettingsFocus::CursorStyle(_) => TerminalSettingsFocus::FontSizePlus,
+            TerminalSettingsFocus::FontSizePlus => TerminalSettingsFocus::FontSizeMinus,
+            TerminalSettingsFocus::FontSizeMinus => TerminalSettingsFocus::FontSizeField,
+            TerminalSettingsFocus::FontSizeField => TerminalSettingsFocus::FontList,
+            TerminalSettingsFocus::FontList => TerminalSettingsFocus::FontFilter,
+        };
+        self.sync_focus();
+    }
+
+    fn sync_focus(&mut self) {
+        self.font_filter.focused =
+            matches!(self.focused_control, TerminalSettingsFocus::FontFilter);
+        self.font_size_field.focused =
+            matches!(self.focused_control, TerminalSettingsFocus::FontSizeField);
+    }
+
+    pub fn on_filter_changed(&mut self) {
+        let query = self.font_filter.text.trim().to_lowercase();
+        self.filtered_font_indices = self
+            .available_fonts
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| query.is_empty() || name.to_lowercase().contains(&query))
+            .map(|(i, _)| i)
+            .collect();
+
+        if self.filtered_font_indices.is_empty() {
+            self.font_list_selected_row = 0;
+            self.font_list_scroll_top = 0;
+        } else {
+            if self.font_list_selected_row >= self.filtered_font_indices.len() {
+                self.font_list_selected_row = self.filtered_font_indices.len() - 1;
+            }
+            self.adjust_scroll_top();
+        }
+    }
+
+    pub fn adjust_scroll_top(&mut self) {
+        if self.font_list_selected_row < self.font_list_scroll_top {
+            self.font_list_scroll_top = self.font_list_selected_row;
+        } else if self.font_list_selected_row >= self.font_list_scroll_top + 4 {
+            self.font_list_scroll_top = self.font_list_selected_row - 3;
+        }
+        let max_scroll = self.filtered_font_indices.len().saturating_sub(4);
+        if self.font_list_scroll_top > max_scroll {
+            self.font_list_scroll_top = max_scroll;
+        }
+    }
+
+    pub fn select_prev_font(&mut self) {
+        if !self.filtered_font_indices.is_empty() && self.font_list_selected_row > 0 {
+            self.font_list_selected_row -= 1;
+            self.adjust_scroll_top();
+        }
+    }
+
+    pub fn select_next_font(&mut self) {
+        if !self.filtered_font_indices.is_empty()
+            && self.font_list_selected_row + 1 < self.filtered_font_indices.len()
+        {
+            self.font_list_selected_row += 1;
+            self.adjust_scroll_top();
+        }
+    }
+
+    pub fn confirm_current_font(&mut self) {
+        if let Some(name) = self
+            .filtered_font_indices
+            .get(self.font_list_selected_row)
+            .and_then(|&idx| self.available_fonts.get(idx))
+        {
+            self.selected_font = name.clone();
+        }
+    }
+
+    pub fn step_font_size(&mut self, delta: f32) {
+        let new_size = (self.font_size + delta).clamp(6.0, 72.0);
+        self.font_size = new_size;
+        self.font_size_field.text = format!("{:.1}", new_size);
+        self.font_size_field.cursor_pos = self.font_size_field.text.len();
+        self.font_size_field.selection = None;
+    }
+
+    pub fn to_settings(&self) -> (TerminalSettings, bool) {
+        let settings = TerminalSettings {
+            font: FontSettings {
+                family: self.selected_font.clone(),
+                size: self.font_size,
+            },
+            cursor: CursorSettings {
+                style: self.cursor_style,
+                blinking: self.cursor_blinking,
+            },
+            color_scheme: self.selected_scheme_id.clone(),
+        };
+        (settings, self.wsl_translate_paths)
+    }
+
+    pub fn handle_key(
+        &mut self,
+        vk: u32,
+        mods: KeyMods,
+        ch: Option<char>,
+    ) -> ModalKeyAction {
+        match vk {
+            VK_ESCAPE => ModalKeyAction::Cancel,
+            VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
+            VK_TAB => ModalKeyAction::FocusNext,
+            VK_RETURN => match self.focused_control {
+                TerminalSettingsFocus::Save
+                | TerminalSettingsFocus::FontFilter
+                | TerminalSettingsFocus::FontSizeField => {
+                    let (settings, wsl) = self.to_settings();
+                    ModalKeyAction::TerminalSettingsConfirm(settings, wsl)
+                }
+                TerminalSettingsFocus::Cancel => ModalKeyAction::Cancel,
+                TerminalSettingsFocus::FontList => {
+                    self.confirm_current_font();
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::FontSizeMinus => {
+                    self.step_font_size(-1.0);
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::FontSizePlus => {
+                    self.step_font_size(1.0);
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::CursorStyle(idx) => {
+                    self.cursor_style = match idx {
+                        0 => SerdeCursorStyle::Block,
+                        1 => SerdeCursorStyle::Underscore,
+                        _ => SerdeCursorStyle::Bar,
+                    };
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::CursorBlink => {
+                    self.cursor_blinking = !self.cursor_blinking;
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::ColorScheme(idx) => {
+                    let schemes = builtin_color_schemes();
+                    if (idx as usize) < schemes.len() {
+                        self.selected_scheme_id = schemes[idx as usize].id.to_string();
+                    }
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::WslTranslatePaths => {
+                    self.wsl_translate_paths = !self.wsl_translate_paths;
+                    ModalKeyAction::Ignore
+                }
+            },
+            VK_SPACE => match self.focused_control {
+                TerminalSettingsFocus::FontList => {
+                    self.confirm_current_font();
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::FontSizeMinus => {
+                    self.step_font_size(-1.0);
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::FontSizePlus => {
+                    self.step_font_size(1.0);
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::CursorStyle(idx) => {
+                    self.cursor_style = match idx {
+                        0 => SerdeCursorStyle::Block,
+                        1 => SerdeCursorStyle::Underscore,
+                        _ => SerdeCursorStyle::Bar,
+                    };
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::CursorBlink => {
+                    self.cursor_blinking = !self.cursor_blinking;
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::ColorScheme(idx) => {
+                    let schemes = builtin_color_schemes();
+                    if (idx as usize) < schemes.len() {
+                        self.selected_scheme_id = schemes[idx as usize].id.to_string();
+                    }
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::WslTranslatePaths => {
+                    self.wsl_translate_paths = !self.wsl_translate_paths;
+                    ModalKeyAction::Ignore
+                }
+                _ => self.handle_text_editing(vk, mods, ch),
+            },
+            VK_UP => {
+                if matches!(
+                    self.focused_control,
+                    TerminalSettingsFocus::FontFilter | TerminalSettingsFocus::FontList
+                ) {
+                    self.select_prev_font();
+                    ModalKeyAction::Ignore
+                } else {
+                    ModalKeyAction::Ignore
+                }
+            }
+            VK_DOWN => {
+                if matches!(
+                    self.focused_control,
+                    TerminalSettingsFocus::FontFilter | TerminalSettingsFocus::FontList
+                ) {
+                    self.select_next_font();
+                    ModalKeyAction::Ignore
+                } else {
+                    ModalKeyAction::Ignore
+                }
+            }
+            VK_LEFT => match self.focused_control {
+                TerminalSettingsFocus::CursorStyle(idx) => {
+                    let new_idx = if idx > 0 { idx - 1 } else { 2 };
+                    self.focused_control = TerminalSettingsFocus::CursorStyle(new_idx);
+                    self.cursor_style = match new_idx {
+                        0 => SerdeCursorStyle::Block,
+                        1 => SerdeCursorStyle::Underscore,
+                        _ => SerdeCursorStyle::Bar,
+                    };
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::ColorScheme(idx) => {
+                    let new_idx = if idx > 0 { idx - 1 } else { 6 };
+                    self.focused_control = TerminalSettingsFocus::ColorScheme(new_idx);
+                    let schemes = builtin_color_schemes();
+                    self.selected_scheme_id = schemes[new_idx as usize].id.to_string();
+                    ModalKeyAction::Ignore
+                }
+                _ => self.handle_text_editing(vk, mods, ch),
+            },
+            VK_RIGHT => match self.focused_control {
+                TerminalSettingsFocus::CursorStyle(idx) => {
+                    let new_idx = (idx + 1) % 3;
+                    self.focused_control = TerminalSettingsFocus::CursorStyle(new_idx);
+                    self.cursor_style = match new_idx {
+                        0 => SerdeCursorStyle::Block,
+                        1 => SerdeCursorStyle::Underscore,
+                        _ => SerdeCursorStyle::Bar,
+                    };
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::ColorScheme(idx) => {
+                    let new_idx = (idx + 1) % 7;
+                    self.focused_control = TerminalSettingsFocus::ColorScheme(new_idx);
+                    let schemes = builtin_color_schemes();
+                    self.selected_scheme_id = schemes[new_idx as usize].id.to_string();
+                    ModalKeyAction::Ignore
+                }
+                _ => self.handle_text_editing(vk, mods, ch),
+            },
+            VK_1 if matches!(self.focused_control, TerminalSettingsFocus::CursorStyle(_)) => {
+                self.focused_control = TerminalSettingsFocus::CursorStyle(0);
+                self.cursor_style = SerdeCursorStyle::Block;
+                ModalKeyAction::Ignore
+            }
+            VK_2 if matches!(self.focused_control, TerminalSettingsFocus::CursorStyle(_)) => {
+                self.focused_control = TerminalSettingsFocus::CursorStyle(1);
+                self.cursor_style = SerdeCursorStyle::Underscore;
+                ModalKeyAction::Ignore
+            }
+            VK_3 if matches!(self.focused_control, TerminalSettingsFocus::CursorStyle(_)) => {
+                self.focused_control = TerminalSettingsFocus::CursorStyle(2);
+                self.cursor_style = SerdeCursorStyle::Bar;
+                ModalKeyAction::Ignore
+            }
+            _ => self.handle_text_editing(vk, mods, ch),
+        }
+    }
+
+    fn handle_text_editing(
+        &mut self,
+        vk: u32,
+        mods: KeyMods,
+        ch: Option<char>,
+    ) -> ModalKeyAction {
+        match self.focused_control {
+            TerminalSettingsFocus::FontFilter => {
+                let changed = self.apply_text_key(&mut self.font_filter.clone(), vk, mods, ch);
+                if let Some(new_tf) = changed {
+                    self.font_filter = new_tf;
+                    self.on_filter_changed();
+                }
+                ModalKeyAction::Ignore
+            }
+            TerminalSettingsFocus::FontSizeField => {
+                let changed = self.apply_text_key(&mut self.font_size_field.clone(), vk, mods, ch);
+                if let Some(new_tf) = changed {
+                    self.font_size_field = new_tf;
+                    if let Ok(parsed) = self.font_size_field.text.trim().parse::<f32>() {
+                        self.font_size = parsed.clamp(6.0, 72.0);
+                    }
+                }
+                ModalKeyAction::Ignore
+            }
+            _ => ModalKeyAction::Ignore,
+        }
+    }
+
+    fn apply_text_key(
+        &self,
+        tf: &mut TextField,
+        vk: u32,
+        mods: KeyMods,
+        ch: Option<char>,
+    ) -> Option<TextField> {
+        let mut modified = false;
+        match vk {
+            VK_LEFT => tf.move_cursor(CursorDir::Left, mods),
+            VK_RIGHT => tf.move_cursor(CursorDir::Right, mods),
+            VK_HOME => tf.move_cursor(CursorDir::Home, mods),
+            VK_END => tf.move_cursor(CursorDir::End, mods),
+            VK_BACK => {
+                tf.delete_backward();
+                modified = true;
+            }
+            VK_DELETE => {
+                tf.delete_forward();
+                modified = true;
+            }
+            VK_A if mods.ctrl => tf.select_all(),
+            _ => {
+                if let Some(c) = ch
+                    && !c.is_control()
+                {
+                    tf.insert_char(c);
+                    modified = true;
+                }
+            }
+        }
+        if modified || vk == VK_LEFT || vk == VK_RIGHT || vk == VK_HOME || vk == VK_END {
+            Some(tf.clone())
+        } else {
+            None
+        }
+    }
+}

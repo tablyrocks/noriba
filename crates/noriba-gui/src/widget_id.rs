@@ -65,6 +65,28 @@ pub enum WidgetId {
     /// Task 7 (v0.3.6): the Cancel button in `ShellPickerModal`. Maps to
     /// `WidgetAction::ModalCancel`, same as the existing modal cancel path.
     ShellPickerCancelButton,
+    /// Terminal Settings modal (v0.4.0): font search filter field.
+    TerminalSettingsFontFilter,
+    /// Terminal Settings modal (v0.4.0): font candidate list item at row index.
+    TerminalSettingsFontItem(usize),
+    /// Terminal Settings modal (v0.4.0): font size text input field.
+    TerminalSettingsFontSizeField,
+    /// Terminal Settings modal (v0.4.0): font size decrement stepper button.
+    TerminalSettingsFontSizeMinus,
+    /// Terminal Settings modal (v0.4.0): font size increment stepper button.
+    TerminalSettingsFontSizePlus,
+    /// Terminal Settings modal (v0.4.0): cursor style button (0: Block, 1: Underscore, 2: Bar).
+    TerminalSettingsCursorStyle(u8),
+    /// Terminal Settings modal (v0.4.0): cursor blink toggle button.
+    TerminalSettingsCursorBlink,
+    /// Terminal Settings modal (v0.4.0): color scheme preset button (0..6).
+    TerminalSettingsColorScheme(u8),
+    /// Terminal Settings modal (v0.4.0): WSL path translation toggle button.
+    TerminalSettingsWslDrop,
+    /// Terminal Settings modal (v0.4.0): cancel button.
+    TerminalSettingsCancel,
+    /// Terminal Settings modal (v0.4.0): save button.
+    TerminalSettingsSave,
 }
 
 #[cfg(test)]

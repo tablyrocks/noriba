@@ -499,6 +499,7 @@ mod tests {
             }),
             drag_drop: DragDropSettings::default(),
             last_spawned_shell: None,
+            terminal: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -541,6 +542,7 @@ mod tests {
             window: None,
             drag_drop: DragDropSettings::default(),
             last_spawned_shell: None,
+            terminal: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 
