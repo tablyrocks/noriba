@@ -62,6 +62,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | v0.3.5 | 外部ファイル drag & drop (Explorer → MainTerminal): `WM_DROPFILES` → gate (modal / active session / body_rect) → `format_drop_payload` (空白 quote + 空 opt-in WSL 変換) → `send_as_paste` (paste path と共通化)、`settings.toml` に `[drag_drop] wsl_translate_paths` (default false) を追加、Enter 自動送信なし、26 項目 manual QA all pass | ✅ 2026-09-17 main HEAD、未 tag | — |
 | v0.3.6 | キーボードショートカット inventory (Alt+1..9 / Alt+←→ terminal, Ctrl+Shift+←→ Alt+Tab-style MRU project cycle, Ctrl+Shift+T/W/N/R/Delete CRUD) + ShellPickerModal (PS5/PS7/WSL, 1/2/3 即確定 + focus preservation via `last_spawned_shell` settings.toml persist) + `WM_SYSKEYDOWN`/`WM_KEYUP` wnd_proc + SC_KEYMENU 抑制 + preview-bar gradient sync on keyboard nav + encoder xterm `CSI 1;<mod><letter>` for modified arrows/Home/End (`Ctrl+←/→` shell word-navigation preservation)、47 項目 manual QA all pass | ✅ 2026-09-18 tag | `v0.3.6` |
 | v0.3.7 | キャレット表示改善 (マルチバイト文字幅連動): `Row::cursor_span_at` による全角/マルチバイト文字 (2セル幅) および絵文字クラスターのセル幅追従、継続セル (2セル目) の先行セル同期、`GridPainter::draw_cursor` による Block / Underscore 幅連動 (`cw * span`) と反転再スタンプ、Bar 左端維持、7 項目 manual QA all pass | ✅ 2026-09-18 tag | `v0.3.7` |
+| v0.3.8 | 残 P4 backlog 消化 (save fail backoff / partial parse / backup rotation) | ⏭️ 2026-09-18 スキップ確定 (実運用での問題報告なしのため、ロードマップ規定に従いスキップして v0.4.0 へ直進) | — |
 
 ---
 
@@ -224,20 +225,24 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.6 v0.3.8 — 残 P4 backlog 消化 【2026-09-17 リナンバー: 旧 v0.3.7】
+### 3.6 v0.3.8 — 残 P4 backlog 消化 【2026-09-18 スキップ確定】
 
-**Scope**
+**Status**: ⏭️ **スキップ確定 (2026-09-18)**
+- 洋一郎さんとの確認により、実運用上で該当する問題（save fail やファイル破損等）の発生がないことを確認。
+- 本節の規定（「なければ **v0.3.8 スキップ** → v0.4.0 へ直進」）に従い、未着手のままスキップして **v0.4.0（ターミナル外観設定 UI）** へ直進する。
+
+**Scope (参考記録)**
 - P4 spec §10.2 で「実運用ケース報告待ち」として繰延した項目群を一括見直し
   - Save fail backoff 戦略 (現状 unlimited retry、warn log 溢れ懸念)
   - Partial parse (破損 project/terminal 単位 skip、design doc §9.2 完全実装)
   - 自動 backup / snapshot rotation
-- 実際に該当ケース報告があった項目のみ着手する。なければ **v0.3.8 スキップ** → v0.4.0 へ直進。
+- 将来必要性が生じた場合は個別メンテナンスタスクとして再評価する。
 
 **依存関係**: なし
 
-**Branch**: `feature/v0.3.8-persist-hardening` (発動時)
+**Branch**: なし (スキップ)
 
-**推定作業量**: 小 (発動時のみ実装)
+**推定作業量**: 0
 
 ---
 

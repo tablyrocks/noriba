@@ -35,8 +35,8 @@ follow) — `Row::cursor_span_at` in `noriba-terminal` (pure Rust, handles
 2-cell CJK / wide emoji, continuation cell defensive snap to leader cell,
 boundary clamping) and `GridPainter::draw_cursor` in `noriba-render` (scales
 Block and Underscore width to `span * cw`, inverts/re-stamps glyph with wide
-cell span; Bar remains at left boundary); 7 manual QA items verified.
-Next up is v0.3.8 P4 backlog (optional skip); v0.4.0 is the Terminal appearance
+v0.3.8 (P4 backlog) was skipped on 2026-09-18 per roadmap criteria as no
+operational issues were reported. Next up is v0.4.0: Terminal appearance
 settings UI (Font + Theme presets + Cursor); v0.4.1 is session crash recovery UX.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-18 revision).
