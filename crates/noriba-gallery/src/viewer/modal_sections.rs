@@ -49,7 +49,7 @@ pub fn calculate_total_height() -> f32 {
         + row(200.0)
         + row(200.0)
         + row(200.0)
-        + row(500.0)
+        + row(520.0)
         + 40.0
 }
 
@@ -307,7 +307,7 @@ pub fn draw_modals_page(
         fonts,
         palette,
         shadow,
-        Rect::new(col0, y, 540.0, 500.0),
+        Rect::new(col0, y, 540.0, 520.0),
         "Terminal Settings Modal (v0.4.0)",
     )?;
 
@@ -568,23 +568,46 @@ fn draw_terminal_settings_mockup(
     let metrics = BodyMdFontMetrics(fonts);
 
     // ── 1. Font Section ──
-    let mut cur_y = rect.y + 48.0;
+    let mut cur_y = rect.y + 46.0;
     Text::new(
-        Rect::new(x0, cur_y, 300.0, 16.0),
-        "Font",
+        Rect::new(x0, cur_y + 2.0, 90.0, 16.0),
+        "Font Family",
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
     .draw(ctx, fonts)?;
+
+    // Current font badge (constantly visible selected font)
+    let badge_rect = Rect::new(x0 + 96.0, cur_y, 140.0, 20.0);
+    RoundedRect {
+        rect: badge_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_mint_subtle, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.primary_teal,
+            alpha: 0.6,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
     Text::new(
-        Rect::new(x0 + 320.0, cur_y, 180.0, 16.0),
+        Rect::new(badge_rect.x + 6.0, badge_rect.y + (badge_rect.height - 14.0) / 2.0, badge_rect.width - 12.0, 14.0),
+        "Cascadia Mono",
+        TextStyle::LabelSm,
+        palette.primary_teal,
+    )
+    .with_align(TextAlign::Center)
+    .draw(ctx, fonts)?;
+
+    Text::new(
+        Rect::new(x0 + 320.0, cur_y + 2.0, 180.0, 16.0),
         "Size",
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
     .draw(ctx, fonts)?;
 
-    cur_y += 20.0;
+    cur_y += 24.0;
     let mut search_field = TextField::new(Rect::new(x0, cur_y, 300.0, 30.0), "cas");
     search_field.placeholder = "Search font...".into();
     search_field.focused = true;
@@ -647,7 +670,8 @@ fn draw_terminal_settings_mockup(
     .draw(ctx, fonts)?;
 
     cur_y += 34.0;
-    let list_rect = Rect::new(x0, cur_y, 300.0, 68.0);
+    // Expanded candidate list: 92 DIP height (4 rows) + scrollbar
+    let list_rect = Rect::new(x0, cur_y, 300.0, 92.0);
     RoundedRect {
         rect: list_rect,
         radius: Radius::Sm,
@@ -664,10 +688,12 @@ fn draw_terminal_settings_mockup(
         ("Cascadia Mono", true),
         ("Cascadia Code", false),
         ("Consolas", false),
+        ("Courier New", false),
     ];
+    let row_h = 21.0;
     for (i, (name, selected)) in candidate_fonts.iter().enumerate() {
-        let row_y = list_rect.y + 2.0 + i as f32 * 21.0;
-        let row_rect = Rect::new(list_rect.x + 2.0, row_y, list_rect.width - 4.0, 21.0);
+        let row_y = list_rect.y + 3.0 + i as f32 * (row_h + 1.0);
+        let row_rect = Rect::new(list_rect.x + 3.0, row_y, list_rect.width - 16.0, row_h);
         if *selected {
             RoundedRect {
                 rect: row_rect,
@@ -696,8 +722,26 @@ fn draw_terminal_settings_mockup(
         .draw(ctx, fonts)?;
     }
 
+    // Scrollbar track & thumb on the right side of the candidate list
+    let track_rect = Rect::new(list_rect.right() - 8.0, list_rect.y + 4.0, 4.0, list_rect.height - 8.0);
+    RoundedRect {
+        rect: track_rect,
+        radius: Radius::Full,
+        fill: Some((palette.canvas_bg, 1.0)),
+        stroke: None,
+    }
+    .draw(ctx)?;
+    let thumb_rect = Rect::new(track_rect.x, track_rect.y + 4.0, 4.0, 36.0);
+    RoundedRect {
+        rect: thumb_rect,
+        radius: Radius::Full,
+        fill: Some((palette.on_surface_variant, 0.6)),
+        stroke: None,
+    }
+    .draw(ctx)?;
+
     // ── 2. Cursor Section ──
-    cur_y = rect.y + 182.0;
+    cur_y = rect.y + 208.0;
     Text::new(
         Rect::new(x0, cur_y, body_w, 16.0),
         "Cursor",
@@ -780,7 +824,7 @@ fn draw_terminal_settings_mockup(
     .draw(ctx, fonts)?;
 
     // ── 3. Terminal Color Scheme Section ──
-    cur_y = rect.y + 242.0;
+    cur_y = rect.y + 266.0;
     Text::new(
         Rect::new(x0, cur_y, body_w, 16.0),
         "Terminal Color Scheme",
@@ -874,7 +918,7 @@ fn draw_terminal_settings_mockup(
     }
 
     // ── 4. Drag & Drop Section ──
-    cur_y = rect.y + 344.0;
+    cur_y = rect.y + 372.0;
     Text::new(
         Rect::new(x0, cur_y, body_w, 16.0),
         "Drag & Drop",
@@ -951,7 +995,7 @@ mod tests {
     #[test]
     fn calculate_total_height_includes_terminal_settings() {
         let total = calculate_total_height();
-        assert_eq!(total, 1944.0);
+        assert_eq!(total, 1964.0);
     }
 }
 
