@@ -31,6 +31,10 @@
   - [ ] Full font list restores immediately
 - [ ] Use `↓` / `↑` to move selection in the candidate list:
   - [ ] Highlight moves one row per press, scrollbar thumb follows when scrolling past visible rows
+- [ ] Scroll the font list with mouse wheel:
+  - [ ] Viewport scrolls up / down without changing the current font selection
+- [ ] Drag the scrollbar thumb with the mouse (or click track outside thumb):
+  - [ ] Viewport follows the drag smoothly and clamps correctly
 - [ ] Click a candidate row with the mouse:
   - [ ] Row becomes selected (highlighted); the "current font" badge updates immediately
 - [ ] Press `Tab` from the font filter:
@@ -58,10 +62,19 @@
 - [ ] Toggle `Blinking`:
   - [ ] Button shows `ON` / `OFF` clearly per toggle
 
-### 5. Color Scheme Presets
-- [ ] Scroll the color scheme section and click each of the 7 presets in turn: `noriba-dark`, `noriba-light`, `nord`, `dracula`, `solarized-dark`, `solarized-light`, `monokai`
+### 5. Color Scheme List & Palette Preview
+- [ ] Verify all 11 presets in the scrollable list: `noriba-dark`, `noriba-light`, `campbell`, `campbell-powershell`, `one-half-dark`, `one-half-light`, `nord`, `dracula`, `solarized-dark`, `solarized-light`, `monokai`
   - [ ] Only one preset is highlighted as active at a time
-  - [ ] Each preset renders the color preview dots consistent with its palette
+  - [ ] Each preset row shows 3 preview dots and display name
+- [ ] Scroll the color scheme list with mouse wheel:
+  - [ ] Viewport scrolls up / down smoothly
+- [ ] Drag the scrollbar thumb with the mouse (or click track outside thumb):
+  - [ ] Viewport follows the drag smoothly and clamps correctly
+- [ ] Use `↓` / `↑` arrow keys when color scheme list is focused:
+  - [ ] Selection moves row by row, scrollbar follows when scrolling past visible rows
+- [ ] Right-side palette preview updates immediately upon selection:
+  - [ ] Shows 16 ANSI color chips (2 rows × 8 columns) matching the active scheme
+  - [ ] Mini terminal preview card renders "noriba terminal" with active scheme's background and foreground colors
 
 ### 6. Drag & Drop WSL Translation
 - [ ] Toggle the `Translate paths for WSL` (or equivalent) switch:
