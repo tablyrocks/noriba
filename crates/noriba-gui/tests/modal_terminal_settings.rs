@@ -33,7 +33,10 @@ fn initial_focus_is_font_filter() {
     let current = TerminalSettings::default();
     let modal = Modal::terminal_settings(&current, false, sample_fonts());
     assert_eq!(modal.initial_focus(), WidgetId::TerminalSettingsFontFilter);
-    assert_eq!(modal.focused_widget_id(), WidgetId::TerminalSettingsFontFilter);
+    assert_eq!(
+        modal.focused_widget_id(),
+        WidgetId::TerminalSettingsFontFilter
+    );
 }
 
 #[test]
@@ -42,7 +45,10 @@ fn tab_cycles_across_all_controls() {
     let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
 
     assert_eq!(state.focused_control, TerminalSettingsFocus::FontFilter);
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsFontFilter);
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsFontFilter
+    );
 
     state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::FontList);
@@ -53,30 +59,51 @@ fn tab_cycles_across_all_controls() {
 
     state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::FontSizeField);
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsFontSizeField);
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsFontSizeField
+    );
 
     state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::FontSizeMinus);
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsFontSizeMinus);
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsFontSizeMinus
+    );
 
     state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::FontSizePlus);
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsFontSizePlus);
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsFontSizePlus
+    );
 
     state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::CursorStyle(0));
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsCursorStyle(0));
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsCursorStyle(0)
+    );
 
     state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::CursorBlink);
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsCursorBlink);
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsCursorBlink
+    );
 
     state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::ColorScheme(0));
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsColorScheme(0));
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsColorScheme(0)
+    );
 
     state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::WslTranslatePaths);
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::WslTranslatePaths
+    );
     assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsWslDrop);
 
     state.focus_next();
@@ -108,8 +135,14 @@ fn typing_in_filter_narrows_candidates() {
 
     assert_eq!(state.font_filter.text, "cas");
     assert_eq!(state.filtered_font_indices.len(), 2);
-    assert_eq!(state.available_fonts[state.filtered_font_indices[0]], "Cascadia Code");
-    assert_eq!(state.available_fonts[state.filtered_font_indices[1]], "Cascadia Mono");
+    assert_eq!(
+        state.available_fonts[state.filtered_font_indices[0]],
+        "Cascadia Code"
+    );
+    assert_eq!(
+        state.available_fonts[state.filtered_font_indices[1]],
+        "Cascadia Mono"
+    );
 }
 
 #[test]
@@ -212,4 +245,3 @@ fn tab_and_shift_tab_key_actions() {
     let action = handle_modal_key(&mut modal, VK_TAB, shift_mods, None);
     assert!(matches!(action, ModalKeyAction::FocusPrev));
 }
-

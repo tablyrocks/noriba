@@ -269,12 +269,7 @@ impl TerminalSettingsState {
         (settings, self.wsl_translate_paths)
     }
 
-    pub fn handle_key(
-        &mut self,
-        vk: u32,
-        mods: KeyMods,
-        ch: Option<char>,
-    ) -> ModalKeyAction {
+    pub fn handle_key(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
         match vk {
             VK_ESCAPE => ModalKeyAction::Cancel,
             VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
@@ -442,12 +437,7 @@ impl TerminalSettingsState {
         }
     }
 
-    fn handle_text_editing(
-        &mut self,
-        vk: u32,
-        mods: KeyMods,
-        ch: Option<char>,
-    ) -> ModalKeyAction {
+    fn handle_text_editing(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
         match self.focused_control {
             TerminalSettingsFocus::FontFilter => {
                 let changed = self.apply_text_key(&mut self.font_filter.clone(), vk, mods, ch);

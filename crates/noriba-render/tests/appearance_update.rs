@@ -11,9 +11,9 @@ fn test_enumerate_system_font_families_returns_fonts() {
     assert!(!fonts.is_empty(), "Font list should not be empty");
 
     // Standard Windows fonts should be present
-    let has_standard_font = fonts.iter().any(|f| {
-        f == "Segoe UI" || f == "Arial" || f == "Consolas" || f == "Calibri"
-    });
+    let has_standard_font = fonts
+        .iter()
+        .any(|f| f == "Segoe UI" || f == "Arial" || f == "Consolas" || f == "Calibri");
     assert!(
         has_standard_font,
         "Font list should contain at least one standard Windows font, got: {:?}",
@@ -44,8 +44,8 @@ fn test_update_appearance_changes_cell_size_and_theme() {
         size: 12.0,
     };
     let theme_initial = ThemeConfig::default();
-    let mut painter = GridPainter::new(&device, &font_small, &theme_initial, 1.0)
-        .expect("GridPainter::new");
+    let mut painter =
+        GridPainter::new(&device, &font_small, &theme_initial, 1.0).expect("GridPainter::new");
 
     let (w1, h1) = painter.cell_size();
 

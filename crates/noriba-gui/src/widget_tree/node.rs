@@ -159,7 +159,14 @@ pub enum ModalFormView {
     TerminalSettings(Box<TerminalSettingsView>),
 }
 
-pub type ColorSchemeOptionView = (Rect, &'static str, [noriba_gallery::tokens::Rgb; 3], bool, bool, WidgetId);
+pub type ColorSchemeOptionView = (
+    Rect,
+    &'static str,
+    [noriba_gallery::tokens::Rgb; 3],
+    bool,
+    bool,
+    WidgetId,
+);
 
 /// Snapshot of the Terminal Settings modal dialog (v0.4.0, spec §3.3).
 pub struct TerminalSettingsView {
@@ -183,4 +190,3 @@ pub struct TerminalSettingsView {
     pub cancel_button: ButtonView,
     pub save_button: ButtonView,
 }
-

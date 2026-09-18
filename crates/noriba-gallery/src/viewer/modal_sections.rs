@@ -43,14 +43,7 @@ pub fn calculate_total_height() -> f32 {
     let header = 20.0 + 60.0;
     let row = |h: f32| LABEL_HEIGHT + h + ROW_GAP;
     // NameEntry row, Delete row, Close/Exit row, two animation rows, Terminal Settings mockup row.
-    header
-        + row(180.0)
-        + row(220.0)
-        + row(200.0)
-        + row(200.0)
-        + row(200.0)
-        + row(520.0)
-        + 40.0
+    header + row(180.0) + row(220.0) + row(200.0) + row(200.0) + row(200.0) + row(520.0) + 40.0
 }
 
 struct ShowcaseButton {
@@ -591,7 +584,12 @@ fn draw_terminal_settings_mockup(
     }
     .draw(ctx)?;
     Text::new(
-        Rect::new(badge_rect.x + 6.0, badge_rect.y + (badge_rect.height - 14.0) / 2.0, badge_rect.width - 12.0, 14.0),
+        Rect::new(
+            badge_rect.x + 6.0,
+            badge_rect.y + (badge_rect.height - 14.0) / 2.0,
+            badge_rect.width - 12.0,
+            14.0,
+        ),
         "Cascadia Mono",
         TextStyle::LabelSm,
         palette.primary_teal,
@@ -723,7 +721,12 @@ fn draw_terminal_settings_mockup(
     }
 
     // Scrollbar track & thumb on the right side of the candidate list
-    let track_rect = Rect::new(list_rect.right() - 8.0, list_rect.y + 4.0, 4.0, list_rect.height - 8.0);
+    let track_rect = Rect::new(
+        list_rect.right() - 8.0,
+        list_rect.y + 4.0,
+        4.0,
+        list_rect.height - 8.0,
+    );
     RoundedRect {
         rect: track_rect,
         radius: Radius::Full,
@@ -998,4 +1001,3 @@ mod tests {
         assert_eq!(total, 1964.0);
     }
 }
-

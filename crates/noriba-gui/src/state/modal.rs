@@ -240,9 +240,7 @@ impl Modal {
                 Some(text_field)
             }
             ModalForm::TerminalSettings(state) => match state.focused_control {
-                terminal_settings::TerminalSettingsFocus::FontFilter => {
-                    Some(&state.font_filter)
-                }
+                terminal_settings::TerminalSettingsFocus::FontFilter => Some(&state.font_filter),
                 terminal_settings::TerminalSettingsFocus::FontSizeField => {
                     Some(&state.font_size_field)
                 }
@@ -493,7 +491,8 @@ impl Modal {
                         let font_idx = state.filtered_font_indices[item_idx];
                         if let Some(font_name) = state.available_fonts.get(font_idx) {
                             let row_y = list_rect.y + 3.0 + i as f32 * (row_h + 1.0);
-                            let row_rect = Rect::new(list_rect.x + 3.0, row_y, list_rect.width - 16.0, row_h);
+                            let row_rect =
+                                Rect::new(list_rect.x + 3.0, row_y, list_rect.width - 16.0, row_h);
                             let is_selected = item_idx == state.font_list_selected_row;
                             candidate_rows.push((
                                 row_rect,
@@ -505,14 +504,22 @@ impl Modal {
                     }
                 }
 
-                let track_rect = Rect::new(list_rect.right() - 8.0, list_rect.y + 4.0, 4.0, list_rect.height - 8.0);
+                let track_rect = Rect::new(
+                    list_rect.right() - 8.0,
+                    list_rect.y + 4.0,
+                    4.0,
+                    list_rect.height - 8.0,
+                );
                 let total_candidates = state.filtered_font_indices.len();
                 let (thumb_h, thumb_y) = if total_candidates <= 4 {
                     (track_rect.height, track_rect.y)
                 } else {
-                    let h = (track_rect.height * 4.0 / total_candidates as f32).clamp(16.0, track_rect.height);
+                    let h = (track_rect.height * 4.0 / total_candidates as f32)
+                        .clamp(16.0, track_rect.height);
                     let max_scroll = total_candidates - 4;
-                    let y = track_rect.y + (track_rect.height - h) * (state.font_list_scroll_top as f32 / max_scroll as f32);
+                    let y = track_rect.y
+                        + (track_rect.height - h)
+                            * (state.font_list_scroll_top as f32 / max_scroll as f32);
                     (h, y)
                 };
                 let thumb_rect = Rect::new(track_rect.x, thumb_y, 4.0, thumb_h);
@@ -529,8 +536,15 @@ impl Modal {
                 for (i, (label, style)) in cursor_styles_raw.into_iter().enumerate() {
                     let btn_rect = Rect::new(x0 + i as f32 * 84.0, cur_y, 80.0, 28.0);
                     let is_active = state.cursor_style == style;
-                    let is_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::CursorStyle(i as u8);
-                    cursor_styles.push((btn_rect, label, is_active, is_focused, WidgetId::TerminalSettingsCursorStyle(i as u8)));
+                    let is_focused = state.focused_control
+                        == terminal_settings::TerminalSettingsFocus::CursorStyle(i as u8);
+                    cursor_styles.push((
+                        btn_rect,
+                        label,
+                        is_active,
+                        is_focused,
+                        WidgetId::TerminalSettingsCursorStyle(i as u8),
+                    ));
                 }
 
                 let blink_rect = Rect::new(x0 + 3.0 * 84.0 + 16.0, cur_y, 116.0, 28.0);
@@ -539,8 +553,15 @@ impl Modal {
                 } else {
                     "Blinking: OFF".to_string()
                 };
-                let blink_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::CursorBlink;
-                let cursor_blink = (blink_rect, blink_label, state.cursor_blinking, blink_focused, WidgetId::TerminalSettingsCursorBlink);
+                let blink_focused =
+                    state.focused_control == terminal_settings::TerminalSettingsFocus::CursorBlink;
+                let cursor_blink = (
+                    blink_rect,
+                    blink_label,
+                    state.cursor_blinking,
+                    blink_focused,
+                    WidgetId::TerminalSettingsCursorBlink,
+                );
 
                 // 3. Color scheme section
                 cur_y = rect.y + 266.0;
@@ -553,17 +574,41 @@ impl Modal {
                 let row_1_y = cur_y + scheme_h + 6.0;
                 let mut color_schemes = Vec::new();
                 for (idx, s) in schemes.iter().enumerate() {
-                    let (col, r_y) = if idx < 4 { (idx, row_0_y) } else { (idx - 4, row_1_y) };
+                    let (col, r_y) = if idx < 4 {
+                        (idx, row_0_y)
+                    } else {
+                        (idx - 4, row_1_y)
+                    };
                     let btn_x = x0 + col as f32 * (scheme_w + scheme_gap);
                     let btn_rect = Rect::new(btn_x, r_y, scheme_w, scheme_h);
                     let is_selected = s.id.eq_ignore_ascii_case(&state.selected_scheme_id);
-                    let is_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::ColorScheme(idx as u8);
+                    let is_focused = state.focused_control
+                        == terminal_settings::TerminalSettingsFocus::ColorScheme(idx as u8);
                     let dots = [
-                        noriba_gallery::tokens::Rgb::new(s.preview_dots[0].0, s.preview_dots[0].1, s.preview_dots[0].2),
-                        noriba_gallery::tokens::Rgb::new(s.preview_dots[1].0, s.preview_dots[1].1, s.preview_dots[1].2),
-                        noriba_gallery::tokens::Rgb::new(s.preview_dots[2].0, s.preview_dots[2].1, s.preview_dots[2].2),
+                        noriba_gallery::tokens::Rgb::new(
+                            s.preview_dots[0].0,
+                            s.preview_dots[0].1,
+                            s.preview_dots[0].2,
+                        ),
+                        noriba_gallery::tokens::Rgb::new(
+                            s.preview_dots[1].0,
+                            s.preview_dots[1].1,
+                            s.preview_dots[1].2,
+                        ),
+                        noriba_gallery::tokens::Rgb::new(
+                            s.preview_dots[2].0,
+                            s.preview_dots[2].1,
+                            s.preview_dots[2].2,
+                        ),
                     ];
-                    color_schemes.push((btn_rect, s.display_name, dots, is_selected, is_focused, WidgetId::TerminalSettingsColorScheme(idx as u8)));
+                    color_schemes.push((
+                        btn_rect,
+                        s.display_name,
+                        dots,
+                        is_selected,
+                        is_focused,
+                        WidgetId::TerminalSettingsColorScheme(idx as u8),
+                    ));
                 }
 
                 // 4. Drag & Drop section
@@ -575,11 +620,19 @@ impl Modal {
                 } else {
                     "WSL Path Translation: Disabled".to_string()
                 };
-                let wsl_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::WslTranslatePaths;
-                let wsl_dnd = (wsl_rect, wsl_label, state.wsl_translate_paths, wsl_focused, WidgetId::TerminalSettingsWslDrop);
+                let wsl_focused = state.focused_control
+                    == terminal_settings::TerminalSettingsFocus::WslTranslatePaths;
+                let wsl_dnd = (
+                    wsl_rect,
+                    wsl_label,
+                    state.wsl_translate_paths,
+                    wsl_focused,
+                    WidgetId::TerminalSettingsWslDrop,
+                );
 
                 // 5. Footer buttons
-                let footer_y = rect.y + rect.height - ModalFrame::FOOTER_HEIGHT_DIP + (ModalFrame::FOOTER_HEIGHT_DIP - 32.0) / 2.0;
+                let footer_y = rect.y + rect.height - ModalFrame::FOOTER_HEIGHT_DIP
+                    + (ModalFrame::FOOTER_HEIGHT_DIP - 32.0) / 2.0;
                 let save_rect = Rect::new(rect.x + rect.width - 20.0 - 96.0, footer_y, 96.0, 32.0);
                 let cancel_rect = Rect::new(save_rect.x - 8.0 - 96.0, footer_y, 96.0, 32.0);
                 let cancel_button = ButtonView {
@@ -587,7 +640,8 @@ impl Modal {
                     label: "Cancel".into(),
                     kind: ModalButtonKind::Secondary,
                     enabled: true,
-                    focused: state.focused_control == terminal_settings::TerminalSettingsFocus::Cancel,
+                    focused: state.focused_control
+                        == terminal_settings::TerminalSettingsFocus::Cancel,
                     widget_id: WidgetId::TerminalSettingsCancel,
                 };
                 let save_button = ButtonView {
@@ -595,7 +649,8 @@ impl Modal {
                     label: "Save".into(),
                     kind: ModalButtonKind::Primary,
                     enabled: true,
-                    focused: state.focused_control == terminal_settings::TerminalSettingsFocus::Save,
+                    focused: state.focused_control
+                        == terminal_settings::TerminalSettingsFocus::Save,
                     widget_id: WidgetId::TerminalSettingsSave,
                 };
 
@@ -608,7 +663,8 @@ impl Modal {
                         text: state.font_filter.text.clone(),
                         cursor_pos: state.font_filter.cursor_pos,
                         selection: state.font_filter.selection.clone(),
-                        focused: state.focused_control == terminal_settings::TerminalSettingsFocus::FontFilter,
+                        focused: state.focused_control
+                            == terminal_settings::TerminalSettingsFocus::FontFilter,
                         placeholder: state.font_filter.placeholder.clone(),
                         ime: state.font_filter.ime.clone(),
                         widget_id: WidgetId::TerminalSettingsFontFilter,
@@ -619,16 +675,19 @@ impl Modal {
                         text: state.font_size_field.text.clone(),
                         cursor_pos: state.font_size_field.cursor_pos,
                         selection: state.font_size_field.selection.clone(),
-                        focused: state.focused_control == terminal_settings::TerminalSettingsFocus::FontSizeField,
+                        focused: state.focused_control
+                            == terminal_settings::TerminalSettingsFocus::FontSizeField,
                         placeholder: state.font_size_field.placeholder.clone(),
                         ime: state.font_size_field.ime.clone(),
                         widget_id: WidgetId::TerminalSettingsFontSizeField,
                         scroll_offset_dip: state.font_size_field.scroll_offset_dip,
                     },
                     size_minus_rect: minus_rect,
-                    size_minus_focused: state.focused_control == terminal_settings::TerminalSettingsFocus::FontSizeMinus,
+                    size_minus_focused: state.focused_control
+                        == terminal_settings::TerminalSettingsFocus::FontSizeMinus,
                     size_plus_rect: plus_rect,
-                    size_plus_focused: state.focused_control == terminal_settings::TerminalSettingsFocus::FontSizePlus,
+                    size_plus_focused: state.focused_control
+                        == terminal_settings::TerminalSettingsFocus::FontSizePlus,
                     candidate_list_rect: list_rect,
                     candidate_rows,
                     scroll_track_rect: track_rect,
@@ -823,7 +882,12 @@ const VK_X: u32 = 0x58;
 /// modifiers captured at `WM_KEYDOWN` time, and the decoded character (if
 /// any) captured at `WM_CHAR` time. Pure and side-effect free so it is
 /// testable without an `App`.
-pub fn handle_modal_key(modal: &mut Modal, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+pub fn handle_modal_key(
+    modal: &mut Modal,
+    vk: u32,
+    mods: KeyMods,
+    ch: Option<char>,
+) -> ModalKeyAction {
     if let ModalForm::TerminalSettings(state) = &mut modal.form {
         return state.handle_key(vk, mods, ch);
     }

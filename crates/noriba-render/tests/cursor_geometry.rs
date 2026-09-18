@@ -15,7 +15,12 @@ fn block_cursor_on_wide_char_spans_two_cells() {
     let Ok(device) = GraphicsDevice::new() else {
         return;
     };
-    let Ok(mut painter) = GridPainter::new(&device, &FontConfig::default(), &ThemeConfig::default(), 1.0) else {
+    let Ok(mut painter) = GridPainter::new(
+        &device,
+        &FontConfig::default(),
+        &ThemeConfig::default(),
+        1.0,
+    ) else {
         return;
     };
     let (cw, ch) = painter.cell_size();
@@ -42,12 +47,14 @@ fn block_cursor_on_wide_char_spans_two_cells() {
 
     target.draw(&device, |ctx| {
         unsafe {
-            ctx.Clear(Some(&windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            }));
+            ctx.Clear(Some(
+                &windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+            ));
         }
         let cursor = Some((0u16, 0u16, CursorStyle::Block));
         painter
@@ -76,7 +83,12 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
     let Ok(device) = GraphicsDevice::new() else {
         return;
     };
-    let Ok(mut painter) = GridPainter::new(&device, &FontConfig::default(), &ThemeConfig::default(), 1.0) else {
+    let Ok(mut painter) = GridPainter::new(
+        &device,
+        &FontConfig::default(),
+        &ThemeConfig::default(),
+        1.0,
+    ) else {
         return;
     };
     let (cw, ch) = painter.cell_size();
@@ -103,12 +115,14 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
 
     target.draw(&device, |ctx| {
         unsafe {
-            ctx.Clear(Some(&windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            }));
+            ctx.Clear(Some(
+                &windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+            ));
         }
         // Cursor placed on continuation cell 1
         let cursor = Some((1u16, 0u16, CursorStyle::Block));
@@ -132,7 +146,12 @@ fn underscore_cursor_on_wide_char_spans_two_cells() {
     let Ok(device) = GraphicsDevice::new() else {
         return;
     };
-    let Ok(mut painter) = GridPainter::new(&device, &FontConfig::default(), &ThemeConfig::default(), 1.0) else {
+    let Ok(mut painter) = GridPainter::new(
+        &device,
+        &FontConfig::default(),
+        &ThemeConfig::default(),
+        1.0,
+    ) else {
         return;
     };
     let (cw, ch) = painter.cell_size();
@@ -158,12 +177,14 @@ fn underscore_cursor_on_wide_char_spans_two_cells() {
 
     target.draw(&device, |ctx| {
         unsafe {
-            ctx.Clear(Some(&windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            }));
+            ctx.Clear(Some(
+                &windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+            ));
         }
         let cursor = Some((0u16, 0u16, CursorStyle::Underscore));
         painter
@@ -188,7 +209,12 @@ fn block_cursor_on_narrow_char_does_not_span_second_cell() {
     let Ok(device) = GraphicsDevice::new() else {
         return;
     };
-    let Ok(mut painter) = GridPainter::new(&device, &FontConfig::default(), &ThemeConfig::default(), 1.0) else {
+    let Ok(mut painter) = GridPainter::new(
+        &device,
+        &FontConfig::default(),
+        &ThemeConfig::default(),
+        1.0,
+    ) else {
         return;
     };
     let (cw, ch) = painter.cell_size();
@@ -215,12 +241,14 @@ fn block_cursor_on_narrow_char_does_not_span_second_cell() {
 
     target.draw(&device, |ctx| {
         unsafe {
-            ctx.Clear(Some(&windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            }));
+            ctx.Clear(Some(
+                &windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+            ));
         }
         let cursor = Some((0u16, 0u16, CursorStyle::Block));
         painter

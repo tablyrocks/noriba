@@ -257,8 +257,12 @@ impl GridPainter {
         font: &FontConfig,
         theme: &ThemeConfig,
     ) -> Result<(), RenderError> {
-        self.text =
-            TextEngine::new(device, &font.family, font.size.max(1.0), self.text.dpi_scale())?;
+        self.text = TextEngine::new(
+            device,
+            &font.family,
+            font.size.max(1.0),
+            self.text.dpi_scale(),
+        )?;
         self.rebuild_theme_brushes(device, theme)?;
         Ok(())
     }
@@ -270,8 +274,11 @@ impl GridPainter {
     ) -> Result<(), RenderError> {
         self.palette.clear();
         for (r, g, b) in build_256_palette(&theme.palette) {
-            let brush = unsafe { self.render_target.CreateSolidColorBrush(&rgb(r, g, b), None) }
-                .map_err(|e| hr("CreateSolidColorBrush palette", e))?;
+            let brush = unsafe {
+                self.render_target
+                    .CreateSolidColorBrush(&rgb(r, g, b), None)
+            }
+            .map_err(|e| hr("CreateSolidColorBrush palette", e))?;
             self.palette.push(brush);
         }
         self.default_fg = unsafe {
