@@ -2735,26 +2735,25 @@ impl App {
             let hit = self.hits.query(dip_x, dip_y);
             if let Some(modal) = self.state.modal_stack.last_mut()
                 && let ModalForm::TerminalSettings(state) = &mut modal.form
+                && let Some(hit) = hit
             {
-                if let Some(hit) = hit {
-                    if matches!(
-                        hit,
-                        WidgetId::TerminalSettingsFontList
-                            | WidgetId::TerminalSettingsFontItem(_)
-                            | WidgetId::TerminalSettingsFontScrollbar
-                    ) {
-                        state.scroll_font_list(-notches);
-                        return WheelOutcome::LocalScrolled;
-                    }
-                    if matches!(
-                        hit,
-                        WidgetId::TerminalSettingsColorSchemeList
-                            | WidgetId::TerminalSettingsColorSchemeItem(_)
-                            | WidgetId::TerminalSettingsColorSchemeScrollbar
-                    ) {
-                        state.scroll_scheme_list(-notches);
-                        return WheelOutcome::LocalScrolled;
-                    }
+                if matches!(
+                    hit,
+                    WidgetId::TerminalSettingsFontList
+                        | WidgetId::TerminalSettingsFontItem(_)
+                        | WidgetId::TerminalSettingsFontScrollbar
+                ) {
+                    state.scroll_font_list(-notches);
+                    return WheelOutcome::LocalScrolled;
+                }
+                if matches!(
+                    hit,
+                    WidgetId::TerminalSettingsColorSchemeList
+                        | WidgetId::TerminalSettingsColorSchemeItem(_)
+                        | WidgetId::TerminalSettingsColorSchemeScrollbar
+                ) {
+                    state.scroll_scheme_list(-notches);
+                    return WheelOutcome::LocalScrolled;
                 }
             }
             return WheelOutcome::NoOp;

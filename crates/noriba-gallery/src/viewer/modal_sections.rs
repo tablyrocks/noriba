@@ -981,7 +981,12 @@ fn draw_terminal_settings_mockup(
     .draw(ctx)?;
 
     Text::new(
-        Rect::new(preview_box_rect.x + 8.0, preview_box_rect.y + 6.0, 164.0, 14.0),
+        Rect::new(
+            preview_box_rect.x + 8.0,
+            preview_box_rect.y + 6.0,
+            164.0,
+            14.0,
+        ),
         "Palette Preview (16 colors)",
         TextStyle::LabelSm,
         palette.on_surface_variant,
@@ -1013,7 +1018,12 @@ fn draw_terminal_settings_mockup(
     }
 
     // Sample terminal text line inside preview card
-    let sample_bg_rect = Rect::new(chip_x0, chip_y0 + 2.0 * (chip_h + chip_gap) + 4.0, 157.0, 18.0);
+    let sample_bg_rect = Rect::new(
+        chip_x0,
+        chip_y0 + 2.0 * (chip_h + chip_gap) + 4.0,
+        157.0,
+        18.0,
+    );
     let sel_bg = Rgb::new(
         selected_scheme.default_bg.0,
         selected_scheme.default_bg.1,

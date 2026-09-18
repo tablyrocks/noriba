@@ -93,9 +93,13 @@ pub enum WidgetAction {
     /// modal's `TerminalSettingsState::handle_click`.
     TerminalSettingsClick(WidgetId),
     /// Terminal Settings modal: mouse press on font list scrollbar track/thumb.
-    TerminalSettingsScrollbarDown { at_y: f32 },
+    TerminalSettingsScrollbarDown {
+        at_y: f32,
+    },
     /// Terminal Settings modal: mouse press on color scheme list scrollbar track/thumb.
-    TerminalSettingsSchemeScrollbarDown { at_y: f32 },
+    TerminalSettingsSchemeScrollbarDown {
+        at_y: f32,
+    },
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`

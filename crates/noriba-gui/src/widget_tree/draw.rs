@@ -1548,8 +1548,12 @@ fn draw_terminal_settings(
         .draw(ctx)?;
     }
 
-    let sample_bg_rect =
-        Rect::new(chip_x0, chip_y0 + 2.0 * (chip_h + chip_gap) + 4.0, 157.0, 18.0);
+    let sample_bg_rect = Rect::new(
+        chip_x0,
+        chip_y0 + 2.0 * (chip_h + chip_gap) + 4.0,
+        157.0,
+        18.0,
+    );
     RoundedRect {
         rect: sample_bg_rect,
         radius: Radius::Sm,

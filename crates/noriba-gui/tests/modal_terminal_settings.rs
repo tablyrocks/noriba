@@ -93,7 +93,10 @@ fn tab_cycles_across_all_controls() {
     );
 
     state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::ColorSchemeList);
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::ColorSchemeList
+    );
     assert_eq!(
         state.focused_widget_id(),
         WidgetId::TerminalSettingsColorSchemeItem(0)
@@ -352,7 +355,10 @@ fn click_color_scheme_sets_scheme() {
     // Index 1 is noriba-light per BUILTIN_SCHEMES.
     state.handle_click(WidgetId::TerminalSettingsColorSchemeItem(1));
     assert_eq!(state.selected_scheme_id, "noriba-light");
-    assert_eq!(state.focused_control, TerminalSettingsFocus::ColorSchemeList);
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::ColorSchemeList
+    );
     assert_eq!(state.scheme_list_selected_row, 1);
 }
 
@@ -591,4 +597,3 @@ fn scheme_scrollbar_drag_on_track_jumps_and_drags() {
     state.end_scheme_scrollbar_drag();
     assert!(!state.is_scheme_scrollbar_dragging());
 }
-
