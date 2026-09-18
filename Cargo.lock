@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "noriba-gui"
-version = "0.0.1"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "noriba-config",
