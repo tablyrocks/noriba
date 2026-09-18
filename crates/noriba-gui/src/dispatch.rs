@@ -81,6 +81,12 @@ pub enum WidgetAction {
     ShellPickerConfirm(NewTerminalShell),
     /// Task 5 (v0.4.0): Open Terminal Settings modal.
     OpenTerminalSettings,
+    /// v0.4.0 bug fix: a click on one of the Terminal Settings modal's
+    /// interior widgets (font list row, size stepper, cursor style,
+    /// blink toggle, color scheme, WSL toggle, or one of the two text
+    /// fields for focus). `App::dispatch` routes this to the top
+    /// modal's `TerminalSettingsState::handle_click`.
+    TerminalSettingsClick(WidgetId),
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -170,7 +176,7 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsCursorStyle(_)
         | WidgetId::TerminalSettingsCursorBlink
         | WidgetId::TerminalSettingsColorScheme(_)
-        | WidgetId::TerminalSettingsWslDrop => None,
+        | WidgetId::TerminalSettingsWslDrop => Some(WidgetAction::TerminalSettingsClick(widget)),
     }
 }
 

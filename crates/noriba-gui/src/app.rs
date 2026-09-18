@@ -2364,6 +2364,21 @@ impl App {
                 self.open_terminal_settings_modal();
                 None
             }
+            WidgetAction::TerminalSettingsClick(widget) => {
+                let new_focus = if let Some(modal) = self.state.modal_stack.last_mut()
+                    && let ModalForm::TerminalSettings(state) = &mut modal.form
+                {
+                    state.handle_click(widget);
+                    Some(state.focused_widget_id())
+                } else {
+                    None
+                };
+                if let Some(focus) = new_focus {
+                    self.set_focused_widget(focus);
+                    self.invalidate();
+                }
+                None
+            }
         }
     }
 

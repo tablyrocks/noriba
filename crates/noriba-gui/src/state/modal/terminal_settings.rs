@@ -269,6 +269,72 @@ impl TerminalSettingsState {
         (settings, self.wsl_translate_paths)
     }
 
+    /// Apply a mouse click on one of the modal's interior widgets. The
+    /// widget id must be one of the `TerminalSettings*` variants that
+    /// mutate modal-local state; Save/Cancel and non-modal widgets are
+    /// ignored (they are routed via `WidgetAction::ModalPrimary` /
+    /// `ModalCancel` in `App::dispatch` instead). Focus follows the click
+    /// so a subsequent Tab picks up from the last-touched control.
+    pub fn handle_click(&mut self, widget: WidgetId) {
+        match widget {
+            WidgetId::TerminalSettingsFontFilter => {
+                self.focused_control = TerminalSettingsFocus::FontFilter;
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsFontSizeField => {
+                self.focused_control = TerminalSettingsFocus::FontSizeField;
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsFontItem(row) => {
+                if row < self.filtered_font_indices.len() {
+                    self.font_list_selected_row = row;
+                    self.adjust_scroll_top();
+                    self.confirm_current_font();
+                    self.focused_control = TerminalSettingsFocus::FontList;
+                    self.sync_focus();
+                }
+            }
+            WidgetId::TerminalSettingsFontSizeMinus => {
+                self.step_font_size(-1.0);
+                self.focused_control = TerminalSettingsFocus::FontSizeMinus;
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsFontSizePlus => {
+                self.step_font_size(1.0);
+                self.focused_control = TerminalSettingsFocus::FontSizePlus;
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsCursorStyle(idx) => {
+                self.cursor_style = match idx {
+                    0 => SerdeCursorStyle::Block,
+                    1 => SerdeCursorStyle::Underscore,
+                    _ => SerdeCursorStyle::Bar,
+                };
+                self.focused_control = TerminalSettingsFocus::CursorStyle(idx);
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsCursorBlink => {
+                self.cursor_blinking = !self.cursor_blinking;
+                self.focused_control = TerminalSettingsFocus::CursorBlink;
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsColorScheme(idx) => {
+                let schemes = builtin_color_schemes();
+                if (idx as usize) < schemes.len() {
+                    self.selected_scheme_id = schemes[idx as usize].id.to_string();
+                }
+                self.focused_control = TerminalSettingsFocus::ColorScheme(idx);
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsWslDrop => {
+                self.wsl_translate_paths = !self.wsl_translate_paths;
+                self.focused_control = TerminalSettingsFocus::WslTranslatePaths;
+                self.sync_focus();
+            }
+            _ => {}
+        }
+    }
+
     pub fn handle_key(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
         match vk {
             VK_ESCAPE => ModalKeyAction::Cancel,

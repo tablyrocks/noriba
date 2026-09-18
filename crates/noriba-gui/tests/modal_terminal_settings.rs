@@ -245,3 +245,164 @@ fn tab_and_shift_tab_key_actions() {
     let action = handle_modal_key(&mut modal, VK_TAB, shift_mods, None);
     assert!(matches!(action, ModalKeyAction::FocusPrev));
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// Mouse-click handling on interior controls (v0.4.0 fix).
+// The keyboard path already mutates state through `handle_key`; the click
+// path must reach the same mutations through `handle_click(widget_id)`.
+// ─────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn click_font_filter_focuses_filter() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    state.focused_control = TerminalSettingsFocus::CursorBlink;
+
+    state.handle_click(WidgetId::TerminalSettingsFontFilter);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::FontFilter);
+    assert!(state.font_filter.focused);
+    assert!(!state.font_size_field.focused);
+}
+
+#[test]
+fn click_font_size_field_focuses_it() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+
+    state.handle_click(WidgetId::TerminalSettingsFontSizeField);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::FontSizeField);
+    assert!(!state.font_filter.focused);
+    assert!(state.font_size_field.focused);
+}
+
+#[test]
+fn click_font_item_selects_and_confirms_font() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+
+    state.handle_click(WidgetId::TerminalSettingsFontItem(3));
+    assert_eq!(state.focused_control, TerminalSettingsFocus::FontList);
+    assert_eq!(state.font_list_selected_row, 3);
+    assert_eq!(state.selected_font, "Courier New");
+}
+
+#[test]
+fn click_font_size_minus_decrements() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    assert_eq!(state.font_size, 14.0);
+
+    state.handle_click(WidgetId::TerminalSettingsFontSizeMinus);
+    assert_eq!(state.font_size, 13.0);
+    assert_eq!(state.font_size_field.text, "13.0");
+    assert_eq!(state.focused_control, TerminalSettingsFocus::FontSizeMinus);
+}
+
+#[test]
+fn click_font_size_plus_increments() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    assert_eq!(state.font_size, 14.0);
+
+    state.handle_click(WidgetId::TerminalSettingsFontSizePlus);
+    assert_eq!(state.font_size, 15.0);
+    assert_eq!(state.font_size_field.text, "15.0");
+    assert_eq!(state.focused_control, TerminalSettingsFocus::FontSizePlus);
+}
+
+#[test]
+fn click_cursor_style_sets_style() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    assert_eq!(state.cursor_style, SerdeCursorStyle::Block);
+
+    state.handle_click(WidgetId::TerminalSettingsCursorStyle(1));
+    assert_eq!(state.cursor_style, SerdeCursorStyle::Underscore);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CursorStyle(1));
+
+    state.handle_click(WidgetId::TerminalSettingsCursorStyle(2));
+    assert_eq!(state.cursor_style, SerdeCursorStyle::Bar);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CursorStyle(2));
+
+    state.handle_click(WidgetId::TerminalSettingsCursorStyle(0));
+    assert_eq!(state.cursor_style, SerdeCursorStyle::Block);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CursorStyle(0));
+}
+
+#[test]
+fn click_cursor_blink_toggles() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    let initial = state.cursor_blinking;
+
+    state.handle_click(WidgetId::TerminalSettingsCursorBlink);
+    assert_eq!(state.cursor_blinking, !initial);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CursorBlink);
+
+    state.handle_click(WidgetId::TerminalSettingsCursorBlink);
+    assert_eq!(state.cursor_blinking, initial);
+}
+
+#[test]
+fn click_color_scheme_sets_scheme() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    assert_eq!(state.selected_scheme_id, "noriba-dark");
+
+    // Index 1 is noriba-light per BUILTIN_SCHEMES.
+    state.handle_click(WidgetId::TerminalSettingsColorScheme(1));
+    assert_eq!(state.selected_scheme_id, "noriba-light");
+    assert_eq!(state.focused_control, TerminalSettingsFocus::ColorScheme(1));
+}
+
+#[test]
+fn click_wsl_drop_toggles_wsl_translation() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    assert!(!state.wsl_translate_paths);
+
+    state.handle_click(WidgetId::TerminalSettingsWslDrop);
+    assert!(state.wsl_translate_paths);
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::WslTranslatePaths
+    );
+
+    state.handle_click(WidgetId::TerminalSettingsWslDrop);
+    assert!(!state.wsl_translate_paths);
+}
+
+#[test]
+fn click_unrelated_widget_is_ignored() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    let snapshot = (
+        state.selected_font.clone(),
+        state.font_size,
+        state.cursor_style,
+        state.cursor_blinking,
+        state.selected_scheme_id.clone(),
+        state.wsl_translate_paths,
+        state.focused_control,
+    );
+
+    // Save/Cancel go through the ModalPrimary/ModalCancel path in App::dispatch,
+    // not through TerminalSettingsState::handle_click; feeding them here must
+    // leave state untouched.
+    state.handle_click(WidgetId::TerminalSettingsSave);
+    state.handle_click(WidgetId::TerminalSettingsCancel);
+    state.handle_click(WidgetId::MainTerminal);
+
+    assert_eq!(
+        (
+            state.selected_font.clone(),
+            state.font_size,
+            state.cursor_style,
+            state.cursor_blinking,
+            state.selected_scheme_id.clone(),
+            state.wsl_translate_paths,
+            state.focused_control,
+        ),
+        snapshot
+    );
+}
