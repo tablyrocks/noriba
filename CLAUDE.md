@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.3.7**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.4.0**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -35,11 +35,21 @@ follow) — `Row::cursor_span_at` in `noriba-terminal` (pure Rust, handles
 2-cell CJK / wide emoji, continuation cell defensive snap to leader cell,
 boundary clamping) and `GridPainter::draw_cursor` in `noriba-render` (scales
 Block and Underscore width to `span * cw`, inverts/re-stamps glyph with wide
+glyph coverage, Bar maintains left edge).
 v0.3.8 (P4 backlog) was skipped on 2026-09-18 per roadmap criteria as no
-operational issues were reported. Next up is v0.4.0: Terminal appearance
-settings UI (Font + Theme presets + Cursor); v0.4.1 is session crash recovery UX.
+operational issues were reported.
+v0.4.0 (2026-09-19): Terminal Settings modal — live configuration for font
+family (incremental search filter, mouse wheel, scrollbar drag), font size
+(stepper with clamps), cursor style (Block / Underscore / Bar), cursor blink,
+11 color schemes (Campbell, Campbell PowerShell, One Half Dark/Light, Nord,
+Dracula, Solarized Dark/Light, Monokai, noriba-dark/light) in a scrollable list
+with 16-color ANSI palette and mini-terminal preview, and WSL drag-and-drop path
+translation. Live appearance updates across all sessions without flickering,
+persisted to `%APPDATA%\noriba\settings.toml`. Accessible via `Ctrl+,` shortcut
+or sidebar header ⚙ gear button.
+Next up is v0.4.1: Session crash recovery / notification UX.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
-(2026-09-18 revision).
+(2026-09-19 revision).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
@@ -50,7 +60,8 @@ Authoritative documents (read these before touching architecture):
 - v0.3.5 design (external file drag-and-drop): `docs/superpowers/specs/2026-09-17-noriba-v0.3.5-drag-drop-design.md`
 - v0.3.6 design (keyboard shortcuts + ShellPickerModal): `docs/superpowers/specs/2026-09-18-noriba-v0.3.6-shortcuts-design.md`
 - v0.3.7 design (caret display improvements): `docs/superpowers/specs/2026-09-18-noriba-v0.3.7-caret-display-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`
+- v0.4.0 design (terminal settings modal): `docs/superpowers/specs/2026-09-18-noriba-v0.4.0-terminal-settings-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`
 
 ## Environment constraints
 

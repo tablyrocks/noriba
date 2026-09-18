@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -13,6 +13,7 @@
 - 2026-09-17 (5th pass): 洋一郎さん指示により「macOS 対応」を Backlog (§5.4) に追加
 - 2026-09-18: 洋一郎さん指示により「マルチバイト文字上のボックスキャレット幅連動」をロードマップに追加 (v0.3.8 残 P4 backlog 消化、または v0.4.0 カーソル設定/表示改善スコープとして整理)
 - 2026-09-18 (2nd pass): 洋一郎さん指示により Session crash recovery (旧 v0.3.7) を v0.4.1 (中期マイルストーン) へ後倒し。新 v0.3.7 として「キャレット表示改善 (全角/マルチバイト文字上のボックス・下線キャレット幅連動)」を昇格・直近着手に設定
+- 2026-09-19: v0.4.0 (ターミナル設定 UI: Font 検索/ホイール/ドラッグ, Font size, Cursor style/blink, 11 color schemes リストUI + 16色パレット/ミニターミナルプレビュー, WSL D&D path translation, live update & settings.toml 永続化, Ctrl+, & ⚙ icon) 完了に伴う進捗反映
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -63,6 +64,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | v0.3.6 | キーボードショートカット inventory (Alt+1..9 / Alt+←→ terminal, Ctrl+Shift+←→ Alt+Tab-style MRU project cycle, Ctrl+Shift+T/W/N/R/Delete CRUD) + ShellPickerModal (PS5/PS7/WSL, 1/2/3 即確定 + focus preservation via `last_spawned_shell` settings.toml persist) + `WM_SYSKEYDOWN`/`WM_KEYUP` wnd_proc + SC_KEYMENU 抑制 + preview-bar gradient sync on keyboard nav + encoder xterm `CSI 1;<mod><letter>` for modified arrows/Home/End (`Ctrl+←/→` shell word-navigation preservation)、47 項目 manual QA all pass | ✅ 2026-09-18 tag | `v0.3.6` |
 | v0.3.7 | キャレット表示改善 (マルチバイト文字幅連動): `Row::cursor_span_at` による全角/マルチバイト文字 (2セル幅) および絵文字クラスターのセル幅追従、継続セル (2セル目) の先行セル同期、`GridPainter::draw_cursor` による Block / Underscore 幅連動 (`cw * span`) と反転再スタンプ、Bar 左端維持、7 項目 manual QA all pass | ✅ 2026-09-18 tag | `v0.3.7` |
 | v0.3.8 | 残 P4 backlog 消化 (save fail backoff / partial parse / backup rotation) | ⏭️ 2026-09-18 スキップ確定 (実運用での問題報告なしのため、ロードマップ規定に従いスキップして v0.4.0 へ直進) | — |
+| v0.4.0 | ターミナル設定 UI (Font 検索/ホイール/ドラッグ, Font size, Cursor style/blink, 11 color schemes リストUI + 16色パレット/ミニターミナルプレビュー, WSL D&D path translation, live update & settings.toml 永続化, Ctrl+, & ⚙ icon、48 項目 manual QA all pass) | ✅ 2026-09-19 tag | `v0.4.0` |
 
 ---
 
@@ -250,7 +252,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 | バージョン | スコープ | 判断根拠 |
 |---|---|---|
-| **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 スコープ明確化】 | **ターミナル設定 UI** — Settings modal を新設し、以下 3 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size)、(2) **Theme プリセット選択** (Nord / Dracula / Solarized Dark+Light / Monokai / noriba default light+dark など複数プリセットを同梱、Backlog "dark theme" を統合)、(3) Cursor shape (Block / Underline / Bar) + blink on/off。※ボックスキャレット等のマルチバイト文字幅連動は v0.3.7 で先行完了済み。noriba-config 既存 FontConfig + RgbColor を runtime mutation 可能に拡張。settings.toml 保存先は v0.3.4 で新設したものと同一 | 2026-09-17 / 2026-09-18 洋一郎さん指示 |
+| **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 スコープ明確化、2026-09-19 完了】 | **ターミナル設定 UI** — Settings modal を新設し、以下 4 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size、インクリメンタル検索・マウスホイール/スクロールバードラッグ対応リスト)、(2) **Theme プリセット選択** (Campbell, Campbell PowerShell, One Half Dark, One Half Light, Nord, Dracula, Solarized Dark/Light, Monokai, noriba default light/dark の計 11 プリセットをリスト形式で選択 + 16色 ANSI パレットおよびミニターミナルプレビュー)、(3) Cursor shape (Block / Underline / Bar) + blink on/off、(4) WSL D&D path translation 設定トグル。※ボックスキャレット等のマルチバイト文字幅連動は v0.3.7 で先行完了済み。全セッション即時反映、48 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.0`) |
 | **v0.4.1** 【2026-09-18 後倒し: 旧 v0.3.7】 | **Session crash recovery / notification UX** — PTY 死亡時の通知 UI (右下オーバーレイのトースト通知、再接続 / 削除 / 無視 CTA) + 元 `PtySpec` による再接続 pathway + PreviewCard の "dead" バッジ表示 (Open Item #6 の消化) | 2026-09-18 洋一郎さん指示により直近から後倒し |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
@@ -331,6 +333,8 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 - [P5 plan (2026-09-15)](../plans/2026-09-15-noriba-ui-reset-p5-cwd.md) — cwd tracking
 - [Render perf spec (2026-09-16)](2026-09-16-noriba-render-perf-design.md) — grid painter / text engine perf
 - [Render perf plan (2026-09-16)](../plans/2026-09-16-noriba-render-perf.md) — 実装計画
+- [v0.4.0 spec (2026-09-18)](2026-09-18-noriba-v0.4.0-terminal-settings-design.md) — ターミナル設定 UI
+- [v0.4.0 plan (2026-09-18)](../plans/2026-09-18-noriba-v0.4.0-terminal-settings.md) — 実装計画
 
 ---
 

@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.3.7** (Feature complete through Milestone v0.3.7).
+Currently at **v0.4.0** (Feature complete through Milestone v0.4.0).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,10 +13,17 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md)
 
 ## Key Features
 
+- **Terminal Settings Modal (v0.4.0)**:
+  - Runtime configuration for terminal font family, font size, cursor style, cursor blinking, color scheme, and WSL path translation.
+  - Incremental font search filter with full mouse wheel scrolling and scrollbar dragging support.
+  - 11 built-in color scheme presets (including Campbell, Campbell PowerShell, One Half Dark, One Half Light, Nord, Dracula, Solarized, Monokai) in a scrollable list.
+  - Live 16-color ANSI palette and mini-terminal card preview.
+  - Live appearance updates across all sessions without flickering, with persistent storage in `%APPDATA%\noriba\settings.toml`.
+  - Opened via `Ctrl+,` global shortcut or the sidebar header ⚙ (gear) icon button.
 - **Multi-Project & Multi-Session Management**:
   - Organize multiple terminal sessions grouped into projects.
   - Collapsible **Sidebar** for fast project switching and shell launching (PowerShell, WSL).
