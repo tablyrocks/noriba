@@ -47,7 +47,7 @@ with 16-color ANSI palette and mini-terminal preview, and WSL drag-and-drop path
 translation. Live appearance updates across all sessions without flickering,
 persisted to `%APPDATA%\noriba\settings.toml`. Accessible via `Ctrl+,` shortcut
 or sidebar header ⚙ gear button.
-Next up is v0.4.1: Session crash recovery / notification UX.
+Next up is v0.4.1: Sidebar auto-expand active project on switch (followed by v0.4.2: Session crash recovery / notification UX).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-19 revision).
 

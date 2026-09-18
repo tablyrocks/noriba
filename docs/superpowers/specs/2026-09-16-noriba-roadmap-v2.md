@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -14,6 +14,7 @@
 - 2026-09-18: 洋一郎さん指示により「マルチバイト文字上のボックスキャレット幅連動」をロードマップに追加 (v0.3.8 残 P4 backlog 消化、または v0.4.0 カーソル設定/表示改善スコープとして整理)
 - 2026-09-18 (2nd pass): 洋一郎さん指示により Session crash recovery (旧 v0.3.7) を v0.4.1 (中期マイルストーン) へ後倒し。新 v0.3.7 として「キャレット表示改善 (全角/マルチバイト文字上のボックス・下線キャレット幅連動)」を昇格・直近着手に設定
 - 2026-09-19: v0.4.0 (ターミナル設定 UI: Font 検索/ホイール/ドラッグ, Font size, Cursor style/blink, 11 color schemes リストUI + 16色パレット/ミニターミナルプレビュー, WSL D&D path translation, live update & settings.toml 永続化, Ctrl+, & ⚙ icon) 完了に伴う進捗反映
+- 2026-09-19 (2nd pass): 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開 (アクティブ切替時にツリー先頭へ配置される新規アクティブプロジェクトを必ず展開状態とし所属ターミナルを表示) を新 v0.4.1 として挿入、Session crash recovery を v0.4.2 へ後倒し
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -248,12 +249,54 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
+### 3.7 v0.4.1 — サイドバーのアクティブプロジェクト自動展開 【2026-09-19 新設】
+
+**Scope**
+- アクティブプロジェクト変更時（Sidebar のプロジェクト行クリック、ショートカット `Ctrl+Shift+←/→` による MRU サイクル、新規プロジェクト作成時など）の表示・展開挙動の改善
+- **アクティブプロジェクトの自動展開 (Auto-expand)**:
+  - 新規にアクティブになったプロジェクトがツリーの先頭に配置される際、必ず所属しているターミナル一覧が表示された状態（`expanded_projects` に含め、常に展開状態）にする
+  - もし切り替え対象のプロジェクトが折りたたまれていた場合でも、アクティブ化に伴って自動的に展開する
+  - これにより、アクティブ化されたプロジェクトの所属ターミナルが即座に可視化され、クリックやショートカットでのターミナル選択・状況把握がスムーズになる
+- **非アクティブプロジェクトの状態維持**:
+  - 切り替え前にアクティブだった旧プロジェクトやその他のプロジェクトの展開状態（明示的に折りたたまれていたか、展開されていたか）の維持方針の整理（ユーザーが明示的に折りたたんだ非アクティブプロジェクトは折りたたまれたまま維持する等）
+
+**依存関係**: なし（既存の Sidebar / `AppState` / `expanded_projects` 状態管理のみ）
+
+**Branch**: `feature/v0.4.1-sidebar-auto-expand` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.1-sidebar-auto-expand-design.md`
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.1-sidebar-auto-expand.md`
+- QA: `docs/manual-qa-v0.4.1.md`
+
+**Non-goals**
+- サイドバーのツリー階層構造の大規模刷新
+- プロジェクトの手動ドラッグ＆ドロップ並び替え
+
+**推定作業量**: 小（`AppState` / `App` のアクティブ化パスでの `expanded_projects` 更新ロジック + 単体テスト + manual QA）
+
+---
+
+### 3.8 v0.4.2 — Session crash recovery / notification UX 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1】
+
+**Scope**
+- PTY 死亡時の通知 UI (右下オーバーレイのトースト通知、再接続 / 削除 / 無視 CTA)
+- 元 `PtySpec` による再接続 pathway
+- PreviewCard の "dead" バッジ表示 (Open Item #6 の消化)
+
+**依存関係**: v0.3.3 の Modal / UI 基盤
+**Branch**: `feature/v0.4.2-session-crash-recovery` 単一
+**推定作業量**: 中
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
 |---|---|---|
 | **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 スコープ明確化、2026-09-19 完了】 | **ターミナル設定 UI** — Settings modal を新設し、以下 4 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size、インクリメンタル検索・マウスホイール/スクロールバードラッグ対応リスト)、(2) **Theme プリセット選択** (Campbell, Campbell PowerShell, One Half Dark, One Half Light, Nord, Dracula, Solarized Dark/Light, Monokai, noriba default light/dark の計 11 プリセットをリスト形式で選択 + 16色 ANSI パレットおよびミニターミナルプレビュー)、(3) Cursor shape (Block / Underline / Bar) + blink on/off、(4) WSL D&D path translation 設定トグル。※ボックスキャレット等のマルチバイト文字幅連動は v0.3.7 で先行完了済み。全セッション即時反映、48 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.0`) |
-| **v0.4.1** 【2026-09-18 後倒し: 旧 v0.3.7】 | **Session crash recovery / notification UX** — PTY 死亡時の通知 UI (右下オーバーレイのトースト通知、再接続 / 削除 / 無視 CTA) + 元 `PtySpec` による再接続 pathway + PreviewCard の "dead" バッジ表示 (Open Item #6 の消化) | 2026-09-18 洋一郎さん指示により直近から後倒し |
+| **v0.4.1** 【2026-09-19 新設】 | **サイドバーのアクティブプロジェクト自動展開** — アクティブプロジェクトが変更された際 (Sidebar クリック、ショートカット `Ctrl+Shift+←/→` 等)、新規にアクティブになるプロジェクトがツリーの先頭に配置されると同時に、必ず所属しているターミナル一覧が表示された状態 (`expanded_projects` に含め、常に展開状態) になるようにする | 2026-09-19 洋一郎さん指示により、プロジェクト切替時の直感的操作性・可視性向上のため直近着手として新設 |
+| **v0.4.2** 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1】 | **Session crash recovery / notification UX** — PTY 死亡時の通知 UI (右下オーバーレイのトースト通知、再接続 / 削除 / 無視 CTA) + 元 `PtySpec` による再接続 pathway + PreviewCard の "dead" バッジ表示 (Open Item #6 の消化) | 2026-09-18 洋一郎さん指示により直近から後倒し、2026-09-19 サイドバー自動展開の先行に伴い v0.4.2 へリナンバー |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
