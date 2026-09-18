@@ -4,9 +4,9 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
     DWRITE_LINE_METRICS, DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_MEASURING_MODE_NATURAL,
-    IDWriteFactory, IDWriteTextFormat,
+    IDWriteFactory, IDWriteLocalizedStrings, IDWriteTextFormat,
 };
-use windows::core::HSTRING;
+use windows::core::{BOOL, HSTRING, w};
 
 use crate::RenderError;
 use crate::device::GraphicsDevice;
@@ -161,6 +161,10 @@ impl TextEngine {
         (self.cell_width, self.cell_height)
     }
 
+    pub fn dpi_scale(&self) -> f32 {
+        self.dpi_scale
+    }
+
     /// Adopt a new pixel-snapping basis after a DPI change. The font is
     /// deliberately NOT rebuilt: its size is a DIP quantity and does not
     /// move with DPI, so only the snapping grid changes.
@@ -249,6 +253,63 @@ impl TextEngine {
                 DWRITE_MEASURING_MODE_NATURAL,
             );
         }
+    }
+}
+
+pub fn enumerate_system_font_families(device: &GraphicsDevice) -> Result<Vec<String>, RenderError> {
+    unsafe {
+        let factory: &IDWriteFactory = device.dwrite_factory();
+        let mut collection = None;
+        factory
+            .GetSystemFontCollection(&mut collection, false)
+            .map_err(|e| hr("GetSystemFontCollection", e))?;
+        let collection = collection.ok_or_else(|| hr("collection is None", ""))?;
+
+        let count = collection.GetFontFamilyCount();
+        let mut families = Vec::with_capacity(count as usize);
+
+        for i in 0..count {
+            let family = collection
+                .GetFontFamily(i)
+                .map_err(|e| hr("GetFontFamily", e))?;
+            let names = family
+                .GetFamilyNames()
+                .map_err(|e| hr("GetFamilyNames", e))?;
+            if let Some(name) = extract_localized_string(&names) {
+                families.push(name);
+            }
+        }
+
+        families.sort_by_key(|a| a.to_lowercase());
+        families.dedup();
+        Ok(families)
+    }
+}
+
+unsafe fn extract_localized_string(strings: &IDWriteLocalizedStrings) -> Option<String> {
+    unsafe {
+        let mut index = 0u32;
+        let mut exists = BOOL::default();
+        let hr_find = strings.FindLocaleName(w!("en-us"), &mut index, &mut exists);
+        if hr_find.is_err() || !exists.as_bool() {
+            index = 0;
+        }
+
+        let len = strings.GetStringLength(index).unwrap_or(0);
+        if len == 0 {
+            return None;
+        }
+
+        let mut buf = vec![0u16; (len + 1) as usize];
+        if strings.GetString(index, &mut buf).is_err() {
+            return None;
+        }
+
+        if buf.last() == Some(&0) {
+            buf.pop();
+        }
+
+        String::from_utf16(&buf).ok()
     }
 }
 

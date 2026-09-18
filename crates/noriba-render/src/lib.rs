@@ -28,4 +28,4 @@ pub use grid_painter::GridPainter;
 #[cfg(target_os = "windows")]
 pub use swapchain::RenderSurface;
 #[cfg(target_os = "windows")]
-pub use text::TextEngine;
+pub use text::{TextEngine, enumerate_system_font_families};

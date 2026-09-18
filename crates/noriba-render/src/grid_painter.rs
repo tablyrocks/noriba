@@ -250,6 +250,72 @@ impl GridPainter {
         self.text.set_dpi(dpi_scale);
     }
 
+    /// Update font and theme settings without touching D2D device context or swapchain.
+    pub fn update_appearance(
+        &mut self,
+        device: &GraphicsDevice,
+        font: &FontConfig,
+        theme: &ThemeConfig,
+    ) -> Result<(), RenderError> {
+        self.text =
+            TextEngine::new(device, &font.family, font.size.max(1.0), self.text.dpi_scale())?;
+        self.rebuild_theme_brushes(device, theme)?;
+        Ok(())
+    }
+
+    fn rebuild_theme_brushes(
+        &mut self,
+        _device: &GraphicsDevice,
+        theme: &ThemeConfig,
+    ) -> Result<(), RenderError> {
+        self.palette.clear();
+        for (r, g, b) in build_256_palette(&theme.palette) {
+            let brush = unsafe { self.render_target.CreateSolidColorBrush(&rgb(r, g, b), None) }
+                .map_err(|e| hr("CreateSolidColorBrush palette", e))?;
+            self.palette.push(brush);
+        }
+        self.default_fg = unsafe {
+            self.render_target.CreateSolidColorBrush(
+                &rgb(theme.default_fg.0, theme.default_fg.1, theme.default_fg.2),
+                None,
+            )
+        }
+        .map_err(|e| hr("CreateSolidColorBrush default_fg", e))?;
+        self.default_bg = unsafe {
+            self.render_target.CreateSolidColorBrush(
+                &rgb(theme.default_bg.0, theme.default_bg.1, theme.default_bg.2),
+                None,
+            )
+        }
+        .map_err(|e| hr("CreateSolidColorBrush default_bg", e))?;
+        self.bg_clear = rgb(theme.default_bg.0, theme.default_bg.1, theme.default_bg.2);
+        self.selection_bg = unsafe {
+            self.render_target.CreateSolidColorBrush(
+                &rgb(
+                    theme.selection_bg.0,
+                    theme.selection_bg.1,
+                    theme.selection_bg.2,
+                ),
+                None,
+            )
+        }
+        .map_err(|e| hr("CreateSolidColorBrush selection_bg", e))?;
+        self.hint_brush = unsafe {
+            self.render_target.CreateSolidColorBrush(
+                &D2D1_COLOR_F {
+                    r: theme.default_fg.0 as f32 / 255.0,
+                    g: theme.default_fg.1 as f32 / 255.0,
+                    b: theme.default_fg.2 as f32 / 255.0,
+                    a: 0.5,
+                },
+                None,
+            )
+        }
+        .map_err(|e| hr("CreateSolidColorBrush hint_brush", e))?;
+        self.rgb_brushes.clear();
+        Ok(())
+    }
+
     /// Paint `rows` into `ctx`, with cell (0, 0) at `origin` (DIPs).
     ///
     /// `ctx` must belong to the same `GraphicsDevice` that was passed to
