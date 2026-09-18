@@ -345,6 +345,7 @@ impl AppState {
     pub fn cycle_step(&mut self, pid: ProjectId) {
         // Deliberately does NOT call move_project_to_front.
         self.active_project = Some(pid);
+        self.expanded_projects.insert(pid);
         let terminal_still_owned = self
             .active_terminal
             .is_some_and(|tid| self.find_project_of(tid) == Some(pid));

@@ -444,3 +444,19 @@ fn set_active_project_preserves_manual_collapse_when_already_active() {
     assert!(!s.expanded_projects.contains(&p1));
 }
 
+#[test]
+fn cycle_step_auto_expands_project() {
+    let (mut s, p1) = AppState::seeded();
+    let p2 = s.add_project("p2".into());
+
+    s.set_active_project(p1);
+    s.expanded_projects.remove(&p2);
+    assert!(!s.expanded_projects.contains(&p2));
+
+    // Cycle step to p2
+    s.cycle_step(p2);
+    assert_eq!(s.active_project, Some(p2));
+    assert!(s.expanded_projects.contains(&p2));
+}
+
+
