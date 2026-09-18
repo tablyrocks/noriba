@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::schema::SerdeCursorStyle;
 use crate::workspace::PersistedShellChoice;
 
 pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 1;
@@ -11,6 +12,7 @@ pub struct SettingsState {
     pub window: Option<WindowGeometry>,
     pub drag_drop: DragDropSettings,
     pub last_spawned_shell: Option<PersistedShellChoice>,
+    pub terminal: TerminalSettings,
 }
 
 impl Default for SettingsState {
@@ -20,6 +22,61 @@ impl Default for SettingsState {
             window: None,
             drag_drop: DragDropSettings::default(),
             last_spawned_shell: None,
+            terminal: TerminalSettings::default(),
+        }
+    }
+}
+
+/// Terminal-specific appearance and behavior settings (v0.4.0+).
+/// Persisted under `[terminal]` in `settings.toml`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalSettings {
+    pub font: FontSettings,
+    pub cursor: CursorSettings,
+    pub color_scheme: String,
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self {
+            font: FontSettings::default(),
+            cursor: CursorSettings::default(),
+            color_scheme: "noriba-dark".into(),
+        }
+    }
+}
+
+/// Font settings for the terminal grid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FontSettings {
+    pub family: String,
+    pub size: f32,
+}
+
+impl Default for FontSettings {
+    fn default() -> Self {
+        Self {
+            family: "Cascadia Mono".into(),
+            size: 14.0,
+        }
+    }
+}
+
+/// Cursor appearance settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CursorSettings {
+    pub style: SerdeCursorStyle,
+    pub blinking: bool,
+}
+
+impl Default for CursorSettings {
+    fn default() -> Self {
+        Self {
+            style: SerdeCursorStyle::Block,
+            blinking: true,
         }
     }
 }
@@ -92,6 +149,7 @@ mod tests {
             }),
             drag_drop: DragDropSettings::default(),
             last_spawned_shell: None,
+            terminal: TerminalSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -139,6 +197,7 @@ mod tests {
                 wsl_translate_paths: true,
             },
             last_spawned_shell: None,
+            terminal: TerminalSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -153,6 +212,30 @@ mod tests {
         let parsed: SettingsState = toml::from_str(text).expect("parse");
         assert_eq!(parsed.drag_drop, DragDropSettings::default());
         assert!(!parsed.drag_drop.wsl_translate_paths);
+    }
+
+    #[test]
+    fn terminal_settings_defaults_and_round_trip() {
+        let s = SettingsState::default();
+        assert_eq!(s.terminal.font.family, "Cascadia Mono");
+        assert_eq!(s.terminal.font.size, 14.0);
+        assert_eq!(
+            s.terminal.cursor.style,
+            crate::schema::SerdeCursorStyle::Block
+        );
+        assert!(s.terminal.cursor.blinking);
+        assert_eq!(s.terminal.color_scheme, "noriba-dark");
+
+        let text = toml::to_string(&s).expect("serialize");
+        let parsed: SettingsState = toml::from_str(&text).expect("parse");
+        assert_eq!(s.terminal, parsed.terminal);
+    }
+
+    #[test]
+    fn missing_terminal_section_yields_defaults() {
+        let text = "schema_version = 1\n";
+        let parsed: SettingsState = toml::from_str(text).expect("parse");
+        assert_eq!(parsed.terminal, TerminalSettings::default());
     }
 }
 

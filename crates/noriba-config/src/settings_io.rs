@@ -113,6 +113,7 @@ mod tests {
             }),
             drag_drop: crate::settings::DragDropSettings::default(),
             last_spawned_shell: None,
+            terminal: crate::settings::TerminalSettings::default(),
         }
     }
 

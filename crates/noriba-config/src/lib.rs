@@ -22,14 +22,17 @@ mod schema;
 pub mod workspace;
 pub mod workspace_io;
 
+pub mod color_scheme;
 pub mod paths;
 pub mod settings;
 pub mod settings_io;
 
 pub use cli::CliOverrides;
 pub use color::RgbColor;
+pub use color_scheme::{ColorSchemePreset, builtin_color_schemes, find_color_scheme};
 pub use loader::default_path;
 pub use schema::{
     CURRENT_SCHEMA_VERSION, Config, CursorConfig, FontConfig, GridConfig, ScrollbackConfig,
     ShellConfig, ShellKind, ThemeConfig,
 };
+pub use settings::{CursorSettings, FontSettings, TerminalSettings};
