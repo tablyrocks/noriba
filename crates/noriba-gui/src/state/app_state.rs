@@ -124,13 +124,19 @@ impl AppState {
     }
 
     /// Make `pid` the active project, MRU-ing it to sidebar index 0.
+    /// When switching to a different project, auto-expands it in the
+    /// sidebar tree so its terminals are immediately visible (v0.4.1).
     /// Leaves `active_terminal` alone when it still belongs to `pid`;
     /// otherwise sets it to the first terminal of `pid` (or `None` if
     /// `pid` has no terminals). When a new terminal becomes active,
     /// ensures it is visible in the preview carousel.
     pub fn set_active_project(&mut self, pid: ProjectId) {
+        let is_different_project = self.active_project != Some(pid);
         self.move_project_to_front(pid);
         self.active_project = Some(pid);
+        if is_different_project {
+            self.expanded_projects.insert(pid);
+        }
         let terminal_still_owned = self
             .active_terminal
             .is_some_and(|tid| self.find_project_of(tid) == Some(pid));

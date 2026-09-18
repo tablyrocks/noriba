@@ -408,3 +408,39 @@ fn close_terminal_leaves_active_alone_when_closing_a_different_terminal() {
     assert_eq!(s.active_terminal, Some(a));
     assert_eq!(s.projects[0].terminals.len(), 2);
 }
+
+#[test]
+fn set_active_project_auto_expands_when_switching_project() {
+    let (mut s, p1) = AppState::seeded();
+    let p2 = s.add_project("p2".into());
+
+    s.set_active_project(p1);
+    assert!(s.expanded_projects.contains(&p1));
+
+    // Collapse p2 manually
+    s.expanded_projects.remove(&p2);
+    assert!(!s.expanded_projects.contains(&p2));
+
+    // Switch to p2 -> should be auto-expanded
+    s.set_active_project(p2);
+    assert_eq!(s.active_project, Some(p2));
+    assert!(s.expanded_projects.contains(&p2));
+}
+
+#[test]
+fn set_active_project_preserves_manual_collapse_when_already_active() {
+    let (mut s, p1) = AppState::seeded();
+
+    s.set_active_project(p1);
+    assert!(s.expanded_projects.contains(&p1));
+
+    // Toggle collapse on the active project
+    s.toggle_expanded(p1);
+    assert!(!s.expanded_projects.contains(&p1));
+
+    // Calling set_active_project on the same active project must NOT re-expand
+    s.set_active_project(p1);
+    assert_eq!(s.active_project, Some(p1));
+    assert!(!s.expanded_projects.contains(&p1));
+}
+
