@@ -421,40 +421,40 @@ impl GridPainter {
     ) {
         unsafe {
             let (cw, ch) = self.text.cell_size();
-            let left = origin.0 + col as f32 * cw;
+            let (start_col, span) = row.cursor_span_at(col);
+            let left = origin.0 + start_col as f32 * cw;
+            let width = span as f32 * cw;
             let top = origin.1 + row_idx as f32 * ch;
+
             match style {
                 CursorStyle::Block => {
                     let rect = D2D_RECT_F {
                         left,
                         top,
-                        right: left + cw,
+                        right: left + width,
                         bottom: top + ch,
                     };
                     ctx.FillRectangle(&rect, &self.default_fg);
+
                     // Re-stamp the underlying glyph in the background colour so
                     // the character stays legible under the reverse-video block.
-                    let cell = &row.cells[col as usize];
+                    let cell = &row.cells[start_col as usize];
                     if cell.ch != ' ' || cell.text.is_some() {
                         if let Some(text) = cell.text.as_deref() {
-                            let span = cluster_cell_width(text);
                             self.text
                                 .draw_cluster(ctx, text, left, top, &self.default_bg, span);
                         } else {
-                            let span = char_cell_width(cell.ch);
                             self.text
                                 .draw_char(ctx, cell.ch, left, top, &self.default_bg, span);
                         }
                     }
                 }
                 CursorStyle::Underscore => {
-                    // Bottom 2px stripe. Falls back to 1px on absurdly small
-                    // fonts so the cursor never disappears entirely.
                     let thickness = (ch * 0.1).clamp(1.0, 3.0);
                     let rect = D2D_RECT_F {
                         left,
                         top: top + ch - thickness,
-                        right: left + cw,
+                        right: left + width,
                         bottom: top + ch,
                     };
                     ctx.FillRectangle(&rect, &self.default_fg);
