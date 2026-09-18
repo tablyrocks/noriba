@@ -1859,8 +1859,18 @@ impl App {
     /// Delegates to `AppState::cycle_step`. Task 16 calls this on each
     /// Ctrl+Shift+←/→ press while cycling. Does NOT mark the workspace
     /// dirty — the MRU write is deferred to `commit_cycle_mru`.
+    ///
+    /// When cycling switches to a project whose first terminal differs
+    /// from the pre-cycle active terminal, kick off the gradient
+    /// transition on the PreviewCard's active-indicator bar so the
+    /// keyboard cycle stays 3-way-synced (mirrors the mouse-click path
+    /// in `dispatch(WidgetAction::SelectTerminal)`).
     pub fn cycle_step(&mut self, pid: ProjectId) {
+        let prev_active_terminal = self.state.active_terminal;
         self.state.cycle_step(pid);
+        if prev_active_terminal != self.state.active_terminal {
+            self.start_gradient_transition(prev_active_terminal, self.state.active_terminal);
+        }
     }
 
     /// Task 17 calls this on WM_KEYUP (Ctrl release) to flush the cycle:
@@ -1897,20 +1907,35 @@ impl App {
     pub fn dispatch_shortcut(&mut self, action: ShortcutAction) -> bool {
         match action {
             ShortcutAction::SelectTerminalByIndex(i) => {
+                let prev_active = self.state.active_terminal;
                 self.state.select_terminal_by_index(i as usize);
+                if prev_active != self.state.active_terminal {
+                    self.start_gradient_transition(prev_active, self.state.active_terminal);
+                    self.mark_dirty();
+                }
                 true
             }
             ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                 unreachable!("cycle actions are handled by Runner state (see route_key step 2)")
             }
             ShortcutAction::FocusPrevTerminal => {
+                let prev_active = self.state.active_terminal;
                 self.state
                     .focus_terminal_in_active_project(TerminalCycleDir::Prev);
+                if prev_active != self.state.active_terminal {
+                    self.start_gradient_transition(prev_active, self.state.active_terminal);
+                    self.mark_dirty();
+                }
                 true
             }
             ShortcutAction::FocusNextTerminal => {
+                let prev_active = self.state.active_terminal;
                 self.state
                     .focus_terminal_in_active_project(TerminalCycleDir::Next);
+                if prev_active != self.state.active_terminal {
+                    self.start_gradient_transition(prev_active, self.state.active_terminal);
+                    self.mark_dirty();
+                }
                 true
             }
             ShortcutAction::OpenNewProject => {
