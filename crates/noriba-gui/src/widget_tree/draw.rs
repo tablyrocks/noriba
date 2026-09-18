@@ -327,9 +327,25 @@ pub fn walk_and_draw(
                                 Radius::Sm.px(view.cursor_blink.0.height),
                                 view.cursor_blink.4,
                             );
-                            for (rect, _, _, _, _, wid) in &view.color_schemes {
+                            hits.push(
+                                view.scheme_list_rect,
+                                Radius::Sm.px(view.scheme_list_rect.height),
+                                WidgetId::TerminalSettingsColorSchemeList,
+                            );
+                            for (rect, _, _, _, wid) in &view.scheme_rows {
                                 hits.push(*rect, Radius::Sm.px(rect.height), *wid);
                             }
+                            let scheme_scrollbar_hit_rect = Rect::new(
+                                view.scheme_list_rect.right() - 16.0,
+                                view.scheme_list_rect.y,
+                                16.0,
+                                view.scheme_list_rect.height,
+                            );
+                            hits.push(
+                                scheme_scrollbar_hit_rect,
+                                0.0,
+                                WidgetId::TerminalSettingsColorSchemeScrollbar,
+                            );
                             hits.push(
                                 view.wsl_dnd.0,
                                 Radius::Sm.px(view.wsl_dnd.0.height),
@@ -1400,45 +1416,41 @@ fn draw_terminal_settings(
     .with_alpha(alpha)
     .draw(ctx, fonts)?;
 
-    for (btn_rect, display_name, dots, is_selected, is_focused, _) in &view.color_schemes {
-        let (fill, stroke, text_color) = if *is_selected {
-            (
-                Some((palette.surface_mint_subtle, 1.0)),
-                Some(StrokeSpec {
-                    color: palette.primary_teal,
-                    alpha: 1.0,
-                    width_px: 2.0,
-                }),
-                palette.primary_teal,
-            )
+    // Scheme list container
+    RoundedRect {
+        rect: view.scheme_list_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.outline_variant,
+            alpha: 1.0,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
+
+    for (row_rect, display_name, dots, is_selected, _) in &view.scheme_rows {
+        if *is_selected {
+            RoundedRect {
+                rect: *row_rect,
+                radius: Radius::Sm,
+                fill: Some((palette.surface_mint_subtle, 1.0)),
+                stroke: None,
+            }
+            .draw(ctx)?;
+        }
+        let text_color = if *is_selected {
+            palette.primary_teal
         } else {
-            (
-                Some((palette.surface_card, 1.0)),
-                Some(StrokeSpec {
-                    color: palette.outline_variant,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
-                palette.on_surface,
-            )
+            palette.on_surface
         };
-        RoundedRect {
-            rect: *btn_rect,
-            radius: Radius::Sm,
-            fill,
-            stroke,
-        }
-        .draw(ctx)?;
 
-        if *is_focused {
-            FocusRing::new(*btn_rect, Radius::Sm).draw(ctx, palette)?;
-        }
-
+        // 3 preview dots
         let dot_diameter = 7.0;
         let dot_gap = 2.0;
-        let dot_y = btn_rect.y + (btn_rect.height - dot_diameter) / 2.0;
+        let dot_y = row_rect.y + (row_rect.height - dot_diameter) / 2.0;
         for (d, dot_rgb) in dots.iter().enumerate() {
-            let dot_x = btn_rect.x + 6.0 + d as f32 * (dot_diameter + dot_gap);
+            let dot_x = row_rect.x + 8.0 + d as f32 * (dot_diameter + dot_gap);
             let dot_rect = Rect::new(dot_x, dot_y, dot_diameter, dot_diameter);
             RoundedRect {
                 rect: dot_rect,
@@ -1449,25 +1461,113 @@ fn draw_terminal_settings(
             .draw(ctx)?;
         }
 
-        let text_x = btn_rect.x + 34.0;
-        let text_w = (btn_rect.width - 36.0).max(0.0);
+        let text_x = row_rect.x + 38.0;
+        let text_w = (row_rect.width - 42.0).max(0.0);
         Text::new(
             Rect::new(
                 text_x,
-                btn_rect.y + (btn_rect.height - 16.0) / 2.0,
+                row_rect.y + (row_rect.height - 16.0) / 2.0,
                 text_w,
                 16.0,
             ),
             *display_name,
-            TextStyle::BodySm,
+            TextStyle::LabelMd,
             text_color,
         )
         .with_alpha(alpha)
         .draw(ctx, fonts)?;
     }
 
+    // Scheme scrollbar track & thumb
+    RoundedRect {
+        rect: view.scheme_scroll_track_rect,
+        radius: Radius::Full,
+        fill: Some((palette.canvas_bg, 1.0)),
+        stroke: None,
+    }
+    .draw(ctx)?;
+
+    RoundedRect {
+        rect: view.scheme_scroll_thumb_rect,
+        radius: Radius::Full,
+        fill: Some((palette.on_surface_variant, 0.6)),
+        stroke: None,
+    }
+    .draw(ctx)?;
+
+    if view.scheme_list_focused {
+        FocusRing::new(view.scheme_list_rect, Radius::Sm).draw(ctx, palette)?;
+    }
+
+    // Scheme palette preview box (right side)
+    RoundedRect {
+        rect: view.scheme_preview_box_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.outline_variant,
+            alpha: 1.0,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
+
+    Text::new(
+        Rect::new(
+            view.scheme_preview_box_rect.x + 8.0,
+            view.scheme_preview_box_rect.y + 6.0,
+            164.0,
+            14.0,
+        ),
+        "Palette Preview (16 colors)",
+        TextStyle::LabelSm,
+        palette.on_surface_variant,
+    )
+    .with_alpha(alpha)
+    .draw(ctx, fonts)?;
+
+    let chip_w = 17.0;
+    let chip_h = 16.0;
+    let chip_gap = 3.0;
+    let chip_x0 = view.scheme_preview_box_rect.x + 10.0;
+    let chip_y0 = view.scheme_preview_box_rect.y + 25.0;
+    for i in 0..16 {
+        let (row, col) = (i / 8, i % 8);
+        let cx = chip_x0 + col as f32 * (chip_w + chip_gap);
+        let cy = chip_y0 + row as f32 * (chip_h + chip_gap);
+        RoundedRect {
+            rect: Rect::new(cx, cy, chip_w, chip_h),
+            radius: Radius::Sm,
+            fill: Some((view.scheme_preview_palette[i], 1.0)),
+            stroke: Some(StrokeSpec {
+                color: palette.outline_variant,
+                alpha: 0.5,
+                width_px: 0.5,
+            }),
+        }
+        .draw(ctx)?;
+    }
+
+    let sample_bg_rect =
+        Rect::new(chip_x0, chip_y0 + 2.0 * (chip_h + chip_gap) + 4.0, 157.0, 18.0);
+    RoundedRect {
+        rect: sample_bg_rect,
+        radius: Radius::Sm,
+        fill: Some((view.scheme_preview_bg, 1.0)),
+        stroke: None,
+    }
+    .draw(ctx)?;
+    Text::new(
+        Rect::new(chip_x0 + 6.0, sample_bg_rect.y + 1.0, 145.0, 16.0),
+        "noriba terminal",
+        TextStyle::BodySm,
+        view.scheme_preview_fg,
+    )
+    .with_alpha(alpha)
+    .draw(ctx, fonts)?;
+
     // ── 4. Drag & Drop Section ──
-    cur_y = rect.y + 372.0;
+    cur_y = rect.y + 386.0;
     Text::new(
         Rect::new(x0, cur_y, body_w, 16.0),
         "Drag & Drop",

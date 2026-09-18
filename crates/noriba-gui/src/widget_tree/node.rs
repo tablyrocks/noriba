@@ -159,11 +159,10 @@ pub enum ModalFormView {
     TerminalSettings(Box<TerminalSettingsView>),
 }
 
-pub type ColorSchemeOptionView = (
+pub type ColorSchemeRowView = (
     Rect,
     &'static str,
     [noriba_gallery::tokens::Rgb; 3],
-    bool,
     bool,
     WidgetId,
 );
@@ -185,7 +184,15 @@ pub struct TerminalSettingsView {
     pub scroll_thumb_rect: Rect,
     pub cursor_styles: Vec<(Rect, &'static str, bool, bool, WidgetId)>,
     pub cursor_blink: (Rect, String, bool, bool, WidgetId),
-    pub color_schemes: Vec<ColorSchemeOptionView>,
+    pub scheme_list_rect: Rect,
+    pub scheme_rows: Vec<ColorSchemeRowView>,
+    pub scheme_scroll_track_rect: Rect,
+    pub scheme_scroll_thumb_rect: Rect,
+    pub scheme_list_focused: bool,
+    pub scheme_preview_box_rect: Rect,
+    pub scheme_preview_palette: [noriba_gallery::tokens::Rgb; 16],
+    pub scheme_preview_bg: noriba_gallery::tokens::Rgb,
+    pub scheme_preview_fg: noriba_gallery::tokens::Rgb,
     pub wsl_dnd: (Rect, String, bool, bool, WidgetId),
     pub cancel_button: ButtonView,
     pub save_button: ButtonView,

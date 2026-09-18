@@ -385,6 +385,12 @@ impl WindowHandler for Runner {
             self.invalidate();
             return;
         }
+        if self.app.is_scheme_scrollbar_dragging() {
+            let (_dip_x, dip_y) = self.physical_to_dip(x, y);
+            self.app.drag_scheme_scrollbar_to(dip_y);
+            self.invalidate();
+            return;
+        }
         let (dip_x, dip_y) = self.physical_to_dip(x, y);
         let hit = self.app.hit_test_at(dip_x, dip_y);
         if hit == Some(WidgetId::Splitter) {
@@ -418,6 +424,11 @@ impl WindowHandler for Runner {
         }
         if self.app.is_font_scrollbar_dragging() {
             self.app.end_font_scrollbar_drag();
+            self.invalidate();
+            return;
+        }
+        if self.app.is_scheme_scrollbar_dragging() {
+            self.app.end_scheme_scrollbar_drag();
             self.invalidate();
             return;
         }

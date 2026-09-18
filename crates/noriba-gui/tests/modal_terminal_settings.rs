@@ -93,10 +93,10 @@ fn tab_cycles_across_all_controls() {
     );
 
     state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::ColorScheme(0));
+    assert_eq!(state.focused_control, TerminalSettingsFocus::ColorSchemeList);
     assert_eq!(
         state.focused_widget_id(),
-        WidgetId::TerminalSettingsColorScheme(0)
+        WidgetId::TerminalSettingsColorSchemeItem(0)
     );
 
     state.focus_next();
@@ -350,9 +350,10 @@ fn click_color_scheme_sets_scheme() {
     assert_eq!(state.selected_scheme_id, "noriba-dark");
 
     // Index 1 is noriba-light per BUILTIN_SCHEMES.
-    state.handle_click(WidgetId::TerminalSettingsColorScheme(1));
+    state.handle_click(WidgetId::TerminalSettingsColorSchemeItem(1));
     assert_eq!(state.selected_scheme_id, "noriba-light");
-    assert_eq!(state.focused_control, TerminalSettingsFocus::ColorScheme(1));
+    assert_eq!(state.focused_control, TerminalSettingsFocus::ColorSchemeList);
+    assert_eq!(state.scheme_list_selected_row, 1);
 }
 
 #[test]
@@ -494,5 +495,100 @@ fn font_scrollbar_drag_on_track_jumps_and_drags() {
 
     state.end_scrollbar_drag();
     assert!(!state.is_scrollbar_dragging());
+}
+
+#[test]
+fn scheme_list_keyboard_navigation() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    assert_eq!(state.selected_scheme_id, "noriba-dark");
+    assert_eq!(state.scheme_list_selected_row, 0);
+
+    // Focus color scheme list
+    state.focused_control = TerminalSettingsFocus::ColorSchemeList;
+
+    // VK_DOWN moves to next scheme (1: noriba-light)
+    state.handle_key(VK_DOWN, KeyMods::default(), None);
+    assert_eq!(state.scheme_list_selected_row, 1);
+    assert_eq!(state.selected_scheme_id, "noriba-light");
+
+    // Move down past visible row 3 to check scroll_top follow
+    state.handle_key(VK_DOWN, KeyMods::default(), None); // row 2: campbell
+    state.handle_key(VK_DOWN, KeyMods::default(), None); // row 3: campbell-powershell
+    assert_eq!(state.scheme_list_scroll_top, 0);
+    state.handle_key(VK_DOWN, KeyMods::default(), None); // row 4: one-half-dark
+    assert_eq!(state.scheme_list_selected_row, 4);
+    assert_eq!(state.scheme_list_scroll_top, 1);
+
+    // VK_UP moves back to previous scheme
+    state.handle_key(VK_UP, KeyMods::default(), None); // row 3
+    assert_eq!(state.scheme_list_selected_row, 3);
+    assert_eq!(state.selected_scheme_id, "campbell-powershell");
+}
+
+#[test]
+fn mouse_wheel_scrolls_scheme_list() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    assert_eq!(state.scheme_list_scroll_top, 0);
+
+    // Scroll down 1 row.
+    state.scroll_scheme_list(1);
+    assert_eq!(state.scheme_list_scroll_top, 1);
+    assert_eq!(state.scheme_list_selected_row, 0);
+    assert_eq!(state.selected_scheme_id, "noriba-dark");
+
+    // 11 schemes - 4 visible = 7 max scroll.
+    state.scroll_scheme_list(10);
+    assert_eq!(state.scheme_list_scroll_top, 7);
+
+    // Scroll up by 2.
+    state.scroll_scheme_list(-2);
+    assert_eq!(state.scheme_list_scroll_top, 5);
+
+    // Scrolling past top clamps at 0.
+    state.scroll_scheme_list(-10);
+    assert_eq!(state.scheme_list_scroll_top, 0);
+}
+
+#[test]
+fn scheme_scrollbar_drag_updates_scroll_top() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+
+    state.scheme_scroll_track_rect = Rect::new(300.0, 200.0, 4.0, 84.0);
+
+    assert_eq!(state.scheme_list_scroll_top, 0);
+    assert!(!state.is_scheme_scrollbar_dragging());
+
+    // Click at y = 200.0 (top of thumb).
+    state.start_scheme_scrollbar_drag(200.0);
+    assert!(state.is_scheme_scrollbar_dragging());
+
+    // Drag to bottom of usable track
+    state.drag_scheme_scrollbar_to(260.0);
+    assert_eq!(state.scheme_list_scroll_top, 7);
+
+    // Drag back to top.
+    state.drag_scheme_scrollbar_to(200.0);
+    assert_eq!(state.scheme_list_scroll_top, 0);
+
+    state.end_scheme_scrollbar_drag();
+    assert!(!state.is_scheme_scrollbar_dragging());
+}
+
+#[test]
+fn scheme_scrollbar_drag_on_track_jumps_and_drags() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+
+    state.scheme_scroll_track_rect = Rect::new(300.0, 200.0, 4.0, 84.0);
+
+    state.start_scheme_scrollbar_drag(240.0);
+    assert!(state.is_scheme_scrollbar_dragging());
+    assert!(state.scheme_list_scroll_top > 0);
+
+    state.end_scheme_scrollbar_drag();
+    assert!(!state.is_scheme_scrollbar_dragging());
 }
 

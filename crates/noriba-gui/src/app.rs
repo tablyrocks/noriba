@@ -722,6 +722,38 @@ impl App {
         }
     }
 
+    /// Whether the Terminal Settings modal's color scheme list scrollbar is currently
+    /// being dragged.
+    pub fn is_scheme_scrollbar_dragging(&self) -> bool {
+        if let Some(modal) = self.state.modal_stack.last()
+            && let ModalForm::TerminalSettings(state) = &modal.form
+        {
+            state.is_scheme_scrollbar_dragging()
+        } else {
+            false
+        }
+    }
+
+    /// Update color scheme list scroll position while the scrollbar thumb is dragged.
+    pub fn drag_scheme_scrollbar_to(&mut self, at_y: f32) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.drag_scheme_scrollbar_to(at_y);
+            self.invalidate();
+        }
+    }
+
+    /// Clear the color scheme list scrollbar drag state.
+    pub fn end_scheme_scrollbar_drag(&mut self) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.end_scheme_scrollbar_drag();
+            self.invalidate();
+        }
+    }
+
     #[allow(dead_code)] // TODO(P3): call this from wnd_proc once focus can move off MainTerminal
     pub fn focused_widget(&self) -> WidgetId {
         self.state.focused_widget
@@ -2435,6 +2467,15 @@ impl App {
                 }
                 None
             }
+            WidgetAction::TerminalSettingsSchemeScrollbarDown { at_y } => {
+                if let Some(modal) = self.state.modal_stack.last_mut()
+                    && let ModalForm::TerminalSettings(state) = &mut modal.form
+                {
+                    state.start_scheme_scrollbar_drag(at_y);
+                    self.invalidate();
+                }
+                None
+            }
         }
     }
 
@@ -2703,6 +2744,15 @@ impl App {
                             | WidgetId::TerminalSettingsFontScrollbar
                     ) {
                         state.scroll_font_list(-notches);
+                        return WheelOutcome::LocalScrolled;
+                    }
+                    if matches!(
+                        hit,
+                        WidgetId::TerminalSettingsColorSchemeList
+                            | WidgetId::TerminalSettingsColorSchemeItem(_)
+                            | WidgetId::TerminalSettingsColorSchemeScrollbar
+                    ) {
+                        state.scroll_scheme_list(-notches);
                         return WheelOutcome::LocalScrolled;
                     }
                 }

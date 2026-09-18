@@ -37,7 +37,7 @@ pub enum TerminalSettingsFocus {
     FontSizePlus,
     CursorStyle(u8), // 0: Block, 1: Underscore, 2: Bar
     CursorBlink,
-    ColorScheme(u8), // 0..6
+    ColorSchemeList,
     WslTranslatePaths,
     Cancel,
     Save,
@@ -56,6 +56,10 @@ pub struct TerminalSettingsState {
     pub cursor_style: SerdeCursorStyle,
     pub cursor_blinking: bool,
     pub selected_scheme_id: String,
+    pub scheme_list_selected_row: usize,
+    pub scheme_list_scroll_top: usize,
+    pub scheme_scroll_track_rect: Rect,
+    pub scheme_scrollbar_drag_offset: Option<f32>,
     pub wsl_translate_paths: bool,
     pub focused_control: TerminalSettingsFocus,
     pub scroll_track_rect: Rect,
@@ -92,6 +96,19 @@ impl TerminalSettingsState {
             TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), &format!("{:.1}", font_size));
         font_size_field.focused = false;
 
+        let selected_scheme_id = current.color_scheme.clone();
+        let mut scheme_list_selected_row = 0;
+        let mut scheme_list_scroll_top = 0;
+        if let Some(pos) = builtin_color_schemes()
+            .iter()
+            .position(|s| s.id.eq_ignore_ascii_case(&selected_scheme_id))
+        {
+            scheme_list_selected_row = pos;
+            if scheme_list_selected_row >= 4 {
+                scheme_list_scroll_top = scheme_list_selected_row - 3;
+            }
+        }
+
         Self {
             available_fonts,
             font_filter,
@@ -103,7 +120,11 @@ impl TerminalSettingsState {
             font_size_field,
             cursor_style: current.cursor.style,
             cursor_blinking: current.cursor.blinking,
-            selected_scheme_id: current.color_scheme.clone(),
+            selected_scheme_id,
+            scheme_list_selected_row,
+            scheme_list_scroll_top,
+            scheme_scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+            scheme_scrollbar_drag_offset: None,
             wsl_translate_paths: wsl_paths,
             focused_control: TerminalSettingsFocus::FontFilter,
             scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
@@ -122,7 +143,9 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::FontSizePlus => WidgetId::TerminalSettingsFontSizePlus,
             TerminalSettingsFocus::CursorStyle(idx) => WidgetId::TerminalSettingsCursorStyle(idx),
             TerminalSettingsFocus::CursorBlink => WidgetId::TerminalSettingsCursorBlink,
-            TerminalSettingsFocus::ColorScheme(idx) => WidgetId::TerminalSettingsColorScheme(idx),
+            TerminalSettingsFocus::ColorSchemeList => {
+                WidgetId::TerminalSettingsColorSchemeItem(self.scheme_list_selected_row)
+            }
             TerminalSettingsFocus::WslTranslatePaths => WidgetId::TerminalSettingsWslDrop,
             TerminalSettingsFocus::Cancel => WidgetId::TerminalSettingsCancel,
             TerminalSettingsFocus::Save => WidgetId::TerminalSettingsSave,
@@ -137,16 +160,8 @@ impl TerminalSettingsState {
         }
     }
 
-    pub fn current_scheme_idx(&self) -> u8 {
-        builtin_color_schemes()
-            .iter()
-            .position(|s| s.id.eq_ignore_ascii_case(&self.selected_scheme_id))
-            .unwrap_or(0) as u8
-    }
-
     pub fn focus_next(&mut self) {
         let cursor_idx = self.current_cursor_style_idx();
-        let scheme_idx = self.current_scheme_idx();
         self.focused_control = match self.focused_control {
             TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::FontList,
             TerminalSettingsFocus::FontList => TerminalSettingsFocus::FontSizeField,
@@ -154,8 +169,8 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::FontSizeMinus => TerminalSettingsFocus::FontSizePlus,
             TerminalSettingsFocus::FontSizePlus => TerminalSettingsFocus::CursorStyle(cursor_idx),
             TerminalSettingsFocus::CursorStyle(_) => TerminalSettingsFocus::CursorBlink,
-            TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::ColorScheme(scheme_idx),
-            TerminalSettingsFocus::ColorScheme(_) => TerminalSettingsFocus::WslTranslatePaths,
+            TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::ColorSchemeList,
+            TerminalSettingsFocus::ColorSchemeList => TerminalSettingsFocus::WslTranslatePaths,
             TerminalSettingsFocus::WslTranslatePaths => TerminalSettingsFocus::Cancel,
             TerminalSettingsFocus::Cancel => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::FontFilter,
@@ -165,15 +180,12 @@ impl TerminalSettingsState {
 
     pub fn focus_prev(&mut self) {
         let cursor_idx = self.current_cursor_style_idx();
-        let scheme_idx = self.current_scheme_idx();
         self.focused_control = match self.focused_control {
             TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::Cancel,
             TerminalSettingsFocus::Cancel => TerminalSettingsFocus::WslTranslatePaths,
-            TerminalSettingsFocus::WslTranslatePaths => {
-                TerminalSettingsFocus::ColorScheme(scheme_idx)
-            }
-            TerminalSettingsFocus::ColorScheme(_) => TerminalSettingsFocus::CursorBlink,
+            TerminalSettingsFocus::WslTranslatePaths => TerminalSettingsFocus::ColorSchemeList,
+            TerminalSettingsFocus::ColorSchemeList => TerminalSettingsFocus::CursorBlink,
             TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::CursorStyle(cursor_idx),
             TerminalSettingsFocus::CursorStyle(_) => TerminalSettingsFocus::FontSizePlus,
             TerminalSettingsFocus::FontSizePlus => TerminalSettingsFocus::FontSizeMinus,
@@ -299,6 +311,114 @@ impl TerminalSettingsState {
         }
     }
 
+    pub fn max_scheme_list_scroll(&self) -> usize {
+        builtin_color_schemes().len().saturating_sub(4)
+    }
+
+    pub fn adjust_scheme_scroll_top(&mut self) {
+        if self.scheme_list_selected_row < self.scheme_list_scroll_top {
+            self.scheme_list_scroll_top = self.scheme_list_selected_row;
+        } else if self.scheme_list_selected_row >= self.scheme_list_scroll_top + 4 {
+            self.scheme_list_scroll_top = self.scheme_list_selected_row - 3;
+        }
+        let max_scroll = self.max_scheme_list_scroll();
+        if self.scheme_list_scroll_top > max_scroll {
+            self.scheme_list_scroll_top = max_scroll;
+        }
+    }
+
+    /// Scroll the color scheme list viewport by a signed number of rows (positive = scroll down,
+    /// negative = scroll up). Does not change the selected color scheme.
+    pub fn scroll_scheme_list(&mut self, delta_rows: i32) {
+        let max_scroll = self.max_scheme_list_scroll() as i32;
+        let next = (self.scheme_list_scroll_top as i32 + delta_rows).clamp(0, max_scroll);
+        self.scheme_list_scroll_top = next as usize;
+    }
+
+    pub fn is_scheme_scrollbar_dragging(&self) -> bool {
+        self.scheme_scrollbar_drag_offset.is_some()
+    }
+
+    pub fn end_scheme_scrollbar_drag(&mut self) {
+        self.scheme_scrollbar_drag_offset = None;
+    }
+
+    /// Begin dragging the color scheme list scrollbar thumb.
+    pub fn start_scheme_scrollbar_drag(&mut self, at_y: f32) {
+        let total_items = builtin_color_schemes().len();
+        if total_items <= 4 || self.scheme_scroll_track_rect.height <= 0.0 {
+            return;
+        }
+        let track = self.scheme_scroll_track_rect;
+        let thumb_h = (track.height * 4.0 / total_items as f32).clamp(16.0, track.height);
+        let usable_track = track.height - thumb_h;
+        let max_scroll = (total_items - 4) as f32;
+
+        let current_thumb_y = if max_scroll > 0.0 {
+            track.y + usable_track * (self.scheme_list_scroll_top as f32 / max_scroll)
+        } else {
+            track.y
+        };
+
+        let grab_offset = if at_y >= current_thumb_y && at_y <= current_thumb_y + thumb_h {
+            at_y - current_thumb_y
+        } else {
+            let offset = thumb_h / 2.0;
+            let target_thumb_y = at_y - offset;
+            if usable_track > 0.0 {
+                let ratio = ((target_thumb_y - track.y) / usable_track).clamp(0.0, 1.0);
+                self.scheme_list_scroll_top = (ratio * max_scroll).round() as usize;
+            }
+            offset
+        };
+        self.scheme_scrollbar_drag_offset = Some(grab_offset);
+    }
+
+    /// Update the color scheme list scroll position during a scrollbar drag gesture.
+    pub fn drag_scheme_scrollbar_to(&mut self, current_y: f32) {
+        let Some(grab_offset) = self.scheme_scrollbar_drag_offset else {
+            return;
+        };
+        let total_items = builtin_color_schemes().len();
+        if total_items <= 4 || self.scheme_scroll_track_rect.height <= 0.0 {
+            return;
+        }
+        let track = self.scheme_scroll_track_rect;
+        let thumb_h = (track.height * 4.0 / total_items as f32).clamp(16.0, track.height);
+        let usable_track = track.height - thumb_h;
+        let max_scroll = (total_items - 4) as f32;
+
+        if usable_track > 0.0 && max_scroll > 0.0 {
+            let target_thumb_y = current_y - grab_offset;
+            let ratio = ((target_thumb_y - track.y) / usable_track).clamp(0.0, 1.0);
+            self.scheme_list_scroll_top = (ratio * max_scroll).round() as usize;
+        }
+    }
+
+    pub fn select_prev_scheme(&mut self) {
+        if self.scheme_list_selected_row > 0 {
+            self.scheme_list_selected_row -= 1;
+            self.adjust_scheme_scroll_top();
+            self.confirm_current_scheme();
+        }
+    }
+
+    pub fn select_next_scheme(&mut self) {
+        let total = builtin_color_schemes().len();
+        if self.scheme_list_selected_row + 1 < total {
+            self.scheme_list_selected_row += 1;
+            self.adjust_scheme_scroll_top();
+            self.confirm_current_scheme();
+        }
+    }
+
+    pub fn confirm_current_scheme(&mut self) {
+        let schemes = builtin_color_schemes();
+        if let Some(s) = schemes.get(self.scheme_list_selected_row) {
+            self.selected_scheme_id = s.id.to_string();
+        }
+    }
+
     pub fn select_prev_font(&mut self) {
         if !self.filtered_font_indices.is_empty() && self.font_list_selected_row > 0 {
             self.font_list_selected_row -= 1;
@@ -397,13 +517,15 @@ impl TerminalSettingsState {
                 self.focused_control = TerminalSettingsFocus::CursorBlink;
                 self.sync_focus();
             }
-            WidgetId::TerminalSettingsColorScheme(idx) => {
+            WidgetId::TerminalSettingsColorSchemeItem(row) => {
                 let schemes = builtin_color_schemes();
-                if (idx as usize) < schemes.len() {
-                    self.selected_scheme_id = schemes[idx as usize].id.to_string();
+                if row < schemes.len() {
+                    self.scheme_list_selected_row = row;
+                    self.adjust_scheme_scroll_top();
+                    self.confirm_current_scheme();
+                    self.focused_control = TerminalSettingsFocus::ColorSchemeList;
+                    self.sync_focus();
                 }
-                self.focused_control = TerminalSettingsFocus::ColorScheme(idx);
-                self.sync_focus();
             }
             WidgetId::TerminalSettingsWslDrop => {
                 self.wsl_translate_paths = !self.wsl_translate_paths;
@@ -451,11 +573,8 @@ impl TerminalSettingsState {
                     self.cursor_blinking = !self.cursor_blinking;
                     ModalKeyAction::Ignore
                 }
-                TerminalSettingsFocus::ColorScheme(idx) => {
-                    let schemes = builtin_color_schemes();
-                    if (idx as usize) < schemes.len() {
-                        self.selected_scheme_id = schemes[idx as usize].id.to_string();
-                    }
+                TerminalSettingsFocus::ColorSchemeList => {
+                    self.confirm_current_scheme();
                     ModalKeyAction::Ignore
                 }
                 TerminalSettingsFocus::WslTranslatePaths => {
@@ -488,11 +607,8 @@ impl TerminalSettingsState {
                     self.cursor_blinking = !self.cursor_blinking;
                     ModalKeyAction::Ignore
                 }
-                TerminalSettingsFocus::ColorScheme(idx) => {
-                    let schemes = builtin_color_schemes();
-                    if (idx as usize) < schemes.len() {
-                        self.selected_scheme_id = schemes[idx as usize].id.to_string();
-                    }
+                TerminalSettingsFocus::ColorSchemeList => {
+                    self.confirm_current_scheme();
                     ModalKeyAction::Ignore
                 }
                 TerminalSettingsFocus::WslTranslatePaths => {
@@ -508,6 +624,9 @@ impl TerminalSettingsState {
                 ) {
                     self.select_prev_font();
                     ModalKeyAction::Ignore
+                } else if matches!(self.focused_control, TerminalSettingsFocus::ColorSchemeList) {
+                    self.select_prev_scheme();
+                    ModalKeyAction::Ignore
                 } else {
                     ModalKeyAction::Ignore
                 }
@@ -518,6 +637,9 @@ impl TerminalSettingsState {
                     TerminalSettingsFocus::FontFilter | TerminalSettingsFocus::FontList
                 ) {
                     self.select_next_font();
+                    ModalKeyAction::Ignore
+                } else if matches!(self.focused_control, TerminalSettingsFocus::ColorSchemeList) {
+                    self.select_next_scheme();
                     ModalKeyAction::Ignore
                 } else {
                     ModalKeyAction::Ignore
@@ -534,13 +656,6 @@ impl TerminalSettingsState {
                     };
                     ModalKeyAction::Ignore
                 }
-                TerminalSettingsFocus::ColorScheme(idx) => {
-                    let new_idx = if idx > 0 { idx - 1 } else { 6 };
-                    self.focused_control = TerminalSettingsFocus::ColorScheme(new_idx);
-                    let schemes = builtin_color_schemes();
-                    self.selected_scheme_id = schemes[new_idx as usize].id.to_string();
-                    ModalKeyAction::Ignore
-                }
                 _ => self.handle_text_editing(vk, mods, ch),
             },
             VK_RIGHT => match self.focused_control {
@@ -552,13 +667,6 @@ impl TerminalSettingsState {
                         1 => SerdeCursorStyle::Underscore,
                         _ => SerdeCursorStyle::Bar,
                     };
-                    ModalKeyAction::Ignore
-                }
-                TerminalSettingsFocus::ColorScheme(idx) => {
-                    let new_idx = (idx + 1) % 7;
-                    self.focused_control = TerminalSettingsFocus::ColorScheme(new_idx);
-                    let schemes = builtin_color_schemes();
-                    self.selected_scheme_id = schemes[new_idx as usize].id.to_string();
                     ModalKeyAction::Ignore
                 }
                 _ => self.handle_text_editing(vk, mods, ch),

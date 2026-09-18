@@ -568,52 +568,93 @@ impl Modal {
                 cur_y = rect.y + 266.0;
                 cur_y += 20.0;
                 let schemes = noriba_config::color_scheme::builtin_color_schemes();
-                let scheme_w = 116.0;
-                let scheme_h = 32.0;
-                let scheme_gap = 8.0;
-                let row_0_y = cur_y;
-                let row_1_y = cur_y + scheme_h + 6.0;
-                let mut color_schemes = Vec::new();
-                for (idx, s) in schemes.iter().enumerate() {
-                    let (col, r_y) = if idx < 4 {
-                        (idx, row_0_y)
-                    } else {
-                        (idx - 4, row_1_y)
-                    };
-                    let btn_x = x0 + col as f32 * (scheme_w + scheme_gap);
-                    let btn_rect = Rect::new(btn_x, r_y, scheme_w, scheme_h);
-                    let is_selected = s.id.eq_ignore_ascii_case(&state.selected_scheme_id);
-                    let is_focused = state.focused_control
-                        == terminal_settings::TerminalSettingsFocus::ColorScheme(idx as u8);
-                    let dots = [
-                        noriba_gallery::tokens::Rgb::new(
-                            s.preview_dots[0].0,
-                            s.preview_dots[0].1,
-                            s.preview_dots[0].2,
-                        ),
-                        noriba_gallery::tokens::Rgb::new(
-                            s.preview_dots[1].0,
-                            s.preview_dots[1].1,
-                            s.preview_dots[1].2,
-                        ),
-                        noriba_gallery::tokens::Rgb::new(
-                            s.preview_dots[2].0,
-                            s.preview_dots[2].1,
-                            s.preview_dots[2].2,
-                        ),
-                    ];
-                    color_schemes.push((
-                        btn_rect,
-                        s.display_name,
-                        dots,
-                        is_selected,
-                        is_focused,
-                        WidgetId::TerminalSettingsColorScheme(idx as u8),
-                    ));
+                let scheme_list_rect = Rect::new(x0, cur_y, 300.0, 92.0);
+                let row_h = 21.0;
+                let mut scheme_rows = Vec::new();
+                for i in 0..4 {
+                    let item_idx = state.scheme_list_scroll_top + i;
+                    if item_idx < schemes.len() {
+                        let s = &schemes[item_idx];
+                        let row_y = scheme_list_rect.y + 3.0 + i as f32 * (row_h + 1.0);
+                        let row_rect = Rect::new(
+                            scheme_list_rect.x + 3.0,
+                            row_y,
+                            scheme_list_rect.width - 16.0,
+                            row_h,
+                        );
+                        let is_selected = item_idx == state.scheme_list_selected_row;
+                        let dots = [
+                            noriba_gallery::tokens::Rgb::new(
+                                s.preview_dots[0].0,
+                                s.preview_dots[0].1,
+                                s.preview_dots[0].2,
+                            ),
+                            noriba_gallery::tokens::Rgb::new(
+                                s.preview_dots[1].0,
+                                s.preview_dots[1].1,
+                                s.preview_dots[1].2,
+                            ),
+                            noriba_gallery::tokens::Rgb::new(
+                                s.preview_dots[2].0,
+                                s.preview_dots[2].1,
+                                s.preview_dots[2].2,
+                            ),
+                        ];
+                        scheme_rows.push((
+                            row_rect,
+                            s.display_name,
+                            dots,
+                            is_selected,
+                            WidgetId::TerminalSettingsColorSchemeItem(item_idx),
+                        ));
+                    }
                 }
 
+                let scheme_track_rect = Rect::new(
+                    scheme_list_rect.right() - 8.0,
+                    scheme_list_rect.y + 4.0,
+                    4.0,
+                    scheme_list_rect.height - 8.0,
+                );
+                state.scheme_scroll_track_rect = scheme_track_rect;
+                let total_schemes = schemes.len();
+                let (scheme_thumb_h, scheme_thumb_y) = if total_schemes <= 4 {
+                    (scheme_track_rect.height, scheme_track_rect.y)
+                } else {
+                    let h = (scheme_track_rect.height * 4.0 / total_schemes as f32)
+                        .clamp(16.0, scheme_track_rect.height);
+                    let max_scroll = total_schemes - 4;
+                    let y = scheme_track_rect.y
+                        + (scheme_track_rect.height - h)
+                            * (state.scheme_list_scroll_top as f32 / max_scroll as f32);
+                    (h, y)
+                };
+                let scheme_thumb_rect =
+                    Rect::new(scheme_track_rect.x, scheme_thumb_y, 4.0, scheme_thumb_h);
+
+                let scheme_preview_box_rect = Rect::new(x0 + 320.0, cur_y, 180.0, 92.0);
+                let active_scheme =
+                    noriba_config::color_scheme::find_color_scheme(&state.selected_scheme_id)
+                        .unwrap_or(&schemes[0]);
+                let mut scheme_preview_palette = [noriba_gallery::tokens::Rgb::new(0, 0, 0); 16];
+                for (idx, p) in active_scheme.palette.iter().enumerate() {
+                    scheme_preview_palette[idx] = noriba_gallery::tokens::Rgb::new(p.0, p.1, p.2);
+                }
+                let scheme_preview_bg = noriba_gallery::tokens::Rgb::new(
+                    active_scheme.default_bg.0,
+                    active_scheme.default_bg.1,
+                    active_scheme.default_bg.2,
+                );
+                let scheme_preview_fg = noriba_gallery::tokens::Rgb::new(
+                    active_scheme.default_fg.0,
+                    active_scheme.default_fg.1,
+                    active_scheme.default_fg.2,
+                );
+                let scheme_list_focused = state.focused_control
+                    == terminal_settings::TerminalSettingsFocus::ColorSchemeList;
+
                 // 4. Drag & Drop section
-                cur_y = rect.y + 372.0;
+                cur_y = rect.y + 386.0;
                 cur_y += 20.0;
                 let wsl_rect = Rect::new(x0, cur_y, 230.0, 28.0);
                 let wsl_label = if state.wsl_translate_paths {
@@ -695,7 +736,15 @@ impl Modal {
                     scroll_thumb_rect: thumb_rect,
                     cursor_styles,
                     cursor_blink,
-                    color_schemes,
+                    scheme_list_rect,
+                    scheme_rows,
+                    scheme_scroll_track_rect: scheme_track_rect,
+                    scheme_scroll_thumb_rect: scheme_thumb_rect,
+                    scheme_list_focused,
+                    scheme_preview_box_rect,
+                    scheme_preview_palette,
+                    scheme_preview_bg,
+                    scheme_preview_fg,
                     wsl_dnd,
                     cancel_button,
                     save_button,

@@ -90,8 +90,12 @@ pub enum WidgetId {
     TerminalSettingsCursorStyle(u8),
     /// Terminal Settings modal (v0.4.0): cursor blink toggle button.
     TerminalSettingsCursorBlink,
-    /// Terminal Settings modal (v0.4.0): color scheme preset button (0..6).
-    TerminalSettingsColorScheme(u8),
+    /// Terminal Settings modal (v0.4.0): color scheme candidate list container.
+    TerminalSettingsColorSchemeList,
+    /// Terminal Settings modal (v0.4.0): color scheme candidate list item at row index.
+    TerminalSettingsColorSchemeItem(usize),
+    /// Terminal Settings modal (v0.4.0): color scheme candidate list scrollbar.
+    TerminalSettingsColorSchemeScrollbar,
     /// Terminal Settings modal (v0.4.0): WSL path translation toggle button.
     TerminalSettingsWslDrop,
     /// Terminal Settings modal (v0.4.0): cancel button.

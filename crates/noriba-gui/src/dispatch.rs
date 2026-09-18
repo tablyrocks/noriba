@@ -94,6 +94,8 @@ pub enum WidgetAction {
     TerminalSettingsClick(WidgetId),
     /// Terminal Settings modal: mouse press on font list scrollbar track/thumb.
     TerminalSettingsScrollbarDown { at_y: f32 },
+    /// Terminal Settings modal: mouse press on color scheme list scrollbar track/thumb.
+    TerminalSettingsSchemeScrollbarDown { at_y: f32 },
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -176,9 +178,12 @@ pub fn widget_id_to_action(
         WidgetId::ShellPickerCancelButton | WidgetId::TerminalSettingsCancel => {
             Some(WidgetAction::ModalCancel)
         }
-        WidgetId::TerminalSettingsFontList => None,
+        WidgetId::TerminalSettingsFontList | WidgetId::TerminalSettingsColorSchemeList => None,
         WidgetId::TerminalSettingsFontScrollbar => {
             Some(WidgetAction::TerminalSettingsScrollbarDown { at_y: hit_y })
+        }
+        WidgetId::TerminalSettingsColorSchemeScrollbar => {
+            Some(WidgetAction::TerminalSettingsSchemeScrollbarDown { at_y: hit_y })
         }
         WidgetId::TerminalSettingsFontFilter
         | WidgetId::TerminalSettingsFontItem(_)
@@ -187,7 +192,7 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsFontSizePlus
         | WidgetId::TerminalSettingsCursorStyle(_)
         | WidgetId::TerminalSettingsCursorBlink
-        | WidgetId::TerminalSettingsColorScheme(_)
+        | WidgetId::TerminalSettingsColorSchemeItem(_)
         | WidgetId::TerminalSettingsWslDrop => Some(WidgetAction::TerminalSettingsClick(widget)),
     }
 }
