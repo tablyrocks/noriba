@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.3.5**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.3.6**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -43,7 +43,8 @@ Authoritative documents (read these before touching architecture):
 - v0.3.3 design (Modal foundation + Project CRUD): `docs/superpowers/specs/2026-09-16-noriba-v0.3.3-project-crud-design.md`
 - v0.3.4 design (window geometry): `docs/superpowers/specs/2026-09-17-noriba-v0.3.4-window-geometry-design.md`
 - v0.3.5 design (external file drag-and-drop): `docs/superpowers/specs/2026-09-17-noriba-v0.3.5-drag-drop-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`
+- v0.3.6 design (keyboard shortcuts + ShellPickerModal): `docs/superpowers/specs/2026-09-18-noriba-v0.3.6-shortcuts-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`
 
 ## Environment constraints
 
