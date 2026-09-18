@@ -26,7 +26,7 @@ impl ColorSchemePreset {
     }
 }
 
-pub static BUILTIN_SCHEMES: [ColorSchemePreset; 7] = [
+pub static BUILTIN_SCHEMES: [ColorSchemePreset; 11] = [
     // 1. noriba-dark: default dark theme
     ColorSchemePreset {
         id: "noriba-dark",
@@ -87,6 +87,130 @@ pub static BUILTIN_SCHEMES: [ColorSchemePreset; 7] = [
             RgbColor(248, 249, 250),
             RgbColor(33, 37, 41),
             RgbColor(179, 215, 255),
+        ],
+    },
+    // 3. campbell: Windows Terminal standard dark theme
+    ColorSchemePreset {
+        id: "campbell",
+        display_name: "Campbell",
+        default_fg: RgbColor(204, 204, 204),
+        default_bg: RgbColor(12, 12, 12),
+        selection_bg: RgbColor(255, 255, 255),
+        palette: [
+            RgbColor(12, 12, 12),
+            RgbColor(197, 15, 31),
+            RgbColor(19, 161, 14),
+            RgbColor(193, 156, 0),
+            RgbColor(0, 55, 218),
+            RgbColor(136, 23, 152),
+            RgbColor(58, 150, 221),
+            RgbColor(204, 204, 204),
+            RgbColor(118, 118, 118),
+            RgbColor(231, 72, 86),
+            RgbColor(22, 198, 12),
+            RgbColor(249, 241, 165),
+            RgbColor(59, 120, 255),
+            RgbColor(180, 0, 158),
+            RgbColor(97, 214, 214),
+            RgbColor(242, 242, 242),
+        ],
+        preview_dots: [
+            RgbColor(12, 12, 12),
+            RgbColor(204, 204, 204),
+            RgbColor(58, 150, 221),
+        ],
+    },
+    // 4. campbell-powershell: Campbell with PowerShell navy background
+    ColorSchemePreset {
+        id: "campbell-powershell",
+        display_name: "Campbell PowerShell",
+        default_fg: RgbColor(204, 204, 204),
+        default_bg: RgbColor(1, 36, 86),
+        selection_bg: RgbColor(255, 255, 255),
+        palette: [
+            RgbColor(12, 12, 12),
+            RgbColor(197, 15, 31),
+            RgbColor(19, 161, 14),
+            RgbColor(193, 156, 0),
+            RgbColor(0, 55, 218),
+            RgbColor(136, 23, 152),
+            RgbColor(58, 150, 221),
+            RgbColor(204, 204, 204),
+            RgbColor(118, 118, 118),
+            RgbColor(231, 72, 86),
+            RgbColor(22, 198, 12),
+            RgbColor(249, 241, 165),
+            RgbColor(59, 120, 255),
+            RgbColor(180, 0, 158),
+            RgbColor(97, 214, 214),
+            RgbColor(242, 242, 242),
+        ],
+        preview_dots: [
+            RgbColor(1, 36, 86),
+            RgbColor(204, 204, 204),
+            RgbColor(59, 120, 255),
+        ],
+    },
+    // 5. one-half-dark: Clean, balanced modern dark theme
+    ColorSchemePreset {
+        id: "one-half-dark",
+        display_name: "One Half Dark",
+        default_fg: RgbColor(220, 223, 228),
+        default_bg: RgbColor(40, 44, 52),
+        selection_bg: RgbColor(71, 78, 93),
+        palette: [
+            RgbColor(40, 44, 52),
+            RgbColor(224, 108, 117),
+            RgbColor(152, 195, 121),
+            RgbColor(229, 192, 123),
+            RgbColor(97, 175, 239),
+            RgbColor(198, 120, 221),
+            RgbColor(86, 182, 194),
+            RgbColor(220, 223, 228),
+            RgbColor(92, 99, 112),
+            RgbColor(224, 108, 117),
+            RgbColor(152, 195, 121),
+            RgbColor(229, 192, 123),
+            RgbColor(97, 175, 239),
+            RgbColor(198, 120, 221),
+            RgbColor(86, 182, 194),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(40, 44, 52),
+            RgbColor(97, 175, 239),
+            RgbColor(152, 195, 121),
+        ],
+    },
+    // 6. one-half-light: Clean, balanced modern light theme
+    ColorSchemePreset {
+        id: "one-half-light",
+        display_name: "One Half Light",
+        default_fg: RgbColor(56, 58, 66),
+        default_bg: RgbColor(250, 250, 250),
+        selection_bg: RgbColor(191, 206, 233),
+        palette: [
+            RgbColor(56, 58, 66),
+            RgbColor(228, 86, 73),
+            RgbColor(80, 161, 79),
+            RgbColor(193, 131, 1),
+            RgbColor(1, 132, 188),
+            RgbColor(166, 38, 164),
+            RgbColor(9, 151, 179),
+            RgbColor(250, 250, 250),
+            RgbColor(79, 82, 93),
+            RgbColor(223, 108, 117),
+            RgbColor(152, 195, 121),
+            RgbColor(229, 192, 123),
+            RgbColor(97, 175, 239),
+            RgbColor(198, 120, 221),
+            RgbColor(86, 182, 194),
+            RgbColor(255, 255, 255),
+        ],
+        preview_dots: [
+            RgbColor(250, 250, 250),
+            RgbColor(56, 58, 66),
+            RgbColor(1, 132, 188),
         ],
     },
     // 3. nord: Arctic ice
@@ -265,7 +389,7 @@ mod tests {
     #[test]
     fn builtin_color_schemes_count() {
         let schemes = builtin_color_schemes();
-        assert_eq!(schemes.len(), 7);
+        assert_eq!(schemes.len(), 11);
     }
 
     #[test]
@@ -273,6 +397,10 @@ mod tests {
         let expected_ids = [
             "noriba-dark",
             "noriba-light",
+            "campbell",
+            "campbell-powershell",
+            "one-half-dark",
+            "one-half-light",
             "nord",
             "dracula",
             "solarized-dark",

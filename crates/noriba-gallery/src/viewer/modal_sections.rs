@@ -829,70 +829,93 @@ fn draw_terminal_settings_mockup(
     // ── 3. Terminal Color Scheme Section ──
     cur_y = rect.y + 266.0;
     Text::new(
-        Rect::new(x0, cur_y, body_w, 16.0),
+        Rect::new(x0, cur_y + 2.0, 150.0, 16.0),
         "Terminal Color Scheme",
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
     .draw(ctx, fonts)?;
 
-    cur_y += 20.0;
-    let schemes = noriba_config::builtin_color_schemes();
-    let scheme_w = 116.0;
-    let scheme_h = 32.0;
-    let scheme_gap = 8.0;
-    let row_0_y = cur_y;
-    let row_1_y = cur_y + scheme_h + 6.0;
+    // Current scheme badge
+    let scheme_badge_rect = Rect::new(x0 + 156.0, cur_y, 144.0, 20.0);
+    RoundedRect {
+        rect: scheme_badge_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_mint_subtle, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.primary_teal,
+            alpha: 0.6,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
+    Text::new(
+        Rect::new(
+            scheme_badge_rect.x + 6.0,
+            scheme_badge_rect.y + (scheme_badge_rect.height - 14.0) / 2.0,
+            scheme_badge_rect.width - 12.0,
+            14.0,
+        ),
+        "Campbell",
+        TextStyle::LabelSm,
+        palette.primary_teal,
+    )
+    .with_align(TextAlign::Center)
+    .draw(ctx, fonts)?;
 
-    for (idx, s) in schemes.iter().enumerate() {
-        let (col, r_y) = if idx < 4 {
-            (idx, row_0_y)
-        } else {
-            (idx - 4, row_1_y)
-        };
-        let btn_x = x0 + col as f32 * (scheme_w + scheme_gap);
-        let btn_rect = Rect::new(btn_x, r_y, scheme_w, scheme_h);
-        let is_selected = s.id == "nord";
+    cur_y += 24.0;
+    // Candidate scheme list: 92 DIP height (4 rows) + scrollbar
+    let scheme_list_rect = Rect::new(x0, cur_y, 300.0, 92.0);
+    RoundedRect {
+        rect: scheme_list_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.outline_variant,
+            alpha: 1.0,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
 
-        let (fill, stroke, text_color) = if is_selected {
-            (
-                Some((palette.surface_mint_subtle, 1.0)),
-                Some(StrokeSpec {
-                    color: palette.primary_teal,
-                    alpha: 1.0,
-                    width_px: 2.0,
-                }),
-                palette.primary_teal,
-            )
-        } else {
-            (
-                Some((palette.surface_card, 1.0)),
-                Some(StrokeSpec {
-                    color: palette.outline_variant,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
-                palette.on_surface,
-            )
-        };
-
-        RoundedRect {
-            rect: btn_rect,
-            radius: Radius::Sm,
-            fill,
-            stroke,
+    let candidate_schemes = [
+        ("noriba-dark", false),
+        ("campbell", true),
+        ("one-half-dark", false),
+        ("nord", false),
+    ];
+    let row_h = 21.0;
+    for (i, (scheme_id, is_selected)) in candidate_schemes.iter().enumerate() {
+        let s = noriba_config::find_color_scheme(scheme_id)
+            .unwrap_or(&noriba_config::builtin_color_schemes()[0]);
+        let row_y = scheme_list_rect.y + 3.0 + i as f32 * (row_h + 1.0);
+        let row_rect = Rect::new(
+            scheme_list_rect.x + 3.0,
+            row_y,
+            scheme_list_rect.width - 16.0,
+            row_h,
+        );
+        if *is_selected {
+            RoundedRect {
+                rect: row_rect,
+                radius: Radius::Sm,
+                fill: Some((palette.surface_mint_subtle, 1.0)),
+                stroke: None,
+            }
+            .draw(ctx)?;
         }
-        .draw(ctx)?;
+        let text_color = if *is_selected {
+            palette.primary_teal
+        } else {
+            palette.on_surface
+        };
 
-        if is_selected {
-            FocusRing::new(btn_rect, Radius::Sm).draw(ctx, palette)?;
-        }
-
+        // 3 preview dots
         let dot_diameter = 7.0;
         let dot_gap = 2.0;
-        let dot_y = btn_rect.y + (btn_rect.height - dot_diameter) / 2.0;
+        let dot_y = row_rect.y + (row_rect.height - dot_diameter) / 2.0;
         for (d, dot_color_raw) in s.preview_dots.iter().enumerate() {
-            let dot_x = btn_rect.x + 6.0 + d as f32 * (dot_diameter + dot_gap);
+            let dot_x = row_rect.x + 8.0 + d as f32 * (dot_diameter + dot_gap);
             let dot_rect = Rect::new(dot_x, dot_y, dot_diameter, dot_diameter);
             let dot_rgb = Rgb::new(dot_color_raw.0, dot_color_raw.1, dot_color_raw.2);
             RoundedRect {
@@ -904,24 +927,125 @@ fn draw_terminal_settings_mockup(
             .draw(ctx)?;
         }
 
-        let text_x = btn_rect.x + 34.0;
-        let text_w = (btn_rect.width - 36.0).max(0.0);
         Text::new(
             Rect::new(
-                text_x,
-                btn_rect.y + (btn_rect.height - 16.0) / 2.0,
-                text_w,
+                row_rect.x + 38.0,
+                row_rect.y + (row_rect.height - 16.0) / 2.0,
+                row_rect.width - 42.0,
                 16.0,
             ),
             s.display_name,
-            TextStyle::BodySm,
+            TextStyle::LabelMd,
             text_color,
         )
         .draw(ctx, fonts)?;
     }
 
+    // Scrollbar track & thumb on the right side of the scheme list
+    let track_rect = Rect::new(
+        scheme_list_rect.right() - 8.0,
+        scheme_list_rect.y + 4.0,
+        4.0,
+        scheme_list_rect.height - 8.0,
+    );
+    RoundedRect {
+        rect: track_rect,
+        radius: Radius::Full,
+        fill: Some((palette.canvas_bg, 1.0)),
+        stroke: None,
+    }
+    .draw(ctx)?;
+    let thumb_rect = Rect::new(track_rect.x, track_rect.y + 6.0, 4.0, 32.0);
+    RoundedRect {
+        rect: thumb_rect,
+        radius: Radius::Full,
+        fill: Some((palette.on_surface_variant, 0.6)),
+        stroke: None,
+    }
+    .draw(ctx)?;
+
+    // Palette preview on the right side of the scheme list (x0 + 320.0)
+    let selected_scheme = noriba_config::find_color_scheme("campbell")
+        .unwrap_or(&noriba_config::builtin_color_schemes()[0]);
+    let preview_box_rect = Rect::new(x0 + 320.0, cur_y, 180.0, 92.0);
+    RoundedRect {
+        rect: preview_box_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.outline_variant,
+            alpha: 1.0,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
+
+    Text::new(
+        Rect::new(preview_box_rect.x + 8.0, preview_box_rect.y + 6.0, 164.0, 14.0),
+        "Palette Preview (16 colors)",
+        TextStyle::LabelSm,
+        palette.on_surface_variant,
+    )
+    .draw(ctx, fonts)?;
+
+    let chip_w = 17.0;
+    let chip_h = 16.0;
+    let chip_gap = 3.0;
+    let chip_x0 = preview_box_rect.x + 10.0;
+    let chip_y0 = preview_box_rect.y + 25.0;
+    for i in 0..16 {
+        let (row, col) = (i / 8, i % 8);
+        let cx = chip_x0 + col as f32 * (chip_w + chip_gap);
+        let cy = chip_y0 + row as f32 * (chip_h + chip_gap);
+        let c = selected_scheme.palette[i];
+        let rgb = Rgb::new(c.0, c.1, c.2);
+        RoundedRect {
+            rect: Rect::new(cx, cy, chip_w, chip_h),
+            radius: Radius::Sm,
+            fill: Some((rgb, 1.0)),
+            stroke: Some(StrokeSpec {
+                color: palette.outline_variant,
+                alpha: 0.5,
+                width_px: 0.5,
+            }),
+        }
+        .draw(ctx)?;
+    }
+
+    // Sample terminal text line inside preview card
+    let sample_bg_rect = Rect::new(chip_x0, chip_y0 + 2.0 * (chip_h + chip_gap) + 4.0, 157.0, 18.0);
+    let sel_bg = Rgb::new(
+        selected_scheme.default_bg.0,
+        selected_scheme.default_bg.1,
+        selected_scheme.default_bg.2,
+    );
+    let sel_fg = Rgb::new(
+        selected_scheme.default_fg.0,
+        selected_scheme.default_fg.1,
+        selected_scheme.default_fg.2,
+    );
+    RoundedRect {
+        rect: sample_bg_rect,
+        radius: Radius::Sm,
+        fill: Some((sel_bg, 1.0)),
+        stroke: None,
+    }
+    .draw(ctx)?;
+    Text::new(
+        Rect::new(
+            sample_bg_rect.x + 6.0,
+            sample_bg_rect.y + 1.0,
+            sample_bg_rect.width - 12.0,
+            16.0,
+        ),
+        "$ echo 'Hello, noriba!'",
+        TextStyle::BodySm,
+        sel_fg,
+    )
+    .draw(ctx, fonts)?;
+
     // ── 4. Drag & Drop Section ──
-    cur_y = rect.y + 372.0;
+    cur_y = rect.y + 386.0;
     Text::new(
         Rect::new(x0, cur_y, body_w, 16.0),
         "Drag & Drop",
