@@ -453,6 +453,20 @@ impl Terminal {
         self.cursor_blinking
     }
 
+    /// Override the current cursor shape from outside DECSCUSR — used by
+    /// the GUI when the user changes Terminal Settings and expects the
+    /// change to reflect on every already-open terminal, not just newly
+    /// spawned ones. A subsequent DECSCUSR from the shell still wins as
+    /// before.
+    pub fn set_cursor_style(&mut self, style: CursorStyle) {
+        self.cursor_style = style;
+    }
+
+    /// Override the cursor blink flag; see `set_cursor_style`.
+    pub fn set_cursor_blinking(&mut self, blinking: bool) {
+        self.cursor_blinking = blinking;
+    }
+
     /// Whether the cursor should be drawn (DECTCEM `?25`). Hidden by an
     /// app with `\x1b[?25l`, restored with `\x1b[?25h`. Defaults to true.
     pub fn cursor_visible(&self) -> bool {
@@ -3213,6 +3227,39 @@ mod tests {
         t.feed(b"\x1b[5 q");
         t.feed(b"\x1b[q");
         assert_eq!(t.cursor_style(), CursorStyle::Bar);
+        assert!(t.cursor_blinking());
+    }
+
+    #[test]
+    fn set_cursor_style_overrides_current_value() {
+        let mut t = Terminal::new(4, 1);
+        assert_eq!(t.cursor_style(), CursorStyle::Block);
+        t.set_cursor_style(CursorStyle::Underscore);
+        assert_eq!(t.cursor_style(), CursorStyle::Underscore);
+        t.set_cursor_style(CursorStyle::Bar);
+        assert_eq!(t.cursor_style(), CursorStyle::Bar);
+    }
+
+    #[test]
+    fn set_cursor_blinking_overrides_current_value() {
+        let mut t = Terminal::new(4, 1);
+        assert!(t.cursor_blinking());
+        t.set_cursor_blinking(false);
+        assert!(!t.cursor_blinking());
+        t.set_cursor_blinking(true);
+        assert!(t.cursor_blinking());
+    }
+
+    #[test]
+    fn set_cursor_style_survives_until_next_decscusr() {
+        let mut t = Terminal::new(4, 1);
+        t.set_cursor_style(CursorStyle::Bar);
+        t.set_cursor_blinking(false);
+        assert_eq!(t.cursor_style(), CursorStyle::Bar);
+        assert!(!t.cursor_blinking());
+        // Shell DECSCUSR still wins after an external set.
+        t.feed(b"\x1b[3 q");
+        assert_eq!(t.cursor_style(), CursorStyle::Underscore);
         assert!(t.cursor_blinking());
     }
 

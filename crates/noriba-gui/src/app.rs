@@ -1109,6 +1109,14 @@ impl App {
         self.cursor_blinking = new_settings.cursor.blinking;
         self.terminal_defaults.cursor_style = self.cursor_style;
         self.terminal_defaults.cursor_blinking = self.cursor_blinking;
+        // Propagate the new cursor state into every already-open session;
+        // TerminalDefaults only feeds new terminals, so without this each
+        // existing tab keeps its cursor shape/blink baked in at spawn time
+        // (bug reported during v0.4.0 manual QA).
+        for session in self.sessions.values_mut() {
+            session.set_cursor_style(self.cursor_style);
+            session.set_cursor_blinking(self.cursor_blinking);
+        }
 
         let theme = noriba_config::color_scheme::find_color_scheme(&new_settings.color_scheme)
             .map(|s| s.to_theme_config())

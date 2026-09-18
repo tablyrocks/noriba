@@ -126,6 +126,20 @@ impl Session {
         self.terminal.cursor_blinking()
     }
 
+    /// Push a new cursor shape into the underlying terminal — used when
+    /// the user changes Terminal Settings and expects live application.
+    /// A shell-issued DECSCUSR still overrides afterwards, same as
+    /// before.
+    pub fn set_cursor_style(&mut self, style: CursorStyle) {
+        self.terminal.set_cursor_style(style);
+    }
+
+    /// Push a new cursor blink flag into the underlying terminal; see
+    /// `set_cursor_style`.
+    pub fn set_cursor_blinking(&mut self, blinking: bool) {
+        self.terminal.set_cursor_blinking(blinking);
+    }
+
     /// Whether the cursor should be drawn (DECTCEM `?25`). Apps hide the
     /// cursor with `\x1b[?25l` (e.g. progress spinners, pagers) and
     /// restore it with `\x1b[?25h`.
