@@ -459,4 +459,28 @@ fn cycle_step_auto_expands_project() {
     assert!(s.expanded_projects.contains(&p2));
 }
 
+#[test]
+fn set_active_project_preserves_other_expanded_projects() {
+    let (mut s, p1) = AppState::seeded();
+    let p2 = s.add_project("p2".into());
+    let p3 = s.add_project("p3".into());
+
+    s.set_active_project(p1);
+    s.expanded_projects.insert(p2);
+    s.expanded_projects.remove(&p3);
+
+    assert!(s.expanded_projects.contains(&p1));
+    assert!(s.expanded_projects.contains(&p2));
+    assert!(!s.expanded_projects.contains(&p3));
+
+    // Activate p3
+    s.set_active_project(p3);
+
+    // p1 and p2 must still be expanded, and p3 must now also be expanded
+    assert!(s.expanded_projects.contains(&p1));
+    assert!(s.expanded_projects.contains(&p2));
+    assert!(s.expanded_projects.contains(&p3));
+}
+
+
 
