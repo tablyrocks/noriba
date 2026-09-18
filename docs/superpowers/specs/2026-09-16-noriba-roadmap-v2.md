@@ -61,6 +61,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | v0.3.4 | ウィンドウジオメトリ (x/y/width/height/maximized) の保存/復元 (`WINDOWPLACEMENT` 経由)、`%APPDATA%\noriba\settings.toml` 新設、`SaveHandle<T: Persistable>` generic 化、off-screen fallback (primary monitor center + 1280×800) | ✅ 2026-09-17 main HEAD、未 tag | — |
 | v0.3.5 | 外部ファイル drag & drop (Explorer → MainTerminal): `WM_DROPFILES` → gate (modal / active session / body_rect) → `format_drop_payload` (空白 quote + 空 opt-in WSL 変換) → `send_as_paste` (paste path と共通化)、`settings.toml` に `[drag_drop] wsl_translate_paths` (default false) を追加、Enter 自動送信なし、26 項目 manual QA all pass | ✅ 2026-09-17 main HEAD、未 tag | — |
 | v0.3.6 | キーボードショートカット inventory (Alt+1..9 / Alt+←→ terminal, Ctrl+Shift+←→ Alt+Tab-style MRU project cycle, Ctrl+Shift+T/W/N/R/Delete CRUD) + ShellPickerModal (PS5/PS7/WSL, 1/2/3 即確定 + focus preservation via `last_spawned_shell` settings.toml persist) + `WM_SYSKEYDOWN`/`WM_KEYUP` wnd_proc + SC_KEYMENU 抑制 + preview-bar gradient sync on keyboard nav + encoder xterm `CSI 1;<mod><letter>` for modified arrows/Home/End (`Ctrl+←/→` shell word-navigation preservation)、47 項目 manual QA all pass | ✅ 2026-09-18 tag | `v0.3.6` |
+| v0.3.7 | キャレット表示改善 (マルチバイト文字幅連動): `Row::cursor_span_at` による全角/マルチバイト文字 (2セル幅) および絵文字クラスターのセル幅追従、継続セル (2セル目) の先行セル同期、`GridPainter::draw_cursor` による Block / Underscore 幅連動 (`cw * span`) と反転再スタンプ、Bar 左端維持、7 項目 manual QA all pass | ✅ 2026-09-18 main HEAD、未 tag | — |
 
 ---
 

@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.3.6** (Feature complete through Milestone v0.3.6).
+Currently at **v0.3.7** (Feature complete through Milestone v0.3.7).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,7 +13,7 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md)
 
 ## Key Features
 
@@ -26,6 +26,10 @@ Authoritative roadmap & design docs:
   - Direct2D, DirectWrite, and DirectComposition GPU-accelerated rendering for low latency and crisp text.
   - Run-length encoded background span coalescing and optimized UTF-16 stack conversions for high throughput.
   - Windows ConPTY integration with dedicated background reader and waiter threads.
+- **Caret Display Improvements (v0.3.7)**:
+  - Dynamic cell width tracking for wide/multibyte characters (CJK, wide emoji, grapheme clusters) via `Row::cursor_span_at`.
+  - Block and Underscore carets dynamically span across 2 cells (`span * cell_width`) and invert/re-render full wide glyphs.
+  - Bar caret remains positioned cleanly at the character's left boundary.
 - **Modal Dialogs & Project Lifecycle (v0.3.3)**:
   - Custom non-blocking modal overlay system (scrim backdrop, focus trapping, smooth entry/exit animations, IME support).
   - Full Project CRUD: New project modal, rename modal, and delete-cascade confirmation.
