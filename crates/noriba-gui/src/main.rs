@@ -535,6 +535,7 @@ impl Runner {
                             | noriba_gui::shortcut::ShortcutAction::RenameActiveProject
                             | noriba_gui::shortcut::ShortcutAction::DeleteActiveProject
                             | noriba_gui::shortcut::ShortcutAction::CloseActiveTerminal
+                            | noriba_gui::shortcut::ShortcutAction::OpenTerminalSettings
                     );
                     if opens_modal && self.cycling_project.is_some() {
                         self.cycling_project = None;

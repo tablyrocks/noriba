@@ -383,6 +383,12 @@ fn draw_sidebar(
     hits.push(rect, Radius::Default.px(rect.height), WidgetId::Sidebar);
     let header = sidebar.header();
     hits.push(header.rect, 0.0, WidgetId::SidebarHeader);
+    let settings_button = header.settings_button().rect;
+    hits.push(
+        settings_button,
+        Radius::Full.px(settings_button.height),
+        WidgetId::SidebarSettingsButton,
+    );
     let add_button = header.add_button().rect;
     hits.push(
         add_button,
@@ -410,6 +416,13 @@ fn draw_sidebar(
 
     sidebar.draw(ctx, fonts, palette, &shadows.level1)?;
 
+    draw_hover_overlay(
+        ctx,
+        palette,
+        settings_button,
+        Radius::Full,
+        animations.hover_value(WidgetId::SidebarSettingsButton, now),
+    )?;
     draw_hover_overlay(
         ctx,
         palette,

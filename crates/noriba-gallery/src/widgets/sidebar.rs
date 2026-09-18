@@ -21,6 +21,7 @@ pub enum SidebarHit {
 pub struct Sidebar {
     pub rect: Rect,
     add_button_state: InteractionState,
+    settings_button_state: InteractionState,
     pub nodes: Vec<ProjectNode>,
     /// Pixels the project list is scrolled down by. Always within
     /// `0..=max_scroll()`.
@@ -42,6 +43,7 @@ impl Sidebar {
         Self {
             rect,
             add_button_state: InteractionState::Idle,
+            settings_button_state: InteractionState::Idle,
             nodes: Vec::new(),
             scroll_y: 0.0,
         }
@@ -54,6 +56,11 @@ impl Sidebar {
 
     pub fn with_header_state(mut self, state: InteractionState) -> Self {
         self.add_button_state = state;
+        self
+    }
+
+    pub fn with_settings_button_state(mut self, state: InteractionState) -> Self {
+        self.settings_button_state = state;
         self
     }
 
@@ -70,6 +77,7 @@ impl Sidebar {
             SidebarHeader::HEIGHT_PX,
         ))
         .with_add_button_state(self.add_button_state)
+        .with_settings_button_state(self.settings_button_state)
     }
 
     /// Clamps to the scrollable range so callers can feed raw wheel
@@ -243,6 +251,16 @@ mod tests {
         assert_eq!(
             s.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
             Some(SidebarHit::Header(SidebarHeaderHit::AddProject))
+        );
+    }
+
+    #[test]
+    fn hit_test_routes_the_header_settings_button() {
+        let s = sidebar();
+        let b = s.header().settings_button().rect;
+        assert_eq!(
+            s.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
+            Some(SidebarHit::Header(SidebarHeaderHit::Settings))
         );
     }
 

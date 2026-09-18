@@ -51,6 +51,8 @@ pub struct IconButton {
     /// Overrides the default icon color. `None` means the variant's
     /// natural color (Ghost → on_surface_variant, Filled → primary_teal).
     pub tint: Option<Rgb>,
+    /// Optional tooltip or accessible label (e.g. "Terminal Settings (Ctrl+,)").
+    pub label: Option<String>,
 }
 
 impl IconButton {
@@ -62,6 +64,7 @@ impl IconButton {
             variant: IconButtonVariant::Ghost,
             state: InteractionState::Idle,
             tint: None,
+            label: None,
         }
     }
 
@@ -82,6 +85,11 @@ impl IconButton {
 
     pub fn with_tint(mut self, c: Rgb) -> Self {
         self.tint = Some(c);
+        self
+    }
+
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 

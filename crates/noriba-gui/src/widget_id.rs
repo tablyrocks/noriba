@@ -30,6 +30,7 @@ pub enum NewTerminalShell {
 pub enum WidgetId {
     Sidebar,
     SidebarHeader,
+    SidebarSettingsButton,
     NewProjectButton,
     SidebarProject(ProjectId),
     TerminalListItem(TerminalId),

@@ -28,6 +28,12 @@ fn sidebar_header_is_structural() {
 }
 
 #[test]
+fn sidebar_settings_button_maps_to_open_terminal_settings() {
+    let action = widget_id_to_action(WidgetId::SidebarSettingsButton, 0.0, 0.0, None, &ctx());
+    assert!(matches!(action, Some(WidgetAction::OpenTerminalSettings)));
+}
+
+#[test]
 fn project_header_is_structural() {
     assert!(widget_id_to_action(WidgetId::ProjectHeader, 0.0, 0.0, None, &ctx()).is_none());
 }

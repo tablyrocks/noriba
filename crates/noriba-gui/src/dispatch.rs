@@ -79,6 +79,8 @@ pub enum WidgetAction {
     /// keyboard `1`/`2`/`3`). Carries the chosen shell so `App::dispatch`
     /// can call `spawn_terminal(shell)` after popping the modal.
     ShellPickerConfirm(NewTerminalShell),
+    /// Task 5 (v0.4.0): Open Terminal Settings modal.
+    OpenTerminalSettings,
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -118,6 +120,7 @@ pub fn widget_id_to_action(
         | WidgetId::SidebarHeader
         | WidgetId::ProjectHeader
         | WidgetId::PreviewCarousel => None,
+        WidgetId::SidebarSettingsButton => Some(WidgetAction::OpenTerminalSettings),
         WidgetId::NewProjectButton => Some(WidgetAction::NewProject),
         WidgetId::SidebarProject(pid) => Some(WidgetAction::ToggleProject(pid)),
         WidgetId::TerminalListItem(tid) => Some(WidgetAction::SelectTerminal(tid)),
@@ -211,5 +214,16 @@ mod tests {
         };
         let action = widget_id_to_action(WidgetId::ShellPickerCancelButton, 0.0, 0.0, None, &ctx);
         assert_eq!(action, Some(WidgetAction::ModalCancel));
+    }
+
+    #[test]
+    fn sidebar_settings_button_maps_to_open_terminal_settings() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let action = widget_id_to_action(WidgetId::SidebarSettingsButton, 0.0, 0.0, None, &ctx);
+        assert_eq!(action, Some(WidgetAction::OpenTerminalSettings));
     }
 }

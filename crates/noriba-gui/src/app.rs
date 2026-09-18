@@ -14,6 +14,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
@@ -279,6 +280,8 @@ pub struct App {
     /// before calling `mark_settings_dirty`, which already persists
     /// both window geometry AND `self.settings.drag_drop`.
     settings: SettingsState,
+    /// Cached system font families enumerated via DirectWrite (v0.4.0 Task 5).
+    pub cached_system_fonts: Option<Arc<Vec<String>>>,
 }
 
 /// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
@@ -541,6 +544,7 @@ impl App {
             save: Some(save),
             settings_save: Some(settings_save),
             settings,
+            cached_system_fonts: None,
         };
         if initial_dirty {
             app.mark_dirty();
@@ -731,6 +735,121 @@ impl App {
         self.dpi_scale
     }
 
+    /// Read-only view of `AppState::modal_stack`.
+    pub fn modal_stack(&self) -> &[Modal] {
+        &self.state.modal_stack
+    }
+
+    /// Pure shortcut resolution and dispatch for `(vk, mods)`.
+    /// Returns `false` if a modal is active or no shortcut resolved, `true` if handled.
+    pub fn handle_key_shortcut(&mut self, vk: u32, mods: KeyMods) -> bool {
+        if !self.state.modal_stack.is_empty() {
+            return false;
+        }
+        if let Some(action) = crate::shortcut::key_to_shortcut(vk, mods) {
+            return self.dispatch_shortcut(action);
+        }
+        false
+    }
+
+    /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite,
+    /// and no child processes, for integration testing shortcut and modal dispatch.
+    #[doc(hidden)]
+    pub fn new_test_app() -> Result<Self, AppError> {
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, RegisterClassW, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+            WINDOW_EX_STYLE,
+        };
+        use windows::Win32::Foundation::HINSTANCE;
+
+        unsafe extern "system" fn test_wnd_proc(
+            hwnd: HWND,
+            msg: u32,
+            wparam: windows::Win32::Foundation::WPARAM,
+            lparam: windows::Win32::Foundation::LPARAM,
+        ) -> windows::Win32::Foundation::LRESULT {
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+
+        let hinstance = unsafe {
+            GetModuleHandleW(None)
+                .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?
+        };
+        let class_name = windows::core::w!("NoribaTestWindowClass");
+        let wnd_class = WNDCLASSW {
+            lpfnWndProc: Some(test_wnd_proc),
+            hInstance: HINSTANCE(hinstance.0),
+            lpszClassName: class_name,
+            ..Default::default()
+        };
+        unsafe {
+            let _ = RegisterClassW(&wnd_class);
+        }
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class_name,
+                windows::core::w!("NoribaTest"),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                800,
+                600,
+                None,
+                None,
+                Some(HINSTANCE(hinstance.0)),
+                None,
+            )
+            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?
+        };
+
+        let dpi_scale = 1.0;
+        let device = GraphicsDevice::new()?;
+        let surface = RenderSurface::new(&device, hwnd, 800, 600, dpi_scale)?;
+        let font_cfg = noriba_config::FontConfig::default();
+        let theme_cfg = noriba_config::ThemeConfig::default();
+        let painter = GridPainter::new(&device, &font_cfg, &theme_cfg, dpi_scale)?;
+        let shadows = crate::shadows::bake_all(&device)
+            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
+        let fonts = FontLoader::new(device.dwrite_factory())?;
+        let palette = Palette::mint_and_sky_studio_light();
+
+        let (state, _pid) = AppState::seeded();
+        let sessions = HashMap::new();
+        let defaults = TerminalDefaults {
+            cursor_style: noriba_config::SerdeCursorStyle::Block.into(),
+            cursor_blinking: true,
+            scrollback_lines: 1000,
+        };
+        let settings = SettingsState::default();
+
+        Ok(Self {
+            sessions,
+            state,
+            device,
+            surface,
+            painter,
+            dpi_scale,
+            blink_visible: true,
+            composition: None,
+            wheel_accumulator: 0,
+            cached_scroll_lines: 3,
+            animations: AnimationState::new(),
+            shadows,
+            palette,
+            fonts,
+            last_tree: None,
+            hits: HitTestMap::new(),
+            hwnd_raw: hwnd.0 as isize,
+            terminal_defaults: defaults,
+            save: None,
+            settings_save: None,
+            settings,
+            cached_system_fonts: None,
+        })
+    }
+
     /// Entry point for both `WM_KEYDOWN` (`vk` set, `ch: None`) and
     /// `WM_CHAR` (`vk: 0`, `ch` the decoded scalar) when a modal is on
     /// top of `AppState::modal_stack` — the modal gates all foreground
@@ -890,6 +1009,31 @@ impl App {
     pub fn push_shell_picker_modal(&mut self) {
         let last = self.state.last_spawned_shell;
         self.push_modal(Modal::shell_picker(last));
+    }
+
+    /// Task 5 (v0.4.0): open the Terminal Settings modal, initializing
+    /// system fonts from DirectWrite (cached across opens) and pushing
+    /// the modal onto `modal_stack`. No-ops if a modal is already open.
+    pub fn open_terminal_settings_modal(&mut self) {
+        if !self.state.modal_stack.is_empty() {
+            return;
+        }
+        if self.cached_system_fonts.is_none() {
+            let fonts = match noriba_render::enumerate_system_font_families(&self.device) {
+                Ok(fonts) => fonts,
+                Err(err) => {
+                    tracing::warn!(?err, "failed to enumerate system fonts; falling back to defaults");
+                    vec!["Cascadia Mono".into(), "Consolas".into()]
+                }
+            };
+            self.cached_system_fonts = Some(Arc::new(fonts));
+        }
+        let modal = Modal::terminal_settings(
+            &self.settings.terminal,
+            self.settings.drag_drop.wsl_translate_paths,
+            Arc::clone(self.cached_system_fonts.as_ref().unwrap()),
+        );
+        self.push_modal(modal);
     }
 
     /// Task 11 (v0.3.6): commit the shell choice — close the modal and
@@ -1973,6 +2117,10 @@ impl App {
                 self.push_shell_picker_modal();
                 true
             }
+            ShortcutAction::OpenTerminalSettings => {
+                self.open_terminal_settings_modal();
+                true
+            }
         }
     }
 
@@ -2132,6 +2280,10 @@ impl App {
             }
             WidgetAction::ShellPickerConfirm(shell) => {
                 self.confirm_shell_picker(shell);
+                None
+            }
+            WidgetAction::OpenTerminalSettings => {
+                self.open_terminal_settings_modal();
                 None
             }
         }

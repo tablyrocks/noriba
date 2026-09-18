@@ -27,6 +27,9 @@ pub enum ShortcutAction {
     OpenNewProject,
     RenameActiveProject,
     DeleteActiveProject,
+
+    // Settings (Ctrl-modified, v0.4.0)
+    OpenTerminalSettings,
 }
 
 pub fn key_to_shortcut(vk: u32, mods: KeyMods) -> Option<ShortcutAction> {
@@ -42,6 +45,7 @@ pub fn key_to_shortcut(vk: u32, mods: KeyMods) -> Option<ShortcutAction> {
     const VK_R: u32 = 0x52;
     const VK_T: u32 = 0x54;
     const VK_W: u32 = 0x57;
+    const VK_OEM_COMMA: u32 = 0xBC;
 
     // Alt-only (Alt+X where Ctrl and Shift are NOT held).
     if mods.alt && !mods.ctrl && !mods.shift {
@@ -62,6 +66,13 @@ pub fn key_to_shortcut(vk: u32, mods: KeyMods) -> Option<ShortcutAction> {
             VK_N => Some(ShortcutAction::OpenNewProject),
             VK_R => Some(ShortcutAction::RenameActiveProject),
             VK_DELETE => Some(ShortcutAction::DeleteActiveProject),
+            _ => None,
+        };
+    }
+    // Ctrl-only (Ctrl+X where Alt and Shift are NOT held).
+    if mods.ctrl && !mods.alt && !mods.shift {
+        return match vk {
+            VK_OEM_COMMA => Some(ShortcutAction::OpenTerminalSettings),
             _ => None,
         };
     }
@@ -204,5 +215,19 @@ mod tests {
     #[test]
     fn alt_a_returns_none() {
         assert_eq!(key_to_shortcut(VK_A, alt()), None);
+    }
+
+    #[test]
+    fn ctrl_comma_maps_to_open_terminal_settings() {
+        const VK_OEM_COMMA: u32 = 0xBC;
+        let ctrl_only = KeyMods {
+            shift: false,
+            ctrl: true,
+            alt: false,
+        };
+        assert_eq!(
+            key_to_shortcut(VK_OEM_COMMA, ctrl_only),
+            Some(ShortcutAction::OpenTerminalSettings)
+        );
     }
 }

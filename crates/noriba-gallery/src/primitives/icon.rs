@@ -27,6 +27,8 @@ pub enum IconName {
     ChevronDown,
     /// terminal glyph — placeholder for empty state / branding
     Terminal,
+    /// gear — terminal settings
+    Settings,
 }
 
 impl IconName {
@@ -45,6 +47,7 @@ impl IconName {
             Self::ChevronRight => '\u{e5cc}',
             Self::ChevronDown => '\u{e5cf}',
             Self::Terminal => '\u{eb8e}',
+            Self::Settings => '\u{e8b8}',
         }
     }
 }
@@ -89,6 +92,7 @@ mod tests {
             IconName::ChevronRight,
             IconName::ChevronDown,
             IconName::Terminal,
+            IconName::Settings,
         ] {
             let cp = icon.codepoint() as u32;
             assert!((0xE000..=0xF8FF).contains(&cp), "{:?} = U+{:04X}", icon, cp);
