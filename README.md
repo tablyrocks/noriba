@@ -89,6 +89,32 @@ cargo run -p noriba-gui -- --shell wsl -d Ubuntu
 cargo run -p noriba-gallery
 ```
 
+## Keyboard shortcuts (v0.3.6)
+
+### Terminal (Alt-modified)
+| Shortcut | Action |
+|---|---|
+| `Alt+1` … `Alt+9` | Activate N-th terminal in the current project (no-op if N > terminal count) |
+| `Alt+←` / `Alt+→` | Previous / next terminal (wraps around) |
+| `Ctrl+Shift+T` | Open shell picker → spawn a new terminal (PS5 / PS7 / WSL) |
+| `Ctrl+Shift+W` | Close the active terminal (with confirmation) |
+
+### Project (Ctrl+Shift-modified)
+| Shortcut | Action |
+|---|---|
+| `Ctrl+Shift+←` / `Ctrl+Shift+→` | Cycle to previous / next project (Alt+Tab style; releases MRU-reorder on Ctrl release) |
+| `Ctrl+Shift+N` | New project modal |
+| `Ctrl+Shift+R` | Rename active project |
+| `Ctrl+Shift+Delete` | Delete active project (with confirmation) |
+
+### Clipboard / History (existing)
+| Shortcut | Action |
+|---|---|
+| `Ctrl+Shift+V` / `Ctrl+Shift+C` | Paste / copy selection |
+| `Shift+PageUp` / `Shift+PageDown` | Scroll one screen through scrollback |
+
+Note: bare `Ctrl+T`, `Ctrl+W`, `Ctrl+R`, `Ctrl+←/→` are intentionally NOT bound at the app level — those keys reach the running shell (PSReadLine / bash / zsh) so `transpose-chars`, `kill-word`, `history-search-backward`, and word navigation keep working.
+
 ## Development & Testing
 
 ```powershell

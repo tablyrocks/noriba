@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.3.5**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.3.6**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -23,8 +23,16 @@ from Explorer to MainTerminal — `WM_DROPFILES` → `App::on_drop_files` → ga
 + optional WSL translation) → `send_as_paste` (shared with clipboard paste
 via a refactor); `settings.toml` gained `[drag_drop] wsl_translate_paths`
 (default false, opt-in for standard WSL2 users); no Enter auto-send.
-Next up is v0.3.6 keyboard shortcuts, then v0.3.7 crash recovery UX; v0.4.0
-is the Terminal appearance settings UI (Font + Theme presets + Cursor).
+v0.3.6 (2026-09-18): keyboard shortcuts — Alt+1..9 / Alt+←→ for terminal
+navigation, Ctrl+Shift+←→ Alt+Tab-style MRU project cycle, Ctrl+Shift+T
+opens a new ShellPickerModal (PS5/PS7/WSL), Ctrl+Shift+W/N/R/Delete for
+CRUD. Adds `crates/noriba-gui/src/shortcut.rs` (pure Rust key→action
+table), `Runner::route_key` refactor with cycling_project state,
+`WM_SYSKEYDOWN`/`WM_KEYUP` wnd_proc arms, and `SC_KEYMENU` beep
+suppression. `last_spawned_shell` persists via settings.toml so
+ShellPickerModal preselects the previous choice.
+Next up is v0.3.7 crash recovery UX; v0.4.0 is the Terminal appearance
+settings UI (Font + Theme presets + Cursor).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-17 revision).
 
@@ -35,7 +43,8 @@ Authoritative documents (read these before touching architecture):
 - v0.3.3 design (Modal foundation + Project CRUD): `docs/superpowers/specs/2026-09-16-noriba-v0.3.3-project-crud-design.md`
 - v0.3.4 design (window geometry): `docs/superpowers/specs/2026-09-17-noriba-v0.3.4-window-geometry-design.md`
 - v0.3.5 design (external file drag-and-drop): `docs/superpowers/specs/2026-09-17-noriba-v0.3.5-drag-drop-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`
+- v0.3.6 design (keyboard shortcuts + ShellPickerModal): `docs/superpowers/specs/2026-09-18-noriba-v0.3.6-shortcuts-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`
 
 ## Environment constraints
 

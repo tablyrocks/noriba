@@ -68,6 +68,23 @@ fn encode_function_key(n: u8) -> Vec<u8> {
     }
 }
 
+/// xterm modifier-parameter code (spec: xterm ctlseqs, CSI 1;<mod><letter>).
+/// Shift=2, Alt=3, Ctrl=5, and combinations sum the flag bits over a base
+/// of 1: `1 + shift + alt*2 + ctrl*4`.
+fn xterm_modifier_param(m: &Modifiers) -> u32 {
+    let mut n = 1;
+    if m.shift {
+        n += 1;
+    }
+    if m.alt {
+        n += 2;
+    }
+    if m.ctrl {
+        n += 4;
+    }
+    n
+}
+
 fn encode_with_modifiers(event: &KeyEvent) -> Vec<u8> {
     // Modified Enter: Shift+Enter / Ctrl+Enter (or combinations) send LF
     // so Claude Code / PSReadLine can distinguish "commit input" (bare
@@ -79,6 +96,25 @@ fn encode_with_modifiers(event: &KeyEvent) -> Vec<u8> {
         } else {
             b"\n".to_vec()
         };
+    }
+    // xterm-style CSI-parameterized encoding for arrows and Home/End when
+    // any modifier is held. Bare (no modifier) is handled earlier by
+    // encode_plain / DECCKM path; this branch fires only via
+    // encode_with_modifiers where at least one of Ctrl/Shift/Alt is set.
+    // Format: `ESC [ 1 ; <mods> <letter>` per xterm ctlseqs. PSReadLine
+    // and readline key on this exact form for Ctrl+Left/Right (word
+    // navigation), Shift+arrow (selection extension), etc.
+    if let Some(letter) = match event.code {
+        KeyCode::Up => Some('A'),
+        KeyCode::Down => Some('B'),
+        KeyCode::Right => Some('C'),
+        KeyCode::Left => Some('D'),
+        KeyCode::Home => Some('H'),
+        KeyCode::End => Some('F'),
+        _ => None,
+    } {
+        let m = xterm_modifier_param(&event.modifiers);
+        return format!("\x1b[1;{m}{letter}").into_bytes();
     }
     let mut base = match event.code {
         KeyCode::Char(ch) if event.modifiers.ctrl => {
@@ -311,15 +347,70 @@ mod tests {
 
     #[test]
     fn app_cursor_mode_does_not_affect_modified_arrows() {
-        // Ctrl+Up in app mode still uses the modified-encoder path (CSI),
+        // Ctrl+Up in app mode still uses the xterm parameterized CSI form,
         // matching xterm/kitty convention that modifier keys are not
-        // affected by DECCKM. `\x1b[A` is what encode_with_modifiers →
-        // encode_plain currently produces for ctrl+arrow.
+        // affected by DECCKM. Ctrl-modifier code is 5, so Ctrl+Up →
+        // `\x1b[1;5A`.
         let ev = KeyEvent::special(KeyCode::Up).with_modifiers(Modifiers {
             ctrl: true,
             ..Default::default()
         });
-        assert_eq!(encode(&ev, true), b"\x1b[A".to_vec());
+        assert_eq!(encode(&ev, true), b"\x1b[1;5A".to_vec());
+    }
+
+    #[test]
+    fn ctrl_arrow_encodes_as_xterm_csi_5() {
+        // Ctrl+Left/Right — the load-bearing case for PSReadLine /
+        // readline word-navigation (backward-word / forward-word). Bare
+        // Left is `\x1b[D`; Ctrl+Left must be `\x1b[1;5D` so shells route
+        // it to word movement rather than plain cursor movement.
+        let ev = KeyEvent::special(KeyCode::Left).with_modifiers(Modifiers {
+            ctrl: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev, false), b"\x1b[1;5D".to_vec());
+        let ev = KeyEvent::special(KeyCode::Right).with_modifiers(Modifiers {
+            ctrl: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev, false), b"\x1b[1;5C".to_vec());
+    }
+
+    #[test]
+    fn shift_arrow_encodes_as_xterm_csi_2() {
+        let ev = KeyEvent::special(KeyCode::Left).with_modifiers(Modifiers {
+            shift: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev, false), b"\x1b[1;2D".to_vec());
+    }
+
+    #[test]
+    fn alt_arrow_encodes_as_xterm_csi_3() {
+        // Alt+arrow is intercepted by noriba's shortcut layer at runtime
+        // (terminal navigation), so this encoding is defence-in-depth for
+        // paths that bypass the shortcut layer (e.g. tests). Still worth
+        // pinning to the xterm form rather than the legacy ESC-prefix
+        // meta-escape encoding.
+        let ev = KeyEvent::special(KeyCode::Right).with_modifiers(Modifiers {
+            alt: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev, false), b"\x1b[1;3C".to_vec());
+    }
+
+    #[test]
+    fn ctrl_home_end_encode_as_xterm_csi_5() {
+        let ev = KeyEvent::special(KeyCode::Home).with_modifiers(Modifiers {
+            ctrl: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev, false), b"\x1b[1;5H".to_vec());
+        let ev = KeyEvent::special(KeyCode::End).with_modifiers(Modifiers {
+            ctrl: true,
+            ..Default::default()
+        });
+        assert_eq!(encode(&ev, false), b"\x1b[1;5F".to_vec());
     }
 
     #[test]

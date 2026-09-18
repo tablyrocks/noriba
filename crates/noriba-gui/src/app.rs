@@ -489,10 +489,17 @@ impl App {
         // Restore every persisted project/terminal, or seed a single
         // default project + one CLI-specified terminal when no workspace
         // exists yet (spec §6).
-        let (state, sessions, initial_dirty) = match workspace {
+        let (mut state, sessions, initial_dirty) = match workspace {
             Some(ws) => restore_from_workspace(ws, hwnd_raw, cols, rows, defaults)?,
             None => first_run(cli_shell, config, hwnd_raw, cols, rows, defaults)?,
         };
+        // Task 18: preselect the ShellPicker with whatever shell was last
+        // spawned, persisted independently of the per-workspace layout.
+        if let Some(persisted) = settings.last_spawned_shell.as_ref() {
+            state.last_spawned_shell = Some(
+                crate::state::persist::persisted_to_new_terminal_shell(persisted),
+            );
+        }
 
         // Seed the active terminal's accent bar as already fully faded in
         // (a start time far enough in the past that `HoverFade`'s duration
@@ -552,12 +559,15 @@ impl App {
     }
 
     /// Snapshot the window's current placement via `GetWindowPlacement`
-    /// and push it to the background settings-save thread, if one has
-    /// been spawned. Called from every code path that responds to
-    /// `WM_SIZE` / `WM_MOVE` (`App::resize`, `Runner::on_window_move` in
-    /// `main.rs`). `pub` because `Runner` — the `WindowHandler` impl —
-    /// lives in the `noriba-gui` bin crate, a separate crate from this
-    /// lib, so it cannot reach a private method here.
+    /// plus the rest of `AppState`'s settings-facing fields (`drag_drop`,
+    /// `last_spawned_shell`), and push the combined `SettingsState` to the
+    /// background settings-save thread, if one has been spawned. Called
+    /// from every code path that responds to `WM_SIZE` / `WM_MOVE`
+    /// (`App::resize`, `Runner::on_window_move` in `main.rs`) and, since
+    /// Task 18, from `spawn_terminal` after recording `last_spawned_shell`.
+    /// `pub` because `Runner` — the `WindowHandler` impl — lives in the
+    /// `noriba-gui` bin crate, a separate crate from this lib, so it cannot
+    /// reach a private method here.
     ///
     /// A `GetWindowPlacement` failure is logged and swallowed rather than
     /// propagated — losing one geometry snapshot is harmless, and this is
@@ -583,6 +593,10 @@ impl App {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
             window: Some(geometry),
             drag_drop: self.settings.drag_drop,
+            last_spawned_shell: self
+                .state
+                .last_spawned_shell
+                .map(crate::state::persist::new_terminal_shell_to_persisted),
         });
     }
 
@@ -1774,10 +1788,11 @@ impl App {
         self.mark_dirty();
         // Task 10: record the shell choice. Task 19's integration test verifies
         // this recording end-to-end. mark_dirty() already queued workspace
-        // persistence; Task 18 will thread through settings.toml persistence.
+        // persistence; mark_settings_dirty() below persists it into
+        // settings.toml too, so a fresh launch's Ctrl+Shift+T preselects the
+        // same shell.
         self.state.last_spawned_shell = Some(shell);
-        // TODO(Task 18): call mark_settings_dirty() instead of relying on
-        // mark_dirty()'s workspace persistence.
+        self.mark_settings_dirty();
         Ok(tid)
     }
 
@@ -1844,8 +1859,18 @@ impl App {
     /// Delegates to `AppState::cycle_step`. Task 16 calls this on each
     /// Ctrl+Shift+←/→ press while cycling. Does NOT mark the workspace
     /// dirty — the MRU write is deferred to `commit_cycle_mru`.
+    ///
+    /// When cycling switches to a project whose first terminal differs
+    /// from the pre-cycle active terminal, kick off the gradient
+    /// transition on the PreviewCard's active-indicator bar so the
+    /// keyboard cycle stays 3-way-synced (mirrors the mouse-click path
+    /// in `dispatch(WidgetAction::SelectTerminal)`).
     pub fn cycle_step(&mut self, pid: ProjectId) {
+        let prev_active_terminal = self.state.active_terminal;
         self.state.cycle_step(pid);
+        if prev_active_terminal != self.state.active_terminal {
+            self.start_gradient_transition(prev_active_terminal, self.state.active_terminal);
+        }
     }
 
     /// Task 17 calls this on WM_KEYUP (Ctrl release) to flush the cycle:
@@ -1882,20 +1907,35 @@ impl App {
     pub fn dispatch_shortcut(&mut self, action: ShortcutAction) -> bool {
         match action {
             ShortcutAction::SelectTerminalByIndex(i) => {
+                let prev_active = self.state.active_terminal;
                 self.state.select_terminal_by_index(i as usize);
+                if prev_active != self.state.active_terminal {
+                    self.start_gradient_transition(prev_active, self.state.active_terminal);
+                    self.mark_dirty();
+                }
                 true
             }
             ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                 unreachable!("cycle actions are handled by Runner state (see route_key step 2)")
             }
             ShortcutAction::FocusPrevTerminal => {
+                let prev_active = self.state.active_terminal;
                 self.state
                     .focus_terminal_in_active_project(TerminalCycleDir::Prev);
+                if prev_active != self.state.active_terminal {
+                    self.start_gradient_transition(prev_active, self.state.active_terminal);
+                    self.mark_dirty();
+                }
                 true
             }
             ShortcutAction::FocusNextTerminal => {
+                let prev_active = self.state.active_terminal;
                 self.state
                     .focus_terminal_in_active_project(TerminalCycleDir::Next);
+                if prev_active != self.state.active_terminal {
+                    self.start_gradient_transition(prev_active, self.state.active_terminal);
+                    self.mark_dirty();
+                }
                 true
             }
             ShortcutAction::OpenNewProject => {
