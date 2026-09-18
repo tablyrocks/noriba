@@ -9,6 +9,7 @@
 //! viewport sliding over it). Only the value types survived.
 
 use crate::cell::Cell;
+use crate::terminal::{char_cell_width, cluster_cell_width};
 
 /// Shell-visible cursor position. The row axis is *live-viewport
 /// relative*, i.e. `row = 0` is the top row of what the shell believes to
@@ -59,6 +60,46 @@ impl Row {
     /// possibly-empty row can be explicit.
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
+    }
+
+    /// Calculate the cursor display range `(start_col, span)` for column `col`.
+    ///
+    /// - Normal 1-cell character / space: `(col, 1)`
+    /// - Leader cell of a 2-cell character: `(col, span)` (normally 2)
+    /// - Continuation cell of a preceding 2-cell character: `(col - 1, span)`
+    /// - Out of bounds: `(col, 1)`
+    pub fn cursor_span_at(&self, col: u16) -> (u16, u16) {
+        let cols = self.cells.len() as u16;
+        if col >= cols {
+            return (col, 1);
+        }
+        let cell = &self.cells[col as usize];
+
+        // 1. If this cell is a continuation blank following a 2-cell wide leader,
+        //    snap to the leader cell so the cursor covers the whole glyph.
+        if col > 0 && cell.ch == ' ' && cell.text.is_none() {
+            let prev = &self.cells[(col - 1) as usize];
+            let prev_span = prev
+                .text
+                .as_deref()
+                .map(cluster_cell_width)
+                .unwrap_or_else(|| char_cell_width(prev.ch));
+            if prev_span == 2 {
+                return (col - 1, 2);
+            }
+        }
+
+        // 2. Compute width of current cell.
+        let span = cell
+            .text
+            .as_deref()
+            .map(cluster_cell_width)
+            .unwrap_or_else(|| char_cell_width(cell.ch));
+
+        let span = span.max(1);
+        // Guard against overflowing the right edge of the grid.
+        let span = span.min(cols.saturating_sub(col));
+        (col, span)
     }
 }
 
