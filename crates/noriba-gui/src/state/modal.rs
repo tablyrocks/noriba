@@ -409,7 +409,7 @@ impl Modal {
                 };
                 ModalFormView::ShellPicker {
                     title,
-                    prompt: "使用するシェルを選択:".into(),
+                    prompt: "Choose a shell:".into(),
                     shell_buttons: [mk_shell(0, "PS 5"), mk_shell(1, "PS 7"), mk_shell(2, "WSL")],
                     cancel_button,
                 }
@@ -461,7 +461,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => "Delete project?",
             ModalForm::CloseTerminal { .. } => "Close terminal?",
             ModalForm::ExitApp { .. } => "Quit noriba?",
-            ModalForm::ShellPicker { .. } => "新しいターミナル",
+            ModalForm::ShellPicker { .. } => "New terminal",
         }
     }
 
