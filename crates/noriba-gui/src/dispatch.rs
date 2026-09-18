@@ -144,7 +144,9 @@ pub fn widget_id_to_action(
         }
         WidgetId::MainTerminalClose => Some(WidgetAction::MainTerminalClose),
         WidgetId::ModalScrim => Some(WidgetAction::ModalScrimClick),
-        WidgetId::ModalPrimaryButton => Some(WidgetAction::ModalPrimary),
+        WidgetId::ModalPrimaryButton | WidgetId::TerminalSettingsSave => {
+            Some(WidgetAction::ModalPrimary)
+        }
         WidgetId::ModalDestructiveButton => Some(WidgetAction::ModalDestructive),
         WidgetId::ModalSecondaryButton => Some(WidgetAction::ModalCancel),
         WidgetId::ModalTextField => Some(WidgetAction::ModalFocusTextField),
@@ -168,8 +170,7 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsCursorStyle(_)
         | WidgetId::TerminalSettingsCursorBlink
         | WidgetId::TerminalSettingsColorScheme(_)
-        | WidgetId::TerminalSettingsWslDrop
-        | WidgetId::TerminalSettingsSave => None,
+        | WidgetId::TerminalSettingsWslDrop => None,
     }
 }
 
@@ -225,5 +226,16 @@ mod tests {
         };
         let action = widget_id_to_action(WidgetId::SidebarSettingsButton, 0.0, 0.0, None, &ctx);
         assert_eq!(action, Some(WidgetAction::OpenTerminalSettings));
+    }
+
+    #[test]
+    fn terminal_settings_save_button_maps_to_modal_primary() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let action = widget_id_to_action(WidgetId::TerminalSettingsSave, 0.0, 0.0, None, &ctx);
+        assert_eq!(action, Some(WidgetAction::ModalPrimary));
     }
 }

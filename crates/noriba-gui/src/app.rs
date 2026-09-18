@@ -17,9 +17,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use noriba_config::Config;
-use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState};
+use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState, TerminalSettings};
 use noriba_config::workspace::WorkspaceState;
+use noriba_config::{Config, FontConfig};
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods, Rect};
 use noriba_gallery::tokens::{Palette, Rgb};
@@ -30,7 +30,9 @@ use noriba_input::{
 };
 use noriba_pty::{Pty, PtySpec, WakeFn, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
-use noriba_terminal::{MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults};
+use noriba_terminal::{
+    CursorStyle, MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SelectionMode, TerminalDefaults,
+};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::UI::Input::Ime::{
@@ -203,7 +205,7 @@ pub struct App {
     /// now so `render` can open one frame and draw everything into it.
     device: GraphicsDevice,
     surface: RenderSurface,
-    painter: GridPainter,
+    pub painter: GridPainter,
     /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via
     /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,
@@ -263,7 +265,11 @@ pub struct App {
     /// style/blink, scrollback length). Every terminal — the startup one
     /// and any `spawn_terminal` creates later — is built with the same
     /// defaults.
-    terminal_defaults: TerminalDefaults,
+    pub terminal_defaults: TerminalDefaults,
+    /// Active cursor style for terminals.
+    pub cursor_style: CursorStyle,
+    /// Active cursor blinking state for terminals.
+    pub cursor_blinking: bool,
     /// Set by `App::new` (Task 5). Taken by `WM_CLOSE` (Task 6). `None`
     /// means either pre-Task-5 landing state or post-shutdown —
     /// `mark_dirty` is a no-op in both cases.
@@ -279,7 +285,7 @@ pub struct App {
     /// Settings modal will add a setter that mutates this snapshot
     /// before calling `mark_settings_dirty`, which already persists
     /// both window geometry AND `self.settings.drag_drop`.
-    settings: SettingsState,
+    pub settings: SettingsState,
     /// Cached system font families enumerated via DirectWrite (v0.4.0 Task 5).
     pub cached_system_fonts: Option<Arc<Vec<String>>>,
 }
@@ -473,7 +479,15 @@ impl App {
         let dpi_scale = dpi_scale.max(0.1);
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h, dpi_scale)?;
-        let painter = GridPainter::new(&device, &config.font, &config.theme, dpi_scale)?;
+        let font_cfg = FontConfig {
+            family: settings.terminal.font.family.clone(),
+            size: settings.terminal.font.size,
+        };
+        let theme_cfg =
+            noriba_config::color_scheme::find_color_scheme(&settings.terminal.color_scheme)
+                .map(|s| s.to_theme_config())
+                .unwrap_or(config.theme);
+        let painter = GridPainter::new(&device, &font_cfg, &theme_cfg, dpi_scale)?;
         let shadows = crate::shadows::bake_all(&device)
             .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
         let fonts = FontLoader::new(device.dwrite_factory())?;
@@ -483,9 +497,11 @@ impl App {
         // value itself is thread-safe to pass to `PostMessage`. Squash it to
         // `isize` for the move and reconstitute it inside the closure.
         let hwnd_raw = hwnd.0 as isize;
+        let cursor_style: CursorStyle = settings.terminal.cursor.style.into();
+        let cursor_blinking = settings.terminal.cursor.blinking;
         let defaults = TerminalDefaults {
-            cursor_style: config.cursor.style.into(),
-            cursor_blinking: config.cursor.blinking,
+            cursor_style,
+            cursor_blinking,
             scrollback_lines: config.scrollback.lines,
         };
 
@@ -541,6 +557,8 @@ impl App {
             hits: HitTestMap::new(),
             hwnd_raw,
             terminal_defaults: defaults,
+            cursor_style,
+            cursor_blinking,
             save: Some(save),
             settings_save: Some(settings_save),
             settings,
@@ -586,16 +604,19 @@ impl App {
                 as u32,
             ..Default::default()
         };
-        if unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowPlacement(hwnd, &mut wp) }
-            .is_err()
-        {
-            tracing::debug!("GetWindowPlacement failed, skipping settings snapshot");
-            return;
+        let window = if unsafe {
+            windows::Win32::UI::WindowsAndMessaging::GetWindowPlacement(hwnd, &mut wp)
         }
-        let geometry = normalize_placement(wp);
+        .is_ok()
+        {
+            Some(normalize_placement(wp))
+        } else {
+            tracing::debug!("GetWindowPlacement failed, using existing window settings");
+            self.settings.window.clone()
+        };
         save.mark_dirty(SettingsState {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
-            window: Some(geometry),
+            window,
             drag_drop: self.settings.drag_drop,
             last_spawned_shell: self
                 .state
@@ -740,6 +761,11 @@ impl App {
         &self.state.modal_stack
     }
 
+    /// Mutable view of `AppState::modal_stack`.
+    pub fn modal_stack_mut(&mut self) -> &mut [Modal] {
+        &mut self.state.modal_stack
+    }
+
     /// Pure shortcut resolution and dispatch for `(vk, mods)`.
     /// Returns `false` if a modal is active or no shortcut resolved, `true` if handled.
     pub fn handle_key_shortcut(&mut self, vk: u32, mods: KeyMods) -> bool {
@@ -756,12 +782,18 @@ impl App {
     /// and no child processes, for integration testing shortcut and modal dispatch.
     #[doc(hidden)]
     pub fn new_test_app() -> Result<Self, AppError> {
+        Self::new_test_app_with_settings(SettingsState::default())
+    }
+
+    /// Test helper: construct an `App` with pre-populated settings state.
+    #[doc(hidden)]
+    pub fn new_test_app_with_settings(settings: SettingsState) -> Result<Self, AppError> {
+        use windows::Win32::Foundation::HINSTANCE;
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, RegisterClassW, WNDCLASSW, WS_OVERLAPPEDWINDOW,
-            WINDOW_EX_STYLE,
+            CreateWindowExW, DefWindowProcW, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW,
+            WS_OVERLAPPEDWINDOW,
         };
-        use windows::Win32::Foundation::HINSTANCE;
 
         unsafe extern "system" fn test_wnd_proc(
             hwnd: HWND,
@@ -807,8 +839,14 @@ impl App {
         let dpi_scale = 1.0;
         let device = GraphicsDevice::new()?;
         let surface = RenderSurface::new(&device, hwnd, 800, 600, dpi_scale)?;
-        let font_cfg = noriba_config::FontConfig::default();
-        let theme_cfg = noriba_config::ThemeConfig::default();
+        let font_cfg = noriba_config::FontConfig {
+            family: settings.terminal.font.family.clone(),
+            size: settings.terminal.font.size,
+        };
+        let theme_cfg =
+            noriba_config::color_scheme::find_color_scheme(&settings.terminal.color_scheme)
+                .map(|s| s.to_theme_config())
+                .unwrap_or_default();
         let painter = GridPainter::new(&device, &font_cfg, &theme_cfg, dpi_scale)?;
         let shadows = crate::shadows::bake_all(&device)
             .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
@@ -817,12 +855,13 @@ impl App {
 
         let (state, _pid) = AppState::seeded();
         let sessions = HashMap::new();
+        let cursor_style = settings.terminal.cursor.style.into();
+        let cursor_blinking = settings.terminal.cursor.blinking;
         let defaults = TerminalDefaults {
-            cursor_style: noriba_config::SerdeCursorStyle::Block.into(),
-            cursor_blinking: true,
+            cursor_style,
+            cursor_blinking,
             scrollback_lines: 1000,
         };
-        let settings = SettingsState::default();
 
         Ok(Self {
             sessions,
@@ -843,6 +882,8 @@ impl App {
             hits: HitTestMap::new(),
             hwnd_raw: hwnd.0 as isize,
             terminal_defaults: defaults,
+            cursor_style,
+            cursor_blinking,
             save: None,
             settings_save: None,
             settings,
@@ -884,8 +925,8 @@ impl App {
                 self.confirm_shell_picker(shell);
                 return;
             }
-            ModalKeyAction::TerminalSettingsConfirm(_settings, _wsl) => {
-                self.close_top_modal_cancel();
+            ModalKeyAction::TerminalSettingsConfirm(settings, wsl) => {
+                self.confirm_terminal_settings(settings, wsl);
                 return;
             }
             _ => {}
@@ -1022,7 +1063,10 @@ impl App {
             let fonts = match noriba_render::enumerate_system_font_families(&self.device) {
                 Ok(fonts) => fonts,
                 Err(err) => {
-                    tracing::warn!(?err, "failed to enumerate system fonts; falling back to defaults");
+                    tracing::warn!(
+                        ?err,
+                        "failed to enumerate system fonts; falling back to defaults"
+                    );
                     vec!["Cascadia Mono".into(), "Consolas".into()]
                 }
             };
@@ -1054,6 +1098,35 @@ impl App {
         self.close_top_modal_confirm_with(move |app| {
             let _ = app.spawn_terminal(shell);
         });
+    }
+
+    /// Commit Terminal Settings: update settings, live appearance, cursor,
+    /// persistence to settings.toml, and close the modal dialog with animation.
+    pub fn confirm_terminal_settings(&mut self, new_settings: TerminalSettings, wsl_paths: bool) {
+        self.settings.terminal = new_settings.clone();
+        self.settings.drag_drop.wsl_translate_paths = wsl_paths;
+        self.cursor_style = new_settings.cursor.style.into();
+        self.cursor_blinking = new_settings.cursor.blinking;
+        self.terminal_defaults.cursor_style = self.cursor_style;
+        self.terminal_defaults.cursor_blinking = self.cursor_blinking;
+
+        let theme = noriba_config::color_scheme::find_color_scheme(&new_settings.color_scheme)
+            .map(|s| s.to_theme_config())
+            .unwrap_or_default();
+        let font_cfg = FontConfig {
+            family: new_settings.font.family,
+            size: new_settings.font.size,
+        };
+        if let Err(err) = self
+            .painter
+            .update_appearance(&self.device, &font_cfg, &theme)
+        {
+            tracing::error!(?err, "failed to update terminal appearance");
+        }
+
+        self.mark_settings_dirty();
+        self.close_top_modal_cancel();
+        self.invalidate();
     }
 
     pub fn push_modal(&mut self, modal: Modal) {
@@ -1142,8 +1215,9 @@ impl App {
                     "ShellPicker confirms via ShellPickerConfirm (Tasks 9/11), not confirm_top_modal"
                 );
             }
-            ModalForm::TerminalSettings(_) => {
-                self.close_top_modal_cancel();
+            ModalForm::TerminalSettings(state) => {
+                let (settings, wsl) = state.to_settings();
+                self.confirm_terminal_settings(settings, wsl);
             }
         }
     }
@@ -1194,6 +1268,10 @@ impl App {
                     app.mark_dirty();
                     app.invalidate();
                 });
+            }
+            ModalForm::TerminalSettings(state) => {
+                let (settings, wsl) = state.to_settings();
+                self.confirm_terminal_settings(settings, wsl);
             }
             _ => {}
         }
