@@ -238,6 +238,13 @@ pub fn walk_and_draw(
                     *animation_alpha,
                 )?;
                 if modal_active {
+                    // Panel itself claims hit tests inside its rounded
+                    // rect first, so clicks that miss every control below
+                    // still land on `WidgetId::ModalFrame` (a no-op action)
+                    // rather than falling through to the scrim and closing
+                    // the modal. Individual controls are pushed after this
+                    // entry and win on overlap via reverse-Z resolution.
+                    hits.push(*rect, ModalFrame::CORNER_RADIUS_DIP, WidgetId::ModalFrame);
                     match form_view.as_ref() {
                         ModalFormView::NameEntry {
                             text_field_view,

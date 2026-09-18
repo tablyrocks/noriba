@@ -58,6 +58,11 @@ pub enum WidgetAction {
     /// The topmost modal's scrim was clicked — closes it as a
     /// cancellation when `Modal::scrim_close_ok` allows it (Task 16).
     ModalScrimClick,
+    /// A click landed inside the modal panel but missed every
+    /// interactive child. Consumed as a no-op so the modal does not
+    /// close (v0.4.1 UX fix). Handled by `App::dispatch` with a bare
+    /// early return.
+    ModalFrameClick,
     /// Enter was pressed while a modal is open — respects
     /// `Modal::focused_ordinal` (keyboard focus may sit on Cancel).
     ModalConfirm,
@@ -150,6 +155,7 @@ pub fn widget_id_to_action(
         }
         WidgetId::MainTerminalClose => Some(WidgetAction::MainTerminalClose),
         WidgetId::ModalScrim => Some(WidgetAction::ModalScrimClick),
+        WidgetId::ModalFrame => Some(WidgetAction::ModalFrameClick),
         WidgetId::ModalPrimaryButton | WidgetId::TerminalSettingsSave => {
             Some(WidgetAction::ModalPrimary)
         }
@@ -243,5 +249,27 @@ mod tests {
         };
         let action = widget_id_to_action(WidgetId::TerminalSettingsSave, 0.0, 0.0, None, &ctx);
         assert_eq!(action, Some(WidgetAction::ModalPrimary));
+    }
+
+    #[test]
+    fn modal_frame_maps_to_modal_frame_click() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let action = widget_id_to_action(WidgetId::ModalFrame, 0.0, 0.0, None, &ctx);
+        assert_eq!(action, Some(WidgetAction::ModalFrameClick));
+    }
+
+    #[test]
+    fn modal_scrim_still_maps_to_scrim_click() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let action = widget_id_to_action(WidgetId::ModalScrim, 0.0, 0.0, None, &ctx);
+        assert_eq!(action, Some(WidgetAction::ModalScrimClick));
     }
 }

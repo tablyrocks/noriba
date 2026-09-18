@@ -2338,6 +2338,13 @@ impl App {
                 }
                 None
             }
+            WidgetAction::ModalFrameClick => {
+                // Absorb the click; the modal panel itself is not an
+                // interactive control, but we must not fall through to
+                // the scrim (which would close a `scrim_close_ok`
+                // modal for a click that visibly landed on the panel).
+                None
+            }
             WidgetAction::ModalConfirm => {
                 self.confirm_top_modal();
                 None

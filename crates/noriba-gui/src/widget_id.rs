@@ -54,6 +54,12 @@ pub enum WidgetId {
     /// (Task 6) — see `widget_tree::draw::walk_and_draw`'s
     /// `modal_active` gating.
     ModalScrim,
+    /// The modal panel background itself (v0.4.1 UX fix): a hit target
+    /// pushed between the scrim and the modal's interactive children so
+    /// clicks that land inside the panel but miss every control are
+    /// absorbed instead of falling through to the scrim (which would
+    /// otherwise close the modal for `scrim_close_ok` forms).
+    ModalFrame,
     ModalTextField,
     ModalPrimaryButton,
     ModalSecondaryButton,

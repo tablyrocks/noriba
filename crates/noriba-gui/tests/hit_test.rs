@@ -46,3 +46,34 @@ fn rounded_corner_accepts_click_inside_the_pill_body() {
     );
     assert_eq!(m.query(20.0, 20.0), Some(WidgetId::MainTerminalClose));
 }
+
+#[test]
+fn modal_frame_absorbs_inside_click_over_scrim() {
+    // v0.4.1 UX fix: scrim (whole viewport) is pushed first, then modal
+    // frame on top, then buttons on top of that. A click inside the modal
+    // panel but outside every button must resolve to the frame's own
+    // no-op id, not to the scrim (which would close the modal).
+    let mut m = HitTestMap::new();
+    m.push(
+        Rect::new(0.0, 0.0, 1280.0, 800.0),
+        0.0,
+        WidgetId::ModalScrim,
+    );
+    m.push(
+        Rect::new(370.0, 150.0, 540.0, 500.0),
+        12.0,
+        WidgetId::ModalFrame,
+    );
+    m.push(
+        Rect::new(800.0, 610.0, 96.0, 32.0),
+        16.0,
+        WidgetId::ModalPrimaryButton,
+    );
+
+    // Click inside the frame but outside the button → frame wins.
+    assert_eq!(m.query(500.0, 300.0), Some(WidgetId::ModalFrame));
+    // Click on the primary button → button still wins over frame.
+    assert_eq!(m.query(848.0, 626.0), Some(WidgetId::ModalPrimaryButton));
+    // Click outside the frame entirely → falls through to scrim.
+    assert_eq!(m.query(100.0, 100.0), Some(WidgetId::ModalScrim));
+}
