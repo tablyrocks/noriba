@@ -42,8 +42,15 @@ const ROW_GAP: f32 = 32.0;
 pub fn calculate_total_height() -> f32 {
     let header = 20.0 + 60.0;
     let row = |h: f32| LABEL_HEIGHT + h + ROW_GAP;
-    // NameEntry row, Delete row, Close/Exit row, two animation rows.
-    header + row(180.0) + row(220.0) + row(200.0) + row(200.0) + row(200.0) + 40.0
+    // NameEntry row, Delete row, Close/Exit row, two animation rows, Terminal Settings mockup row.
+    header
+        + row(180.0)
+        + row(220.0)
+        + row(200.0)
+        + row(200.0)
+        + row(200.0)
+        + row(500.0)
+        + 40.0
 }
 
 struct ShowcaseButton {
@@ -291,6 +298,18 @@ pub fn draw_modals_page(
             buttons: confirm_buttons("Quit", true),
         },
     )?;
+    y += 200.0 + ROW_GAP;
+
+    // ── Row 6: Terminal Settings Modal (v0.4.0) ──
+    y += LABEL_HEIGHT;
+    draw_terminal_settings_mockup(
+        ctx,
+        fonts,
+        palette,
+        shadow,
+        Rect::new(col0, y, 540.0, 500.0),
+        "Terminal Settings Modal (v0.4.0)",
+    )?;
 
     Ok(())
 }
@@ -487,3 +506,452 @@ fn to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
     let [r, g, b, a] = rgb.to_rgba_f32(alpha);
     D2D1_COLOR_F { r, g, b, a }
 }
+
+/// Draws a visual showcase of the Terminal Settings modal (v0.4.0, 540×500 DIP).
+fn draw_terminal_settings_mockup(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    shadow: &ElevationShadow,
+    rect: Rect,
+    label: &str,
+) -> Result<(), DrawError> {
+    Text::new(
+        Rect::new(rect.x, rect.y - LABEL_HEIGHT, rect.width, LABEL_HEIGHT),
+        label,
+        TextStyle::LabelLg,
+        palette.on_surface_variant,
+    )
+    .draw(ctx, fonts)?;
+
+    shadow.draw(ctx, rect)?;
+
+    let rt: ID2D1RenderTarget = ctx
+        .cast()
+        .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
+    let bg_rounded = D2D1_ROUNDED_RECT {
+        rect: D2D_RECT_F {
+            left: rect.x,
+            top: rect.y,
+            right: rect.right(),
+            bottom: rect.bottom(),
+        },
+        radiusX: ModalFrame::CORNER_RADIUS_DIP,
+        radiusY: ModalFrame::CORNER_RADIUS_DIP,
+    };
+    let bg_brush = unsafe {
+        rt.CreateSolidColorBrush(&to_d2d_color(palette.surface_card, 1.0), None)
+            .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush modal bg: {e}")))?
+    };
+    unsafe { ctx.FillRoundedRectangle(&bg_rounded, &bg_brush) };
+
+    let frame = ModalFrame {
+        rect,
+        title: "Terminal Settings".to_string(),
+    };
+    let title_rect = frame.title_rect();
+    Text::new(
+        Rect::new(
+            title_rect.x + ModalFrame::BODY_PADDING_DIP,
+            title_rect.y + ModalFrame::TITLE_TOP_PADDING_DIP,
+            (title_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+            (title_rect.height - ModalFrame::TITLE_TOP_PADDING_DIP).max(0.0),
+        ),
+        frame.title.clone(),
+        TextStyle::HeadlineSm,
+        palette.on_surface,
+    )
+    .draw(ctx, fonts)?;
+
+    let x0 = rect.x + ModalFrame::BODY_PADDING_DIP;
+    let body_w = rect.width - ModalFrame::BODY_PADDING_DIP * 2.0;
+    let metrics = BodyMdFontMetrics(fonts);
+
+    // ── 1. Font Section ──
+    let mut cur_y = rect.y + 48.0;
+    Text::new(
+        Rect::new(x0, cur_y, 300.0, 16.0),
+        "Font",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .draw(ctx, fonts)?;
+    Text::new(
+        Rect::new(x0 + 320.0, cur_y, 180.0, 16.0),
+        "Size",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .draw(ctx, fonts)?;
+
+    cur_y += 20.0;
+    let mut search_field = TextField::new(Rect::new(x0, cur_y, 300.0, 30.0), "cas");
+    search_field.placeholder = "Search font...".into();
+    search_field.focused = true;
+    search_field.draw(ctx, fonts, palette, &metrics)?;
+    FocusRing::new(search_field.rect, Radius::Sm).draw(ctx, palette)?;
+
+    let size_field = TextField::new(Rect::new(x0 + 320.0, cur_y, 60.0, 30.0), "14.0");
+    size_field.draw(ctx, fonts, palette, &metrics)?;
+
+    let minus_rect = Rect::new(x0 + 386.0, cur_y, 28.0, 30.0);
+    RoundedRect {
+        rect: minus_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.outline_variant,
+            alpha: 1.0,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
+    Text::new(
+        Rect::new(
+            minus_rect.x,
+            minus_rect.y + (minus_rect.height - 16.0) / 2.0,
+            minus_rect.width,
+            16.0,
+        ),
+        "-",
+        TextStyle::LabelMd,
+        palette.on_surface,
+    )
+    .with_align(TextAlign::Center)
+    .draw(ctx, fonts)?;
+
+    let plus_rect = Rect::new(x0 + 418.0, cur_y, 28.0, 30.0);
+    RoundedRect {
+        rect: plus_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.outline_variant,
+            alpha: 1.0,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
+    Text::new(
+        Rect::new(
+            plus_rect.x,
+            plus_rect.y + (plus_rect.height - 16.0) / 2.0,
+            plus_rect.width,
+            16.0,
+        ),
+        "+",
+        TextStyle::LabelMd,
+        palette.on_surface,
+    )
+    .with_align(TextAlign::Center)
+    .draw(ctx, fonts)?;
+
+    cur_y += 34.0;
+    let list_rect = Rect::new(x0, cur_y, 300.0, 68.0);
+    RoundedRect {
+        rect: list_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.outline_variant,
+            alpha: 1.0,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
+
+    let candidate_fonts = [
+        ("Cascadia Mono", true),
+        ("Cascadia Code", false),
+        ("Consolas", false),
+    ];
+    for (i, (name, selected)) in candidate_fonts.iter().enumerate() {
+        let row_y = list_rect.y + 2.0 + i as f32 * 21.0;
+        let row_rect = Rect::new(list_rect.x + 2.0, row_y, list_rect.width - 4.0, 21.0);
+        if *selected {
+            RoundedRect {
+                rect: row_rect,
+                radius: Radius::Sm,
+                fill: Some((palette.surface_mint_subtle, 1.0)),
+                stroke: None,
+            }
+            .draw(ctx)?;
+        }
+        let text_color = if *selected {
+            palette.primary_teal
+        } else {
+            palette.on_surface
+        };
+        Text::new(
+            Rect::new(
+                row_rect.x + 8.0,
+                row_rect.y + (row_rect.height - 16.0) / 2.0,
+                row_rect.width - 16.0,
+                16.0,
+            ),
+            *name,
+            TextStyle::LabelMd,
+            text_color,
+        )
+        .draw(ctx, fonts)?;
+    }
+
+    // ── 2. Cursor Section ──
+    cur_y = rect.y + 182.0;
+    Text::new(
+        Rect::new(x0, cur_y, body_w, 16.0),
+        "Cursor",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .draw(ctx, fonts)?;
+
+    cur_y += 20.0;
+    let cursor_styles = [("Block", true), ("Underscore", false), ("Bar", false)];
+    for (i, (c_label, active)) in cursor_styles.iter().enumerate() {
+        let btn_rect = Rect::new(x0 + i as f32 * 84.0, cur_y, 80.0, 28.0);
+        let (fill, stroke, text_color) = if *active {
+            (
+                Some((palette.surface_mint_subtle, 1.0)),
+                Some(StrokeSpec {
+                    color: palette.primary_teal,
+                    alpha: 1.0,
+                    width_px: 1.5,
+                }),
+                palette.primary_teal,
+            )
+        } else {
+            (
+                Some((palette.surface_card, 1.0)),
+                Some(StrokeSpec {
+                    color: palette.outline_variant,
+                    alpha: 1.0,
+                    width_px: 1.0,
+                }),
+                palette.on_surface,
+            )
+        };
+        RoundedRect {
+            rect: btn_rect,
+            radius: Radius::Sm,
+            fill,
+            stroke,
+        }
+        .draw(ctx)?;
+        Text::new(
+            Rect::new(
+                btn_rect.x,
+                btn_rect.y + (btn_rect.height - 16.0) / 2.0,
+                btn_rect.width,
+                16.0,
+            ),
+            *c_label,
+            TextStyle::LabelMd,
+            text_color,
+        )
+        .with_align(TextAlign::Center)
+        .draw(ctx, fonts)?;
+    }
+
+    let blink_rect = Rect::new(x0 + 3.0 * 84.0 + 16.0, cur_y, 116.0, 28.0);
+    RoundedRect {
+        rect: blink_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_mint_subtle, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.primary_teal,
+            alpha: 1.0,
+            width_px: 1.5,
+        }),
+    }
+    .draw(ctx)?;
+    Text::new(
+        Rect::new(
+            blink_rect.x,
+            blink_rect.y + (blink_rect.height - 16.0) / 2.0,
+            blink_rect.width,
+            16.0,
+        ),
+        "Blinking: ON",
+        TextStyle::LabelMd,
+        palette.primary_teal,
+    )
+    .with_align(TextAlign::Center)
+    .draw(ctx, fonts)?;
+
+    // ── 3. Terminal Color Scheme Section ──
+    cur_y = rect.y + 242.0;
+    Text::new(
+        Rect::new(x0, cur_y, body_w, 16.0),
+        "Terminal Color Scheme",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .draw(ctx, fonts)?;
+
+    cur_y += 20.0;
+    let schemes = noriba_config::builtin_color_schemes();
+    let scheme_w = 116.0;
+    let scheme_h = 32.0;
+    let scheme_gap = 8.0;
+    let row_0_y = cur_y;
+    let row_1_y = cur_y + scheme_h + 6.0;
+
+    for (idx, s) in schemes.iter().enumerate() {
+        let (col, r_y) = if idx < 4 {
+            (idx, row_0_y)
+        } else {
+            (idx - 4, row_1_y)
+        };
+        let btn_x = x0 + col as f32 * (scheme_w + scheme_gap);
+        let btn_rect = Rect::new(btn_x, r_y, scheme_w, scheme_h);
+        let is_selected = s.id == "nord";
+
+        let (fill, stroke, text_color) = if is_selected {
+            (
+                Some((palette.surface_mint_subtle, 1.0)),
+                Some(StrokeSpec {
+                    color: palette.primary_teal,
+                    alpha: 1.0,
+                    width_px: 2.0,
+                }),
+                palette.primary_teal,
+            )
+        } else {
+            (
+                Some((palette.surface_card, 1.0)),
+                Some(StrokeSpec {
+                    color: palette.outline_variant,
+                    alpha: 1.0,
+                    width_px: 1.0,
+                }),
+                palette.on_surface,
+            )
+        };
+
+        RoundedRect {
+            rect: btn_rect,
+            radius: Radius::Sm,
+            fill,
+            stroke,
+        }
+        .draw(ctx)?;
+
+        if is_selected {
+            FocusRing::new(btn_rect, Radius::Sm).draw(ctx, palette)?;
+        }
+
+        let dot_diameter = 7.0;
+        let dot_gap = 2.0;
+        let dot_y = btn_rect.y + (btn_rect.height - dot_diameter) / 2.0;
+        for (d, dot_color_raw) in s.preview_dots.iter().enumerate() {
+            let dot_x = btn_rect.x + 6.0 + d as f32 * (dot_diameter + dot_gap);
+            let dot_rect = Rect::new(dot_x, dot_y, dot_diameter, dot_diameter);
+            let dot_rgb = Rgb::new(dot_color_raw.0, dot_color_raw.1, dot_color_raw.2);
+            RoundedRect {
+                rect: dot_rect,
+                radius: Radius::Full,
+                fill: Some((dot_rgb, 1.0)),
+                stroke: None,
+            }
+            .draw(ctx)?;
+        }
+
+        let text_x = btn_rect.x + 34.0;
+        let text_w = (btn_rect.width - 36.0).max(0.0);
+        Text::new(
+            Rect::new(
+                text_x,
+                btn_rect.y + (btn_rect.height - 16.0) / 2.0,
+                text_w,
+                16.0,
+            ),
+            s.display_name,
+            TextStyle::BodySm,
+            text_color,
+        )
+        .draw(ctx, fonts)?;
+    }
+
+    // ── 4. Drag & Drop Section ──
+    cur_y = rect.y + 344.0;
+    Text::new(
+        Rect::new(x0, cur_y, body_w, 16.0),
+        "Drag & Drop",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .draw(ctx, fonts)?;
+
+    cur_y += 20.0;
+    let dnd_rect = Rect::new(x0, cur_y, 230.0, 28.0);
+    RoundedRect {
+        rect: dnd_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.outline_variant,
+            alpha: 1.0,
+            width_px: 1.0,
+        }),
+    }
+    .draw(ctx)?;
+    Text::new(
+        Rect::new(
+            dnd_rect.x,
+            dnd_rect.y + (dnd_rect.height - 16.0) / 2.0,
+            dnd_rect.width,
+            16.0,
+        ),
+        "WSL Path Translation: Disabled",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .with_align(TextAlign::Center)
+    .draw(ctx, fonts)?;
+
+    // ── 5. Footer Buttons ──
+    let footer_y = rect.y + rect.height - ModalFrame::FOOTER_HEIGHT_DIP
+        + (ModalFrame::FOOTER_HEIGHT_DIP - 32.0) / 2.0;
+    let save_rect = Rect::new(rect.x + rect.width - 20.0 - 96.0, footer_y, 96.0, 32.0);
+    let cancel_rect = Rect::new(save_rect.x - 8.0 - 96.0, footer_y, 96.0, 32.0);
+
+    draw_showcase_button(
+        ctx,
+        fonts,
+        palette,
+        &ShowcaseButton {
+            label: "Cancel".into(),
+            kind: ModalButtonKind::Secondary,
+            enabled: true,
+            focused: false,
+        },
+        cancel_rect,
+    )?;
+    draw_showcase_button(
+        ctx,
+        fonts,
+        palette,
+        &ShowcaseButton {
+            label: "Save".into(),
+            kind: ModalButtonKind::Primary,
+            enabled: true,
+            focused: false,
+        },
+        save_rect,
+    )?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calculate_total_height_includes_terminal_settings() {
+        let total = calculate_total_height();
+        assert_eq!(total, 1944.0);
+    }
+}
+
