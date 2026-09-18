@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 ボックスキャレットのマルチバイト文字幅追従を追加)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -12,6 +12,7 @@
 - 2026-09-17 (4th pass): 外部ファイルドラッグ＆ドロップ機能 (ウィンドウ外からの D&D でメインターミナルへ絶対パス入力) を新 v0.3.5 として挿入。既存 v0.3.5〜v0.3.7 を 1 つずつ後倒し (v0.3.6: ショートカット, v0.3.7: crash recovery, v0.3.8: P4 backlog)
 - 2026-09-17 (5th pass): 洋一郎さん指示により「macOS 対応」を Backlog (§5.4) に追加
 - 2026-09-18: 洋一郎さん指示により「マルチバイト文字上のボックスキャレット幅連動」をロードマップに追加 (v0.3.8 残 P4 backlog 消化、または v0.4.0 カーソル設定/表示改善スコープとして整理)
+- 2026-09-18 (2nd pass): 洋一郎さん指示により Session crash recovery (旧 v0.3.7) を v0.4.1 (中期マイルストーン) へ後倒し。新 v0.3.7 として「キャレット表示改善 (全角/マルチバイト文字上のボックス・下線キャレット幅連動)」を昇格・直近着手に設定
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -189,25 +190,36 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.5 v0.3.7 — Session crash recovery / notification UX 【2026-09-17 リナンバー: 旧 v0.3.6】
+### 3.5 v0.3.7 — キャレット表示改善 (マルチバイト文字幅連動) 【2026-09-18 新設】
 
 **Scope**
-- Open Item #6 (ui-reset spec §8) の消化
-- PTY 死亡時の通知 UI
-  - 右下オーバーレイのトースト通知 (何秒後に fade out)
-  - トースト内 CTA: "再接続" / "削除" / "無視" のいずれかを選択
-- 再接続動作は元 `PtySpec` を保持している前提で `WindowsPty::spawn_with_wake` を再実行
-- 通知が閉じられた terminal の PreviewCard には "dead" バッジを追加 (既存 alive フラグ活用)
+- 全角・マルチバイト文字（CJK 等の 2 セル幅文字）上にキャレットがある場合の描画幅連動
+  - **ボックスキャレット (`CursorStyle::Block`)**:
+    - 対象文字のセル幅 (`cluster_cell_width` / `char_cell_width`、通常 2 セル) に連動し、反転塗りつぶし矩形の幅を `cw * span` に拡大
+    - 背景色で再描画するグリフも文字幅 (`span`) に合わせて正しくレンダリング
+  - **アンダーラインキャレット (`CursorStyle::Underscore`)**:
+    - 下線ストライプの幅を文字のセル幅に合わせて `cw * span`（2 セル幅）に拡大
+  - **バーキャレット (`CursorStyle::Bar`)**:
+    - 文字左端の縦線ストライプ描画のためセル幅変更なし (既存 1〜3px のまま維持)
+  - **2セル文字の後続セル（spacer cell）上のキャレット考慮**:
+    - カーソルがマルチバイト文字の 2 セル目に位置する場合のエッジケース (先行セルを参照して文字全体をカバーするか、整合性のある挙動にするかの整理)
+  - **IME preedit overlay との競合防止**:
+    - 既存の IME preedit overlay 描画との競合がないことの検証
 
-**依存関係**: v0.3.3 modal 基盤 (トースト系 overlay も同一 rendering 層に載せる)
+**依存関係**: なし (`noriba-render` の `GridPainter::draw_cursor` および文字幅判定処理)
 
-**Branch**: `feature/v0.3.7-crash-recovery` 単一
+**Branch**: `feature/v0.3.7-caret-display` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.3.7-caret-display-design.md`
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.3.7-caret-display.md`
+- QA: `docs/manual-qa-v0.3.7.md`
 
 **Non-goals**
-- ヘルスチェック / heartbeat による pre-crash 検知 — v0.6.0+ polish
-- クラッシュログの永続化・エクスポート — v0.4.x 以降 (実運用要件次第)
+- Settings modal によるカーソル形状/点滅のユーザー設定 UI (v0.4.0 で実施)
+- カーソル点滅アニメーションタイマーの刷新 (現状のタイマー・VT シーケンスを維持)
 
-**推定作業量**: 中 (通知 overlay の新規実装、再接続 pathway、既存 reap ロジックの拡張)
+**推定作業量**: 小 (`noriba-render` の `draw_cursor` + テスト更新)
 
 ---
 
@@ -218,10 +230,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
   - Save fail backoff 戦略 (現状 unlimited retry、warn log 溢れ懸念)
   - Partial parse (破損 project/terminal 単位 skip、design doc §9.2 完全実装)
   - 自動 backup / snapshot rotation
-- **マルチバイト文字上のボックスキャレット幅連動** 【2026-09-18 追加】
-  - ボックス形状キャレット（`CursorStyle::Block`）において、キャレット位置に全角/マルチバイト文字（2セル幅）がある場合、キャレット幅を1セル固定ではなく文字のセル幅（2セル等）に合わせて描画する改善。
-  - ※ ターミナル設定 UI (カーソル形状・点滅設定) を扱う **v0.4.0 と合わせて実施するか、本 v0.3.8 の残作業として先行消化するか** は着手時に判断。
-- 実際に該当ケース報告があった項目のみ着手する。なければ **v0.3.8 スキップ** → v0.4.0 へ直進（キャレット幅連動も v0.4.0 側で消化）。
+- 実際に該当ケース報告があった項目のみ着手する。なければ **v0.3.8 スキップ** → v0.4.0 へ直進。
 
 **依存関係**: なし
 
@@ -235,7 +244,8 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 | バージョン | スコープ | 判断根拠 |
 |---|---|---|
-| **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 追記】 | **ターミナル設定 UI + キャレット表示改善** — Settings modal を新設し、以下 3 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size)、(2) **Theme プリセット選択** (Nord / Dracula / Solarized Dark+Light / Monokai / noriba default light+dark など複数プリセットを同梱、Backlog "dark theme" を統合)、(3) Cursor shape (Block / Underline / Bar) + blink on/off。合わせて **ボックスキャレット時のマルチバイト文字幅連動**（全角文字等にキャレットがある場合、キャレット幅を文字幅に合わせて描画。v0.3.8 未消化の場合にここで実施）を含む。noriba-config 既存 FontConfig + RgbColor を runtime mutation 可能に拡張。settings.toml 保存先は v0.3.4 で新設したものと同一 | 2026-09-17 / 2026-09-18 洋一郎さん指示 |
+| **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 スコープ明確化】 | **ターミナル設定 UI** — Settings modal を新設し、以下 3 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size)、(2) **Theme プリセット選択** (Nord / Dracula / Solarized Dark+Light / Monokai / noriba default light+dark など複数プリセットを同梱、Backlog "dark theme" を統合)、(3) Cursor shape (Block / Underline / Bar) + blink on/off。※ボックスキャレット等のマルチバイト文字幅連動は v0.3.7 で先行完了済み。noriba-config 既存 FontConfig + RgbColor を runtime mutation 可能に拡張。settings.toml 保存先は v0.3.4 で新設したものと同一 | 2026-09-17 / 2026-09-18 洋一郎さん指示 |
+| **v0.4.1** 【2026-09-18 後倒し: 旧 v0.3.7】 | **Session crash recovery / notification UX** — PTY 死亡時の通知 UI (右下オーバーレイのトースト通知、再接続 / 削除 / 無視 CTA) + 元 `PtySpec` による再接続 pathway + PreviewCard の "dead" バッジ表示 (Open Item #6 の消化) | 2026-09-18 洋一郎さん指示により直近から後倒し |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |

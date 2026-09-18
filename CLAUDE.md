@@ -30,11 +30,11 @@ CRUD. Adds `crates/noriba-gui/src/shortcut.rs` (pure Rust key→action
 table), `Runner::route_key` refactor with cycling_project state,
 `WM_SYSKEYDOWN`/`WM_KEYUP` wnd_proc arms, and `SC_KEYMENU` beep
 suppression. `last_spawned_shell` persists via settings.toml so
-ShellPickerModal preselects the previous choice.
-Next up is v0.3.7 crash recovery UX; v0.4.0 is the Terminal appearance
-settings UI (Font + Theme presets + Cursor).
+Next up is v0.3.7 caret display improvements (multibyte character width follow);
+v0.3.8 is P4 backlog (optional skip); v0.4.0 is the Terminal appearance settings
+UI (Font + Theme presets + Cursor); v0.4.1 is session crash recovery UX.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
-(2026-09-17 revision).
+(2026-09-18 revision).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
