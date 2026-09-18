@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.3.5** (Feature complete through Milestone v0.3.5).
+Currently at **v0.3.6** (Feature complete through Milestone v0.3.6).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,7 +13,7 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md)
 
 ## Key Features
 
@@ -37,6 +37,11 @@ Authoritative roadmap & design docs:
 - **External File Drag & Drop (v0.3.5)**:
   - Drag files or folders from Windows Explorer directly onto the terminal grid.
   - Automatic whitespace quotation and optional WSL path translation (`wsl_translate_paths` in `settings.toml`).
+- **Keyboard Shortcut Inventory & ShellPickerModal (v0.3.6)**:
+  - `Alt+1..9` / `Alt+←/→` for terminal navigation; `Ctrl+Shift+←/→` for Alt+Tab-style MRU project cycling.
+  - `Ctrl+Shift+T` opens a shell picker modal (PS5 / PS7 / WSL), with `last_spawned_shell` persisted via `settings.toml`.
+  - `Ctrl+Shift+W/N/R/Delete` for terminal close and project CRUD; `SC_KEYMENU` beep suppression on bare Alt press.
+  - Shell-side keys (`Ctrl+T`, `Ctrl+W`, `Ctrl+←/→`, `Ctrl+R`) intentionally reach the running shell (PSReadLine / bash / zsh) — modifier arrows encoded as xterm `CSI 1;<mod><letter>` so word-navigation works end-to-end.
 - **Input & Japanese / CJK Support**:
   - Native IMM32 inline composition support (MS-IME, ATOK, Google Japanese Input).
   - UTF-8 console streams for PowerShell and WSL environments.
