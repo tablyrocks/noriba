@@ -300,9 +300,25 @@ pub fn walk_and_draw(
                                 Radius::Sm.px(view.size_plus_rect.height),
                                 WidgetId::TerminalSettingsFontSizePlus,
                             );
+                            hits.push(
+                                view.candidate_list_rect,
+                                Radius::Sm.px(view.candidate_list_rect.height),
+                                WidgetId::TerminalSettingsFontList,
+                            );
                             for (rect, _, _, wid) in &view.candidate_rows {
                                 hits.push(*rect, Radius::Sm.px(rect.height), *wid);
                             }
+                            let scrollbar_hit_rect = Rect::new(
+                                view.candidate_list_rect.right() - 16.0,
+                                view.candidate_list_rect.y,
+                                16.0,
+                                view.candidate_list_rect.height,
+                            );
+                            hits.push(
+                                scrollbar_hit_rect,
+                                0.0,
+                                WidgetId::TerminalSettingsFontScrollbar,
+                            );
                             for (rect, _, _, _, wid) in &view.cursor_styles {
                                 hits.push(*rect, Radius::Sm.px(rect.height), *wid);
                             }

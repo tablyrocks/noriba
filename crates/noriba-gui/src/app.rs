@@ -690,6 +690,38 @@ impl App {
         self.animations.splitter_drag.is_some()
     }
 
+    /// Whether the Terminal Settings modal's font list scrollbar is currently
+    /// being dragged.
+    pub fn is_font_scrollbar_dragging(&self) -> bool {
+        if let Some(modal) = self.state.modal_stack.last()
+            && let ModalForm::TerminalSettings(state) = &modal.form
+        {
+            state.is_scrollbar_dragging()
+        } else {
+            false
+        }
+    }
+
+    /// Update font list scroll position while the scrollbar thumb is dragged.
+    pub fn drag_font_scrollbar_to(&mut self, at_y: f32) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.drag_scrollbar_to(at_y);
+            self.invalidate();
+        }
+    }
+
+    /// Clear the font list scrollbar drag state.
+    pub fn end_font_scrollbar_drag(&mut self) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.end_scrollbar_drag();
+            self.invalidate();
+        }
+    }
+
     #[allow(dead_code)] // TODO(P3): call this from wnd_proc once focus can move off MainTerminal
     pub fn focused_widget(&self) -> WidgetId {
         self.state.focused_widget
@@ -2394,6 +2426,15 @@ impl App {
                 }
                 None
             }
+            WidgetAction::TerminalSettingsScrollbarDown { at_y } => {
+                if let Some(modal) = self.state.modal_stack.last_mut()
+                    && let ModalForm::TerminalSettings(state) = &mut modal.form
+                {
+                    state.start_scrollbar_drag(at_y);
+                    self.invalidate();
+                }
+                None
+            }
         }
     }
 
@@ -2644,6 +2685,28 @@ impl App {
     pub fn handle_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) -> WheelOutcome {
         let notches = crate::wheel::accumulate_wheel(&mut self.wheel_accumulator, delta_raw);
         if notches == 0 {
+            return WheelOutcome::NoOp;
+        }
+        if !self.state.modal_stack.is_empty() {
+            let s = self.present_scale();
+            let dip_x = x as f32 / s;
+            let dip_y = y as f32 / s;
+            let hit = self.hits.query(dip_x, dip_y);
+            if let Some(modal) = self.state.modal_stack.last_mut()
+                && let ModalForm::TerminalSettings(state) = &mut modal.form
+            {
+                if let Some(hit) = hit {
+                    if matches!(
+                        hit,
+                        WidgetId::TerminalSettingsFontList
+                            | WidgetId::TerminalSettingsFontItem(_)
+                            | WidgetId::TerminalSettingsFontScrollbar
+                    ) {
+                        state.scroll_font_list(-notches);
+                        return WheelOutcome::LocalScrolled;
+                    }
+                }
+            }
             return WheelOutcome::NoOp;
         }
         let shift = mods & MOD_SHIFT != 0;

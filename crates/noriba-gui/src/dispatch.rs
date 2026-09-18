@@ -92,6 +92,8 @@ pub enum WidgetAction {
     /// fields for focus). `App::dispatch` routes this to the top
     /// modal's `TerminalSettingsState::handle_click`.
     TerminalSettingsClick(WidgetId),
+    /// Terminal Settings modal: mouse press on font list scrollbar track/thumb.
+    TerminalSettingsScrollbarDown { at_y: f32 },
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -173,6 +175,10 @@ pub fn widget_id_to_action(
         }
         WidgetId::ShellPickerCancelButton | WidgetId::TerminalSettingsCancel => {
             Some(WidgetAction::ModalCancel)
+        }
+        WidgetId::TerminalSettingsFontList => None,
+        WidgetId::TerminalSettingsFontScrollbar => {
+            Some(WidgetAction::TerminalSettingsScrollbarDown { at_y: hit_y })
         }
         WidgetId::TerminalSettingsFontFilter
         | WidgetId::TerminalSettingsFontItem(_)

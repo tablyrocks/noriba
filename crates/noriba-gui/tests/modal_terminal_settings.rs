@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use noriba_config::SerdeCursorStyle;
 use noriba_config::settings::TerminalSettings;
-use noriba_gallery::primitives::KeyMods;
+use noriba_gallery::primitives::{KeyMods, Rect};
 use noriba_gui::state::modal::terminal_settings::{TerminalSettingsFocus, TerminalSettingsState};
 use noriba_gui::state::modal::{Modal, ModalKeyAction, handle_modal_key};
 use noriba_gui::widget_id::WidgetId;
@@ -406,3 +406,93 @@ fn click_unrelated_widget_is_ignored() {
         snapshot
     );
 }
+
+#[test]
+fn scroll_font_list_scrolls_viewport_without_changing_selection() {
+    let mut current = TerminalSettings::default();
+    current.font.family = "Cascadia Code".into();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+
+    assert_eq!(state.font_list_selected_row, 0);
+    assert_eq!(state.font_list_scroll_top, 0);
+    assert_eq!(state.selected_font, "Cascadia Code");
+
+    // Scroll down 1 row.
+    state.scroll_font_list(1);
+    assert_eq!(state.font_list_scroll_top, 1);
+    assert_eq!(state.font_list_selected_row, 0);
+    assert_eq!(state.selected_font, "Cascadia Code");
+
+    // Scroll down to the maximum scroll top (10 items - 4 visible = 6).
+    state.scroll_font_list(5);
+    assert_eq!(state.font_list_scroll_top, 6);
+
+    // Scrolling past max clamps at max.
+    state.scroll_font_list(2);
+    assert_eq!(state.font_list_scroll_top, 6);
+
+    // Scroll up by 2.
+    state.scroll_font_list(-2);
+    assert_eq!(state.font_list_scroll_top, 4);
+
+    // Scrolling past top clamps at 0.
+    state.scroll_font_list(-10);
+    assert_eq!(state.font_list_scroll_top, 0);
+    assert_eq!(state.font_list_selected_row, 0);
+}
+
+#[test]
+fn font_scrollbar_drag_updates_scroll_top() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+
+    // Simulated track geometry: y=100, height=84.
+    state.scroll_track_rect = Rect::new(300.0, 100.0, 4.0, 84.0);
+
+    assert_eq!(state.font_list_scroll_top, 0);
+    assert!(!state.is_scrollbar_dragging());
+
+    // Click at y = 100.0 (top of thumb).
+    state.start_scrollbar_drag(100.0);
+    assert!(state.is_scrollbar_dragging());
+
+    // Drag to bottom of usable track: track_h = 84, thumb_h = 33.6, usable = 50.4.
+    // When y = 100.0 + 50.4 = 150.4, scroll_top should reach max (6).
+    state.drag_scrollbar_to(150.4);
+    assert_eq!(state.font_list_scroll_top, 6);
+
+    // Drag past bottom clamps at max.
+    state.drag_scrollbar_to(200.0);
+    assert_eq!(state.font_list_scroll_top, 6);
+
+    // Drag back to top.
+    state.drag_scrollbar_to(100.0);
+    assert_eq!(state.font_list_scroll_top, 0);
+
+    // Drag past top clamps at 0.
+    state.drag_scrollbar_to(50.0);
+    assert_eq!(state.font_list_scroll_top, 0);
+
+    // End drag resets dragging flag.
+    state.end_scrollbar_drag();
+    assert!(!state.is_scrollbar_dragging());
+}
+
+#[test]
+fn font_scrollbar_drag_on_track_jumps_and_drags() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+
+    // Simulated track geometry: y=100, height=84.
+    state.scroll_track_rect = Rect::new(300.0, 100.0, 4.0, 84.0);
+
+    // Initial thumb is at 100.0..133.6. Click below thumb at y = 140.0.
+    state.start_scrollbar_drag(140.0);
+    assert!(state.is_scrollbar_dragging());
+    // Clicking below thumb jumps center of thumb to click position.
+    assert!(state.font_list_scroll_top > 0);
+
+    state.end_scrollbar_drag();
+    assert!(!state.is_scrollbar_dragging());
+}
+

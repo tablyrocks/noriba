@@ -58,6 +58,8 @@ pub struct TerminalSettingsState {
     pub selected_scheme_id: String,
     pub wsl_translate_paths: bool,
     pub focused_control: TerminalSettingsFocus,
+    pub scroll_track_rect: Rect,
+    pub scrollbar_drag_offset: Option<f32>,
 }
 
 impl TerminalSettingsState {
@@ -104,6 +106,8 @@ impl TerminalSettingsState {
             selected_scheme_id: current.color_scheme.clone(),
             wsl_translate_paths: wsl_paths,
             focused_control: TerminalSettingsFocus::FontFilter,
+            scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+            scrollbar_drag_offset: None,
         }
     }
 
@@ -208,15 +212,90 @@ impl TerminalSettingsState {
         }
     }
 
+    pub fn max_font_list_scroll(&self) -> usize {
+        self.filtered_font_indices.len().saturating_sub(4)
+    }
+
     pub fn adjust_scroll_top(&mut self) {
         if self.font_list_selected_row < self.font_list_scroll_top {
             self.font_list_scroll_top = self.font_list_selected_row;
         } else if self.font_list_selected_row >= self.font_list_scroll_top + 4 {
             self.font_list_scroll_top = self.font_list_selected_row - 3;
         }
-        let max_scroll = self.filtered_font_indices.len().saturating_sub(4);
+        let max_scroll = self.max_font_list_scroll();
         if self.font_list_scroll_top > max_scroll {
             self.font_list_scroll_top = max_scroll;
+        }
+    }
+
+    /// Scroll the font list viewport by a signed number of rows (positive = scroll down,
+    /// negative = scroll up). Does not change the selected font item.
+    pub fn scroll_font_list(&mut self, delta_rows: i32) {
+        let max_scroll = self.max_font_list_scroll() as i32;
+        let next = (self.font_list_scroll_top as i32 + delta_rows).clamp(0, max_scroll);
+        self.font_list_scroll_top = next as usize;
+    }
+
+    pub fn is_scrollbar_dragging(&self) -> bool {
+        self.scrollbar_drag_offset.is_some()
+    }
+
+    pub fn end_scrollbar_drag(&mut self) {
+        self.scrollbar_drag_offset = None;
+    }
+
+    /// Begin dragging the font list scrollbar thumb. If `at_y` falls within
+    /// the thumb, the grab offset relative to the thumb's top is preserved.
+    /// If `at_y` falls on the track outside the thumb, the thumb center
+    /// jumps to `at_y`.
+    pub fn start_scrollbar_drag(&mut self, at_y: f32) {
+        let total_candidates = self.filtered_font_indices.len();
+        if total_candidates <= 4 || self.scroll_track_rect.height <= 0.0 {
+            return;
+        }
+        let track = self.scroll_track_rect;
+        let thumb_h = (track.height * 4.0 / total_candidates as f32).clamp(16.0, track.height);
+        let usable_track = track.height - thumb_h;
+        let max_scroll = (total_candidates - 4) as f32;
+
+        let current_thumb_y = if max_scroll > 0.0 {
+            track.y + usable_track * (self.font_list_scroll_top as f32 / max_scroll)
+        } else {
+            track.y
+        };
+
+        let grab_offset = if at_y >= current_thumb_y && at_y <= current_thumb_y + thumb_h {
+            at_y - current_thumb_y
+        } else {
+            let offset = thumb_h / 2.0;
+            let target_thumb_y = at_y - offset;
+            if usable_track > 0.0 {
+                let ratio = ((target_thumb_y - track.y) / usable_track).clamp(0.0, 1.0);
+                self.font_list_scroll_top = (ratio * max_scroll).round() as usize;
+            }
+            offset
+        };
+        self.scrollbar_drag_offset = Some(grab_offset);
+    }
+
+    /// Update the font list scroll position during a scrollbar drag gesture.
+    pub fn drag_scrollbar_to(&mut self, current_y: f32) {
+        let Some(grab_offset) = self.scrollbar_drag_offset else {
+            return;
+        };
+        let total_candidates = self.filtered_font_indices.len();
+        if total_candidates <= 4 || self.scroll_track_rect.height <= 0.0 {
+            return;
+        }
+        let track = self.scroll_track_rect;
+        let thumb_h = (track.height * 4.0 / total_candidates as f32).clamp(16.0, track.height);
+        let usable_track = track.height - thumb_h;
+        let max_scroll = (total_candidates - 4) as f32;
+
+        if usable_track > 0.0 && max_scroll > 0.0 {
+            let target_thumb_y = current_y - grab_offset;
+            let ratio = ((target_thumb_y - track.y) / usable_track).clamp(0.0, 1.0);
+            self.font_list_scroll_top = (ratio * max_scroll).round() as usize;
         }
     }
 

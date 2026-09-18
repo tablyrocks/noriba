@@ -74,8 +74,12 @@ pub enum WidgetId {
     ShellPickerCancelButton,
     /// Terminal Settings modal (v0.4.0): font search filter field.
     TerminalSettingsFontFilter,
+    /// Terminal Settings modal (v0.4.0): font candidate list container.
+    TerminalSettingsFontList,
     /// Terminal Settings modal (v0.4.0): font candidate list item at row index.
     TerminalSettingsFontItem(usize),
+    /// Terminal Settings modal (v0.4.0): font candidate list scrollbar.
+    TerminalSettingsFontScrollbar,
     /// Terminal Settings modal (v0.4.0): font size text input field.
     TerminalSettingsFontSizeField,
     /// Terminal Settings modal (v0.4.0): font size decrement stepper button.

@@ -510,6 +510,7 @@ impl Modal {
                     4.0,
                     list_rect.height - 8.0,
                 );
+                state.scroll_track_rect = track_rect;
                 let total_candidates = state.filtered_font_indices.len();
                 let (thumb_h, thumb_y) = if total_candidates <= 4 {
                     (track_rect.height, track_rect.y)
