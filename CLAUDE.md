@@ -23,8 +23,16 @@ from Explorer to MainTerminal — `WM_DROPFILES` → `App::on_drop_files` → ga
 + optional WSL translation) → `send_as_paste` (shared with clipboard paste
 via a refactor); `settings.toml` gained `[drag_drop] wsl_translate_paths`
 (default false, opt-in for standard WSL2 users); no Enter auto-send.
-Next up is v0.3.6 keyboard shortcuts, then v0.3.7 crash recovery UX; v0.4.0
-is the Terminal appearance settings UI (Font + Theme presets + Cursor).
+v0.3.6 (2026-09-18): keyboard shortcuts — Alt+1..9 / Alt+←→ for terminal
+navigation, Ctrl+Shift+←→ Alt+Tab-style MRU project cycle, Ctrl+Shift+T
+opens a new ShellPickerModal (PS5/PS7/WSL), Ctrl+Shift+W/N/R/Delete for
+CRUD. Adds `crates/noriba-gui/src/shortcut.rs` (pure Rust key→action
+table), `Runner::route_key` refactor with cycling_project state,
+`WM_SYSKEYDOWN`/`WM_KEYUP` wnd_proc arms, and `SC_KEYMENU` beep
+suppression. `last_spawned_shell` persists via settings.toml so
+ShellPickerModal preselects the previous choice.
+Next up is v0.3.7 crash recovery UX; v0.4.0 is the Terminal appearance
+settings UI (Font + Theme presets + Cursor).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-17 revision).
 
