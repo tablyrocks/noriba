@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.4.0**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.4.2**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -53,7 +53,18 @@ to the top of the tree and automatically expands its terminal list. Preserves
 manual collapse on the active project and keeps other expanded projects open.
 Separated hit target for SidebarProject (select & expand) vs SidebarProjectChevron
 (toggle expansion without activating).
-Next up is v0.4.2: Session crash recovery / notification UX.
+v0.4.2 (2026-09-19): Session crash recovery / notification UX —
+PTY abnormal exit detection (exit code != 0 or unexpected disconnect) retains
+terminal buffer and scrollback history intact. Adds red "DEAD" badge to PreviewCard
+in the carousel (resolves UI Reset §8 Open Item #6). Displays persistent
+bottom-right ToastNotification card overlay with [Reconnect], [Delete], and [✕]
+CTAs. Reconnect spawns a fresh shell with original PtySpec (cwd/shell), appends
+a `--- [Session Reconnected] ---` separator banner, and preserves history.
+Delete immediately removes dead session without confirmation modal; Dismiss
+hides toast while keeping dead state intact. Background crash alerts and up to
+3 stacked toasts. Dead terminal keyboard input protection ignores keystrokes
+to dead shells while preserving shortcut navigation.
+Next up is v0.5.0: Command palette / history search / block-by-block history.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-19 revision).
 
@@ -68,7 +79,8 @@ Authoritative documents (read these before touching architecture):
 - v0.3.7 design (caret display improvements): `docs/superpowers/specs/2026-09-18-noriba-v0.3.7-caret-display-design.md`
 - v0.4.0 design (terminal settings modal): `docs/superpowers/specs/2026-09-18-noriba-v0.4.0-terminal-settings-design.md`
 - v0.4.1 design (sidebar auto-expand): `docs/superpowers/specs/2026-09-19-noriba-v0.4.1-sidebar-auto-expand-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`
+- v0.4.2 design (session crash recovery): `docs/superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`
 
 
 ## Environment constraints

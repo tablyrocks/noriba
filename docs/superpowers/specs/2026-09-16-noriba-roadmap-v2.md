@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -15,6 +15,7 @@
 - 2026-09-18 (2nd pass): 洋一郎さん指示により Session crash recovery (旧 v0.3.7) を v0.4.1 (中期マイルストーン) へ後倒し。新 v0.3.7 として「キャレット表示改善 (全角/マルチバイト文字上のボックス・下線キャレット幅連動)」を昇格・直近着手に設定
 - 2026-09-19: v0.4.0 (ターミナル設定 UI: Font 検索/ホイール/ドラッグ, Font size, Cursor style/blink, 11 color schemes リストUI + 16色パレット/ミニターミナルプレビュー, WSL D&D path translation, live update & settings.toml 永続化, Ctrl+, & ⚙ icon) 完了に伴う進捗反映
 - 2026-09-19 (2nd pass): v0.4.1 (サイドバーのアクティブプロジェクト自動展開: 切替時先頭移動＋所属ターミナル展開, 手動折りたたみ維持, 他展開維持, Chevron / 行ヒットターゲット分離, 5 項目 manual QA all pass) 完了に伴う進捗反映
+- 2026-09-19 (3rd pass): v0.4.2 (Session crash recovery / notification UX: PTY 異常終了検知, `DEAD` バッジ, ToastNotification [Reconnect/Delete/Dismiss], バッファ保持＋再接続 pathway, バックグラウンド通知, スタック表示, 7 項目 manual QA all pass) 完了に伴う進捗反映
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -67,6 +68,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | v0.3.8 | 残 P4 backlog 消化 (save fail backoff / partial parse / backup rotation) | ⏭️ 2026-09-18 スキップ確定 (実運用での問題報告なしのため、ロードマップ規定に従いスキップして v0.4.0 へ直進) | — |
 | v0.4.0 | ターミナル設定 UI (Font 検索/ホイール/ドラッグ, Font size, Cursor style/blink, 11 color schemes リストUI + 16色パレット/ミニターミナルプレビュー, WSL D&D path translation, live update & settings.toml 永続化, Ctrl+, & ⚙ icon、48 項目 manual QA all pass) | ✅ 2026-09-19 tag | `v0.4.0` |
 | v0.4.1 | サイドバーのアクティブプロジェクト自動展開 (切替時先頭移動＋自動展開、手動折りたたみ維持、他プロジェクト展開維持、Chevron / 行ヒットターゲット分離、5 項目 manual QA all pass) | ✅ 2026-09-19 tag | `v0.4.1` |
+| v0.4.2 | Session crash recovery / notification UX (PTY 異常終了検知、PreviewCard の "DEAD" バッジ表示、画面右下永続トースト通知 [Reconnect/Delete/Dismiss CTA]、スクロールバック保持＋元 PtySpec による再接続 pathway、バックグラウンド異常終了通知、最大3件スタック表示、7 項目 manual QA all pass) | ✅ 2026-09-19 完了 | `v0.4.2` |
 
 ---
 
@@ -278,15 +280,20 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.8 v0.4.2 — Session crash recovery / notification UX 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1】
+### 3.8 v0.4.2 — Session crash recovery / notification UX 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1、同日完了】
 
 **Scope**
 - PTY 死亡時の通知 UI (右下オーバーレイのトースト通知、再接続 / 削除 / 無視 CTA)
 - 元 `PtySpec` による再接続 pathway
-- PreviewCard の "dead" バッジ表示 (Open Item #6 の消化)
+- PreviewCard の "dead" バッジ表示 (Open Item #6 の解消)
 
 **依存関係**: v0.3.3 の Modal / UI 基盤
-**Branch**: `feature/v0.4.2-session-crash-recovery` 単一
+**Branch**: `feature/v0.4.2-session-crash-recovery` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+**成果物**
+- spec: `docs/superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md`
+- plan: `docs/superpowers/plans/2026-09-19-noriba-v0.4.2-session-crash-recovery.md`
+- QA: `docs/manual-qa-v0.4.2.md`
+
 **推定作業量**: 中
 
 ---
@@ -297,7 +304,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 |---|---|---|
 | **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 スコープ明確化、2026-09-19 完了】 | **ターミナル設定 UI** — Settings modal を新設し、以下 4 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size、インクリメンタル検索・マウスホイール/スクロールバードラッグ対応リスト)、(2) **Theme プリセット選択** (Campbell, Campbell PowerShell, One Half Dark, One Half Light, Nord, Dracula, Solarized Dark/Light, Monokai, noriba default light/dark の計 11 プリセットをリスト形式で選択 + 16色 ANSI パレットおよびミニターミナルプレビュー)、(3) Cursor shape (Block / Underline / Bar) + blink on/off、(4) WSL D&D path translation 設定トグル。※ボックスキャレット等のマルチバイト文字幅連動は v0.3.7 で先行完了済み。全セッション即時反映、48 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.0`) |
 | **v0.4.1** 【2026-09-19 新設、同日完了】 | **サイドバーのアクティブプロジェクト自動展開** — アクティブプロジェクトが変更された際 (Sidebar クリック、ショートカット `Ctrl+Shift+←/→` 等)、新規にアクティブになるプロジェクトがツリーの先頭に配置されると同時に、必ず所属しているターミナル一覧が表示された状態 (`expanded_projects` に含め、常に展開状態) になるようにする。非アクティブプロジェクトの Chevron クリック時はプロジェクトをアクティブ化せず純粋に開閉トグルのみ行うヒットターゲット分離も完了。5 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.1`) |
-| **v0.4.2** 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1】 | **Session crash recovery / notification UX** — PTY 死亡時の通知 UI (右下オーバーレイのトースト通知、再接続 / 削除 / 無視 CTA) + 元 `PtySpec` による再接続 pathway + PreviewCard の "dead" バッジ表示 (Open Item #6 の消化) | 2026-09-18 洋一郎さん指示により直近から後倒し、2026-09-19 サイドバー自動展開の先行に伴い v0.4.2 へリナンバー |
+| **v0.4.2** 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1、同日完了】 | **Session crash recovery / notification UX** — PTY 異常終了検知、PreviewCard の "DEAD" バッジ表示 (Open Item #6 の完全解消)、右下オーバーレイの永続トースト通知 (再接続 / 削除 / 無視 CTA)、スクロールバック保持＋元 `PtySpec` による再接続 pathway、バックグラウンド異常終了通知、最大3件スタック表示、7 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.2`) |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
