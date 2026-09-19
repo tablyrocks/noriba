@@ -53,7 +53,7 @@ use crate::state::app_state::{AppState, TerminalCycleDir, ToastItem};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
 use crate::state::project::{TerminalSpec, TerminalStatus};
-use crate::state::shell_choice::{ShellChoice, ShellInit};
+use crate::state::shell_choice::{ShellChoice, ShellInit, shell_display_name};
 use crate::state::window_snapshot::normalize_placement;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 use crate::widget_tree::build::build_widget_tree;
@@ -2170,12 +2170,34 @@ impl App {
     /// tearing it down directly — `commit_destructive_action` calls
     /// `close_terminal` once the user confirms.
     fn request_close_terminal(&mut self, tid: TerminalId) {
-        let name = self.terminal_name(tid).unwrap_or_else(|| "shell".into());
+        let name = self.close_terminal_display_name(tid);
         self.push_modal(Modal::close_terminal(tid, name));
+    }
+
+    /// Resolve the name shown in the CloseTerminal modal for `tid`:
+    /// prefer the current `TerminalSpec.name` when non-empty; otherwise
+    /// fall back to `shell_display_name(&spec.shell)` (spec §5.4) so the
+    /// prompt reads `Close "PowerShell 7"?` rather than the generic
+    /// `Close "shell"?` we used to emit.
+    fn close_terminal_display_name(&self, tid: TerminalId) -> String {
+        self.state
+            .projects
+            .iter()
+            .flat_map(|p| &p.terminals)
+            .find(|t| t.id == tid)
+            .map(|t| {
+                if t.name.is_empty() {
+                    shell_display_name(&t.shell)
+                } else {
+                    t.name.clone()
+                }
+            })
+            .unwrap_or_else(|| "shell".to_string())
     }
 
     /// Looks up `tid`'s display name across all projects, for the
     /// `Modal::close_terminal` confirmation prompt.
+    #[allow(dead_code)]
     fn terminal_name(&self, tid: TerminalId) -> Option<String> {
         self.state
             .projects
