@@ -70,6 +70,27 @@ elif [ -n \"$ZSH_VERSION\" ]; then \
     || precmd_functions+=(_noriba_osc7); \
 fi; clear\r";
 
+/// Human-readable display name for the shell kind, always non-empty.
+///
+/// Used as the last-resort fallback for `TerminalSpec.name` when neither
+/// an OSC 0/2 title nor a cwd basename is available (see spec §5.3, §5.4),
+/// and as the CloseTerminal modal confirmation-text fallback in place of
+/// the previous generic `"shell"` string.
+///
+/// The match is intentionally exhaustive (no wildcard `_` arm): adding a
+/// new `ShellChoice` variant must force a compile error here so the new
+/// shell's display name is added consciously rather than defaulted.
+pub fn shell_display_name(shell: &ShellChoice) -> String {
+    match shell {
+        ShellChoice::PowerShell5 => "PowerShell 5".to_string(),
+        ShellChoice::PowerShell7 => "PowerShell 7".to_string(),
+        ShellChoice::Wsl { distribution: None } => "WSL".to_string(),
+        ShellChoice::Wsl {
+            distribution: Some(name),
+        } => format!("WSL ({name})"),
+    }
+}
+
 impl ShellChoice {
     pub fn from_config(config: &Config) -> Self {
         match config.shell.kind {
@@ -464,5 +485,69 @@ mod is_wsl_tests {
     #[test]
     fn is_wsl_returns_false_for_powershell7() {
         assert!(!ShellChoice::PowerShell7.is_wsl());
+    }
+}
+
+#[cfg(test)]
+mod shell_display_name_tests {
+    use super::*;
+
+    #[test]
+    fn powershell5_display_name() {
+        assert_eq!(
+            shell_display_name(&ShellChoice::PowerShell5),
+            "PowerShell 5"
+        );
+    }
+
+    #[test]
+    fn powershell7_display_name() {
+        assert_eq!(
+            shell_display_name(&ShellChoice::PowerShell7),
+            "PowerShell 7"
+        );
+    }
+
+    #[test]
+    fn wsl_without_distribution_display_name() {
+        assert_eq!(
+            shell_display_name(&ShellChoice::Wsl { distribution: None }),
+            "WSL"
+        );
+    }
+
+    #[test]
+    fn wsl_with_ubuntu_display_name() {
+        assert_eq!(
+            shell_display_name(&ShellChoice::Wsl {
+                distribution: Some("Ubuntu".into())
+            }),
+            "WSL (Ubuntu)"
+        );
+    }
+
+    #[test]
+    fn wsl_with_versioned_distribution_display_name() {
+        assert_eq!(
+            shell_display_name(&ShellChoice::Wsl {
+                distribution: Some("Ubuntu-20.04".into())
+            }),
+            "WSL (Ubuntu-20.04)"
+        );
+    }
+
+    #[test]
+    fn all_variants_never_return_empty() {
+        for shell in [
+            ShellChoice::PowerShell5,
+            ShellChoice::PowerShell7,
+            ShellChoice::Wsl { distribution: None },
+            ShellChoice::Wsl {
+                distribution: Some("Kali".into()),
+            },
+        ] {
+            let name = shell_display_name(&shell);
+            assert!(!name.is_empty(), "empty display name for {shell:?}");
+        }
     }
 }
