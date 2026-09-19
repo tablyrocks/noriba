@@ -2195,18 +2195,6 @@ impl App {
             .unwrap_or_else(|| "shell".to_string())
     }
 
-    /// Looks up `tid`'s display name across all projects, for the
-    /// `Modal::close_terminal` confirmation prompt.
-    #[allow(dead_code)]
-    fn terminal_name(&self, tid: TerminalId) -> Option<String> {
-        self.state
-            .projects
-            .iter()
-            .flat_map(|p| &p.terminals)
-            .find(|t| t.id == tid)
-            .map(|t| t.name.clone())
-    }
-
     /// Close terminal `tid`: drop its `Session` (which drops the PTY —
     /// killing the reader thread and, via ConPTY teardown, the shell
     /// process) and let `AppState::close_terminal` pick the next active
