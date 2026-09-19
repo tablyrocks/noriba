@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加; 2026-09-19 洋一郎さん指示によりシェル統合 (OSC 133) によるセッション状態検知・完了通知を新 v0.4.6 に追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -19,6 +19,7 @@
 - 2026-09-19 (4th pass): 洋一郎さん指示により「ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動」を新 v0.4.3 として追加。直近着手予定 §3.9 に設定
 - 2026-09-19 (5th pass): 洋一郎さん指示により「ベル対応 (Visual & Audio Bell)」を新 v0.4.4 として追加。直近着手予定 §3.10 に設定
 - 2026-09-19 (6th pass): 洋一郎さん指示により「コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離)」を新 v0.4.5 として追加。直近着手予定 §3.11 に設定
+- 2026-09-19 (7th pass): 洋一郎さん指示により「シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知」を新 v0.4.6 として追加。直近着手予定 §3.12 に設定
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -401,6 +402,51 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
+### 3.12 v0.4.6 — シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知 【2026-09-19 新設】
+
+**Scope**
+- **OSC 133 (FinalTerm Shell Integration / FTCS) エスケープシーケンスの受信・パース**:
+  - `noriba-terminal` に OSC 133 パースハンドラを追加:
+    - `OSC 133 ; A` (Prompt start: プロンプト描画開始)
+    - `OSC 133 ; B` (Prompt end / Command line start: プロンプト表示完了、入力待ち開始) → 状態: `SessionStatus::Idle`
+    - `OSC 133 ; C` (Command executed: Enter 押下、コマンド実行開始) → 状態: `SessionStatus::Running { start_time, command_line }`
+    - `OSC 133 ; D [; <exit_code>]` (Command finished: コマンド終了・リターンコード通知) → 状態: `SessionStatus::Finished { exit_code, duration }`
+    - `OSC 133 ; E [; <commandline>]` (Command line text 取得、オプション)
+- **シェル起動時の自動フック注入 (Shell Integration Producer)**:
+  - PowerShell 5.1 / 7: `prompt` 関数フック (既存の OSC 7 cwd tracking 注入と統合)
+  - WSL (bash): `PROMPT_COMMAND` (プロンプト表示) ＋ `trap '...' DEBUG` (コマンド実行前フック)
+  - WSL (zsh): `precmd_functions` (プロンプト前) ＋ `preexec_functions` (実行前) フック
+  - cmd.exe: `prompt` による入力待ち検知のベストエフォート対応
+- **UI 可視化 (Session Status UX)**:
+  - **PreviewCard / Sidebar**:
+    - 実行中ステータス表示 (⏳ スピナーアニメーション / 実行中アイコン、実行コマンド名または経過時間)
+    - 入力待ち状態 (🟢 アイドルアイコン)
+    - コマンド完了バッジ (成功: 緑チェック `exit 0` / エラー: 赤アイコン `exit != 0`)
+  - **MainTerminal**:
+    - ヘッダーバー (`name_pill` 隣等) でのセッション状態表示
+- **バックグラウンドコマンド完了通知 (Background Task Completion)**:
+  - 非アクティブなターミナルで実行中だったコマンドが終了した際 (`Running` → `Finished` 遷移時):
+    - 画面右下トースト通知 (例: `✓ cargo build completed in 8.4s` / `⚠ npm test failed (exit 1)`)
+    - ウィンドウ非アクティブ時のタスクバー点滅 (`FlashWindowEx`、v0.4.4 ベル基盤と連携)
+    - `settings.toml` および Settings modal での通知有効/無効トグル
+- **v0.5.0 ブロック単位履歴への布石**:
+  - プロンプト・コマンド・出力の境界 (スクロールバック行範囲) をメタデータとして記録・保持するデータ構造の整備
+
+**依存関係**: v0.4.4 (通知・ベル基盤), v0.4.5 (リファクタリング後のモジュール構成)
+**Branch**: `feature/v0.4.6-shell-integration` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.6-shell-integration-design.md` (brainstorming 後に執筆)
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.6-shell-integration.md`
+- QA: `docs/manual-qa-v0.4.6.md`
+
+**Non-goals**
+- コマンドパレットやブロック単位履歴 UI（v0.5.0 で実装）
+- cmd.exe の完全なコマンド開始・終了検知（cmd.exe のアーキテクチャ制約による）
+
+**推定作業量**: 中 (OSC 133 パース + 各シェル注入スクリプト + UI ステータス表示 + 完了通知)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -411,6 +457,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.3** 【2026-09-19 新設、直近着手】 | **ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動** — 既存の OSC 0/2 によるタイトル更新および UI 5 箇所の表示ルールをドキュメント化。さらに OSC 7 cwd tracking と連動し、ターミナル内でディレクトリ移動が発生した際にディレクトリ名をターミナル名として自動反映する | ⏳ 次期直近着手 (`feature/v0.4.3-terminal-naming`) |
 | **v0.4.4** 【2026-09-19 新設】 | **ベル対応 (Visual & Audio Bell)** — シェルからの BEL (0x07) 受信時の音声ビープ (`MessageBeep`)、視覚フラッシュ、非アクティブ時のタスクバー点滅 (`FlashWindowEx`)、バックグラウンドターミナルのベルインジケータ、Settings modal での動作切替 (`settings.toml`) | ⏳ v0.4.3 完了後着手 (`feature/v0.4.4-bell-notification`) |
 | **v0.4.5** 【2026-09-19 新設】 | **コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離)** — 1,000行超の巨大モジュール (`crates/noriba-terminal/src/terminal.rs`, `crates/noriba-gui/src/app.rs`, `crates/noriba-gui/src/widget_tree/draw.rs`, `crates/noriba-gui/src/window.rs`, `crates/noriba-gui/src/state/modal.rs` 等) を責任範囲ごとにサブモジュールへ分割、インラインテストの外部テストファイル化、関心の分離による保守性・テスト容易性の向上 | ⏳ v0.4.4 完了後着手 (`feature/v0.4.5-refactoring`) |
+| **v0.4.6** 【2026-09-19 新設】 | **シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知** — PowerShell / WSL (bash/zsh) への OSC 133 (FTCS) フック注入により、入力待ち (Idle) / 実行中 (Running) / コマンド成否 (exit code) / 実行時間を検知。Sidebar / PreviewCard へのステータス・スピナー表示、バックグラウンド完了トースト通知・タスクバー点滅、v0.5.0 ブロック単位履歴への布石データ構造 | ⏳ v0.4.5 完了後着手 (`feature/v0.4.6-shell-integration`) |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
