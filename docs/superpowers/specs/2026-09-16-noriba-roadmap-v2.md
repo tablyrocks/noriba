@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -17,6 +17,7 @@
 - 2026-09-19 (2nd pass): v0.4.1 (サイドバーのアクティブプロジェクト自動展開: 切替時先頭移動＋所属ターミナル展開, 手動折りたたみ維持, 他展開維持, Chevron / 行ヒットターゲット分離, 5 項目 manual QA all pass) 完了に伴う進捗反映
 - 2026-09-19 (3rd pass): v0.4.2 (Session crash recovery / notification UX: PTY 異常終了検知, `DEAD` バッジ, ToastNotification [Reconnect/Delete/Dismiss], バッファ保持＋再接続 pathway, バックグラウンド通知, スタック表示, 7 項目 manual QA all pass) 完了に伴う進捗反映
 - 2026-09-19 (4th pass): 洋一郎さん指示により「ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動」を新 v0.4.3 として追加。直近着手予定 §3.9 に設定
+- 2026-09-19 (5th pass): 洋一郎さん指示により「ベル対応 (Visual & Audio Bell)」を新 v0.4.4 として追加。直近着手予定 §3.10 に設定
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -328,6 +329,33 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
+### 3.10 v0.4.4 — ベル対応 (Visual & Audio Bell) 【2026-09-19 新設】
+
+**Scope**
+- **ベル受信イベントのハンドリング拡張**:
+  - 現状の `tracing::info!` ログ出力のみから、ユーザーへの能動的フィードバック（音声・視覚）への拡張
+  - アクティブターミナルだけでなく、バックグラウンドセッションでの BEL (0x07) 受信の確実な検知とディスパッチ
+- **音声ベル (Audio Bell)**:
+  - Windows API (`MessageBeep(MB_OK)` 等) によるシステムビープ音再生
+- **視覚ベル (Visual Bell)**:
+  - 画面またはアクティブターミナル領域の一瞬のフラッシュ（暗転/明転または枠線点滅）
+  - ウィンドウ非アクティブ時やバックグラウンドセッション時のタスクバー点滅 (`FlashWindowEx`)
+  - バックグラウンドターミナルでのベル発生時、Sidebar リストアイテムや PreviewCard へのベルインジケータ表示（未読ベルの可視化）
+- **設定 UI (`settings.toml` / Terminal Settings modal)**:
+  - ベル動作モード（Both / Sound only / Visual only / Off）の設定
+  - `settings.toml` 永続化と Terminal Settings modal への設定項目追加
+
+**依存関係**: v0.4.0 (Terminal Settings modal 基盤)
+**Branch**: `feature/v0.4.4-bell-notification` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.4-bell-notification-design.md` (brainstorming 後に執筆)
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.4-bell-notification.md`
+- QA: `docs/manual-qa-v0.4.4.md`
+
+**推定作業量**: 小〜中 (Win32 API 連携 + フラッシュ描画 / インジケータ + 設定項目追加)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -336,6 +364,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.1** 【2026-09-19 新設、同日完了】 | **サイドバーのアクティブプロジェクト自動展開** — アクティブプロジェクトが変更された際 (Sidebar クリック、ショートカット `Ctrl+Shift+←/→` 等)、新規にアクティブになるプロジェクトがツリーの先頭に配置されると同時に、必ず所属しているターミナル一覧が表示された状態 (`expanded_projects` に含め、常に展開状態) になるようにする。非アクティブプロジェクトの Chevron クリック時はプロジェクトをアクティブ化せず純粋に開閉トグルのみ行うヒットターゲット分離も完了。5 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.1`) |
 | **v0.4.2** 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1、同日完了】 | **Session crash recovery / notification UX** — PTY 異常終了検知、PreviewCard の "DEAD" バッジ表示 (Open Item #6 の完全解消)、右下オーバーレイの永続トースト通知 (再接続 / 削除 / 無視 CTA)、スクロールバック保持＋元 `PtySpec` による再接続 pathway、バックグラウンド異常終了通知、最大3件スタック表示、7 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.2`) |
 | **v0.4.3** 【2026-09-19 新設、直近着手】 | **ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動** — 既存の OSC 0/2 によるタイトル更新および UI 5 箇所の表示ルールをドキュメント化。さらに OSC 7 cwd tracking と連動し、ターミナル内でディレクトリ移動が発生した際にディレクトリ名をターミナル名として自動反映する | ⏳ 次期直近着手 (`feature/v0.4.3-terminal-naming`) |
+| **v0.4.4** 【2026-09-19 新設】 | **ベル対応 (Visual & Audio Bell)** — シェルからの BEL (0x07) 受信時の音声ビープ (`MessageBeep`)、視覚フラッシュ、非アクティブ時のタスクバー点滅 (`FlashWindowEx`)、バックグラウンドターミナルのベルインジケータ、Settings modal での動作切替 (`settings.toml`) | ⏳ v0.4.3 完了後着手 (`feature/v0.4.4-bell-notification`) |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |

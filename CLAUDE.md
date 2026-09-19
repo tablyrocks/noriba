@@ -65,6 +65,7 @@ hides toast while keeping dead state intact. Background crash alerts and up to
 3 stacked toasts. Dead terminal keyboard input protection ignores keystrokes
 to dead shells while preserving shortcut navigation.
 Next up is v0.4.3: Terminal naming rules documentation & cwd-to-name sync.
+Followed by v0.4.4: Bell notification (Visual & Audio bell) and settings toggle.
 Followed by v0.5.0: Command palette / history search / block-by-block history.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-19 revision).
