@@ -11,7 +11,7 @@ use noriba_gallery::primitives::KeyMods;
 use noriba_gui::shortcut::{ShortcutAction, key_to_shortcut};
 use noriba_gui::state::app_state::{AppState, TerminalCycleDir};
 use noriba_gui::state::ids::{ProjectId, TerminalId};
-use noriba_gui::state::project::TerminalSpec;
+use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 
 fn state_with_n_terminals(count: usize) -> (AppState, Vec<TerminalId>) {
@@ -24,6 +24,7 @@ fn state_with_n_terminals(count: usize) -> (AppState, Vec<TerminalId>) {
             shell: ShellChoice::PowerShell5,
             name: format!("terminal-{i}"),
             cwd: None,
+            status: TerminalStatus::Alive,
         });
         ids.push(tid);
     }
@@ -43,6 +44,7 @@ fn state_with_two_projects_two_terminals_each() -> (AppState, [ProjectId; 2], [[
             shell: ShellChoice::PowerShell5,
             name: format!("p1-t{i}"),
             cwd: None,
+            status: TerminalStatus::Alive,
         });
         *slot = tid;
     }
@@ -60,6 +62,7 @@ fn state_with_two_projects_two_terminals_each() -> (AppState, [ProjectId; 2], [[
                 shell: ShellChoice::PowerShell5,
                 name: format!("p2-t{i}"),
                 cwd: None,
+                status: TerminalStatus::Alive,
             });
         *slot = tid;
     }

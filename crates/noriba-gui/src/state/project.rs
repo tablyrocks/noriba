@@ -14,12 +14,20 @@ pub struct Project {
     pub terminals: Vec<TerminalSpec>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TerminalStatus {
+    #[default]
+    Alive,
+    Dead { exit_code: Option<u32> },
+}
+
 #[allow(dead_code)]
 pub struct TerminalSpec {
     pub id: TerminalId,
     pub shell: ShellChoice,
     pub name: String,
     pub cwd: Option<PathBuf>,
+    pub status: TerminalStatus,
 }
 
 impl Project {
@@ -62,8 +70,22 @@ mod tests {
             shell: ShellChoice::PowerShell5,
             name: "shell".into(),
             cwd: None,
+            status: TerminalStatus::Alive,
         };
         let moved = spec;
         assert_eq!(moved.name, "shell");
     }
+
+    #[test]
+    fn terminal_spec_defaults_to_alive_status() {
+        let spec = TerminalSpec {
+            id: TerminalId::new(),
+            shell: ShellChoice::PowerShell7,
+            name: "test".into(),
+            cwd: None,
+            status: TerminalStatus::default(),
+        };
+        assert_eq!(spec.status, TerminalStatus::Alive);
+    }
 }
+

@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use crate::state::app_state::AppState;
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::state::project::{Project, TerminalSpec};
+use crate::state::project::{Project, TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::ShellChoice;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
@@ -115,6 +115,7 @@ fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
         name: t.name.clone(),
         cwd: t.cwd.clone(),
         shell: shell_from_persisted(&t.shell),
+        status: TerminalStatus::Alive,
     }
 }
 
@@ -287,7 +288,7 @@ mod tests {
     use super::*;
     use crate::state::app_state::AppState;
     use crate::state::ids::{ProjectId, TerminalId};
-    use crate::state::project::{Project, TerminalSpec};
+    use crate::state::project::{Project, TerminalSpec, TerminalStatus};
     use crate::state::shell_choice::ShellChoice;
     use noriba_config::workspace::CURRENT_WORKSPACE_SCHEMA_VERSION;
     use std::time::Duration;
@@ -303,6 +304,7 @@ mod tests {
             },
             name: "wsl".into(),
             cwd: None,
+            status: TerminalStatus::Alive,
         };
         state
             .projects

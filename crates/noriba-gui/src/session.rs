@@ -21,7 +21,7 @@
 //! Win32 message loop is constructed by `App` and injected into the PTY
 //! before it is handed here — `Session` itself never touches Win32.
 
-use noriba_pty::{Pty, PtyError};
+use noriba_pty::{ProcessExitStatus, Pty, PtyError};
 use noriba_terminal::{CursorStyle, Row, SelectionMode, Terminal, TerminalDefaults};
 
 pub struct Session {
@@ -258,6 +258,19 @@ impl Session {
     pub fn selected_text(&self) -> Option<String> {
         self.terminal.selected_text()
     }
+
+    /// Process exit status captured when the shell process terminated, if observed.
+    pub fn exit_status(&self) -> Option<ProcessExitStatus> {
+        self.pty.exit_status()
+    }
+
+    /// Replace the underlying PTY with a newly spawned one and write the
+    /// reconnection banner to the terminal buffer.
+    pub fn reconnect(&mut self, new_pty: Box<dyn Pty>) {
+        self.pty = new_pty;
+        let banner = b"\r\n\x1b[90m--- [Session Reconnected] ---\x1b[0m\r\n";
+        self.terminal.feed(banner);
+    }
 }
 
 /// Adapter that lets a caller keep a handle on a `FakePty` after the
@@ -276,6 +289,9 @@ impl Pty for SharedFake {
     }
     fn is_alive(&self) -> bool {
         self.0.lock().unwrap().is_alive()
+    }
+    fn exit_status(&self) -> Option<ProcessExitStatus> {
+        self.0.lock().unwrap().exit_status()
     }
 }
 
@@ -491,4 +507,45 @@ mod tests {
         s.resize(6, 5).unwrap();
         assert!(!s.is_scrolled());
     }
+
+    #[test]
+    fn session_reconnect_replaces_pty_and_appends_banner() {
+        let mut fake1 = Box::new(FakePty::new());
+        fake1.kill();
+        let mut s = Session::new(fake1, 80, 24);
+        assert!(!s.is_alive());
+
+        let fake2 = Box::new(FakePty::new());
+        s.reconnect(fake2);
+
+        assert!(s.is_alive());
+        // Verify terminal buffer contains the reconnection banner
+        let rows: Vec<String> = s
+            .visible_rows()
+            .iter()
+            .map(|r| r.cells.iter().map(|c| c.ch).collect())
+            .collect();
+        assert!(
+            rows.iter().any(|r| r.contains("Session Reconnected")),
+            "terminal buffer should contain reconnection banner"
+        );
+    }
+
+    #[test]
+    fn session_exit_status_delegates_to_pty() {
+        let mut fake = FakePty::new();
+        fake.set_exit_status(Some(noriba_pty::ProcessExitStatus {
+            code: Some(42),
+            success: false,
+        }));
+        let s = Session::new(Box::new(fake), 80, 24);
+        assert_eq!(
+            s.exit_status(),
+            Some(noriba_pty::ProcessExitStatus {
+                code: Some(42),
+                success: false,
+            })
+        );
+    }
 }
+

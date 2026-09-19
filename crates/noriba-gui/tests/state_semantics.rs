@@ -2,7 +2,7 @@
 
 use noriba_gui::state::app_state::AppState;
 use noriba_gui::state::ids::TerminalId;
-use noriba_gui::state::project::{DEFAULT_PROJECT_NAME, Project, TerminalSpec};
+use noriba_gui::state::project::{DEFAULT_PROJECT_NAME, Project, TerminalSpec, TerminalStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 
 fn terminal_spec(id: TerminalId) -> TerminalSpec {
@@ -11,6 +11,7 @@ fn terminal_spec(id: TerminalId) -> TerminalSpec {
         shell: ShellChoice::PowerShell5,
         name: String::new(),
         cwd: None,
+        status: TerminalStatus::Alive,
     }
 }
 

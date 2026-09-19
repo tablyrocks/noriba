@@ -52,7 +52,7 @@ use crate::shortcut::ShortcutAction;
 use crate::state::app_state::{AppState, TerminalCycleDir};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
-use crate::state::project::TerminalSpec;
+use crate::state::project::{TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::{ShellChoice, ShellInit};
 use crate::state::window_snapshot::normalize_placement;
 use crate::widget_id::{NewTerminalShell, WidgetId};
@@ -411,6 +411,7 @@ fn first_run(
         shell,
         name: String::new(),
         cwd: None,
+        status: TerminalStatus::Alive,
     };
     let (pty_spec, init) = pty_spec_for(&spec, cols, rows);
     let session = spawn_session(pty_spec, init, hwnd_raw, cols, rows, defaults)?;
@@ -2081,6 +2082,7 @@ impl App {
                 shell: shell_choice,
                 name: String::new(),
                 cwd: None,
+                status: TerminalStatus::Alive,
             });
         }
 

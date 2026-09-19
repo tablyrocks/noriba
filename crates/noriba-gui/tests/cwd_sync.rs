@@ -18,7 +18,7 @@ use std::path::Path;
 use noriba_gui::cwd_sync::sync_terminal_cwds;
 use noriba_gui::session::session_with_fake;
 use noriba_gui::state::ids::TerminalId;
-use noriba_gui::state::project::{Project, TerminalSpec};
+use noriba_gui::state::project::{Project, TerminalSpec, TerminalStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 
 fn project_with_terminal(tid: TerminalId) -> Project {
@@ -28,6 +28,7 @@ fn project_with_terminal(tid: TerminalId) -> Project {
         shell: ShellChoice::PowerShell5,
         name: String::new(),
         cwd: None,
+        status: TerminalStatus::Alive,
     });
     project
 }
