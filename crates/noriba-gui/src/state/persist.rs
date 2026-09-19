@@ -111,13 +111,20 @@ fn project_from_persisted(p: &PersistedProject) -> Project {
 }
 
 fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
-    TerminalSpec {
+    let mut spec = TerminalSpec {
         id: TerminalId::from_uuid(t.id),
         name: t.name.clone(),
         cwd: t.cwd.clone(),
         shell: shell_from_persisted(&t.shell),
         status: TerminalStatus::Alive,
+    };
+    // Repair legacy/empty persisted names (e.g. a v0.4.2 workspace.toml
+    // entry written before the plant-on-spawn path landed) so an empty
+    // name never leaks into the UI on restore.
+    if spec.name.is_empty() {
+        spec.name = spec.display_name();
     }
+    spec
 }
 
 fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {

@@ -53,7 +53,7 @@ use crate::state::app_state::{AppState, TerminalCycleDir, ToastItem};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
 use crate::state::project::{TerminalSpec, TerminalStatus};
-use crate::state::shell_choice::{ShellChoice, ShellInit, shell_display_name};
+use crate::state::shell_choice::{ShellChoice, ShellInit};
 use crate::state::window_snapshot::normalize_placement;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 use crate::widget_tree::build::build_widget_tree;
@@ -1895,6 +1895,10 @@ impl App {
         // so the sidebar / PreviewCard / MainTerminalContainer widgets — which
         // only ever read `TerminalSpec.name` — pick it up without their own
         // Session lookups.
+        // Sync order matters: sync_terminal_cwds runs AFTER sync_terminal_names so a
+        // same-frame cwd change wins over an unchanged title (Last-Change-Wins by call
+        // order; see spec §4.1). Reversing this order would let fixed prompt titles
+        // clobber cwd-derived names.
         self.sync_terminal_names();
         self.sync_terminal_cwds();
 
@@ -2174,24 +2178,17 @@ impl App {
         self.push_modal(Modal::close_terminal(tid, name));
     }
 
-    /// Resolve the name shown in the CloseTerminal modal for `tid`:
-    /// prefer the current `TerminalSpec.name` when non-empty; otherwise
-    /// fall back to `shell_display_name(&spec.shell)` (spec §5.4) so the
-    /// prompt reads `Close "PowerShell 7"?` rather than the generic
-    /// `Close "shell"?` we used to emit.
+    /// Resolve the name shown in the CloseTerminal modal for `tid` via
+    /// `TerminalSpec::display_name` (spec §5.4) so the prompt reads
+    /// `Close "PowerShell 7"?` rather than the generic `Close "shell"?`
+    /// we used to emit.
     fn close_terminal_display_name(&self, tid: TerminalId) -> String {
         self.state
             .projects
             .iter()
             .flat_map(|p| &p.terminals)
             .find(|t| t.id == tid)
-            .map(|t| {
-                if t.name.is_empty() {
-                    shell_display_name(&t.shell)
-                } else {
-                    t.name.clone()
-                }
-            })
+            .map(|t| t.display_name())
             .unwrap_or_else(|| "shell".to_string())
     }
 
@@ -2235,7 +2232,7 @@ impl App {
             {
                 let exit_code = exit_status.and_then(|st| st.code);
                 spec.status = TerminalStatus::Dead { exit_code };
-                let terminal_name = spec.name.clone();
+                let terminal_name = spec.display_name();
                 self.state.push_toast(ToastItem {
                     terminal_id: tid,
                     terminal_name,

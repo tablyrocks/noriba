@@ -22,7 +22,9 @@ use crate::state::project::Project;
 ///      `C:\` / `C:`      → `"C:\"`
 ///      `\\server\share`  → `"share"`
 ///   3. `Component::RootDir` — POSIX root `/`.
-///   4. `Path::to_string_lossy` — degenerate fallback (empty / unparseable inputs).
+///   4. `Path::to_string_lossy` — always returns a non-empty string for any
+///      non-empty absolute path (empty path input returns empty and is
+///      unreachable in practice — all call sites filter first).
 ///
 /// Note: iterating `path.components()` for `C:\` yields `[Prefix, RootDir]`, so a
 /// naive `for comp in path.components().rev()` that returns on the FIRST `RootDir`
@@ -92,9 +94,14 @@ pub fn sync_terminal_cwds(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::path::PathBuf;
 
-    use super::display_dir_name;
+    use super::{display_dir_name, sync_terminal_cwds};
+    use crate::session::session_with_fake;
+    use crate::state::ids::TerminalId;
+    use crate::state::project::{Project, TerminalSpec, TerminalStatus};
+    use crate::state::shell_choice::ShellChoice;
 
     #[test]
     fn display_dir_name_typical_windows_path() {
@@ -160,13 +167,6 @@ mod tests {
             assert!(!out.is_empty(), "unexpected empty return for {input:?}");
         }
     }
-
-    use super::sync_terminal_cwds;
-    use crate::session::session_with_fake;
-    use crate::state::ids::TerminalId;
-    use crate::state::project::{Project, TerminalSpec, TerminalStatus};
-    use crate::state::shell_choice::ShellChoice;
-    use std::collections::HashMap;
 
     fn make_project_with_terminal(tid: TerminalId) -> Project {
         let mut p = Project::default_seed();

@@ -52,6 +52,31 @@ impl TerminalSpec {
             status: TerminalStatus::Alive,
         }
     }
+
+    /// Robust display name for this terminal, guaranteed non-empty:
+    ///
+    /// 1. `self.name` if non-empty.
+    /// 2. Otherwise `display_dir_name(&cwd)` when `self.cwd` is `Some`.
+    /// 3. Otherwise `shell_display_name(&self.shell)`.
+    ///
+    /// This centralizes the resolution rule so `TerminalSpec.name` being
+    /// empty (e.g. after restoring a legacy v0.4.2 workspace.toml where the
+    /// entry was written before the plant-on-spawn path landed) does not
+    /// leak into the UI. All name-display consumers should route through
+    /// this helper rather than reading `spec.name` directly when they
+    /// require a non-empty string.
+    pub fn display_name(&self) -> String {
+        if !self.name.is_empty() {
+            return self.name.clone();
+        }
+        if let Some(ref cwd) = self.cwd {
+            let derived = display_dir_name(cwd);
+            if !derived.is_empty() {
+                return derived;
+            }
+        }
+        shell_display_name(&self.shell)
+    }
 }
 
 impl Project {
