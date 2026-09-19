@@ -193,3 +193,46 @@ fn main_terminal_close_maps_to_main_terminal_close() {
     let action = widget_id_to_action(WidgetId::MainTerminalClose, 0.0, 0.0, None, &ctx());
     assert!(matches!(action, Some(WidgetAction::MainTerminalClose)));
 }
+
+#[test]
+fn toast_action_maps_to_widget_action() {
+    use noriba_gui::widget_id::ToastActionKind;
+
+    let tid = TerminalId::new();
+    let ctx = ctx();
+    assert_eq!(
+        widget_id_to_action(
+            WidgetId::ToastAction(tid, ToastActionKind::Reconnect),
+            0.0,
+            0.0,
+            None,
+            &ctx,
+        ),
+        Some(WidgetAction::ToastReconnect(tid))
+    );
+    assert_eq!(
+        widget_id_to_action(
+            WidgetId::ToastAction(tid, ToastActionKind::Delete),
+            0.0,
+            0.0,
+            None,
+            &ctx,
+        ),
+        Some(WidgetAction::ToastDelete(tid))
+    );
+    assert_eq!(
+        widget_id_to_action(
+            WidgetId::ToastAction(tid, ToastActionKind::Dismiss),
+            0.0,
+            0.0,
+            None,
+            &ctx,
+        ),
+        Some(WidgetAction::ToastDismiss(tid))
+    );
+    assert_eq!(
+        widget_id_to_action(WidgetId::ToastCard(tid), 0.0, 0.0, None, &ctx),
+        Some(WidgetAction::SelectTerminal(tid))
+    );
+}
+

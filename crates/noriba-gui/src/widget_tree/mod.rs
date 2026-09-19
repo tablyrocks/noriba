@@ -8,6 +8,7 @@ pub mod node;
 
 use noriba_gallery::primitives::Rect;
 
+pub use build::build_widget_tree;
 pub use node::WidgetNode;
 
 /// The full widget tree for one frame: every drawable node, in Z-order

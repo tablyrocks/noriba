@@ -37,11 +37,11 @@ use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::widget_id::{NewTerminalShell, WidgetId};
+use crate::widget_id::{NewTerminalShell, ToastActionKind, WidgetId};
 
 use super::node::{
     ButtonView, ModalFormView, PreviewCardLayout, ProjectRow, TerminalRow, TerminalSettingsView,
-    TextFieldView,
+    TextFieldView, ToastNodeView,
 };
 use super::{WidgetNode, WidgetTree};
 
@@ -365,7 +365,46 @@ pub fn walk_and_draw(
                     }
                 }
             }
+            WidgetNode::ToastOverlay { toasts } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_toast_overlay(ctx, fonts, palette, target, toasts)?;
+            }
         }
+    }
+    Ok(())
+}
+
+fn draw_toast_overlay(
+    ctx: &ID2D1DeviceContext,
+    fonts: &FontLoader,
+    palette: &Palette,
+    hits: &mut HitTestMap,
+    toasts: &[ToastNodeView],
+) -> Result<(), DrawError> {
+    for t in toasts {
+        let toast_widget =
+            noriba_gallery::widgets::ToastNotification::new(t.rect, &t.terminal_name, t.exit_code);
+        toast_widget.draw(ctx, fonts, palette)?;
+        hits.push(t.rect, Radius::Sm.px(t.rect.height), WidgetId::ToastCard(t.tid));
+        hits.push(
+            toast_widget.reconnect_button_rect(),
+            Radius::Xs.px(toast_widget.reconnect_button_rect().height),
+            WidgetId::ToastAction(t.tid, ToastActionKind::Reconnect),
+        );
+        hits.push(
+            toast_widget.delete_button_rect(),
+            Radius::Xs.px(toast_widget.delete_button_rect().height),
+            WidgetId::ToastAction(t.tid, ToastActionKind::Delete),
+        );
+        hits.push(
+            toast_widget.dismiss_button_rect(),
+            0.0,
+            WidgetId::ToastAction(t.tid, ToastActionKind::Dismiss),
+        );
     }
     Ok(())
 }
@@ -1877,8 +1916,10 @@ mod tests {
                 WidgetNode::PreviewCarousel { .. } => 3,
                 WidgetNode::MainTerminalContainer { .. } => 4,
                 WidgetNode::Empty { .. } => 5,
-                WidgetNode::Scrim { .. } | WidgetNode::Modal { .. } => {
-                    unreachable!("fixture_tree does not emit Scrim/Modal nodes")
+                WidgetNode::Scrim { .. }
+                | WidgetNode::Modal { .. }
+                | WidgetNode::ToastOverlay { .. } => {
+                    unreachable!("fixture_tree does not emit Scrim/Modal/ToastOverlay nodes")
                 }
             };
             assert!(!seen[idx], "variant at index {idx} appeared twice");

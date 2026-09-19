@@ -99,7 +99,21 @@ pub enum WidgetNode {
         animation_alpha: f32,
         animation_scale: f32,
     },
+    /// Crash recovery toast notification overlay (v0.4.2).
+    ToastOverlay {
+        toasts: Vec<ToastNodeView>,
+    },
 }
+
+/// Snapshot of a single toast card in the toast overlay (v0.4.2).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToastNodeView {
+    pub tid: TerminalId,
+    pub rect: Rect,
+    pub terminal_name: String,
+    pub exit_code: Option<u32>,
+}
+
 
 /// Snapshot of a modal's text field, handed to the draw walker so it
 /// never mutates the live `TextField` mid-render (spec §9.2).

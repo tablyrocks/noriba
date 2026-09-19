@@ -7,7 +7,7 @@
 use noriba_gallery::primitives::Rect;
 
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::widget_id::{NewTerminalShell, WidgetId};
+use crate::widget_id::{NewTerminalShell, ToastActionKind, WidgetId};
 
 /// Which mouse button produced a widget click. Mirrors
 /// `crate::window::MouseButton` (the Win32-facing enum) but lives here
@@ -100,6 +100,12 @@ pub enum WidgetAction {
     TerminalSettingsSchemeScrollbarDown {
         at_y: f32,
     },
+    /// Toast notification action (v0.4.2): reconnect crashed session.
+    ToastReconnect(TerminalId),
+    /// Toast notification action (v0.4.2): delete crashed session.
+    ToastDelete(TerminalId),
+    /// Toast notification action (v0.4.2): dismiss crash notification toast.
+    ToastDismiss(TerminalId),
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -199,6 +205,16 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsCursorBlink
         | WidgetId::TerminalSettingsColorSchemeItem(_)
         | WidgetId::TerminalSettingsWslDrop => Some(WidgetAction::TerminalSettingsClick(widget)),
+        WidgetId::ToastCard(tid) => Some(WidgetAction::SelectTerminal(tid)),
+        WidgetId::ToastAction(tid, ToastActionKind::Reconnect) => {
+            Some(WidgetAction::ToastReconnect(tid))
+        }
+        WidgetId::ToastAction(tid, ToastActionKind::Delete) => {
+            Some(WidgetAction::ToastDelete(tid))
+        }
+        WidgetId::ToastAction(tid, ToastActionKind::Dismiss) => {
+            Some(WidgetAction::ToastDismiss(tid))
+        }
     }
 }
 

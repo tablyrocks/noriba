@@ -13,7 +13,9 @@ use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::project::Project;
 use crate::widget_tree::WidgetTree;
-use crate::widget_tree::node::{PreviewCardLayout, ProjectRow, TerminalRow, WidgetNode};
+use crate::widget_tree::node::{
+    PreviewCardLayout, ProjectRow, TerminalRow, ToastNodeView, WidgetNode,
+};
 
 /// Runs a taffy pass over `state` for `viewport` and shapes the resulting
 /// rects into a flat, draw-ordered `WidgetTree`.
@@ -107,6 +109,26 @@ pub fn build_widget_tree(
             animation_alpha: top.scrim_opacity(),
             animation_scale: top.animation.scale(),
         });
+    }
+
+    if !state.toasts.is_empty() {
+        let bottom_right = (viewport.right(), viewport.bottom());
+        let toast_views = state
+            .toasts
+            .iter()
+            .take(3)
+            .enumerate()
+            .map(|(i, item)| {
+                let rect = noriba_gallery::toast_card_rect(bottom_right, i);
+                ToastNodeView {
+                    tid: item.terminal_id,
+                    rect,
+                    terminal_name: item.terminal_name.clone(),
+                    exit_code: item.exit_code,
+                }
+            })
+            .collect();
+        nodes.push(WidgetNode::ToastOverlay { toasts: toast_views });
     }
 
     WidgetTree {

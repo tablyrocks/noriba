@@ -103,7 +103,20 @@ pub enum WidgetId {
     TerminalSettingsCancel,
     /// Terminal Settings modal (v0.4.0): save button.
     TerminalSettingsSave,
+    /// Toast card notification (v0.4.2): clicking the card body selects the terminal.
+    ToastCard(TerminalId),
+    /// Toast action button (v0.4.2): Reconnect, Delete, or Dismiss.
+    ToastAction(TerminalId, ToastActionKind),
 }
+
+/// Action kinds for toast notifications (v0.4.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ToastActionKind {
+    Reconnect,
+    Delete,
+    Dismiss,
+}
+
 
 #[cfg(test)]
 mod tests {

@@ -2475,6 +2475,18 @@ impl App {
                 }
                 None
             }
+            WidgetAction::ToastReconnect(_tid) => {
+                // Task 6 will wire reconnect logic
+                None
+            }
+            WidgetAction::ToastDelete(_tid) => {
+                // Task 6 will wire delete logic
+                None
+            }
+            WidgetAction::ToastDismiss(_tid) => {
+                // Task 6 will wire dismiss logic
+                None
+            }
         }
     }
 

@@ -47,6 +47,16 @@ pub struct AppState {
     /// preselect the same choice next time. Persisted through
     /// settings.toml (Task 18).
     pub last_spawned_shell: Option<NewTerminalShell>,
+    /// Active crash recovery toast notifications (v0.4.2).
+    pub toasts: Vec<ToastItem>,
+}
+
+/// An active toast notification item displayed in the toast overlay (v0.4.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToastItem {
+    pub terminal_id: TerminalId,
+    pub terminal_name: String,
+    pub exit_code: Option<u32>,
 }
 
 impl AppState {
@@ -59,6 +69,25 @@ impl AppState {
     /// Sidebar width at startup (spec §4.4), matching
     /// `noriba_gallery::widgets::Sidebar::DEFAULT_WIDTH_PX`.
     pub const SIDEBAR_INITIAL_PX: f32 = 288.0;
+
+    /// Build an empty state without any seed projects or terminals.
+    pub fn empty() -> Self {
+        Self {
+            projects: Vec::new(),
+            active_project: None,
+            active_terminal: None,
+            sidebar_width: Self::SIDEBAR_INITIAL_PX,
+            expanded_projects: HashSet::new(),
+            preview_scroll_offset: 0,
+            preview_visible_count: 0,
+            hover_widget: None,
+            focused_widget: WidgetId::MainTerminal,
+            modal_stack: Vec::new(),
+            focus_before_modal: Vec::new(),
+            last_spawned_shell: None,
+            toasts: Vec::new(),
+        }
+    }
 
     /// Build the initial state: a single default ("General") project,
     /// no terminals yet, nothing active. The caller (`App::new`) inserts
@@ -84,6 +113,7 @@ impl AppState {
             modal_stack: Vec::new(),
             focus_before_modal: Vec::new(),
             last_spawned_shell: None,
+            toasts: Vec::new(),
         };
         (state, pid)
     }
