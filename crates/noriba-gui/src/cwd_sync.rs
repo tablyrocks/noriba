@@ -78,6 +78,9 @@ pub fn sync_terminal_cwds(
                 let new_cwd = Some(cwd);
                 if spec.cwd != new_cwd {
                     spec.cwd = new_cwd;
+                    if let Some(ref c) = spec.cwd {
+                        spec.name = display_dir_name(c);
+                    }
                     changed = true;
                 }
                 break;
@@ -156,5 +159,92 @@ mod tests {
             let out = display_dir_name(&PathBuf::from(input));
             assert!(!out.is_empty(), "unexpected empty return for {input:?}");
         }
+    }
+
+    use super::sync_terminal_cwds;
+    use crate::session::session_with_fake;
+    use crate::state::ids::TerminalId;
+    use crate::state::project::{Project, TerminalSpec, TerminalStatus};
+    use crate::state::shell_choice::ShellChoice;
+    use std::collections::HashMap;
+
+    fn make_project_with_terminal(tid: TerminalId) -> Project {
+        let mut p = Project::default_seed();
+        p.name = "test-project".to_string();
+        p.terminals.push(TerminalSpec {
+            id: tid,
+            shell: ShellChoice::PowerShell7,
+            name: String::new(),
+            cwd: None,
+            status: TerminalStatus::Alive,
+        });
+        p
+    }
+
+    #[test]
+    fn sync_writes_display_name_when_cwd_first_arrives() {
+        let (mut session, fake) = session_with_fake(80, 24);
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7;file://host/home/yoichiro/projects/noriba\x07");
+        session.pump();
+
+        let tid = TerminalId::new();
+        let mut sessions = HashMap::new();
+        sessions.insert(tid, session);
+        let mut projects = vec![make_project_with_terminal(tid)];
+
+        let changed = sync_terminal_cwds(&sessions, &mut projects);
+        assert!(changed, "sync should report change");
+        let spec = &projects[0].terminals[0];
+        assert_eq!(
+            spec.cwd.as_deref().and_then(|p| p.to_str()),
+            Some("/home/yoichiro/projects/noriba")
+        );
+        assert_eq!(spec.name, "noriba");
+    }
+
+    #[test]
+    fn sync_updates_display_name_when_cwd_changes_to_new_directory() {
+        let (mut session, fake) = session_with_fake(80, 24);
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7;file://host/home/yoichiro/projects/noriba\x07");
+        session.pump();
+        let tid = TerminalId::new();
+        let mut sessions = HashMap::new();
+        sessions.insert(tid, session);
+        let mut projects = vec![make_project_with_terminal(tid)];
+        sync_terminal_cwds(&sessions, &mut projects);
+
+        let session = sessions.get_mut(&tid).unwrap();
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7;file://host/home/yoichiro/projects/noriba/docs\x07");
+        session.pump();
+
+        let changed = sync_terminal_cwds(&sessions, &mut projects);
+        assert!(changed);
+        assert_eq!(projects[0].terminals[0].name, "docs");
+    }
+
+    #[test]
+    fn sync_does_not_touch_name_when_cwd_unchanged() {
+        let (mut session, fake) = session_with_fake(80, 24);
+        fake.lock()
+            .unwrap()
+            .push_incoming(b"\x1b]7;file://host/home/yoichiro/projects/noriba\x07");
+        session.pump();
+        let tid = TerminalId::new();
+        let mut sessions = HashMap::new();
+        sessions.insert(tid, session);
+        let mut projects = vec![make_project_with_terminal(tid)];
+        sync_terminal_cwds(&sessions, &mut projects);
+        // Manually override the name — a subsequent same-cwd sync must not clobber it.
+        projects[0].terminals[0].name = "custom".to_string();
+
+        let changed = sync_terminal_cwds(&sessions, &mut projects);
+        assert!(!changed);
+        assert_eq!(projects[0].terminals[0].name, "custom");
     }
 }
