@@ -49,7 +49,7 @@ use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
 use crate::shortcut::ShortcutAction;
-use crate::state::app_state::{AppState, TerminalCycleDir};
+use crate::state::app_state::{AppState, TerminalCycleDir, ToastItem};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
 use crate::state::project::{TerminalSpec, TerminalStatus};
@@ -1539,9 +1539,19 @@ impl App {
         }
     }
 
-    pub fn handle_key(&mut self, ev: KeyEvent) {
-        let Some(session) = self.active_session_mut() else {
-            return;
+    pub fn handle_key(&mut self, ev: KeyEvent) -> bool {
+        let Some(tid) = self.state.active_terminal else {
+            return false;
+        };
+        let is_alive = self
+            .state
+            .find_terminal(tid)
+            .is_some_and(|t| t.status == TerminalStatus::Alive);
+        if !is_alive {
+            return false;
+        }
+        let Some(session) = self.sessions.get_mut(&tid) else {
+            return false;
         };
         let app_mode = session.terminal().cursor_key_app_mode();
         let bytes = encode(&ev, app_mode);
@@ -1551,6 +1561,17 @@ impl App {
             // eat what the user is trying to type.
             session.scroll_to_live();
             let _ = session.send(&bytes);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn handle_char(&mut self, ch: char) -> bool {
+        if let Some(ev) = crate::input::char_to_key_event(ch, 0) {
+            self.handle_key(ev)
+        } else {
+            false
         }
     }
 
@@ -1637,7 +1658,17 @@ impl App {
         if text.is_empty() {
             return;
         }
-        let Some(session) = self.active_session_mut() else {
+        let Some(tid) = self.state.active_terminal else {
+            return;
+        };
+        let is_alive = self
+            .state
+            .find_terminal(tid)
+            .is_some_and(|t| t.status == TerminalStatus::Alive);
+        if !is_alive {
+            return;
+        }
+        let Some(session) = self.sessions.get_mut(&tid) else {
             return;
         };
         // Drain any pending shell output so `bracketed_paste_active`
@@ -1848,24 +1879,8 @@ impl App {
             session.pump();
         }
 
-        // Reap any session whose shell has exited since the last frame
-        // (spec §5.5). `WindowsPty`'s reader thread already calls the
-        // `WakeFn` one final time on EOF (see
-        // `noriba_pty::WindowsPty::spawn_with_wake`), so the
-        // WM_NORIBA_WAKE → WM_PAINT → `App::render` chain already fires
-        // promptly when a shell exits — no separate "terminal exited"
-        // window message is needed. `terminal_exited` is exactly the
-        // `CloseTerminal` path: shell EOF and clicking a PreviewCard's
-        // close button converge on the same cleanup.
-        let exited_terminals: Vec<TerminalId> = self
-            .sessions
-            .iter()
-            .filter(|(_, session)| !session.is_alive())
-            .map(|(tid, _)| *tid)
-            .collect();
-        for tid in exited_terminals {
-            self.terminal_exited(tid);
-        }
+        // Reap any session whose shell has exited since the last frame (v0.4.2).
+        self.reap_exited_sessions();
 
         // Mirror each session's live OSC 0/2 title into its `TerminalSpec.name`
         // so the sidebar / PreviewCard / MainTerminalContainer widgets — which
@@ -2101,6 +2116,52 @@ impl App {
         Ok(tid)
     }
 
+    /// Reconnect terminal `tid` by spawning a new shell process and attaching
+    /// it to the existing session (v0.4.2).
+    pub fn reconnect_terminal(&mut self, tid: TerminalId) -> Result<(), AppError> {
+        let Some(spec) = self.state.find_terminal(tid) else {
+            return Ok(());
+        };
+        let (cols, rows) = self
+            .sessions
+            .get(&tid)
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((80, 24));
+        let (pty_spec, init) = spec.shell.to_pty_spec(cols, rows, spec.cwd.as_deref());
+        let hwnd_raw = self.hwnd_raw;
+        let wake: WakeFn = std::sync::Arc::new(move || unsafe {
+            let _ = PostMessageW(
+                Some(HWND(hwnd_raw as *mut _)),
+                WM_NORIBA_WAKE,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        });
+        let mut pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
+        if let ShellInit::SendBytes(bytes) = init
+            && let Err(e) = pty.write(&bytes)
+        {
+            tracing::warn!(target: "noriba", "cwd hook install failed: {e:?}");
+        }
+        self.reconnect_terminal_with_pty(tid, Box::new(pty));
+        Ok(())
+    }
+
+    /// Reconnect terminal `tid` with a provided PTY implementation,
+    /// transitioning status back to `Alive` and focusing the terminal (v0.4.2).
+    pub fn reconnect_terminal_with_pty(&mut self, tid: TerminalId, new_pty: Box<dyn Pty>) {
+        if let Some(session) = self.sessions.get_mut(&tid) {
+            session.reconnect(new_pty);
+        }
+        if let Some(spec) = self.state.find_terminal_mut(tid) {
+            spec.status = TerminalStatus::Alive;
+        }
+        let prev_active = self.state.active_terminal;
+        self.state.set_active_terminal(tid);
+        self.start_gradient_transition(prev_active, self.state.active_terminal);
+        self.mark_dirty();
+    }
+
     /// Push a `Modal::close_terminal` confirmation for `tid` instead of
     /// tearing it down directly — `commit_destructive_action` calls
     /// `close_terminal` once the user confirms.
@@ -2139,6 +2200,38 @@ impl App {
         self.mark_dirty();
     }
 
+    /// Reap any session whose shell has exited since the last frame (v0.4.2).
+    /// Clean exits (exit_status.success == true) immediately close the terminal.
+    /// Abnormal exits transition the terminal to `TerminalStatus::Dead` and push
+    /// a crash recovery toast notification.
+    pub fn reap_exited_sessions(&mut self) {
+        let exited: Vec<(TerminalId, Option<noriba_pty::ProcessExitStatus>)> = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| !session.is_alive())
+            .map(|(tid, session)| (*tid, session.exit_status()))
+            .collect();
+
+        for (tid, exit_status) in exited {
+            let is_clean = exit_status.as_ref().is_some_and(|st| st.success);
+            if is_clean {
+                self.close_terminal(tid);
+            } else if let Some(spec) = self.state.find_terminal_mut(tid)
+                && spec.status == TerminalStatus::Alive
+            {
+                let exit_code = exit_status.and_then(|st| st.code);
+                spec.status = TerminalStatus::Dead { exit_code };
+                let terminal_name = spec.name.clone();
+                self.state.push_toast(ToastItem {
+                    terminal_id: tid,
+                    terminal_name,
+                    exit_code,
+                });
+                self.mark_dirty();
+            }
+        }
+    }
+
     /// Routed from `App::render`'s per-frame reap of exited sessions.
     /// Identical to `close_terminal` — shell EOF takes exactly the same
     /// path as clicking a PreviewCard's ✕ — and idempotent when `tid`
@@ -2153,6 +2246,58 @@ impl App {
     /// project cycle.
     pub fn state(&self) -> &AppState {
         &self.state
+    }
+
+    /// Mutable access to the UI/session-routing state.
+    pub fn state_mut(&mut self) -> &mut AppState {
+        &mut self.state
+    }
+
+    /// Whether terminal `tid` exists in `AppState`.
+    pub fn has_terminal(&self, tid: TerminalId) -> bool {
+        self.state.find_terminal(tid).is_some()
+    }
+
+    /// Status of terminal `tid` in `AppState`, if present.
+    pub fn terminal_status(&self, tid: TerminalId) -> Option<TerminalStatus> {
+        self.state.find_terminal(tid).map(|t| t.status)
+    }
+
+    /// Active crash recovery toast notifications.
+    pub fn toasts(&self) -> &[ToastItem] {
+        &self.state.toasts
+    }
+
+    /// The currently active terminal id, if any.
+    pub fn active_terminal(&self) -> Option<TerminalId> {
+        self.state.active_terminal
+    }
+
+    /// The topmost modal dialog, if any.
+    pub fn modal(&self) -> Option<&Modal> {
+        self.state.modal_stack.last()
+    }
+
+    /// Insert a test session directly into `self.sessions`.
+    #[doc(hidden)]
+    pub fn insert_test_session(&mut self, tid: TerminalId, session: Session) {
+        self.sessions.insert(tid, session);
+    }
+
+    /// Simulate a shell exit for `tid` and immediately invoke `reap_exited_sessions`.
+    #[doc(hidden)]
+    pub fn simulate_session_exit(&mut self, tid: TerminalId, code: Option<u32>, success: bool) {
+        let mut fake_pty = noriba_pty::FakePty::new();
+        fake_pty.kill();
+        fake_pty.set_exit_status(Some(noriba_pty::ProcessExitStatus { code, success }));
+        if let Some(session) = self.sessions.get_mut(&tid) {
+            session.replace_pty(Box::new(fake_pty));
+        } else {
+            let session =
+                Session::with_defaults(Box::new(fake_pty), 80, 24, self.terminal_defaults);
+            self.sessions.insert(tid, session);
+        }
+        self.reap_exited_sessions();
     }
 
     /// Delegates to `AppState::snapshot_project_ids`. Task 16 calls this
@@ -2475,16 +2620,21 @@ impl App {
                 }
                 None
             }
-            WidgetAction::ToastReconnect(_tid) => {
-                // Task 6 will wire reconnect logic
+            WidgetAction::ToastReconnect(tid) => {
+                self.state.dismiss_toast(tid);
+                if let Err(err) = self.reconnect_terminal(tid) {
+                    tracing::warn!(?err, ?tid, "failed to reconnect terminal");
+                }
                 None
             }
-            WidgetAction::ToastDelete(_tid) => {
-                // Task 6 will wire delete logic
+            WidgetAction::ToastDelete(tid) => {
+                self.state.dismiss_toast(tid);
+                self.close_terminal(tid);
                 None
             }
-            WidgetAction::ToastDismiss(_tid) => {
-                // Task 6 will wire dismiss logic
+            WidgetAction::ToastDismiss(tid) => {
+                self.state.dismiss_toast(tid);
+                self.mark_dirty();
                 None
             }
         }

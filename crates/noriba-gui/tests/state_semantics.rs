@@ -1,9 +1,12 @@
 #![cfg(target_os = "windows")]
 
-use noriba_gui::state::app_state::AppState;
+use noriba_gui::app::App;
+use noriba_gui::dispatch::WidgetAction;
+use noriba_gui::state::app_state::{AppState, ToastItem};
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::project::{DEFAULT_PROJECT_NAME, Project, TerminalSpec, TerminalStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
+use noriba_pty::FakePty;
 
 fn terminal_spec(id: TerminalId) -> TerminalSpec {
     TerminalSpec {
@@ -505,6 +508,127 @@ fn toggle_expanded_does_not_affect_active_project() {
     assert_eq!(s.active_project, Some(p1));
 }
 
+fn setup_test_app_with_terminal(name: &str) -> (App, TerminalId) {
+    let mut app = App::new_test_app().expect("new_test_app");
+    let tid = TerminalId::new();
+    let spec = TerminalSpec {
+        id: tid,
+        shell: ShellChoice::PowerShell5,
+        name: name.to_string(),
+        cwd: None,
+        status: TerminalStatus::Alive,
+    };
+    app.state_mut().projects[0].terminals.push(spec);
+    app.state_mut().set_active_terminal(tid);
+    (app, tid)
+}
 
+#[test]
+fn clean_exit_closes_terminal_immediately() {
+    let (mut app, tid) = setup_test_app_with_terminal("clean_term");
+    assert!(app.has_terminal(tid));
 
+    app.simulate_session_exit(tid, Some(0), true);
 
+    assert!(!app.has_terminal(tid));
+    assert!(app.toasts().is_empty());
+    assert!(app.modal().is_none());
+}
+
+#[test]
+fn abnormal_exit_transitions_to_dead_and_pushes_toast() {
+    let (mut app, tid) = setup_test_app_with_terminal("crash_term");
+    assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
+
+    app.simulate_session_exit(tid, Some(137), false);
+
+    assert!(app.has_terminal(tid));
+    assert_eq!(
+        app.terminal_status(tid),
+        Some(TerminalStatus::Dead {
+            exit_code: Some(137)
+        })
+    );
+    assert_eq!(
+        app.toasts(),
+        &[ToastItem {
+            terminal_id: tid,
+            terminal_name: "crash_term".into(),
+            exit_code: Some(137),
+        }]
+    );
+}
+
+#[test]
+fn toast_dismiss_clears_toast_but_keeps_dead_status() {
+    let (mut app, tid) = setup_test_app_with_terminal("crash_term");
+    app.simulate_session_exit(tid, Some(1), false);
+    assert_eq!(app.toasts().len(), 1);
+
+    app.dispatch(WidgetAction::ToastDismiss(tid));
+
+    assert!(app.toasts().is_empty());
+    assert!(app.has_terminal(tid));
+    assert_eq!(
+        app.terminal_status(tid),
+        Some(TerminalStatus::Dead { exit_code: Some(1) })
+    );
+}
+
+#[test]
+fn toast_delete_closes_terminal_without_modal() {
+    let (mut app, tid) = setup_test_app_with_terminal("crash_term");
+    app.simulate_session_exit(tid, Some(1), false);
+    assert_eq!(app.toasts().len(), 1);
+
+    app.dispatch(WidgetAction::ToastDelete(tid));
+
+    assert!(!app.has_terminal(tid));
+    assert!(app.toasts().is_empty());
+    assert!(app.modal().is_none());
+}
+
+#[test]
+fn dead_terminal_ignores_key_input() {
+    let (mut app, tid) = setup_test_app_with_terminal("dead_term");
+    app.simulate_session_exit(tid, Some(1), false);
+    assert_eq!(
+        app.terminal_status(tid),
+        Some(TerminalStatus::Dead { exit_code: Some(1) })
+    );
+
+    let char_handled = app.handle_char('x');
+    assert!(!char_handled);
+
+    let key_handled = app.handle_key(noriba_input::KeyEvent::char('y'));
+    assert!(!key_handled);
+}
+
+#[test]
+fn toast_reconnect_clears_toast_and_restores_alive() {
+    let (mut app, tid) = setup_test_app_with_terminal("reconnect_term");
+    app.simulate_session_exit(tid, Some(1), false);
+    assert_eq!(app.toasts().len(), 1);
+
+    app.dispatch(WidgetAction::ToastReconnect(tid));
+
+    assert!(app.toasts().is_empty());
+    assert!(app.has_terminal(tid));
+    assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
+    assert_eq!(app.active_terminal(), Some(tid));
+}
+
+#[test]
+fn reconnect_terminal_with_pty_updates_status_and_focuses() {
+    let (mut app, tid) = setup_test_app_with_terminal("reconnect_pty_term");
+    app.simulate_session_exit(tid, Some(1), false);
+    assert_eq!(
+        app.terminal_status(tid),
+        Some(TerminalStatus::Dead { exit_code: Some(1) })
+    );
+
+    app.reconnect_terminal_with_pty(tid, Box::new(FakePty::new()));
+
+    assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
+    assert_eq!(app.active_terminal(), Some(tid));
+}

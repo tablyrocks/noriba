@@ -209,9 +209,7 @@ pub fn widget_id_to_action(
         WidgetId::ToastAction(tid, ToastActionKind::Reconnect) => {
             Some(WidgetAction::ToastReconnect(tid))
         }
-        WidgetId::ToastAction(tid, ToastActionKind::Delete) => {
-            Some(WidgetAction::ToastDelete(tid))
-        }
+        WidgetId::ToastAction(tid, ToastActionKind::Delete) => Some(WidgetAction::ToastDelete(tid)),
         WidgetId::ToastAction(tid, ToastActionKind::Dismiss) => {
             Some(WidgetAction::ToastDismiss(tid))
         }

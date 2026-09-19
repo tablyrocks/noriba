@@ -82,8 +82,8 @@ fn modal_frame_absorbs_inside_click_over_scrim() {
 fn toast_overlay_hit_test_routes_buttons_and_card() {
     use noriba_gui::state::app_state::{AppState, ToastItem};
     use noriba_gui::state::ids::TerminalId;
-    use noriba_gui::widget_tree::build_widget_tree;
     use noriba_gui::widget_tree::WidgetNode;
+    use noriba_gui::widget_tree::build_widget_tree;
 
     let mut state = AppState::empty();
     let tid = TerminalId::new();
@@ -96,10 +96,15 @@ fn toast_overlay_hit_test_routes_buttons_and_card() {
     let tree = build_widget_tree(&mut state, viewport, (8.0, 16.0));
     let mut hits = HitTestMap::new();
     // Verify toast overlay node exists
-    assert!(tree.nodes.iter().any(|n| matches!(n, WidgetNode::ToastOverlay { .. })));
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| matches!(n, WidgetNode::ToastOverlay { .. }))
+    );
 
     let card_rect = noriba_gallery::toast_card_rect((1280.0, 720.0), 0);
-    let toast_widget = noriba_gallery::widgets::ToastNotification::new(card_rect, "test-term", Some(1));
+    let toast_widget =
+        noriba_gallery::widgets::ToastNotification::new(card_rect, "test-term", Some(1));
     hits.push(card_rect, 0.0, WidgetId::ToastCard(tid));
     hits.push(
         toast_widget.reconnect_button_rect(),
@@ -119,19 +124,39 @@ fn toast_overlay_hit_test_routes_buttons_and_card() {
 
     let recon_btn = toast_widget.reconnect_button_rect();
     assert_eq!(
-        hits.query(recon_btn.x + recon_btn.width / 2.0, recon_btn.y + recon_btn.height / 2.0),
-        Some(WidgetId::ToastAction(tid, noriba_gui::widget_id::ToastActionKind::Reconnect))
+        hits.query(
+            recon_btn.x + recon_btn.width / 2.0,
+            recon_btn.y + recon_btn.height / 2.0
+        ),
+        Some(WidgetId::ToastAction(
+            tid,
+            noriba_gui::widget_id::ToastActionKind::Reconnect
+        ))
     );
     let del_btn = toast_widget.delete_button_rect();
     assert_eq!(
-        hits.query(del_btn.x + del_btn.width / 2.0, del_btn.y + del_btn.height / 2.0),
-        Some(WidgetId::ToastAction(tid, noriba_gui::widget_id::ToastActionKind::Delete))
+        hits.query(
+            del_btn.x + del_btn.width / 2.0,
+            del_btn.y + del_btn.height / 2.0
+        ),
+        Some(WidgetId::ToastAction(
+            tid,
+            noriba_gui::widget_id::ToastActionKind::Delete
+        ))
     );
     let dis_btn = toast_widget.dismiss_button_rect();
     assert_eq!(
-        hits.query(dis_btn.x + dis_btn.width / 2.0, dis_btn.y + dis_btn.height / 2.0),
-        Some(WidgetId::ToastAction(tid, noriba_gui::widget_id::ToastActionKind::Dismiss))
+        hits.query(
+            dis_btn.x + dis_btn.width / 2.0,
+            dis_btn.y + dis_btn.height / 2.0
+        ),
+        Some(WidgetId::ToastAction(
+            tid,
+            noriba_gui::widget_id::ToastActionKind::Dismiss
+        ))
     );
-    assert_eq!(hits.query(card_rect.x + 10.0, card_rect.y + 10.0), Some(WidgetId::ToastCard(tid)));
+    assert_eq!(
+        hits.query(card_rect.x + 10.0, card_rect.y + 10.0),
+        Some(WidgetId::ToastCard(tid))
+    );
 }
-

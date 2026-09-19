@@ -117,7 +117,6 @@ pub enum ToastActionKind {
     Dismiss,
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

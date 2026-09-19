@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::Modal;
-use crate::state::project::Project;
+use crate::state::project::{Project, TerminalSpec};
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
 /// v0.3.6 Task 5: direction for the Alt+←/→ terminal cycle
@@ -451,6 +451,43 @@ impl AppState {
         let next_tid = project.terminals[next_idx].id;
         self.set_active_terminal(next_tid);
     }
+
+    /// Push a toast notification for an abnormally exited terminal (v0.4.2).
+    /// Deduplicates by `terminal_id` (a no-op if a toast for `item.terminal_id`
+    /// is already present) and caps the list at 3 items (dropping the oldest
+    /// item when full).
+    pub fn push_toast(&mut self, item: ToastItem) {
+        if self
+            .toasts
+            .iter()
+            .any(|t| t.terminal_id == item.terminal_id)
+        {
+            return;
+        }
+        if self.toasts.len() >= 3 {
+            self.toasts.remove(0);
+        }
+        self.toasts.push(item);
+    }
+
+    /// Dismiss all toast notifications for `tid`.
+    pub fn dismiss_toast(&mut self, tid: TerminalId) {
+        self.toasts.retain(|t| t.terminal_id != tid);
+    }
+
+    /// Look up a `TerminalSpec` by its `TerminalId` across all projects.
+    pub fn find_terminal(&self, tid: TerminalId) -> Option<&TerminalSpec> {
+        self.projects
+            .iter()
+            .find_map(|p| p.terminals.iter().find(|t| t.id == tid))
+    }
+
+    /// Look up a mutable `TerminalSpec` by its `TerminalId` across all projects.
+    pub fn find_terminal_mut(&mut self, tid: TerminalId) -> Option<&mut TerminalSpec> {
+        self.projects
+            .iter_mut()
+            .find_map(|p| p.terminals.iter_mut().find(|t| t.id == tid))
+    }
 }
 
 #[cfg(test)]
@@ -547,6 +584,83 @@ mod tests {
         }
         let _ = (pid_a, pid_b);
         assert_eq!(state.live_terminal_count(), 2);
+    }
+
+    #[test]
+    fn push_toast_deduplicates_by_terminal_id() {
+        let (mut state, _) = AppState::seeded();
+        let tid = TerminalId::new();
+        state.push_toast(ToastItem {
+            terminal_id: tid,
+            terminal_name: "term-1".into(),
+            exit_code: Some(1),
+        });
+        state.push_toast(ToastItem {
+            terminal_id: tid,
+            terminal_name: "term-1-dup".into(),
+            exit_code: Some(2),
+        });
+        assert_eq!(state.toasts.len(), 1);
+        assert_eq!(state.toasts[0].exit_code, Some(1));
+    }
+
+    #[test]
+    fn push_toast_caps_at_three_dropping_oldest() {
+        let (mut state, _) = AppState::seeded();
+        let t1 = TerminalId::new();
+        let t2 = TerminalId::new();
+        let t3 = TerminalId::new();
+        let t4 = TerminalId::new();
+
+        state.push_toast(ToastItem {
+            terminal_id: t1,
+            terminal_name: "t1".into(),
+            exit_code: Some(1),
+        });
+        state.push_toast(ToastItem {
+            terminal_id: t2,
+            terminal_name: "t2".into(),
+            exit_code: Some(2),
+        });
+        state.push_toast(ToastItem {
+            terminal_id: t3,
+            terminal_name: "t3".into(),
+            exit_code: Some(3),
+        });
+        assert_eq!(state.toasts.len(), 3);
+
+        state.push_toast(ToastItem {
+            terminal_id: t4,
+            terminal_name: "t4".into(),
+            exit_code: Some(4),
+        });
+        assert_eq!(state.toasts.len(), 3);
+        assert_eq!(state.toasts[0].terminal_id, t2);
+        assert_eq!(state.toasts[1].terminal_id, t3);
+        assert_eq!(state.toasts[2].terminal_id, t4);
+    }
+
+    #[test]
+    fn dismiss_toast_removes_matching_terminal_id() {
+        let (mut state, _) = AppState::seeded();
+        let t1 = TerminalId::new();
+        let t2 = TerminalId::new();
+
+        state.push_toast(ToastItem {
+            terminal_id: t1,
+            terminal_name: "t1".into(),
+            exit_code: Some(1),
+        });
+        state.push_toast(ToastItem {
+            terminal_id: t2,
+            terminal_name: "t2".into(),
+            exit_code: Some(2),
+        });
+        assert_eq!(state.toasts.len(), 2);
+
+        state.dismiss_toast(t1);
+        assert_eq!(state.toasts.len(), 1);
+        assert_eq!(state.toasts[0].terminal_id, t2);
     }
 }
 

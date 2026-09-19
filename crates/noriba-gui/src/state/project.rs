@@ -18,7 +18,9 @@ pub struct Project {
 pub enum TerminalStatus {
     #[default]
     Alive,
-    Dead { exit_code: Option<u32> },
+    Dead {
+        exit_code: Option<u32>,
+    },
 }
 
 #[allow(dead_code)]
@@ -88,4 +90,3 @@ mod tests {
         assert_eq!(spec.status, TerminalStatus::Alive);
     }
 }
-

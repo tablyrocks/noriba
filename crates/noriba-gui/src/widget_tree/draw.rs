@@ -389,7 +389,11 @@ fn draw_toast_overlay(
         let toast_widget =
             noriba_gallery::widgets::ToastNotification::new(t.rect, &t.terminal_name, t.exit_code);
         toast_widget.draw(ctx, fonts, palette)?;
-        hits.push(t.rect, Radius::Sm.px(t.rect.height), WidgetId::ToastCard(t.tid));
+        hits.push(
+            t.rect,
+            Radius::Sm.px(t.rect.height),
+            WidgetId::ToastCard(t.tid),
+        );
         hits.push(
             toast_widget.reconnect_button_rect(),
             Radius::Xs.px(toast_widget.reconnect_button_rect().height),
@@ -801,7 +805,8 @@ fn draw_preview_card(
     let gradient_alpha = animations.gradient_value(card.tid, now);
     let widget = GalleryPreviewCard::new(card.rect, card.name.clone())
         .with_state(state)
-        .with_gradient_alpha(gradient_alpha);
+        .with_gradient_alpha(gradient_alpha)
+        .with_dead(card.is_dead);
 
     widget.draw_below_body(ctx, fonts, palette, &shadows.level1)?;
     let painted = match grid {

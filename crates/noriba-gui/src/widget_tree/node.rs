@@ -39,6 +39,7 @@ pub struct PreviewCardLayout {
     pub rect: Rect,
     pub name: String,
     pub active: bool,
+    pub is_dead: bool,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
@@ -113,7 +114,6 @@ pub struct ToastNodeView {
     pub terminal_name: String,
     pub exit_code: Option<u32>,
 }
-
 
 /// Snapshot of a modal's text field, handed to the draw walker so it
 /// never mutates the live `TextField` mid-render (spec §9.2).

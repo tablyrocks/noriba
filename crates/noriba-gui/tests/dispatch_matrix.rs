@@ -235,4 +235,3 @@ fn toast_action_maps_to_widget_action() {
         Some(WidgetAction::SelectTerminal(tid))
     );
 }
-

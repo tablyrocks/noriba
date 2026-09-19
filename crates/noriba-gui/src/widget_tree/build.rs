@@ -10,8 +10,7 @@ use noriba_gallery::widgets::{
 
 use crate::layout::{LayoutEngine, LayoutSlot};
 use crate::state::app_state::AppState;
-use crate::state::ids::TerminalId;
-use crate::state::project::Project;
+use crate::state::project::{Project, TerminalStatus};
 use crate::widget_tree::WidgetTree;
 use crate::widget_tree::node::{
     PreviewCardLayout, ProjectRow, TerminalRow, ToastNodeView, WidgetNode,
@@ -128,7 +127,9 @@ pub fn build_widget_tree(
                 }
             })
             .collect();
-        nodes.push(WidgetNode::ToastOverlay { toasts: toast_views });
+        nodes.push(WidgetNode::ToastOverlay {
+            toasts: toast_views,
+        });
     }
 
     WidgetTree {
@@ -231,7 +232,6 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
     let terminals = active_project(state)
         .map(|p| p.terminals.as_slice())
         .unwrap_or(&[]);
-    let terminal_ids: Vec<TerminalId> = terminals.iter().map(|t| t.id).collect();
     let gallery_cards: Vec<GalleryPreviewCard> = terminals
         .iter()
         .map(|t| {
@@ -253,12 +253,13 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
         ..carousel.leftmost_index + visible_count)
         .filter_map(|index| {
             let positioned = carousel.positioned_card(index)?;
-            let tid = *terminal_ids.get(index)?;
+            let term = terminals.get(index)?;
             Some(PreviewCardLayout {
-                tid,
+                tid: term.id,
                 rect: positioned.rect,
                 name: positioned.session_name,
-                active: state.active_terminal == Some(tid),
+                active: state.active_terminal == Some(term.id),
+                is_dead: matches!(term.status, TerminalStatus::Dead { .. }),
             })
         })
         .collect();

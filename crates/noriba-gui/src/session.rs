@@ -271,6 +271,12 @@ impl Session {
         let banner = b"\r\n\x1b[90m--- [Session Reconnected] ---\x1b[0m\r\n";
         self.terminal.feed(banner);
     }
+
+    /// Replace the underlying PTY with a new one without writing the reconnection banner.
+    #[doc(hidden)]
+    pub fn replace_pty(&mut self, new_pty: Box<dyn Pty>) {
+        self.pty = new_pty;
+    }
 }
 
 /// Adapter that lets a caller keep a handle on a `FakePty` after the
@@ -548,4 +554,3 @@ mod tests {
         );
     }
 }
-
