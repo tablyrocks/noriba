@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加; 2026-09-19 洋一郎さん指示によりシェル統合 (OSC 133) によるセッション状態検知・完了通知を新 v0.4.6 に追加)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加; 2026-09-19 洋一郎さん指示によりシェル統合 (OSC 133) によるセッション状態検知・完了通知を新 v0.4.6 に追加; 2026-09-19 洋一郎さん指示により省電力・バッテリー最適化を新 v0.4.7 に追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -20,6 +20,7 @@
 - 2026-09-19 (5th pass): 洋一郎さん指示により「ベル対応 (Visual & Audio Bell)」を新 v0.4.4 として追加。直近着手予定 §3.10 に設定
 - 2026-09-19 (6th pass): 洋一郎さん指示により「コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離)」を新 v0.4.5 として追加。直近着手予定 §3.11 に設定
 - 2026-09-19 (7th pass): 洋一郎さん指示により「シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知」を新 v0.4.6 として追加。直近着手予定 §3.12 に設定
+- 2026-09-19 (8th pass): 洋一郎さん指示により「省電力・バッテリー最適化 (Power & Battery Optimization)」を新 v0.4.7 として追加。直近着手予定 §3.13 に設定
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -447,6 +448,40 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
+### 3.13 v0.4.7 — 省電力・バッテリー最適化 (Power & Battery Optimization) 【2026-09-19 新設】
+
+**Scope**
+- **非アクティブ時・最小化時のカーソル点滅スレッド & 描画完全停止**:
+  - ウィンドウフォーカス喪失時 (`WM_ACTIVATE` / `WM_KILLFOCUS`):
+    - カーソル点滅スレッドからの `WM_NORIBA_BLINK` 送出を休止 (condvar による park) し、カーソルを steady (非点滅) 描画に固定
+  - ウィンドウ最小化時 (`IsIconic(hwnd)` / `WM_SIZE` `SIZE_MINIMIZED`):
+    - 一切の `InvalidateRect` および Direct2D 描画ループを完全バイパス
+  - カーソル点滅設定 OFF (steady) 時:
+    - 点滅スレッドを常時 park 状態にし、無駄な `WM_NORIBA_BLINK` 送出と毎秒 2 回のフル再描画を根絶
+- **部分描画 (Dirty Rect / Partial Invalidation)**:
+  - カーソル点滅時に `InvalidateRect(..., None, false)` でウィンドウ全体（Sidebar, 全 PreviewCards, MainTerminal）を無条件に再描画していた問題を解消
+  - カーソルセル（または MainTerminal body_rect）のみの部分領域 invalidation に局所化し、GPU 描画負荷とメモリ帯域消費を激減
+- **GPU 描画パイプラインの完全アイドル化**:
+  - 入力・PTY 出力・アニメーションのないアイドル状態において、Direct2D / DXGI SwapChain への描画・Present 呼び出しを完全に停止し、CPU/GPU が低電力ステート（C-states / P-states）に深く滞留できるように改善
+- **バッテリー駆動 (DC 電源) への追従 (Power Awareness)**:
+  - `WM_POWERBROADCAST` による電源状態検知（AC / バッテリー）
+  - バッテリー駆動時における不要なバックグラウンド再描画抑制や点滅レート自動調整
+
+**依存関係**: なし (独立したパフォーマンス・省電力施策)
+**Branch**: `feature/v0.4.7-power-optimization` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.7-power-optimization-design.md` (brainstorming 後に執筆)
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.7-power-optimization.md`
+- QA: `docs/manual-qa-v0.4.7.md` (アイドル時 CPU/GPU 負荷およびバッテリー消費プロファイル計測)
+
+**Non-goals**
+- Direct2D レンダリングエンジンそのものの刷新
+- Windows 以外のプラットフォームでの電源管理（macOS 等は Backlog §5.4 対象）
+
+**推定作業量**: 小〜中 (Win32 メッセージハンドリング + タイマースレッド制御 + 部分描画領域絞り込み)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -458,6 +493,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.4** 【2026-09-19 新設】 | **ベル対応 (Visual & Audio Bell)** — シェルからの BEL (0x07) 受信時の音声ビープ (`MessageBeep`)、視覚フラッシュ、非アクティブ時のタスクバー点滅 (`FlashWindowEx`)、バックグラウンドターミナルのベルインジケータ、Settings modal での動作切替 (`settings.toml`) | ⏳ v0.4.3 完了後着手 (`feature/v0.4.4-bell-notification`) |
 | **v0.4.5** 【2026-09-19 新設】 | **コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離)** — 1,000行超の巨大モジュール (`crates/noriba-terminal/src/terminal.rs`, `crates/noriba-gui/src/app.rs`, `crates/noriba-gui/src/widget_tree/draw.rs`, `crates/noriba-gui/src/window.rs`, `crates/noriba-gui/src/state/modal.rs` 等) を責任範囲ごとにサブモジュールへ分割、インラインテストの外部テストファイル化、関心の分離による保守性・テスト容易性の向上 | ⏳ v0.4.4 完了後着手 (`feature/v0.4.5-refactoring`) |
 | **v0.4.6** 【2026-09-19 新設】 | **シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知** — PowerShell / WSL (bash/zsh) への OSC 133 (FTCS) フック注入により、入力待ち (Idle) / 実行中 (Running) / コマンド成否 (exit code) / 実行時間を検知。Sidebar / PreviewCard へのステータス・スピナー表示、バックグラウンド完了トースト通知・タスクバー点滅、v0.5.0 ブロック単位履歴への布石データ構造 | ⏳ v0.4.5 完了後着手 (`feature/v0.4.6-shell-integration`) |
+| **v0.4.7** 【2026-09-19 新設】 | **省電力・バッテリー最適化 (Power & Battery Optimization)** — 非アクティブ時/最小化時のカーソル点滅スレッド休止 (park) & 描画バイパス、カーソル点滅 OFF 時の無駄な再描画根絶、カーソル点滅時の部分描画 (Dirty rect)、完全アイドル時の GPU 描画休止、バッテリー駆動 (DC) 検知 | ⏳ v0.4.6 完了後着手 (`feature/v0.4.7-power-optimization`) |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
