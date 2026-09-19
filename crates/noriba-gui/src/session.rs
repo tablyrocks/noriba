@@ -29,6 +29,7 @@ pub struct Session {
     terminal: Terminal,
     cols: u16,
     rows: u16,
+    last_synced_title: Option<String>,
 }
 
 impl Session {
@@ -54,6 +55,7 @@ impl Session {
             terminal: Terminal::with_defaults(cols, rows, defaults),
             cols,
             rows,
+            last_synced_title: None,
         }
     }
 
@@ -109,6 +111,18 @@ impl Session {
     /// it into the owning `TerminalSpec.cwd` (`App::sync_terminal_cwds`).
     pub fn observed_cwd(&self) -> Option<&str> {
         self.cwd()
+    }
+
+    /// The last title value copied into the owning `TerminalSpec.name` by
+    /// `App::sync_terminal_names`. Used to skip repeat emissions of the
+    /// same fixed prompt title, so a cwd-derived name is not clobbered by
+    /// the shell re-sending its unchanged `OSC 0` on every prompt redraw.
+    pub fn last_synced_title(&self) -> Option<&str> {
+        self.last_synced_title.as_deref()
+    }
+
+    pub fn set_last_synced_title(&mut self, title: Option<String>) {
+        self.last_synced_title = title;
     }
 
     /// Number of BEL bytes received since the last call; consuming.
@@ -552,5 +566,20 @@ mod tests {
                 success: false,
             })
         );
+    }
+
+    #[test]
+    fn last_synced_title_defaults_to_none() {
+        let (s, _) = session_with_fake(80, 24);
+        assert_eq!(s.last_synced_title(), None);
+    }
+
+    #[test]
+    fn set_last_synced_title_updates_value() {
+        let (mut s, _) = session_with_fake(80, 24);
+        s.set_last_synced_title(Some("my-title".into()));
+        assert_eq!(s.last_synced_title(), Some("my-title"));
+        s.set_last_synced_title(None);
+        assert_eq!(s.last_synced_title(), None);
     }
 }
