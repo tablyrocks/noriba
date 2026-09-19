@@ -18,6 +18,9 @@ pub mod text_layout;
 pub mod tokens;
 pub mod widgets;
 
+pub use widgets::toast;
+pub use widgets::toast::*;
+
 #[cfg(target_os = "windows")]
 pub mod viewer;
 

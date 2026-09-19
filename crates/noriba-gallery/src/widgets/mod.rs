@@ -27,6 +27,7 @@ pub mod sidebar_header;
 pub mod splitter;
 pub mod terminal_backdrop;
 pub mod terminal_list_item;
+pub mod toast;
 
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
@@ -43,6 +44,7 @@ pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
 pub use splitter::{Splitter, SplitterDragState};
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
 pub use terminal_list_item::TerminalListItem;
+pub use toast::*;
 
 /// Shared "clip to the header strip, paint the whole card" idiom used by
 /// both `PreviewCard` and `MainTerminalContainer` to give a header band

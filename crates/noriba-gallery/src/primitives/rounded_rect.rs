@@ -38,6 +38,18 @@ impl Rect {
     pub fn contains(&self, x: f32, y: f32) -> bool {
         x >= self.x && y >= self.y && x < self.right() && y < self.bottom()
     }
+    pub fn contains_point(&self, point: (f32, f32)) -> bool {
+        point.0 >= self.x
+            && point.0 <= self.right()
+            && point.1 >= self.y
+            && point.1 <= self.bottom()
+    }
+    pub fn contains_rect(&self, other: &Rect) -> bool {
+        other.x >= self.x
+            && other.right() <= self.right()
+            && other.y >= self.y
+            && other.bottom() <= self.bottom()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -97,6 +109,20 @@ mod tests {
         let r = Rect::new(10.0, 20.0, 100.0, 50.0);
         assert_eq!(r.right(), 110.0);
         assert_eq!(r.bottom(), 70.0);
+    }
+
+    #[test]
+    fn rect_contains_point_and_rect() {
+        let r = Rect::new(10.0, 20.0, 100.0, 50.0);
+        assert!(r.contains_point((10.0, 20.0)));
+        assert!(r.contains_point((110.0, 70.0)));
+        assert!(!r.contains_point((9.0, 20.0)));
+        assert!(!r.contains_point((111.0, 70.0)));
+
+        let inner = Rect::new(20.0, 30.0, 40.0, 20.0);
+        assert!(r.contains_rect(&inner));
+        let outer = Rect::new(5.0, 20.0, 100.0, 50.0);
+        assert!(!r.contains_rect(&outer));
     }
 }
 
