@@ -19,6 +19,7 @@ pub enum TextStyle {
     LabelLg,
     LabelMd,
     LabelSm,
+    LabelXs,
     CodeBody,
 }
 
@@ -28,7 +29,7 @@ impl TextStyle {
             Self::HeadlineMd | Self::HeadlineSm | Self::BodyMd | Self::BodySm => {
                 FontFamily::PlusJakartaSans
             }
-            Self::LabelLg | Self::LabelMd | Self::LabelSm | Self::CodeBody => {
+            Self::LabelLg | Self::LabelMd | Self::LabelSm | Self::LabelXs | Self::CodeBody => {
                 FontFamily::JetBrainsMono
             }
         }
@@ -43,6 +44,7 @@ impl TextStyle {
             Self::LabelLg => 13.0,
             Self::LabelMd => 12.0,
             Self::LabelSm => 11.0,
+            Self::LabelXs => 9.0,
             Self::CodeBody => 13.0,
         }
     }
@@ -51,7 +53,7 @@ impl TextStyle {
         match self {
             Self::HeadlineMd | Self::HeadlineSm => 600,
             Self::BodyMd | Self::BodySm | Self::CodeBody => 400,
-            Self::LabelLg => 600,
+            Self::LabelLg | Self::LabelXs => 600,
             Self::LabelMd | Self::LabelSm => 500,
         }
     }
@@ -65,6 +67,7 @@ impl TextStyle {
             Self::LabelLg => 18.0,
             Self::LabelMd => 16.0,
             Self::LabelSm => 14.0,
+            Self::LabelXs => 12.0,
             Self::CodeBody => 22.0,
         }
     }
@@ -99,6 +102,15 @@ mod tests {
         assert_eq!(s.family(), FontFamily::JetBrainsMono);
         assert_eq!(s.size_px(), 13.0);
         assert_eq!(s.weight(), 600);
+    }
+
+    #[test]
+    fn label_xs_matches_spec() {
+        let s = TextStyle::LabelXs;
+        assert_eq!(s.family(), FontFamily::JetBrainsMono);
+        assert_eq!(s.size_px(), 9.0);
+        assert_eq!(s.weight(), 600);
+        assert_eq!(s.line_height_px(), 12.0);
     }
 
     #[test]

@@ -59,6 +59,10 @@ impl Text {
         self
     }
 
+    pub fn centered(self) -> Self {
+        self.with_align(TextAlign::Center)
+    }
+
     pub fn with_truncate(mut self, truncate: TruncateMode) -> Self {
         self.truncate = truncate;
         self

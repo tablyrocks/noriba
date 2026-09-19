@@ -2,6 +2,7 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Radius {
+    Xs,
     Sm,
     Default,
     Md,
@@ -15,6 +16,7 @@ impl Radius {
     /// return their nominal px value directly.
     pub fn px(&self, height: f32) -> f32 {
         match self {
+            Self::Xs => 4.0,
             Self::Sm => 16.0,
             Self::Default => 20.0,
             Self::Md => 24.0,
@@ -30,6 +32,7 @@ mod tests {
 
     #[test]
     fn fixed_variants_ignore_height() {
+        assert_eq!(Radius::Xs.px(100.0), 4.0);
         assert_eq!(Radius::Sm.px(100.0), 16.0);
         assert_eq!(Radius::Default.px(1.0), 20.0);
         assert_eq!(Radius::Md.px(50.0), 24.0);

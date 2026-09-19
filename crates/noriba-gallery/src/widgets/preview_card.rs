@@ -33,6 +33,7 @@ pub struct PreviewCard {
     pub rect: Rect,
     pub session_name: String,
     pub state: InteractionState,
+    pub is_dead: bool,
     /// Explicit accent-bar alpha override (P3 Task 13's `GradientBarAnim`
     /// hands this in mid-transition). `None` falls back to the old
     /// discrete rule — 1.0 while `state == Active`, 0.0 otherwise — so
@@ -49,6 +50,8 @@ impl PreviewCard {
     pub const GRADIENT_BAR_HEIGHT_PX: f32 = 4.0;
     pub const GRADIENT_BAR_INSET_X: f32 = 16.0;
     pub const GRADIENT_BAR_BOTTOM_GAP: f32 = 6.0;
+    pub const DEAD_BADGE_WIDTH: f32 = 42.0;
+    pub const DEAD_BADGE_HEIGHT: f32 = 18.0;
     pub const RADIUS: Radius = Radius::Default;
     pub const NAME_STYLE: TextStyle = TextStyle::LabelSm;
 
@@ -57,12 +60,18 @@ impl PreviewCard {
             rect,
             session_name: session_name.into(),
             state: InteractionState::Idle,
+            is_dead: false,
             gradient_alpha: None,
         }
     }
 
     pub fn with_state(mut self, state: InteractionState) -> Self {
         self.state = state;
+        self
+    }
+
+    pub fn with_dead(mut self, is_dead: bool) -> Self {
+        self.is_dead = is_dead;
         self
     }
 
@@ -116,6 +125,22 @@ impl PreviewCard {
             self.rect.bottom() - Self::GRADIENT_BAR_BOTTOM_GAP - Self::GRADIENT_BAR_HEIGHT_PX,
             (self.rect.width - Self::GRADIENT_BAR_INSET_X * 2.0).max(0.0),
             Self::GRADIENT_BAR_HEIGHT_PX,
+        ))
+    }
+
+    pub fn dead_badge_rect(&self) -> Option<Rect> {
+        if !self.is_dead {
+            return None;
+        }
+        let close_r = self.close_button().rect;
+        let right = close_r.x - 6.0;
+        let top =
+            self.header_rect().y + (self.header_rect().height - Self::DEAD_BADGE_HEIGHT) / 2.0;
+        Some(Rect::new(
+            right - Self::DEAD_BADGE_WIDTH,
+            top,
+            Self::DEAD_BADGE_WIDTH,
+            Self::DEAD_BADGE_HEIGHT,
         ))
     }
 
@@ -333,6 +358,24 @@ mod tests {
         assert_eq!(idle.alpha, disabled.alpha);
         assert_eq!(idle.width_px, disabled.width_px);
     }
+
+    #[test]
+    fn dead_badge_rect_appears_only_when_dead_and_sits_left_of_close_button() {
+        let mut c = card();
+        assert!(c.dead_badge_rect().is_none());
+
+        c = c.with_dead(true);
+        let badge = c
+            .dead_badge_rect()
+            .expect("badge present when is_dead is true");
+        let close = c.close_button().rect;
+
+        assert_eq!(badge.width, PreviewCard::DEAD_BADGE_WIDTH);
+        assert_eq!(badge.height, PreviewCard::DEAD_BADGE_HEIGHT);
+        assert!(badge.right() < close.x);
+        assert!(badge.y >= c.header_rect().y);
+        assert!(badge.bottom() <= c.header_rect().bottom());
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -467,11 +510,16 @@ mod win_impl {
             };
             let lh = Self::NAME_STYLE.line_height_px();
             let close = self.close_button();
+            let text_right = if let Some(badge) = self.dead_badge_rect() {
+                badge.x - Self::HEADER_PAD_X
+            } else {
+                close.rect.x - Self::HEADER_PAD_X
+            };
             Text::new(
                 Rect::new(
                     header.x + Self::HEADER_PAD_X,
                     header.y + (header.height - lh) / 2.0,
-                    (close.rect.x - header.x - Self::HEADER_PAD_X * 2.0).max(0.0),
+                    (text_right - (header.x + Self::HEADER_PAD_X)).max(0.0),
                     lh,
                 ),
                 self.session_name.clone(),
@@ -482,6 +530,35 @@ mod win_impl {
             close
                 .with_tint(palette.terminal_fg)
                 .draw(ctx, fonts, palette)?;
+
+            if let Some(badge) = self.dead_badge_rect() {
+                let red = Rgb::new(239, 68, 68);
+                RoundedRect {
+                    rect: badge,
+                    radius: Radius::Xs,
+                    fill: Some((red, 0.2)),
+                    stroke: Some(StrokeSpec {
+                        color: red,
+                        alpha: 0.4,
+                        width_px: 1.0,
+                    }),
+                }
+                .draw(ctx)?;
+
+                Text::new(
+                    Rect::new(
+                        badge.x,
+                        badge.y + (badge.height - TextStyle::LabelXs.line_height_px()) / 2.0,
+                        badge.width,
+                        TextStyle::LabelXs.line_height_px(),
+                    ),
+                    "DEAD",
+                    TextStyle::LabelXs,
+                    red,
+                )
+                .centered()
+                .draw(ctx, fonts)?;
+            }
 
             // Hover wash — the mockup's `brightness-110`, approximated
             // as a low-alpha white veil (D2D has no brightness filter
