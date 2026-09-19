@@ -14,6 +14,26 @@ use crate::session::Session;
 use crate::state::ids::TerminalId;
 use crate::state::project::Project;
 
+/// True when a shell-emitted OSC 0/2 title looks like a filesystem path or
+/// executable name rather than a human-chosen label. Used by
+/// `App::sync_terminal_names` to suppress the noise a shell reports at
+/// startup (e.g. `C:\Program Files\PowerShell\7\pwsh.exe`) so it does not
+/// clobber a `spec.name` derived from restore or cwd sync.
+///
+/// Heuristic (intentionally simple, per v0.4.3 QA-driven design):
+///   - Contains `\` — Windows path separator.
+///   - Contains `/` — POSIX path separator.
+///   - Ends with `.exe` (case-insensitive) — Windows executable extension.
+///
+/// A user explicitly running `title C:\path\my.exe` is a documented false
+/// positive (extremely rare; acknowledged tradeoff).
+pub fn is_pathlike_title(title: &str) -> bool {
+    if title.contains('\\') || title.contains('/') {
+        return true;
+    }
+    title.len() >= 4 && title[title.len() - 4..].eq_ignore_ascii_case(".exe")
+}
+
 /// Derive a short, non-empty display name from an absolute path.
 ///
 /// Priority:
@@ -97,7 +117,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    use super::{display_dir_name, sync_terminal_cwds};
+    use super::{display_dir_name, is_pathlike_title, sync_terminal_cwds};
     use crate::session::session_with_fake;
     use crate::state::ids::TerminalId;
     use crate::state::project::{Project, TerminalSpec, TerminalStatus};
@@ -246,5 +266,49 @@ mod tests {
         let changed = sync_terminal_cwds(&sessions, &mut projects);
         assert!(!changed);
         assert_eq!(projects[0].terminals[0].name, "custom");
+    }
+
+    #[test]
+    fn is_pathlike_windows_exe_path() {
+        assert!(is_pathlike_title(r"C:\Program Files\PowerShell\7\pwsh.exe"));
+    }
+
+    #[test]
+    fn is_pathlike_windows_wsl_exe() {
+        assert!(is_pathlike_title(r"C:\WINDOWS\system32\wsl.exe"));
+    }
+
+    #[test]
+    fn is_pathlike_bare_exe_name() {
+        assert!(is_pathlike_title("cmd.exe"));
+        assert!(is_pathlike_title("PWSH.EXE")); // case-insensitive
+    }
+
+    #[test]
+    fn is_pathlike_posix_path() {
+        assert!(is_pathlike_title("/usr/local/bin/bash"));
+        assert!(is_pathlike_title("/mnt/c/projects/noriba"));
+    }
+
+    #[test]
+    fn not_pathlike_plain_label() {
+        assert!(!is_pathlike_title("my-task"));
+        assert!(!is_pathlike_title("PowerShell 7"));
+        assert!(!is_pathlike_title("WSL (Ubuntu)"));
+        assert!(!is_pathlike_title("batch job 1"));
+        assert!(!is_pathlike_title("yoichiro"));
+    }
+
+    #[test]
+    fn not_pathlike_home_tilde() {
+        // Tilde is not a path separator; a title of just "~" or "yoichiro@host: ~"
+        // is a user-facing label and should pass through.
+        assert!(!is_pathlike_title("~"));
+        assert!(!is_pathlike_title("yoichiro@host: ~"));
+    }
+
+    #[test]
+    fn not_pathlike_empty_string() {
+        assert!(!is_pathlike_title(""));
     }
 }

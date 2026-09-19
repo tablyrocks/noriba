@@ -1826,6 +1826,7 @@ impl App {
                 session
                     .observed_title()
                     .filter(|title| !title.is_empty())
+                    .filter(|title| !crate::cwd_sync::is_pathlike_title(title))
                     .and_then(|title| {
                         if session.last_synced_title() == Some(title) {
                             None

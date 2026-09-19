@@ -91,6 +91,7 @@ fn sync_names(
             session
                 .observed_title()
                 .filter(|t| !t.is_empty())
+                .filter(|t| !noriba_gui::cwd_sync::is_pathlike_title(t))
                 .and_then(|t| {
                     if session.last_synced_title() == Some(t) {
                         None
@@ -182,4 +183,39 @@ fn new_title_after_cwd_wins() {
     session.pump();
     sync_names(&mut sessions, &mut projects);
     assert_eq!(projects[0].terminals[0].name, "my-task");
+}
+
+#[test]
+fn pathlike_title_does_not_overwrite_cwd_derived_name() {
+    // Simulates the QA scenario: after restore, spec.cwd is Some and spec.name
+    // is the cwd basename. Shell then auto-emits its exe path as OSC 0/2 title.
+    // The filter must skip that title so spec.name stays as the cwd basename.
+
+    let (mut session, fake) = session_with_fake(80, 24);
+    // Prime the session with a cwd (simulates restore or first OSC 7).
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b]7;file://host/home/yoichiro/projects/noriba\x07");
+    session.pump();
+    let tid = TerminalId::new();
+    let mut sessions = HashMap::new();
+    sessions.insert(tid, session);
+    let mut projects = vec![project_with_terminal(tid)];
+
+    sync_terminal_cwds(&sessions, &mut projects);
+    assert_eq!(projects[0].terminals[0].name, "noriba");
+
+    // Now the shell auto-emits its exe path as OSC 0/2.
+    let session = sessions.get_mut(&tid).unwrap();
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b]0;C:\\Program Files\\PowerShell\\7\\pwsh.exe\x07");
+    session.pump();
+
+    // sync_names must SKIP the path-like title and leave "noriba" intact.
+    sync_names(&mut sessions, &mut projects);
+    assert_eq!(
+        projects[0].terminals[0].name, "noriba",
+        "path-like OSC 0/2 title must not overwrite cwd-derived name"
+    );
 }
