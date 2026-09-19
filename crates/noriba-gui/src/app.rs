@@ -2294,10 +2294,7 @@ impl App {
                 None
             }
             WidgetAction::ToggleProject(pid) => {
-                let prev_active = self.state.active_terminal;
                 self.state.toggle_expanded(pid);
-                self.state.set_active_project(pid);
-                self.start_gradient_transition(prev_active, self.state.active_terminal);
                 self.mark_dirty();
                 None
             }

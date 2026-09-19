@@ -50,9 +50,19 @@ fn new_project_button_maps_to_new_project() {
 }
 
 #[test]
-fn sidebar_project_maps_to_toggle_project() {
+fn sidebar_project_maps_to_select_project() {
     let pid = ProjectId::new();
     let action = widget_id_to_action(WidgetId::SidebarProject(pid), 0.0, 0.0, None, &ctx());
+    match action {
+        Some(WidgetAction::SelectProject(got)) => assert_eq!(got, pid),
+        other => panic!("expected SelectProject, got {other:?}"),
+    }
+}
+
+#[test]
+fn sidebar_project_chevron_maps_to_toggle_project() {
+    let pid = ProjectId::new();
+    let action = widget_id_to_action(WidgetId::SidebarProjectChevron(pid), 0.0, 0.0, None, &ctx());
     match action {
         Some(WidgetAction::ToggleProject(got)) => assert_eq!(got, pid),
         other => panic!("expected ToggleProject, got {other:?}"),

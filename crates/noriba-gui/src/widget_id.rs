@@ -33,6 +33,7 @@ pub enum WidgetId {
     SidebarSettingsButton,
     NewProjectButton,
     SidebarProject(ProjectId),
+    SidebarProjectChevron(ProjectId),
     TerminalListItem(TerminalId),
     Splitter,
     ProjectHeader,

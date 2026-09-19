@@ -482,5 +482,28 @@ fn set_active_project_preserves_other_expanded_projects() {
     assert!(s.expanded_projects.contains(&p3));
 }
 
+#[test]
+fn toggle_expanded_does_not_affect_active_project() {
+    let (mut s, p1) = AppState::seeded();
+    let p2 = s.add_project("p2".into());
+
+    s.set_active_project(p1);
+    s.expanded_projects.remove(&p2);
+    assert_eq!(s.active_project, Some(p1));
+    assert!(!s.expanded_projects.contains(&p2));
+
+    // Toggle expansion of inactive project p2
+    s.toggle_expanded(p2);
+    // p2 is now expanded, but active_project is still p1
+    assert!(s.expanded_projects.contains(&p2));
+    assert_eq!(s.active_project, Some(p1));
+
+    // Toggle expansion of p2 again -> collapsed, active_project still p1
+    s.toggle_expanded(p2);
+    assert!(!s.expanded_projects.contains(&p2));
+    assert_eq!(s.active_project, Some(p1));
+}
+
+
 
 
