@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -16,6 +16,7 @@
 - 2026-09-19: v0.4.0 (ターミナル設定 UI: Font 検索/ホイール/ドラッグ, Font size, Cursor style/blink, 11 color schemes リストUI + 16色パレット/ミニターミナルプレビュー, WSL D&D path translation, live update & settings.toml 永続化, Ctrl+, & ⚙ icon) 完了に伴う進捗反映
 - 2026-09-19 (2nd pass): v0.4.1 (サイドバーのアクティブプロジェクト自動展開: 切替時先頭移動＋所属ターミナル展開, 手動折りたたみ維持, 他展開維持, Chevron / 行ヒットターゲット分離, 5 項目 manual QA all pass) 完了に伴う進捗反映
 - 2026-09-19 (3rd pass): v0.4.2 (Session crash recovery / notification UX: PTY 異常終了検知, `DEAD` バッジ, ToastNotification [Reconnect/Delete/Dismiss], バッファ保持＋再接続 pathway, バックグラウンド通知, スタック表示, 7 項目 manual QA all pass) 完了に伴う進捗反映
+- 2026-09-19 (4th pass): 洋一郎さん指示により「ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動」を新 v0.4.3 として追加。直近着手予定 §3.9 に設定
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -298,6 +299,35 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
+### 3.9 v0.4.3 — ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動 【2026-09-19 新設】
+
+**Scope**
+- **既存ターミナル名表示ルールのドキュメント化 (仕様明文化)**:
+  - ターミナル名のデータ管理構造 (`TerminalSpec.name`、新規時初期値 `""`、`workspace.toml` 永続化/復元)
+  - シェルからの `OSC 0` / `OSC 2` エスケープシーケンスによる動的更新メカニズム (`App::sync_terminal_names`、`!title.is_empty()` フィルタ)
+  - UI 5 箇所での表示条件とフォーマット:
+    1. Sidebar (`TerminalListItem`): 所属プロジェクト展開時、1行リストアイテム (middle-elision)
+    2. PreviewCarousel (`PreviewCard`): アクティブプロジェクト所属かつカルーセル可視内、カードヘッダー (clip)
+    3. MainTerminalContainer (`name_pill`): アクティブターミナル、ヘッダーピル (middle-elision)
+    4. ToastNotification: 異常終了時、`⚠ {terminal_name}`
+    5. CloseTerminal modal: 削除確認時、`Close "{terminal_name}"?`
+- **カレントディレクトリ変化時のディレクトリ名自動反映 (Cwd-to-Name sync)**:
+  - ターミナル内でカレントディレクトリが変化した際 (OSC 7 cwd tracking による検知)、そのディレクトリ名 (パス末尾のフォルダ名 / basename) をターミナル名として表示に反映
+  - ルートディレクトリ (例: `C:\` や `/`) やドライブ直下などのエッジケース表示
+  - 明示的タイトル設定 (`OSC 0/2` による `title my-task` やシェル独自タイトル) と cwd 由来の名前の優先順位・相互作用ポリシーの整理
+  - `workspace.toml` 永続化との整合性
+
+**依存関係**: v0.3.2 (OSC 7 cwd tracking 基盤) および既存の `sync_terminal_names` / `sync_terminal_cwds`
+**Branch**: `feature/v0.4.3-terminal-naming` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.3-terminal-naming-design.md` (brainstorming 後に執筆)
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.3-terminal-naming.md`
+- QA: `docs/manual-qa-v0.4.3.md`
+
+**推定作業量**: 小〜中 (仕様ドキュメント化 + cwd_sync 拡張 + 単体テスト + manual QA)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -305,6 +335,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 スコープ明確化、2026-09-19 完了】 | **ターミナル設定 UI** — Settings modal を新設し、以下 4 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size、インクリメンタル検索・マウスホイール/スクロールバードラッグ対応リスト)、(2) **Theme プリセット選択** (Campbell, Campbell PowerShell, One Half Dark, One Half Light, Nord, Dracula, Solarized Dark/Light, Monokai, noriba default light/dark の計 11 プリセットをリスト形式で選択 + 16色 ANSI パレットおよびミニターミナルプレビュー)、(3) Cursor shape (Block / Underline / Bar) + blink on/off、(4) WSL D&D path translation 設定トグル。※ボックスキャレット等のマルチバイト文字幅連動は v0.3.7 で先行完了済み。全セッション即時反映、48 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.0`) |
 | **v0.4.1** 【2026-09-19 新設、同日完了】 | **サイドバーのアクティブプロジェクト自動展開** — アクティブプロジェクトが変更された際 (Sidebar クリック、ショートカット `Ctrl+Shift+←/→` 等)、新規にアクティブになるプロジェクトがツリーの先頭に配置されると同時に、必ず所属しているターミナル一覧が表示された状態 (`expanded_projects` に含め、常に展開状態) になるようにする。非アクティブプロジェクトの Chevron クリック時はプロジェクトをアクティブ化せず純粋に開閉トグルのみ行うヒットターゲット分離も完了。5 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.1`) |
 | **v0.4.2** 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1、同日完了】 | **Session crash recovery / notification UX** — PTY 異常終了検知、PreviewCard の "DEAD" バッジ表示 (Open Item #6 の完全解消)、右下オーバーレイの永続トースト通知 (再接続 / 削除 / 無視 CTA)、スクロールバック保持＋元 `PtySpec` による再接続 pathway、バックグラウンド異常終了通知、最大3件スタック表示、7 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.2`) |
+| **v0.4.3** 【2026-09-19 新設、直近着手】 | **ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動** — 既存の OSC 0/2 によるタイトル更新および UI 5 箇所の表示ルールをドキュメント化。さらに OSC 7 cwd tracking と連動し、ターミナル内でディレクトリ移動が発生した際にディレクトリ名をターミナル名として自動反映する | ⏳ 次期直近着手 (`feature/v0.4.3-terminal-naming`) |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
