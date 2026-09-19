@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
+use crate::cwd_sync::display_dir_name;
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::state::shell_choice::ShellChoice;
+use crate::state::shell_choice::{ShellChoice, shell_display_name};
 
 pub const DEFAULT_PROJECT_NAME: &str = "General";
 
@@ -30,6 +31,27 @@ pub struct TerminalSpec {
     pub name: String,
     pub cwd: Option<PathBuf>,
     pub status: TerminalStatus,
+}
+
+impl TerminalSpec {
+    /// Construct a fresh `TerminalSpec` at spawn time, planting
+    /// `PtySpec.cwd` into `spec.cwd` and pre-computing `spec.name` via
+    /// `display_dir_name(cwd)` or `shell_display_name(&shell)` so the
+    /// UI never renders an empty name between spawn and the first
+    /// `OSC 7` arrival (spec §5.3, §5.5).
+    pub fn plant(shell: ShellChoice, pty_cwd: Option<PathBuf>) -> Self {
+        let name = match pty_cwd.as_deref() {
+            Some(p) => display_dir_name(p),
+            None => shell_display_name(&shell),
+        };
+        Self {
+            id: TerminalId::new(),
+            shell,
+            name,
+            cwd: pty_cwd,
+            status: TerminalStatus::Alive,
+        }
+    }
 }
 
 impl Project {

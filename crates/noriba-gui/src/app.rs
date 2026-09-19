@@ -406,14 +406,8 @@ fn first_run(
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
-    let spec = TerminalSpec {
-        id: TerminalId::new(),
-        shell,
-        name: String::new(),
-        cwd: None,
-        status: TerminalStatus::Alive,
-    };
-    let (pty_spec, init) = pty_spec_for(&spec, cols, rows);
+    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None);
+    let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
     let session = spawn_session(pty_spec, init, hwnd_raw, cols, rows, defaults)?;
     let tid = spec.id;
     state
@@ -2085,6 +2079,13 @@ impl App {
         // `restore_from_workspace` / `first_run` also call, instead of
         // duplicating it here.
         let (pty_spec, init) = shell_choice.to_pty_spec(cols, rows, None);
+        let spec = TerminalSpec::plant(shell_choice, pty_spec.cwd.clone());
+        let tid = spec.id;
+        debug_assert!(
+            !self.sessions.contains_key(&tid),
+            "fresh TerminalId collided with an existing session"
+        );
+
         let session = spawn_session(
             pty_spec,
             init,
@@ -2094,12 +2095,6 @@ impl App {
             self.terminal_defaults,
         )?;
 
-        let tid = TerminalId::new();
-        debug_assert!(
-            !self.sessions.contains_key(&tid),
-            "fresh TerminalId collided with an existing session"
-        );
-
         let active_pid = self.state.active_project;
         if let Some(project) = self
             .state
@@ -2107,13 +2102,7 @@ impl App {
             .iter_mut()
             .find(|p| Some(p.id) == active_pid)
         {
-            project.terminals.push(TerminalSpec {
-                id: tid,
-                shell: shell_choice,
-                name: String::new(),
-                cwd: None,
-                status: TerminalStatus::Alive,
-            });
+            project.terminals.push(spec);
         }
 
         self.sessions.insert(tid, session);
