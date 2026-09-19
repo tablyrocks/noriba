@@ -31,7 +31,9 @@ pub fn is_pathlike_title(title: &str) -> bool {
     if title.contains('\\') || title.contains('/') {
         return true;
     }
-    title.len() >= 4 && title[title.len() - 4..].eq_ignore_ascii_case(".exe")
+    title
+        .get(title.len().saturating_sub(4)..)
+        .is_some_and(|s| s.eq_ignore_ascii_case(".exe"))
 }
 
 /// Derive a short, non-empty display name from an absolute path.
@@ -310,5 +312,15 @@ mod tests {
     #[test]
     fn not_pathlike_empty_string() {
         assert!(!is_pathlike_title(""));
+    }
+
+    #[test]
+    fn is_pathlike_utf8_safe_on_non_ascii_titles() {
+        // Regression: previous byte-slicing impl panicked when the last 4
+        // bytes crossed a multi-byte char boundary (e.g. é = 2 bytes in UTF-8).
+        assert!(is_pathlike_title("café.exe")); // ends with .exe after multi-byte
+        assert!(!is_pathlike_title("café-batch")); // no path/exe marker, plain label
+        assert!(!is_pathlike_title("日本語タスク")); // no ascii .exe or separators
+        assert!(!is_pathlike_title("バッチジョブ")); // Japanese label
     }
 }

@@ -17,10 +17,10 @@ Run against a `cargo run -p noriba-gui` build on Windows 11 with PowerShell 5, P
 ## v2 additions (Draft v2 features)
 
 - [ ] **8. Spawn plant — no flash of empty**: Press `Ctrl+Shift+T`, pick any shell. Between the click and the first shell prompt, the Sidebar row / PreviewCard / name pill must show a non-empty name (basename of the spawn cwd, or the shell product name). No visible empty-string frame.
+- [ ] **8b. Path-like title suppression (Draft v2 QA fix)**: After closing noriba with an open terminal in a project cwd, reopen noriba. The restored terminal must show the cwd basename (e.g. `noriba`) in Sidebar / PreviewCard / name pill immediately — NOT the shell's exe path (`...\pwsh.exe`, `...\wsl.exe`).
 - [ ] **9. Shell display-name fallback**: Launch a shell configured with `-NoProfile` (PowerShell) or an empty `.bashrc` (WSL) that emits NO OSC 0/2/7 during startup. The name must read `PowerShell 5`, `PowerShell 7`, `WSL`, or `WSL (<distro>)` — never `""` or `"shell"`.
 - [ ] **10. CloseTerminal modal fallback**: With the same OSC-silent shell from #9 as the active terminal, press `Ctrl+W`. The confirmation modal reads `Close "PowerShell 7"?` (or the matching product name) — NOT `Close "shell"?`.
 - [ ] **11. Restore reveals cwd basename**: Manually edit `%APPDATA%\noriba\workspace.toml` so a terminal has `cwd = "C:\\projects\\noriba"` and `name = ""` (simulating a legacy or hand-edited entry). Relaunch — the terminal shows `noriba` in the Sidebar / PreviewCard immediately, before the shell finishes starting.
-- [ ] **8b. Path-like title suppression (Draft v2 QA fix)**: After closing noriba with an open terminal in a project cwd, reopen noriba. The restored terminal must show the cwd basename (e.g. `noriba`) in Sidebar / PreviewCard / name pill immediately — NOT the shell's exe path (`...\pwsh.exe`, `...\wsl.exe`).
 
 ## Regression sweeps
 
