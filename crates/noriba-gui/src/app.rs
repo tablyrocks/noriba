@@ -1821,6 +1821,10 @@ impl App {
     /// `state.projects` need to be borrowed independently: the lookup walks
     /// `&self.sessions` while the write walks `&mut self.state.projects`.
     fn sync_terminal_names(&mut self) {
+        // Snapshot `(TerminalId, new_title)` for sessions whose observed OSC 0/2
+        // title has actually changed from the last mirrored value. This
+        // suppresses the shell's every-prompt re-emission of a fixed title
+        // (e.g. `pwsh`) from clobbering a cwd-derived spec.name (spec §4.3).
         let updates: Vec<(TerminalId, String)> = self
             .sessions
             .iter()
@@ -1828,15 +1832,26 @@ impl App {
                 session
                     .observed_title()
                     .filter(|title| !title.is_empty())
-                    .map(|title| (*tid, title.to_string()))
+                    .and_then(|title| {
+                        if session.last_synced_title() == Some(title) {
+                            None
+                        } else {
+                            Some((*tid, title.to_string()))
+                        }
+                    })
             })
             .collect();
+
         let mut changed = false;
-        for (tid, title) in updates {
+        for (tid, title) in &updates {
+            // Record the mirrored value first so a same-frame re-scan sees it.
+            if let Some(session) = self.sessions.get_mut(tid) {
+                session.set_last_synced_title(Some(title.clone()));
+            }
             for project in &mut self.state.projects {
-                if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == tid) {
-                    if spec.name != title {
-                        spec.name = title;
+                if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == *tid) {
+                    if spec.name != *title {
+                        spec.name = title.clone();
                         changed = true;
                     }
                     break;

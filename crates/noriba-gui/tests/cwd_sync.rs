@@ -76,3 +76,110 @@ fn osc_7_from_fake_pty_updates_terminal_spec_cwd() {
         Some(Path::new("/"))
     );
 }
+
+// ---------- Task 5: fixed-title-resend suppression via last_synced_title ----------
+
+// Mirror `App::sync_terminal_names` behaviour for integration testing —
+// `App` itself needs a live HWND (MEMORY feedback_apptest_appstate_pattern).
+fn sync_names(
+    sessions: &mut HashMap<TerminalId, noriba_gui::session::Session>,
+    projects: &mut [Project],
+) -> bool {
+    let updates: Vec<(TerminalId, String)> = sessions
+        .iter()
+        .filter_map(|(tid, session)| {
+            session
+                .observed_title()
+                .filter(|t| !t.is_empty())
+                .and_then(|t| {
+                    if session.last_synced_title() == Some(t) {
+                        None
+                    } else {
+                        Some((*tid, t.to_string()))
+                    }
+                })
+        })
+        .collect();
+    let mut changed = false;
+    for (tid, title) in &updates {
+        if let Some(session) = sessions.get_mut(tid) {
+            session.set_last_synced_title(Some(title.clone()));
+        }
+        for project in projects.iter_mut() {
+            if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == *tid) {
+                if spec.name != *title {
+                    spec.name = title.clone();
+                    changed = true;
+                }
+                break;
+            }
+        }
+    }
+    changed
+}
+
+#[test]
+fn fixed_title_resend_does_not_clobber_cwd_derived_name() {
+    // 1. shell first emits OSC 0 "pwsh" (fixed prompt title)
+    let (mut session, fake) = session_with_fake(80, 24);
+    fake.lock().unwrap().push_incoming(b"\x1b]0;pwsh\x07");
+    session.pump();
+
+    let tid = TerminalId::new();
+    let mut sessions = HashMap::new();
+    sessions.insert(tid, session);
+    let mut projects = vec![project_with_terminal(tid)];
+
+    // First title sync mirrors "pwsh" into spec.name.
+    sync_names(&mut sessions, &mut projects);
+    assert_eq!(projects[0].terminals[0].name, "pwsh");
+
+    // 2. shell emits OSC 7 with cwd — spec.name flips to basename.
+    let session = sessions.get_mut(&tid).unwrap();
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b]7;file://host/home/yoichiro/projects/noriba\x07");
+    session.pump();
+    sync_terminal_cwds(&sessions, &mut projects);
+    assert_eq!(projects[0].terminals[0].name, "noriba");
+
+    // 3. shell re-emits the SAME fixed title "pwsh" on the next prompt.
+    let session = sessions.get_mut(&tid).unwrap();
+    fake.lock().unwrap().push_incoming(b"\x1b]0;pwsh\x07");
+    session.pump();
+
+    // 4. sync_names must SKIP this repeat and leave "noriba" intact.
+    sync_names(&mut sessions, &mut projects);
+    assert_eq!(
+        projects[0].terminals[0].name, "noriba",
+        "fixed-title resend must not overwrite cwd-derived name"
+    );
+}
+
+#[test]
+fn new_title_after_cwd_wins() {
+    // Verify that an ACTUAL title change (user runs `title my-task`) still overrides.
+    let (mut session, fake) = session_with_fake(80, 24);
+    fake.lock().unwrap().push_incoming(b"\x1b]0;pwsh\x07");
+    session.pump();
+    let tid = TerminalId::new();
+    let mut sessions = HashMap::new();
+    sessions.insert(tid, session);
+    let mut projects = vec![project_with_terminal(tid)];
+    sync_names(&mut sessions, &mut projects);
+
+    let session = sessions.get_mut(&tid).unwrap();
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b]7;file://host/home/yoichiro\x07");
+    session.pump();
+    sync_terminal_cwds(&sessions, &mut projects);
+    assert_eq!(projects[0].terminals[0].name, "yoichiro");
+
+    // Now a NEW title arrives.
+    let session = sessions.get_mut(&tid).unwrap();
+    fake.lock().unwrap().push_incoming(b"\x1b]0;my-task\x07");
+    session.pump();
+    sync_names(&mut sessions, &mut projects);
+    assert_eq!(projects[0].terminals[0].name, "my-task");
+}
