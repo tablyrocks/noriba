@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -18,6 +18,7 @@
 - 2026-09-19 (3rd pass): v0.4.2 (Session crash recovery / notification UX: PTY 異常終了検知, `DEAD` バッジ, ToastNotification [Reconnect/Delete/Dismiss], バッファ保持＋再接続 pathway, バックグラウンド通知, スタック表示, 7 項目 manual QA all pass) 完了に伴う進捗反映
 - 2026-09-19 (4th pass): 洋一郎さん指示により「ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動」を新 v0.4.3 として追加。直近着手予定 §3.9 に設定
 - 2026-09-19 (5th pass): 洋一郎さん指示により「ベル対応 (Visual & Audio Bell)」を新 v0.4.4 として追加。直近着手予定 §3.10 に設定
+- 2026-09-19 (6th pass): 洋一郎さん指示により「コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離)」を新 v0.4.5 として追加。直近着手予定 §3.11 に設定
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -356,6 +357,50 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
+### 3.11 v0.4.5 — コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離) 【2026-09-19 新設】
+
+**Scope**
+- **1,000行超の長大ファイルの責務分析とモジュール分割**:
+  - `crates/noriba-terminal/src/terminal.rs` (~3,985行):
+    - コアエミュレーション (`Terminal` struct, state, cursor)
+    - 画面バッファ・行/セル操作 (`buffer`, `row`, `cell`, `scrollback`)
+    - エスケープシーケンスハンドラ (VT/CSI/OSC/DSR handlers)
+    - ユニットテスト (`mod tests` ~1,580行) の外部テストファイル (`terminal/tests.rs` 等) 分離
+  - `crates/noriba-gui/src/app.rs` (~3,289行):
+    - `App` コアライフサイクル (初期化、メインループ)
+    - 入力イベントルーティング (マウス、キーボード、ドラッグ＆ドロップ)
+    - セッション・プロジェクト同期 / ライフサイクル
+    - タイマー / アニメーション管理
+    - インラインテスト群の外部ファイル化
+  - `crates/noriba-gui/src/widget_tree/draw.rs` (~1,865行):
+    - UI コンポーネント別 (Sidebar, PreviewCarousel, MainTerminal, Modal, Toast 等) の描画モジュール分離
+  - `crates/noriba-gui/src/window.rs` (~1,397行):
+    - Win32 ウィンドウ基盤と `wndproc` メッセージカテゴリ別ディスパッチャ（マウス、キーボード、D&D、システム/ウィンドウ状態、IME 等）の関数/モジュール分離
+  - `crates/noriba-gui/src/state/modal.rs` (~1,148行):
+    - 共通モーダルステートマシンと個別モーダル定義（New/Rename/Delete Project, Close Terminal, Exit App, ShellPicker 等）のサブモジュール化 (`modal/` ディレクトリ配下へ分割)
+  - `crates/noriba-gallery/src/viewer/modal_sections.rs` (~1,074行):
+    - ギャラリービューア内モーダルプレビューセクションの分割
+- **公開 API 互換性の維持**:
+  - 各クレート・モジュールのルートで `pub use` による re-export を徹底し、他モジュール・クレートからの参照パス互換性を最大限維持
+- **テスト網羅性と動作リグレッションの完全防止**:
+  - 既存のすべての単体テスト・結合テスト (`cargo test --workspace`) の継続通過を担保
+  - 画面描画・入力・モーダル操作など基本動作の non-breaking を manual QA で検証
+
+**依存関係**: v0.4.4 (機能追加を一巡終えたタイミングでのコード健全化)
+**Branch**: `feature/v0.4.5-refactoring` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.5-refactoring-design.md` (brainstorming 後に執筆)
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.5-refactoring.md`
+- QA: `docs/manual-qa-v0.4.5.md`
+
+**Non-goals**
+- 新機能の追加や UI 仕様・振る舞いの変更 (純粋なリファクタリングに徹する)
+- クレート境界の再編 (既存クレート構成は維持)
+
+**推定作業量**: 中〜大 (コード移動と re-export 整理、全テスト通過の検証)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -365,6 +410,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.2** 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1、同日完了】 | **Session crash recovery / notification UX** — PTY 異常終了検知、PreviewCard の "DEAD" バッジ表示 (Open Item #6 の完全解消)、右下オーバーレイの永続トースト通知 (再接続 / 削除 / 無視 CTA)、スクロールバック保持＋元 `PtySpec` による再接続 pathway、バックグラウンド異常終了通知、最大3件スタック表示、7 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.2`) |
 | **v0.4.3** 【2026-09-19 新設、直近着手】 | **ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動** — 既存の OSC 0/2 によるタイトル更新および UI 5 箇所の表示ルールをドキュメント化。さらに OSC 7 cwd tracking と連動し、ターミナル内でディレクトリ移動が発生した際にディレクトリ名をターミナル名として自動反映する | ⏳ 次期直近着手 (`feature/v0.4.3-terminal-naming`) |
 | **v0.4.4** 【2026-09-19 新設】 | **ベル対応 (Visual & Audio Bell)** — シェルからの BEL (0x07) 受信時の音声ビープ (`MessageBeep`)、視覚フラッシュ、非アクティブ時のタスクバー点滅 (`FlashWindowEx`)、バックグラウンドターミナルのベルインジケータ、Settings modal での動作切替 (`settings.toml`) | ⏳ v0.4.3 完了後着手 (`feature/v0.4.4-bell-notification`) |
+| **v0.4.5** 【2026-09-19 新設】 | **コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離)** — 1,000行超の巨大モジュール (`crates/noriba-terminal/src/terminal.rs`, `crates/noriba-gui/src/app.rs`, `crates/noriba-gui/src/widget_tree/draw.rs`, `crates/noriba-gui/src/window.rs`, `crates/noriba-gui/src/state/modal.rs` 等) を責任範囲ごとにサブモジュールへ分割、インラインテストの外部テストファイル化、関心の分離による保守性・テスト容易性の向上 | ⏳ v0.4.4 完了後着手 (`feature/v0.4.5-refactoring`) |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
