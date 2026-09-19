@@ -1,4 +1,4 @@
-use crate::traits::{Pty, PtyError};
+use crate::traits::{ProcessExitStatus, Pty, PtyError};
 use std::collections::VecDeque;
 
 pub struct FakePty {
@@ -6,6 +6,7 @@ pub struct FakePty {
     outgoing: Vec<u8>,
     alive: bool,
     size: (u16, u16),
+    exit_status: Option<ProcessExitStatus>,
 }
 
 impl FakePty {
@@ -15,6 +16,7 @@ impl FakePty {
             outgoing: Vec::new(),
             alive: true,
             size: (80, 24),
+            exit_status: None,
         }
     }
 
@@ -32,6 +34,10 @@ impl FakePty {
 
     pub fn kill(&mut self) {
         self.alive = false;
+    }
+
+    pub fn set_exit_status(&mut self, status: Option<ProcessExitStatus>) {
+        self.exit_status = status;
     }
 }
 
@@ -75,6 +81,10 @@ impl Pty for FakePty {
     fn is_alive(&self) -> bool {
         self.alive
     }
+
+    fn exit_status(&self) -> Option<ProcessExitStatus> {
+        self.exit_status
+    }
 }
 
 #[cfg(test)]
@@ -111,5 +121,23 @@ mod tests {
         let mut p = FakePty::new();
         p.resize(120, 40).unwrap();
         assert_eq!(p.size(), (120, 40));
+    }
+
+    #[test]
+    fn fake_pty_exit_status_tracks_configured_value() {
+        let mut pty = FakePty::new();
+        assert_eq!(pty.exit_status(), None);
+
+        pty.set_exit_status(Some(ProcessExitStatus {
+            code: Some(1),
+            success: false,
+        }));
+        assert_eq!(
+            pty.exit_status(),
+            Some(ProcessExitStatus {
+                code: Some(1),
+                success: false,
+            })
+        );
     }
 }

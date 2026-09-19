@@ -10,4 +10,4 @@ mod traits;
 #[cfg(target_os = "windows")]
 pub use conpty::{PtySpec, WakeFn, WindowsPty};
 pub use fake::FakePty;
-pub use traits::{Pty, PtyError};
+pub use traits::{ProcessExitStatus, Pty, PtyError};

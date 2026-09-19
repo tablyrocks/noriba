@@ -43,6 +43,27 @@ fn conpty_spawns_powershell_and_reads_some_output_within_timeout() {
     );
 }
 
+#[test]
+fn conpty_captures_exit_code() {
+    let spec = PtySpec {
+        exe: "cmd.exe".into(),
+        args: vec!["/C".into(), "exit 42".into()],
+        cwd: None,
+        cols: 80,
+        rows: 24,
+    };
+    let pty = WindowsPty::spawn(spec).expect("spawn cmd");
+    // Wait for exit
+    let start = std::time::Instant::now();
+    while pty.is_alive() && start.elapsed() < std::time::Duration::from_secs(5) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!pty.is_alive());
+    let status = pty.exit_status().expect("exit status captured");
+    assert_eq!(status.code, Some(42));
+    assert!(!status.success);
+}
+
 // ---- Phase 1 helpers (shared by ignored bench tests below) ----
 
 fn spawn_ps(idx: usize) -> Result<WindowsPty, PtyError> {

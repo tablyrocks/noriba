@@ -3,7 +3,7 @@
 //! after wezterm's raw ConPTY code; the public API (`WindowsPty`, `PtySpec`,
 //! and the `Pty` trait implementation) is stable across that change.
 
-use crate::traits::{Pty, PtyError};
+use crate::traits::{ProcessExitStatus, Pty, PtyError};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::ffi::OsString;
 use std::fs::File;
@@ -43,6 +43,7 @@ pub struct WindowsPty {
     reader_rx: Receiver<Vec<u8>>,
     read_buf: Vec<u8>,
     alive: Arc<AtomicBool>,
+    exit_status: Arc<std::sync::Mutex<Option<ProcessExitStatus>>>,
 }
 
 fn io_err<E: std::fmt::Display>(msg: &str, e: E) -> PtyError {
@@ -94,6 +95,7 @@ impl WindowsPty {
 
         let alive = Arc::new(AtomicBool::new(true));
         let alive_reader = alive.clone();
+        let exit_status = Arc::new(std::sync::Mutex::new(None));
         // Reader and waiter both need to fire `wake` — reader on fresh
         // output, waiter on shell exit. Clone the `Arc` for the reader now
         // and move the original into the waiter thread below.
@@ -164,8 +166,21 @@ impl WindowsPty {
         // paint, so a double-fire is harmless.
         let alive_waiter = alive.clone();
         let wake_waiter = wake;
+        let exit_status_waiter = exit_status.clone();
         thread::spawn(move || {
-            let _ = child.wait();
+            let st = match child.wait() {
+                Ok(s) => ProcessExitStatus {
+                    code: Some(s.exit_code()),
+                    success: s.success(),
+                },
+                Err(_) => ProcessExitStatus {
+                    code: None,
+                    success: false,
+                },
+            };
+            if let Ok(mut lock) = exit_status_waiter.lock() {
+                *lock = Some(st);
+            }
             alive_waiter.store(false, Ordering::Relaxed);
             if let Some(w) = wake_waiter.as_ref() {
                 w();
@@ -178,6 +193,7 @@ impl WindowsPty {
             reader_rx: rx,
             read_buf: Vec::new(),
             alive,
+            exit_status,
         })
     }
 }
@@ -234,5 +250,9 @@ impl Pty for WindowsPty {
 
     fn is_alive(&self) -> bool {
         self.alive.load(Ordering::Relaxed)
+    }
+
+    fn exit_status(&self) -> Option<ProcessExitStatus> {
+        self.exit_status.lock().ok().and_then(|guard| *guard)
     }
 }

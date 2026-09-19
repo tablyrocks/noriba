@@ -1,3 +1,9 @@
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessExitStatus {
+    pub code: Option<u32>,
+    pub success: bool,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PtyError {
     #[error("io error: {0}")]
@@ -13,4 +19,7 @@ pub trait Pty: Send {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, PtyError>;
     fn resize(&mut self, cols: u16, rows: u16) -> Result<(), PtyError>;
     fn is_alive(&self) -> bool;
+    fn exit_status(&self) -> Option<ProcessExitStatus> {
+        None
+    }
 }
