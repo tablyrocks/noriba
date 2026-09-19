@@ -14,7 +14,8 @@ use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_ca
 use crate::widgets::{
     Badge, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PillButton,
     PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ProjectNode,
-    ScaledTerminalRenderer, Sidebar, SidebarHeader, Splitter, SplitterDragState, TerminalListItem,
+    ScaledTerminalRenderer, Sidebar, SidebarHeader, Splitter, SplitterDragState, TOAST_HEIGHT,
+    TOAST_WIDTH, TerminalListItem, ToastNotification,
 };
 use noriba_render::GridPainter;
 use noriba_terminal::{Row, Terminal};
@@ -58,7 +59,8 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + PreviewCard::HEIGHT_PX + SECTION_GAP       // PreviewCarousel
         + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer
         + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
-        + CAPTION_HEIGHT + 160.0 + SECTION_GAP; // Splitter
+        + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // Splitter
+        + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP; // ToastNotification
     header + buttons + sidebar + right + 80.0
 }
 
@@ -343,13 +345,15 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "PreviewCard — idle / hover / active",
+        "PreviewCard — idle / hover / active / dead (v0.4.2 crash recovery)",
     )?;
     y += CAPTION_HEIGHT;
-    for (col, state) in [
-        InteractionState::Idle,
-        InteractionState::Hover,
-        InteractionState::Active,
+    for (col, (state, is_dead, name)) in [
+        (InteractionState::Idle, false, "Next.js :3000"),
+        (InteractionState::Hover, false, "Next.js :3000"),
+        (InteractionState::Active, false, "Next.js :3000"),
+        (InteractionState::Idle, true, "Crashed (exit 1)"),
+        (InteractionState::Active, true, "Crashed (exit 101)"),
     ]
     .into_iter()
     .enumerate()
@@ -361,9 +365,10 @@ pub fn draw_widgets_page(
                 180.0,
                 PreviewCard::HEIGHT_PX,
             ),
-            "Next.js :3000",
+            name,
         )
         .with_state(state)
+        .with_dead(is_dead)
         .draw(ctx, fonts, palette, level1)?;
     }
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
@@ -475,6 +480,34 @@ pub fn draw_widgets_page(
     ];
     for s in splitters {
         s.draw(ctx, palette)?;
+    }
+    y += 160.0 + SECTION_GAP;
+
+    draw_caption(
+        ctx,
+        fonts,
+        palette,
+        y,
+        "ToastNotification — session crash recovery (v0.4.2)",
+    )?;
+    y += CAPTION_HEIGHT;
+    let toast_samples = [
+        ("PowerShell (exit 1)", Some(1)),
+        ("cargo test (:8080)", Some(101)),
+        ("WSL bash (unexpected exit)", None),
+    ];
+    for (col, (name, code)) in toast_samples.into_iter().enumerate() {
+        let card = ToastNotification::new(
+            Rect::new(
+                CANVAS_PAD_X + col as f32 * (TOAST_WIDTH + 16.0),
+                y,
+                TOAST_WIDTH,
+                TOAST_HEIGHT,
+            ),
+            name,
+            code,
+        );
+        card.draw_with_shadow(ctx, fonts, palette, Some(level1))?;
     }
 
     Ok(())
