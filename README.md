@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.0** (Feature complete through Milestone v0.4.0).
+Currently at **v0.4.1** (Feature complete through Milestone v0.4.1).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,11 +13,16 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md)
 
 ## Key Features
 
+- **Sidebar Auto-Expansion & Chevron Target Separation (v0.4.1)**:
+  - Switching active projects (via Sidebar click or `Ctrl+Shift+←/→` cycling) automatically moves the project to the top of the tree and expands its terminals (`expanded_projects`).
+  - Preserves manual collapse state for the currently active project and preserves other expanded projects across switches.
+  - Distinct hit targets for project rows (select & auto-expand) vs. Chevron buttons (toggle expansion without activating).
 - **Terminal Settings Modal (v0.4.0)**:
+
   - Runtime configuration for terminal font family, font size, cursor style, cursor blinking, color scheme, and WSL path translation.
   - Incremental font search filter with full mouse wheel scrolling and scrollbar dragging support.
   - 11 built-in color scheme presets (including Campbell, Campbell PowerShell, One Half Dark, One Half Light, Nord, Dracula, Solarized, Monokai) in a scrollable list.

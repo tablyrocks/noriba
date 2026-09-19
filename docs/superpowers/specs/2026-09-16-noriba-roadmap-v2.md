@@ -14,7 +14,7 @@
 - 2026-09-18: 洋一郎さん指示により「マルチバイト文字上のボックスキャレット幅連動」をロードマップに追加 (v0.3.8 残 P4 backlog 消化、または v0.4.0 カーソル設定/表示改善スコープとして整理)
 - 2026-09-18 (2nd pass): 洋一郎さん指示により Session crash recovery (旧 v0.3.7) を v0.4.1 (中期マイルストーン) へ後倒し。新 v0.3.7 として「キャレット表示改善 (全角/マルチバイト文字上のボックス・下線キャレット幅連動)」を昇格・直近着手に設定
 - 2026-09-19: v0.4.0 (ターミナル設定 UI: Font 検索/ホイール/ドラッグ, Font size, Cursor style/blink, 11 color schemes リストUI + 16色パレット/ミニターミナルプレビュー, WSL D&D path translation, live update & settings.toml 永続化, Ctrl+, & ⚙ icon) 完了に伴う進捗反映
-- 2026-09-19 (2nd pass): 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開 (アクティブ切替時にツリー先頭へ配置される新規アクティブプロジェクトを必ず展開状態とし所属ターミナルを表示) を新 v0.4.1 として挿入、Session crash recovery を v0.4.2 へ後倒し
+- 2026-09-19 (2nd pass): v0.4.1 (サイドバーのアクティブプロジェクト自動展開: 切替時先頭移動＋所属ターミナル展開, 手動折りたたみ維持, 他展開維持, Chevron / 行ヒットターゲット分離, 5 項目 manual QA all pass) 完了に伴う進捗反映
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -66,6 +66,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | v0.3.7 | キャレット表示改善 (マルチバイト文字幅連動): `Row::cursor_span_at` による全角/マルチバイト文字 (2セル幅) および絵文字クラスターのセル幅追従、継続セル (2セル目) の先行セル同期、`GridPainter::draw_cursor` による Block / Underscore 幅連動 (`cw * span`) と反転再スタンプ、Bar 左端維持、7 項目 manual QA all pass | ✅ 2026-09-18 tag | `v0.3.7` |
 | v0.3.8 | 残 P4 backlog 消化 (save fail backoff / partial parse / backup rotation) | ⏭️ 2026-09-18 スキップ確定 (実運用での問題報告なしのため、ロードマップ規定に従いスキップして v0.4.0 へ直進) | — |
 | v0.4.0 | ターミナル設定 UI (Font 検索/ホイール/ドラッグ, Font size, Cursor style/blink, 11 color schemes リストUI + 16色パレット/ミニターミナルプレビュー, WSL D&D path translation, live update & settings.toml 永続化, Ctrl+, & ⚙ icon、48 項目 manual QA all pass) | ✅ 2026-09-19 tag | `v0.4.0` |
+| v0.4.1 | サイドバーのアクティブプロジェクト自動展開 (切替時先頭移動＋自動展開、手動折りたたみ維持、他プロジェクト展開維持、Chevron / 行ヒットターゲット分離、5 項目 manual QA all pass) | ✅ 2026-09-19 tag | `v0.4.1` |
 
 ---
 
@@ -295,7 +296,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | バージョン | スコープ | 判断根拠 |
 |---|---|---|
 | **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 スコープ明確化、2026-09-19 完了】 | **ターミナル設定 UI** — Settings modal を新設し、以下 4 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size、インクリメンタル検索・マウスホイール/スクロールバードラッグ対応リスト)、(2) **Theme プリセット選択** (Campbell, Campbell PowerShell, One Half Dark, One Half Light, Nord, Dracula, Solarized Dark/Light, Monokai, noriba default light/dark の計 11 プリセットをリスト形式で選択 + 16色 ANSI パレットおよびミニターミナルプレビュー)、(3) Cursor shape (Block / Underline / Bar) + blink on/off、(4) WSL D&D path translation 設定トグル。※ボックスキャレット等のマルチバイト文字幅連動は v0.3.7 で先行完了済み。全セッション即時反映、48 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.0`) |
-| **v0.4.1** 【2026-09-19 新設】 | **サイドバーのアクティブプロジェクト自動展開** — アクティブプロジェクトが変更された際 (Sidebar クリック、ショートカット `Ctrl+Shift+←/→` 等)、新規にアクティブになるプロジェクトがツリーの先頭に配置されると同時に、必ず所属しているターミナル一覧が表示された状態 (`expanded_projects` に含め、常に展開状態) になるようにする | 2026-09-19 洋一郎さん指示により、プロジェクト切替時の直感的操作性・可視性向上のため直近着手として新設 |
+| **v0.4.1** 【2026-09-19 新設、同日完了】 | **サイドバーのアクティブプロジェクト自動展開** — アクティブプロジェクトが変更された際 (Sidebar クリック、ショートカット `Ctrl+Shift+←/→` 等)、新規にアクティブになるプロジェクトがツリーの先頭に配置されると同時に、必ず所属しているターミナル一覧が表示された状態 (`expanded_projects` に含め、常に展開状態) になるようにする。非アクティブプロジェクトの Chevron クリック時はプロジェクトをアクティブ化せず純粋に開閉トグルのみ行うヒットターゲット分離も完了。5 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.1`) |
 | **v0.4.2** 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1】 | **Session crash recovery / notification UX** — PTY 死亡時の通知 UI (右下オーバーレイのトースト通知、再接続 / 削除 / 無視 CTA) + 元 `PtySpec` による再接続 pathway + PreviewCard の "dead" バッジ表示 (Open Item #6 の消化) | 2026-09-18 洋一郎さん指示により直近から後倒し、2026-09-19 サイドバー自動展開の先行に伴い v0.4.2 へリナンバー |
 | **v0.5.0** | コマンドパレット / 履歴検索 / ブロック単位履歴 | **モックアップ discovery 待ち** (MEMORY [`feedback_mockup_first_ui_discovery`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_mockup_first_ui_discovery.md))。洋一郎さんが Stitch で mockup を切ってから brainstorming 再開 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
@@ -378,6 +379,9 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 - [Render perf plan (2026-09-16)](../plans/2026-09-16-noriba-render-perf.md) — 実装計画
 - [v0.4.0 spec (2026-09-18)](2026-09-18-noriba-v0.4.0-terminal-settings-design.md) — ターミナル設定 UI
 - [v0.4.0 plan (2026-09-18)](../plans/2026-09-18-noriba-v0.4.0-terminal-settings.md) — 実装計画
+- [v0.4.1 spec (2026-09-19)](2026-09-19-noriba-v0.4.1-sidebar-auto-expand-design.md) — サイドバー自動展開
+- [v0.4.1 plan (2026-09-19)](../plans/2026-09-19-noriba-v0.4.1-sidebar-auto-expand.md) — 実装計画
+
 
 ---
 

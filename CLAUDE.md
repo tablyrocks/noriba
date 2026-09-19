@@ -47,7 +47,13 @@ with 16-color ANSI palette and mini-terminal preview, and WSL drag-and-drop path
 translation. Live appearance updates across all sessions without flickering,
 persisted to `%APPDATA%\noriba\settings.toml`. Accessible via `Ctrl+,` shortcut
 or sidebar header ⚙ gear button.
-Next up is v0.4.1: Sidebar auto-expand active project on switch (followed by v0.4.2: Session crash recovery / notification UX).
+v0.4.1 (2026-09-19): Sidebar auto-expand active project on switch —
+activating a project (via Sidebar click or `Ctrl+Shift+←/→` cycling) moves it
+to the top of the tree and automatically expands its terminal list. Preserves
+manual collapse on the active project and keeps other expanded projects open.
+Separated hit target for SidebarProject (select & expand) vs SidebarProjectChevron
+(toggle expansion without activating).
+Next up is v0.4.2: Session crash recovery / notification UX.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-19 revision).
 
@@ -61,7 +67,9 @@ Authoritative documents (read these before touching architecture):
 - v0.3.6 design (keyboard shortcuts + ShellPickerModal): `docs/superpowers/specs/2026-09-18-noriba-v0.3.6-shortcuts-design.md`
 - v0.3.7 design (caret display improvements): `docs/superpowers/specs/2026-09-18-noriba-v0.3.7-caret-display-design.md`
 - v0.4.0 design (terminal settings modal): `docs/superpowers/specs/2026-09-18-noriba-v0.4.0-terminal-settings-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`
+- v0.4.1 design (sidebar auto-expand): `docs/superpowers/specs/2026-09-19-noriba-v0.4.1-sidebar-auto-expand-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`
+
 
 ## Environment constraints
 
