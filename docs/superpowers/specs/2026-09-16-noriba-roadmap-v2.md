@@ -77,7 +77,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | v0.4.1 | サイドバーのアクティブプロジェクト自動展開 (切替時先頭移動＋自動展開、手動折りたたみ維持、他プロジェクト展開維持、Chevron / 行ヒットターゲット分離、5 項目 manual QA all pass) | ✅ 2026-09-19 tag | `v0.4.1` |
 | v0.4.2 | Session crash recovery / notification UX (PTY 異常終了検知、PreviewCard の "DEAD" バッジ表示、画面右下永続トースト通知 [Reconnect/Delete/Dismiss CTA]、スクロールバック保持＋元 PtySpec による再接続 pathway、バックグラウンド異常終了通知、最大3件スタック表示、7 項目 manual QA all pass) | ✅ 2026-09-19 完了 | `v0.4.2` |
 | v0.4.3 | ターミナル名表示ルール＆カレントディレクトリ名連動 (`display_dir_name` 純粋関数 [Windows drive-root / POSIX root / UNC share / 末尾セパレータ / multibyte 対応], event-driven Last-Change-Wins 調停 [OSC 7 cwd + OSC 0/2 title], `Terminal::take_title_update` 消費型イベント通知, `is_fixed_prompt_title` gate による固定タイトル再送抑制, シェルプロンプト連動による ConPTY ウィンドウタイトル同期と重複排除解消, `TerminalSpec::plant` spawn 時 `PtySpec.cwd → spec.cwd` plant, `shell_display_name(&ShellChoice)` exhaustive-match fallback [`PowerShell 5/7` / `WSL (Ubuntu)` 等], `TerminalSpec::display_name` centralized helper で 4 UI 穴 [Sidebar/PreviewCard/name_pill/Toast] 閉塞, restore-path spec.name repair, `is_pathlike_title` UTF-8 safe heuristic による shell auto-emit exe path 抑制。3-gate all pass: automated + final code review [opus] + 16 項目 manual QA) | ✅ 2026-09-20 完了 | `v0.4.3` |
-| v0.4.4 | ベル対応 (Visual & Audio Bell: `BellStyle` [All / Audible / Visual / Off] & `settings.toml` 永続化, Win32 `MessageBeep` 音声ビープ, 120ms 白フェード Visual Bell, `FlashWindowEx` タスクバー点滅, `AppState::unread_bells` による未読管理, Sidebar / PreviewCard のアンバーベルバッジ [`#F59E0B`] & middle-elision 20px 調整, Terminal Settings modal 540×520 DIP 2カラム配置 [Drag & Drop / Bell Notification] マウス循環 & キーボード `←`/`→`/`1..4` 操作, noriba-gallery primitives/widgets/modals 対応。9項目 manual QA 整備) | ✅ 2026-09-21 完了 | `v0.4.4` |
+| v0.4.4 | ベル対応 (Visual & Audio Bell: `BellStyle` [All / Audible / Visual / Off] & `settings.toml` 永続化, Win32 `MessageBeep` 音声ビープ, 120ms 白フェード Visual Bell, `FlashWindowEx` タスクバー点滅, `AppState::unread_bells` による未読管理, Sidebar / PreviewCard のアンバーベルバッジ [`#F59E0B`] & middle-elision 20px 調整, Terminal Settings modal 540×520 DIP 2カラム配置 [Drag & Drop / Bell Notification] マウス循環 & キーボード `←`/`→`/`1..4` 操作, noriba-gallery primitives/widgets/modals 対応。9項目 manual QA all pass) | ✅ 2026-09-21 完了 | `v0.4.4` |
 
 ---
 
@@ -362,7 +362,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 **成果物**
 - spec: [`docs/superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md`](2026-09-20-noriba-v0.4.4-bell-notification-design.md)
 - plan: [`docs/superpowers/plans/2026-09-20-noriba-v0.4.4-bell-notification.md`](../plans/2026-09-20-noriba-v0.4.4-bell-notification.md)
-- QA: [`docs/manual-qa-v0.4.4.md`](../manual-qa-v0.4.4.md)
+- QA: [`docs/manual-qa-v0.4.4.md`](../manual-qa-v0.4.4.md) (9 項目全件合格)
 
 **Status**: ✅ 2026-09-21 完了 (`v0.4.4`)
 **作業量実績**: 小〜中 (Win32 API 連携 + フラッシュ描画 / インジケータ + 2カラム Modal UI + gallery 実装 + 9項目 manual QA)
