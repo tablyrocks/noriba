@@ -28,6 +28,7 @@ use crate::state::project::Project;
 /// A user explicitly running `title C:\path\my.exe` is a documented false
 /// positive (extremely rare; acknowledged tradeoff).
 pub fn is_pathlike_title(title: &str) -> bool {
+    let title = title.trim();
     if title.contains('\\') || title.contains('/') {
         return true;
     }
@@ -80,8 +81,8 @@ pub fn display_dir_name(path: &Path) -> String {
 }
 
 /// Mirror each session's `observed_cwd()` into the matching `TerminalSpec`.
-/// Returns `true` if any `TerminalSpec.cwd` changed, so the caller can
-/// decide whether to mark the workspace dirty.
+/// Returns `true` if any `TerminalSpec.cwd` or `TerminalSpec.name` changed,
+/// so the caller can decide whether to mark the workspace dirty.
 pub fn sync_terminal_cwds(
     sessions: &HashMap<TerminalId, Session>,
     projects: &mut [Project],
@@ -100,7 +101,8 @@ pub fn sync_terminal_cwds(
         for project in projects.iter_mut() {
             if let Some(spec) = project.terminals.iter_mut().find(|s| s.id == tid) {
                 let new_cwd = Some(cwd);
-                if spec.cwd != new_cwd {
+                let needs_name_repair = is_pathlike_title(&spec.name);
+                if spec.cwd != new_cwd || needs_name_repair {
                     spec.cwd = new_cwd;
                     if let Some(ref c) = spec.cwd {
                         spec.name = display_dir_name(c);
@@ -283,6 +285,7 @@ mod tests {
     #[test]
     fn is_pathlike_bare_exe_name() {
         assert!(is_pathlike_title("cmd.exe"));
+        assert!(is_pathlike_title("cmd.exe ")); // trailing space
         assert!(is_pathlike_title("PWSH.EXE")); // case-insensitive
     }
 

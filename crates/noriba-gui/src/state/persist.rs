@@ -18,6 +18,7 @@ use noriba_config::workspace::{
 use noriba_config::workspace_io::{self, WorkspacePath};
 use serde::Serialize;
 
+use crate::cwd_sync::is_pathlike_title;
 use crate::state::app_state::AppState;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::{Project, TerminalSpec, TerminalStatus};
@@ -118,10 +119,10 @@ fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
         shell: shell_from_persisted(&t.shell),
         status: TerminalStatus::Alive,
     };
-    // Repair legacy/empty persisted names (e.g. a v0.4.2 workspace.toml
-    // entry written before the plant-on-spawn path landed) so an empty
-    // name never leaks into the UI on restore.
-    if spec.name.is_empty() {
+    // Repair legacy/empty or path-like persisted names (e.g. a v0.4.2 workspace.toml
+    // entry written before the plant-on-spawn path or pathlike title filter landed)
+    // so an empty or exe-path name never leaks into the UI on restore.
+    if spec.name.is_empty() || is_pathlike_title(&spec.name) {
         spec.name = spec.display_name();
     }
     spec

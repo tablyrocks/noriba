@@ -150,7 +150,7 @@ fn active_terminal_name(state: &AppState) -> Option<String> {
         .iter()
         .flat_map(|p| &p.terminals)
         .find(|t| t.id == tid)
-        .map(|t| t.name.clone())
+        .map(|t| t.display_name())
 }
 
 /// Positions every project's row (and, when expanded, its terminal rows)
@@ -169,7 +169,7 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                 .terminals
                 .iter()
                 .map(|t| {
-                    GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.name.clone())
+                    GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.display_name())
                 })
                 .collect();
             GalleryProjectNode::new(Rect::new(0.0, 0.0, 0.0, 0.0), project.name.clone())
@@ -199,7 +199,7 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                         positioned.item_rect(item_index).map(|rect| TerminalRow {
                             tid: terminal.id,
                             rect,
-                            name: terminal.name.clone(),
+                            name: terminal.display_name(),
                             active: state.active_terminal == Some(terminal.id),
                         })
                     })
@@ -240,7 +240,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
             } else {
                 InteractionState::Idle
             };
-            GalleryPreviewCard::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.name.clone()).with_state(s)
+            GalleryPreviewCard::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.display_name()).with_state(s)
         })
         .collect();
 

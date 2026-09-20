@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::cwd_sync::display_dir_name;
+use crate::cwd_sync::{display_dir_name, is_pathlike_title};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::shell_choice::{ShellChoice, shell_display_name};
 
@@ -55,18 +55,19 @@ impl TerminalSpec {
 
     /// Robust display name for this terminal, guaranteed non-empty:
     ///
-    /// 1. `self.name` if non-empty.
+    /// 1. `self.name` if non-empty and NOT a path-like string (e.g. `pwsh.exe`).
     /// 2. Otherwise `display_dir_name(&cwd)` when `self.cwd` is `Some`.
     /// 3. Otherwise `shell_display_name(&self.shell)`.
     ///
     /// This centralizes the resolution rule so `TerminalSpec.name` being
-    /// empty (e.g. after restoring a legacy v0.4.2 workspace.toml where the
-    /// entry was written before the plant-on-spawn path landed) does not
-    /// leak into the UI. All name-display consumers should route through
-    /// this helper rather than reading `spec.name` directly when they
-    /// require a non-empty string.
+    /// empty or holding a legacy path-like executable name (e.g. after
+    /// restoring a legacy v0.4.2 workspace.toml entry) does not leak into
+    /// the UI. All name-display consumers should route through this helper
+    /// rather than reading `spec.name` directly when they require a
+    /// non-empty string.
     pub fn display_name(&self) -> String {
-        if !self.name.is_empty() {
+        let trimmed = self.name.trim();
+        if !trimmed.is_empty() && !is_pathlike_title(trimmed) {
             return self.name.clone();
         }
         if let Some(ref cwd) = self.cwd {

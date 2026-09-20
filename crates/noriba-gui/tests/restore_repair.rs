@@ -43,3 +43,39 @@ fn display_name_prefers_nonempty_name_over_cwd() {
     };
     assert_eq!(spec.display_name(), "custom");
 }
+
+#[test]
+fn display_name_falls_back_to_cwd_when_name_is_pathlike() {
+    let spec = TerminalSpec {
+        id: TerminalId::new(),
+        shell: ShellChoice::PowerShell7,
+        name: r"C:\Program Files\PowerShell\7\pwsh.exe".to_string(),
+        cwd: Some(PathBuf::from(r"C:\projects\noriba")),
+        status: TerminalStatus::Alive,
+    };
+    assert_eq!(spec.display_name(), "noriba");
+}
+
+#[test]
+fn display_name_falls_back_to_cwd_when_name_has_trailing_space_pathlike() {
+    let spec = TerminalSpec {
+        id: TerminalId::new(),
+        shell: ShellChoice::PowerShell7,
+        name: r"C:\WINDOWS\system32\cmd.exe ".to_string(),
+        cwd: Some(PathBuf::from(r"C:\projects\noriba")),
+        status: TerminalStatus::Alive,
+    };
+    assert_eq!(spec.display_name(), "noriba");
+}
+
+#[test]
+fn display_name_falls_back_to_shell_when_name_is_pathlike_and_cwd_none() {
+    let spec = TerminalSpec {
+        id: TerminalId::new(),
+        shell: ShellChoice::PowerShell7,
+        name: r"C:\Program Files\PowerShell\7\pwsh.exe".to_string(),
+        cwd: None,
+        status: TerminalStatus::Alive,
+    };
+    assert_eq!(spec.display_name(), "PowerShell 7");
+}

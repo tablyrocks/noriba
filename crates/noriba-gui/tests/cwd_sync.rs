@@ -13,7 +13,7 @@
 #![cfg(target_os = "windows")]
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use noriba_gui::cwd_sync::sync_terminal_cwds;
 use noriba_gui::session::session_with_fake;
@@ -217,5 +217,33 @@ fn pathlike_title_does_not_overwrite_cwd_derived_name() {
     assert_eq!(
         projects[0].terminals[0].name, "noriba",
         "path-like OSC 0/2 title must not overwrite cwd-derived name"
+    );
+}
+
+#[test]
+fn sync_cwds_overwrites_pathlike_name_even_if_cwd_matches() {
+    // Simulates: workspace.toml was saved with an exe name in spec.name and
+    // spec.cwd = /home/yoichiro/projects/noriba.
+    // Shell starts up in that same cwd and emits OSC 7.
+    // sync_terminal_cwds must overwrite the pathlike name with "noriba".
+    let (mut session, fake) = session_with_fake(80, 24);
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b]7;file://host/home/yoichiro/projects/noriba\x07");
+    session.pump();
+    let tid = TerminalId::new();
+    let mut sessions = HashMap::new();
+    sessions.insert(tid, session);
+
+    let mut project = project_with_terminal(tid);
+    project.terminals[0].name = r"C:\Program Files\PowerShell\7\pwsh.exe".to_string();
+    project.terminals[0].cwd = Some(PathBuf::from("/home/yoichiro/projects/noriba"));
+    let mut projects = vec![project];
+
+    let changed = sync_terminal_cwds(&sessions, &mut projects);
+    assert!(changed, "must report changed when repairing pathlike name");
+    assert_eq!(
+        projects[0].terminals[0].name, "noriba",
+        "pathlike spec.name must be repaired by sync_terminal_cwds"
     );
 }
