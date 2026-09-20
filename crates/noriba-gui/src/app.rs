@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use noriba_config::BellStyle;
 use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState, TerminalSettings};
 use noriba_config::workspace::WorkspaceState;
 use noriba_config::{Config, FontConfig};
@@ -62,7 +63,7 @@ use crate::widget_tree::{WidgetNode, WidgetTree};
 
 use crate::window::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton,
-    WM_NORIBA_WAKE, dip_to_px, set_anim_tick_awake,
+    WM_NORIBA_WAKE, Window, dip_to_px, set_anim_tick_awake,
 };
 
 /// Uniform inset applied to the widget-tree viewport on every side —
@@ -190,6 +191,69 @@ pub enum WheelOutcome {
     PtyForwarded,
 }
 
+/// Active visual bell flash animation state (v0.4.4+).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BellFlashAnim {
+    pub start_time: Instant,
+    pub duration_ms: u32,
+}
+
+/// Actions decided by the 2x2 bell dispatch matrix (v0.4.4+).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BellDispatchActions {
+    pub play_sound: bool,
+    pub flash_screen: bool,
+    pub flash_taskbar: bool,
+    pub unread_terminals: Vec<TerminalId>,
+}
+
+/// Pure evaluation of the 2x2 bell dispatch matrix (Window State x Terminal State)
+/// across active/inactive sessions.
+pub fn evaluate_bell_dispatch(
+    bell_style: BellStyle,
+    is_window_active: bool,
+    active_tid: Option<TerminalId>,
+    session_bells: &[(TerminalId, u64)],
+) -> BellDispatchActions {
+    if bell_style == BellStyle::Off {
+        return BellDispatchActions::default();
+    }
+
+    let mut any_bell = false;
+    let mut active_bell = false;
+    let mut unread_terminals = Vec::new();
+
+    for &(tid, count) in session_bells {
+        if count > 0 {
+            any_bell = true;
+            if Some(tid) == active_tid {
+                active_bell = true;
+            } else if (bell_style == BellStyle::All || bell_style == BellStyle::Visual)
+                && !unread_terminals.contains(&tid)
+            {
+                unread_terminals.push(tid);
+            }
+        }
+    }
+
+    if !any_bell {
+        return BellDispatchActions::default();
+    }
+
+    let play_sound = bell_style == BellStyle::All || bell_style == BellStyle::Audible;
+    let flash_screen =
+        active_bell && (bell_style == BellStyle::All || bell_style == BellStyle::Visual);
+    let flash_taskbar =
+        !is_window_active && (bell_style == BellStyle::All || bell_style == BellStyle::Visual);
+
+    BellDispatchActions {
+        play_sound,
+        flash_screen,
+        flash_taskbar,
+        unread_terminals,
+    }
+}
+
 pub struct App {
     /// Every live shell session, keyed by its `TerminalId`. Exactly one
     /// entry exists in P3 Task 2 (the auto-created startup terminal);
@@ -288,6 +352,8 @@ pub struct App {
     pub settings: SettingsState,
     /// Cached system font families enumerated via DirectWrite (v0.4.0 Task 5).
     pub cached_system_fonts: Option<Arc<Vec<String>>>,
+    /// Active visual bell flash animation state, if currently flashing (v0.4.4+).
+    pub bell_flash: Option<BellFlashAnim>,
 }
 
 /// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
@@ -558,6 +624,7 @@ impl App {
             settings_save: Some(settings_save),
             settings,
             cached_system_fonts: None,
+            bell_flash: None,
         };
         if initial_dirty {
             app.mark_dirty();
@@ -947,6 +1014,7 @@ impl App {
             settings_save: None,
             settings,
             cached_system_fonts: None,
+            bell_flash: None,
         })
     }
 
@@ -1874,6 +1942,80 @@ impl App {
         }
     }
 
+    /// Window handle wrapper for notification and window state APIs.
+    pub fn window(&self) -> Window {
+        Window::from_raw(self.hwnd_raw)
+    }
+
+    /// Play the system default beep sound asynchronously.
+    pub fn play_bell_sound(&self) {
+        self.window().play_bell_sound();
+    }
+
+    /// Flash the window taskbar entry until the window becomes active.
+    pub fn flash_taskbar(&self) {
+        self.window().flash_taskbar();
+    }
+
+    /// Whether this window is currently active (in foreground and not minimized).
+    pub fn is_window_active(&self) -> bool {
+        self.window().is_window_active()
+    }
+
+    /// Drain bell events from all sessions and dispatch feedback according to the 2x2 matrix.
+    pub fn sync_bell_events(&mut self) {
+        let bell_style = self.settings.terminal.bell;
+        if bell_style == BellStyle::Off {
+            for session in self.sessions.values_mut() {
+                let _ = session.take_bell_events();
+            }
+            return;
+        }
+
+        let mut session_bells = Vec::with_capacity(self.sessions.len());
+        for (tid, session) in &mut self.sessions {
+            let bells = session.take_bell_events();
+            if bells > 0 {
+                tracing::info!(tid = ?tid, count = bells, "BEL received");
+                session_bells.push((*tid, bells));
+            }
+        }
+
+        let actions = evaluate_bell_dispatch(
+            bell_style,
+            self.window().is_window_active(),
+            self.state.active_terminal,
+            &session_bells,
+        );
+
+        let mut invalidated = false;
+        for tid in actions.unread_terminals {
+            if self.state.unread_bells.insert(tid) {
+                invalidated = true;
+            }
+        }
+
+        if actions.play_sound {
+            self.window().play_bell_sound();
+        }
+
+        if actions.flash_screen {
+            self.bell_flash = Some(BellFlashAnim {
+                start_time: Instant::now(),
+                duration_ms: 120,
+            });
+            invalidated = true;
+        }
+
+        if actions.flash_taskbar {
+            self.window().flash_taskbar();
+        }
+
+        if invalidated {
+            self.invalidate();
+        }
+    }
+
     pub fn render(&mut self) -> Result<(), AppError> {
         // Advance the top modal's open/close animation before anything
         // else reads `AppState::modal_stack` this frame — `build_widget_tree`
@@ -1902,12 +2044,7 @@ impl App {
         // clobber cwd-derived names.
         self.sync_terminal_names();
         self.sync_terminal_cwds();
-
-        if let Some(tid) = self.state.active_terminal
-            && let Some(session) = self.sessions.get_mut(&tid)
-        {
-            log_bell(session);
-        }
+        self.sync_bell_events();
 
         let now = Instant::now();
         let sync_pending = self
@@ -3202,17 +3339,6 @@ fn should_skip_paint(session: &Session, now: Instant) -> bool {
 fn palette_to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
     let [r, g, b, a] = rgb.to_rgba_f32(alpha);
     D2D1_COLOR_F { r, g, b, a }
-}
-
-/// v0.1.0 surfaces BEL receipts through `tracing` only; v0.2.0 will add a
-/// visual/audio bell. OSC 0/2 title changes are handled separately by
-/// `App::sync_terminal_names`, which copies them into `TerminalSpec.name`
-/// for every session, not just the active one.
-fn log_bell(session: &mut Session) {
-    let bells = session.take_bell_events();
-    if bells > 0 {
-        tracing::info!(count = bells, "BEL received");
-    }
 }
 
 /// Convert client-area pixel coordinates — which the OS delivers in

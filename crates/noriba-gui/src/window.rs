@@ -414,6 +414,7 @@ pub fn wheel_scroll_lines() -> u32 {
     lines.max(1)
 }
 
+#[derive(Debug, Clone, Copy)]
 pub struct Window {
     hwnd: HWND,
 }
@@ -563,6 +564,18 @@ impl Window {
 
     pub fn hwnd(&self) -> HWND {
         self.hwnd
+    }
+
+    /// Construct a Window handle from an existing HWND.
+    pub fn from_hwnd(hwnd: HWND) -> Self {
+        Self { hwnd }
+    }
+
+    /// Construct a Window handle from a raw integer pointer representation.
+    pub fn from_raw(hwnd_raw: isize) -> Self {
+        Self {
+            hwnd: HWND(hwnd_raw as *mut _),
+        }
     }
 
     /// Play the system default beep sound.
