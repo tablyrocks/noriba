@@ -11,6 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient, ValidateRect};
+use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{
     MK_CONTROL, MK_LBUTTON, MK_MBUTTON, MK_RBUTTON, MK_SHIFT,
@@ -28,16 +29,17 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
-    GWLP_USERDATA, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HICON, HWND_TOP, ICON_BIG,
-    ICON_SMALL, IDC_ARROW, IMAGE_ICON, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MSG,
-    PostQuitMessage, RegisterClassW, SC_KEYMENU, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
-    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR,
-    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
-    WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETICON, WM_SETTINGCHANGE, WM_SIZE,
-    WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
-    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
+    FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GWLP_USERDATA, GetForegroundWindow,
+    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HICON, HWND_TOP, ICON_BIG, ICON_SMALL,
+    IDC_ARROW, IMAGE_ICON, IsIconic, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MB_OK,
+    MSG, PostQuitMessage, RegisterClassW, SC_KEYMENU, SM_CXICON, SM_CXSMICON, SM_CYICON,
+    SM_CYSMICON, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION,
+    WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETICON,
+    WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_CAPTION,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::{PCWSTR, w};
 
@@ -561,6 +563,53 @@ impl Window {
 
     pub fn hwnd(&self) -> HWND {
         self.hwnd
+    }
+
+    /// Play the system default beep sound.
+    #[cfg(target_os = "windows")]
+    pub fn play_bell_sound(&self) {
+        unsafe {
+            let _ = MessageBeep(MB_OK);
+        }
+    }
+
+    /// Play the system default beep sound (dummy implementation for non-Windows).
+    #[cfg(not(target_os = "windows"))]
+    pub fn play_bell_sound(&self) {}
+
+    /// Flash the window taskbar entry until it comes to the foreground.
+    #[cfg(target_os = "windows")]
+    pub fn flash_taskbar(&self) {
+        unsafe {
+            let info = FLASHWINFO {
+                cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+                hwnd: self.hwnd,
+                dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
+                uCount: 0,
+                dwTimeout: 0,
+            };
+            let _ = FlashWindowEx(&info);
+        }
+    }
+
+    /// Flash the window taskbar entry (dummy implementation for non-Windows).
+    #[cfg(not(target_os = "windows"))]
+    pub fn flash_taskbar(&self) {}
+
+    /// Check whether this window is currently in the foreground and not minimized.
+    #[cfg(target_os = "windows")]
+    pub fn is_window_active(&self) -> bool {
+        unsafe {
+            !self.hwnd.0.is_null()
+                && GetForegroundWindow() == self.hwnd
+                && !IsIconic(self.hwnd).as_bool()
+        }
+    }
+
+    /// Check whether this window is active (dummy implementation for non-Windows).
+    #[cfg(not(target_os = "windows"))]
+    pub fn is_window_active(&self) -> bool {
+        true
     }
 }
 
@@ -1447,5 +1496,16 @@ mod handler_ext_tests {
         h.on_key_up(0x11); // VK_CONTROL
         assert_eq!(h.sys, vec![(0x48, MOD_ALT)]);
         assert_eq!(h.up, vec![0x11]);
+    }
+
+    #[test]
+    fn window_bell_api_callable() {
+        let dummy = Window {
+            hwnd: HWND(std::ptr::null_mut()),
+        };
+        // A null HWND should never be the active foreground window.
+        assert!(!dummy.is_window_active());
+        // flash_taskbar handles null HWND gracefully without panicking.
+        dummy.flash_taskbar();
     }
 }
