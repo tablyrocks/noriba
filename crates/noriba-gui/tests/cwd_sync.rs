@@ -86,19 +86,18 @@ fn sync_names(
     projects: &mut [Project],
 ) -> bool {
     let updates: Vec<(TerminalId, String)> = sessions
-        .iter()
+        .iter_mut()
         .filter_map(|(tid, session)| {
-            session
-                .observed_title()
-                .filter(|t| !t.is_empty())
-                .filter(|t| !noriba_gui::cwd_sync::is_pathlike_title(t))
-                .and_then(|t| {
-                    if session.last_synced_title() == Some(t) {
-                        None
-                    } else {
-                        Some((*tid, t.to_string()))
-                    }
-                })
+            let t = session.take_title_update()?;
+            if t.is_empty() || noriba_gui::cwd_sync::is_pathlike_title(&t) {
+                return None;
+            }
+            if noriba_gui::cwd_sync::is_fixed_prompt_title(&t)
+                && session.last_synced_title() == Some(&t)
+            {
+                return None;
+            }
+            Some((*tid, t))
         })
         .collect();
     let mut changed = false;
@@ -245,5 +244,42 @@ fn sync_cwds_overwrites_pathlike_name_even_if_cwd_matches() {
     assert_eq!(
         projects[0].terminals[0].name, "noriba",
         "pathlike spec.name must be repaired by sync_terminal_cwds"
+    );
+}
+
+#[test]
+fn re_emitting_same_custom_title_after_cwd_wins() {
+    // 1. User sets custom title "my-task" -> name becomes "my-task".
+    let (mut session, fake) = session_with_fake(80, 24);
+    fake.lock().unwrap().push_incoming(b"\x1b]0;my-task\x07");
+    session.pump();
+
+    let tid = TerminalId::new();
+    let mut sessions = HashMap::new();
+    sessions.insert(tid, session);
+    let mut projects = vec![project_with_terminal(tid)];
+
+    sync_names(&mut sessions, &mut projects);
+    assert_eq!(projects[0].terminals[0].name, "my-task");
+
+    // 2. User cd's to another directory -> name becomes cwd basename.
+    let session = sessions.get_mut(&tid).unwrap();
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b]7;file://host/home/yoichiro/projects/noriba\x07");
+    session.pump();
+    sync_terminal_cwds(&sessions, &mut projects);
+    assert_eq!(projects[0].terminals[0].name, "noriba");
+
+    // 3. User sets the SAME custom title "my-task" again.
+    let session = sessions.get_mut(&tid).unwrap();
+    fake.lock().unwrap().push_incoming(b"\x1b]0;my-task\x07");
+    session.pump();
+
+    // 4. sync_names must NOT suppress it; it should overwrite "noriba" with "my-task".
+    sync_names(&mut sessions, &mut projects);
+    assert_eq!(
+        projects[0].terminals[0].name, "my-task",
+        "re-emitting the same custom title after cwd change must update the name"
     );
 }

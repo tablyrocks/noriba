@@ -37,6 +37,25 @@ pub fn is_pathlike_title(title: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case(".exe"))
 }
 
+/// True when a title string matches a known shell process name that shells
+/// emit as their default fixed prompt title (e.g. `pwsh`, `cmd`, `bash`),
+/// or any path-like executable title.
+///
+/// Used by `App::sync_terminal_names` to suppress repeated auto-emissions
+/// of fixed prompt titles from overwriting a cwd-derived name, while still
+/// allowing user-chosen custom labels (e.g. `my-task`) to be re-applied
+/// after a cwd change.
+pub fn is_fixed_prompt_title(title: &str) -> bool {
+    let title = title.trim();
+    if is_pathlike_title(title) {
+        return true;
+    }
+    matches!(
+        title.to_ascii_lowercase().as_str(),
+        "pwsh" | "powershell" | "cmd" | "wsl" | "bash" | "zsh"
+    )
+}
+
 /// Derive a short, non-empty display name from an absolute path.
 ///
 /// Priority:
@@ -121,7 +140,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    use super::{display_dir_name, is_pathlike_title, sync_terminal_cwds};
+    use super::{display_dir_name, is_fixed_prompt_title, is_pathlike_title, sync_terminal_cwds};
     use crate::session::session_with_fake;
     use crate::state::ids::TerminalId;
     use crate::state::project::{Project, TerminalSpec, TerminalStatus};
@@ -290,6 +309,21 @@ mod tests {
     }
 
     #[test]
+    fn is_fixed_prompt_title_shell_process_names() {
+        assert!(is_fixed_prompt_title("pwsh"));
+        assert!(is_fixed_prompt_title("PowerShell"));
+        assert!(is_fixed_prompt_title("cmd"));
+        assert!(is_fixed_prompt_title("wsl"));
+        assert!(is_fixed_prompt_title("bash"));
+        assert!(is_fixed_prompt_title("zsh"));
+        assert!(is_fixed_prompt_title(
+            r"C:\Program Files\PowerShell\7\pwsh.exe"
+        ));
+        assert!(!is_fixed_prompt_title("my-task"));
+        assert!(!is_fixed_prompt_title("PowerShell 7"));
+    }
+
+    #[test]
     fn is_pathlike_posix_path() {
         assert!(is_pathlike_title("/usr/local/bin/bash"));
         assert!(is_pathlike_title("/mnt/c/projects/noriba"));
@@ -297,6 +331,7 @@ mod tests {
 
     #[test]
     fn not_pathlike_plain_label() {
+        assert!(!is_pathlike_title("pwsh")); // bare word without .exe or path is not path-like
         assert!(!is_pathlike_title("my-task"));
         assert!(!is_pathlike_title("PowerShell 7"));
         assert!(!is_pathlike_title("WSL (Ubuntu)"));

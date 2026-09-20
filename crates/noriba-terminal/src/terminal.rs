@@ -202,6 +202,8 @@ pub struct Terminal {
     bracketed_paste: bool,
     /// Latest window title requested via OSC 0 / 2.
     title: Option<String>,
+    /// Whether a new window title was received via OSC 0 / 2 since the last `take_title_update`.
+    title_updated: bool,
     /// Latest cwd requested by the shell via OSC 7 (`file://<host><path>`).
     /// `<path>` is stored verbatim (native separators preserved, percent
     /// escapes decoded, `file://` scheme + host label stripped). `None`
@@ -277,6 +279,7 @@ impl Terminal {
             last_leader: None,
             bracketed_paste: false,
             title: None,
+            title_updated: false,
             cwd: None,
             bell_count: 0,
             cursor_style: defaults.cursor_style,
@@ -414,6 +417,18 @@ impl Terminal {
     /// when no title has been set yet.
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
+    }
+
+    /// Consume and return the window title if a new OSC 0 / 2 sequence was
+    /// received since the last call. Subsequent calls return `None` until
+    /// the shell emits another OSC 0 / 2.
+    pub fn take_title_update(&mut self) -> Option<String> {
+        if self.title_updated {
+            self.title_updated = false;
+            self.title.clone()
+        } else {
+            None
+        }
     }
 
     /// Latest cwd requested by the shell via OSC 7. `None` when no OSC 7
@@ -1100,6 +1115,7 @@ impl Terminal {
             && let Ok(s) = std::str::from_utf8(value)
         {
             self.title = Some(s.to_string());
+            self.title_updated = true;
         } else if kind == b"7"
             && let Some(cwd) = parse_osc7_payload(value)
         {
@@ -2970,6 +2986,19 @@ mod tests {
         let mut t = Terminal::new(4, 1);
         t.feed(b"\x1b]2;another\x07");
         assert_eq!(t.title(), Some("another"));
+    }
+
+    #[test]
+    fn take_title_update_returns_new_title_once() {
+        let mut t = Terminal::new(4, 1);
+        assert_eq!(t.take_title_update(), None);
+        t.feed(b"\x1b]0;first\x07");
+        assert_eq!(t.take_title_update().as_deref(), Some("first"));
+        assert_eq!(t.take_title_update(), None);
+        // Emitting the exact same title string triggers an update again
+        t.feed(b"\x1b]0;first\x07");
+        assert_eq!(t.take_title_update().as_deref(), Some("first"));
+        assert_eq!(t.take_title_update(), None);
     }
 
     #[test]

@@ -125,6 +125,11 @@ impl Session {
         self.last_synced_title = title;
     }
 
+    /// Consume and return any newly-received OSC 0 / 2 title since the last call.
+    pub fn take_title_update(&mut self) -> Option<String> {
+        self.terminal.take_title_update()
+    }
+
     /// Number of BEL bytes received since the last call; consuming.
     pub fn take_bell_events(&mut self) -> u64 {
         self.terminal.take_bell_events()

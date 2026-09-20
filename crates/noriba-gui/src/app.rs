@@ -1815,31 +1815,31 @@ impl App {
     /// `state.projects` need to be borrowed independently: the lookup walks
     /// `&self.sessions` while the write walks `&mut self.state.projects`.
     fn sync_terminal_names(&mut self) {
-        // Snapshot `(TerminalId, new_title)` for sessions whose observed OSC 0/2
-        // title has actually changed from the last mirrored value. This
-        // suppresses the shell's every-prompt re-emission of a fixed title
-        // (e.g. `pwsh`) from clobbering a cwd-derived spec.name (spec §4.3).
+        // Collect newly-emitted titles from sessions. Using `take_title_update`
+        // ensures that title changes are event-driven: emitting the same title
+        // after a cwd change (e.g. user running `$Host.UI.RawUI.WindowTitle = "foo"`
+        // again) successfully updates `spec.name`, while idle frames do not
+        // clobber cwd-derived names. Path-like executable titles (e.g. `pwsh.exe`)
+        // are suppressed via `is_pathlike_title`.
         let updates: Vec<(TerminalId, String)> = self
             .sessions
-            .iter()
+            .iter_mut()
             .filter_map(|(tid, session)| {
-                session
-                    .observed_title()
-                    .filter(|title| !title.is_empty())
-                    .filter(|title| !crate::cwd_sync::is_pathlike_title(title))
-                    .and_then(|title| {
-                        if session.last_synced_title() == Some(title) {
-                            None
-                        } else {
-                            Some((*tid, title.to_string()))
-                        }
-                    })
+                let title = session.take_title_update()?;
+                if title.is_empty() || crate::cwd_sync::is_pathlike_title(&title) {
+                    return None;
+                }
+                if crate::cwd_sync::is_fixed_prompt_title(&title)
+                    && session.last_synced_title() == Some(&title)
+                {
+                    return None;
+                }
+                Some((*tid, title))
             })
             .collect();
 
         let mut changed = false;
         for (tid, title) in &updates {
-            // Record the mirrored value first so a same-frame re-scan sees it.
             if let Some(session) = self.sessions.get_mut(tid) {
                 session.set_last_synced_title(Some(title.clone()));
             }
