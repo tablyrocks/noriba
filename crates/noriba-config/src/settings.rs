@@ -35,6 +35,7 @@ pub struct TerminalSettings {
     pub font: FontSettings,
     pub cursor: CursorSettings,
     pub color_scheme: String,
+    pub bell: BellStyle,
 }
 
 impl Default for TerminalSettings {
@@ -43,6 +44,7 @@ impl Default for TerminalSettings {
             font: FontSettings::default(),
             cursor: CursorSettings::default(),
             color_scheme: "noriba-dark".into(),
+            bell: BellStyle::default(),
         }
     }
 }
@@ -79,6 +81,17 @@ impl Default for CursorSettings {
             blinking: true,
         }
     }
+}
+
+/// Sound and visual notification behavior when a terminal bell occurs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BellStyle {
+    #[default]
+    All,
+    Audible,
+    Visual,
+    Off,
 }
 
 /// Drag-and-drop settings (v0.3.5+). Persisted under `[drag_drop]` in
@@ -225,10 +238,51 @@ mod tests {
         );
         assert!(s.terminal.cursor.blinking);
         assert_eq!(s.terminal.color_scheme, "noriba-dark");
+        assert_eq!(s.terminal.bell, BellStyle::All);
 
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
         assert_eq!(s.terminal, parsed.terminal);
+    }
+
+    #[test]
+    fn bell_style_kebab_case_serde() {
+        for (variant, expected) in [
+            (BellStyle::All, "all"),
+            (BellStyle::Audible, "audible"),
+            (BellStyle::Visual, "visual"),
+            (BellStyle::Off, "off"),
+        ] {
+            #[derive(Serialize, Deserialize, PartialEq, Debug)]
+            struct Wrapper {
+                bell: BellStyle,
+            }
+            let serialized = toml::to_string(&Wrapper { bell: variant }).expect("serialize");
+            assert_eq!(serialized.trim(), format!("bell = \"{expected}\""));
+
+            let parsed: Wrapper =
+                toml::from_str(&format!("bell = \"{expected}\"\n")).expect("deserialize");
+            assert_eq!(parsed.bell, variant);
+        }
+    }
+
+    #[test]
+    fn terminal_bell_deserializes_from_toml() {
+        let text = "[terminal]\nbell = \"visual\"\n";
+        let parsed: SettingsState = toml::from_str(text).expect("parse visual bell");
+        assert_eq!(parsed.terminal.bell, BellStyle::Visual);
+    }
+
+    #[test]
+    fn missing_bell_setting_defaults_to_all() {
+        let text = "[terminal]\ncolor_scheme = \"noriba-dark\"\n";
+        let parsed: SettingsState = toml::from_str(text).expect("parse without bell");
+        assert_eq!(parsed.terminal.bell, BellStyle::All);
+
+        let empty_parsed: SettingsState = toml::from_str("").expect("parse empty");
+        assert_eq!(empty_parsed.terminal.bell, BellStyle::All);
+
+        assert_eq!(TerminalSettings::default().bell, BellStyle::All);
     }
 
     #[test]
