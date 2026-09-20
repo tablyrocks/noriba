@@ -69,23 +69,27 @@ Last-Change-Wins arbitration between OSC 0/2 title and OSC 7 cwd. `display_dir_n
 in `noriba-gui/cwd_sync` extracts folder basename with Windows drive-root (`C:\`),
 POSIX root (`/`), UNC share (`\\server\share` → `"share"`) and multibyte edge
 cases handled. `sync_terminal_cwds` writes `spec.name = display_dir_name(&cwd)`
-on cwd change; `Session::last_synced_title` gates `App::sync_terminal_names` so
-per-prompt fixed-title resends do not clobber cwd-derived names. `TerminalSpec::plant`
-constructor centralizes spawn-time cwd/name planting via `PtySpec.cwd → spec.cwd`;
+on cwd change. Event-driven consuming title notification `Terminal::take_title_update`
+in `noriba-terminal` consumes OSC 0/2 titles once on arrival so identical titles can
+be cleanly re-applied after directory changes. `is_fixed_prompt_title` gates
+`App::sync_terminal_names` so shell fixed names do not clobber cwd-derived names.
+Shell prompt hooks (`powershell_args` and `WSL_OSC7_INSTALLER`) synchronize window
+title to the folder leaf on cwd change, keeping ConPTY's internal cache (`_lastTitle`)
+aligned so subsequent custom titles are never dropped by ConPTY. `TerminalSpec::plant`
+centralizes spawn-time cwd/name planting via `PtySpec.cwd → spec.cwd`;
 `shell_display_name(&ShellChoice)` provides `PowerShell 5/7` / `WSL (Ubuntu)` etc.
 as the exhaustive-match non-empty fallback. CloseTerminal modal fallback switched
 from generic `"shell"` to shell-kind spelling. `TerminalSpec::display_name`
-helper centralizes the "name > cwd basename > shell name" resolution rule and
-is applied to restore path, Toast, and CloseTerminal so the 4 empty-name UI
-holes close via data-side non-empty guarantee. `is_pathlike_title` heuristic
-(UTF-8 safe via `str::get(...).is_some_and(...)`) suppresses shell-emitted
-`.exe` / `\` / `/` titles at startup so restored `spec.name` cwd basename
-survives across the first prompt.
+helper centralizes the "name > cwd basename > shell name" resolution rule across
+all UI surfaces (Sidebar, PreviewCard, name_pill, ToastNotification).
+`is_pathlike_title` heuristic (UTF-8 safe) suppresses shell-emitted `.exe` / `\` / `/`
+titles at startup, and repairs legacy path-like persisted names on restore.
+Full automated + review + 16-item manual QA all passed (`docs/manual-qa-v0.4.3.md`).
 Next up is v0.4.4: Bell notification (Visual & Audio bell) and settings toggle.
 Followed by v0.4.5: Codebase refactoring (long-file module splits).
 Followed by v0.5.0: Command palette / history search / block-by-block history.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
-(2026-09-19 revision).
+(2026-09-20 revision).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`

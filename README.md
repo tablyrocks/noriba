@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.2** (Feature complete through Milestone v0.4.2).
+Currently at **v0.4.3** (Feature complete through Milestone v0.4.3).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,10 +13,17 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md)
 
 ## Key Features
 
+- **Terminal Auto-Naming & Directory Synchronization (v0.4.3)**:
+  - Dynamic folder-to-name synchronization (`display_dir_name`): navigating directories (`cd`) in PowerShell or WSL automatically syncs the terminal's display name to the directory basename across all UI surfaces (Sidebar, PreviewCard, main terminal header pill, ToastNotification, and CloseTerminal modal). Handles Windows drive roots (`C:\`), POSIX roots (`/`), UNC shares (`\\server\share` → `share`), and multibyte UTF-8 directory names.
+  - Event-driven Last-Change-Wins arbitration: dynamic titles set via OSC 0 / OSC 2 (`$Host.UI.RawUI.WindowTitle` in PowerShell, `printf '\e]0;...\a'` in WSL) seamlessly take precedence until the next directory change, and vice versa.
+  - Consuming event title model (`take_title_update`): terminal titles are delivered as single-shot events, allowing identical custom titles to be cleanly re-applied after navigating directories.
+  - ConPTY title de-duplication alignment: shell prompt hooks automatically synchronize ConPTY's internal title cache on directory changes, preventing Windows PseudoConsole from suppressing subsequent title changes.
+  - Path-like title suppression and legacy repair: automatically suppresses raw shell executable paths (e.g. `pwsh.exe`, `C:\...\pwsh.exe`) from being displayed or persisted as terminal names, automatically repairing them to directory or shell names on restore and cwd sync.
+  - Guaranteed non-empty UI presentation: `TerminalSpec::display_name` centralizes fallback resolution (`name > cwd basename > shell_display_name`), ensuring UI elements never render blank strings.
 - **Session Crash Recovery & Notification UX (v0.4.2)**:
   - Abnormal shell process exit detection (exit code != 0 or unexpected disconnect) keeps terminal buffer output and scrollback history completely intact.
   - Prominent red `DEAD` badge appears on `PreviewCard` in the carousel for crashed sessions.

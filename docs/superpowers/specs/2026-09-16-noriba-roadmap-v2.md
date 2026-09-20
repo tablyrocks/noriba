@@ -21,7 +21,7 @@
 - 2026-09-19 (6th pass): 洋一郎さん指示により「コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離)」を新 v0.4.5 として追加。直近着手予定 §3.11 に設定
 - 2026-09-19 (7th pass): 洋一郎さん指示により「シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知」を新 v0.4.6 として追加。直近着手予定 §3.12 に設定
 - 2026-09-19 (8th pass): 洋一郎さん指示により「省電力・バッテリー最適化 (Power & Battery Optimization)」を新 v0.4.7 として追加。直近着手予定 §3.13 に設定
-- 2026-09-20: v0.4.3 (ターミナル名表示ルール＆カレントディレクトリ名連動: `display_dir_name` 純粋関数 + Windows/POSIX/UNC edge case, event-driven Last-Change-Wins 調停, `Session::last_synced_title` gate による固定タイトル抑制, `TerminalSpec::plant` spawn 時 cwd plant, `shell_display_name` exhaustive-match fallback, `TerminalSpec::display_name` centralized helper で 4 UI 穴 (Sidebar/PreviewCard/name_pill/Toast) 閉塞, restore-path repair, `is_pathlike_title` heuristic による shell auto-emit exe path suppression。全 automated + code review + manual QA 3-gate pass) 完了に伴う進捗反映
+- 2026-09-20: v0.4.3 (ターミナル名表示ルール＆カレントディレクトリ名連動: `display_dir_name` 純粋関数 + Windows/POSIX/UNC edge case, event-driven Last-Change-Wins 調停, `Session::last_synced_title` gate による固定タイトル抑制, `TerminalSpec::plant` spawn 時 cwd plant, `shell_display_name` exhaustive-match fallback, `TerminalSpec::display_name` centralized helper で 4 UI 穴 [Sidebar/PreviewCard/name_pill/Toast] 閉塞, restore-path spec.name repair, `is_pathlike_title` heuristic による shell auto-emit exe path 抑制。QA 補正: `Terminal::take_title_update` 消費型イベント通知, シェルプロンプト連動による ConPTY タイトル重複排除の解消。全 automated + code review + 16 項目 manual QA 3-gate pass) 完了に伴う進捗反映
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -75,7 +75,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | v0.4.0 | ターミナル設定 UI (Font 検索/ホイール/ドラッグ, Font size, Cursor style/blink, 11 color schemes リストUI + 16色パレット/ミニターミナルプレビュー, WSL D&D path translation, live update & settings.toml 永続化, Ctrl+, & ⚙ icon、48 項目 manual QA all pass) | ✅ 2026-09-19 tag | `v0.4.0` |
 | v0.4.1 | サイドバーのアクティブプロジェクト自動展開 (切替時先頭移動＋自動展開、手動折りたたみ維持、他プロジェクト展開維持、Chevron / 行ヒットターゲット分離、5 項目 manual QA all pass) | ✅ 2026-09-19 tag | `v0.4.1` |
 | v0.4.2 | Session crash recovery / notification UX (PTY 異常終了検知、PreviewCard の "DEAD" バッジ表示、画面右下永続トースト通知 [Reconnect/Delete/Dismiss CTA]、スクロールバック保持＋元 PtySpec による再接続 pathway、バックグラウンド異常終了通知、最大3件スタック表示、7 項目 manual QA all pass) | ✅ 2026-09-19 完了 | `v0.4.2` |
-| v0.4.3 | ターミナル名表示ルール＆カレントディレクトリ名連動 (`display_dir_name` 純粋関数 [Windows drive-root / POSIX root / UNC share / 末尾セパレータ / multibyte 対応], event-driven Last-Change-Wins 調停 [OSC 7 cwd + OSC 0/2 title], `Session::last_synced_title` gate による固定タイトル再送抑制, `TerminalSpec::plant` spawn 時 `PtySpec.cwd → spec.cwd` plant, `shell_display_name(&ShellChoice)` exhaustive-match fallback [`PowerShell 5/7` / `WSL (Ubuntu)` 等], `TerminalSpec::display_name` centralized helper で 4 UI 穴 [Sidebar/PreviewCard/name_pill/Toast] 閉塞, restore-path spec.name repair, `is_pathlike_title` UTF-8 safe heuristic による shell auto-emit exe path 抑制。3-gate all pass: automated + final code review [opus] + 16 項目 manual QA) | ✅ 2026-09-20 完了 | `v0.4.3` |
+| v0.4.3 | ターミナル名表示ルール＆カレントディレクトリ名連動 (`display_dir_name` 純粋関数 [Windows drive-root / POSIX root / UNC share / 末尾セパレータ / multibyte 対応], event-driven Last-Change-Wins 調停 [OSC 7 cwd + OSC 0/2 title], `Terminal::take_title_update` 消費型イベント通知, `is_fixed_prompt_title` gate による固定タイトル再送抑制, シェルプロンプト連動による ConPTY ウィンドウタイトル同期と重複排除解消, `TerminalSpec::plant` spawn 時 `PtySpec.cwd → spec.cwd` plant, `shell_display_name(&ShellChoice)` exhaustive-match fallback [`PowerShell 5/7` / `WSL (Ubuntu)` 等], `TerminalSpec::display_name` centralized helper で 4 UI 穴 [Sidebar/PreviewCard/name_pill/Toast] 閉塞, restore-path spec.name repair, `is_pathlike_title` UTF-8 safe heuristic による shell auto-emit exe path 抑制。3-gate all pass: automated + final code review [opus] + 16 項目 manual QA) | ✅ 2026-09-20 完了 | `v0.4.3` |
 
 ---
 
@@ -305,7 +305,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.9 v0.4.3 — ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動 【2026-09-19 新設】
+### 3.9 v0.4.3 — ターミナル名表示ルールのドキュメント化＆カレントディレクトリ名連動 【2026-09-19 新設、2026-09-20 完了】
 
 **Scope**
 - **既存ターミナル名表示ルールのドキュメント化 (仕様明文化)**:
@@ -322,15 +322,20 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
   - ルートディレクトリ (例: `C:\` や `/`) やドライブ直下などのエッジケース表示
   - 明示的タイトル設定 (`OSC 0/2` による `title my-task` やシェル独自タイトル) と cwd 由来の名前の優先順位・相互作用ポリシーの整理
   - `workspace.toml` 永続化との整合性
+- **QA 補正とエッジケース解消**:
+  - `TerminalSpec::display_name` による UI 描画の一元化と `is_pathlike_title` による `.exe` / パス文字列の抑制・復元時修復
+  - `Terminal::take_title_update` による消費型イベント通知モデル（同一カスタムタイトルの再反映担保）
+  - シェルプロンプト連動（PowerShell `$Host.UI.RawUI.WindowTitle` / WSL `printf '\e]0;...\a'`）による ConPTY 内部タイトル同期と重複排除解消
 
-**依存関係**: v0.3.2 (OSC 7 cwd tracking 基盤) および既存の `sync_terminal_names` / `sync_terminal_cwds`
-**Branch**: `feature/v0.4.3-terminal-naming` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+**依存関係**: v0.3.2 (OSC 7 cwd tracking 基盤) および既存の `sync_terminal_names` / `sync_terminal_cwds`  
+**Branch**: `feature/v0.4.3-terminal-naming` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)  
 **成果物**
-- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.3-terminal-naming-design.md` (brainstorming 後に執筆)
-- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.3-terminal-naming.md`
-- QA: `docs/manual-qa-v0.4.3.md`
+- spec: [`docs/superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md`](2026-09-19-noriba-v0.4.3-terminal-naming-design.md)
+- plan: [`docs/superpowers/plans/2026-09-20-noriba-v0.4.3-terminal-naming.md`](../plans/2026-09-20-noriba-v0.4.3-terminal-naming.md)
+- QA: [`docs/manual-qa-v0.4.3.md`](../manual-qa-v0.4.3.md) (16 項目全件合格)
 
-**推定作業量**: 小〜中 (仕様ドキュメント化 + cwd_sync 拡張 + 単体テスト + manual QA)
+**Status**: ✅ 2026-09-20 完了 (`v0.4.3`)  
+**作業量実績**: 小〜中 (仕様ドキュメント化 + cwd_sync 拡張 + 単体・統合テスト + QA フィードバック対応 + manual QA)
 
 ---
 
@@ -491,7 +496,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.0** 【2026-09-17 主軸確定、2026-09-18 スコープ明確化、2026-09-19 完了】 | **ターミナル設定 UI** — Settings modal を新設し、以下 4 軸を runtime 変更 + `settings.toml` 永続化: (1) Font (family + size、インクリメンタル検索・マウスホイール/スクロールバードラッグ対応リスト)、(2) **Theme プリセット選択** (Campbell, Campbell PowerShell, One Half Dark, One Half Light, Nord, Dracula, Solarized Dark/Light, Monokai, noriba default light/dark の計 11 プリセットをリスト形式で選択 + 16色 ANSI パレットおよびミニターミナルプレビュー)、(3) Cursor shape (Block / Underline / Bar) + blink on/off、(4) WSL D&D path translation 設定トグル。※ボックスキャレット等のマルチバイト文字幅連動は v0.3.7 で先行完了済み。全セッション即時反映、48 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.0`) |
 | **v0.4.1** 【2026-09-19 新設、同日完了】 | **サイドバーのアクティブプロジェクト自動展開** — アクティブプロジェクトが変更された際 (Sidebar クリック、ショートカット `Ctrl+Shift+←/→` 等)、新規にアクティブになるプロジェクトがツリーの先頭に配置されると同時に、必ず所属しているターミナル一覧が表示された状態 (`expanded_projects` に含め、常に展開状態) になるようにする。非アクティブプロジェクトの Chevron クリック時はプロジェクトをアクティブ化せず純粋に開閉トグルのみ行うヒットターゲット分離も完了。5 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.1`) |
 | **v0.4.2** 【2026-09-18 後倒し: 旧 v0.3.7、2026-09-19 リナンバー: 旧 v0.4.1、同日完了】 | **Session crash recovery / notification UX** — PTY 異常終了検知、PreviewCard の "DEAD" バッジ表示 (Open Item #6 の完全解消)、右下オーバーレイの永続トースト通知 (再接続 / 削除 / 無視 CTA)、スクロールバック保持＋元 `PtySpec` による再接続 pathway、バックグラウンド異常終了通知、最大3件スタック表示、7 項目 manual QA all pass | ✅ 2026-09-19 完了 (`v0.4.2`) |
-| **v0.4.3** 【2026-09-19 新設、2026-09-20 完了】 | **ターミナル名表示ルール＆カレントディレクトリ名連動** — event-driven Last-Change-Wins 調停 (OSC 7 cwd + OSC 0/2 title)、spawn plant + shell 種別名 fallback による empty-name 4 UI 穴閉塞、`TerminalSpec::display_name` centralized helper、restore-path repair、`is_pathlike_title` heuristic による shell auto-emit exe path 抑制 (UTF-8 safe) | ✅ 2026-09-20 完了 (`v0.4.3`) |
+| **v0.4.3** 【2026-09-19 新設、2026-09-20 完了】 | **ターミナル名表示ルール＆カレントディレクトリ名連動** — event-driven Last-Change-Wins 調停 (OSC 7 cwd + OSC 0/2 title)、`Terminal::take_title_update` 消費型イベント通知、ConPTY タイトル重複排除解消 (シェルプロンプト連動)、spawn plant + shell 種別名 fallback による empty-name 4 UI 穴閉塞、`TerminalSpec::display_name` centralized helper、restore-path repair、`is_pathlike_title` heuristic による shell auto-emit exe path 抑制 (UTF-8 safe)。16 項目 manual QA all pass | ✅ 2026-09-20 完了 (`v0.4.3`) |
 | **v0.4.4** 【2026-09-19 新設、直近着手】 | **ベル対応 (Visual & Audio Bell)** — シェルからの BEL (0x07) 受信時の音声ビープ (`MessageBeep`)、視覚フラッシュ、非アクティブ時のタスクバー点滅 (`FlashWindowEx`)、バックグラウンドターミナルのベルインジケータ、Settings modal での動作切替 (`settings.toml`) | ⏳ 次期直近着手 (`feature/v0.4.4-bell-notification`) |
 | **v0.4.5** 【2026-09-19 新設】 | **コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離)** — 1,000行超の巨大モジュール (`crates/noriba-terminal/src/terminal.rs`, `crates/noriba-gui/src/app.rs`, `crates/noriba-gui/src/widget_tree/draw.rs`, `crates/noriba-gui/src/window.rs`, `crates/noriba-gui/src/state/modal.rs` 等) を責任範囲ごとにサブモジュールへ分割、インラインテストの外部テストファイル化、関心の分離による保守性・テスト容易性の向上 | ⏳ v0.4.4 完了後着手 (`feature/v0.4.5-refactoring`) |
 | **v0.4.6** 【2026-09-19 新設】 | **シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知** — PowerShell / WSL (bash/zsh) への OSC 133 (FTCS) フック注入により、入力待ち (Idle) / 実行中 (Running) / コマンド成否 (exit code) / 実行時間を検知。Sidebar / PreviewCard へのステータス・スピナー表示、バックグラウンド完了トースト通知・タスクバー点滅、v0.5.0 ブロック単位履歴への布石データ構造 | ⏳ v0.4.5 完了後着手 (`feature/v0.4.6-shell-integration`) |
