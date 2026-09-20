@@ -29,6 +29,8 @@ pub enum IconName {
     Terminal,
     /// gear — terminal settings
     Settings,
+    /// bell — notifications
+    Bell,
 }
 
 impl IconName {
@@ -48,6 +50,7 @@ impl IconName {
             Self::ChevronDown => '\u{e5cf}',
             Self::Terminal => '\u{eb8e}',
             Self::Settings => '\u{e8b8}',
+            Self::Bell => '\u{e7f4}',
         }
     }
 }
@@ -80,6 +83,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bell_icon_codepoint() {
+        assert_eq!(IconName::Bell.codepoint(), '\u{e7f4}');
+    }
+
+    #[test]
     fn add_icon_codepoint_is_pua() {
         // Sanity: every Material Symbols codepoint lives in the
         // Unicode Private Use Area (E000..F8FF).
@@ -93,6 +101,7 @@ mod tests {
             IconName::ChevronDown,
             IconName::Terminal,
             IconName::Settings,
+            IconName::Bell,
         ] {
             let cp = icon.codepoint() as u32;
             assert!((0xE000..=0xF8FF).contains(&cp), "{:?} = U+{:04X}", icon, cp);
