@@ -562,7 +562,9 @@ fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem {
     } else {
         InteractionState::Idle
     };
-    GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone()).with_state(state)
+    GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone())
+        .with_state(state)
+        .with_unread_bell(row.has_unread_bell)
 }
 
 fn draw_splitter(
@@ -808,7 +810,8 @@ fn draw_preview_card(
     let widget = GalleryPreviewCard::new(card.rect, card.name.clone())
         .with_state(state)
         .with_gradient_alpha(gradient_alpha)
-        .with_dead(card.is_dead);
+        .with_dead(card.is_dead)
+        .with_unread_bell(card.has_unread_bell);
 
     widget.draw_below_body(ctx, fonts, palette, &shadows.level1)?;
     let painted = match grid {
@@ -1895,6 +1898,7 @@ mod tests {
                             rect: Rect::new(0.0, 88.0, 240.0, 34.0),
                             name: "PowerShell".into(),
                             active: true,
+                            has_unread_bell: false,
                         }],
                     }],
                 },

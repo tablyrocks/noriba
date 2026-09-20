@@ -213,6 +213,7 @@ fn draw_icon_samples(
         IconName::ChevronRight,
         IconName::ChevronDown,
         IconName::Terminal,
+        IconName::Bell,
     ];
     let mut x = CANVAS_PAD_X;
     for name in icons {

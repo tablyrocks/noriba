@@ -222,14 +222,15 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "TerminalListItem — idle / hover / active / focused",
+        "TerminalListItem — idle / hover / active / focused / unread bell (v0.4.4)",
     )?;
     y += CAPTION_HEIGHT;
-    for (col, state) in [
-        InteractionState::Idle,
-        InteractionState::Hover,
-        InteractionState::Active,
-        InteractionState::Focused,
+    for (col, (state, bell)) in [
+        (InteractionState::Idle, false),
+        (InteractionState::Hover, false),
+        (InteractionState::Active, false),
+        (InteractionState::Focused, false),
+        (InteractionState::Idle, true),
     ]
     .into_iter()
     .enumerate()
@@ -244,6 +245,7 @@ pub fn draw_widgets_page(
             "Next.js (:3000)",
         )
         .with_state(state)
+        .with_unread_bell(bell)
         .draw(ctx, fonts, palette)?;
     }
     y += BUTTON_ROW_H + SECTION_GAP;
@@ -345,15 +347,16 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "PreviewCard — idle / hover / active / dead (v0.4.2 crash recovery)",
+        "PreviewCard — idle / hover / active / dead / unread bell (v0.4.4)",
     )?;
     y += CAPTION_HEIGHT;
-    for (col, (state, is_dead, name)) in [
-        (InteractionState::Idle, false, "Next.js :3000"),
-        (InteractionState::Hover, false, "Next.js :3000"),
-        (InteractionState::Active, false, "Next.js :3000"),
-        (InteractionState::Idle, true, "Crashed (exit 1)"),
-        (InteractionState::Active, true, "Crashed (exit 101)"),
+    for (col, (state, is_dead, bell, name)) in [
+        (InteractionState::Idle, false, false, "Next.js :3000"),
+        (InteractionState::Hover, false, false, "Next.js :3000"),
+        (InteractionState::Active, false, false, "Next.js :3000"),
+        (InteractionState::Idle, true, false, "Crashed (exit 1)"),
+        (InteractionState::Active, true, false, "Crashed (exit 101)"),
+        (InteractionState::Idle, false, true, "Bell Alert :3000"),
     ]
     .into_iter()
     .enumerate()
@@ -369,6 +372,7 @@ pub fn draw_widgets_page(
         )
         .with_state(state)
         .with_dead(is_dead)
+        .with_unread_bell(bell)
         .draw(ctx, fonts, palette, level1)?;
     }
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;

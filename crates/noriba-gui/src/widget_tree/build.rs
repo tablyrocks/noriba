@@ -170,6 +170,7 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                 .iter()
                 .map(|t| {
                     GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.display_name())
+                        .with_unread_bell(state.unread_bells.contains(&t.id))
                 })
                 .collect();
             GalleryProjectNode::new(Rect::new(0.0, 0.0, 0.0, 0.0), project.name.clone())
@@ -201,6 +202,7 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                             rect,
                             name: terminal.display_name(),
                             active: state.active_terminal == Some(terminal.id),
+                            has_unread_bell: state.unread_bells.contains(&terminal.id),
                         })
                     })
                     .collect()
@@ -240,7 +242,9 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
             } else {
                 InteractionState::Idle
             };
-            GalleryPreviewCard::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.display_name()).with_state(s)
+            GalleryPreviewCard::new(Rect::new(0.0, 0.0, 0.0, 0.0), t.display_name())
+                .with_state(s)
+                .with_unread_bell(state.unread_bells.contains(&t.id))
         })
         .collect();
 
@@ -260,6 +264,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
                 name: positioned.session_name,
                 active: state.active_terminal == Some(term.id),
                 is_dead: matches!(term.status, TerminalStatus::Dead { .. }),
+                has_unread_bell: state.unread_bells.contains(&term.id),
             })
         })
         .collect();

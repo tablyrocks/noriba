@@ -29,6 +29,7 @@ pub struct TerminalRow {
     pub rect: Rect,
     pub name: String,
     pub active: bool,
+    pub has_unread_bell: bool,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card
@@ -40,6 +41,7 @@ pub struct PreviewCardLayout {
     pub name: String,
     pub active: bool,
     pub is_dead: bool,
+    pub has_unread_bell: bool,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`

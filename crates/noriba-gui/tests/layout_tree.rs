@@ -232,3 +232,55 @@ fn sidebar_width_change_moves_only_the_split() {
     // by the sidebar width, only the split between sidebar and right side.
     assert_eq!(vp.width, 1280.0);
 }
+
+#[test]
+fn unread_bell_propagates_to_terminal_row_and_preview_card() {
+    let (mut state, vp) = seeded_viewport();
+    let tid_a = TerminalId::new();
+    let tid_b = TerminalId::new();
+    state.projects[0].terminals.push(terminal_spec(tid_a));
+    state.projects[0].terminals.push(terminal_spec(tid_b));
+    state.active_terminal = Some(tid_a);
+    state.expanded_projects.insert(state.projects[0].id);
+
+    // Bell active only on tid_b (inactive terminal)
+    state.unread_bells.insert(tid_b);
+
+    let tree = build_widget_tree(&mut state, vp, (8.0, 16.0));
+
+    // Check sidebar TerminalRow
+    let sidebar_terminals: Vec<_> = tree
+        .nodes
+        .iter()
+        .filter_map(|n| match n {
+            WidgetNode::Sidebar { project_rows, .. } => Some(
+                project_rows
+                    .iter()
+                    .flat_map(|p| &p.terminals)
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+
+    let term_a = sidebar_terminals.iter().find(|t| t.tid == tid_a).unwrap();
+    let term_b = sidebar_terminals.iter().find(|t| t.tid == tid_b).unwrap();
+    assert!(!term_a.has_unread_bell);
+    assert!(term_b.has_unread_bell);
+
+    // Check PreviewCarousel PreviewCardLayout
+    let carousel_cards = tree
+        .nodes
+        .iter()
+        .find_map(|n| match n {
+            WidgetNode::PreviewCarousel { cards, .. } => Some(cards),
+            _ => None,
+        })
+        .expect("PreviewCarousel node");
+
+    let card_a = carousel_cards.iter().find(|c| c.tid == tid_a).unwrap();
+    let card_b = carousel_cards.iter().find(|c| c.tid == tid_b).unwrap();
+    assert!(!card_a.has_unread_bell);
+    assert!(card_b.has_unread_bell);
+}

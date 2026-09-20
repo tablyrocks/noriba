@@ -19,6 +19,7 @@ pub struct TerminalListItem {
     pub rect: Rect,
     pub name: String,
     pub state: InteractionState,
+    pub has_unread_bell: bool,
 }
 
 impl TerminalListItem {
@@ -34,6 +35,7 @@ impl TerminalListItem {
             rect,
             name: name.into(),
             state: InteractionState::Idle,
+            has_unread_bell: false,
         }
     }
 
@@ -42,8 +44,26 @@ impl TerminalListItem {
         self
     }
 
+    pub fn with_unread_bell(mut self, has_unread_bell: bool) -> Self {
+        self.has_unread_bell = has_unread_bell;
+        self
+    }
+
     pub fn is_active(&self) -> bool {
         self.state == InteractionState::Active
+    }
+
+    pub fn unread_bell_rect(&self) -> Option<Rect> {
+        if !self.has_unread_bell {
+            return None;
+        }
+        let size = 16.0;
+        Some(Rect::new(
+            self.rect.right() - Self::PAD_X - size,
+            self.rect.y + (self.rect.height - size) / 2.0,
+            size,
+            size,
+        ))
     }
 
     pub fn hit_rect(&self) -> Rect {
@@ -221,13 +241,30 @@ mod tests {
                 .is_some()
         );
     }
+
+    #[test]
+    fn unread_bell_defaults_to_false() {
+        let i = item();
+        assert!(!i.has_unread_bell);
+        assert!(i.unread_bell_rect().is_none());
+    }
+
+    #[test]
+    fn unread_bell_builder_sets_flag_and_computes_rect() {
+        let i = item().with_unread_bell(true);
+        assert!(i.has_unread_bell);
+        let bell = i.unread_bell_rect().expect("bell rect");
+        assert_eq!(bell.width, 16.0);
+        assert_eq!(bell.height, 16.0);
+        assert_eq!(bell.right(), i.rect.right() - TerminalListItem::PAD_X);
+    }
 }
 
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
     use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, FocusRing, RoundedRect, StrokeSpec, Text};
+    use crate::primitives::{DrawError, FocusRing, Icon, IconName, RoundedRect, StrokeSpec, Text};
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl TerminalListItem {
@@ -257,10 +294,11 @@ mod win_impl {
             // tall, and `Text::draw` elides an over-long session name
             // from the middle rather than wrapping or clipping it.
             let lh = look.text_style.line_height_px();
+            let width_reduction = if self.has_unread_bell { 20.0 } else { 0.0 };
             let text_rect = Rect::new(
                 self.rect.x + Self::PAD_X,
                 self.rect.y + (self.rect.height - lh) / 2.0,
-                (self.rect.width - Self::PAD_X * 2.0).max(0.0),
+                (self.rect.width - Self::PAD_X * 2.0 - width_reduction).max(0.0),
                 lh,
             );
             Text::new(
@@ -271,6 +309,11 @@ mod win_impl {
             )
             .with_alpha(look.alpha)
             .draw(ctx, fonts)?;
+
+            if let Some(bell_rect) = self.unread_bell_rect() {
+                Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
+                    .draw(ctx, fonts)?;
+            }
 
             if self.state == InteractionState::Focused {
                 FocusRing::new(self.rect, Self::RADIUS).draw(ctx, palette)?;

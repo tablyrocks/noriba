@@ -34,6 +34,7 @@ pub struct PreviewCard {
     pub session_name: String,
     pub state: InteractionState,
     pub is_dead: bool,
+    pub has_unread_bell: bool,
     /// Explicit accent-bar alpha override (P3 Task 13's `GradientBarAnim`
     /// hands this in mid-transition). `None` falls back to the old
     /// discrete rule — 1.0 while `state == Active`, 0.0 otherwise — so
@@ -61,6 +62,7 @@ impl PreviewCard {
             session_name: session_name.into(),
             state: InteractionState::Idle,
             is_dead: false,
+            has_unread_bell: false,
             gradient_alpha: None,
         }
     }
@@ -72,6 +74,11 @@ impl PreviewCard {
 
     pub fn with_dead(mut self, is_dead: bool) -> Self {
         self.is_dead = is_dead;
+        self
+    }
+
+    pub fn with_unread_bell(mut self, has_unread_bell: bool) -> Self {
+        self.has_unread_bell = has_unread_bell;
         self
     }
 
@@ -142,6 +149,20 @@ impl PreviewCard {
             Self::DEAD_BADGE_WIDTH,
             Self::DEAD_BADGE_HEIGHT,
         ))
+    }
+
+    pub fn unread_bell_rect(&self) -> Option<Rect> {
+        if !self.has_unread_bell {
+            return None;
+        }
+        let close_r = self.close_button().rect;
+        let right = if let Some(badge) = self.dead_badge_rect() {
+            badge.x - 6.0
+        } else {
+            close_r.x - 6.0
+        };
+        let top = self.header_rect().y + (self.header_rect().height - 16.0) / 2.0;
+        Some(Rect::new(right - 16.0, top, 16.0, 16.0))
     }
 
     pub fn close_button(&self) -> IconButton {
@@ -376,13 +397,31 @@ mod tests {
         assert!(badge.y >= c.header_rect().y);
         assert!(badge.bottom() <= c.header_rect().bottom());
     }
+
+    #[test]
+    fn unread_bell_defaults_to_false() {
+        let c = card();
+        assert!(!c.has_unread_bell);
+        assert!(c.unread_bell_rect().is_none());
+    }
+
+    #[test]
+    fn unread_bell_builder_sets_flag_and_computes_rect() {
+        let c = card().with_unread_bell(true);
+        assert!(c.has_unread_bell);
+        let bell = c.unread_bell_rect().expect("bell rect");
+        assert_eq!(bell.width, 16.0);
+        assert_eq!(bell.height, 16.0);
+        let close = c.close_button().rect;
+        assert!(bell.right() <= close.x);
+    }
 }
 
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
     use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, ElevationShadow, RoundedRect, Text};
+    use crate::primitives::{DrawError, ElevationShadow, Icon, RoundedRect, Text};
     use crate::tokens::Rgb;
     use windows::Win32::Graphics::Direct2D::Common::{
         D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
@@ -510,7 +549,9 @@ mod win_impl {
             };
             let lh = Self::NAME_STYLE.line_height_px();
             let close = self.close_button();
-            let text_right = if let Some(badge) = self.dead_badge_rect() {
+            let text_right = if let Some(bell) = self.unread_bell_rect() {
+                bell.x - Self::HEADER_PAD_X
+            } else if let Some(badge) = self.dead_badge_rect() {
                 badge.x - Self::HEADER_PAD_X
             } else {
                 close.rect.x - Self::HEADER_PAD_X
@@ -530,6 +571,11 @@ mod win_impl {
             close
                 .with_tint(palette.terminal_fg)
                 .draw(ctx, fonts, palette)?;
+
+            if let Some(bell_rect) = self.unread_bell_rect() {
+                Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
+                    .draw(ctx, fonts)?;
+            }
 
             if let Some(badge) = self.dead_badge_rect() {
                 let red = Rgb::new(239, 68, 68);
