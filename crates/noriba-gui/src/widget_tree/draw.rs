@@ -354,6 +354,11 @@ pub fn walk_and_draw(
                                 view.wsl_dnd.4,
                             );
                             hits.push(
+                                view.bell_mode.0,
+                                Radius::Sm.px(view.bell_mode.0.height),
+                                view.bell_mode.4,
+                            );
+                            hits.push(
                                 view.cancel_button.rect,
                                 Radius::Default.px(view.cancel_button.rect.height),
                                 view.cancel_button.widget_id,
@@ -1654,11 +1659,20 @@ fn draw_terminal_settings(
     .with_alpha(alpha)
     .draw(ctx, fonts)?;
 
-    // ── 4. Drag & Drop Section ──
+    // ── 4. Drag & Drop and Bell Notification Sections (2-column layout) ──
     cur_y = rect.y + 386.0;
     Text::new(
-        Rect::new(x0, cur_y, body_w, 16.0),
+        Rect::new(x0, cur_y, 230.0, 16.0),
         "Drag & Drop",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .with_alpha(alpha)
+    .draw(ctx, fonts)?;
+
+    Text::new(
+        Rect::new(x0 + 250.0, cur_y, 230.0, 16.0),
+        "Bell Notification",
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
@@ -1710,6 +1724,53 @@ fn draw_terminal_settings(
     .draw(ctx, fonts)?;
     if *wsl_focused {
         FocusRing::new(*wsl_rect, Radius::Sm).draw(ctx, palette)?;
+    }
+
+    let (bell_rect, bell_label, is_bell_active, bell_focused, _) = &view.bell_mode;
+    let (bell_fill, bell_stroke, bell_text_color) = if *is_bell_active {
+        (
+            Some((palette.surface_mint_subtle, 1.0)),
+            Some(StrokeSpec {
+                color: palette.primary_teal,
+                alpha: 1.0,
+                width_px: 1.5,
+            }),
+            palette.primary_teal,
+        )
+    } else {
+        (
+            Some((palette.surface_card, 1.0)),
+            Some(StrokeSpec {
+                color: palette.outline_variant,
+                alpha: 1.0,
+                width_px: 1.0,
+            }),
+            palette.on_surface_variant,
+        )
+    };
+    RoundedRect {
+        rect: *bell_rect,
+        radius: Radius::Sm,
+        fill: bell_fill,
+        stroke: bell_stroke,
+    }
+    .draw(ctx)?;
+    Text::new(
+        Rect::new(
+            bell_rect.x,
+            bell_rect.y + (bell_rect.height - 16.0) / 2.0,
+            bell_rect.width,
+            16.0,
+        ),
+        bell_label.clone(),
+        TextStyle::LabelMd,
+        bell_text_color,
+    )
+    .with_align(TextAlign::Center)
+    .with_alpha(alpha)
+    .draw(ctx, fonts)?;
+    if *bell_focused {
+        FocusRing::new(*bell_rect, Radius::Sm).draw(ctx, palette)?;
     }
 
     // ── 5. Footer Buttons ──

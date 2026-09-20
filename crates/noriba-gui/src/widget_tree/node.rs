@@ -210,6 +210,7 @@ pub struct TerminalSettingsView {
     pub scheme_preview_bg: noriba_gallery::tokens::Rgb,
     pub scheme_preview_fg: noriba_gallery::tokens::Rgb,
     pub wsl_dnd: (Rect, String, bool, bool, WidgetId),
+    pub bell_mode: (Rect, String, bool, bool, WidgetId),
     pub cancel_button: ButtonView,
     pub save_button: ButtonView,
 }

@@ -204,7 +204,8 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsCursorStyle(_)
         | WidgetId::TerminalSettingsCursorBlink
         | WidgetId::TerminalSettingsColorSchemeItem(_)
-        | WidgetId::TerminalSettingsWslDrop => Some(WidgetAction::TerminalSettingsClick(widget)),
+        | WidgetId::TerminalSettingsWslDrop
+        | WidgetId::TerminalSettingsBellMode => Some(WidgetAction::TerminalSettingsClick(widget)),
         WidgetId::ToastCard(tid) => Some(WidgetAction::SelectTerminal(tid)),
         WidgetId::ToastAction(tid, ToastActionKind::Reconnect) => {
             Some(WidgetAction::ToastReconnect(tid))
@@ -301,5 +302,21 @@ mod tests {
         };
         let action = widget_id_to_action(WidgetId::ModalScrim, 0.0, 0.0, None, &ctx);
         assert_eq!(action, Some(WidgetAction::ModalScrimClick));
+    }
+
+    #[test]
+    fn terminal_settings_bell_mode_maps_to_terminal_settings_click() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let action = widget_id_to_action(WidgetId::TerminalSettingsBellMode, 0.0, 0.0, None, &ctx);
+        assert_eq!(
+            action,
+            Some(WidgetAction::TerminalSettingsClick(
+                WidgetId::TerminalSettingsBellMode
+            ))
+        );
     }
 }

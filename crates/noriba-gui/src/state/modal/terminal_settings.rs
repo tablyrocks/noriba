@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use noriba_config::SerdeCursorStyle;
 use noriba_config::color_scheme::builtin_color_schemes;
 use noriba_config::settings::{CursorSettings, FontSettings, TerminalSettings};
+use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{CursorDir, KeyMods, Rect, TextField};
 
 use crate::state::modal::ModalKeyAction;
@@ -26,6 +26,7 @@ const VK_A: u32 = 0x41;
 const VK_1: u32 = 0x31;
 const VK_2: u32 = 0x32;
 const VK_3: u32 = 0x33;
+const VK_4: u32 = 0x34;
 
 /// Which control within the Terminal Settings modal currently owns keyboard focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +40,7 @@ pub enum TerminalSettingsFocus {
     CursorBlink,
     ColorSchemeList,
     WslTranslatePaths,
+    BellMode,
     Cancel,
     Save,
 }
@@ -61,6 +63,7 @@ pub struct TerminalSettingsState {
     pub scheme_scroll_track_rect: Rect,
     pub scheme_scrollbar_drag_offset: Option<f32>,
     pub wsl_translate_paths: bool,
+    pub bell_mode: BellStyle,
     pub focused_control: TerminalSettingsFocus,
     pub scroll_track_rect: Rect,
     pub scrollbar_drag_offset: Option<f32>,
@@ -126,6 +129,7 @@ impl TerminalSettingsState {
             scheme_scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             scheme_scrollbar_drag_offset: None,
             wsl_translate_paths: wsl_paths,
+            bell_mode: current.bell,
             focused_control: TerminalSettingsFocus::FontFilter,
             scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             scrollbar_drag_offset: None,
@@ -147,6 +151,7 @@ impl TerminalSettingsState {
                 WidgetId::TerminalSettingsColorSchemeItem(self.scheme_list_selected_row)
             }
             TerminalSettingsFocus::WslTranslatePaths => WidgetId::TerminalSettingsWslDrop,
+            TerminalSettingsFocus::BellMode => WidgetId::TerminalSettingsBellMode,
             TerminalSettingsFocus::Cancel => WidgetId::TerminalSettingsCancel,
             TerminalSettingsFocus::Save => WidgetId::TerminalSettingsSave,
         }
@@ -171,7 +176,8 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::CursorStyle(_) => TerminalSettingsFocus::CursorBlink,
             TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::ColorSchemeList,
             TerminalSettingsFocus::ColorSchemeList => TerminalSettingsFocus::WslTranslatePaths,
-            TerminalSettingsFocus::WslTranslatePaths => TerminalSettingsFocus::Cancel,
+            TerminalSettingsFocus::WslTranslatePaths => TerminalSettingsFocus::BellMode,
+            TerminalSettingsFocus::BellMode => TerminalSettingsFocus::Cancel,
             TerminalSettingsFocus::Cancel => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::FontFilter,
         };
@@ -183,7 +189,8 @@ impl TerminalSettingsState {
         self.focused_control = match self.focused_control {
             TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::Cancel,
-            TerminalSettingsFocus::Cancel => TerminalSettingsFocus::WslTranslatePaths,
+            TerminalSettingsFocus::Cancel => TerminalSettingsFocus::BellMode,
+            TerminalSettingsFocus::BellMode => TerminalSettingsFocus::WslTranslatePaths,
             TerminalSettingsFocus::WslTranslatePaths => TerminalSettingsFocus::ColorSchemeList,
             TerminalSettingsFocus::ColorSchemeList => TerminalSettingsFocus::CursorBlink,
             TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::CursorStyle(cursor_idx),
@@ -464,7 +471,7 @@ impl TerminalSettingsState {
                 blinking: self.cursor_blinking,
             },
             color_scheme: self.selected_scheme_id.clone(),
-            bell: noriba_config::BellStyle::default(),
+            bell: self.bell_mode,
         };
         (settings, self.wsl_translate_paths)
     }
@@ -533,6 +540,11 @@ impl TerminalSettingsState {
                 self.focused_control = TerminalSettingsFocus::WslTranslatePaths;
                 self.sync_focus();
             }
+            WidgetId::TerminalSettingsBellMode => {
+                self.bell_mode = next_bell_mode(self.bell_mode);
+                self.focused_control = TerminalSettingsFocus::BellMode;
+                self.sync_focus();
+            }
             _ => {}
         }
     }
@@ -582,6 +594,10 @@ impl TerminalSettingsState {
                     self.wsl_translate_paths = !self.wsl_translate_paths;
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::BellMode => {
+                    self.bell_mode = next_bell_mode(self.bell_mode);
+                    ModalKeyAction::Ignore
+                }
             },
             VK_SPACE => match self.focused_control {
                 TerminalSettingsFocus::FontList => {
@@ -614,6 +630,10 @@ impl TerminalSettingsState {
                 }
                 TerminalSettingsFocus::WslTranslatePaths => {
                     self.wsl_translate_paths = !self.wsl_translate_paths;
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::BellMode => {
+                    self.bell_mode = next_bell_mode(self.bell_mode);
                     ModalKeyAction::Ignore
                 }
                 _ => self.handle_text_editing(vk, mods, ch),
@@ -657,6 +677,10 @@ impl TerminalSettingsState {
                     };
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::BellMode => {
+                    self.bell_mode = prev_bell_mode(self.bell_mode);
+                    ModalKeyAction::Ignore
+                }
                 _ => self.handle_text_editing(vk, mods, ch),
             },
             VK_RIGHT => match self.focused_control {
@@ -670,6 +694,10 @@ impl TerminalSettingsState {
                     };
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::BellMode => {
+                    self.bell_mode = next_bell_mode(self.bell_mode);
+                    ModalKeyAction::Ignore
+                }
                 _ => self.handle_text_editing(vk, mods, ch),
             },
             VK_1 if matches!(self.focused_control, TerminalSettingsFocus::CursorStyle(_)) => {
@@ -677,14 +705,30 @@ impl TerminalSettingsState {
                 self.cursor_style = SerdeCursorStyle::Block;
                 ModalKeyAction::Ignore
             }
+            VK_1 if matches!(self.focused_control, TerminalSettingsFocus::BellMode) => {
+                self.bell_mode = BellStyle::All;
+                ModalKeyAction::Ignore
+            }
             VK_2 if matches!(self.focused_control, TerminalSettingsFocus::CursorStyle(_)) => {
                 self.focused_control = TerminalSettingsFocus::CursorStyle(1);
                 self.cursor_style = SerdeCursorStyle::Underscore;
                 ModalKeyAction::Ignore
             }
+            VK_2 if matches!(self.focused_control, TerminalSettingsFocus::BellMode) => {
+                self.bell_mode = BellStyle::Audible;
+                ModalKeyAction::Ignore
+            }
             VK_3 if matches!(self.focused_control, TerminalSettingsFocus::CursorStyle(_)) => {
                 self.focused_control = TerminalSettingsFocus::CursorStyle(2);
                 self.cursor_style = SerdeCursorStyle::Bar;
+                ModalKeyAction::Ignore
+            }
+            VK_3 if matches!(self.focused_control, TerminalSettingsFocus::BellMode) => {
+                self.bell_mode = BellStyle::Visual;
+                ModalKeyAction::Ignore
+            }
+            VK_4 if matches!(self.focused_control, TerminalSettingsFocus::BellMode) => {
+                self.bell_mode = BellStyle::Off;
                 ModalKeyAction::Ignore
             }
             _ => self.handle_text_editing(vk, mods, ch),
@@ -751,5 +795,23 @@ impl TerminalSettingsState {
         } else {
             None
         }
+    }
+}
+
+fn next_bell_mode(mode: BellStyle) -> BellStyle {
+    match mode {
+        BellStyle::All => BellStyle::Audible,
+        BellStyle::Audible => BellStyle::Visual,
+        BellStyle::Visual => BellStyle::Off,
+        BellStyle::Off => BellStyle::All,
+    }
+}
+
+fn prev_bell_mode(mode: BellStyle) -> BellStyle {
+    match mode {
+        BellStyle::All => BellStyle::Off,
+        BellStyle::Audible => BellStyle::All,
+        BellStyle::Visual => BellStyle::Audible,
+        BellStyle::Off => BellStyle::Visual,
     }
 }

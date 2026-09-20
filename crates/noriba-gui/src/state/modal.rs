@@ -272,7 +272,7 @@ impl Modal {
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. } => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
-            ModalForm::TerminalSettings(_) => 11,
+            ModalForm::TerminalSettings(_) => 12,
         }
     }
 
@@ -653,7 +653,7 @@ impl Modal {
                 let scheme_list_focused = state.focused_control
                     == terminal_settings::TerminalSettingsFocus::ColorSchemeList;
 
-                // 4. Drag & Drop section
+                // 4. Drag & Drop and Bell Notification sections (2-column layout)
                 cur_y = rect.y + 386.0;
                 cur_y += 20.0;
                 let wsl_rect = Rect::new(x0, cur_y, 230.0, 28.0);
@@ -670,6 +670,25 @@ impl Modal {
                     state.wsl_translate_paths,
                     wsl_focused,
                     WidgetId::TerminalSettingsWslDrop,
+                );
+
+                let bell_rect = Rect::new(x0 + 250.0, cur_y, 230.0, 28.0);
+                let bell_mode_str = match state.bell_mode {
+                    noriba_config::BellStyle::All => "All",
+                    noriba_config::BellStyle::Audible => "Audible",
+                    noriba_config::BellStyle::Visual => "Visual",
+                    noriba_config::BellStyle::Off => "Off",
+                };
+                let bell_label = format!("Bell Notification: {bell_mode_str}");
+                let bell_active = state.bell_mode != noriba_config::BellStyle::Off;
+                let bell_focused =
+                    state.focused_control == terminal_settings::TerminalSettingsFocus::BellMode;
+                let bell_mode = (
+                    bell_rect,
+                    bell_label,
+                    bell_active,
+                    bell_focused,
+                    WidgetId::TerminalSettingsBellMode,
                 );
 
                 // 5. Footer buttons
@@ -746,6 +765,7 @@ impl Modal {
                     scheme_preview_bg,
                     scheme_preview_fg,
                     wsl_dnd,
+                    bell_mode,
                     cancel_button,
                     save_button,
                 }))

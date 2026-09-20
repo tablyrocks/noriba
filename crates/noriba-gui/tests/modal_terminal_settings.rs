@@ -1,17 +1,24 @@
 use std::sync::Arc;
 
-use noriba_config::SerdeCursorStyle;
 use noriba_config::settings::TerminalSettings;
+use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{KeyMods, Rect};
 use noriba_gui::state::modal::terminal_settings::{TerminalSettingsFocus, TerminalSettingsState};
-use noriba_gui::state::modal::{Modal, ModalKeyAction, handle_modal_key};
+use noriba_gui::state::modal::{Modal, ModalForm, ModalKeyAction, handle_modal_key};
 use noriba_gui::widget_id::WidgetId;
 
 const VK_ESCAPE: u32 = 0x1B;
 const VK_RETURN: u32 = 0x0D;
 const VK_TAB: u32 = 0x09;
+const VK_SPACE: u32 = 0x20;
+const VK_LEFT: u32 = 0x25;
 const VK_UP: u32 = 0x26;
+const VK_RIGHT: u32 = 0x27;
 const VK_DOWN: u32 = 0x28;
+const VK_1: u32 = 0x31;
+const VK_2: u32 = 0x32;
+const VK_3: u32 = 0x33;
+const VK_4: u32 = 0x34;
 
 fn sample_fonts() -> Arc<Vec<String>> {
     Arc::new(vec![
@@ -110,6 +117,13 @@ fn tab_cycles_across_all_controls() {
     assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsWslDrop);
 
     state.focus_next();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsBellMode
+    );
+
+    state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
     assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsCancel);
 
@@ -123,6 +137,10 @@ fn tab_cycles_across_all_controls() {
     // Shift+Tab wraps back to Save
     state.focus_prev();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Save);
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
 }
 
 #[test]
@@ -597,4 +615,119 @@ fn scheme_scrollbar_drag_on_track_jumps_and_drags() {
 
     state.end_scheme_scrollbar_drag();
     assert!(!state.is_scheme_scrollbar_dragging());
+}
+
+#[test]
+fn click_bell_mode_cycles_bell_mode() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    assert_eq!(state.bell_mode, BellStyle::All);
+
+    state.handle_click(WidgetId::TerminalSettingsBellMode);
+    assert_eq!(state.bell_mode, BellStyle::Audible);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
+
+    state.handle_click(WidgetId::TerminalSettingsBellMode);
+    assert_eq!(state.bell_mode, BellStyle::Visual);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
+
+    state.handle_click(WidgetId::TerminalSettingsBellMode);
+    assert_eq!(state.bell_mode, BellStyle::Off);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
+
+    state.handle_click(WidgetId::TerminalSettingsBellMode);
+    assert_eq!(state.bell_mode, BellStyle::All);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
+}
+
+#[test]
+fn bell_mode_arrow_keys_cycle_mode() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    state.focused_control = TerminalSettingsFocus::BellMode;
+    assert_eq!(state.bell_mode, BellStyle::All);
+
+    // Right arrow cycles forward: All -> Audible -> Visual -> Off -> All
+    state.handle_key(VK_RIGHT, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Audible);
+
+    state.handle_key(VK_RIGHT, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Visual);
+
+    state.handle_key(VK_RIGHT, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Off);
+
+    state.handle_key(VK_RIGHT, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::All);
+
+    // Left arrow cycles backward: All -> Off -> Visual -> Audible -> All
+    state.handle_key(VK_LEFT, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Off);
+
+    state.handle_key(VK_LEFT, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Visual);
+
+    state.handle_key(VK_LEFT, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Audible);
+
+    state.handle_key(VK_LEFT, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::All);
+}
+
+#[test]
+fn bell_mode_digit_keys_directly_select_mode() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    state.focused_control = TerminalSettingsFocus::BellMode;
+    assert_eq!(state.bell_mode, BellStyle::All);
+
+    state.handle_key(VK_4, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Off);
+
+    state.handle_key(VK_2, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Audible);
+
+    state.handle_key(VK_3, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Visual);
+
+    state.handle_key(VK_1, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::All);
+}
+
+#[test]
+fn bell_mode_space_and_enter_cycle_mode() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    state.focused_control = TerminalSettingsFocus::BellMode;
+    assert_eq!(state.bell_mode, BellStyle::All);
+
+    state.handle_key(VK_SPACE, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Audible);
+
+    state.handle_key(VK_RETURN, KeyMods::default(), None);
+    assert_eq!(state.bell_mode, BellStyle::Visual);
+}
+
+#[test]
+fn saving_commits_bell_mode() {
+    let current = TerminalSettings {
+        bell: BellStyle::Visual,
+        ..Default::default()
+    };
+    let mut modal = Modal::terminal_settings(&current, false, sample_fonts());
+
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        assert_eq!(state.bell_mode, BellStyle::Visual);
+        state.handle_click(WidgetId::TerminalSettingsBellMode);
+        assert_eq!(state.bell_mode, BellStyle::Off);
+        state.focused_control = TerminalSettingsFocus::Save;
+    }
+
+    let action = handle_modal_key(&mut modal, VK_RETURN, KeyMods::default(), None);
+    match action {
+        ModalKeyAction::TerminalSettingsConfirm(settings, _wsl) => {
+            assert_eq!(settings.bell, BellStyle::Off);
+        }
+        other => panic!("expected TerminalSettingsConfirm, got {other:?}"),
+    }
 }

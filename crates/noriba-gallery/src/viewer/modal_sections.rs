@@ -1054,11 +1054,19 @@ fn draw_terminal_settings_mockup(
     )
     .draw(ctx, fonts)?;
 
-    // ── 4. Drag & Drop Section ──
+    // ── 4. Drag & Drop & Bell Notification Sections (2-column layout) ──
     cur_y = rect.y + 386.0;
     Text::new(
-        Rect::new(x0, cur_y, body_w, 16.0),
+        Rect::new(x0, cur_y, 230.0, 16.0),
         "Drag & Drop",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .draw(ctx, fonts)?;
+
+    Text::new(
+        Rect::new(x0 + 250.0, cur_y, 230.0, 16.0),
+        "Bell Notification",
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
@@ -1087,6 +1095,32 @@ fn draw_terminal_settings_mockup(
         "WSL Path Translation: Disabled",
         TextStyle::LabelMd,
         palette.on_surface_variant,
+    )
+    .with_align(TextAlign::Center)
+    .draw(ctx, fonts)?;
+
+    let bell_rect = Rect::new(x0 + 250.0, cur_y, 230.0, 28.0);
+    RoundedRect {
+        rect: bell_rect,
+        radius: Radius::Sm,
+        fill: Some((palette.surface_mint_subtle, 1.0)),
+        stroke: Some(StrokeSpec {
+            color: palette.primary_teal,
+            alpha: 1.0,
+            width_px: 1.5,
+        }),
+    }
+    .draw(ctx)?;
+    Text::new(
+        Rect::new(
+            bell_rect.x,
+            bell_rect.y + (bell_rect.height - 16.0) / 2.0,
+            bell_rect.width,
+            16.0,
+        ),
+        "Bell Notification: All",
+        TextStyle::LabelMd,
+        palette.primary_teal,
     )
     .with_align(TextAlign::Center)
     .draw(ctx, fonts)?;

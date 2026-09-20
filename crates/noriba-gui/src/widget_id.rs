@@ -99,6 +99,8 @@ pub enum WidgetId {
     TerminalSettingsColorSchemeScrollbar,
     /// Terminal Settings modal (v0.4.0): WSL path translation toggle button.
     TerminalSettingsWslDrop,
+    /// Terminal Settings modal (v0.4.4): Bell notification mode selector button.
+    TerminalSettingsBellMode,
     /// Terminal Settings modal (v0.4.0): cancel button.
     TerminalSettingsCancel,
     /// Terminal Settings modal (v0.4.0): save button.
