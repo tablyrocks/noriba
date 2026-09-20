@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.4.2**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.4.3**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -64,8 +64,25 @@ Delete immediately removes dead session without confirmation modal; Dismiss
 hides toast while keeping dead state intact. Background crash alerts and up to
 3 stacked toasts. Dead terminal keyboard input protection ignores keystrokes
 to dead shells while preserving shortcut navigation.
-Next up is v0.4.3: Terminal naming rules documentation & cwd-to-name sync.
-Followed by v0.4.4: Bell notification (Visual & Audio bell) and settings toggle.
+v0.4.3 (2026-09-20): Terminal naming rules & cwd-to-name sync — event-driven
+Last-Change-Wins arbitration between OSC 0/2 title and OSC 7 cwd. `display_dir_name`
+in `noriba-gui/cwd_sync` extracts folder basename with Windows drive-root (`C:\`),
+POSIX root (`/`), UNC share (`\\server\share` → `"share"`) and multibyte edge
+cases handled. `sync_terminal_cwds` writes `spec.name = display_dir_name(&cwd)`
+on cwd change; `Session::last_synced_title` gates `App::sync_terminal_names` so
+per-prompt fixed-title resends do not clobber cwd-derived names. `TerminalSpec::plant`
+constructor centralizes spawn-time cwd/name planting via `PtySpec.cwd → spec.cwd`;
+`shell_display_name(&ShellChoice)` provides `PowerShell 5/7` / `WSL (Ubuntu)` etc.
+as the exhaustive-match non-empty fallback. CloseTerminal modal fallback switched
+from generic `"shell"` to shell-kind spelling. `TerminalSpec::display_name`
+helper centralizes the "name > cwd basename > shell name" resolution rule and
+is applied to restore path, Toast, and CloseTerminal so the 4 empty-name UI
+holes close via data-side non-empty guarantee. `is_pathlike_title` heuristic
+(UTF-8 safe via `str::get(...).is_some_and(...)`) suppresses shell-emitted
+`.exe` / `\` / `/` titles at startup so restored `spec.name` cwd basename
+survives across the first prompt.
+Next up is v0.4.4: Bell notification (Visual & Audio bell) and settings toggle.
+Followed by v0.4.5: Codebase refactoring (long-file module splits).
 Followed by v0.5.0: Command palette / history search / block-by-block history.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-19 revision).
@@ -82,7 +99,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.0 design (terminal settings modal): `docs/superpowers/specs/2026-09-18-noriba-v0.4.0-terminal-settings-design.md`
 - v0.4.1 design (sidebar auto-expand): `docs/superpowers/specs/2026-09-19-noriba-v0.4.1-sidebar-auto-expand-design.md`
 - v0.4.2 design (session crash recovery): `docs/superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`
+- v0.4.3 design (terminal naming rules & cwd sync): `docs/superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`
 
 
 ## Environment constraints
