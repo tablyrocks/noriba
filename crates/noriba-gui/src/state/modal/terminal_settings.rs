@@ -464,6 +464,7 @@ impl TerminalSettingsState {
                 blinking: self.cursor_blinking,
             },
             color_scheme: self.selected_scheme_id.clone(),
+            bell: noriba_config::BellStyle::default(),
         };
         (settings, self.wsl_translate_paths)
     }

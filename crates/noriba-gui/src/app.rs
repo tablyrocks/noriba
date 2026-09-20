@@ -2193,6 +2193,15 @@ impl App {
             .unwrap_or_else(|| "shell".to_string())
     }
 
+    /// Make `tid` the active terminal, updating AppState, starting the
+    /// gradient transition for the active terminal bar, and marking dirty.
+    pub fn set_active_terminal(&mut self, tid: TerminalId) {
+        let prev_active = self.state.active_terminal;
+        self.state.set_active_terminal(tid);
+        self.start_gradient_transition(prev_active, self.state.active_terminal);
+        self.mark_dirty();
+    }
+
     /// Close terminal `tid`: drop its `Session` (which drops the PTY —
     /// killing the reader thread and, via ConPTY teardown, the shell
     /// process) and let `AppState::close_terminal` pick the next active
@@ -2489,10 +2498,7 @@ impl App {
                 None
             }
             WidgetAction::SelectTerminal(tid) => {
-                let prev_active = self.state.active_terminal;
-                self.state.set_active_terminal(tid);
-                self.start_gradient_transition(prev_active, self.state.active_terminal);
-                self.mark_dirty();
+                self.set_active_terminal(tid);
                 None
             }
             WidgetAction::CloseTerminal(tid) => {

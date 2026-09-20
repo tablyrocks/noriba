@@ -49,6 +49,14 @@ pub struct AppState {
     pub last_spawned_shell: Option<NewTerminalShell>,
     /// Active crash recovery toast notifications (v0.4.2).
     pub toasts: Vec<ToastItem>,
+    /// Inactive terminals with unread bell notifications (v0.4.4).
+    pub unread_bells: HashSet<TerminalId>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::empty()
+    }
 }
 
 /// An active toast notification item displayed in the toast overlay (v0.4.2).
@@ -71,6 +79,11 @@ impl AppState {
     pub const SIDEBAR_INITIAL_PX: f32 = 288.0;
 
     /// Build an empty state without any seed projects or terminals.
+    pub fn new() -> Self {
+        Self::empty()
+    }
+
+    /// Build an empty state without any seed projects or terminals.
     pub fn empty() -> Self {
         Self {
             projects: Vec::new(),
@@ -86,6 +99,7 @@ impl AppState {
             focus_before_modal: Vec::new(),
             last_spawned_shell: None,
             toasts: Vec::new(),
+            unread_bells: HashSet::new(),
         }
     }
 
@@ -114,6 +128,7 @@ impl AppState {
             focus_before_modal: Vec::new(),
             last_spawned_shell: None,
             toasts: Vec::new(),
+            unread_bells: HashSet::new(),
         };
         (state, pid)
     }
@@ -144,6 +159,7 @@ impl AppState {
     /// (leaves both ids unchanged) — callers only ever pass a live
     /// terminal id.
     pub fn set_active_terminal(&mut self, tid: TerminalId) {
+        self.unread_bells.remove(&tid);
         let Some(pid) = self.find_project_of(tid) else {
             return;
         };
@@ -248,6 +264,7 @@ impl AppState {
     /// §5.5) — closing a background terminal must not steal focus away
     /// from whatever the user is currently looking at.
     pub fn close_terminal(&mut self, tid: TerminalId) -> Option<TerminalId> {
+        self.unread_bells.remove(&tid);
         let pid = self.find_project_of(tid)?;
         let project = self.projects.iter_mut().find(|p| p.id == pid)?;
         let idx = project.terminals.iter().position(|t| t.id == tid)?;

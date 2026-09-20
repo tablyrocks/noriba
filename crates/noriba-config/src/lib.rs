@@ -35,4 +35,4 @@ pub use schema::{
     CURRENT_SCHEMA_VERSION, Config, CursorConfig, FontConfig, GridConfig, ScrollbackConfig,
     SerdeCursorStyle, ShellConfig, ShellKind, ThemeConfig,
 };
-pub use settings::{CursorSettings, FontSettings, TerminalSettings};
+pub use settings::{BellStyle, CursorSettings, FontSettings, TerminalSettings};

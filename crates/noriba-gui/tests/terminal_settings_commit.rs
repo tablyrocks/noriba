@@ -31,6 +31,7 @@ fn confirm_terminal_settings_updates_app_state_and_appearance() {
             blinking: false,
         },
         color_scheme: "solarized-dark".into(),
+        bell: noriba_config::BellStyle::default(),
     };
     let wsl_paths = true;
 
@@ -72,6 +73,7 @@ fn confirm_terminal_settings_persists_via_settings_save() {
             blinking: true,
         },
         color_scheme: "monokai".into(),
+        bell: noriba_config::BellStyle::default(),
     };
     app.confirm_terminal_settings(new_settings.clone(), true);
 
@@ -100,6 +102,7 @@ fn app_startup_with_custom_terminal_settings_restores_appearance() {
                 blinking: false,
             },
             color_scheme: "nord".into(),
+            bell: noriba_config::BellStyle::default(),
         },
         drag_drop: DragDropSettings {
             wsl_translate_paths: true,

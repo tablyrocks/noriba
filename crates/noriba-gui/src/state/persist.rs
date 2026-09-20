@@ -98,6 +98,7 @@ impl AppState {
             focus_before_modal: Vec::new(),
             last_spawned_shell: None, // Task 18: will be populated from settings.toml
             toasts: Vec::new(),
+            unread_bells: HashSet::new(),
         }
     }
 }

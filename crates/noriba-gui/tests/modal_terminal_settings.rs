@@ -157,6 +157,7 @@ fn up_down_arrow_moves_candidate_selection_and_scroll_top() {
         },
         cursor: noriba_config::settings::CursorSettings::default(),
         color_scheme: "noriba-dark".into(),
+        bell: noriba_config::BellStyle::default(),
     };
     let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
 
