@@ -60,12 +60,26 @@ pub enum ShellInit {
 /// fires an empty command and an extra prompt redraw.
 const WSL_OSC7_INSTALLER: &str = "\
 if [ -n \"$BASH_VERSION\" ]; then \
-  _noriba_osc7() { printf '\\e]7;file://%s%s\\e\\\\' \"$HOSTNAME\" \"$PWD\"; }; \
+  _noriba_osc7() { \
+    printf '\\e]7;file://%s%s\\e\\\\' \"$HOSTNAME\" \"$PWD\"; \
+    if [ \"$PWD\" != \"$_noriba_last_pwd\" ]; then \
+      _noriba_last_pwd=\"$PWD\"; \
+      _b=\"${PWD##*/}\"; \
+      printf '\\e]0;%s\\a' \"${_b:-/}\"; \
+    fi; \
+  }; \
   case \":$PROMPT_COMMAND:\" in *:_noriba_osc7:*) ;; \
     *) PROMPT_COMMAND=\"_noriba_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}\" ;; \
   esac; \
 elif [ -n \"$ZSH_VERSION\" ]; then \
-  _noriba_osc7() { printf '\\e]7;file://%s%s\\e\\\\' \"$HOST\" \"$PWD\"; }; \
+  _noriba_osc7() { \
+    printf '\\e]7;file://%s%s\\e\\\\' \"$HOST\" \"$PWD\"; \
+    if [ \"$PWD\" != \"$_noriba_last_pwd\" ]; then \
+      _noriba_last_pwd=\"$PWD\"; \
+      _b=\"${PWD##*/}\"; \
+      printf '\\e]0;%s\\a' \"${_b:-/}\"; \
+    fi; \
+  }; \
   autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook precmd _noriba_osc7 \
     || precmd_functions+=(_noriba_osc7); \
 fi; clear\r";
@@ -213,11 +227,16 @@ pub fn powershell_args() -> Vec<OsString> {
     //   smuggling literal ESC bytes.
     let command = concat!(
         "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; ",
+        "$global:_noribaLastPath = ''; ",
         "$noribaOldPrompt = $Function:prompt; ",
         "function prompt { ",
         "$p = (Get-Location).Path; ",
         "$h = [System.Net.Dns]::GetHostName(); ",
         "[Console]::Out.Write(\"$([char]27)]7;file://$h$p$([char]27)\\\"); ",
+        "if ($p -ne $global:_noribaLastPath) { ",
+        "$global:_noribaLastPath = $p; ",
+        "$Host.UI.RawUI.WindowTitle = (Split-Path $p -Leaf); ",
+        "} ",
         "& $noribaOldPrompt ",
         "}",
     );
@@ -437,6 +456,22 @@ mod powershell_args_tests {
         assert!(
             combined.contains("Get-Location"),
             "expected path acquired via Get-Location; got {combined:?}"
+        );
+    }
+
+    #[test]
+    fn powershell_args_includes_cwd_title_sync() {
+        let args = powershell_args();
+        let combined: String = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            combined.contains("_noribaLastPath")
+                && combined.contains("WindowTitle")
+                && combined.contains("Split-Path"),
+            "expected prompt to sync WindowTitle on directory change; got {combined:?}"
         );
     }
 
