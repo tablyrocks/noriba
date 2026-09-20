@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.4.3**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.4.4**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -85,11 +85,27 @@ all UI surfaces (Sidebar, PreviewCard, name_pill, ToastNotification).
 `is_pathlike_title` heuristic (UTF-8 safe) suppresses shell-emitted `.exe` / `\` / `/`
 titles at startup, and repairs legacy path-like persisted names on restore.
 Full automated + review + 16-item manual QA all passed (`docs/manual-qa-v0.4.3.md`).
-Next up is v0.4.4: Bell notification (Visual & Audio bell) and settings toggle.
-Followed by v0.4.5: Codebase refactoring (long-file module splits).
+v0.4.4 (2026-09-21): Bell notification (Visual & Audio bell) — configurable `BellStyle`
+(All / Audible / Visual / Off) persisted in `%APPDATA%\noriba\settings.toml`. Win32
+`MessageBeep(MB_OK)` plays audible system alert; `MainTerminalContainer` renders 120ms
+semi-transparent white overlay fade for visual bell in focused active terminal;
+`FlashWindowEx(FLASHW_ALL | FLASHW_TIMERNOFG)` flashes the Windows taskbar button
+when the window is unfocused or minimized, auto-clearing upon window activation.
+Background bells register unread status in `AppState::unread_bells`, displaying an
+amber `#F59E0B` bell icon (`IconName::Bell`, Material Symbols `\u{e7f4}`) on the Sidebar
+row (with 20px middle-elision text margin reduction to prevent collision) and in the
+PreviewCard header (coexisting cleanly with DEAD badge). Activating an inactive terminal
+via mouse click, preview card, or `Alt+1..9`/`Alt+←/→` shortcuts, or closing it,
+immediately clears the unread bell state. Terminal Settings modal integrates a 2-column
+bottom layout (540×520 DIP size preserved) with Drag & Drop on the left and Bell
+Notification selector on the right, supporting cyclic mouse clicks and keyboard arrow /
+numeric `1..4` navigation. Full automated + 9-item manual QA (`docs/manual-qa-v0.4.4.md`).
+Next up is v0.4.5: Codebase refactoring (long-file module splits).
+Followed by v0.4.6: Shell integration (OSC 133).
+Followed by v0.4.7: Power & battery optimization.
 Followed by v0.5.0: Command palette / history search / block-by-block history.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
-(2026-09-20 revision).
+(2026-09-21 revision).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
@@ -104,7 +120,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.1 design (sidebar auto-expand): `docs/superpowers/specs/2026-09-19-noriba-v0.4.1-sidebar-auto-expand-design.md`
 - v0.4.2 design (session crash recovery): `docs/superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md`
 - v0.4.3 design (terminal naming rules & cwd sync): `docs/superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`
+- v0.4.4 design (bell notification): `docs/superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`
 
 
 ## Environment constraints

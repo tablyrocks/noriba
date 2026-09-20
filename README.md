@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.3** (Feature complete through Milestone v0.4.3).
+Currently at **v0.4.4** (Feature complete through Milestone v0.4.4).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,10 +13,18 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md), [`docs/manual-qa-v0.4.4.md`](docs/manual-qa-v0.4.4.md)
 
 ## Key Features
 
+- **Bell Notification: Visual & Audio Bell (v0.4.4)**:
+  - Multi-mode bell configuration (`BellStyle`): `All` (Sound + Flash), `Audible` (Sound only), `Visual` (Flash only), and `Off` (Silent), persisted in `%APPDATA%\noriba\settings.toml`.
+  - Windows API audio alert: invokes `MessageBeep(MB_OK)` on terminal bell character (BEL `0x07` or `\a`).
+  - Smooth visual bell overlay: renders a 120ms semi-transparent white flash overlay (`#FFFFFF` with 0.20 alpha fading smoothly to 0.0) over the active terminal container without screen tearing.
+  - Windows taskbar flashing (`FlashWindowEx`): flashes the application taskbar button (`FLASHW_ALL | FLASHW_TIMERNOFG`) when a bell occurs while the noriba window is unfocused or minimized, automatically canceling as soon as the window is activated.
+  - Background session unread indicators: when a background terminal fires a bell, an amber `#F59E0B` notification bell icon (`IconName::Bell`, Material Symbols `\u{e7f4}`) appears on its Sidebar list item and PreviewCard header. Sidebar item automatically reserves 20px in its middle-elision text layout to prevent overlapping the bell icon.
+  - Automatic unread state clearing: activating the terminal (via mouse click on Sidebar / PreviewCard or keyboard shortcuts `Alt+1..9` / `Alt+←/→`) or closing the session immediately clears the unread bell icon.
+  - Terminal Settings modal integration: preserved compact 540×520 DIP layout featuring a 2-column bottom section (Drag & Drop on the left, Bell Notification selector on the right) with cyclic mouse click toggling and keyboard arrow (`←`/`→`) / numeric (`1..4`) shortcuts.
 - **Terminal Auto-Naming & Directory Synchronization (v0.4.3)**:
   - Dynamic folder-to-name synchronization (`display_dir_name`): navigating directories (`cd`) in PowerShell or WSL automatically syncs the terminal's display name to the directory basename across all UI surfaces (Sidebar, PreviewCard, main terminal header pill, ToastNotification, and CloseTerminal modal). Handles Windows drive roots (`C:\`), POSIX roots (`/`), UNC shares (`\\server\share` → `share`), and multibyte UTF-8 directory names.
   - Event-driven Last-Change-Wins arbitration: dynamic titles set via OSC 0 / OSC 2 (`$Host.UI.RawUI.WindowTitle` in PowerShell, `printf '\e]0;...\a'` in WSL) seamlessly take precedence until the next directory change, and vice versa.
