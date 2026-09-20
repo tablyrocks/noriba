@@ -198,6 +198,24 @@ pub struct BellFlashAnim {
     pub duration_ms: u32,
 }
 
+impl BellFlashAnim {
+    /// Calculate current screen flash alpha at `now`.
+    /// Starts at 0.25 at elapsed = 0ms and linearly fades to 0.0 at 120ms.
+    /// Returns `None` if elapsed >= duration_ms (120ms).
+    pub fn alpha_at(&self, now: Instant) -> Option<f32> {
+        let duration = self.duration_ms as f32;
+        if duration <= 0.0 {
+            return None;
+        }
+        let elapsed = now.saturating_duration_since(self.start_time).as_millis() as f32;
+        if elapsed >= duration {
+            None
+        } else {
+            Some(0.25 * (1.0 - elapsed / duration))
+        }
+    }
+}
+
 /// Actions decided by the 2x2 bell dispatch matrix (v0.4.4+).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BellDispatchActions {
@@ -1539,7 +1557,9 @@ impl App {
     /// `on_hover_change`/`start_gradient_transition`'s own (hover-only)
     /// recompute.
     fn refresh_anim_tick_awake(&self) {
-        set_anim_tick_awake(self.animations.is_active() || self.is_modal_animating());
+        set_anim_tick_awake(
+            self.animations.is_active() || self.is_modal_animating() || self.bell_flash.is_some(),
+        );
     }
 
     /// Change which widget has input focus, dropping any in-flight IME
@@ -2004,6 +2024,7 @@ impl App {
                 start_time: Instant::now(),
                 duration_ms: 120,
             });
+            self.refresh_anim_tick_awake();
             invalidated = true;
         }
 
@@ -2080,6 +2101,20 @@ impl App {
         let tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
         self.resize_all_project_sessions_to_layout(&tree);
 
+        let bell_flash_alpha = if let Some(anim) = self.bell_flash {
+            let alpha = anim.alpha_at(now);
+            if alpha.is_some() {
+                self.refresh_anim_tick_awake();
+                self.invalidate();
+            } else {
+                self.bell_flash = None;
+                self.refresh_anim_tick_awake();
+            }
+            alpha
+        } else {
+            None
+        };
+
         let frame = self.surface.begin_frame(&self.device);
         let ctx = frame.context();
         // Clearing the whole surface is the frame's job, not any single
@@ -2117,6 +2152,7 @@ impl App {
             Some(&mut grid_ctx),
             &mut hits,
             !self.state.modal_stack.is_empty(),
+            bell_flash_alpha,
         )?;
 
         frame.reset_transform();

@@ -90,6 +90,7 @@ pub fn walk_and_draw(
     mut grid: Option<&mut GridDrawContext<'_>>,
     hits: &mut HitTestMap,
     modal_active: bool,
+    bell_flash_alpha: Option<f32>,
 ) -> Result<(), DrawError> {
     let now = Instant::now();
     let mut background_hits = HitTestMap::new();
@@ -199,6 +200,7 @@ pub fn walk_and_draw(
                     *rect,
                     *active_terminal,
                     session_name.as_deref(),
+                    bell_flash_alpha,
                 )?
             }
             WidgetNode::Empty { rect } => draw_empty_state(ctx, palette, *rect)?,
@@ -891,6 +893,7 @@ fn draw_main_terminal_container(
     rect: Rect,
     active_terminal: Option<TerminalId>,
     session_name: Option<&str>,
+    bell_flash_alpha: Option<f32>,
 ) -> Result<(), DrawError> {
     let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""));
 
@@ -910,6 +913,30 @@ fn draw_main_terminal_container(
     if !painted {
         container.backdrop().draw(ctx, fonts, palette)?;
     }
+
+    if let Some(alpha) = bell_flash_alpha
+        && alpha > 0.0
+    {
+        let rt: ID2D1RenderTarget = ctx
+            .cast()
+            .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
+        let brush = unsafe {
+            rt.CreateSolidColorBrush(&to_d2d_color(Rgb::new(255, 255, 255), alpha), None)
+                .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush visual bell: {e}")))?
+        };
+        let body = container.body_rect();
+        let d2d_rect = D2D_RECT_F {
+            left: body.x,
+            top: body.y,
+            right: body.right(),
+            bottom: body.bottom(),
+        };
+        let radius_px = MainTerminalContainer::RADIUS.px(body.height);
+        push_body_clip(ctx, body, radius_px)?;
+        unsafe { ctx.FillRectangle(&d2d_rect, &brush) };
+        pop_body_clip(ctx);
+    }
+
     container.draw_above_body(ctx, fonts, palette)?;
 
     draw_hover_overlay(
