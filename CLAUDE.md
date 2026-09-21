@@ -124,9 +124,10 @@ Notification selector on the right, supporting cyclic mouse clicks and keyboard 
 numeric `1..4` navigation. Full automated + 9-item manual QA (`docs/manual-qa-v0.4.4.md`).
 Next up is v0.4.6: Shell integration (OSC 133).
 Followed by v0.4.7: Power & battery optimization.
-Followed by v0.5.0: Command palette / history search / block-by-block history.
+The v0.5.0 slot is unassigned (its former scope — command palette / history
+search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
-(2026-09-21 revision).
+(2026-09-22 revision).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
