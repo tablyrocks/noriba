@@ -13,32 +13,22 @@
 //! `dispatch` to resolve a `WidgetAction`.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 pub use noriba_config::BellStyle;
+use noriba_config::FontConfig;
 use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState, TerminalSettings};
 use noriba_config::workspace::WorkspaceState;
-use noriba_config::FontConfig;
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods, Rect};
 use noriba_gallery::tokens::{Palette, Rgb};
 use noriba_gallery::widgets::MainTerminalContainer;
-use noriba_input::{
-    KeyEvent, MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
-    encode, encode_mouse_event, encode_wheel,
-};
 use noriba_pty::{Pty, WakeFn, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
-use noriba_terminal::{CursorStyle, MouseTrackingMode, SelectionMode, TerminalDefaults};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use noriba_terminal::{CursorStyle, TerminalDefaults};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
-use windows::Win32::UI::Input::Ime::{
-    CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, CPS_CANCEL, ImmGetContext,
-    ImmNotifyIME, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow,
-    NI_COMPOSITIONSTR,
-};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, PostQuitMessage};
 
 use crate::animation::{AnimationState, SplitterDrag};
@@ -47,8 +37,7 @@ use crate::dispatch::{self, WidgetAction};
 use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
-use crate::shortcut::ShortcutAction;
-use crate::state::app_state::{AppState, TerminalCycleDir, ToastItem};
+use crate::state::app_state::{AppState, ToastItem};
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
 use crate::state::project::{TerminalSpec, TerminalStatus};
@@ -59,10 +48,7 @@ use crate::widget_tree::build::build_widget_tree;
 use crate::widget_tree::draw::{GridDrawContext, walk_and_draw};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 
-use crate::window::{
-    MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton, WM_NORIBA_WAKE, dip_to_px,
-    set_anim_tick_awake,
-};
+use crate::window::{WM_NORIBA_WAKE, set_anim_tick_awake};
 
 /// Uniform inset applied to the widget-tree viewport on every side —
 /// keeps the sidebar / preview strip / main terminal container from
@@ -73,33 +59,12 @@ use crate::window::{
 const WINDOW_PADDING_DIP: f32 = 12.0;
 
 mod types;
+use types::dispatch_button_to_gui;
 pub use types::{
     AppError, BellDispatchActions, BellFlashAnim, ClickRoute, WheelOutcome, evaluate_bell_dispatch,
     mode_for_click_count,
 };
 pub(crate) use types::{drag_should_route_to_pty, route_mouse_pure};
-use types::dispatch_button_to_gui;
-
-/// Translate our GUI-side modifier bitfield into `noriba-input`'s
-/// `MouseModifiers` struct. Keeps the encoding call sites terse and
-/// makes it obvious which bits map where.
-fn mods_to_input(mods: u32) -> MouseModifiers {
-    MouseModifiers {
-        shift: mods & MOD_SHIFT != 0,
-        alt: mods & MOD_ALT != 0,
-        ctrl: mods & MOD_CTRL != 0,
-    }
-}
-
-/// Translate GUI-side `MouseButton` (Left/Middle/Right only for click)
-/// into `noriba-input`'s enum. Wheel gets its own callers.
-fn gui_button_to_input(b: GuiMouseButton) -> InputMouseButton {
-    match b {
-        GuiMouseButton::Left => InputMouseButton::Left,
-        GuiMouseButton::Middle => InputMouseButton::Middle,
-        GuiMouseButton::Right => InputMouseButton::Right,
-    }
-}
 
 pub struct App {
     /// Every live shell session, keyed by its `TerminalId`. Exactly one
@@ -209,6 +174,8 @@ use lifecycle::spawn_session;
 mod sync;
 use sync::should_skip_paint;
 
+mod input;
+
 /// Bridges the wnd_proc-facing `CompositionState` (IMM32 wchar/attr
 /// layout, `noriba-gui`-local) into the widget-facing `CompositionSnapshot`
 /// (`noriba-gallery`'s `TextField::on_composition_update` input) so a
@@ -312,102 +279,6 @@ impl App {
         &mut self.animations
     }
 
-    /// Begin dragging the Sidebar/RightSide splitter: snapshot the
-    /// pointer's starting x and the sidebar width at that moment (spec
-    /// §4.4). Called from `dispatch(StartSplitterDrag)`.
-    pub fn start_splitter_drag(&mut self, at_x: f32) {
-        self.animations.splitter_drag = Some(SplitterDrag {
-            drag_start_x: at_x,
-            drag_start_width: self.state.sidebar_width,
-        });
-    }
-
-    /// Recompute `sidebar_width` from the pointer's current x during an
-    /// active splitter drag, clamped to `AppState::SIDEBAR_MIN_PX..=
-    /// SIDEBAR_MAX_PX`. A no-op when no drag is in progress.
-    pub fn drag_splitter_to(&mut self, x: f32) {
-        if let Some(drag) = self.animations.splitter_drag {
-            self.state.sidebar_width = splitter_width_at(drag, x);
-            self.mark_dirty();
-        }
-    }
-
-    /// Clear the splitter drag state. Called on mouse-up.
-    pub fn end_splitter_drag(&mut self) {
-        self.animations.splitter_drag = None;
-    }
-
-    /// Whether the Sidebar/RightSide splitter is currently being
-    /// dragged. `Runner` consults this to route `on_mouse_move` /
-    /// `on_mouse_up` to the splitter instead of selection UI.
-    pub fn is_splitter_dragging(&self) -> bool {
-        self.animations.splitter_drag.is_some()
-    }
-
-    /// Whether the Terminal Settings modal's font list scrollbar is currently
-    /// being dragged.
-    pub fn is_font_scrollbar_dragging(&self) -> bool {
-        if let Some(modal) = self.state.modal_stack.last()
-            && let ModalForm::TerminalSettings(state) = &modal.form
-        {
-            state.is_scrollbar_dragging()
-        } else {
-            false
-        }
-    }
-
-    /// Update font list scroll position while the scrollbar thumb is dragged.
-    pub fn drag_font_scrollbar_to(&mut self, at_y: f32) {
-        if let Some(modal) = self.state.modal_stack.last_mut()
-            && let ModalForm::TerminalSettings(state) = &mut modal.form
-        {
-            state.drag_scrollbar_to(at_y);
-            self.invalidate();
-        }
-    }
-
-    /// Clear the font list scrollbar drag state.
-    pub fn end_font_scrollbar_drag(&mut self) {
-        if let Some(modal) = self.state.modal_stack.last_mut()
-            && let ModalForm::TerminalSettings(state) = &mut modal.form
-        {
-            state.end_scrollbar_drag();
-            self.invalidate();
-        }
-    }
-
-    /// Whether the Terminal Settings modal's color scheme list scrollbar is currently
-    /// being dragged.
-    pub fn is_scheme_scrollbar_dragging(&self) -> bool {
-        if let Some(modal) = self.state.modal_stack.last()
-            && let ModalForm::TerminalSettings(state) = &modal.form
-        {
-            state.is_scheme_scrollbar_dragging()
-        } else {
-            false
-        }
-    }
-
-    /// Update color scheme list scroll position while the scrollbar thumb is dragged.
-    pub fn drag_scheme_scrollbar_to(&mut self, at_y: f32) {
-        if let Some(modal) = self.state.modal_stack.last_mut()
-            && let ModalForm::TerminalSettings(state) = &mut modal.form
-        {
-            state.drag_scheme_scrollbar_to(at_y);
-            self.invalidate();
-        }
-    }
-
-    /// Clear the color scheme list scrollbar drag state.
-    pub fn end_scheme_scrollbar_drag(&mut self) {
-        if let Some(modal) = self.state.modal_stack.last_mut()
-            && let ModalForm::TerminalSettings(state) = &mut modal.form
-        {
-            state.end_scheme_scrollbar_drag();
-            self.invalidate();
-        }
-    }
-
     #[allow(dead_code)] // TODO(P3): call this from wnd_proc once focus can move off MainTerminal
     pub fn focused_widget(&self) -> WidgetId {
         self.state.focused_widget
@@ -482,18 +353,6 @@ impl App {
     /// Mutable view of `AppState::modal_stack`.
     pub fn modal_stack_mut(&mut self) -> &mut [Modal] {
         &mut self.state.modal_stack
-    }
-
-    /// Pure shortcut resolution and dispatch for `(vk, mods)`.
-    /// Returns `false` if a modal is active or no shortcut resolved, `true` if handled.
-    pub fn handle_key_shortcut(&mut self, vk: u32, mods: KeyMods) -> bool {
-        if !self.state.modal_stack.is_empty() {
-            return false;
-        }
-        if let Some(action) = crate::shortcut::key_to_shortcut(vk, mods) {
-            return self.dispatch_shortcut(action);
-        }
-        false
     }
 
     /// Entry point for both `WM_KEYDOWN` (`vk` set, `ch: None`) and
@@ -1030,42 +889,6 @@ impl App {
     /// IMM32 itself to cancel — otherwise the IME can carry a live
     /// composition across the focus change and resurrect it against
     /// whatever now has focus.
-    fn set_focused_widget(&mut self, wid: WidgetId) {
-        let old = self.state.focused_widget;
-        if old == wid {
-            return;
-        }
-        if matches!(old, WidgetId::ModalTextField | WidgetId::MainTerminal) {
-            if old == WidgetId::ModalTextField
-                && let Some(modal) = self.state.modal_stack.last_mut()
-                && let Some(tf) = modal.text_field_mut()
-            {
-                tf.on_composition_cancel();
-            }
-            self.cancel_imm32_composition();
-        }
-        self.composition = None;
-        self.state.focused_widget = wid;
-    }
-
-    /// Cancel any in-flight IMM32 composition at the OS level
-    /// (`NI_COMPOSITIONSTR` / `CPS_CANCEL`). Shared by `set_focused_widget`
-    /// (focus leaving an IME target) and the `on_widget_ime_*` fallthrough
-    /// arms (a composition event arrives while a modal is open but not
-    /// focused on its `TextField`) — both cases must stop the IME from
-    /// carrying a live composition into a context that isn't expecting
-    /// one.
-    fn cancel_imm32_composition(&self) {
-        unsafe {
-            let hwnd = HWND(self.hwnd_raw as *mut _);
-            let himc = ImmGetContext(hwnd);
-            if !himc.is_invalid() {
-                let _ = ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-                let _ = ImmReleaseContext(hwnd, himc);
-            }
-        }
-    }
-
     /// Mark the client area dirty so Windows schedules a repaint.
     /// Mirrors `Runner::invalidate` in `main.rs`; kept as a private
     /// helper here too so modal lifecycle methods (`push_modal`,
@@ -1078,42 +901,6 @@ impl App {
                 None,
                 false,
             );
-        }
-    }
-
-    pub fn handle_key(&mut self, ev: KeyEvent) -> bool {
-        let Some(tid) = self.state.active_terminal else {
-            return false;
-        };
-        let is_alive = self
-            .state
-            .find_terminal(tid)
-            .is_some_and(|t| t.status == TerminalStatus::Alive);
-        if !is_alive {
-            return false;
-        }
-        let Some(session) = self.sessions.get_mut(&tid) else {
-            return false;
-        };
-        let app_mode = session.terminal().cursor_key_app_mode();
-        let bytes = encode(&ev, app_mode);
-        if !bytes.is_empty() {
-            // Any keypress that will be sent to the shell also snaps the
-            // viewport back to the live tail: browsing history must never
-            // eat what the user is trying to type.
-            session.scroll_to_live();
-            let _ = session.send(&bytes);
-            true
-        } else {
-            false
-        }
-    }
-
-    pub fn handle_char(&mut self, ch: char) -> bool {
-        if let Some(ev) = crate::input::char_to_key_event(ch, 0) {
-            self.handle_key(ev)
-        } else {
-            false
         }
     }
 
@@ -1169,119 +956,6 @@ impl App {
         self.active_session()
             .map(|s| s.is_scrolled())
             .unwrap_or(false)
-    }
-
-    /// Paste clipboard-style text into the running shell. Windows clipboards
-    /// hold CRLF; shells expect LF (a lone CR echoes as `^M`). If the shell
-    /// has enabled xterm bracketed-paste mode we wrap the payload with the
-    /// `ESC[200~` / `ESC[201~` markers so the line editor treats it as one
-    /// atomic paste rather than a series of typed characters - critical for
-    /// bash+readline / PSReadLine, and safe to skip when the shell has not
-    /// opted in (bare markers would otherwise be echoed literally).
-    pub fn paste(&mut self, text: &str) {
-        let normalised = normalise_paste_newlines(text);
-        if normalised.is_empty() {
-            return;
-        }
-        tracing::info!(
-            raw_len = text.len(),
-            normalised_len = normalised.len(),
-            "paste"
-        );
-        self.send_as_paste(&normalised);
-    }
-
-    /// Send `text` as if the user had pasted it: wraps with
-    /// `ESC[200~` / `ESC[201~` when the shell has opted into xterm
-    /// bracketed-paste mode, otherwise sends raw. Empty text is a
-    /// no-op. Shared between `paste()` (clipboard) and
-    /// `on_drop_files()` (v0.3.5 external drop).
-    fn send_as_paste(&mut self, text: &str) {
-        if text.is_empty() {
-            return;
-        }
-        let Some(tid) = self.state.active_terminal else {
-            return;
-        };
-        let is_alive = self
-            .state
-            .find_terminal(tid)
-            .is_some_and(|t| t.status == TerminalStatus::Alive);
-        if !is_alive {
-            return;
-        }
-        let Some(session) = self.sessions.get_mut(&tid) else {
-            return;
-        };
-        // Drain any pending shell output so `bracketed_paste_active`
-        // reflects the latest `ESC[?2004h/l` the shell sent. Without
-        // this, sending shortly after the prompt appears would still
-        // see the default `false` and send raw text.
-        session.pump();
-        let bracketed = session.bracketed_paste_active();
-        tracing::info!(
-            bracketed_paste_active = bracketed,
-            payload_len = text.len(),
-            "send_as_paste"
-        );
-        if bracketed {
-            let mut buf = Vec::with_capacity(text.len() + 12);
-            buf.extend_from_slice(b"\x1b[200~");
-            buf.extend_from_slice(text.as_bytes());
-            buf.extend_from_slice(b"\x1b[201~");
-            let _ = session.send(&buf);
-        } else {
-            let _ = session.send(text.as_bytes());
-        }
-    }
-
-    /// Handle a file drop from the OS. `paths` is what the user
-    /// dragged (1+), `(x, y)` is the drop location in **client-area
-    /// pixels**. Silently ignored unless all three gates pass:
-    ///   1. no modal is open
-    ///   2. an active terminal exists in the active project
-    ///   3. the drop landed inside `MainTerminalContainer.body_rect`
-    ///
-    /// When accepted, the paths are formatted (optional WSL
-    /// translation, whitespace-quoting, space-joined) and injected
-    /// through `send_as_paste` — the same bracketed-paste path
-    /// `paste()` uses.
-    pub fn on_drop_files(&mut self, paths: Vec<PathBuf>, x: i32, y: i32) {
-        let scale = self.present_scale();
-        let drop_dip = (x as f32 / scale, y as f32 / scale);
-        let modal_open = !self.state.modal_stack.is_empty();
-        // Clone the shell out so we don't hold an immutable borrow of
-        // `self` across the mutable `send_as_paste` call below.
-        let shell_owned = self.active_terminal_shell().cloned();
-        let body_rect = self.main_terminal_body_rect_dip();
-
-        let decision = crate::drop::decide_drop_action(
-            modal_open,
-            shell_owned.as_ref(),
-            body_rect,
-            drop_dip,
-            &self.settings.drag_drop,
-        );
-
-        let translate_wsl = match decision {
-            crate::drop::DropDecision::Ignore(reason) => {
-                tracing::debug!(reason, files = paths.len(), "drop ignored");
-                return;
-            }
-            crate::drop::DropDecision::Send { translate_wsl } => translate_wsl,
-        };
-
-        let payload = crate::drop::format_drop_payload(&paths, translate_wsl);
-        if payload.is_empty() {
-            return;
-        }
-        tracing::info!(
-            files = paths.len(),
-            translate_wsl,
-            payload_len = payload.len(),
-            "drop accepted -> sending to active session"
-        );
-        self.send_as_paste(&payload);
     }
 
     /// Flip the blink phase. Called from the blink-timer tick; the resulting
@@ -1848,89 +1522,6 @@ impl App {
         }
     }
 
-    /// Runner calls this after modal + cycle handling but before the PTY
-    /// fallback (spec §3.1). Returns `true` when the shortcut was
-    /// recognised — even for no-op cases like an out-of-range index — so
-    /// the Runner does NOT forward the key to the PTY. `CycleProjectPrev`
-    /// / `CycleProjectNext` are consumed by the Runner earlier via
-    /// `snapshot_project_ids` / `cycle_step` / `commit_cycle_mru` and are
-    /// unreachable here.
-    //
-    // Not unit-tested at App level (matches `commit_cycle_mru`'s
-    // convention): `SelectTerminalByIndex`'s logic lives on
-    // `AppState::select_terminal_by_index` and is covered there. Task 19's
-    // integration test exercises this wrapper end-to-end through the
-    // Runner path. The OpenNewProject / RenameActiveProject /
-    // DeleteActiveProject / CloseActiveTerminal arms are not unit-tested at
-    // App level (matches existing App-mutator convention; Task 19's
-    // integration test verifies the end-to-end modal-opening flow).
-    pub fn dispatch_shortcut(&mut self, action: ShortcutAction) -> bool {
-        match action {
-            ShortcutAction::SelectTerminalByIndex(i) => {
-                let prev_active = self.state.active_terminal;
-                self.state.select_terminal_by_index(i as usize);
-                if prev_active != self.state.active_terminal {
-                    self.start_gradient_transition(prev_active, self.state.active_terminal);
-                    self.mark_dirty();
-                }
-                true
-            }
-            ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
-                unreachable!("cycle actions are handled by Runner state (see route_key step 2)")
-            }
-            ShortcutAction::FocusPrevTerminal => {
-                let prev_active = self.state.active_terminal;
-                self.state
-                    .focus_terminal_in_active_project(TerminalCycleDir::Prev);
-                if prev_active != self.state.active_terminal {
-                    self.start_gradient_transition(prev_active, self.state.active_terminal);
-                    self.mark_dirty();
-                }
-                true
-            }
-            ShortcutAction::FocusNextTerminal => {
-                let prev_active = self.state.active_terminal;
-                self.state
-                    .focus_terminal_in_active_project(TerminalCycleDir::Next);
-                if prev_active != self.state.active_terminal {
-                    self.start_gradient_transition(prev_active, self.state.active_terminal);
-                    self.mark_dirty();
-                }
-                true
-            }
-            ShortcutAction::OpenNewProject => {
-                self.dispatch(WidgetAction::NewProject);
-                true
-            }
-            ShortcutAction::RenameActiveProject => {
-                if let Some(pid) = self.state.active_project {
-                    self.dispatch(WidgetAction::EditProject(pid));
-                }
-                true
-            }
-            ShortcutAction::DeleteActiveProject => {
-                if let Some(pid) = self.state.active_project {
-                    self.dispatch(WidgetAction::DeleteProject(pid));
-                }
-                true
-            }
-            ShortcutAction::CloseActiveTerminal => {
-                if let Some(tid) = self.state.active_terminal {
-                    self.dispatch(WidgetAction::CloseTerminal(tid));
-                }
-                true
-            }
-            ShortcutAction::OpenShellPicker => {
-                self.push_shell_picker_modal();
-                true
-            }
-            ShortcutAction::OpenTerminalSettings => {
-                self.open_terminal_settings_modal();
-                true
-            }
-        }
-    }
-
     /// Dispatcher for `WidgetAction` (P3 Task 7; fleshed out through
     /// Task 14). Returns `Some(ClickRoute)` only for `MainTerminalBody` —
     /// the one action whose caller (`Runner::on_mouse_down`) still needs
@@ -2248,428 +1839,6 @@ impl App {
             .unwrap_or((1, 1));
         pixel_to_cell_math(x - grid_ox, y - grid_oy, cw, ch, z, cols, rows)
     }
-
-    /// Begin a mouse selection at the client-area pixel `(x, y)` using
-    /// `mode`. Called on WM_LBUTTONDOWN by `Runner`.
-    pub fn begin_selection(&mut self, x: i32, y: i32, mode: SelectionMode) {
-        let (col, row) = self.pixel_to_cell(x, y);
-        if let Some(session) = self.active_session_mut() {
-            session.begin_selection(row, col, mode);
-        }
-    }
-
-    /// Extend the active selection to client-area pixel `(x, y)`. Called
-    /// on WM_MOUSEMOVE with the left button held.
-    pub fn update_selection(&mut self, x: i32, y: i32) {
-        let (col, row) = self.pixel_to_cell(x, y);
-        if let Some(session) = self.active_session_mut() {
-            session.update_selection(row, col);
-        }
-    }
-
-    /// Discard any active selection.
-    #[allow(dead_code)] // callers land as Feature 6 grows (Escape to cancel etc.)
-    pub fn clear_selection(&mut self) {
-        if let Some(session) = self.active_session_mut() {
-            session.clear_selection();
-        }
-    }
-
-    /// Selection text ready for the clipboard, if any. `Runner` writes
-    /// this out via `clipboard::write_text` on Ctrl+Shift+C.
-    pub fn selected_text(&self) -> Option<String> {
-        self.active_session().and_then(|s| s.selected_text())
-    }
-
-    /// Decide whether an incoming mouse event should drive local
-    /// selection UI or be forwarded to the PTY as an SGR mouse sequence.
-    /// Shift always forces `Selection`, even when the child app has
-    /// requested mouse tracking — the xterm/WT/WezTerm escape hatch.
-    pub fn route_mouse(&self, mods: u32) -> ClickRoute {
-        let tracking = self
-            .active_session()
-            .map(|s| s.terminal().mouse_tracking())
-            .unwrap_or(MouseTrackingMode::Off);
-        route_mouse_pure(tracking, mods)
-    }
-
-    /// Handle a mouse button press. Returns whether the event was
-    /// consumed by the selection UI (Runner should keep driving its
-    /// click-count / drag state) or forwarded to the PTY.
-    pub fn handle_mouse_click(
-        &mut self,
-        button: GuiMouseButton,
-        x: i32,
-        y: i32,
-        mods: u32,
-    ) -> ClickRoute {
-        match self.route_mouse(mods) {
-            ClickRoute::Selection => ClickRoute::Selection,
-            ClickRoute::Pty => {
-                let (col, row) = self.pixel_to_cell(x, y);
-                let bytes = encode_mouse_event(
-                    gui_button_to_input(button),
-                    InputMouseAction::Press,
-                    col + 1, // 0-based → 1-based
-                    row + 1,
-                    mods_to_input(mods),
-                );
-                if let Some(session) = self.active_session_mut() {
-                    let _ = session.send(&bytes);
-                }
-                ClickRoute::Pty
-            }
-        }
-    }
-
-    /// Handle a mouse move while a button is held. Drag events only
-    /// reach the PTY when the child has requested ButtonEvent tracking
-    /// (?1002) — Normal tracking (?1000) reports press/release but not
-    /// drag.
-    pub fn handle_mouse_drag(&mut self, x: i32, y: i32, buttons: u32, mods: u32) -> ClickRoute {
-        let tracking = self
-            .active_session()
-            .map(|s| s.terminal().mouse_tracking())
-            .unwrap_or(MouseTrackingMode::Off);
-        match drag_should_route_to_pty(tracking, buttons, mods) {
-            ClickRoute::Selection => ClickRoute::Selection,
-            ClickRoute::Pty => {
-                let (col, row) = self.pixel_to_cell(x, y);
-                let bytes = encode_mouse_event(
-                    InputMouseButton::Left, // Windows only wires left today
-                    InputMouseAction::Move,
-                    col + 1,
-                    row + 1,
-                    mods_to_input(mods),
-                );
-                if let Some(session) = self.active_session_mut() {
-                    let _ = session.send(&bytes);
-                }
-                ClickRoute::Pty
-            }
-        }
-    }
-
-    /// Handle a mouse button release. `forced_route` is the route
-    /// `handle_mouse_click` already decided for this button's *press* —
-    /// reused here instead of re-derived from live modifier state so a
-    /// press/release pair can never split across Selection/Pty when the
-    /// user toggles Shift mid-click (which would otherwise send an
-    /// orphaned SGR release with no matching press, or leave a press
-    /// with no matching release; see final-review finding I2).
-    pub fn handle_mouse_release(
-        &mut self,
-        button: GuiMouseButton,
-        x: i32,
-        y: i32,
-        mods: u32,
-        forced_route: ClickRoute,
-    ) -> ClickRoute {
-        match forced_route {
-            ClickRoute::Selection => ClickRoute::Selection,
-            ClickRoute::Pty => {
-                let (col, row) = self.pixel_to_cell(x, y);
-                let bytes = encode_mouse_event(
-                    gui_button_to_input(button),
-                    InputMouseAction::Release,
-                    col + 1,
-                    row + 1,
-                    mods_to_input(mods),
-                );
-                if let Some(session) = self.active_session_mut() {
-                    let _ = session.send(&bytes);
-                }
-                ClickRoute::Pty
-            }
-        }
-    }
-
-    /// Feed a raw `WM_MOUSEWHEEL` delta through the accumulator and
-    /// either scroll locally (mouse-tracking off, or Shift bypass) or
-    /// forward one wheel event per full notch to the PTY (mouse-tracking
-    /// on). Shift is the xterm-compat escape hatch for local scrollback
-    /// even inside a TUI (spec §7.2). Returns a `WheelOutcome` so the
-    /// Runner can invalidate the client area only when the visible
-    /// viewport actually moved.
-    pub fn handle_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) -> WheelOutcome {
-        let notches = crate::wheel::accumulate_wheel(&mut self.wheel_accumulator, delta_raw);
-        if notches == 0 {
-            return WheelOutcome::NoOp;
-        }
-        if !self.state.modal_stack.is_empty() {
-            let s = self.present_scale();
-            let dip_x = x as f32 / s;
-            let dip_y = y as f32 / s;
-            let hit = self.hits.query(dip_x, dip_y);
-            if let Some(modal) = self.state.modal_stack.last_mut()
-                && let ModalForm::TerminalSettings(state) = &mut modal.form
-                && let Some(hit) = hit
-            {
-                if matches!(
-                    hit,
-                    WidgetId::TerminalSettingsFontList
-                        | WidgetId::TerminalSettingsFontItem(_)
-                        | WidgetId::TerminalSettingsFontScrollbar
-                ) {
-                    state.scroll_font_list(-notches);
-                    return WheelOutcome::LocalScrolled;
-                }
-                if matches!(
-                    hit,
-                    WidgetId::TerminalSettingsColorSchemeList
-                        | WidgetId::TerminalSettingsColorSchemeItem(_)
-                        | WidgetId::TerminalSettingsColorSchemeScrollbar
-                ) {
-                    state.scroll_scheme_list(-notches);
-                    return WheelOutcome::LocalScrolled;
-                }
-            }
-            return WheelOutcome::NoOp;
-        }
-        let shift = mods & MOD_SHIFT != 0;
-        let tracking = self
-            .active_session()
-            .map(|s| s.terminal().mouse_tracking())
-            .unwrap_or(MouseTrackingMode::Off);
-        if shift || tracking == MouseTrackingMode::Off {
-            self.scroll_by(notches * self.cached_scroll_lines as i32);
-            return WheelOutcome::LocalScrolled;
-        }
-        let (col, row) = self.pixel_to_cell(x, y);
-        // Each notch fires one wheel event, matching xterm behaviour and
-        // Ink's per-notch line-count expectation.
-        let button = if notches > 0 {
-            InputMouseButton::WheelUp
-        } else {
-            InputMouseButton::WheelDown
-        };
-        if let Some(session) = self.active_session_mut() {
-            for _ in 0..notches.unsigned_abs() as usize {
-                let bytes = encode_wheel(button, col + 1, row + 1, mods_to_input(mods));
-                let _ = session.send(&bytes);
-            }
-        }
-        WheelOutcome::PtyForwarded
-    }
-
-    /// Begin a new IME composition session. Called from the Runner's
-    /// `on_ime_start` on WM_IME_STARTCOMPOSITION. Resets state so the
-    /// first `update_composition` starts from a clean slate.
-    pub fn begin_composition(&mut self) {
-        // No active terminal to preedit into — leave composition unset so
-        // the overlay never anchors at the (0, 0) fallback `cursor_pixel_pos`
-        // would otherwise hand it.
-        if self.state.active_terminal.is_none() {
-            return;
-        }
-        self.composition = Some(CompositionState::new(String::new(), Vec::new(), 0));
-    }
-
-    /// Replace the current composition with a fresh snapshot from the
-    /// IME. Called on every WM_IME_COMPOSITION that carries GCS_COMPSTR.
-    /// The IME always sends the full preedit string (not a delta) so we
-    /// simply overwrite.
-    pub fn update_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
-        if self.state.active_terminal.is_none() {
-            return;
-        }
-        self.composition = Some(CompositionState::new(text, attrs, cursor_wchar));
-    }
-
-    /// Commit the composition string as if the user had typed it — the
-    /// UTF-8 bytes go through the same `session.send` path that a
-    /// WM_CHAR would use. Also clears composition state so the renderer
-    /// stops drawing the overlay.
-    pub fn commit_composition(&mut self, text: String) {
-        self.composition = None;
-        if text.is_empty() {
-            return;
-        }
-        let Some(session) = self.active_session_mut() else {
-            return;
-        };
-        session.scroll_to_live();
-        let _ = session.send(text.as_bytes());
-    }
-
-    /// Clear composition state defensively — called on
-    /// WM_IME_ENDCOMPOSITION. Usually a no-op because
-    /// `commit_composition` already cleared, but handles the "IME
-    /// cancelled without committing" path (Esc during composition).
-    pub fn end_composition(&mut self) {
-        self.composition = None;
-    }
-
-    /// Widget-generic `WM_IME_COMPOSITION` (`GCS_COMPSTR`) routing (spec
-    /// §3.5 / §4.5). `focused_widget` decides the destination: a modal's
-    /// `TextField` when it is `ModalTextField`, otherwise the terminal's
-    /// existing inline-preedit overlay.
-    pub fn on_widget_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
-        if self.state.focused_widget == WidgetId::ModalTextField {
-            let cs = CompositionState::new(text, attrs, cursor_wchar);
-            let snapshot: CompositionSnapshot = (&cs).into();
-            let font_metrics = BodyMdFontMetrics(&self.fonts);
-            if let Some(modal) = self.state.modal_stack.last_mut()
-                && let Some(tf) = modal.text_field_mut()
-            {
-                tf.on_composition_update(&snapshot);
-                tf.ensure_caret_visible(&font_metrics);
-            }
-            self.update_ime_windows_for_text_field();
-            return;
-        }
-        if !self.state.modal_stack.is_empty() {
-            // A modal is open but focus isn't on its TextField (e.g. a
-            // Confirm modal's Cancel/Delete button) — there is no IME
-            // target to preedit into. Cancel at the IMM32 level too, so
-            // a stray keystroke can't resurrect a phantom composition
-            // once the modal closes and focus returns to the terminal.
-            self.cancel_imm32_composition();
-            return;
-        }
-        self.update_composition(text, attrs, cursor_wchar);
-    }
-
-    /// Widget-generic `WM_IME_COMPOSITION` (`GCS_RESULTSTR`) commit,
-    /// mirroring `on_widget_ime_composition`'s routing. A focused modal
-    /// `TextField` gets the committed text inserted in place of its
-    /// preedit; otherwise it falls back to `commit_composition`, which
-    /// sends the bytes to the active terminal session.
-    pub fn on_widget_ime_result(&mut self, text: String) {
-        if self.state.focused_widget == WidgetId::ModalTextField {
-            let font_metrics = BodyMdFontMetrics(&self.fonts);
-            if let Some(modal) = self.state.modal_stack.last_mut()
-                && let Some(tf) = modal.text_field_mut()
-            {
-                tf.on_composition_commit(&text);
-                tf.ensure_caret_visible(&font_metrics);
-            }
-            return;
-        }
-        if !self.state.modal_stack.is_empty() {
-            self.cancel_imm32_composition();
-            return;
-        }
-        self.commit_composition(text);
-    }
-
-    /// Widget-generic `WM_IME_ENDCOMPOSITION`, mirroring
-    /// `on_widget_ime_composition`'s routing. Handles the IME's
-    /// "cancelled without committing" path (Esc during composition) for
-    /// whichever widget is focused.
-    pub fn on_widget_ime_end(&mut self) {
-        if self.state.focused_widget == WidgetId::ModalTextField {
-            if let Some(modal) = self.state.modal_stack.last_mut()
-                && let Some(tf) = modal.text_field_mut()
-            {
-                tf.on_composition_cancel();
-            }
-            return;
-        }
-        if !self.state.modal_stack.is_empty() {
-            self.cancel_imm32_composition();
-            return;
-        }
-        self.end_composition();
-    }
-
-    /// Reposition the IMM32 composition/candidate windows at the
-    /// focused modal `TextField`'s caret. Stubbed in Task 11 (no-op);
-    /// Task 12 implements the `ImmSetCompositionWindow` /
-    /// `ImmSetCandidateWindow` calls.
-    pub fn update_ime_windows_for_text_field(&self) {
-        let Some(modal) = self.state.modal_stack.last() else {
-            return;
-        };
-        let Some(text_field) = modal.text_field() else {
-            return;
-        };
-        let font_metrics = BodyMdFontMetrics(&self.fonts);
-        let caret_rect = text_field.cursor_pixel_rect(&font_metrics);
-        let scale = self.dpi_scale;
-
-        let point = POINT {
-            x: dip_to_px(caret_rect.x, scale),
-            y: dip_to_px(caret_rect.y + caret_rect.height, scale),
-        };
-        let excl = RECT {
-            left: dip_to_px(caret_rect.x, scale),
-            top: dip_to_px(caret_rect.y, scale),
-            right: dip_to_px(caret_rect.x + caret_rect.width, scale),
-            bottom: dip_to_px(caret_rect.y + caret_rect.height, scale),
-        };
-
-        unsafe {
-            let hwnd = HWND(self.hwnd_raw as *mut _);
-            let himc = ImmGetContext(hwnd);
-            if himc.is_invalid() {
-                return;
-            }
-            let cf = COMPOSITIONFORM {
-                dwStyle: CFS_POINT,
-                ptCurrentPos: point,
-                rcArea: RECT::default(),
-            };
-            let _ = ImmSetCompositionWindow(himc, &cf);
-            let candf = CANDIDATEFORM {
-                dwIndex: 0,
-                dwStyle: CFS_EXCLUDE,
-                ptCurrentPos: point,
-                rcArea: excl,
-            };
-            let _ = ImmSetCandidateWindow(himc, &candf);
-            let _ = ImmReleaseContext(hwnd, himc);
-        }
-    }
-
-    /// Refresh IME composition/candidate window positions if a modal
-    /// `TextField` is currently focused.
-    pub fn refresh_ime_windows(&self) {
-        if matches!(self.state.focused_widget, WidgetId::ModalTextField) {
-            self.update_ime_windows_for_text_field();
-        }
-    }
-
-    /// Physical client-area pixel position + cell metrics of the
-    /// character at `char_pos` (wchar units) within the current
-    /// composition. Used by `IMR_QUERYCHARPOSITION` so the IME's
-    /// candidate popup can anchor to the right column. Returns `None`
-    /// when no composition is active or `char_pos` is past the string
-    /// end.
-    pub fn composition_char_pixel_pos(&self, char_pos: u32) -> Option<(i32, i32, i32, i32)> {
-        let state = self.composition.as_ref()?;
-        if (char_pos as usize) > state.utf16_len() {
-            return None;
-        }
-        let (cw, ch) = self.painter.cell_size();
-        let z = self.present_scale();
-        let (cursor_x, cursor_y) = self.cursor_pixel_pos();
-        let cell_w = (cw * z) as i32;
-        let cell_h = (ch * z) as i32;
-        Some((
-            cursor_x + cell_w * char_pos as i32,
-            cursor_y,
-            cell_w,
-            cell_h,
-        ))
-    }
-
-    /// Read-only view of the active composition (renderer / manual QA
-    /// hooks). `None` when no composition is active.
-    #[allow(dead_code)] // renderer/QA hook API; not consumed on the main path today
-    pub fn composition(&self) -> Option<&CompositionState> {
-        self.composition.as_ref()
-    }
-
-    /// Provide the current line context around the cursor for the IME's
-    /// `IMR_DOCUMENTFEED` (typically ATOK 推測変換). Extracts 24 cells
-    /// left + 24 cells right of the caret from the terminal grid — a
-    /// balance between "enough context for prediction" and "not the
-    /// whole scrollback".
-    pub fn document_feed_context(&self) -> Option<String> {
-        let session = self.active_session()?;
-        Some(session.terminal().extract_line_around_caret(24, 24))
-    }
 }
 
 /// Convert a `noriba-gallery` design-token colour to a Direct2D colour.
@@ -2723,17 +1892,6 @@ pub(crate) fn pixel_to_cell_math(
 pub(crate) fn splitter_width_at(drag: SplitterDrag, x: f32) -> f32 {
     (drag.drag_start_width + (x - drag.drag_start_x))
         .clamp(AppState::SIDEBAR_MIN_PX, AppState::SIDEBAR_MAX_PX)
-}
-
-/// Normalise clipboard newlines for terminal paste: CRLF and lone CR both
-/// collapse to LF so shells don't render CR as `^M`. Extracted so the tests
-/// can exercise it without a real clipboard.
-fn normalise_paste_newlines(text: &str) -> String {
-    // First pass: CRLF -> LF (must precede the lone-CR pass to avoid
-    // eating the LF half of a CRLF pair).
-    let intermediate = text.replace("\r\n", "\n");
-    // Second pass: any surviving CR -> LF.
-    intermediate.replace('\r', "\n")
 }
 
 #[cfg(test)]

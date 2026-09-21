@@ -1,4 +1,4 @@
-use super::super::*;
+use super::super::input::dnd::normalise_paste_newlines;
 
 #[test]
 fn normalise_paste_newlines_collapses_crlf_to_lf() {

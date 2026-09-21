@@ -4,4 +4,5 @@ mod mouse_route;
 mod pixel_to_cell;
 mod splitter_drag;
 mod sync_gate;
+#[allow(clippy::module_inception)]
 mod tests;

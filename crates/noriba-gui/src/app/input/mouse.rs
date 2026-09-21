@@ -1,0 +1,341 @@
+//! Mouse routing (selection vs. PTY SGR forwarding), wheel scrolling,
+//! text selection, and the splitter / scrollbar drag state machines
+//! that share the same "pointer moved while a button/thumb is held"
+//! shape as mouse-drag.
+
+use noriba_input::{
+    MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
+    encode_mouse_event, encode_wheel,
+};
+use noriba_terminal::{MouseTrackingMode, SelectionMode};
+
+use crate::animation::SplitterDrag;
+use crate::state::modal::ModalForm;
+use crate::widget_id::WidgetId;
+use crate::window::{MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton};
+
+use super::super::{
+    App, ClickRoute, WheelOutcome, drag_should_route_to_pty, route_mouse_pure, splitter_width_at,
+};
+
+/// Translate our GUI-side modifier bitfield into `noriba-input`'s
+/// `MouseModifiers` struct. Keeps the encoding call sites terse and
+/// makes it obvious which bits map where.
+fn mods_to_input(mods: u32) -> MouseModifiers {
+    MouseModifiers {
+        shift: mods & MOD_SHIFT != 0,
+        alt: mods & MOD_ALT != 0,
+        ctrl: mods & MOD_CTRL != 0,
+    }
+}
+
+/// Translate GUI-side `MouseButton` (Left/Middle/Right only for click)
+/// into `noriba-input`'s enum. Wheel gets its own callers.
+fn gui_button_to_input(b: GuiMouseButton) -> InputMouseButton {
+    match b {
+        GuiMouseButton::Left => InputMouseButton::Left,
+        GuiMouseButton::Middle => InputMouseButton::Middle,
+        GuiMouseButton::Right => InputMouseButton::Right,
+    }
+}
+
+impl App {
+    /// Begin dragging the Sidebar/RightSide splitter: snapshot the
+    /// pointer's starting x and the sidebar width at that moment (spec
+    /// §4.4). Called from `dispatch(StartSplitterDrag)`.
+    pub fn start_splitter_drag(&mut self, at_x: f32) {
+        self.animations.splitter_drag = Some(SplitterDrag {
+            drag_start_x: at_x,
+            drag_start_width: self.state.sidebar_width,
+        });
+    }
+
+    /// Recompute `sidebar_width` from the pointer's current x during an
+    /// active splitter drag, clamped to `AppState::SIDEBAR_MIN_PX..=
+    /// SIDEBAR_MAX_PX`. A no-op when no drag is in progress.
+    pub fn drag_splitter_to(&mut self, x: f32) {
+        if let Some(drag) = self.animations.splitter_drag {
+            self.state.sidebar_width = splitter_width_at(drag, x);
+            self.mark_dirty();
+        }
+    }
+
+    /// Clear the splitter drag state. Called on mouse-up.
+    pub fn end_splitter_drag(&mut self) {
+        self.animations.splitter_drag = None;
+    }
+
+    /// Whether the Sidebar/RightSide splitter is currently being
+    /// dragged. `Runner` consults this to route `on_mouse_move` /
+    /// `on_mouse_up` to the splitter instead of selection UI.
+    pub fn is_splitter_dragging(&self) -> bool {
+        self.animations.splitter_drag.is_some()
+    }
+
+    /// Whether the Terminal Settings modal's font list scrollbar is currently
+    /// being dragged.
+    pub fn is_font_scrollbar_dragging(&self) -> bool {
+        if let Some(modal) = self.state.modal_stack.last()
+            && let ModalForm::TerminalSettings(state) = &modal.form
+        {
+            state.is_scrollbar_dragging()
+        } else {
+            false
+        }
+    }
+
+    /// Update font list scroll position while the scrollbar thumb is dragged.
+    pub fn drag_font_scrollbar_to(&mut self, at_y: f32) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.drag_scrollbar_to(at_y);
+            self.invalidate();
+        }
+    }
+
+    /// Clear the font list scrollbar drag state.
+    pub fn end_font_scrollbar_drag(&mut self) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.end_scrollbar_drag();
+            self.invalidate();
+        }
+    }
+
+    /// Whether the Terminal Settings modal's color scheme list scrollbar is currently
+    /// being dragged.
+    pub fn is_scheme_scrollbar_dragging(&self) -> bool {
+        if let Some(modal) = self.state.modal_stack.last()
+            && let ModalForm::TerminalSettings(state) = &modal.form
+        {
+            state.is_scheme_scrollbar_dragging()
+        } else {
+            false
+        }
+    }
+
+    /// Update color scheme list scroll position while the scrollbar thumb is dragged.
+    pub fn drag_scheme_scrollbar_to(&mut self, at_y: f32) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.drag_scheme_scrollbar_to(at_y);
+            self.invalidate();
+        }
+    }
+
+    /// Clear the color scheme list scrollbar drag state.
+    pub fn end_scheme_scrollbar_drag(&mut self) {
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.end_scheme_scrollbar_drag();
+            self.invalidate();
+        }
+    }
+
+    /// Begin a mouse selection at the client-area pixel `(x, y)` using
+    /// `mode`. Called on WM_LBUTTONDOWN by `Runner`.
+    pub fn begin_selection(&mut self, x: i32, y: i32, mode: SelectionMode) {
+        let (col, row) = self.pixel_to_cell(x, y);
+        if let Some(session) = self.active_session_mut() {
+            session.begin_selection(row, col, mode);
+        }
+    }
+
+    /// Extend the active selection to client-area pixel `(x, y)`. Called
+    /// on WM_MOUSEMOVE with the left button held.
+    pub fn update_selection(&mut self, x: i32, y: i32) {
+        let (col, row) = self.pixel_to_cell(x, y);
+        if let Some(session) = self.active_session_mut() {
+            session.update_selection(row, col);
+        }
+    }
+
+    /// Discard any active selection.
+    #[allow(dead_code)] // callers land as Feature 6 grows (Escape to cancel etc.)
+    pub fn clear_selection(&mut self) {
+        if let Some(session) = self.active_session_mut() {
+            session.clear_selection();
+        }
+    }
+
+    /// Selection text ready for the clipboard, if any. `Runner` writes
+    /// this out via `clipboard::write_text` on Ctrl+Shift+C.
+    pub fn selected_text(&self) -> Option<String> {
+        self.active_session().and_then(|s| s.selected_text())
+    }
+
+    /// Decide whether an incoming mouse event should drive local
+    /// selection UI or be forwarded to the PTY as an SGR mouse sequence.
+    /// Shift always forces `Selection`, even when the child app has
+    /// requested mouse tracking — the xterm/WT/WezTerm escape hatch.
+    pub fn route_mouse(&self, mods: u32) -> ClickRoute {
+        let tracking = self
+            .active_session()
+            .map(|s| s.terminal().mouse_tracking())
+            .unwrap_or(MouseTrackingMode::Off);
+        route_mouse_pure(tracking, mods)
+    }
+
+    /// Handle a mouse button press. Returns whether the event was
+    /// consumed by the selection UI (Runner should keep driving its
+    /// click-count / drag state) or forwarded to the PTY.
+    pub fn handle_mouse_click(
+        &mut self,
+        button: GuiMouseButton,
+        x: i32,
+        y: i32,
+        mods: u32,
+    ) -> ClickRoute {
+        match self.route_mouse(mods) {
+            ClickRoute::Selection => ClickRoute::Selection,
+            ClickRoute::Pty => {
+                let (col, row) = self.pixel_to_cell(x, y);
+                let bytes = encode_mouse_event(
+                    gui_button_to_input(button),
+                    InputMouseAction::Press,
+                    col + 1, // 0-based → 1-based
+                    row + 1,
+                    mods_to_input(mods),
+                );
+                if let Some(session) = self.active_session_mut() {
+                    let _ = session.send(&bytes);
+                }
+                ClickRoute::Pty
+            }
+        }
+    }
+
+    /// Handle a mouse move while a button is held. Drag events only
+    /// reach the PTY when the child has requested ButtonEvent tracking
+    /// (?1002) — Normal tracking (?1000) reports press/release but not
+    /// drag.
+    pub fn handle_mouse_drag(&mut self, x: i32, y: i32, buttons: u32, mods: u32) -> ClickRoute {
+        let tracking = self
+            .active_session()
+            .map(|s| s.terminal().mouse_tracking())
+            .unwrap_or(MouseTrackingMode::Off);
+        match drag_should_route_to_pty(tracking, buttons, mods) {
+            ClickRoute::Selection => ClickRoute::Selection,
+            ClickRoute::Pty => {
+                let (col, row) = self.pixel_to_cell(x, y);
+                let bytes = encode_mouse_event(
+                    InputMouseButton::Left, // Windows only wires left today
+                    InputMouseAction::Move,
+                    col + 1,
+                    row + 1,
+                    mods_to_input(mods),
+                );
+                if let Some(session) = self.active_session_mut() {
+                    let _ = session.send(&bytes);
+                }
+                ClickRoute::Pty
+            }
+        }
+    }
+
+    /// Handle a mouse button release. `forced_route` is the route
+    /// `handle_mouse_click` already decided for this button's *press* —
+    /// reused here instead of re-derived from live modifier state so a
+    /// press/release pair can never split across Selection/Pty when the
+    /// user toggles Shift mid-click (which would otherwise send an
+    /// orphaned SGR release with no matching press, or leave a press
+    /// with no matching release; see final-review finding I2).
+    pub fn handle_mouse_release(
+        &mut self,
+        button: GuiMouseButton,
+        x: i32,
+        y: i32,
+        mods: u32,
+        forced_route: ClickRoute,
+    ) -> ClickRoute {
+        match forced_route {
+            ClickRoute::Selection => ClickRoute::Selection,
+            ClickRoute::Pty => {
+                let (col, row) = self.pixel_to_cell(x, y);
+                let bytes = encode_mouse_event(
+                    gui_button_to_input(button),
+                    InputMouseAction::Release,
+                    col + 1,
+                    row + 1,
+                    mods_to_input(mods),
+                );
+                if let Some(session) = self.active_session_mut() {
+                    let _ = session.send(&bytes);
+                }
+                ClickRoute::Pty
+            }
+        }
+    }
+
+    /// Feed a raw `WM_MOUSEWHEEL` delta through the accumulator and
+    /// either scroll locally (mouse-tracking off, or Shift bypass) or
+    /// forward one wheel event per full notch to the PTY (mouse-tracking
+    /// on). Shift is the xterm-compat escape hatch for local scrollback
+    /// even inside a TUI (spec §7.2). Returns a `WheelOutcome` so the
+    /// Runner can invalidate the client area only when the visible
+    /// viewport actually moved.
+    pub fn handle_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) -> WheelOutcome {
+        let notches = crate::wheel::accumulate_wheel(&mut self.wheel_accumulator, delta_raw);
+        if notches == 0 {
+            return WheelOutcome::NoOp;
+        }
+        if !self.state.modal_stack.is_empty() {
+            let s = self.present_scale();
+            let dip_x = x as f32 / s;
+            let dip_y = y as f32 / s;
+            let hit = self.hits.query(dip_x, dip_y);
+            if let Some(modal) = self.state.modal_stack.last_mut()
+                && let ModalForm::TerminalSettings(state) = &mut modal.form
+                && let Some(hit) = hit
+            {
+                if matches!(
+                    hit,
+                    WidgetId::TerminalSettingsFontList
+                        | WidgetId::TerminalSettingsFontItem(_)
+                        | WidgetId::TerminalSettingsFontScrollbar
+                ) {
+                    state.scroll_font_list(-notches);
+                    return WheelOutcome::LocalScrolled;
+                }
+                if matches!(
+                    hit,
+                    WidgetId::TerminalSettingsColorSchemeList
+                        | WidgetId::TerminalSettingsColorSchemeItem(_)
+                        | WidgetId::TerminalSettingsColorSchemeScrollbar
+                ) {
+                    state.scroll_scheme_list(-notches);
+                    return WheelOutcome::LocalScrolled;
+                }
+            }
+            return WheelOutcome::NoOp;
+        }
+        let shift = mods & MOD_SHIFT != 0;
+        let tracking = self
+            .active_session()
+            .map(|s| s.terminal().mouse_tracking())
+            .unwrap_or(MouseTrackingMode::Off);
+        if shift || tracking == MouseTrackingMode::Off {
+            self.scroll_by(notches * self.cached_scroll_lines as i32);
+            return WheelOutcome::LocalScrolled;
+        }
+        let (col, row) = self.pixel_to_cell(x, y);
+        // Each notch fires one wheel event, matching xterm behaviour and
+        // Ink's per-notch line-count expectation.
+        let button = if notches > 0 {
+            InputMouseButton::WheelUp
+        } else {
+            InputMouseButton::WheelDown
+        };
+        if let Some(session) = self.active_session_mut() {
+            for _ in 0..notches.unsigned_abs() as usize {
+                let bytes = encode_wheel(button, col + 1, row + 1, mods_to_input(mods));
+                let _ = session.send(&bytes);
+            }
+        }
+        WheelOutcome::PtyForwarded
+    }
+}
