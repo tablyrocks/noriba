@@ -1,0 +1,798 @@
+//! Win32 message-loop entry point and the `wnd_proc` dispatcher. Moved out
+//! of `platform/windows/mod.rs` verbatim during the v0.4.5 platform split —
+//! see that module for `Window` / `WindowHandler`.
+
+use std::cell::RefCell;
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicPtr, Ordering};
+use std::thread;
+use std::time::Duration;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient, ValidateRect};
+use windows::Win32::UI::Input::Ime::{
+    CFS_POINT, COMPOSITIONFORM, GCS_COMPATTR, GCS_COMPSTR, GCS_CURSORPOS, GCS_RESULTSTR,
+    IME_COMPOSITION_STRING, IMECHARPOSITION, IMR_DOCUMENTFEED, IMR_QUERYCHARPOSITION,
+    ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow,
+    RECONVERTSTRING,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOP,
+    KillTimer, MSG, PostMessageW, PostQuitMessage, SC_KEYMENU, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetWindowLongPtrW, SetWindowPos, TranslateMessage, WM_CHAR, WM_CLOSE, WM_DESTROY,
+    WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST,
+    WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOMMAND, WM_SYSKEYDOWN,
+    WM_TIMER,
+};
+
+use crate::dispatch::WidgetHitReport;
+
+use super::{
+    BLINK_INTERVAL_MS, MOD_ALT, MouseButton, WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK,
+    WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE, WindowHandler, anim_tick_thread_body,
+    buttons_from_mk, client_xy, modifiers, mods_from_mk,
+};
+
+thread_local! {
+    static CURRENT_HANDLER: RefCell<Option<AtomicPtr<()>>> = const { RefCell::new(None) };
+}
+
+pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
+    unsafe {
+        let ptr: *mut H = handler;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
+        CURRENT_HANDLER.with(|c| {
+            *c.borrow_mut() = Some(AtomicPtr::new(ptr as *mut ()));
+        });
+        // Store a fat pointer-based dispatcher via a per-H shim.
+        set_dispatcher::<H>();
+        // Spawn a dedicated blink-tick thread that PostMessages
+        // WM_NORIBA_BLINK every BLINK_INTERVAL_MS. This mirrors the WakeFn
+        // pattern that the PTY reader already uses successfully; it dies
+        // with the process because it detaches and its next PostMessage
+        // simply fails silently once the window is gone.
+        let hwnd_raw = hwnd.0 as isize;
+        thread::spawn(move || {
+            loop {
+                thread::sleep(Duration::from_millis(BLINK_INTERVAL_MS as u64));
+                let _ = PostMessageW(
+                    Some(HWND(hwnd_raw as *mut _)),
+                    WM_NORIBA_BLINK,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        });
+        // Anim tick thread: mirrors the blink thread but wakes on demand
+        // via `set_anim_tick_awake(true)`. Sleeps on a condvar otherwise
+        // so it costs nothing while (as in Phase 0) no animation is
+        // active.
+        let hwnd_isize_for_anim = hwnd.0 as isize;
+        thread::spawn(move || {
+            anim_tick_thread_body(hwnd_isize_for_anim);
+        });
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        msg.wParam.0 as i32
+    }
+}
+
+// The dispatcher pattern: we cannot go through a `dyn WindowHandler` fat
+// pointer easily from within `wnd_proc` because we only stored a thin `*mut ()`
+// via SetWindowLongPtrW. We monomorphise a small function per H that recasts
+// the raw pointer back to `*mut H` and calls the concrete method.
+type DispatchFn = fn(*mut (), DispatchOp) -> Option<(i32, i32, i32, i32)>;
+
+#[derive(Clone)]
+#[allow(dead_code)]
+enum DispatchOp {
+    Paint,
+    KeyDown(u32, u32),
+    Char(u16),
+    Resize(u32, u32),
+    CloseRequest,
+    ImeQueryPos,
+    BlinkTick,
+    AnimTick,
+    Wheel {
+        delta_raw: i32,
+        x: i32,
+        y: i32,
+        mods: u32,
+    },
+    MouseDown(MouseButton, i32, i32, u32),
+    MouseMove {
+        x: i32,
+        y: i32,
+        buttons: u32,
+        mods: u32,
+    },
+    MouseUp(MouseButton, i32, i32),
+    DropFiles {
+        paths: Vec<PathBuf>,
+        x: i32,
+        y: i32,
+    },
+    /// See `WindowHandler::on_widget_click` — not yet constructed
+    /// anywhere; `Runner::on_mouse_down` drives the hit-test →
+    /// dispatch chain directly instead (P3 Task 7).
+    #[allow(dead_code)]
+    WidgetClick(WidgetHitReport),
+    DpiChanged(f32, (i32, i32, i32, i32)),
+    SettingsWheelChanged,
+    ImeStart,
+    // TODO(P3): remove — superseded by `WidgetImeComposition`, kept per
+    // plan-mandated deferred cleanup (no production call site constructs
+    // this anymore, but the legacy `WindowHandler::on_ime_composition`
+    // path stays declared until P3 removes it).
+    #[allow(dead_code)]
+    ImeComposition {
+        text: String,
+        attrs: Vec<u8>,
+        cursor_wchar: usize,
+    },
+    /// IME composition update. Unlike the legacy `ImeComposition`
+    /// variant, focus resolution is the handler's job: the wnd_proc has
+    /// no notion of which widget is focused, so `widget_id` is
+    /// deliberately NOT carried on the wire — the handler reads
+    /// `AppState::focused_widget` itself (spec §3.5) and routes the
+    /// update to the terminal or a modal's `TextField` accordingly.
+    WidgetImeComposition {
+        text: String,
+        attrs: Vec<u8>,
+        cursor_wchar: usize,
+    },
+    ImeResult {
+        text: String,
+    },
+    ImeEnd,
+    ImeQueryCharPos {
+        char_pos: u32,
+    },
+    ImeDocumentFeed,
+    Move(i32, i32),
+    SysKeyDown {
+        vk: u32,
+        mods: u32,
+    },
+    KeyUp {
+        vk: u32,
+    },
+}
+
+thread_local! {
+    static DISPATCHER: RefCell<Option<DispatchFn>> = const { RefCell::new(None) };
+}
+
+// Holds the result of `WindowHandler::on_ime_document_feed` between the
+// dispatcher call and the `WM_IME_REQUEST` handler reading it back.
+// `DispatchFn` can only return the fixed `(i32, i32, i32, i32)` tuple
+// shape the other IME ops use, so the `String` travels via this
+// thread_local instead — safe because both the write (dispatcher arm)
+// and the read (wnd_proc) happen synchronously on the UI thread within
+// the same `call_handler` call.
+thread_local! {
+    static IME_LAST_DOC_FEED: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn set_dispatcher<H: WindowHandler>() {
+    fn dispatch<H: WindowHandler>(ptr: *mut (), op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
+        // SAFETY: `ptr` originated from `&mut H` provided to `run_event_loop`
+        // and lives for the duration of that call.
+        let h = unsafe { &mut *(ptr as *mut H) };
+        match op {
+            DispatchOp::Paint => {
+                h.on_paint();
+                None
+            }
+            DispatchOp::KeyDown(vk, mods) => {
+                h.on_key_down(vk, mods);
+                None
+            }
+            DispatchOp::Char(ch) => {
+                h.on_char(ch);
+                None
+            }
+            DispatchOp::Resize(w, ht) => {
+                h.on_resize(w, ht);
+                None
+            }
+            DispatchOp::CloseRequest => {
+                h.on_close_request();
+                None
+            }
+            DispatchOp::ImeQueryPos => h.on_ime_query_pos().map(|(x, y)| (x, y, 0, 0)),
+            DispatchOp::BlinkTick => {
+                h.on_blink_tick();
+                None
+            }
+            DispatchOp::AnimTick => {
+                h.on_anim_tick();
+                None
+            }
+            DispatchOp::Wheel {
+                delta_raw,
+                x,
+                y,
+                mods,
+            } => {
+                h.on_wheel(delta_raw, x, y, mods);
+                None
+            }
+            DispatchOp::MouseDown(button, x, y, mods) => {
+                h.on_mouse_down(button, x, y, mods);
+                None
+            }
+            DispatchOp::MouseMove {
+                x,
+                y,
+                buttons,
+                mods,
+            } => {
+                h.on_mouse_move(x, y, buttons, mods);
+                None
+            }
+            DispatchOp::MouseUp(button, x, y) => {
+                h.on_mouse_up(button, x, y);
+                None
+            }
+            DispatchOp::DropFiles { paths, x, y } => {
+                h.on_drop_files(paths, x, y);
+                None
+            }
+            DispatchOp::WidgetClick(hit) => {
+                h.on_widget_click(hit);
+                None
+            }
+            DispatchOp::DpiChanged(scale, rect) => {
+                h.on_dpi_changed(scale, rect);
+                None
+            }
+            DispatchOp::SettingsWheelChanged => {
+                h.on_settings_wheel_changed();
+                None
+            }
+            DispatchOp::ImeStart => {
+                h.on_ime_start();
+                None
+            }
+            DispatchOp::ImeComposition {
+                text,
+                attrs,
+                cursor_wchar,
+            } => {
+                h.on_ime_composition(text, attrs, cursor_wchar);
+                None
+            }
+            DispatchOp::WidgetImeComposition {
+                text,
+                attrs,
+                cursor_wchar,
+            } => {
+                h.on_widget_ime_composition(text, attrs, cursor_wchar);
+                None
+            }
+            DispatchOp::ImeResult { text } => {
+                h.on_ime_result(text);
+                None
+            }
+            DispatchOp::ImeEnd => {
+                h.on_ime_end();
+                None
+            }
+            DispatchOp::ImeQueryCharPos { char_pos } => h.on_ime_query_char_pos(char_pos),
+            DispatchOp::ImeDocumentFeed => {
+                let ctx = h.on_ime_document_feed();
+                IME_LAST_DOC_FEED.with(|slot| *slot.borrow_mut() = ctx);
+                None
+            }
+            DispatchOp::Move(x, y) => {
+                h.on_window_move(x, y);
+                None
+            }
+            DispatchOp::SysKeyDown { vk, mods } => {
+                h.on_sys_key_down(vk, mods);
+                None
+            }
+            DispatchOp::KeyUp { vk } => {
+                h.on_key_up(vk);
+                None
+            }
+        }
+    }
+    DISPATCHER.with(|d| {
+        *d.borrow_mut() = Some(dispatch::<H> as DispatchFn);
+    });
+}
+
+fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
+    CURRENT_HANDLER.with(|slot| {
+        if let Some(ap) = slot.borrow().as_ref() {
+            let raw = ap.load(Ordering::Acquire);
+            if !raw.is_null() {
+                return DISPATCHER.with(|d| match *d.borrow() {
+                    Some(f) => f(raw, op),
+                    _ => None,
+                });
+            }
+        }
+        None
+    })
+}
+
+/// Fetch the `GCS_COMPSTR` or `GCS_RESULTSTR` buffer from the active IME
+/// context as a UTF-16 vector. `None` when the composition is empty or
+/// the IME context is unavailable. `kind` must be `GCS_COMPSTR` or
+/// `GCS_RESULTSTR` (any other value returns None conservatively).
+unsafe fn read_ime_composition_string(
+    hwnd: HWND,
+    kind: IME_COMPOSITION_STRING,
+) -> Option<Vec<u16>> {
+    unsafe {
+        if kind != GCS_COMPSTR && kind != GCS_RESULTSTR {
+            return None;
+        }
+        let himc = ImmGetContext(hwnd);
+        if himc.is_invalid() {
+            return None;
+        }
+        let bytes = ImmGetCompositionStringW(himc, kind, None, 0);
+        if bytes <= 0 {
+            let _ = ImmReleaseContext(hwnd, himc);
+            return None;
+        }
+        let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
+        let copied =
+            ImmGetCompositionStringW(himc, kind, Some(buf.as_mut_ptr() as *mut _), bytes as u32);
+        let _ = ImmReleaseContext(hwnd, himc);
+        if copied <= 0 {
+            return None;
+        }
+        let wchars = (copied as usize / 2).min(buf.len());
+        buf.truncate(wchars);
+        Some(buf)
+    }
+}
+
+/// Fetch `GCS_COMPATTR` (per-wchar attribute bytes). Returns an empty
+/// Vec when the composition is empty or the IME context is unavailable.
+unsafe fn read_ime_composition_attrs(hwnd: HWND) -> Vec<u8> {
+    unsafe {
+        let himc = ImmGetContext(hwnd);
+        if himc.is_invalid() {
+            return Vec::new();
+        }
+        let bytes = ImmGetCompositionStringW(himc, GCS_COMPATTR, None, 0);
+        if bytes <= 0 {
+            let _ = ImmReleaseContext(hwnd, himc);
+            return Vec::new();
+        }
+        let mut buf = vec![0u8; bytes as usize];
+        let copied = ImmGetCompositionStringW(
+            himc,
+            GCS_COMPATTR,
+            Some(buf.as_mut_ptr() as *mut _),
+            bytes as u32,
+        );
+        let _ = ImmReleaseContext(hwnd, himc);
+        if copied <= 0 {
+            return Vec::new();
+        }
+        buf.truncate((copied as usize).min(buf.len()));
+        buf
+    }
+}
+
+/// Fetch the low word of `GCS_CURSORPOS` (the wchar-unit caret position
+/// within the composition). Zero when the IME context is unavailable —
+/// safe default since the caller will still render at cursor start.
+unsafe fn read_ime_cursor_wchar(hwnd: HWND) -> usize {
+    unsafe {
+        let himc = ImmGetContext(hwnd);
+        if himc.is_invalid() {
+            return 0;
+        }
+        let raw = ImmGetCompositionStringW(himc, GCS_CURSORPOS, None, 0);
+        let _ = ImmReleaseContext(hwnd, himc);
+        if raw < 0 { 0 } else { (raw & 0xFFFF) as usize }
+    }
+}
+
+/// Ask the handler for the current caret position and pin the IME
+/// composition window there. Safe to call from any IME message; a no-op
+/// when the handler declines to supply a position or the IME context is
+/// unavailable.
+unsafe fn set_ime_composition_pos(hwnd: HWND) {
+    unsafe {
+        let Some((x, y, _, _)) = call_handler(DispatchOp::ImeQueryPos) else {
+            return;
+        };
+        let himc = ImmGetContext(hwnd);
+        if himc.is_invalid() {
+            return;
+        }
+        let form = COMPOSITIONFORM {
+            dwStyle: CFS_POINT,
+            ptCurrentPos: POINT { x, y },
+            rcArea: RECT::default(),
+        };
+        let _ = ImmSetCompositionWindow(himc, &form);
+        let _ = ImmReleaseContext(hwnd, himc);
+    }
+}
+
+pub(super) unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    unsafe {
+        let _ = GetWindowLongPtrW(hwnd, GWLP_USERDATA); // kept for symmetry / future use
+        match msg {
+            WM_PAINT => {
+                call_handler(DispatchOp::Paint);
+                // Validate the update region so Windows stops dispatching WM_PAINT.
+                // Direct2D / SwapChain Present does not clear the GDI update region;
+                // without ValidateRect, the message loop spins continuously at 100% core load.
+                let _ = ValidateRect(Some(hwnd), None);
+                LRESULT(0)
+            }
+            WM_KEYDOWN => {
+                call_handler(DispatchOp::KeyDown(wparam.0 as u32, modifiers()));
+                LRESULT(0)
+            }
+            WM_CHAR => {
+                call_handler(DispatchOp::Char(wparam.0 as u16));
+                LRESULT(0)
+            }
+            WM_SIZE => {
+                let w = (lparam.0 as u32) & 0xffff;
+                let h = ((lparam.0 as u32) >> 16) & 0xffff;
+                call_handler(DispatchOp::Resize(w, h));
+                LRESULT(0)
+            }
+            WM_MOVE => {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                call_handler(DispatchOp::Move(x, y));
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_WAKE => {
+                // Fresh PTY output landed on a background thread. Mark the client
+                // area dirty so Windows dispatches a WM_PAINT and our handler
+                // pumps the pending bytes into the terminal grid.
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_BLINK => {
+                // Cursor blink tick, posted from the blink thread. Hand off to
+                // the handler so it can flip its blink phase and invalidate the
+                // client area; steady-cursor handlers are free to ignore it
+                // (`on_blink_tick` defaults to a no-op).
+                call_handler(DispatchOp::BlinkTick);
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_ANIM_TICK => {
+                // Same pattern as WM_NORIBA_BLINK — the background tick
+                // thread posted this because an animation is active.
+                // Bounce to the handler; it will invalidate to schedule
+                // the next paint.
+                call_handler(DispatchOp::AnimTick);
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                // Deliver the raw signed 16-bit wheel delta unchanged — the
+                // accumulator on the App side (via `wheel::accumulate_wheel`)
+                // decides when the sum crosses a WHEEL_DELTA threshold. This
+                // is what lets Precision Touchpad's small-and-frequent deltas
+                // (typically 15-60 units) contribute to scrolling instead of
+                // being truncated to zero by a `raw / WHEEL_DELTA` pre-division.
+                let delta_raw = ((wparam.0 >> 16) as u16) as i16 as i32;
+                // The low word carries the MK_ flags including MK_SHIFT / MK_CONTROL.
+                let mk = wparam.0 as u32 & 0xFFFF;
+                let mods = mods_from_mk(mk);
+                // WM_MOUSEWHEEL delivers *screen* coordinates in lparam; convert
+                // to client so the caller can reuse pixel_to_cell_math directly.
+                let mut pt = POINT {
+                    x: (lparam.0 & 0xFFFF) as i16 as i32,
+                    y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                };
+                let _ = ScreenToClient(hwnd, &mut pt);
+                if delta_raw != 0 {
+                    call_handler(DispatchOp::Wheel {
+                        delta_raw,
+                        x: pt.x,
+                        y: pt.y,
+                        mods,
+                    });
+                }
+                LRESULT(0)
+            }
+            WM_LBUTTONDOWN => {
+                let (x, y) = client_xy(lparam);
+                // Capture the mouse for the drag so WM_MOUSEMOVE keeps firing
+                // even after the cursor exits the window (a selection that
+                // extends past the client edge must not silently freeze).
+                let _ = SetCapture(hwnd);
+                call_handler(DispatchOp::MouseDown(MouseButton::Left, x, y, modifiers()));
+                LRESULT(0)
+            }
+            WM_MOUSEMOVE => {
+                let (x, y) = client_xy(lparam);
+                let mk = wparam.0 as u32;
+                let buttons = buttons_from_mk(mk);
+                let mods = mods_from_mk(mk);
+                call_handler(DispatchOp::MouseMove {
+                    x,
+                    y,
+                    buttons,
+                    mods,
+                });
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                let (x, y) = client_xy(lparam);
+                // Release the capture we took on WM_LBUTTONDOWN. If we never
+                // captured (spurious up), Windows returns FALSE and we don't
+                // care.
+                let _ = ReleaseCapture();
+                call_handler(DispatchOp::MouseUp(MouseButton::Left, x, y));
+                LRESULT(0)
+            }
+            WM_DROPFILES => {
+                let hdrop = HDROP(wparam.0 as *mut _);
+                // 1st query: 0xFFFFFFFF (== u32::MAX) -> total file count.
+                let count = DragQueryFileW(hdrop, 0xFFFFFFFF, None);
+                let mut paths: Vec<PathBuf> = Vec::with_capacity(count as usize);
+                for i in 0..count {
+                    // 2nd query with None buffer -> required wchar count
+                    // (NUL char excluded). +1 for the terminator.
+                    let needed = DragQueryFileW(hdrop, i, None);
+                    let mut buf = vec![0u16; needed as usize + 1];
+                    let copied = DragQueryFileW(hdrop, i, Some(&mut buf));
+                    if copied > 0 {
+                        buf.truncate(copied as usize);
+                        paths.push(PathBuf::from(OsString::from_wide(&buf)));
+                    }
+                }
+                let mut pt = POINT::default();
+                let _ = DragQueryPoint(hdrop, &mut pt); // client-area coords
+                DragFinish(hdrop); // MUST come before call_handler for leak safety
+                if !paths.is_empty() {
+                    call_handler(DispatchOp::DropFiles {
+                        paths,
+                        x: pt.x,
+                        y: pt.y,
+                    });
+                }
+                LRESULT(0)
+            }
+            WM_TIMER => {
+                if wparam.0 == WM_NORIBA_SYNC_TIMER_ID {
+                    // Timer expired — kill it so it doesn't repeat, then request
+                    // a repaint. If the terminal is still in sync, App::render
+                    // will skip again and re-arm.
+                    let _ = KillTimer(Some(hwnd), WM_NORIBA_SYNC_TIMER_ID);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+                LRESULT(0)
+            }
+            WM_DPICHANGED => {
+                // The window has crossed onto a monitor with a different DPI
+                // (or the current one's DPI was changed in Settings). WPARAM's
+                // LOWORD carries the new X-axis DPI and HIWORD the Y-axis DPI;
+                // Windows guarantees the two match for a single monitor.
+                // LPARAM points at a RECT the OS wants the window to snap to
+                // — apply it via SetWindowPos so the physical size on the new
+                // monitor matches the old one, then hand the scale + rect to
+                // the handler so it can rebuild any DPI-dependent state
+                // (glyph metrics, cached device-independent-pixel sizes, ...).
+                let dpi_x = (wparam.0 & 0xffff) as u32;
+                let rect_ptr = lparam.0 as *const RECT;
+                let (rect, scale) = if rect_ptr.is_null() {
+                    (RECT::default(), 1.0)
+                } else {
+                    let r = *rect_ptr;
+                    (r, dpi_x as f32 / 96.0)
+                };
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOP),
+                    rect.left,
+                    rect.top,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                call_handler(DispatchOp::DpiChanged(
+                    scale,
+                    (rect.left, rect.top, rect.right, rect.bottom),
+                ));
+                LRESULT(0)
+            }
+            WM_SETTINGCHANGE => {
+                // wParam carries the SPI_* action id; SPI_SETWHEELSCROLLLINES
+                // (0x0069) fires when the user changes "Roll the mouse wheel
+                // to scroll" in Settings. Other actions (theme, keyboard
+                // layout, ...) reach this handler too — filter narrowly so we
+                // do not re-read the setting on every unrelated broadcast.
+                const SPI_SETWHEELSCROLLLINES: u32 = 0x0069;
+                if wparam.0 as u32 == SPI_SETWHEELSCROLLLINES {
+                    call_handler(DispatchOp::SettingsWheelChanged);
+                }
+                LRESULT(0)
+            }
+            WM_IME_STARTCOMPOSITION => {
+                // Suppress the default composition window so we can render
+                // the preedit ourselves in-place at the terminal cursor.
+                // The IME's internal state and candidate list still work —
+                // proven by the spike Mode 2 test (spike doc §Q3/Q4).
+                call_handler(DispatchOp::ImeStart);
+                set_ime_composition_pos(hwnd);
+                LRESULT(0)
+            }
+            WM_IME_COMPOSITION => {
+                let flags = lparam.0 as u32;
+                // Commit path: GCS_RESULTSTR arrives when the user confirms
+                // (Enter or by clicking a candidate). Forward the string to
+                // the shell and let the handler clear its state.
+                if flags & GCS_RESULTSTR.0 != 0
+                    && let Some(buf) = read_ime_composition_string(hwnd, GCS_RESULTSTR)
+                {
+                    let text = String::from_utf16_lossy(&buf);
+                    call_handler(DispatchOp::ImeResult { text });
+                }
+                // Preview path: GCS_COMPSTR arrives on every keystroke while
+                // the composition is active. Fetch the string + attrs +
+                // cursor and hand them to the handler; renderer overlays on
+                // top of the grid at the cursor cell.
+                if flags & GCS_COMPSTR.0 != 0 {
+                    let text = read_ime_composition_string(hwnd, GCS_COMPSTR)
+                        .map(|buf| String::from_utf16_lossy(&buf))
+                        .unwrap_or_default();
+                    let attrs = read_ime_composition_attrs(hwnd);
+                    let cursor_wchar = read_ime_cursor_wchar(hwnd);
+                    // Focus resolution happens on the handler side (see
+                    // `WindowHandler::on_widget_ime_composition`) via
+                    // `AppState::focused_widget` — the wnd_proc itself has
+                    // no notion of which widget is focused.
+                    call_handler(DispatchOp::WidgetImeComposition {
+                        text,
+                        attrs,
+                        cursor_wchar,
+                    });
+                }
+                // Re-anchor the (now-hidden) composition window so any
+                // IME-drawn UI (candidate list, ATOK suggestion popup) still
+                // knows where the caret is.
+                set_ime_composition_pos(hwnd);
+                LRESULT(0)
+            }
+            WM_IME_ENDCOMPOSITION => {
+                call_handler(DispatchOp::ImeEnd);
+                LRESULT(0)
+            }
+            WM_IME_REQUEST => {
+                let imr = wparam.0 as u32;
+                // IMR_QUERYCHARPOSITION: the IME uses this to place its
+                // candidate list under the preedit character the user is
+                // composing. Returning the cursor + cell metrics keeps ATOK /
+                // MS-IME / Google 日本語 popups anchored at the right column
+                // instead of the OS default (0,0 in client area, which slid
+                // the popup off to the top-left corner).
+                if imr == IMR_QUERYCHARPOSITION && lparam.0 != 0 {
+                    let icp = lparam.0 as *mut IMECHARPOSITION;
+                    let char_pos = (*icp).dwCharPos;
+                    if let Some((x, y, _cell_w, cell_h)) =
+                        call_handler(DispatchOp::ImeQueryCharPos { char_pos })
+                    {
+                        // IMECHARPOSITION.pt is screen coordinates (per
+                        // Chromium/Firefox/Windows Terminal IME handling), not
+                        // client coordinates — without this conversion the
+                        // candidate list popup lands near the top-left of the
+                        // display instead of under the preedit character.
+                        let mut pt = POINT { x, y };
+                        let _ = ClientToScreen(hwnd, &mut pt);
+                        (*icp).pt = pt;
+                        (*icp).cLineHeight = cell_h as u32;
+                        return LRESULT(1);
+                    }
+                }
+                // ATOK's 推測変換 (predictive conversion) asks for the current
+                // line's surrounding text via IMR_DOCUMENTFEED so it can offer
+                // predictions before the user has typed anything. The IME
+                // queries twice: first with lparam == 0 to learn the required
+                // buffer size, then with a real RECONVERTSTRING buffer to fill.
+                if imr == IMR_DOCUMENTFEED {
+                    call_handler(DispatchOp::ImeDocumentFeed);
+                    let ctx = IME_LAST_DOC_FEED.with(|slot| slot.borrow_mut().take());
+                    let Some(text) = ctx else {
+                        return DefWindowProcW(hwnd, msg, wparam, lparam);
+                    };
+                    // UTF-16 encode. RECONVERTSTRING is followed by the string
+                    // data at offset dwStrOffset (from the struct start).
+                    let utf16: Vec<u16> = text.encode_utf16().collect();
+                    let struct_size = std::mem::size_of::<RECONVERTSTRING>() as u32;
+                    let str_bytes = (utf16.len() * 2) as u32;
+                    let total = struct_size + str_bytes;
+                    if lparam.0 == 0 {
+                        // Size query — return required byte count.
+                        return LRESULT(total as isize);
+                    }
+                    let rc = lparam.0 as *mut RECONVERTSTRING;
+                    (*rc).dwSize = total;
+                    (*rc).dwVersion = 0;
+                    (*rc).dwStrLen = utf16.len() as u32;
+                    (*rc).dwStrOffset = struct_size;
+                    (*rc).dwCompStrLen = 0;
+                    (*rc).dwCompStrOffset = struct_size;
+                    (*rc).dwTargetStrLen = 0;
+                    (*rc).dwTargetStrOffset = struct_size;
+                    // Copy the UTF-16 string bytes right after the struct.
+                    let dst = (rc as *mut u8).add(struct_size as usize) as *mut u16;
+                    std::ptr::copy_nonoverlapping(utf16.as_ptr(), dst, utf16.len());
+                    return LRESULT(total as isize);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_CLOSE => {
+                // The handler decides whether to quit (zero live terminals)
+                // or push an `ExitApp` confirmation modal — no unilateral
+                // `PostQuitMessage` here (Task 21).
+                call_handler(DispatchOp::CloseRequest);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            WM_SYSKEYDOWN => {
+                // Alt+X delivers here (Windows steers WM_KEYDOWN to WM_SYSKEYDOWN
+                // whenever Alt is down). Route to `on_sys_key_down` so shortcut.rs
+                // can pick up Alt-modified keys; return 0 to prevent DefWindowProc
+                // from re-triggering the menu-focus dance and stealing keys.
+                let vk = wparam.0 as u32;
+                // MOD_ALT bit: WM_SYSKEYDOWN's context code (bit 29 of lparam) is
+                // always 1 while Alt is held, so treat that as authoritative.
+                let alt_held = (lparam.0 as u32 >> 29) & 1 != 0;
+                let mods = modifiers() | if alt_held { MOD_ALT } else { 0 };
+                call_handler(DispatchOp::SysKeyDown { vk, mods });
+                // Alt+F4 must still terminate the app — let DefWindowProc handle VK_F4
+                // (it emits WM_CLOSE, which our existing wnd_proc arm consumes).
+                if vk == 0x73
+                /* VK_F4 */
+                {
+                    return DefWindowProcW(hwnd, msg, wparam, lparam);
+                }
+                LRESULT(0)
+            }
+            WM_KEYUP => {
+                let vk = wparam.0 as u32;
+                call_handler(DispatchOp::KeyUp { vk });
+                // Return 0 to consume. DefWindowProc's WM_KEYUP handling is only for
+                // menu accelerators, which noriba doesn't use.
+                LRESULT(0)
+            }
+            WM_SYSCOMMAND => {
+                // Suppress the SC_KEYMENU beep on bare Alt press+release. noriba has
+                // no menu bar to activate. Alt+Space (SC_KEYMENU with wparam 0x0020)
+                // is also dropped — noriba's window has no system menu we want to
+                // surface via Alt+Space.
+                if (wparam.0 & 0xFFF0) == SC_KEYMENU as usize {
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+}
