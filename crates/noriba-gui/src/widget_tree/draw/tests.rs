@@ -1,4 +1,5 @@
 use super::*;
+use super::sidebar::project_row_to_node;
 use crate::state::ids::TerminalId;
 
 fn fixture_tree() -> WidgetTree {
