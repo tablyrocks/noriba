@@ -32,10 +32,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::dispatch::WidgetHitReport;
 
+use super::WindowHandler;
 use super::input::{MOD_ALT, MouseButton, buttons_from_mk, client_xy, modifiers, mods_from_mk};
-use super::{
+use super::timer::{
     BLINK_INTERVAL_MS, WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID,
-    WM_NORIBA_WAKE, WindowHandler, anim_tick_thread_body,
+    WM_NORIBA_WAKE, anim_tick_thread_body,
 };
 
 thread_local! {

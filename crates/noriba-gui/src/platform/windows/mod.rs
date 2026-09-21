@@ -1,9 +1,4 @@
 use std::path::PathBuf;
-use std::sync::{Condvar, Mutex};
-use std::thread;
-use std::time::Duration;
-
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
@@ -13,10 +8,10 @@ use windows::Win32::UI::Shell::DragAcceptFiles;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, FLASHW_TIMERNOFG, FLASHW_TRAY,
     FLASHWINFO, FlashWindowEx, GetForegroundWindow, GetSystemMetrics, HICON, ICON_BIG, ICON_SMALL,
-    IDC_ARROW, IMAGE_ICON, IsIconic, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MB_OK,
+    IDC_ARROW, IMAGE_ICON, IsIconic, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MB_OK,
     RegisterClassW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNORMAL, SendMessageW,
-    SetTimer, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_SETICON, WNDCLASSW,
-    WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
+    ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETICON, WNDCLASSW, WS_CAPTION, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::{PCWSTR, w};
 
@@ -197,112 +192,11 @@ pub trait WindowHandler {
     fn on_key_up(&mut self, _vk: u32) {}
 }
 
-/// How often (ms) the blink tick fires. 400ms matches the DEC / xterm
-/// convention and feels less busy than the Windows console's ~250ms default.
-const BLINK_INTERVAL_MS: u32 = 400;
-
-/// Custom Windows message posted from background threads (e.g. the PTY reader
-/// thread) to nudge the main event loop into repainting. `PostMessage` is one
-/// of the few Win32 APIs that is safe to call from any thread.
-pub const WM_NORIBA_WAKE: u32 = WM_APP + 1;
-
-/// Cursor blink tick, posted from a dedicated background thread. `SetTimer`
-/// silently fails to deliver either WM_TIMER or its TIMERPROC callback in
-/// this app on Windows 11 for reasons that are not reproducible in isolation
-/// (both the message and the callback fire in a fresh Win32 sample). Routing
-/// the tick through `PostMessage` — the same path the WakeFn already uses
-/// successfully — sidesteps the problem completely.
-pub const WM_NORIBA_BLINK: u32 = WM_APP + 2;
-
-/// Animation tick, posted from a dedicated background thread while
-/// `AnimationState::is_active()` returns true. Same PostMessage
-/// pattern as WM_NORIBA_BLINK for the same reason (SetTimer has
-/// been observed to silently drop callbacks on Win11). See
-/// `crates/noriba-gui/src/animation.rs` for the state machine.
-pub const WM_NORIBA_ANIM_TICK: u32 = WM_APP + 3;
-
-/// Wake state for the animation tick thread. The thread spawned by
-/// `run_event_loop` sleeps on the condvar until `awake` becomes true;
-/// while awake it posts WM_NORIBA_ANIM_TICK every 16ms.
-/// Runners set this via `set_anim_tick_awake` when their
-/// `AnimationState::is_active()` transitions.
-static ANIM_TICK_WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
-
-/// Wake or park the animation tick thread. Called by a `WindowHandler`
-/// (typically from `on_anim_tick` or wherever `AnimationState`
-/// transitions) once P2+ starts driving real animations; unused in the
-/// Phase 0 scaffold since `AnimationState::is_active()` always returns
-/// `false`.
-#[allow(dead_code)]
-pub fn set_anim_tick_awake(awake: bool) {
-    let (lock, cvar) = &ANIM_TICK_WAKE;
-    let mut state = lock.lock().unwrap();
-    *state = awake;
-    if awake {
-        cvar.notify_all();
-    }
-}
-
-/// Body of the dedicated animation-tick thread spawned by
-/// `run_event_loop`. Sleeps on `ANIM_TICK_WAKE` until woken, then posts
-/// `WM_NORIBA_ANIM_TICK` every 16ms until put back to sleep.
-fn anim_tick_thread_body(hwnd_isize: isize) {
-    let (lock, cvar) = &ANIM_TICK_WAKE;
-    loop {
-        // Sleep until awake.
-        {
-            let state = lock.lock().unwrap();
-            let _guard = cvar.wait_while(state, |awake| !*awake).unwrap();
-        }
-        // While awake: post WM_NORIBA_ANIM_TICK every 16ms.
-        loop {
-            thread::sleep(Duration::from_millis(16));
-            let state = lock.lock().unwrap();
-            if !*state {
-                break; // back to outer sleep
-            }
-            drop(state);
-            unsafe {
-                let _ = PostMessageW(
-                    Some(HWND(hwnd_isize as *mut _)),
-                    WM_NORIBA_ANIM_TICK,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
-            }
-        }
-    }
-}
-
-/// Timer id used for the `?2026` sync-output watchdog, passed to
-/// `SetTimer` / `KillTimer` and compared against `wparam.0` in the
-/// `WM_TIMER` arm of `wnd_proc`. NOTE: `SetTimer` has previously been
-/// observed to silently fail to deliver `WM_TIMER` in this app on some
-/// Windows 11 machines for reasons not reproducible in isolation (see
-/// the `WM_NORIBA_BLINK` doc comment above, which routes around it via a
-/// background-thread `PostMessage` instead). This watchdog uses
-/// `SetTimer` anyway because a missed tick only delays the eventual
-/// unblock (the next real PTY write still drives a repaint via
-/// `WM_NORIBA_WAKE`) rather than losing state — confirm with a manual
-/// smoke test that exercises a `?2026` block if you touch this path.
-pub const WM_NORIBA_SYNC_TIMER_ID: usize = 1;
-
-/// Arm the sync-watchdog timer so the next tick (50ms) re-invalidates the
-/// window, giving `App::render` another chance to notice the 150ms
-/// deadline has passed even if the child never sends the closing ESU.
-pub fn arm_sync_watchdog(hwnd: HWND) {
-    unsafe {
-        let _ = SetTimer(Some(hwnd), WM_NORIBA_SYNC_TIMER_ID, 50, None);
-    }
-}
-
-/// Cancel the sync-watchdog timer. Called once a paint actually succeeds
-/// so the timer doesn't keep firing after the sync block has ended.
-pub fn cancel_sync_watchdog(hwnd: HWND) {
-    unsafe {
-        let _ = KillTimer(Some(hwnd), WM_NORIBA_SYNC_TIMER_ID);
-    }
-}
+mod timer;
+pub use timer::{
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
+    arm_sync_watchdog, cancel_sync_watchdog, set_anim_tick_awake,
+};
 
 /// Window style used by noriba's top-level window. Equivalent to
 /// `WS_OVERLAPPEDWINDOW`: title bar, system menu, minimise/maximise
