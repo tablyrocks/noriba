@@ -25,7 +25,7 @@ use noriba_gallery::widgets::{
     ScaledTerminalRenderer, Sidebar, Splitter, TerminalListItem as GalleryTerminalListItem,
 };
 use noriba_render::GridPainter;
-use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
+use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1RenderTarget,
 };
@@ -44,6 +44,9 @@ use super::node::{
     TextFieldView, ToastNodeView,
 };
 use super::{WidgetNode, WidgetTree};
+
+mod helpers;
+use helpers::to_d2d_color;
 
 /// The App-owned bundle a live terminal grid is painted from. `None` at
 /// every call site until `App::render` has an active session to hand in
@@ -1053,11 +1056,6 @@ fn draw_empty_state(
         stroke: None,
     }
     .draw(ctx)
-}
-
-fn to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
-    let [r, g, b, a] = rgb.to_rgba_f32(alpha);
-    D2D1_COLOR_F { r, g, b, a }
 }
 
 /// Full-viewport dim behind an open modal (spec §9.2): a flat black
