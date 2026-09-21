@@ -13,6 +13,7 @@ use crate::state::project::Project;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 use crate::widget_tree::node::{ButtonView, ModalFormView, TerminalSettingsView, TextFieldView};
 
+mod confirm;
 mod project_crud;
 mod shell_picker;
 pub mod terminal_settings;
@@ -118,28 +119,6 @@ fn ease_out_cubic(t: f32) -> f32 {
 }
 
 impl Modal {
-    pub fn close_terminal(tid: TerminalId, terminal_name: String) -> Self {
-        Self {
-            form: ModalForm::CloseTerminal { tid, terminal_name },
-            animation: ModalAnimation::Opening {
-                started_at: Instant::now(),
-            },
-            scrim_close_ok: false,
-            focused_ordinal: 0,
-        }
-    }
-
-    pub fn exit_app(terminal_count: usize) -> Self {
-        Self {
-            form: ModalForm::ExitApp { terminal_count },
-            animation: ModalAnimation::Opening {
-                started_at: Instant::now(),
-            },
-            scrim_close_ok: false,
-            focused_ordinal: 0,
-        }
-    }
-
     /// Task 4 (v0.4.0): Terminal settings modal.
     pub fn terminal_settings(
         current: &noriba_config::settings::TerminalSettings,
