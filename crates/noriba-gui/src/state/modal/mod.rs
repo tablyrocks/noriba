@@ -13,9 +13,11 @@ use crate::state::project::Project;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 use crate::widget_tree::node::{ButtonView, ModalFormView, TerminalSettingsView, TextFieldView};
 
+mod project_crud;
 mod shell_picker;
 pub mod terminal_settings;
 
+use project_crud::name_conflicts;
 use shell_picker::handle_shell_picker_key;
 
 /// Closure run once a `ModalAnimation::Closing` finishes
@@ -116,51 +118,6 @@ fn ease_out_cubic(t: f32) -> f32 {
 }
 
 impl Modal {
-    pub fn new_project() -> Self {
-        let text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), "");
-        Self {
-            form: ModalForm::NewProject { text_field },
-            animation: ModalAnimation::Opening {
-                started_at: Instant::now(),
-            },
-            scrim_close_ok: true,
-            focused_ordinal: 0,
-        }
-    }
-
-    pub fn rename_project(pid: ProjectId, current_name: &str) -> Self {
-        let mut text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), current_name);
-        text_field.selection = Some(0..current_name.len());
-        Self {
-            form: ModalForm::RenameProject { pid, text_field },
-            animation: ModalAnimation::Opening {
-                started_at: Instant::now(),
-            },
-            scrim_close_ok: true,
-            focused_ordinal: 0,
-        }
-    }
-
-    pub fn delete_project(
-        pid: ProjectId,
-        project_name: String,
-        child_terminal_count: usize,
-    ) -> Self {
-        Self {
-            form: ModalForm::DeleteProject {
-                pid,
-                project_name,
-                child_terminal_count,
-            },
-            animation: ModalAnimation::Opening {
-                started_at: Instant::now(),
-            },
-            scrim_close_ok: false,
-            // Cancel is index 0, Delete is index 1.
-            focused_ordinal: 0,
-        }
-    }
-
     pub fn close_terminal(tid: TerminalId, terminal_name: String) -> Self {
         Self {
             form: ModalForm::CloseTerminal { tid, terminal_name },
@@ -877,12 +834,6 @@ impl Modal {
             _ => vec![],
         }
     }
-}
-
-fn name_conflicts(projects: &[Project], name: &str, exclude: Option<ProjectId>) -> bool {
-    projects
-        .iter()
-        .any(|p| Some(p.id) != exclude && p.name.eq_ignore_ascii_case(name))
 }
 
 /// What a keypress should do to the topmost modal (spec §3.5 / §5.2).

@@ -1,0 +1,57 @@
+//! Project CRUD modal constructors (New / Rename / Delete Project) and the
+//! project-name uniqueness check they share, split out of `modal/mod.rs`.
+
+use super::*;
+
+impl Modal {
+    pub fn new_project() -> Self {
+        let text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), "");
+        Self {
+            form: ModalForm::NewProject { text_field },
+            animation: ModalAnimation::Opening {
+                started_at: Instant::now(),
+            },
+            scrim_close_ok: true,
+            focused_ordinal: 0,
+        }
+    }
+
+    pub fn rename_project(pid: ProjectId, current_name: &str) -> Self {
+        let mut text_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), current_name);
+        text_field.selection = Some(0..current_name.len());
+        Self {
+            form: ModalForm::RenameProject { pid, text_field },
+            animation: ModalAnimation::Opening {
+                started_at: Instant::now(),
+            },
+            scrim_close_ok: true,
+            focused_ordinal: 0,
+        }
+    }
+
+    pub fn delete_project(
+        pid: ProjectId,
+        project_name: String,
+        child_terminal_count: usize,
+    ) -> Self {
+        Self {
+            form: ModalForm::DeleteProject {
+                pid,
+                project_name,
+                child_terminal_count,
+            },
+            animation: ModalAnimation::Opening {
+                started_at: Instant::now(),
+            },
+            scrim_close_ok: false,
+            // Cancel is index 0, Delete is index 1.
+            focused_ordinal: 0,
+        }
+    }
+}
+
+pub(super) fn name_conflicts(projects: &[Project], name: &str, exclude: Option<ProjectId>) -> bool {
+    projects
+        .iter()
+        .any(|p| Some(p.id) != exclude && p.name.eq_ignore_ascii_case(name))
+}
