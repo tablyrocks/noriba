@@ -9,8 +9,6 @@ use std::time::Instant;
 use noriba_config::FontConfig;
 use noriba_config::settings::TerminalSettings;
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::PostQuitMessage;
 
 use crate::composition::CompositionState;
 use crate::dispatch::{self, WidgetAction};
@@ -75,6 +73,7 @@ impl App {
             _ => {}
         }
         let font_metrics = BodyMdFontMetrics(&self.fonts);
+        let win = self.window();
         let Some(modal) = self.state.modal_stack.last_mut() else {
             return;
         };
@@ -114,7 +113,7 @@ impl App {
             }
             ModalKeyAction::TextCut => {
                 if let Some(text) = modal.text_field_mut().and_then(|tf| tf.cut()) {
-                    let _ = crate::clipboard::write_text(HWND(self.hwnd_raw as *mut _), &text);
+                    let _ = win.write_clipboard_text(&text);
                     if let Some(tf) = modal.text_field_mut() {
                         tf.ensure_caret_visible(&font_metrics);
                     }
@@ -122,11 +121,11 @@ impl App {
             }
             ModalKeyAction::TextCopy => {
                 if let Some(text) = modal.text_field_mut().and_then(|tf| tf.copy()) {
-                    let _ = crate::clipboard::write_text(HWND(self.hwnd_raw as *mut _), &text);
+                    let _ = win.write_clipboard_text(&text);
                 }
             }
             ModalKeyAction::TextPaste => {
-                if let Some(text) = crate::clipboard::read_text(HWND(self.hwnd_raw as *mut _))
+                if let Some(text) = win.read_clipboard_text()
                     && let Some(tf) = modal.text_field_mut()
                 {
                     tf.paste(&text);
@@ -170,9 +169,7 @@ impl App {
             if let Some(save) = self.settings_save.as_ref() {
                 save.flush_sync();
             }
-            unsafe {
-                PostQuitMessage(0);
-            }
+            self.window().post_quit();
             return;
         }
         self.push_modal(Modal::exit_app(count));
@@ -471,9 +468,7 @@ impl App {
                     for tid in tids {
                         app.sessions.remove(&tid);
                     }
-                    unsafe {
-                        PostQuitMessage(0);
-                    }
+                    app.window().post_quit();
                 });
             }
             _ => {}

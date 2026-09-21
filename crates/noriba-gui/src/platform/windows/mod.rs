@@ -1,15 +1,24 @@
 use std::path::PathBuf;
 
+use noriba_config::settings::WindowGeometry;
+use noriba_pty::WakeFn;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::Ime::{
+    CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, CPS_CANCEL, ImmGetContext,
+    ImmNotifyIME, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow,
+    NI_COMPOSITIONSTR,
+};
 use windows::Win32::UI::Shell::DragAcceptFiles;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, FLASHW_TIMERNOFG, FLASHW_TRAY,
-    FLASHWINFO, FlashWindowEx, GetForegroundWindow, GetSystemMetrics, HICON, ICON_BIG, ICON_SMALL,
-    IDC_ARROW, IMAGE_ICON, IsIconic, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MB_OK,
-    RegisterClassW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNORMAL, SendMessageW,
-    ShowWindow, WINDOW_EX_STYLE, WM_SETICON, WNDCLASSW,
+    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, FLASHW_TIMERNOFG,
+    FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetClientRect, GetForegroundWindow, GetSystemMetrics,
+    GetWindowPlacement, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, IMAGE_ICON, IsIconic,
+    LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MB_OK, PostMessageW, PostQuitMessage, RegisterClassW,
+    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNORMAL, SendMessageW, ShowWindow,
+    WINDOW_EX_STYLE, WINDOWPLACEMENT, WM_SETICON, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{PCWSTR, w};
 
@@ -389,6 +398,222 @@ impl Window {
     #[cfg(not(target_os = "windows"))]
     pub fn is_window_active(&self) -> bool {
         true
+    }
+
+    /// Mark the whole client area dirty so the OS schedules a repaint.
+    #[cfg(target_os = "windows")]
+    pub fn invalidate(&self) {
+        unsafe {
+            let _ = InvalidateRect(Some(self.hwnd), None, false);
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn invalidate(&self) {}
+
+    /// Post `WM_QUIT` to the calling thread's message queue with exit
+    /// code 0. `PostQuitMessage` is thread-global rather than
+    /// window-scoped, but is exposed as an instance method so call
+    /// sites read the same as every other `Window::*` action.
+    #[cfg(target_os = "windows")]
+    pub fn post_quit(&self) {
+        unsafe {
+            PostQuitMessage(0);
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn post_quit(&self) {}
+
+    /// The window's current client-area size in physical pixels.
+    /// Falls back to `(1, 1)` if the OS query fails, matching the
+    /// degenerate-but-safe placeholder a fresh window starts with
+    /// before its first `WM_SIZE`.
+    #[cfg(target_os = "windows")]
+    pub fn client_size(&self) -> (u32, u32) {
+        let mut rect = RECT::default();
+        unsafe {
+            if GetClientRect(self.hwnd, &mut rect).is_ok() {
+                let w = (rect.right - rect.left).max(1) as u32;
+                let h = (rect.bottom - rect.top).max(1) as u32;
+                (w, h)
+            } else {
+                (1, 1)
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn client_size(&self) -> (u32, u32) {
+        (1, 1)
+    }
+
+    /// Build a [`WakeFn`] that posts `WM_NORIBA_WAKE` to this window —
+    /// the cross-thread "a background PTY reader/waiter thread has new
+    /// output or an exit to report" signal. The returned closure is
+    /// `Send + Sync + 'static` so it can be handed to a `Session`/PTY
+    /// spawned on this thread and then invoked from the reader/waiter
+    /// threads it starts.
+    #[cfg(target_os = "windows")]
+    pub fn make_wake_fn(&self) -> WakeFn {
+        let hwnd_raw = self.hwnd.0 as isize;
+        std::sync::Arc::new(move || unsafe {
+            let _ = PostMessageW(
+                Some(HWND(hwnd_raw as *mut _)),
+                WM_NORIBA_WAKE,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        })
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn make_wake_fn(&self) -> WakeFn {
+        std::sync::Arc::new(|| {})
+    }
+
+    /// Snapshot this window's current placement (`GetWindowPlacement`)
+    /// as a persist-facing [`WindowGeometry`]. Returns `None` on
+    /// failure (logged at `debug`) so callers can fall back to whatever
+    /// geometry they already have rather than clobbering it.
+    #[cfg(target_os = "windows")]
+    pub fn geometry(&self) -> Option<WindowGeometry> {
+        let mut wp = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        let ok = unsafe { GetWindowPlacement(self.hwnd, &mut wp) }.is_ok();
+        if ok {
+            Some(normalize_placement(wp))
+        } else {
+            tracing::debug!("GetWindowPlacement failed, using existing window settings");
+            None
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn geometry(&self) -> Option<WindowGeometry> {
+        None
+    }
+
+    /// Cancel any in-flight IMM32 composition at the OS level
+    /// (`NI_COMPOSITIONSTR` / `CPS_CANCEL`) — used whenever focus moves
+    /// away from an IME target so a live composition can't be carried
+    /// into a context that isn't expecting one.
+    #[cfg(target_os = "windows")]
+    pub fn cancel_ime_composition(&self) {
+        unsafe {
+            let himc = ImmGetContext(self.hwnd);
+            if !himc.is_invalid() {
+                let _ = ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                let _ = ImmReleaseContext(self.hwnd, himc);
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn cancel_ime_composition(&self) {}
+
+    /// Reposition the IMM32 composition/candidate windows: `anchor` is
+    /// the physical client-area point the composition string starts
+    /// at, `exclude` is the `(left, top, right, bottom)` physical rect
+    /// the candidate popup should avoid overlapping (the caret cell).
+    #[cfg(target_os = "windows")]
+    pub fn position_ime_window(&self, anchor: (i32, i32), exclude: (i32, i32, i32, i32)) {
+        let point = POINT {
+            x: anchor.0,
+            y: anchor.1,
+        };
+        let excl = RECT {
+            left: exclude.0,
+            top: exclude.1,
+            right: exclude.2,
+            bottom: exclude.3,
+        };
+        unsafe {
+            let himc = ImmGetContext(self.hwnd);
+            if himc.is_invalid() {
+                return;
+            }
+            let cf = COMPOSITIONFORM {
+                dwStyle: CFS_POINT,
+                ptCurrentPos: point,
+                rcArea: RECT::default(),
+            };
+            let _ = ImmSetCompositionWindow(himc, &cf);
+            let candf = CANDIDATEFORM {
+                dwIndex: 0,
+                dwStyle: CFS_EXCLUDE,
+                ptCurrentPos: point,
+                rcArea: excl,
+            };
+            let _ = ImmSetCandidateWindow(himc, &candf);
+            let _ = ImmReleaseContext(self.hwnd, himc);
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn position_ime_window(&self, _anchor: (i32, i32), _exclude: (i32, i32, i32, i32)) {}
+
+    /// Read the system clipboard's `CF_UNICODETEXT` payload, if any.
+    pub fn read_clipboard_text(&self) -> Option<String> {
+        crate::clipboard::read_text(self.hwnd)
+    }
+
+    /// Write `text` to the system clipboard as `CF_UNICODETEXT`.
+    /// Returns whether the write succeeded.
+    pub fn write_clipboard_text(&self, text: &str) -> bool {
+        crate::clipboard::write_text(self.hwnd, text)
+    }
+
+    /// Create a hidden, message-only-ish test window backed by a
+    /// trivial `DefWindowProcW` — no app message routing, just enough
+    /// of a real `HWND` for headless integration tests that need to
+    /// construct a `GraphicsDevice`/`RenderSurface` or exercise
+    /// clipboard/IME plumbing without a live event loop.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn create_test() -> Self {
+        unsafe extern "system" fn test_wnd_proc(
+            hwnd: HWND,
+            msg: u32,
+            wparam: WPARAM,
+            lparam: LPARAM,
+        ) -> windows::Win32::Foundation::LRESULT {
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+
+        let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }
+            .expect("GetModuleHandleW should not fail for the current module")
+            .into();
+        let class_name = w!("NoribaTestWindowClass");
+        let wnd_class = WNDCLASSW {
+            lpfnWndProc: Some(test_wnd_proc),
+            hInstance: hinstance,
+            lpszClassName: class_name,
+            ..Default::default()
+        };
+        unsafe {
+            let _ = RegisterClassW(&wnd_class);
+        }
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class_name,
+                w!("NoribaTest"),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                800,
+                600,
+                None,
+                None,
+                Some(hinstance),
+                None,
+            )
+        }
+        .expect("CreateWindowExW should not fail for the hidden test window");
+        Self { hwnd }
     }
 }
 

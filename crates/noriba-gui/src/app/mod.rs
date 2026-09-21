@@ -23,7 +23,6 @@ use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::tokens::Palette;
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{CursorStyle, TerminalDefaults};
-use windows::Win32::Foundation::HWND;
 
 use crate::animation::AnimationState;
 use crate::composition::CompositionState;
@@ -34,7 +33,6 @@ use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::modal::Modal;
 use crate::state::shell_choice::ShellChoice;
-use crate::state::window_snapshot::normalize_placement;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::WidgetTree;
 
@@ -200,22 +198,10 @@ impl App {
         let Some(save) = self.settings_save.as_ref() else {
             return;
         };
-        let hwnd = HWND(self.hwnd_raw as *mut _);
-        let mut wp = windows::Win32::UI::WindowsAndMessaging::WINDOWPLACEMENT {
-            length: std::mem::size_of::<windows::Win32::UI::WindowsAndMessaging::WINDOWPLACEMENT>()
-                as u32,
-            ..Default::default()
-        };
-        let window = if unsafe {
-            windows::Win32::UI::WindowsAndMessaging::GetWindowPlacement(hwnd, &mut wp)
-        }
-        .is_ok()
-        {
-            Some(normalize_placement(wp))
-        } else {
-            tracing::debug!("GetWindowPlacement failed, using existing window settings");
-            self.settings.window.clone()
-        };
+        let window = self
+            .window()
+            .geometry()
+            .or_else(|| self.settings.window.clone());
         save.mark_dirty(SettingsState {
             schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
             window,
@@ -357,13 +343,7 @@ impl App {
     /// `drive_modal_animation`) can request one without routing back
     /// through the Runner.
     fn invalidate(&self) {
-        unsafe {
-            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(
-                Some(HWND(self.hwnd_raw as *mut _)),
-                None,
-                false,
-            );
-        }
+        self.window().invalidate();
     }
 
     /// Read-only access to the UI/session-routing state. Task 16 uses
