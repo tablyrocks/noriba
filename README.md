@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.4** (Feature complete through Milestone v0.4.4).
+Currently at **v0.4.5** (Feature complete through Milestone v0.4.5).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,7 +13,7 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md), [`docs/manual-qa-v0.4.4.md`](docs/manual-qa-v0.4.4.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md), [`docs/manual-qa-v0.4.4.md`](docs/manual-qa-v0.4.4.md), [`docs/manual-qa-v0.4.5.md`](docs/manual-qa-v0.4.5.md)
 
 ## Key Features
 

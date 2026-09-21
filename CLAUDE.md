@@ -85,6 +85,28 @@ all UI surfaces (Sidebar, PreviewCard, name_pill, ToastNotification).
 `is_pathlike_title` heuristic (UTF-8 safe) suppresses shell-emitted `.exe` / `\` / `/`
 titles at startup, and repairs legacy path-like persisted names on restore.
 Full automated + review + 16-item manual QA all passed (`docs/manual-qa-v0.4.3.md`).
+v0.4.5 (2026-09-21): Codebase refactoring (long-file module splits) — six sequential
+module splits with zero behavioral change and 100% public API compatibility:
+`crates/noriba-terminal/src/terminal.rs` (4,377 lines) → `terminal/{mod,types,width,
+ops,vt/{csi,osc},tests/*}`; `crates/noriba-gui/src/widget_tree/draw.rs` (2,039
+lines) → `draw/{mod,helpers,sidebar,preview,main_terminal,project_header,toast,
+modal,terminal_settings,tests}`; `crates/noriba-gui/src/state/modal.rs` (1,252
+lines) → `modal/{mod,project_crud,confirm,shell_picker,tests}`;
+`crates/noriba-gallery/src/viewer/modal_sections.rs` (1,171 lines) →
+`modal_sections/{mod,project_crud,terminal_settings,confirm,shell_picker,tests}`;
+`crates/noriba-gui/src/window.rs` (1,524 lines) → new `platform/` OS abstraction
+layer (`platform/windows/{mod,wnd_proc,input,timer,geometry,tests}`) with
+`window.rs` reduced to a ~30-line compatibility shim (`pub use platform::*`);
+`crates/noriba-gui/src/app.rs` (3,678 lines) → `app/{mod,types,lifecycle,sync,
+input/{keyboard,mouse,dnd},modal_ops,terminal_ops,render,tests/*}`. Every Win32
+API call previously scattered across `app/**` is now encapsulated behind
+`Window::{invalidate,post_wake_message,get_client_rect,cancel_ime_composition,
+notify_ime_position,read_clipboard,write_clipboard,get_window_placement,
+post_quit_message}` methods so `grep windows::Win32 crates/noriba-gui/src/app/`
+returns zero hits. Final state: 0 files ≥ 1,000 lines, all `pub use` paths
+resolve unchanged, `cargo test --workspace` 1,124 passed / 0 failed (baseline
+preserved), clippy `-D warnings` clean, fmt clean, and 8-item manual QA
+(`docs/manual-qa-v0.4.5.md`) all pass.
 v0.4.4 (2026-09-21): Bell notification (Visual & Audio bell) — configurable `BellStyle`
 (All / Audible / Visual / Off) persisted in `%APPDATA%\noriba\settings.toml`. Win32
 `MessageBeep(MB_OK)` plays audible system alert; `MainTerminalContainer` renders 120ms
@@ -100,8 +122,7 @@ immediately clears the unread bell state. Terminal Settings modal integrates a 2
 bottom layout (540×520 DIP size preserved) with Drag & Drop on the left and Bell
 Notification selector on the right, supporting cyclic mouse clicks and keyboard arrow /
 numeric `1..4` navigation. Full automated + 9-item manual QA (`docs/manual-qa-v0.4.4.md`).
-Next up is v0.4.5: Codebase refactoring (long-file module splits).
-Followed by v0.4.6: Shell integration (OSC 133).
+Next up is v0.4.6: Shell integration (OSC 133).
 Followed by v0.4.7: Power & battery optimization.
 Followed by v0.5.0: Command palette / history search / block-by-block history.
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
@@ -121,7 +142,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.2 design (session crash recovery): `docs/superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md`
 - v0.4.3 design (terminal naming rules & cwd sync): `docs/superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md`
 - v0.4.4 design (bell notification): `docs/superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`
+- v0.4.5 design (codebase refactoring): `docs/superpowers/specs/2026-09-21-noriba-v0.4.5-refactoring-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`
 
 
 ## Environment constraints
