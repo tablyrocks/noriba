@@ -36,31 +36,15 @@ use crate::selection::{Selection, SelectionMode, SelectionPoint};
 use crate::{Attributes, Cell, Color, CursorStyle, Parser, ParserEvent};
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use unicode_properties::{EmojiStatus, UnicodeEmoji};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
-/// Initial values Terminal uses when it doesn't yet have shell input to
-/// derive them from. Fed by `noriba-config` at startup so users can steer
-/// the default cursor and scrollback size via `config.toml`; tests keep
-/// calling `Terminal::new` which quietly uses `TerminalDefaults::default()`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TerminalDefaults {
-    pub cursor_style: CursorStyle,
-    pub cursor_blinking: bool,
-    pub scrollback_lines: usize,
-}
-
-impl Default for TerminalDefaults {
-    fn default() -> Self {
-        Self {
-            cursor_style: CursorStyle::Block,
-            cursor_blinking: true,
-            scrollback_lines: 10_000,
-        }
-    }
-}
+mod types;
+pub use types::{
+    MouseEncoding, MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SyncOutput, TerminalDefaults,
+};
 
 /// Parse the sub-parameters that follow SGR 38 or 48 (extended colour). The
 /// first extra parameter selects the mode:
@@ -83,68 +67,6 @@ fn parse_extended_color(params: &[u16], start: usize) -> Option<(Color, usize)> 
             Some((Color::Rgb(r, g, b), 4))
         }
         _ => None,
-    }
-}
-
-/// Which kind of mouse event stream the child requested via `?1000` /
-/// `?1002`. Kept exhaustive (not `#[non_exhaustive]`) because callers in
-/// `noriba-gui` `match` on it to decide what to send to the PTY.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MouseTrackingMode {
-    /// No mouse events forwarded to the PTY.
-    Off,
-    /// `?1000`: report presses and releases only.
-    Normal,
-    /// `?1002`: report presses, releases, and drags (motion while a
-    /// button is held). Superset of `Normal`.
-    ButtonEvent,
-}
-
-/// Encoding the child requested for mouse event bytes. Only `Sgr`
-/// (`?1006`) is actually emitted by noriba; `Default` (X11 encoding) is
-/// present so `?1006l` roundtrips cleanly, but the emitter falls back
-/// to `Sgr` regardless (see spec §2 non-goals and §8.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MouseEncoding {
-    Default,
-    Sgr,
-}
-
-/// Tracks a Begin Synchronized Update (`?2026h`) window. `start` is the
-/// `Instant` the BSU was received; `None` means we're not in a sync
-/// block. Callers consult `is_active_at(now)` in the render path to
-/// decide whether to skip the frame. The 150ms deadline that
-/// `is_active_at` composes is a spec-shared constant (see
-/// `SYNC_OUTPUT_TIMEOUT_MS`).
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SyncOutput {
-    start: Option<Instant>,
-}
-
-/// Watchdog timeout for `?2026` synchronized updates, in milliseconds.
-/// Longer than a normal frame budget but short enough that a crashed
-/// child app doesn't visibly freeze the terminal.
-pub const SYNC_OUTPUT_TIMEOUT_MS: u64 = 150;
-
-impl SyncOutput {
-    pub fn started_at(&self) -> Option<Instant> {
-        self.start
-    }
-
-    pub fn watchdog_expired_at(&self, now: Instant, timeout: Duration) -> bool {
-        match self.start {
-            Some(s) => now.duration_since(s) > timeout,
-            None => false,
-        }
-    }
-
-    pub fn is_active_at(&self, now: Instant) -> bool {
-        match self.start {
-            Some(_) => {
-                !self.watchdog_expired_at(now, Duration::from_millis(SYNC_OUTPUT_TIMEOUT_MS))
-            }
-            None => false,
-        }
     }
 }
 
