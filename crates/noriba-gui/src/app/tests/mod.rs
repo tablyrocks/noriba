@@ -1,0 +1,7 @@
+//! App unit tests (moved from inline `mod tests` blocks in app/mod.rs).
+mod handle_mouse_drag;
+mod mouse_route;
+mod pixel_to_cell;
+mod splitter_drag;
+mod sync_gate;
+mod tests;
