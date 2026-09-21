@@ -19,7 +19,7 @@ pub use crate::widget_id::WidgetId;
 mod geometry;
 pub use geometry::{
     FIXED_WINDOW_STYLE, INITIAL_CLIENT_SIZE, PersistedWindow, adjust_client_to_outer, dip_to_px,
-    wheel_scroll_lines,
+    normalize_placement, wheel_scroll_lines,
 };
 
 #[derive(Debug, thiserror::Error)]
