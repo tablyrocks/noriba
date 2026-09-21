@@ -1,0 +1,70 @@
+//! Inline tests covering `Window` / `WindowHandler` and the `MOD_*`
+//! constants re-exported through `platform/windows/mod.rs`. Moved out of
+//! `mod.rs` verbatim during the v0.4.5 platform split.
+
+use super::*;
+
+struct RecordingHandler {
+    sys: Vec<(u32, u32)>,
+    up: Vec<u32>,
+}
+impl WindowHandler for RecordingHandler {
+    fn on_paint(&mut self) {}
+    fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
+    fn on_char(&mut self, _ch: u16) {}
+    fn on_resize(&mut self, _w: u32, _h: u32) {}
+    fn on_close_request(&mut self) {}
+    fn on_sys_key_down(&mut self, vk: u32, mods: u32) {
+        self.sys.push((vk, mods));
+    }
+    fn on_key_up(&mut self, vk: u32) {
+        self.up.push(vk);
+    }
+}
+
+#[test]
+fn sys_key_down_and_key_up_default_no_op_handlers_compile() {
+    struct MinimalHandler;
+    impl WindowHandler for MinimalHandler {
+        fn on_paint(&mut self) {}
+        fn on_key_down(&mut self, _vk: u32, _mods: u32) {}
+        fn on_char(&mut self, _ch: u16) {}
+        fn on_resize(&mut self, _w: u32, _h: u32) {}
+        fn on_close_request(&mut self) {}
+    }
+    let _h = MinimalHandler;
+}
+
+#[test]
+fn mod_alt_is_a_distinct_bit_from_shift_and_ctrl() {
+    assert_ne!(MOD_ALT, MOD_SHIFT);
+    assert_ne!(MOD_ALT, MOD_CTRL);
+    assert_eq!(
+        MOD_ALT & (MOD_SHIFT | MOD_CTRL),
+        0,
+        "MOD_ALT must not overlap"
+    );
+}
+
+#[test]
+fn recording_handler_receives_delegated_events() {
+    let mut h = RecordingHandler {
+        sys: vec![],
+        up: vec![],
+    };
+    h.on_sys_key_down(0x48, MOD_ALT); // Alt+H
+    h.on_key_up(0x11); // VK_CONTROL
+    assert_eq!(h.sys, vec![(0x48, MOD_ALT)]);
+    assert_eq!(h.up, vec![0x11]);
+}
+
+#[test]
+fn window_bell_api_callable() {
+    let dummy = Window {
+        hwnd: HWND(std::ptr::null_mut()),
+    };
+    // A null HWND should never be the active foreground window.
+    assert!(!dummy.is_window_active());
+    // flash_taskbar handles null HWND gracefully without panicking.
+    dummy.flash_taskbar();
+}
