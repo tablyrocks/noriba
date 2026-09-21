@@ -1,0 +1,333 @@
+//! Text field unit tests (moved from inline `mod tests` in text_field/mod.rs).
+use super::*;
+
+fn tf(text: &str) -> TextField {
+    let mut t = TextField::new(Rect::new(0.0, 0.0, 200.0, 32.0), text);
+    t.focused = true;
+    t
+}
+
+#[test]
+fn insert_ascii_advances_cursor() {
+    let mut t = tf("");
+    t.insert_char('a');
+    t.insert_char('b');
+    assert_eq!(t.text, "ab");
+    assert_eq!(t.cursor_pos, 2);
+}
+
+#[test]
+fn insert_multibyte_utf8_advances_by_byte_len() {
+    let mut t = tf("");
+    t.insert_char('あ');
+    assert_eq!(t.text, "あ");
+    assert_eq!(t.cursor_pos, 3);
+}
+
+#[test]
+fn backspace_at_start_is_noop() {
+    let mut t = tf("abc");
+    t.cursor_pos = 0;
+    t.delete_backward();
+    assert_eq!(t.text, "abc");
+    assert_eq!(t.cursor_pos, 0);
+}
+
+#[test]
+fn backspace_deletes_prev_char_boundary() {
+    let mut t = tf("aあb");
+    t.cursor_pos = 4;
+    t.delete_backward();
+    assert_eq!(t.text, "ab");
+    assert_eq!(t.cursor_pos, 1);
+}
+
+#[test]
+fn cursor_home_end() {
+    let mut t = tf("hello");
+    t.move_cursor(CursorDir::Home, KeyMods::default());
+    assert_eq!(t.cursor_pos, 0);
+    t.move_cursor(CursorDir::End, KeyMods::default());
+    assert_eq!(t.cursor_pos, 5);
+}
+
+#[test]
+fn cursor_left_right_respects_utf8_boundary() {
+    let mut t = tf("aあb");
+    t.cursor_pos = 0;
+    t.move_cursor(CursorDir::Right, KeyMods::default());
+    assert_eq!(t.cursor_pos, 1);
+    t.move_cursor(CursorDir::Right, KeyMods::default());
+    assert_eq!(t.cursor_pos, 4);
+    t.move_cursor(CursorDir::Left, KeyMods::default());
+    assert_eq!(t.cursor_pos, 1);
+}
+
+#[test]
+fn shift_arrow_grows_selection() {
+    let mut t = tf("hello");
+    t.cursor_pos = 0;
+    t.move_cursor(
+        CursorDir::Right,
+        KeyMods {
+            shift: true,
+            ..Default::default()
+        },
+    );
+    t.move_cursor(
+        CursorDir::Right,
+        KeyMods {
+            shift: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(t.cursor_pos, 2);
+    assert_eq!(t.selection, Some(0..2));
+}
+
+#[test]
+fn typing_over_selection_replaces_it() {
+    let mut t = tf("hello");
+    t.selection = Some(1..4);
+    t.cursor_pos = 4;
+    t.insert_char('X');
+    assert_eq!(t.text, "hXo");
+    assert_eq!(t.cursor_pos, 2);
+    assert!(t.selection.is_none());
+}
+
+#[test]
+fn ctrl_a_selects_all() {
+    let mut t = tf("hello");
+    t.select_all();
+    assert_eq!(t.selection, Some(0..5));
+}
+
+#[test]
+fn cut_returns_selection_and_deletes() {
+    let mut t = tf("hello");
+    t.selection = Some(1..4);
+    t.cursor_pos = 4;
+    let out = t.cut();
+    assert_eq!(out.as_deref(), Some("ell"));
+    assert_eq!(t.text, "ho");
+    assert_eq!(t.cursor_pos, 1);
+}
+
+#[test]
+fn copy_returns_selection_without_deleting() {
+    let mut t = tf("hello");
+    t.selection = Some(1..4);
+    let out = t.copy();
+    assert_eq!(out.as_deref(), Some("ell"));
+    assert_eq!(t.text, "hello");
+}
+
+#[test]
+fn paste_strips_newlines_and_control_chars() {
+    let mut t = tf("");
+    t.paste("a\nb\tc\0d");
+    assert_eq!(t.text, "a bcd");
+}
+
+#[test]
+fn max_len_clamps_insert() {
+    let mut t = tf("");
+    t.max_len = Some(3);
+    for c in ['a', 'b', 'c', 'd'] {
+        t.insert_char(c);
+    }
+    assert_eq!(t.text, "abc");
+}
+
+#[test]
+fn max_len_clamps_paste() {
+    let mut t = tf("");
+    t.max_len = Some(3);
+    t.paste("abcdef");
+    assert_eq!(t.text.chars().count(), 3);
+}
+
+#[test]
+fn on_composition_update_stores_ime_without_touching_text() {
+    let mut t = tf("hello");
+    t.on_composition_update(&CompositionSnapshot {
+        text: "あ".into(),
+        attrs: vec![],
+        cursor_wchar: 1,
+    });
+    assert_eq!(t.text, "hello");
+    assert!(t.ime.is_some());
+}
+
+#[test]
+fn on_composition_commit_appends_to_text() {
+    let mut t = tf("");
+    t.ime = Some(CompositionSnapshot {
+        text: "あ".into(),
+        attrs: vec![],
+        cursor_wchar: 1,
+    });
+    t.on_composition_commit("あ");
+    assert_eq!(t.text, "あ");
+    assert!(t.ime.is_none());
+}
+
+#[test]
+fn on_composition_commit_empty_preserves_selection() {
+    let mut t = tf("hello");
+    t.selection = Some(1..4);
+    t.on_composition_commit("");
+    assert_eq!(t.text, "hello");
+    assert_eq!(t.selection, Some(1..4));
+    assert!(t.ime.is_none());
+}
+
+#[test]
+fn on_composition_cancel_discards_ime() {
+    let mut t = tf("hi");
+    t.ime = Some(CompositionSnapshot {
+        text: "あ".into(),
+        attrs: vec![],
+        cursor_wchar: 1,
+    });
+    t.on_composition_cancel();
+    assert_eq!(t.text, "hi");
+    assert!(t.ime.is_none());
+}
+
+struct FixedFont;
+impl FontMetrics for FixedFont {
+    fn char_advance_dip(&self, _ch: char) -> f32 {
+        8.0
+    }
+    fn line_height_dip(&self) -> f32 {
+        16.0
+    }
+}
+
+#[test]
+fn cursor_pixel_rect_at_empty() {
+    let t = tf("");
+    let r = t.cursor_pixel_rect(&FixedFont);
+    assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP)).abs() < 0.01);
+}
+
+#[test]
+fn cursor_pixel_rect_after_multibyte() {
+    let mut t = tf("aあ");
+    t.cursor_pos = 4;
+    let r = t.cursor_pixel_rect(&FixedFont);
+    assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 16.0)).abs() < 0.01);
+}
+
+#[test]
+fn selection_rect_dip_none_without_selection() {
+    let t = tf("hello");
+    assert!(t.selection_rect_dip(&FixedFont).is_none());
+}
+
+#[test]
+fn selection_rect_dip_spans_selected_range() {
+    let mut t = tf("hello");
+    t.selection = Some(1..4);
+    let r = t.selection_rect_dip(&FixedFont).unwrap();
+    assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 8.0)).abs() < 0.01);
+    assert!((r.width - 24.0).abs() < 0.01);
+}
+
+#[test]
+fn scroll_stays_at_zero_when_text_fits() {
+    // 200-wide field, 24dip padding both sides → 176dip visible; a
+    // 5-char string at 8dip/char (40dip) fits comfortably.
+    let mut t = tf("hello");
+    t.cursor_pos = t.text.len();
+    let r = t.cursor_pixel_rect(&FixedFont);
+    assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 40.0)).abs() < 0.01);
+}
+
+#[test]
+fn caret_pins_to_right_edge_once_text_overflows() {
+    // 30 chars * 8dip = 240dip, wider than the 176dip visible area —
+    // once `ensure_caret_visible` runs, the field scrolls so the
+    // caret at the end stays visible (Manual QA finding B8). The
+    // caret is pinned CARET_TAIL_DIP (4dip) inside the right edge
+    // so a 1-dip bar isn't erased by the PushAxisAlignedClip boundary.
+    let text: String = "x".repeat(30);
+    let mut t = tf(&text);
+    t.cursor_pos = t.text.len();
+    t.ensure_caret_visible(&FixedFont);
+    let r = t.cursor_pixel_rect(&FixedFont);
+    let content_right = t.rect.x + t.rect.width - TextField::INNER_PADDING_DIP;
+    assert!((r.x - (content_right - 4.0)).abs() < 0.01);
+}
+
+#[test]
+fn caret_scrolls_back_into_view_on_home() {
+    let text: String = "x".repeat(30);
+    let mut t = tf(&text);
+    t.cursor_pos = t.text.len();
+    t.ensure_caret_visible(&FixedFont);
+    t.move_cursor(CursorDir::Home, KeyMods::default());
+    t.ensure_caret_visible(&FixedFont);
+    let r = t.cursor_pixel_rect(&FixedFont);
+    assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP)).abs() < 0.01);
+}
+
+#[test]
+fn stateful_scroll_left_arrow_moves_caret_without_shifting_text() {
+    // Standard single-line input behaviour (洋一郎さん Manual QA follow-up):
+    // once the caret is at the right edge with text overflowing,
+    // pressing Left should move the caret leftward inside the visible
+    // window WITHOUT shifting the visible text — until the caret
+    // reaches the visible left edge, only then does scroll advance.
+    let text: String = "x".repeat(30);
+    let mut t = tf(&text);
+    t.cursor_pos = t.text.len();
+    t.ensure_caret_visible(&FixedFont);
+    let scroll_at_end = t.scroll_offset_dip;
+    assert!(scroll_at_end > 0.0);
+    // Move Left once — scroll must NOT change; only caret_x moves.
+    t.move_cursor(CursorDir::Left, KeyMods::default());
+    t.ensure_caret_visible(&FixedFont);
+    assert!(
+        (t.scroll_offset_dip - scroll_at_end).abs() < 0.01,
+        "scroll advanced instead of caret moving: {} → {}",
+        scroll_at_end,
+        t.scroll_offset_dip
+    );
+}
+
+#[test]
+fn selection_rect_dip_handles_reversed_range() {
+    let mut t = tf("hello");
+    // Built from variables rather than a `4..1` literal so clippy's
+    // reversed_empty_ranges lint (which only fires on literal
+    // bounds) doesn't flag a range this type legitimately produces
+    // at runtime — e.g. dragging a selection anchor leftward.
+    let (anchor, cursor) = (4, 1);
+    t.selection = Some(anchor..cursor);
+    let r = t.selection_rect_dip(&FixedFont).unwrap();
+    assert!((r.x - (t.rect.x + TextField::INNER_PADDING_DIP + 8.0)).abs() < 0.01);
+    assert!((r.width - 24.0).abs() < 0.01);
+}
+
+#[test]
+fn alt_defaults_to_false() {
+    let mods = KeyMods::default();
+    assert!(!mods.alt, "KeyMods::default() must not have Alt set");
+    assert!(!mods.ctrl);
+    assert!(!mods.shift);
+}
+
+#[test]
+fn alt_is_independent_of_ctrl_and_shift() {
+    let mods = KeyMods {
+        shift: false,
+        ctrl: false,
+        alt: true,
+    };
+    assert!(mods.alt);
+    assert!(!mods.ctrl);
+    assert!(!mods.shift);
+}
