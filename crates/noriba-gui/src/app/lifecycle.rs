@@ -287,7 +287,9 @@ impl App {
     /// Test helper: construct an `App` with pre-populated settings state.
     #[doc(hidden)]
     pub fn new_test_app_with_settings(settings: SettingsState) -> Result<Self, AppError> {
-        let hwnd = Window::create_test().hwnd();
+        let hwnd = Window::create_test()
+            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?
+            .hwnd();
 
         let dpi_scale = 1.0;
         let device = GraphicsDevice::new()?;

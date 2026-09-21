@@ -573,7 +573,7 @@ impl Window {
     /// clipboard/IME plumbing without a live event loop.
     #[cfg(target_os = "windows")]
     #[doc(hidden)]
-    pub fn create_test() -> Self {
+    pub fn create_test() -> Result<Self, WindowError> {
         unsafe extern "system" fn test_wnd_proc(
             hwnd: HWND,
             msg: u32,
@@ -584,7 +584,7 @@ impl Window {
         }
 
         let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }
-            .expect("GetModuleHandleW should not fail for the current module")
+            .map_err(|e| WindowError::Class(e.to_string()))?
             .into();
         let class_name = w!("NoribaTestWindowClass");
         let wnd_class = WNDCLASSW {
@@ -612,8 +612,8 @@ impl Window {
                 None,
             )
         }
-        .expect("CreateWindowExW should not fail for the hidden test window");
-        Self { hwnd }
+        .map_err(|e| WindowError::Create(e.to_string()))?;
+        Ok(Self { hwnd })
     }
 }
 
