@@ -37,14 +37,17 @@ use crate::{Attributes, Cell, Color, CursorStyle, Parser, ParserEvent};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
-use unicode_properties::{EmojiStatus, UnicodeEmoji};
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthChar;
 
 mod types;
 pub use types::{
     MouseEncoding, MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SyncOutput, TerminalDefaults,
 };
+mod width;
+pub use width::{char_cell_width, cluster_cell_width};
+use width::is_regional_indicator;
+#[cfg(test)]
+use width::is_regional_indicator_pair;
 
 /// Parse the sub-parameters that follow SGR 38 or 48 (extended colour). The
 /// first extra parameter selects the mode:
@@ -2107,76 +2110,10 @@ fn reflow_lines(
     (out, cursor_visual)
 }
 
-pub fn char_cell_width(ch: char) -> u16 {
-    UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16
-}
-
-/// Whether `c` is a Unicode regional indicator symbol (U+1F1E6..=U+1F1FF).
-/// A flag emoji is formed by pairing two of these (e.g. 🇯 + 🇵 = 🇯🇵).
-/// Kept as a free function so `cluster_cell_width` and any future
-/// flag-aware code share the same predicate.
-fn is_regional_indicator(c: char) -> bool {
-    matches!(c, '\u{1F1E6}'..='\u{1F1FF}')
-}
-
-/// Whether `cluster` is exactly two regional indicator scalars (i.e. a
-/// flag). Strict pair check — a single RI is not a flag, and 3+ RI
-/// clusters (which `unicode-segmentation` won't produce for well-formed
-/// text but which defensive code should reject) are also not flags.
-fn is_regional_indicator_pair(cluster: &str) -> bool {
-    let mut it = cluster.chars();
-    match (it.next(), it.next(), it.next()) {
-        (Some(a), Some(b), None) => is_regional_indicator(a) && is_regional_indicator(b),
-        _ => false,
-    }
-}
-
 /// Whether `c` is a Fitzpatrick skin-tone modifier (U+1F3FB..=U+1F3FF),
 /// applied after a modifier-base emoji (e.g. 👋 + 🏽 = 👋🏽).
 fn is_skin_tone_modifier(c: char) -> bool {
     matches!(c, '\u{1F3FB}'..='\u{1F3FF}')
-}
-
-/// Cell width for a grapheme cluster (see spec §7.4). Cascades through:
-///   1. Cluster contains U+FE0E (VS15) — forces text presentation → 1
-///   2. Cluster contains U+FE0F (VS16) — forces emoji presentation → 2
-///   3. First scalar has emoji_presentation=Yes per Unicode TR#51
-///      (`unicode_properties::UnicodeEmoji::emoji_status`) → 2
-///   4. Cluster is a regional-indicator pair (flag) → 2
-///   5. Fallback to unicode-width on the first scalar (via
-///      `char_cell_width`) — preserves the pre-Feature-4 behavior for
-///      any cluster that doesn't match an emoji rule.
-///
-/// The VS scans run against `cluster[first_char.len_utf8()..]` (i.e.
-/// everything *after* the first scalar) so a raw VS16/VS15 as the sole
-/// scalar doesn't false-trigger a wide judgement — such a cluster is
-/// pathological, but we err on the side of narrow to avoid gobbling
-/// two cells for what will render as nothing.
-pub fn cluster_cell_width(cluster: &str) -> u16 {
-    let first = match cluster.chars().next() {
-        Some(c) => c,
-        None => return 1, // defensive: never expect empty, don't panic
-    };
-    let rest = &cluster[first.len_utf8()..];
-    if rest.contains('\u{FE0E}') {
-        return 1;
-    }
-    if rest.contains('\u{FE0F}') {
-        return 2;
-    }
-    if matches!(
-        first.emoji_status(),
-        EmojiStatus::EmojiPresentation
-            | EmojiStatus::EmojiPresentationAndModifierBase
-            | EmojiStatus::EmojiPresentationAndEmojiComponent
-            | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
-    ) {
-        return 2;
-    }
-    if is_regional_indicator_pair(cluster) {
-        return 2;
-    }
-    char_cell_width(first)
 }
 
 /// Whether `cluster` might grow when the *next* byte arrives from the
