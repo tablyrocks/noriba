@@ -48,10 +48,10 @@ mod ops;
 use ops::extract_row_slice;
 mod vt;
 mod width;
-pub use width::{char_cell_width, cluster_cell_width};
 use width::is_regional_indicator;
 #[cfg(test)]
 use width::is_regional_indicator_pair;
+pub use width::{char_cell_width, cluster_cell_width};
 
 /// Parse the sub-parameters that follow SGR 38 or 48 (extended colour). The
 /// first extra parameter selects the mode:
