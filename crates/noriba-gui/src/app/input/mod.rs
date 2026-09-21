@@ -2,4 +2,4 @@
 
 pub(in crate::app) mod dnd;
 mod keyboard;
-mod mouse;
+pub(in crate::app) mod mouse;

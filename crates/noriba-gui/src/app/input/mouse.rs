@@ -10,13 +10,23 @@ use noriba_input::{
 use noriba_terminal::{MouseTrackingMode, SelectionMode};
 
 use crate::animation::SplitterDrag;
+use crate::state::app_state::AppState;
 use crate::state::modal::ModalForm;
 use crate::widget_id::WidgetId;
 use crate::window::{MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton};
 
-use super::super::{
-    App, ClickRoute, WheelOutcome, drag_should_route_to_pty, route_mouse_pure, splitter_width_at,
-};
+use super::super::{App, ClickRoute, WheelOutcome, drag_should_route_to_pty, route_mouse_pure};
+
+/// The sidebar width implied by the splitter pointer being at `x`,
+/// given the drag's starting snapshot — `drag_start_width` shifted by
+/// however far the pointer has moved from `drag_start_x`, clamped to
+/// spec §4.4's 200..=500 range. Extracted as a free function (mirrors
+/// `pixel_to_cell_math`) so the clamp/delta arithmetic is testable
+/// without a live `App`.
+pub(in crate::app) fn splitter_width_at(drag: SplitterDrag, x: f32) -> f32 {
+    (drag.drag_start_width + (x - drag.drag_start_x))
+        .clamp(AppState::SIDEBAR_MIN_PX, AppState::SIDEBAR_MAX_PX)
+}
 
 /// Translate our GUI-side modifier bitfield into `noriba-input`'s
 /// `MouseModifiers` struct. Keeps the encoding call sites terse and

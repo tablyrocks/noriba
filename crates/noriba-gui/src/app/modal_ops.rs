@@ -1,0 +1,763 @@
+//! Modal lifecycle: opening/closing animation, key routing while a
+//! modal is on top of the stack, and the top-level `WidgetAction`
+//! dispatcher (most of whose arms are modal actions — the mouse/PTY
+//! arms delegate into `input::mouse` and `terminal_ops`).
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use noriba_config::FontConfig;
+use noriba_config::settings::TerminalSettings;
+use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::PostQuitMessage;
+
+use crate::composition::CompositionState;
+use crate::dispatch::{self, WidgetAction};
+use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
+use crate::widget_id::{NewTerminalShell, WidgetId};
+
+use super::{App, ClickRoute, dispatch_button_to_gui, mode_for_click_count};
+
+/// Bridges the wnd_proc-facing `CompositionState` (IMM32 wchar/attr
+/// layout, `noriba-gui`-local) into the widget-facing `CompositionSnapshot`
+/// (`noriba-gallery`'s `TextField::on_composition_update` input) so a
+/// single IMM32 read feeds either destination.
+impl From<&CompositionState> for CompositionSnapshot {
+    fn from(cs: &CompositionState) -> Self {
+        Self {
+            text: cs.text.clone(),
+            attrs: cs.attrs.clone(),
+            cursor_wchar: cs.cursor_wchar,
+        }
+    }
+}
+
+impl App {
+    /// Entry point for both `WM_KEYDOWN` (`vk` set, `ch: None`) and
+    /// `WM_CHAR` (`vk: 0`, `ch` the decoded scalar) when a modal is on
+    /// top of `AppState::modal_stack` — the modal gates all foreground
+    /// input, so the Runner calls this *before* falling back to
+    /// `vk_to_key_event` / `char_to_key_event` / `handle_key`. Returns
+    /// `false` (and does nothing) when no modal is open, so the Runner
+    /// knows to run its normal terminal-routing path instead.
+    pub fn dispatch_key_maybe_modal(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> bool {
+        let Some(top_modal) = self.state.modal_stack.last_mut() else {
+            return false;
+        };
+        let action = handle_modal_key(top_modal, vk, mods, ch);
+        self.route_key_to_modal(action);
+        true
+    }
+
+    /// Apply a `ModalKeyAction` decided by `handle_modal_key` to the
+    /// current top modal. `Cancel` / `Confirm` are stubs for now — Task
+    /// 10's animation driver wires the real close semantics (including
+    /// invoking `Modal`'s `on_complete`); here they just pop the stack.
+    fn route_key_to_modal(&mut self, action: ModalKeyAction) {
+        match action {
+            ModalKeyAction::Cancel => {
+                self.close_top_modal_cancel();
+                return;
+            }
+            ModalKeyAction::Confirm => {
+                self.confirm_top_modal();
+                return;
+            }
+            ModalKeyAction::ShellPickerConfirm(shell) => {
+                self.confirm_shell_picker(shell);
+                return;
+            }
+            ModalKeyAction::TerminalSettingsConfirm(settings, wsl) => {
+                self.confirm_terminal_settings(settings, wsl);
+                return;
+            }
+            _ => {}
+        }
+        let font_metrics = BodyMdFontMetrics(&self.fonts);
+        let Some(modal) = self.state.modal_stack.last_mut() else {
+            return;
+        };
+        match action {
+            ModalKeyAction::FocusPrev => modal.focus_prev(),
+            ModalKeyAction::FocusNext => modal.focus_next(),
+            ModalKeyAction::TextInsertChar(c) => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.insert_char(c);
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextDeleteBack => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.delete_backward();
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextDeleteFwd => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.delete_forward();
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextCursor(dir, mods) => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.move_cursor(dir, mods);
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextSelectAll => {
+                if let Some(tf) = modal.text_field_mut() {
+                    tf.select_all();
+                    // select_all leaves cursor at end; keep it in view.
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::TextCut => {
+                if let Some(text) = modal.text_field_mut().and_then(|tf| tf.cut()) {
+                    let _ = crate::clipboard::write_text(HWND(self.hwnd_raw as *mut _), &text);
+                    if let Some(tf) = modal.text_field_mut() {
+                        tf.ensure_caret_visible(&font_metrics);
+                    }
+                }
+            }
+            ModalKeyAction::TextCopy => {
+                if let Some(text) = modal.text_field_mut().and_then(|tf| tf.copy()) {
+                    let _ = crate::clipboard::write_text(HWND(self.hwnd_raw as *mut _), &text);
+                }
+            }
+            ModalKeyAction::TextPaste => {
+                if let Some(text) = crate::clipboard::read_text(HWND(self.hwnd_raw as *mut _))
+                    && let Some(tf) = modal.text_field_mut()
+                {
+                    tf.paste(&text);
+                    tf.ensure_caret_visible(&font_metrics);
+                }
+            }
+            ModalKeyAction::Ignore => {}
+            ModalKeyAction::Cancel
+            | ModalKeyAction::Confirm
+            | ModalKeyAction::ShellPickerConfirm(_)
+            | ModalKeyAction::TerminalSettingsConfirm(_, _) => unreachable!("handled above"),
+        }
+        // Every arm above except `Ignore` (and the two handled earlier)
+        // either moves the caret or edits the text, so the IME candidate
+        // window must follow to the new position (B5).
+        if !matches!(action, ModalKeyAction::Ignore) {
+            self.refresh_ime_windows();
+        }
+    }
+
+    /// Handle a `WM_CLOSE` request (Task 21). If a modal is already open,
+    /// this `WM_CLOSE` (e.g. a repeated Alt+F4) is ignored until the user
+    /// resolves it — checked first so it can't race past whatever the
+    /// open modal is asking about, regardless of live terminal count.
+    /// Otherwise: with no live terminals there is nothing to confirm, so
+    /// flush the workspace synchronously and quit immediately; with any
+    /// live terminal, push the `ExitApp` confirmation modal instead.
+    pub fn on_close_request(&mut self) {
+        // A modal is already open — ignore this WM_CLOSE (e.g. a
+        // repeated Alt+F4) regardless of live terminal count, so it
+        // can't bypass whatever the open modal is asking the user to
+        // resolve.
+        if !self.state.modal_stack.is_empty() {
+            return;
+        }
+        let count = self.state.live_terminal_count();
+        if count == 0 {
+            if let Some(save) = &self.save {
+                save.flush_sync();
+            }
+            if let Some(save) = self.settings_save.as_ref() {
+                save.flush_sync();
+            }
+            unsafe {
+                PostQuitMessage(0);
+            }
+            return;
+        }
+        self.push_modal(Modal::exit_app(count));
+    }
+
+    /// Push `modal` onto `AppState::modal_stack`: save the currently
+    /// focused widget so it can be restored on close, focus the modal's
+    /// own initial control, and make sure the anim-tick thread is awake
+    /// to drive its `Opening` fade (spec §9.2). Later tasks (16-21) call
+    /// this from the button handlers that open each modal form.
+    /// Task 11 (v0.3.6): open the ShellPicker modal, preselecting
+    /// `last_spawned_shell` so a `Ctrl+Shift+T` after a WSL spawn opens
+    /// with WSL already focused. Called from `dispatch_shortcut`'s
+    /// `OpenShellPicker` arm (Ctrl+Shift+T) and — later — from the
+    /// ProjectHeaderBar's "+ new terminal (pick shell)" affordance once
+    /// that surface is added; for v0.3.6 the ProjectHeaderBar keeps its
+    /// per-shell pills as the direct-spawn path.
+    pub fn push_shell_picker_modal(&mut self) {
+        let last = self.state.last_spawned_shell;
+        self.push_modal(Modal::shell_picker(last));
+    }
+
+    /// Task 5 (v0.4.0): open the Terminal Settings modal, initializing
+    /// system fonts from DirectWrite (cached across opens) and pushing
+    /// the modal onto `modal_stack`. No-ops if a modal is already open.
+    pub fn open_terminal_settings_modal(&mut self) {
+        if !self.state.modal_stack.is_empty() {
+            return;
+        }
+        if self.cached_system_fonts.is_none() {
+            let fonts = match noriba_render::enumerate_system_font_families(&self.device) {
+                Ok(fonts) => fonts,
+                Err(err) => {
+                    tracing::warn!(
+                        ?err,
+                        "failed to enumerate system fonts; falling back to defaults"
+                    );
+                    vec!["Cascadia Mono".into(), "Consolas".into()]
+                }
+            };
+            self.cached_system_fonts = Some(Arc::new(fonts));
+        }
+        let modal = Modal::terminal_settings(
+            &self.settings.terminal,
+            self.settings.drag_drop.wsl_translate_paths,
+            Arc::clone(self.cached_system_fonts.as_ref().unwrap()),
+        );
+        self.push_modal(modal);
+    }
+
+    /// Task 11 (v0.3.6): commit the shell choice — close the modal and
+    /// spawn the terminal. `spawn_terminal` (Task 10) records
+    /// `last_spawned_shell` and marks the workspace dirty. Not
+    /// unit-tested at App level (same convention as `commit_cycle_mru`);
+    /// Task 19's integration test verifies the end-to-end flow.
+    pub fn confirm_shell_picker(&mut self, shell: NewTerminalShell) {
+        // Defer the spawn into the modal's on_complete closure so:
+        //   1. Auto-repeat re-entry (held 1/2/3 or Enter) just overwrites
+        //      the pending closure — no duplicate spawn, no stalled
+        //      animation (see `close_top_modal_confirm_with`).
+        //   2. `spawn_terminal` runs AFTER the modal is popped, so the
+        //      next Ctrl+Shift+T (or any code inspecting `modal_stack`
+        //      after the spawn) sees an empty stack.
+        // Matches NewProject/RenameProject's ModalPrimary →
+        // `commit_primary_action` convention exactly.
+        self.close_top_modal_confirm_with(move |app| {
+            let _ = app.spawn_terminal(shell);
+        });
+    }
+
+    /// Commit Terminal Settings: update settings, live appearance, cursor,
+    /// persistence to settings.toml, and close the modal dialog with animation.
+    pub fn confirm_terminal_settings(&mut self, new_settings: TerminalSettings, wsl_paths: bool) {
+        self.settings.terminal = new_settings.clone();
+        self.settings.drag_drop.wsl_translate_paths = wsl_paths;
+        self.cursor_style = new_settings.cursor.style.into();
+        self.cursor_blinking = new_settings.cursor.blinking;
+        self.terminal_defaults.cursor_style = self.cursor_style;
+        self.terminal_defaults.cursor_blinking = self.cursor_blinking;
+        // Propagate the new cursor state into every already-open session;
+        // TerminalDefaults only feeds new terminals, so without this each
+        // existing tab keeps its cursor shape/blink baked in at spawn time
+        // (bug reported during v0.4.0 manual QA).
+        for session in self.sessions.values_mut() {
+            session.set_cursor_style(self.cursor_style);
+            session.set_cursor_blinking(self.cursor_blinking);
+        }
+
+        let theme = noriba_config::color_scheme::find_color_scheme(&new_settings.color_scheme)
+            .map(|s| s.to_theme_config())
+            .unwrap_or_default();
+        let font_cfg = FontConfig {
+            family: new_settings.font.family,
+            size: new_settings.font.size,
+        };
+        if let Err(err) = self
+            .painter
+            .update_appearance(&self.device, &font_cfg, &theme)
+        {
+            tracing::error!(?err, "failed to update terminal appearance");
+        }
+
+        self.mark_settings_dirty();
+        self.close_top_modal_cancel();
+        self.invalidate();
+    }
+
+    pub fn push_modal(&mut self, modal: Modal) {
+        self.state
+            .focus_before_modal
+            .push(self.state.focused_widget);
+        let initial_focus = modal.initial_focus();
+        self.state.modal_stack.push(modal);
+        self.set_focused_widget(initial_focus);
+        // Rename modals arrive with `cursor_pos` at the end of a
+        // pre-filled name; scroll so the caret is visible from the
+        // start (otherwise a 100-char name would open with the caret
+        // painted outside the field).
+        let font_metrics = BodyMdFontMetrics(&self.fonts);
+        if let Some(top) = self.state.modal_stack.last_mut()
+            && let Some(tf) = top.text_field_mut()
+        {
+            tf.ensure_caret_visible(&font_metrics);
+        }
+        self.invalidate();
+        self.refresh_anim_tick_awake();
+    }
+
+    /// Dismiss the top modal as a cancellation (Escape, scrim click, the
+    /// secondary/Cancel button) — starts the `Closing` fade with a no-op
+    /// `on_complete`; `drive_modal_animation` finishes the pop once it's
+    /// done.
+    pub fn close_top_modal_cancel(&mut self) {
+        self.close_top_modal_confirm_with(|_app| {});
+    }
+
+    /// Start the top modal's closing animation with `on_complete` to run
+    /// once it finishes (`drive_modal_animation` pops the stack, restores
+    /// focus, then invokes it). Used both for plain cancellation
+    /// (`close_top_modal_cancel`'s no-op closure) and for confirmed
+    /// actions that need to mutate `App` only after the modal is
+    /// visually gone (Tasks 16-21).
+    pub fn close_top_modal_confirm_with<F>(&mut self, on_complete: F)
+    where
+        F: FnOnce(&mut App) + Send + 'static,
+    {
+        let Some(modal) = self.state.modal_stack.last_mut() else {
+            return;
+        };
+        modal.animation = ModalAnimation::Closing {
+            started_at: Instant::now(),
+            on_complete: Box::new(on_complete),
+        };
+        self.refresh_anim_tick_awake();
+    }
+
+    /// Confirm the top modal (Enter, or the primary/destructive button).
+    /// Semantics differ by form: a name-entry form (`NewProject` /
+    /// `RenameProject`) always fires its primary action on Enter, but
+    /// only when validation passes; a confirm form (`DeleteProject` /
+    /// `CloseTerminal` / `ExitApp`) fires whichever button
+    /// `focused_ordinal` currently sits on — the destructive action at
+    /// ordinal 1, otherwise a plain cancel.
+    pub fn confirm_top_modal(&mut self) {
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        match &modal.form {
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
+                if modal.primary_enabled(&self.state.projects) {
+                    self.commit_primary_action();
+                }
+            }
+            ModalForm::DeleteProject { .. }
+            | ModalForm::CloseTerminal { .. }
+            | ModalForm::ExitApp { .. } => {
+                if modal.focused_ordinal == 1 {
+                    self.commit_destructive_action();
+                } else {
+                    self.close_top_modal_cancel();
+                }
+            }
+            // ShellPicker's confirm paths (Enter → ModalKeyAction::ShellPickerConfirm
+            // handled in route_key_to_modal, click → WidgetAction::ShellPickerConfirm
+            // handled in App::dispatch) bypass this generic confirm_top_modal entirely
+            // (Tasks 9 & 11). This arm exists only for exhaustive-match satisfaction;
+            // reaching it means a routing bug in one of those paths, so panic loudly
+            // rather than silently no-op.
+            ModalForm::ShellPicker { .. } => {
+                unreachable!(
+                    "ShellPicker confirms via ShellPickerConfirm (Tasks 9/11), not confirm_top_modal"
+                );
+            }
+            ModalForm::TerminalSettings(state) => {
+                let (settings, wsl) = state.to_settings();
+                self.confirm_terminal_settings(settings, wsl);
+            }
+        }
+    }
+
+    /// Commit the top modal's name-entry primary action: `NewProject`
+    /// creates and activates the project once the closing animation
+    /// finishes; `RenameProject` renames it, or cancels if the trimmed
+    /// name is unchanged. Re-validates (empty name / conflict) rather
+    /// than trusting `confirm_top_modal`'s
+    /// `primary_enabled` gate alone — defensive because this also runs
+    /// as the mouse-click path for `WidgetAction::ModalPrimary`, not just
+    /// the Enter key.
+    fn commit_primary_action(&mut self) {
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        match &modal.form {
+            ModalForm::NewProject { text_field } => {
+                let name = text_field.text.trim().to_string();
+                if name.is_empty() || self.state.project_name_conflict(&name, None) {
+                    return;
+                }
+                self.close_top_modal_confirm_with(move |app| {
+                    let pid = app.state.add_project(name);
+                    app.state.set_active_project(pid);
+                    app.mark_dirty();
+                    app.invalidate();
+                });
+            }
+            ModalForm::RenameProject { pid, text_field } => {
+                let pid = *pid;
+                let name = text_field.text.trim().to_string();
+                if name.is_empty() || self.state.project_name_conflict(&name, Some(pid)) {
+                    return;
+                }
+                let unchanged = self
+                    .state
+                    .projects
+                    .iter()
+                    .find(|p| p.id == pid)
+                    .is_some_and(|p| p.name == name);
+                if unchanged {
+                    self.close_top_modal_cancel();
+                    return;
+                }
+                self.close_top_modal_confirm_with(move |app| {
+                    let _ = app.state.rename_project(pid, name);
+                    app.mark_dirty();
+                    app.invalidate();
+                });
+            }
+            ModalForm::TerminalSettings(state) => {
+                let (settings, wsl) = state.to_settings();
+                self.confirm_terminal_settings(settings, wsl);
+            }
+            _ => {}
+        }
+    }
+
+    /// Commit the top modal's destructive confirm action. `DeleteProject`
+    /// cascades through `AppState::delete_project_cascade` and drops each
+    /// child terminal's `Session` (killing its PTY) once the closing
+    /// animation finishes; `CloseTerminal` reuses `App::close_terminal`
+    /// (the same single point of truth as the PreviewCard ✕ button);
+    /// `ExitApp` flushes the workspace synchronously, drops every
+    /// session (killing its PTY), and posts `WM_QUIT`.
+    fn commit_destructive_action(&mut self) {
+        let Some(modal) = self.state.modal_stack.last() else {
+            return;
+        };
+        match &modal.form {
+            ModalForm::DeleteProject { pid, .. } => {
+                let pid = *pid;
+                self.close_top_modal_confirm_with(move |app| {
+                    let prev_active = app.state.active_terminal;
+                    let terminal_ids = app.state.delete_project_cascade(pid);
+                    for tid in terminal_ids {
+                        app.sessions.remove(&tid);
+                    }
+                    app.start_gradient_transition(prev_active, app.state.active_terminal);
+                    app.mark_dirty();
+                    app.invalidate();
+                });
+            }
+            ModalForm::CloseTerminal { tid, .. } => {
+                let tid = *tid;
+                self.close_top_modal_confirm_with(move |app| {
+                    app.close_terminal(tid);
+                });
+            }
+            ModalForm::ExitApp { .. } => {
+                self.close_top_modal_confirm_with(|app| {
+                    if let Some(save) = &app.save {
+                        save.flush_sync();
+                    }
+                    if let Some(save) = app.settings_save.as_ref() {
+                        save.flush_sync();
+                    }
+                    let tids: Vec<_> = app.sessions.keys().copied().collect();
+                    for tid in tids {
+                        app.sessions.remove(&tid);
+                    }
+                    unsafe {
+                        PostQuitMessage(0);
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// Advance the top modal's open/close animation. Called at the top
+    /// of every `App::render`, before the widget tree (and therefore the
+    /// alpha/scale it reads from `Modal::animation`) is built:
+    /// `Opening` flips to `Idle` once its 140ms have elapsed;
+    /// `Closing` — once its 100ms have elapsed — pops the modal,
+    /// restores the focus `push_modal` saved, and finally runs the
+    /// closing `on_complete` (Tasks 16-21 mutate `App` there, e.g.
+    /// deleting the project the confirm modal was about).
+    ///
+    /// Only requests a repaint (`invalidate`) when it was called with an
+    /// animation still in flight — an `Idle` modal just sitting on
+    /// screen must not keep re-invalidating every frame, which would
+    /// spin the message loop even while nothing changes. Repaint cadence
+    /// during an actual `Opening`/`Closing` run comes from the anim-tick
+    /// thread (`refresh_anim_tick_awake` keeps it awake for exactly that
+    /// window).
+    pub fn drive_modal_animation(&mut self) {
+        let Some(top) = self.state.modal_stack.last_mut() else {
+            return;
+        };
+        let was_animating = !matches!(top.animation, ModalAnimation::Idle);
+        match &mut top.animation {
+            ModalAnimation::Opening { .. } => {
+                if top.animation.is_done() {
+                    top.animation = ModalAnimation::Idle;
+                }
+            }
+            ModalAnimation::Idle => {}
+            ModalAnimation::Closing { .. } => {
+                if top.animation.is_done() {
+                    let closed = self
+                        .state
+                        .modal_stack
+                        .pop()
+                        .expect("checked non-empty above");
+                    let restored_focus = self
+                        .state
+                        .focus_before_modal
+                        .pop()
+                        .unwrap_or(WidgetId::MainTerminal);
+                    self.set_focused_widget(restored_focus);
+                    if let ModalAnimation::Closing { on_complete, .. } = closed.animation {
+                        on_complete(self);
+                    }
+                }
+            }
+        }
+        if was_animating {
+            self.invalidate();
+        }
+    }
+
+    /// Whether the top-of-stack modal has an `Opening`/`Closing`
+    /// animation in flight. `false` when idle or when there is no modal
+    /// at all. `Runner::on_anim_tick` (`main.rs`) reads this alongside
+    /// `AnimationState::is_active` to decide whether the anim-tick
+    /// thread should keep posting `WM_NORIBA_ANIM_TICK`.
+    pub fn is_modal_animating(&self) -> bool {
+        self.state
+            .modal_stack
+            .last()
+            .map(|m| !matches!(m.animation, ModalAnimation::Idle))
+            .unwrap_or(false)
+    }
+
+    /// Dispatcher for `WidgetAction` (P3 Task 7; fleshed out through
+    /// Task 14). Returns `Some(ClickRoute)` only for `MainTerminalBody` —
+    /// the one action whose caller (`Runner::on_mouse_down`) still needs
+    /// to know the routing decision to keep its own drag/release
+    /// bookkeeping (`pressed_route`, `dragging`) in sync. Every other
+    /// arm is fully self-contained and returns `None`.
+    pub fn dispatch(&mut self, action: WidgetAction) -> Option<ClickRoute> {
+        match action {
+            WidgetAction::NewProject => {
+                self.push_modal(Modal::new_project());
+                None
+            }
+            WidgetAction::SelectProject(pid) => {
+                let prev_active = self.state.active_terminal;
+                self.state.set_active_project(pid);
+                self.start_gradient_transition(prev_active, self.state.active_terminal);
+                self.mark_dirty();
+                None
+            }
+            WidgetAction::ToggleProject(pid) => {
+                self.state.toggle_expanded(pid);
+                self.mark_dirty();
+                None
+            }
+            WidgetAction::EditProject(pid) => {
+                // `EditProjectButton` is only ever drawn for non-default
+                // projects (S1); this guard is defensive against a stray
+                // dispatch for one that isn't.
+                let project = self.state.projects.iter().find(|p| p.id == pid)?;
+                if project.is_default {
+                    return None;
+                }
+                let name = project.name.clone();
+                self.push_modal(Modal::rename_project(pid, &name));
+                None
+            }
+            WidgetAction::DeleteProject(pid) => {
+                // `DeleteProjectButton` is only ever drawn for non-default
+                // projects (Task 17); this guard is defensive against a
+                // stray dispatch for one that isn't.
+                let project = self.state.projects.iter().find(|p| p.id == pid)?;
+                if project.is_default {
+                    return None;
+                }
+                let name = project.name.clone();
+                let count = project.terminals.len();
+                self.push_modal(Modal::delete_project(pid, name, count));
+                None
+            }
+            WidgetAction::NewTerminal(shell) => {
+                if let Err(err) = self.spawn_terminal(shell) {
+                    tracing::warn!(?err, ?shell, "failed to spawn terminal");
+                }
+                None
+            }
+            WidgetAction::SelectTerminal(tid) => {
+                self.set_active_terminal(tid);
+                None
+            }
+            WidgetAction::CloseTerminal(tid) => {
+                self.request_close_terminal(tid);
+                None
+            }
+            WidgetAction::CarouselPrev => {
+                self.state.carousel_prev();
+                None
+            }
+            WidgetAction::CarouselNext => {
+                let session_count = self
+                    .state
+                    .active_project
+                    .and_then(|pid| self.state.projects.iter().find(|p| p.id == pid))
+                    .map(|p| p.terminals.len())
+                    .unwrap_or(0);
+                self.state.carousel_next(session_count);
+                None
+            }
+            WidgetAction::StartSplitterDrag { at_x } => {
+                self.start_splitter_drag(at_x);
+                None
+            }
+            WidgetAction::MainTerminalBody {
+                x_in_body,
+                y_in_body,
+                button,
+                click_count,
+                mods,
+            } => {
+                // No session to select in or forward mouse bytes to.
+                self.state.active_terminal?;
+                // `x_in_body`/`y_in_body` are in DIP, relative to the
+                // body rect's origin (see `dispatch::widget_id_to_action`).
+                // Adding the origin back recovers the hit point in DIP;
+                // multiplying by `present_scale()` recovers the physical
+                // client-pixel coordinate `handle_mouse_click` /
+                // `begin_selection` expect (both feed `pixel_to_cell_math`,
+                // which divides by `present_scale()` internally).
+                let body = self.main_terminal_body_rect()?;
+                let scale = self.present_scale();
+                let x = ((x_in_body + body.x) * scale) as i32;
+                let y = ((y_in_body + body.y) * scale) as i32;
+                let gui_button = dispatch_button_to_gui(button);
+                let route = self.handle_mouse_click(gui_button, x, y, mods);
+                if route == ClickRoute::Selection && matches!(button, dispatch::MouseButton::Left) {
+                    self.begin_selection(x, y, mode_for_click_count(click_count));
+                }
+                Some(route)
+            }
+            WidgetAction::MainTerminalClose => {
+                if let Some(tid) = self.state.active_terminal {
+                    self.request_close_terminal(tid);
+                }
+                None
+            }
+            WidgetAction::ModalScrimClick => {
+                if let Some(modal) = self.state.modal_stack.last()
+                    && modal.scrim_close_ok
+                {
+                    self.close_top_modal_cancel();
+                }
+                None
+            }
+            WidgetAction::ModalFrameClick => {
+                // Absorb the click; the modal panel itself is not an
+                // interactive control, but we must not fall through to
+                // the scrim (which would close a `scrim_close_ok`
+                // modal for a click that visibly landed on the panel).
+                None
+            }
+            WidgetAction::ModalConfirm => {
+                self.confirm_top_modal();
+                None
+            }
+            WidgetAction::ModalPrimary => {
+                self.commit_primary_action();
+                None
+            }
+            WidgetAction::ModalDestructive => {
+                self.commit_destructive_action();
+                None
+            }
+            WidgetAction::ModalCancel => {
+                self.close_top_modal_cancel();
+                None
+            }
+            WidgetAction::ModalFocusTextField => {
+                if self.state.modal_stack.last_mut().is_some() {
+                    self.set_focused_widget(WidgetId::ModalTextField);
+                    if let Some(modal) = self.state.modal_stack.last_mut() {
+                        modal.focused_ordinal = 0;
+                    }
+                    self.invalidate();
+                }
+                None
+            }
+            WidgetAction::ShellPickerConfirm(shell) => {
+                self.confirm_shell_picker(shell);
+                None
+            }
+            WidgetAction::OpenTerminalSettings => {
+                self.open_terminal_settings_modal();
+                None
+            }
+            WidgetAction::TerminalSettingsClick(widget) => {
+                let new_focus = if let Some(modal) = self.state.modal_stack.last_mut()
+                    && let ModalForm::TerminalSettings(state) = &mut modal.form
+                {
+                    state.handle_click(widget);
+                    Some(state.focused_widget_id())
+                } else {
+                    None
+                };
+                if let Some(focus) = new_focus {
+                    self.set_focused_widget(focus);
+                    self.invalidate();
+                }
+                None
+            }
+            WidgetAction::TerminalSettingsScrollbarDown { at_y } => {
+                if let Some(modal) = self.state.modal_stack.last_mut()
+                    && let ModalForm::TerminalSettings(state) = &mut modal.form
+                {
+                    state.start_scrollbar_drag(at_y);
+                    self.invalidate();
+                }
+                None
+            }
+            WidgetAction::TerminalSettingsSchemeScrollbarDown { at_y } => {
+                if let Some(modal) = self.state.modal_stack.last_mut()
+                    && let ModalForm::TerminalSettings(state) = &mut modal.form
+                {
+                    state.start_scheme_scrollbar_drag(at_y);
+                    self.invalidate();
+                }
+                None
+            }
+            WidgetAction::ToastReconnect(tid) => {
+                self.state.dismiss_toast(tid);
+                if let Err(err) = self.reconnect_terminal(tid) {
+                    tracing::warn!(?err, ?tid, "failed to reconnect terminal");
+                }
+                None
+            }
+            WidgetAction::ToastDelete(tid) => {
+                self.state.dismiss_toast(tid);
+                self.close_terminal(tid);
+                None
+            }
+            WidgetAction::ToastDismiss(tid) => {
+                self.state.dismiss_toast(tid);
+                self.mark_dirty();
+                None
+            }
+        }
+    }
+}

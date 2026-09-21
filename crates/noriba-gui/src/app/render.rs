@@ -1,0 +1,438 @@
+//! The per-frame render pipeline: pump sessions, sync titles/cwd/bell,
+//! build the widget tree, resize sessions to the active layout, and
+//! walk-and-draw. Also hosts every geometry query derived from the
+//! most recent frame's widget tree (`hit_test_at`, `main_terminal_*`,
+//! `cursor_pixel_pos`, `pixel_to_cell`) since they all read
+//! `self.last_tree`.
+
+use std::time::Instant;
+
+use noriba_gallery::primitives::Rect;
+use noriba_gallery::tokens::Rgb;
+use noriba_gallery::widgets::MainTerminalContainer;
+use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
+
+use crate::hit_test::HitTestMap;
+use crate::widget_id::WidgetId;
+use crate::widget_tree::build::build_widget_tree;
+use crate::widget_tree::draw::{GridDrawContext, walk_and_draw};
+use crate::widget_tree::{WidgetNode, WidgetTree};
+
+use super::sync::should_skip_paint;
+use super::{App, AppError, WINDOW_PADDING_DIP};
+
+/// Convert a `noriba-gallery` design-token colour to a Direct2D colour.
+/// Every widget module bakes its own private copy of this conversion
+/// (see e.g. `noriba_gallery::primitives::rounded_rect::win_impl`) since
+/// it's a two-line leaf; `App::render` needs the same conversion for the
+/// canvas `Clear` call, which happens before any widget draw runs.
+fn palette_to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
+    let [r, g, b, a] = rgb.to_rgba_f32(alpha);
+    D2D1_COLOR_F { r, g, b, a }
+}
+
+/// Convert client-area pixel coordinates — which the OS delivers in
+/// *physical* client pixels — to a `(col, screen_row)` cell address.
+/// `cell_w` / `cell_h` are DIPs, so the caller passes `present_scale()`
+/// as `scale`: the factor that takes DIPs to physical pixels. Kept as
+/// a free function so unit tests can drive it with arbitrary cell
+/// metrics and scale without spinning up a Direct2D device.
+pub(super) fn pixel_to_cell_math(
+    x: i32,
+    y: i32,
+    cell_w: f32,
+    cell_h: f32,
+    scale: f32,
+    cols: u16,
+    rows: u16,
+) -> (u16, u16) {
+    let effective_w = (cell_w * scale).max(1.0);
+    let effective_h = (cell_h * scale).max(1.0);
+    let col = if x <= 0 {
+        0
+    } else {
+        let c = (x as f32 / effective_w).floor() as i32;
+        c.clamp(0, cols as i32 - 1) as u16
+    };
+    let row = if y <= 0 {
+        0
+    } else {
+        let r = (y as f32 / effective_h).floor() as i32;
+        r.clamp(0, rows as i32 - 1) as u16
+    };
+    (col, row)
+}
+
+impl App {
+    /// Flip the blink phase. Called from the blink-timer tick; the resulting
+    /// visibility is applied on the next `render`.
+    pub fn toggle_blink(&mut self) {
+        self.blink_visible = !self.blink_visible;
+    }
+
+    /// Viewport rect for the widget-tree layout, in DIPs. The client
+    /// area (`self.surface.size()`) is physical pixels; dividing by
+    /// `present_scale()` (= DPI, the same factor `pixel_to_cell_math`
+    /// uses) undoes the DPI scaling D2D's device context applies.
+    ///
+    /// Inset by `WINDOW_PADDING_DIP` on every side so the widget tree
+    /// does not sit flush with the window's client-area edge — the
+    /// leftover strip is filled by `App::render`'s `Clear` with the
+    /// canvas background, giving the whole app a soft margin.
+    /// Downstream (layout engine → widget tree → hit map → pixel_to_cell)
+    /// treats this rect as authoritative, so the inset propagates
+    /// consistently without touching any other call site.
+    fn viewport_rect_dip(&self) -> Rect {
+        let (w, h) = self.surface.size();
+        let scale = self.present_scale();
+        let pad = WINDOW_PADDING_DIP;
+        let inner_w = ((w as f32 / scale) - pad * 2.0).max(0.0);
+        let inner_h = ((h as f32 / scale) - pad * 2.0).max(0.0);
+        Rect::new(pad, pad, inner_w, inner_h)
+    }
+
+    /// Resize every live session belonging to the active project to
+    /// `MainTerminalContainer`'s body-rect cell dimensions — not to each
+    /// session's own `PreviewCard` rect, which is a scaled-down miniature
+    /// rather than a second independent grid size. Every session renders
+    /// at "main terminal grid size" so a `PreviewCard`'s `ScaledTerminalRenderer`
+    /// always downscales from a consistent, correctly-proportioned source;
+    /// letting background sessions drift to whatever `(cols, rows)` they
+    /// were last active at would otherwise skew their preview aspect and
+    /// overflow the card body (bounded by `ScaledTerminalRenderer`'s own
+    /// clip, but still visibly wrong). `Session::resize` itself no-ops
+    /// when `(cols, rows)` is unchanged, so no extra delta bookkeeping is
+    /// needed to debounce sub-cell layout churn (e.g. during a splitter
+    /// drag).
+    fn resize_all_project_sessions_to_layout(&mut self, tree: &WidgetTree) {
+        let (cw, ch) = self.painter.cell_size();
+        let Some((cols, rows)) = tree.nodes.iter().find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { rect, .. } => {
+                let area = MainTerminalContainer::new(*rect, "").grid_area_rect();
+                let cols = (area.width / cw).floor().max(1.0) as u16;
+                let rows = (area.height / ch).floor().max(1.0) as u16;
+                Some((cols, rows))
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+
+        let Some(pid) = self.state.active_project else {
+            return;
+        };
+        let Some(project) = self.state.projects.iter().find(|p| p.id == pid) else {
+            return;
+        };
+        for terminal in &project.terminals {
+            if let Some(session) = self.sessions.get_mut(&terminal.id)
+                && let Err(err) = session.resize(cols, rows)
+            {
+                tracing::warn!(?err, tid = ?terminal.id, "failed to resize session to its layout rect");
+            }
+        }
+    }
+
+    pub fn render(&mut self) -> Result<(), AppError> {
+        // Advance the top modal's open/close animation before anything
+        // else reads `AppState::modal_stack` this frame — `build_widget_tree`
+        // (below) shapes `WidgetNode::Modal`'s alpha/scale from
+        // `Modal::animation`, so a transition decided here must land
+        // before that read, not after.
+        self.drive_modal_animation();
+
+        // Always pump PTY bytes into every session's Terminal state —
+        // never let the OS buffer fill just because we're waiting for an
+        // ESU on the active one. State stays fresh even during a skip.
+        for session in self.sessions.values_mut() {
+            session.pump();
+        }
+
+        // Reap any session whose shell has exited since the last frame (v0.4.2).
+        self.reap_exited_sessions();
+
+        // Mirror each session's live OSC 0/2 title into its `TerminalSpec.name`
+        // so the sidebar / PreviewCard / MainTerminalContainer widgets — which
+        // only ever read `TerminalSpec.name` — pick it up without their own
+        // Session lookups.
+        // Sync order matters: sync_terminal_cwds runs AFTER sync_terminal_names so a
+        // same-frame cwd change wins over an unchanged title (Last-Change-Wins by call
+        // order; see spec §4.1). Reversing this order would let fixed prompt titles
+        // clobber cwd-derived names.
+        self.sync_terminal_names();
+        self.sync_terminal_cwds();
+        self.sync_bell_events();
+
+        let now = Instant::now();
+        let sync_pending = self
+            .state
+            .active_terminal
+            .and_then(|tid| self.sessions.get(&tid))
+            .is_some_and(|session| should_skip_paint(session, now));
+        if sync_pending {
+            // Ask the caller to re-invalidate after a short delay so the
+            // 150ms watchdog eventually forces a flush even if ESU never
+            // arrives. The Runner arms the actual OS timer (see main.rs).
+            return Err(AppError::SyncPending);
+        }
+
+        // Forward any host-response bytes the active terminal queued
+        // while parsing that feed (DSR/CPR replies, etc.) back into the
+        // PTY. Kept right after the pump so all events from *this* wake
+        // are folded into a single response burst — one syscall per pump
+        // rather than one per DSR.
+        if let Some(tid) = self.state.active_terminal
+            && let Some(session) = self.sessions.get_mut(&tid)
+        {
+            let response = session.drain_terminal_out();
+            if !response.is_empty()
+                && let Err(err) = session.send(&response)
+            {
+                tracing::warn!(?err, "failed to forward terminal response to pty");
+            }
+        }
+
+        let viewport = self.viewport_rect_dip();
+        let cell_metrics = self.painter.cell_size();
+        let tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
+        self.resize_all_project_sessions_to_layout(&tree);
+
+        let bell_flash_alpha = if let Some(anim) = self.bell_flash {
+            let alpha = anim.alpha_at(now);
+            if alpha.is_some() {
+                self.refresh_anim_tick_awake();
+                self.invalidate();
+            } else {
+                self.bell_flash = None;
+                self.refresh_anim_tick_awake();
+            }
+            alpha
+        } else {
+            None
+        };
+
+        let frame = self.surface.begin_frame(&self.device);
+        let ctx = frame.context();
+        // Clearing the whole surface is the frame's job, not any single
+        // widget's. No explicit transform is set here — the D2D context
+        // sits at identity (`ScaledTerminalRenderer` is the only widget
+        // that touches `SetTransform` and always resets itself), and
+        // `frame.reset_transform` below reasserts identity in case a
+        // future widget forgets.
+        unsafe { ctx.Clear(Some(&palette_to_d2d_color(self.palette.canvas_bg, 1.0))) };
+
+        // A modal gates all foreground input while it's open, so the
+        // terminal caret reads as inactive too — force the "off" blink
+        // phase rather than let a stale phase happen to show it lit.
+        let blink_visible = if self.state.modal_stack.is_empty() {
+            self.blink_visible
+        } else {
+            false
+        };
+        let composition = self.composition.as_ref();
+        let mut grid_ctx = GridDrawContext {
+            painter: &mut self.painter,
+            sessions: &self.sessions,
+            blink_visible,
+            composition,
+        };
+
+        let mut hits = HitTestMap::new();
+        walk_and_draw(
+            &tree,
+            ctx,
+            &self.palette,
+            &self.fonts,
+            &self.shadows,
+            &self.animations,
+            Some(&mut grid_ctx),
+            &mut hits,
+            !self.state.modal_stack.is_empty(),
+            bell_flash_alpha,
+        )?;
+
+        frame.reset_transform();
+        frame.present()?;
+        self.last_tree = Some(tree);
+        self.hits = hits;
+        Ok(())
+    }
+
+    /// Which widget, if any, covers client-area point `(x, y)`.
+    ///
+    /// The widget tree's rects (and therefore the hit-test map built from
+    /// them) are in DIPs, so callers must convert Win32's physical client
+    /// pixels via `present_scale()` before querying (see
+    /// `Runner::physical_to_dip` in `main.rs`). Queries the hit-test map
+    /// built during the most recent successful `render`; `None` before
+    /// the first frame or when the point misses every widget.
+    pub fn hit_test_at(&self, x: f32, y: f32) -> Option<WidgetId> {
+        self.hits.query(x, y)
+    }
+
+    /// The main terminal's body rect (below its header) in DIPs, from
+    /// the most recent successful `render`. `None` before the first
+    /// frame or when the current layout has no `MainTerminalContainer`
+    /// node (e.g. the active project has no terminals — spec §4.1's
+    /// `Empty` state). Used by `Runner::on_mouse_down` to translate a
+    /// `WidgetId::MainTerminal` hit into body-local coordinates for
+    /// `WidgetAction::MainTerminalBody`.
+    pub fn main_terminal_body_rect(&self) -> Option<Rect> {
+        let tree = self.last_tree.as_ref()?;
+        tree.nodes.iter().find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { rect, .. } => {
+                Some(MainTerminalContainer::new(*rect, "").body_rect())
+            }
+            _ => None,
+        })
+    }
+
+    /// Alias of `main_terminal_body_rect` for the v0.3.5 file-drop path
+    /// (see `crate::drop`), which rejects a drop that lands outside the
+    /// terminal body. Kept as a distinct, private accessor so the drop
+    /// gate's call site reads self-documenting without implying it
+    /// shares `main_terminal_body_rect`'s public click-routing contract.
+    pub(super) fn main_terminal_body_rect_dip(&self) -> Option<Rect> {
+        self.main_terminal_body_rect()
+    }
+
+    /// `body_rect` shrunk by `MainTerminalContainer::BODY_PADDING_PX`
+    /// on every side — the safe zone the terminal grid actually paints
+    /// into. Distinct from `main_terminal_body_rect` because that one
+    /// is still what `WidgetAction::MainTerminalBody` uses for its
+    /// body-local coordinate translation (a click in the padding strip
+    /// should still route into the terminal, just clamped to the
+    /// nearest cell by `pixel_to_cell`).
+    fn main_terminal_grid_area_rect(&self) -> Option<Rect> {
+        let tree = self.last_tree.as_ref()?;
+        tree.nodes.iter().find_map(|node| match node {
+            WidgetNode::MainTerminalContainer { rect, .. } => {
+                Some(MainTerminalContainer::new(*rect, "").grid_area_rect())
+            }
+            _ => None,
+        })
+    }
+
+    /// The active session's grid origin (in DIPs) inside the main
+    /// terminal container: `main_terminal_body_rect` shifted so the
+    /// `(cols × cell_w, lines × cell_h)` painted extent is centred on
+    /// the body. Keeps click math and cursor placement aligned with
+    /// what the user actually sees — `paint_active_grid` paints at
+    /// this same origin, so a click hit-test that resolved to
+    /// `WidgetId::MainTerminal` lands on the cell under the cursor
+    /// even in the centred layout, not on the top-left-aligned one
+    /// the old floor-remainder-goes-to-bottom-right code assumed.
+    /// `None` before the first frame or without an active session.
+    pub(super) fn main_terminal_grid_origin_dip(&self) -> Option<(f32, f32)> {
+        let area = self.main_terminal_grid_area_rect()?;
+        let session = self.active_session()?;
+        let (cw, ch) = self.painter.cell_size();
+        let grid_w = session.cols() as f32 * cw;
+        let grid_h = session.rows() as f32 * ch;
+        let hpad = ((area.width - grid_w) / 2.0).max(0.0);
+        let vpad = ((area.height - grid_h) / 2.0).max(0.0);
+        Some((area.x + hpad, area.y + vpad))
+    }
+
+    /// Called from the WM_SIZE path. Resizes only the swapchain
+    /// backbuffer so Direct2D can paint into the new physical client
+    /// extent; the widget-tree layout picks up the new viewport rect on
+    /// the next `render` via `viewport_rect_dip`, which reads
+    /// `self.surface.size()` fresh every frame.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        // Minimize fires WM_SIZE(0, 0); mark_settings_dirty happens via the
+        // accompanying WM_MOVE path instead.
+        if width == 0 || height == 0 {
+            return;
+        }
+        if let Err(e) = self.surface.resize(&self.device, width, height) {
+            tracing::warn!(error = %e, width, height, "surface resize failed");
+        }
+        self.mark_settings_dirty();
+    }
+
+    /// Adopt a new DPI scale: push it into the surface (which is what
+    /// actually scales what reaches the screen) and into the painter
+    /// (which only needs it as a pixel-snapping basis). Window sizing
+    /// on DPI change is Windows' job — the `WM_DPICHANGED` handler in
+    /// `window.rs` already applies the OS-supplied suggested rect via
+    /// `SetWindowPos`, which preserves the perceived (DIP) window size
+    /// across the monitor change. `App` deliberately does NOT compute
+    /// a follow-up size from the old grid dimensions here: doing that
+    /// in P3 composition — where cols/rows are derived from the
+    /// container, not user-fixed — collapses the window to `cols × cell
+    /// × new_dpi` of the OLD grid, shrinking it dramatically when
+    /// moving 150% → 100% (and blowing it up 100% → 150%). That was
+    /// the v0.2.0 fixed-grid contract; P3 keeps the physical size and
+    /// lets `resize_all_project_sessions_to_layout` reflow the grid.
+    pub fn rescale(&mut self, scale: f32) {
+        self.dpi_scale = scale.max(0.1);
+        if let Err(e) = self.surface.set_dpi(&self.device, self.dpi_scale) {
+            tracing::warn!(error = %e, scale, "surface DPI update failed");
+            return;
+        }
+        self.painter.set_dpi(self.dpi_scale);
+        match crate::shadows::bake_all(&self.device) {
+            Ok(shadows) => self.shadows = shadows,
+            Err(e) => tracing::warn!(error = %e, "shadow rebake failed; keeping prior bake"),
+        }
+        tracing::info!(scale, "DPI scale changed");
+    }
+
+    /// Physical client-area pixel position where an IME composition
+    /// window should anchor: the top-left of the current cursor cell,
+    /// expressed in the shell's live-viewport coordinates (via
+    /// `Terminal::cursor`, not `viewport_cursor`). Using the live position
+    /// keeps the IME preview parked where the shell thinks the caret is
+    /// even when the user has scrolled back into history — the actual
+    /// typing goes to the shell regardless of what they're looking at, so
+    /// the composition window should follow.
+    ///
+    /// The grid is painted at `body_rect.origin * present_scale` inside
+    /// `MainTerminalContainer`, so cell (0, 0) is offset from client
+    /// (0, 0) by the sidebar+splitter+header. We add that body origin
+    /// (in physical pixels) so the returned point is client-area
+    /// physical, matching what Win32 IME APIs (`ImmSetCandidateWindow`,
+    /// `CompositionForm`) expect.
+    pub fn cursor_pixel_pos(&self) -> (i32, i32) {
+        let Some(session) = self.active_session() else {
+            return (0, 0);
+        };
+        let cur = session.terminal().cursor();
+        let (cw, ch) = self.painter.cell_size();
+        let z = self.present_scale();
+        let (grid_ox, grid_oy) = match self.main_terminal_grid_origin_dip() {
+            Some((x, y)) => ((x * z) as i32, (y * z) as i32),
+            None => (0, 0),
+        };
+        let x = grid_ox + (cur.col as f32 * cw * z) as i32;
+        let y = grid_oy + (cur.row as f32 * ch * z) as i32;
+        (x, y)
+    }
+
+    /// Convert client-area pixels to a `(col, screen_row)` cell address,
+    /// clamped to the terminal's current dimensions. Negative pixel
+    /// values (which happen when the mouse is captured outside the
+    /// window during a drag) round down to `(0, 0)`; values past the
+    /// right / bottom edge snap to the last cell.
+    ///
+    /// The terminal grid is painted at `body_rect.origin * present_scale`
+    /// (see `widget_tree::draw::paint_active_grid`), not at client (0, 0),
+    /// so cell (0, 0) sits below the sidebar+splitter+header offset. We
+    /// subtract the body origin (in physical pixels) here so callers can
+    /// keep handing us raw client-area pixels and `pixel_to_cell_math`
+    /// stays a pure divide-by-effective-cell operation.
+    pub(super) fn pixel_to_cell(&self, x: i32, y: i32) -> (u16, u16) {
+        let (cw, ch) = self.painter.cell_size();
+        let z = self.present_scale();
+        let (grid_ox, grid_oy) = match self.main_terminal_grid_origin_dip() {
+            Some((x, y)) => ((x * z) as i32, (y * z) as i32),
+            None => (0, 0),
+        };
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((1, 1));
+        pixel_to_cell_math(x - grid_ox, y - grid_oy, cw, ch, z, cols, rows)
+    }
+}

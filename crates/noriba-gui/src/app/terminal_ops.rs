@@ -1,0 +1,351 @@
+//! Terminal (session) lifecycle: spawn, close, reconnect, crash reap,
+//! scrollback navigation, and the project/terminal cycling used by
+//! `Ctrl+Shift+←/→` and `Alt+1..9`.
+
+use noriba_pty::{Pty, WakeFn, WindowsPty};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+use crate::session::Session;
+use crate::state::app_state::ToastItem;
+use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::modal::Modal;
+use crate::state::project::{TerminalSpec, TerminalStatus};
+use crate::state::shell_choice::{ShellChoice, ShellInit};
+use crate::widget_id::NewTerminalShell;
+use crate::window::WM_NORIBA_WAKE;
+
+use super::{App, AppError, spawn_session};
+
+impl App {
+    /// Spawn a new terminal running `shell`: build its `ShellChoice` +
+    /// `PtySpec`, launch the ConPTY, register a `Session`, attach its
+    /// `TerminalSpec` to the active project, and make it the active
+    /// terminal (spec §5.5) — mirrors what `App::new` does for the
+    /// startup terminal, just triggered from a `[+ PS7]`-style sidebar
+    /// button instead of process start. Falls back to an 80x24 grid when
+    /// there is no active session to inherit dimensions from (e.g. every
+    /// terminal has been closed).
+    pub fn spawn_terminal(&mut self, shell: NewTerminalShell) -> Result<TerminalId, AppError> {
+        let shell_choice = ShellChoice::from_new_shell(shell);
+        let (cols, rows) = self
+            .active_session()
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((80, 24));
+
+        // Task 5: reuses the free-function wake-closure + spawn helper that
+        // `restore_from_workspace` / `first_run` also call, instead of
+        // duplicating it here.
+        let (pty_spec, init) = shell_choice.to_pty_spec(cols, rows, None);
+        let spec = TerminalSpec::plant(shell_choice, pty_spec.cwd.clone());
+        let tid = spec.id;
+        debug_assert!(
+            !self.sessions.contains_key(&tid),
+            "fresh TerminalId collided with an existing session"
+        );
+
+        let session = spawn_session(
+            pty_spec,
+            init,
+            self.hwnd_raw,
+            cols,
+            rows,
+            self.terminal_defaults,
+        )?;
+
+        let active_pid = self.state.active_project;
+        if let Some(project) = self
+            .state
+            .projects
+            .iter_mut()
+            .find(|p| Some(p.id) == active_pid)
+        {
+            project.terminals.push(spec);
+        }
+
+        self.sessions.insert(tid, session);
+        let prev_active = self.state.active_terminal;
+        self.state.set_active_terminal(tid);
+        self.start_gradient_transition(prev_active, self.state.active_terminal);
+        self.mark_dirty();
+        // Task 10: record the shell choice. Task 19's integration test verifies
+        // this recording end-to-end. mark_dirty() already queued workspace
+        // persistence; mark_settings_dirty() below persists it into
+        // settings.toml too, so a fresh launch's Ctrl+Shift+T preselects the
+        // same shell.
+        self.state.last_spawned_shell = Some(shell);
+        self.mark_settings_dirty();
+        Ok(tid)
+    }
+
+    /// Reconnect terminal `tid` by spawning a new shell process and attaching
+    /// it to the existing session (v0.4.2).
+    pub fn reconnect_terminal(&mut self, tid: TerminalId) -> Result<(), AppError> {
+        let Some(spec) = self.state.find_terminal(tid) else {
+            return Ok(());
+        };
+        let (cols, rows) = self
+            .sessions
+            .get(&tid)
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((80, 24));
+        let (pty_spec, init) = spec.shell.to_pty_spec(cols, rows, spec.cwd.as_deref());
+        let hwnd_raw = self.hwnd_raw;
+        let wake: WakeFn = std::sync::Arc::new(move || unsafe {
+            let _ = PostMessageW(
+                Some(HWND(hwnd_raw as *mut _)),
+                WM_NORIBA_WAKE,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        });
+        let mut pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
+        if let ShellInit::SendBytes(bytes) = init
+            && let Err(e) = pty.write(&bytes)
+        {
+            tracing::warn!(target: "noriba", "cwd hook install failed: {e:?}");
+        }
+        self.reconnect_terminal_with_pty(tid, Box::new(pty));
+        Ok(())
+    }
+
+    /// Reconnect terminal `tid` with a provided PTY implementation,
+    /// transitioning status back to `Alive` and focusing the terminal (v0.4.2).
+    pub fn reconnect_terminal_with_pty(&mut self, tid: TerminalId, new_pty: Box<dyn Pty>) {
+        if let Some(session) = self.sessions.get_mut(&tid) {
+            session.reconnect(new_pty);
+        }
+        if let Some(spec) = self.state.find_terminal_mut(tid) {
+            spec.status = TerminalStatus::Alive;
+        }
+        let prev_active = self.state.active_terminal;
+        self.state.set_active_terminal(tid);
+        self.start_gradient_transition(prev_active, self.state.active_terminal);
+        self.mark_dirty();
+    }
+
+    /// Push a `Modal::close_terminal` confirmation for `tid` instead of
+    /// tearing it down directly — `commit_destructive_action` calls
+    /// `close_terminal` once the user confirms.
+    pub(super) fn request_close_terminal(&mut self, tid: TerminalId) {
+        let name = self.close_terminal_display_name(tid);
+        self.push_modal(Modal::close_terminal(tid, name));
+    }
+
+    /// Resolve the name shown in the CloseTerminal modal for `tid` via
+    /// `TerminalSpec::display_name` (spec §5.4) so the prompt reads
+    /// `Close "PowerShell 7"?` rather than the generic `Close "shell"?`
+    /// we used to emit.
+    fn close_terminal_display_name(&self, tid: TerminalId) -> String {
+        self.state
+            .projects
+            .iter()
+            .flat_map(|p| &p.terminals)
+            .find(|t| t.id == tid)
+            .map(|t| t.display_name())
+            .unwrap_or_else(|| "shell".to_string())
+    }
+
+    /// Make `tid` the active terminal, updating AppState, starting the
+    /// gradient transition for the active terminal bar, and marking dirty.
+    pub fn set_active_terminal(&mut self, tid: TerminalId) {
+        let prev_active = self.state.active_terminal;
+        self.state.set_active_terminal(tid);
+        self.start_gradient_transition(prev_active, self.state.active_terminal);
+        self.mark_dirty();
+    }
+
+    /// Close terminal `tid`: drop its `Session` (which drops the PTY —
+    /// killing the reader thread and, via ConPTY teardown, the shell
+    /// process) and let `AppState::close_terminal` pick the next active
+    /// terminal (right neighbour, then left, then `None`; spec §5.5).
+    /// `AppState::close_terminal` already updates `active_terminal`
+    /// itself, so there is nothing else to reconcile here.
+    pub fn close_terminal(&mut self, tid: TerminalId) {
+        let was_active = self.state.active_terminal == Some(tid);
+        self.sessions.remove(&tid);
+        self.state.close_terminal(tid);
+        // Only the active terminal's bar needs a hand-off — closing a
+        // background card (spec §5.5) never touches `active_terminal`,
+        // so its (nonexistent) bar has nothing to fade.
+        if was_active {
+            self.start_gradient_transition(Some(tid), self.state.active_terminal);
+        }
+        self.mark_dirty();
+    }
+
+    /// Reap any session whose shell has exited since the last frame (v0.4.2).
+    /// Clean exits (exit_status.success == true) immediately close the terminal.
+    /// Abnormal exits transition the terminal to `TerminalStatus::Dead` and push
+    /// a crash recovery toast notification.
+    pub fn reap_exited_sessions(&mut self) {
+        let exited: Vec<(TerminalId, Option<noriba_pty::ProcessExitStatus>)> = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| !session.is_alive())
+            .map(|(tid, session)| (*tid, session.exit_status()))
+            .collect();
+
+        for (tid, exit_status) in exited {
+            let is_clean = exit_status.as_ref().is_some_and(|st| st.success);
+            if is_clean {
+                self.close_terminal(tid);
+            } else if let Some(spec) = self.state.find_terminal_mut(tid)
+                && spec.status == TerminalStatus::Alive
+            {
+                let exit_code = exit_status.and_then(|st| st.code);
+                spec.status = TerminalStatus::Dead { exit_code };
+                let terminal_name = spec.display_name();
+                self.state.push_toast(ToastItem {
+                    terminal_id: tid,
+                    terminal_name,
+                    exit_code,
+                });
+                self.mark_dirty();
+            }
+        }
+    }
+
+    /// Routed from `App::render`'s per-frame reap of exited sessions.
+    /// Identical to `close_terminal` — shell EOF takes exactly the same
+    /// path as clicking a PreviewCard's ✕ — and idempotent when `tid`
+    /// was already removed (e.g. the user closed it manually the same
+    /// frame the shell happened to exit).
+    pub fn terminal_exited(&mut self, tid: TerminalId) {
+        self.close_terminal(tid);
+    }
+
+    /// Whether terminal `tid` exists in `AppState`.
+    pub fn has_terminal(&self, tid: TerminalId) -> bool {
+        self.state.find_terminal(tid).is_some()
+    }
+
+    /// Status of terminal `tid` in `AppState`, if present.
+    pub fn terminal_status(&self, tid: TerminalId) -> Option<TerminalStatus> {
+        self.state.find_terminal(tid).map(|t| t.status)
+    }
+
+    /// Active crash recovery toast notifications.
+    pub fn toasts(&self) -> &[ToastItem] {
+        &self.state.toasts
+    }
+
+    /// The currently active terminal id, if any.
+    pub fn active_terminal(&self) -> Option<TerminalId> {
+        self.state.active_terminal
+    }
+
+    /// Insert a test session directly into `self.sessions`.
+    #[doc(hidden)]
+    pub fn insert_test_session(&mut self, tid: TerminalId, session: Session) {
+        self.sessions.insert(tid, session);
+    }
+
+    /// Simulate a shell exit for `tid` and immediately invoke `reap_exited_sessions`.
+    #[doc(hidden)]
+    pub fn simulate_session_exit(&mut self, tid: TerminalId, code: Option<u32>, success: bool) {
+        let mut fake_pty = noriba_pty::FakePty::new();
+        fake_pty.kill();
+        fake_pty.set_exit_status(Some(noriba_pty::ProcessExitStatus { code, success }));
+        if let Some(session) = self.sessions.get_mut(&tid) {
+            session.replace_pty(Box::new(fake_pty));
+        } else {
+            let session =
+                Session::with_defaults(Box::new(fake_pty), 80, 24, self.terminal_defaults);
+            self.sessions.insert(tid, session);
+        }
+        self.reap_exited_sessions();
+    }
+
+    /// Delegates to `AppState::snapshot_project_ids`. Task 16 calls this
+    /// from the Runner to capture the cycle's snapshot.
+    pub fn snapshot_project_ids(&self) -> Vec<ProjectId> {
+        self.state.snapshot_project_ids()
+    }
+
+    /// Delegates to `AppState::cycle_step`. Task 16 calls this on each
+    /// Ctrl+Shift+←/→ press while cycling. Does NOT mark the workspace
+    /// dirty — the MRU write is deferred to `commit_cycle_mru`.
+    ///
+    /// When cycling switches to a project whose first terminal differs
+    /// from the pre-cycle active terminal, kick off the gradient
+    /// transition on the PreviewCard's active-indicator bar so the
+    /// keyboard cycle stays 3-way-synced (mirrors the mouse-click path
+    /// in `dispatch(WidgetAction::SelectTerminal)`).
+    pub fn cycle_step(&mut self, pid: ProjectId) {
+        let prev_active_terminal = self.state.active_terminal;
+        self.state.cycle_step(pid);
+        if prev_active_terminal != self.state.active_terminal {
+            self.start_gradient_transition(prev_active_terminal, self.state.active_terminal);
+        }
+    }
+
+    /// Task 17 calls this on WM_KEYUP (Ctrl release) to flush the cycle:
+    /// promotes the current `active_project` to MRU front and marks the
+    /// workspace dirty so the reorder is persisted. Guarded no-op when
+    /// no active project (unreachable in practice — the default seed
+    /// guarantees at least one).
+    // Not unit-tested at App level (matches existing App-mutator
+    // convention); Task 19's integration test verifies the end-to-end
+    // MRU commit through the Runner path.
+    pub fn commit_cycle_mru(&mut self) {
+        if let Some(pid) = self.state.active_project {
+            self.state.move_project_to_front(pid);
+            self.mark_dirty();
+        }
+    }
+
+    /// Shift the viewport `rows` rows in the scrollback direction (positive)
+    /// or back toward live (negative). Called from the mouse-wheel path in
+    /// `Runner::on_wheel`.
+    pub fn scroll_by(&mut self, rows: i32) {
+        if let Some(session) = self.active_session_mut() {
+            session.scroll_by(rows);
+        }
+    }
+
+    /// Update the cached "lines per wheel notch" — called by the
+    /// Runner at startup and whenever `WM_SETTINGCHANGE` reports the
+    /// mouse setting has changed. The `App` itself is OS-agnostic; the
+    /// actual `SPI_GETWHEELSCROLLLINES` read lives in `window.rs`.
+    /// Clamps to `>= 1` so a bogus 0 never disables scrolling silently.
+    pub fn set_scroll_lines(&mut self, lines: u32) {
+        self.cached_scroll_lines = lines.max(1);
+    }
+
+    /// Scroll one visible screen upward into history. Bound to
+    /// Shift+PageUp in the GUI.
+    pub fn scroll_page_up(&mut self) {
+        if let Some(session) = self.active_session_mut() {
+            let rows = session.rows() as i32;
+            session.scroll_by(rows);
+        }
+    }
+
+    /// Scroll one visible screen back toward live. Bound to Shift+PageDown
+    /// in the GUI.
+    pub fn scroll_page_down(&mut self) {
+        if let Some(session) = self.active_session_mut() {
+            let rows = session.rows() as i32;
+            session.scroll_by(-rows);
+        }
+    }
+
+    /// Snap directly back to the live tail, ignoring any current offset.
+    #[allow(dead_code)] // reserved for a future explicit "jump to end" shortcut
+    pub fn scroll_to_live(&mut self) {
+        if let Some(session) = self.active_session_mut() {
+            session.scroll_to_live();
+        }
+    }
+
+    /// Whether the viewport is currently showing history. `App::render`
+    /// consults this to hide the cursor while scrolled — matching Windows
+    /// Terminal / iTerm behaviour.
+    #[allow(dead_code)] // App::render currently reaches through session directly; kept for future callers
+    pub fn is_scrolled(&self) -> bool {
+        self.active_session()
+            .map(|s| s.is_scrolled())
+            .unwrap_or(false)
+    }
+}

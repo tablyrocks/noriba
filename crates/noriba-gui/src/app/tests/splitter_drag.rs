@@ -4,7 +4,7 @@
 // The full `start_splitter_drag` / `drag_splitter_to` /
 // `end_splitter_drag` loop through a live `App` is manual-QA-only
 // (flagged for Task 17).
-use super::super::splitter_width_at;
+use super::super::input::mouse::splitter_width_at;
 use crate::animation::SplitterDrag;
 use crate::state::app_state::AppState;
 

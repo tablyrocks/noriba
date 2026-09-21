@@ -1,7 +1,7 @@
 // Kept pure — factor out the scale-aware math so tests don't need
 // a live GridPainter. Both App::pixel_to_cell and this helper route
 // through it.
-use super::super::pixel_to_cell_math;
+use super::super::render::pixel_to_cell_math;
 
 #[test]
 fn scale_one_matches_direct_division() {
