@@ -10,6 +10,12 @@ use std::time::Instant;
 use noriba_gallery::primitives::Rect;
 use noriba_gallery::tokens::Rgb;
 use noriba_gallery::widgets::MainTerminalContainer;
+// TODO(macos): D2D1_COLOR_F is a Direct2D value type, not a Win32 windowing
+// API — it's the colour representation the Direct2D-backed render pipeline
+// (`noriba-render`, itself Windows-only) already speaks everywhere. A macOS
+// backend would render through a different graphics API with its own native
+// colour type, at which point this conversion moves with the rest of the
+// render backend rather than living behind `platform::Window`.
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 
 use crate::hit_test::HitTestMap;

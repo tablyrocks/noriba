@@ -7,12 +7,6 @@
 
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods};
 use noriba_input::{KeyEvent, encode};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::UI::Input::Ime::{
-    CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, CPS_CANCEL, ImmGetContext,
-    ImmNotifyIME, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow,
-    NI_COMPOSITIONSTR,
-};
 
 use crate::composition::CompositionState;
 use crate::dispatch::WidgetAction;
@@ -71,14 +65,7 @@ impl App {
     /// carrying a live composition into a context that isn't expecting
     /// one.
     pub(in crate::app) fn cancel_imm32_composition(&self) {
-        unsafe {
-            let hwnd = HWND(self.hwnd_raw as *mut _);
-            let himc = ImmGetContext(hwnd);
-            if !himc.is_invalid() {
-                let _ = ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-                let _ = ImmReleaseContext(hwnd, himc);
-            }
-        }
+        self.window().cancel_ime_composition();
     }
 
     pub fn handle_key(&mut self, ev: KeyEvent) -> bool {
@@ -336,38 +323,17 @@ impl App {
         let caret_rect = text_field.cursor_pixel_rect(&font_metrics);
         let scale = self.dpi_scale;
 
-        let point = POINT {
-            x: dip_to_px(caret_rect.x, scale),
-            y: dip_to_px(caret_rect.y + caret_rect.height, scale),
-        };
-        let excl = RECT {
-            left: dip_to_px(caret_rect.x, scale),
-            top: dip_to_px(caret_rect.y, scale),
-            right: dip_to_px(caret_rect.x + caret_rect.width, scale),
-            bottom: dip_to_px(caret_rect.y + caret_rect.height, scale),
-        };
-
-        unsafe {
-            let hwnd = HWND(self.hwnd_raw as *mut _);
-            let himc = ImmGetContext(hwnd);
-            if himc.is_invalid() {
-                return;
-            }
-            let cf = COMPOSITIONFORM {
-                dwStyle: CFS_POINT,
-                ptCurrentPos: point,
-                rcArea: RECT::default(),
-            };
-            let _ = ImmSetCompositionWindow(himc, &cf);
-            let candf = CANDIDATEFORM {
-                dwIndex: 0,
-                dwStyle: CFS_EXCLUDE,
-                ptCurrentPos: point,
-                rcArea: excl,
-            };
-            let _ = ImmSetCandidateWindow(himc, &candf);
-            let _ = ImmReleaseContext(hwnd, himc);
-        }
+        let anchor = (
+            dip_to_px(caret_rect.x, scale),
+            dip_to_px(caret_rect.y + caret_rect.height, scale),
+        );
+        let exclude = (
+            dip_to_px(caret_rect.x, scale),
+            dip_to_px(caret_rect.y, scale),
+            dip_to_px(caret_rect.x + caret_rect.width, scale),
+            dip_to_px(caret_rect.y + caret_rect.height, scale),
+        );
+        self.window().position_ime_window(anchor, exclude);
     }
 
     /// Refresh IME composition/candidate window positions if a modal

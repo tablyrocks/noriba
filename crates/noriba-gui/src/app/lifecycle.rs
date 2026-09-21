@@ -12,11 +12,14 @@ use noriba_config::workspace::WorkspaceState;
 use noriba_config::{Config, FontConfig};
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::tokens::Palette;
-use noriba_pty::{Pty, PtySpec, WakeFn, WindowsPty};
+use noriba_pty::{Pty, PtySpec, WindowsPty};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{CursorStyle, TerminalDefaults};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+// TODO(macos): HWND is required verbatim by `noriba_render::RenderSurface::new`,
+// which creates the DXGI swap chain directly against the raw window handle —
+// abstracting this would mean changing noriba-render's public API, which is
+// out of scope here. A macOS backend would pass its own surface handle type.
+use windows::Win32::Foundation::HWND;
 
 use crate::animation::AnimationState;
 use crate::hit_test::HitTestMap;
@@ -25,7 +28,7 @@ use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::{ShellChoice, ShellInit};
-use crate::window::WM_NORIBA_WAKE;
+use crate::window::Window;
 
 use super::{App, AppError};
 
@@ -50,14 +53,7 @@ pub(super) fn spawn_session(
     rows: u16,
     defaults: TerminalDefaults,
 ) -> Result<Session, AppError> {
-    let wake: WakeFn = std::sync::Arc::new(move || unsafe {
-        let _ = PostMessageW(
-            Some(HWND(hwnd_raw as *mut _)),
-            WM_NORIBA_WAKE,
-            WPARAM(0),
-            LPARAM(0),
-        );
-    });
+    let wake = Window::from_raw(hwnd_raw).make_wake_fn();
     let mut pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
     if let ShellInit::SendBytes(bytes) = init {
         // Best-effort: shell may not be ready to read for a few ms after
@@ -178,20 +174,10 @@ impl App {
         // for the window's current client area rather than pass a 1x1
         // placeholder — the window has already been created by main.rs
         // at some initial size, and matching that avoids a frame of
-        // degenerate paint before the first WM_SIZE arrives.
-        let (initial_w, initial_h) = unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
-            // (falls back to 1x1 if GetClientRect fails, which is what
-            // the earlier placeholder did anyway.)
-            let mut rect = windows::Win32::Foundation::RECT::default();
-            if GetClientRect(hwnd, &mut rect).is_ok() {
-                let w = (rect.right - rect.left).max(1) as u32;
-                let h = (rect.bottom - rect.top).max(1) as u32;
-                (w, h)
-            } else {
-                (1u32, 1u32)
-            }
-        };
+        // degenerate paint before the first WM_SIZE arrives. Falls back
+        // to 1x1 if the query fails, which is what the earlier
+        // placeholder did anyway.
+        let (initial_w, initial_h) = Window::from_hwnd(hwnd).client_size();
         // Clamp once here so the value `App` stores is exactly the one
         // the surface and painter were built with. Both clamp defensively
         // too, but `present_scale` reads the stored copy, so it has to be
@@ -301,53 +287,7 @@ impl App {
     /// Test helper: construct an `App` with pre-populated settings state.
     #[doc(hidden)]
     pub fn new_test_app_with_settings(settings: SettingsState) -> Result<Self, AppError> {
-        use windows::Win32::Foundation::HINSTANCE;
-        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, RegisterClassW, WINDOW_EX_STYLE, WNDCLASSW,
-            WS_OVERLAPPEDWINDOW,
-        };
-
-        unsafe extern "system" fn test_wnd_proc(
-            hwnd: HWND,
-            msg: u32,
-            wparam: windows::Win32::Foundation::WPARAM,
-            lparam: windows::Win32::Foundation::LPARAM,
-        ) -> windows::Win32::Foundation::LRESULT {
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-        }
-
-        let hinstance = unsafe {
-            GetModuleHandleW(None)
-                .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?
-        };
-        let class_name = windows::core::w!("NoribaTestWindowClass");
-        let wnd_class = WNDCLASSW {
-            lpfnWndProc: Some(test_wnd_proc),
-            hInstance: HINSTANCE(hinstance.0),
-            lpszClassName: class_name,
-            ..Default::default()
-        };
-        unsafe {
-            let _ = RegisterClassW(&wnd_class);
-        }
-        let hwnd = unsafe {
-            CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                class_name,
-                windows::core::w!("NoribaTest"),
-                WS_OVERLAPPEDWINDOW,
-                0,
-                0,
-                800,
-                600,
-                None,
-                None,
-                Some(HINSTANCE(hinstance.0)),
-                None,
-            )
-            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?
-        };
+        let hwnd = Window::create_test().hwnd();
 
         let dpi_scale = 1.0;
         let device = GraphicsDevice::new()?;

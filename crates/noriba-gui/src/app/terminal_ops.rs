@@ -2,9 +2,7 @@
 //! scrollback navigation, and the project/terminal cycling used by
 //! `Ctrl+Shift+←/→` and `Alt+1..9`.
 
-use noriba_pty::{Pty, WakeFn, WindowsPty};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use noriba_pty::{Pty, WindowsPty};
 
 use crate::session::Session;
 use crate::state::app_state::ToastItem;
@@ -13,7 +11,6 @@ use crate::state::modal::Modal;
 use crate::state::project::{TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::{ShellChoice, ShellInit};
 use crate::widget_id::NewTerminalShell;
-use crate::window::WM_NORIBA_WAKE;
 
 use super::{App, AppError, spawn_session};
 
@@ -90,15 +87,7 @@ impl App {
             .map(|s| (s.cols(), s.rows()))
             .unwrap_or((80, 24));
         let (pty_spec, init) = spec.shell.to_pty_spec(cols, rows, spec.cwd.as_deref());
-        let hwnd_raw = self.hwnd_raw;
-        let wake: WakeFn = std::sync::Arc::new(move || unsafe {
-            let _ = PostMessageW(
-                Some(HWND(hwnd_raw as *mut _)),
-                WM_NORIBA_WAKE,
-                WPARAM(0),
-                LPARAM(0),
-            );
-        });
+        let wake = self.window().make_wake_fn();
         let mut pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
         if let ShellInit::SendBytes(bytes) = init
             && let Err(e) = pty.write(&bytes)
