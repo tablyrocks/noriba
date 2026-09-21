@@ -1,5 +1,6 @@
 //! Terminal Settings modal preview (v0.4.0).
 
+use super::showcase::{ShowcaseButton, draw_showcase_button};
 use super::*;
 
 /// Draws a visual showcase of the Terminal Settings modal (v0.4.0, 540×500 DIP).
