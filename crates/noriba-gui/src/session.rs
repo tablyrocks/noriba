@@ -21,8 +21,14 @@
 //! Win32 message loop is constructed by `App` and injected into the PTY
 //! before it is handed here — `Session` itself never touches Win32.
 
+use crate::state::session_status::{CommandRecord, SessionStatus};
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
 use noriba_terminal::{CursorStyle, Row, SelectionMode, Terminal, TerminalDefaults};
+use std::collections::VecDeque;
+
+/// Cap on `Session::command_history` (spec: ring buffer of the most
+/// recent completed commands).
+const COMMAND_HISTORY_CAPACITY: usize = 100;
 
 pub struct Session {
     pty: Box<dyn Pty>,
@@ -30,6 +36,11 @@ pub struct Session {
     cols: u16,
     rows: u16,
     last_synced_title: Option<String>,
+    /// v0.4.6: shell integration state derived from OSC 133 events.
+    status: SessionStatus,
+    /// v0.4.6: per-session ring buffer of the most recent 100 completed
+    /// commands. In-memory only; NOT persisted to workspace.toml.
+    command_history: VecDeque<CommandRecord>,
 }
 
 impl Session {
@@ -56,6 +67,8 @@ impl Session {
             cols,
             rows,
             last_synced_title: None,
+            status: SessionStatus::Unknown,
+            command_history: VecDeque::with_capacity(COMMAND_HISTORY_CAPACITY),
         }
     }
 
@@ -295,6 +308,42 @@ impl Session {
     #[doc(hidden)]
     pub fn replace_pty(&mut self, new_pty: Box<dyn Pty>) {
         self.pty = new_pty;
+    }
+
+    /// Current shell integration state (v0.4.6), derived from the OSC 133
+    /// event stream by `App::sync_shell_integration_events`.
+    pub fn status(&self) -> &SessionStatus {
+        &self.status
+    }
+
+    /// Overwrite the shell integration state.
+    pub fn set_status(&mut self, s: SessionStatus) {
+        self.status = s;
+    }
+
+    /// Ring buffer of the most recent completed commands (v0.4.6), newest last.
+    pub fn command_history(&self) -> &VecDeque<CommandRecord> {
+        &self.command_history
+    }
+
+    /// Push a completed command; drops the oldest entry when the buffer
+    /// exceeds `COMMAND_HISTORY_CAPACITY` entries.
+    pub fn push_command_record(&mut self, record: CommandRecord) {
+        self.command_history.push_back(record);
+        while self.command_history.len() > COMMAND_HISTORY_CAPACITY {
+            self.command_history.pop_front();
+        }
+    }
+}
+
+#[cfg(test)]
+impl Session {
+    pub fn new_for_test() -> Self {
+        Self::new(Box::new(noriba_pty::FakePty::new()), 80, 24)
+    }
+
+    pub fn push_command_record_for_test(&mut self, r: CommandRecord) {
+        self.push_command_record(r);
     }
 }
 
@@ -586,5 +635,38 @@ mod tests {
         assert_eq!(s.last_synced_title(), Some("my-title"));
         s.set_last_synced_title(None);
         assert_eq!(s.last_synced_title(), None);
+    }
+}
+
+#[cfg(test)]
+mod v0_4_6_tests {
+    use super::*;
+    use crate::state::session_status::SessionStatus;
+
+    #[test]
+    fn new_session_starts_with_status_unknown() {
+        let s = Session::new_for_test();
+        assert!(matches!(s.status(), SessionStatus::Unknown));
+    }
+
+    #[test]
+    fn new_session_has_empty_command_history() {
+        let s = Session::new_for_test();
+        assert_eq!(s.command_history().len(), 0);
+    }
+
+    #[test]
+    fn command_history_ring_buffer_caps_at_100() {
+        let mut s = Session::new_for_test();
+        for _ in 0..150 {
+            s.push_command_record_for_test(CommandRecord {
+                command: None,
+                start: std::time::Instant::now(),
+                duration: std::time::Duration::from_millis(1),
+                exit_code: Some(0),
+                finished_at: std::time::SystemTime::now(),
+            });
+        }
+        assert_eq!(s.command_history().len(), 100, "must cap at 100");
     }
 }

@@ -3,11 +3,12 @@
 //! struct itself carries no `Session`/PTY handles, only the ids and UI
 //! bookkeeping needed to route input and lay out the widget tree.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::Modal;
 use crate::state::project::{Project, TerminalSpec};
+use crate::state::session_status::{CompletionToast, ExitInfo};
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
 /// v0.3.6 Task 5: direction for the Alt+←/→ terminal cycle
@@ -51,6 +52,13 @@ pub struct AppState {
     pub toasts: Vec<ToastItem>,
     /// Inactive terminals with unread bell notifications (v0.4.4).
     pub unread_bells: HashSet<TerminalId>,
+    /// v0.4.6: terminals with a non-zero exit awaiting user acknowledgment.
+    /// Cleared on `set_active_terminal` / `close_terminal` / `reconnect_terminal`.
+    pub unread_failures: HashMap<TerminalId, ExitInfo>,
+    /// v0.4.6: pending completion notifications. Max 3 stacked; oldest
+    /// dropped on overflow. Coexists with v0.4.2 crash toasts (`toasts`)
+    /// in the same bottom-right vertical stack.
+    pub completion_toasts: Vec<CompletionToast>,
 }
 
 impl Default for AppState {
@@ -100,6 +108,8 @@ impl AppState {
             last_spawned_shell: None,
             toasts: Vec::new(),
             unread_bells: HashSet::new(),
+            unread_failures: HashMap::new(),
+            completion_toasts: Vec::new(),
         }
     }
 
@@ -129,6 +139,8 @@ impl AppState {
             last_spawned_shell: None,
             toasts: Vec::new(),
             unread_bells: HashSet::new(),
+            unread_failures: HashMap::new(),
+            completion_toasts: Vec::new(),
         };
         (state, pid)
     }
@@ -825,5 +837,22 @@ mod dispatch_shortcut_tests {
     fn app_state_seeded_starts_with_no_last_spawned_shell() {
         let (state, _pid) = AppState::seeded();
         assert_eq!(state.last_spawned_shell, None);
+    }
+}
+
+#[cfg(test)]
+mod v0_4_6_tests {
+    use super::*;
+
+    #[test]
+    fn default_app_state_has_empty_unread_failures() {
+        let s = AppState::default();
+        assert!(s.unread_failures.is_empty());
+    }
+
+    #[test]
+    fn default_app_state_has_empty_completion_toasts() {
+        let s = AppState::default();
+        assert!(s.completion_toasts.is_empty());
     }
 }

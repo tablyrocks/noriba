@@ -2,7 +2,7 @@
 //! state) and `WorkspaceState` (serialized schema), plus a background save
 //! thread that debounces mutations at 500ms.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -99,6 +99,8 @@ impl AppState {
             last_spawned_shell: None, // Task 18: will be populated from settings.toml
             toasts: Vec::new(),
             unread_bells: HashSet::new(),
+            unread_failures: HashMap::new(),
+            completion_toasts: Vec::new(),
         }
     }
 }

@@ -3,6 +3,8 @@ pub mod ids;
 pub mod modal;
 pub mod persist;
 pub mod project;
+pub mod session_status;
 pub mod shell_choice;
+pub use session_status::{CommandRecord, CompletionToast, ExitInfo, SessionStatus};
 #[cfg(target_os = "windows")]
 pub mod window_snapshot;
