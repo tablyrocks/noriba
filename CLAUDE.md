@@ -155,14 +155,20 @@ A 1s tick invalidates the view to keep the Running elapsed-second counter
 live. Settings: `SettingsState.shell_integration.enabled` (default true) and
 `SettingsState.notification.long_command_threshold_secs` (default 5); CLI
 `--no-shell-integration` AND-composes with the settings value. Full
-automated + review + 27-item manual QA (12 functional + 3 performance vs.
-v0.4.5 baseline + 12 WSL rcfile flow, `docs/manual-qa-v0.4.6.md`) plus 3
-performance threshold tests (parser <5ms/1000 events after 2026-09-23
-threshold loosening, sync <5ms/100 sessions, ring buffer bounded).
-`cargo test --workspace` 1237 passed / 0 failed in both debug and release,
-clippy `-D warnings` clean, fmt clean. LF line endings for embedded shell
-scripts are enforced by `.gitattributes` so a `core.autocrlf=true`
-checkout cannot corrupt them.
+automated + review + 28-item manual QA (12 functional + 3 performance vs.
+v0.4.5 baseline + 12 WSL rcfile flow + 1 toast dismiss UX,
+`docs/manual-qa-v0.4.6.md`) plus 3 performance threshold tests (parser
+<5ms/1000 events after 2026-09-23 threshold loosening, sync <5ms/100
+sessions, ring buffer bounded). `cargo test --workspace` 1239 passed / 0
+failed in both debug and release, clippy `-D warnings` clean, fmt clean.
+LF line endings for embedded shell scripts are enforced by
+`.gitattributes` so a `core.autocrlf=true` checkout cannot corrupt them.
+Toast card body click dispatches `WidgetAction::ToastCardClick { tid,
+kind }` which both activates the referenced terminal and removes only
+that toast from its stack; other activation paths (sidebar row, preview
+card, `Alt+N`) still leave toasts in place so crash cards' Reconnect /
+Delete affordances remain reachable after peeking (2026-09-23 UX
+revision).
 Next up is v0.4.7: Power & battery optimization.
 The v0.5.0 slot is unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).

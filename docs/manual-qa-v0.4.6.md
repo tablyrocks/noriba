@@ -10,8 +10,8 @@
   - Toast appears bottom-right: `✓ <terminal-name> — sleep 6; echo done (exit 0 in 6s)` (or similar)
   - Taskbar button flashes (`FlashWindowEx`) if noriba is not the foreground window
   - Sidebar spinner clears
-  - Clicking the toast card selects the terminal
-  - Clicking `[✕]` dismisses only that toast
+  - Clicking the toast card selects the terminal **and dismisses that toast** (2026-09-23 revision)
+  - Clicking `[✕]` dismisses only that toast (terminal remains inactive)
 
 - [ ] **QA-2**: Same as QA-1 with PowerShell 7 (`pwsh.exe`).
 
@@ -147,8 +147,22 @@ functions.
   (`echo tampered > ...`), restart noriba, and verify the file's content is
   restored to the canonical form (starts with `# noriba WSL hook (bash)`).
 
+## Toast dismiss UX (1 item) — 2026-09-23 revision
+
+- [ ] **QA-28**: **Toast card click activates AND dismisses** — trigger a
+  completion toast (e.g. `sleep 6; echo done` in an inactive PowerShell
+  terminal). Once the toast appears, click the toast card body (not the `[✕]`
+  button). Verify:
+  - The referenced terminal becomes the active terminal
+  - **That specific toast disappears** from the bottom-right stack
+  - Any other unrelated toasts remain visible
+  - Also confirm the negative case: activating the same terminal via the
+    Sidebar row click, PreviewCard click, or `Alt+N` shortcut does **not**
+    dismiss the toast (crash cards' Reconnect/Delete affordances must
+    remain reachable after peeking).
+
 ## Sign-off
 
-- [ ] All 27 items pass (15 baseline + 12 rcfile)
+- [ ] All 28 items pass (15 baseline + 12 rcfile + 1 toast dismiss)
 - [ ] Screenshot of Task Manager for QA-15 attached (comment on the PR / issue)
 - [ ] Any deviations noted with reproduction steps
