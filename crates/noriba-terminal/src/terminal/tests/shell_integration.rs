@@ -142,10 +142,13 @@ fn take_shell_events_drains_buffer() {
 }
 
 #[test]
-fn osc_133_parser_1000_events_under_1ms() {
+fn osc_133_parser_1000_events_under_5ms() {
     // Loose upper bound to absorb CI environment variance while catching
     // orders-of-magnitude regressions. Local dev typically completes in
-    // under 100µs; CI may run 5-10x slower.
+    // under 100µs; CI may run 5-10x slower. The 5ms threshold gives ~50x
+    // headroom over the local baseline so ordinary jitter (thread
+    // scheduler, kernel timer ticks) does not flake the test, while
+    // still catching real regressions that would push into the tens of ms.
     let mut t = Terminal::new(80, 24);
     let payload = concat!(
         "\x1b]133;A\x07",
@@ -163,8 +166,8 @@ fn osc_133_parser_1000_events_under_1ms() {
     let _ = t.take_shell_events();
     let elapsed = start.elapsed();
     assert!(
-        elapsed < std::time::Duration::from_millis(1),
-        "OSC 133 parser processed 1000 events in {elapsed:?} (>1ms threshold)"
+        elapsed < std::time::Duration::from_millis(5),
+        "OSC 133 parser processed 1000 events in {elapsed:?} (>5ms threshold)"
     );
 }
 
