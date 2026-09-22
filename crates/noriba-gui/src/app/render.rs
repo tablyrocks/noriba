@@ -82,7 +82,11 @@ pub(super) fn pixel_to_cell_math(
 /// post-pass right after the tree is built, mirroring how
 /// `resize_all_project_sessions_to_layout` also mutates live state from the
 /// freshly built tree.
-fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Session>) {
+fn apply_running_badges(
+    tree: &mut WidgetTree,
+    sessions: &HashMap<TerminalId, Session>,
+    spinner_phase: f32,
+) {
     let now = Instant::now();
     for node in &mut tree.nodes {
         match node {
@@ -92,6 +96,7 @@ fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Se
                         terminal.is_running = sessions
                             .get(&terminal.tid)
                             .is_some_and(|s| matches!(s.status(), SessionStatus::Running { .. }));
+                        terminal.spinner_phase = spinner_phase;
                     }
                 }
             }
@@ -102,6 +107,7 @@ fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Se
                     };
                     card.is_running = matches!(session.status(), SessionStatus::Running { .. });
                     card.status_overlay = preview_overlay_text_for_status(session.status(), now);
+                    card.spinner_phase = spinner_phase;
                 }
             }
             WidgetNode::MainTerminalContainer {
@@ -189,19 +195,21 @@ impl App {
     }
 
     pub fn render(&mut self) -> Result<(), AppError> {
-        // v0.4.6: if any session is currently Running, invalidate at ~1s
-        // cadence so the elapsed-second counters (Sidebar spinner tooltip /
-        // PreviewCard overlay / MainTerminal status label) update. Coarse
-        // by design — `elapsed() >= 1s` allows drift, it doesn't need to
-        // fire at exactly 1000ms.
+        // v0.4.6: if any session is currently Running, invalidate at ~15fps
+        // (66ms) so both the Spinner rotation (spec §5.5: `elapsed() % 1.0`
+        // fed to every Spinner-carrying widget) and the elapsed-second
+        // counters (Sidebar tooltip / PreviewCard overlay / MainTerminal
+        // status label) update smoothly. No invalidation at all while idle
+        // — idle CPU stays at the v0.4.5 baseline (spec §8.3 / QA-15).
         let any_running = self
             .sessions
             .values()
             .any(|s| matches!(s.status(), SessionStatus::Running { .. }));
-        if any_running && self.last_running_tick.elapsed() >= std::time::Duration::from_secs(1) {
-            self.last_running_tick = Instant::now();
+        if any_running && self.last_spinner_tick.elapsed() >= std::time::Duration::from_millis(66) {
+            self.last_spinner_tick = Instant::now();
             self.invalidate();
         }
+        let spinner_phase = self.started_at.elapsed().as_secs_f32() % 1.0;
 
         // Advance the top modal's open/close animation before anything
         // else reads `AppState::modal_stack` this frame — `build_widget_tree`
@@ -265,7 +273,7 @@ impl App {
         let viewport = self.viewport_rect_dip();
         let cell_metrics = self.painter.cell_size();
         let mut tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
-        apply_running_badges(&mut tree, &self.sessions);
+        apply_running_badges(&mut tree, &self.sessions, spinner_phase);
         self.resize_all_project_sessions_to_layout(&tree);
 
         let bell_flash_alpha = if let Some(anim) = self.bell_flash {

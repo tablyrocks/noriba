@@ -24,6 +24,7 @@ fn fixture_tree() -> WidgetTree {
                         has_unread_failure: false,
                         is_dead: false,
                         is_running: false,
+                        spinner_phase: 0.0,
                     }],
                 }],
             },

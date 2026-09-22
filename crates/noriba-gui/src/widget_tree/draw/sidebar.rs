@@ -128,6 +128,7 @@ pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem
     GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone())
         .with_state(state)
         .with_badges(badges)
+        .with_spinner_phase(row.spinner_phase)
 }
 
 pub(super) fn draw_splitter(

@@ -40,6 +40,10 @@ pub struct TerminalRow {
     /// `App::render` fills it in from `self.sessions` right after the
     /// tree is built (see `apply_running_badges`).
     pub is_running: bool,
+    /// v0.4.6: `now.elapsed().as_secs_f32() % 1.0` (spec §5.5), fed to the
+    /// row's Spinner when `is_running`. Filled by `apply_running_badges`
+    /// alongside `is_running`.
+    pub spinner_phase: f32,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card
@@ -63,6 +67,10 @@ pub struct PreviewCardLayout {
     /// Filled by the same post-pass as `is_running` since it also needs
     /// live `Session::status()`.
     pub status_overlay: Option<PreviewStatusOverlay>,
+    /// v0.4.6: `now.elapsed().as_secs_f32() % 1.0` (spec §5.5), fed to the
+    /// card's header Spinner when `is_running`. Filled by
+    /// `apply_running_badges` alongside `is_running`.
+    pub spinner_phase: f32,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`

@@ -298,7 +298,8 @@ impl App {
             bell_flash: None,
             shell_integration_window_override: std::cell::Cell::new(None),
             shell_integration_flash_count: std::cell::Cell::new(0),
-            last_running_tick: Instant::now(),
+            last_spinner_tick: Instant::now(),
+            started_at: Instant::now(),
             cli,
         };
         if initial_dirty {
@@ -376,7 +377,8 @@ impl App {
             bell_flash: None,
             shell_integration_window_override: std::cell::Cell::new(None),
             shell_integration_flash_count: std::cell::Cell::new(0),
-            last_running_tick: Instant::now(),
+            last_spinner_tick: Instant::now(),
+            started_at: Instant::now(),
             cli: crate::cli::Cli::parse_from(["noriba"]),
         })
     }
