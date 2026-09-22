@@ -122,16 +122,27 @@ immediately clears the unread bell state. Terminal Settings modal integrates a 2
 bottom layout (540×520 DIP size preserved) with Drag & Drop on the left and Bell
 Notification selector on the right, supporting cyclic mouse clicks and keyboard arrow /
 numeric `1..4` navigation. Full automated + 9-item manual QA (`docs/manual-qa-v0.4.4.md`).
-v0.4.6 (2026-09-22): Shell integration (OSC 133 FinalTerm shell integration /
-FTCS) — subtypes A/B/C/D/E parsed by `noriba-terminal` emit
-`SessionStatus::{Unknown, Idle, Running, Finished}` events. Shell hook scripts
-externalized to `crates/noriba-gui/src/shell_integration/{powershell.ps1,
-wsl.sh}` and embedded via `include_str!`; PowerShell installs a `prompt`
-override, WSL a post-spawn installer byte stream, both collapsing multi-line
-script bodies with `\n` → `"; "` for single-line-friendly injection. Each
-session keeps a `command_history: VecDeque<CommandRecord>` capped at 100
-entries (in-memory only, not persisted); `CommandLine` text arrives via a
-side-channel OSC 133;E and is consumed by the next `C` transition.
+v0.4.6 (2026-09-22, WSL rcfile revision 2026-09-23): Shell integration
+(OSC 133 FinalTerm shell integration / FTCS) — subtypes A/B/C/D/E parsed by
+`noriba-terminal` emit `SessionStatus::{Unknown, Idle, Running, Finished}`
+events. Shell hook scripts externalized to
+`crates/noriba-gui/src/shell_integration/{powershell.ps1, bash-rcfile.sh,
+zdotdir/.zshrc}` and embedded via `include_str!`. PowerShell installs a
+`prompt` override via `-Command`; WSL is launched as `wsl.exe --exec sh -c
+'<wrapper>'` where the wrapper probes `$SHELL` / `getent passwd $USER` and
+execs `bash --rcfile <hook>` or `zsh` with `ZDOTDIR=<hook>`, with a
+one-line stderr warning + login-shell fallback for fish / nushell / dash.
+The rcfile / zdotdir scripts are materialised under
+`%LOCALAPPDATA%\noriba\wsl-hook\` on App startup by `write_wsl_hook_files`
+(idempotent, bytes-equal skip; CRLF normalised to LF on write); their
+Windows path is translated to `/mnt/<drive>/...` via `wsl_path_from_win`.
+This replaces the initial post-spawn `SendBytes` installer flow so the
+hook never enters the interactive prompt — no zsh / bash HISTFILE entry
+and no readline echo. `ShellInit::SendBytes` is retained for future
+non-WSL shells (SSH, cmd.exe). Each session keeps a `command_history:
+VecDeque<CommandRecord>` capped at 100 entries (in-memory only, not
+persisted); `CommandLine` text arrives via a side-channel OSC 133;E and is
+consumed by the next `C` transition.
 Notification pipeline adds `AppState::{unread_failures, completion_toasts}`
 (up to 3 stacked, coexisting with the v0.4.2 crash toasts), firing when a
 command's `duration >= 5s` AND the terminal is inactive or the window is
@@ -144,11 +155,14 @@ A 1s tick invalidates the view to keep the Running elapsed-second counter
 live. Settings: `SettingsState.shell_integration.enabled` (default true) and
 `SettingsState.notification.long_command_threshold_secs` (default 5); CLI
 `--no-shell-integration` AND-composes with the settings value. Full
-automated + review + 15-item manual QA (12 functional + 3 performance vs.
-v0.4.5 baseline, `docs/manual-qa-v0.4.6.md`) plus 3 performance threshold
-tests (parser <1ms/1000 events, sync <5ms/100 sessions, ring buffer bounded).
-`cargo test --workspace` 1223 passed / 0 failed in both debug and release,
-clippy `-D warnings` clean, fmt clean.
+automated + review + 27-item manual QA (12 functional + 3 performance vs.
+v0.4.5 baseline + 12 WSL rcfile flow, `docs/manual-qa-v0.4.6.md`) plus 3
+performance threshold tests (parser <5ms/1000 events after 2026-09-23
+threshold loosening, sync <5ms/100 sessions, ring buffer bounded).
+`cargo test --workspace` 1237 passed / 0 failed in both debug and release,
+clippy `-D warnings` clean, fmt clean. LF line endings for embedded shell
+scripts are enforced by `.gitattributes` so a `core.autocrlf=true`
+checkout cannot corrupt them.
 Next up is v0.4.7: Power & battery optimization.
 The v0.5.0 slot is unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
@@ -171,6 +185,7 @@ Authoritative documents (read these before touching architecture):
 - v0.4.4 design (bell notification): `docs/superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md`
 - v0.4.5 design (codebase refactoring): `docs/superpowers/specs/2026-09-21-noriba-v0.4.5-refactoring-design.md`
 - v0.4.6 design (shell integration OSC 133): `docs/superpowers/specs/2026-09-22-noriba-v0.4.6-shell-integration-design.md`
+- v0.4.6 补正設計 (WSL rcfile / ZDOTDIR): `docs/superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`
 - Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`
 
 

@@ -71,8 +71,84 @@ Baseline procedure for QA-13/14/15:
 
 - [ ] **QA-15**: **Idle CPU usage** — Open 3 terminals: 2 with `while true; do sleep 1; date; done` (constant Running state), 1 idle. Leave noriba window not minimized but not focused for 30 seconds. Open Task Manager and note `noriba.exe` CPU %. Repeat with v0.4.5 baseline. Verify the v0.4.6 value is within **+2 percentage points** of the v0.4.5 baseline (loose upper bound to absorb environmental noise).
 
+## WSL rcfile flow (12 items) — 2026-09-23 补正
+
+Added per `docs/superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`
+to verify that WSL shell integration no longer leaves installer entries in
+shell history and no longer echoes at the prompt.
+
+Preflight: after `cargo build --release -p noriba-gui`, verify
+`%LOCALAPPDATA%\noriba\wsl-hook\bash-rcfile.sh` and `...\wsl-hook\zdotdir\.zshrc`
+exist and contain the expected `_noriba_bash_precmd` / `_noriba_zsh_precmd`
+functions.
+
+- [ ] **QA-16**: Launch a WSL bash terminal via `Ctrl+Shift+T` → WSL. Observe the
+  first frame carefully: **no installer text is visible at the prompt** at any point
+  (previously the installer was echoed and then hidden by `clear`).
+
+- [ ] **QA-17**: In that WSL bash terminal, run `history 5`. Verify the installer
+  script is **not** in the shown entries. `~/.bash_history` (viewed via `cat`)
+  also must not contain any line beginning with `_noriba_bash_preexec` or the
+  wrapper's shell dispatch text.
+
+- [ ] **QA-18**: Verify user `~/.bashrc` customisations still apply: prompt (`PS1`)
+  is the user's own with the OSC 133 A/B wrap around it; aliases defined in
+  `~/.bashrc` (e.g. `alias ll='ls -la'`) work; PATH additions from `~/.bashrc`
+  are effective (`which <user-installed-cmd>` succeeds).
+
+- [ ] **QA-19**: Launch a WSL zsh terminal (requires zsh installed and
+  `/etc/passwd` login shell = `/usr/bin/zsh` or similar). Observe: **no installer
+  text is visible at the prompt** at any point.
+
+- [ ] **QA-20**: In that WSL zsh terminal, run `fc -l -20`. Verify the installer
+  is not in the shown entries. `cat ~/.zsh_history` also must not contain any
+  `_noriba_zsh_` function definition or the wrapper's `case "$SHELL_PATH"`
+  text.
+
+- [ ] **QA-21**: Verify `$ZDOTDIR` inside the running zsh is `$HOME`, NOT the
+  noriba hook dir: `echo $ZDOTDIR` prints something like `/home/yoichiro`. This
+  is the critical guarantee that oh-my-zsh's `$ZSH=$ZDOTDIR/.oh-my-zsh` resolves
+  correctly.
+
+- [ ] **QA-22**: Verify oh-my-zsh / user `~/.zshrc` customisations still apply:
+  configured theme is used, plugins load, aliases work.
+
+- [ ] **QA-23**: **Unknown login shell** — temporarily change your WSL login
+  shell to fish (`chsh -s $(which fish)`), or point at any non-bash/non-zsh
+  binary. Launch a WSL terminal from noriba. Verify:
+  - A **one-line warning** appears at the very top: `noriba: shell integration not supported for fish; running plain shell`
+  - fish (or the other shell) starts normally after the banner
+  - No installer text is echoed, no history entry is added
+  - Restore login shell to bash/zsh after the test.
+
+- [ ] **QA-24**: **Restore cwd through the rcfile flow** — with `settings.toml`
+  workspace persistence enabled, open a WSL terminal, `cd /tmp/some-dir`, close
+  noriba. Reopen noriba. Verify the WSL terminal restores at `/tmp/some-dir`
+  (this proves `--cd <path>` propagates through the new argv layout that adds
+  `--exec sh -c ...` at the tail).
+
+- [ ] **QA-25**: **Integration disabled** — set `%APPDATA%\noriba\settings.toml`
+  `[shell_integration] enabled = false`. Restart noriba. Launch WSL. Verify:
+  - Terminal comes up on the plain login shell (no `--exec sh -c` in argv,
+    check via `ps -ef` from inside WSL)
+  - No `bash-rcfile.sh` or `zdotdir/.zshrc` is re-created if you deleted them
+    before starting (the app skips the writer when integration is off)
+  - Reset `enabled = true` before continuing.
+
+- [ ] **QA-26**: **CLI `--no-shell-integration`** — with `enabled = true`, launch
+  noriba as `cargo run -p noriba-gui -- --no-shell-integration`. Verify the same
+  behavior as QA-25 for a fresh WSL spawn (login shell direct, no rcfile
+  wrapper).
+
+- [ ] **QA-27**: **Idempotent hook write** — note the mtime of
+  `%LOCALAPPDATA%\noriba\wsl-hook\bash-rcfile.sh` (right-click → Properties).
+  Restart noriba twice. Verify the mtime does **not** change between restarts
+  (the `write_if_changed` guard is working). Now manually edit the file
+  (`echo tampered > ...`), restart noriba, and verify the file's content is
+  restored to the canonical form (starts with `# noriba WSL hook (bash)`).
+
 ## Sign-off
 
-- [ ] All 15 items pass
+- [ ] All 27 items pass (15 baseline + 12 rcfile)
 - [ ] Screenshot of Task Manager for QA-15 attached (comment on the PR / issue)
 - [ ] Any deviations noted with reproduction steps
