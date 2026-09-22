@@ -189,12 +189,13 @@ pub fn powershell_args(integration_enabled: bool) -> Vec<OsString> {
     } else {
         ""
     };
-    // -Command payload: UTF-8 encoding + optional integration script. The
-    // script is wrapped in a script block so its embedded newlines stay
-    // inside `{ ... }` where PowerShell parses them cleanly (a raw
-    // -Command payload is otherwise a single statement).
+    // -Command payload: UTF-8 encoding + optional integration script,
+    // statement-separated (same pattern v0.3.2 used). The script must NOT
+    // be wrapped in `& { ... }` — that scriptblock creates a child scope,
+    // so `function prompt { ... }` defined inside it is discarded when the
+    // block returns and never overrides the interactive host's prompt.
     let command = format!(
-        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; & {{ {ps_script} }}"
+        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; {ps_script}"
     );
     vec![
         "-NoLogo".into(),
