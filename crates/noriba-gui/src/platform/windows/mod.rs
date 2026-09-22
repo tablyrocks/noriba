@@ -181,6 +181,22 @@ pub trait WindowHandler {
     /// to the current caller; other releases can be ignored.
     /// Default no-op keeps existing implementors unaffected.
     fn on_key_up(&mut self, _vk: u32) {}
+    /// v0.4.7: WM_ACTIVATE fired. `active=true` for WA_ACTIVE /
+    /// WA_CLICKACTIVE, `false` for WA_INACTIVE. Runner routes to
+    /// `App::set_window_focus`.
+    fn on_activate(&mut self, _active: bool) {}
+    /// v0.4.7: WM_SIZE with SIZE_MINIMIZED — window iconified.
+    /// Runner routes to `App::set_window_minimized(true)`.
+    fn on_minimize(&mut self) {}
+    /// v0.4.7: WM_SIZE with SIZE_RESTORED or SIZE_MAXIMIZED after
+    /// (or during) a normal state change. Handler MUST make it
+    /// idempotent — SIZE_RESTORED also fires on ordinary resizes,
+    /// not only on minimize-restore.
+    fn on_restore(&mut self) {}
+    /// v0.4.7: WM_POWERBROADCAST with PBT_APMPOWERSTATUSCHANGE.
+    /// Handler queries `Window::query_power_source()` itself — the
+    /// wnd_proc does not, keeping OS calls out of the message pump.
+    fn on_power_change(&mut self) {}
 }
 
 mod timer;
