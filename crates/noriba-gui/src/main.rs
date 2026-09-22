@@ -849,6 +849,7 @@ fn main() -> anyhow::Result<()> {
         workspace,
         cli_shell,
         settings.unwrap_or_default(),
+        parsed,
     )?;
 
     let mut runner = Runner {

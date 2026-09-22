@@ -16,6 +16,24 @@ pub struct Cli {
     /// the panic hook's `MessageBoxW` + exit(1) behavior (Manual QA
     /// finding P1). Never set outside of that manual test.
     pub panic_test: bool,
+    /// v0.4.6: disable shell integration hook injection (OSC 7 + OSC 133).
+    /// AND-composed with settings.toml's `[shell_integration] enabled` via
+    /// `compose_integration_enabled` — either mechanism can opt out.
+    pub no_shell_integration: bool,
+}
+
+impl Cli {
+    /// Test/harness entry point mirroring `std::env::args()`, including the
+    /// program name as the first element. `main()` skips it itself before
+    /// calling the `parse` free function directly; this wrapper does the
+    /// same so callers (tests) can pass argv verbatim.
+    pub fn parse_from<I, S>(args: I) -> Cli
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        parse(args.into_iter().skip(1))
+    }
 }
 
 pub fn parse<I, S>(args: I) -> Cli
@@ -33,6 +51,7 @@ where
     let mut show_version = false;
     let mut unknown_arg: Option<String> = None;
     let mut panic_test = false;
+    let mut no_shell_integration = false;
 
     let mut iter = args.into_iter().map(Into::into).peekable();
 
@@ -41,6 +60,7 @@ where
             "-h" | "--help" => show_help = true,
             "-V" | "--version" => show_version = true,
             "--panic-test" => panic_test = true,
+            "--no-shell-integration" => no_shell_integration = true,
             "--shell" => shell_raw = iter.next(),
             s if s.starts_with("--shell=") => {
                 shell_raw = Some(s["--shell=".len()..].to_string());
@@ -90,7 +110,16 @@ where
         show_version,
         unknown_arg,
         panic_test,
+        no_shell_integration,
     }
+}
+
+/// v0.4.6: AND-compose settings.toml's `[shell_integration] enabled` with
+/// the CLI's `--no-shell-integration` flag. A user can opt out via either
+/// mechanism; neither one can force integration back on if the other
+/// disabled it.
+pub fn compose_integration_enabled(settings_enabled: bool, cli_no: bool) -> bool {
+    settings_enabled && !cli_no
 }
 
 fn parse_shell_kind(s: &str) -> Option<ShellKind> {
@@ -122,6 +151,9 @@ Options:
   -V, --version                Print version
       --panic-test             Trigger a synthetic panic on startup to
                                manually verify the panic hook's message box
+      --no-shell-integration   Disable shell integration hook injection
+                               (OSC 7 + OSC 133), overriding settings.toml's
+                               [shell_integration] enabled when set
 ";
 
 #[cfg(test)]
@@ -246,5 +278,40 @@ mod tests {
     fn cols_with_invalid_number_is_silently_ignored() {
         let cli = parse_str(&["--cols=eighty"]);
         assert!(cli.overrides.cols.is_none());
+    }
+
+    #[test]
+    fn no_shell_integration_flag_is_captured() {
+        let cli = parse_str(&["--no-shell-integration"]);
+        assert!(cli.no_shell_integration);
+    }
+}
+
+#[cfg(test)]
+mod v0_4_6_tests {
+    use super::*;
+
+    #[test]
+    fn parses_no_shell_integration_flag() {
+        let cli = Cli::parse_from(["noriba", "--no-shell-integration"]);
+        assert!(cli.no_shell_integration);
+    }
+
+    #[test]
+    fn default_no_shell_integration_is_false() {
+        let cli = Cli::parse_from(["noriba"]);
+        assert!(!cli.no_shell_integration);
+    }
+
+    #[test]
+    fn no_shell_integration_composes_with_settings_enabled_via_and() {
+        // Settings enabled + CLI not set → enabled
+        assert!(compose_integration_enabled(true, false));
+        // Settings enabled + CLI --no-shell-integration → disabled (CLI overrides)
+        assert!(!compose_integration_enabled(true, true));
+        // Settings disabled + CLI not set → disabled
+        assert!(!compose_integration_enabled(false, false));
+        // Settings disabled + CLI --no-shell-integration → disabled
+        assert!(!compose_integration_enabled(false, true));
     }
 }

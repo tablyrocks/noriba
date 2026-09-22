@@ -165,6 +165,11 @@ pub struct App {
     /// elapsed-second tick. Coarse cadence, not a precise timer — see
     /// `render`'s tick check.
     last_running_tick: Instant,
+    /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
+    /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
+    /// can re-derive `integration_enabled` via `compose_integration_enabled`
+    /// without re-parsing `std::env::args()`.
+    cli: crate::cli::Cli,
 }
 
 mod lifecycle;

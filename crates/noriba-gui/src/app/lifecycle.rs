@@ -36,10 +36,14 @@ use super::{App, AppError};
 /// `cols` x `rows` — the same `ShellChoice::to_pty_spec` call `App::new`
 /// (pre-Task-5) and `App::spawn_terminal` already used, extracted so
 /// `restore_from_workspace` and `first_run` share it too.
-fn pty_spec_for(spec: &TerminalSpec, cols: u16, rows: u16) -> (PtySpec, ShellInit) {
-    // FIXME(Task 11): thread integration_enabled from Config+CLI.
+fn pty_spec_for(
+    spec: &TerminalSpec,
+    cols: u16,
+    rows: u16,
+    integration_enabled: bool,
+) -> (PtySpec, ShellInit) {
     spec.shell
-        .to_pty_spec(cols, rows, spec.cwd.as_deref(), true)
+        .to_pty_spec(cols, rows, spec.cwd.as_deref(), integration_enabled)
 }
 
 /// Spawn a ConPTY-backed `Session` for `pty_spec`, wired to post
@@ -82,6 +86,7 @@ fn restore_from_workspace(
     cols: u16,
     rows: u16,
     defaults: TerminalDefaults,
+    integration_enabled: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let mut state = AppState::from_workspace(&ws);
     let mut sessions = HashMap::new();
@@ -91,7 +96,7 @@ fn restore_from_workspace(
     let mut failed: Vec<TerminalId> = Vec::new();
     for project in &state.projects {
         for spec in &project.terminals {
-            let (pty_spec, init) = pty_spec_for(spec, cols, rows);
+            let (pty_spec, init) = pty_spec_for(spec, cols, rows, integration_enabled);
             match spawn_session(pty_spec, init, hwnd_raw, cols, rows, defaults) {
                 Ok(session) => {
                     sessions.insert(spec.id, session);
@@ -140,11 +145,11 @@ fn first_run(
     cols: u16,
     rows: u16,
     defaults: TerminalDefaults,
+    integration_enabled: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
-    // FIXME(Task 11): thread integration_enabled from Config+CLI.
-    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, true);
+    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled);
     let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
     let session = spawn_session(pty_spec, init, hwnd_raw, cols, rows, defaults)?;
     let tid = spec.id;
@@ -169,6 +174,7 @@ impl App {
         workspace: Option<WorkspaceState>,
         cli_shell: Option<ShellChoice>,
         settings: SettingsState,
+        cli: crate::cli::Cli,
     ) -> Result<Self, AppError> {
         let cols = config.grid.cols.max(1);
         let rows = config.grid.rows.max(1);
@@ -214,12 +220,29 @@ impl App {
             scrollback_lines: config.scrollback.lines,
         };
 
+        // v0.4.6: AND-compose settings.toml's `[shell_integration] enabled`
+        // with `--no-shell-integration` — either mechanism can opt out.
+        let integration_enabled = crate::cli::compose_integration_enabled(
+            settings.shell_integration.enabled,
+            cli.no_shell_integration,
+        );
+
         // Restore every persisted project/terminal, or seed a single
         // default project + one CLI-specified terminal when no workspace
         // exists yet (spec §6).
         let (mut state, sessions, initial_dirty) = match workspace {
-            Some(ws) => restore_from_workspace(ws, hwnd_raw, cols, rows, defaults)?,
-            None => first_run(cli_shell, config, hwnd_raw, cols, rows, defaults)?,
+            Some(ws) => {
+                restore_from_workspace(ws, hwnd_raw, cols, rows, defaults, integration_enabled)?
+            }
+            None => first_run(
+                cli_shell,
+                config,
+                hwnd_raw,
+                cols,
+                rows,
+                defaults,
+                integration_enabled,
+            )?,
         };
         // Task 18: preselect the ShellPicker with whatever shell was last
         // spawned, persisted independently of the per-workspace layout.
@@ -276,6 +299,7 @@ impl App {
             shell_integration_window_override: std::cell::Cell::new(None),
             shell_integration_flash_count: std::cell::Cell::new(0),
             last_running_tick: Instant::now(),
+            cli,
         };
         if initial_dirty {
             app.mark_dirty();
@@ -353,6 +377,7 @@ impl App {
             shell_integration_window_override: std::cell::Cell::new(None),
             shell_integration_flash_count: std::cell::Cell::new(0),
             last_running_tick: Instant::now(),
+            cli: crate::cli::Cli::parse_from(["noriba"]),
         })
     }
 }
