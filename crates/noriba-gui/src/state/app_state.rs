@@ -172,6 +172,7 @@ impl AppState {
     /// terminal id.
     pub fn set_active_terminal(&mut self, tid: TerminalId) {
         self.unread_bells.remove(&tid);
+        self.unread_failures.remove(&tid);
         let Some(pid) = self.find_project_of(tid) else {
             return;
         };
@@ -277,6 +278,7 @@ impl AppState {
     /// from whatever the user is currently looking at.
     pub fn close_terminal(&mut self, tid: TerminalId) -> Option<TerminalId> {
         self.unread_bells.remove(&tid);
+        self.unread_failures.remove(&tid);
         let pid = self.find_project_of(tid)?;
         let project = self.projects.iter_mut().find(|p| p.id == pid)?;
         let idx = project.terminals.iter().position(|t| t.id == tid)?;

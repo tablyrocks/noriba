@@ -2,11 +2,15 @@
 
 use noriba_gui::app::App;
 use noriba_gui::dispatch::WidgetAction;
+use noriba_gui::session::session_with_fake;
 use noriba_gui::state::app_state::{AppState, ToastItem};
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::project::{DEFAULT_PROJECT_NAME, Project, TerminalSpec, TerminalStatus};
+use noriba_gui::state::session_status::SessionStatus;
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_pty::FakePty;
+use noriba_terminal::ShellIntegrationEvent;
+use std::time::{Duration, Instant};
 
 fn terminal_spec(id: TerminalId) -> TerminalSpec {
     TerminalSpec {
@@ -631,4 +635,382 @@ fn reconnect_terminal_with_pty_updates_status_and_focuses() {
 
     assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
     assert_eq!(app.active_terminal(), Some(tid));
+}
+
+// ---- v0.4.6 shell integration integration tests ----
+
+struct TestApp {
+    app: App,
+    terminal_ids: Vec<TerminalId>,
+}
+
+impl TestApp {
+    fn with_one_session() -> Self {
+        let mut app = App::new_test_app().expect("new_test_app");
+        let tid = TerminalId::new();
+        let (session, _fake) = session_with_fake(80, 24);
+        app.insert_test_session(tid, session);
+        app.state_mut().projects[0]
+            .terminals
+            .push(terminal_spec(tid));
+        app.set_active_terminal(tid);
+        Self {
+            app,
+            terminal_ids: vec![tid],
+        }
+    }
+
+    fn with_one_session_and_a_second() -> Self {
+        let mut app = App::new_test_app().expect("new_test_app");
+        let tid1 = TerminalId::new();
+        let tid2 = TerminalId::new();
+        let (s1, _fake1) = session_with_fake(80, 24);
+        let (s2, _fake2) = session_with_fake(80, 24);
+        app.insert_test_session(tid1, s1);
+        app.insert_test_session(tid2, s2);
+        app.state_mut().projects[0]
+            .terminals
+            .push(terminal_spec(tid1));
+        app.state_mut().projects[0]
+            .terminals
+            .push(terminal_spec(tid2));
+        app.set_active_terminal(tid1);
+        Self {
+            app,
+            terminal_ids: vec![tid1, tid2],
+        }
+    }
+
+    fn only_terminal_id(&self) -> TerminalId {
+        self.terminal_ids[0]
+    }
+
+    fn two_terminal_ids(&self) -> (TerminalId, TerminalId) {
+        (self.terminal_ids[0], self.terminal_ids[1])
+    }
+
+    fn push_shell_events(&mut self, tid: TerminalId, events: Vec<ShellIntegrationEvent>) {
+        for e in events {
+            self.app.push_shell_event_for_test(tid, e);
+        }
+    }
+
+    fn sync_shell_integration_events(&mut self) {
+        self.app.sync_shell_integration_events();
+    }
+
+    fn session_status(&self, tid: TerminalId) -> SessionStatus {
+        self.app.session_status(tid).expect("session exists")
+    }
+
+    fn session_history_len(&self, tid: TerminalId) -> usize {
+        self.app.session_history_len(tid)
+    }
+
+    fn set_notification_threshold_secs(&mut self, n: u32) {
+        self.app.settings.notification.long_command_threshold_secs = n;
+    }
+
+    fn set_terminal_active(&mut self, tid: TerminalId) {
+        self.app.set_active_terminal(tid);
+    }
+
+    fn set_terminal_inactive(&mut self, tid: TerminalId) {
+        if self.app.state().active_terminal == Some(tid) {
+            self.app.state_mut().active_terminal = None;
+        }
+    }
+
+    fn set_window_foreground(&mut self, fg: bool) {
+        self.app.set_window_active_for_test(fg);
+    }
+
+    fn override_session_status_running(&mut self, tid: TerminalId, cmd: &str, elapsed_ms: u64) {
+        let start = Instant::now() - Duration::from_millis(elapsed_ms);
+        self.app.set_session_status_for_test(
+            tid,
+            SessionStatus::Running {
+                command: Some(cmd.to_string()),
+                start,
+            },
+        );
+    }
+
+    fn completion_toast_count(&self) -> usize {
+        self.app.state().completion_toasts.len()
+    }
+
+    fn crash_toast_count(&self) -> usize {
+        self.app.toasts().len()
+    }
+
+    fn completion_toast_commands(&self) -> Vec<String> {
+        self.app
+            .state()
+            .completion_toasts
+            .iter()
+            .filter_map(|c| c.record.command.clone())
+            .collect()
+    }
+
+    fn flash_taskbar_call_count(&self) -> u32 {
+        self.app.flash_taskbar_call_count()
+    }
+
+    fn has_unread_failure(&self, tid: TerminalId) -> bool {
+        self.app.state().unread_failures.contains_key(&tid)
+    }
+
+    fn set_active_terminal(&mut self, tid: TerminalId) {
+        self.app.set_active_terminal(tid);
+    }
+
+    fn close_terminal(&mut self, tid: TerminalId) {
+        self.app.close_terminal(tid);
+    }
+
+    fn reconnect_terminal(&mut self, tid: TerminalId) {
+        self.app
+            .reconnect_terminal_with_pty(tid, Box::new(FakePty::new()));
+    }
+
+    fn mark_terminal_dead(&mut self, tid: TerminalId) {
+        self.app.simulate_session_exit(tid, Some(1), false);
+    }
+
+    fn push_crash_toast_for_test(&mut self, tid: TerminalId, exit_code: Option<i32>) {
+        self.app.state_mut().toasts.push(ToastItem {
+            terminal_id: tid,
+            terminal_name: "test".to_string(),
+            exit_code: exit_code.map(|c| c as u32),
+        });
+    }
+}
+
+fn feed_shell_events(app: &mut TestApp, tid: TerminalId, events: Vec<ShellIntegrationEvent>) {
+    app.push_shell_events(tid, events);
+}
+
+#[test]
+fn osc_133_end_to_end_via_fakepty_reaches_finished() {
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![
+            ShellIntegrationEvent::PromptEnd,
+            ShellIntegrationEvent::CommandExec {
+                command: Some("echo hi".into()),
+            },
+            ShellIntegrationEvent::CommandFinish { exit_code: Some(0) },
+        ],
+    );
+    app.sync_shell_integration_events();
+    let status = app.session_status(tid);
+    assert!(matches!(
+        status,
+        SessionStatus::Finished {
+            exit_code: Some(0),
+            ..
+        }
+    ));
+    assert_eq!(app.session_history_len(tid), 1);
+}
+
+#[test]
+fn long_command_over_threshold_triggers_completion_toast() {
+    let mut app = TestApp::with_one_session();
+    app.set_notification_threshold_secs(5);
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid); // ensures notification triggers
+    app.override_session_status_running(tid, "cargo build", 10_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
+    );
+    app.sync_shell_integration_events();
+    assert_eq!(app.completion_toast_count(), 1);
+}
+
+#[test]
+fn short_command_below_threshold_no_toast() {
+    let mut app = TestApp::with_one_session();
+    app.set_notification_threshold_secs(5);
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid);
+    app.override_session_status_running(tid, "ls", 1_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
+    );
+    app.sync_shell_integration_events();
+    assert_eq!(app.completion_toast_count(), 0);
+}
+
+#[test]
+fn active_terminal_foreground_no_toast_even_over_threshold() {
+    let mut app = TestApp::with_one_session();
+    app.set_notification_threshold_secs(5);
+    let tid = app.only_terminal_id();
+    app.set_terminal_active(tid);
+    app.set_window_foreground(true);
+    app.override_session_status_running(tid, "make", 30_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
+    );
+    app.sync_shell_integration_events();
+    assert_eq!(app.completion_toast_count(), 0);
+}
+
+#[test]
+fn inactive_terminal_over_threshold_triggers_toast_no_flash_when_foreground() {
+    let mut app = TestApp::with_one_session_and_a_second();
+    app.set_notification_threshold_secs(5);
+    let (active_tid, other_tid) = app.two_terminal_ids();
+    app.set_terminal_active(active_tid);
+    app.set_window_foreground(true);
+    app.override_session_status_running(other_tid, "cargo test", 20_000);
+    feed_shell_events(
+        &mut app,
+        other_tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
+    );
+    app.sync_shell_integration_events();
+    assert_eq!(app.completion_toast_count(), 1);
+    assert_eq!(
+        app.flash_taskbar_call_count(),
+        0,
+        "no flash when foreground"
+    );
+}
+
+#[test]
+fn background_window_over_threshold_triggers_toast_and_flash() {
+    let mut app = TestApp::with_one_session();
+    app.set_notification_threshold_secs(5);
+    let tid = app.only_terminal_id();
+    app.set_window_foreground(false);
+    app.override_session_status_running(tid, "sleep 10", 10_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
+    );
+    app.sync_shell_integration_events();
+    assert_eq!(app.completion_toast_count(), 1);
+    assert_eq!(app.flash_taskbar_call_count(), 1);
+}
+
+#[test]
+fn unread_failure_persists_until_set_active_terminal() {
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid);
+    app.override_session_status_running(tid, "npm test", 3_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(1) }],
+    );
+    app.sync_shell_integration_events();
+    assert!(app.has_unread_failure(tid));
+
+    app.set_active_terminal(tid);
+    assert!(!app.has_unread_failure(tid));
+}
+
+#[test]
+fn close_terminal_clears_unread_failure() {
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid);
+    app.override_session_status_running(tid, "npm test", 3_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(2) }],
+    );
+    app.sync_shell_integration_events();
+    assert!(app.has_unread_failure(tid));
+
+    app.close_terminal(tid);
+    assert!(!app.has_unread_failure(tid));
+}
+
+#[test]
+fn reconnect_terminal_clears_unread_failure() {
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid);
+    app.override_session_status_running(tid, "cargo build", 3_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish {
+            exit_code: Some(101),
+        }],
+    );
+    app.sync_shell_integration_events();
+    assert!(app.has_unread_failure(tid));
+
+    app.mark_terminal_dead(tid);
+    app.reconnect_terminal(tid);
+    assert!(!app.has_unread_failure(tid));
+}
+
+#[test]
+fn completion_toast_stack_max_3() {
+    let mut app = TestApp::with_one_session();
+    app.set_notification_threshold_secs(0); // notify everything
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid);
+    for i in 0..5 {
+        app.override_session_status_running(tid, &format!("cmd{}", i), 1_000);
+        feed_shell_events(
+            &mut app,
+            tid,
+            vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
+        );
+        app.sync_shell_integration_events();
+    }
+    assert_eq!(app.completion_toast_count(), 3, "must cap at 3");
+    // Oldest (cmd0, cmd1) dropped; the survivors are cmd2, cmd3, cmd4.
+    assert!(
+        app.completion_toast_commands()
+            .contains(&"cmd4".to_string())
+    );
+    assert!(
+        app.completion_toast_commands()
+            .contains(&"cmd2".to_string())
+    );
+    assert!(
+        !app.completion_toast_commands()
+            .contains(&"cmd0".to_string())
+    );
+}
+
+#[test]
+fn crash_and_completion_toasts_coexist_in_stack_state() {
+    // Only checks the two stacks coexist (visual stacking is Task 9);
+    // verifies AppState.toasts and completion_toasts both hold entries
+    // simultaneously without one clobbering the other.
+    let mut app = TestApp::with_one_session();
+    app.push_crash_toast_for_test(app.only_terminal_id(), Some(139));
+    app.set_notification_threshold_secs(0);
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid);
+    app.override_session_status_running(tid, "ok", 1_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
+    );
+    app.sync_shell_integration_events();
+    assert_eq!(app.crash_toast_count(), 1);
+    assert_eq!(app.completion_toast_count(), 1);
 }

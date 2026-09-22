@@ -97,6 +97,12 @@ impl Session {
         &self.terminal
     }
 
+    /// Mutable borrow of the underlying terminal — used by
+    /// `App::sync_shell_integration_events` to drain OSC 133 events.
+    pub fn terminal_mut(&mut self) -> &mut Terminal {
+        &mut self.terminal
+    }
+
     /// Whether the shell has opted into xterm bracketed-paste mode. Callers
     /// pasting from the clipboard should wrap the payload with `ESC[200~` /
     /// `ESC[201~` iff this returns true.

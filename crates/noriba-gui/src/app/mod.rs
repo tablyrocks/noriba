@@ -154,6 +154,13 @@ pub struct App {
     pub cached_system_fonts: Option<Arc<Vec<String>>>,
     /// Active visual bell flash animation state, if currently flashing (v0.4.4+).
     pub bell_flash: Option<BellFlashAnim>,
+    /// Test-only override for the shell-integration notification
+    /// pipeline's foreground check (`window_active_for_notify`), bypassing
+    /// `GetForegroundWindow`. Always `None` outside tests.
+    shell_integration_window_override: std::cell::Cell<Option<bool>>,
+    /// Test-only count of `flash_taskbar` calls made by the
+    /// shell-integration notification pipeline.
+    shell_integration_flash_count: std::cell::Cell<u32>,
 }
 
 mod lifecycle;

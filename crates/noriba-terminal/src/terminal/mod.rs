@@ -390,6 +390,14 @@ impl Terminal {
         std::mem::take(&mut self.shell_events)
     }
 
+    /// Fabricate a shell integration event directly, bypassing the OSC 133
+    /// parser. Used by `noriba-gui`'s integration tests to drive
+    /// `App::sync_shell_integration_events` without an OSC 133 byte stream.
+    #[doc(hidden)]
+    pub fn push_shell_event_for_test(&mut self, event: ShellIntegrationEvent) {
+        self.shell_events.push(event);
+    }
+
     /// Drain queued host-response bytes (DSR/CPR replies for now, more
     /// VT responses later). Returns an owned `Vec<u8>` via `mem::take`
     /// so the caller can hand it straight to `pty.write` without a

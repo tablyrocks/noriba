@@ -4,12 +4,13 @@
 //! convenience methods (`window`, `play_bell_sound`, `flash_taskbar`,
 //! `is_window_active`) that `sync_bell_events` leans on heavily.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use noriba_terminal::SYNC_OUTPUT_TIMEOUT_MS;
+use noriba_terminal::{SYNC_OUTPUT_TIMEOUT_MS, ShellIntegrationEvent};
 
 use crate::session::Session;
 use crate::state::ids::TerminalId;
+use crate::state::session_status::{CommandRecord, CompletionToast, ExitInfo, SessionStatus};
 use crate::window::Window;
 
 use super::{App, BellFlashAnim, BellStyle, evaluate_bell_dispatch};
@@ -167,6 +168,190 @@ impl App {
 
         if invalidated {
             self.invalidate();
+        }
+    }
+
+    /// v0.4.6: drain every session's OSC 133 event queue and update
+    /// `SessionStatus`, `command_history`, `unread_failures`, and
+    /// `completion_toasts` + taskbar flash accordingly (spec §6.1 / §6.4).
+    ///
+    /// Called once per `App::render()` after `sync_terminal_cwds` — status
+    /// changes may drive UI redraws that need the freshest names/cwds
+    /// already in place.
+    ///
+    /// `pub` (not `pub(crate)`) and `#[doc(hidden)]` because
+    /// `crates/noriba-gui/tests/*.rs` integration tests link against this
+    /// crate as an external consumer — `#[cfg(test)]` wouldn't be visible
+    /// there, so cross-crate test hooks in this codebase use this pattern
+    /// instead (see `App::insert_test_session`, `App::simulate_session_exit`).
+    #[doc(hidden)]
+    pub fn sync_shell_integration_events(&mut self) {
+        let threshold_secs = self.settings.notification.long_command_threshold_secs;
+        // Snapshot foreground state ONCE per pump to avoid a
+        // GetForegroundWindow race across multiple sessions in the same frame.
+        let window_active = self.window_active_for_notify();
+        let active_tid = self.state.active_terminal;
+
+        // Collect TIDs first to avoid double-borrow.
+        let tids: Vec<TerminalId> = self.sessions.keys().copied().collect();
+        for tid in tids {
+            let events = {
+                let Some(session) = self.sessions.get_mut(&tid) else {
+                    continue;
+                };
+                session.terminal_mut().take_shell_events()
+            };
+            for event in events {
+                self.apply_shell_event(tid, event, threshold_secs, window_active, active_tid);
+            }
+        }
+    }
+
+    fn apply_shell_event(
+        &mut self,
+        tid: TerminalId,
+        event: ShellIntegrationEvent,
+        threshold_secs: u32,
+        window_active: bool,
+        active_tid: Option<TerminalId>,
+    ) {
+        let Some(session) = self.sessions.get_mut(&tid) else {
+            return;
+        };
+        match event {
+            ShellIntegrationEvent::PromptStart => {
+                // UI hint only, no state transition.
+            }
+            ShellIntegrationEvent::PromptEnd => {
+                session.set_status(SessionStatus::Idle);
+            }
+            ShellIntegrationEvent::CommandExec { command } => {
+                session.set_status(SessionStatus::Running {
+                    command,
+                    start: Instant::now(),
+                });
+            }
+            ShellIntegrationEvent::CommandFinish { exit_code } => {
+                // Extract fields from Running; anything else (D without a
+                // prior C) is an abnormal transition — reset to Idle
+                // without recording history or notifying.
+                let (start, command) = match session.status() {
+                    SessionStatus::Running { start, command } => (*start, command.clone()),
+                    _ => {
+                        session.set_status(SessionStatus::Idle);
+                        return;
+                    }
+                };
+                let duration = start.elapsed();
+                let finished_at_wall = SystemTime::now();
+                let record = CommandRecord {
+                    command: command.clone(),
+                    start,
+                    duration,
+                    exit_code,
+                    finished_at: finished_at_wall,
+                };
+                session.push_command_record(record.clone());
+                session.set_status(SessionStatus::Finished {
+                    exit_code,
+                    duration,
+                    command: command.clone(),
+                    finished_at: Instant::now(),
+                });
+
+                // Failure badge (unread) — independent of the notification trigger.
+                if let Some(code) = exit_code
+                    && code != 0
+                {
+                    self.state.unread_failures.insert(
+                        tid,
+                        ExitInfo {
+                            exit_code: code,
+                            command: command.clone(),
+                            duration,
+                            finished_at: finished_at_wall,
+                        },
+                    );
+                }
+
+                // Notification trigger (spec §6.1 / §6.4 matrix).
+                let over_threshold = duration.as_secs() as u32 >= threshold_secs;
+                let notify_context = active_tid != Some(tid) || !window_active;
+                if over_threshold && notify_context {
+                    self.state
+                        .completion_toasts
+                        .push(CompletionToast { tid, record });
+                    while self.state.completion_toasts.len() > 3 {
+                        self.state.completion_toasts.remove(0);
+                    }
+                    if !window_active {
+                        self.flash_taskbar_for_notify();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether the window is active for the shell-integration notification
+    /// pipeline. Checks the test-only override first so integration tests
+    /// don't depend on the real OS foreground-window state.
+    fn window_active_for_notify(&self) -> bool {
+        self.shell_integration_window_override
+            .get()
+            .unwrap_or_else(|| self.is_window_active())
+    }
+
+    /// Flash the taskbar and record the call for
+    /// `flash_taskbar_call_count` (test-only observation).
+    fn flash_taskbar_for_notify(&self) {
+        self.shell_integration_flash_count
+            .set(self.shell_integration_flash_count.get() + 1);
+        self.flash_taskbar();
+    }
+
+    /// Test-only: force `window_active_for_notify`'s result, bypassing
+    /// `GetForegroundWindow`.
+    #[doc(hidden)]
+    pub fn set_window_active_for_test(&mut self, active: bool) {
+        self.shell_integration_window_override.set(Some(active));
+    }
+
+    /// Test-only: how many times `flash_taskbar` was invoked by the
+    /// shell-integration notification pipeline.
+    #[doc(hidden)]
+    pub fn flash_taskbar_call_count(&self) -> u32 {
+        self.shell_integration_flash_count.get()
+    }
+
+    /// Test-only: current `SessionStatus` of terminal `tid`, if it has a session.
+    #[doc(hidden)]
+    pub fn session_status(&self, tid: TerminalId) -> Option<SessionStatus> {
+        self.sessions.get(&tid).map(|s| s.status().clone())
+    }
+
+    /// Test-only: length of terminal `tid`'s completed-command history ring buffer.
+    #[doc(hidden)]
+    pub fn session_history_len(&self, tid: TerminalId) -> usize {
+        self.sessions
+            .get(&tid)
+            .map(|s| s.command_history().len())
+            .unwrap_or(0)
+    }
+
+    /// Test-only: fabricate a shell integration event directly on `tid`'s
+    /// terminal, bypassing the OSC 133 parser.
+    #[doc(hidden)]
+    pub fn push_shell_event_for_test(&mut self, tid: TerminalId, event: ShellIntegrationEvent) {
+        if let Some(session) = self.sessions.get_mut(&tid) {
+            session.terminal_mut().push_shell_event_for_test(event);
+        }
+    }
+
+    /// Test-only: force-set `tid`'s `SessionStatus` directly.
+    #[doc(hidden)]
+    pub fn set_session_status_for_test(&mut self, tid: TerminalId, status: SessionStatus) {
+        if let Some(session) = self.sessions.get_mut(&tid) {
+            session.set_status(status);
         }
     }
 }

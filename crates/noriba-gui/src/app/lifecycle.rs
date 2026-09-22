@@ -273,6 +273,8 @@ impl App {
             settings,
             cached_system_fonts: None,
             bell_flash: None,
+            shell_integration_window_override: std::cell::Cell::new(None),
+            shell_integration_flash_count: std::cell::Cell::new(0),
         };
         if initial_dirty {
             app.mark_dirty();
@@ -347,6 +349,8 @@ impl App {
             settings,
             cached_system_fonts: None,
             bell_flash: None,
+            shell_integration_window_override: std::cell::Cell::new(None),
+            shell_integration_flash_count: std::cell::Cell::new(0),
         })
     }
 }

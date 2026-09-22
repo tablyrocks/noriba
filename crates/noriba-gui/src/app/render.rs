@@ -167,6 +167,7 @@ impl App {
         // clobber cwd-derived names.
         self.sync_terminal_names();
         self.sync_terminal_cwds();
+        self.sync_shell_integration_events();
         self.sync_bell_events();
 
         let now = Instant::now();
