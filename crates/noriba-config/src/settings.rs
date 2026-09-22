@@ -15,6 +15,9 @@ pub struct SettingsState {
     pub terminal: TerminalSettings,
     pub shell_integration: ShellIntegrationSettings,
     pub notification: NotificationSettings,
+    /// v0.4.7: power-management settings.
+    #[serde(default)]
+    pub power: PowerSettings,
 }
 
 impl Default for SettingsState {
@@ -27,6 +30,7 @@ impl Default for SettingsState {
             terminal: TerminalSettings::default(),
             shell_integration: ShellIntegrationSettings::default(),
             notification: NotificationSettings::default(),
+            power: PowerSettings::default(),
         }
     }
 }
@@ -133,6 +137,30 @@ impl Default for NotificationSettings {
     }
 }
 
+/// v0.4.7: power-management settings. Only affects the background
+/// spinner-tick invalidate cadence (v0.4.6 introduced) — cursor blink
+/// rate, foreground repaint, and PTY-driven wake are never throttled.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PowerSettings {
+    /// When true AND on battery (DC) AND the window is not the foreground,
+    /// slow the spinner tick from 66ms to 500ms. Default true. Opt out to
+    /// keep 66ms unconditionally.
+    #[serde(default = "default_true")]
+    pub battery_defer_background_ticks: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for PowerSettings {
+    fn default() -> Self {
+        Self {
+            battery_defer_background_ticks: true,
+        }
+    }
+}
+
 /// Drag-and-drop settings (v0.3.5+). Persisted under `[drag_drop]` in
 /// `settings.toml`. Runtime-mutable from v0.4.0 Settings modal onward.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -204,6 +232,7 @@ mod tests {
             terminal: TerminalSettings::default(),
             shell_integration: ShellIntegrationSettings::default(),
             notification: NotificationSettings::default(),
+            power: PowerSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -254,6 +283,7 @@ mod tests {
             terminal: TerminalSettings::default(),
             shell_integration: ShellIntegrationSettings::default(),
             notification: NotificationSettings::default(),
+            power: PowerSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -426,5 +456,78 @@ mod last_spawned_shell_tests {
             s.last_spawned_shell,
             Some(PersistedShellChoice::Wsl { .. })
         ));
+    }
+}
+
+#[cfg(test)]
+mod v0_4_7_tests {
+    use super::*;
+
+    #[test]
+    fn power_settings_default_defers_battery_ticks() {
+        let ps = PowerSettings::default();
+        assert!(ps.battery_defer_background_ticks);
+    }
+
+    #[test]
+    fn settings_state_default_includes_power_defaults() {
+        let ss = SettingsState::default();
+        assert!(ss.power.battery_defer_background_ticks);
+    }
+
+    #[test]
+    fn settings_toml_without_power_section_loads_with_defaults() {
+        // A settings.toml written before v0.4.7 will have no [power] table.
+        // #[serde(default)] must fall back to PowerSettings::default().
+        let toml_src = r#"
+[terminal]
+color_scheme = "noriba-dark"
+[terminal.font]
+family = "Cascadia Mono"
+size = 14.0
+[terminal.cursor]
+style = "block"
+blinking = true
+[drag_drop]
+wsl_translate_paths = false
+[shell_integration]
+enabled = true
+[notification]
+long_command_threshold_secs = 5
+"#;
+        let parsed: SettingsState = toml::from_str(toml_src).expect("parse");
+        assert!(parsed.power.battery_defer_background_ticks);
+    }
+
+    #[test]
+    fn settings_toml_with_explicit_power_false_loads_verbatim() {
+        let toml_src = r#"
+[terminal]
+color_scheme = "noriba-dark"
+[terminal.font]
+family = "Cascadia Mono"
+size = 14.0
+[terminal.cursor]
+style = "block"
+blinking = true
+[drag_drop]
+wsl_translate_paths = false
+[shell_integration]
+enabled = true
+[notification]
+long_command_threshold_secs = 5
+[power]
+battery_defer_background_ticks = false
+"#;
+        let parsed: SettingsState = toml::from_str(toml_src).expect("parse");
+        assert!(!parsed.power.battery_defer_background_ticks);
+    }
+
+    #[test]
+    fn power_settings_roundtrips_through_toml() {
+        let ss = SettingsState::default();
+        let toml_out = toml::to_string(&ss).expect("serialize");
+        let ss2: SettingsState = toml::from_str(&toml_out).expect("re-parse");
+        assert_eq!(ss.power, ss2.power);
     }
 }

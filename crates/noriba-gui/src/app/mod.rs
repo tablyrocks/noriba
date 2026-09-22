@@ -232,6 +232,7 @@ impl App {
             terminal: self.settings.terminal.clone(),
             shell_integration: self.settings.shell_integration.clone(),
             notification: self.settings.notification.clone(),
+            power: self.settings.power.clone(),
         });
     }
 

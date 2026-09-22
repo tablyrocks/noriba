@@ -116,6 +116,7 @@ mod tests {
             terminal: crate::settings::TerminalSettings::default(),
             shell_integration: crate::settings::ShellIntegrationSettings::default(),
             notification: crate::settings::NotificationSettings::default(),
+            power: crate::settings::PowerSettings::default(),
         }
     }
 
