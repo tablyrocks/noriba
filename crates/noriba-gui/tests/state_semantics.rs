@@ -1017,3 +1017,39 @@ fn crash_and_completion_toasts_coexist_in_stack_state() {
     assert_eq!(app.crash_toast_count(), 1);
     assert_eq!(app.completion_toast_count(), 1);
 }
+
+#[test]
+fn command_finish_without_prior_running_resets_to_idle_no_side_effect() {
+    // Abnormal transition: D (CommandFinish) received while not Running
+    // (skipped E=CommandStart and/or C=CommandCompleted). Per spec §6.1,
+    // this resets to Idle without pushing to history, recording failure,
+    // or firing completion toast.
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    // Session starts in Unknown or Idle — no prior Running state.
+    // Send CommandFinish{exit_code: Some(1)} directly (skipping E/C):
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(1) }],
+    );
+    app.sync_shell_integration_events();
+    // Must reset to Idle (or leave the pre-existing state), NOT push to history,
+    // NOT fire notification.
+    assert_eq!(
+        app.session_history_len(tid),
+        0,
+        "abnormal D must not push CommandRecord"
+    );
+    assert!(
+        !app.has_unread_failure(tid),
+        "abnormal D must not record failure"
+    );
+    assert_eq!(
+        app.completion_toast_count(),
+        0,
+        "abnormal D must not fire completion toast"
+    );
+    // Status should be Idle after the abnormal reset (per spec §6.1).
+    assert!(matches!(app.session_status(tid), SessionStatus::Idle));
+}
