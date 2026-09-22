@@ -2,6 +2,9 @@
 //! event stream. Consumed by `App::sync_shell_integration_events`.
 
 use crate::state::ids::TerminalId;
+use noriba_gallery::widgets::{
+    PreviewStatusOverlay, STATUS_FAILED_COLOR, STATUS_RUNNING_COLOR, STATUS_SUCCESS_COLOR,
+};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Session state derived from OSC 133 event stream. `Unknown` is the
@@ -24,6 +27,68 @@ pub enum SessionStatus {
         /// to decide when to fade back to Idle presentation (~3s).
         finished_at: Instant,
     },
+}
+
+/// v0.4.6: derive the overlay text for a `PreviewCard`'s status strip.
+/// Returns `None` when nothing should be shown (Idle / Unknown, or a
+/// Finished state older than 3 seconds).
+///
+/// Lives here rather than alongside `PreviewStatusOverlay` in
+/// `noriba-gallery` because it consumes `SessionStatus`, and the
+/// dependency direction (`noriba-gui` -> `noriba-gallery`, never the
+/// reverse) keeps that type out of the gallery crate.
+pub fn preview_overlay_text_for_status(
+    status: &SessionStatus,
+    now: Instant,
+) -> Option<PreviewStatusOverlay> {
+    const CMD_TRUNCATE_AT: usize = 40;
+    const RESIDUAL_FADE_AFTER: Duration = Duration::from_secs(3);
+    match status {
+        SessionStatus::Unknown | SessionStatus::Idle => None,
+        SessionStatus::Running { command, start } => {
+            let elapsed = now.saturating_duration_since(*start).as_secs();
+            let head = truncate_head(command.as_deref().unwrap_or(""), CMD_TRUNCATE_AT);
+            let text = if head.is_empty() {
+                format!("⏳ ({elapsed}s)")
+            } else {
+                format!("⏳ {head} ({elapsed}s)")
+            };
+            Some(PreviewStatusOverlay {
+                text,
+                color: STATUS_RUNNING_COLOR,
+            })
+        }
+        SessionStatus::Finished {
+            exit_code,
+            duration,
+            finished_at,
+            ..
+        } => {
+            let since_finish = now.saturating_duration_since(*finished_at);
+            if since_finish > RESIDUAL_FADE_AFTER {
+                return None;
+            }
+            let (glyph, color) = match exit_code {
+                Some(0) | None => ("✓", STATUS_SUCCESS_COLOR),
+                Some(_) => ("❌", STATUS_FAILED_COLOR),
+            };
+            let code_str = exit_code
+                .map(|c| format!("exit {c}"))
+                .unwrap_or_else(|| "exit ?".to_string());
+            let text = format!("{glyph} {code_str} in {}s", duration.as_secs());
+            Some(PreviewStatusOverlay { text, color })
+        }
+    }
+}
+
+fn truncate_head(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        s.to_string()
+    } else {
+        let mut out: String = s.chars().take(max_chars).collect();
+        out.push('…');
+        out
+    }
 }
 
 /// One completed command captured for the per-session history ring
@@ -93,5 +158,95 @@ mod tests {
         };
         assert_eq!(info.exit_code, 1);
         assert!(info.duration >= Duration::from_secs(8));
+    }
+}
+
+#[cfg(test)]
+mod v0_4_6_overlay_tests {
+    use super::*;
+
+    #[test]
+    fn overlay_text_for_running_uses_hourglass_and_elapsed_seconds() {
+        let text = preview_overlay_text_for_status(
+            &SessionStatus::Running {
+                command: Some("cargo build".into()),
+                start: Instant::now() - Duration::from_secs(12),
+            },
+            Instant::now(),
+        );
+        assert!(text.is_some());
+        let t = text.unwrap().text;
+        assert!(t.starts_with("⏳"));
+        assert!(t.contains("12s") || t.contains("13s"), "elapsed near 12s");
+        assert!(t.contains("cargo build"));
+    }
+
+    #[test]
+    fn overlay_text_for_finished_success_within_3s_shows_check() {
+        let finished_at = Instant::now() - Duration::from_secs(1);
+        let text = preview_overlay_text_for_status(
+            &SessionStatus::Finished {
+                exit_code: Some(0),
+                duration: Duration::from_secs(12),
+                command: Some("cargo build".into()),
+                finished_at,
+            },
+            Instant::now(),
+        );
+        let t = text.unwrap().text;
+        assert!(t.starts_with("✓"));
+        assert!(t.contains("exit 0"));
+    }
+
+    #[test]
+    fn overlay_text_for_finished_failure_within_3s_shows_x() {
+        let finished_at = Instant::now() - Duration::from_secs(1);
+        let text = preview_overlay_text_for_status(
+            &SessionStatus::Finished {
+                exit_code: Some(1),
+                duration: Duration::from_secs(8),
+                command: Some("cargo test".into()),
+                finished_at,
+            },
+            Instant::now(),
+        );
+        let t = text.unwrap().text;
+        assert!(t.starts_with("❌"));
+        assert!(t.contains("exit 1"));
+    }
+
+    #[test]
+    fn overlay_text_for_finished_after_3s_returns_none() {
+        let finished_at = Instant::now() - Duration::from_secs(5);
+        let text = preview_overlay_text_for_status(
+            &SessionStatus::Finished {
+                exit_code: Some(0),
+                duration: Duration::from_secs(12),
+                command: None,
+                finished_at,
+            },
+            Instant::now(),
+        );
+        assert!(text.is_none(), "finished residual fades after 3s");
+    }
+
+    #[test]
+    fn overlay_text_for_idle_and_unknown_is_none() {
+        assert!(preview_overlay_text_for_status(&SessionStatus::Idle, Instant::now()).is_none());
+        assert!(preview_overlay_text_for_status(&SessionStatus::Unknown, Instant::now()).is_none());
+    }
+
+    #[test]
+    fn overlay_text_truncates_long_commands_to_40_chars() {
+        let long = "a".repeat(200);
+        let text = preview_overlay_text_for_status(
+            &SessionStatus::Running {
+                command: Some(long.clone()),
+                start: Instant::now() - Duration::from_secs(1),
+            },
+            Instant::now(),
+        );
+        let t = text.unwrap().text;
+        assert!(t.len() < 100, "must truncate before ~100 chars");
     }
 }

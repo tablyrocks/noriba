@@ -268,6 +268,9 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
                 active: state.active_terminal == Some(term.id),
                 is_dead: matches!(term.status, TerminalStatus::Dead { .. }),
                 has_unread_bell: state.unread_bells.contains(&term.id),
+                has_unread_failure: state.unread_failures.contains_key(&term.id),
+                is_running: false,
+                status_overlay: None,
             })
         })
         .collect();

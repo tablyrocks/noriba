@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect};
+use noriba_gallery::widgets::PreviewStatusOverlay;
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::widget_id::WidgetId;
@@ -51,6 +52,17 @@ pub struct PreviewCardLayout {
     pub active: bool,
     pub is_dead: bool,
     pub has_unread_bell: bool,
+    /// v0.4.6: mirrors `AppState.unread_failures.contains_key(tid)`.
+    pub has_unread_failure: bool,
+    /// v0.4.6: `SessionStatus::Running`. `Session` state lives outside
+    /// `AppState`, so `build_widget_tree` leaves this `false` and
+    /// `App::render` fills it in from `self.sessions` right after the
+    /// tree is built (see `apply_running_badges`).
+    pub is_running: bool,
+    /// v0.4.6: derived overlay text/color for the card's status strip.
+    /// Filled by the same post-pass as `is_running` since it also needs
+    /// live `Session::status()`.
+    pub status_overlay: Option<PreviewStatusOverlay>,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`

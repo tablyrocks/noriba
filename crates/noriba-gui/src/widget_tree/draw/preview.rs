@@ -142,15 +142,21 @@ fn draw_preview_card(
         InteractionState::Idle
     };
     let gradient_alpha = animations.gradient_value(card.tid, now);
+    let badges = TerminalBadges {
+        spinner: card.is_running,
+        bell: card.has_unread_bell,
+        failed: card.has_unread_failure,
+        dead: card.is_dead,
+    };
     let widget = GalleryPreviewCard::new(card.rect, card.name.clone())
         .with_state(state)
         .with_gradient_alpha(gradient_alpha)
-        .with_dead(card.is_dead)
-        .with_unread_bell(card.has_unread_bell);
+        .with_badges(badges)
+        .with_status_overlay(card.status_overlay.clone());
 
     widget.draw_below_body(ctx, fonts, palette, &shadows.level1)?;
     let painted = match grid {
-        Some(grid) => paint_card_grid(ctx, grid, card.tid, widget.body_rect())?,
+        Some(grid) => paint_card_grid(ctx, grid, card.tid, widget.grid_area_rect())?,
         None => false,
     };
     if !painted {
@@ -175,17 +181,23 @@ fn draw_preview_card(
     )
 }
 
-/// A miniature of the session's live grid, shrunk to fit `body_rect`
+/// A miniature of the session's live grid, shrunk to fit `grid_area_rect`
 /// exactly along its height — the same axis `PreviewCard::HEIGHT_PX` is
 /// fixed on — via `ScaledTerminalRenderer`. Any resulting width mismatch
 /// (the grid's native aspect vs. the card body's) is trimmed by
-/// `ScaledTerminalRenderer::draw`'s own clip to `body_rect`, so this never
-/// needs `main_rect` to hand: it derives the scale from the session's own
-/// `rows` and the painter's cell metrics, matching the actual pixels the
-/// active terminal renders at rather than re-deriving the aspect ratio
-/// `build.rs`'s `card_width()` used to size the card. Returns `false`
-/// (nothing painted) when `tid` has no live session — e.g. its terminal
-/// closed the same frame — so the caller falls back to the fake backdrop.
+/// `ScaledTerminalRenderer::draw`'s own clip to `grid_area_rect`, so this
+/// never needs `main_rect` to hand: it derives the scale from the
+/// session's own `rows` and the painter's cell metrics, matching the
+/// actual pixels the active terminal renders at rather than re-deriving
+/// the aspect ratio `build.rs`'s `card_width()` used to size the card.
+/// Returns `false` (nothing painted) when `tid` has no live session —
+/// e.g. its terminal closed the same frame — so the caller falls back to
+/// the fake backdrop.
+///
+/// `grid_area_rect` is `PreviewCard::body_rect()` shrunk from the top by
+/// `OVERLAY_STRIP_HEIGHT_PX` while a status overlay (v0.4.6) is showing,
+/// so the strip never covers terminal content; its bottom edge always
+/// matches `body_rect`'s, so the rounded-corner math below stays correct.
 ///
 /// Wrapped in a `push_body_clip` layer so the grid's per-cell background
 /// `FillRectangle`s honour the card's rounded bottom corners; without
@@ -195,7 +207,7 @@ fn paint_card_grid(
     ctx: &ID2D1DeviceContext,
     grid: &mut GridDrawContext<'_>,
     tid: TerminalId,
-    body_rect: Rect,
+    grid_area_rect: Rect,
 ) -> Result<bool, DrawError> {
     let Some(session) = grid.sessions.get(&tid) else {
         return Ok(false);
@@ -206,13 +218,18 @@ fn paint_card_grid(
     if native_h <= 0.0 {
         return Ok(false);
     }
-    let scale = (body_rect.height / native_h).max(0.01);
+    let scale = (grid_area_rect.height / native_h).max(0.01);
     let rows = session.visible_rows();
     let cols = session.cols();
-    let radius_px = GalleryPreviewCard::RADIUS.px(body_rect.height);
-    push_body_clip(ctx, body_rect, radius_px)?;
-    let paint_result =
-        ScaledTerminalRenderer::new(body_rect, scale).draw(ctx, grid.painter, &rows, cols, lines);
+    let radius_px = GalleryPreviewCard::RADIUS.px(grid_area_rect.height);
+    push_body_clip(ctx, grid_area_rect, radius_px)?;
+    let paint_result = ScaledTerminalRenderer::new(grid_area_rect, scale).draw(
+        ctx,
+        grid.painter,
+        &rows,
+        cols,
+        lines,
+    );
     pop_body_clip(ctx);
     paint_result?;
     Ok(true)

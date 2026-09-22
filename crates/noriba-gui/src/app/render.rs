@@ -22,7 +22,7 @@ use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::state::ids::TerminalId;
-use crate::state::session_status::SessionStatus;
+use crate::state::session_status::{SessionStatus, preview_overlay_text_for_status};
 use crate::widget_id::WidgetId;
 use crate::widget_tree::build::build_widget_tree;
 use crate::widget_tree::draw::{GridDrawContext, walk_and_draw};
@@ -73,22 +73,36 @@ pub(super) fn pixel_to_cell_math(
     (col, row)
 }
 
-/// v0.4.6: fills `TerminalRow::is_running` from live `Session::status()`.
-/// `build_widget_tree` only sees `AppState` (see its module docs), and
-/// `SessionStatus` lives on `Session` instead — owned separately by `App`
-/// — so this runs as a short post-pass right after the tree is built,
-/// mirroring how `resize_all_project_sessions_to_layout` also mutates
-/// live state from the freshly built tree.
+/// v0.4.6: fills `TerminalRow::is_running` and `PreviewCardLayout::{is_running,
+/// status_overlay}` from live `Session::status()`. `build_widget_tree` only
+/// sees `AppState` (see its module docs), and `SessionStatus` lives on
+/// `Session` instead — owned separately by `App` — so this runs as a short
+/// post-pass right after the tree is built, mirroring how
+/// `resize_all_project_sessions_to_layout` also mutates live state from the
+/// freshly built tree.
 fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Session>) {
+    let now = Instant::now();
     for node in &mut tree.nodes {
-        if let WidgetNode::Sidebar { project_rows, .. } = node {
-            for row in project_rows {
-                for terminal in &mut row.terminals {
-                    terminal.is_running = sessions
-                        .get(&terminal.tid)
-                        .is_some_and(|s| matches!(s.status(), SessionStatus::Running { .. }));
+        match node {
+            WidgetNode::Sidebar { project_rows, .. } => {
+                for row in project_rows {
+                    for terminal in &mut row.terminals {
+                        terminal.is_running = sessions
+                            .get(&terminal.tid)
+                            .is_some_and(|s| matches!(s.status(), SessionStatus::Running { .. }));
+                    }
                 }
             }
+            WidgetNode::PreviewCarousel { cards, .. } => {
+                for card in cards {
+                    let Some(session) = sessions.get(&card.tid) else {
+                        continue;
+                    };
+                    card.is_running = matches!(session.status(), SessionStatus::Running { .. });
+                    card.status_overlay = preview_overlay_text_for_status(session.status(), now);
+                }
+            }
+            _ => {}
         }
     }
 }
