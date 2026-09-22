@@ -6,7 +6,7 @@ use noriba_gui::session::session_with_fake;
 use noriba_gui::state::app_state::{AppState, ToastItem};
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::project::{DEFAULT_PROJECT_NAME, Project, TerminalSpec, TerminalStatus};
-use noriba_gui::state::session_status::SessionStatus;
+use noriba_gui::state::session_status::{CommandRecord, SessionStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_pty::FakePty;
 use noriba_terminal::ShellIntegrationEvent;
@@ -684,12 +684,42 @@ impl TestApp {
         }
     }
 
+    fn with_n_sessions(n: usize) -> Self {
+        let mut app = App::new_test_app().expect("new_test_app");
+        let mut terminal_ids = Vec::with_capacity(n);
+        for _ in 0..n {
+            let tid = TerminalId::new();
+            let (session, _fake) = session_with_fake(80, 24);
+            app.insert_test_session(tid, session);
+            app.state_mut().projects[0]
+                .terminals
+                .push(terminal_spec(tid));
+            terminal_ids.push(tid);
+        }
+        if let Some(&first) = terminal_ids.first() {
+            app.set_active_terminal(first);
+        }
+        Self { app, terminal_ids }
+    }
+
     fn only_terminal_id(&self) -> TerminalId {
         self.terminal_ids[0]
     }
 
     fn two_terminal_ids(&self) -> (TerminalId, TerminalId) {
         (self.terminal_ids[0], self.terminal_ids[1])
+    }
+
+    fn all_terminal_ids(&self) -> Vec<TerminalId> {
+        self.terminal_ids.clone()
+    }
+
+    fn push_command_record_direct(&mut self, tid: TerminalId, rec: CommandRecord) {
+        self.app.push_command_record_for_test(tid, rec);
+    }
+
+    fn session_history_capacity(&self, tid: TerminalId) -> usize {
+        self.app.session_history_capacity(tid)
     }
 
     fn push_shell_events(&mut self, tid: TerminalId, events: Vec<ShellIntegrationEvent>) {
@@ -1052,4 +1082,59 @@ fn command_finish_without_prior_running_resets_to_idle_no_side_effect() {
     );
     // Status should be Idle after the abnormal reset (per spec §6.1).
     assert!(matches!(app.session_status(tid), SessionStatus::Idle));
+}
+
+#[test]
+fn sync_shell_integration_events_100_sessions_under_5ms() {
+    let mut app = TestApp::with_n_sessions(100);
+    // Queue 5 events per session (typical prompt cycle: A/E/C/D/B).
+    let tids: Vec<_> = app.all_terminal_ids();
+    for tid in &tids {
+        app.push_shell_events(
+            *tid,
+            vec![
+                ShellIntegrationEvent::PromptStart,
+                ShellIntegrationEvent::CommandExec {
+                    command: Some("noop".into()),
+                },
+                ShellIntegrationEvent::CommandFinish { exit_code: Some(0) },
+                ShellIntegrationEvent::PromptEnd,
+            ],
+        );
+    }
+    let start = Instant::now();
+    app.sync_shell_integration_events();
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(5),
+        "sync_shell_integration_events for 100 sessions took {elapsed:?} (>5ms threshold)"
+    );
+}
+
+#[test]
+fn command_history_ring_buffer_bounded_memory() {
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    // Simulate 1000 command completions via direct pushes (bypasses toast
+    // trigger and elapsed-time semantics to isolate the ring buffer).
+    for i in 0..1000 {
+        app.push_command_record_direct(
+            tid,
+            CommandRecord {
+                command: Some(format!("cmd{i}")),
+                start: Instant::now(),
+                duration: Duration::from_millis(1),
+                exit_code: Some(0),
+                finished_at: std::time::SystemTime::now(),
+            },
+        );
+    }
+    assert_eq!(app.session_history_len(tid), 100, "must cap at 100");
+    // VecDeque capacity should not grow unbounded. It's fine if it's
+    // slightly above 100 (allocation granularity), but not near 1000.
+    let cap = app.session_history_capacity(tid);
+    assert!(
+        cap <= 128,
+        "capacity {cap} indicates unbounded growth (expected ~100)"
+    );
 }

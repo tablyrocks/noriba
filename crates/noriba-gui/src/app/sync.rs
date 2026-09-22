@@ -354,4 +354,22 @@ impl App {
             session.set_status(status);
         }
     }
+
+    /// Test-only: push a `CommandRecord` directly onto `tid`'s session
+    /// history, bypassing the OSC 133 event / notification pipeline.
+    #[doc(hidden)]
+    pub fn push_command_record_for_test(&mut self, tid: TerminalId, record: CommandRecord) {
+        if let Some(session) = self.sessions.get_mut(&tid) {
+            session.push_command_record(record);
+        }
+    }
+
+    /// Test-only: capacity of `tid`'s completed-command history ring buffer.
+    #[doc(hidden)]
+    pub fn session_history_capacity(&self, tid: TerminalId) -> usize {
+        self.sessions
+            .get(&tid)
+            .map(|s| s.command_history().capacity())
+            .unwrap_or(0)
+    }
 }

@@ -333,12 +333,15 @@ impl Session {
     }
 
     /// Push a completed command; drops the oldest entry when the buffer
-    /// exceeds `COMMAND_HISTORY_CAPACITY` entries.
+    /// is already at `COMMAND_HISTORY_CAPACITY` entries. Pops before
+    /// pushing so `len` never exceeds the initial capacity, avoiding a
+    /// `VecDeque` reallocation (which would otherwise double capacity
+    /// permanently on the first overflow).
     pub fn push_command_record(&mut self, record: CommandRecord) {
-        self.command_history.push_back(record);
-        while self.command_history.len() > COMMAND_HISTORY_CAPACITY {
+        if self.command_history.len() >= COMMAND_HISTORY_CAPACITY {
             self.command_history.pop_front();
         }
+        self.command_history.push_back(record);
     }
 }
 

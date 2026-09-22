@@ -142,6 +142,33 @@ fn take_shell_events_drains_buffer() {
 }
 
 #[test]
+fn osc_133_parser_1000_events_under_1ms() {
+    // Loose upper bound to absorb CI environment variance while catching
+    // orders-of-magnitude regressions. Local dev typically completes in
+    // under 100µs; CI may run 5-10x slower.
+    let mut t = Terminal::new(80, 24);
+    let payload = concat!(
+        "\x1b]133;A\x07",
+        "\x1b]133;E;cmd=echo hi\x07",
+        "\x1b]133;C\x07",
+        "\x1b]133;D;0\x07",
+        "\x1b]133;B\x07",
+    );
+    // 200 iterations * 5 events per iteration = 1000 events.
+    let start = std::time::Instant::now();
+    for _ in 0..200 {
+        t.feed(payload.as_bytes());
+    }
+    // Drain to include queue mgmt in the measurement.
+    let _ = t.take_shell_events();
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_millis(1),
+        "OSC 133 parser processed 1000 events in {elapsed:?} (>1ms threshold)"
+    );
+}
+
+#[test]
 fn osc_133_st_and_bel_terminators_both_parse() {
     let mut t = Terminal::new(80, 24);
     t.feed(b"\x1b]133;A\x07"); // BEL terminator
