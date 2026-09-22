@@ -22,9 +22,7 @@ use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::state::ids::TerminalId;
-use crate::state::session_status::{
-    SessionStatus, main_terminal_status_label, preview_overlay_text_for_status,
-};
+use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_id::WidgetId;
 use crate::widget_tree::build::build_widget_tree;
 use crate::widget_tree::draw::{GridDrawContext, walk_and_draw};
@@ -75,18 +73,14 @@ pub(super) fn pixel_to_cell_math(
     (col, row)
 }
 
-/// v0.4.6: fills `TerminalRow::is_running` and `PreviewCardLayout::{is_running,
-/// status_overlay}` from live `Session::status()`. `build_widget_tree` only
-/// sees `AppState` (see its module docs), and `SessionStatus` lives on
-/// `Session` instead — owned separately by `App` — so this runs as a short
-/// post-pass right after the tree is built, mirroring how
-/// `resize_all_project_sessions_to_layout` also mutates live state from the
-/// freshly built tree.
-fn apply_running_badges(
-    tree: &mut WidgetTree,
-    sessions: &HashMap<TerminalId, Session>,
-    spinner_phase: f32,
-) {
+/// v0.4.6: fills `TerminalRow::is_running`, `PreviewCardLayout::is_running`,
+/// and `MainTerminalContainer::status_label` from live `Session::status()`.
+/// `build_widget_tree` only sees `AppState` (see its module docs), and
+/// `SessionStatus` lives on `Session` instead — owned separately by `App` —
+/// so this runs as a short post-pass right after the tree is built,
+/// mirroring how `resize_all_project_sessions_to_layout` also mutates live
+/// state from the freshly built tree.
+fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Session>) {
     let now = Instant::now();
     for node in &mut tree.nodes {
         match node {
@@ -96,7 +90,6 @@ fn apply_running_badges(
                         terminal.is_running = sessions
                             .get(&terminal.tid)
                             .is_some_and(|s| matches!(s.status(), SessionStatus::Running { .. }));
-                        terminal.spinner_phase = spinner_phase;
                     }
                 }
             }
@@ -106,8 +99,6 @@ fn apply_running_badges(
                         continue;
                     };
                     card.is_running = matches!(session.status(), SessionStatus::Running { .. });
-                    card.status_overlay = preview_overlay_text_for_status(session.status(), now);
-                    card.spinner_phase = spinner_phase;
                 }
             }
             WidgetNode::MainTerminalContainer {
@@ -196,11 +187,13 @@ impl App {
 
     pub fn render(&mut self) -> Result<(), AppError> {
         // v0.4.6: if any session is currently Running, invalidate at ~15fps
-        // (66ms) so both the Spinner rotation (spec §5.5: `elapsed() % 1.0`
-        // fed to every Spinner-carrying widget) and the elapsed-second
-        // counters (Sidebar tooltip / PreviewCard overlay / MainTerminal
-        // status label) update smoothly. No invalidation at all while idle
-        // — idle CPU stays at the v0.4.5 baseline (spec §8.3 / QA-15).
+        // (66ms) so the MainTerminal header's elapsed-second counter
+        // (`main_terminal_status_label`) updates smoothly. The Sidebar /
+        // PreviewCard hourglass badges added in the v0.4.6 revision are
+        // static — the original animated `Spinner` primitive was retired
+        // in the same revision — but this tick still earns its keep for
+        // the MainTerminal counter. No invalidation at all while idle:
+        // idle CPU stays at the v0.4.5 baseline (spec §8.3 / QA-15).
         let any_running = self
             .sessions
             .values()
@@ -209,7 +202,6 @@ impl App {
             self.last_spinner_tick = Instant::now();
             self.invalidate();
         }
-        let spinner_phase = self.started_at.elapsed().as_secs_f32() % 1.0;
 
         // Advance the top modal's open/close animation before anything
         // else reads `AppState::modal_stack` this frame — `build_widget_tree`
@@ -273,7 +265,7 @@ impl App {
         let viewport = self.viewport_rect_dip();
         let cell_metrics = self.painter.cell_size();
         let mut tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
-        apply_running_badges(&mut tree, &self.sessions, spinner_phase);
+        apply_running_badges(&mut tree, &self.sessions);
         self.resize_all_project_sessions_to_layout(&tree);
 
         let bell_flash_alpha = if let Some(anim) = self.bell_flash {

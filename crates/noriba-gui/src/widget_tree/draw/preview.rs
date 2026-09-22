@@ -151,9 +151,7 @@ fn draw_preview_card(
     let widget = GalleryPreviewCard::new(card.rect, card.name.clone())
         .with_state(state)
         .with_gradient_alpha(gradient_alpha)
-        .with_badges(badges)
-        .with_status_overlay(card.status_overlay.clone())
-        .with_spinner_phase(card.spinner_phase);
+        .with_badges(badges);
 
     widget.draw_below_body(ctx, fonts, palette, &shadows.level1)?;
     let painted = match grid {

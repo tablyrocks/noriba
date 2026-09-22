@@ -30,17 +30,12 @@ pub enum PreviewCardHit {
     Close,
 }
 
-/// v0.4.6: one line of status text drawn over the card's grid area,
-/// derived from `SessionStatus` by `noriba-gui`'s
-/// `preview_overlay_text_for_status` (that conversion cannot live here —
-/// `SessionStatus` lives in `noriba-gui`, and the dependency direction
-/// only runs `noriba-gui` -> `noriba-gallery`, never the reverse).
-#[derive(Debug, Clone, PartialEq)]
-pub struct PreviewStatusOverlay {
-    pub text: String,
-    pub color: (u8, u8, u8, u8),
-}
-
+/// Status colors reused by `MainTerminalContainer`'s header
+/// `StatusLabel` and by v0.4.6 completion toasts. Originally introduced
+/// alongside the `PreviewCard` status overlay strip, which was removed
+/// in the v0.4.6 revision so the strip never occludes terminal output;
+/// the color constants stay here because their remaining consumers still
+/// want a single source of truth for "running / success / failure" hues.
 pub const STATUS_RUNNING_COLOR: (u8, u8, u8, u8) = (0x3B, 0x82, 0xF6, 0xFF); // blue-500
 pub const STATUS_SUCCESS_COLOR: (u8, u8, u8, u8) = (0x22, 0xC5, 0x5E, 0xFF); // green-500
 pub const STATUS_FAILED_COLOR: (u8, u8, u8, u8) = (0xEF, 0x44, 0x44, 0xFF); // red-500
@@ -57,13 +52,6 @@ pub struct PreviewCard {
     /// existing `dead_badge_rect` / `unread_bell_rect` text+icon treatments
     /// keep working unchanged).
     pub badges: TerminalBadges,
-    /// v0.4.6: status strip drawn above the grid area. `None` hides the
-    /// strip entirely and leaves the grid area equal to `body_rect`.
-    pub status_overlay: Option<PreviewStatusOverlay>,
-    /// v0.4.6: normalized 0.0..=1.0 spinner animation phase, fed by
-    /// `App`'s per-frame tick (Task 8 wires the live value; the
-    /// widget-tree builder passes 0.0 until then).
-    pub spinner_phase: f32,
     /// Explicit accent-bar alpha override (P3 Task 13's `GradientBarAnim`
     /// hands this in mid-transition). `None` falls back to the old
     /// discrete rule — 1.0 while `state == Active`, 0.0 otherwise — so
@@ -93,8 +81,6 @@ impl PreviewCard {
             is_dead: false,
             has_unread_bell: false,
             badges: TerminalBadges::default(),
-            status_overlay: None,
-            spinner_phase: 0.0,
             gradient_alpha: None,
         }
     }
@@ -122,19 +108,6 @@ impl PreviewCard {
         self.is_dead = badges.dead;
         self.has_unread_bell = badges.bell;
         self.badges = badges;
-        self
-    }
-
-    /// v0.4.6: sets the card's status overlay strip. `None` hides the
-    /// strip and restores the grid area to the full `body_rect`.
-    pub fn with_status_overlay(mut self, overlay: Option<PreviewStatusOverlay>) -> Self {
-        self.status_overlay = overlay;
-        self
-    }
-
-    /// v0.4.6: sets the spinner's normalized animation phase.
-    pub fn with_spinner_phase(mut self, phase: f32) -> Self {
-        self.spinner_phase = phase;
         self
     }
 
@@ -208,8 +181,11 @@ impl PreviewCard {
     }
 
     /// v0.4.6: right-to-left header badge order is DEAD, Failed, Bell,
-    /// Spinner (outermost to innermost) — matching `TerminalListItem`'s
-    /// `draw_badges` priority.
+    /// Hourglass (outermost to innermost) — matching `TerminalListItem`'s
+    /// `draw_badges` priority. The Hourglass slot occupies the same
+    /// geometry the animated `Spinner` primitive used before the v0.4.6
+    /// revision; the `spinner_badge_rect` accessor name is kept for
+    /// its badge-slot semantics.
     pub fn failed_badge_rect(&self) -> Option<Rect> {
         if !self.badges.failed {
             return None;
@@ -258,40 +234,14 @@ impl PreviewCard {
         Some(Rect::new(right - 16.0, top, 16.0, 16.0))
     }
 
-    /// v0.4.6: height of the status overlay strip painted at the top of
-    /// `body_rect`, above the grid area.
-    pub const OVERLAY_STRIP_HEIGHT_PX: f32 = 24.0;
-
-    /// `Some` only while `status_overlay` is set — the strip that sits at
-    /// the top of `body_rect`, directly above `grid_area_rect`.
-    pub fn status_overlay_rect(&self) -> Option<Rect> {
-        self.status_overlay.as_ref()?;
-        let body = self.body_rect();
-        Some(Rect::new(
-            body.x,
-            body.y,
-            body.width,
-            Self::OVERLAY_STRIP_HEIGHT_PX.min(body.height),
-        ))
-    }
-
-    /// Where the live grid (or fake backdrop) should be painted: the full
-    /// `body_rect`, shrunk from the top by `OVERLAY_STRIP_HEIGHT_PX` while
-    /// a status overlay is showing so the strip never covers terminal
-    /// content. The bottom edge never moves, so the rounded-corner clip
-    /// `push_body_clip` applies against this rect stays correct.
+    /// Where the live grid (or fake backdrop) should be painted. The
+    /// v0.4.6 revision dropped the header-status strip that used to
+    /// shrink this rect from the top, so it is now always equal to
+    /// `body_rect`; the method is kept as a distinct accessor because
+    /// call sites (`paint_card_grid`, `backdrop`) still name the grid
+    /// area independently of the header.
     pub fn grid_area_rect(&self) -> Rect {
-        let body = self.body_rect();
-        if self.status_overlay.is_none() {
-            return body;
-        }
-        let offset = Self::OVERLAY_STRIP_HEIGHT_PX.min(body.height);
-        Rect::new(
-            body.x,
-            body.y + offset,
-            body.width,
-            (body.height - offset).max(0.0),
-        )
+        self.body_rect()
     }
 
     pub fn close_button(&self) -> IconButton {
@@ -546,13 +496,11 @@ mod tests {
     }
 }
 
-/// v0.4.6: `preview_overlay_text_for_status` itself lives in
-/// `noriba-gui::state::session_status` — it needs `SessionStatus`, which
-/// the dependency direction (`noriba-gui` -> `noriba-gallery`, never the
-/// reverse; see `noriba-gallery/Cargo.toml`, which has no `noriba-gui`
-/// dependency) keeps out of this crate. The pure geometry and badge
-/// plumbing that DOES belong here — `grid_area_rect`, `status_overlay_rect`,
-/// and the extended header badge stack — is covered below.
+/// Pure geometry and badge-stack tests for the v0.4.6 header. The
+/// original v0.4.6 status-overlay strip was removed in the v0.4.6
+/// revision (the strip occluded terminal output — see the module docs);
+/// what remains here is the `grid_area_rect == body_rect` invariant and
+/// the extended header badge stack (DEAD > Failed > Bell > Hourglass).
 #[cfg(test)]
 mod v0_4_6_tests {
     use super::*;
@@ -565,38 +513,9 @@ mod v0_4_6_tests {
     }
 
     #[test]
-    fn grid_area_rect_equals_body_rect_without_overlay() {
+    fn grid_area_rect_always_equals_body_rect() {
         let c = card();
         assert_eq!(c.grid_area_rect(), c.body_rect());
-        assert!(c.status_overlay_rect().is_none());
-    }
-
-    #[test]
-    fn grid_area_rect_shrinks_top_when_overlay_present() {
-        let c = card().with_status_overlay(Some(PreviewStatusOverlay {
-            text: "running".into(),
-            color: STATUS_RUNNING_COLOR,
-        }));
-        let body = c.body_rect();
-        let grid = c.grid_area_rect();
-        assert_eq!(grid.y, body.y + PreviewCard::OVERLAY_STRIP_HEIGHT_PX);
-        assert_eq!(
-            grid.height,
-            body.height - PreviewCard::OVERLAY_STRIP_HEIGHT_PX
-        );
-        assert_eq!(grid.bottom(), body.bottom());
-    }
-
-    #[test]
-    fn status_overlay_strip_sits_directly_above_grid_area() {
-        let c = card().with_status_overlay(Some(PreviewStatusOverlay {
-            text: "running".into(),
-            color: STATUS_RUNNING_COLOR,
-        }));
-        let strip = c.status_overlay_rect().expect("overlay rect present");
-        let grid = c.grid_area_rect();
-        assert_eq!(strip.bottom(), grid.y);
-        assert_eq!(strip.height, PreviewCard::OVERLAY_STRIP_HEIGHT_PX);
     }
 
     #[test]
@@ -644,7 +563,7 @@ mod v0_4_6_tests {
 mod win_impl {
     use super::*;
     use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, ElevationShadow, Icon, RoundedRect, Spinner, Text};
+    use crate::primitives::{DrawError, ElevationShadow, Icon, IconName, RoundedRect, Text};
     use crate::tokens::Rgb;
     use windows::Win32::Graphics::Direct2D::Common::{
         D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
@@ -656,18 +575,9 @@ mod win_impl {
     };
     use windows_numerics::Vector2;
 
-    /// v0.4.6: the status overlay strip's background — rgba(0,0,0,0.3).
-    const OVERLAY_STRIP_BG: (u8, u8, u8, u8) = (0, 0, 0, 0x4C);
-
     fn to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
         let [r, g, b, a] = rgb.to_rgba_f32(alpha);
         D2D1_COLOR_F { r, g, b, a }
-    }
-
-    /// v0.4.6: unpack a `(u8, u8, u8, u8)` rgba tuple into the `(Rgb, f32)`
-    /// pair `RoundedRect`/`Text` expect.
-    fn rgba_to_fill(c: (u8, u8, u8, u8)) -> (Rgb, f32) {
-        (Rgb::new(c.0, c.1, c.2), c.3 as f32 / 255.0)
     }
 
     impl PreviewCard {
@@ -847,46 +757,18 @@ mod win_impl {
             }
 
             if let Some(spinner_rect) = self.spinner_badge_rect() {
-                let subdued = (
-                    palette.on_surface_variant.r,
-                    palette.on_surface_variant.g,
-                    palette.on_surface_variant.b,
-                    180,
-                );
-                Spinner {
-                    center: (
-                        spinner_rect.x + spinner_rect.width / 2.0,
-                        spinner_rect.y + spinner_rect.height / 2.0,
-                    ),
-                    radius: spinner_rect.width / 2.0 - 1.0,
-                    color: subdued,
-                    phase: self.spinner_phase,
-                }
-                .draw(ctx)?;
-            }
-
-            if let (Some(strip_rect), Some(overlay)) =
-                (self.status_overlay_rect(), &self.status_overlay)
-            {
-                let (bg_rgb, bg_alpha) = rgba_to_fill(OVERLAY_STRIP_BG);
-                RoundedRect {
-                    rect: strip_rect,
-                    radius: Radius::Xs,
-                    fill: Some((bg_rgb, bg_alpha)),
-                    stroke: None,
-                }
-                .draw(ctx)?;
-                let (text_rgb, _) = rgba_to_fill(overlay.color);
-                Text::new(
-                    Rect::new(
-                        strip_rect.x + 6.0,
-                        strip_rect.y + 4.0,
-                        (strip_rect.width - 12.0).max(0.0),
-                        (strip_rect.height - 4.0).max(0.0),
-                    ),
-                    overlay.text.clone(),
-                    TextStyle::LabelXs,
-                    text_rgb,
+                // Blue-500 matches `STATUS_RUNNING_COLOR` / the MainTerminal
+                // header's Running label. The card header sits on
+                // `palette.terminal_header` (a dark strip), where the
+                // previous subdued `on_surface_variant` treatment was
+                // washing out — this saturated blue reads clearly on
+                // both the dark header AND the light sidebar row so
+                // both surfaces share one color.
+                Icon::new(
+                    spinner_rect,
+                    IconName::Hourglass,
+                    16.0,
+                    Rgb::new(0x3B, 0x82, 0xF6),
                 )
                 .draw(ctx, fonts)?;
             }

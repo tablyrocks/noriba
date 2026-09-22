@@ -35,8 +35,7 @@ pub use main_terminal_container::{MainTerminalContainer, MainTerminalContainerHi
 pub use modal_frame::ModalFrame;
 pub use pill_button::{PillButton, PillButtonVariant};
 pub use preview_card::{
-    PreviewCard, PreviewCardHit, PreviewStatusOverlay, STATUS_FAILED_COLOR, STATUS_RUNNING_COLOR,
-    STATUS_SUCCESS_COLOR,
+    PreviewCard, PreviewCardHit, STATUS_FAILED_COLOR, STATUS_RUNNING_COLOR, STATUS_SUCCESS_COLOR,
 };
 pub use preview_carousel::{PreviewCarousel, PreviewCarouselHit};
 pub use project_header::{ProjectHeader, ProjectHeaderHit, ShellKind};

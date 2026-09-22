@@ -162,14 +162,12 @@ pub struct App {
     /// shell-integration notification pipeline.
     shell_integration_flash_count: std::cell::Cell<u32>,
     /// v0.4.6: last time `App::render` invalidated for the Running
-    /// spinner/elapsed-second tick (~66ms cadence while any session is
-    /// Running; no invalidation while idle) — see `render`'s tick check.
+    /// elapsed-second tick (~66ms cadence while any session is Running;
+    /// no invalidation while idle) — see `render`'s tick check. The
+    /// original v0.4.6 spinner rotation was retired in the same
+    /// revision, but the tick still drives the MainTerminal header's
+    /// elapsed counter.
     last_spinner_tick: Instant,
-    /// v0.4.6: app-lifetime timestamp used to derive the Running
-    /// spinner's rotation phase (`elapsed().as_secs_f32() % 1.0`, spec
-    /// §5.5), fed to every Spinner-carrying widget each frame via
-    /// `apply_running_badges`.
-    started_at: Instant,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`

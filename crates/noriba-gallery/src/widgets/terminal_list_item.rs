@@ -16,7 +16,11 @@ use crate::tokens::{Palette, Rgb, TextStyle};
 
 /// v0.4.6: which badges to render at the right edge of a
 /// `TerminalListItem`. Rendered right-to-left in priority order:
-/// DEAD, Failed, Bell, Spinner (outermost to innermost).
+/// DEAD, Failed, Bell, Hourglass (outermost to innermost). The
+/// `spinner` field name is kept for its badge-slot semantics — it
+/// occupies the innermost 16px slot regardless of what glyph draws
+/// there — even though the v0.4.6 revision swapped the animated
+/// `Spinner` primitive for a static `IconName::Hourglass`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TerminalBadges {
     pub spinner: bool,
@@ -46,10 +50,6 @@ pub struct TerminalListItem {
     /// v0.4.6: unified badge stack. Kept in sync with `has_unread_bell`
     /// by every builder so `draw` has a single source of truth.
     pub badges: TerminalBadges,
-    /// v0.4.6: normalized 0.0..=1.0 spinner animation phase, fed by
-    /// `App`'s per-frame tick (Task 8 wires the live value; the
-    /// widget-tree builder passes 0.0 until then).
-    pub spinner_phase: f32,
 }
 
 impl TerminalListItem {
@@ -67,7 +67,6 @@ impl TerminalListItem {
             state: InteractionState::Idle,
             has_unread_bell: false,
             badges: TerminalBadges::default(),
-            spinner_phase: 0.0,
         }
     }
 
@@ -88,12 +87,6 @@ impl TerminalListItem {
     pub fn with_badges(mut self, badges: TerminalBadges) -> Self {
         self.badges = badges;
         self.has_unread_bell = badges.bell;
-        self
-    }
-
-    /// v0.4.6: sets the spinner's normalized animation phase.
-    pub fn with_spinner_phase(mut self, phase: f32) -> Self {
-        self.spinner_phase = phase;
         self
     }
 
@@ -385,9 +378,7 @@ mod v0_4_6_badge_tests {
 mod win_impl {
     use super::*;
     use crate::fonts::FontLoader;
-    use crate::primitives::{
-        DrawError, FocusRing, Icon, IconName, RoundedRect, Spinner, StrokeSpec, Text,
-    };
+    use crate::primitives::{DrawError, FocusRing, Icon, IconName, RoundedRect, StrokeSpec, Text};
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl TerminalListItem {
@@ -442,9 +433,10 @@ mod win_impl {
         }
 
         /// v0.4.6: right-to-left badge stack — DEAD, Failed, Bell,
-        /// Spinner (outermost to innermost) — each occupying a 16px
+        /// Hourglass (outermost to innermost) — each occupying a 16px
         /// icon + 4px gap slot, matching `elision_margin_for`'s
-        /// per-badge accounting.
+        /// per-badge accounting. The Hourglass replaced the animated
+        /// `Spinner` primitive in the v0.4.6 revision.
         fn draw_badges(
             &self,
             ctx: &ID2D1DeviceContext,
@@ -488,19 +480,24 @@ mod win_impl {
                 right -= ICON_SIZE + GAP;
             }
             if self.badges.spinner {
-                let subdued = (
-                    palette.on_surface_variant.r,
-                    palette.on_surface_variant.g,
-                    palette.on_surface_variant.b,
-                    180,
+                let r = Rect::new(
+                    right - ICON_SIZE,
+                    cy - ICON_SIZE / 2.0,
+                    ICON_SIZE,
+                    ICON_SIZE,
                 );
-                Spinner {
-                    center: (right - ICON_SIZE / 2.0, cy),
-                    radius: ICON_SIZE / 2.0 - 1.0,
-                    color: subdued,
-                    phase: self.spinner_phase,
-                }
-                .draw(ctx)?;
+                // Blue-500 matches `STATUS_RUNNING_COLOR` / the MainTerminal
+                // header's Running label — keeps the "command in flight"
+                // semantic color consistent across every surface, and
+                // reads clearly on both the sky-tinted active row and the
+                // idle chrome-free row without needing a per-state tweak.
+                Icon::new(
+                    r,
+                    IconName::Hourglass,
+                    ICON_SIZE,
+                    Rgb::new(0x3B, 0x82, 0xF6),
+                )
+                .draw(ctx, fonts)?;
             }
             Ok(())
         }

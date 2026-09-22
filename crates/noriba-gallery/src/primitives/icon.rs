@@ -33,6 +33,10 @@ pub enum IconName {
     Bell,
     /// red error indicator — v0.4.6, unread command failures
     Failed,
+    /// hourglass — v0.4.6 revision, static "command running" indicator
+    /// used by Sidebar / PreviewCard header badges in place of the
+    /// original animated `Spinner` primitive.
+    Hourglass,
 }
 
 impl IconName {
@@ -54,6 +58,7 @@ impl IconName {
             Self::Settings => '\u{e8b8}',
             Self::Bell => '\u{e7f4}',
             Self::Failed => '\u{eb84}',
+            Self::Hourglass => '\u{e88b}',
         }
     }
 }
@@ -111,6 +116,7 @@ mod tests {
             IconName::Settings,
             IconName::Bell,
             IconName::Failed,
+            IconName::Hourglass,
         ] {
             let cp = icon.codepoint() as u32;
             assert!((0xE000..=0xF8FF).contains(&cp), "{:?} = U+{:04X}", icon, cp);
