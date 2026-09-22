@@ -45,45 +45,6 @@ pub enum ShellInit {
     SendBytes(Vec<u8>),
 }
 
-/// Shell-agnostic OSC 7 hook installer for WSL. Reads `$BASH_VERSION` /
-/// `$ZSH_VERSION` at runtime and installs the right prompt callback.
-/// fish / nu aren't detected here — those distros' users see no cwd
-/// tracking until v0.4.0 (spec §9).
-///
-/// Trailing `clear` wipes the visible echo of this installer command
-/// (WSL sends it as post-spawn stdin, which readline echoes back onto
-/// the screen). Trade-off: WSL's login MOTD (dad joke) is also cleared
-/// on every terminal creation.
-///
-/// Terminated by a bare `\r` (CR), not `\r\n`: POSIX ttys treat CR as
-/// the Enter key, and a trailing LF is read as an extra keystroke that
-/// fires an empty command and an extra prompt redraw.
-const WSL_OSC7_INSTALLER: &str = "\
-if [ -n \"$BASH_VERSION\" ]; then \
-  _noriba_osc7() { \
-    printf '\\e]7;file://%s%s\\e\\\\' \"$HOSTNAME\" \"$PWD\"; \
-    if [ \"$PWD\" != \"$_noriba_last_pwd\" ]; then \
-      _noriba_last_pwd=\"$PWD\"; \
-      _b=\"${PWD##*/}\"; \
-      printf '\\e]0;%s\\a' \"${_b:-/}\"; \
-    fi; \
-  }; \
-  case \":$PROMPT_COMMAND:\" in *:_noriba_osc7:*) ;; \
-    *) PROMPT_COMMAND=\"_noriba_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}\" ;; \
-  esac; \
-elif [ -n \"$ZSH_VERSION\" ]; then \
-  _noriba_osc7() { \
-    printf '\\e]7;file://%s%s\\e\\\\' \"$HOST\" \"$PWD\"; \
-    if [ \"$PWD\" != \"$_noriba_last_pwd\" ]; then \
-      _noriba_last_pwd=\"$PWD\"; \
-      _b=\"${PWD##*/}\"; \
-      printf '\\e]0;%s\\a' \"${_b:-/}\"; \
-    fi; \
-  }; \
-  autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook precmd _noriba_osc7 \
-    || precmd_functions+=(_noriba_osc7); \
-fi; clear\r";
-
 /// Human-readable display name for the shell kind, always non-empty.
 ///
 /// Used as the last-resort fallback for `TerminalSpec.name` when neither
@@ -143,12 +104,13 @@ impl ShellChoice {
         cols: u16,
         rows: u16,
         restore_cwd: Option<&Path>,
+        integration_enabled: bool,
     ) -> (PtySpec, ShellInit) {
         match self {
             ShellChoice::PowerShell5 => (
                 PtySpec {
                     exe: PathBuf::from("powershell.exe"),
-                    args: powershell_args(),
+                    args: powershell_args(integration_enabled),
                     cols,
                     rows,
                     cwd: restore_cwd.map(Path::to_path_buf),
@@ -158,7 +120,7 @@ impl ShellChoice {
             ShellChoice::PowerShell7 => (
                 PtySpec {
                     exe: PathBuf::from("pwsh.exe"),
-                    args: powershell_args(),
+                    args: powershell_args(integration_enabled),
                     cols,
                     rows,
                     cwd: restore_cwd.map(Path::to_path_buf),
@@ -178,11 +140,18 @@ impl ShellChoice {
                     args.push(d.into());
                 }
                 // WSL distros default to UTF-8 locales, so no extra
-                // initialisation is needed on that side. The OSC 7 hook is
-                // installed separately, via post-spawn ShellInit::SendBytes.
-                // `PtySpec.cwd` stays `None` here — it would set the Win32
-                // wsl.exe launcher's cwd, not the shell's cwd inside the
-                // distro; `--cd` above is the only way to set that.
+                // initialisation is needed on that side. The OSC 7 / OSC 133
+                // hook is installed separately, via post-spawn
+                // ShellInit::SendBytes. `PtySpec.cwd` stays `None` here — it
+                // would set the Win32 wsl.exe launcher's cwd, not the
+                // shell's cwd inside the distro; `--cd` above is the only
+                // way to set that.
+                let init_bytes = crate::shell_integration::wsl_installer_bytes(integration_enabled);
+                let init = if init_bytes.is_empty() {
+                    ShellInit::None
+                } else {
+                    ShellInit::SendBytes(init_bytes)
+                };
                 (
                     PtySpec {
                         exe: PathBuf::from("wsl.exe"),
@@ -191,7 +160,7 @@ impl ShellChoice {
                         rows,
                         cwd: None,
                     },
-                    ShellInit::SendBytes(WSL_OSC7_INSTALLER.as_bytes().to_vec()),
+                    init,
                 )
             }
         }
@@ -211,34 +180,21 @@ impl ShellChoice {
 /// `$PROFILE` first and then `-Command`, so this assignment overrides
 /// whatever the user's profile set for the console encodings even when
 /// the profile is loaded.
-pub fn powershell_args() -> Vec<OsString> {
-    // Command string executed AFTER $PROFILE. `;` chains three actions:
-    //   1. Force UTF-8 on both console encodings (unchanged from v0.3.1).
-    //   2. Snapshot whatever `prompt` function the user's $PROFILE ended
-    //      up with (oh-my-posh, starship, hand-written function, ...).
-    //   3. Wrap it: new `prompt` emits an OSC 7 sequence right before
-    //      calling the user's snapshot and returns whatever it returned.
-    //
-    // OSC 7 payload: `ESC ] 7 ; file://<host><path> ESC \`
-    // - host  = [System.Net.Dns]::GetHostName() (lowercased on Windows)
-    // - path  = (Get-Location).Path (raw Windows separators; noriba's
-    //           OSC 7 parser preserves them verbatim)
-    // - [char]27 supplies the raw ESC through the argv boundary without
-    //   smuggling literal ESC bytes.
-    let command = concat!(
-        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; ",
-        "$global:_noribaLastPath = ''; ",
-        "$noribaOldPrompt = $Function:prompt; ",
-        "function prompt { ",
-        "$p = (Get-Location).Path; ",
-        "$h = [System.Net.Dns]::GetHostName(); ",
-        "[Console]::Out.Write(\"$([char]27)]7;file://$h$p$([char]27)\\\"); ",
-        "if ($p -ne $global:_noribaLastPath) { ",
-        "$global:_noribaLastPath = $p; ",
-        "$Host.UI.RawUI.WindowTitle = (Split-Path $p -Leaf); ",
-        "} ",
-        "& $noribaOldPrompt ",
-        "}",
+///
+/// When `integration_enabled` is `false`, only the UTF-8 assignment runs —
+/// no OSC 7 / OSC 133 hook is installed.
+pub fn powershell_args(integration_enabled: bool) -> Vec<OsString> {
+    let ps_script = if integration_enabled {
+        crate::shell_integration::PS_INTEGRATION
+    } else {
+        ""
+    };
+    // -Command payload: UTF-8 encoding + optional integration script. The
+    // script is wrapped in a script block so its embedded newlines stay
+    // inside `{ ... }` where PowerShell parses them cleanly (a raw
+    // -Command payload is otherwise a single statement).
+    let command = format!(
+        "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; & {{ {ps_script} }}"
     );
     vec![
         "-NoLogo".into(),
@@ -254,15 +210,15 @@ mod wsl_init_bytes_tests {
 
     #[test]
     fn powershell_variants_produce_no_init_bytes() {
-        let (_, init5) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None);
-        let (_, init7) = ShellChoice::PowerShell7.to_pty_spec(80, 24, None);
+        let (_, init5) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true);
+        let (_, init7) = ShellChoice::PowerShell7.to_pty_spec(80, 24, None, true);
         assert!(matches!(init5, ShellInit::None));
         assert!(matches!(init7, ShellInit::None));
     }
 
     #[test]
     fn wsl_variant_produces_shell_agnostic_osc7_init() {
-        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None);
+        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
         let ShellInit::SendBytes(bytes) = init else {
             panic!("expected SendBytes for WSL");
         };
@@ -329,14 +285,15 @@ mod restore_cwd_tests {
     #[test]
     fn powershell_carries_restore_cwd_into_ptyspec() {
         let cwd = Path::new(r"C:\Users\yoichiro\projects\noriba");
-        let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, Some(cwd));
+        let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, Some(cwd), true);
         assert_eq!(spec.cwd.as_deref(), Some(cwd));
     }
 
     #[test]
     fn wsl_carries_restore_cwd_as_dashcd_argv_not_ptyspec_cwd() {
         let cwd = Path::new("/home/yoichiro/projects/noriba");
-        let (spec, _) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, Some(cwd));
+        let (spec, _) =
+            ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, Some(cwd), true);
         assert_eq!(spec.cwd, None, "WSL must not set the Win32 process cwd");
         // Arg list should start with --cd <path> (before any -d <distro>).
         assert_eq!(spec.args.first().and_then(|a| a.to_str()), Some("--cd"));
@@ -352,7 +309,7 @@ mod restore_cwd_tests {
         let (spec, _) = ShellChoice::Wsl {
             distribution: Some("Ubuntu".into()),
         }
-        .to_pty_spec(80, 24, Some(cwd));
+        .to_pty_spec(80, 24, Some(cwd), true);
         let args: Vec<String> = spec
             .args
             .iter()
@@ -363,9 +320,9 @@ mod restore_cwd_tests {
 
     #[test]
     fn no_restore_cwd_leaves_ptyspec_and_args_unchanged() {
-        let (ps, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None);
+        let (ps, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true);
         assert!(ps.cwd.is_none());
-        let (wsl, _) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None);
+        let (wsl, _) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
         assert!(wsl.args.iter().all(|a| a != "--cd"));
     }
 }
@@ -383,7 +340,7 @@ mod powershell_args_tests {
     // prompt — the exact symptom that motivated this test.
     #[test]
     fn powershell_args_does_not_include_noprofile() {
-        let args = powershell_args();
+        let args = powershell_args(true);
         assert!(
             !args.iter().any(|a| a == "-NoProfile"),
             "powershell_args must load $PROFILE so user-defined prompts and modules apply; \
@@ -399,7 +356,7 @@ mod powershell_args_tests {
     // user's profile might have set for `[Console]::*Encoding`.
     #[test]
     fn powershell_args_still_forces_utf8_encoding() {
-        let args = powershell_args();
+        let args = powershell_args(true);
         let has_command_flag = args.iter().any(|a| a == "-Command");
         let has_utf8_expr = args.iter().any(|a| {
             a.to_string_lossy().contains(
@@ -419,7 +376,7 @@ mod powershell_args_tests {
     // immediately, closing the terminal.
     #[test]
     fn powershell_args_keeps_shell_interactive_via_noexit() {
-        let args = powershell_args();
+        let args = powershell_args(true);
         assert!(
             args.iter().any(|a| a == "-NoExit"),
             "powershell_args must include -NoExit so the shell stays interactive; got {:?}",
@@ -431,7 +388,7 @@ mod powershell_args_tests {
     // (spike Section 5.3, findings Section 6 pitfall).
     #[test]
     fn powershell_args_includes_osc_7_additive_prompt_wrap() {
-        let args = powershell_args();
+        let args = powershell_args(true);
         let combined: String = args
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
@@ -461,7 +418,7 @@ mod powershell_args_tests {
 
     #[test]
     fn powershell_args_includes_cwd_title_sync() {
-        let args = powershell_args();
+        let args = powershell_args(true);
         let combined: String = args
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
@@ -478,7 +435,7 @@ mod powershell_args_tests {
     // UTF-8 encoding assignment must survive since Task 4 is an additive extension.
     #[test]
     fn powershell_args_still_sets_utf8_after_prompt_injection() {
-        let args = powershell_args();
+        let args = powershell_args(true);
         let combined: String = args
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
@@ -584,5 +541,186 @@ mod shell_display_name_tests {
             let name = shell_display_name(&shell);
             assert!(!name.is_empty(), "empty display name for {shell:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod v0_4_6_integration_tests {
+    use super::*;
+    use crate::shell_integration::{PS_INTEGRATION, WSL_INTEGRATION, wsl_installer_bytes};
+
+    // --- PS_INTEGRATION content ---
+    #[test]
+    fn ps_integration_emits_all_osc_133_subtypes() {
+        assert!(PS_INTEGRATION.contains("133;A"), "prompt start missing");
+        assert!(PS_INTEGRATION.contains("133;B"), "prompt end missing");
+        assert!(PS_INTEGRATION.contains("133;C"), "command exec missing");
+        assert!(PS_INTEGRATION.contains("133;D"), "command finish missing");
+        assert!(
+            PS_INTEGRATION.contains("133;E"),
+            "command line hint missing"
+        );
+    }
+
+    #[test]
+    fn ps_integration_still_emits_osc_7() {
+        // v0.3.2 cwd tracking must continue to work when integration is on.
+        assert!(PS_INTEGRATION.contains("7;file://"), "OSC 7 emit missing");
+        assert!(
+            PS_INTEGRATION.contains("System.Net.Dns"),
+            "hostname source missing"
+        );
+        assert!(
+            PS_INTEGRATION.contains("Get-Location"),
+            "path source missing"
+        );
+    }
+
+    #[test]
+    fn ps_integration_uses_additive_prompt_wrap() {
+        assert!(
+            PS_INTEGRATION.contains("$Function:prompt"),
+            "must snapshot user's prompt (respect $PROFILE)"
+        );
+        assert!(
+            PS_INTEGRATION.contains("_noriba"),
+            "must namespace globals with _noriba prefix"
+        );
+    }
+
+    #[test]
+    fn ps_integration_guards_psreadline_binding_in_try_catch() {
+        assert!(
+            PS_INTEGRATION.contains("try") && PS_INTEGRATION.contains("catch"),
+            "PSReadLine Enter binding must be in try/catch for degraded mode"
+        );
+        assert!(
+            PS_INTEGRATION.contains("Set-PSReadLineKeyHandler"),
+            "must install PSReadLine Enter handler"
+        );
+    }
+
+    // --- WSL_INTEGRATION content ---
+    #[test]
+    fn wsl_integration_supports_bash_and_zsh_branches() {
+        assert!(WSL_INTEGRATION.contains("$BASH_VERSION"));
+        assert!(WSL_INTEGRATION.contains("$ZSH_VERSION"));
+    }
+
+    #[test]
+    fn wsl_integration_installs_bash_hooks() {
+        assert!(WSL_INTEGRATION.contains("PROMPT_COMMAND"));
+        assert!(WSL_INTEGRATION.contains("trap") && WSL_INTEGRATION.contains("DEBUG"));
+    }
+
+    #[test]
+    fn wsl_integration_installs_zsh_hooks() {
+        assert!(WSL_INTEGRATION.contains("precmd_functions"));
+        assert!(WSL_INTEGRATION.contains("preexec_functions"));
+        assert!(WSL_INTEGRATION.contains("add-zsh-hook"));
+    }
+
+    #[test]
+    fn wsl_integration_emits_all_osc_133_subtypes() {
+        assert!(WSL_INTEGRATION.contains("133;A"));
+        assert!(WSL_INTEGRATION.contains("133;B"));
+        assert!(WSL_INTEGRATION.contains("133;C"));
+        assert!(WSL_INTEGRATION.contains("133;D"));
+        assert!(WSL_INTEGRATION.contains("133;E"));
+    }
+
+    #[test]
+    fn wsl_integration_still_emits_osc_7_for_cwd() {
+        assert!(WSL_INTEGRATION.contains("7;file://"));
+    }
+
+    #[test]
+    fn wsl_integration_ps1_install_is_idempotent() {
+        assert!(
+            WSL_INTEGRATION.contains("133;A")
+                && WSL_INTEGRATION.contains("case ")
+                && WSL_INTEGRATION.contains("in *"),
+            "PS1 install must guard against duplicate application via case pattern"
+        );
+    }
+
+    // --- wsl_installer_bytes ---
+    #[test]
+    fn wsl_installer_bytes_enabled_produces_one_line_with_cr_and_clear() {
+        let bytes = wsl_installer_bytes(true);
+        let s = std::str::from_utf8(&bytes).unwrap();
+        assert!(s.ends_with('\r'), "must end with bare CR (POSIX tty Enter)");
+        assert!(!s.contains('\n'), "must have no LF (single-line execution)");
+        assert!(s.contains("; clear"), "must trail with clear to hide echo");
+        assert!(
+            s.contains("$BASH_VERSION"),
+            "must include the WSL integration body"
+        );
+    }
+
+    #[test]
+    fn wsl_installer_bytes_disabled_is_empty() {
+        let bytes = wsl_installer_bytes(false);
+        assert!(bytes.is_empty(), "disabled state must produce no bytes");
+    }
+
+    // --- to_pty_spec signature and behaviour ---
+    #[test]
+    fn powershell_to_pty_spec_with_integration_disabled_only_sets_utf8() {
+        let (spec, init) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, false);
+        let combined: String = spec
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            combined.contains("[Text.Encoding]::UTF8"),
+            "UTF-8 must still be set"
+        );
+        assert!(
+            !combined.contains("133;A"),
+            "OSC 133 must NOT be injected when disabled"
+        );
+        assert!(
+            !combined.contains("_noriba"),
+            "hook namespace must not appear when disabled"
+        );
+        assert!(matches!(init, ShellInit::None));
+    }
+
+    #[test]
+    fn powershell_to_pty_spec_with_integration_enabled_includes_full_hook() {
+        let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true);
+        let combined: String = spec
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(combined.contains("133;A"), "prompt start must be injected");
+        assert!(
+            combined.contains("_noriba"),
+            "hook namespace must be present"
+        );
+    }
+
+    #[test]
+    fn wsl_to_pty_spec_with_integration_disabled_emits_no_init_bytes() {
+        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false);
+        assert!(
+            matches!(init, ShellInit::None),
+            "disabled WSL must have no post-spawn write"
+        );
+    }
+
+    #[test]
+    fn wsl_to_pty_spec_with_integration_enabled_emits_installer_bytes() {
+        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
+        let ShellInit::SendBytes(bytes) = init else {
+            panic!("expected SendBytes when enabled");
+        };
+        let s = std::str::from_utf8(&bytes).unwrap();
+        assert!(s.contains("133;A") && s.contains("$BASH_VERSION"));
     }
 }

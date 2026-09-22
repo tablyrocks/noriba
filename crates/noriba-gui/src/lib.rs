@@ -20,6 +20,7 @@ pub mod layout;
 pub mod platform;
 pub mod session;
 pub mod shadows;
+pub mod shell_integration; // v0.4.6
 pub mod shortcut;
 pub mod state;
 pub mod wheel;

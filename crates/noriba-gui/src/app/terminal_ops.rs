@@ -33,7 +33,8 @@ impl App {
         // Task 5: reuses the free-function wake-closure + spawn helper that
         // `restore_from_workspace` / `first_run` also call, instead of
         // duplicating it here.
-        let (pty_spec, init) = shell_choice.to_pty_spec(cols, rows, None);
+        // FIXME(Task 11): thread integration_enabled from Config+CLI.
+        let (pty_spec, init) = shell_choice.to_pty_spec(cols, rows, None, true);
         let spec = TerminalSpec::plant(shell_choice, pty_spec.cwd.clone());
         let tid = spec.id;
         debug_assert!(
@@ -86,7 +87,10 @@ impl App {
             .get(&tid)
             .map(|s| (s.cols(), s.rows()))
             .unwrap_or((80, 24));
-        let (pty_spec, init) = spec.shell.to_pty_spec(cols, rows, spec.cwd.as_deref());
+        // FIXME(Task 11): thread integration_enabled from Config+CLI.
+        let (pty_spec, init) = spec
+            .shell
+            .to_pty_spec(cols, rows, spec.cwd.as_deref(), true);
         let wake = self.window().make_wake_fn();
         let mut pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
         if let ShellInit::SendBytes(bytes) = init

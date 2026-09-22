@@ -37,7 +37,9 @@ use super::{App, AppError};
 /// (pre-Task-5) and `App::spawn_terminal` already used, extracted so
 /// `restore_from_workspace` and `first_run` share it too.
 fn pty_spec_for(spec: &TerminalSpec, cols: u16, rows: u16) -> (PtySpec, ShellInit) {
-    spec.shell.to_pty_spec(cols, rows, spec.cwd.as_deref())
+    // FIXME(Task 11): thread integration_enabled from Config+CLI.
+    spec.shell
+        .to_pty_spec(cols, rows, spec.cwd.as_deref(), true)
 }
 
 /// Spawn a ConPTY-backed `Session` for `pty_spec`, wired to post
@@ -141,7 +143,8 @@ fn first_run(
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
-    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None);
+    // FIXME(Task 11): thread integration_enabled from Config+CLI.
+    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, true);
     let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
     let session = spawn_session(pty_spec, init, hwnd_raw, cols, rows, defaults)?;
     let tid = spec.id;
