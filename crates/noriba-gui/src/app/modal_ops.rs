@@ -13,7 +13,7 @@ use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods
 use crate::composition::CompositionState;
 use crate::dispatch::{self, WidgetAction};
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
-use crate::widget_id::{NewTerminalShell, WidgetId};
+use crate::widget_id::{NewTerminalShell, ToastKind, WidgetId};
 
 use super::{App, ClickRoute, dispatch_button_to_gui, mode_for_click_count};
 
@@ -748,11 +748,78 @@ impl App {
                 self.close_terminal(tid);
                 None
             }
-            WidgetAction::ToastDismiss(tid) => {
-                self.state.dismiss_toast(tid);
+            WidgetAction::ToastDismiss { tid, kind } => {
+                match kind {
+                    ToastKind::Crash => self.state.dismiss_toast(tid),
+                    ToastKind::Completion => {
+                        self.state.completion_toasts.retain(|t| t.tid != tid);
+                    }
+                }
                 self.mark_dirty();
                 None
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod v0_4_6_toast_dismiss_tests {
+    use super::*;
+    use crate::state::app_state::ToastItem;
+    use crate::state::ids::TerminalId;
+    use crate::state::session_status::{CommandRecord, CompletionToast};
+    use std::time::{Duration, Instant, SystemTime};
+
+    fn push_crash_toast(app: &mut App, tid: TerminalId) {
+        app.state_mut().toasts.push(ToastItem {
+            terminal_id: tid,
+            terminal_name: "test".to_string(),
+            exit_code: Some(139),
+        });
+    }
+
+    fn push_completion_toast(app: &mut App, tid: TerminalId) {
+        app.state_mut().completion_toasts.push(CompletionToast {
+            tid,
+            record: CommandRecord {
+                command: Some("cargo build".to_string()),
+                start: Instant::now(),
+                duration: Duration::from_secs(12),
+                exit_code: Some(0),
+                finished_at: SystemTime::now(),
+            },
+        });
+    }
+
+    #[test]
+    fn toast_dismiss_crash_only_removes_from_crash_stack() {
+        let mut app = App::new_test_app().expect("new_test_app");
+        let tid = TerminalId::new();
+        push_crash_toast(&mut app, tid);
+        push_completion_toast(&mut app, tid);
+
+        app.dispatch(WidgetAction::ToastDismiss {
+            tid,
+            kind: ToastKind::Crash,
+        });
+
+        assert_eq!(app.state().toasts.len(), 0);
+        assert_eq!(app.state().completion_toasts.len(), 1);
+    }
+
+    #[test]
+    fn toast_dismiss_completion_only_removes_from_completion_stack() {
+        let mut app = App::new_test_app().expect("new_test_app");
+        let tid = TerminalId::new();
+        push_crash_toast(&mut app, tid);
+        push_completion_toast(&mut app, tid);
+
+        app.dispatch(WidgetAction::ToastDismiss {
+            tid,
+            kind: ToastKind::Completion,
+        });
+
+        assert_eq!(app.state().toasts.len(), 1);
+        assert_eq!(app.state().completion_toasts.len(), 0);
     }
 }

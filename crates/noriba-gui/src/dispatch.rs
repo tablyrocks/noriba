@@ -7,7 +7,7 @@
 use noriba_gallery::primitives::Rect;
 
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::widget_id::{NewTerminalShell, ToastActionKind, WidgetId};
+use crate::widget_id::{NewTerminalShell, ToastActionKind, ToastKind, WidgetId};
 
 /// Which mouse button produced a widget click. Mirrors
 /// `crate::window::MouseButton` (the Win32-facing enum) but lives here
@@ -104,8 +104,13 @@ pub enum WidgetAction {
     ToastReconnect(TerminalId),
     /// Toast notification action (v0.4.2): delete crashed session.
     ToastDelete(TerminalId),
-    /// Toast notification action (v0.4.2): dismiss crash notification toast.
-    ToastDismiss(TerminalId),
+    /// Toast notification action (v0.4.2, kind added v0.4.6): dismiss a
+    /// crash or completion notification toast. `kind` selects which
+    /// `AppState` stack (`toasts` vs `completion_toasts`) to remove from.
+    ToastDismiss {
+        tid: TerminalId,
+        kind: ToastKind,
+    },
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -206,14 +211,16 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsColorSchemeItem(_)
         | WidgetId::TerminalSettingsWslDrop
         | WidgetId::TerminalSettingsBellMode => Some(WidgetAction::TerminalSettingsClick(widget)),
-        WidgetId::ToastCard(tid) => Some(WidgetAction::SelectTerminal(tid)),
-        WidgetId::ToastAction(tid, ToastActionKind::Reconnect) => {
-            Some(WidgetAction::ToastReconnect(tid))
-        }
-        WidgetId::ToastAction(tid, ToastActionKind::Delete) => Some(WidgetAction::ToastDelete(tid)),
-        WidgetId::ToastAction(tid, ToastActionKind::Dismiss) => {
-            Some(WidgetAction::ToastDismiss(tid))
-        }
+        WidgetId::ToastCard(tid, _kind) => Some(WidgetAction::SelectTerminal(tid)),
+        WidgetId::ToastAction(tid, kind, action) => match (kind, action) {
+            (ToastKind::Crash, ToastActionKind::Reconnect) => {
+                Some(WidgetAction::ToastReconnect(tid))
+            }
+            (ToastKind::Crash, ToastActionKind::Delete) => Some(WidgetAction::ToastDelete(tid)),
+            (_, ToastActionKind::Dismiss) => Some(WidgetAction::ToastDismiss { tid, kind }),
+            // Completion toasts only support Dismiss (no Reconnect/Delete CTAs).
+            (ToastKind::Completion, _) => None,
+        },
     }
 }
 
@@ -317,6 +324,107 @@ mod tests {
             Some(WidgetAction::TerminalSettingsClick(
                 WidgetId::TerminalSettingsBellMode
             ))
+        );
+    }
+}
+
+#[cfg(test)]
+mod v0_4_6_dispatch_tests {
+    use super::*;
+
+    fn ctx() -> ClickCtx {
+        ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        }
+    }
+
+    #[test]
+    fn toast_card_click_routes_to_select_terminal_regardless_of_kind() {
+        let tid = TerminalId::new();
+        assert_eq!(
+            widget_id_to_action(
+                WidgetId::ToastCard(tid, ToastKind::Crash),
+                0.0,
+                0.0,
+                None,
+                &ctx()
+            ),
+            Some(WidgetAction::SelectTerminal(tid))
+        );
+        assert_eq!(
+            widget_id_to_action(
+                WidgetId::ToastCard(tid, ToastKind::Completion),
+                0.0,
+                0.0,
+                None,
+                &ctx()
+            ),
+            Some(WidgetAction::SelectTerminal(tid))
+        );
+    }
+
+    #[test]
+    fn crash_toast_action_reconnect_routes_correctly() {
+        let tid = TerminalId::new();
+        assert_eq!(
+            widget_id_to_action(
+                WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Reconnect),
+                0.0,
+                0.0,
+                None,
+                &ctx()
+            ),
+            Some(WidgetAction::ToastReconnect(tid))
+        );
+    }
+
+    #[test]
+    fn completion_toast_action_reconnect_is_ignored() {
+        let tid = TerminalId::new();
+        // Reconnect on a Completion card must NOT dispatch reconnect
+        // (Completion toast has no Reconnect button; guard defensively).
+        assert_eq!(
+            widget_id_to_action(
+                WidgetId::ToastAction(tid, ToastKind::Completion, ToastActionKind::Reconnect),
+                0.0,
+                0.0,
+                None,
+                &ctx()
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn toast_dismiss_carries_kind() {
+        let tid = TerminalId::new();
+        assert_eq!(
+            widget_id_to_action(
+                WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Dismiss),
+                0.0,
+                0.0,
+                None,
+                &ctx()
+            ),
+            Some(WidgetAction::ToastDismiss {
+                tid,
+                kind: ToastKind::Crash
+            })
+        );
+        assert_eq!(
+            widget_id_to_action(
+                WidgetId::ToastAction(tid, ToastKind::Completion, ToastActionKind::Dismiss),
+                0.0,
+                0.0,
+                None,
+                &ctx()
+            ),
+            Some(WidgetAction::ToastDismiss {
+                tid,
+                kind: ToastKind::Completion
+            })
         );
     }
 }

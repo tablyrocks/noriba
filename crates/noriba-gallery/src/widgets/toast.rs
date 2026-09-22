@@ -47,19 +47,63 @@ pub enum ToastHit {
     Dismiss,
 }
 
+/// v0.4.6: the payload that determines a toast card's layout and legal
+/// actions. `Crash` is the v0.4.2 session-crash card; `Completion` is
+/// the new command-finished card, which coexists with it in the same
+/// bottom-right stack and supports Dismiss only (no Reconnect/Delete).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToastData {
+    Crash {
+        exit_code: Option<u32>,
+    },
+    Completion {
+        command: Option<String>,
+        exit_code: Option<i32>,
+        duration: std::time::Duration,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub struct ToastNotification {
     pub rect: Rect,
     pub terminal_name: String,
-    pub exit_code: Option<u32>,
+    pub data: ToastData,
 }
 
 impl ToastNotification {
-    pub fn new(rect: Rect, terminal_name: impl Into<String>, exit_code: Option<u32>) -> Self {
+    pub fn new_crash(rect: Rect, terminal_name: impl Into<String>, exit_code: Option<u32>) -> Self {
         Self {
             rect,
             terminal_name: terminal_name.into(),
-            exit_code,
+            data: ToastData::Crash { exit_code },
+        }
+    }
+
+    pub fn new_completion(
+        rect: Rect,
+        terminal_name: impl Into<String>,
+        command: Option<String>,
+        exit_code: Option<i32>,
+        duration: std::time::Duration,
+    ) -> Self {
+        Self {
+            rect,
+            terminal_name: terminal_name.into(),
+            data: ToastData::Completion {
+                command,
+                exit_code,
+                duration,
+            },
+        }
+    }
+
+    /// Which action buttons this card's layout draws (and hit-tests),
+    /// beyond the card body itself. `Crash` gets the full v0.4.2 CTA
+    /// row; `Completion` gets only the `[✕]` dismiss button.
+    pub fn action_buttons(&self) -> &'static [ToastHit] {
+        match self.data {
+            ToastData::Crash { .. } => &[ToastHit::Reconnect, ToastHit::Delete, ToastHit::Dismiss],
+            ToastData::Completion { .. } => &[ToastHit::Dismiss],
         }
     }
 
@@ -79,16 +123,30 @@ impl ToastNotification {
         if self.dismiss_button_rect().contains_point(point) {
             return Some(ToastHit::Dismiss);
         }
-        if self.reconnect_button_rect().contains_point(point) {
-            return Some(ToastHit::Reconnect);
-        }
-        if self.delete_button_rect().contains_point(point) {
-            return Some(ToastHit::Delete);
+        if matches!(self.data, ToastData::Crash { .. }) {
+            if self.reconnect_button_rect().contains_point(point) {
+                return Some(ToastHit::Reconnect);
+            }
+            if self.delete_button_rect().contains_point(point) {
+                return Some(ToastHit::Delete);
+            }
         }
         if self.rect.contains_point(point) {
             return Some(ToastHit::Card);
         }
         None
+    }
+}
+
+/// Truncates `s` to at most `max_chars` characters, appending `…` when
+/// truncated. Multibyte-safe (counts chars, not bytes).
+fn truncate_head(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        s.to_string()
+    } else {
+        let mut out: String = s.chars().take(max_chars).collect();
+        out.push('…');
+        out
     }
 }
 
@@ -100,6 +158,7 @@ mod win_impl {
         DrawError, ElevationShadow, Icon, IconName, RoundedRect, StrokeSpec, Text,
     };
     use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+    use crate::widgets::preview_card::{STATUS_FAILED_COLOR, STATUS_SUCCESS_COLOR};
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl ToastNotification {
@@ -123,7 +182,7 @@ mod win_impl {
                 shadow.draw(ctx, self.rect)?;
             }
 
-            // 1) Card background and subtle border
+            // Card background and subtle border — shared by both layouts.
             RoundedRect {
                 rect: self.rect,
                 radius: Radius::Sm,
@@ -136,7 +195,35 @@ mod win_impl {
             }
             .draw(ctx)?;
 
-            // 2) Warning icon / title text
+            match &self.data {
+                ToastData::Crash { exit_code } => {
+                    self.draw_crash_body(ctx, fonts, palette, *exit_code)?
+                }
+                ToastData::Completion {
+                    command,
+                    exit_code,
+                    duration,
+                } => self.draw_completion_body(
+                    ctx,
+                    fonts,
+                    palette,
+                    command.as_deref(),
+                    *exit_code,
+                    *duration,
+                )?,
+            }
+
+            self.draw_dismiss_button(ctx, fonts, palette)
+        }
+
+        fn draw_crash_body(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+            exit_code: Option<u32>,
+        ) -> Result<(), DrawError> {
+            // 1) Warning icon / title text
             let title = format!("⚠ {}", self.terminal_name);
             let title_lh = TextStyle::LabelMd.line_height_px();
             let dis_rect = self.dismiss_button_rect();
@@ -154,8 +241,8 @@ mod win_impl {
             )
             .draw(ctx, fonts)?;
 
-            // 3) Subtitle text
-            let subtitle = match self.exit_code {
+            // 2) Subtitle text
+            let subtitle = match exit_code {
                 Some(code) => format!("Process exited with code {code}"),
                 None => "Process exited unexpectedly".to_string(),
             };
@@ -173,7 +260,7 @@ mod win_impl {
             )
             .draw(ctx, fonts)?;
 
-            // 4) [ Reconnect ] button
+            // 3) [ Reconnect ] button
             let rec_rect = self.reconnect_button_rect();
             RoundedRect {
                 rect: rec_rect,
@@ -197,7 +284,7 @@ mod win_impl {
             .centered()
             .draw(ctx, fonts)?;
 
-            // 5) [ Delete ] button
+            // 4) [ Delete ] button
             let del_rect = self.delete_button_rect();
             RoundedRect {
                 rect: del_rect,
@@ -225,7 +312,76 @@ mod win_impl {
             .centered()
             .draw(ctx, fonts)?;
 
-            // 6) [ ✕ ] Dismiss button
+            Ok(())
+        }
+
+        fn draw_completion_body(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+            command: Option<&str>,
+            exit_code: Option<i32>,
+            duration: std::time::Duration,
+        ) -> Result<(), DrawError> {
+            let (glyph, color) = match exit_code {
+                Some(0) | None => ("✓", STATUS_SUCCESS_COLOR),
+                Some(_) => ("❌", STATUS_FAILED_COLOR),
+            };
+            let (r, g, b, _) = color;
+
+            // 1) Status glyph + terminal name header
+            let title = format!("{glyph} {}", self.terminal_name);
+            let title_lh = TextStyle::LabelMd.line_height_px();
+            let dis_rect = self.dismiss_button_rect();
+            let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
+            Text::new(
+                Rect::new(
+                    self.rect.x + 14.0,
+                    self.rect.y + 10.0,
+                    title_width,
+                    title_lh,
+                ),
+                title,
+                TextStyle::LabelMd,
+                Rgb::new(r, g, b),
+            )
+            .draw(ctx, fonts)?;
+
+            // 2) `{command} (exit N in Ms)` subtitle
+            let code_str = exit_code
+                .map(|c| format!("exit {c}"))
+                .unwrap_or_else(|| "exit ?".to_string());
+            let head = truncate_head(command.unwrap_or(""), 60);
+            let subtitle = if head.is_empty() {
+                format!("({code_str} in {}s)", duration.as_secs())
+            } else {
+                format!("{head} ({code_str} in {}s)", duration.as_secs())
+            };
+            let sub_lh = TextStyle::LabelXs.line_height_px();
+            Text::new(
+                Rect::new(
+                    self.rect.x + 14.0,
+                    self.rect.y + 10.0 + title_lh + 2.0,
+                    (self.rect.width - 28.0).max(0.0),
+                    sub_lh,
+                ),
+                subtitle,
+                TextStyle::LabelXs,
+                palette.on_surface_variant,
+            )
+            .draw(ctx, fonts)?;
+
+            Ok(())
+        }
+
+        fn draw_dismiss_button(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+        ) -> Result<(), DrawError> {
+            let dis_rect = self.dismiss_button_rect();
             let icon_dim = 14.0;
             let icon_rect = Rect::new(
                 dis_rect.x + (dis_rect.width - icon_dim) / 2.0,
@@ -292,7 +448,7 @@ mod tests {
     #[test]
     fn toast_hit_test_identifies_buttons_and_card() {
         let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
-        let toast = ToastNotification::new(card_rect, "terminal 1", Some(1));
+        let toast = ToastNotification::new_crash(card_rect, "terminal 1", Some(1));
 
         let rec_center = (
             toast.reconnect_button_rect().x + 5.0,
@@ -314,5 +470,55 @@ mod tests {
 
         let card_center = (toast.rect.x + 5.0, toast.rect.y + 5.0);
         assert_eq!(toast.hit_test(card_center), Some(ToastHit::Card));
+    }
+
+    #[test]
+    fn crash_toast_action_buttons_include_reconnect_and_delete() {
+        let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
+        let toast = ToastNotification::new_crash(card_rect, "terminal 1", Some(1));
+        assert_eq!(
+            toast.action_buttons(),
+            &[ToastHit::Reconnect, ToastHit::Delete, ToastHit::Dismiss]
+        );
+    }
+
+    #[test]
+    fn completion_toast_action_buttons_are_dismiss_only() {
+        let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
+        let toast = ToastNotification::new_completion(
+            card_rect,
+            "terminal 1",
+            Some("cargo build".to_string()),
+            Some(0),
+            std::time::Duration::from_secs(12),
+        );
+        assert_eq!(toast.action_buttons(), &[ToastHit::Dismiss]);
+    }
+
+    #[test]
+    fn completion_toast_hit_test_ignores_reconnect_and_delete_areas() {
+        let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
+        let toast = ToastNotification::new_completion(
+            card_rect,
+            "terminal 1",
+            Some("cargo build".to_string()),
+            Some(0),
+            std::time::Duration::from_secs(12),
+        );
+
+        // The v0.4.2 Reconnect/Delete geometry still exists but is not a
+        // hit-testable action for a Completion card — it falls through to
+        // Card (still inside the card body).
+        let rec_center = (
+            toast.reconnect_button_rect().x + 5.0,
+            toast.reconnect_button_rect().y + 5.0,
+        );
+        assert_eq!(toast.hit_test(rec_center), Some(ToastHit::Card));
+
+        let dis_center = (
+            toast.dismiss_button_rect().x + 2.0,
+            toast.dismiss_button_rect().y + 2.0,
+        );
+        assert_eq!(toast.hit_test(dis_center), Some(ToastHit::Dismiss));
     }
 }

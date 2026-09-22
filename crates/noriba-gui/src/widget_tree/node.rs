@@ -5,10 +5,10 @@
 use std::ops::Range;
 
 use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect};
-use noriba_gallery::widgets::{PreviewStatusOverlay, StatusLabel};
+use noriba_gallery::widgets::{PreviewStatusOverlay, StatusLabel, ToastData};
 
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::widget_id::WidgetId;
+use crate::widget_id::{ToastKind, WidgetId};
 
 /// One row in the sidebar's project list, already positioned (spec
 /// §4.1's `ProjectNode`).
@@ -134,13 +134,16 @@ pub enum WidgetNode {
     },
 }
 
-/// Snapshot of a single toast card in the toast overlay (v0.4.2).
+/// Snapshot of a single toast card in the toast overlay (v0.4.2, extended
+/// v0.4.6 with `kind` + `data` to also carry completion-notification cards
+/// in the same bottom-right stack).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToastNodeView {
     pub tid: TerminalId,
+    pub kind: ToastKind,
     pub rect: Rect,
     pub terminal_name: String,
-    pub exit_code: Option<u32>,
+    pub data: ToastData,
 }
 
 /// Snapshot of a modal's text field, handed to the draw walker so it

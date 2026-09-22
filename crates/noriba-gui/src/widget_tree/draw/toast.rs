@@ -1,4 +1,24 @@
 use super::*;
+use noriba_gallery::widgets::{ToastData, ToastHit, ToastNotification};
+
+fn toast_notification_for(t: &ToastNodeView) -> ToastNotification {
+    match &t.data {
+        ToastData::Crash { exit_code } => {
+            ToastNotification::new_crash(t.rect, &t.terminal_name, *exit_code)
+        }
+        ToastData::Completion {
+            command,
+            exit_code,
+            duration,
+        } => ToastNotification::new_completion(
+            t.rect,
+            &t.terminal_name,
+            command.clone(),
+            *exit_code,
+            *duration,
+        ),
+    }
+}
 
 pub(super) fn draw_toast_overlay(
     ctx: &ID2D1DeviceContext,
@@ -8,29 +28,33 @@ pub(super) fn draw_toast_overlay(
     toasts: &[ToastNodeView],
 ) -> Result<(), DrawError> {
     for t in toasts {
-        let toast_widget =
-            noriba_gallery::widgets::ToastNotification::new(t.rect, &t.terminal_name, t.exit_code);
+        let toast_widget = toast_notification_for(t);
         toast_widget.draw(ctx, fonts, palette)?;
         hits.push(
             t.rect,
             Radius::Sm.px(t.rect.height),
-            WidgetId::ToastCard(t.tid),
+            WidgetId::ToastCard(t.tid, t.kind),
         );
-        hits.push(
-            toast_widget.reconnect_button_rect(),
-            Radius::Xs.px(toast_widget.reconnect_button_rect().height),
-            WidgetId::ToastAction(t.tid, ToastActionKind::Reconnect),
-        );
-        hits.push(
-            toast_widget.delete_button_rect(),
-            Radius::Xs.px(toast_widget.delete_button_rect().height),
-            WidgetId::ToastAction(t.tid, ToastActionKind::Delete),
-        );
-        hits.push(
-            toast_widget.dismiss_button_rect(),
-            0.0,
-            WidgetId::ToastAction(t.tid, ToastActionKind::Dismiss),
-        );
+        for action in toast_widget.action_buttons() {
+            match action {
+                ToastHit::Reconnect => hits.push(
+                    toast_widget.reconnect_button_rect(),
+                    Radius::Xs.px(toast_widget.reconnect_button_rect().height),
+                    WidgetId::ToastAction(t.tid, t.kind, ToastActionKind::Reconnect),
+                ),
+                ToastHit::Delete => hits.push(
+                    toast_widget.delete_button_rect(),
+                    Radius::Xs.px(toast_widget.delete_button_rect().height),
+                    WidgetId::ToastAction(t.tid, t.kind, ToastActionKind::Delete),
+                ),
+                ToastHit::Dismiss => hits.push(
+                    toast_widget.dismiss_button_rect(),
+                    0.0,
+                    WidgetId::ToastAction(t.tid, t.kind, ToastActionKind::Dismiss),
+                ),
+                ToastHit::Card => {}
+            }
+        }
     }
     Ok(())
 }

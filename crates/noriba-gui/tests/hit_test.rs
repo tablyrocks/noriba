@@ -104,22 +104,23 @@ fn toast_overlay_hit_test_routes_buttons_and_card() {
 
     let card_rect = noriba_gallery::toast_card_rect((1280.0, 720.0), 0);
     let toast_widget =
-        noriba_gallery::widgets::ToastNotification::new(card_rect, "test-term", Some(1));
-    hits.push(card_rect, 0.0, WidgetId::ToastCard(tid));
+        noriba_gallery::widgets::ToastNotification::new_crash(card_rect, "test-term", Some(1));
+    let kind = noriba_gui::widget_id::ToastKind::Crash;
+    hits.push(card_rect, 0.0, WidgetId::ToastCard(tid, kind));
     hits.push(
         toast_widget.reconnect_button_rect(),
         0.0,
-        WidgetId::ToastAction(tid, noriba_gui::widget_id::ToastActionKind::Reconnect),
+        WidgetId::ToastAction(tid, kind, noriba_gui::widget_id::ToastActionKind::Reconnect),
     );
     hits.push(
         toast_widget.delete_button_rect(),
         0.0,
-        WidgetId::ToastAction(tid, noriba_gui::widget_id::ToastActionKind::Delete),
+        WidgetId::ToastAction(tid, kind, noriba_gui::widget_id::ToastActionKind::Delete),
     );
     hits.push(
         toast_widget.dismiss_button_rect(),
         0.0,
-        WidgetId::ToastAction(tid, noriba_gui::widget_id::ToastActionKind::Dismiss),
+        WidgetId::ToastAction(tid, kind, noriba_gui::widget_id::ToastActionKind::Dismiss),
     );
 
     let recon_btn = toast_widget.reconnect_button_rect();
@@ -130,6 +131,7 @@ fn toast_overlay_hit_test_routes_buttons_and_card() {
         ),
         Some(WidgetId::ToastAction(
             tid,
+            kind,
             noriba_gui::widget_id::ToastActionKind::Reconnect
         ))
     );
@@ -141,6 +143,7 @@ fn toast_overlay_hit_test_routes_buttons_and_card() {
         ),
         Some(WidgetId::ToastAction(
             tid,
+            kind,
             noriba_gui::widget_id::ToastActionKind::Delete
         ))
     );
@@ -152,11 +155,12 @@ fn toast_overlay_hit_test_routes_buttons_and_card() {
         ),
         Some(WidgetId::ToastAction(
             tid,
+            kind,
             noriba_gui::widget_id::ToastActionKind::Dismiss
         ))
     );
     assert_eq!(
         hits.query(card_rect.x + 10.0, card_rect.y + 10.0),
-        Some(WidgetId::ToastCard(tid))
+        Some(WidgetId::ToastCard(tid, kind))
     );
 }

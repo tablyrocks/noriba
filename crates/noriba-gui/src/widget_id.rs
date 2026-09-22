@@ -106,9 +106,13 @@ pub enum WidgetId {
     /// Terminal Settings modal (v0.4.0): save button.
     TerminalSettingsSave,
     /// Toast card notification (v0.4.2): clicking the card body selects the terminal.
-    ToastCard(TerminalId),
+    /// Carries `ToastKind` (v0.4.6) so dispatch/hit-test can tell which
+    /// `AppState` stack (`toasts` vs `completion_toasts`) the entry lives in.
+    ToastCard(TerminalId, ToastKind),
     /// Toast action button (v0.4.2): Reconnect, Delete, or Dismiss.
-    ToastAction(TerminalId, ToastActionKind),
+    /// Carries `ToastKind` (v0.4.6) — Reconnect/Delete are only legal for
+    /// `ToastKind::Crash`; `widget_id_to_action` guards the rest.
+    ToastAction(TerminalId, ToastKind, ToastActionKind),
 }
 
 /// Action kinds for toast notifications (v0.4.2).
@@ -117,6 +121,15 @@ pub enum ToastActionKind {
     Reconnect,
     Delete,
     Dismiss,
+}
+
+/// v0.4.6: which kind of toast a `ToastCard` / `ToastAction` refers to.
+/// Determines which stack in `AppState` (`toasts` vs `completion_toasts`)
+/// the entry lives in and which actions are legal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ToastKind {
+    Crash,
+    Completion,
 }
 
 #[cfg(test)]

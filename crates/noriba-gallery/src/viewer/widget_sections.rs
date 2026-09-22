@@ -501,7 +501,7 @@ pub fn draw_widgets_page(
         ("WSL bash (unexpected exit)", None),
     ];
     for (col, (name, code)) in toast_samples.into_iter().enumerate() {
-        let card = ToastNotification::new(
+        let card = ToastNotification::new_crash(
             Rect::new(
                 CANVAS_PAD_X + col as f32 * (TOAST_WIDTH + 16.0),
                 y,

@@ -5,12 +5,13 @@ use noriba_gallery::primitives::{InteractionState, Rect};
 use noriba_gallery::widgets::{
     PreviewCard as GalleryPreviewCard, PreviewCarousel as GalleryPreviewCarousel,
     ProjectNode as GalleryProjectNode, Sidebar as GallerySidebar,
-    TerminalListItem as GalleryTerminalListItem,
+    TerminalListItem as GalleryTerminalListItem, ToastData,
 };
 
 use crate::layout::{LayoutEngine, LayoutSlot};
 use crate::state::app_state::AppState;
 use crate::state::project::{Project, TerminalStatus};
+use crate::widget_id::ToastKind;
 use crate::widget_tree::WidgetTree;
 use crate::widget_tree::node::{
     PreviewCardLayout, ProjectRow, TerminalRow, ToastNodeView, WidgetNode,
@@ -111,21 +112,47 @@ pub fn build_widget_tree(
         });
     }
 
-    if !state.toasts.is_empty() {
+    if !state.toasts.is_empty() || !state.completion_toasts.is_empty() {
         let bottom_right = (viewport.right(), viewport.bottom());
-        let toast_views = state
-            .toasts
-            .iter()
+        // Crash toasts (v0.4.2) and completion toasts (v0.4.6) coexist in
+        // one bottom-right vertical stack. Both vecs are push-ordered
+        // (oldest first); interleave them in that order and cap at 3
+        // total so the stack never overflows regardless of which kind
+        // fired most recently.
+        let placeholder_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
+        let crash_views = state.toasts.iter().map(|item| ToastNodeView {
+            tid: item.terminal_id,
+            kind: ToastKind::Crash,
+            rect: placeholder_rect,
+            terminal_name: item.terminal_name.clone(),
+            data: ToastData::Crash {
+                exit_code: item.exit_code,
+            },
+        });
+        let completion_views = state.completion_toasts.iter().map(|item| {
+            let terminal_name = state
+                .find_terminal(item.tid)
+                .map(|spec| spec.display_name())
+                .unwrap_or_default();
+            ToastNodeView {
+                tid: item.tid,
+                kind: ToastKind::Completion,
+                rect: placeholder_rect,
+                terminal_name,
+                data: ToastData::Completion {
+                    command: item.record.command.clone(),
+                    exit_code: item.record.exit_code,
+                    duration: item.record.duration,
+                },
+            }
+        });
+        let toast_views = crash_views
+            .chain(completion_views)
             .take(3)
             .enumerate()
-            .map(|(i, item)| {
-                let rect = noriba_gallery::toast_card_rect(bottom_right, i);
-                ToastNodeView {
-                    tid: item.terminal_id,
-                    rect,
-                    terminal_name: item.terminal_name.clone(),
-                    exit_code: item.exit_code,
-                }
+            .map(|(i, mut view)| {
+                view.rect = noriba_gallery::toast_card_rect(bottom_right, i);
+                view
             })
             .collect();
         nodes.push(WidgetNode::ToastOverlay {

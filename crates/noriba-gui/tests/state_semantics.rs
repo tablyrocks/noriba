@@ -569,7 +569,10 @@ fn toast_dismiss_clears_toast_but_keeps_dead_status() {
     app.simulate_session_exit(tid, Some(1), false);
     assert_eq!(app.toasts().len(), 1);
 
-    app.dispatch(WidgetAction::ToastDismiss(tid));
+    app.dispatch(WidgetAction::ToastDismiss {
+        tid,
+        kind: noriba_gui::widget_id::ToastKind::Crash,
+    });
 
     assert!(app.toasts().is_empty());
     assert!(app.has_terminal(tid));

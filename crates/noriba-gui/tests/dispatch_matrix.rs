@@ -196,13 +196,13 @@ fn main_terminal_close_maps_to_main_terminal_close() {
 
 #[test]
 fn toast_action_maps_to_widget_action() {
-    use noriba_gui::widget_id::ToastActionKind;
+    use noriba_gui::widget_id::{ToastActionKind, ToastKind};
 
     let tid = TerminalId::new();
     let ctx = ctx();
     assert_eq!(
         widget_id_to_action(
-            WidgetId::ToastAction(tid, ToastActionKind::Reconnect),
+            WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Reconnect),
             0.0,
             0.0,
             None,
@@ -212,7 +212,7 @@ fn toast_action_maps_to_widget_action() {
     );
     assert_eq!(
         widget_id_to_action(
-            WidgetId::ToastAction(tid, ToastActionKind::Delete),
+            WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Delete),
             0.0,
             0.0,
             None,
@@ -222,16 +222,25 @@ fn toast_action_maps_to_widget_action() {
     );
     assert_eq!(
         widget_id_to_action(
-            WidgetId::ToastAction(tid, ToastActionKind::Dismiss),
+            WidgetId::ToastAction(tid, ToastKind::Crash, ToastActionKind::Dismiss),
             0.0,
             0.0,
             None,
             &ctx,
         ),
-        Some(WidgetAction::ToastDismiss(tid))
+        Some(WidgetAction::ToastDismiss {
+            tid,
+            kind: ToastKind::Crash
+        })
     );
     assert_eq!(
-        widget_id_to_action(WidgetId::ToastCard(tid), 0.0, 0.0, None, &ctx),
+        widget_id_to_action(
+            WidgetId::ToastCard(tid, ToastKind::Crash),
+            0.0,
+            0.0,
+            None,
+            &ctx
+        ),
         Some(WidgetAction::SelectTerminal(tid))
     );
 }
