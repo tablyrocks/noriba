@@ -1,14 +1,21 @@
+use super::super::ShellIntegrationEvent;
 use super::super::Terminal;
 
 impl Terminal {
     /// Handle an OSC (Operating System Command). v0.1.0 recognises the
     /// title-setting family (`0`, `2`) and stores the new title on the
-    /// terminal; OSC 7 sets the current working directory; other OSC kinds
-    /// are ignored.
+    /// terminal; OSC 7 sets the current working directory; OSC 133 (v0.4.6)
+    /// carries shell integration events; other OSC kinds are ignored.
     pub(in crate::terminal) fn handle_osc(&mut self, params: &[Vec<u8>]) {
         let Some(kind) = params.first() else {
             return;
         };
+        if kind == b"133" {
+            // v0.4.6: shell integration (FinalTerm / FTCS).
+            // Pass params starting from the subtype (drop the "133" itself).
+            self.handle_osc_133(&params[1..]);
+            return;
+        }
         let Some(value) = params.get(1) else {
             return;
         };
@@ -21,6 +28,50 @@ impl Terminal {
             && let Some(cwd) = parse_osc7_payload(value)
         {
             self.cwd = Some(cwd);
+        }
+    }
+
+    /// v0.4.6: OSC 133 (FinalTerm shell integration / FTCS) subtype
+    /// dispatch. `params` here excludes the leading `"133"` so `params[0]`
+    /// is the subtype letter (A/B/C/D/E). Unknown subtypes are silently
+    /// ignored for forward compatibility. Dispatched from `handle_osc`
+    /// before the `value` guard (rather than as a further `else if` on
+    /// it) because a payload like `OSC 133;D` has only one param after
+    /// `"133"` — this method does its own bounds checking on the
+    /// subtype-relative slice instead.
+    pub(in crate::terminal) fn handle_osc_133(&mut self, params: &[Vec<u8>]) {
+        let Some(subtype) = params.first() else {
+            return;
+        };
+        match subtype.as_slice() {
+            b"A" => self.shell_events.push(ShellIntegrationEvent::PromptStart),
+            b"B" => self.shell_events.push(ShellIntegrationEvent::PromptEnd),
+            b"C" => {
+                let command = self.pending_command_line.take();
+                self.shell_events
+                    .push(ShellIntegrationEvent::CommandExec { command });
+            }
+            b"D" => {
+                let exit_code = params
+                    .get(1)
+                    .and_then(|p| std::str::from_utf8(p).ok()?.trim().parse::<i32>().ok());
+                self.shell_events
+                    .push(ShellIntegrationEvent::CommandFinish { exit_code });
+            }
+            b"E" => {
+                // Side channel: store the command line for the next C to consume.
+                // Strip an optional "cmd=" prefix for FTCS spec compliance.
+                if let Some(raw) = params.get(1)
+                    && let Ok(s) = std::str::from_utf8(raw)
+                {
+                    let cmd = s.strip_prefix("cmd=").unwrap_or(s).trim().to_string();
+                    self.pending_command_line = Some(cmd);
+                }
+            }
+            _ => {
+                // Unknown subtype (F/G/H/L/N/P/Q/R and future extensions).
+                // Silently ignore for forward compatibility.
+            }
         }
     }
 }

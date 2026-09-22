@@ -4,3 +4,4 @@ mod cursor;
 mod osc;
 mod reflow;
 mod selection;
+mod shell_integration; // v0.4.6 new

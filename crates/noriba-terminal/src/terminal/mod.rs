@@ -46,6 +46,8 @@ pub use types::{
 mod ops;
 #[cfg(test)]
 use ops::extract_row_slice;
+pub mod shell_integration;
+pub use shell_integration::ShellIntegrationEvent;
 mod vt;
 mod width;
 use width::is_regional_indicator;
@@ -140,6 +142,12 @@ pub struct Terminal {
     cwd: Option<String>,
     /// Count of BEL (0x07) receipts since the last `take_bell_events` call.
     bell_count: u64,
+    /// v0.4.6: OSC 133 events accumulated since the last drain by
+    /// `take_shell_events`. Populated by `handle_osc_133`.
+    shell_events: Vec<ShellIntegrationEvent>,
+    /// v0.4.6: command line captured from OSC 133 ; E, consumed by the
+    /// next OSC 133 ; C. Reset when consumed.
+    pending_command_line: Option<String>,
     /// Cursor shape, driven by DECSCUSR (`ESC[<n> q`).
     cursor_style: CursorStyle,
     /// Whether the cursor should blink; independent from `cursor_style`.
@@ -211,6 +219,8 @@ impl Terminal {
             title_updated: false,
             cwd: None,
             bell_count: 0,
+            shell_events: Vec::new(),
+            pending_command_line: None,
             cursor_style: defaults.cursor_style,
             cursor_blinking: defaults.cursor_blinking,
             cursor_visible: true,
@@ -371,6 +381,13 @@ impl Terminal {
     /// the last call.
     pub fn take_bell_events(&mut self) -> u64 {
         std::mem::take(&mut self.bell_count)
+    }
+
+    /// v0.4.6: drain the accumulated shell integration events. The buffer
+    /// is emptied; subsequent calls return `Vec::new()` until the shell
+    /// emits more OSC 133 sequences.
+    pub fn take_shell_events(&mut self) -> Vec<ShellIntegrationEvent> {
+        std::mem::take(&mut self.shell_events)
     }
 
     /// Drain queued host-response bytes (DSR/CPR replies for now, more
@@ -927,6 +944,13 @@ fn is_cluster_potentially_incomplete(cluster: &str) -> bool {
         return true;
     }
     false
+}
+
+#[cfg(test)]
+impl Terminal {
+    pub fn shell_events_len_for_test(&self) -> usize {
+        self.shell_events.len()
+    }
 }
 
 // -------------------------------------------------------------------
