@@ -13,6 +13,8 @@ pub struct SettingsState {
     pub drag_drop: DragDropSettings,
     pub last_spawned_shell: Option<PersistedShellChoice>,
     pub terminal: TerminalSettings,
+    pub shell_integration: ShellIntegrationSettings,
+    pub notification: NotificationSettings,
 }
 
 impl Default for SettingsState {
@@ -23,6 +25,8 @@ impl Default for SettingsState {
             drag_drop: DragDropSettings::default(),
             last_spawned_shell: None,
             terminal: TerminalSettings::default(),
+            shell_integration: ShellIntegrationSettings::default(),
+            notification: NotificationSettings::default(),
         }
     }
 }
@@ -94,6 +98,41 @@ pub enum BellStyle {
     Off,
 }
 
+/// v0.4.6: shell integration hook toggle (OSC 7 + OSC 133 unified).
+/// `false` suppresses hook injection entirely — shells launch as
+/// plain PowerShell / bash / zsh with only the v0.3.2 UTF-8
+/// encoding assignment on PowerShell.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShellIntegrationSettings {
+    pub enabled: bool,
+}
+
+impl Default for ShellIntegrationSettings {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+/// v0.4.6: background command completion notification tuning.
+/// `long_command_threshold_secs = 0` sends notifications for all
+/// commands (no threshold); `u32::MAX` effectively disables all
+/// completion notifications while leaving the failure badge
+/// mechanism intact.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotificationSettings {
+    pub long_command_threshold_secs: u32,
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self {
+            long_command_threshold_secs: 5,
+        }
+    }
+}
+
 /// Drag-and-drop settings (v0.3.5+). Persisted under `[drag_drop]` in
 /// `settings.toml`. Runtime-mutable from v0.4.0 Settings modal onward.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -163,6 +202,8 @@ mod tests {
             drag_drop: DragDropSettings::default(),
             last_spawned_shell: None,
             terminal: TerminalSettings::default(),
+            shell_integration: ShellIntegrationSettings::default(),
+            notification: NotificationSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -211,6 +252,8 @@ mod tests {
             },
             last_spawned_shell: None,
             terminal: TerminalSettings::default(),
+            shell_integration: ShellIntegrationSettings::default(),
+            notification: NotificationSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -290,6 +333,62 @@ mod tests {
         let text = "schema_version = 1\n";
         let parsed: SettingsState = toml::from_str(text).expect("parse");
         assert_eq!(parsed.terminal, TerminalSettings::default());
+    }
+
+    #[test]
+    fn shell_integration_settings_default_is_enabled() {
+        let s = ShellIntegrationSettings::default();
+        assert!(s.enabled, "shell integration must be enabled by default");
+    }
+
+    #[test]
+    fn notification_settings_default_threshold_is_five_seconds() {
+        let s = NotificationSettings::default();
+        assert_eq!(s.long_command_threshold_secs, 5);
+    }
+
+    #[test]
+    fn settings_includes_shell_integration_and_notification_sections() {
+        let s = SettingsState::default();
+        assert!(s.shell_integration.enabled);
+        assert_eq!(s.notification.long_command_threshold_secs, 5);
+    }
+
+    #[test]
+    fn settings_deserializes_from_toml_without_new_sections_using_defaults() {
+        // Simulates a v0.4.5 settings.toml with no [shell_integration] or [notification].
+        let toml_str = r#"
+            schema_version = 1
+            [drag_drop]
+            [terminal]
+        "#;
+        let s: SettingsState = toml::from_str(toml_str).expect("must deserialize with defaults");
+        assert!(s.shell_integration.enabled);
+        assert_eq!(s.notification.long_command_threshold_secs, 5);
+    }
+
+    #[test]
+    fn shell_integration_settings_round_trips_when_disabled() {
+        let s = SettingsState {
+            shell_integration: ShellIntegrationSettings { enabled: false },
+            ..SettingsState::default()
+        };
+        let toml_str = toml::to_string(&s).expect("serialize");
+        let s2: SettingsState = toml::from_str(&toml_str).expect("deserialize");
+        assert!(!s2.shell_integration.enabled);
+    }
+
+    #[test]
+    fn notification_settings_round_trips_custom_threshold() {
+        let s = SettingsState {
+            notification: NotificationSettings {
+                long_command_threshold_secs: 30,
+            },
+            ..SettingsState::default()
+        };
+        let toml_str = toml::to_string(&s).expect("serialize");
+        let s2: SettingsState = toml::from_str(&toml_str).expect("deserialize");
+        assert_eq!(s2.notification.long_command_threshold_secs, 30);
     }
 }
 

@@ -114,6 +114,8 @@ mod tests {
             drag_drop: crate::settings::DragDropSettings::default(),
             last_spawned_shell: None,
             terminal: crate::settings::TerminalSettings::default(),
+            shell_integration: crate::settings::ShellIntegrationSettings::default(),
+            notification: crate::settings::NotificationSettings::default(),
         }
     }
 
