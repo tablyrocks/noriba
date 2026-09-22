@@ -24,11 +24,28 @@ impl Rect {
             height,
         }
     }
+    /// Builds a rect of `(w, h)` centered on `center`. v0.4.6: used by
+    /// `Spinner::bounding_box` since a spinner is defined by its center
+    /// and radius, not a top-left origin.
+    pub fn from_center_size(center: (f32, f32), w: f32, h: f32) -> Self {
+        Self {
+            x: center.0 - w / 2.0,
+            y: center.1 - h / 2.0,
+            width: w,
+            height: h,
+        }
+    }
     pub fn right(&self) -> f32 {
         self.x + self.width
     }
     pub fn bottom(&self) -> f32 {
         self.y + self.height
+    }
+    pub fn width(&self) -> f32 {
+        self.width
+    }
+    pub fn height(&self) -> f32 {
+        self.height
     }
     /// True iff the point (x, y) is inside this rect (right / bottom
     /// edges exclusive). This is a deliberately simpler convention than
@@ -109,6 +126,15 @@ mod tests {
         let r = Rect::new(10.0, 20.0, 100.0, 50.0);
         assert_eq!(r.right(), 110.0);
         assert_eq!(r.bottom(), 70.0);
+    }
+
+    #[test]
+    fn from_center_size_centers_on_the_given_point() {
+        let r = Rect::from_center_size((10.0, 10.0), 16.0, 16.0);
+        assert_eq!(r.x, 2.0);
+        assert_eq!(r.y, 2.0);
+        assert_eq!(r.width(), 16.0);
+        assert_eq!(r.height(), 16.0);
     }
 
     #[test]

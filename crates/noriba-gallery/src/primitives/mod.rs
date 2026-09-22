@@ -12,6 +12,7 @@ pub mod hit_test;
 pub mod icon;
 pub mod interaction_state;
 pub mod rounded_rect;
+pub mod spinner; // v0.4.6
 pub mod text;
 pub mod text_field;
 
@@ -24,6 +25,7 @@ pub use interaction_state::{FadeDir, HoverFade, InteractionEvent, InteractionSta
 pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
 #[cfg(target_os = "windows")]
 pub use rounded_rect::{pop_body_clip, push_body_clip};
+pub use spinner::Spinner;
 pub use text::{Text, TextAlign, TruncateMode};
 #[cfg(target_os = "windows")]
 pub use text_field::BodyMdFontMetrics;

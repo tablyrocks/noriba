@@ -203,6 +203,9 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                             name: terminal.display_name(),
                             active: state.active_terminal == Some(terminal.id),
                             has_unread_bell: state.unread_bells.contains(&terminal.id),
+                            has_unread_failure: state.unread_failures.contains_key(&terminal.id),
+                            is_dead: matches!(terminal.status, TerminalStatus::Dead { .. }),
+                            is_running: false,
                         })
                     })
                     .collect()

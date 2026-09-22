@@ -14,12 +14,42 @@ use crate::tokens::Radius;
 #[cfg(any(test, target_os = "windows"))]
 use crate::tokens::{Palette, Rgb, TextStyle};
 
+/// v0.4.6: which badges to render at the right edge of a
+/// `TerminalListItem`. Rendered right-to-left in priority order:
+/// DEAD, Failed, Bell, Spinner (outermost to innermost).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TerminalBadges {
+    pub spinner: bool,
+    pub bell: bool,
+    pub failed: bool,
+    pub dead: bool,
+}
+
+/// Base middle-elision margin (20px, the v0.4.4 bell-only reduction)
+/// plus 20px per visible badge (16px icon + 4px gap).
+pub fn elision_margin_for(b: TerminalBadges) -> u32 {
+    const BASE: u32 = 20;
+    const PER_BADGE: u32 = 20;
+    let n = [b.spinner, b.bell, b.failed, b.dead]
+        .iter()
+        .filter(|v| **v)
+        .count() as u32;
+    BASE + n * PER_BADGE
+}
+
 #[derive(Debug, Clone)]
 pub struct TerminalListItem {
     pub rect: Rect,
     pub name: String,
     pub state: InteractionState,
     pub has_unread_bell: bool,
+    /// v0.4.6: unified badge stack. Kept in sync with `has_unread_bell`
+    /// by every builder so `draw` has a single source of truth.
+    pub badges: TerminalBadges,
+    /// v0.4.6: normalized 0.0..=1.0 spinner animation phase, fed by
+    /// `App`'s per-frame tick (Task 8 wires the live value; the
+    /// widget-tree builder passes 0.0 until then).
+    pub spinner_phase: f32,
 }
 
 impl TerminalListItem {
@@ -36,6 +66,8 @@ impl TerminalListItem {
             name: name.into(),
             state: InteractionState::Idle,
             has_unread_bell: false,
+            badges: TerminalBadges::default(),
+            spinner_phase: 0.0,
         }
     }
 
@@ -46,6 +78,22 @@ impl TerminalListItem {
 
     pub fn with_unread_bell(mut self, has_unread_bell: bool) -> Self {
         self.has_unread_bell = has_unread_bell;
+        self.badges.bell = has_unread_bell;
+        self
+    }
+
+    /// v0.4.6: sets the full badge stack at once. Also mirrors
+    /// `badges.bell` onto `has_unread_bell` so `unread_bell_rect` (kept
+    /// for backward compatibility) stays consistent.
+    pub fn with_badges(mut self, badges: TerminalBadges) -> Self {
+        self.badges = badges;
+        self.has_unread_bell = badges.bell;
+        self
+    }
+
+    /// v0.4.6: sets the spinner's normalized animation phase.
+    pub fn with_spinner_phase(mut self, phase: f32) -> Self {
+        self.spinner_phase = phase;
         self
     }
 
@@ -260,11 +308,86 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod v0_4_6_badge_tests {
+    use super::*;
+
+    #[test]
+    fn elision_margin_grows_with_visible_badge_count() {
+        let none = TerminalBadges {
+            spinner: false,
+            bell: false,
+            failed: false,
+            dead: false,
+        };
+        let one = TerminalBadges {
+            spinner: true,
+            bell: false,
+            failed: false,
+            dead: false,
+        };
+        let three = TerminalBadges {
+            spinner: true,
+            bell: true,
+            failed: true,
+            dead: false,
+        };
+        assert!(elision_margin_for(one) > elision_margin_for(none));
+        assert!(elision_margin_for(three) > elision_margin_for(one));
+    }
+
+    #[test]
+    fn elision_margin_base_when_no_badges_visible() {
+        let none = TerminalBadges {
+            spinner: false,
+            bell: false,
+            failed: false,
+            dead: false,
+        };
+        // base margin = 20px per v0.4.4
+        assert_eq!(elision_margin_for(none), 20);
+    }
+
+    #[test]
+    fn elision_margin_adds_20_per_badge() {
+        // 16px icon + 4px gap = 20px per badge
+        let one = TerminalBadges {
+            spinner: true,
+            bell: false,
+            failed: false,
+            dead: false,
+        };
+        assert_eq!(elision_margin_for(one), 40);
+        let two = TerminalBadges {
+            spinner: true,
+            bell: true,
+            failed: false,
+            dead: false,
+        };
+        assert_eq!(elision_margin_for(two), 60);
+    }
+
+    #[test]
+    fn with_badges_mirrors_bell_onto_has_unread_bell() {
+        let i = TerminalListItem::new(Rect::new(0.0, 0.0, 220.0, TerminalListItem::HEIGHT_PX), "x")
+            .with_badges(TerminalBadges {
+                spinner: false,
+                bell: true,
+                failed: false,
+                dead: false,
+            });
+        assert!(i.has_unread_bell);
+        assert!(i.badges.bell);
+    }
+}
+
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
     use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, FocusRing, Icon, IconName, RoundedRect, StrokeSpec, Text};
+    use crate::primitives::{
+        DrawError, FocusRing, Icon, IconName, RoundedRect, Spinner, StrokeSpec, Text,
+    };
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl TerminalListItem {
@@ -294,7 +417,7 @@ mod win_impl {
             // tall, and `Text::draw` elides an over-long session name
             // from the middle rather than wrapping or clipping it.
             let lh = look.text_style.line_height_px();
-            let width_reduction = if self.has_unread_bell { 20.0 } else { 0.0 };
+            let width_reduction = elision_margin_for(self.badges) as f32;
             let text_rect = Rect::new(
                 self.rect.x + Self::PAD_X,
                 self.rect.y + (self.rect.height - lh) / 2.0,
@@ -310,13 +433,74 @@ mod win_impl {
             .with_alpha(look.alpha)
             .draw(ctx, fonts)?;
 
-            if let Some(bell_rect) = self.unread_bell_rect() {
-                Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
-                    .draw(ctx, fonts)?;
-            }
+            self.draw_badges(ctx, fonts, palette)?;
 
             if self.state == InteractionState::Focused {
                 FocusRing::new(self.rect, Self::RADIUS).draw(ctx, palette)?;
+            }
+            Ok(())
+        }
+
+        /// v0.4.6: right-to-left badge stack — DEAD, Failed, Bell,
+        /// Spinner (outermost to innermost) — each occupying a 16px
+        /// icon + 4px gap slot, matching `elision_margin_for`'s
+        /// per-badge accounting.
+        fn draw_badges(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+        ) -> Result<(), DrawError> {
+            const ICON_SIZE: f32 = 16.0;
+            const GAP: f32 = 4.0;
+            let cy = self.rect.y + self.rect.height / 2.0;
+            let mut right = self.rect.right() - Self::PAD_X;
+
+            if self.badges.dead {
+                let r = Rect::new(
+                    right - ICON_SIZE,
+                    cy - ICON_SIZE / 2.0,
+                    ICON_SIZE,
+                    ICON_SIZE,
+                );
+                Icon::new(r, IconName::Close, ICON_SIZE, palette.outline).draw(ctx, fonts)?;
+                right -= ICON_SIZE + GAP;
+            }
+            if self.badges.failed {
+                let r = Rect::new(
+                    right - ICON_SIZE,
+                    cy - ICON_SIZE / 2.0,
+                    ICON_SIZE,
+                    ICON_SIZE,
+                );
+                Icon::new(r, IconName::Failed, ICON_SIZE, palette.danger).draw(ctx, fonts)?;
+                right -= ICON_SIZE + GAP;
+            }
+            if self.badges.bell {
+                let r = Rect::new(
+                    right - ICON_SIZE,
+                    cy - ICON_SIZE / 2.0,
+                    ICON_SIZE,
+                    ICON_SIZE,
+                );
+                Icon::new(r, IconName::Bell, ICON_SIZE, Rgb::new(0xF5, 0x9E, 0x0B))
+                    .draw(ctx, fonts)?;
+                right -= ICON_SIZE + GAP;
+            }
+            if self.badges.spinner {
+                let subdued = (
+                    palette.on_surface_variant.r,
+                    palette.on_surface_variant.g,
+                    palette.on_surface_variant.b,
+                    180,
+                );
+                Spinner {
+                    center: (right - ICON_SIZE / 2.0, cy),
+                    radius: ICON_SIZE / 2.0 - 1.0,
+                    color: subdued,
+                    phase: self.spinner_phase,
+                }
+                .draw(ctx)?;
             }
             Ok(())
         }

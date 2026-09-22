@@ -22,7 +22,8 @@ use noriba_gallery::tokens::{Palette, Radius, Rgb, TextStyle};
 use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
     PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectNode as GalleryProjectNode,
-    ScaledTerminalRenderer, Sidebar, Splitter, TerminalListItem as GalleryTerminalListItem,
+    ScaledTerminalRenderer, Sidebar, Splitter, TerminalBadges,
+    TerminalListItem as GalleryTerminalListItem,
 };
 use noriba_render::GridPainter;
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;

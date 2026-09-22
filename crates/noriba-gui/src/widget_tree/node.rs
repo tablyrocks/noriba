@@ -30,6 +30,15 @@ pub struct TerminalRow {
     pub name: String,
     pub active: bool,
     pub has_unread_bell: bool,
+    /// v0.4.6: mirrors `AppState.unread_failures.contains_key(tid)`.
+    pub has_unread_failure: bool,
+    /// v0.4.6: mirrors `PreviewCardLayout::is_dead` (`TerminalStatus::Dead`).
+    pub is_dead: bool,
+    /// v0.4.6: `SessionStatus::Running`. `Session` state lives outside
+    /// `AppState`, so `build_widget_tree` leaves this `false` and
+    /// `App::render` fills it in from `self.sessions` right after the
+    /// tree is built (see `apply_running_badges`).
+    pub is_running: bool,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card

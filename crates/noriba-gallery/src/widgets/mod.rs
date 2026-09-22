@@ -43,7 +43,7 @@ pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
 pub use splitter::{Splitter, SplitterDragState};
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
-pub use terminal_list_item::TerminalListItem;
+pub use terminal_list_item::{TerminalBadges, TerminalListItem, elision_margin_for};
 pub use toast::*;
 
 /// Shared "clip to the header strip, paint the whole card" idiom used by

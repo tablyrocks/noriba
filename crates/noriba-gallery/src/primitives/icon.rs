@@ -31,6 +31,8 @@ pub enum IconName {
     Settings,
     /// bell — notifications
     Bell,
+    /// red error indicator — v0.4.6, unread command failures
+    Failed,
 }
 
 impl IconName {
@@ -51,6 +53,7 @@ impl IconName {
             Self::Terminal => '\u{eb8e}',
             Self::Settings => '\u{e8b8}',
             Self::Bell => '\u{e7f4}',
+            Self::Failed => '\u{eb84}',
         }
     }
 }
@@ -88,6 +91,11 @@ mod tests {
     }
 
     #[test]
+    fn failed_icon_codepoint() {
+        assert_eq!(IconName::Failed.codepoint(), '\u{eb84}');
+    }
+
+    #[test]
     fn add_icon_codepoint_is_pua() {
         // Sanity: every Material Symbols codepoint lives in the
         // Unicode Private Use Area (E000..F8FF).
@@ -102,6 +110,7 @@ mod tests {
             IconName::Terminal,
             IconName::Settings,
             IconName::Bell,
+            IconName::Failed,
         ] {
             let cp = icon.codepoint() as u32;
             assert!((0xE000..=0xF8FF).contains(&cp), "{:?} = U+{:04X}", icon, cp);

@@ -119,9 +119,15 @@ pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem
     } else {
         InteractionState::Idle
     };
+    let badges = TerminalBadges {
+        spinner: row.is_running,
+        bell: row.has_unread_bell,
+        failed: row.has_unread_failure,
+        dead: row.is_dead,
+    };
     GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone())
         .with_state(state)
-        .with_unread_bell(row.has_unread_bell)
+        .with_badges(badges)
 }
 
 pub(super) fn draw_splitter(
