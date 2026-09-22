@@ -122,8 +122,34 @@ immediately clears the unread bell state. Terminal Settings modal integrates a 2
 bottom layout (540×520 DIP size preserved) with Drag & Drop on the left and Bell
 Notification selector on the right, supporting cyclic mouse clicks and keyboard arrow /
 numeric `1..4` navigation. Full automated + 9-item manual QA (`docs/manual-qa-v0.4.4.md`).
-Next up is v0.4.6: Shell integration (OSC 133).
-Followed by v0.4.7: Power & battery optimization.
+v0.4.6 (2026-09-22): Shell integration (OSC 133 FinalTerm shell integration /
+FTCS) — subtypes A/B/C/D/E parsed by `noriba-terminal` emit
+`SessionStatus::{Unknown, Idle, Running, Finished}` events. Shell hook scripts
+externalized to `crates/noriba-gui/src/shell_integration/{powershell.ps1,
+wsl.sh}` and embedded via `include_str!`; PowerShell installs a `prompt`
+override, WSL a post-spawn installer byte stream, both collapsing multi-line
+script bodies with `\n` → `"; "` for single-line-friendly injection. Each
+session keeps a `command_history: VecDeque<CommandRecord>` capped at 100
+entries (in-memory only, not persisted); `CommandLine` text arrives via a
+side-channel OSC 133;E and is consumed by the next `C` transition.
+Notification pipeline adds `AppState::{unread_failures, completion_toasts}`
+(up to 3 stacked, coexisting with the v0.4.2 crash toasts), firing when a
+command's `duration >= 5s` AND the terminal is inactive or the window is
+backgrounded; taskbar flash (`FlashWindowEx`) only fires when backgrounded.
+UI additions: `Spinner` primitive, `IconName::Failed` (Material Symbols
+`\u{eb84}`), and `TerminalBadges` compositing Sidebar badges right-to-left
+(DEAD → Failed → Bell → Spinner); PreviewCard gets header badges plus a
+Running/Finished body overlay strip; MainTerminal header gets a status label.
+A 1s tick invalidates the view to keep the Running elapsed-second counter
+live. Settings: `SettingsState.shell_integration.enabled` (default true) and
+`SettingsState.notification.long_command_threshold_secs` (default 5); CLI
+`--no-shell-integration` AND-composes with the settings value. Full
+automated + review + 15-item manual QA (12 functional + 3 performance vs.
+v0.4.5 baseline, `docs/manual-qa-v0.4.6.md`) plus 3 performance threshold
+tests (parser <1ms/1000 events, sync <5ms/100 sessions, ring buffer bounded).
+`cargo test --workspace` 1223 passed / 0 failed in both debug and release,
+clippy `-D warnings` clean, fmt clean.
+Next up is v0.4.7: Power & battery optimization.
 The v0.5.0 slot is unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
@@ -144,7 +170,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.3 design (terminal naming rules & cwd sync): `docs/superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md`
 - v0.4.4 design (bell notification): `docs/superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md`
 - v0.4.5 design (codebase refactoring): `docs/superpowers/specs/2026-09-21-noriba-v0.4.5-refactoring-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`
+- v0.4.6 design (shell integration OSC 133): `docs/superpowers/specs/2026-09-22-noriba-v0.4.6-shell-integration-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`
 
 
 ## Environment constraints
