@@ -23,6 +23,7 @@ use crate::state::app_state::AppState;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::{Project, TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::ShellChoice;
+use crate::state::window_state::WindowState;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
 // ─── AppState → WorkspaceState ──────────────────────────────────────────
@@ -101,6 +102,7 @@ impl AppState {
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
             completion_toasts: Vec::new(),
+            window_state: WindowState::boot(),
         }
     }
 }

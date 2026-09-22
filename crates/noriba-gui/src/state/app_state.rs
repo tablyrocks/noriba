@@ -9,6 +9,7 @@ use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::Modal;
 use crate::state::project::{Project, TerminalSpec};
 use crate::state::session_status::{CompletionToast, ExitInfo};
+use crate::state::window_state::WindowState;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 
 /// v0.3.6 Task 5: direction for the Alt+←/→ terminal cycle
@@ -59,6 +60,10 @@ pub struct AppState {
     /// dropped on overflow. Coexists with v0.4.2 crash toasts (`toasts`)
     /// in the same bottom-right vertical stack.
     pub completion_toasts: Vec<CompletionToast>,
+    /// v0.4.7: cached window focus / minimize / power state from Win32
+    /// events. Not persisted to workspace.toml — overwritten by the
+    /// next WM_ACTIVATE / WM_SIZE / WM_POWERBROADCAST after boot.
+    pub window_state: WindowState,
 }
 
 impl Default for AppState {
@@ -110,6 +115,7 @@ impl AppState {
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
             completion_toasts: Vec::new(),
+            window_state: WindowState::boot(),
         }
     }
 
@@ -141,6 +147,7 @@ impl AppState {
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
             completion_toasts: Vec::new(),
+            window_state: WindowState::boot(),
         };
         (state, pid)
     }
@@ -864,5 +871,17 @@ mod v0_4_6_tests {
     fn default_app_state_has_empty_completion_toasts() {
         let s = AppState::default();
         assert!(s.completion_toasts.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod v0_4_7_window_state_tests {
+    use super::*;
+    use crate::state::window_state::WindowState;
+
+    #[test]
+    fn seeded_app_state_has_boot_window_state() {
+        let (state, _pid) = AppState::seeded();
+        assert_eq!(state.window_state, WindowState::boot());
     }
 }

@@ -5,6 +5,7 @@ pub mod persist;
 pub mod project;
 pub mod session_status;
 pub mod shell_choice;
+pub mod window_state;
 pub use session_status::{CommandRecord, CompletionToast, ExitInfo, SessionStatus};
 #[cfg(target_os = "windows")]
 pub mod window_snapshot;
