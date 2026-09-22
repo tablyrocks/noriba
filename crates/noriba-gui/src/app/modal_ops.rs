@@ -758,6 +758,24 @@ impl App {
                 self.mark_dirty();
                 None
             }
+            WidgetAction::ToastCardClick { tid, kind } => {
+                // 2026-09-23 UX revision: clicking the toast body both
+                // activates the referenced terminal AND dismisses just
+                // that toast — the user has already attended to the
+                // notification by clicking through. Other activation
+                // paths (sidebar row, preview card, `Alt+N`) still leave
+                // toasts in place so the crash card's Reconnect/Delete
+                // affordances remain reachable.
+                self.set_active_terminal(tid);
+                match kind {
+                    ToastKind::Crash => self.state.dismiss_toast(tid),
+                    ToastKind::Completion => {
+                        self.state.completion_toasts.retain(|t| t.tid != tid);
+                    }
+                }
+                self.mark_dirty();
+                None
+            }
         }
     }
 }
@@ -821,5 +839,61 @@ mod v0_4_6_toast_dismiss_tests {
 
         assert_eq!(app.state().toasts.len(), 1);
         assert_eq!(app.state().completion_toasts.len(), 0);
+    }
+
+    // --- 2026-09-23 revision: ToastCardClick activates + dismisses ---
+
+    fn make_app_with_terminal(tid: TerminalId) -> App {
+        // A test App with a single seeded terminal we can activate. The
+        // AppState-level test does not need a real Session — it only
+        // exercises the state mutation path in dispatch.
+        let mut app = App::new_test_app().expect("new_test_app");
+        if let Some(project) = app.state_mut().projects.first_mut() {
+            let mut spec = crate::state::project::TerminalSpec::plant(
+                crate::state::shell_choice::ShellChoice::PowerShell5,
+                None,
+            );
+            spec.id = tid;
+            project.terminals.push(spec);
+        }
+        app
+    }
+
+    #[test]
+    fn toast_card_click_completion_activates_terminal_and_dismisses_completion_toast() {
+        let tid = TerminalId::new();
+        let mut app = make_app_with_terminal(tid);
+        push_crash_toast(&mut app, tid);
+        push_completion_toast(&mut app, tid);
+
+        app.dispatch(WidgetAction::ToastCardClick {
+            tid,
+            kind: ToastKind::Completion,
+        });
+
+        // Terminal was activated.
+        assert_eq!(app.state().active_terminal, Some(tid));
+        // Only the completion toast was removed; crash stack untouched
+        // so [Reconnect]/[Delete] affordances stay reachable.
+        assert_eq!(app.state().toasts.len(), 1);
+        assert_eq!(app.state().completion_toasts.len(), 0);
+    }
+
+    #[test]
+    fn toast_card_click_crash_activates_terminal_and_dismisses_crash_toast() {
+        let tid = TerminalId::new();
+        let mut app = make_app_with_terminal(tid);
+        push_crash_toast(&mut app, tid);
+        push_completion_toast(&mut app, tid);
+
+        app.dispatch(WidgetAction::ToastCardClick {
+            tid,
+            kind: ToastKind::Crash,
+        });
+
+        assert_eq!(app.state().active_terminal, Some(tid));
+        assert_eq!(app.state().toasts.len(), 0);
+        // Completion toast independent — not removed by a crash-kind click.
+        assert_eq!(app.state().completion_toasts.len(), 1);
     }
 }

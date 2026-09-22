@@ -111,6 +111,16 @@ pub enum WidgetAction {
         tid: TerminalId,
         kind: ToastKind,
     },
+    /// Toast card body click (v0.4.6 revision 2026-09-23): activates the
+    /// referenced terminal AND removes only that toast from its stack.
+    /// Scoped narrowly to the toast surface — other activation paths
+    /// (sidebar row, preview card, `Alt+N`) still leave toasts in place
+    /// so the [Reconnect]/[Delete] affordances stay reachable on crash
+    /// cards even after the user peeks at the terminal.
+    ToastCardClick {
+        tid: TerminalId,
+        kind: ToastKind,
+    },
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
@@ -211,7 +221,7 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsColorSchemeItem(_)
         | WidgetId::TerminalSettingsWslDrop
         | WidgetId::TerminalSettingsBellMode => Some(WidgetAction::TerminalSettingsClick(widget)),
-        WidgetId::ToastCard(tid, _kind) => Some(WidgetAction::SelectTerminal(tid)),
+        WidgetId::ToastCard(tid, kind) => Some(WidgetAction::ToastCardClick { tid, kind }),
         WidgetId::ToastAction(tid, kind, action) => match (kind, action) {
             (ToastKind::Crash, ToastActionKind::Reconnect) => {
                 Some(WidgetAction::ToastReconnect(tid))
@@ -341,7 +351,10 @@ mod v0_4_6_dispatch_tests {
     }
 
     #[test]
-    fn toast_card_click_routes_to_select_terminal_regardless_of_kind() {
+    fn toast_card_click_routes_to_toast_card_click_with_kind() {
+        // Toast card body click is a combined activate+dismiss action; the
+        // dispatch preserves `kind` so the handler knows which stack to
+        // remove the toast from (see WidgetAction::ToastCardClick doc).
         let tid = TerminalId::new();
         assert_eq!(
             widget_id_to_action(
@@ -351,7 +364,10 @@ mod v0_4_6_dispatch_tests {
                 None,
                 &ctx()
             ),
-            Some(WidgetAction::SelectTerminal(tid))
+            Some(WidgetAction::ToastCardClick {
+                tid,
+                kind: ToastKind::Crash,
+            })
         );
         assert_eq!(
             widget_id_to_action(
@@ -361,7 +377,10 @@ mod v0_4_6_dispatch_tests {
                 None,
                 &ctx()
             ),
-            Some(WidgetAction::SelectTerminal(tid))
+            Some(WidgetAction::ToastCardClick {
+                tid,
+                kind: ToastKind::Completion,
+            })
         );
     }
 

@@ -241,6 +241,9 @@ fn toast_action_maps_to_widget_action() {
             None,
             &ctx
         ),
-        Some(WidgetAction::SelectTerminal(tid))
+        Some(WidgetAction::ToastCardClick {
+            tid,
+            kind: ToastKind::Crash,
+        })
     );
 }
