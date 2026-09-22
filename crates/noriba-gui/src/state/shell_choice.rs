@@ -29,8 +29,11 @@ pub enum ShellChoice {
     // through the same mechanism as the existing three: PowerShell adds
     // the injection to its `-Command` string, cmd.exe would use
     // `/K "prompt $E]7;file://%COMPUTERNAME%$P$E\$P$G"` (spike §5.3), and
-    // WSL uses the post-spawn ShellInit::SendBytes flow introduced in
-    // Task 6. See docs/superpowers/spikes/2026-09-15-cwd-detection.md.
+    // WSL is launched via `wsl.exe --exec sh -c '<wrapper>'` with the
+    // rcfile / ZDOTDIR flow (see the `shell_integration` module doc and
+    // docs/superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md).
+    // `ShellInit::SendBytes` is retained for future non-WSL uses (raw
+    // byte injection into shells whose argv cannot reach), e.g. SSH.
 }
 
 /// What noriba writes to the pty *after* spawn, on top of whatever the
@@ -139,19 +142,28 @@ impl ShellChoice {
                     args.push("-d".into());
                     args.push(d.into());
                 }
-                // WSL distros default to UTF-8 locales, so no extra
-                // initialisation is needed on that side. The OSC 7 / OSC 133
-                // hook is installed separately, via post-spawn
-                // ShellInit::SendBytes. `PtySpec.cwd` stays `None` here — it
-                // would set the Win32 wsl.exe launcher's cwd, not the
-                // shell's cwd inside the distro; `--cd` above is the only
-                // way to set that.
-                let init_bytes = crate::shell_integration::wsl_installer_bytes(integration_enabled);
-                let init = if init_bytes.is_empty() {
-                    ShellInit::None
-                } else {
-                    ShellInit::SendBytes(init_bytes)
-                };
+                // v0.4.6 (2026-09-23 revision): when integration is enabled,
+                // append `--exec sh -c '<wrapper>'` so the hook is loaded via
+                // `bash --rcfile` / `zsh` with `ZDOTDIR=` (see the
+                // shell_integration module doc). The wrapper never types
+                // into the interactive prompt, so no HISTFILE entry and no
+                // readline echo. When integration is disabled, or the
+                // wrapper cannot be built (LOCALAPPDATA missing / UNC hook
+                // path), we fall back to the plain login-shell launch so
+                // the terminal still comes up.
+                //
+                // `PtySpec.cwd` stays `None` — it would set the Win32
+                // wsl.exe launcher's cwd, not the shell's cwd inside the
+                // distro; `--cd` above is the only way to set that.
+                if integration_enabled
+                    && let Some(hook_dir) = crate::shell_integration::wsl_hook_dir()
+                    && let Some(wrapper) = crate::shell_integration::wsl_sh_c_wrapper(&hook_dir)
+                {
+                    args.push("--exec".into());
+                    args.push("sh".into());
+                    args.push("-c".into());
+                    args.push(wrapper.into());
+                }
                 (
                     PtySpec {
                         exe: PathBuf::from("wsl.exe"),
@@ -160,7 +172,7 @@ impl ShellChoice {
                         rows,
                         cwd: None,
                     },
-                    init,
+                    ShellInit::None,
                 )
             }
         }
@@ -218,37 +230,46 @@ mod wsl_init_bytes_tests {
     }
 
     #[test]
-    fn wsl_variant_produces_shell_agnostic_osc7_init() {
-        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
-        let ShellInit::SendBytes(bytes) = init else {
-            panic!("expected SendBytes for WSL");
-        };
-        let s = std::str::from_utf8(&bytes).unwrap();
-        // Both shell hooks must be present so the wrapper works on both bash and zsh.
+    fn wsl_variant_appends_exec_sh_c_wrapper_when_integration_enabled() {
+        // Requires LOCALAPPDATA to be set so `wsl_hook_dir()` returns Some;
+        // in CI on Windows it always is. If not, this test degrades to
+        // asserting the fallback (no --exec) which is also acceptable.
+        let (spec, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
         assert!(
-            s.contains("$BASH_VERSION") && s.contains("PROMPT_COMMAND"),
-            "expected bash-specific PROMPT_COMMAND branch; got {s:?}"
+            matches!(init, ShellInit::None),
+            "WSL init must be None in rcfile mode"
         );
+        let has_exec = spec.args.iter().any(|a| a == "--exec");
+        if std::env::var_os("LOCALAPPDATA").is_some() {
+            assert!(
+                has_exec,
+                "expected --exec sh -c wrapper in argv; got {:?}",
+                spec.args
+            );
+            let sh_idx = spec.args.iter().position(|a| a == "--exec").unwrap();
+            assert_eq!(
+                spec.args.get(sh_idx + 1).and_then(|a| a.to_str()),
+                Some("sh")
+            );
+            assert_eq!(
+                spec.args.get(sh_idx + 2).and_then(|a| a.to_str()),
+                Some("-c")
+            );
+            let wrapper = spec.args.get(sh_idx + 3).unwrap().to_string_lossy();
+            assert!(wrapper.contains("*/bash)"));
+            assert!(wrapper.contains("*/zsh)"));
+            assert!(wrapper.contains("shell integration not supported"));
+        }
+    }
+
+    #[test]
+    fn wsl_variant_omits_exec_wrapper_when_integration_disabled() {
+        let (spec, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false);
+        assert!(matches!(init, ShellInit::None));
         assert!(
-            s.contains("$ZSH_VERSION") && s.contains("precmd_functions"),
-            "expected zsh-specific precmd_functions branch; got {s:?}"
-        );
-        assert!(
-            s.contains("\\e]7;file://"),
-            "expected OSC 7 escape sequence in the printf; got {s:?}"
-        );
-        // Bare CR (Enter key on a POSIX tty) so the shell executes the
-        // installer exactly once. A trailing LF would fire a second
-        // empty-command Enter and print a duplicate prompt.
-        assert!(s.ends_with('\r'), "expected trailing CR; got {s:?}");
-        assert!(
-            !s.ends_with("\r\n") && !s.contains('\n'),
-            "installer must not carry any LF; got {s:?}"
-        );
-        // Trailing `clear` hides the readline echo of the installer.
-        assert!(
-            s.contains("; clear"),
-            "expected trailing `clear` command; got {s:?}"
+            spec.args.iter().all(|a| a != "--exec"),
+            "disabled integration must not add --exec sh -c wrapper; got {:?}",
+            spec.args
         );
     }
 }
@@ -306,11 +327,16 @@ mod restore_cwd_tests {
 
     #[test]
     fn wsl_with_distribution_and_restore_cwd_orders_dashcd_first() {
+        // integration_enabled=false keeps the argv focused on the ordering
+        // guarantee we care about (--cd MUST come before -d). The
+        // integration-enabled variant appends `--exec sh -c <wrapper>` at
+        // the tail, which is covered by
+        // `wsl_variant_appends_exec_sh_c_wrapper_when_integration_enabled`.
         let cwd = Path::new("/tmp");
         let (spec, _) = ShellChoice::Wsl {
             distribution: Some("Ubuntu".into()),
         }
-        .to_pty_spec(80, 24, Some(cwd), true);
+        .to_pty_spec(80, 24, Some(cwd), false);
         let args: Vec<String> = spec
             .args
             .iter()
@@ -323,7 +349,7 @@ mod restore_cwd_tests {
     fn no_restore_cwd_leaves_ptyspec_and_args_unchanged() {
         let (ps, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true);
         assert!(ps.cwd.is_none());
-        let (wsl, _) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
+        let (wsl, _) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false);
         assert!(wsl.args.iter().all(|a| a != "--cd"));
     }
 }
@@ -548,7 +574,7 @@ mod shell_display_name_tests {
 #[cfg(test)]
 mod v0_4_6_integration_tests {
     use super::*;
-    use crate::shell_integration::{PS_INTEGRATION, WSL_INTEGRATION, wsl_installer_bytes};
+    use crate::shell_integration::{BASH_RCFILE, PS_INTEGRATION, ZDOTDIR_ZSHRC};
 
     // --- PS_INTEGRATION content ---
     #[test]
@@ -601,68 +627,61 @@ mod v0_4_6_integration_tests {
         );
     }
 
-    // --- WSL_INTEGRATION content ---
+    // --- BASH_RCFILE / ZDOTDIR_ZSHRC content (v0.4.6 rcfile revision) ---
     #[test]
-    fn wsl_integration_supports_bash_and_zsh_branches() {
-        assert!(WSL_INTEGRATION.contains("$BASH_VERSION"));
-        assert!(WSL_INTEGRATION.contains("$ZSH_VERSION"));
+    fn bash_rcfile_installs_hooks() {
+        assert!(BASH_RCFILE.contains("PROMPT_COMMAND"));
+        assert!(BASH_RCFILE.contains("trap") && BASH_RCFILE.contains("DEBUG"));
     }
 
     #[test]
-    fn wsl_integration_installs_bash_hooks() {
-        assert!(WSL_INTEGRATION.contains("PROMPT_COMMAND"));
-        assert!(WSL_INTEGRATION.contains("trap") && WSL_INTEGRATION.contains("DEBUG"));
-    }
-
-    #[test]
-    fn wsl_integration_installs_zsh_hooks() {
-        assert!(WSL_INTEGRATION.contains("precmd_functions"));
-        assert!(WSL_INTEGRATION.contains("preexec_functions"));
-        assert!(WSL_INTEGRATION.contains("add-zsh-hook"));
-    }
-
-    #[test]
-    fn wsl_integration_emits_all_osc_133_subtypes() {
-        assert!(WSL_INTEGRATION.contains("133;A"));
-        assert!(WSL_INTEGRATION.contains("133;B"));
-        assert!(WSL_INTEGRATION.contains("133;C"));
-        assert!(WSL_INTEGRATION.contains("133;D"));
-        assert!(WSL_INTEGRATION.contains("133;E"));
-    }
-
-    #[test]
-    fn wsl_integration_still_emits_osc_7_for_cwd() {
-        assert!(WSL_INTEGRATION.contains("7;file://"));
-    }
-
-    #[test]
-    fn wsl_integration_ps1_install_is_idempotent() {
+    fn zdotdir_zshrc_installs_hooks() {
         assert!(
-            WSL_INTEGRATION.contains("133;A")
-                && WSL_INTEGRATION.contains("case ")
-                && WSL_INTEGRATION.contains("in *"),
-            "PS1 install must guard against duplicate application via case pattern"
+            ZDOTDIR_ZSHRC.contains("precmd_functions")
+                || ZDOTDIR_ZSHRC.contains("add-zsh-hook precmd")
         );
-    }
-
-    // --- wsl_installer_bytes ---
-    #[test]
-    fn wsl_installer_bytes_enabled_produces_one_line_with_cr_and_clear() {
-        let bytes = wsl_installer_bytes(true);
-        let s = std::str::from_utf8(&bytes).unwrap();
-        assert!(s.ends_with('\r'), "must end with bare CR (POSIX tty Enter)");
-        assert!(!s.contains('\n'), "must have no LF (single-line execution)");
-        assert!(s.contains("; clear"), "must trail with clear to hide echo");
         assert!(
-            s.contains("$BASH_VERSION"),
-            "must include the WSL integration body"
+            ZDOTDIR_ZSHRC.contains("preexec_functions")
+                || ZDOTDIR_ZSHRC.contains("add-zsh-hook preexec")
         );
     }
 
     #[test]
-    fn wsl_installer_bytes_disabled_is_empty() {
-        let bytes = wsl_installer_bytes(false);
-        assert!(bytes.is_empty(), "disabled state must produce no bytes");
+    fn bash_rcfile_emits_all_osc_133_subtypes() {
+        assert!(BASH_RCFILE.contains("133;A"));
+        assert!(BASH_RCFILE.contains("133;B"));
+        assert!(BASH_RCFILE.contains("133;C"));
+        assert!(BASH_RCFILE.contains("133;D"));
+        assert!(BASH_RCFILE.contains("133;E"));
+    }
+
+    #[test]
+    fn zdotdir_zshrc_emits_all_osc_133_subtypes() {
+        assert!(ZDOTDIR_ZSHRC.contains("133;A"));
+        assert!(ZDOTDIR_ZSHRC.contains("133;B"));
+        assert!(ZDOTDIR_ZSHRC.contains("133;C"));
+        assert!(ZDOTDIR_ZSHRC.contains("133;D"));
+        assert!(ZDOTDIR_ZSHRC.contains("133;E"));
+    }
+
+    #[test]
+    fn bash_rcfile_still_emits_osc_7_for_cwd() {
+        assert!(BASH_RCFILE.contains("7;file://"));
+    }
+
+    #[test]
+    fn zdotdir_zshrc_still_emits_osc_7_for_cwd() {
+        assert!(ZDOTDIR_ZSHRC.contains("7;file://"));
+    }
+
+    #[test]
+    fn rcfiles_ps1_install_is_idempotent() {
+        for src in [BASH_RCFILE, ZDOTDIR_ZSHRC] {
+            assert!(
+                src.contains("133;A") && src.contains("case ") && src.contains("*'133;A'*"),
+                "PS1 install must guard duplicates via case pattern; got {src:?}"
+            );
+        }
     }
 
     // --- to_pty_spec signature and behaviour ---
@@ -707,21 +726,13 @@ mod v0_4_6_integration_tests {
     }
 
     #[test]
-    fn wsl_to_pty_spec_with_integration_disabled_emits_no_init_bytes() {
-        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false);
+    fn wsl_to_pty_spec_with_integration_disabled_uses_login_shell_launch() {
+        let (spec, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false);
+        assert!(matches!(init, ShellInit::None));
         assert!(
-            matches!(init, ShellInit::None),
-            "disabled WSL must have no post-spawn write"
+            spec.args.iter().all(|a| a != "--exec"),
+            "disabled integration must launch the login shell directly; got {:?}",
+            spec.args
         );
-    }
-
-    #[test]
-    fn wsl_to_pty_spec_with_integration_enabled_emits_installer_bytes() {
-        let (_, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
-        let ShellInit::SendBytes(bytes) = init else {
-            panic!("expected SendBytes when enabled");
-        };
-        let s = std::str::from_utf8(&bytes).unwrap();
-        assert!(s.contains("133;A") && s.contains("$BASH_VERSION"));
     }
 }

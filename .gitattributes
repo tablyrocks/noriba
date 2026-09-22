@@ -1,0 +1,4 @@
+# Shell scripts embedded via include_str! and installed to WSL side must be LF-terminated;
+# CRLF would break bash/zsh parsers when the file is loaded via --rcfile / ZDOTDIR.
+*.sh text eol=lf
+crates/noriba-gui/src/shell_integration/zdotdir/.zshrc text eol=lf

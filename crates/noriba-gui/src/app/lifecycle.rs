@@ -227,6 +227,15 @@ impl App {
             cli.no_shell_integration,
         );
 
+        // v0.4.6 (2026-09-23 revision): materialise the WSL rcfile / ZDOTDIR
+        // hook files under %LOCALAPPDATA%\noriba\wsl-hook\. Idempotent —
+        // repeated startups with unchanged embedded scripts are a no-op.
+        // A write failure is not fatal: WSL sessions will fall back to the
+        // no-integration launch path (see ShellChoice::Wsl::to_pty_spec).
+        if integration_enabled && let Err(e) = crate::shell_integration::write_wsl_hook_files() {
+            tracing::warn!(target: "noriba", "WSL hook file write failed: {e:?}");
+        }
+
         // Restore every persisted project/terminal, or seed a single
         // default project + one CLI-specified terminal when no workspace
         // exists yet (spec §6).
