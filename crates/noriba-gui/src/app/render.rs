@@ -22,7 +22,9 @@ use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::state::ids::TerminalId;
-use crate::state::session_status::{SessionStatus, preview_overlay_text_for_status};
+use crate::state::session_status::{
+    SessionStatus, main_terminal_status_label, preview_overlay_text_for_status,
+};
 use crate::widget_id::WidgetId;
 use crate::widget_tree::build::build_widget_tree;
 use crate::widget_tree::draw::{GridDrawContext, walk_and_draw};
@@ -102,6 +104,15 @@ fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Se
                     card.status_overlay = preview_overlay_text_for_status(session.status(), now);
                 }
             }
+            WidgetNode::MainTerminalContainer {
+                active_terminal,
+                status_label,
+                ..
+            } => {
+                *status_label = active_terminal
+                    .and_then(|tid| sessions.get(&tid))
+                    .and_then(|session| main_terminal_status_label(session.status(), now));
+            }
             _ => {}
         }
     }
@@ -178,6 +189,20 @@ impl App {
     }
 
     pub fn render(&mut self) -> Result<(), AppError> {
+        // v0.4.6: if any session is currently Running, invalidate at ~1s
+        // cadence so the elapsed-second counters (Sidebar spinner tooltip /
+        // PreviewCard overlay / MainTerminal status label) update. Coarse
+        // by design — `elapsed() >= 1s` allows drift, it doesn't need to
+        // fire at exactly 1000ms.
+        let any_running = self
+            .sessions
+            .values()
+            .any(|s| matches!(s.status(), SessionStatus::Running { .. }));
+        if any_running && self.last_running_tick.elapsed() >= std::time::Duration::from_secs(1) {
+            self.last_running_tick = Instant::now();
+            self.invalidate();
+        }
+
         // Advance the top modal's open/close animation before anything
         // else reads `AppState::modal_stack` this frame — `build_widget_tree`
         // (below) shapes `WidgetNode::Modal`'s alpha/scale from

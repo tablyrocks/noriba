@@ -161,6 +161,10 @@ pub struct App {
     /// Test-only count of `flash_taskbar` calls made by the
     /// shell-integration notification pipeline.
     shell_integration_flash_count: std::cell::Cell<u32>,
+    /// v0.4.6: last time `App::render` invalidated for the ~1s Running
+    /// elapsed-second tick. Coarse cadence, not a precise timer — see
+    /// `render`'s tick check.
+    last_running_tick: Instant,
 }
 
 mod lifecycle;

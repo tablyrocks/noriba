@@ -15,11 +15,25 @@ pub enum MainTerminalContainerHit {
     Body,
 }
 
+/// v0.4.6: one line of status text drawn in the header, 8px right of the
+/// `name_pill`, derived from `SessionStatus` by `noriba-gui`'s
+/// `main_terminal_status_label` (that conversion cannot live here —
+/// `SessionStatus` lives in `noriba-gui`, and the dependency direction
+/// only runs `noriba-gui` -> `noriba-gallery`, never the reverse; see
+/// `PreviewStatusOverlay`'s identical split).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatusLabel {
+    pub text: String,
+    pub color: (u8, u8, u8, u8),
+}
+
 #[derive(Debug, Clone)]
 pub struct MainTerminalContainer {
     pub rect: Rect,
     pub session_name: String,
     pub close_state: InteractionState,
+    /// v0.4.6: header status label. `None` hides it entirely.
+    pub status_label: Option<StatusLabel>,
 }
 
 impl MainTerminalContainer {
@@ -42,16 +56,27 @@ impl MainTerminalContainer {
     /// there matches the sides).
     pub const BODY_PADDING_PX: f32 = 10.0;
 
+    /// Gap between `name_pill`'s right edge and the status label's left edge.
+    pub const STATUS_LABEL_GAP_PX: f32 = 8.0;
+    pub const STATUS_LABEL_STYLE: TextStyle = TextStyle::LabelSm;
+
     pub fn new(rect: Rect, session_name: impl Into<String>) -> Self {
         Self {
             rect,
             session_name: session_name.into(),
             close_state: InteractionState::Idle,
+            status_label: None,
         }
     }
 
     pub fn with_close_state(mut self, state: InteractionState) -> Self {
         self.close_state = state;
+        self
+    }
+
+    /// v0.4.6: sets the header status label. `None` hides it.
+    pub fn with_status_label(mut self, label: Option<StatusLabel>) -> Self {
+        self.status_label = label;
         self
     }
 
@@ -113,6 +138,24 @@ impl MainTerminalContainer {
             width,
             Self::NAME_PILL_HEIGHT_PX,
         )
+    }
+
+    /// v0.4.6: `Some` only while `status_label` is set — positioned
+    /// `STATUS_LABEL_GAP_PX` to the right of `name_pill_rect`, vertically
+    /// centred with it, and clamped so it never collides with the close
+    /// button (mirrors `name_pill_rect`'s own clamp against the close
+    /// button).
+    pub fn status_label_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+        let label = self.status_label.as_ref()?;
+        let pill = self.name_pill_rect(m);
+        let close_x = self.close_button().rect.x;
+        let x = pill.right() + Self::STATUS_LABEL_GAP_PX;
+        let available = (close_x - Self::PAD_X - x).max(0.0);
+        let width = m
+            .measure(Self::STATUS_LABEL_STYLE, &label.text)
+            .min(available);
+        let lh = Self::STATUS_LABEL_STYLE.line_height_px();
+        Some(Rect::new(x, pill.y + (pill.height - lh) / 2.0, width, lh))
     }
 
     pub fn close_button(&self) -> IconButton {
@@ -232,6 +275,35 @@ mod tests {
         // Header, but not on the close button: nothing to click.
         assert_eq!(c.hit_test((400.0, 10.0)), None);
     }
+
+    #[test]
+    fn status_label_rect_is_none_without_a_label() {
+        assert!(
+            container()
+                .status_label_rect(&FixedAdvance::new(10.0))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn status_label_rect_sits_gap_right_of_the_name_pill_and_is_vertically_centred() {
+        let m = FixedAdvance::new(10.0);
+        let c = container().with_status_label(Some(StatusLabel {
+            text: "running".into(),
+            color: (0, 0, 0, 255),
+        }));
+        let pill = c.name_pill_rect(&m);
+        let label = c.status_label_rect(&m).expect("label rect present");
+        assert_eq!(
+            label.x,
+            pill.right() + MainTerminalContainer::STATUS_LABEL_GAP_PX
+        );
+        assert_eq!(
+            label.y + label.height / 2.0,
+            pill.y + pill.height / 2.0,
+            "label vertically centred on the pill"
+        );
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -239,7 +311,7 @@ mod win_impl {
     use super::*;
     use crate::fonts::FontLoader;
     use crate::primitives::{DrawError, ElevationShadow, RoundedRect, StrokeSpec, Text};
-    use crate::tokens::Palette;
+    use crate::tokens::{Palette, Rgb};
     use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
     impl MainTerminalContainer {
@@ -314,6 +386,19 @@ mod win_impl {
                 palette.primary_teal_soft,
             )
             .draw(ctx, fonts)?;
+
+            if let (Some(label), Some(label_rect)) =
+                (&self.status_label, self.status_label_rect(fonts))
+            {
+                let (r, g, b, _) = label.color;
+                Text::new(
+                    label_rect,
+                    label.text.clone(),
+                    Self::STATUS_LABEL_STYLE,
+                    Rgb::new(r, g, b),
+                )
+                .draw(ctx, fonts)?;
+            }
 
             self.close_button()
                 .with_tint(palette.terminal_fg)

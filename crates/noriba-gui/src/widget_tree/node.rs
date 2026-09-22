@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect};
-use noriba_gallery::widgets::PreviewStatusOverlay;
+use noriba_gallery::widgets::{PreviewStatusOverlay, StatusLabel};
 
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::widget_id::WidgetId;
@@ -98,6 +98,11 @@ pub enum WidgetNode {
         rect: Rect,
         active_terminal: Option<TerminalId>,
         session_name: Option<String>,
+        /// v0.4.6: derived header status label. `Session` state lives
+        /// outside `AppState`, so `build_widget_tree` leaves this `None`
+        /// and `App::render` fills it in from `self.sessions` right
+        /// after the tree is built (see `apply_running_badges`).
+        status_label: Option<StatusLabel>,
     },
     /// Shown in place of the entire RightSide when the active project has
     /// no terminals (spec §4.1).

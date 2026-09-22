@@ -22,7 +22,7 @@ use noriba_gallery::tokens::{Palette, Radius, Rgb, TextStyle};
 use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
     PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectNode as GalleryProjectNode,
-    ScaledTerminalRenderer, Sidebar, Splitter, TerminalBadges,
+    ScaledTerminalRenderer, Sidebar, Splitter, StatusLabel, TerminalBadges,
     TerminalListItem as GalleryTerminalListItem,
 };
 use noriba_render::GridPainter;
@@ -207,6 +207,7 @@ pub fn walk_and_draw(
                 rect,
                 active_terminal,
                 session_name,
+                status_label,
             } => {
                 let target = if modal_active {
                     &mut background_hits
@@ -226,6 +227,7 @@ pub fn walk_and_draw(
                     *active_terminal,
                     session_name.as_deref(),
                     bell_flash_alpha,
+                    status_label.clone(),
                 )?
             }
             WidgetNode::Empty { rect } => draw_empty_state(ctx, palette, *rect)?,

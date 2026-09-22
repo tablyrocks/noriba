@@ -14,8 +14,10 @@ pub(super) fn draw_main_terminal_container(
     active_terminal: Option<TerminalId>,
     session_name: Option<&str>,
     bell_flash_alpha: Option<f32>,
+    status_label: Option<StatusLabel>,
 ) -> Result<(), DrawError> {
-    let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""));
+    let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""))
+        .with_status_label(status_label);
 
     hits.push(container.body_rect(), 0.0, WidgetId::MainTerminal);
     let close = container.close_button().rect;

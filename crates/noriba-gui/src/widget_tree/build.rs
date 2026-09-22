@@ -88,6 +88,7 @@ pub fn build_widget_tree(
             rect: main_terminal_container_rect,
             active_terminal: state.active_terminal,
             session_name: active_terminal_name(state),
+            status_label: None,
         });
     }
 

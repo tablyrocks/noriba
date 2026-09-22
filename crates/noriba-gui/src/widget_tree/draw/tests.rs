@@ -49,6 +49,7 @@ fn fixture_tree() -> WidgetTree {
                 rect: Rect::new(294.0, 162.0, 906.0, 638.0),
                 active_terminal: Some(TerminalId::new()),
                 session_name: Some("PowerShell".into()),
+                status_label: None,
             },
             WidgetNode::Empty {
                 rect: Rect::new(294.0, 0.0, 906.0, 800.0),

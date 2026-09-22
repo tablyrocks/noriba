@@ -31,7 +31,7 @@ pub mod toast;
 
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
-pub use main_terminal_container::{MainTerminalContainer, MainTerminalContainerHit};
+pub use main_terminal_container::{MainTerminalContainer, MainTerminalContainerHit, StatusLabel};
 pub use modal_frame::ModalFrame;
 pub use pill_button::{PillButton, PillButtonVariant};
 pub use preview_card::{
