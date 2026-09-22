@@ -272,6 +272,12 @@ impl App {
                             finished_at: finished_at_wall,
                         },
                     );
+                } else if exit_code == Some(0) {
+                    // v0.4.6: a subsequent successful command resolves any
+                    // prior unread failure for this terminal (iTerm2
+                    // pattern). `None` (no exit code reported) is
+                    // ambiguous — preserve prior state.
+                    self.state.unread_failures.remove(&tid);
                 }
 
                 // Notification trigger (spec §6.1 / §6.4 matrix).

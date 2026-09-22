@@ -171,8 +171,7 @@ impl AppState {
     /// (leaves both ids unchanged) — callers only ever pass a live
     /// terminal id.
     pub fn set_active_terminal(&mut self, tid: TerminalId) {
-        self.unread_bells.remove(&tid);
-        self.unread_failures.remove(&tid);
+        self.mark_terminal_seen(tid);
         let Some(pid) = self.find_project_of(tid) else {
             return;
         };
@@ -390,6 +389,14 @@ impl AppState {
         self.projects.iter().map(|p| p.terminals.len()).sum()
     }
 
+    /// Clear all unread badges (bell, failure) on `tid`. Call whenever the
+    /// user just activated/viewed this terminal, so unread state doesn't
+    /// linger past the moment it was seen.
+    fn mark_terminal_seen(&mut self, tid: TerminalId) {
+        self.unread_bells.remove(&tid);
+        self.unread_failures.remove(&tid);
+    }
+
     /// v0.3.6 Task 3: snapshot current MRU order of project ids. Runner
     /// captures this on Ctrl+Shift+←/→'s first press and reuses it until
     /// Ctrl is released, so cycling doesn't reorder the list mid-cycle.
@@ -419,6 +426,7 @@ impl AppState {
                 .map(|t| t.id);
             self.active_terminal = next_tid;
             if let Some(tid) = next_tid {
+                self.mark_terminal_seen(tid);
                 self.ensure_preview_visible(tid);
             }
         }

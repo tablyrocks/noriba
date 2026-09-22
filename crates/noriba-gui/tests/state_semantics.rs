@@ -4,9 +4,9 @@ use noriba_gui::app::App;
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::session::session_with_fake;
 use noriba_gui::state::app_state::{AppState, ToastItem};
-use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::ids::{ProjectId, TerminalId};
 use noriba_gui::state::project::{DEFAULT_PROJECT_NAME, Project, TerminalSpec, TerminalStatus};
-use noriba_gui::state::session_status::{CommandRecord, SessionStatus};
+use noriba_gui::state::session_status::{CommandRecord, ExitInfo, SessionStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_pty::FakePty;
 use noriba_terminal::ShellIntegrationEvent;
@@ -818,6 +818,70 @@ impl TestApp {
             exit_code: exit_code.map(|c| c as u32),
         });
     }
+
+    fn add_project(&mut self, name: &str) -> ProjectId {
+        self.app.state_mut().add_project(name.to_string())
+    }
+
+    fn push_terminal_into_project(&mut self, pid: ProjectId, tid: TerminalId) {
+        self.app
+            .state_mut()
+            .projects
+            .iter_mut()
+            .find(|p| p.id == pid)
+            .expect("project exists")
+            .terminals
+            .push(terminal_spec(tid));
+        self.terminal_ids.push(tid);
+    }
+
+    fn cycle_step(&mut self, pid: ProjectId) {
+        self.app.cycle_step(pid);
+    }
+
+    fn active_project(&self) -> Option<ProjectId> {
+        self.app.state().active_project
+    }
+
+    fn active_terminal_id(&self) -> Option<TerminalId> {
+        self.app.active_terminal()
+    }
+
+    fn push_unread_bell_for_test(&mut self, tid: TerminalId) {
+        self.app.state_mut().unread_bells.insert(tid);
+    }
+
+    fn has_unread_bell(&self, tid: TerminalId) -> bool {
+        self.app.state().unread_bells.contains(&tid)
+    }
+
+    fn push_unread_failure_for_test(&mut self, tid: TerminalId, exit_code: i32, command: &str) {
+        self.app.state_mut().unread_failures.insert(
+            tid,
+            ExitInfo {
+                exit_code,
+                command: Some(command.to_string()),
+                duration: Duration::from_secs(1),
+                finished_at: std::time::SystemTime::now(),
+            },
+        );
+    }
+
+    fn unread_failure_exit_code(&self, tid: TerminalId) -> Option<i32> {
+        self.app
+            .state()
+            .unread_failures
+            .get(&tid)
+            .map(|e| e.exit_code)
+    }
+
+    fn unread_failure_command(&self, tid: TerminalId) -> Option<String> {
+        self.app
+            .state()
+            .unread_failures
+            .get(&tid)
+            .and_then(|e| e.command.clone())
+    }
 }
 
 fn feed_shell_events(app: &mut TestApp, tid: TerminalId, events: Vec<ShellIntegrationEvent>) {
@@ -1137,4 +1201,126 @@ fn command_history_ring_buffer_bounded_memory() {
         cap <= 128,
         "capacity {cap} indicates unbounded growth (expected ~100)"
     );
+}
+
+#[test]
+fn cycle_step_to_different_project_clears_new_terminals_unread_failure() {
+    let mut app = TestApp::with_one_session();
+    let pid_b = app.add_project("Project B");
+    let tid_b = TerminalId::new();
+    app.push_terminal_into_project(pid_b, tid_b);
+    app.push_unread_failure_for_test(tid_b, 1, "npm test");
+    assert!(app.has_unread_failure(tid_b));
+
+    app.cycle_step(pid_b);
+
+    assert_eq!(app.active_project(), Some(pid_b));
+    assert_eq!(app.active_terminal_id(), Some(tid_b));
+    assert!(!app.has_unread_failure(tid_b));
+}
+
+#[test]
+fn cycle_step_to_different_project_clears_new_terminals_unread_bell() {
+    let mut app = TestApp::with_one_session();
+    let pid_b = app.add_project("Project B");
+    let tid_b = TerminalId::new();
+    app.push_terminal_into_project(pid_b, tid_b);
+    app.push_unread_bell_for_test(tid_b);
+    assert!(app.has_unread_bell(tid_b));
+
+    app.cycle_step(pid_b);
+
+    assert_eq!(app.active_project(), Some(pid_b));
+    assert_eq!(app.active_terminal_id(), Some(tid_b));
+    assert!(!app.has_unread_bell(tid_b));
+}
+
+#[test]
+fn cycle_step_within_same_active_terminal_does_not_touch_unread() {
+    // Cycling back to the project whose terminal is ALREADY active
+    // (terminal_still_owned == true) must not invoke mark_terminal_seen —
+    // unlike set_active_terminal, this path leaves active_terminal alone.
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    let pid = app.active_project().expect("active project");
+    // Directly seed unread state on the already-active terminal, bypassing
+    // set_active_terminal's clear.
+    app.push_unread_failure_for_test(tid, 1, "npm test");
+    app.push_unread_bell_for_test(tid);
+    assert!(app.has_unread_failure(tid));
+    assert!(app.has_unread_bell(tid));
+
+    app.cycle_step(pid);
+
+    assert_eq!(app.active_terminal_id(), Some(tid));
+    assert!(
+        app.has_unread_failure(tid),
+        "terminal_still_owned branch must not clear unread state"
+    );
+    assert!(
+        app.has_unread_bell(tid),
+        "terminal_still_owned branch must not clear unread state"
+    );
+}
+
+#[test]
+fn successful_command_finish_clears_prior_unread_failure_in_same_terminal() {
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid);
+    app.push_unread_failure_for_test(tid, 1, "npm test");
+    assert!(app.has_unread_failure(tid));
+
+    app.override_session_status_running(tid, "npm run build", 1_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(0) }],
+    );
+    app.sync_shell_integration_events();
+
+    assert!(!app.has_unread_failure(tid));
+}
+
+#[test]
+fn failed_command_finish_replaces_prior_unread_failure_with_new_exit_info() {
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid);
+    app.push_unread_failure_for_test(tid, 1, "foo");
+    assert_eq!(app.unread_failure_exit_code(tid), Some(1));
+
+    app.override_session_status_running(tid, "bar", 1_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: Some(2) }],
+    );
+    app.sync_shell_integration_events();
+
+    assert_eq!(app.unread_failure_exit_code(tid), Some(2));
+    assert_eq!(app.unread_failure_command(tid), Some("bar".to_string()));
+}
+
+#[test]
+fn command_finish_with_no_exit_code_preserves_prior_unread_failure() {
+    let mut app = TestApp::with_one_session();
+    let tid = app.only_terminal_id();
+    app.set_terminal_inactive(tid);
+    app.push_unread_failure_for_test(tid, 1, "npm test");
+    assert!(app.has_unread_failure(tid));
+
+    app.override_session_status_running(tid, "npm test", 1_000);
+    feed_shell_events(
+        &mut app,
+        tid,
+        vec![ShellIntegrationEvent::CommandFinish { exit_code: None }],
+    );
+    app.sync_shell_integration_events();
+
+    assert!(
+        app.has_unread_failure(tid),
+        "None exit code is ambiguous and must not clear prior unread failure"
+    );
+    assert_eq!(app.unread_failure_exit_code(tid), Some(1));
 }
