@@ -14,15 +14,16 @@
 
 ## 機能テスト (12項目)
 
-- [ ] **QA-1 通常時の点滅周期。** 数文字入力する。カーソルが約 400ms 周期で点滅すること。期待値: PASS。
-- [ ] **QA-2 フォーカス喪失 → 中空表示 & 停止。** noriba 以外のウィンドウをクリックする。カーソルが即座に 1-DIP の中空矩形になり、点滅が停止すること。期待値: PASS。
-- [ ] **QA-3 フォーカス復帰 → 塗りつぶし & 点滅再開。** noriba に戻ってクリックする。カーソルが即座に塗りつぶしに戻り、点滅を再開すること。期待値: PASS。
-- [ ] **QA-4 最小化中も PTY 出力が保持される。** noriba 内で `ping -t 8.8.8.8` を開始し、ウィンドウを最小化し 10 秒待って復元する。スクロールバックに最小化中に到着した ping 応答が約 10 行分蓄積されていること。期待値: PASS。
-- [ ] **QA-5 最小化中でもクラッシュ通知が生存する。** ひとつのターミナルで `Get-Process noriba | Stop-Process`（入れ子の PowerShell から実行するか、bash から `kill` でシェルの PID を落とす）を実行 → 反映される前に最小化する。復元すると、右下にクラッシュトーストが表示されていること。期待値: PASS。
-- [ ] **QA-6 最小化中でも OSC 133 の完了トーストが生存する。** `sleep 3; exit 1`（PS 相当は `Start-Sleep 3; exit 1`）を実行し、すぐに最小化する。3 秒経過時点でタスクバーエントリがフラッシュし、復元時には完了トーストが右下にスタック表示されていること。期待値: PASS。
-- [ ] **QA-7 モーダル表示中はカーソル点滅停止。** Terminal Settings を開く (`Ctrl+,`)。モーダル表示中はカーソルが OFF フェーズで固定される（見えない状態のまま）こと。モーダルを閉じると通常通り点滅を再開すること。期待値: PASS。
-- [ ] **QA-8 cursor_blinking=false → スレッド停止。** Terminal Settings → Cursor → Blinking を OFF にして Apply。Process Explorer を開き noriba のスレッドで絞り込む。約 400ms 周期で起きていた blink-tick スレッドの CPU 使用率が 0% かつコンテキストスイッチ/秒が 0 になること。期待値: PASS。
-- [ ] **QA-9 cursor_blinking=true → スレッド復帰。** Terminal Settings → Cursor → Blinking を ON にして Apply。点滅が再開し、Process Explorer 上で同じスレッドに周期的なアクティビティが観測されること。期待値: PASS。
+- [PASS] **QA-1 通常時の点滅周期。** 数文字入力する。カーソルが約 400ms 周期で点滅すること。期待値: PASS。
+- [PASS] **QA-2 フォーカス喪失 → 中空表示 & 停止。** noriba 以外のウィンドウをクリックする。カーソルが即座に 1-DIP の中空矩形になり、点滅が停止すること。期待値: PASS。
+- [PASS] **QA-3 フォーカス復帰 → 塗りつぶし & 点滅再開。** noriba に戻ってクリックする。カーソルが即座に塗りつぶしに戻り、点滅を再開すること。期待値: PASS。
+- [PASS] **QA-4 最小化中も PTY 出力が保持される。** noriba 内で `ping -t 8.8.8.8` を開始し、ウィンドウを最小化し 10 秒待って復元する。スクロールバックに最小化中に到着した ping 応答が約 10 行分蓄積されていること。期待値: PASS。
+- [PASS] **QA-5 最小化中でもクラッシュ通知が生存する。** ひとつのターミナルで `Get-Process noriba | Stop-Process`（入れ子の PowerShell から実行するか、bash から `kill` でシェルの PID を落とす）を実行 → 反映される前に最小化する。復元すると、右下にクラッシュトーストが表示されていること。期待値: PASS。
+- [NG] **QA-6 最小化中でも OSC 133 の完了トーストが生存する。** `sleep 3; exit 1`（PS 相当は `Start-Sleep 3; exit 1`）を実行し、すぐに最小化する。3 秒経過時点でタスクバーエントリがフラッシュし、復元時には完了トーストが右下にスタック表示されていること。期待値: PASS。
+  - 完了トーストが右下にスタック表示はされていたが、タスクバーエントリがフラッシュしなかった。
+- [PASS] **QA-7 モーダル表示中はカーソル点滅停止。** Terminal Settings を開く (`Ctrl+,`)。モーダル表示中はカーソルが OFF フェーズで固定される（見えない状態のまま）こと。モーダルを閉じると通常通り点滅を再開すること。期待値: PASS。
+- [PASS] **QA-8 cursor_blinking=false → スレッド停止。** Terminal Settings → Cursor → Blinking を OFF にして Apply。Process Explorer を開き noriba のスレッドで絞り込む。約 400ms 周期で起きていた blink-tick スレッドの CPU 使用率が 0% かつコンテキストスイッチ/秒が 0 になること。期待値: PASS。
+- [PASS] **QA-9 cursor_blinking=true → スレッド復帰。** Terminal Settings → Cursor → Blinking を ON にして Apply。点滅が再開し、Process Explorer 上で同じスレッドに周期的なアクティビティが観測されること。期待値: PASS。
 - [ ] **QA-10 Empty 状態 → 点滅停止。** すべてのプロジェクトの全ターミナルを閉じる（各々 Ctrl+Shift+Delete、またはプロジェクトごと削除）。MainTerminal エリアが Empty プレースホルダを表示すること。Process Explorer 上で blink スレッドが停止 (CPU 0%) していること。期待値: PASS。
 - [ ] **QA-11 Empty → 非 Empty → 点滅復帰。** Empty 状態から新規ターミナルを起動する (Ctrl+Shift+T → PS7)。カーソルが出現し点滅すること。Process Explorer 上で blink スレッドが再びアクティブになること。期待値: PASS。
 - [ ] **QA-12 オプトアウト時に defer が無効化される。** `%APPDATA%\noriba\settings.toml` を編集し、`[power] battery_defer_background_ticks = false` に設定して noriba を再起動する。ノート PC で AC を抜き、別ウィンドウをクリックする。タスクマネージャー上、noriba の spinner-tick 挙動が AC 接続時と同じ周期（つまり 500ms へスロットリングされない）で動作すること。ノート PC、または Windows power API 経由で Battery 状態を強制できるワークステーションが必要。期待値: PASS。
