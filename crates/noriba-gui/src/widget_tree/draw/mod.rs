@@ -87,6 +87,9 @@ pub struct GridDrawContext<'a> {
     pub sessions: &'a HashMap<TerminalId, Session>,
     pub blink_visible: bool,
     pub composition: Option<&'a CompositionState>,
+    /// v0.4.7: mirrors `AppState.window_state.focused`. Determines
+    /// whether the cursor is drawn filled (focused) or hollow (unfocused).
+    pub window_focused: bool,
 }
 
 /// Walk `tree.nodes` back-to-front, drawing each one. `grid` is consumed

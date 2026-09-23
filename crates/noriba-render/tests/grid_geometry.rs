@@ -75,7 +75,7 @@ fn cell_zero_lands_at_the_origin_at_dpi_one() {
 
     target.draw(&device, |ctx| {
         unsafe { ctx.Clear(Some(&p.background())) };
-        p.paint(ctx, (0.0, 0.0), &rows, 4, 1, None, &[], None)
+        p.paint(ctx, (0.0, 0.0), &rows, 4, 1, None, true, &[], None)
             .expect("paint");
     });
     let buf = target.read_back();
@@ -98,7 +98,7 @@ fn origin_offsets_every_cell_by_the_same_amount() {
 
     target.draw(&device, |ctx| {
         unsafe { ctx.Clear(Some(&p.background())) };
-        p.paint(ctx, (37.0, 19.0), &rows, 4, 1, None, &[], None)
+        p.paint(ctx, (37.0, 19.0), &rows, 4, 1, None, true, &[], None)
             .expect("paint");
     });
     let buf = target.read_back();
@@ -128,7 +128,7 @@ fn a_scale_transform_shrinks_the_cell_pitch() {
             ctx.Clear(Some(&p.background()));
             ctx.SetTransform(&scale(0.45));
         }
-        p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, &[], None)
+        p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, true, &[], None)
             .expect("paint");
         unsafe { ctx.SetTransform(&scale(1.0)) };
     });
@@ -167,7 +167,7 @@ fn the_cell_boundary_lands_within_two_pixels_of_the_cell_width() {
 
     target.draw(&device, |ctx| {
         unsafe { ctx.Clear(Some(&p.background())) };
-        p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, &[], None)
+        p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, true, &[], None)
             .expect("paint");
     });
     let buf = target.read_back();
@@ -202,7 +202,7 @@ fn a_higher_dpi_puts_the_same_cell_further_out_in_physical_pixels() {
 
         target.draw(&device, |ctx| {
             unsafe { ctx.Clear(Some(&p.background())) };
-            p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, &[], None)
+            p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, true, &[], None)
                 .expect("paint");
         });
         let buf = target.read_back();

@@ -329,6 +329,7 @@ impl App {
             sessions: &self.sessions,
             blink_visible,
             composition,
+            window_focused: self.state.window_state.focused,
         };
 
         if let Some(clip) = clip_dip {

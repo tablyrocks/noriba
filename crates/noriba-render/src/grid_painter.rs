@@ -341,6 +341,11 @@ impl GridPainter {
     /// this snapshot from `Session::visible_rows()` so scrollback and the
     /// live grid can share the same draw path.
     ///
+    /// `focused` gates the cursor's visual style: `true` paints the
+    /// existing filled Block / reverse-glyph look, `false` paints a 1-DIP
+    /// hollow rectangle for `CursorStyle::Block` (Underscore and Bar are
+    /// unaffected either way — see `draw_cursor`).
+    ///
     /// `selection_spans` is a list of `(screen_row, col_start,
     /// col_end_inclusive)` triples the caller pre-translated from
     /// buffer to viewport coords; anything outside the visible rectangle
@@ -362,6 +367,7 @@ impl GridPainter {
         cols: u16,
         lines: u16,
         cursor: Option<(u16, u16, CursorStyle)>,
+        focused: bool,
         selection_spans: &[(u16, u16, u16)],
         composition: Option<(&str, &[u8], usize, u16, u16)>,
     ) -> Result<(), RenderError> {
@@ -457,7 +463,7 @@ impl GridPainter {
                 && cursor_row < lines
             {
                 let row = rows[cursor_row as usize];
-                self.draw_cursor(ctx, origin, row, cursor_col, cursor_row, style);
+                self.draw_cursor(ctx, origin, row, cursor_col, cursor_row, style, focused);
             }
 
             // Composition overlay pass. Draws the IME preedit at the
@@ -483,6 +489,7 @@ impl GridPainter {
     ///
     /// SAFETY: caller holds a valid `ID2D1DeviceContext` active between
     /// `begin_draw` and `end_draw`.
+    #[allow(clippy::too_many_arguments)]
     unsafe fn draw_cursor(
         &self,
         ctx: &ID2D1DeviceContext,
@@ -491,6 +498,7 @@ impl GridPainter {
         col: u16,
         row_idx: u16,
         style: CursorStyle,
+        focused: bool,
     ) {
         unsafe {
             let (cw, ch) = self.text.cell_size();
@@ -507,19 +515,42 @@ impl GridPainter {
                         right: left + width,
                         bottom: top + ch,
                     };
-                    ctx.FillRectangle(&rect, &self.default_fg);
+                    if focused {
+                        ctx.FillRectangle(&rect, &self.default_fg);
 
-                    // Re-stamp the underlying glyph in the background colour so
-                    // the character stays legible under the reverse-video block.
-                    let cell = &row.cells[start_col as usize];
-                    if cell.ch != ' ' || cell.text.is_some() {
-                        if let Some(text) = cell.text.as_deref() {
-                            self.text
-                                .draw_cluster(ctx, text, left, top, &self.default_bg, span);
-                        } else {
-                            self.text
-                                .draw_char(ctx, cell.ch, left, top, &self.default_bg, span);
+                        // Re-stamp the underlying glyph in the background colour so
+                        // the character stays legible under the reverse-video block.
+                        let cell = &row.cells[start_col as usize];
+                        if cell.ch != ' ' || cell.text.is_some() {
+                            if let Some(text) = cell.text.as_deref() {
+                                self.text.draw_cluster(
+                                    ctx,
+                                    text,
+                                    left,
+                                    top,
+                                    &self.default_bg,
+                                    span,
+                                );
+                            } else {
+                                self.text.draw_char(
+                                    ctx,
+                                    cell.ch,
+                                    left,
+                                    top,
+                                    &self.default_bg,
+                                    span,
+                                );
+                            }
                         }
+                    } else {
+                        // v0.4.7: unfocused window shows a hollow rectangle
+                        // border instead of a filled block (Windows Terminal /
+                        // iTerm2 convention). No glyph re-stamp: the glyph was
+                        // already drawn in fg colour by the text pass, and it
+                        // stays legible as-is inside the hollow border.
+                        let stroke_width_px = 1.0 * self.text.dpi_scale();
+                        let inset = hollow_cursor_inset_rect(rect, stroke_width_px);
+                        ctx.DrawRectangle(&inset, &self.default_fg, stroke_width_px, None);
                     }
                 }
                 CursorStyle::Underscore => {
@@ -710,6 +741,24 @@ enum OverlayStyle {
     Unknown,         // fall back to Input
 }
 
+/// v0.4.7: geometry helper for the non-focused hollow cursor rectangle.
+/// Returns the inner rect whose stroke of `stroke_width_px` centred on it
+/// paints a border that fully lies inside `outer`. Clamped so an
+/// exaggerated stroke width on a tiny cell never produces an inverted
+/// (right < left) rect — the stroke visually collapses to the cell
+/// centre-line but the rect stays coherent.
+pub fn hollow_cursor_inset_rect(outer: D2D_RECT_F, stroke_width_px: f32) -> D2D_RECT_F {
+    let half = stroke_width_px * 0.5;
+    let mid_x = (outer.left + outer.right) * 0.5;
+    let mid_y = (outer.top + outer.bottom) * 0.5;
+    D2D_RECT_F {
+        left: (outer.left + half).min(mid_x),
+        top: (outer.top + half).min(mid_y),
+        right: (outer.right - half).max(mid_x),
+        bottom: (outer.bottom - half).max(mid_y),
+    }
+}
+
 /// Scan `row` up to `cols` and invoke `f(start_col, end_col_exclusive, color)`
 /// for each contiguous span of non-default background color. Cells with
 /// `Color::Default` are skipped because the caller already clears the entire
@@ -766,6 +815,56 @@ mod overlay_style_tests {
         for attr in [2, 4, 5, 255] {
             assert_eq!(overlay_style(attr), OverlayStyle::Unknown, "attr {}", attr);
         }
+    }
+}
+
+#[cfg(test)]
+mod v0_4_7_hollow_tests {
+    use super::*;
+
+    #[test]
+    fn hollow_stroke_inset_at_100_dpi() {
+        // 1-DIP stroke width means the inset rect is offset by 0.5 DIP.
+        let outer = D2D_RECT_F {
+            left: 10.0,
+            top: 20.0,
+            right: 30.0,
+            bottom: 40.0,
+        };
+        let inset = hollow_cursor_inset_rect(outer, 1.0);
+        assert!((inset.left - 10.5).abs() < 1e-4);
+        assert!((inset.top - 20.5).abs() < 1e-4);
+        assert!((inset.right - 29.5).abs() < 1e-4);
+        assert!((inset.bottom - 39.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn hollow_stroke_inset_at_150_dpi() {
+        // 1.5-px physical stroke → 0.75 DIP inset each side.
+        let outer = D2D_RECT_F {
+            left: 0.0,
+            top: 0.0,
+            right: 20.0,
+            bottom: 20.0,
+        };
+        let inset = hollow_cursor_inset_rect(outer, 1.5);
+        assert!((inset.left - 0.75).abs() < 1e-4);
+        assert!((inset.right - 19.25).abs() < 1e-4);
+    }
+
+    #[test]
+    fn hollow_stroke_inset_never_produces_inverted_rect() {
+        // A 2×2 cell at 200% DPI with 1-DIP stroke would need inset > half-side.
+        // Guard against negative-extent output.
+        let outer = D2D_RECT_F {
+            left: 0.0,
+            top: 0.0,
+            right: 2.0,
+            bottom: 2.0,
+        };
+        let inset = hollow_cursor_inset_rect(outer, 4.0);
+        assert!(inset.right >= inset.left);
+        assert!(inset.bottom >= inset.top);
     }
 }
 

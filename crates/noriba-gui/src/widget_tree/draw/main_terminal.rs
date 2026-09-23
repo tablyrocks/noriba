@@ -142,6 +142,7 @@ fn paint_active_grid(
             cols,
             lines,
             cursor,
+            grid.window_focused,
             &selection,
             composition_overlay,
         )

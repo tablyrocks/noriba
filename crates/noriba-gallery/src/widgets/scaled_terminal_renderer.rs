@@ -136,8 +136,11 @@ mod win_impl {
             // placement. Passing `self.rect`'s corner here as well would
             // put the offset inside the scaled space and land every card
             // in the wrong place.
+            // `cursor` is always `None` here — preview cards never draw a
+            // cursor — so `focused` is inert; `true` keeps the call site
+            // reading as the "normal" default.
             let result = painter
-                .paint(ctx, (0.0, 0.0), rows, cols, lines, None, &[], None)
+                .paint(ctx, (0.0, 0.0), rows, cols, lines, None, true, &[], None)
                 .map_err(|e| DrawError::D2d(format!("grid paint: {e}")));
             unsafe {
                 ctx.SetTransform(&scale_then_translate(1.0, 0.0, 0.0));

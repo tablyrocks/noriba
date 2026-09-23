@@ -118,6 +118,7 @@ fn dump_full_grid_snapshot() {
                 term.cols(),
                 term.viewport_rows(),
                 cursor,
+                true,
                 &selection_spans,
                 composition,
             )

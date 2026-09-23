@@ -58,7 +58,7 @@ fn block_cursor_on_wide_char_spans_two_cells() {
         }
         let cursor = Some((0u16, 0u16, CursorStyle::Block));
         painter
-            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, &[], None)
+            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None)
             .expect("paint");
     });
 
@@ -127,7 +127,7 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
         // Cursor placed on continuation cell 1
         let cursor = Some((1u16, 0u16, CursorStyle::Block));
         painter
-            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, &[], None)
+            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None)
             .expect("paint");
     });
 
@@ -188,7 +188,7 @@ fn underscore_cursor_on_wide_char_spans_two_cells() {
         }
         let cursor = Some((0u16, 0u16, CursorStyle::Underscore));
         painter
-            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, &[], None)
+            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None)
             .expect("paint");
     });
 
@@ -252,7 +252,7 @@ fn block_cursor_on_narrow_char_does_not_span_second_cell() {
         }
         let cursor = Some((0u16, 0u16, CursorStyle::Block));
         painter
-            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, &[], None)
+            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None)
             .expect("paint");
     });
 
