@@ -169,8 +169,49 @@ that toast from its stack; other activation paths (sidebar row, preview
 card, `Alt+N`) still leave toasts in place so crash cards' Reconnect /
 Delete affordances remain reachable after peeking (2026-09-23 UX
 revision).
-Next up is v0.4.7: Power & battery optimization.
-The v0.5.0 slot is unassigned (its former scope — command palette / history
+v0.4.7 (2026-09-23): Power & battery optimization — `AppState.window_state
+{ focused, minimized, power_source }` cached from Win32 events (`WM_ACTIVATE`
+/ `WM_SIZE` SIZE_MINIMIZED/RESTORED / `WM_POWERBROADCAST`
+PBT_APMPOWERSTATUSCHANGE). Cursor blink thread is now parked via a
+`BLINK_TICK_WAKE` condvar (mirror of the existing `ANIM_TICK_WAKE`
+pattern), driven by a 5-condition composite predicate `cursor_blinking &&
+focused && !minimized && modal_stack.is_empty() &&
+active_terminal.is_some()` — refreshed at push_modal / pop_modal /
+spawn_terminal / close_terminal / commit_terminal_settings sites. `App::render`
+split into Phase A (state updates — pump / reap / sync_terminal_names /
+sync_terminal_cwds / sync_shell_integration_events / sync_bell_events —
+always runs, so OSC 133 completion toasts / crash toasts / taskbar flashes /
+dead session reaping survive minimize) and Phase B (widget tree + GPU),
+separated by Gate 1 which returns `Ok(())` when `window_state.minimized` is
+true — GPU Present is fully skipped while iconified. `Window::invalidate_body_rect(rect_dip,
+dpi)` + `Window::get_update_rect(dpi)` + D2D
+`PushAxisAlignedClip`/`PopAxisAlignedClip` bracket around `walk_and_draw`
+scope cursor-blink invalidations to the MainTerminal `body_rect`; the pop
+is unconditional even on `walk_and_draw` error paths to avoid a leaked
+Push corrupting the next `BeginDraw`. `App::spinner_tick_interval_ms()`
+throttles the v0.4.6 spinner tick from 66ms to 500ms only when
+`!focused && power_source == Battery &&
+settings.power.battery_defer_background_ticks` (default true) — `PowerSource::Unknown`
+falls through to 66ms as the safe default so RDP / Server SKUs stay at
+v0.4.6 baseline. `CursorStyle::Block` renders as a 1-DIP hollow rectangle
+via `hollow_cursor_inset_rect` when the window is unfocused (Windows
+Terminal / iTerm2 idiom); `Underscore` and `Bar` styles are unchanged.
+`crates/noriba-gui/Cargo.toml` gained one `"Win32_System_Power"` feature
+flag (windows-rs 0.62.2 feature-gates the Power module); `windows =
+"=0.62.2"` pin, `noriba-config`, and `noriba-terminal` are all
+untouched. `RenderSurface::present_count` `AtomicU64` counter added for
+test observation (increments only after successful DXGI Present). New
+tests: 8 AppState-level predicate/idempotency/spinner-matrix in
+`tests/window_state.rs`, 5 DIP→physical geometry in
+`tests/invalidate_rect_math.rs`, 4 render Phase A/B integration in
+`tests/render_gate.rs`, 3 hollow-cursor inset geometry in
+`grid_painter.rs`, 3 transition tests appended for
+Empty/spawn/close/modal, 1 Runner-smoke, 1 blink-park thread smoke, 1
+power-source-variant smoke, 5 PowerSettings serde tests. opus final
+whole-branch review = Ready to merge (Critical 0 / Important 0 / 6
+Minor "leave or tidy at will"); 15-item manual QA (12 functional + 3
+measurement) in `docs/manual-qa-v0.4.7.md`.
+The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-22 revision).
@@ -192,7 +233,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.5 design (codebase refactoring): `docs/superpowers/specs/2026-09-21-noriba-v0.4.5-refactoring-design.md`
 - v0.4.6 design (shell integration OSC 133): `docs/superpowers/specs/2026-09-22-noriba-v0.4.6-shell-integration-design.md`
 - v0.4.6 补正設計 (WSL rcfile / ZDOTDIR): `docs/superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`
+- v0.4.7 design (power & battery optimization): `docs/superpowers/specs/2026-09-23-noriba-v0.4.7-power-optimization-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`
 
 
 ## Environment constraints
