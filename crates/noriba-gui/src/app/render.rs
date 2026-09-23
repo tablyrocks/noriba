@@ -414,17 +414,30 @@ impl App {
         self.main_terminal_body_rect()
     }
 
-    /// v0.4.7: partial invalidate for cursor blink. Restricts the dirty
-    /// region to the MainTerminal `body_rect` when the geometry is
-    /// available; falls back to a full-area invalidate on the first
-    /// frame (before `last_tree` is populated) or in Empty state.
+    /// v0.4.7: full-area invalidate for cursor blink.
+    ///
+    /// Originally implemented as a partial invalidate restricted to the
+    /// MainTerminal `body_rect`, on the assumption that the D2D clip
+    /// bracket in `render` would let the GPU skip rasterizing the
+    /// clipped-out regions cheaply. That assumption is wrong for our
+    /// swap chain: `RenderSurface` uses `DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL`
+    /// (see `crates/noriba-render/src/swapchain.rs`), which preserves
+    /// back-buffer contents *within the queue* but does not composite
+    /// unchanged pixels from the previously-presented buffer unless
+    /// `Present1` is called with `pDirtyRects`. With a queue depth of
+    /// two and plain `Present()`, a partial-region blink invalidate
+    /// leaves the Sidebar / PreviewCarousel / Splitter / ProjectHeaderBar
+    /// / Toast regions of the next backbuffer holding stale content
+    /// from N frames ago — which manifests as "everything but the main
+    /// terminal disappears until you wiggle the mouse" (mouse hover
+    /// invalidates full-area).
+    ///
+    /// Correct partial-invalidation is deferred to a future revision
+    /// that migrates to `Present1 + pDirtyRects`; until then, fall
+    /// back to a full-area invalidate so every blink frame refreshes
+    /// the whole backbuffer.
     pub fn invalidate_for_blink(&self) {
-        let Some(body_rect_dip) = self.main_terminal_body_rect() else {
-            self.invalidate();
-            return;
-        };
-        self.window()
-            .invalidate_body_rect(body_rect_dip, self.present_scale());
+        self.invalidate();
     }
 
     /// `body_rect` shrunk by `MainTerminalContainer::BODY_PADDING_PX`
