@@ -344,7 +344,12 @@ impl App {
         }
 
         let mut hits = HitTestMap::new();
-        walk_and_draw(
+        // Capture the result rather than `?`-returning immediately: the
+        // clip pushed above must be popped unconditionally, even on this
+        // path, or an unbalanced Push leaves the D2D context in a state
+        // where the next frame's `BeginDraw` fails permanently (see
+        // `Frame`'s drop-impl doc comment in noriba-render/src/frame.rs).
+        let walk_result = walk_and_draw(
             &tree,
             ctx,
             &self.palette,
@@ -355,11 +360,13 @@ impl App {
             &mut hits,
             !self.state.modal_stack.is_empty(),
             bell_flash_alpha,
-        )?;
+        );
 
         if clip_dip.is_some() {
             unsafe { ctx.PopAxisAlignedClip() };
         }
+
+        walk_result?;
 
         frame.reset_transform();
         frame.present()?;
