@@ -611,7 +611,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 | 項目 | 元位置 | 復活判定基準 / 概要 |
 |---|---|---|
-| **macOS 対応** (Metal / CoreText 描画, POSIX PTY, Cocoa/AppKit ウィンドウ基盤) | 新規 Backlog (2026-09-17 洋一郎さん指示) | OSS 公開後の Mac ユーザー需要、または macOS 環境での利用ニーズ発生時。現行の純粋 Rust クレート (`noriba-terminal`, `noriba-input`, `noriba-config`) はクロスプラットフォームでコンパイル可能。GUI / レンダリング (Metal/wgpu/Cocoa) および PTY (POSIX openpty) レイヤーの抽象化・新規バックエンド実装が必要 |
+| **macOS 対応** (Metal / CoreText 描画, Apple Silicon 専用, POSIX PTY, Cocoa/AppKit ウィンドウ基盤) | 新規 Backlog (2026-09-17 洋一郎さん指示, 2026-09-23 方針確定) | OSS 公開後の Mac ユーザー需要、または macOS 環境での利用ニーズ発生時。アプローチA（Metal + CoreText）採用、Apple Silicon (`aarch64-apple-darwin`) 専用で設計確定。詳細は設計書 [`2026-09-23-noriba-macos-support-design.md`](2026-09-23-noriba-macos-support-design.md) 参照。 |
 
 ---
 
