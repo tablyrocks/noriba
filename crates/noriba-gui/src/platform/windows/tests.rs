@@ -96,3 +96,16 @@ fn query_power_source_returns_a_known_variant() {
         PowerSource::Unknown | PowerSource::Ac | PowerSource::Battery
     ));
 }
+
+#[cfg(test)]
+#[test]
+fn wm_activate_wparam_low_to_focused_predicate() {
+    use crate::platform::windows::wm_activate_lowparam_is_active;
+    // Review Focus #1: WA_CLICKACTIVE MUST resolve to focused=true.
+    // Values per Win32 docs: WA_INACTIVE=0, WA_ACTIVE=1, WA_CLICKACTIVE=2.
+    assert!(!wm_activate_lowparam_is_active(0), "WA_INACTIVE -> false");
+    assert!(wm_activate_lowparam_is_active(1), "WA_ACTIVE -> true");
+    assert!(wm_activate_lowparam_is_active(2), "WA_CLICKACTIVE -> true");
+    // Any other value defensively treated as focused (rare / never fired in practice)
+    assert!(wm_activate_lowparam_is_active(99));
+}

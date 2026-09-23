@@ -225,6 +225,14 @@ pub fn dip_rect_to_physical(
     (left, top, right, bottom)
 }
 
+/// v0.4.7: WM_ACTIVATE wparam LOWORD → focused flag. WA_INACTIVE (0) is
+/// the only "not focused" value; both WA_ACTIVE (1) and WA_CLICKACTIVE (2)
+/// mean the window has focus. Defensive: any other value treated as
+/// focused so a spurious wparam never leaves blink parked.
+pub fn wm_activate_lowparam_is_active(low: u32) -> bool {
+    low != 0 // WA_INACTIVE
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Window {
     hwnd: HWND,

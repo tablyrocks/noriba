@@ -21,11 +21,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOP,
-    KillTimer, MSG, PostQuitMessage, SC_KEYMENU, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW,
-    SetWindowPos, TranslateMessage, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES,
-    WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
-    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT,
-    WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
+    KillTimer, MSG, PBT_APMPOWERSTATUSCHANGE, PostQuitMessage, SC_KEYMENU, SWP_NOACTIVATE,
+    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WM_ACTIVATE, WM_CHAR,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
+    WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SIZE,
+    WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
 };
 
 use crate::dispatch::WidgetHitReport;
@@ -155,6 +156,11 @@ enum DispatchOp {
     KeyUp {
         vk: u32,
     },
+    // v0.4.7: focus / minimize / restore / power-source events.
+    Activate(bool),
+    Minimize,
+    Restore,
+    PowerChange,
 }
 
 thread_local! {
@@ -293,6 +299,22 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::KeyUp { vk } => {
                 h.on_key_up(vk);
+                None
+            }
+            DispatchOp::Activate(active) => {
+                h.on_activate(active);
+                None
+            }
+            DispatchOp::Minimize => {
+                h.on_minimize();
+                None
+            }
+            DispatchOp::Restore => {
+                h.on_restore();
+                None
+            }
+            DispatchOp::PowerChange => {
+                h.on_power_change();
                 None
             }
         }
@@ -444,10 +466,38 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 LRESULT(0)
             }
             WM_SIZE => {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    SIZE_MAXIMIZED, SIZE_MINIMIZED, SIZE_RESTORED,
+                };
+                let size_kind = wparam.0 as u32;
+                match size_kind {
+                    x if x == SIZE_MINIMIZED => {
+                        call_handler(DispatchOp::Minimize);
+                        // Existing behavior: App::resize early-returns on 0x0 so no need to skip the Resize dispatch.
+                    }
+                    x if x == SIZE_RESTORED || x == SIZE_MAXIMIZED => {
+                        call_handler(DispatchOp::Restore);
+                    }
+                    _ => {}
+                }
                 let w = (lparam.0 as u32) & 0xffff;
                 let h = ((lparam.0 as u32) >> 16) & 0xffff;
                 call_handler(DispatchOp::Resize(w, h));
                 LRESULT(0)
+            }
+            WM_ACTIVATE => {
+                // wparam LOWORD is WA_INACTIVE(0) / WA_ACTIVE(1) / WA_CLICKACTIVE(2).
+                // WA_CLICKACTIVE MUST map to focused=true (spec Review Focus #1).
+                let low = (wparam.0 as u32) & 0xFFFF;
+                let active = super::wm_activate_lowparam_is_active(low);
+                call_handler(DispatchOp::Activate(active));
+                LRESULT(0)
+            }
+            WM_POWERBROADCAST => {
+                if wparam.0 as u32 == PBT_APMPOWERSTATUSCHANGE {
+                    call_handler(DispatchOp::PowerChange);
+                }
+                LRESULT(1) // MS docs: return TRUE for handled power broadcasts
             }
             WM_MOVE => {
                 let x = (lparam.0 & 0xFFFF) as i16 as i32;
