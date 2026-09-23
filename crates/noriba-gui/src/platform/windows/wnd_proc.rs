@@ -21,12 +21,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOP,
-    KillTimer, MSG, PBT_APMPOWERSTATUSCHANGE, PostQuitMessage, SC_KEYMENU, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WM_ACTIVATE, WM_CHAR,
-    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
-    WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SIZE,
-    WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
+    IsIconic, KillTimer, MSG, PBT_APMPOWERSTATUSCHANGE, PostQuitMessage, SC_KEYMENU,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WM_ACTIVATE,
+    WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION,
+    WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT,
+    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
 };
 
 use crate::dispatch::WidgetHitReport;
@@ -506,10 +506,25 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 LRESULT(0)
             }
             m if m == WM_NORIBA_WAKE => {
-                // Fresh PTY output landed on a background thread. Mark the client
-                // area dirty so Windows dispatches a WM_PAINT and our handler
-                // pumps the pending bytes into the terminal grid.
-                let _ = InvalidateRect(Some(hwnd), None, false);
+                // Fresh PTY output landed on a background thread. Normally we
+                // just mark the client area dirty and let Windows dispatch a
+                // WM_PAINT; App::render's Phase A then pumps the pending
+                // bytes and drives the OSC 133 / bell / crash notification
+                // pipelines.
+                //
+                // An iconic window's client area is 0×0, so
+                // `InvalidateRect(hwnd, NULL, FALSE)` adds an empty rect to
+                // the update region and WM_PAINT never fires (v0.4.7 QA-6).
+                // That silently strands the notification pipeline: taskbar
+                // flashes for long-command completions and dead-session
+                // reaping don't happen until the user restores the window.
+                // Dispatch a paint op directly in that case — Gate 1 inside
+                // App::render still skips Phase B, so no GPU work happens.
+                if IsIconic(hwnd).as_bool() {
+                    call_handler(DispatchOp::Paint);
+                } else {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
                 LRESULT(0)
             }
             m if m == WM_NORIBA_BLINK => {
