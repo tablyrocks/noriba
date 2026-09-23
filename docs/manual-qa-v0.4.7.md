@@ -1,48 +1,48 @@
-# noriba v0.4.7 Manual QA Checklist
+# noriba v0.4.7 手動QAチェックリスト
 
-**Version target:** v0.4.7
-**Reviewer:** ___________
-**Date:** YYYY-MM-DD
-**Build:** commit `_______`
-**Baseline:** v0.4.6 tag build for comparison rows (M1-M3).
+**対象バージョン:** v0.4.7
+**レビュー担当:** ___________
+**実施日:** YYYY-MM-DD
+**ビルド:** commit `_______`
+**ベースライン:** 比較用測定行 (M1〜M3) は v0.4.6 タグのビルドを使用。
 
-Prerequisites:
-- Windows 10 22H2 or Windows 11.
-- A running app (`cargo run --release -p noriba-gui`).
-- At least one PowerShell 7 terminal open in a project (for foreground tests).
-- Task Manager or Process Explorer open (for measurement rows).
+前提条件:
+- Windows 10 22H2 または Windows 11。
+- アプリを起動しておくこと (`cargo run --release -p noriba-gui`)。
+- フォアグラウンド系テスト用に、いずれかのプロジェクト内で PowerShell 7 のターミナルを最低1つ開いておくこと。
+- 測定行のためにタスクマネージャーまたは Process Explorer を開いておくこと。
 
-## Functional (12 items)
+## 機能テスト (12項目)
 
-- [ ] **QA-1 Blink at normal cadence.** Type a few characters. Cursor blinks at approximately 400 ms cadence. Expected: PASS.
-- [ ] **QA-2 Focus loss → hollow + park.** Click a non-noriba window. Cursor immediately becomes a 1-DIP hollow rectangle. It does NOT blink. Expected: PASS.
-- [ ] **QA-3 Focus regain → filled + blink.** Click back into noriba. Cursor immediately becomes filled and resumes blinking. Expected: PASS.
-- [ ] **QA-4 Minimize keeps PTY output.** Start `ping -t 8.8.8.8` in noriba, minimize the window, wait 10 seconds, restore. The scrollback contains ~10 new ping response lines that arrived during minimize. Expected: PASS.
-- [ ] **QA-5 Crash notification survives minimize.** In one terminal, run `Get-Process noriba | Stop-Process` (from within a nested PowerShell, or `kill` the shell PID from bash) → then minimize before it lands. Restore. The crash toast is visible in the bottom-right corner. Expected: PASS.
-- [ ] **QA-6 OSC 133 completion toast survives minimize.** Run `sleep 3; exit 1` (or PS equivalent `Start-Sleep 3; exit 1`), immediately minimize. When 3 seconds elapse, taskbar entry flashes AND on restore the completion toast is stacked bottom-right. Expected: PASS.
-- [ ] **QA-7 Modal open → blink park.** Open Terminal Settings (`Ctrl+,`). Cursor freezes in its off phase (not visible) while the modal is open. Close the modal. Cursor resumes blinking normally. Expected: PASS.
-- [ ] **QA-8 cursor_blinking=false → thread park.** Terminal Settings → Cursor → Blinking OFF. Apply. Open Process Explorer, filter to noriba threads. The blink-tick thread (the one that repeatedly wakes at ~400 ms cadence) shows 0 CPU% and 0 context switches per second. Expected: PASS.
-- [ ] **QA-9 cursor_blinking=true → thread wake.** Terminal Settings → Cursor → Blinking ON. Apply. Blink resumes; the same thread now shows periodic activity in Process Explorer. Expected: PASS.
-- [ ] **QA-10 Empty state → blink park.** Close every terminal in every project (Ctrl+Shift+Delete for each, or delete each project). The MainTerminal area shows the Empty placeholder. Process Explorer: blink thread parked (0 CPU%). Expected: PASS.
-- [ ] **QA-11 Empty → non-Empty → blink wake.** From Empty state, spawn a new terminal (Ctrl+Shift+T → PS7). Cursor appears and blinks. Process Explorer: blink thread active again. Expected: PASS.
-- [ ] **QA-12 Opt-out defer disabled.** Edit `%APPDATA%\noriba\settings.toml` — set `[power] battery_defer_background_ticks = false`. Restart noriba. On a laptop, unplug AC and click another window. Task Manager shows the noriba spinner-tick behavior is at the same cadence as when plugged in (i.e., NOT throttled to 500 ms). Requires a laptop OR a workstation that can be forced to Battery via Windows power APIs. Expected: PASS.
+- [ ] **QA-1 通常時の点滅周期。** 数文字入力する。カーソルが約 400ms 周期で点滅すること。期待値: PASS。
+- [ ] **QA-2 フォーカス喪失 → 中空表示 & 停止。** noriba 以外のウィンドウをクリックする。カーソルが即座に 1-DIP の中空矩形になり、点滅が停止すること。期待値: PASS。
+- [ ] **QA-3 フォーカス復帰 → 塗りつぶし & 点滅再開。** noriba に戻ってクリックする。カーソルが即座に塗りつぶしに戻り、点滅を再開すること。期待値: PASS。
+- [ ] **QA-4 最小化中も PTY 出力が保持される。** noriba 内で `ping -t 8.8.8.8` を開始し、ウィンドウを最小化し 10 秒待って復元する。スクロールバックに最小化中に到着した ping 応答が約 10 行分蓄積されていること。期待値: PASS。
+- [ ] **QA-5 最小化中でもクラッシュ通知が生存する。** ひとつのターミナルで `Get-Process noriba | Stop-Process`（入れ子の PowerShell から実行するか、bash から `kill` でシェルの PID を落とす）を実行 → 反映される前に最小化する。復元すると、右下にクラッシュトーストが表示されていること。期待値: PASS。
+- [ ] **QA-6 最小化中でも OSC 133 の完了トーストが生存する。** `sleep 3; exit 1`（PS 相当は `Start-Sleep 3; exit 1`）を実行し、すぐに最小化する。3 秒経過時点でタスクバーエントリがフラッシュし、復元時には完了トーストが右下にスタック表示されていること。期待値: PASS。
+- [ ] **QA-7 モーダル表示中はカーソル点滅停止。** Terminal Settings を開く (`Ctrl+,`)。モーダル表示中はカーソルが OFF フェーズで固定される（見えない状態のまま）こと。モーダルを閉じると通常通り点滅を再開すること。期待値: PASS。
+- [ ] **QA-8 cursor_blinking=false → スレッド停止。** Terminal Settings → Cursor → Blinking を OFF にして Apply。Process Explorer を開き noriba のスレッドで絞り込む。約 400ms 周期で起きていた blink-tick スレッドの CPU 使用率が 0% かつコンテキストスイッチ/秒が 0 になること。期待値: PASS。
+- [ ] **QA-9 cursor_blinking=true → スレッド復帰。** Terminal Settings → Cursor → Blinking を ON にして Apply。点滅が再開し、Process Explorer 上で同じスレッドに周期的なアクティビティが観測されること。期待値: PASS。
+- [ ] **QA-10 Empty 状態 → 点滅停止。** すべてのプロジェクトの全ターミナルを閉じる（各々 Ctrl+Shift+Delete、またはプロジェクトごと削除）。MainTerminal エリアが Empty プレースホルダを表示すること。Process Explorer 上で blink スレッドが停止 (CPU 0%) していること。期待値: PASS。
+- [ ] **QA-11 Empty → 非 Empty → 点滅復帰。** Empty 状態から新規ターミナルを起動する (Ctrl+Shift+T → PS7)。カーソルが出現し点滅すること。Process Explorer 上で blink スレッドが再びアクティブになること。期待値: PASS。
+- [ ] **QA-12 オプトアウト時に defer が無効化される。** `%APPDATA%\noriba\settings.toml` を編集し、`[power] battery_defer_background_ticks = false` に設定して noriba を再起動する。ノート PC で AC を抜き、別ウィンドウをクリックする。タスクマネージャー上、noriba の spinner-tick 挙動が AC 接続時と同じ周期（つまり 500ms へスロットリングされない）で動作すること。ノート PC、または Windows power API 経由で Battery 状態を強制できるワークステーションが必要。期待値: PASS。
 
-## Measurement (3 items, v0.4.6 baseline comparison)
+## 測定 (3項目、v0.4.6 との比較)
 
-Instructions:
-1. Build the v0.4.6 tag: `git worktree add ../noriba-v0.4.6 v0.4.6 && cd ../noriba-v0.4.6 && cargo build --release -p noriba-gui`
-2. Build the current branch: `cargo build --release -p noriba-gui`
-3. Run each build back-to-back on the same machine, in the same window state, with the same terminals open. Record CPU% as Task Manager 60-second averages.
+手順:
+1. v0.4.6 タグをビルド: `git worktree add ../noriba-v0.4.6 v0.4.6 && cd ../noriba-v0.4.6 && cargo build --release -p noriba-gui`
+2. 現在のブランチをビルド: `cargo build --release -p noriba-gui`
+3. 同一マシン・同一ウィンドウ状態・同一ターミナル構成で両ビルドを連続実行する。CPU% はタスクマネージャーの 60 秒平均値で記録すること。
 
-- [ ] **QA-M1 Foreground idle CPU.** Foreground, one PS7 terminal at the prompt, cursor blinking, no Running command. v0.4.6 baseline: ____%. v0.4.7: ____%. Expected: same order of magnitude or lower. PASS/FAIL: ___.
-- [ ] **QA-M2 Minimized CPU (no Running).** Minimized, one PS7 terminal at the prompt (no active command). v0.4.6 baseline: ____%. v0.4.7: ____%. Expected: **clearly lower** — this is the main win. PASS/FAIL: ___.
-- [ ] **QA-M3 Minimized Present frequency.** Minimized, no Running command. Attach `dxdiag` or query `RenderSurface::present_count` via a `cargo test` runner over 60 seconds. v0.4.6 baseline: ~____ Present/sec. v0.4.7: **0 Present/sec**. PASS/FAIL: ___.
+- [ ] **QA-M1 フォアグラウンドのアイドル CPU。** フォアグラウンド、PS7 ターミナル 1 個をプロンプトで待機、カーソル点滅中、Running なコマンドなし。v0.4.6 ベースライン: ____%。v0.4.7: ____%。期待値: 同オーダーか、それ以下。PASS/FAIL: ___。
+- [ ] **QA-M2 最小化時の CPU (Running なし)。** 最小化状態、PS7 ターミナル 1 個をプロンプトで待機（実行中コマンドなし）。v0.4.6 ベースライン: ____%。v0.4.7: ____%。期待値: **明確に低下していること**——これが本リリース最大の改善点。PASS/FAIL: ___。
+- [ ] **QA-M3 最小化時の Present 頻度。** 最小化状態、Running なコマンドなし。`dxdiag` でアタッチするか、`cargo test` ランナー経由で `RenderSurface::present_count` を 60 秒間ポーリングする。v0.4.6 ベースライン: 約 ____ Present/sec。v0.4.7: **0 Present/sec**。PASS/FAIL: ___。
 
-## Sign-off
+## サインオフ
 
-- Total functional pass: ___/12
-- Total measurement pass: ___/3
-- Regressions observed: __________________________________
-- Notes: ____________________________________________________
+- 機能テスト合格数: ___/12
+- 測定合格数: ___/3
+- 観測された回帰: __________________________________
+- 備考: ____________________________________________________
 
-Reviewer signature: ___________________ Date: __________
+レビュー担当者サイン: ___________________ 日付: __________
