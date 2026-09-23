@@ -3,9 +3,10 @@ use std::path::PathBuf;
 use noriba_config::settings::WindowGeometry;
 use noriba_pty::WakeFn;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::InvalidateRect;
+use windows::Win32::Graphics::Gdi::{GetUpdateRect, InvalidateRect};
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::UI::Input::Ime::{
     CANDIDATEFORM, CFS_EXCLUDE, CFS_POINT, COMPOSITIONFORM, CPS_CANCEL, ImmGetContext,
     ImmNotifyIME, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow,
@@ -23,6 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 use crate::dispatch::WidgetHitReport;
+use crate::state::window_state::PowerSource;
 pub use crate::widget_id::WidgetId;
 
 mod geometry;
@@ -204,6 +206,24 @@ pub use timer::{
     WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
     arm_sync_watchdog, cancel_sync_watchdog, set_anim_tick_awake, set_blink_tick_awake,
 };
+
+/// v0.4.7: pure DIP → physical RECT conversion used by
+/// `Window::invalidate_body_rect`. Exposed so unit tests can drive it
+/// without spinning up a real window.
+///
+/// `.floor()` on origin, `.ceil()` on extent, `.max(0.0)` on all four
+/// coordinates. Guarantees the physical rect fully encloses the DIP
+/// rect (no 1-px seam) and never emits negative RECT values.
+pub fn dip_rect_to_physical(
+    rect_dip: noriba_gallery::primitives::Rect,
+    dpi: f32,
+) -> (i32, i32, i32, i32) {
+    let left = (rect_dip.x * dpi).floor().max(0.0) as i32;
+    let top = (rect_dip.y * dpi).floor().max(0.0) as i32;
+    let right = ((rect_dip.x + rect_dip.width) * dpi).ceil().max(0.0) as i32;
+    let bottom = ((rect_dip.y + rect_dip.height) * dpi).ceil().max(0.0) as i32;
+    (left, top, right, bottom)
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Window {
@@ -570,6 +590,82 @@ impl Window {
 
     #[cfg(not(target_os = "windows"))]
     pub fn position_ime_window(&self, _anchor: (i32, i32), _exclude: (i32, i32, i32, i32)) {}
+
+    /// v0.4.7: query the OS for AC vs battery power. Called at App::new
+    /// (baseline probe) and on every WM_POWERBROADCAST(PBT_APMPOWERSTATUSCHANGE).
+    /// Failure returns `PowerSource::Unknown`, which the spinner-tick
+    /// gate treats as "AC-equivalent" (no throttle) — safe default per
+    /// spec §5.1 Review Focus #4.
+    #[cfg(target_os = "windows")]
+    pub fn query_power_source() -> PowerSource {
+        let mut status = SYSTEM_POWER_STATUS::default();
+        unsafe {
+            if GetSystemPowerStatus(&mut status).is_err() {
+                tracing::debug!("GetSystemPowerStatus failed; defaulting to PowerSource::Unknown");
+                return PowerSource::Unknown;
+            }
+            match status.ACLineStatus {
+                0 => PowerSource::Battery,
+                1 => PowerSource::Ac,
+                _ => PowerSource::Unknown, // 255 = Unknown per MS docs
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn query_power_source() -> PowerSource {
+        PowerSource::Unknown
+    }
+
+    /// v0.4.7: mark a specific rect (in DIPs) dirty instead of the whole
+    /// client area. `dpi` is the current present scale — the DIP rect is
+    /// converted to a physical `RECT` via `dip_rect_to_physical`.
+    #[cfg(target_os = "windows")]
+    pub fn invalidate_body_rect(&self, rect_dip: noriba_gallery::primitives::Rect, dpi: f32) {
+        let (left, top, right, bottom) = dip_rect_to_physical(rect_dip, dpi);
+        let win_rect = RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        unsafe {
+            let _ = InvalidateRect(Some(self.hwnd), Some(&win_rect), false);
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn invalidate_body_rect(&self, _rect_dip: noriba_gallery::primitives::Rect, _dpi: f32) {}
+
+    /// v0.4.7: query the current update region as a DIP rect, or `None`
+    /// if the region is empty. Used by `App::render` to decide whether
+    /// to bracket `walk_and_draw` with a `PushAxisAlignedClip`.
+    #[cfg(target_os = "windows")]
+    pub fn get_update_rect(&self, dpi: f32) -> Option<noriba_gallery::primitives::Rect> {
+        let mut rect = RECT::default();
+        // `false` = do not erase background; matches the wnd_proc's
+        // existing InvalidateRect(..., false) call.
+        let non_empty = unsafe { GetUpdateRect(self.hwnd, Some(&mut rect), false).as_bool() };
+        if !non_empty {
+            return None;
+        }
+        // Also treat a degenerate rect as "no partial update"
+        if rect.right <= rect.left || rect.bottom <= rect.top {
+            return None;
+        }
+        let dpi = dpi.max(0.01);
+        Some(noriba_gallery::primitives::Rect::new(
+            rect.left as f32 / dpi,
+            rect.top as f32 / dpi,
+            (rect.right - rect.left) as f32 / dpi,
+            (rect.bottom - rect.top) as f32 / dpi,
+        ))
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub fn get_update_rect(&self, _dpi: f32) -> Option<noriba_gallery::primitives::Rect> {
+        None
+    }
 
     /// Read the system clipboard's `CF_UNICODETEXT` payload, if any.
     pub fn read_clipboard_text(&self) -> Option<String> {

@@ -82,3 +82,17 @@ fn set_blink_tick_awake_true_after_false_signals_condvar() {
     set_blink_tick_awake(true);
     set_blink_tick_awake(true);
 }
+
+#[test]
+fn query_power_source_returns_a_known_variant() {
+    use crate::platform::windows::{PowerSource, Window};
+    // Review Focus #4 — on any environment (RDP, VM, physical laptop),
+    // the returned value must be one of the three defined variants.
+    // We don't assert AC vs Battery (varies by CI host); we assert
+    // that we didn't hit a panic or an undefined result.
+    let src = Window::query_power_source();
+    assert!(matches!(
+        src,
+        PowerSource::Unknown | PowerSource::Ac | PowerSource::Battery
+    ));
+}
