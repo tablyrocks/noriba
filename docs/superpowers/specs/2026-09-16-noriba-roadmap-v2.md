@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加; 2026-09-19 洋一郎さん指示によりシェル統合 (OSC 133) によるセッション状態検知・完了通知を新 v0.4.6 に追加; 2026-09-19 洋一郎さん指示により省電力・バッテリー最適化を新 v0.4.7 に追加; 2026-09-20 v0.4.3 ターミナル名表示ルール＆カレントディレクトリ名連動完了に伴う進捗反映; 2026-09-21 v0.4.4 ベル対応完了に伴う進捗反映; 2026-09-21 (2nd pass) v0.4.5 コードベースリファクタリング完了に伴う進捗反映; 2026-09-22 洋一郎さん指示により v0.5.0 [コマンドパレット / 履歴検索 / ブロック単位履歴] を §4 中期版から §5.2 Backlog へ降格; 2026-09-22 (2nd pass) v0.4.6 シェル統合 (OSC 133) 完了に伴う進捗反映)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加; 2026-09-19 洋一郎さん指示によりシェル統合 (OSC 133) によるセッション状態検知・完了通知を新 v0.4.6 に追加; 2026-09-19 洋一郎さん指示により省電力・バッテリー最適化を新 v0.4.7 に追加; 2026-09-20 v0.4.3 ターミナル名表示ルール＆カレントディレクトリ名連動完了に伴う進捗反映; 2026-09-21 v0.4.4 ベル対応完了に伴う進捗反映; 2026-09-21 (2nd pass) v0.4.5 コードベースリファクタリング完了に伴う進捗反映; 2026-09-22 洋一郎さん指示により v0.5.0 [コマンドパレット / 履歴検索 / ブロック単位履歴] を §4 中期版から §5.2 Backlog へ降格; 2026-09-22 (2nd pass) v0.4.6 シェル統合 (OSC 133) 完了に伴う進捗反映; 2026-09-23 洋一郎さん指示によりクラッシュ診断情報収集 (Crash Diagnostics) を新 v0.4.8 に追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -26,6 +26,7 @@
 - 2026-09-21 (2nd pass): v0.4.5 (コードベースリファクタリング [長大ファイルのモジュール分割・関心の分離]: 6 段階の順次モジュール分割 — `noriba-terminal/src/terminal.rs` [4,377 行] → `terminal/{mod,types,width,ops,vt/{csi,osc},tests/*}`、`noriba-gui/src/widget_tree/draw.rs` [2,039 行] → `draw/{mod,helpers,sidebar,preview,main_terminal,project_header,toast,modal,terminal_settings,tests}`、`noriba-gui/src/state/modal.rs` [1,252 行] → `modal/{mod,project_crud,confirm,shell_picker,tests}`、`noriba-gallery/src/viewer/modal_sections.rs` [1,171 行] → `modal_sections/{mod,project_crud,terminal_settings,confirm,shell_picker,tests}`、`noriba-gui/src/window.rs` [1,524 行] → `platform/{mod,windows/{mod,wnd_proc,input,timer,geometry,tests}}` + 30 行 shim、`noriba-gui/src/app.rs` [3,678 行] → `app/{mod,types,lifecycle,sync,input/{keyboard,mouse,dnd},modal_ops,terminal_ops,render,tests/*}`。`platform/` OS 抽象化レイヤ新設・Win32 API 経由呼び出しを `Window::{invalidate,post_wake_message,get_client_rect,cancel_ime_composition,notify_ime_position,read_clipboard,write_clipboard,get_window_placement,post_quit_message}` メソッドへ全カプセル化。1,000 行超ファイル 0 件・全 `pub use` 経路互換維持・全 automated (`cargo test --workspace` / clippy `-D warnings` / fmt) baseline pass count 維持・全 8 項目 manual QA all pass) 完了に伴う進捗反映
 - 2026-09-22: 洋一郎さん指示により v0.5.0 (コマンドパレット / 履歴検索 / ブロック単位履歴) を §4 中期版テーブルから §5.2 UI 依存機能 Backlog へ降格。復活条件を「モックアップ discovery 完了 **かつ** 洋一郎さんの明示 GO」に明確化。v0.4.6 (OSC 133) 内の「v0.5.0 ブロック単位履歴への布石データ構造」記述は Backlog 群への布石として保持。v0.4.7 の次期バージョン番号 (v0.5.0) は未定枠として維持し、洋一郎さんが別スコープを充てるまで空けておく
 - 2026-09-22 (2nd pass): v0.4.6 (シェル統合 [OSC 133 FTCS]: `noriba-terminal` の OSC 133 A/B/C/D/E パースによる `SessionStatus::{Unknown, Idle, Running, Finished}` 検知、`crates/noriba-gui/src/shell_integration/{powershell.ps1, wsl.sh}` 外部化シェルスクリプト [`include_str!` 埋め込み]、Session 単位 `command_history: VecDeque<CommandRecord>` 100件キャップリングバッファ、`AppState::{unread_failures, completion_toasts}` 通知パイプライン [最大3件スタック、v0.4.2 crash toast と共存、5秒以上 かつ 非アクティブ/バックグラウンド条件でトリガー、バックグラウンド時のみタスクバー点滅]、`Spinner` primitive / `IconName::Failed` / `TerminalBadges` [Sidebar 右→左 DEAD→Failed→Bell→Spinner] / PreviewCard ヘッダーバッジ＋Running/Finished オーバーレイ / MainTerminal ヘッダーステータスラベル、1秒 tick invalidate による経過秒数表示、`SettingsState.shell_integration.enabled` [default true] / `notification.long_command_threshold_secs` [default 5] / `--no-shell-integration` CLI AND 合成。28項目 manual QA [12機能 + 3性能 (v0.4.5 baseline比較) + 12 WSL rcfile flow + 1 toast dismiss UX] all pass、性能閾値テスト3件 [parser <5ms/1000イベント (2026-09-23 threshold loosening 後)、sync <5ms/100セッション、リングバッファ境界] 追加、`cargo test --workspace` 1239件 pass、clippy `-D warnings` clean、fmt clean) 完了に伴う進捗反映
+- 2026-09-23: 洋一郎さん指示によりクラッシュ診断情報収集 (Crash Diagnostics) を新 v0.4.8 として追加。直近着手予定 §3.14 に設定
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -500,6 +501,60 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
+### 3.14 v0.4.8 — クラッシュ診断情報収集 (Crash Diagnostics) 【2026-09-23 新設】
+
+**Scope**
+- **パニック時のクラッシュレポート永続化**:
+  - 現状の `install_panic_hook()` は `MessageBoxW` 表示 + stderr 出力のみで、ダイアログ閉了後に情報が失われる
+  - パニック発生時に構造化クラッシュレポート (JSON) を `%APPDATA%\noriba\crash-reports\` ディレクトリに自動保存
+  - レポート内容: パニックメッセージ、発生位置 (file:line)、完全なバックトレース (`std::backtrace::Backtrace`)、タイムスタンプ、noriba バージョン
+  - ファイル名: `crash-{ISO8601-timestamp}.json` (タイムスタンプによるユニーク化)
+  - 古いレポートの自動ローテーション (最新 N 件保持、デフォルト 20 件)
+- **Windows ミニダンプ (.dmp) 自動生成**:
+  - `dbghelp.dll` の `MiniDumpWriteDump` API によるプロセスメモリダンプの自動生成
+  - ミニダンプタイプ: `MiniDumpWithDataSegs | MiniDumpWithHandleData | MiniDumpWithThreadInfo` (WinDbg / Visual Studio で事後解析可能な最小構成)
+  - クラッシュレポートと同一ディレクトリに `crash-{timestamp}.dmp` として保存
+  - ミニダンプ生成はベストエフォート (dbghelp.dll ロード失敗時は warn ログのみで続行)
+- **アプリケーション状態スナップショット**:
+  - クラッシュ時点の以下の情報をクラッシュレポートに含める:
+    - ワークスペース構成 (プロジェクト数、セッション数、各セッションの状態 [Alive/Dead/Running/Idle])
+    - 直近の PTY 出力 (各セッションの最終 N 行、デフォルト 50 行)
+    - 直近のユーザー操作履歴 (最終 N イベント、デフォルト 100 件のリングバッファ: キー入力種別、マウスクリック位置、モーダル開閉、プロジェクト/セッション切替等)
+    - `settings.toml` および `workspace.toml` の内容サマリ
+- **システム環境情報の自動収集**:
+  - OS バージョン (`RtlGetVersion`)、ビルド番号
+  - GPU / ディスプレイアダプタ情報 (DXGI adapter description)
+  - 物理メモリ / プロセスメモリ使用量 (`GlobalMemoryStatusEx` / `GetProcessMemoryInfo`)
+  - DPI 設定、モニター構成 (解像度、スケーリング、マルチモニター配置)
+  - Rust toolchain バージョン (コンパイル時埋め込み)
+- **SEH (構造化例外処理) ハンドラ**:
+  - Rust の `std::panic` が捕捉できない Windows SEH 例外 (access violation `EXCEPTION_ACCESS_VIOLATION`、stack overflow `EXCEPTION_STACK_OVERFLOW` 等) を `SetUnhandledExceptionFilter` で捕捉
+  - SEH 例外発生時も上記と同様のクラッシュレポート + ミニダンプを生成
+  - 例外コード、フォルト先アドレス、レジスタコンテキスト (instruction pointer) をレポートに含める
+- **クラッシュレポート閲覧 CLI**:
+  - `noriba --crash-reports` コマンドで `crash-reports/` ディレクトリ内の最近のレポート一覧を表示 (日時、パニックメッセージ要約、ミニダンプ有無)
+  - `noriba --crash-reports --detail <filename>` で特定レポートの詳細表示
+- **起動時クラッシュ通知**:
+  - 前回プロセスが正常終了 (`WM_CLOSE` → `PostQuitMessage`) しなかった場合の検知 (PID ファイルまたはロックファイルベース)
+  - クラッシュ後の初回起動時にトースト通知で「前回クラッシュが発生しました。クラッシュレポート: {path}」を表示
+  - トースト CTA: [レポートフォルダを開く] / [無視]
+
+**依存関係**: なし (既存 panic hook の拡張 + Win32 API のみ、新規 UI ウィジェットはトースト通知のみで v0.4.2 基盤を再利用)
+**Branch**: `feature/v0.4.8-crash-diagnostics` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.8-crash-diagnostics-design.md` (brainstorming 後に執筆)
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.8-crash-diagnostics.md`
+- QA: `docs/manual-qa-v0.4.8.md` (`--panic-test` による強制クラッシュ → レポート生成検証、SEH テスト、CLI 閲覧、起動時通知)
+
+**Non-goals**
+- 外部クラッシュレポーティングサービス (Sentry, Crashpad 等) への送信 (noriba はローカル完結、OSS 公開後に需要があれば opt-in テレメトリとして検討)
+- GUI でのクラッシュレポートビューア (CLI 表示 + エクスプローラーでのフォルダ閲覧で十分)
+- 自動リカバリ / ウォッチドッグプロセスによる再起動 (v0.4.2 のセッション単位クラッシュリカバリで対応済み、アプリ全体の再起動は将来課題)
+
+**推定作業量**: 中 (panic hook 拡張 + MiniDumpWriteDump 連携 + 状態スナップショット収集 + SEH ハンドラ + CLI サブコマンド + 起動時検知/通知)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -512,7 +567,8 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.5** 【2026-09-19 新設、2026-09-21 完了】 | **コードベースリファクタリング (長大ファイルのモジュール分割・関心の分離)** — 6 段階順次モジュール分割 (`crates/noriba-terminal/src/terminal.rs` [4,377 行] / `crates/noriba-gui/src/widget_tree/draw.rs` [2,039 行] / `crates/noriba-gui/src/state/modal.rs` [1,252 行] / `crates/noriba-gallery/src/viewer/modal_sections.rs` [1,171 行] / `crates/noriba-gui/src/window.rs` [1,524 行] / `crates/noriba-gui/src/app.rs` [3,678 行])、インラインテスト外部化、`platform/` OS 抽象化レイヤ新設 (`platform/windows/{mod,wnd_proc,input,timer,geometry,tests}` + `window.rs` 30 行 shim 化)、Win32 API 呼び出しの `Window::{invalidate,post_wake_message,get_client_rect,cancel_ime_composition,notify_ime_position,read_clipboard,write_clipboard,get_window_placement,post_quit_message}` メソッドカプセル化。1,000 行超ファイル 0 件・全 `pub use` 経路互換維持・全 automated (`cargo test --workspace` / clippy `-D warnings` / fmt) baseline pass count 維持・8 項目 manual QA all pass | ✅ 2026-09-21 完了 (`v0.4.5`) |
 | **v0.4.6** 【2026-09-19 新設、2026-09-22 完了】 | **シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知** — PowerShell / WSL (bash/zsh) への OSC 133 (FTCS) フック注入により、入力待ち (Idle) / 実行中 (Running) / コマンド成否 (exit code) / 実行時間を検知。Sidebar / PreviewCard へのステータス・スピナー表示、バックグラウンド完了トースト通知・タスクバー点滅、Backlog (§5.2) ブロック単位履歴 UI 復活時のための布石データ構造。28 項目 manual QA + 性能閾値テスト3件 all pass | ✅ 2026-09-22 完了 (`v0.4.6`) |
 | **v0.4.7** 【2026-09-19 新設】 | **省電力・バッテリー最適化 (Power & Battery Optimization)** — 非アクティブ時/最小化時のカーソル点滅スレッド休止 (park) & 描画バイパス、カーソル点滅 OFF 時の無駄な再描画根絶、カーソル点滅時の部分描画 (Dirty rect)、完全アイドル時の GPU 描画休止、バッテリー駆動 (DC) 検知 | ⏳ v0.4.6 完了後着手 (`feature/v0.4.7-power-optimization`) |
-| **v0.5.0** 【2026-09-22 空き枠】 | 未定 (洋一郎さんが別スコープを充てるまで空き枠として保持) — 旧スコープ (コマンドパレット / 履歴検索 / ブロック単位履歴) は §5.2 Backlog へ降格 | v0.4.7 完了時点で洋一郎さん判断 |
+| **v0.4.8** 【2026-09-23 新設】 | **クラッシュ診断情報収集 (Crash Diagnostics)** — パニック時の構造化クラッシュレポート (JSON) 永続化 (`%APPDATA%\noriba\crash-reports\`)、`MiniDumpWriteDump` によるミニダンプ (.dmp) 自動生成、アプリケーション状態スナップショット (ワークスペース構成・直近 PTY 出力・操作履歴)、システム環境情報収集 (OS/GPU/メモリ/DPI)、`SetUnhandledExceptionFilter` による SEH 例外捕捉、`noriba --crash-reports` CLI 閲覧、起動時クラッシュ通知トースト | ⏳ v0.4.7 完了後着手 (`feature/v0.4.8-crash-diagnostics`) |
+| **v0.5.0** 【2026-09-22 空き枠】 | 未定 (洋一郎さんが別スコープを充てるまで空き枠として保持) — 旧スコープ (コマンドパレット / 履歴検索 / ブロック単位履歴) は §5.2 Backlog へ降格 | v0.4.8 完了時点で洋一郎さん判断 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
 
