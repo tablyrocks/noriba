@@ -247,6 +247,7 @@ impl App {
         self.settings.drag_drop.wsl_translate_paths = wsl_paths;
         self.cursor_style = new_settings.cursor.style.into();
         self.cursor_blinking = new_settings.cursor.blinking;
+        self.refresh_blink_tick_awake(); // NEW (v0.4.7) — blink setting toggled
         self.terminal_defaults.cursor_style = self.cursor_style;
         self.terminal_defaults.cursor_blinking = self.cursor_blinking;
         // Propagate the new cursor state into every already-open session;
@@ -283,6 +284,7 @@ impl App {
             .push(self.state.focused_widget);
         let initial_focus = modal.initial_focus();
         self.state.modal_stack.push(modal);
+        self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         self.set_focused_widget(initial_focus);
         // Rename modals arrive with `cursor_pos` at the end of a
         // pre-filled name; scroll so the caret is visible from the
@@ -296,6 +298,18 @@ impl App {
         }
         self.invalidate();
         self.refresh_anim_tick_awake();
+    }
+
+    /// Pop the top modal off `AppState::modal_stack`, refreshing the
+    /// blink-tick park state (v0.4.7) since a modal closing can flip
+    /// `should_blink_tick` back to true. Returns the popped modal, or
+    /// `None` if the stack was already empty.
+    pub fn pop_modal(&mut self) -> Option<Modal> {
+        let popped = self.state.modal_stack.pop();
+        if popped.is_some() {
+            self.refresh_blink_tick_awake(); // NEW (v0.4.7)
+        }
+        popped
     }
 
     /// Dismiss the top modal as a cancellation (Escape, scrim click, the
@@ -505,11 +519,7 @@ impl App {
             ModalAnimation::Idle => {}
             ModalAnimation::Closing { .. } => {
                 if top.animation.is_done() {
-                    let closed = self
-                        .state
-                        .modal_stack
-                        .pop()
-                        .expect("checked non-empty above");
+                    let closed = self.pop_modal().expect("checked non-empty above");
                     let restored_focus = self
                         .state
                         .focus_before_modal

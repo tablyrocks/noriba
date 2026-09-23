@@ -123,3 +123,43 @@ fn invalidate_for_blink_does_not_panic_on_empty_state() {
     let app = App::new_test_app().unwrap();
     app.invalidate_for_blink();
 }
+
+#[test]
+fn spawning_first_terminal_from_empty_state_refreshes_blink() {
+    // Empty state predicate = false. After spawn (fake) an active
+    // terminal, the predicate flips to true.
+    let mut app = App::new_test_app().unwrap();
+    assert!(!app.should_blink_tick(), "empty → park");
+    let _tid = app.test_seed_active_terminal();
+    // In production, spawn_terminal() would call refresh_blink_tick_awake.
+    // test_seed_active_terminal() just mutates AppState; we invoke the
+    // refresh manually and verify the predicate now agrees.
+    app.refresh_blink_tick_awake();
+    assert!(app.should_blink_tick(), "seeded active terminal → wake");
+}
+
+#[test]
+fn closing_last_terminal_parks_blink() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    app.refresh_blink_tick_awake();
+    assert!(app.should_blink_tick());
+    // Mark the terminal closed at AppState level (does not spawn/despawn a Session).
+    app.test_close_terminal(tid);
+    app.refresh_blink_tick_awake();
+    assert!(!app.should_blink_tick(), "no active terminal → park");
+}
+
+#[test]
+fn opening_modal_parks_blink() {
+    let mut app = App::new_test_app().unwrap();
+    let _tid = app.test_seed_active_terminal();
+    app.refresh_blink_tick_awake();
+    assert!(app.should_blink_tick());
+    app.test_push_dummy_modal();
+    app.refresh_blink_tick_awake();
+    assert!(!app.should_blink_tick(), "modal open → park");
+    app.test_pop_modal();
+    app.refresh_blink_tick_awake();
+    assert!(app.should_blink_tick(), "modal closed → wake");
+}

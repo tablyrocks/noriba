@@ -76,6 +76,7 @@ impl App {
         // same shell.
         self.state.last_spawned_shell = Some(shell);
         self.mark_settings_dirty();
+        self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         Ok(tid)
     }
 
@@ -171,6 +172,7 @@ impl App {
             self.start_gradient_transition(Some(tid), self.state.active_terminal);
         }
         self.mark_dirty();
+        self.refresh_blink_tick_awake(); // NEW (v0.4.7)
     }
 
     /// Reap any session whose shell has exited since the last frame (v0.4.2).

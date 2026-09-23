@@ -498,6 +498,28 @@ impl App {
         self.cursor_blinking = blinking;
     }
 
+    /// Test-only: close the given terminal at AppState level (does not
+    /// touch `self.sessions` — for predicate testing only).
+    #[doc(hidden)]
+    pub fn test_close_terminal(&mut self, tid: TerminalId) {
+        self.state.close_terminal(tid);
+    }
+
+    /// Test-only: push a dummy modal for predicate testing (does not go
+    /// through `App::push_modal`'s focus bookkeeping).
+    #[doc(hidden)]
+    pub fn test_push_dummy_modal(&mut self) {
+        self.state
+            .modal_stack
+            .push(crate::state::modal::Modal::exit_app(0));
+    }
+
+    /// Test-only: pop the top modal.
+    #[doc(hidden)]
+    pub fn test_pop_modal(&mut self) {
+        self.state.modal_stack.pop();
+    }
+
     /// Test-only: expose the surface's Present counter.
     #[doc(hidden)]
     pub fn test_present_count(&self) -> u64 {
