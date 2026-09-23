@@ -68,3 +68,17 @@ fn window_bell_api_callable() {
     // flash_taskbar handles null HWND gracefully without panicking.
     dummy.flash_taskbar();
 }
+
+#[test]
+fn set_blink_tick_awake_true_after_false_signals_condvar() {
+    use crate::platform::windows::set_blink_tick_awake;
+    // Only smoke-test the API surface — thread scheduling is not
+    // deterministic in unit tests. We validate:
+    // 1. `set_blink_tick_awake(false)` returns without panicking.
+    // 2. `set_blink_tick_awake(true)` returns without panicking.
+    // 3. Calling it repeatedly is safe.
+    set_blink_tick_awake(false);
+    set_blink_tick_awake(false);
+    set_blink_tick_awake(true);
+    set_blink_tick_awake(true);
+}

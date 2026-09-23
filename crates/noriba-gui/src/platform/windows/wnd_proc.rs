@@ -8,7 +8,6 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::thread;
-use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient, ValidateRect};
@@ -22,12 +21,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOP,
-    KillTimer, MSG, PostMessageW, PostQuitMessage, SC_KEYMENU, SWP_NOACTIVATE, SWP_NOZORDER,
-    SetWindowLongPtrW, SetWindowPos, TranslateMessage, WM_CHAR, WM_CLOSE, WM_DESTROY,
-    WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST,
-    WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOMMAND, WM_SYSKEYDOWN,
-    WM_TIMER,
+    KillTimer, MSG, PostQuitMessage, SC_KEYMENU, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW,
+    SetWindowPos, TranslateMessage, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES,
+    WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
+    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT,
+    WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
 };
 
 use crate::dispatch::WidgetHitReport;
@@ -35,8 +33,8 @@ use crate::dispatch::WidgetHitReport;
 use super::WindowHandler;
 use super::input::{MOD_ALT, MouseButton, buttons_from_mk, client_xy, modifiers, mods_from_mk};
 use super::timer::{
-    BLINK_INTERVAL_MS, WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID,
-    WM_NORIBA_WAKE, anim_tick_thread_body,
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
+    anim_tick_thread_body,
 };
 
 thread_local! {
@@ -52,22 +50,12 @@ pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
         });
         // Store a fat pointer-based dispatcher via a per-H shim.
         set_dispatcher::<H>();
-        // Spawn a dedicated blink-tick thread that PostMessages
-        // WM_NORIBA_BLINK every BLINK_INTERVAL_MS. This mirrors the WakeFn
-        // pattern that the PTY reader already uses successfully; it dies
-        // with the process because it detaches and its next PostMessage
-        // simply fails silently once the window is gone.
-        let hwnd_raw = hwnd.0 as isize;
+        // Blink-tick thread: sleeps on BLINK_TICK_WAKE until App decides to
+        // wake it (via refresh_blink_tick_awake). Boot default is awake so
+        // the first frame retains v0.4.6 behavior until App::new decides.
+        let hwnd_isize_for_blink = hwnd.0 as isize;
         thread::spawn(move || {
-            loop {
-                thread::sleep(Duration::from_millis(BLINK_INTERVAL_MS as u64));
-                let _ = PostMessageW(
-                    Some(HWND(hwnd_raw as *mut _)),
-                    WM_NORIBA_BLINK,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
-            }
+            super::timer::blink_tick_thread_body(hwnd_isize_for_blink);
         });
         // Anim tick thread: mirrors the blink thread but wakes on demand
         // via `set_anim_tick_awake(true)`. Sleeps on a condvar otherwise

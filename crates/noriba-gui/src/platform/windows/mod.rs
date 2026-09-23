@@ -202,7 +202,7 @@ pub trait WindowHandler {
 mod timer;
 pub use timer::{
     WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
-    arm_sync_watchdog, cancel_sync_watchdog, set_anim_tick_awake,
+    arm_sync_watchdog, cancel_sync_watchdog, set_anim_tick_awake, set_blink_tick_awake,
 };
 
 #[derive(Debug, Clone, Copy)]

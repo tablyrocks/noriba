@@ -88,6 +88,57 @@ pub(super) fn anim_tick_thread_body(hwnd_isize: isize) {
     }
 }
 
+/// Wake state for the cursor-blink tick thread. Mirrors `ANIM_TICK_WAKE`
+/// (v0.4.5 pattern). Boot default is `true` so blink continues normally
+/// until `App::new`'s initial `refresh_blink_tick_awake()` call decides
+/// otherwise — prevents a startup regression where blink would be off
+/// for the first frame before the first WM_ACTIVATE lands.
+static BLINK_TICK_WAKE: (Mutex<bool>, Condvar) = (Mutex::new(true), Condvar::new());
+
+/// Wake or park the blink-tick thread. Called by `App::refresh_blink_tick_awake`
+/// whenever any input to the `should_blink_tick()` composite predicate
+/// changes (focus, minimize, modal open/close, cursor_blinking setting,
+/// active_terminal presence).
+pub fn set_blink_tick_awake(awake: bool) {
+    let (lock, cvar) = &BLINK_TICK_WAKE;
+    let mut state = lock.lock().unwrap();
+    *state = awake;
+    if awake {
+        cvar.notify_all();
+    }
+}
+
+/// Body of the cursor-blink tick thread spawned by `run_event_loop`.
+/// Sleeps on `BLINK_TICK_WAKE` when parked, wakes and posts
+/// `WM_NORIBA_BLINK` every `BLINK_INTERVAL_MS` while awake.
+pub(super) fn blink_tick_thread_body(hwnd_isize: isize) {
+    let (lock, cvar) = &BLINK_TICK_WAKE;
+    loop {
+        // Sleep until awake.
+        {
+            let state = lock.lock().unwrap();
+            let _guard = cvar.wait_while(state, |awake| !*awake).unwrap();
+        }
+        // While awake: post WM_NORIBA_BLINK every BLINK_INTERVAL_MS ms.
+        loop {
+            thread::sleep(Duration::from_millis(BLINK_INTERVAL_MS as u64));
+            let state = lock.lock().unwrap();
+            if !*state {
+                break; // back to outer sleep
+            }
+            drop(state);
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(hwnd_isize as *mut _)),
+                    WM_NORIBA_BLINK,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    }
+}
+
 /// Timer id used for the `?2026` sync-output watchdog, passed to
 /// `SetTimer` / `KillTimer` and compared against `wparam.0` in the
 /// `WM_TIMER` arm of `wnd_proc`. NOTE: `SetTimer` has previously been
