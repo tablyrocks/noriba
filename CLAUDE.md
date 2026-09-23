@@ -211,6 +211,25 @@ power-source-variant smoke, 5 PowerSettings serde tests. opus final
 whole-branch review = Ready to merge (Critical 0 / Important 0 / 6
 Minor "leave or tidy at will"); 15-item manual QA (12 functional + 3
 measurement) in `docs/manual-qa-v0.4.7.md`.
+2026-09-24 post-QA hotfix: QA-6 exposed a gap in Phase A's "always runs
+even while minimized" promise — `wnd_proc`'s `WM_NORIBA_WAKE` arm was
+calling `InvalidateRect(hwnd, NULL, FALSE)`, but a minimized window's
+client area is 0×0, so the resulting update region is empty and Windows
+never dispatches `WM_PAINT`. That silently stranded OSC 133 completion
+toasts / taskbar flashes / crash reaps until the user restored the
+window. The `WM_NORIBA_WAKE` arm now branches on `IsIconic(hwnd)`: iconic
+dispatches `DispatchOp::Paint` directly (Gate 1 still skips Phase B, so
+GPU work is unchanged), non-iconic keeps the existing `InvalidateRect →
+WM_PAINT` path. A new integration test
+(`tests/render_gate.rs::render_minimized_processes_completion_event_and_fires_taskbar_flash`)
+verifies the wake→flash path under minimize. QA-6's test command was
+also corrected from `sleep 3; exit 1` (below the 5s threshold, and
+`exit 1` kills the shell so no OSC 133 D fires — only the v0.4.2 crash
+toast surfaces, which by design does not flash) to
+`Start-Sleep 6; echo done` / `sleep 6 && echo done` (shell alive,
+duration crosses threshold). Design addendum in
+`docs/superpowers/specs/2026-09-23-noriba-v0.4.7-power-optimization-design.md`
+§9.2.
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
