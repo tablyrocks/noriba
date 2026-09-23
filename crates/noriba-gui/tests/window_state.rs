@@ -114,3 +114,12 @@ fn spinner_tick_interval_matrix() {
     app3.set_power_source(PowerSource::Unknown);
     assert_eq!(app3.spinner_tick_interval_ms(), 66);
 }
+
+#[test]
+fn invalidate_for_blink_does_not_panic_on_empty_state() {
+    // Empty state → main_terminal_body_rect() returns None → fallback to
+    // full invalidate. The window is a test window with no children, but
+    // the call must not panic.
+    let app = App::new_test_app().unwrap();
+    app.invalidate_for_blink();
+}

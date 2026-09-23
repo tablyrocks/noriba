@@ -257,11 +257,10 @@ impl WindowHandler for Runner {
     }
     fn on_blink_tick(&mut self) {
         self.app.toggle_blink();
-        // Ask Windows to repaint. Using `InvalidateRect` (not calling
-        // `app.render` directly) keeps rendering serialised through
-        // WM_PAINT — coalescing pending invalidations and matching the
-        // path every other event already takes.
-        self.invalidate();
+        // v0.4.7: partial invalidate (MainTerminal body_rect) instead of
+        // the old full-client-area InvalidateRect. Falls back to full
+        // invalidate on Empty state / pre-first-frame.
+        self.app.invalidate_for_blink();
     }
     fn on_anim_tick(&mut self) {
         // Advance any active animations, then invalidate so the next
@@ -472,6 +471,19 @@ impl WindowHandler for Runner {
     fn on_drop_files(&mut self, paths: Vec<PathBuf>, x: i32, y: i32) {
         self.app.on_drop_files(paths, x, y);
         self.invalidate();
+    }
+    fn on_activate(&mut self, active: bool) {
+        self.app.set_window_focus(active);
+    }
+    fn on_minimize(&mut self) {
+        self.app.set_window_minimized(true);
+    }
+    fn on_restore(&mut self) {
+        self.app.set_window_minimized(false);
+    }
+    fn on_power_change(&mut self) {
+        use crate::window::Window;
+        self.app.set_power_source(Window::query_power_source());
     }
 }
 

@@ -367,6 +367,19 @@ impl App {
         self.main_terminal_body_rect()
     }
 
+    /// v0.4.7: partial invalidate for cursor blink. Restricts the dirty
+    /// region to the MainTerminal `body_rect` when the geometry is
+    /// available; falls back to a full-area invalidate on the first
+    /// frame (before `last_tree` is populated) or in Empty state.
+    pub fn invalidate_for_blink(&self) {
+        let Some(body_rect_dip) = self.main_terminal_body_rect() else {
+            self.invalidate();
+            return;
+        };
+        self.window()
+            .invalidate_body_rect(body_rect_dip, self.present_scale());
+    }
+
     /// `body_rect` shrunk by `MainTerminalContainer::BODY_PADDING_PX`
     /// on every side — the safe zone the terminal grid actually paints
     /// into. Distinct from `main_terminal_body_rect` because that one
