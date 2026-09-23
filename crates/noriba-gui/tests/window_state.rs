@@ -1,0 +1,116 @@
+//! v0.4.7 — AppState-level tests for the WindowState / power / blink
+//! composite predicate matrix. Follows MEMORY
+//! `feedback_apptest_appstate_pattern`: App::new_test_app + direct
+//! AppState mutation, no OS event loop.
+
+use noriba_config::settings::SettingsState;
+use noriba_gui::app::App;
+use noriba_gui::state::window_state::PowerSource;
+
+#[test]
+fn boot_predicate_is_true_when_active_terminal_present() {
+    let mut app = App::new_test_app().unwrap();
+    // Seed an active terminal so the `is_some()` clause holds.
+    let tid = app.test_seed_active_terminal();
+    assert_eq!(app.state().active_terminal, Some(tid));
+    // Boot defaults: focused=true, minimized=false, no modal.
+    assert!(app.should_blink_tick(), "boot with active terminal → wake");
+}
+
+#[test]
+fn predicate_falls_when_unfocused() {
+    let mut app = App::new_test_app().unwrap();
+    let _tid = app.test_seed_active_terminal();
+    app.set_window_focus(false);
+    assert!(!app.should_blink_tick(), "unfocused → park");
+}
+
+#[test]
+fn predicate_falls_when_minimized() {
+    let mut app = App::new_test_app().unwrap();
+    let _tid = app.test_seed_active_terminal();
+    app.set_window_minimized(true);
+    assert!(!app.should_blink_tick(), "minimized → park");
+}
+
+#[test]
+fn predicate_falls_on_empty_state_even_when_focused() {
+    // Review Focus #3 — active_terminal=None must park blink.
+    let app = App::new_test_app().unwrap();
+    // Test app defaults to no sessions; active_terminal is None.
+    assert!(app.state().active_terminal.is_none());
+    assert!(app.state().window_state.focused);
+    assert!(!app.state().window_state.minimized);
+    assert!(app.state().modal_stack.is_empty());
+    assert!(
+        !app.should_blink_tick(),
+        "empty state → park regardless of focus"
+    );
+}
+
+#[test]
+fn predicate_falls_when_cursor_blinking_setting_false() {
+    let mut app = App::new_test_app().unwrap();
+    let _tid = app.test_seed_active_terminal();
+    app.test_set_cursor_blinking(false);
+    assert!(!app.should_blink_tick(), "cursor_blinking=false → park");
+}
+
+#[test]
+fn set_window_focus_is_idempotent() {
+    // Review Focus #2 spillover — repeated calls with same value must not
+    // touch condvar / repaint.
+    let mut app = App::new_test_app().unwrap();
+    let _tid = app.test_seed_active_terminal();
+    let initial = app.state().window_state.focused;
+    app.set_window_focus(initial);
+    app.set_window_focus(initial);
+    app.set_window_focus(initial);
+    assert_eq!(app.state().window_state.focused, initial);
+}
+
+#[test]
+fn set_window_minimized_is_idempotent_on_restore_when_already_visible() {
+    // Review Focus #2 — SIZE_RESTORED from normal resize.
+    let mut app = App::new_test_app().unwrap();
+    let _tid = app.test_seed_active_terminal();
+    assert!(!app.state().window_state.minimized);
+    app.set_window_minimized(false);
+    app.set_window_minimized(false);
+    app.set_window_minimized(false);
+    assert!(!app.state().window_state.minimized);
+}
+
+#[test]
+fn spinner_tick_interval_matrix() {
+    let mut app = App::new_test_app().unwrap();
+    // AC + fg → 66
+    app.set_window_focus(true);
+    app.set_power_source(PowerSource::Ac);
+    assert_eq!(app.spinner_tick_interval_ms(), 66);
+    // AC + bg → 66
+    app.set_window_focus(false);
+    app.set_power_source(PowerSource::Ac);
+    assert_eq!(app.spinner_tick_interval_ms(), 66);
+    // DC + fg → 66 (UX priority)
+    app.set_window_focus(true);
+    app.set_power_source(PowerSource::Battery);
+    assert_eq!(app.spinner_tick_interval_ms(), 66);
+    // DC + bg + defer=on → 500
+    app.set_window_focus(false);
+    app.set_power_source(PowerSource::Battery);
+    assert!(app.settings().power.battery_defer_background_ticks);
+    assert_eq!(app.spinner_tick_interval_ms(), 500);
+    // DC + bg + defer=off → 66 (opt-out respected)
+    let mut opt_out = SettingsState::default();
+    opt_out.power.battery_defer_background_ticks = false;
+    let mut app2 = App::new_test_app_with_settings(opt_out).unwrap();
+    app2.set_window_focus(false);
+    app2.set_power_source(PowerSource::Battery);
+    assert_eq!(app2.spinner_tick_interval_ms(), 66);
+    // Unknown power → 66 (Review Focus #4 fallback)
+    let mut app3 = App::new_test_app().unwrap();
+    app3.set_window_focus(false);
+    app3.set_power_source(PowerSource::Unknown);
+    assert_eq!(app3.spinner_tick_interval_ms(), 66);
+}
