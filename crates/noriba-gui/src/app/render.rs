@@ -17,7 +17,8 @@ use noriba_gallery::widgets::MainTerminalContainer;
 // backend would render through a different graphics API with its own native
 // colour type, at which point this conversion moves with the rest of the
 // render backend rather than living behind `platform::Window`.
-use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
+use windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED;
 
 use crate::hit_test::HitTestMap;
 use crate::session::Session;
@@ -186,23 +187,7 @@ impl App {
     }
 
     pub fn render(&mut self) -> Result<(), AppError> {
-        // v0.4.6: if any session is currently Running, invalidate at ~15fps
-        // (66ms) so the MainTerminal header's elapsed-second counter
-        // (`main_terminal_status_label`) updates smoothly. The Sidebar /
-        // PreviewCard hourglass badges added in the v0.4.6 revision are
-        // static — the original animated `Spinner` primitive was retired
-        // in the same revision — but this tick still earns its keep for
-        // the MainTerminal counter. No invalidation at all while idle:
-        // idle CPU stays at the v0.4.5 baseline (spec §8.3 / QA-15).
-        let any_running = self
-            .sessions
-            .values()
-            .any(|s| matches!(s.status(), SessionStatus::Running { .. }));
-        if any_running && self.last_spinner_tick.elapsed() >= std::time::Duration::from_millis(66) {
-            self.last_spinner_tick = Instant::now();
-            self.invalidate();
-        }
-
+        // === Phase A: state updates (always runs, even while minimized) ===
         // Advance the top modal's open/close animation before anything
         // else reads `AppState::modal_stack` this frame — `build_widget_tree`
         // (below) shapes `WidgetNode::Modal`'s alpha/scale from
@@ -212,7 +197,9 @@ impl App {
 
         // Always pump PTY bytes into every session's Terminal state —
         // never let the OS buffer fill just because we're waiting for an
-        // ESU on the active one. State stays fresh even during a skip.
+        // ESU on the active one, or because the window is minimized.
+        // Background OSC 133 completion toasts, crash notifications, bell
+        // taskbar flashes, and dead-session detection all keep firing.
         for session in self.sessions.values_mut() {
             session.pump();
         }
@@ -233,6 +220,34 @@ impl App {
         self.sync_shell_integration_events();
         self.sync_bell_events();
 
+        // === Gate 1: minimized bypass ===
+        // v0.4.7: Phase A (above) must run so background OSC 133 completion
+        // toasts, crash notifications, bell taskbar flashes, and dead-session
+        // detection all keep firing while the window is iconified.
+        // Phase B (widget tree + GPU) is skipped — a minimized window can't
+        // display anything anyway.
+        if self.state.window_state.minimized {
+            return Ok(());
+        }
+
+        // === Phase B: GPU rendering pipeline ===
+
+        // Spinner tick: v0.4.6 kept the Running elapsed-second counter live
+        // by invalidating at 66 ms. v0.4.7 defers to 500 ms on DC + bg per
+        // spinner_tick_interval_ms.
+        let any_running = self
+            .sessions
+            .values()
+            .any(|s| matches!(s.status(), SessionStatus::Running { .. }));
+        let interval_ms = self.spinner_tick_interval_ms();
+        if any_running
+            && self.last_spinner_tick.elapsed() >= std::time::Duration::from_millis(interval_ms)
+        {
+            self.last_spinner_tick = Instant::now();
+            self.invalidate();
+        }
+
+        // Sync watchdog (existing behavior).
         let now = Instant::now();
         let sync_pending = self
             .state
@@ -300,6 +315,14 @@ impl App {
         } else {
             false
         };
+        // v0.4.7: bracket walk_and_draw with a PushAxisAlignedClip when the
+        // current update region is smaller than the full client area. Full
+        // repaints (WM_NORIBA_WAKE / resize / focus recovery) leave the
+        // update region full and get None here — no clip pushed, walk runs
+        // normally. Computed before `grid_ctx` below borrows `self.painter`
+        // mutably.
+        let clip_dip = self.window().get_update_rect(self.present_scale());
+
         let composition = self.composition.as_ref();
         let mut grid_ctx = GridDrawContext {
             painter: &mut self.painter,
@@ -307,6 +330,18 @@ impl App {
             blink_visible,
             composition,
         };
+
+        if let Some(clip) = clip_dip {
+            let d2d_clip = D2D_RECT_F {
+                left: clip.x,
+                top: clip.y,
+                right: clip.x + clip.width,
+                bottom: clip.y + clip.height,
+            };
+            unsafe {
+                ctx.PushAxisAlignedClip(&d2d_clip, D2D1_ANTIALIAS_MODE_ALIASED);
+            }
+        }
 
         let mut hits = HitTestMap::new();
         walk_and_draw(
@@ -321,6 +356,10 @@ impl App {
             !self.state.modal_stack.is_empty(),
             bell_flash_alpha,
         )?;
+
+        if clip_dip.is_some() {
+            unsafe { ctx.PopAxisAlignedClip() };
+        }
 
         frame.reset_transform();
         frame.present()?;

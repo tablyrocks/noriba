@@ -497,4 +497,46 @@ impl App {
     pub fn test_set_cursor_blinking(&mut self, blinking: bool) {
         self.cursor_blinking = blinking;
     }
+
+    /// Test-only: expose the surface's Present counter.
+    #[doc(hidden)]
+    pub fn test_present_count(&self) -> u64 {
+        self.surface.present_count()
+    }
+
+    /// Test-only: seed a Session backed by a `FakePty` pre-loaded with
+    /// `pending`, insert it, and mark it active. `session.pump()` (Phase A
+    /// of `App::render`) will drain `pending` into the session's `Terminal`.
+    #[doc(hidden)]
+    pub fn test_seed_fake_session_with_pending_bytes(
+        &mut self,
+        pending: &[u8],
+    ) -> crate::state::ids::TerminalId {
+        let tid = self.test_seed_active_terminal();
+        let (session, fake) = crate::session::session_with_fake(80, 24);
+        fake.lock().expect("fake pty lock").push_incoming(pending);
+        self.sessions.insert(tid, session);
+        tid
+    }
+
+    /// Test-only: capture the active terminal's visible screen text as a
+    /// String, one row per line.
+    #[doc(hidden)]
+    pub fn test_session_visible_text(&self, tid: crate::state::ids::TerminalId) -> String {
+        let session = self
+            .sessions
+            .get(&tid)
+            .expect("test_session_visible_text: tid");
+        let terminal = session.terminal();
+        let cols = terminal.cols();
+        let rows = terminal.viewport_rows();
+        let mut out = String::new();
+        for row in 0..rows {
+            for col in 0..cols {
+                out.push(terminal.cell_at(row, col).ch);
+            }
+            out.push('\n');
+        }
+        out
+    }
 }

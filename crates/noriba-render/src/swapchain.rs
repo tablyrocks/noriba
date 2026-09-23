@@ -63,6 +63,12 @@ pub struct RenderSurface {
     /// every WM_SIZE and would otherwise fall back to whatever literal
     /// the resize path happened to carry.
     dpi_scale: f32,
+    /// v0.4.7: test-only Present counter, incremented once per successful
+    /// `present()` call. Lets integration tests assert whether a `render()`
+    /// call reached the GPU pipeline (e.g. the minimize Gate 1 bypass)
+    /// without needing a real on-screen window.
+    #[doc(hidden)]
+    pub present_count: std::sync::atomic::AtomicU64,
 }
 
 impl RenderSurface {
@@ -129,6 +135,7 @@ impl RenderSurface {
                 dcomp_visual,
                 size: (width, height),
                 dpi_scale,
+                present_count: std::sync::atomic::AtomicU64::new(0),
             })
         }
     }
@@ -195,7 +202,16 @@ impl RenderSurface {
                 .ok()
                 .map_err(|e| hr("Present", e))?;
         }
+        self.present_count
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(())
+    }
+
+    /// Test-only: current value of the Present counter.
+    #[doc(hidden)]
+    pub fn present_count(&self) -> u64 {
+        self.present_count
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn resize(
