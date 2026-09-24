@@ -7,6 +7,8 @@
 //! the real config once settings finish loading (two-phase install).
 
 #[cfg(target_os = "windows")]
+pub mod minidump;
+#[cfg(target_os = "windows")]
 pub mod system_env;
 
 /// Runtime config shared by the panic hook / SEH filter / crash writer.
