@@ -8,7 +8,7 @@
 
 #[cfg(target_os = "windows")]
 pub mod minidump;
-pub(crate) mod state_hook;
+pub mod state_hook;
 #[cfg(target_os = "windows")]
 pub mod system_env;
 pub mod writer;
