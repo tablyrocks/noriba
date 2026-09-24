@@ -12,6 +12,7 @@ pub mod minidump;
 pub mod panic_hook;
 #[cfg(target_os = "windows")]
 pub mod seh_handler;
+pub mod startup_detect;
 pub mod state_hook;
 #[cfg(target_os = "windows")]
 pub mod system_env;
@@ -91,6 +92,11 @@ pub fn install_panic_hook_early() {
 pub fn install_seh_handler() {
     seh_handler::install_seh_handler();
 }
+
+/// Detects crashes that happened since the previous launch by diffing
+/// `last_launch.txt` against `reports_dir`, then advances the marker to now.
+/// See `startup_detect::detect_and_advance` for details.
+pub use startup_detect::detect_and_advance as detect_previous_crash;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WriterError {
