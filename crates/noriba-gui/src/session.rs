@@ -25,10 +25,15 @@ use crate::state::session_status::{CommandRecord, SessionStatus};
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
 use noriba_terminal::{CursorStyle, Row, SelectionMode, Terminal, TerminalDefaults};
 use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 
 /// Cap on `Session::command_history` (spec: ring buffer of the most
 /// recent completed commands).
 const COMMAND_HISTORY_CAPACITY: usize = 100;
+
+/// Cap on `Session::output_tail` (v0.4.8: crash diagnostics opt-in raw
+/// output tail, `settings.crash_diagnostics.include_pty_output`).
+const OUTPUT_TAIL_CAPACITY: usize = 50;
 
 pub struct Session {
     pty: Box<dyn Pty>,
@@ -41,6 +46,14 @@ pub struct Session {
     /// v0.4.6: per-session ring buffer of the most recent 100 completed
     /// commands. In-memory only; NOT persisted to workspace.toml.
     command_history: VecDeque<CommandRecord>,
+    /// v0.4.8: opt-in ring buffer of the most recent 50 lines of raw PTY
+    /// output, kept only when `settings.crash_diagnostics.include_pty_output`
+    /// was true at spawn time (`App::spawn_terminal`). `None` means the
+    /// feature is off for this session — checked once at spawn, not
+    /// retroactively enabled by a later settings change (spec limitation).
+    /// `Arc<Mutex<..>>` so a future crash-report snapshot (Task 20) can read
+    /// it without borrowing `Session` mutably.
+    pub output_tail: Option<Arc<Mutex<VecDeque<String>>>>,
 }
 
 impl Session {
@@ -69,7 +82,18 @@ impl Session {
             last_synced_title: None,
             status: SessionStatus::Unknown,
             command_history: VecDeque::with_capacity(COMMAND_HISTORY_CAPACITY),
+            output_tail: None,
         }
+    }
+
+    /// Opt into the output tail buffer (v0.4.8) — called by `spawn_session`
+    /// when `settings.crash_diagnostics.include_pty_output` was true at
+    /// spawn time. A no-op call site leaves `output_tail` at `None`, so the
+    /// feature stays zero-cost when disabled (the default).
+    pub fn enable_output_tail(&mut self) {
+        self.output_tail = Some(Arc::new(Mutex::new(VecDeque::with_capacity(
+            OUTPUT_TAIL_CAPACITY,
+        ))));
     }
 
     pub fn cols(&self) -> u16 {
@@ -212,8 +236,29 @@ impl Session {
         for _ in 0..8 {
             match self.pty.read(&mut buf) {
                 Ok(0) => break,
-                Ok(n) => self.terminal.feed(&buf[..n]),
+                Ok(n) => {
+                    self.terminal.feed(&buf[..n]);
+                    self.push_output_tail(&buf[..n]);
+                }
                 Err(_) => break,
+            }
+        }
+    }
+
+    /// Append `chunk` to `output_tail` split on newlines, capping at
+    /// `OUTPUT_TAIL_CAPACITY` lines. No-op when the tail isn't enabled
+    /// (v0.4.8 opt-in). Lossy UTF-8 decode; ANSI escapes and `\r` are kept
+    /// verbatim since this is a raw diagnostic dump, not a display buffer.
+    fn push_output_tail(&mut self, chunk: &[u8]) {
+        let Some(tail) = &self.output_tail else {
+            return;
+        };
+        let text = String::from_utf8_lossy(chunk);
+        let mut tail = tail.lock().unwrap();
+        for line in text.split('\n') {
+            tail.push_back(line.to_string());
+            while tail.len() > OUTPUT_TAIL_CAPACITY {
+                tail.pop_front();
             }
         }
     }

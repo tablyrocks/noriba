@@ -52,6 +52,7 @@ impl App {
             cols,
             rows,
             self.terminal_defaults,
+            self.settings.crash_diagnostics.include_pty_output,
         )?;
 
         let active_pid = self.state.active_project;

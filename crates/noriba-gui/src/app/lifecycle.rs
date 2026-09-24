@@ -59,6 +59,7 @@ pub(super) fn spawn_session(
     cols: u16,
     rows: u16,
     defaults: TerminalDefaults,
+    include_pty_output: bool,
 ) -> Result<Session, AppError> {
     let wake = Window::from_raw(hwnd_raw).make_wake_fn();
     let mut pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
@@ -71,7 +72,14 @@ pub(super) fn spawn_session(
             tracing::warn!(target: "noriba", "cwd hook install failed: {e:?}");
         }
     }
-    Ok(Session::with_defaults(Box::new(pty), cols, rows, defaults))
+    let mut session = Session::with_defaults(Box::new(pty), cols, rows, defaults);
+    // v0.4.8: checked once at spawn time — settings.crash_diagnostics
+    // .include_pty_output toggled at runtime does NOT retroactively enable
+    // the tail for sessions already spawned (documented limitation).
+    if include_pty_output {
+        session.enable_output_tail();
+    }
+    Ok(session)
 }
 
 /// Rebuild every persisted project/terminal from a loaded workspace,
@@ -88,6 +96,7 @@ fn restore_from_workspace(
     rows: u16,
     defaults: TerminalDefaults,
     integration_enabled: bool,
+    include_pty_output: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let mut state = AppState::from_workspace(&ws);
     let mut sessions = HashMap::new();
@@ -98,7 +107,15 @@ fn restore_from_workspace(
     for project in &state.projects {
         for spec in &project.terminals {
             let (pty_spec, init) = pty_spec_for(spec, cols, rows, integration_enabled);
-            match spawn_session(pty_spec, init, hwnd_raw, cols, rows, defaults) {
+            match spawn_session(
+                pty_spec,
+                init,
+                hwnd_raw,
+                cols,
+                rows,
+                defaults,
+                include_pty_output,
+            ) {
                 Ok(session) => {
                     sessions.insert(spec.id, session);
                 }
@@ -139,6 +156,7 @@ fn restore_from_workspace(
 /// `initial_dirty = true` so `App::new` persists this freshly-seeded
 /// state on the very first save tick rather than waiting for the user to
 /// mutate something.
+#[allow(clippy::too_many_arguments)]
 fn first_run(
     cli_shell: Option<ShellChoice>,
     config: &Config,
@@ -147,12 +165,21 @@ fn first_run(
     rows: u16,
     defaults: TerminalDefaults,
     integration_enabled: bool,
+    include_pty_output: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
     let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled);
     let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
-    let session = spawn_session(pty_spec, init, hwnd_raw, cols, rows, defaults)?;
+    let session = spawn_session(
+        pty_spec,
+        init,
+        hwnd_raw,
+        cols,
+        rows,
+        defaults,
+        include_pty_output,
+    )?;
     let tid = spec.id;
     state
         .projects
@@ -240,10 +267,17 @@ impl App {
         // Restore every persisted project/terminal, or seed a single
         // default project + one CLI-specified terminal when no workspace
         // exists yet (spec §6).
+        let include_pty_output = settings.crash_diagnostics.include_pty_output;
         let (mut state, sessions, initial_dirty) = match workspace {
-            Some(ws) => {
-                restore_from_workspace(ws, hwnd_raw, cols, rows, defaults, integration_enabled)?
-            }
+            Some(ws) => restore_from_workspace(
+                ws,
+                hwnd_raw,
+                cols,
+                rows,
+                defaults,
+                integration_enabled,
+                include_pty_output,
+            )?,
             None => first_run(
                 cli_shell,
                 config,
@@ -252,6 +286,7 @@ impl App {
                 rows,
                 defaults,
                 integration_enabled,
+                include_pty_output,
             )?,
         };
         // Task 18: preselect the ShellPicker with whatever shell was last
