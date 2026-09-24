@@ -7,6 +7,7 @@
 //! the real config once settings finish loading (two-phase install).
 
 pub mod action_history;
+pub mod cli;
 #[cfg(target_os = "windows")]
 pub mod minidump;
 pub mod panic_hook;
