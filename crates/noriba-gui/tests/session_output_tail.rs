@@ -32,3 +32,35 @@ fn session_with_output_tail_push_and_cap() {
     assert_eq!(tail.front().unwrap(), "line 10");
     assert_eq!(tail.back().unwrap(), "line 59");
 }
+
+#[test]
+fn output_tail_drops_trailing_newline_artifact() {
+    // Simulates a typical PTY chunk: 60 newline-terminated lines delivered
+    // in one read, the shape real shell output actually takes.
+    let (mut s, fake) = session_with_fake(80, 24);
+    s.enable_output_tail();
+
+    let chunk: String = (0..60).map(|i| format!("line {i}\n")).collect();
+    fake.lock().unwrap().push_incoming(chunk.as_bytes());
+    s.pump();
+
+    let tail = s.output_tail.as_ref().unwrap().lock().unwrap();
+    assert_eq!(tail.len(), 50, "no empty-string dilution from split('\\n')");
+    assert_eq!(tail.front().unwrap(), "line 10");
+    assert_eq!(tail.back().unwrap(), "line 59");
+}
+
+#[test]
+fn output_tail_preserves_real_blank_lines() {
+    let (mut s, fake) = session_with_fake(80, 24);
+    s.enable_output_tail();
+
+    fake.lock().unwrap().push_incoming(b"a\n\nb\n");
+    s.pump();
+
+    let tail = s.output_tail.as_ref().unwrap().lock().unwrap();
+    assert_eq!(
+        tail.iter().cloned().collect::<Vec<_>>(),
+        vec!["a".to_string(), "".to_string(), "b".to_string()]
+    );
+}

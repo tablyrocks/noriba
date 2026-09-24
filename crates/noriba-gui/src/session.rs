@@ -254,8 +254,17 @@ impl Session {
             return;
         };
         let text = String::from_utf8_lossy(chunk);
+        let mut lines: Vec<&str> = text.split('\n').collect();
+        // `split('\n')` on a "...\n"-terminated chunk always yields a
+        // trailing "" structural artifact (real PTY output is almost
+        // always newline-terminated) — drop only that one, not real
+        // interior blank lines (e.g. "\n\n" is `["", "", ""]`, where the
+        // first two are legitimate blank lines).
+        if text.ends_with('\n') {
+            lines.pop();
+        }
         let mut tail = tail.lock().unwrap();
-        for line in text.split('\n') {
+        for line in lines {
             tail.push_back(line.to_string());
             while tail.len() > OUTPUT_TAIL_CAPACITY {
                 tail.pop_front();
