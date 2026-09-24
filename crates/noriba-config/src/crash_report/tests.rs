@@ -235,3 +235,106 @@ fn rotation_exact_cap_keeps_all() {
     assert_eq!(keep.len(), 3);
     assert!(drop.is_empty());
 }
+
+mod io {
+    use crate::crash_report::io::*;
+    use crate::crash_report::schema::*;
+    use tempfile::TempDir;
+
+    fn fake_report(ts: &str) -> CrashReport {
+        CrashReport {
+            schema_version: 1,
+            timestamp: ts.to_string(),
+            noriba_version: "0.4.8".into(),
+            rust_toolchain: "1.98.1".into(),
+            trigger: TriggerKind::RustPanic {
+                message: "x".into(),
+                location: None,
+                backtrace: Vec::new(),
+            },
+            system_env: SystemEnv {
+                os_version: "Windows 11".into(),
+                os_build: 26200,
+                gpu_adapter: "NVIDIA".into(),
+                physical_memory_bytes: 1024,
+                process_memory_bytes: 512,
+                monitors: Vec::new(),
+                primary_dpi: 96,
+            },
+            state_snapshot: None,
+            minidump_filename: None,
+        }
+    }
+
+    #[test]
+    fn write_then_read_roundtrip() {
+        let dir = TempDir::new().unwrap();
+        let report = fake_report("2026-09-24T14:32:11.048Z");
+        let path = write_report(dir.path(), &report).unwrap();
+        assert!(path.exists());
+        let back = read_report(&path).unwrap();
+        assert_eq!(report, back);
+    }
+
+    #[test]
+    fn list_pairs_finds_json_dmp_pairs() {
+        let dir = TempDir::new().unwrap();
+        let r1 = fake_report("2026-09-24T14:32:11.048Z");
+        let r2 = fake_report("2026-09-23T08:15:02.000Z");
+        write_report(dir.path(), &r1).unwrap();
+        write_report(dir.path(), &r2).unwrap();
+        // Fake a dmp file for r1
+        std::fs::write(
+            dir.path().join("crash-2026-09-24T14-32-11-048Z.dmp"),
+            b"MDMPfake",
+        )
+        .unwrap();
+        let pairs = list_pairs(dir.path()).unwrap();
+        assert_eq!(pairs.len(), 2);
+        // The one with dmp gets dmp_path Some
+        let r1_pair = pairs
+            .iter()
+            .find(|p| {
+                p.timestamp
+                    == crate::crash_report::parse_iso8601("2026-09-24T14:32:11.048Z").unwrap()
+            })
+            .unwrap();
+        assert!(r1_pair.dmp_path.is_some());
+        let r2_pair = pairs
+            .iter()
+            .find(|p| {
+                p.timestamp
+                    == crate::crash_report::parse_iso8601("2026-09-23T08:15:02.000Z").unwrap()
+            })
+            .unwrap();
+        assert!(r2_pair.dmp_path.is_none());
+    }
+
+    #[test]
+    fn list_pairs_skips_non_crash_files() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("random.txt"), b"hello").unwrap();
+        std::fs::write(dir.path().join("crash-bogus.json"), b"not json").unwrap();
+        let r = fake_report("2026-09-24T14:32:11.048Z");
+        write_report(dir.path(), &r).unwrap();
+        let pairs = list_pairs(dir.path()).unwrap();
+        assert_eq!(pairs.len(), 1);
+    }
+
+    #[test]
+    fn list_pairs_skips_orphan_dmp_without_json() {
+        // pair with one side missing: only .json is eligible for list_pairs, orphan .dmp is excluded
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("crash-orphan.dmp"), b"MDMPfake").unwrap();
+        let pairs = list_pairs(dir.path()).unwrap();
+        assert!(pairs.is_empty());
+    }
+
+    #[test]
+    fn read_report_returns_err_on_corrupt_json() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("crash-2026-09-24T14-32-11-048Z.json");
+        std::fs::write(&path, b"{not valid json").unwrap();
+        assert!(read_report(&path).is_err());
+    }
+}
