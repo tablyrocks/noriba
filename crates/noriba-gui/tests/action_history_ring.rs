@@ -36,3 +36,31 @@ fn timestamp_offset_is_monotonically_increasing() {
     let snap = ring.drain_snapshot();
     assert!(snap[1].timestamp_offset_ms > snap[0].timestamp_offset_ms);
 }
+
+#[test]
+fn all_action_kinds_serializable() {
+    // Verify each ActionKind variant we push at runtime is Serialize/Deserialize
+    let kinds = vec![
+        ActionKind::KeyDown { vk: 65 },
+        ActionKind::Click {
+            widget_id: "mouse:Left@(10,20)".into(),
+        },
+        ActionKind::ModalOpen {
+            modal_kind: "NewProject".into(),
+        },
+        ActionKind::ModalClose,
+        ActionKind::TerminalSwitch {
+            tid: "tid-1".into(),
+        },
+        ActionKind::ProjectSwitch {
+            pid: "pid-1".into(),
+        },
+        ActionKind::Dispatch {
+            action_variant: "NewTerminal".into(),
+        },
+    ];
+    for k in kinds {
+        let json = serde_json::to_string(&k).unwrap();
+        let _: ActionKind = serde_json::from_str(&json).unwrap();
+    }
+}

@@ -3,6 +3,7 @@
 //! that share the same "pointer moved while a button/thumb is held"
 //! shape as mouse-drag.
 
+use noriba_config::crash_report::ActionKind;
 use noriba_input::{
     MouseAction as InputMouseAction, MouseButton as InputMouseButton, MouseModifiers,
     encode_mouse_event, encode_wheel,
@@ -200,6 +201,13 @@ impl App {
         y: i32,
         mods: u32,
     ) -> ClickRoute {
+        // v0.4.8: this path never resolves a `WidgetId` (it's the
+        // terminal-body selection/PTY-forwarding fallback, not a widget
+        // click), so record button + position instead. Widget clicks
+        // that go through `App::dispatch` get their own `Dispatch` entry.
+        self.action_history.push(ActionKind::Click {
+            widget_id: format!("mouse:{button:?}@({x},{y})"),
+        });
         match self.route_mouse(mods) {
             ClickRoute::Selection => ClickRoute::Selection,
             ClickRoute::Pty => {

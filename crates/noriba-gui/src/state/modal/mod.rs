@@ -67,6 +67,24 @@ pub enum ModalForm {
     TerminalSettings(Box<terminal_settings::TerminalSettingsState>),
 }
 
+impl ModalForm {
+    /// Stable per-variant label for crash-diagnostics action history
+    /// (v0.4.8). `ModalForm` can't derive `Debug` (`TerminalSettingsState`
+    /// and some `on_complete` closures aren't `Debug`), so this is the
+    /// manual equivalent of a `Debug` dump truncated before its `{`.
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            ModalForm::NewProject { .. } => "NewProject",
+            ModalForm::RenameProject { .. } => "RenameProject",
+            ModalForm::DeleteProject { .. } => "DeleteProject",
+            ModalForm::CloseTerminal { .. } => "CloseTerminal",
+            ModalForm::ExitApp { .. } => "ExitApp",
+            ModalForm::ShellPicker { .. } => "ShellPicker",
+            ModalForm::TerminalSettings(_) => "TerminalSettings",
+        }
+    }
+}
+
 pub enum ModalAnimation {
     Opening {
         started_at: Instant,

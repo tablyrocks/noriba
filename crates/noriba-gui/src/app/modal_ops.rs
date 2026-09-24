@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use noriba_config::FontConfig;
+use noriba_config::crash_report::ActionKind;
 use noriba_config::settings::TerminalSettings;
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods};
 
@@ -280,6 +281,9 @@ impl App {
     }
 
     pub fn push_modal(&mut self, modal: Modal) {
+        self.action_history.push(ActionKind::ModalOpen {
+            modal_kind: modal.form.kind_name().to_string(),
+        });
         self.state
             .focus_before_modal
             .push(self.state.focused_widget.clone());
@@ -308,6 +312,7 @@ impl App {
     pub fn pop_modal(&mut self) -> Option<Modal> {
         let popped = self.state.modal_stack.pop();
         if popped.is_some() {
+            self.action_history.push(ActionKind::ModalClose);
             self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         }
         popped
@@ -406,6 +411,9 @@ impl App {
                 self.close_top_modal_confirm_with(move |app| {
                     let pid = app.state.add_project(name);
                     app.state.set_active_project(pid);
+                    app.action_history.push(ActionKind::ProjectSwitch {
+                        pid: format!("{pid:?}"),
+                    });
                     app.mark_dirty();
                     app.invalidate();
                 });
@@ -558,6 +566,14 @@ impl App {
     /// bookkeeping (`pressed_route`, `dragging`) in sync. Every other
     /// arm is fully self-contained and returns `None`.
     pub fn dispatch(&mut self, action: WidgetAction) -> Option<ClickRoute> {
+        self.action_history.push(ActionKind::Dispatch {
+            action_variant: format!("{action:?}")
+                .split('{')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string(),
+        });
         match action {
             WidgetAction::NewProject => {
                 self.push_modal(Modal::new_project());
@@ -566,6 +582,9 @@ impl App {
             WidgetAction::SelectProject(pid) => {
                 let prev_active = self.state.active_terminal;
                 self.state.set_active_project(pid);
+                self.action_history.push(ActionKind::ProjectSwitch {
+                    pid: format!("{pid:?}"),
+                });
                 self.start_gradient_transition(prev_active, self.state.active_terminal);
                 self.mark_dirty();
                 None

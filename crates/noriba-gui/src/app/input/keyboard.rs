@@ -5,6 +5,7 @@
 //! family and their IMM32 window-positioning helpers route a live
 //! composition to whichever widget currently has focus.
 
+use noriba_config::crash_report::ActionKind;
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods};
 use noriba_input::{KeyEvent, encode};
 
@@ -19,6 +20,16 @@ use crate::window::dip_to_px;
 use super::super::App;
 
 impl App {
+    /// Record a raw VK code into the crash-diagnostics action history
+    /// ring (v0.4.8). Called once per `WM_KEYDOWN`/`WM_SYSKEYDOWN` from
+    /// `Runner::route_key`, before any modal/shortcut/PTY branching, so
+    /// the history captures every keydown regardless of how it's later
+    /// routed. Never records the decoded Unicode scalar (privacy) —
+    /// `ActionKind::KeyDown` only carries the VK code.
+    pub fn record_key_down(&self, vk: u32) {
+        self.action_history.push(ActionKind::KeyDown { vk });
+    }
+
     /// Pure shortcut resolution and dispatch for `(vk, mods)`.
     /// Returns `false` if a modal is active or no shortcut resolved, `true` if handled.
     pub fn handle_key_shortcut(&mut self, vk: u32, mods: KeyMods) -> bool {

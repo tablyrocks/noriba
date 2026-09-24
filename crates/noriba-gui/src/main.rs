@@ -540,6 +540,11 @@ impl Runner {
     /// 3. PTY fallback (paste/copy/scroll/`handle_key`) — `WM_KEYDOWN`
     ///    only. Syskeys never reach the shell.
     fn route_key(&mut self, vk: u32, mods_bits: u32, is_syskey: bool) {
+        // v0.4.8: record every keydown into the crash-diagnostics action
+        // history before any modal/shortcut/PTY branching below — this is
+        // the single choke point both WM_KEYDOWN and WM_SYSKEYDOWN pass
+        // through.
+        self.app.record_key_down(vk);
         let key_mods = KeyMods {
             shift: mods_bits & MOD_SHIFT != 0,
             ctrl: mods_bits & MOD_CTRL != 0,

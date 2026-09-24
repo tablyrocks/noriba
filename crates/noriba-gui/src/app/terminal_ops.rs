@@ -2,6 +2,7 @@
 //! scrollback navigation, and the project/terminal cycling used by
 //! `Ctrl+Shift+←/→` and `Alt+1..9`.
 
+use noriba_config::crash_report::ActionKind;
 use noriba_pty::{Pty, WindowsPty};
 
 use crate::session::Session;
@@ -152,6 +153,9 @@ impl App {
     pub fn set_active_terminal(&mut self, tid: TerminalId) {
         let prev_active = self.state.active_terminal;
         self.state.set_active_terminal(tid);
+        self.action_history.push(ActionKind::TerminalSwitch {
+            tid: format!("{tid:?}"),
+        });
         self.start_gradient_transition(prev_active, self.state.active_terminal);
         self.mark_dirty();
     }
