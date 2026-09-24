@@ -20,6 +20,13 @@ pub struct Cli {
     /// AND-composed with settings.toml's `[shell_integration] enabled` via
     /// `compose_integration_enabled` — either mechanism can opt out.
     pub no_shell_integration: bool,
+    /// v0.4.8: list recent crash reports and exit.
+    pub crash_reports_list: bool,
+    /// v0.4.8: show detailed JSON for one crash report (filename, no extension).
+    pub crash_reports_detail: Option<String>,
+    /// v0.4.8: trigger a synthetic access violation right after startup
+    /// to manually verify the SEH filter.
+    pub seh_test: bool,
 }
 
 impl Cli {
@@ -52,6 +59,9 @@ where
     let mut unknown_arg: Option<String> = None;
     let mut panic_test = false;
     let mut no_shell_integration = false;
+    let mut crash_reports_list = false;
+    let mut crash_reports_detail: Option<String> = None;
+    let mut seh_test = false;
 
     let mut iter = args.into_iter().map(Into::into).peekable();
 
@@ -61,6 +71,9 @@ where
             "-V" | "--version" => show_version = true,
             "--panic-test" => panic_test = true,
             "--no-shell-integration" => no_shell_integration = true,
+            "--crash-reports" => crash_reports_list = true,
+            "--detail" => crash_reports_detail = iter.next(),
+            "--seh-test" => seh_test = true,
             "--shell" => shell_raw = iter.next(),
             s if s.starts_with("--shell=") => {
                 shell_raw = Some(s["--shell=".len()..].to_string());
@@ -111,6 +124,9 @@ where
         unknown_arg,
         panic_test,
         no_shell_integration,
+        crash_reports_list,
+        crash_reports_detail,
+        seh_test,
     }
 }
 
@@ -154,6 +170,10 @@ Options:
       --no-shell-integration   Disable shell integration hook injection
                                (OSC 7 + OSC 133), overriding settings.toml's
                                [shell_integration] enabled when set
+      --crash-reports          List recent crash reports and exit
+      --detail <FILE>          With --crash-reports, show one report's JSON
+      --seh-test               Trigger a synthetic access violation right after
+                               startup to manually verify the SEH filter
 ";
 
 #[cfg(test)]
@@ -284,6 +304,44 @@ mod tests {
     fn no_shell_integration_flag_is_captured() {
         let cli = parse_str(&["--no-shell-integration"]);
         assert!(cli.no_shell_integration);
+    }
+
+    #[test]
+    fn parses_crash_reports_flag() {
+        let cli = Cli::parse_from(["noriba", "--crash-reports"]);
+        assert!(cli.crash_reports_list);
+        assert!(cli.crash_reports_detail.is_none());
+        assert!(!cli.seh_test);
+    }
+
+    #[test]
+    fn parses_detail_flag() {
+        let cli = Cli::parse_from(["noriba", "--detail", "crash-2026-09-24T14-32-11-048Z"]);
+        assert_eq!(
+            cli.crash_reports_detail.as_deref(),
+            Some("crash-2026-09-24T14-32-11-048Z")
+        );
+    }
+
+    #[test]
+    fn parses_crash_reports_with_detail() {
+        let cli = Cli::parse_from(["noriba", "--crash-reports", "--detail", "crash-x"]);
+        assert!(cli.crash_reports_list);
+        assert_eq!(cli.crash_reports_detail.as_deref(), Some("crash-x"));
+    }
+
+    #[test]
+    fn parses_seh_test_flag() {
+        let cli = Cli::parse_from(["noriba", "--seh-test"]);
+        assert!(cli.seh_test);
+    }
+
+    #[test]
+    fn default_crash_flags_are_false_and_none() {
+        let cli = Cli::parse_from(["noriba"]);
+        assert!(!cli.crash_reports_list);
+        assert!(cli.crash_reports_detail.is_none());
+        assert!(!cli.seh_test);
     }
 }
 
