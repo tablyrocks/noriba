@@ -1,3 +1,4 @@
+use super::filename::*;
 use super::schema::*;
 use std::collections::HashMap;
 
@@ -132,4 +133,47 @@ fn state_snapshot_populated_roundtrip() {
     let json = serde_json::to_string(&snap).unwrap();
     let parsed: StateSnapshot = serde_json::from_str(&json).unwrap();
     assert_eq!(snap, parsed);
+}
+
+#[test]
+fn filename_roundtrip_millisecond_precision() {
+    let ts = "2026-09-24T14:32:11.048Z";
+    let filename_body = timestamp_iso_to_filename(ts);
+    assert_eq!(filename_body, "2026-09-24T14-32-11-048Z");
+    let back = filename_to_timestamp_iso(&filename_body).unwrap();
+    assert_eq!(back, ts);
+}
+
+#[test]
+fn iso8601_format_from_systemtime_utc() {
+    use std::time::{Duration, UNIX_EPOCH};
+    // 2026-09-24T14:32:11.048Z = 1790260331 sec + 48 ms
+    let t = UNIX_EPOCH + Duration::from_millis(1_790_260_331_048);
+    assert_eq!(format_iso8601(t), "2026-09-24T14:32:11.048Z");
+}
+
+#[test]
+fn parse_iso8601_roundtrip() {
+    let iso = "2026-09-24T14:32:11.048Z";
+    let t = parse_iso8601(iso).unwrap();
+    assert_eq!(format_iso8601(t), iso);
+}
+
+#[test]
+fn parse_iso8601_missing_millis_defaults_to_000() {
+    let iso = "2026-09-24T14:32:11Z";
+    let t = parse_iso8601(iso).unwrap();
+    assert_eq!(format_iso8601(t), "2026-09-24T14:32:11.000Z");
+}
+
+#[test]
+fn parse_iso8601_garbage_returns_none() {
+    assert!(parse_iso8601("").is_none());
+    assert!(parse_iso8601("not-a-date").is_none());
+    assert!(parse_iso8601("2026-99-99T99:99:99.999Z").is_none()); // invalid month
+}
+
+#[test]
+fn filename_to_timestamp_missing_z_returns_none() {
+    assert!(filename_to_timestamp_iso("2026-09-24T14-32-11-048").is_none());
 }
