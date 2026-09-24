@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加; 2026-09-19 洋一郎さん指示によりシェル統合 (OSC 133) によるセッション状態検知・完了通知を新 v0.4.6 に追加; 2026-09-19 洋一郎さん指示により省電力・バッテリー最適化を新 v0.4.7 に追加; 2026-09-20 v0.4.3 ターミナル名表示ルール＆カレントディレクトリ名連動完了に伴う進捗反映; 2026-09-21 v0.4.4 ベル対応完了に伴う進捗反映; 2026-09-21 (2nd pass) v0.4.5 コードベースリファクタリング完了に伴う進捗反映; 2026-09-22 洋一郎さん指示により v0.5.0 [コマンドパレット / 履歴検索 / ブロック単位履歴] を §4 中期版から §5.2 Backlog へ降格; 2026-09-22 (2nd pass) v0.4.6 シェル統合 (OSC 133) 完了に伴う進捗反映; 2026-09-23 v0.4.7 省電力・バッテリー最適化完了に伴う進捗反映; 2026-09-23 洋一郎さん指示によりクラッシュ診断情報収集 (Crash Diagnostics) を新 v0.4.8 に追加)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加; 2026-09-19 洋一郎さん指示によりシェル統合 (OSC 133) によるセッション状態検知・完了通知を新 v0.4.6 に追加; 2026-09-19 洋一郎さん指示により省電力・バッテリー最適化を新 v0.4.7 に追加; 2026-09-20 v0.4.3 ターミナル名表示ルール＆カレントディレクトリ名連動完了に伴う進捗反映; 2026-09-21 v0.4.4 ベル対応完了に伴う進捗反映; 2026-09-21 (2nd pass) v0.4.5 コードベースリファクタリング完了に伴う進捗反映; 2026-09-22 洋一郎さん指示により v0.5.0 [コマンドパレット / 履歴検索 / ブロック単位履歴] を §4 中期版から §5.2 Backlog へ降格; 2026-09-22 (2nd pass) v0.4.6 シェル統合 (OSC 133) 完了に伴う進捗反映; 2026-09-23 v0.4.7 省電力・バッテリー最適化完了に伴う進捗反映; 2026-09-23 洋一郎さん指示によりクラッシュ診断情報収集 (Crash Diagnostics) を新 v0.4.8 に追加; 2026-09-24 洋一郎さん指示によりターミナル追加ボタンの統合 (現行 3 shell pill [PS5/PS7/WSL] を単一 "+" ボタン + ShellPickerModal 起動に統合) を新 v0.4.9 に追加)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -28,6 +28,7 @@
 - 2026-09-22 (2nd pass): v0.4.6 (シェル統合 [OSC 133 FTCS]: `noriba-terminal` の OSC 133 A/B/C/D/E パースによる `SessionStatus::{Unknown, Idle, Running, Finished}` 検知、`crates/noriba-gui/src/shell_integration/{powershell.ps1, wsl.sh}` 外部化シェルスクリプト [`include_str!` 埋め込み]、Session 単位 `command_history: VecDeque<CommandRecord>` 100件キャップリングバッファ、`AppState::{unread_failures, completion_toasts}` 通知パイプライン [最大3件スタック、v0.4.2 crash toast と共存、5秒以上 かつ 非アクティブ/バックグラウンド条件でトリガー、バックグラウンド時のみタスクバー点滅]、`Spinner` primitive / `IconName::Failed` / `TerminalBadges` [Sidebar 右→左 DEAD→Failed→Bell→Spinner] / PreviewCard ヘッダーバッジ＋Running/Finished オーバーレイ / MainTerminal ヘッダーステータスラベル、1秒 tick invalidate による経過秒数表示、`SettingsState.shell_integration.enabled` [default true] / `notification.long_command_threshold_secs` [default 5] / `--no-shell-integration` CLI AND 合成。28項目 manual QA [12機能 + 3性能 (v0.4.5 baseline比較) + 12 WSL rcfile flow + 1 toast dismiss UX] all pass、性能閾値テスト3件 [parser <5ms/1000イベント (2026-09-23 threshold loosening 後)、sync <5ms/100セッション、リングバッファ境界] 追加、`cargo test --workspace` 1239件 pass、clippy `-D warnings` clean、fmt clean) 完了に伴う進捗反映
 - 2026-09-23: v0.4.7 (省電力・バッテリー最適化 [Power & Battery Optimization]: `AppState.window_state: WindowState { focused, minimized, power_source }` を Win32 イベント [`WM_ACTIVATE` / `WM_SIZE(SIZE_MINIMIZED/RESTORED)` / `WM_POWERBROADCAST(PBT_APMPOWERSTATUSCHANGE)`] からキャッシュ、`BLINK_TICK_WAKE` condvar による cursor blink スレッドの park/wake (5条件 composite predicate: `cursor_blinking && focused && !minimized && modal_stack.is_empty() && active_terminal.is_some()`)、`App::render` の Phase A [pump/sync/reap/notification、常時実行] / Gate 1 [`minimized` バイパス] / Phase B [GPU パイプライン] 分離により OSC 133 完了 toast・crash toast・taskbar flash・dead session 検知は最小化中も継続、`Window::invalidate_body_rect(rect_dip, dpi)` + D2D `PushAxisAlignedClip`/`PopAxisAlignedClip` ブラケットによる cursor blink 時の MainTerminal `body_rect` 部分描画 (`walk_and_draw` エラーパス Pop 保証)、`spinner_tick_interval_ms` による DC + non-foreground 時の 66ms→500ms defer (default on、`[power] battery_defer_background_ticks` opt-out 可、`PowerSource::Unknown` は 66ms fallback で safe)、`CursorStyle::Block` の非focus時 hollow 矩形描画 (Windows Terminal / iTerm2 派、`Underscore`/`Bar` は不変)、`Win32_System_Power` Cargo feature を noriba-gui に追加 [pin `=0.62.2` 維持]、`refresh_blink_tick_awake` 5 wiring sites [push_modal/pop_modal/spawn_terminal/close_terminal/commit_terminal_settings]、`RenderSurface::present_count` テストカウンタ、AppState-level 8 tests + 5 geometry tests + 4 integration tests + 3 hollow cursor tests + 3 transition tests、`cargo test --workspace` all pass、clippy `-D warnings` clean、fmt clean、opus final review = Ready to merge [Critical 0 / Important 0]) 完了に伴う進捗反映
 - 2026-09-23: 洋一郎さん指示によりクラッシュ診断情報収集 (Crash Diagnostics) を新 v0.4.8 として追加。直近着手予定 §3.14 に設定
+- 2026-09-24: 洋一郎さん指示によりターミナル追加ボタンの統合 (現行 ProjectHeaderBar の 3 shell pill [PS5/PS7/WSL] を Material Symbols `add` の単一 "+" ボタンに置換し、クリックで v0.3.6 導入済み ShellPickerModal を起動する UX 一元化) を新 v0.4.9 として追加。直近着手予定 §3.15 に設定。キーボード `Ctrl+Shift+T` 経路とマウス経路の UX 二重化解消および Backlog §5.4 macOS 対応時の shell リスト分岐 hook 準備を副次目的とする
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -557,6 +558,57 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
+### 3.15 v0.4.9 — ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal) 【2026-09-24 新設】
+
+**背景と目的**
+- 現状、ProjectHeaderBar の右側には `NEW_TERMINAL_SHELLS` (PS5 / PS7 / WSL) の 3 つの pill が並び、クリックで直接 `WidgetAction::NewTerminal(shell)` を dispatch して即 spawn している
+- 一方、v0.3.6 で導入された `Ctrl+Shift+T` キーボードショートカット経路は ShellPickerModal (PS5/PS7/WSL + `1`/`2`/`3` 数字キー即確定 + `last_spawned_shell` initial focus + Enter 確定) を起動する
+- **同一の "新規ターミナルを追加" というユーザー意図に対して、mouse 経路と keyboard 経路で二重の UX が並立している状態を解消する**
+- 副次目的:
+  - 将来的な Backlog §5.4 (macOS 対応) 時の shell リスト分岐 hook を集約
+  - 将来的な Backlog §5.1 (SSH / fish / nushell / cmd.exe first-class) 追加時のヘッダ横幅圧迫を回避
+  - ProjectHeaderBar 右側スペースの節約 (プロジェクト名表示可読領域の拡張余地)
+
+**Scope**
+- **単一 "+" IconButton の追加**:
+  - Material Symbols `add` (Unicode `\u{e145}`) アイコンを持つ単一 IconButton を新規追加
+  - 配置は現行 3 pill と同一位置 (ProjectHeaderBar 右側) にそのまま置換 (レイアウト計算・スロット定義の変更を最小化)
+  - hover / press 状態のフィードバックは既存 IconButton primitive を再利用
+- **クリック時に ShellPickerModal を起動**:
+  - 新規 `WidgetAction::OpenShellPicker` (仮称) を dispatch → v0.3.6 で確立した Modal 起動フックに合流
+  - キーボード `Ctrl+Shift+T` 経路と mouse 経路が完全に同一の Modal 起動フローに一元化される
+  - Modal 内の既存挙動 (`last_spawned_shell` initial focus / Enter 確定 / 数字キー `1`/`2`/`3` 即確定 / Esc close / focus trap) は全て変更なしで継承
+- **既存 3 pill 実装の削除**:
+  - `NEW_TERMINAL_SHELLS` 定数 (現状 `widget_tree/draw.rs` に配置) の削除
+  - `WidgetAction::NewTerminal(shell)` の直接 dispatch 経路の削除 (Modal 経由に一本化)
+  - 上記に伴う hit_test / dispatch matrix のテスト更新
+- **shell リスト provider の集約 (macOS 対応 hook 準備)**:
+  - shell 種別リスト定義を ShellPickerModal 内 (もしくは `state/shell_choice.rs` の provider 関数) に集約し、将来の `#[cfg(target_os = "windows")]` / `#[cfg(target_os = "macos")]` 分岐箇所を単一化
+  - 本 v0.4.9 では macOS 実装そのものは行わず、集約による分岐 hook 準備のみ
+- **アクセシビリティ / tooltip**:
+  - "+" ボタンの accessible name (仮: "新規ターミナル")
+  - tooltip primitive 実装は本 version のスコープ外 (別 version)
+
+**依存関係**: v0.3.6 (ShellPickerModal + `last_spawned_shell` persist + 数字キー即確定), v0.4.5 (`platform/` OS 抽象化レイヤ), 既存 IconButton primitive / Modal 基盤
+
+**Branch**: `feature/v0.4.9-unified-shell-launch` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.9-unified-shell-launch-design.md` (brainstorming 後に執筆)
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.9-unified-shell-launch.md`
+- QA: `docs/manual-qa-v0.4.9.md`
+
+**Non-goals**
+- Split-button (last_spawned_shell アイコン + `▾` chevron の 2-in-1 ボタン) — 実装複雑度に対する UX 恩恵が薄いため、v0.4.9 では採用せず。将来需要が明確化した時点で別 version 送り
+- Tooltip primitive の実装 — 新規 primitive 追加は v0.4.9 スコープ外
+- shell backend の追加 (SSH / fish / nushell / cmd.exe first-class) — §5.1 Backlog のまま、OSS 公開後の user demand 3件以上で復活判定
+- macOS 対応そのものの実装 — §5.4 Backlog のまま、本 v0.4.9 では provider 集約による分岐 hook 準備のみ
+- ボタンのビジュアル選択肢 B (split-button) / C (tooltip 付き) — brainstorming 前に洋一郎さん決裁済み (2026-09-24)、選択肢 A (シンプル "+" アイコン) 単独で確定
+
+**推定作業量**: 小 (pill 削除 + 単一 IconButton 追加 + 既存 ShellPickerModal 起動フックへの合流のみ、新規 UI primitive の追加なし、既存 v0.3.6 Modal 挙動の変更なし)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -570,7 +622,8 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.6** 【2026-09-19 新設、2026-09-22 完了】 | **シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知** — PowerShell / WSL (bash/zsh) への OSC 133 (FTCS) フック注入により、入力待ち (Idle) / 実行中 (Running) / コマンド成否 (exit code) / 実行時間を検知。Sidebar / PreviewCard へのステータス・スピナー表示、バックグラウンド完了トースト通知・タスクバー点滅、Backlog (§5.2) ブロック単位履歴 UI 復活時のための布石データ構造。28 項目 manual QA + 性能閾値テスト3件 all pass | ✅ 2026-09-22 完了 (`v0.4.6`) |
 | **v0.4.7** 【2026-09-19 新設、2026-09-23 完了、2026-09-24 QA-6 hotfix】 | **省電力・バッテリー最適化 (Power & Battery Optimization)** — 非アクティブ時/最小化時のカーソル点滅スレッド休止 (park) & 描画バイパス、カーソル点滅 OFF 時の無駄な再描画根絶、カーソル点滅時の部分描画 (MainTerminal `body_rect` 粒度 + D2D clip、walk error パス Pop 保証)、`WM_ACTIVATE`/`WM_SIZE` イベントによる `AppState.window_state.focused`/`minimized` キャッシュ、`App::render` Phase A/B split + Gate 1 minimized バイパス (OSC 133/crash/bell/dead-session は最小化中も継続)、`WM_POWERBROADCAST` + `GetSystemPowerStatus` による DC 検知 + spinner tick 66ms→500ms defer (foreground/AC/Unknown → 66ms fallback)、非focus 時 hollow `CursorStyle::Block` (Windows Terminal 派、Underscore/Bar 不変)、opus final review = Ready to merge [Critical 0 / Important 0]、15 項目 manual QA all pass (QA-6 は 2026-09-24 post-QA hotfix で `wnd_proc` の `WM_NORIBA_WAKE` iconic 経路の直接 `DispatchOp::Paint` dispatch 化 + QA コマンド訂正で最終 pass、design §9.2 参照) | ✅ 2026-09-23 完了 (`v0.4.7`) + 2026-09-24 QA-6 hotfix |
 | **v0.4.8** 【2026-09-23 新設】 | **クラッシュ診断情報収集 (Crash Diagnostics)** — パニック時の構造化クラッシュレポート (JSON) 永続化 (`%APPDATA%\noriba\crash-reports\`)、`MiniDumpWriteDump` によるミニダンプ (.dmp) 自動生成、アプリケーション状態スナップショット (ワークスペース構成・直近 PTY 出力・操作履歴)、システム環境情報収集 (OS/GPU/メモリ/DPI)、`SetUnhandledExceptionFilter` による SEH 例外捕捉、`noriba --crash-reports` CLI 閲覧、起動時クラッシュ通知トースト | ⏳ v0.4.7 完了後着手 (`feature/v0.4.8-crash-diagnostics`) |
-| **v0.5.0** 【2026-09-22 空き枠】 | 未定 (洋一郎さんが別スコープを充てるまで空き枠として保持) — 旧スコープ (コマンドパレット / 履歴検索 / ブロック単位履歴) は §5.2 Backlog へ降格 | v0.4.8 完了時点で洋一郎さん判断 |
+| **v0.4.9** 【2026-09-24 新設】 | **ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal 起動)** — 現行 ProjectHeaderBar の PS5/PS7/WSL 3 pill を Material Symbols `add` (`\u{e145}`) の単一 IconButton に置換 (配置は現行位置のまま)、クリックで v0.3.6 導入済み ShellPickerModal (`last_spawned_shell` initial focus + Enter 確定 + 数字キー即確定) を起動、キーボード `Ctrl+Shift+T` 経路と mouse 経路の UX 二重化を解消、shell リスト provider を集約して Backlog §5.4 macOS 対応時の分岐 hook を準備。ボタン視覚は選択肢 A (シンプル "+" アイコン) 単独で確定 (2026-09-24 洋一郎さん決裁) | ⏳ v0.4.8 完了後着手 (`feature/v0.4.9-unified-shell-launch`) |
+| **v0.5.0** 【2026-09-22 空き枠】 | 未定 (洋一郎さんが別スコープを充てるまで空き枠として保持) — 旧スコープ (コマンドパレット / 履歴検索 / ブロック単位履歴) は §5.2 Backlog へ降格 | v0.4.9 完了時点で洋一郎さん判断 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
 
