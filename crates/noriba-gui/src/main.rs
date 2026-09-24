@@ -659,70 +659,6 @@ impl Runner {
     }
 }
 
-/// Install a panic hook that logs the panic to tracing and shows a
-/// MessageBoxW to the user before exiting. Without this, a GUI-only
-/// panic silently kills the window with no user-facing indication.
-///
-/// `MB_TASKMODAL` (rather than `MB_APPLMODAL`) is chosen so the
-/// dialog is modal against the panicking thread only — passing no
-/// parent HWND is safe even if the window is gone. `MB_ICONERROR`
-/// gives the standard error styling.
-fn install_panic_hook() {
-    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_TASKMODAL, MessageBoxW};
-    use windows::core::PCWSTR;
-
-    let default_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        // 1. Log via tracing (same as the default hook plus stderr).
-        tracing::error!(panic = %info, "noriba panicked");
-
-        // 2. Build a user-facing message. Location + payload if
-        //    they're strings; otherwise a generic message.
-        let payload = info
-            .payload()
-            .downcast_ref::<&str>()
-            .copied()
-            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
-            .unwrap_or("<non-string panic payload>");
-        let location = info
-            .location()
-            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
-            .unwrap_or_else(|| "<unknown location>".to_string());
-        let full_msg = format!(
-            "noriba encountered a fatal error and must exit.\n\n\
-             Location: {}\n\n\
-             Details: {}",
-            location, payload
-        );
-
-        // 3. UTF-16 encode for MessageBoxW.
-        let msg_utf16: Vec<u16> = full_msg.encode_utf16().chain(std::iter::once(0)).collect();
-        let title_utf16: Vec<u16> = "noriba - fatal error"
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-
-        // 4. Show the dialog. Pass no parent HWND (None) — the
-        //    window may already be in an inconsistent state.
-        unsafe {
-            MessageBoxW(
-                None,
-                PCWSTR(msg_utf16.as_ptr()),
-                PCWSTR(title_utf16.as_ptr()),
-                MB_OK | MB_ICONERROR | MB_TASKMODAL,
-            );
-        }
-
-        // 5. Also call the default hook so tests / non-GUI runs
-        //    still get the standard stderr dump.
-        default_hook(info);
-
-        // 6. Force exit. Normal panic unwinding would return control
-        //    to the message loop with the window in a broken state.
-        std::process::exit(1);
-    }));
-}
-
 fn main() -> anyhow::Result<()> {
     // If NORIBA_TRACE_LOG=<path> is set, write tracing output to that file
     // instead of stderr. Useful for GUI/subprocess capture where PowerShell
@@ -739,10 +675,13 @@ fn main() -> anyhow::Result<()> {
         tracing_subscriber::fmt().init();
     }
 
-    // Install panic hook now that tracing is initialized. Any panic
-    // from here on gets both the tracing dump and a user-facing
-    // MessageBoxW before the process exits.
-    install_panic_hook();
+    // v0.4.8: install the early-phase panic hook now that tracing is
+    // initialized. This runs against `CrashConfig::early_default()` until
+    // `crash::apply_settings` swaps in the real config once settings.toml
+    // has loaded (two-phase install; see `crash::mod` docs). Any panic
+    // from here on gets a crash report, the tracing dump, and a
+    // user-facing MessageBoxW before the process exits.
+    noriba_gui::crash::install_panic_hook_early();
 
     // Declare Per-Monitor DPI v2 awareness before *any* window is created.
     // Doing this at startup (rather than via the app manifest) is enough for
@@ -774,12 +713,28 @@ fn main() -> anyhow::Result<()> {
         println!("noriba {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+
+    // v0.4.8: `--crash-reports` (optionally with `--detail <name>`) is a
+    // stdout-only CLI mode that exits before any window is created — must
+    // run before the `unknown_arg` check below, otherwise `--detail`'s
+    // value would itself be flagged as an unknown argument.
+    let reports_dir = noriba_gui::crash::default_reports_dir();
+    if let Some(name) = parsed.crash_reports_detail.as_deref() {
+        noriba_gui::crash::cli::print_detail(&reports_dir, name)?;
+        return Ok(());
+    }
+    if parsed.crash_reports_list {
+        noriba_gui::crash::cli::print_list(&reports_dir)?;
+        return Ok(());
+    }
+
     if let Some(bad) = parsed.unknown_arg.as_deref() {
         eprintln!("noriba: unknown argument `{bad}`\n\n{}", cli::HELP_TEXT);
         std::process::exit(2);
     }
     // Manual QA finding P1: a synthetic panic to verify the panic hook's
-    // `MessageBoxW` + exit(1) behavior, installed above at `install_panic_hook()`.
+    // `MessageBoxW` + exit(1) behavior, installed above at
+    // `crash::install_panic_hook_early()`.
     if parsed.panic_test {
         panic!("Manual QA panic test triggered by --panic-test flag");
     }
@@ -825,10 +780,40 @@ fn main() -> anyhow::Result<()> {
     // the file was hand-edited) is replaced by a centered default on the
     // primary monitor rather than opening off-screen and unreachable.
     let settings =
-        noriba_config::settings_io::load(&noriba_config::settings_io::default_settings_path());
+        noriba_config::settings_io::load(&noriba_config::settings_io::default_settings_path())
+            .unwrap_or_default();
+
+    // v0.4.8: second phase of the two-phase crash-diagnostics install —
+    // swap the panic hook / SEH filter's runtime config from
+    // `CrashConfig::early_default()` to the real settings.toml values now
+    // that they've loaded.
+    let crash_cfg = noriba_gui::crash::CrashConfig::from_settings(&settings.crash_diagnostics);
+    noriba_gui::crash::apply_settings(crash_cfg.clone());
+
+    // Install the SEH top-level filter after the panic hook's runtime
+    // config has been applied, since it shares the same CrashConfig.
+    noriba_gui::crash::install_seh_handler();
+
+    // Detect crash reports left behind by a previous launch that never
+    // reached a clean exit, before this launch's marker overwrites theirs.
+    let previous_crashes = noriba_gui::crash::detect_previous_crash(
+        &crash_cfg.reports_dir,
+        &noriba_gui::crash::default_launch_marker_path(),
+    );
+
+    // Manual QA: verify the SEH filter with a synthetic access violation.
+    // Must fire after `install_seh_handler` (above), otherwise Windows'
+    // default WER handler runs instead and no crash report is produced.
+    if parsed.seh_test {
+        #[allow(deref_nullptr, reason = "intentional AV to exercise the SEH filter")]
+        unsafe {
+            *(std::ptr::null_mut::<u32>()) = 42;
+        }
+    }
+
     let restore = settings
-        .as_ref()
-        .and_then(|s| s.window.clone())
+        .window
+        .clone()
         .map(persisted_window_from_geometry)
         .map(|pw| {
             if is_geometry_on_screen(&pw) {
@@ -867,11 +852,9 @@ fn main() -> anyhow::Result<()> {
         dpi_scale,
         workspace,
         cli_shell,
-        settings.unwrap_or_default(),
+        settings,
         parsed,
-        // v0.4.8: Task 22 wires the real `detect_previous_crash` result in
-        // here as part of the two-phase crash-diagnostics install.
-        Vec::new(),
+        previous_crashes,
     )?;
 
     let mut runner = Runner {
