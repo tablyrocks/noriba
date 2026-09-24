@@ -10,6 +10,8 @@ pub mod action_history;
 #[cfg(target_os = "windows")]
 pub mod minidump;
 pub mod panic_hook;
+#[cfg(target_os = "windows")]
+pub mod seh_handler;
 pub mod state_hook;
 #[cfg(target_os = "windows")]
 pub mod system_env;
@@ -79,6 +81,15 @@ pub fn apply_settings(cfg: CrashConfig) {
 /// `panic_hook::install_panic_hook_early` for the two-phase install contract.
 pub fn install_panic_hook_early() {
     panic_hook::install_panic_hook_early();
+}
+
+/// Installs the Windows SEH top-level filter. See
+/// `seh_handler::install_seh_handler` for details. Shares the panic hook's
+/// `CRASH_ONCE` and runtime config, so it can be installed at any point
+/// relative to `install_panic_hook_early`.
+#[cfg(target_os = "windows")]
+pub fn install_seh_handler() {
+    seh_handler::install_seh_handler();
 }
 
 #[derive(Debug, thiserror::Error)]
