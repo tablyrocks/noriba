@@ -6,6 +6,7 @@
 //! starts with `CrashConfig::early_default()` and `apply_settings` swaps in
 //! the real config once settings finish loading (two-phase install).
 
+pub mod action_history;
 #[cfg(target_os = "windows")]
 pub mod minidump;
 pub mod state_hook;
