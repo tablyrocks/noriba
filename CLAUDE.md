@@ -230,10 +230,69 @@ toast surfaces, which by design does not flash) to
 duration crosses threshold). Design addendum in
 `docs/superpowers/specs/2026-09-23-noriba-v0.4.7-power-optimization-design.md`
 §9.2.
+v0.4.8 (2026-09-24): Crash diagnostics — panic hook / SEH filter 共通の
+`CrashWriter` が `%APPDATA%\noriba\crash-reports\` に構造化 JSON レポート
+(`crash-{ISO8601}.json`) + Windows minidump (`crash-{ISO8601}.dmp`) を
+自動保存 (in-process best-effort, `MiniDumpWithDataSegs |
+MiniDumpWithHandleData | MiniDumpWithThreadInfo`)。`std::sync::Once`
+(CRASH_ONCE) を panic hook と SEH filter で共有し 1 crash → 1 report を
+保証、`SetUnhandledExceptionFilter` は `EXCEPTION_EXECUTE_HANDLER` を
+返して WER にフォールバックさせない。two-phase config swap:
+`crash::install_panic_hook_early()` を tracing init 直後に打って
+`CrashConfig::early_default()` (privacy-safe defaults) で早期 panic も
+拾い、settings.toml load 完了後に `crash::apply_settings()` が
+`std::sync::LazyLock<RwLock<CrashConfig>>` を差し替える。SEH filter は
+`apply_settings` 後にインストール、`--panic-test` / `--seh-test` は
+`App::new` 完了後に発火して state_hook と真の CrashConfig 両方が effect。
+`ActionEvent`/`ActionKind` 100 件リングバッファ + `Session.output_tail`
+50 行 VecDeque は **opt-in デフォルト無効** (`[crash_diagnostics]
+include_action_history = false` / `include_pty_output = false`、OSS
+公開想定の privacy first)、有効時のみ `AppSharedState` (impl
+`StateSnapshotSource`) が `Arc<Weak<dyn ...>>` 経由で crash writer から
+参照される (App の Send 制約は汚さない)。`ActionKind::KeyDown { vk }`
+は仮想キーコードのみ (Unicode scalar は絶対に含めない)、5 wire points
+(dispatch / route_key / mouse_click / push_pop_modal /
+set_active_terminal・project) は AtomicBool fast-path で opt-in 無効時
+Mutex ロックせず 1 atomic load で返る。`ToastItem` は struct → enum
+化 (`SessionCrash` + `StartupCrash` variants、v0.4.2 wire-up 完全継承)、
+起動時に `%APPDATA%\noriba\last_launch.txt` timestamp diff で前回起動
+以降のクラッシュを検出して v0.4.2 toast パイプライン (最大 3 件枠共有)
+に `StartupCrash` variant として push、CTA `[Open reports folder]` は
+`ShellExecuteW` で Explorer 起動 + toast retain-based dismiss。CLI 拡張
+`noriba --crash-reports` で最新 20 件リスト、`--crash-reports --detail
+<name>` で JSON pretty print (GUI 未起動、`--help`/`--version` と同じ
+stdout パターン)。retention 20 件 (JSON + dmp ペア単位で pure fn
+`compute_rotation` が newest-first split)。RtlGetVersion / GlobalMemoryStatusEx
+/ K32GetProcessMemoryInfo / DXGI adapter / EnumDisplayMonitors + LPARAM-based
+callback / GetDpiForSystem による `SystemEnv` 収集 (無条件、privacy 懸念
+少ない OS/GPU/Memory/DPI 情報のみ)、`build.rs` で `RUSTC_VERSION` を
+`option_env!` 埋め込み。windows-rs 0.62.2 API 対応: `HANDLE(*mut c_void)`,
+`Option<*const T>` on MiniDumpWriteDump, `LPTOP_LEVEL_EXCEPTION_FILTER`
+takes `*const EXCEPTION_POINTERS`, `EXCEPTION_EXECUTE_HANDLER: i32 = 1`
+(no cast)、追加 features `Win32_System_Diagnostics_Debug` /
+`Win32_System_ProcessStatus` / `Win32_System_Kernel` /
+`Win32_Storage_FileSystem` / `Win32_UI_Shell` / `Win32_System_SystemInformation`
+/ `Win32_Graphics_Dxgi` / `Wdk_System_SystemServices`。`WidgetId` /
+`WidgetAction` から `#[derive(Copy)]` 除去 (String/PathBuf 追加のため)、
+`WidgetHitReport` / `HitEntry` も cascade、15+ 箇所 `.clone()` 挿入。
+新規 crate 依存追加なし (`chrono` / `dirs` 禁止 — Howard Hinnant
+`civil_from_days` で自前 ISO8601 formatter 実装、`noriba_config::paths::config_dir()`
+再利用)。`cargo test --workspace` 1349 passed / 0 failed / 4 ignored
+(baseline 1239 + 110 新規)、clippy `-D warnings` clean、fmt clean、
+final code review (opus whole-branch) all findings addressed
+(I1: `--panic-test`/`--seh-test` を `App::new` 後に移動 / I2:
+`AppSharedState::snapshot` poison-tolerant lock / M1: doc/code
+disagreement / M2: 失敗時空 .dmp 削除)、10 項目 manual QA all pass
+(`docs/manual-qa-v0.4.8.md`)。2026-09-24 post-QA hotfix: QA-2
+(`--seh-test`) NG を検出、root cause は `*(std::ptr::null_mut::<u32>()) = 42;`
+が Rust release build で UB として LLVM optimizer に eliminate されて
+いたこと。fix: `std::ptr::write_volatile(std::ptr::null_mut::<u32>(),
+42u32)` に置換 (compiler intrinsic → optimizer が絶対削除不可 → 確実に
+AV 発火 → SEH filter catch)。
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
-(2026-09-22 revision).
+(2026-09-25 revision).
 
 Authoritative documents (read these before touching architecture):
 - Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
@@ -253,7 +312,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.6 design (shell integration OSC 133): `docs/superpowers/specs/2026-09-22-noriba-v0.4.6-shell-integration-design.md`
 - v0.4.6 补正設計 (WSL rcfile / ZDOTDIR): `docs/superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`
 - v0.4.7 design (power & battery optimization): `docs/superpowers/specs/2026-09-23-noriba-v0.4.7-power-optimization-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`
+- v0.4.8 design (crash diagnostics): `docs/superpowers/specs/2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`
 
 
 ## Environment constraints
