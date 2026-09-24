@@ -732,12 +732,17 @@ fn main() -> anyhow::Result<()> {
         eprintln!("noriba: unknown argument `{bad}`\n\n{}", cli::HELP_TEXT);
         std::process::exit(2);
     }
-    // Manual QA finding P1: a synthetic panic to verify the panic hook's
-    // `MessageBoxW` + exit(1) behavior, installed above at
-    // `crash::install_panic_hook_early()`.
-    if parsed.panic_test {
-        panic!("Manual QA panic test triggered by --panic-test flag");
-    }
+
+    // v0.4.8 final review (I1): `--panic-test` / `--seh-test` are fired
+    // further below, after `App::new` has run, rather than here. Firing
+    // this early would panic against `CrashConfig::early_default()`
+    // (opt-in diagnostics off, no `state_hook` registered), so
+    // `state_snapshot` would always be `null` regardless of what
+    // settings.toml requests — QA-3 could never verify a populated
+    // snapshot. Save the flags now, before `parsed` is moved into
+    // `App::new`.
+    let panic_test = parsed.panic_test;
+    let seh_test = parsed.seh_test;
 
     // Load user config, then let the CLI flags override any values the user
     // wanted to change for this run only. A missing file is silent; a
@@ -801,16 +806,6 @@ fn main() -> anyhow::Result<()> {
         &noriba_gui::crash::default_launch_marker_path(),
     );
 
-    // Manual QA: verify the SEH filter with a synthetic access violation.
-    // Must fire after `install_seh_handler` (above), otherwise Windows'
-    // default WER handler runs instead and no crash report is produced.
-    if parsed.seh_test {
-        #[allow(deref_nullptr, reason = "intentional AV to exercise the SEH filter")]
-        unsafe {
-            *(std::ptr::null_mut::<u32>()) = 42;
-        }
-    }
-
     let restore = settings
         .window
         .clone()
@@ -856,6 +851,27 @@ fn main() -> anyhow::Result<()> {
         parsed,
         previous_crashes,
     )?;
+
+    // Manual QA finding P1: a synthetic panic to verify the panic hook's
+    // `MessageBoxW` + exit(1) behavior. Fires after `App::new` (above) so
+    // `crash::apply_settings`'s real `CrashConfig` and the `state_hook`
+    // registered by `App::new` are both in place — otherwise
+    // `state_snapshot` would always be `null` and QA-3 could never
+    // verify a populated snapshot (v0.4.8 final review, I1).
+    if panic_test {
+        panic!("Manual QA panic test triggered by --panic-test flag");
+    }
+
+    // Manual QA: verify the SEH filter with a synthetic access violation.
+    // Must fire after `install_seh_handler` (already run above, before
+    // `App::new`) and after `App::new` itself, for the same state_hook /
+    // CrashConfig reasons as `--panic-test` above (v0.4.8 final review, I1).
+    if seh_test {
+        #[allow(deref_nullptr, reason = "intentional AV to exercise the SEH filter")]
+        unsafe {
+            *(std::ptr::null_mut::<u32>()) = 42;
+        }
+    }
 
     let mut runner = Runner {
         app,

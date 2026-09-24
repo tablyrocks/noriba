@@ -51,6 +51,10 @@ pub fn write_minidump(
     if ok.is_ok() {
         Ok(())
     } else {
+        // `File::create` above already produced a 0-byte file before this
+        // failure; drop it rather than leaving an empty .dmp behind
+        // (v0.4.8 final review, M2). Best-effort: ignore removal errors.
+        let _ = std::fs::remove_file(path);
         Err(MinidumpError::WriteFailed)
     }
 }

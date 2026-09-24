@@ -144,7 +144,11 @@ impl AppSharedState {
 
 impl StateSnapshotSource for AppSharedState {
     fn snapshot(&self, cfg: &CrashConfig) -> StateSnapshot {
-        let inner = self.inner.lock().unwrap();
+        // Poison-tolerant: this runs from a panic hook, so a lock poisoned
+        // by the very panic being handled (e.g. a prior panic while holding
+        // `output_tails`' lock) must not re-panic and abort the process
+        // (v0.4.8 final review, I2).
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         StateSnapshot {
             project_count: inner.workspace_summary.project_names.len(),
             session_count: inner.sessions_meta.len(),
@@ -166,7 +170,11 @@ impl StateSnapshotSource for AppSharedState {
                     .map(|(tid, buf)| {
                         (
                             tid.into_uuid().to_string(),
-                            buf.lock().unwrap().iter().cloned().collect(),
+                            buf.lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .iter()
+                                .cloned()
+                                .collect(),
                         )
                     })
                     .collect()

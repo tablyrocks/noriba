@@ -24,7 +24,10 @@ static REGISTRY: OnceLock<Mutex<Option<Weak<dyn StateSnapshotSource>>>> = OnceLo
 /// is retained, so dropping `hook` makes `try_snapshot` return `None`.
 pub fn register(hook: &Arc<dyn StateSnapshotSource>) {
     let mu = REGISTRY.get_or_init(|| Mutex::new(None));
-    *mu.lock().unwrap() = Some(Arc::downgrade(hook));
+    // Poison-tolerant for consistency with `try_snapshot`'s panic-context
+    // callers, though poisoning here (pre-panic init path) is unlikely
+    // (v0.4.8 final review, I2).
+    *mu.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::downgrade(hook));
 }
 
 /// Intended for the crash writer only (kept `pub` rather than `pub(crate)`

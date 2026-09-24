@@ -99,8 +99,9 @@ pub struct SessionSnapshot {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct ActionEvent {
-    /// Negative offset (ms) from crash time. Anchored to the ring buffer's
-    /// start time to guarantee relative ordering.
+    /// Positive offset (in milliseconds) from the ring buffer's `started_at`
+    /// anchor. Guarantees monotonically increasing values across entries so
+    /// consumers can reconstruct action order at crash time.
     pub timestamp_offset_ms: u64,
     pub kind: ActionKind,
 }
