@@ -58,6 +58,3 @@ impl Default for ActionHistoryRing {
         Self::new()
     }
 }
-
-unsafe impl Send for ActionHistoryRing {}
-unsafe impl Sync for ActionHistoryRing {}
