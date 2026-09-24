@@ -177,3 +177,61 @@ fn parse_iso8601_garbage_returns_none() {
 fn filename_to_timestamp_missing_z_returns_none() {
     assert!(filename_to_timestamp_iso("2026-09-24T14-32-11-048").is_none());
 }
+
+use super::rotation::*;
+use std::path::PathBuf;
+use std::time::{Duration, UNIX_EPOCH};
+
+fn pair(secs_since_epoch: u64) -> CrashPair {
+    CrashPair {
+        timestamp: UNIX_EPOCH + Duration::from_secs(secs_since_epoch),
+        json_path: PathBuf::from(format!("crash-{secs_since_epoch}.json")),
+        dmp_path: Some(PathBuf::from(format!("crash-{secs_since_epoch}.dmp"))),
+    }
+}
+
+#[test]
+fn rotation_keeps_newest_when_over_cap() {
+    let pairs = vec![pair(100), pair(200), pair(300), pair(400), pair(500)];
+    let (keep, drop) = compute_rotation(pairs, 3);
+    assert_eq!(keep.len(), 3);
+    assert_eq!(drop.len(), 2);
+    // keep = newest 3 (500, 400, 300)
+    assert_eq!(keep[0].timestamp, UNIX_EPOCH + Duration::from_secs(500));
+    assert_eq!(keep[1].timestamp, UNIX_EPOCH + Duration::from_secs(400));
+    assert_eq!(keep[2].timestamp, UNIX_EPOCH + Duration::from_secs(300));
+    // drop = oldest 2 (200, 100)
+    assert_eq!(drop[0].timestamp, UNIX_EPOCH + Duration::from_secs(200));
+    assert_eq!(drop[1].timestamp, UNIX_EPOCH + Duration::from_secs(100));
+}
+
+#[test]
+fn rotation_keeps_all_when_under_cap() {
+    let pairs = vec![pair(100), pair(200)];
+    let (keep, drop) = compute_rotation(pairs, 5);
+    assert_eq!(keep.len(), 2);
+    assert!(drop.is_empty());
+}
+
+#[test]
+fn rotation_retention_zero_drops_all() {
+    let pairs = vec![pair(100), pair(200), pair(300)];
+    let (keep, drop) = compute_rotation(pairs, 0);
+    assert!(keep.is_empty());
+    assert_eq!(drop.len(), 3);
+}
+
+#[test]
+fn rotation_empty_input_yields_empty_output() {
+    let (keep, drop) = compute_rotation(Vec::<CrashPair>::new(), 20);
+    assert!(keep.is_empty());
+    assert!(drop.is_empty());
+}
+
+#[test]
+fn rotation_exact_cap_keeps_all() {
+    let pairs = vec![pair(100), pair(200), pair(300)];
+    let (keep, drop) = compute_rotation(pairs, 3);
+    assert_eq!(keep.len(), 3);
+    assert!(drop.is_empty());
+}
