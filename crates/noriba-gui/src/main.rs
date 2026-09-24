@@ -864,6 +864,9 @@ fn main() -> anyhow::Result<()> {
         cli_shell,
         settings.unwrap_or_default(),
         parsed,
+        // v0.4.8: Task 22 wires the real `detect_previous_crash` result in
+        // here as part of the two-phase crash-diagnostics install.
+        Vec::new(),
     )?;
 
     let mut runner = Runner {

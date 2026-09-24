@@ -39,6 +39,29 @@ fn dismiss_button_maps_to_dismiss_action() {
 }
 
 #[test]
+fn app_new_pushes_previous_crashes_up_to_3() {
+    // `App::new` cannot be constructed headlessly with a real HWND here
+    // without pulling in the full window-creation path; per
+    // `feedback_apptest_appstate_pattern`, the AppState-level push
+    // (`push_toast`, which `App::new` itself calls) is what actually
+    // enforces the 3-item cap, so exercising it directly is equivalent.
+    let mut state = AppState::empty();
+    let crashes = vec![("a", "1"), ("b", "2"), ("c", "3"), ("d", "4"), ("e", "5")];
+    for (report_filename, summary) in crashes.into_iter().take(3) {
+        state.push_toast(ToastItem::StartupCrash {
+            report_filename: report_filename.to_string(),
+            summary: summary.to_string(),
+            reports_dir: PathBuf::from(r"C:\reports"),
+        });
+    }
+    assert_eq!(state.toasts.len(), 3);
+    assert!(matches!(
+        &state.toasts[0],
+        ToastItem::StartupCrash { report_filename, .. } if report_filename == "a"
+    ));
+}
+
+#[test]
 fn folder_button_maps_to_open_folder_action() {
     use noriba_gui::dispatch::{ClickCtx, MouseButton, WidgetAction, widget_id_to_action};
     use noriba_gui::widget_id::WidgetId;

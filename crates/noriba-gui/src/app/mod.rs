@@ -173,6 +173,16 @@ pub struct App {
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
     /// without re-parsing `std::env::args()`.
     cli: crate::cli::Cli,
+    /// v0.4.8: keeps the registered `AppSharedState` alive for the `App`'s
+    /// lifetime — `crash::state_hook`'s registry only holds a `Weak`, so
+    /// dropping this would make crash snapshots silently stop working.
+    /// `None` when crash diagnostics state snapshots are not opted into.
+    state_hook_keeper: Option<Arc<lifecycle::AppSharedState>>,
+    /// v0.4.8: ring buffer of recent user actions, consumed by
+    /// `AppSharedState::snapshot` when `include_action_history` is set.
+    /// Always constructed; `set_enabled` gates whether `push` actually
+    /// records anything (default disabled).
+    action_history: Arc<crate::crash::action_history::ActionHistoryRing>,
 }
 
 mod lifecycle;
