@@ -1,0 +1,130 @@
+//! Crash diagnostics module hierarchy (v0.4.8).
+//!
+//! Common runtime config shared by the panic hook, SEH filter, and crash
+//! writer. `settings.toml`'s `[crash_diagnostics]` section builds a
+//! `CrashConfig`, but the panic hook installs before settings load, so it
+//! starts with `CrashConfig::early_default()` and `apply_settings` swaps in
+//! the real config once settings finish loading (two-phase install).
+
+/// Runtime config shared by the panic hook / SEH filter / crash writer.
+#[derive(Debug, Clone)]
+pub struct CrashConfig {
+    pub enabled: bool,
+    /// `%APPDATA%\noriba\crash-reports\`
+    pub reports_dir: std::path::PathBuf,
+    pub retention_count: usize,
+    pub include_pty_output: bool,
+    pub include_action_history: bool,
+    pub generate_minidump: bool,
+    pub notify_on_startup: bool,
+}
+
+impl CrashConfig {
+    /// Provisional default used at panic-hook early-install time, before
+    /// settings.toml has loaded. Mirrors `CrashDiagnosticsSettings::default()`.
+    pub fn early_default() -> Self {
+        Self {
+            enabled: true,
+            reports_dir: default_reports_dir(),
+            retention_count: 20,
+            include_pty_output: false,
+            include_action_history: false,
+            generate_minidump: true,
+            notify_on_startup: true,
+        }
+    }
+
+    pub fn from_settings(s: &noriba_config::settings::CrashDiagnosticsSettings) -> Self {
+        Self {
+            enabled: s.enabled,
+            reports_dir: default_reports_dir(),
+            retention_count: s.retention_count as usize,
+            include_pty_output: s.include_pty_output,
+            include_action_history: s.include_action_history,
+            generate_minidump: s.generate_minidump,
+            notify_on_startup: s.notify_on_startup,
+        }
+    }
+}
+
+/// `%APPDATA%\noriba\crash-reports\` — reuses `noriba_config::paths::config_dir()`
+/// (already used for `workspace.toml` / `settings.toml`); no new `dirs` dependency.
+pub fn default_reports_dir() -> std::path::PathBuf {
+    noriba_config::paths::config_dir().join("crash-reports")
+}
+
+/// `%APPDATA%\noriba\last_launch.txt`
+pub fn default_launch_marker_path() -> std::path::PathBuf {
+    noriba_config::paths::config_dir().join("last_launch.txt")
+}
+
+/// Second phase of the two-phase install: called once settings.toml has
+/// loaded. The panic hook / SEH filter are already installed; this swaps
+/// the runtime config they read.
+pub fn apply_settings(_cfg: CrashConfig) {
+    // Delegated to panic_hook::apply_settings_inner (Task 12). Any panic
+    // that fires before this call runs against CrashConfig::early_default().
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum WriterError {
+    #[error("crash diagnostics disabled by settings")]
+    Disabled,
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("serde json error: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// A crash report discovered on startup, surfaced to the user via a toast.
+#[derive(Debug, Clone)]
+pub struct PreviousCrash {
+    pub report_filename: String,
+    pub summary: String,
+    pub timestamp: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn early_default_has_privacy_first_defaults() {
+        let cfg = CrashConfig::early_default();
+        assert!(cfg.enabled);
+        assert_eq!(cfg.retention_count, 20);
+        assert!(!cfg.include_pty_output);
+        assert!(!cfg.include_action_history);
+        assert!(cfg.generate_minidump);
+        assert!(cfg.notify_on_startup);
+    }
+
+    #[test]
+    fn default_reports_dir_uses_config_dir() {
+        let d = default_reports_dir();
+        assert!(d.ends_with("crash-reports"));
+        // parent is noriba (from config_dir())
+        assert!(d.parent().unwrap().ends_with("noriba"));
+    }
+
+    #[test]
+    fn from_settings_translates_all_fields() {
+        let settings = noriba_config::settings::CrashDiagnosticsSettings {
+            enabled: false,
+            retention_count: 5,
+            include_pty_output: true,
+            include_action_history: true,
+            generate_minidump: false,
+            notify_on_startup: false,
+        };
+        let cfg = CrashConfig::from_settings(&settings);
+        assert!(!cfg.enabled);
+        assert_eq!(cfg.retention_count, 5);
+        assert!(cfg.include_pty_output);
+        assert!(cfg.include_action_history);
+        assert!(!cfg.generate_minidump);
+        assert!(!cfg.notify_on_startup);
+        // reports_dir should still resolve to the default location
+        assert!(cfg.reports_dir.ends_with("crash-reports"));
+    }
+}

@@ -261,6 +261,7 @@ dependencies = [
  "noriba-render",
  "noriba-terminal",
  "serde",
+ "serde_json",
  "taffy",
  "tempfile",
  "thiserror",

@@ -10,6 +10,7 @@ pub mod app;
 pub mod cli;
 pub mod clipboard;
 pub mod composition;
+pub mod crash;
 pub mod cwd_sync;
 pub mod dispatch;
 #[allow(dead_code)]
