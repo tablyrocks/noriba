@@ -686,6 +686,44 @@ impl Window {
         crate::clipboard::write_text(self.hwnd, text)
     }
 
+    /// Open `path` (the crash reports directory) in Explorer via
+    /// `ShellExecuteW`'s "open" verb (v0.4.8 `StartupCrash` toast CTA).
+    /// Failure is logged and otherwise ignored — the toast stays
+    /// dismissable and the user can retry from `--crash-reports` if the
+    /// folder never opens.
+    pub fn open_reports_folder(&self, path: &std::path::Path) {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::core::PCWSTR;
+
+        let path_wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let verb_wide: Vec<u16> = "open\0".encode_utf16().collect();
+
+        let result = unsafe {
+            ShellExecuteW(
+                Some(self.hwnd),
+                PCWSTR(verb_wide.as_ptr()),
+                PCWSTR(path_wide.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        // ShellExecuteW returns a pseudo-HINSTANCE; per Win32 docs, a
+        // value <= 32 indicates failure (one of the SE_ERR_* codes).
+        if (result.0 as isize) <= 32 {
+            tracing::warn!(
+                ?path,
+                code = result.0 as isize,
+                "ShellExecuteW failed to open crash reports folder"
+            );
+        }
+    }
+
     /// Create a hidden, message-only-ish test window backed by a
     /// trivial `DefWindowProcW` — no app message routing, just enough
     /// of a real `HWND` for headless integration tests that need to

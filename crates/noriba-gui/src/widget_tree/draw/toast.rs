@@ -17,6 +17,9 @@ fn toast_notification_for(t: &ToastNodeView) -> ToastNotification {
             *exit_code,
             *duration,
         ),
+        ToastData::StartupCrash { summary } => {
+            ToastNotification::new_startup_crash(t.rect, summary.clone())
+        }
     }
 }
 
@@ -30,28 +33,64 @@ pub(super) fn draw_toast_overlay(
     for t in toasts {
         let toast_widget = toast_notification_for(t);
         toast_widget.draw(ctx, fonts, palette)?;
-        hits.push(
-            t.rect,
-            Radius::Sm.px(t.rect.height),
-            WidgetId::ToastCard(t.tid, t.kind),
-        );
+        // `StartupCrash` cards have no `TerminalId` (the crash happened
+        // before any session existed), so the card body itself is not a
+        // hit target — only its two buttons below are.
+        if let Some(tid) = t.tid {
+            hits.push(
+                t.rect,
+                Radius::Sm.px(t.rect.height),
+                WidgetId::ToastCard(tid, t.kind),
+            );
+        }
         for action in toast_widget.action_buttons() {
             match action {
-                ToastHit::Reconnect => hits.push(
-                    toast_widget.reconnect_button_rect(),
-                    Radius::Xs.px(toast_widget.reconnect_button_rect().height),
-                    WidgetId::ToastAction(t.tid, t.kind, ToastActionKind::Reconnect),
-                ),
-                ToastHit::Delete => hits.push(
-                    toast_widget.delete_button_rect(),
-                    Radius::Xs.px(toast_widget.delete_button_rect().height),
-                    WidgetId::ToastAction(t.tid, t.kind, ToastActionKind::Delete),
-                ),
-                ToastHit::Dismiss => hits.push(
-                    toast_widget.dismiss_button_rect(),
-                    0.0,
-                    WidgetId::ToastAction(t.tid, t.kind, ToastActionKind::Dismiss),
-                ),
+                ToastHit::Reconnect => {
+                    if let Some(tid) = t.tid {
+                        hits.push(
+                            toast_widget.reconnect_button_rect(),
+                            Radius::Xs.px(toast_widget.reconnect_button_rect().height),
+                            WidgetId::ToastAction(tid, t.kind, ToastActionKind::Reconnect),
+                        )
+                    }
+                }
+                ToastHit::Delete => {
+                    if let Some(tid) = t.tid {
+                        hits.push(
+                            toast_widget.delete_button_rect(),
+                            Radius::Xs.px(toast_widget.delete_button_rect().height),
+                            WidgetId::ToastAction(tid, t.kind, ToastActionKind::Delete),
+                        )
+                    }
+                }
+                ToastHit::Dismiss => {
+                    if let Some(report_filename) = &t.report_filename {
+                        hits.push(
+                            toast_widget.dismiss_button_rect(),
+                            0.0,
+                            WidgetId::StartupCrashToastDismissButton {
+                                report_filename: report_filename.clone(),
+                            },
+                        )
+                    } else if let Some(tid) = t.tid {
+                        hits.push(
+                            toast_widget.dismiss_button_rect(),
+                            0.0,
+                            WidgetId::ToastAction(tid, t.kind, ToastActionKind::Dismiss),
+                        )
+                    }
+                }
+                ToastHit::OpenFolder => {
+                    if let Some(report_filename) = &t.report_filename {
+                        hits.push(
+                            toast_widget.open_folder_button_rect(),
+                            Radius::Xs.px(toast_widget.open_folder_button_rect().height),
+                            WidgetId::StartupCrashToastFolderButton {
+                                report_filename: report_filename.clone(),
+                            },
+                        )
+                    }
+                }
                 ToastHit::Card => {}
             }
         }

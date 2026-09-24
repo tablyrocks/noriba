@@ -120,23 +120,35 @@ pub fn build_widget_tree(
         // total so the stack never overflows regardless of which kind
         // fired most recently.
         let placeholder_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
-        // StartupCrash toasts (v0.4.8) are not yet rendered here — that
-        // wire-up lands in Task 18.
-        let crash_views = state.toasts.iter().filter_map(|item| match item {
+        let crash_views = state.toasts.iter().map(|item| match item {
             crate::state::app_state::ToastItem::SessionCrash {
                 terminal_id,
                 terminal_name,
                 exit_code,
-            } => Some(ToastNodeView {
-                tid: *terminal_id,
+            } => ToastNodeView {
+                tid: Some(*terminal_id),
                 kind: ToastKind::Crash,
                 rect: placeholder_rect,
                 terminal_name: terminal_name.clone(),
                 data: ToastData::Crash {
                     exit_code: *exit_code,
                 },
-            }),
-            crate::state::app_state::ToastItem::StartupCrash { .. } => None,
+                report_filename: None,
+            },
+            crate::state::app_state::ToastItem::StartupCrash {
+                report_filename,
+                summary,
+                ..
+            } => ToastNodeView {
+                tid: None,
+                kind: ToastKind::Crash,
+                rect: placeholder_rect,
+                terminal_name: String::new(),
+                data: ToastData::StartupCrash {
+                    summary: summary.clone(),
+                },
+                report_filename: Some(report_filename.clone()),
+            },
         });
         let completion_views = state.completion_toasts.iter().map(|item| {
             let terminal_name = state
@@ -144,7 +156,7 @@ pub fn build_widget_tree(
                 .map(|spec| spec.display_name())
                 .unwrap_or_default();
             ToastNodeView {
-                tid: item.tid,
+                tid: Some(item.tid),
                 kind: ToastKind::Completion,
                 rect: placeholder_rect,
                 terminal_name,
@@ -153,6 +165,7 @@ pub fn build_widget_tree(
                     exit_code: item.record.exit_code,
                     duration: item.record.duration,
                 },
+                report_filename: None,
             }
         });
         let toast_views = crash_views

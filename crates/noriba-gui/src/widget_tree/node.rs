@@ -136,14 +136,23 @@ pub enum WidgetNode {
 
 /// Snapshot of a single toast card in the toast overlay (v0.4.2, extended
 /// v0.4.6 with `kind` + `data` to also carry completion-notification cards
-/// in the same bottom-right stack).
+/// in the same bottom-right stack, and v0.4.8 with `tid: Option<..>` +
+/// `report_filename` for `StartupCrash` cards which have no `TerminalId`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToastNodeView {
-    pub tid: TerminalId,
+    /// `None` only for `ToastData::StartupCrash` — the crash happened
+    /// before any session existed, so there is no `TerminalId` to key on.
+    pub tid: Option<TerminalId>,
+    /// Unused (arbitrary) for `ToastData::StartupCrash` — that card's hit
+    /// targets route through `report_filename` instead of `ToastCard` /
+    /// `ToastAction`, which both require a `TerminalId`.
     pub kind: ToastKind,
     pub rect: Rect,
     pub terminal_name: String,
     pub data: ToastData,
+    /// `Some` only for `ToastData::StartupCrash` — identifies the card for
+    /// `WidgetId::StartupCrashToast{Folder,Dismiss}Button` (v0.4.8).
+    pub report_filename: Option<String>,
 }
 
 /// Snapshot of a modal's text field, handed to the draw walker so it

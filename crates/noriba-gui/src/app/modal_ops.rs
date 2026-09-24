@@ -12,6 +12,7 @@ use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods
 
 use crate::composition::CompositionState;
 use crate::dispatch::{self, WidgetAction};
+use crate::state::app_state::ToastItem;
 use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
 use crate::widget_id::{NewTerminalShell, ToastKind, WidgetId};
 
@@ -786,24 +787,32 @@ impl App {
                 self.mark_dirty();
                 None
             }
-            // v0.4.8 Task 17 stub: `StartupCrashToastOpenFolder` /
-            // `StartupCrashToastDismiss` are wired into
-            // `widget_id_to_action` and given real behavior in Task 18
-            // (which also adds `Window::open_reports_folder`). Neither
-            // arm is reachable yet — no draw site emits the corresponding
-            // `WidgetId` — so these are no-ops for now.
-            WidgetAction::StartupCrashToastOpenFolder { reports_dir } => {
-                tracing::debug!(
-                    ?reports_dir,
-                    "StartupCrashToastOpenFolder: not yet wired (Task 18)"
-                );
+            WidgetAction::StartupCrashToastOpenFolder { report_filename } => {
+                // `widget_id_to_action` is a pure function with no
+                // `AppState` access, so it hands back only the
+                // `report_filename` identity — resolve the matching
+                // toast's `reports_dir` here before opening it.
+                if let Some(reports_dir) = self.state.toasts.iter().find_map(|t| match t {
+                    ToastItem::StartupCrash {
+                        report_filename: rf,
+                        reports_dir,
+                        ..
+                    } if rf == &report_filename => Some(reports_dir.clone()),
+                    _ => None,
+                }) {
+                    self.window().open_reports_folder(&reports_dir);
+                }
+                self.state.toasts.retain(|t| {
+                    !matches!(t, ToastItem::StartupCrash { report_filename: rf, .. } if rf == &report_filename)
+                });
+                self.mark_dirty();
                 None
             }
             WidgetAction::StartupCrashToastDismiss { report_filename } => {
-                tracing::debug!(
-                    report_filename,
-                    "StartupCrashToastDismiss: not yet wired (Task 18)"
-                );
+                self.state.toasts.retain(|t| {
+                    !matches!(t, ToastItem::StartupCrash { report_filename: rf, .. } if rf == &report_filename)
+                });
+                self.mark_dirty();
                 None
             }
         }
@@ -925,5 +934,73 @@ mod v0_4_6_toast_dismiss_tests {
         assert_eq!(app.state().toasts.len(), 0);
         // Completion toast independent — not removed by a crash-kind click.
         assert_eq!(app.state().completion_toasts.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod v0_4_8_startup_crash_toast_dispatch_tests {
+    use super::*;
+    use crate::state::app_state::ToastItem;
+
+    fn push_startup_crash_toast(app: &mut App, report_filename: &str, reports_dir: &str) {
+        app.state_mut().toasts.push(ToastItem::StartupCrash {
+            report_filename: report_filename.to_string(),
+            summary: "panic in worker thread".to_string(),
+            reports_dir: std::path::PathBuf::from(reports_dir),
+        });
+    }
+
+    #[test]
+    fn startup_crash_dismiss_removes_only_matching_toast() {
+        let mut app = App::new_test_app().expect("new_test_app");
+        push_startup_crash_toast(&mut app, "crash-a.json", r"C:\reports");
+        push_startup_crash_toast(&mut app, "crash-b.json", r"C:\reports");
+
+        app.dispatch(WidgetAction::StartupCrashToastDismiss {
+            report_filename: "crash-a.json".to_string(),
+        });
+
+        assert_eq!(app.state().toasts.len(), 1);
+        assert!(matches!(
+            &app.state().toasts[0],
+            ToastItem::StartupCrash { report_filename, .. } if report_filename == "crash-b.json"
+        ));
+    }
+
+    #[test]
+    fn startup_crash_open_folder_removes_matching_toast_and_leaves_others() {
+        let mut app = App::new_test_app().expect("new_test_app");
+        // A nonexistent directory so `ShellExecuteW` fails fast without
+        // actually opening an Explorer window during the test run —
+        // Task 24's manual QA covers the real folder-open behavior.
+        push_startup_crash_toast(
+            &mut app,
+            "crash-a.json",
+            r"C:\definitely-does-not-exist-noriba-test\reports",
+        );
+        push_startup_crash_toast(&mut app, "crash-b.json", r"C:\reports");
+
+        app.dispatch(WidgetAction::StartupCrashToastOpenFolder {
+            report_filename: "crash-a.json".to_string(),
+        });
+
+        assert_eq!(app.state().toasts.len(), 1);
+        assert!(matches!(
+            &app.state().toasts[0],
+            ToastItem::StartupCrash { report_filename, .. } if report_filename == "crash-b.json"
+        ));
+    }
+
+    #[test]
+    fn startup_crash_open_folder_with_no_matching_toast_is_a_no_op() {
+        let mut app = App::new_test_app().expect("new_test_app");
+        push_startup_crash_toast(&mut app, "crash-a.json", r"C:\reports");
+
+        app.dispatch(WidgetAction::StartupCrashToastOpenFolder {
+            report_filename: "no-such-report.json".to_string(),
+        });
+
+        // No match found — nothing removed, nothing opened.
+        assert_eq!(app.state().toasts.len(), 1);
     }
 }

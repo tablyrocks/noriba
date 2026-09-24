@@ -39,12 +39,21 @@ pub fn toast_delete_button_rect(card: Rect) -> Rect {
     Rect::new(card.x + 118.0, card.bottom() - 34.0, 80.0, 24.0)
 }
 
+/// Calculate the "Open reports folder" CTA button rect within a card
+/// (v0.4.8 `StartupCrash` toast). Wider than Reconnect since it has no
+/// sibling Delete button to share the row with.
+pub fn toast_open_folder_button_rect(card: Rect) -> Rect {
+    Rect::new(card.x + 14.0, card.bottom() - 34.0, 170.0, 24.0)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastHit {
     Card,
     Reconnect,
     Delete,
     Dismiss,
+    /// v0.4.8: `StartupCrash` toast's "Open reports folder" button.
+    OpenFolder,
 }
 
 /// v0.4.6: the payload that determines a toast card's layout and legal
@@ -60,6 +69,13 @@ pub enum ToastData {
         command: Option<String>,
         exit_code: Option<i32>,
         duration: std::time::Duration,
+    },
+    /// v0.4.8: a crash report was found from a *previous* launch (the
+    /// process detects this at startup, before any session exists — see
+    /// `crash::startup_detect`). `summary` is already truncated to 60
+    /// chars by the caller.
+    StartupCrash {
+        summary: String,
     },
 }
 
@@ -97,13 +113,27 @@ impl ToastNotification {
         }
     }
 
+    /// v0.4.8: a `StartupCrash` toast card has no `terminal_name` — the
+    /// crash happened before any session existed.
+    pub fn new_startup_crash(rect: Rect, summary: impl Into<String>) -> Self {
+        Self {
+            rect,
+            terminal_name: String::new(),
+            data: ToastData::StartupCrash {
+                summary: summary.into(),
+            },
+        }
+    }
+
     /// Which action buttons this card's layout draws (and hit-tests),
     /// beyond the card body itself. `Crash` gets the full v0.4.2 CTA
-    /// row; `Completion` gets only the `[✕]` dismiss button.
+    /// row; `Completion` gets only the `[✕]` dismiss button; `StartupCrash`
+    /// gets `[Open reports folder]` + `[✕]`.
     pub fn action_buttons(&self) -> &'static [ToastHit] {
         match self.data {
             ToastData::Crash { .. } => &[ToastHit::Reconnect, ToastHit::Delete, ToastHit::Dismiss],
             ToastData::Completion { .. } => &[ToastHit::Dismiss],
+            ToastData::StartupCrash { .. } => &[ToastHit::OpenFolder, ToastHit::Dismiss],
         }
     }
 
@@ -119,6 +149,10 @@ impl ToastNotification {
         toast_dismiss_button_rect(self.rect)
     }
 
+    pub fn open_folder_button_rect(&self) -> Rect {
+        toast_open_folder_button_rect(self.rect)
+    }
+
     pub fn hit_test(&self, point: (f32, f32)) -> Option<ToastHit> {
         if self.dismiss_button_rect().contains_point(point) {
             return Some(ToastHit::Dismiss);
@@ -130,6 +164,11 @@ impl ToastNotification {
             if self.delete_button_rect().contains_point(point) {
                 return Some(ToastHit::Delete);
             }
+        }
+        if matches!(self.data, ToastData::StartupCrash { .. })
+            && self.open_folder_button_rect().contains_point(point)
+        {
+            return Some(ToastHit::OpenFolder);
         }
         if self.rect.contains_point(point) {
             return Some(ToastHit::Card);
@@ -211,6 +250,9 @@ mod win_impl {
                     *exit_code,
                     *duration,
                 )?,
+                ToastData::StartupCrash { summary } => {
+                    self.draw_startup_crash_body(ctx, fonts, palette, summary)?
+                }
             }
 
             self.draw_dismiss_button(ctx, fonts, palette)
@@ -375,6 +417,73 @@ mod win_impl {
             Ok(())
         }
 
+        fn draw_startup_crash_body(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &FontLoader,
+            palette: &Palette,
+            summary: &str,
+        ) -> Result<(), DrawError> {
+            // 1) Warning icon / title text
+            let title = "⚠ Previous session crashed";
+            let title_lh = TextStyle::LabelMd.line_height_px();
+            let dis_rect = self.dismiss_button_rect();
+            let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
+            Text::new(
+                Rect::new(
+                    self.rect.x + 14.0,
+                    self.rect.y + 10.0,
+                    title_width,
+                    title_lh,
+                ),
+                title,
+                TextStyle::LabelMd,
+                palette.terminal_fg,
+            )
+            .draw(ctx, fonts)?;
+
+            // 2) Summary text (already truncated to 60 chars by the caller)
+            let sub_lh = TextStyle::LabelXs.line_height_px();
+            Text::new(
+                Rect::new(
+                    self.rect.x + 14.0,
+                    self.rect.y + 10.0 + title_lh + 2.0,
+                    (self.rect.width - 28.0).max(0.0),
+                    sub_lh,
+                ),
+                summary,
+                TextStyle::LabelXs,
+                palette.on_surface_variant,
+            )
+            .draw(ctx, fonts)?;
+
+            // 3) [ Open reports folder ] button
+            let folder_rect = self.open_folder_button_rect();
+            RoundedRect {
+                rect: folder_rect,
+                radius: Radius::Xs,
+                fill: Some((palette.primary_teal, 1.0)),
+                stroke: None,
+            }
+            .draw(ctx)?;
+            let folder_lh = TextStyle::LabelSm.line_height_px();
+            Text::new(
+                Rect::new(
+                    folder_rect.x,
+                    folder_rect.y + (folder_rect.height - folder_lh) / 2.0,
+                    folder_rect.width,
+                    folder_lh,
+                ),
+                "Open reports folder",
+                TextStyle::LabelSm,
+                Rgb::new(255, 255, 255),
+            )
+            .centered()
+            .draw(ctx, fonts)?;
+
+            Ok(())
+        }
+
         fn draw_dismiss_button(
             &self,
             ctx: &ID2D1DeviceContext,
@@ -493,6 +602,41 @@ mod tests {
             std::time::Duration::from_secs(12),
         );
         assert_eq!(toast.action_buttons(), &[ToastHit::Dismiss]);
+    }
+
+    #[test]
+    fn startup_crash_toast_action_buttons_are_open_folder_and_dismiss() {
+        let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
+        let toast = ToastNotification::new_startup_crash(card_rect, "panic in worker thread");
+        assert_eq!(
+            toast.action_buttons(),
+            &[ToastHit::OpenFolder, ToastHit::Dismiss]
+        );
+    }
+
+    #[test]
+    fn startup_crash_toast_hit_test_identifies_open_folder_and_dismiss() {
+        let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
+        let toast = ToastNotification::new_startup_crash(card_rect, "panic in worker thread");
+
+        let folder_center = (
+            toast.open_folder_button_rect().x + 5.0,
+            toast.open_folder_button_rect().y + 5.0,
+        );
+        assert_eq!(toast.hit_test(folder_center), Some(ToastHit::OpenFolder));
+
+        let dis_center = (
+            toast.dismiss_button_rect().x + 2.0,
+            toast.dismiss_button_rect().y + 2.0,
+        );
+        assert_eq!(toast.hit_test(dis_center), Some(ToastHit::Dismiss));
+    }
+
+    #[test]
+    fn startup_crash_toast_open_folder_button_is_within_card_bounds() {
+        let card = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
+        let folder = toast_open_folder_button_rect(card);
+        assert!(card.contains_rect(&folder));
     }
 
     #[test]
