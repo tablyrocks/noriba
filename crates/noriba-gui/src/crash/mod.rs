@@ -6,6 +6,9 @@
 //! starts with `CrashConfig::early_default()` and `apply_settings` swaps in
 //! the real config once settings finish loading (two-phase install).
 
+#[cfg(target_os = "windows")]
+pub mod system_env;
+
 /// Runtime config shared by the panic hook / SEH filter / crash writer.
 #[derive(Debug, Clone)]
 pub struct CrashConfig {
