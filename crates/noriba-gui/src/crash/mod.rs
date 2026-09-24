@@ -9,6 +9,7 @@
 pub mod action_history;
 #[cfg(target_os = "windows")]
 pub mod minidump;
+pub mod panic_hook;
 pub mod state_hook;
 #[cfg(target_os = "windows")]
 pub mod system_env;
@@ -68,10 +69,16 @@ pub fn default_launch_marker_path() -> std::path::PathBuf {
 
 /// Second phase of the two-phase install: called once settings.toml has
 /// loaded. The panic hook / SEH filter are already installed; this swaps
-/// the runtime config they read.
-pub fn apply_settings(_cfg: CrashConfig) {
-    // Delegated to panic_hook::apply_settings_inner (Task 12). Any panic
-    // that fires before this call runs against CrashConfig::early_default().
+/// the runtime config they read. Any panic that fires before this call runs
+/// against `CrashConfig::early_default()`.
+pub fn apply_settings(cfg: CrashConfig) {
+    panic_hook::apply_settings_inner(cfg);
+}
+
+/// Installs the Rust panic hook before settings.toml has loaded. See
+/// `panic_hook::install_panic_hook_early` for the two-phase install contract.
+pub fn install_panic_hook_early() {
+    panic_hook::install_panic_hook_early();
 }
 
 #[derive(Debug, thiserror::Error)]

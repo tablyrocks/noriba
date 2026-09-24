@@ -1,0 +1,218 @@
+//! Rust panic hook (v0.4.8, spec §4.1) — installs early, before settings.toml
+//! loads, using `CrashConfig::early_default()` until `apply_settings_inner`
+//! swaps in the real config once settings finish loading (two-phase install).
+
+use std::sync::{LazyLock, Mutex, Once, RwLock};
+
+use noriba_config::crash_report::{BacktraceFrame, PanicLocation, TriggerKind};
+
+use super::{CrashConfig, writer};
+
+/// Prevents the crash writer from double-firing (a Rust panic during SEH
+/// cleanup, or vice versa). Shared with the SEH filter (Task 13).
+pub(super) static CRASH_ONCE: Once = Once::new();
+
+/// Runtime config the panic hook reads. Seeded with `CrashConfig::early_default()`
+/// so it's readable before `apply_settings_inner` runs; writes happen once at
+/// startup, so a read-mostly `RwLock` is fine. `CrashConfig::early_default()`
+/// calls `noriba_config::paths::config_dir()` (not a const fn), hence `LazyLock`.
+static CFG: LazyLock<RwLock<CrashConfig>> =
+    LazyLock::new(|| RwLock::new(CrashConfig::early_default()));
+
+/// Report path stashed by whichever hook wins `CRASH_ONCE`, read back by
+/// `show_message_box_with_report_path`.
+static LAST_REPORT_PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+/// Installs the Rust panic hook. Safe to call before settings.toml has
+/// loaded — any panic that fires before `apply_settings_inner` runs against
+/// `CrashConfig::early_default()`.
+pub fn install_panic_hook_early() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // 1) Log via tracing — keeps a record even if the writer below fails.
+        tracing::error!(panic = %info, "noriba panicked");
+
+        // 2) Write the crash report at most once per process (CRASH_ONCE is
+        //    shared with the SEH filter for the same reason).
+        CRASH_ONCE.call_once(|| {
+            let Ok(cfg) = CFG.read() else {
+                return;
+            };
+            let backtrace = std::backtrace::Backtrace::force_capture();
+            let trigger = TriggerKind::RustPanic {
+                message: extract_payload(info),
+                location: info.location().map(location_to_panic_location),
+                backtrace: parse_backtrace(&backtrace),
+            };
+            // Best-effort: a writer failure must not stop the panic hook.
+            if let Ok(path) = writer::write_crash_report(&cfg, trigger, None) {
+                stash_last_report_path(path);
+            }
+        });
+
+        // 3) Standard stderr dump, same as before v0.4.8.
+        default_hook(info);
+
+        // 4) User-facing dialog, now including the report path when available.
+        show_message_box_with_report_path(info, get_last_report_path());
+
+        // 5) Force exit — unwinding back into the message loop would leave
+        //    the window in a broken state.
+        std::process::exit(1);
+    }));
+}
+
+pub(super) fn stash_last_report_path(path: std::path::PathBuf) {
+    if let Ok(mut guard) = LAST_REPORT_PATH.lock() {
+        *guard = Some(path);
+    }
+}
+
+pub(super) fn get_last_report_path() -> Option<std::path::PathBuf> {
+    LAST_REPORT_PATH.lock().ok().and_then(|g| g.clone())
+}
+
+/// Snapshot of the current runtime config, for the SEH filter (Task 13) and
+/// this module's own writer call.
+#[allow(dead_code)] // consumed by Task 13's SEH filter; only tests call it today
+pub(super) fn cfg() -> Option<CrashConfig> {
+    CFG.read().ok().map(|g| g.clone())
+}
+
+/// Second phase of the two-phase install: swaps in the settings.toml-derived
+/// config. Called from `crash::apply_settings`.
+pub(super) fn apply_settings_inner(new_cfg: CrashConfig) {
+    if let Ok(mut guard) = CFG.write() {
+        *guard = new_cfg;
+    }
+}
+
+fn extract_payload(info: &std::panic::PanicHookInfo) -> String {
+    info.payload()
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("<non-string panic payload>")
+        .to_string()
+}
+
+fn location_to_panic_location(l: &std::panic::Location<'_>) -> PanicLocation {
+    PanicLocation {
+        file: l.file().to_string(),
+        line: l.line(),
+        column: l.column(),
+    }
+}
+
+/// Best-effort text parse of `Backtrace::force_capture()`'s `Display` output.
+/// `std::backtrace` has no structured-access API yet, so this only recovers
+/// the symbol name from frame header lines ("  N: symbol") and skips the
+/// "at file:line:col" continuation lines — file/line stay `None`.
+fn parse_backtrace(bt: &std::backtrace::Backtrace) -> Vec<BacktraceFrame> {
+    bt.to_string()
+        .lines()
+        .enumerate()
+        .filter_map(|(i, line)| parse_frame_line(i as u32, line))
+        .collect()
+}
+
+fn parse_frame_line(index: u32, line: &str) -> Option<BacktraceFrame> {
+    let trimmed = line.trim_start();
+    let digits_end = trimmed.find(|c: char| !c.is_ascii_digit())?;
+    if digits_end == 0 {
+        return None;
+    }
+    let symbol = trimmed[digits_end..].strip_prefix(": ")?.trim();
+    if symbol.is_empty() {
+        return None;
+    }
+    Some(BacktraceFrame {
+        index,
+        symbol: Some(symbol.to_string()),
+        file: None,
+        line: None,
+    })
+}
+
+/// Enhanced `MessageBoxW` (formerly `main.rs::install_panic_hook`,
+/// crates/noriba-gui/src/main.rs:663-717) that appends the crash report path
+/// when the writer succeeded, falling back to the v0.3.3 message otherwise.
+fn show_message_box_with_report_path(
+    info: &std::panic::PanicHookInfo,
+    report_path: Option<std::path::PathBuf>,
+) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_TASKMODAL, MessageBoxW};
+    use windows::core::PCWSTR;
+
+    let payload = extract_payload(info);
+    let location = info
+        .location()
+        .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+        .unwrap_or_else(|| "<unknown location>".to_string());
+    let report_line = report_path
+        .as_ref()
+        .map(|p| format!("\n\nA crash report has been saved to:\n{}", p.display()))
+        .unwrap_or_default();
+    let full_msg = format!(
+        "noriba encountered a fatal error and must exit.\n\n\
+         Location: {}\n\n\
+         Details: {}{}",
+        location, payload, report_line
+    );
+
+    let msg_utf16: Vec<u16> = full_msg.encode_utf16().chain(std::iter::once(0)).collect();
+    let title_utf16: Vec<u16> = "noriba - fatal error"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(msg_utf16.as_ptr()),
+            PCWSTR(title_utf16.as_ptr()),
+            MB_OK | MB_ICONERROR | MB_TASKMODAL,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // CFG and LAST_REPORT_PATH are process-global statics; serialize this
+    // module's tests so they don't race each other (same pattern as Task 10).
+    static TEST_GUARD: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn cfg_returns_early_default_before_apply_settings() {
+        let _guard = TEST_GUARD.lock().unwrap();
+        apply_settings_inner(CrashConfig::early_default());
+
+        let c = cfg();
+        assert!(c.is_some());
+        let c = c.unwrap();
+        assert!(c.enabled);
+        assert_eq!(c.retention_count, 20);
+    }
+
+    #[test]
+    fn apply_settings_updates_cfg() {
+        let _guard = TEST_GUARD.lock().unwrap();
+        let mut new_cfg = CrashConfig::early_default();
+        new_cfg.retention_count = 42;
+        apply_settings_inner(new_cfg);
+        let c = cfg().unwrap();
+        assert_eq!(c.retention_count, 42);
+        // Restore for other tests.
+        apply_settings_inner(CrashConfig::early_default());
+    }
+
+    #[test]
+    fn stash_and_get_last_report_path_roundtrip() {
+        let _guard = TEST_GUARD.lock().unwrap();
+        stash_last_report_path(std::path::PathBuf::from("C:\\test\\path.json"));
+        let got = get_last_report_path();
+        assert_eq!(got, Some(std::path::PathBuf::from("C:\\test\\path.json")));
+    }
+}
