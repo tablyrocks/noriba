@@ -555,7 +555,7 @@ fn abnormal_exit_transitions_to_dead_and_pushes_toast() {
     );
     assert_eq!(
         app.toasts(),
-        &[ToastItem {
+        &[ToastItem::SessionCrash {
             terminal_id: tid,
             terminal_name: "crash_term".into(),
             exit_code: Some(137),
@@ -812,7 +812,7 @@ impl TestApp {
     }
 
     fn push_crash_toast_for_test(&mut self, tid: TerminalId, exit_code: Option<i32>) {
-        self.app.state_mut().toasts.push(ToastItem {
+        self.app.state_mut().toasts.push(ToastItem::SessionCrash {
             terminal_id: tid,
             terminal_name: "test".to_string(),
             exit_code: exit_code.map(|c| c as u32),

@@ -283,12 +283,12 @@ pub fn walk_and_draw(
                             buttons,
                             ..
                         } => {
-                            hits.push(text_field_view.rect, 0.0, text_field_view.widget_id);
+                            hits.push(text_field_view.rect, 0.0, text_field_view.widget_id.clone());
                             for button in buttons {
                                 hits.push(
                                     button.rect,
                                     Radius::Default.px(button.rect.height),
-                                    button.widget_id,
+                                    button.widget_id.clone(),
                                 );
                             }
                         }
@@ -297,7 +297,7 @@ pub fn walk_and_draw(
                                 hits.push(
                                     button.rect,
                                     Radius::Default.px(button.rect.height),
-                                    button.widget_id,
+                                    button.widget_id.clone(),
                                 );
                             }
                         }
@@ -310,18 +310,22 @@ pub fn walk_and_draw(
                                 hits.push(
                                     button.rect,
                                     Radius::Default.px(button.rect.height),
-                                    button.widget_id,
+                                    button.widget_id.clone(),
                                 );
                             }
                             hits.push(
                                 cancel_button.rect,
                                 Radius::Default.px(cancel_button.rect.height),
-                                cancel_button.widget_id,
+                                cancel_button.widget_id.clone(),
                             );
                         }
                         ModalFormView::TerminalSettings(view) => {
-                            hits.push(view.font_filter.rect, 0.0, view.font_filter.widget_id);
-                            hits.push(view.font_size.rect, 0.0, view.font_size.widget_id);
+                            hits.push(
+                                view.font_filter.rect,
+                                0.0,
+                                view.font_filter.widget_id.clone(),
+                            );
+                            hits.push(view.font_size.rect, 0.0, view.font_size.widget_id.clone());
                             hits.push(
                                 view.size_minus_rect,
                                 Radius::Sm.px(view.size_minus_rect.height),
@@ -338,7 +342,7 @@ pub fn walk_and_draw(
                                 WidgetId::TerminalSettingsFontList,
                             );
                             for (rect, _, _, wid) in &view.candidate_rows {
-                                hits.push(*rect, Radius::Sm.px(rect.height), *wid);
+                                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
                             }
                             let scrollbar_hit_rect = Rect::new(
                                 view.candidate_list_rect.right() - 16.0,
@@ -352,12 +356,12 @@ pub fn walk_and_draw(
                                 WidgetId::TerminalSettingsFontScrollbar,
                             );
                             for (rect, _, _, _, wid) in &view.cursor_styles {
-                                hits.push(*rect, Radius::Sm.px(rect.height), *wid);
+                                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
                             }
                             hits.push(
                                 view.cursor_blink.0,
                                 Radius::Sm.px(view.cursor_blink.0.height),
-                                view.cursor_blink.4,
+                                view.cursor_blink.4.clone(),
                             );
                             hits.push(
                                 view.scheme_list_rect,
@@ -365,7 +369,7 @@ pub fn walk_and_draw(
                                 WidgetId::TerminalSettingsColorSchemeList,
                             );
                             for (rect, _, _, _, wid) in &view.scheme_rows {
-                                hits.push(*rect, Radius::Sm.px(rect.height), *wid);
+                                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
                             }
                             let scheme_scrollbar_hit_rect = Rect::new(
                                 view.scheme_list_rect.right() - 16.0,
@@ -381,22 +385,22 @@ pub fn walk_and_draw(
                             hits.push(
                                 view.wsl_dnd.0,
                                 Radius::Sm.px(view.wsl_dnd.0.height),
-                                view.wsl_dnd.4,
+                                view.wsl_dnd.4.clone(),
                             );
                             hits.push(
                                 view.bell_mode.0,
                                 Radius::Sm.px(view.bell_mode.0.height),
-                                view.bell_mode.4,
+                                view.bell_mode.4.clone(),
                             );
                             hits.push(
                                 view.cancel_button.rect,
                                 Radius::Default.px(view.cancel_button.rect.height),
-                                view.cancel_button.widget_id,
+                                view.cancel_button.widget_id.clone(),
                             );
                             hits.push(
                                 view.save_button.rect,
                                 Radius::Default.px(view.save_button.rect.height),
-                                view.save_button.widget_id,
+                                view.save_button.widget_id.clone(),
                             );
                         }
                     }

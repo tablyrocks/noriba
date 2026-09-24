@@ -281,7 +281,7 @@ impl App {
     pub fn push_modal(&mut self, modal: Modal) {
         self.state
             .focus_before_modal
-            .push(self.state.focused_widget);
+            .push(self.state.focused_widget.clone());
         let initial_focus = modal.initial_focus();
         self.state.modal_stack.push(modal);
         self.refresh_blink_tick_awake(); // NEW (v0.4.7)
@@ -786,6 +786,26 @@ impl App {
                 self.mark_dirty();
                 None
             }
+            // v0.4.8 Task 17 stub: `StartupCrashToastOpenFolder` /
+            // `StartupCrashToastDismiss` are wired into
+            // `widget_id_to_action` and given real behavior in Task 18
+            // (which also adds `Window::open_reports_folder`). Neither
+            // arm is reachable yet — no draw site emits the corresponding
+            // `WidgetId` — so these are no-ops for now.
+            WidgetAction::StartupCrashToastOpenFolder { reports_dir } => {
+                tracing::debug!(
+                    ?reports_dir,
+                    "StartupCrashToastOpenFolder: not yet wired (Task 18)"
+                );
+                None
+            }
+            WidgetAction::StartupCrashToastDismiss { report_filename } => {
+                tracing::debug!(
+                    report_filename,
+                    "StartupCrashToastDismiss: not yet wired (Task 18)"
+                );
+                None
+            }
         }
     }
 }
@@ -799,7 +819,7 @@ mod v0_4_6_toast_dismiss_tests {
     use std::time::{Duration, Instant, SystemTime};
 
     fn push_crash_toast(app: &mut App, tid: TerminalId) {
-        app.state_mut().toasts.push(ToastItem {
+        app.state_mut().toasts.push(ToastItem::SessionCrash {
             terminal_id: tid,
             terminal_name: "test".to_string(),
             exit_code: Some(139),

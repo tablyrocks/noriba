@@ -87,7 +87,7 @@ fn toast_overlay_hit_test_routes_buttons_and_card() {
 
     let mut state = AppState::empty();
     let tid = TerminalId::new();
-    state.toasts.push(ToastItem {
+    state.toasts.push(ToastItem::SessionCrash {
         terminal_id: tid,
         terminal_name: "test-term".into(),
         exit_code: Some(1),

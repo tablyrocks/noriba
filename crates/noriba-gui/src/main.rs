@@ -335,9 +335,11 @@ impl WindowHandler for Runner {
             if let Some(action) =
                 dispatch::widget_id_to_action(widget, dip_x, dip_y, body_rect, &ctx)
             {
+                let is_main_terminal_body =
+                    matches!(action, dispatch::WidgetAction::MainTerminalBody { .. });
                 let route = self.app.dispatch(action);
                 self.invalidate();
-                if matches!(action, dispatch::WidgetAction::MainTerminalBody { .. }) {
+                if is_main_terminal_body {
                     // `App::dispatch` already routed the click (PTY bytes
                     // sent, or `begin_selection` called) — mirror its
                     // route decision into the Runner-owned drag/release

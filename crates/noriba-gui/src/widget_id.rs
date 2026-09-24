@@ -8,8 +8,9 @@ use crate::state::ids::{ProjectId, TerminalId};
 
 /// Which concrete shell a `NewTerminalButton` widget spawns. Kept
 /// separate from `state::shell_choice::ShellChoice` because the WSL
-/// variant there carries a `String` distro name and so isn't `Copy` —
-/// `WidgetId` needs every payload to be `Copy` to stay `Copy` itself.
+/// variant there carries a `String` distro name, which would make every
+/// `NewTerminalButton` hit-test entry pay for a heap allocation on every
+/// hover/click even though a `WidgetId` never needs the distro name.
 // Variants constructed by later P3 tasks (sidebar new-terminal buttons).
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -25,8 +26,14 @@ pub enum NewTerminalShell {
 /// carries one). Compared for equality only — no ordering meaning.
 // Most variants are constructed by later P3 tasks (widget-tree build,
 // hit-test, dispatch); only `MainTerminal` is in use today.
+//
+// v0.4.8: `StartupCrashToast{Folder,Dismiss}Button` carry a `String`
+// identity (`report_filename`), which is not `Copy` — `WidgetId` dropped
+// its blanket `Copy` derive for this reason. Every other variant's
+// payload is still `Copy`; callers that relied on implicit copies now
+// need an explicit `.clone()`.
 #[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum WidgetId {
     Sidebar,
     SidebarHeader,
@@ -67,8 +74,8 @@ pub enum WidgetId {
     ModalDestructiveButton,
     /// Task 7 (v0.3.6): one of the three shell-picker buttons in
     /// `ShellPickerModal`. 0=PS5, 1=PS7, 2=WSL. Kept as `u8` (not
-    /// `NewTerminalShell`) so `WidgetId` stays `Copy` — Visitor pattern
-    /// in `hit_test.rs` and `widget_tree` depends on that.
+    /// `NewTerminalShell`) to avoid a needless extra type — nothing here
+    /// otherwise resolves the shell kind before dispatch does.
     ShellPickerButton(u8),
     /// Task 7 (v0.3.6): the Cancel button in `ShellPickerModal`. Maps to
     /// `WidgetAction::ModalCancel`, same as the existing modal cancel path.
@@ -113,6 +120,16 @@ pub enum WidgetId {
     /// Carries `ToastKind` (v0.4.6) — Reconnect/Delete are only legal for
     /// `ToastKind::Crash`; `widget_id_to_action` guards the rest.
     ToastAction(TerminalId, ToastKind, ToastActionKind),
+    /// StartupCrash toast (v0.4.8): "Open reports folder" button.
+    /// Identified by `report_filename` since a startup-crash toast has
+    /// no `TerminalId` (the crash happened before any session existed).
+    StartupCrashToastFolderButton {
+        report_filename: String,
+    },
+    /// StartupCrash toast (v0.4.8): dismiss button.
+    StartupCrashToastDismissButton {
+        report_filename: String,
+    },
 }
 
 /// Action kinds for toast notifications (v0.4.2).
@@ -142,22 +159,36 @@ mod tests {
     }
 
     #[test]
-    fn widget_id_is_copy() {
-        // Compile-time check via mem::swap on a Copy value — this
-        // regression-guards against accidentally making WidgetId non-Copy.
+    fn widget_id_is_clone() {
+        // v0.4.8: `WidgetId` dropped `Copy` when `StartupCrashToast*Button`
+        // added a `String` payload — regression-guards that it is still
+        // at least `Clone` (usable via an explicit `.clone()`).
         let a = WidgetId::MainTerminal;
-        let _b = a;
-        let _c = a; // Still usable after being copied
+        let b = a.clone();
+        let c = a.clone();
+        assert_eq!(b, c);
     }
 
     #[test]
-    fn payload_carrying_variant_is_copy() {
-        // Regression guard: a payload-carrying variant must also stay
-        // Copy, which in turn requires every payload newtype (ProjectId,
-        // TerminalId) to be Copy.
+    fn payload_carrying_variant_is_clone() {
+        // Regression guard: a `Copy` payload variant (e.g. `ProjectId`)
+        // must also stay clonable via `WidgetId`'s (now `Clone`-only)
+        // derive after the v0.4.8 `Copy` removal.
         let a = WidgetId::SidebarProject(ProjectId::new());
-        let _b = a;
-        let _c = a; // Still usable after being copied
+        let b = a.clone();
+        let c = a.clone();
+        assert_eq!(b, c);
+    }
+
+    #[test]
+    fn string_payload_variant_is_clone() {
+        // v0.4.8: the new `String`-carrying variants are the reason
+        // `WidgetId` is no longer `Copy` — verify they're still `Clone`.
+        let a = WidgetId::StartupCrashToastFolderButton {
+            report_filename: "crash-x.json".into(),
+        };
+        let b = a.clone();
+        assert_eq!(a, b);
     }
 
     #[test]

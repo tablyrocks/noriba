@@ -271,7 +271,7 @@ impl App {
 
     #[allow(dead_code)] // TODO(P3): call this from wnd_proc once focus can move off MainTerminal
     pub fn focused_widget(&self) -> WidgetId {
-        self.state.focused_widget
+        self.state.focused_widget.clone()
     }
 
     /// The widget the pointer was over as of the most recent
@@ -279,7 +279,7 @@ impl App {
     /// move to decide whether `hit_test_at`'s fresh result actually
     /// changed anything before paying for a fade-start + invalidate.
     pub fn hover_widget(&self) -> Option<WidgetId> {
-        self.state.hover_widget
+        self.state.hover_widget.clone()
     }
 
     /// Update which widget is hovered: fade out `prev`'s wash (if any),
@@ -298,7 +298,7 @@ impl App {
         if let Some(p) = prev {
             self.animations.start_hover_out(p, now);
         }
-        if let Some(n) = next {
+        if let Some(n) = next.clone() {
             self.animations.start_hover_in(n, now);
         }
         self.state.hover_widget = next;

@@ -72,12 +72,20 @@ impl Default for AppState {
     }
 }
 
-/// An active toast notification item displayed in the toast overlay (v0.4.2).
+/// An active toast notification item displayed in the toast overlay
+/// (`SessionCrash`: v0.4.2; `StartupCrash`: v0.4.8).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ToastItem {
-    pub terminal_id: TerminalId,
-    pub terminal_name: String,
-    pub exit_code: Option<u32>,
+pub enum ToastItem {
+    SessionCrash {
+        terminal_id: TerminalId,
+        terminal_name: String,
+        exit_code: Option<u32>,
+    },
+    StartupCrash {
+        report_filename: String,
+        summary: String,
+        reports_dir: std::path::PathBuf,
+    },
 }
 
 impl AppState {
@@ -498,16 +506,28 @@ impl AppState {
         self.set_active_terminal(next_tid);
     }
 
-    /// Push a toast notification for an abnormally exited terminal (v0.4.2).
-    /// Deduplicates by `terminal_id` (a no-op if a toast for `item.terminal_id`
-    /// is already present) and caps the list at 3 items (dropping the oldest
-    /// item when full).
+    /// Push a toast notification (v0.4.2 `SessionCrash`, v0.4.8
+    /// `StartupCrash`). Deduplicates on each variant's own identity
+    /// (`terminal_id` for `SessionCrash`, `report_filename` for
+    /// `StartupCrash`) — a no-op if a matching toast is already present —
+    /// and caps the list at 3 items (dropping the oldest item when full).
     pub fn push_toast(&mut self, item: ToastItem) {
-        if self
-            .toasts
-            .iter()
-            .any(|t| t.terminal_id == item.terminal_id)
-        {
+        let is_duplicate = self.toasts.iter().any(|t| match (t, &item) {
+            (
+                ToastItem::SessionCrash { terminal_id: a, .. },
+                ToastItem::SessionCrash { terminal_id: b, .. },
+            ) => a == b,
+            (
+                ToastItem::StartupCrash {
+                    report_filename: a, ..
+                },
+                ToastItem::StartupCrash {
+                    report_filename: b, ..
+                },
+            ) => a == b,
+            _ => false,
+        });
+        if is_duplicate {
             return;
         }
         if self.toasts.len() >= 3 {
@@ -516,9 +536,13 @@ impl AppState {
         self.toasts.push(item);
     }
 
-    /// Dismiss all toast notifications for `tid`.
+    /// Dismiss all `SessionCrash` toast notifications for `tid`. Does not
+    /// affect `StartupCrash` toasts, which are dismissed by
+    /// `report_filename` (see v0.4.8 Task 18).
     pub fn dismiss_toast(&mut self, tid: TerminalId) {
-        self.toasts.retain(|t| t.terminal_id != tid);
+        self.toasts.retain(
+            |t| !matches!(t, ToastItem::SessionCrash { terminal_id, .. } if *terminal_id == tid),
+        );
     }
 
     /// Look up a `TerminalSpec` by its `TerminalId` across all projects.
@@ -632,22 +656,36 @@ mod tests {
         assert_eq!(state.live_terminal_count(), 2);
     }
 
+    fn toast_exit_code(item: &ToastItem) -> Option<u32> {
+        match item {
+            ToastItem::SessionCrash { exit_code, .. } => *exit_code,
+            ToastItem::StartupCrash { .. } => None,
+        }
+    }
+
+    fn toast_terminal_id(item: &ToastItem) -> TerminalId {
+        match item {
+            ToastItem::SessionCrash { terminal_id, .. } => *terminal_id,
+            ToastItem::StartupCrash { .. } => panic!("not a SessionCrash toast"),
+        }
+    }
+
     #[test]
     fn push_toast_deduplicates_by_terminal_id() {
         let (mut state, _) = AppState::seeded();
         let tid = TerminalId::new();
-        state.push_toast(ToastItem {
+        state.push_toast(ToastItem::SessionCrash {
             terminal_id: tid,
             terminal_name: "term-1".into(),
             exit_code: Some(1),
         });
-        state.push_toast(ToastItem {
+        state.push_toast(ToastItem::SessionCrash {
             terminal_id: tid,
             terminal_name: "term-1-dup".into(),
             exit_code: Some(2),
         });
         assert_eq!(state.toasts.len(), 1);
-        assert_eq!(state.toasts[0].exit_code, Some(1));
+        assert_eq!(toast_exit_code(&state.toasts[0]), Some(1));
     }
 
     #[test]
@@ -658,32 +696,32 @@ mod tests {
         let t3 = TerminalId::new();
         let t4 = TerminalId::new();
 
-        state.push_toast(ToastItem {
+        state.push_toast(ToastItem::SessionCrash {
             terminal_id: t1,
             terminal_name: "t1".into(),
             exit_code: Some(1),
         });
-        state.push_toast(ToastItem {
+        state.push_toast(ToastItem::SessionCrash {
             terminal_id: t2,
             terminal_name: "t2".into(),
             exit_code: Some(2),
         });
-        state.push_toast(ToastItem {
+        state.push_toast(ToastItem::SessionCrash {
             terminal_id: t3,
             terminal_name: "t3".into(),
             exit_code: Some(3),
         });
         assert_eq!(state.toasts.len(), 3);
 
-        state.push_toast(ToastItem {
+        state.push_toast(ToastItem::SessionCrash {
             terminal_id: t4,
             terminal_name: "t4".into(),
             exit_code: Some(4),
         });
         assert_eq!(state.toasts.len(), 3);
-        assert_eq!(state.toasts[0].terminal_id, t2);
-        assert_eq!(state.toasts[1].terminal_id, t3);
-        assert_eq!(state.toasts[2].terminal_id, t4);
+        assert_eq!(toast_terminal_id(&state.toasts[0]), t2);
+        assert_eq!(toast_terminal_id(&state.toasts[1]), t3);
+        assert_eq!(toast_terminal_id(&state.toasts[2]), t4);
     }
 
     #[test]
@@ -692,12 +730,12 @@ mod tests {
         let t1 = TerminalId::new();
         let t2 = TerminalId::new();
 
-        state.push_toast(ToastItem {
+        state.push_toast(ToastItem::SessionCrash {
             terminal_id: t1,
             terminal_name: "t1".into(),
             exit_code: Some(1),
         });
-        state.push_toast(ToastItem {
+        state.push_toast(ToastItem::SessionCrash {
             terminal_id: t2,
             terminal_name: "t2".into(),
             exit_code: Some(2),
@@ -706,7 +744,7 @@ mod tests {
 
         state.dismiss_toast(t1);
         assert_eq!(state.toasts.len(), 1);
-        assert_eq!(state.toasts[0].terminal_id, t2);
+        assert_eq!(toast_terminal_id(&state.toasts[0]), t2);
     }
 }
 

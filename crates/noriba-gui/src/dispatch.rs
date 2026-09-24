@@ -4,6 +4,8 @@
 //! result. Tasks 8-13 flesh out each `WidgetAction` arm's behaviour;
 //! Task 7 itself only wires the plumbing end to end.
 
+use std::path::PathBuf;
+
 use noriba_gallery::primitives::Rect;
 
 use crate::state::ids::{ProjectId, TerminalId};
@@ -32,7 +34,12 @@ pub struct ClickCtx {
 /// The semantic action a widget click resolves to. `App::dispatch`
 /// matches on this; Task 7 leaves every arm as an unimplemented debug
 /// log, and Tasks 8-13 flip each on in turn.
-#[derive(Debug, Clone, Copy, PartialEq)]
+///
+/// v0.4.8: `StartupCrashToast{OpenFolder,Dismiss}` carry a `PathBuf` /
+/// `String` payload, which is not `Copy` — `WidgetAction` dropped its
+/// blanket `Copy` derive for this reason (mirrors the same change on
+/// `WidgetId`).
+#[derive(Debug, Clone, PartialEq)]
 pub enum WidgetAction {
     NewProject,
     SelectProject(ProjectId),
@@ -121,11 +128,25 @@ pub enum WidgetAction {
         tid: TerminalId,
         kind: ToastKind,
     },
+    /// StartupCrash toast (v0.4.8): "Open reports folder" button —
+    /// opens `reports_dir` in Explorer (see Task 18's
+    /// `Window::open_reports_folder`).
+    StartupCrashToastOpenFolder {
+        reports_dir: PathBuf,
+    },
+    /// StartupCrash toast (v0.4.8): dismiss button. Identified by
+    /// `report_filename` since a startup-crash toast has no `TerminalId`.
+    StartupCrashToastDismiss {
+        report_filename: String,
+    },
 }
 
 /// A hit-tested widget click, bundled for the `WindowHandler::on_widget_click`
 /// path (see `crate::window::DispatchOp::WidgetClick`).
-#[derive(Debug, Clone, Copy)]
+///
+/// v0.4.8: dropped `Copy` — it carries a `WidgetId`, which is no longer
+/// `Copy` (see `WidgetId`'s doc comment).
+#[derive(Debug, Clone)]
 pub struct WidgetHitReport {
     pub widget: WidgetId,
     pub x: f32,
@@ -231,6 +252,15 @@ pub fn widget_id_to_action(
             // Completion toasts only support Dismiss (no Reconnect/Delete CTAs).
             (ToastKind::Completion, _) => None,
         },
+        WidgetId::StartupCrashToastDismissButton { report_filename } => {
+            Some(WidgetAction::StartupCrashToastDismiss { report_filename })
+        }
+        // v0.4.8 Task 17 stub: the folder button's `WidgetAction` needs
+        // `reports_dir`, which lives on `ToastItem::StartupCrash` in
+        // `AppState` — this pure function has no state access, so Task 18
+        // resolves it there (e.g. `App::dispatch` looking the toast up by
+        // `report_filename`) instead of here.
+        WidgetId::StartupCrashToastFolderButton { .. } => None,
     }
 }
 

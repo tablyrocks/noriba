@@ -40,7 +40,7 @@ impl App {
     /// composition across the focus change and resurrect it against
     /// whatever now has focus.
     pub(in crate::app) fn set_focused_widget(&mut self, wid: WidgetId) {
-        let old = self.state.focused_widget;
+        let old = self.state.focused_widget.clone();
         if old == wid {
             return;
         }

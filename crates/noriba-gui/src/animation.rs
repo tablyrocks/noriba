@@ -214,10 +214,10 @@ mod tests {
         let wid = WidgetId::NewProjectButton;
         let tid = TerminalId::new();
         let t0 = Instant::now();
-        s.start_hover_in(wid, t0);
+        s.start_hover_in(wid.clone(), t0);
         s.start_gradient_in(tid, t0);
         let faded_in = t0 + Duration::from_millis(200);
-        s.start_hover_out(wid, faded_in);
+        s.start_hover_out(wid.clone(), faded_in);
         s.start_gradient_out(tid, faded_in);
         let done = faded_in + Duration::from_millis(200);
 
@@ -231,12 +231,12 @@ mod tests {
         let mut s = AnimationState::new();
         let wid = WidgetId::NewProjectButton;
         let t0 = Instant::now();
-        s.start_hover_in(wid, t0);
+        s.start_hover_in(wid.clone(), t0);
         let done = t0 + Duration::from_millis(200);
 
         s.tick(done);
         assert!(s.hovers.contains_key(&wid));
-        assert_eq!(s.hover_value(wid, done), 1.0);
+        assert_eq!(s.hover_value(wid.clone(), done), 1.0);
     }
 
     #[test]

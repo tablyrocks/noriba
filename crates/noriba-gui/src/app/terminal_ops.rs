@@ -197,7 +197,7 @@ impl App {
                 let exit_code = exit_status.and_then(|st| st.code);
                 spec.status = TerminalStatus::Dead { exit_code };
                 let terminal_name = spec.display_name();
-                self.state.push_toast(ToastItem {
+                self.state.push_toast(ToastItem::SessionCrash {
                     terminal_id: tid,
                     terminal_name,
                     exit_code,

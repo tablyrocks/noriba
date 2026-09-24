@@ -11,7 +11,9 @@ use noriba_gallery::primitives::{Rect, hit_test_rounded_rect};
 
 use crate::widget_id::WidgetId;
 
-#[derive(Debug, Clone, Copy)]
+// v0.4.8: dropped `Copy` — it carries a `WidgetId`, which is no longer
+// `Copy` (see `WidgetId`'s doc comment).
+#[derive(Debug, Clone)]
 pub struct HitEntry {
     pub rect: Rect,
     pub radius_px: f32,
@@ -45,7 +47,7 @@ impl HitTestMap {
             .iter()
             .rev()
             .find(|entry| hit_test_rounded_rect(&entry.rect, entry.radius_px, (x, y)))
-            .map(|entry| entry.widget)
+            .map(|entry| entry.widget.clone())
     }
 
     pub fn len(&self) -> usize {
