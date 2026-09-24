@@ -233,6 +233,7 @@ impl App {
             shell_integration: self.settings.shell_integration.clone(),
             notification: self.settings.notification.clone(),
             power: self.settings.power.clone(),
+            crash_diagnostics: self.settings.crash_diagnostics.clone(),
         });
     }
 

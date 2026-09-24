@@ -519,6 +519,7 @@ mod tests {
             shell_integration: Default::default(),
             notification: Default::default(),
             power: Default::default(),
+            crash_diagnostics: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -565,6 +566,7 @@ mod tests {
             shell_integration: Default::default(),
             notification: Default::default(),
             power: Default::default(),
+            crash_diagnostics: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 

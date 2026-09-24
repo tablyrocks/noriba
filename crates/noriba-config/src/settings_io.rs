@@ -117,6 +117,7 @@ mod tests {
             shell_integration: crate::settings::ShellIntegrationSettings::default(),
             notification: crate::settings::NotificationSettings::default(),
             power: crate::settings::PowerSettings::default(),
+            crash_diagnostics: crate::settings::CrashDiagnosticsSettings::default(),
         }
     }
 

@@ -18,6 +18,9 @@ pub struct SettingsState {
     /// v0.4.7: power-management settings.
     #[serde(default)]
     pub power: PowerSettings,
+    /// v0.4.8: crash diagnostics settings.
+    #[serde(default)]
+    pub crash_diagnostics: CrashDiagnosticsSettings,
 }
 
 impl Default for SettingsState {
@@ -31,6 +34,7 @@ impl Default for SettingsState {
             shell_integration: ShellIntegrationSettings::default(),
             notification: NotificationSettings::default(),
             power: PowerSettings::default(),
+            crash_diagnostics: CrashDiagnosticsSettings::default(),
         }
     }
 }
@@ -153,10 +157,54 @@ fn default_true() -> bool {
     true
 }
 
+fn default_retention_count() -> u32 {
+    20
+}
+
 impl Default for PowerSettings {
     fn default() -> Self {
         Self {
             battery_defer_background_ticks: true,
+        }
+    }
+}
+
+/// v0.4.8: crash diagnostics settings. Configures crash report generation,
+/// retention, and notification behavior. Persisted under `[crash_diagnostics]`
+/// in `settings.toml`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrashDiagnosticsSettings {
+    /// Enable crash report generation and persistence. Default true.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Maximum number of crash reports to retain before cleanup. Default 20.
+    #[serde(default = "default_retention_count")]
+    pub retention_count: u32,
+    /// Include PTY session output in crash reports (privacy-sensitive).
+    /// Default false.
+    #[serde(default)]
+    pub include_pty_output: bool,
+    /// Include action history in crash reports (privacy-sensitive).
+    /// Default false.
+    #[serde(default)]
+    pub include_action_history: bool,
+    /// Generate minidump files (.dmp) for native debugging. Default true.
+    #[serde(default = "default_true")]
+    pub generate_minidump: bool,
+    /// Notify user on startup if unprocessed crash reports exist. Default true.
+    #[serde(default = "default_true")]
+    pub notify_on_startup: bool,
+}
+
+impl Default for CrashDiagnosticsSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            retention_count: 20,
+            include_pty_output: false,
+            include_action_history: false,
+            generate_minidump: true,
+            notify_on_startup: true,
         }
     }
 }
@@ -233,6 +281,7 @@ mod tests {
             shell_integration: ShellIntegrationSettings::default(),
             notification: NotificationSettings::default(),
             power: PowerSettings::default(),
+            crash_diagnostics: CrashDiagnosticsSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -284,6 +333,7 @@ mod tests {
             shell_integration: ShellIntegrationSettings::default(),
             notification: NotificationSettings::default(),
             power: PowerSettings::default(),
+            crash_diagnostics: CrashDiagnosticsSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -419,6 +469,60 @@ mod tests {
         let toml_str = toml::to_string(&s).expect("serialize");
         let s2: SettingsState = toml::from_str(&toml_str).expect("deserialize");
         assert_eq!(s2.notification.long_command_threshold_secs, 30);
+    }
+
+    mod crash_diagnostics {
+        use super::*;
+
+        #[test]
+        fn crash_diagnostics_defaults() {
+            let cfg = CrashDiagnosticsSettings::default();
+            assert!(cfg.enabled);
+            assert_eq!(cfg.retention_count, 20);
+            assert!(!cfg.include_pty_output);
+            assert!(!cfg.include_action_history);
+            assert!(cfg.generate_minidump);
+            assert!(cfg.notify_on_startup);
+        }
+
+        #[test]
+        fn settings_state_missing_crash_section_uses_defaults() {
+            let toml = "";
+            let s: SettingsState = toml::from_str(toml).unwrap();
+            assert_eq!(s.crash_diagnostics, CrashDiagnosticsSettings::default());
+        }
+
+        #[test]
+        fn crash_diagnostics_partial_section_fills_defaults() {
+            let toml = r#"
+[crash_diagnostics]
+retention_count = 5
+"#;
+            let s: SettingsState = toml::from_str(toml).unwrap();
+            assert_eq!(s.crash_diagnostics.retention_count, 5);
+            assert!(s.crash_diagnostics.enabled);
+            assert!(!s.crash_diagnostics.include_pty_output);
+        }
+
+        #[test]
+        fn crash_diagnostics_full_section_roundtrip() {
+            let toml = r#"
+[crash_diagnostics]
+enabled = false
+retention_count = 100
+include_pty_output = true
+include_action_history = true
+generate_minidump = false
+notify_on_startup = false
+"#;
+            let s: SettingsState = toml::from_str(toml).unwrap();
+            assert!(!s.crash_diagnostics.enabled);
+            assert_eq!(s.crash_diagnostics.retention_count, 100);
+            assert!(s.crash_diagnostics.include_pty_output);
+            assert!(s.crash_diagnostics.include_action_history);
+            assert!(!s.crash_diagnostics.generate_minidump);
+            assert!(!s.crash_diagnostics.notify_on_startup);
+        }
     }
 }
 
