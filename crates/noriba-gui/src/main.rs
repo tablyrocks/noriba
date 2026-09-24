@@ -867,9 +867,14 @@ fn main() -> anyhow::Result<()> {
     // `App::new`) and after `App::new` itself, for the same state_hook /
     // CrashConfig reasons as `--panic-test` above (v0.4.8 final review, I1).
     if seh_test {
-        #[allow(deref_nullptr, reason = "intentional AV to exercise the SEH filter")]
+        // Use `write_volatile` — a plain `*null = 42` write is UB and gets
+        // eliminated by LLVM's optimizer in release builds (the store is
+        // never emitted, so no access violation ever fires and QA-2's
+        // "process crashes → SEH filter catches" gate is silently defeated).
+        // `write_volatile` is a compiler intrinsic that MUST emit the store,
+        // so the AV reliably fires and the SEH filter catches it as expected.
         unsafe {
-            *(std::ptr::null_mut::<u32>()) = 42;
+            std::ptr::write_volatile(std::ptr::null_mut::<u32>(), 42u32);
         }
     }
 
