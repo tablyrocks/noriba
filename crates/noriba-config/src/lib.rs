@@ -17,6 +17,7 @@
 
 mod cli;
 mod color;
+pub mod crash_report;
 mod loader;
 mod schema;
 pub mod workspace;
