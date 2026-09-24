@@ -8,8 +8,10 @@
 
 #[cfg(target_os = "windows")]
 pub mod minidump;
+pub(crate) mod state_hook;
 #[cfg(target_os = "windows")]
 pub mod system_env;
+pub mod writer;
 
 /// Runtime config shared by the panic hook / SEH filter / crash writer.
 #[derive(Debug, Clone)]
