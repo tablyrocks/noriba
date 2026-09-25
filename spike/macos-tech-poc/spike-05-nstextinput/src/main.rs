@@ -55,15 +55,24 @@ use objc2_foundation::{
 /// Extracts the plain-text contents of the `string` argument that
 /// `NSTextInputClient` methods receive. Per Apple's documentation, this is
 /// guaranteed to be either an `NSString` or an `NSAttributedString` — never
-/// any other type.
+/// any other type. This function must not panic: it is called synchronously
+/// from `setMarkedText:`/`insertText:` during live IME composition, and a
+/// panic there would crash the IME session rather than just this spike.
 fn ns_object_to_string(string: &AnyObject) -> String {
     if let Some(attributed) = string.downcast_ref::<NSAttributedString>() {
-        attributed.string().to_string()
-    } else if let Some(plain) = string.downcast_ref::<NSString>() {
-        plain.to_string()
-    } else {
-        panic!("NSTextInputClient string argument was neither NSString nor NSAttributedString");
+        return attributed.string().to_string();
     }
+    if let Some(plain) = string.downcast_ref::<NSString>() {
+        return plain.to_string();
+    }
+    // Defensive: Apple docs guarantee NSString or NSAttributedString, but a
+    // hard panic in an IME callback would crash the IME session. Log and
+    // return empty so composition can continue.
+    eprintln!(
+        "[spike-05] WARN: NSTextInputClient string argument was neither NSString nor NSAttributedString (class: {:?}); returning empty",
+        string.class().name()
+    );
+    String::new()
 }
 
 // ---------------------------------------------------------------------------
@@ -282,9 +291,9 @@ impl InputView {
     fn render(&self) {
         let bounds = self.bounds();
 
-        // SAFETY: `-set` is only valid while a current graphics context
-        // exists, which AppKit guarantees is the case for the whole extent
-        // of a `drawRect:` call.
+        // `-set` (a safe fn in objc2-app-kit 0.3.2) is only valid while a
+        // current graphics context exists, which AppKit guarantees is the
+        // case for the whole extent of a `drawRect:` call.
         NSColor::whiteColor().set();
         NSBezierPath::bezierPathWithRect(bounds).fill();
 
@@ -310,6 +319,9 @@ impl InputView {
         let marked = self.ivars().marked_text.borrow().clone();
         if !marked.is_empty() {
             let marked_label = NSString::from_str(&format!("Marked (preedit): {marked}"));
+            // SAFETY: reading Apple's documented AppKit attribute-name
+            // constant static (`NSUnderlineStyleAttributeName`); AppKit
+            // initializes it before any of our code can run.
             let underline_key: &NSAttributedStringKey = unsafe { NSUnderlineStyleAttributeName };
             let underline_value = NSNumber::numberWithInteger(1); // NSUnderlineStyleSingle
             let underline_obj: &AnyObject = &underline_value;
