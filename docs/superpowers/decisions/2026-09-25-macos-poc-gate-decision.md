@@ -91,8 +91,9 @@
 
 ## Mini-gate 承認
 
-- 洋一郎さん: **承認日 2026-XX-XX (実施時に埋める)**
-- Approval commit sha: (本 mini-gate commit の sha を後で追記)
+- **洋一郎さん: 承認日 2026-09-25 ✅ GO**
+- Approval commit sha: `ee7dae1` ("docs(spike): mini-gate decision GO for critical path (spike-01/02/03/05)")
+- Next action: Task 6 (spike-04 portable-pty unix + zsh) 実施 → Task 7 (spike-06 Metal partial redraw Q5) → Task 8 (spike-07 .app bundle) → Task 9 (Full-gate + cherry-pick to main + archive tag)
 
 ## Full-gate 判定根拠 (Task 9 で追記)
 
