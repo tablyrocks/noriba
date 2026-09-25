@@ -1,0 +1,31 @@
+[workspace]
+# Standalone package: stop Cargo's upward workspace search so this crate is
+# never accidentally pulled into the main noriba workspace's [workspace.members].
+
+[package]
+name = "spike-02-metal-draw"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# objc2 core bindings — versions checked against crates.io on 2026-09-25
+# (latest at implementation time). `objc2` / `objc2-foundation` / `objc2-app-kit`
+# pinned to the same versions spike-01 resolved, to inherit its verified
+# NSWindow/delegate lifecycle pattern unchanged.
+objc2 = "0.6.4"
+objc2-foundation = "0.3.2"
+objc2-app-kit = "0.3.2"
+# Metal + QuartzCore/CoreAnimation bindings — plan skeleton assumed ~0.2,
+# crates.io latest resolved to 0.3.2 (matches the 0.3.x line of the rest of
+# the objc2 framework crate family used here).
+objc2-metal = "0.3.2"
+objc2-quartz-core = "0.3.2"
+# Needed to build a `DispatchData` wrapping the embedded metallib bytes for
+# MTLDevice::newLibraryWithData_error (objc2-metal's "dispatch2" feature is
+# default-on, but constructing a DispatchData value requires calling into
+# this crate directly).
+dispatch2 = "0.3.1"
+
+[profile.dev]
+opt-level = 0
