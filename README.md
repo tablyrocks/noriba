@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.5** (Feature complete through Milestone v0.4.5).
+Currently at **v0.4.11** (Feature complete through Milestone v0.4.11).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,9 +13,27 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md), [`docs/manual-qa-v0.4.4.md`](docs/manual-qa-v0.4.4.md), [`docs/manual-qa-v0.4.5.md`](docs/manual-qa-v0.4.5.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md), [`docs/manual-qa-v0.4.4.md`](docs/manual-qa-v0.4.4.md), [`docs/manual-qa-v0.4.5.md`](docs/manual-qa-v0.4.5.md), [`docs/manual-qa-v0.4.6.md`](docs/manual-qa-v0.4.6.md), [`docs/manual-qa-v0.4.7.md`](docs/manual-qa-v0.4.7.md), [`docs/manual-qa-v0.4.8.md`](docs/manual-qa-v0.4.8.md), [`docs/manual-qa-v0.4.9.md`](docs/manual-qa-v0.4.9.md), [`docs/manual-qa-v0.4.10.md`](docs/manual-qa-v0.4.10.md), [`docs/manual-qa-v0.4.11.md`](docs/manual-qa-v0.4.11.md)
 
 ## Key Features
+
+- **Unified Shell Launch UX & Single New Terminal Button (v0.4.11)**:
+  - Unified launch affordance: replaced the 3 shell pills in the ProjectHeaderBar with a single prominent 36×36 `+` button rendered in the signature Mint & Sky soft teal `Filled` chip style with a teal Material Symbols `add` icon (`\u{e145}`) and tooltip label `New Terminal (Ctrl+Shift+T)`.
+  - Streamlined spawn flow: clicking the `+` button or pressing `Ctrl+Shift+T` both launch the unified `ShellPickerModal`, preserving the last spawned shell focus, numeric instant shortcuts (`1` for PS5, `2` for PS7, `3` for WSL), and keyboard navigation.
+  - Reclaimed header space: reduces the header button footprint from ~176px to 52px, expanding the readable space for long project names.
+  - Cross-platform provider abstraction: centralizes shell picker definitions into `available_picker_shells()` to serve as the unified extension hook for upcoming platforms.
+- **Keyboard Shortcut System Redesign & Mnemonic Unification (v0.4.10)**:
+  - Unified modifier convention: standardized all shortcuts under `Ctrl+Shift+X`, freeing the `Alt` key entirely for shell readline bindings (`Alt+B/F/D/.`).
+  - Spatial mnemonics: `Ctrl+Shift+←/→` navigates terminals horizontally, while `Ctrl+Shift+↑/↓` cycles projects vertically.
+  - Normalized project deletion: `Ctrl+Shift+D` unifies project CRUD letters (N/R/D).
+- **Windows GUI Subsystem (v0.4.9)**:
+  - Suppressed auxiliary console windows via `#![windows_subsystem = "windows"]` and attached to parent consoles dynamically via `AttachConsole(ATTACH_PARENT_PROCESS)` for CLI modes (`--help`, `--version`, `--crash-reports`).
+- **Crash Diagnostics (v0.4.8)**:
+  - Automated structured JSON crash reports and minidumps under `%APPDATA%\noriba\crash-reports\` with privacy-first defaults.
+- **Power & Battery Optimization (v0.4.7)**:
+  - Window state caching, conditional cursor blink parking via condvar, Phase A/B render pipeline splitting, and battery-aware background throttling.
+- **Shell Integration: OSC 133 FTCS (v0.4.6)**:
+  - FinalTerm shell integration for PowerShell and WSL (via non-interactive rcfile wrappers) emitting session status, background command completion toasts, and taskbar flashing.
 
 - **Bell Notification: Visual & Audio Bell (v0.4.4)**:
   - Multi-mode bell configuration (`BellStyle`): `All` (Sound + Flash), `Audible` (Sound only), `Visual` (Flash only), and `Off` (Silent), persisted in `%APPDATA%\noriba\settings.toml`.

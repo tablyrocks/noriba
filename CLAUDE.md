@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.4.10**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.4.11**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -351,6 +351,20 @@ focus trap non-regression / IME 変換中干渉なし / doc 反映確認) all pa
 3 tasks + 1 fix round + 1 final-review fix wave、洋一郎さんの ruling 3 件
 (Task 3 plan defect / Task 6 cargo install skip / Task 7 fix-pre-merge) を
 progress ledger に記録して 3-Gate all green で merge 済み。
+v0.4.11 (2026-09-26): ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal 起動)
+— ProjectHeaderBar 右端に並んでいた個別シェル起動 pill ボタン（PS 5 / PS 7 / WSL）を撤去し、
+単一の `+` ボタン（36×36 `IconButtonVariant::Filled` スタイル: soft teal チップ背景に teal の
+Material Symbols `add` アイコン、`label: "New Terminal (Ctrl+Shift+T)"` 付与）に集約。
+クリックまたはキーボードショートカット `Ctrl+Shift+T` のどちらからでも共通の `ShellPickerModal` を
+起動してシェルを選択・起動する統一シェル起動 UX を導入。右端の専有幅が大幅に削減（約 176px ➔ 52px）
+され、長いプロジェクト名の可読領域が拡大。内部的にはプラットフォーム別シェル一覧抽象化 Provider
+(`available_picker_shells`) を導入し、将来の macOS 対応 (`v0.5.0-mac.1` / `mac.4`) 時の shell
+リスト分岐 hook を準備。`ModalFormView::ShellPicker` のボタン生成を動的 `Vec<ButtonView>` に
+リファクタし、non-Windows 環境での fallback を担保。手動 QA 中に洋一郎さんの「目立たせたい」という
+フィードバックを反映して `Ghost` から `Filled` スタイルへ昇格し、サイドバーの「+ New Project」ボタンと
+呼応するプライマリアフォーダンスを確立。`cargo test --workspace` 1357 passed / 0 failed / 4 ignored、
+clippy `-D warnings` clean、fmt clean、release build clean、全 11 項目 manual QA all pass
+(`docs/manual-qa-v0.4.11.md`)。
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
