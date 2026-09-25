@@ -166,5 +166,13 @@
 
 ## Full-gate 承認
 
-- **洋一郎さん: 承認日 2026-XX-XX (実施時に埋める)**
-- Approval commit sha: (本 full-gate commit の sha を後で追記)
+- **洋一郎さん: 承認日 2026-09-25 ✅ GO** (全 7 spike Pass、PIVOT trigger 0 件、Foundation TODOs consolidated)
+- Approval commit sha: `(本 full-gate approval commit の sha は follow-up commit で追記)`
+- Next actions:
+  1. archive tag `archive/spike-macos-tech-poc-2026-09-25` on spike branch HEAD
+  2. main へ cherry-pick: findings + decision doc + evidence PNG 5枚 + 7 spike notes.md (→ `docs/superpowers/spikes/mac-poc-notes/spike-XX.md` に整理)
+  3. main の roadmap-v2 + CLAUDE.md 更新 (mac.0 complete 反映)
+  4. release tag `v0.5.0-mac.0` on main
+  5. main push + tags push
+  6. spike branch + worktree 削除
+  7. v0.5.0-mac.1 (Foundation & 抽象化) brainstorming skill 起動へ移行
