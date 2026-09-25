@@ -397,10 +397,19 @@ impl Modal {
                     focused: focused_ordinal == 3,
                     widget_id: WidgetId::ShellPickerCancelButton,
                 };
+                let shell_buttons: [ButtonView; 3] =
+                    crate::state::shell_choice::available_picker_shells()
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, entry)| mk_shell(idx as u8, entry.label))
+                        .collect::<Vec<_>>()
+                        .try_into()
+                        .ok()
+                        .unwrap();
                 ModalFormView::ShellPicker {
                     title,
                     prompt: "Choose a shell:".into(),
-                    shell_buttons: [mk_shell(0, "PS 5"), mk_shell(1, "PS 7"), mk_shell(2, "WSL")],
+                    shell_buttons,
                     cancel_button,
                 }
             }

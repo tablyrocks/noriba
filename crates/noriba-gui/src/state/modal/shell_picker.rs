@@ -7,11 +7,11 @@ impl Modal {
     /// Focus starts on `last_spawned`'s button (or PS7, index 1, when
     /// `None` — spec §3.8 default).
     pub fn shell_picker(last_spawned: Option<NewTerminalShell>) -> Self {
-        let focused_ordinal = match last_spawned {
-            Some(NewTerminalShell::Ps5) => 0,
-            Some(NewTerminalShell::Ps7) | None => 1,
-            Some(NewTerminalShell::Wsl) => 2,
-        };
+        let shells = crate::state::shell_choice::available_picker_shells();
+        let focused_ordinal = last_spawned
+            .and_then(|s| shells.iter().position(|e| e.shell == s))
+            .or_else(|| shells.iter().position(|e| e.shell == NewTerminalShell::Ps7))
+            .unwrap_or(0);
         Self {
             form: ModalForm::ShellPicker { last_spawned },
             animation: ModalAnimation::Opening {
@@ -23,30 +23,31 @@ impl Modal {
     }
 }
 
-/// Decide what a keypress should do to a `ShellPicker` modal. `1`/`2`/`3`
+/// Decide what a keypress should do to a `ShellPicker` modal. Mnemonic digits
 /// confirm immediately regardless of current focus (spec §3.8 keyboard UX
 /// — numeric shortcuts bypass Tab-focus entirely); Enter confirms whichever
-/// button is currently focused (Cancel at ordinal 3 maps to `Cancel`, not
-/// a confirm).
+/// button is currently focused (Cancel maps to `Cancel`, not a confirm).
 pub(super) fn handle_shell_picker_key(modal: &Modal, vk: u32, mods: KeyMods) -> ModalKeyAction {
-    const VK_1: u32 = 0x31;
-    const VK_2: u32 = 0x32;
-    const VK_3: u32 = 0x33;
+    for entry in crate::state::shell_choice::available_picker_shells() {
+        if vk == entry.mnemonic_digit {
+            return ModalKeyAction::ShellPickerConfirm(entry.shell);
+        }
+    }
 
     match vk {
         VK_ESCAPE => ModalKeyAction::Cancel,
-        VK_1 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps5),
-        VK_2 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7),
-        VK_3 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Wsl),
         VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
         VK_TAB => ModalKeyAction::FocusNext,
-        VK_RETURN => match modal.focused_ordinal {
-            0 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps5),
-            1 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Ps7),
-            2 => ModalKeyAction::ShellPickerConfirm(NewTerminalShell::Wsl),
-            3 => ModalKeyAction::Cancel,
-            _ => ModalKeyAction::Ignore,
-        },
+        VK_RETURN => {
+            let shells = crate::state::shell_choice::available_picker_shells();
+            if let Some(entry) = shells.get(modal.focused_ordinal) {
+                ModalKeyAction::ShellPickerConfirm(entry.shell)
+            } else if modal.focused_ordinal == shells.len() {
+                ModalKeyAction::Cancel
+            } else {
+                ModalKeyAction::Ignore
+            }
+        }
         _ => ModalKeyAction::Ignore,
     }
 }

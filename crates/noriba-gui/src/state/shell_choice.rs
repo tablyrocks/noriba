@@ -217,7 +217,39 @@ pub fn powershell_args(integration_enabled: bool) -> Vec<OsString> {
     ]
 }
 
+/// Single option presented in the shell picker modal (`Ctrl+Shift+T` or "+").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PickerShellEntry {
+    pub shell: NewTerminalShell,
+    pub label: &'static str,
+    pub mnemonic_digit: u32,
+}
+
+/// Available shells for the shell picker modal on Windows.
+#[cfg(target_os = "windows")]
+pub fn available_picker_shells() -> &'static [PickerShellEntry] {
+    const WINDOWS_SHELLS: [PickerShellEntry; 3] = [
+        PickerShellEntry {
+            shell: NewTerminalShell::Ps5,
+            label: "PS 5",
+            mnemonic_digit: 0x31,
+        },
+        PickerShellEntry {
+            shell: NewTerminalShell::Ps7,
+            label: "PS 7",
+            mnemonic_digit: 0x32,
+        },
+        PickerShellEntry {
+            shell: NewTerminalShell::Wsl,
+            label: "WSL",
+            mnemonic_digit: 0x33,
+        },
+    ];
+    &WINDOWS_SHELLS
+}
+
 #[cfg(test)]
+
 mod wsl_init_bytes_tests {
     use super::*;
 
@@ -734,5 +766,25 @@ mod v0_4_6_integration_tests {
             "disabled integration must launch the login shell directly; got {:?}",
             spec.args
         );
+    }
+}
+
+#[cfg(test)]
+mod available_picker_shells_tests {
+    use super::*;
+
+    #[test]
+    fn test_available_picker_shells_windows() {
+        let shells = available_picker_shells();
+        assert_eq!(shells.len(), 3);
+        assert_eq!(shells[0].shell, NewTerminalShell::Ps5);
+        assert_eq!(shells[0].label, "PS 5");
+        assert_eq!(shells[0].mnemonic_digit, 0x31); // VK_1
+        assert_eq!(shells[1].shell, NewTerminalShell::Ps7);
+        assert_eq!(shells[1].label, "PS 7");
+        assert_eq!(shells[1].mnemonic_digit, 0x32); // VK_2
+        assert_eq!(shells[2].shell, NewTerminalShell::Wsl);
+        assert_eq!(shells[2].label, "WSL");
+        assert_eq!(shells[2].mnemonic_digit, 0x33); // VK_3
     }
 }
