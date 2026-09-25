@@ -1,6 +1,6 @@
 # noriba 開発ロードマップ v2 (2026-09-16 再構成)
 
-**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加; 2026-09-19 洋一郎さん指示によりシェル統合 (OSC 133) によるセッション状態検知・完了通知を新 v0.4.6 に追加; 2026-09-19 洋一郎さん指示により省電力・バッテリー最適化を新 v0.4.7 に追加; 2026-09-20 v0.4.3 ターミナル名表示ルール＆カレントディレクトリ名連動完了に伴う進捗反映; 2026-09-21 v0.4.4 ベル対応完了に伴う進捗反映; 2026-09-21 (2nd pass) v0.4.5 コードベースリファクタリング完了に伴う進捗反映; 2026-09-22 洋一郎さん指示により v0.5.0 [コマンドパレット / 履歴検索 / ブロック単位履歴] を §4 中期版から §5.2 Backlog へ降格; 2026-09-22 (2nd pass) v0.4.6 シェル統合 (OSC 133) 完了に伴う進捗反映; 2026-09-23 v0.4.7 省電力・バッテリー最適化完了に伴う進捗反映; 2026-09-23 洋一郎さん指示によりクラッシュ診断情報収集 (Crash Diagnostics) を新 v0.4.8 に追加; 2026-09-24 洋一郎さん指示によりターミナル追加ボタンの統合 (現行 3 shell pill [PS5/PS7/WSL] を単一 "+" ボタン + ShellPickerModal 起動に統合) を新 v0.4.9 に追加; 2026-09-25 v0.4.8 クラッシュ診断情報収集完了に伴う進捗反映; 2026-09-25 (2nd pass) 洋一郎さん指示により Windows GUI subsystem 化 (crate install した noriba.exe 実行時の余分なコンソールウィンドウ抑止) を新 v0.4.9 に追加、既存 v0.4.9 [ターミナル追加ボタンの統合] を v0.4.10 へ後倒し; 2026-09-25 (3rd pass) v0.4.9 Windows GUI subsystem 化完了に伴う進捗反映)
+**Status:** 承認済み (洋一郎さん LGTM 2026-09-16; 2026-09-17 に 5 度追記あり; 2026-09-18 キャレット表示改善を新 v0.3.7 に昇格、Session crash recovery を v0.4.1 へ後倒し; 2026-09-19 v0.4.0 ターミナル設定 UI 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりサイドバーのアクティブプロジェクト自動展開を新 v0.4.1 に設定、Session crash recovery を v0.4.2 へ後倒し; 2026-09-19 v0.4.2 Session crash recovery 完了に伴う進捗反映; 2026-09-19 洋一郎さん指示によりターミナル名表示ルール＆カレントディレクトリ名連動を新 v0.4.3 に追加; 2026-09-19 洋一郎さん指示によりベル対応を新 v0.4.4 に追加; 2026-09-19 洋一郎さん指示により長大ファイル分割リファクタリングを新 v0.4.5 に追加; 2026-09-19 洋一郎さん指示によりシェル統合 (OSC 133) によるセッション状態検知・完了通知を新 v0.4.6 に追加; 2026-09-19 洋一郎さん指示により省電力・バッテリー最適化を新 v0.4.7 に追加; 2026-09-20 v0.4.3 ターミナル名表示ルール＆カレントディレクトリ名連動完了に伴う進捗反映; 2026-09-21 v0.4.4 ベル対応完了に伴う進捗反映; 2026-09-21 (2nd pass) v0.4.5 コードベースリファクタリング完了に伴う進捗反映; 2026-09-22 洋一郎さん指示により v0.5.0 [コマンドパレット / 履歴検索 / ブロック単位履歴] を §4 中期版から §5.2 Backlog へ降格; 2026-09-22 (2nd pass) v0.4.6 シェル統合 (OSC 133) 完了に伴う進捗反映; 2026-09-23 v0.4.7 省電力・バッテリー最適化完了に伴う進捗反映; 2026-09-23 洋一郎さん指示によりクラッシュ診断情報収集 (Crash Diagnostics) を新 v0.4.8 に追加; 2026-09-24 洋一郎さん指示によりターミナル追加ボタンの統合 (現行 3 shell pill [PS5/PS7/WSL] を単一 "+" ボタン + ShellPickerModal 起動に統合) を新 v0.4.9 に追加; 2026-09-25 v0.4.8 クラッシュ診断情報収集完了に伴う進捗反映; 2026-09-25 (2nd pass) 洋一郎さん指示により Windows GUI subsystem 化 (crate install した noriba.exe 実行時の余分なコンソールウィンドウ抑止) を新 v0.4.9 に追加、既存 v0.4.9 [ターミナル追加ボタンの統合] を v0.4.10 へ後倒し; 2026-09-25 (3rd pass) v0.4.9 Windows GUI subsystem 化完了に伴う進捗反映; 2026-09-25 (4th pass) 洋一郎さん指示によりキーボードショートカット体系の再設計 (mnemonic 統一) を新 v0.4.10 に追加、既存 v0.4.10 [ターミナル追加ボタン統合] を v0.4.11 へ後倒し、patch runway v0.4.11/v0.4.12 → v0.4.12/v0.4.13 shift、rebase 時に重複していた §3.16 (v0.4.10 unified shell launch と v0.5.0-mac.0) を §3.17 / §3.18 に整理)
 **作成日:** 2026-09-16
 **Author:** 洋一郎さん (方針提示) + Claude Code (draft)
 
@@ -30,6 +30,7 @@
 - 2026-09-23: 洋一郎さん指示によりクラッシュ診断情報収集 (Crash Diagnostics) を新 v0.4.8 として追加。直近着手予定 §3.14 に設定
 - 2026-09-24: 洋一郎さん指示によりターミナル追加ボタンの統合 (現行 ProjectHeaderBar の 3 shell pill [PS5/PS7/WSL] を Material Symbols `add` の単一 "+" ボタンに置換し、クリックで v0.3.6 導入済み ShellPickerModal を起動する UX 一元化) を新 v0.4.9 として追加。直近着手予定 §3.15 に設定。キーボード `Ctrl+Shift+T` 経路とマウス経路の UX 二重化解消および Backlog §5.4 macOS 対応時の shell リスト分岐 hook 準備を副次目的とする
 - 2026-09-25 (2nd pass): 洋一郎さん指示により Windows GUI subsystem 化 (crate install した `noriba.exe` を Explorer / PowerShell から実行した際に別コンソールウィンドウがおまけで開く問題の抑止: Rust バイナリのデフォルト `console` subsystem を `windows` subsystem に切り替え、`AttachConsole(ATTACH_PARENT_PROCESS)` で PowerShell 起動時の CLI 3モード [`--help` / `--version` / `--crash-reports [--detail]`] の stdout 出力を親コンソールに担保) を新 v0.4.9 として追加。§3.15 に設定。既存 v0.4.9 (ターミナル追加ボタンの統合) を v0.4.10 へ後倒し (§3.16)、§4 中期版テーブルも同期
+- 2026-09-25 (4th pass): 洋一郎さん指示によりキーボードショートカット体系の再設計 (mnemonic 統一 = 全 shortcut を Ctrl+Shift 修飾に集約、2 大例外 [Ctrl+, / Shift+PgUp/PgDn] は慣習尊重で維持、空間 mnemonic [横=terminal / 縦=project]、Delete key 正規化 Ctrl+Shift+D、副次効果として Alt PTY 完全開放で shell の Alt+B/F/D/. が使えるように) を新 v0.4.10 として追加。§3.16 に設定。既存 v0.4.10 (ターミナル追加ボタン統合) を v0.4.11 へ後倒し (§3.17)、patch runway v0.4.11/v0.4.12 → v0.4.12/v0.4.13 shift。副次的に v0.4.9 rebase 時に生じた §3.16 重複 (v0.4.10 unified shell launch と v0.5.0-mac.0) を清算し §3.17 (v0.4.11) と §3.18 (v0.5.0-mac.0)、§3.19 (v0.5.0-mac.1) にリナンバー
 - 2026-09-25 (3rd pass): v0.4.9 (Windows GUI subsystem 化 [別コンソールウィンドウ抑止]: `#![windows_subsystem = "windows"]` + `AttachConsole(ATTACH_PARENT_PROCESS)` [Pattern B, tracing init 後配置で `tracing::debug!` 経由の失敗診断可能]、`Win32_System_Console` feature 追加 [`windows =0.62.2` pin 維持]、opus code review Critical fix: CLI branch の `print!`/`println!`/`eprintln!` を `write!`/`writeln! + .ok()` パターンに置換 [main.rs 3 + crash/cli.rs 6 = 9 sites、Explorer 経由 shortcut `noriba.exe --help` / drag-drop-file → NULL stdio → Rust std `_print` panic の regression 回避]、Roadmap §5.3 に Backlog 2 件追加 [Finding 4 XTVERSION 応答が noriba-terminal v0.0.1 のまま / Finding 8 CLI mode 出力の CP_UTF8 明示化、いずれも pre-existing]、実装本体 15 行 + Cargo.toml 2 行の極小 diff、`cargo test --workspace` 1349 passed / 0 failed / 4 ignored [v0.4.8 baseline 完全維持]、clippy `-D warnings` clean、fmt clean、release build clean、opus final review all findings addressed、16 項目 manual QA [14 機能 + 2 regression coverage QA-10b Windows shortcut / QA-10c Explorer drag-drop-file panic 抑止] all pass) 完了に伴う進捗反映
 - 2026-09-25: v0.4.8 (クラッシュ診断情報収集 [Crash Diagnostics]: panic hook + SEH filter 共通 `CrashWriter` による JSON レポート + minidump 自動保存 [`%APPDATA%\noriba\crash-reports\`], two-phase config swap [`install_panic_hook_early` → `apply_settings` → `install_seh_handler`], `std::sync::Once` 共有で 1 crash → 1 report 保証, privacy first opt-in default [`include_pty_output`/`include_action_history = false` — OSS 公開想定], `ActionHistoryRing` 100件 [AtomicBool fast path] + `Session.output_tail` 50行 + `AppSharedState`/`StateSnapshotSource` trait [Arc<Weak<dyn>> で App の Send 制約非汚染], `ActionKind::KeyDown` 仮想キーコードのみ [Unicode scalar 絶対不含], `ToastItem` enum 化 [`SessionCrash` + `StartupCrash` variants, v0.4.2 wire-up 完全継承], 起動時 `last_launch.txt` timestamp diff で前回クラッシュ検出 → v0.4.2 toast パイプライン再利用, `noriba --crash-reports [--detail <name>]` CLI 閲覧, retention 20件 pure fn rotation, `SystemEnv` 収集 [RtlGetVersion/GlobalMemoryStatusEx/K32GetProcessMemoryInfo/DXGI/EnumDisplayMonitors LPARAM-based/GetDpiForSystem], `build.rs` `RUSTC_VERSION` 埋め込み, windows-rs 0.62.2 API 対応 [`HANDLE(*mut c_void)`, `Option<*const T>` on MiniDumpWriteDump, 8 features 追加, pin `=0.62.2` 維持], `WidgetId`/`WidgetAction` Copy 除去 + 15+ 箇所 clone 化, 新規 crate 依存追加なし [`chrono`/`dirs` 禁止 — Howard Hinnant `civil_from_days` で自前 ISO8601 formatter], SDD subagent-driven 25 tasks + 3 fix rounds [Task 1 日本語コメント / Task 11 unnecessary unsafe impl / Task 19 split trailing '\n' artifact], opus final whole-branch review all findings addressed [I1/I2/M1/M2 fix + post-QA hotfix `write_volatile` for `--seh-test`], `cargo test --workspace` 1349 passed / 0 failed [baseline 1239 + 110 新規], clippy `-D warnings` clean, fmt clean, 10項目 manual QA all pass) 完了に伴う進捗反映
 - 2026-09-25 (2nd pass): 洋一郎さん指示により macOS 対応を Backlog §5.4 から §4 中期版へ昇格。バージョニングは **suffix 並走 (案B)** を採用し `v0.5.0-mac.1` 〜 `v0.5.0-mac.6` の **6 フェーズ** (Foundation & 抽象化 / PoC / GUI コア統合 / IME + Cocoa UX / Feature parity + Polish / 配布基盤) で段階的に実施。Windows 側は **macOS 全 phase 完了まで v0.5.0 を release しない (B-i 運用)** とし、macOS 対応期間中は Windows patch bump (v0.4.10 / v0.4.11 / ...) で新機能・改善を吸収する「ゆるい semver」運用を受け入れ (noriba は binary 配布で crate publish しないため実害なし)。全 macOS phase 完了時に **v0.5.0 (Windows + macOS 同時 release)** で cross-platform 初回、**v1.0.0 で cross-platform 統合安定版**を目指す。v0.4.9 (`+` ボタン統合) と v0.5.0-mac.1 (Foundation) は独立 feature branch で並走可能。設計書 [`2026-09-23-noriba-macos-support-design.md`](2026-09-23-noriba-macos-support-design.md) の 4 フェーズ (P1 抽象化 / P2 PoC / P3 GUI 統合 / P4 配布) を尊重しつつ P3 を「GUI コア」「IME + UX」「Feature parity」の 3 段に分割して IME および v0.4.6/4.7/4.8 の macOS port リスクを局所化
@@ -619,7 +620,58 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.16 v0.4.10 — ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal) 【2026-09-24 新設、2026-09-25 v0.4.9 → v0.4.10 リナンバー】
+### 3.16 v0.4.10 — キーボードショートカット体系の再設計 (mnemonic 統一) 【2026-09-25 新設】
+
+**背景と目的**
+- v0.3.6 で確立した shortcut inventory (Alt 群 5 + Ctrl+Shift 群 7 + Ctrl 単独群 1 = 計 13 + main.rs inline の Ctrl+Shift+V/C + Shift+PgUp/PgDn) は、修飾キー (Alt / Ctrl+Shift / Ctrl 単独) の使い分けが機能カテゴリと対応していない
+  - Terminal 系操作が Alt (1..9, ←→) と Ctrl+Shift (T, W) の 2 群に分散
+  - Project 系操作と Terminal 系操作が同じ Ctrl+Shift 群に混在
+  - 矢印キー (Alt+←→ = terminal nav / Ctrl+Shift+←→ = project cycle) が同じキーで mod だけ違い、学習コストが高い
+- 洋一郎さん (2026-09-25 決裁) により、**「全 shortcut を Ctrl+Shift 修飾に集約」する統一原則を確立し、mnemonic の一貫性を高める** 方針が固まった
+- 副次目的:
+  - Alt 修飾を shortcut 用途から完全撤退 → Alt 単独 key が PTY に完全開放され、shell 側の Alt+B/F (word navigation) / Alt+D (delete word) / Alt+. (yank last arg) が使えるようになる (bash / zsh / PSReadLine 標準機能)
+  - macOS 対応 (v0.5.0-mac.4) での Cmd 主体 shortcut 導入時、Windows Ctrl+Shift → macOS Cmd への 1:1 対応が明確化 (cfg 分岐 hook 単純化)
+
+**Scope**
+- **統一原則**: 全 shortcut を `Ctrl+Shift+X` 修飾に集約
+- **2 大例外 (慣習尊重、doc 明記)**:
+  - `Ctrl+,` (Terminal Settings) → VS Code / Chrome / 一般アプリ慣習尊重で現状維持
+  - `Shift+PgUp / PgDn` (scroll) → tmux / iTerm2 / Windows Terminal / bash 慣習尊重で現状維持
+- **空間 mnemonic (arrow keys)**: 横 `←→` = terminal 前後 (小分類) / 縦 `↑↓` = project 前後 (大分類)
+- **Delete key 正規化**: `Ctrl+Shift+Delete` (project delete) → `Ctrl+Shift+D` に変更、project 群 (N / R / D) の letter 三位一体で対称性向上
+- **変更 6 shortcut**:
+  1. `Alt+1..9` → `Ctrl+Shift+1..9` (SelectTerminalByIndex)
+  2. `Alt+←` → `Ctrl+Shift+←` (FocusPrevTerminal、横=terminal)
+  3. `Alt+→` → `Ctrl+Shift+→` (FocusNextTerminal、横=terminal)
+  4. `Ctrl+Shift+←` → `Ctrl+Shift+↑` (CycleProjectPrev、縦=project)
+  5. `Ctrl+Shift+→` → `Ctrl+Shift+↓` (CycleProjectNext、縦=project)
+  6. `Ctrl+Shift+Delete` → `Ctrl+Shift+D` (DeleteActiveProject、letter 統一)
+- **現状維持** (Ctrl+Shift 群、既に統一原則準拠): `Ctrl+Shift+T / W / N / R / V / C` (計 6)
+- **実装変更**: `crates/noriba-gui/src/shortcut.rs` の `key_to_shortcut()` から Alt 群を完全削除 + Ctrl+Shift 群を拡張 (数字 / arrow 4 方向 / letter D 追加) + 全 unit test を新 mapping に沿って書き直し + 副次効果 (Alt PTY 開放) の regression coverage テスト追加
+- **変更なし** (実装的に impact なし): `main.rs` (Ctrl+Shift+V/C / Shift+PgUp/PgDn は inline 処理で不変)、`app.rs::dispatch_shortcut` (`ShortcutAction` enum 経由の dispatch は不変)、workspace.toml / settings.toml (shortcut は runtime 判定で永続化なし)
+
+**依存関係**: v0.3.6 (現行 shortcut inventory)、v0.4.5 (`platform/` 抽象化レイヤ、shortcut.rs は元々 pure Rust なので cfg-independent)
+
+**Branch**: `feature/v0.4.10-shortcut-mnemonic` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+
+**成果物**
+- spec: `docs/superpowers/specs/2026-09-25-noriba-v0.4.10-shortcut-mnemonic-design.md`
+- plan: `docs/superpowers/plans/2026-09-25-noriba-v0.4.10-shortcut-mnemonic.md`
+- QA: `docs/manual-qa-v0.4.10.md` (7 項目想定: 新 mapping 全 6 変更 shortcut / 既存 Ctrl+Shift 系 non-regression / 例外 shortcut non-regression / Alt PTY 完全透過 verify [bash Alt+B/F/D/.] / IME 変換中干渉なし / Modal focus trap non-regression / doc 反映確認)
+
+**Non-goals**
+- Alias 期間 (backwards compat) — 一発切替、旧 Alt shortcut への alias 提供なし (洋一郎さんは唯一のユーザー、pre-OSS)
+- User-configurable keymap — Backlog §5.3 / v0.6.0+ (別 scope)
+- Chord bindings (Ctrl+K Ctrl+X 等) — Backlog、需要明確化まで
+- macOS Cmd mapping — v0.5.0-mac.4 で対応、v0.4.10 では Windows のみ
+- v0.4.11 unified shell launch button (別 slot、mouse 経路と keyboard 経路の一元化は v0.4.11 で対応)
+- ボタンのビジュアル刷新や settings modal での keymap 表示 — 別 version (documentation only は本 version 内で対応)
+
+**推定作業量**: 極小 (`shortcut.rs` の pattern match 書換 + tests 全更新のみ、実装本体は 30 行未満想定)
+
+---
+
+### 3.17 v0.4.11 — ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal) 【2026-09-24 新設、2026-09-25 v0.4.9 → v0.4.10 → v0.4.11 リナンバー (2nd pass で v0.4.10、4th pass で v0.4.10 shortcut 見直しに slot を譲って v0.4.11)】
 
 **背景と目的**
 - 現状、ProjectHeaderBar の右側には `NEW_TERMINAL_SHELLS` (PS5 / PS7 / WSL) の 3 つの pill が並び、クリックで直接 `WidgetAction::NewTerminal(shell)` を dispatch して即 spawn している
@@ -645,32 +697,32 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
   - 上記に伴う hit_test / dispatch matrix のテスト更新
 - **shell リスト provider の集約 (macOS 対応 hook 準備)**:
   - shell 種別リスト定義を ShellPickerModal 内 (もしくは `state/shell_choice.rs` の provider 関数) に集約し、将来の `#[cfg(target_os = "windows")]` / `#[cfg(target_os = "macos")]` 分岐箇所を単一化
-  - 本 v0.4.10 では macOS 実装そのものは行わず、集約による分岐 hook 準備のみ
+  - 本 v0.4.11 では macOS 実装そのものは行わず、集約による分岐 hook 準備のみ
 - **アクセシビリティ / tooltip**:
   - "+" ボタンの accessible name (仮: "新規ターミナル")
   - tooltip primitive 実装は本 version のスコープ外 (別 version)
 
 **依存関係**: v0.3.6 (ShellPickerModal + `last_spawned_shell` persist + 数字キー即確定), v0.4.5 (`platform/` OS 抽象化レイヤ), 既存 IconButton primitive / Modal 基盤
 
-**Branch**: `feature/v0.4.10-unified-shell-launch` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
+**Branch**: `feature/v0.4.11-unified-shell-launch` 単一 (MEMORY [`feedback_feature_branch_workflow`](../../../.claude/projects/C--Users-yoichiro-projects-noriba/memory/feedback_feature_branch_workflow.md) 準拠)
 
 **成果物**
-- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.10-unified-shell-launch-design.md` (brainstorming 後に執筆)
-- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.10-unified-shell-launch.md`
-- QA: `docs/manual-qa-v0.4.10.md`
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.4.11-unified-shell-launch-design.md` (brainstorming 後に執筆)
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.4.11-unified-shell-launch.md`
+- QA: `docs/manual-qa-v0.4.11.md`
 
 **Non-goals**
-- Split-button (last_spawned_shell アイコン + `▾` chevron の 2-in-1 ボタン) — 実装複雑度に対する UX 恩恵が薄いため、v0.4.10 では採用せず。将来需要が明確化した時点で別 version 送り
-- Tooltip primitive の実装 — 新規 primitive 追加は v0.4.10 スコープ外
+- Split-button (last_spawned_shell アイコン + `▾` chevron の 2-in-1 ボタン) — 実装複雑度に対する UX 恩恵が薄いため、v0.4.11 では採用せず。将来需要が明確化した時点で別 version 送り
+- Tooltip primitive の実装 — 新規 primitive 追加は v0.4.11 スコープ外
 - shell backend の追加 (SSH / fish / nushell / cmd.exe first-class) — §5.1 Backlog のまま、OSS 公開後の user demand 3件以上で復活判定
-- macOS 対応そのものの実装 — §5.4 Backlog のまま、本 v0.4.10 では provider 集約による分岐 hook 準備のみ
+- macOS 対応そのものの実装 — §5.4 Backlog のまま、本 v0.4.11 では provider 集約による分岐 hook 準備のみ
 - ボタンのビジュアル選択肢 B (split-button) / C (tooltip 付き) — brainstorming 前に洋一郎さん決裁済み (2026-09-24)、選択肢 A (シンプル "+" アイコン) 単独で確定
 
 **推定作業量**: 小 (pill 削除 + 単一 IconButton 追加 + 既存 ShellPickerModal 起動フックへの合流のみ、新規 UI primitive の追加なし、既存 v0.3.6 Modal 挙動の変更なし)
 
 ---
 
-### 3.16 v0.5.0-mac.0 — macOS Phase 0: 技術検証 PoC (Technology Spike / 意思決定ゲート) 【2026-09-25 新設】
+### 3.18 v0.5.0-mac.0 — macOS Phase 0: 技術検証 PoC (Technology Spike / 意思決定ゲート) 【2026-09-25 新設、4th pass で §3.16 → §3.18 リナンバー (v0.4.9 rebase 時に生じた重複 §3.16 の解消 + v0.4.10 shortcut 見直し挿入)】
 
 **背景と目的**
 - macOS 対応は noriba 史上最大規模の開発であり、設計書 [`2026-09-23-noriba-macos-support-design.md`](2026-09-23-noriba-macos-support-design.md) §5 に **未検証の Open Question が 7 つ**残っている:
@@ -727,7 +779,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
-### 3.17 v0.5.0-mac.1 — macOS Phase 1: Foundation & 抽象化 【2026-09-25 新設、3rd pass で §3.16 → §3.17 リナンバー】
+### 3.19 v0.5.0-mac.1 — macOS Phase 1: Foundation & 抽象化 【2026-09-25 新設、3rd pass で §3.16 → §3.17、4th pass で §3.17 → §3.19 リナンバー (v0.4.10 shortcut 見直し挿入 + 重複 §3.16 解消)】
 
 **背景と目的**
 - noriba は Windows ネイティブターミナルとして高い完成度を築いてきた (Direct2D/DirectWrite/ConPTY/IMM32)
@@ -802,8 +854,9 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.7** 【2026-09-19 新設、2026-09-23 完了、2026-09-24 QA-6 hotfix】 | **省電力・バッテリー最適化 (Power & Battery Optimization)** — 非アクティブ時/最小化時のカーソル点滅スレッド休止 (park) & 描画バイパス、カーソル点滅 OFF 時の無駄な再描画根絶、カーソル点滅時の部分描画 (MainTerminal `body_rect` 粒度 + D2D clip、walk error パス Pop 保証)、`WM_ACTIVATE`/`WM_SIZE` イベントによる `AppState.window_state.focused`/`minimized` キャッシュ、`App::render` Phase A/B split + Gate 1 minimized バイパス (OSC 133/crash/bell/dead-session は最小化中も継続)、`WM_POWERBROADCAST` + `GetSystemPowerStatus` による DC 検知 + spinner tick 66ms→500ms defer (foreground/AC/Unknown → 66ms fallback)、非focus 時 hollow `CursorStyle::Block` (Windows Terminal 派、Underscore/Bar 不変)、opus final review = Ready to merge [Critical 0 / Important 0]、15 項目 manual QA all pass (QA-6 は 2026-09-24 post-QA hotfix で `wnd_proc` の `WM_NORIBA_WAKE` iconic 経路の直接 `DispatchOp::Paint` dispatch 化 + QA コマンド訂正で最終 pass、design §9.2 参照) | ✅ 2026-09-23 完了 (`v0.4.7`) + 2026-09-24 QA-6 hotfix |
 | **v0.4.8** 【2026-09-23 新設、2026-09-25 完了】 | **クラッシュ診断情報収集 (Crash Diagnostics)** — panic hook + SEH filter 共通 `CrashWriter` による JSON レポート + minidump 自動保存、two-phase config swap、privacy first opt-in default (`include_pty_output`/`include_action_history = false` — OSS 公開想定)、`ActionHistoryRing` 100件 (AtomicBool fast path で opt-in 無効時 Mutex ロック回避) + `Session.output_tail` 50行 + `AppSharedState`/`StateSnapshotSource` trait (Arc<Weak<dyn>> で App の Send 制約非汚染)、`ActionKind::KeyDown` 仮想キーコードのみ (Unicode scalar 絶対不含)、`ToastItem` enum 化 + `StartupCrash` variant、起動時 `last_launch.txt` timestamp diff で前回クラッシュ検出 + v0.4.2 toast パイプライン再利用、`noriba --crash-reports [--detail <name>]` CLI 閲覧、retention 20件 pure fn rotation、`SystemEnv` 収集 (RtlGetVersion/DXGI/etc.)、`build.rs` `RUSTC_VERSION` 埋め込み、windows-rs 0.62.2 API 対応 (8 features 追加、pin `=0.62.2` 維持)、SDD subagent-driven 25 tasks + 3 fix rounds、opus final review all findings addressed、10項目 manual QA all pass (post-QA hotfix: QA-2 `--seh-test` NG を検出、`*(null_ptr) = 42` が release build で UB として eliminate → `std::ptr::write_volatile` に置換で解決) | ✅ 2026-09-25 完了 (`v0.4.8`) |
 | **v0.4.9** 【2026-09-25 新設、同日完了】 | **Windows GUI subsystem 化 (別コンソールウィンドウ抑止)** — `crate install` した `noriba.exe` を Explorer / PowerShell から起動した際に別コンソールウィンドウがおまけで開く問題を解消。`crates/noriba-gui/src/main.rs` 先頭に `#![windows_subsystem = "windows"]` を追加し Rust バイナリのデフォルト `console` subsystem を GUI subsystem へ切替 + `main()` 冒頭 (tracing init 直後) で `AttachConsole(ATTACH_PARENT_PROCESS)` (`Win32_System_Console` feature 追加) を呼び出して PowerShell 起動時の CLI 3モード (`--help` / `--version` / `--crash-reports [--detail]`) の stdout / stderr を親コンソールに担保 (Pattern B: `AllocConsole` フォールバックは意図的に非採用、失敗は `tracing::debug!` 経由診断可)。opus code review Critical fix: CLI branch の `print!`/`println!`/`eprintln!` を `write!`/`writeln! + .ok()` パターン (9 sites) に置換し Explorer 経由 shortcut `--help` / drag-drop-file → NULL stdio → `_print` panic の regression 回避。`NORIBA_TRACE_LOG` fallback は既存挙動維持、v0.4.8 crash diagnostics 透明。実装本体 15 行 + Cargo.toml 2 行の極小 diff、`cargo test --workspace` 1349 passed / 0 failed / 4 ignored (v0.4.8 baseline 完全維持)、opus final review all findings addressed、16 項目 manual QA (14 機能 + 2 regression coverage) all pass | ✅ 2026-09-25 完了 (`v0.4.9`) |
-| **v0.4.10** 【2026-09-24 新設、2026-09-25 v0.4.9 → v0.4.10 リナンバー】 | **ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal 起動)** — 現行 ProjectHeaderBar の PS5/PS7/WSL 3 pill を Material Symbols `add` (`\u{e145}`) の単一 IconButton に置換 (配置は現行位置のまま)、クリックで v0.3.6 導入済み ShellPickerModal (`last_spawned_shell` initial focus + Enter 確定 + 数字キー即確定) を起動、キーボード `Ctrl+Shift+T` 経路と mouse 経路の UX 二重化を解消、shell リスト provider を集約して macOS 対応 (§4 v0.5.0-mac.4/.5) 時の分岐 hook を準備。ボタン視覚は選択肢 A (シンプル "+" アイコン) 単独で確定 (2026-09-24 洋一郎さん決裁)。macOS 対応 (v0.5.0-mac.1〜) と独立 feature branch で並走可能 | ⏳ 次期着手 (`feature/v0.4.10-unified-shell-launch`) |
-| **v0.4.11 / v0.4.12 / ...** 【2026-09-25 新設 (macOS 対応期間中の Windows patch 枠); 2026-09-25 (3rd pass) v0.4.10/v0.4.11 → v0.4.11/v0.4.12 shift (v0.4.10 slot は unified shell launch が占有)】 | **macOS 対応期間中の Windows 側新機能・改善は patch bump として release** — 通常 semver では minor bump 相当の新機能を patch に含める「ゆるい semver」運用 (noriba は binary 配布のため実害なし)。スコープは洋一郎さん判断で随時決定 (bug fix / small UX 改善 / v0.4.9 or v0.4.10 派生要望など)。macOS 全 phase 完了時に v0.5.0 で cross-platform 初回 release と合流 | ⏳ 随時 (v0.4.10 完了後) |
+| **v0.4.10** 【2026-09-25 新設】 | **キーボードショートカット体系の再設計 (mnemonic 統一)** — v0.3.6 で確立した shortcut inventory (Alt 群 5 + Ctrl+Shift 群 7 + Ctrl 単独群 1) の修飾キー使い分けが機能カテゴリと弱くしか対応していない問題を解消。**「全 shortcut を Ctrl+Shift 修飾に集約」する統一原則** を確立、2 大例外 (`Ctrl+,` = Settings [VS Code 慣習尊重] / `Shift+PgUp/PgDn` = Scroll [terminal 慣習尊重]) は doc 明記で維持。空間 mnemonic (横=terminal / 縦=project) で `Ctrl+Shift+←→` = terminal 前後 / `Ctrl+Shift+↑↓` = project cycle、Delete key 正規化で `Ctrl+Shift+D` = delete project (letter 三位一体 N/R/D)。副次効果として Alt 修飾が PTY に完全開放 → shell の Alt+B/F (word nav) / Alt+D / Alt+. が使えるようになる。macOS 対応 (v0.5.0-mac.4) 時の Cmd 主体 shortcut mirror hook 準備。実装本体は `shortcut.rs` の pattern match 書換のみで 30 行未満想定 | ⏳ 次期着手 (`feature/v0.4.10-shortcut-mnemonic`) |
+| **v0.4.11** 【2026-09-24 新設、2026-09-25 v0.4.9 → v0.4.10 → v0.4.11 リナンバー】 | **ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal 起動)** — 現行 ProjectHeaderBar の PS5/PS7/WSL 3 pill を Material Symbols `add` (`\u{e145}`) の単一 IconButton に置換 (配置は現行位置のまま)、クリックで v0.3.6 導入済み ShellPickerModal (`last_spawned_shell` initial focus + Enter 確定 + 数字キー即確定) を起動、キーボード `Ctrl+Shift+T` 経路 (v0.4.10 で mnemonic 統一済み) と mouse 経路の UX 二重化を解消、shell リスト provider を集約して macOS 対応 (§4 v0.5.0-mac.4/.5) 時の分岐 hook を準備。ボタン視覚は選択肢 A (シンプル "+" アイコン) 単独で確定 (2026-09-24 洋一郎さん決裁)。macOS 対応 (v0.5.0-mac.1〜) と独立 feature branch で並走可能 | ⏳ v0.4.10 完了後着手 (`feature/v0.4.11-unified-shell-launch`) |
+| **v0.4.12 / v0.4.13 / ...** 【2026-09-25 新設 (macOS 対応期間中の Windows patch 枠); 2026-09-25 (3rd pass) v0.4.10/v0.4.11 → v0.4.11/v0.4.12、(4th pass) v0.4.11/v0.4.12 → v0.4.12/v0.4.13 shift (v0.4.10 shortcut 見直し + v0.4.11 unified shell launch が占有)】 | **macOS 対応期間中の Windows 側新機能・改善は patch bump として release** — 通常 semver では minor bump 相当の新機能を patch に含める「ゆるい semver」運用 (noriba は binary 配布のため実害なし)。スコープは洋一郎さん判断で随時決定 (bug fix / small UX 改善 / v0.4.9〜v0.4.11 派生要望など)。macOS 全 phase 完了時に v0.5.0 で cross-platform 初回 release と合流 | ⏳ 随時 (v0.4.11 完了後) |
 | **v0.5.0-mac.0** 【2026-09-25 (3rd pass) 新設】 | **macOS Phase 0: 技術検証 PoC (Technology Spike / 意思決定ゲート)** — 設計書 §5 の 7 Open Questions を実機検証すべく **分割 spike 方式** (spike-01 NSWindow + イベントループ / spike-02 CAMetalLayer + 矩形描画 / spike-03 CoreText グリフ描画 [英数/CJK/絵文字] / spike-04 portable-pty unix backend + zsh 対話 / spike-05 NSTextInputClient + IME / spike-06 Metal partial redraw [Q5 検証] / spike-07 `.app` bundle + `codesign` + `notarize` dry-run) で各技術要素を独立に検証。**意思決定ゲート**として: 全 spike 成功 → GO (mac.1 着手) / 一部致命的問題 → PIVOT (設計 revise) / 複数致命的 → ABANDON (macOS 対応延期を Backlog §5.4 へ戻す判断も許容)。`spike/macos-tech-poc` ブランチ、findings は `docs/superpowers/spikes/`、意思決定は `docs/superpowers/decisions/`。Phase 1 の抽象化設計は本 PoC の学びを反映してから確定 | ⏳ v0.4.9 完了を待たず並走開始可能 (`spike/macos-tech-poc`) |
 | **v0.5.0-mac.1** 【2026-09-25 新設】 | **macOS Phase 1: Foundation & 抽象化** — Windows 上で実施可能な範囲での platform 抽象化 (`RenderBackend` / `TextLayoutEngine` / `FontMetrics` trait 定義 + Direct2D 実装、**mac.0 PoC の学びを反映して trait 設計**)、`noriba-gui` の Direct2D 型露出の trait 越し隠蔽、`noriba-gallery` primitive の trait 経由描画置換、`noriba-pty` の Unix backend スケルトン (cfg(unix))、`noriba-config` の `dirs` crate 経由 path 解決 (Windows 側も dirs 移行)、`crates/noriba-gui/src/platform/macos/` モジュール骨組み (`todo!()` OK) と `platform/mod.rs` の cfg 分岐追加。**Windows 側 baseline 完全非破壊** (`cargo test --workspace` 全 pass / clippy `-D warnings` clean / fmt clean 維持)。設計書 [Phase 1](2026-09-23-noriba-macos-support-design.md#phase-1-インターフェース抽象化) 相当 | ⏳ v0.5.0-mac.0 GO 判定後着手 (`feature/macos-support`) |
 | **v0.5.0-mac.2** 【2026-09-25 新設、3rd pass で意味付け revise】 | **macOS Phase 2: Initial integration (統合ターミナル 1 画面)** — mac.1 で作った `RenderBackend` trait 等の抽象を実際に macOS で動かす **initial integration**: Apple Silicon 上で `platform/macos/event_loop.rs` の `NSWindow` + `CAMetalLayer` + CoreText 描画 + `portable-pty` unix backend + `Session::pump` を統合し、**ターミナル 1 画面が開いてシェルと対話できる**。mac.0 で独立 spike 検証した各要素を、mac.1 の trait 上に組み直す最初の正式コード。`feature/macos-support` ブランチで実施、spike 捨てコードとは明確に区別。設計書 [Phase 2](2026-09-23-noriba-macos-support-design.md#phase-2-macos-最小-poc-spike) 相当 (ただし本 roadmap では PoC 位置付けは mac.0 に移譲、mac.2 は "抽象を macOS で動かす initial integration") | ⏳ v0.5.0-mac.1 完了後 |
