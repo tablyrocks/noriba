@@ -58,7 +58,46 @@
 
 ## spike-02: CAMetalLayer + Metal 矩形描画
 
-⏳ 未実施 (Task 2)
+### 必達 pass 条件の結果
+| # | 条件 | 結果 | メモ |
+|---|---|---|---|
+| 1 | 赤矩形描画 | ✅ | CAMetalLayer + Metal render pipeline で `float4(1.0, 0.0, 0.0, 1.0)` の fragment shader 出力 |
+| 2 | resize でスケール追従 | ✅ | `setFrameSize:` + `viewDidChangeBackingProperties` で `layer.drawableSize` を `bounds × backingScaleFactor` に同期 |
+| 3 | 60 FPS 維持 | ✅ | `CAMetalDisplayLink` で駆動、簡易目視ヌルヌル (ProMotion 対応環境) |
+
+### 学習 target findings
+- **MSL basic pipeline 学習コスト**: vertex + fragment 単純 shader で赤矩形描画は数十分レベル。`xcrun -sdk macosx metal → .air → metallib` build.rs パイプラインは 55 行程度、`include_bytes!(concat!(env!("OUT_DIR"), "/default.metallib"))` で埋め込み
+- **crate versions (実測 2026-09-25)**: objc2-metal = 0.3.2、objc2-quartz-core = 0.3.2
+- **`MTLCommandBuffer` / `MTLRenderPassDescriptor` パターン**: `CAMetalDisplayLinkDelegate::metalDisplayLink:needsUpdate:` で `update.drawable()` を取得 → `commandBuffer.renderCommandEncoderWithDescriptor:` → `setRenderPipelineState:` + `drawPrimitives:` + `endEncoding` → `presentDrawable:` + `commit`
+- **Retina scale factor**: `NSWindow.backingScaleFactor()` を `sync_drawable_size` で取得、`layer.drawableSize = bounds × scale` で更新。`setFrameSize:` (live-resize 追従) と `viewDidChangeBackingProperties` (モニタ間 drag 追従) の両方で発火
+
+### CAMetalDisplayLink 使用パターン (macOS 14+)
+- `CAMetalDisplayLink::initWithMetalLayer:` で layer に紐付け
+- `addToRunLoop:forMode:` で main run loop の `NSRunLoopCommonModes` に登録
+- delegate protocol `CAMetalDisplayLinkDelegate` を `MetalView` に実装、`update.drawable()` を使用 (`nextDrawable` の手動呼び出し不要)
+- weak reference で保持されるので `MetalView::new` 完了後 (final address 確定後) に `start_display_link()` 呼び出し
+
+### objc2 0.6.4 の class method (+layerClass) override 落とし穴 (Runtime fix 記録)
+- **初期実装で発生した panic**: `MetalView::layerClass override must make self.layer() a CAMetalLayer: <NSViewBackingLayer: 0x...>` (`src/main.rs:181`)
+- **root cause**: objc2 0.6.4 の `#[unsafe(method(layerClass))]` は `&self` 有無に関わらず **instance method として登録**される。AppKit の `-makeBackingLayer` は `+layerClass` (**class method**) を呼ぶので、instance method 登録の override は届かず、default の `NSViewBackingLayer` が生成される
+- **fix commit `f5a11d2`**: `+layerClass` override を削除、代わりに `MetalView::new` 内で `CAMetalLayer::new()` → `setLayer(Some(&metal_layer))` → `setWantsLayer(true)` の順で呼ぶ Apple documented pattern に切替 (`setLayer:` を `setWantsLayer:YES` より前に呼べば AppKit は default layer 生成をスキップして自作 layer を使う)
+- **v0.5.0-mac.1 Foundation 設計への示唆**: objc2 の class method override が必要な箇所は事前に該当 API を代替可能な方法 (instance method override / manual setter 呼び出し) で回避できないか要検討
+
+### その他の細部
+- `MetalView` は独立 `define_class!` で `NSView` サブクラス化、Delegate class (Task 1 の pattern) と分離 (2 class 構成)
+- `#[ivars = MetalViewIvars]` に queue / pipeline / display_link (OnceCell) 保持
+- `setFramebufferOnly(true)` は Metal render pass のみ使用のため default 適合 (spike-06 で `false` へ切替検証予定)
+- MSL shader は vertex 4 頂点 + `TriangleStrip` primitive で矩形描画 (plan の三角形記法から矩形へ拡張)
+- 449 行 (main.rs) — Task 1 の 168 行より大きい理由: Custom NSView subclass + Metal pipeline setup + CAMetalDisplayLink integration
+
+### PIVOT trigger 発動状況
+- **なし** (`+layerClass` の初期 panic は fix commit `f5a11d2` で解決、Metal 直叩き諦めて wgpu へ切替する必要なし)
+
+### Evidence
+![spike-02 red rect](assets/mac-poc-spike-02-red-rect.png)
+
+### 判定
+- ✅ **Pass** (必達 pass 条件 3 個全部満たす、Runtime fix 適用済み、build/clippy/fmt clean)
 
 ## spike-03: CoreText グリフ描画
 
