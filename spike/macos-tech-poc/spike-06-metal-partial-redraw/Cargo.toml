@@ -1,0 +1,27 @@
+[workspace]
+# Standalone package: stop Cargo's upward workspace search so this crate is
+# never accidentally pulled into the main noriba workspace's [workspace.members].
+
+[package]
+name = "spike-06-metal-partial-redraw"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Same versions spike-02-metal-draw resolved to on 2026-09-25 (crates.io
+# latest at the time); reused unchanged here since this spike builds
+# directly on spike-02's Metal pipeline.
+objc2 = "0.6.4"
+objc2-foundation = "0.3.2"
+objc2-app-kit = "0.3.2"
+objc2-metal = "0.3.2"
+objc2-quartz-core = "0.3.2"
+# Needed to build a `DispatchData` wrapping the embedded metallib bytes for
+# MTLDevice::newLibraryWithData_error (objc2-metal's "dispatch2" feature is
+# default-on, but constructing a DispatchData value requires calling into
+# this crate directly).
+dispatch2 = "0.3.1"
+
+[profile.dev]
+opt-level = 0
