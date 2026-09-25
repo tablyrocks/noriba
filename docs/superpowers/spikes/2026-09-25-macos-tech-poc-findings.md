@@ -7,8 +7,8 @@
 
 ## Executive Summary
 
-- **Mini-gate 判定**: ✅ **GO** (2026-09-25、Task 1-4 = critical path completed、PIVOT trigger 未発動、洋一郎さん承認)
-- **Full-gate 判定**: ⏳ 未実施 (Task 9、spike-04/06/07 実施後)
+- **Mini-gate 判定**: ✅ **GO** (2026-09-25、Task 1-4 = critical path completed、PIVOT trigger 未発動)
+- **Full-gate 判定**: ✅ **GO 準備完了** (2026-09-25、全 7 spike 完了、Task 6/7/8 = spike-04/06/07 も PIVOT trigger 未発動、洋一郎さん sign-off 待ち)
 
 ### Critical Path までの主要な学び (3 個)
 
@@ -345,10 +345,67 @@ After (Mode B: 中央青矩形、周囲赤保持): ![after](assets/mac-poc-spike
 
 ---
 
-## Cross-cutting findings (spike 横断)
+## Cross-cutting findings (spike 横断、全 7 spike 完了後の統合視点)
 
-TBD (全 spike 完了後、Task 9 で埋める)
+### objc2 0.6.4 バインディングの学習コスト評価
 
-## 次 phase (mac.1 Foundation) への TODO
+**総合的な boilerplate 量**:
+- spike-01 NSWindow: 168 行
+- spike-02 Metal draw: 449 行
+- spike-03 CoreText: 250 行 (Option A PNG headless 選択)
+- spike-04 portable-pty: 104 行 (Cocoa 非依存で最小)
+- spike-05 NSTextInputClient: 443 行 (11 protocol methods 完全実装)
+- spike-06 Metal partial redraw: 709 行 (spike 中最大、ivars + timer + blit)
+- spike-07 .app bundle: shell scripts + templates (~120 行 build_app.sh + Info/entitlements XML + 10 iconset PNG)
 
-TBD (Task 9 で埋める)
+**Rust 特有の詰まりポイント (実測)**:
+- `define_class!` の ivars separate struct pattern (spike-01 で解読、以降流用)
+- `Send + Sync` と Cocoa main thread affinity: `MainThreadMarker::new()` を main 冒頭で 1 回取得、以降のすべての Cocoa 呼び出しに渡す strict pattern
+- Retain lifecycle: `OnceCell<Retained<NSWindow>>` in delegate ivar が clean (spike-01 pattern)、あるいは複数 mut state は `RefCell<Option<String>>` (spike-05 marked text)
+- 学習リソース: **crate 同梱の doc-example が真の source of truth** (GitHub main branch は stale の場合あり、objc2 0.6.4 の `define_class!` API 変化を crate-bundled docs で発掘した spike-01/subagent 経験)
+
+**Foundation 段階での運用示唆**: crate 依存追加時は必ず crates.io 最新版を `cargo search` で確認 + `~/.cargo/registry/src/.../$CRATE-$VERSION/` の bundled example を cross-check する運用を pattern 化
+
+### Metal + CoreText の統合方針 (Foundation 設計インプット)
+
+- **Metal texture への CoreText グリフブリット手法**: spike-03 で PNG output (Option A) 選択のため未検証、Foundation 段階で `CGContext + CTLine::draw → MTLTexture` 経路を実装 (spike-02 の Metal render pass + spike-03 の CoreText attribute-based color 両方の学びを統合)
+- **推奨アーキテクチャ**: glyph atlas cache (CTFont glyph を texture atlas に事前 rasterize + instance draw) — direct rasterize (毎フレーム全 glyph 再 rasterize) は terminal のスクロール頻度で GPU 負荷過大
+
+### Retina scale factor の取り扱い統一案
+
+- **各 spike での実装**: spike-02 `sync_drawable_size()` (`bounds × backingScaleFactor` in `setFrameSize:` + `viewDidChangeBackingProperties`)、spike-06 も同 pattern
+- **統一パターン (Foundation で採用)**: `RenderBackend::begin_frame(scale: f64)` で明示的に scale 渡し、Metal 側は `layer.drawableSize = view.bounds.size × scale`、Direct2D 側は DIP scale として fit
+- **`viewDidChangeBackingProperties` hook 必須**: `setFrameSize:` だけでは monitor drag (Retina ↔ non-Retina) で drawable size が古いままになる (spike-02 で確認)
+
+### Phase 1 (mac.1) の `RenderBackend` trait 設計への具体反映
+
+- **Direct2D と Metal で共通できる抽象化レベル**: `draw_rect(rect, color)` / `draw_glyph_run(glyphs, position, font, color)` / `begin_frame(scale) / end_frame` / `present()`
+- **Color / Rect / Point は Rust struct で共通化**: D2D1_COLOR_F (Windows) と MTLColor / CGColor (macOS) の橋渡し
+- **Text drawing は attribute-based color specification が必須** (context state 頼りは不可、spike-03 CTLine::draw の落とし穴)
+- **Partial redraw API** (`begin_partial_frame(dirty_rect)`): spike-06 の macOS positive finding を反映、Metal 側は本 spike の pattern 適用可、Direct2D 側は full frame にフォールバック or Windows Terminal AtlasEngine 相当検討
+
+### Phase 1 (mac.1) の `TextLayoutEngine` trait 設計への具体反映
+
+- **CoreText と DirectWrite で共通できる粒度**: `layout_line(text: &str, font: &Font) -> Vec<Glyph>` / `measure_font(font: &Font) -> FontMetrics { ascent, descent, leading, line_height }`
+- **Font descriptor と drawing font の 2 段構成**: spike-03 で発覚した SF Mono metric 取得成功 + drawing font Helvetica fallback という CoreText の癖に対応
+- **`FontLoader` trait 分離**: platform 固有 API を持つ (macOS `NSFont::monospacedSystemFontOfSize:weight:` / Windows DirectWrite system font collection)
+
+## 次 phase (mac.1 Foundation) への TODO (全 7 spike 統合視点)
+
+- [ ] `RenderBackend` trait 設計・実装 (Direct2D + Metal 共通抽象、spike-02/06 pattern 反映)
+- [ ] `TextLayoutEngine` trait 設計・実装 (DirectWrite + CoreText 共通抽象、spike-03 attribute-based color 反映)
+- [ ] `FontLoader` trait 分離: macOS 側 `NSFont::monospacedSystemFontOfSize:weight:` API で SF Mono proper loading (spike-03 fallback 問題対応)
+- [ ] `noriba-render` の Metal Renderer 実装 (spike-02 pipeline を production quality に refactor)
+- [ ] `noriba-render` の CoreText TextLayoutEngine 実装 (spike-03 glyph 描画を trait 準拠化)
+- [ ] `platform/macos/event_loop.rs` を spike-01 Cocoa lifecycle patterns から起こす (単一 combined delegate class + ivars separate struct + MainThreadMarker + OnceCell window retain)
+- [ ] **`platform/macos/input.rs` は Foundation 段階から `keyDown:` override + `-interpretKeyEvents:` forward を組み込む** (spike-05 の重要 finding、Apple docs 未記載)
+- [ ] `platform/macos/ime.rs`: NSTextInputClient 11 methods、marked text state は RefCell/Cell 経由、caret position は spike-03 CTLine::get_typographic_bounds と統合して real glyph metrics へ
+- [ ] `noriba-pty` の Unix backend スケルトン: spike-04 portable-pty pattern (openpty + CommandBuilder + drop(slave) + try_clone_reader/take_writer)、Windows ConPTY との Ctrl+C signaling 非対称性対応
+- [ ] `noriba-pty::unix` reader thread: **1024-byte buffer での UTF-8 split 対策** (spike-04 Minor で flag、`from_utf8_lossy` の `�` 化を避けるため incomplete UTF-8 sequences を buffer)
+- [ ] `noriba-config::paths::config_dir()` を `dirs` crate 経由に書き換え (Windows も migrate、cfg 分岐最小化)
+- [ ] **v0.5.0-mac.5 (Power & Battery Optimization) 設計**: spike-06 の Q5 positive finding を反映して cursor blink partial redraw を採用 (Windows v0.4.7 撤回対称の macOS 独自機能として)
+- [ ] v0.5.0-mac.6 (配布基盤) で spike-07 の `build_app.sh` を parameterize して production 用に extend (Developer ID + notarize + CI 統合、Apple Developer 登録)
+- [ ] IME 対応方針の Foundation 段階での reservation (spike-05 実装は mac.4 で本格化、AppDelegate + NSTextInputClient 統合 + candidate window 追従を production quality に)
+- [ ] Metal drawable partial redraw の GPU 時間計測 (spike-06 は visual 判定のみ、Foundation で Instruments 計測して blit オーバーヘッド定量化)
+- [ ] `noriba-gallery` primitive の macOS Metal 実装 (`#[cfg(target_os = "macos")]` block 追加、spike-02 pattern base)
+- [ ] `TextLayoutEngine::measure_font` の DirectWrite (Windows) 側 metrics 抽出 test 追加 (spike-03 の CT vs DW comparison table 完成のため)

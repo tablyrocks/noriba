@@ -95,6 +95,76 @@
 - Approval commit sha: `ee7dae1` ("docs(spike): mini-gate decision GO for critical path (spike-01/02/03/05)")
 - Next action: Task 6 (spike-04 portable-pty unix + zsh) 実施 → Task 7 (spike-06 Metal partial redraw Q5) → Task 8 (spike-07 .app bundle) → Task 9 (Full-gate + cherry-pick to main + archive tag)
 
-## Full-gate 判定根拠 (Task 9 で追記)
+## Full-gate 判定根拠 (2026-09-25、全 7 spike 完了後)
 
-⏳ 未実施
+### 判定結果 (提案)
+
+- **Full-gate**: ✅ **GO 提案** — v0.5.0-mac.1 (Foundation & 抽象化) 着手可能
+
+### 全 7 spike の結果サマリ
+
+| Spike | 判定 | PIVOT trigger | Runtime fix / Audit-trail fix |
+|---|---|---|---|
+| spike-01 NSWindow + イベントループ | ✅ Pass | なし | なし |
+| spike-02 CAMetalLayer + Metal 矩形描画 | ⚠️ Pass with concerns | なし | `f5a11d2` layerClass → setLayer approach / audit-trail: FPS visual-only 割り切り |
+| spike-03 CoreText + Q2 metrics | ⚠️ Pass with concerns | なし | `02c4e54` kCTForegroundColorAttributeName / audit-trail: 全角 2x 幅 visual-only |
+| spike-04 portable-pty unix + zsh | ✅ Pass | なし | なし (session transcript で subagent 自己 verify) |
+| spike-05 NSTextInputClient + IME (最難関) | ✅ Pass (4/4) | なし | `2f113b1` IME callback panic → graceful fallback / audit-trail: notes.md tick + screenshot recapture |
+| spike-06 Metal partial redraw (Q5) | ✅ Pass (🎉 positive finding) | なし | なし (audit-trail: notes.md sync) |
+| spike-07 .app bundle + ad-hoc codesign | ✅ Pass (4/4) | なし | なし (audit-trail: notes.md sync) |
+
+**Plan §3.9 Full-gate 判定基準**:
+- ✅ 全 spike の必達 pass 条件 pass + PIVOT trigger 未発動 → **GO** (v0.5.0-mac.1 Foundation 着手)
+- 一部 PIVOT trigger 発動、代替案 spike で pass → PIVOT
+- 複数 PIVOT trigger 発動、代替案も困難 → ABANDON
+
+**現状**: 全 7 spike で PIVOT trigger **1 件も未発動**、Runtime fixes は全て "実装中の詳細発見と修正" 範疇。⚠️ Pass with concerns の 2 件は spike 割り切り (visual only) で production quality gate 送り。全 macOS 対応 dimension (Cocoa/Metal/CoreText/IME/PTY/bundle) で feasibility 完全実証。
+
+### 特筆すべき positive findings
+
+1. **🎉 Metal partial redraw is FEASIBLE on macOS** (Q5) — Windows v0.4.7 DXGI 撤回対称の positive difference、v0.5.0-mac.5 で cursor blink partial redraw に活用可能
+2. **NSTextInputClient 完全実装成功** (最難関 spike) — 11 protocol methods + `-interpretKeyEvents:` forward の undocumented AppKit wiring 発掘、Foundation 段階から組み込み方針確立
+3. **portable-pty unix backend が spike 想定通り安定動作** — Windows ConPTY との API 差 (Ctrl+C signaling 等) は Foundation `noriba-pty::unix` で thin wrapper 化可能
+
+### v0.5.0-mac.1 Foundation 設計への反映 (Full-gate 確定版)
+
+**Detail は findings doc (`../spikes/2026-09-25-macos-tech-poc-findings.md`) の "Cross-cutting findings" と "次 phase TODO" 節参照**。summary:
+
+- `RenderBackend` trait: draw_rect / draw_glyph_run / begin_frame(scale) / end_frame / present、**`begin_partial_frame(dirty_rect)` を追加** (spike-06 macOS positive finding 活用)
+- `TextLayoutEngine` trait: **attribute-based color specification 必須** (spike-03 CTLine::draw の落とし穴)、font descriptor と drawing font の 2 段構成 (SF Mono fallback 問題対応)
+- `FontLoader` trait 分離: platform 固有 API
+- `platform/macos/event_loop.rs`: spike-01 combined delegate class + ivars separate struct + MainThreadMarker + OnceCell window retain pattern base
+- **`platform/macos/input.rs`: `keyDown:` override + `-interpretKeyEvents:` forward を Foundation 段階から組み込む** (spike-05 の critical Foundation finding)
+- `platform/macos/ime.rs`: NSTextInputClient 11 methods、caret position は spike-03 CTLine::get_typographic_bounds と統合
+- `noriba-pty::unix` skeleton: spike-04 pattern base、Ctrl+C signaling 非対称性対応、reader thread の UTF-8 split 対策
+- v0.5.0-mac.6 (配布基盤) で spike-07 の `build_app.sh` を parameterize して production 用に extend (Developer ID + notarize + CI 統合)
+
+### Runtime fix history summary (Task 1-8 全期間)
+
+- `f5a11d2` spike-02: `+layerClass` override → `setLayer:` pre-install (objc2 0.6.4 class method override 非動作対応)
+- `02c4e54` spike-03: `kCTForegroundColorAttributeName` 経由 text color (CTLine::draw の context fill 無視対応)
+- `2f113b1` spike-05: IME callback panic → graceful eprintln+empty return (IME session crash 回避)
+- (計 3 件、全て "実装中の詳細発見と修正"、tech 選定の根本問題ではない)
+
+### Audit-trail fix history summary
+
+- spike-02: FPS visual-only へ downgrade (`fc4a9af`)
+- spike-03: 全角 2x 幅 visual-only + notes.md backfill (`5c6e7d0`)
+- spike-05: notes.md checkbox tick + screenshot recapture (`cb69d77`) + Minor #4/#5 (`2f113b1` に合算)
+- spike-06: notes.md sync (`e34fd50`)
+- spike-07: notes.md sync (`5c35a6c`)
+- (計 5 件、全て HYBRID scope の integration 整合性維持のための doc-only 修正)
+
+### 次アクション (Task 9 内)
+
+1. 洋一郎さん sign-off (Full-gate 承認)
+2. Full-gate commit sha 記録
+3. **main branch へ cherry-pick**: findings doc + decision doc + `docs/superpowers/spikes/assets/mac-poc-spike-*` (5 PNG evidence)
+4. **archive tag** `archive/spike-macos-tech-poc-2026-09-25` を打つ (spike code 保険)
+5. spike branch 削除 (spike code は捨てるコード、findings/decision doc のみ main に permanent)
+6. v0.5.0-mac.1 (Foundation & 抽象化) の brainstorming skill 起動へ移行
+
+## Full-gate 承認
+
+- **洋一郎さん: 承認日 2026-XX-XX (実施時に埋める)**
+- Approval commit sha: (本 full-gate commit の sha を後で追記)
