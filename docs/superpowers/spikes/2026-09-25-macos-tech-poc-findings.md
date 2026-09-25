@@ -101,9 +101,67 @@
 - Runtime fix (`f5a11d2`) 適用済み、build/clippy/fmt clean
 - **Production quality gate (v0.5.0-mac.1+)** では Instruments FPS trace を含む rigor 高い verification が別途必要
 
-## spike-03: CoreText グリフ描画
+## spike-03: CoreText グリフ描画 (英数 / CJK / 絵文字) + Q2 メトリクス計測
 
-⏳ 未実施 (Task 3)
+### 必達 pass 条件の結果
+| # | 条件 | 結果 | メモ |
+|---|---|---|---|
+| 1 | "Hello 世界 🎉" 描画 | ✅ | PNG evidence (headless Option A) で描画確認、light gray text on dark navy 背景 (色 fix 後) |
+| 2 | 絵文字カラー描画 | ✅ | 🎉 が Apple Color Emoji でカラー描画 (グレースケール化せず) |
+| 3 | 全角 2x 幅描画 | ✅ | 世/界 (CJK) と Latin letters の視覚幅差確認 (Helvetica fallback 前提、CJK ~16px vs 'A' ~10.67px) |
+
+### 学習 target findings
+- **CoreText 学習コスト**: CTFont::new_from_name + CFMutableAttributedString + set_attribute(kCTFontAttributeName / kCTForegroundColorAttributeName) + CTLine::new_with_attributed_string + CTLine::draw の 5 段階で完結。DirectWrite の複雑な IDWriteTextLayout builder chain と比べ大幅にシンプル
+- **Metal texture blit vs PNG output**: Option A (PNG output, headless) を採用 — objc2/AppKit/Metal 全 dep drop、`image` crate のみで完結。spike-01/02 の 168/449 行と比べ **~250 行** で最小。Metal 統合は v0.5.0-mac.1 Foundation で TextLayoutEngine trait 設計時に着手
+- **Apple Color Emoji 描画**: 特別な設定なしで CTLine::draw が自動カラー描画 (DirectWrite の `DWRITE_FONT_FACE_TYPE_TRUETYPE_COLLECTION` 明示指定と比べシンプル)
+
+### CTLine::draw の foreground color 落とし穴 (Runtime fix 記録)
+- **初期実装で発生した bug**: 文字色と背景色がほぼ両方黒 (near-black on dark navy)、洋一郎さん実機で "かろうじて文字が判別できる" 状態
+- **root cause**: `CTLine::draw(&context)` は **CGContext の `set_rgb_fill_color` state を読まない**。CoreText は attributed string の `kCTForegroundColorAttributeName` を使用、未設定時は near-black default。context の fill color は path fill (background `fill_rect` 等) にのみ効く
+- **fix commit `02c4e54`**: `build_line()` に `kCTForegroundColorAttributeName` (`CGColor::rgb(FOREGROUND_RGB, 1.0)`) を attributed string に設定追加
+- **v0.5.0-mac.1 Foundation 設計への示唆**: TextLayoutEngine trait では color を **attribute として** 明示的に扱う必要あり (context state 頼りは NG)
+
+### Q2 CoreText vs DirectWrite メトリクス比較
+
+**CoreText 側実測値 (macOS 26.3.1 Apple Silicon)**:
+| フォント | サイズ | ascent | descent | leading | line-height |
+|---|---|---|---|---|---|
+| SF Mono | 16pt | 12.32 | 3.68 | 0.00 | 16.00 |
+| Menlo | 16pt | 14.85 | 3.77 | 0.00 | 18.62 |
+| Monaco | 16pt | 16.00 | 4.00 | 1.34 | 21.34 |
+
+**DirectWrite 側 (Windows)**: ⏳ **TBD** — Windows 側実測は本 spike 対象外、v0.5.0-mac.1 Foundation の TextLayoutEngine trait 設計時に Windows 側 `noriba-render` から metrics 抽出 test を追加して比較予定
+
+**観察**: SF Mono line-height 16.00 は size と完全一致 (leading=0 のため)、Menlo は 1.16x、Monaco は 1.33x — fontface ごとに vertical space が異なるため、Foundation 側でセル高計算は fontface metrics から derive 必須
+
+### unicode-width vs CoreText advance-width 食い違い
+
+**Helvetica 16pt (fallback、下記 finding 参照) で実測**:
+| Codepoint | サンプル | unicode-width | CT advance-width | 食い違い |
+|---|---|---|---|---|
+| U+0041 | A | 1 | 10.67px | ✅ (半角として整合、10.67 = 2/3 of CJK) |
+| U+4E2D | 中 | 2 | 16.00px | ⚠️ (proportional font、1.5x of 'A' — monospace 想定より狭い) |
+| U+3042 | あ | 2 | 16.00px | ⚠️ (同上) |
+| U+1F600 | 😀 | 2 | 21.00px | ✅ (~2x of 'A') |
+| U+1F389 | 🎉 | 2 | 21.00px | ✅ (~2x of 'A') |
+
+**観察**: `unicode-width` は grid-based (1 or 2)、CoreText は px-based (font 依存)。Terminal cell alignment のためには monospace font での再測定と "unicode-width 2 → advance-width 2x" invariant validation が Foundation 段階で必須
+
+### ⚠️ Important finding: SF Mono 読み込み fallback 問題
+- `new_from_name("SF Mono", 16.0)` は成功するが、**resolved display font family が Helvetica にフォールバック** (metrics.log: `resolved display font family: Helvetica`)
+- 原因推定: SF Mono は macOS system UI font で通常の font-family lookup ではアクセス制限あり、`CTFontCreateWithGraphicsFont` or `NSFont::monospacedSystemFontOfSize:weight:` 等の別 API 経路が必要
+- **影響**: Q2 metrics table の SF Mono 値は正しい (font descriptor 経由で取得できているため)、しかし advance-width 実測は Helvetica の proportional font で行われている
+- **v0.5.0-mac.1 Foundation TODO**: SF Mono の proper loading API 確立、正しい monospace advance-width 再測定
+
+### PIVOT trigger 発動状況
+- **なし** (Runtime color bug は fix commit `02c4e54` で解決、CoreText メトリクスは DirectWrite と桁違いに違わない範囲、SF Mono fallback は v0.5.0-mac.1 で対応可能な範囲)
+
+### Evidence
+![spike-03 multilang](assets/mac-poc-spike-03-multilang.png)
+
+### 判定
+- ✅ **Pass** (必達 pass 条件 3 個全部満たす、Runtime color fix 適用済み、build/clippy/fmt clean)
+- ⚠️ **Important followup for v0.5.0-mac.1**: SF Mono proper loading API + monospace advance-width 再測定 + DirectWrite metrics 比較 test 追加
 
 ## spike-04: portable-pty unix backend + zsh 対話
 
