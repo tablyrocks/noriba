@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>rocks.tably.noriba.spike</string>
+    <key>CFBundleDisplayName</key>
+    <string>noriba (spike)</string>
+    <key>CFBundleName</key>
+    <string>noriba</string>
+    <key>CFBundleExecutable</key>
+    <string>noriba</string>
+    <key>CFBundleIconFile</key>
+    <string>noriba.icns</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.5.0-mac.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+</dict>
+</plist>
