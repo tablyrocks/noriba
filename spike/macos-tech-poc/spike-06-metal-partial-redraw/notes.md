@@ -85,29 +85,20 @@ screenshot 込み) を実施する。したがって下の「必達 pass 条件 
 
 ## 必達 pass 条件 verify
 
-- [ ] 前フレーム保持 (背景 red remain) — 洋一郎さん実機 `cargo run` 待ち
-- [ ] 中央 100x100 のみ再描画 — 同上
-- [ ] blit エラーなし (`command_buffer.error()` ログで確認) — 同上
+(洋一郎さん実機 verify 完了 2026-09-25 — 全 3 条件 pass、Q5 positive finding)
+
+- [x] 前フレーム保持 (背景 red remain) — Mode B (青矩形描画) で **周囲が赤のまま保持** 確認
+- [x] 中央 100x100 のみ再描画 — 周囲赤エリア変化なし、中央 quad のみ再描画
+- [x] blit エラーなし — stdout に MTLBlitCommandEncoder エラー log なし
 
 ## PIVOT trigger 発動状況
 
-未判定 (実機目視確認待ち)。静的検証 (`cargo build` / `cargo clippy
---all-targets -- -D warnings` / `cargo fmt --check`) はいずれも 0
-errors / 0 warnings でクリーン。
+**なし** — むしろ positive finding! `framebufferOnly=false` + 明示的 blit approach が **Apple docs 未明示ながら works** と確認。Foundation で活用可能。静的検証 (`cargo build` / `cargo clippy --all-targets -- -D warnings` / `cargo fmt --check`) はいずれも 0 errors / 0 warnings でクリーン。
 
-## Findings への転記対象
+## Findings への転記対象 (実測後の確定内容)
 
-- Metal drawable semantics vs DXGI SWAP_EFFECT_FLIP_SEQUENTIAL: (実機目視
-  確認後に記入)
-- framebufferOnly = false のオーバーヘッド: 未計測 (Instruments 等での
-  GPU 時間比較は本 spike のスコープ外。目視での FPS smoothness 判定のみ、
-  spike-02 notes.md に倣った割り切り方針)
-- v0.4.7 Windows 撤回の轍を踏まないための知見: (実機目視確認後に記入。
-  現時点でコード上わかっている非対称点は、Windows の
-  `DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL` がスワップチェイン全体の暗黙的な
-  バックバッファ保持契約に依存していたのに対し、この spike の実装は
-  「前フレームの texture 参照を明示的に保持し、明示的な blit で
-  コピーする」という、暗黙の契約に頼らない完全に明示的な方式である点。
-  Q5 の実測結果次第だが、明示的な blit 方式であれば少なくとも
-  「ドキュメントの解釈違いで動かなくなる」という v0.4.7 の失敗モードは
-  構造的に踏みにくいはず、というのが実装時点での仮説)
+- **Q5 結論: Metal partial redraw is FEASIBLE on macOS** — 前 drawable の texture (`drawable.texture()`) を ivar 保持 → 次 drawable に MTLBlitCommandEncoder で明示 blit → `MTLLoadAction::Load` render pass で部分領域のみ再描画 → **背景 preservation 実測成功**
+- Metal drawable semantics vs DXGI SWAP_EFFECT_FLIP_SEQUENTIAL: **非対称**。Windows は暗黙の swap chain contract に依存 (v0.4.7 で解釈違い判明・撤回)、macOS は本 spike の明示的 blit 方式で works
+- framebufferOnly = false のオーバーヘッド: 未計測 (Instruments 等での GPU 時間比較は本 spike のスコープ外。目視での FPS smoothness 判定のみ、spike-02 notes.md 割り切り方針)
+- v0.4.7 Windows 撤回の轍を踏まないための知見: **仮説 (実装時点) が実測で validated** — 明示的 blit 方式であれば「ドキュメントの解釈違いで動かなくなる」失敗モードは構造的に踏みにくい。macOS では採用可能、v0.5.0-mac.5 (Power & Battery Optimization) の cursor blink partial redraw に活用予定
+- Foundation `RenderBackend::begin_partial_frame(dirty_rect)` API 抽象化検討: Metal 側は本 spike の pattern 適用、DirectWrite 側は full frame にフォールバック or Windows Terminal AtlasEngine 相当検討
