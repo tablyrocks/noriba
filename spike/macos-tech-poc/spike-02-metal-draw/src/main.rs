@@ -11,9 +11,22 @@
 // instead of `Box::leak`, `MainThreadMarker` threaded through every Cocoa
 // call, `.expect("<message>")` everywhere, no `.unwrap()`). This file adds a
 // second `define_class!` type, `MetalView` (an `NSView` subclass), because
-// CAMetalLayer integration needs a real view-level override
-// (`+layerClass`), which is a different shape of problem than the
-// application/window delegate spike-01 already solved.
+// CAMetalLayer integration needs the view to be backed by a `CAMetalLayer`
+// instead of AppKit's default `CALayer`. `MetalView::new` pre-creates a
+// `CAMetalLayer` and installs it via `-setLayer:` *before* calling
+// `-setWantsLayer:YES`: Apple's documented pattern (see
+// https://developer.apple.com/documentation/appkit/nsview#3020571 —
+// "Providing Your Own Layer") is that when a layer is already attached,
+// `-setWantsLayer:YES` uses it as-is instead of asking `-makeBackingLayer`
+// (which consults `+layerClass`) to create a default one. This sidesteps a
+// runtime failure this spike hit with the more commonly documented
+// `+layerClass` class-method override: `#[unsafe(method(layerClass))]` in
+// objc2 0.6.4's `define_class!` registers the override as an *instance*
+// method regardless of the method having no `&self` receiver, so
+// `-makeBackingLayer`'s call to the real Objective-C class method
+// `+layerClass` never dispatches to it, and `self.layer()` came back as a
+// plain `NSViewBackingLayer` — see notes.md's "Runtime fix" section for the
+// full panic and investigation trail.
 //
 // Adaptation vs. the plan's Step 2/3 skeleton:
 //   - The plan's vertex shader skeleton drew a 3-vertex fullscreen triangle;
@@ -36,7 +49,7 @@
 use std::cell::OnceCell;
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, ProtocolObject};
+use objc2::runtime::ProtocolObject;
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
@@ -91,15 +104,6 @@ define_class!(
     unsafe impl NSObjectProtocol for MetalView {}
 
     impl MetalView {
-        // Overriding `+layerClass` is how AppKit is told to back this view
-        // with a `CAMetalLayer` instead of the default plain `CALayer`: once
-        // `-setWantsLayer:YES` is sent, NSView's default `-makeBackingLayer`
-        // instantiates whatever class this method returns.
-        #[unsafe(method(layerClass))]
-        fn __layer_class() -> &'static AnyClass {
-            CAMetalLayer::class()
-        }
-
         // Fires on every live-resize tick (not just at drag end), which is
         // exactly the hook needed to keep `drawableSize` tracking the view's
         // pixel size for pass condition (2).
@@ -153,7 +157,14 @@ impl MetalView {
         // is freshly allocated and `frame` is a valid, finite NSRect.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
 
+        // Pre-create the CAMetalLayer and install it via `-setLayer:` before
+        // `-setWantsLayer:YES` (see the header comment above for why this
+        // ordering matters). `setLayer:` takes `&CALayer`; `CAMetalLayer`
+        // derefs to its superclass, so `&metal_layer` coerces automatically.
+        let metal_layer = CAMetalLayer::new();
+        this.setLayer(Some(&metal_layer));
         this.setWantsLayer(true);
+
         let layer = this.metal_layer();
         layer.setDevice(Some(device));
         layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
@@ -172,13 +183,17 @@ impl MetalView {
     }
 
     /// Downcasts `self.layer()` back to `CAMetalLayer`. Valid to call any
-    /// time after `setWantsLayer(true)`, because `layerClass` above ensures
-    /// AppKit's lazily-created backing layer is always a `CAMetalLayer`.
+    /// time after `MetalView::new` has run, because `new` installs a
+    /// `CAMetalLayer` via `-setLayer:` before `-setWantsLayer:YES`, so
+    /// AppKit never needs to fall back to `-makeBackingLayer`. The
+    /// downcast `.expect()` is kept as a defensive assertion in case some
+    /// future change (e.g. AppKit replacing the layer on a theme /
+    /// screen change) ever violates that invariant.
     fn metal_layer(&self) -> Retained<CAMetalLayer> {
         self.layer()
-            .expect("wantsLayer must be set to true before metal_layer() is called")
+            .expect("setLayer(Some(&metal_layer)) must run before metal_layer() is called")
             .downcast::<CAMetalLayer>()
-            .expect("MetalView::layerClass override must make self.layer() a CAMetalLayer")
+            .expect("MetalView's installed layer must remain a CAMetalLayer")
     }
 
     /// Retina-correct drawable size: `view.bounds.size` is in points, but the

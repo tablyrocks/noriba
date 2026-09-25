@@ -133,6 +133,73 @@
      `xcodebuild -downloadComponent MetalToolchain` (要 Apple ID ログイン
      済み Xcode + ネットワーク) を一度実行する必要がある。
 
+## Runtime fix: layerClass override → pre-created setLayer: approach
+
+- 症状: `cargo build` / `cargo clippy --all-targets -- -D warnings` /
+  `cargo fmt --check` は全てクリーンで、実機での `xcrun metal` も成功
+  (metallib 6676 bytes 生成、GPU device も `Apple M1 Pro` として正しく
+  取得できていた) にもかかわらず、実際に `cargo run` すると
+  `applicationDidFinishLaunching` → metallib size ログ → GPU device ログ
+  の直後、`MetalView::metal_layer()` の
+  `downcast::<CAMetalLayer>().expect(...)` で以下の panic が発生した:
+  ```
+  thread 'main' panicked at src/main.rs:181:14:
+  MetalView::layerClass override must make self.layer() a CAMetalLayer: <NSViewBackingLayer: 0xb252baa90>
+  ```
+  つまり `self.layer()` が `CAMetalLayer` ではなく AppKit のデフォルト
+  `NSViewBackingLayer` を返していた。
+- 何を試したか (元実装, 上記「詰まった箇所」節参照): `+layerClass` class
+  method override。`define_class!` マクロの doc example
+  (`#[unsafe(method(myClassMethod))] fn __my_class_method() -> bool`) に
+  倣い、`impl MetalView { #[unsafe(method(layerClass))] fn __layer_class()
+  -> &'static AnyClass { CAMetalLayer::class() } }` という形で実装し、
+  型検査・ビルドは通っていた。
+- なぜ失敗したか (root cause): objc2 0.6.4 の `define_class!` は、
+  `#[unsafe(method(...))]` に付けたメソッドが `&self` 引数を持たない
+  形であっても、生成される Objective-C セレクタを常に **instance
+  method** として登録する。一方 AppKit の `-setWantsLayer:YES` →
+  `-makeBackingLayer` がデフォルト実装の中で問い合わせるのは
+  **class method** の `+layerClass` であり、instance method 側の
+  `layerClass` セレクタは一切呼ばれない。そのため `__layer_class` は
+  実際には一度も実行されず、`-makeBackingLayer` は常にデフォルトの
+  `CALayer` 系 (`NSViewBackingLayer`) を作って返していた。
+  型検査・`cargo build`/`clippy`/`fmt` はいずれも「メソッドが正しい
+  シグネチャで実装されているか」しか見ないため、この class/instance
+  method の取り違えを検出できず、実機での `cargo run` まで問題が
+  顕在化しなかった。
+- 採用したワークアラウンド: Apple の "Providing Your Own Layer" ドキュメント
+  ([NSView](https://developer.apple.com/documentation/appkit/nsview#3020571))
+  に記載されている、`-setWantsLayer:YES` を呼ぶ**前**に `-setLayer:` で
+  自前のレイヤーを設定しておく、というパターンに切り替えた。この順序
+  であれば、AppKit は既にレイヤーが設定されていることを検出して
+  `-makeBackingLayer` (延いては `+layerClass`) を一切呼ばずにそのレイヤーを
+  そのまま使う。`+layerClass` の class/instance method 問題を完全に
+  回避できる。
+  - `MetalView::new` の変更: `this.setWantsLayer(true)` の**前**に
+    `let metal_layer = CAMetalLayer::new(); this.setLayer(Some(&metal_layer));`
+    を追加。`CAMetalLayer::new()` は `objc2-quartz-core` の生成バインディング
+    で `CAMetalLayer` 自身に対して (継承元 `NSObject` の `+new` から)
+    直接生成されている safe fn (`unsafe` 不要)。`NSView::setLayer` は
+    `Option<&CALayer>` を取るため `&metal_layer` (型は `&CAMetalLayer`)
+    がそのまま superclass 参照として渡る。
+  - `impl MetalView` ブロックからは `+layerClass` override
+    (`#[unsafe(method(layerClass))] fn __layer_class() -> &'static
+    AnyClass`) を削除し、それに伴い未使用になった
+    `objc2::runtime::AnyClass` の import も削除。
+  - `metal_layer()` ヘルパー自体 (「`self.layer()` を `CAMetalLayer` に
+    downcast する」ロジック) は変更なしで維持。ただし doc comment と
+    `.expect()` のパニックメッセージは「`layerClass` override が保証する」
+    という誤った前提から「`setLayer:` で事前にインストール済みである
+    ことを前提にした防御的アサーション」という説明に更新した。
+  - ヘッダーコメント (ファイル冒頭) も同様に、`+layerClass` アプローチの
+    説明から「`setLayer:` 事前インストール + その理由 (Apple 公式ドキュメント
+    の指す挙動) + 元の `+layerClass` アプローチがなぜ失敗したか」の説明に
+    書き換えた。
+- 検証状況: `cargo build` / `cargo clippy --all-targets -- -D warnings` /
+  `cargo fmt --check` はいずれもこの修正後も 0 errors / 0 warnings。
+  実機での `cargo run` による目視確認 (赤矩形描画・resize追従・60FPS) は
+  この修正の対応スコープ外 (洋一郎さんによる実機再検証待ち)。
+
 ## 必達 pass 条件 verify
 
 - [ ] 赤矩形描画
