@@ -38,7 +38,7 @@ use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::widget_id::{NewTerminalShell, ToastActionKind, WidgetId};
+use crate::widget_id::{ToastActionKind, WidgetId};
 
 use super::node::{
     ButtonView, ModalFormView, PreviewCardLayout, ProjectRow, TerminalRow, TerminalSettingsView,

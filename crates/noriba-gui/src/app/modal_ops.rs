@@ -619,10 +619,8 @@ impl App {
                 self.push_modal(Modal::delete_project(pid, name, count));
                 None
             }
-            WidgetAction::NewTerminal(shell) => {
-                if let Err(err) = self.spawn_terminal(shell) {
-                    tracing::warn!(?err, ?shell, "failed to spawn terminal");
-                }
+            WidgetAction::OpenShellPicker => {
+                self.push_shell_picker_modal();
                 None
             }
             WidgetAction::SelectTerminal(tid) => {

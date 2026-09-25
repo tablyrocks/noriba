@@ -46,7 +46,7 @@ pub enum WidgetId {
     ProjectHeader,
     EditProjectButton(ProjectId),
     DeleteProjectButton(ProjectId),
-    NewTerminalButton(NewTerminalShell),
+    NewTerminalButton,
     PreviewCarousel,
     CarouselPrev,
     CarouselNext,
@@ -194,9 +194,6 @@ mod tests {
     #[test]
     fn distinct_variants_are_not_equal() {
         assert_ne!(WidgetId::Sidebar, WidgetId::MainTerminal);
-        assert_ne!(
-            WidgetId::NewTerminalButton(NewTerminalShell::Ps5),
-            WidgetId::NewTerminalButton(NewTerminalShell::Wsl)
-        );
+        assert_ne!(WidgetId::NewTerminalButton, WidgetId::Sidebar);
     }
 }

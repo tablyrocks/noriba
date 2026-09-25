@@ -7,7 +7,7 @@
 use noriba_gallery::primitives::Rect;
 use noriba_gui::dispatch::{ClickCtx, MouseButton, WidgetAction, widget_id_to_action};
 use noriba_gui::state::ids::{ProjectId, TerminalId};
-use noriba_gui::widget_id::{NewTerminalShell, WidgetId};
+use noriba_gui::widget_id::WidgetId;
 
 fn ctx() -> ClickCtx {
     ClickCtx {
@@ -109,17 +109,11 @@ fn delete_project_button_maps_to_delete_project() {
 }
 
 #[test]
-fn new_terminal_button_maps_to_new_terminal_with_shell_payload() {
-    let action = widget_id_to_action(
-        WidgetId::NewTerminalButton(NewTerminalShell::Wsl),
-        0.0,
-        0.0,
-        None,
-        &ctx(),
-    );
+fn new_terminal_button_maps_to_open_shell_picker() {
+    let action = widget_id_to_action(WidgetId::NewTerminalButton, 0.0, 0.0, None, &ctx());
     match action {
-        Some(WidgetAction::NewTerminal(NewTerminalShell::Wsl)) => {}
-        other => panic!("expected NewTerminal(Wsl), got {other:?}"),
+        Some(WidgetAction::OpenShellPicker) => {}
+        other => panic!("expected OpenShellPicker, got {other:?}"),
     }
 }
 

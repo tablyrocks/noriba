@@ -1,13 +1,5 @@
 use super::*;
 
-/// Left-to-right order in the header, mirroring
-/// `noriba_gallery::widgets::ShellKind::ALL`.
-const NEW_TERMINAL_SHELLS: [NewTerminalShell; 3] = [
-    NewTerminalShell::Ps5,
-    NewTerminalShell::Ps7,
-    NewTerminalShell::Wsl,
-];
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_project_header_bar(
     ctx: &ID2D1DeviceContext,
@@ -44,16 +36,14 @@ pub(super) fn draw_project_header_bar(
             delete_button = Some((btn.rect, pid));
         }
     }
-    let mut shell_buttons: Vec<(Rect, NewTerminalShell)> = Vec::new();
-    for (index, shell) in NEW_TERMINAL_SHELLS.iter().enumerate() {
-        if let Some(btn) = header.shell_button(index, fonts) {
-            hits.push(
-                btn.rect,
-                Radius::Full.px(btn.rect.height),
-                WidgetId::NewTerminalButton(*shell),
-            );
-            shell_buttons.push((btn.rect, *shell));
-        }
+    let mut new_terminal_btn = None;
+    if let Some(btn) = header.new_terminal_button() {
+        hits.push(
+            btn.rect,
+            Radius::Full.px(btn.rect.height),
+            WidgetId::NewTerminalButton,
+        );
+        new_terminal_btn = Some(btn.rect);
     }
 
     header.draw(ctx, fonts, palette)?;
@@ -76,13 +66,13 @@ pub(super) fn draw_project_header_bar(
             animations.hover_value(WidgetId::DeleteProjectButton(pid), now),
         )?;
     }
-    for (rect, shell) in shell_buttons {
+    if let Some(rect) = new_terminal_btn {
         draw_hover_overlay(
             ctx,
             palette,
             rect,
             Radius::Full,
-            animations.hover_value(WidgetId::NewTerminalButton(shell), now),
+            animations.hover_value(WidgetId::NewTerminalButton, now),
         )?;
     }
     Ok(())

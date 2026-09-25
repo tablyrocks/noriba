@@ -249,7 +249,6 @@ pub fn available_picker_shells() -> &'static [PickerShellEntry] {
 }
 
 #[cfg(test)]
-
 mod wsl_init_bytes_tests {
     use super::*;
 
