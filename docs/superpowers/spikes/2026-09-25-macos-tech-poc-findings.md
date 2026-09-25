@@ -273,9 +273,43 @@
 - ✅ **Pass** (必達 pass 条件 4 個全部満たす、build/clippy/fmt clean、subagent scope + user visual verify で完全 clean、最難関 spike 突破 🎉)
 - ⚠️ **Important followup for v0.5.0-mac.1**: (a) `-interpretKeyEvents:` 経路の Foundation 側実装必須 / (b) real glyph metrics 経路での caret positioning (spike-03 CoreText と統合) / (c) `NSTextInputClient` の safe vs unsafe fn 宣言差の documentation
 
-## spike-06: Metal partial redraw (Q5 検証)
+## spike-06: Metal partial redraw (Q5 検証) 【重要な positive finding】
 
-⏳ 未実施 (Task 7)
+### 必達 pass 条件の結果
+| # | 条件 | 結果 | メモ |
+|---|---|---|---|
+| 1 | 前フレーム保持 (`framebufferOnly=false`) | ✅ | Mode B (青矩形描画) で **周囲が赤のまま保持**、`MTLLoadAction::Load` + previous drawable texture blit で content preservation 成功 |
+| 2 | 中央 100×100 のみ再描画 | ✅ | 周囲赤エリアは前フレームから blit されたもの、実際に再描画されているのは中央 100×100 quad のみ |
+| 3 | blit エラーなし | ✅ | MTLBlitCommandEncoder 使用時に stdout エラー log 出力なし、build/clippy/fmt clean |
+
+### 🎉 Q5 結論: **Metal partial redraw is FEASIBLE on macOS**
+- **前 frame texture を ivar 保持** → 次 frame の drawable に MTLBlitCommandEncoder で blit → `MTLLoadAction::Load` render pass で部分領域のみ再描画 → **背景 preservation 成功**
+- Apple docs は明示していなかったが、実挙動で content preservation が動作することを確認
+- **Windows v0.4.7 の partial invalidate 撤回とは対照的な結果** — macOS では採用可能 ✨
+
+### 学習 target findings
+- **`framebufferOnly = false` の影響**: drawable texture が blit source として readable になる (default true では write-only)。性能コストはあるが terminal cursor blink 程度の頻度なら negligible
+- **前 drawable ではなく前 texture を保持**: Apple docs は "don't retain CAMetalDrawable across frames" とあるが、drawable の texture (`drawable.texture()`) は独立オブジェクトとして retain 可能 (subagent 実装のキーポイント)
+- **`MTLLoadAction::Load`**: load pass 開始時に既存 texture 内容を保持 (`Clear` は clear color で全面 clear)。partial redraw の必須オプション
+- **描画 pipeline 全体**: MTLCommandBuffer → (a) BlitCommandEncoder で前 texture → 新 drawable texture コピー → endEncoding → (b) RenderCommandEncoder(loadAction=Load) で部分描画 → endEncoding → presentDrawable → commit
+- **Live-resize での 100×100 quad**: subagent は resize-safe な shader を実装 (window resize しても quad が常に window 中央 100×100 に来るよう uniforms 経由で座標指定)
+
+### v0.5.0-mac.5 (Power & Battery Optimization) 設計への具体反映
+- **cursor blink の partial redraw を macOS で採用可能** ← v0.4.7 Windows 撤回とは対称的なポジティブ差異
+- Foundation 側の `RenderBackend::begin_partial_frame(dirty_rect)` API 抽象化を検討可能 (Metal 側は本 spike の pattern 適用、DirectWrite 側は full frame にフォールバック or Windows Terminal AtlasEngine 相当の実装検討)
+- 実運用時の性能測定 (blit + partial render vs full render) は Foundation で Instruments 計測して確定
+
+### PIVOT trigger 発動状況
+- **なし** (むしろ positive finding! `framebufferOnly=false` + blit approach が Apple docs 未明示ながら works と確認、Foundation で活用可能)
+
+### Evidence
+Before (Mode A: フル赤背景): ![before](assets/mac-poc-spike-06-partial-redraw-before.png)
+
+After (Mode B: 中央青矩形、周囲赤保持): ![after](assets/mac-poc-spike-06-partial-redraw-after.png)
+
+### 判定
+- ✅ **Pass** (必達 pass 条件 3 個全部満たす、build/clippy/fmt clean、Q5 = macOS Metal partial redraw feasible の positive finding)
+- 🎉 **v0.5.0-mac.5 Power Optimization への強力な武器 (Windows v0.4.7 の限界を macOS では超えられる)**
 
 ## spike-07: .app bundle + ad-hoc codesign
 
