@@ -1,12 +1,22 @@
+use std::io::Write as _;
 use std::path::Path;
 
 use noriba_config::crash_report::{TriggerKind, list_pairs, read_report};
 
 pub fn print_list(reports_dir: &Path) -> anyhow::Result<()> {
+    // v0.4.9: use writeln!(stdout().lock(), ...) instead of println! —
+    // under #![windows_subsystem = "windows"] the process can reach this
+    // CLI branch with a NULL stdout handle (e.g. a Windows shortcut whose
+    // Target is `noriba.exe --crash-reports`, or a Task Scheduler action).
+    // println!'s underlying `_print` panics on write failure; writeln!
+    // returns a Result we can discard.
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+
     let pairs = list_pairs(reports_dir).unwrap_or_default();
-    println!("Crash reports in {}:", reports_dir.display());
+    let _ = writeln!(out, "Crash reports in {}:", reports_dir.display());
     if pairs.is_empty() {
-        println!("  (no crash reports)");
+        let _ = writeln!(out, "  (no crash reports)");
         return Ok(());
     }
     let mut sorted = pairs;
@@ -33,10 +43,11 @@ pub fn print_list(reports_dir: &Path) -> anyhow::Result<()> {
             .unwrap_or_default()
             .to_string_lossy();
         let ts_label = ts_label.strip_prefix("crash-").unwrap_or(&ts_label);
-        println!("  {ts_label:24}  {kind:12} {summary:.60}  {dmp_info}");
+        let _ = writeln!(out, "  {ts_label:24}  {kind:12} {summary:.60}  {dmp_info}");
     }
-    println!();
-    println!(
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
         "{} reports. Use --detail <filename> for full contents.",
         sorted.len()
     );
@@ -53,7 +64,8 @@ pub fn print_detail(reports_dir: &Path, filename: &str) -> anyhow::Result<()> {
     let path = reports_dir.join(&name);
     let report = read_report(&path)?;
     let pretty = serde_json::to_string_pretty(&report)?;
-    println!("{}", pretty);
+    // v0.4.9: writeln! + .ok() — see `print_list` above for rationale.
+    let _ = writeln!(std::io::stdout(), "{pretty}");
     Ok(())
 }
 

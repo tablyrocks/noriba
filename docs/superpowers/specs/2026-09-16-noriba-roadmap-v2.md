@@ -845,6 +845,8 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **workspace.toml GUI 編集 UI** | P4 spec §641 | 現状 debug/support 用途で外部エディタ想定、常時 UI は不要 |
 | **UUID v7 化** | P4 spec §643 | 差し迫った理由なし、schema バージョン変更時に検討 |
 | **ヘルスチェック / heartbeat による pre-crash 検知** | 本 doc §3.3 | 実運用でクラッシュ頻度が問題化した場合 |
+| **XTVERSION 応答を noriba-gui バージョンに揃える** 【2026-09-25 v0.4.9 code review Finding 4】 | `crates/noriba-terminal/src/terminal/vt/csi.rs::write_xtversion` | 現状 `noriba-terminal` の crate version (`0.0.1`) を返す。全リリースで同一文字列になり feature detection が機能しない。`option_env!` or build script or version crate で `noriba-gui` の `env!("CARGO_PKG_VERSION")` を注入する fix が必要。トリガー: 外部ツールから XTVERSION 応答を参照するユースケースが実運用で発生した場合、または OSS 公開後の user demand |
+| **CLI mode 出力の CP_UTF8 明示化** 【2026-09-25 v0.4.9 code review Finding 8】 | `crates/noriba-gui/src/main.rs` AttachConsole 直後 | 現状 pipe redirect (`noriba --crash-reports > out.txt`) 時に親コンソールが legacy CP932 なら CJK JSON が garble する可能性。`SetConsoleOutputCP(CP_UTF8)` / `SetConsoleCP(CP_UTF8)` を AttachConsole 成功直後に呼ぶ fix。トリガー: 洋一郎さんまたは OSS ユーザーが日本語入り crash report を pipe redirect して garble を報告した場合 |
 
 ### 5.4 プラットフォーム対応 (クロスプラットフォーム拡張) 【2026-09-17 追加、2026-09-25 macOS 昇格】
 

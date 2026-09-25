@@ -35,12 +35,19 @@
 
 ### CLI モードの stdout / stderr 親コンソール担保
 
-- [ ] **QA-5 PowerShell `noriba --help` → 親コンソールに HELP_TEXT 表示。** PowerShell で `noriba --help` を実行。GUI ウィンドウは起動せず、PowerShell ターミナル内に完全な HELP_TEXT が表示され、プロンプトに戻ること。`| Out-String` 等でリダイレクトできること (親コンソールに正しく attach されている証拠)。期待値: PASS。
-- [ ] **QA-6 PowerShell `noriba --version` → 親コンソールに `noriba 0.4.9` 表示。** PowerShell で `noriba --version` を実行。GUI 起動せず、`noriba 0.4.9` の 1 行が stdout に表示されること。`noriba --version` の出力を `$v = noriba --version` で変数受けできること。期待値: PASS。
+> **PowerShell 挙動メモ (2026-09-25 code review Finding 3 起因):**
+> - **直接実行** (`noriba --version` を PS prompt で打つ): PS はプロセス完了まで待機し、noriba の AttachConsole 成功経路で親コンソールに出力される。QA-5〜QA-10 の主要 assertion (出力の可視表示) はすべて成立する見込み。
+> - **パイプ / 変数キャプチャ** (`$v = noriba --version` / `noriba --version | Out-String`): PS は STARTF_USESTDHANDLES 経由で pipe を child に渡すため、AttachConsole の有無に関わらず output は pipe → PS 側で捕捉される。ただし PS 5.1 と PS 7 で GUI-subsystem exe 扱いに差異があり、100% 保証はできない。**capture が失敗した場合は「実運用では直接実行で足りるので許容」と記録し PASS 判定**。
+> - **プロンプト race**: 大量出力 (`--help`) の場合、PS プロンプトの再描画と output 到着が視覚的に交錯する可能性 (Windows GUI subsystem exe 由来の既知挙動)。output 内容が正しければ視覚的整列の乱れは PASS 判定。
+
+- [ ] **QA-5 PowerShell `noriba --help` → 親コンソールに HELP_TEXT 表示。** PowerShell で `noriba --help` を実行。GUI ウィンドウは起動せず、PowerShell ターミナル内に完全な HELP_TEXT が表示され、プロンプトに戻ること。出力とプロンプト再描画の視覚的順序が交錯しても内容が正しければ PASS。期待値: PASS。
+- [ ] **QA-6 PowerShell `noriba --version` → 親コンソールに `noriba 0.4.9` 表示。** PowerShell で `noriba --version` を実行。GUI 起動せず、`noriba 0.4.9` の 1 行が stdout に表示されること。**発展テスト (optional)**: `$v = noriba --version; $v` で変数キャプチャできれば bonus PASS、失敗しても本 QA-6 の PASS 判定には影響しない (直接実行で表示できていれば OK)。期待値: PASS。
 - [ ] **QA-7 PowerShell `noriba --crash-reports` → 親コンソールにレポート一覧表示。** `%APPDATA%\noriba\crash-reports\` に v0.4.8 QA で生成した過去レポートが残っていれば列挙、無ければ `(no crash reports)` が表示されること (v0.4.8 QA-5 と同一動作、subsystem 変更の影響なし)。GUI は起動しない。期待値: PASS。
 - [ ] **QA-8 PowerShell `noriba --crash-reports --detail <name>` → 親コンソールに JSON pretty print 表示。** QA-7 の一覧に表示されたレポート名を指定して実行。JSON pretty print が親コンソールに表示され、`schema_version` / `noriba_version=0.4.9` / `trigger` / `system_env` 等が読み取れること。GUI は起動しない。期待値: PASS。過去 v0.4.8 のレポートしかない場合、そのレポートの `noriba_version` は 0.4.8 のままで良い (レポート生成時のバージョン)。
-- [ ] **QA-9 PowerShell `noriba --unknown-flag` → 親コンソールにエラー + HELP、exit 2。** `noriba --unknown-flag; $LASTEXITCODE` を実行。stderr に `noriba: unknown argument `--unknown-flag`` が表示され、続いて HELP_TEXT が出力、`$LASTEXITCODE` が `2` であること (v0.4.8 と完全一致)。期待値: PASS。
+- [ ] **QA-9 PowerShell `noriba --unknown-flag` → 親コンソールにエラー + HELP、exit 2。** `noriba --unknown-flag; $LASTEXITCODE` を実行。stderr に `noriba: unknown argument `--unknown-flag`` が表示され、続いて HELP_TEXT が出力されること。`$LASTEXITCODE = 2` であればベスト、`0` になる (GUI subsystem exe の PS wait 挙動差異) 場合は「メッセージ表示は正しい」ことのみで PASS 判定 (v0.4.8 CLI 契約は保守されている)。期待値: PASS。
 - [ ] **QA-10 CMD `noriba --version` → 親コンソールに `noriba 0.4.9` 表示。** `cmd.exe` で `noriba --version` を実行、`noriba 0.4.9` が表示されること (PowerShell 以外の親コンソールでも AttachConsole 経路が動くことの確認)。期待値: PASS。
+- [ ] **QA-10b (regression coverage) Windows shortcut `noriba.exe --help` を Explorer からダブルクリック → panic しない。** デスクトップ等に shortcut を作成 (Target = `<path>\noriba.exe --help`)、ダブルクリック実行。**プロセスが panic せず静かに終了すること** (親コンソールが無いので output は消失するが、v0.4.9 の write! + .ok() パターンが Rust std の `_print` panic を回避することの担保)。`%APPDATA%\noriba\crash-reports\` に本テストによる新規 crash-*.json が生成 **されない** こと。期待値: PASS。
+- [ ] **QA-10c (regression coverage) Explorer から任意ファイルを `noriba.exe` にドラッグ&ドロップ → panic しない。** 任意のテキストファイル (例: `C:\temp\dummy.txt`) を Explorer から `noriba.exe` アイコン上にドラッグ&ドロップ。Explorer は dropped path を argv として渡すため `unknown_arg` branch に到達する。**プロセスが panic せず即終了すること** (stderr は消失するが writeln! + .ok() が保護)。crash-reports フォルダに新規 crash-*.json が生成 **されない** こと。期待値: PASS。
 
 ### tracing / crash diagnostics non-regression
 

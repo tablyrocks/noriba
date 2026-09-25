@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 use std::fs::File;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -661,19 +662,6 @@ impl Runner {
 }
 
 fn main() -> anyhow::Result<()> {
-    // v0.4.9: attach to the parent process's console (if any) so CLI modes
-    // like `--help` / `--version` / `--crash-reports` remain visible when
-    // noriba.exe is launched from PowerShell or CMD. Explorer double-click
-    // has no parent console, so the call fails and we fall through to
-    // GUI-only operation — that is the intended behavior and the whole
-    // reason for switching to the `windows` subsystem in the first place.
-    // Called before `tracing_subscriber::fmt().init()` so the fmt writer
-    // captures the freshly-attached stderr, not the pre-attach null handle.
-    unsafe {
-        use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
-        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
-    }
-
     // If NORIBA_TRACE_LOG=<path> is set, write tracing output to that file
     // instead of stderr. Useful for GUI/subprocess capture where PowerShell
     // `2> file` redirection doesn't reach the cargo-spawned noriba subprocess.
@@ -687,6 +675,24 @@ fn main() -> anyhow::Result<()> {
             .init();
     } else {
         tracing_subscriber::fmt().init();
+    }
+
+    // v0.4.9: attach to the parent process's console (if any) so CLI modes
+    // like `--help` / `--version` / `--crash-reports` remain visible when
+    // noriba.exe is launched from PowerShell or CMD. Explorer double-click
+    // has no parent console, so the call fails and we fall through to
+    // GUI-only operation — that is the intended behavior and the whole
+    // reason for switching to the `windows` subsystem in the first place.
+    // Called after `tracing_subscriber::fmt().init()` so an unexpected
+    // failure (e.g. ERROR_ACCESS_DENIED because the process is already
+    // attached) is reachable via `RUST_LOG=debug` or `NORIBA_TRACE_LOG`;
+    // ordering is safe because tracing-subscriber's stderr `MakeWriter`
+    // resolves the OS stdio handle at each write, not at init time.
+    unsafe {
+        use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        if let Err(e) = AttachConsole(ATTACH_PARENT_PROCESS) {
+            tracing::debug!(error = %e, "AttachConsole failed; running GUI-only");
+        }
     }
 
     // v0.4.8: install the early-phase panic hook now that tracing is
@@ -720,11 +726,17 @@ fn main() -> anyhow::Result<()> {
     let parsed = cli::parse(raw_args);
 
     if parsed.show_help {
-        print!("{}", cli::HELP_TEXT);
+        // v0.4.9: use write! / .ok() instead of print! — under
+        // #![windows_subsystem = "windows"], stdio handles are NULL when
+        // AttachConsole failed (Explorer launch with a --help shortcut,
+        // Task Scheduler action, drag-drop of a file onto noriba.exe),
+        // and Rust std's `_print` panics on write failure. write! returns
+        // Result and lets us drop the error cleanly.
+        let _ = write!(std::io::stdout(), "{}", cli::HELP_TEXT);
         return Ok(());
     }
     if parsed.show_version {
-        println!("noriba {}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(std::io::stdout(), "noriba {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
 
@@ -743,7 +755,15 @@ fn main() -> anyhow::Result<()> {
     }
 
     if let Some(bad) = parsed.unknown_arg.as_deref() {
-        eprintln!("noriba: unknown argument `{bad}`\n\n{}", cli::HELP_TEXT);
+        // v0.4.9: see the `show_help` branch for why we use writeln! + .ok().
+        // Explorer drag-drop of a file onto noriba.exe reaches here (Explorer
+        // passes the dropped file's path as argv), so this branch MUST NOT
+        // panic when no console is attached.
+        let _ = writeln!(
+            std::io::stderr(),
+            "noriba: unknown argument `{bad}`\n\n{}",
+            cli::HELP_TEXT
+        );
         std::process::exit(2);
     }
 
