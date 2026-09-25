@@ -167,7 +167,7 @@
 ## Full-gate 承認
 
 - **洋一郎さん: 承認日 2026-09-25 ✅ GO** (全 7 spike Pass、PIVOT trigger 0 件、Foundation TODOs consolidated)
-- Approval commit sha: `(本 full-gate approval commit の sha は follow-up commit で追記)`
+- Approval commit sha: `814bc76` ("docs(spike): record full-gate approval 2026-09-25 GO — all 7 spikes pass")
 - Next actions:
   1. archive tag `archive/spike-macos-tech-poc-2026-09-25` on spike branch HEAD
   2. main へ cherry-pick: findings + decision doc + evidence PNG 5枚 + 7 spike notes.md (→ `docs/superpowers/spikes/mac-poc-notes/spike-XX.md` に整理)
