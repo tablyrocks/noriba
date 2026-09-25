@@ -15,7 +15,7 @@
 - 本 QA は spec `docs/superpowers/specs/2026-09-26-noriba-v0.4.11-unified-shell-launch-design.md` §1.3 (SC-1〜SC-10) 及び §5.3 の 11 項目を検証する。
 
 **変更概要 (spec §1.1):**
-ProjectHeaderBar 右端に並んでいた 3 つの個別シェル起動 pill ボタン（PS 5 / PS 7 / WSL）を撤去し、単一の `+` ボタン（36×36 Ghost, Material Symbols add アイコン）に集約。クリックまたはキーボードショートカット `Ctrl+Shift+T` のどちらからでも共通の `ShellPickerModal` を起動してシェルを選択・起動する統一シェル起動 UX を導入。右端の専有幅が大幅に削減（約 176px ➔ 52px）され、プロジェクト名表示領域が拡大。内部的にはプラットフォーム別シェル一覧抽象化 Provider (`available_picker_shells`) を導入。
+ProjectHeaderBar 右端に並んでいた 3 つの個別シェル起動 pill ボタン（PS 5 / PS 7 / WSL）を撤去し、単一の `+` ボタン（36×36 Filled スタイル, Material Symbols add アイコン）に集約。クリックまたはキーボードショートカット `Ctrl+Shift+T` のどちらからでも共通の `ShellPickerModal` を起動してシェルを選択・起動する統一シェル起動 UX を導入。右端の専有幅が大幅に削減（約 176px ➔ 52px）され、プロジェクト名表示領域が拡大。内部的にはプラットフォーム別シェル一覧抽象化 Provider (`available_picker_shells`) を導入。
 
 ---
 
@@ -26,7 +26,7 @@ ProjectHeaderBar 右端に並んでいた 3 つの個別シェル起動 pill ボ
   - **確認点:**
     - ProjectHeaderBar の右端に単一の "+" ボタンが表示されていること。
     - 旧仕様の 3 つのシェル pill ボタン（"PS 5", "PS 7", "WSL"）が完全に消滅していること。
-    - "+" ボタンは 36×36 px の円形 Ghost スタイル（枠線なし、通常時は背景透明）、中央に Material Symbols の `add` アイコン（\u{e145}）が描画されていること。
+    - "+" ボタンは 36×36 px の円形 Filled スタイル（サイドバーの「+ New Project」ボタンと同じく、通常時から soft teal チップ背景と teal アイコンで目立つプライマリアフォーダンス）、中央に Material Symbols の `add` アイコン（\u{e145}）が描画されていること。
     - 右端マージンが 16px、上下中央揃えで配置されていること。
   - **期待値:** PASS
 
