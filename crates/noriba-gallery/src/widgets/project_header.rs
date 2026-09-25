@@ -1,45 +1,16 @@
 //! The project header bar above the preview carousel (spec §3.2 #8):
-//! project name, rename / delete actions, and one "new terminal" pill
-//! per shell.
-//!
-//! Spec §3.2 describes the shell buttons as `IconButton×3` but labels
-//! them `[+ PS5] [+ PS7] [+ WSL]`; icon-only buttons cannot carry those
-//! labels, so they are PillButtons with a leading `+`.
+//! project name, rename / delete actions, and one "new terminal" button (+).
 
 use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
 use crate::text_layout::TextMeasure;
 use crate::tokens::{Radius, TextStyle};
-use crate::widgets::{
-    IconButton, IconButtonSize, IconButtonVariant, PillButton, PillButtonVariant,
-};
-
-/// The shells a terminal can be created with (spec §1.3). Gallery-local:
-/// P3 maps these onto `noriba-gui`'s own `ShellChoice`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShellKind {
-    PowerShell5,
-    PowerShell7,
-    Wsl,
-}
-
-impl ShellKind {
-    /// Left-to-right order in the header.
-    pub const ALL: [ShellKind; 3] = [Self::PowerShell5, Self::PowerShell7, Self::Wsl];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::PowerShell5 => "PS5",
-            Self::PowerShell7 => "PS7",
-            Self::Wsl => "WSL",
-        }
-    }
-}
+use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectHeaderHit {
     Rename,
     Delete,
-    NewTerminal(ShellKind),
+    NewTerminal,
 }
 
 #[derive(Debug, Clone)]
@@ -51,17 +22,14 @@ pub struct ProjectHeader {
     pub is_default: bool,
     pub rename_state: InteractionState,
     pub delete_state: InteractionState,
-    /// Indexed the same way as `ShellKind::ALL`.
-    pub shell_states: [InteractionState; 3],
+    pub new_terminal_state: InteractionState,
 }
 
 impl ProjectHeader {
     pub const HEIGHT_PX: f32 = 50.0;
     pub const PAD_X: f32 = 16.0;
     pub const GAP_PX: f32 = 8.0;
-    pub const SHELL_BUTTON_HEIGHT_PX: f32 = 32.0;
     pub const NAME_STYLE: TextStyle = TextStyle::HeadlineSm;
-    pub const SHELL_LABEL_STYLE: TextStyle = TextStyle::LabelMd;
 
     pub fn new(rect: Rect, project_name: impl Into<String>) -> Self {
         Self {
@@ -70,7 +38,7 @@ impl ProjectHeader {
             is_default: false,
             rename_state: InteractionState::Idle,
             delete_state: InteractionState::Idle,
-            shell_states: [InteractionState::Idle; 3],
+            new_terminal_state: InteractionState::Idle,
         }
     }
 
@@ -89,19 +57,16 @@ impl ProjectHeader {
         self
     }
 
-    /// `index` follows `ShellKind::ALL`; out-of-range indices are ignored.
-    pub fn with_shell_state(mut self, index: usize, state: InteractionState) -> Self {
-        if let Some(slot) = self.shell_states.get_mut(index) {
-            *slot = state;
-        }
+    pub fn with_new_terminal_state(mut self, state: InteractionState) -> Self {
+        self.new_terminal_state = state;
         self
     }
 
-    /// The name takes whatever is left between the left inset and the shell
-    /// pill group, minus the action buttons that sit after it. Content never
+    /// The name takes whatever is left between the left inset and the new
+    /// terminal button, minus the action buttons that sit after it. Content never
     /// widens this widget — a terminal or project name arrives from the user
     /// (spec §1.2: OSC 0/2) and has no length bound, so letting it size the
-    /// box would let one long name push the shell buttons off screen.
+    /// box would let one long name push the terminal button off screen.
     pub fn name_rect(&self, m: &dyn TextMeasure) -> Rect {
         let lh = Self::NAME_STYLE.line_height_px();
         let left = self.rect.x + Self::PAD_X;
@@ -110,8 +75,8 @@ impl ProjectHeader {
         } else {
             (IconButtonSize::Sm.dim_px() + Self::GAP_PX) * 2.0
         };
-        let shell_left = self.rect.right() - Self::PAD_X - self.shell_group_width(m);
-        let available = (shell_left - Self::GAP_PX - actions - left).max(0.0);
+        let right_bound = self.rect.right() - Self::PAD_X - IconButtonSize::Md.dim_px();
+        let available = (right_bound - Self::GAP_PX - actions - left).max(0.0);
         let natural = m.measure(Self::NAME_STYLE, &self.project_name);
         Rect::new(
             left,
@@ -151,54 +116,27 @@ impl ProjectHeader {
         )
     }
 
-    /// A zero-width probe used only to ask `preferred_width`.
-    fn shell_probe(kind: ShellKind, state: InteractionState) -> PillButton {
-        PillButton::new(
-            Rect::new(0.0, 0.0, 0.0, Self::SHELL_BUTTON_HEIGHT_PX),
-            kind.label(),
-        )
-        .with_leading_icon(IconName::Add)
-        .with_variant(PillButtonVariant::Secondary)
-        .with_text_style(Self::SHELL_LABEL_STYLE)
-        .with_state(state)
-    }
-
-    /// Width of every shell pill plus the gaps between them.
-    fn shell_group_width(&self, m: &dyn TextMeasure) -> f32 {
-        let widths: f32 = ShellKind::ALL
-            .iter()
-            .map(|k| Self::shell_probe(*k, InteractionState::Idle).preferred_width(m))
-            .sum();
-        widths + Self::GAP_PX * (ShellKind::ALL.len() - 1) as f32
-    }
-
-    /// `index` follows `ShellKind::ALL`, laid out left-to-right and
-    /// ending flush against the header's right inset.
-    pub fn shell_button(&self, index: usize, m: &dyn TextMeasure) -> Option<PillButton> {
-        let kind = *ShellKind::ALL.get(index)?;
-        let state = self.shell_states[index];
-        let mut x = self.rect.right() - Self::PAD_X - self.shell_group_width(m);
-        for previous in &ShellKind::ALL[..index] {
-            x += Self::shell_probe(*previous, InteractionState::Idle).preferred_width(m)
-                + Self::GAP_PX;
-        }
-        let mut button = Self::shell_probe(kind, state);
-        button.rect = Rect::new(
-            x,
-            self.rect.y + (self.rect.height - Self::SHELL_BUTTON_HEIGHT_PX) / 2.0,
-            button.preferred_width(m),
-            Self::SHELL_BUTTON_HEIGHT_PX,
+    pub fn new_terminal_button(&self) -> Option<IconButton> {
+        let dim = IconButtonSize::Md.dim_px();
+        let rect = Rect::new(
+            self.rect.right() - Self::PAD_X - dim,
+            self.rect.y + (self.rect.height - dim) / 2.0,
+            dim,
+            dim,
         );
-        Some(button)
+        Some(
+            IconButton::new(rect, IconName::Add)
+                .with_size(IconButtonSize::Md)
+                .with_variant(IconButtonVariant::Ghost)
+                .with_state(self.new_terminal_state),
+        )
     }
 
     pub fn hit_test(&self, point: (f32, f32), m: &dyn TextMeasure) -> Option<ProjectHeaderHit> {
-        for (index, kind) in ShellKind::ALL.iter().enumerate() {
-            if let Some(b) = self.shell_button(index, m)
-                && hit_test_rounded_rect(&b.rect, Radius::Full.px(b.rect.height), point)
-            {
-                return Some(ProjectHeaderHit::NewTerminal(*kind));
-            }
+        if let Some(b) = self.new_terminal_button()
+            && hit_test_rounded_rect(&b.rect, Radius::Full.px(b.rect.height), point)
+        {
+            return Some(ProjectHeaderHit::NewTerminal);
         }
         if let Some(b) = self.rename_button(m)
             && hit_test_rounded_rect(&b.rect, Radius::Full.px(b.rect.height), point)
@@ -227,26 +165,43 @@ mod tests {
     }
 
     #[test]
-    fn shell_buttons_run_left_to_right_and_end_at_the_right_inset() {
+    fn new_terminal_button_geometry_and_hit_test() {
         let m = FixedAdvance::new(10.0);
         let h = header();
-        let ps5 = h.shell_button(0, &m).unwrap();
-        let ps7 = h.shell_button(1, &m).unwrap();
-        let wsl = h.shell_button(2, &m).unwrap();
-        assert!(ps5.rect.x < ps7.rect.x && ps7.rect.x < wsl.rect.x);
-        // Tolerances, not equalities: `shell_group_width` sums the widths
-        // and `shell_button` adds them back one at a time, so the two
-        // paths can differ by an f32 ULP even though the layout is exact.
-        assert!((ps7.rect.x - ps5.rect.right() - ProjectHeader::GAP_PX).abs() < 0.01);
-        assert!((wsl.rect.right() - (900.0 - ProjectHeader::PAD_X)).abs() < 0.01);
-        assert_eq!(ps5.label, "PS5");
-        assert_eq!(wsl.label, "WSL");
+        let btn = h.new_terminal_button().unwrap();
+        assert_eq!(btn.size, IconButtonSize::Md);
+        assert_eq!(btn.variant, IconButtonVariant::Ghost);
+        assert_eq!(btn.icon, IconName::Add);
+        assert_eq!(btn.rect.x, 848.0);
+        assert_eq!(btn.rect.y, 7.0);
+        assert_eq!(btn.rect.width, 36.0);
+        assert_eq!(btn.rect.height, 36.0);
+
+        let hit_inside = h.hit_test((855.0, 20.0), &m);
+        assert_eq!(hit_inside, Some(ProjectHeaderHit::NewTerminal));
+
+        let hit_outside = h.hit_test((840.0, 20.0), &m);
+        assert_ne!(hit_outside, Some(ProjectHeaderHit::NewTerminal));
     }
 
     #[test]
-    fn shell_button_index_out_of_range_is_none() {
+    fn name_rect_expands_with_single_button() {
         let m = FixedAdvance::new(10.0);
-        assert!(header().shell_button(3, &m).is_none());
+        let h = ProjectHeader::new(
+            Rect::new(0.0, 0.0, 900.0, ProjectHeader::HEIGHT_PX),
+            "an absurdly long project name that cannot possibly fit in the bar even with extra padding",
+        );
+        let name = h.name_rect(&m);
+        assert_eq!(name.width, 752.0);
+    }
+
+    #[test]
+    fn with_new_terminal_state_updates_button_state() {
+        let h = header().with_new_terminal_state(InteractionState::Hover);
+        assert_eq!(
+            h.new_terminal_button().unwrap().state,
+            InteractionState::Hover
+        );
     }
 
     #[test]
@@ -267,20 +222,6 @@ mod tests {
         let h = header().with_default_flag(true);
         assert!(h.rename_button(&m).is_none());
         assert!(h.delete_button(&m).is_none());
-    }
-
-    #[test]
-    fn hit_test_maps_each_shell_button_to_its_kind() {
-        let m = FixedAdvance::new(10.0);
-        let h = header();
-        for (index, kind) in ShellKind::ALL.iter().enumerate() {
-            let b = h.shell_button(index, &m).unwrap().rect;
-            let p = (b.x + b.width / 2.0, b.y + b.height / 2.0);
-            assert_eq!(
-                h.hit_test(p, &m),
-                Some(ProjectHeaderHit::NewTerminal(*kind))
-            );
-        }
     }
 
     #[test]
@@ -308,30 +249,19 @@ mod tests {
     }
 
     #[test]
-    fn with_shell_state_targets_the_right_button() {
-        let m = FixedAdvance::new(10.0);
-        let h = header().with_shell_state(2, InteractionState::Hover);
-        assert_eq!(h.shell_button(0, &m).unwrap().state, InteractionState::Idle);
-        assert_eq!(
-            h.shell_button(2, &m).unwrap().state,
-            InteractionState::Hover
-        );
-    }
-
-    #[test]
-    fn a_long_name_never_pushes_the_actions_into_the_shell_group() {
+    fn a_long_name_never_pushes_the_actions_into_the_new_terminal_button() {
         let m = FixedAdvance::new(10.0);
         let h = ProjectHeader::new(
             Rect::new(0.0, 0.0, 900.0, ProjectHeader::HEIGHT_PX),
-            "an absurdly long project name that cannot possibly fit in the bar",
+            "an absurdly long project name that cannot possibly fit in the bar even with extra padding",
         );
         let delete = h.delete_button(&m).expect("non-default project has delete");
-        let leftmost_shell = h.shell_button(0, &m).expect("PS5").rect;
+        let new_terminal = h.new_terminal_button().expect("new terminal button").rect;
         assert!(
-            delete.rect.right() <= leftmost_shell.x,
-            "delete ends at {} but the shell group starts at {}",
+            delete.rect.right() <= new_terminal.x,
+            "delete ends at {} but the new terminal button starts at {}",
             delete.rect.right(),
-            leftmost_shell.x
+            new_terminal.x
         );
     }
 
@@ -345,12 +275,8 @@ mod tests {
 
     #[test]
     fn a_default_project_reclaims_the_action_button_space_for_its_name() {
-        // The default project draws no rename/delete buttons, so its name may
-        // run all the way up to the shell group. Pinning the delta keeps the
-        // `is_default` branch honest: subtracting the action width
-        // unconditionally would silently under-size every default name.
         let m = FixedAdvance::new(10.0);
-        let long = "an absurdly long project name that cannot possibly fit in the bar";
+        let long = "an absurdly long project name that cannot possibly fit in the bar even with extra padding";
         let rect = Rect::new(0.0, 0.0, 900.0, ProjectHeader::HEIGHT_PX);
         let normal = ProjectHeader::new(rect, long);
         let default = ProjectHeader::new(rect, long).with_default_flag(true);
@@ -360,13 +286,15 @@ mod tests {
             (widened - freed).abs() < 0.01,
             "default project gained {widened} of name width, expected {freed}"
         );
-        // Reclaiming that space must not run the name into the shell group.
-        let leftmost_shell = default.shell_button(0, &m).expect("PS5").rect;
+        let new_terminal = default
+            .new_terminal_button()
+            .expect("new terminal button")
+            .rect;
         assert!(
-            default.name_rect(&m).right() <= leftmost_shell.x,
-            "name ends at {} but the shell group starts at {}",
+            default.name_rect(&m).right() <= new_terminal.x,
+            "name ends at {} but the new terminal button starts at {}",
             default.name_rect(&m).right(),
-            leftmost_shell.x
+            new_terminal.x
         );
     }
 }
@@ -404,10 +332,8 @@ mod win_impl {
                 // Destructive action reads red (spec §6.1 `error`).
                 b.with_tint(palette.error).draw(ctx, fonts, palette)?;
             }
-            for index in 0..ShellKind::ALL.len() {
-                if let Some(b) = self.shell_button(index, fonts) {
-                    b.draw(ctx, fonts, palette)?;
-                }
+            if let Some(b) = self.new_terminal_button() {
+                b.draw(ctx, fonts, palette)?;
             }
             Ok(())
         }

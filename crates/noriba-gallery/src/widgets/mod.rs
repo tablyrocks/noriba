@@ -38,7 +38,7 @@ pub use preview_card::{
     PreviewCard, PreviewCardHit, STATUS_FAILED_COLOR, STATUS_RUNNING_COLOR, STATUS_SUCCESS_COLOR,
 };
 pub use preview_carousel::{PreviewCarousel, PreviewCarouselHit};
-pub use project_header::{ProjectHeader, ProjectHeaderHit, ShellKind};
+pub use project_header::{ProjectHeader, ProjectHeaderHit};
 pub use project_node::{ProjectNode, ProjectNodeHit};
 pub use scaled_terminal_renderer::ScaledTerminalRenderer;
 pub use sidebar::{Sidebar, SidebarHit};

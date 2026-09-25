@@ -326,7 +326,7 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "ProjectHeader — name + rename/delete + [+ PS5][+ PS7][+ WSL] (2nd row: an over-long name)",
+        "ProjectHeader — name + rename/delete + [+] (2nd row: an over-long name)",
     )?;
     y += CAPTION_HEIGHT;
     ProjectHeader::new(
