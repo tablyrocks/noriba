@@ -1,0 +1,19 @@
+[workspace]
+# Standalone package: stop Cargo's upward workspace search so this crate is
+# never accidentally pulled into the main noriba workspace's [workspace.members].
+
+[package]
+name = "spike-01-nswindow"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# objc2 core bindings — versions checked against crates.io on 2026-09-25
+# (latest at implementation time; plan skeleton assumed objc2 ~0.5).
+objc2 = "0.6.4"
+objc2-foundation = "0.3.2"
+objc2-app-kit = "0.3.2"
+
+[profile.dev]
+opt-level = 0
