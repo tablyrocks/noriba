@@ -1,0 +1,33 @@
+[workspace]
+# Standalone package: stop Cargo's upward workspace search so this crate is
+# never accidentally pulled into the main noriba workspace's [workspace.members].
+
+[package]
+name = "spike-03-coretext"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# CoreFoundation / CoreText / CoreGraphics bindings — versions checked
+# against crates.io on 2026-09-25 (latest at implementation time). The plan
+# skeleton's Cargo.toml comment assumed `core-text = "20"` / `core-graphics
+# = "0.24"`; crates.io latest resolved one major/minor step ahead of both.
+core-foundation = "0.10"
+core-text = "22"
+core-graphics = "0.25"
+# Deliberate deviation from the plan skeleton: this spike renders headlessly
+# (Option A, PNG output — see notes.md), so it needs no AppKit/Metal window
+# stack at all. `objc2` / `objc2-app-kit` / `objc2-metal` / `objc2-quartz-core`
+# / `dispatch2` from the skeleton are intentionally NOT depended on here.
+# PNG encoding is delegated to the `image` crate (pure Rust, no extra
+# framework binding) rather than hand-rolling a PNG encoder or wrapping
+# ImageIO's `CGImageDestination` (not exposed by the `core-graphics` crate).
+# `default-features = false` + `features = ["png"]` keeps the dependency
+# footprint to just the PNG encoder (no jpeg/gif/webp/etc. decoders pulled
+# in that this spike never uses).
+image = { version = "0.25", default-features = false, features = ["png"] }
+unicode-width = "0.2"
+
+[profile.dev]
+opt-level = 0
