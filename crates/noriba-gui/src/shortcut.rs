@@ -35,6 +35,8 @@ pub enum ShortcutAction {
 pub fn key_to_shortcut(vk: u32, mods: KeyMods) -> Option<ShortcutAction> {
     // Win32 virtual-key values. Inlined for the same reason as in
     // `state/modal.rs` — no shared VK module exists in the workspace.
+    const VK_UP: u32 = 0x26;
+    const VK_DOWN: u32 = 0x28;
     const VK_LEFT: u32 = 0x25;
     const VK_RIGHT: u32 = 0x27;
     const VK_DELETE: u32 = 0x2E;
@@ -45,6 +47,7 @@ pub fn key_to_shortcut(vk: u32, mods: KeyMods) -> Option<ShortcutAction> {
     const VK_R: u32 = 0x52;
     const VK_T: u32 = 0x54;
     const VK_W: u32 = 0x57;
+    const VK_D: u32 = 0x44;
     const VK_OEM_COMMA: u32 = 0xBC;
 
     // Alt-only (Alt+X where Ctrl and Shift are NOT held).
@@ -59,12 +62,16 @@ pub fn key_to_shortcut(vk: u32, mods: KeyMods) -> Option<ShortcutAction> {
     // Ctrl+Shift (Alt NOT held).
     if mods.ctrl && mods.shift && !mods.alt {
         return match vk {
+            VK_1..=VK_9 => Some(ShortcutAction::SelectTerminalByIndex((vk - VK_0) as u8)),
+            VK_UP => Some(ShortcutAction::CycleProjectPrev),
+            VK_DOWN => Some(ShortcutAction::CycleProjectNext),
             VK_LEFT => Some(ShortcutAction::CycleProjectPrev),
             VK_RIGHT => Some(ShortcutAction::CycleProjectNext),
             VK_T => Some(ShortcutAction::OpenShellPicker),
             VK_W => Some(ShortcutAction::CloseActiveTerminal),
             VK_N => Some(ShortcutAction::OpenNewProject),
             VK_R => Some(ShortcutAction::RenameActiveProject),
+            VK_D => Some(ShortcutAction::DeleteActiveProject),
             VK_DELETE => Some(ShortcutAction::DeleteActiveProject),
             _ => None,
         };
@@ -89,13 +96,21 @@ mod tests {
     // `#[cfg]`-gate free.
     const VK_LEFT: u32 = 0x25;
     const VK_RIGHT: u32 = 0x27;
+    const VK_UP: u32 = 0x26;
+    const VK_DOWN: u32 = 0x28;
     const VK_DELETE: u32 = 0x2E;
+    const VK_0: u32 = 0x30;
     const VK_1: u32 = 0x31;
     const VK_9: u32 = 0x39;
     const VK_N: u32 = 0x4E;
     const VK_R: u32 = 0x52;
     const VK_T: u32 = 0x54;
     const VK_W: u32 = 0x57;
+    const VK_D: u32 = 0x44;
+    #[allow(dead_code)]
+    const VK_B: u32 = 0x42;
+    #[allow(dead_code)]
+    const VK_F: u32 = 0x46;
     const VK_A: u32 = 0x41;
 
     fn alt() -> KeyMods {
@@ -173,6 +188,57 @@ mod tests {
         );
         assert_eq!(
             key_to_shortcut(VK_DELETE, ctrl_shift()),
+            Some(ShortcutAction::DeleteActiveProject)
+        );
+    }
+
+    #[test]
+    fn ctrl_shift_1_maps_to_select_terminal_1() {
+        assert_eq!(
+            key_to_shortcut(VK_1, ctrl_shift()),
+            Some(ShortcutAction::SelectTerminalByIndex(1))
+        );
+    }
+
+    #[test]
+    fn ctrl_shift_9_maps_to_select_terminal_9() {
+        assert_eq!(
+            key_to_shortcut(VK_9, ctrl_shift()),
+            Some(ShortcutAction::SelectTerminalByIndex(9))
+        );
+    }
+
+    #[test]
+    fn ctrl_shift_0_returns_none() {
+        // Review Focus: VK_0 is NOT a terminal binding. `Alt+1..9` mapped
+        // digits 1–9 only; the new `Ctrl+Shift+1..9` must preserve that
+        // invariant so `SelectTerminalByIndex(0)` never fires (0 is out of
+        // range for the 1-indexed `App::select_terminal_by_index`).
+        assert_eq!(key_to_shortcut(VK_0, ctrl_shift()), None);
+    }
+
+    #[test]
+    fn ctrl_shift_up_maps_to_cycle_project_prev() {
+        // Review Focus: direction must be Prev = ↑ (a swap with Next would
+        // be silent — only manual QA would catch it, so pin it here).
+        assert_eq!(
+            key_to_shortcut(VK_UP, ctrl_shift()),
+            Some(ShortcutAction::CycleProjectPrev)
+        );
+    }
+
+    #[test]
+    fn ctrl_shift_down_maps_to_cycle_project_next() {
+        assert_eq!(
+            key_to_shortcut(VK_DOWN, ctrl_shift()),
+            Some(ShortcutAction::CycleProjectNext)
+        );
+    }
+
+    #[test]
+    fn ctrl_shift_d_maps_to_delete_project() {
+        assert_eq!(
+            key_to_shortcut(VK_D, ctrl_shift()),
             Some(ShortcutAction::DeleteActiveProject)
         );
     }
