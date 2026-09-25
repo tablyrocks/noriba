@@ -1,0 +1,16 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running `target/debug/spike-04-pty-unix`
+[1m[7m%[27m[1m[0m                                                                                ls
+[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [K[?1h=[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [K[?2004hlls[32ml[32ms[39m[?1l>[?2004l[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [32mls[39m[K
+[34mApplications[39;49m[0m/ [34mDownloads[39;49m[0m/    [34mMovies[39;49m[0m/       [34mprojects[39;49m[0m/
+[34mDesktop[39;49m[0m/      [34mgo[39;49m[0m/           [34mMusic[39;49m[0m/        [34mPublic[39;49m[0m/
+[34mDocuments[39;49m[0m/    [34mLibrary[39;49m[0m/      [34mPictures[39;49m[0m/
+[1m[7m%[27m[1m[0m                                                                                [0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [K[?1h=[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [K[?2004heecho あいう[11D[32me[32mc[32mh[32mo[39m[7C[?1l>[?2004l[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [32mecho[39m あいう[K
+あいう
+[1m[7m%[27m[1m[0m                                                                                [0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [K[?1h=[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [K[?2004heecho "ZDOTDIR=[$ZDOTDIR] HISTFILE=[$HISTFILE]"[46D[32me[32mc[32mh[32mo[39m [33m"[33mZ[33mD[33mO[33mT[33mD[33mI[33mR[33m=[1m[34m[[0m[39m[36m$[36mZ[36mD[36mO[36mT[36mD[36mI[36mR[39m[1m[34m][0m[39m[33m [33mH[33mI[33mS[33mT[33mF[33mI[33mL[33mE[33m=[1m[34m[[0m[39m[36m$[36mH[36mI[36mS[36mT[36mF[36mI[36mL[36mE[39m[1m[34m][0m[39m[33m"[39m[?1l>[?2004l[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [32mecho[39m [33m"ZDOTDIR=[1m[34m[[0m[39m[36m$ZDOTDIR[39m[1m[34m][0m[39m[33m HISTFILE=[1m[34m[[0m[39m[36m$HISTFILE[39m[1m[34m][0m[39m[33m"[39m[K
+ZDOTDIR=[] HISTFILE=[/Users/yoichiro/.zsh_history]
+[1m[7m%[27m[1m[0m                                                                                [0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [K[?1h=[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [K[?2004hssleep 10[8D[32ms[32ml[32me[32me[32mp[39m[3C[?1l>[?2004l[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [33m$[39m [32msleep[39m 10[K
+^C
+[1m[7m%[27m[1m[0m                                                                                [0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [31m💥 $[39m [K[?1h=[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [31m💥 $[39m [K[?2004heexit[32me[32mx[32mi[32mt[39m[?1l>[?2004l[0m[27m[24m[J[31m🍁[39m 🌇 [90m./[39m[33m~[39m [31m💥 $[39m [32mexit[39m[K
+
+[spike-04] Session ended successfully

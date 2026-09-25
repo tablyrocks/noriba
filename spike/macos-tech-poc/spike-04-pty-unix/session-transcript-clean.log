@@ -1,0 +1,16 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running `target/debug/spike-04-pty-unix`
+%                                                                                ls
+🍁 🌇 ./~ $ =🍁 🌇 ./~ $ llsls>🍁 🌇 ./~ $ ls
+Applications/ Downloads/    Movies/       projects/
+Desktop/      go/           Music/        Public/
+Documents/    Library/      Pictures/
+%                                                                                🍁 🌇 ./~ $ =🍁 🌇 ./~ $ eecho あいうecho>🍁 🌇 ./~ $ echo あいう
+あいう
+%                                                                                🍁 🌇 ./~ $ =🍁 🌇 ./~ $ eecho "ZDOTDIR=[$ZDOTDIR] HISTFILE=[$HISTFILE]"echo "ZDOTDIR=[$ZDOTDIR] HISTFILE=[$HISTFILE]">🍁 🌇 ./~ $ echo "ZDOTDIR=[$ZDOTDIR] HISTFILE=[$HISTFILE]"
+ZDOTDIR=[] HISTFILE=[/Users/yoichiro/.zsh_history]
+%                                                                                🍁 🌇 ./~ $ =🍁 🌇 ./~ $ ssleep 10sleep>🍁 🌇 ./~ $ sleep 10
+^C
+%                                                                                🍁 🌇 ./~ 💥 $ =🍁 🌇 ./~ 💥 $ eexitexit>🍁 🌇 ./~ 💥 $ exit
+
+[spike-04] Session ended successfully

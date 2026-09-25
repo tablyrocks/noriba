@@ -1,0 +1,15 @@
+[workspace]
+# Standalone package: stop Cargo's upward workspace search so this crate is
+# never accidentally pulled into the main noriba workspace's [workspace.members].
+
+[package]
+name = "spike-04-pty-unix"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+portable-pty = "0.8"
+
+[profile.dev]
+opt-level = 0
