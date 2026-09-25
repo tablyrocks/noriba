@@ -389,23 +389,20 @@ impl Modal {
                     focused: focused_ordinal == idx as usize,
                     widget_id: WidgetId::ShellPickerButton(idx),
                 };
+                let shells = crate::state::shell_choice::available_picker_shells();
                 let cancel_button = ButtonView {
                     rect: Rect::new(cancel_x, cancel_y, cancel_width, cancel_height),
                     label: "Cancel".into(),
                     kind: ModalButtonKind::Secondary,
                     enabled: true,
-                    focused: focused_ordinal == 3,
+                    focused: focused_ordinal == shells.len(),
                     widget_id: WidgetId::ShellPickerCancelButton,
                 };
-                let shell_buttons: [ButtonView; 3] =
-                    crate::state::shell_choice::available_picker_shells()
-                        .iter()
-                        .enumerate()
-                        .map(|(idx, entry)| mk_shell(idx as u8, entry.label))
-                        .collect::<Vec<_>>()
-                        .try_into()
-                        .ok()
-                        .unwrap();
+                let shell_buttons: Vec<ButtonView> = shells
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, entry)| mk_shell(idx as u8, entry.label))
+                    .collect();
                 ModalFormView::ShellPicker {
                     title,
                     prompt: "Choose a shell:".into(),

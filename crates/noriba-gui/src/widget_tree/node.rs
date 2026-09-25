@@ -206,7 +206,7 @@ pub enum ModalFormView {
     ShellPicker {
         title: String,
         prompt: String,
-        shell_buttons: [ButtonView; 3],
+        shell_buttons: Vec<ButtonView>,
         cancel_button: ButtonView,
     },
     /// Task 4 (v0.4.0): Terminal Settings modal dialog (spec §3.3).

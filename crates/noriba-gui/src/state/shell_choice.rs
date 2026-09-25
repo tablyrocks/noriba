@@ -248,6 +248,12 @@ pub fn available_picker_shells() -> &'static [PickerShellEntry] {
     &WINDOWS_SHELLS
 }
 
+/// Available shells for the shell picker modal on non-Windows platforms.
+#[cfg(not(target_os = "windows"))]
+pub fn available_picker_shells() -> &'static [PickerShellEntry] {
+    &[]
+}
+
 #[cfg(test)]
 mod wsl_init_bytes_tests {
     use super::*;
@@ -773,6 +779,7 @@ mod available_picker_shells_tests {
     use super::*;
 
     #[test]
+    #[cfg(target_os = "windows")]
     fn test_available_picker_shells_windows() {
         let shells = available_picker_shells();
         assert_eq!(shells.len(), 3);
@@ -785,5 +792,12 @@ mod available_picker_shells_tests {
         assert_eq!(shells[2].shell, NewTerminalShell::Wsl);
         assert_eq!(shells[2].label, "WSL");
         assert_eq!(shells[2].mnemonic_digit, 0x33); // VK_3
+    }
+
+    #[test]
+    #[cfg(not(target_os = "windows"))]
+    fn test_available_picker_shells_non_windows() {
+        let shells = available_picker_shells();
+        assert_eq!(shells.len(), 0);
     }
 }
