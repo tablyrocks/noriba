@@ -196,7 +196,32 @@
 
 ## spike-04: portable-pty unix backend + zsh 対話
 
-⏳ 未実施 (Task 6)
+### 必達 pass 条件の結果 (session-transcript.log からの直接 evidence)
+| # | 条件 | 結果 | メモ |
+|---|---|---|---|
+| 1 | zsh spawn | ✅ | themed prompt `🍁 🌇 ./~ $` 描画確認、child process 起動成功 |
+| 2 | `ls` stdout 受信 | ✅ | home dir 内容 (`Applications/ Downloads/ Movies/ projects/ ...`) 受信 |
+| 3 | UTF-8 round-trip (あいう) | ✅ | `echo あいう` → `あいう` byte-for-byte、`�` mojibake 皆無 |
+| 4 | Ctrl+C interrupt | ✅ | `\x03` write で `sleep 10` を **~500ms で中断** (10s 待たず)、`^C` echo、prompt 復帰 |
+
+### 学習 target findings
+- **portable-pty unix backend の安定性**: 4 条件全 pass、`native_pty_system()` + `openpty(PtySize)` + `spawn_command(CommandBuilder)` の standard flow で問題なし
+- **crate version (実測 2026-09-25)**: portable-pty 0.8 (既存 workspace dep 流用、macOS 側追加設定なし)
+- **macOS default zsh 環境**: ZDOTDIR=`[]` (empty)、HISTFILE=`/Users/yoichiro/.zsh_history`、themed prompt (Starship 系) が installed
+- **waitpid pattern**: `child.wait()` は master pipe drop 後に返る、reader thread は EOF (Ok(0)) で自然終了
+- **Ctrl+C signaling**: `\x03` byte を master writer に書き込めば PTY 層で SIGINT に変換される (child.kill 直接送信不要)
+- **`session-transcript.log` (evidence)**: `spike-04-pty-unix/session-transcript.log` (raw) + `session-transcript-clean.log` (ANSI stripped) が spike 内に保存
+
+### Windows ConPTY との API 差 (Foundation TODO)
+- 共通: `PtySize { rows, cols, pixel_width, pixel_height }`, `CommandBuilder::new + env`, `spawn_command`, `try_clone_reader / take_writer`
+- Unix 固有: `openpty` (Windows ConPTY は `create_pty`)、`waitpid` (Windows は wait handle)、SIGINT via `\x03` byte (Windows ConPTY は Ctrl+C event injection)
+- **v0.5.0-mac.1 Foundation `noriba-pty::unix` スケルトンへの示唆**: 既存 `noriba-pty::conpty::WindowsPty` の trait / API 形状をそのまま踏襲可能、`portable-pty` の抽象化が Unix/Windows 差を吸収
+
+### PIVOT trigger 発動状況
+- **なし** (portable-pty unix backend は spike 想定通り安定動作、自前 POSIX PTY wrapper 実装への切替不要)
+
+### 判定
+- ✅ **Pass** (必達 pass 条件 4 個全部満たす、subagent 自己 verify で完全判定、build/clippy/fmt clean、104 行 main.rs は spike 中最小)
 
 ## spike-05: NSTextInputClient + IME (日本語入力)
 
