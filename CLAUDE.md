@@ -353,6 +353,36 @@ focus trap non-regression / IME 変換中干渉なし / doc 反映確認) all pa
 progress ledger に記録して 3-Gate all green で merge 済み。
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
+
+v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
+PoC — 7-spike technology validation for macOS Apple Silicon port. All 7 spikes
+Pass (5 ✅ Pass + 2 ⚠️ Pass with concerns, PIVOT trigger 0 件), Mini-gate ✅ GO
+(`ee7dae1`) + Full-gate ✅ GO (`814bc76`). objc2 0.6.4 (`define_class!` ivars
+separate struct pattern established), CAMetalLayer + Metal (setLayer:
+pre-install approach for `+layerClass` override quirk in objc2), CoreText
+(attribute-based color via `kCTForegroundColorAttributeName`, Q2 metrics
+captured for SF Mono/Menlo/Monaco 16pt), NSTextInputClient IME (11 protocol
+methods, critical undocumented finding: `keyDown:` override + `-interpretKeyEvents:`
+forward required — Apple docs 未記載, from winit source), portable-pty unix
+(zsh + UTF-8 + Ctrl+C via `\x03` byte), 🎉 **Q5 positive finding: Metal partial
+redraw feasible on macOS** (`framebufferOnly=false` + explicit blit of previous
+drawable's texture, contrasting Windows v0.4.7 DXGI abandonment — v0.5.0-mac.5
+power optimization booster), `.app` bundle + ad-hoc codesign pipeline
+(`build_app.sh` reusable for v0.5.0-mac.6 with Developer ID + notarize
+extension). Runtime fix history: `f5a11d2` (layerClass → setLayer),
+`02c4e54` (kCTForegroundColorAttributeName), `2f113b1` (IME callback panic →
+graceful eprintln+empty). Findings:
+`docs/superpowers/spikes/2026-09-25-macos-tech-poc-findings.md`, Decision:
+`docs/superpowers/decisions/2026-09-25-macos-poc-gate-decision.md`, per-spike
+notes: `docs/superpowers/spikes/mac-poc-notes/spike-*.md`, evidence:
+`docs/superpowers/spikes/assets/mac-poc-spike-*.png` (7 files), spike code
+archived at `archive/spike-macos-tech-poc-2026-09-25` tag (spike branch
+deleted after cherry-pick, restore via `git checkout archive/spike-macos-tech-poc-2026-09-25`).
+Next: v0.5.0-mac.1 (Foundation & 抽象化) — `RenderBackend` / `TextLayoutEngine`
+/ `FontLoader` trait 設計 + `platform/macos/{event_loop,input,ime}.rs` skeleton
++ `noriba-pty::unix` skeleton, all reflecting PoC learnings. Foundation must
+build in `-interpretKeyEvents:` from day one (spike-05 critical finding).
+
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
 
@@ -377,6 +407,12 @@ Authoritative documents (read these before touching architecture):
 - v0.4.8 design (crash diagnostics): `docs/superpowers/specs/2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md`
 - v0.4.9 design (Windows GUI subsystem): `docs/superpowers/specs/2026-09-25-noriba-v0.4.9-gui-subsystem-design.md`
 - v0.4.10 design (keyboard shortcut mnemonic redesign): `docs/superpowers/specs/2026-09-25-noriba-v0.4.10-shortcut-mnemonic-design.md`
+- v0.5.0-mac.0 spec (macOS tech PoC): `docs/superpowers/specs/2026-09-25-noriba-v0.5.0-mac.0-poc-design.md`
+- v0.5.0-mac.0 plan: `docs/superpowers/plans/2026-09-25-noriba-v0.5.0-mac.0-poc.md`
+- v0.5.0-mac.0 findings: `docs/superpowers/spikes/2026-09-25-macos-tech-poc-findings.md`
+- v0.5.0-mac.0 decision: `docs/superpowers/decisions/2026-09-25-macos-poc-gate-decision.md`
+- v0.5.0-mac.0 per-spike notes: `docs/superpowers/spikes/mac-poc-notes/spike-{01..07}.md`
+- macOS overall design (2026-09-23): `docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`
 - Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`
 
 
