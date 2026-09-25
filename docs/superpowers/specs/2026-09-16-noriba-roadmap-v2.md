@@ -30,6 +30,7 @@
 - 2026-09-23: 洋一郎さん指示によりクラッシュ診断情報収集 (Crash Diagnostics) を新 v0.4.8 として追加。直近着手予定 §3.14 に設定
 - 2026-09-24: 洋一郎さん指示によりターミナル追加ボタンの統合 (現行 ProjectHeaderBar の 3 shell pill [PS5/PS7/WSL] を Material Symbols `add` の単一 "+" ボタンに置換し、クリックで v0.3.6 導入済み ShellPickerModal を起動する UX 一元化) を新 v0.4.9 として追加。直近着手予定 §3.15 に設定。キーボード `Ctrl+Shift+T` 経路とマウス経路の UX 二重化解消および Backlog §5.4 macOS 対応時の shell リスト分岐 hook 準備を副次目的とする
 - 2026-09-25: v0.4.8 (クラッシュ診断情報収集 [Crash Diagnostics]: panic hook + SEH filter 共通 `CrashWriter` による JSON レポート + minidump 自動保存 [`%APPDATA%\noriba\crash-reports\`], two-phase config swap [`install_panic_hook_early` → `apply_settings` → `install_seh_handler`], `std::sync::Once` 共有で 1 crash → 1 report 保証, privacy first opt-in default [`include_pty_output`/`include_action_history = false` — OSS 公開想定], `ActionHistoryRing` 100件 [AtomicBool fast path] + `Session.output_tail` 50行 + `AppSharedState`/`StateSnapshotSource` trait [Arc<Weak<dyn>> で App の Send 制約非汚染], `ActionKind::KeyDown` 仮想キーコードのみ [Unicode scalar 絶対不含], `ToastItem` enum 化 [`SessionCrash` + `StartupCrash` variants, v0.4.2 wire-up 完全継承], 起動時 `last_launch.txt` timestamp diff で前回クラッシュ検出 → v0.4.2 toast パイプライン再利用, `noriba --crash-reports [--detail <name>]` CLI 閲覧, retention 20件 pure fn rotation, `SystemEnv` 収集 [RtlGetVersion/GlobalMemoryStatusEx/K32GetProcessMemoryInfo/DXGI/EnumDisplayMonitors LPARAM-based/GetDpiForSystem], `build.rs` `RUSTC_VERSION` 埋め込み, windows-rs 0.62.2 API 対応 [`HANDLE(*mut c_void)`, `Option<*const T>` on MiniDumpWriteDump, 8 features 追加, pin `=0.62.2` 維持], `WidgetId`/`WidgetAction` Copy 除去 + 15+ 箇所 clone 化, 新規 crate 依存追加なし [`chrono`/`dirs` 禁止 — Howard Hinnant `civil_from_days` で自前 ISO8601 formatter], SDD subagent-driven 25 tasks + 3 fix rounds [Task 1 日本語コメント / Task 11 unnecessary unsafe impl / Task 19 split trailing '\n' artifact], opus final whole-branch review all findings addressed [I1/I2/M1/M2 fix + post-QA hotfix `write_volatile` for `--seh-test`], `cargo test --workspace` 1349 passed / 0 failed [baseline 1239 + 110 新規], clippy `-D warnings` clean, fmt clean, 10項目 manual QA all pass) 完了に伴う進捗反映
+- 2026-09-25 (2nd pass): 洋一郎さん指示により macOS 対応を Backlog §5.4 から §4 中期版へ昇格。バージョニングは **suffix 並走 (案B)** を採用し `v0.5.0-mac.1` 〜 `v0.5.0-mac.6` の **6 フェーズ** (Foundation & 抽象化 / PoC / GUI コア統合 / IME + Cocoa UX / Feature parity + Polish / 配布基盤) で段階的に実施。Windows 側は **macOS 全 phase 完了まで v0.5.0 を release しない (B-i 運用)** とし、macOS 対応期間中は Windows patch bump (v0.4.10 / v0.4.11 / ...) で新機能・改善を吸収する「ゆるい semver」運用を受け入れ (noriba は binary 配布で crate publish しないため実害なし)。全 macOS phase 完了時に **v0.5.0 (Windows + macOS 同時 release)** で cross-platform 初回、**v1.0.0 で cross-platform 統合安定版**を目指す。v0.4.9 (`+` ボタン統合) と v0.5.0-mac.1 (Foundation) は独立 feature branch で並走可能。設計書 [`2026-09-23-noriba-macos-support-design.md`](2026-09-23-noriba-macos-support-design.md) の 4 フェーズ (P1 抽象化 / P2 PoC / P3 GUI 統合 / P4 配布) を尊重しつつ P3 を「GUI コア」「IME + UX」「Feature parity」の 3 段に分割して IME および v0.4.6/4.7/4.8 の macOS port リスクを局所化
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -613,6 +614,67 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 ---
 
+### 3.16 v0.5.0-mac.1 — macOS Phase 1: Foundation & 抽象化 【2026-09-25 新設】
+
+**背景と目的**
+- noriba は Windows ネイティブターミナルとして高い完成度を築いてきた (Direct2D/DirectWrite/ConPTY/IMM32)
+- macOS 対応の設計は [`2026-09-23-noriba-macos-support-design.md`](2026-09-23-noriba-macos-support-design.md) で確立済み (アプローチA: Metal + CoreText、Apple Silicon 専用、`platform/macos` レイヤ)
+- 大規模開発のため 6 phase (`v0.5.0-mac.1` 〜 `v0.5.0-mac.6`) に分割、本 phase はその第 1 段
+- **v0.4.9 (Windows `+` ボタン統合) と並走可能** な独立 feature branch で進行
+
+**Scope (Windows 上で完結、macOS 実機不要)**
+- **`RenderBackend` / `TextLayoutEngine` / `FontMetrics` trait 定義**:
+  - `noriba-render` の描画コンテキストを trait 化し、Direct2D 実装を差し込む形にリファクタ
+  - DirectWrite (`IDWriteTextLayout`) を `TextLayoutEngine` の Windows 実装として整理
+  - Metal / CoreText 実装は本 phase では**空 (未実装)** で trait のみ用意 (v0.5.0-mac.2 以降で埋める)
+- **Direct2D 型露出の trait 越し隠蔽**:
+  - `noriba-gui` 側で漏れている `D2D1_COLOR_F` / `D2D_RECT_F` / `Matrix3x2` 等の型露出を trait 越しに隠蔽
+  - 現状 API surface の棚卸しと `RenderBackend::draw_*` メソッド設計 (Phase 1 で相応の工数、設計書 §2.1 参照)
+- **`noriba-gallery` primitive の trait 経由化**:
+  - `RoundedRect` / `Text` / `Icon` / `IconButton` / `ElevationShadow` / `FocusRing` の `#[cfg(target_os = "windows")]` impl を `RenderBackend` 消費形へ書き換え
+  - macOS 用の `#[cfg(target_os = "macos")]` impl block は**空で並置** (v0.5.0-mac.3 で埋める、v0.4.5 で確立された 2 層構造を踏襲)
+- **`noriba-pty` の Unix backend スケルトン**:
+  - `crates/noriba-pty/src/unix.rs` を新設し、`portable-pty` の既存 Unix backend (`openpty`) を `Pty` trait 実装として包む
+  - `#[cfg(unix)]` で build 導通 (macOS/Linux 実機での smoke test は v0.5.0-mac.2)
+  - `waitpid` による終了監視、`TIOCSWINSZ` によるウィンドウサイズ連携の設計骨組み
+- **`noriba-config` の `dirs` crate 経由 path 解決**:
+  - `crates/noriba-config/src/paths.rs::config_dir()` を `dirs::config_dir()` 経由に書き換え
+  - workspace `Cargo.toml` に `dirs = "6"` (2026 時点最新) を追加
+  - **Windows 側も `%APPDATA%` 直参照から dirs 経由へ移行** (二重管理回避)
+  - macOS 実機での動作確認は v0.5.0-mac.2 だが、Windows 側の完全 non-regression は本 phase で担保
+- **`platform/macos/` モジュール骨組み**:
+  - `crates/noriba-gui/src/platform/macos/{mod, event_loop, input, timer, geometry, ime, menu, dnd, tests}.rs` を新設 (中身は `todo!()` OK)
+  - `platform/mod.rs` の `pub use` を cfg 分岐で追加 (`#[cfg(target_os = "macos")] pub mod macos; #[cfg(target_os = "macos")] pub use macos::*;`)
+  - fake / stub の型定義で Windows build を汚染しないこと
+- **`noriba-config` の platform 分岐**:
+  - `SettingsState.terminal.font.family` default の platform 別 override helper (Windows: `Consolas` / `Bizin Gothic`、macOS: `SF Mono` / `Menlo` / `Monaco`)
+  - `ShellChoice` variant の platform 別可視性 (Windows: `PowerShell5/7 + Wsl`、macOS: `Zsh + Bash + Fish`)、`shell_display_name` fallback にも反映
+  - `wsl_translate_paths` 等 Windows 専用キーの `#[serde(default)]` ガード
+
+**Non-goals (v0.5.0-mac.1)**
+- macOS 実機での動作 (v0.5.0-mac.2)
+- Metal / CoreText 実装 (v0.5.0-mac.2)
+- AppKit / NSWindow / NSView の実装 (v0.5.0-mac.2)
+- `objc2` バインディング選定の確定 (v0.5.0-mac.2 で spike 結果ベース、設計書 §5.1 Open Question)
+- 新規 UI 機能追加 (純粋な抽象化とスケルトンのみ)
+
+**依存関係**: v0.4.5 (`platform/` OS 抽象化レイヤ)、v0.4.8 (crash diagnostics の privacy first pattern)  
+**Branch**: `feature/macos-support` (長期 feature branch、v0.5.0-mac.2 以降も継続利用、v0.4.9 の `feature/v0.4.9-unified-shell-launch` とは物理的に分離 — git worktree 推奨)  
+**Baseline 完全非破壊の担保**:
+- `cargo test --workspace` 全 pass (v0.4.8 baseline 1349 件 pass 維持)
+- clippy `--workspace --all-targets -- -D warnings` clean
+- `cargo fmt --all --check` clean
+- Windows 側 manual QA smoke (`noriba` 起動 → 全 UI 表示 → 基本操作 → 終了) all pass
+
+**成果物**
+- spec: `docs/superpowers/specs/YYYY-MM-DD-noriba-v0.5.0-mac.1-foundation-design.md` (brainstorming 後に執筆)
+- plan: `docs/superpowers/plans/YYYY-MM-DD-noriba-v0.5.0-mac.1-foundation.md`
+- QA: `docs/manual-qa-v0.5.0-mac.1.md` (Windows 側 non-regression 検証中心)
+
+**推定作業量**: 中〜大 (trait 設計 + Direct2D 型露出の trait 越し隠蔽 + `noriba-gallery` primitive リファクタ + `dirs` 移行 + `platform/macos/` 骨組み — Windows baseline 非破壊を厳格に守る必要あり)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -626,10 +688,17 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **v0.4.6** 【2026-09-19 新設、2026-09-22 完了】 | **シェル統合 (OSC 133) によるセッション状態検知と UI 可視化 / コマンド完了通知** — PowerShell / WSL (bash/zsh) への OSC 133 (FTCS) フック注入により、入力待ち (Idle) / 実行中 (Running) / コマンド成否 (exit code) / 実行時間を検知。Sidebar / PreviewCard へのステータス・スピナー表示、バックグラウンド完了トースト通知・タスクバー点滅、Backlog (§5.2) ブロック単位履歴 UI 復活時のための布石データ構造。28 項目 manual QA + 性能閾値テスト3件 all pass | ✅ 2026-09-22 完了 (`v0.4.6`) |
 | **v0.4.7** 【2026-09-19 新設、2026-09-23 完了、2026-09-24 QA-6 hotfix】 | **省電力・バッテリー最適化 (Power & Battery Optimization)** — 非アクティブ時/最小化時のカーソル点滅スレッド休止 (park) & 描画バイパス、カーソル点滅 OFF 時の無駄な再描画根絶、カーソル点滅時の部分描画 (MainTerminal `body_rect` 粒度 + D2D clip、walk error パス Pop 保証)、`WM_ACTIVATE`/`WM_SIZE` イベントによる `AppState.window_state.focused`/`minimized` キャッシュ、`App::render` Phase A/B split + Gate 1 minimized バイパス (OSC 133/crash/bell/dead-session は最小化中も継続)、`WM_POWERBROADCAST` + `GetSystemPowerStatus` による DC 検知 + spinner tick 66ms→500ms defer (foreground/AC/Unknown → 66ms fallback)、非focus 時 hollow `CursorStyle::Block` (Windows Terminal 派、Underscore/Bar 不変)、opus final review = Ready to merge [Critical 0 / Important 0]、15 項目 manual QA all pass (QA-6 は 2026-09-24 post-QA hotfix で `wnd_proc` の `WM_NORIBA_WAKE` iconic 経路の直接 `DispatchOp::Paint` dispatch 化 + QA コマンド訂正で最終 pass、design §9.2 参照) | ✅ 2026-09-23 完了 (`v0.4.7`) + 2026-09-24 QA-6 hotfix |
 | **v0.4.8** 【2026-09-23 新設、2026-09-25 完了】 | **クラッシュ診断情報収集 (Crash Diagnostics)** — panic hook + SEH filter 共通 `CrashWriter` による JSON レポート + minidump 自動保存、two-phase config swap、privacy first opt-in default (`include_pty_output`/`include_action_history = false` — OSS 公開想定)、`ActionHistoryRing` 100件 (AtomicBool fast path で opt-in 無効時 Mutex ロック回避) + `Session.output_tail` 50行 + `AppSharedState`/`StateSnapshotSource` trait (Arc<Weak<dyn>> で App の Send 制約非汚染)、`ActionKind::KeyDown` 仮想キーコードのみ (Unicode scalar 絶対不含)、`ToastItem` enum 化 + `StartupCrash` variant、起動時 `last_launch.txt` timestamp diff で前回クラッシュ検出 + v0.4.2 toast パイプライン再利用、`noriba --crash-reports [--detail <name>]` CLI 閲覧、retention 20件 pure fn rotation、`SystemEnv` 収集 (RtlGetVersion/DXGI/etc.)、`build.rs` `RUSTC_VERSION` 埋め込み、windows-rs 0.62.2 API 対応 (8 features 追加、pin `=0.62.2` 維持)、SDD subagent-driven 25 tasks + 3 fix rounds、opus final review all findings addressed、10項目 manual QA all pass (post-QA hotfix: QA-2 `--seh-test` NG を検出、`*(null_ptr) = 42` が release build で UB として eliminate → `std::ptr::write_volatile` に置換で解決) | ✅ 2026-09-25 完了 (`v0.4.8`) |
-| **v0.4.9** 【2026-09-24 新設】 | **ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal 起動)** — 現行 ProjectHeaderBar の PS5/PS7/WSL 3 pill を Material Symbols `add` (`\u{e145}`) の単一 IconButton に置換 (配置は現行位置のまま)、クリックで v0.3.6 導入済み ShellPickerModal (`last_spawned_shell` initial focus + Enter 確定 + 数字キー即確定) を起動、キーボード `Ctrl+Shift+T` 経路と mouse 経路の UX 二重化を解消、shell リスト provider を集約して Backlog §5.4 macOS 対応時の分岐 hook を準備。ボタン視覚は選択肢 A (シンプル "+" アイコン) 単独で確定 (2026-09-24 洋一郎さん決裁) | ⏳ v0.4.8 完了後着手 (`feature/v0.4.9-unified-shell-launch`) |
-| **v0.5.0** 【2026-09-22 空き枠】 | 未定 (洋一郎さんが別スコープを充てるまで空き枠として保持) — 旧スコープ (コマンドパレット / 履歴検索 / ブロック単位履歴) は §5.2 Backlog へ降格 | v0.4.9 完了時点で洋一郎さん判断 |
+| **v0.4.9** 【2026-09-24 新設】 | **ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal 起動)** — 現行 ProjectHeaderBar の PS5/PS7/WSL 3 pill を Material Symbols `add` (`\u{e145}`) の単一 IconButton に置換 (配置は現行位置のまま)、クリックで v0.3.6 導入済み ShellPickerModal (`last_spawned_shell` initial focus + Enter 確定 + 数字キー即確定) を起動、キーボード `Ctrl+Shift+T` 経路と mouse 経路の UX 二重化を解消、shell リスト provider を集約して macOS 対応 (§4 v0.5.0-mac.4/.5) 時の分岐 hook を準備。ボタン視覚は選択肢 A (シンプル "+" アイコン) 単独で確定 (2026-09-24 洋一郎さん決裁)。macOS 対応 (v0.5.0-mac.1〜) と独立 feature branch で並走可能 | ⏳ v0.4.8 完了後着手 (`feature/v0.4.9-unified-shell-launch`) |
+| **v0.4.10 / v0.4.11 / ...** 【2026-09-25 新設 (macOS 対応期間中の Windows patch 枠)】 | **macOS 対応期間中の Windows 側新機能・改善は patch bump として release** — 通常 semver では minor bump 相当の新機能を patch に含める「ゆるい semver」運用 (noriba は binary 配布のため実害なし)。スコープは洋一郎さん判断で随時決定 (bug fix / small UX 改善 / v0.4.9 派生要望など)。macOS 全 phase 完了時に v0.5.0 で cross-platform 初回 release と合流 | ⏳ 随時 (v0.4.9 完了後) |
+| **v0.5.0-mac.1** 【2026-09-25 新設】 | **macOS Phase 1: Foundation & 抽象化** — Windows 上で実施可能な範囲での platform 抽象化 (`RenderBackend` / `TextLayoutEngine` / `FontMetrics` trait 定義 + Direct2D 実装)、`noriba-gui` の Direct2D 型露出の trait 越し隠蔽、`noriba-gallery` primitive の trait 経由描画置換、`noriba-pty` の Unix backend スケルトン (cfg(unix))、`noriba-config` の `dirs` crate 経由 path 解決 (Windows 側も dirs 移行)、`crates/noriba-gui/src/platform/macos/` モジュール骨組み (`todo!()` OK) と `platform/mod.rs` の cfg 分岐追加。**Windows 側 baseline 完全非破壊** (`cargo test --workspace` 全 pass / clippy `-D warnings` clean / fmt clean 維持)。設計書 [Phase 1](2026-09-23-noriba-macos-support-design.md#phase-1-インターフェース抽象化) 相当 | ⏳ v0.4.9 と並走可能 (`feature/macos-support`) |
+| **v0.5.0-mac.2** 【2026-09-25 新設】 | **macOS Phase 2: PoC (Spike)** — Apple Silicon 上で最小限の `NSWindow` + `CAMetalLayer` (`platform/macos/event_loop.rs`)、CoreText による固定幅フォントグリフの描画 (CJK/絵文字 wide 判定と `unicode-width` 側判定の食い違い検証)、POSIX PTY (`portable-pty` unix backend) + `Session::pump` 導通で **ターミナル 1 画面が開きシェルと対話できる**。`spike/macos-poc` ブランチで実施 (findings は `docs/superpowers/spikes/` に集約)。設計書 [Phase 2](2026-09-23-noriba-macos-support-design.md#phase-2-macos-最小-poc-spike) 相当 | ⏳ v0.5.0-mac.1 完了後 |
+| **v0.5.0-mac.3** 【2026-09-25 新設】 | **macOS Phase 3: GUI コア統合** — Taffy レイアウトによる Sidebar / PreviewCarousel / MainTerminal / ProjectHeaderBar の macOS 描画 (`noriba-gallery` primitive の Metal 実装 `#[cfg(target_os = "macos")]` block)、Modal 基盤 (Scrim / ModalFrame) の Metal 描画、マウス/キーボード基本操作 (`NSEvent` → `noriba-input::Key` 変換 `platform/macos/input.rs`)、Retina (2x/3x scale) 対応、hollow cursor 描画 (v0.4.7 由来、`focused: bool` は既に platform 独立)、multi-monitor 基本対応 | ⏳ v0.5.0-mac.2 完了後 |
+| **v0.5.0-mac.4** 【2026-09-25 新設】 | **macOS Phase 4: IME + Cocoa UX** — `NSTextInputClient` プロトコル実装による日本語 IME (`hasMarkedText` / `markedRange` / `setMarkedText:selectedRange:replacementRange:` / `firstRectForCharacterRange:actualRange:`)、変換中文字列のインライン描画と候補ウィンドウのキャレット位置追従、Cmd 主体ショートカット (`Cmd+C/V/T/W/N/R/,/Q/1..9/←→/Delete/Option+←→`) と `shortcut.rs` の cfg 分岐、`NSMenu` グローバルメニューバー (App/File/Edit/View/Window/Help)、`NSDraggingDestination` によるファイル D&D (`format_drop_payload` 共有)、`Cmd+Q` 安全終了 (`applicationShouldTerminate:` → `NSTerminateLater` → `ExitAppModal`)、`~/Library/Application Support/noriba/` への settings.toml / workspace.toml 保存/復元、ShellPickerModal の macOS shell リスト分岐 (zsh/bash/fish) | ⏳ v0.5.0-mac.3 完了後 |
+| **v0.5.0-mac.5** 【2026-09-25 新設】 | **macOS Phase 5: Feature parity + Polish** — v0.4.6 shell integration (zsh/bash rcfile 流用、WSL wrapper 不要でシンプル化)、v0.4.7 window state / power source (`NSWindowDidBecomeMain` / `NSWindowDidMiniaturize` / `IOPMCopyPowerSourcesInfo` or `NSProcessInfo.isLowPowerModeEnabled`、`BLINK_TICK_WAKE` condvar は pure Rust で共通利用可)、v0.4.8 crash diagnostics (macOS `Application Support/noriba/crash-reports/`、SEH 相当は Mach exception ports or signal handler、minidump 相当は `NSException` + backtrace)、v0.4.2 session crash recovery、v0.4.4 ベル (`NSBeep()` + Dock バウンス `[NSApp requestUserAttention:NSInformationalRequest]`)、fontデフォルト platform 別 override (`SF Mono` / `Menlo` / `Monaco`)、Apple Silicon 最適化、multi-monitor 完全対応 | ⏳ v0.5.0-mac.4 完了後 |
+| **v0.5.0-mac.6** 【2026-09-25 新設】 | **macOS Phase 6: 配布基盤** — `noriba.app` バンドル生成 (`Contents/{Info.plist, MacOS/noriba, Resources/noriba.icns}`)、`Info.plist` 確定 (`CFBundleIdentifier=rocks.tably.noriba` / `LSMinimumSystemVersion=14.0` / `NSHighResolutionCapable=YES`)、`iconutil` による `noriba.icns` 生成、`entitlements.plist` 最小構成 (sandbox off, hardened runtime, `com.apple.security.inherit` PTY 継承)、Developer ID Application 署名 (`codesign --options runtime --entitlements ... --deep`)、Apple Notary Service 公証 (`xcrun notarytool submit --wait`) + `stapler staple`、GitHub Actions `macos-latest` (Apple Silicon runner) での build + 署名 + 公証 CI 統合、証明書 / App-Specific Password の GitHub Secrets 管理 | ⏳ v0.5.0-mac.5 完了後 |
+| **v0.5.0** 【2026-09-25 定義変更】 | **Cross-platform 初回 release (Windows + macOS 同時)** — macOS 全 6 phase 完了時に Windows 側の v0.4.x patch 群と合流。旧「未定枠」は破棄。旧スコープ (コマンドパレット / 履歴検索 / ブロック単位履歴) は §5.2 Backlog に維持 | v0.5.0-mac.6 完了時点 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
-| **v1.0.0** | 安定化 (docs 整備 / インストーラ / Windows Store / `noribasvc` 再評価) | v0.6.x が実運用で十分安定してから |
+| **v1.0.0** 【2026-09-25 定義補強】 | **Cross-platform 統合安定版** (docs 整備 / インストーラ [Windows Store + macOS `.dmg`] / `noribasvc` [Windows] + LaunchAgent [macOS] 再評価 / VoiceOver・NSAccessibility 対応判定 / Intel Mac サポート判定) | v0.5.x / v0.6.x が両プラットフォームで実運用に耐えたと判断できてから |
 
 ---
 
@@ -666,11 +735,13 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 | **UUID v7 化** | P4 spec §643 | 差し迫った理由なし、schema バージョン変更時に検討 |
 | **ヘルスチェック / heartbeat による pre-crash 検知** | 本 doc §3.3 | 実運用でクラッシュ頻度が問題化した場合 |
 
-### 5.4 プラットフォーム対応 (クロスプラットフォーム拡張) 【2026-09-17 追加】
+### 5.4 プラットフォーム対応 (クロスプラットフォーム拡張) 【2026-09-17 追加、2026-09-25 macOS 昇格】
 
 | 項目 | 元位置 | 復活判定基準 / 概要 |
 |---|---|---|
-| **macOS 対応** (Metal / CoreText 描画, Apple Silicon 専用, POSIX PTY, Cocoa/AppKit ウィンドウ基盤) | 新規 Backlog (2026-09-17 洋一郎さん指示, 2026-09-23 方針確定) | OSS 公開後の Mac ユーザー需要、または macOS 環境での利用ニーズ発生時。アプローチA（Metal + CoreText）採用、Apple Silicon (`aarch64-apple-darwin`) 専用で設計確定。詳細は設計書 [`2026-09-23-noriba-macos-support-design.md`](2026-09-23-noriba-macos-support-design.md) 参照。 |
+| ~~**macOS 対応**~~ | ~~新規 Backlog~~ | **2026-09-25: Backlog から §4 中期版 (v0.5.0-mac.1 〜 v0.5.0-mac.6) へ昇格 → 本 Backlog から撤去。設計書 [`2026-09-23-noriba-macos-support-design.md`](2026-09-23-noriba-macos-support-design.md) 参照、直近着手は §3.16** |
+| **Intel Mac (`x86_64-apple-darwin`) サポート** | v0.5.0-mac.* Non-goals (設計書 §6) | macOS 対応初回 release (v0.5.0) 後の需要判定。要望件数 3 件以上で Universal binary 化 (`aarch64 + x86_64`) の spike を起動 |
+| **Linux 対応** (Wayland / X11 / Vulkan or OpenGL) | 未検討 | OSS 公開後の Linux ユーザー需要待ち。POSIX PTY は v0.5.0-mac.1 で導入済みの `noriba-pty::unix` を流用可能だが、描画・IME・ウィンドウ基盤は完全新設 |
 
 ---
 
@@ -710,6 +781,9 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 - [v0.4.0 plan (2026-09-18)](../plans/2026-09-18-noriba-v0.4.0-terminal-settings.md) — 実装計画
 - [v0.4.1 spec (2026-09-19)](2026-09-19-noriba-v0.4.1-sidebar-auto-expand-design.md) — サイドバー自動展開
 - [v0.4.1 plan (2026-09-19)](../plans/2026-09-19-noriba-v0.4.1-sidebar-auto-expand.md) — 実装計画
+
+### 7.4 macOS 対応 (v0.5.0-mac.* シリーズ)
+- [macOS support design (2026-09-23)](2026-09-23-noriba-macos-support-design.md) — アプローチA (Metal + CoreText)、Apple Silicon 専用、`platform/macos` レイヤ、4 phase 構成 (本 roadmap では 6 phase に細分化して §3.16 / §4 に配置)
 
 
 ---
