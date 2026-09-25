@@ -1,4 +1,4 @@
-//! Pure Rust keyboard shortcut resolution (v0.3.6).
+//! Pure Rust keyboard shortcut resolution (v0.3.6, revised for v0.4.10).
 //!
 //! Symmetric to `dispatch.rs`:
 //!   - dispatch.rs : mouse click → WidgetAction
@@ -14,7 +14,7 @@ use noriba_gallery::primitives::KeyMods;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShortcutAction {
-    // Terminal (Alt-modified)
+    // Terminal (Ctrl+Shift-modified)
     SelectTerminalByIndex(u8), // 1..=9
     FocusPrevTerminal,
     FocusNextTerminal,
@@ -287,31 +287,6 @@ mod tests {
         assert_eq!(key_to_shortcut(VK_B, alt()), None);
         assert_eq!(key_to_shortcut(VK_F, alt()), None);
         assert_eq!(key_to_shortcut(VK_D, alt()), None);
-    }
-
-    #[test]
-    fn ctrl_shift_arrows_no_longer_cycle_project() {
-        // Task 2 removes the CycleProject binding from Ctrl+Shift+←/→.
-        // Task 3 adds FocusPrev/NextTerminal to the same keys. This test
-        // exercises the intermediate state (bindings removed but new
-        // terminal bindings not yet added) and will be superseded by
-        // Task 3's `ctrl_shift_left_right_map_to_focus_prev_next_terminal`
-        // which asserts the new behavior. Keep both tests for clarity.
-        //
-        // After Task 3 lands, these assertions become
-        // `Some(FocusPrevTerminal)` / `Some(FocusNextTerminal)`.
-        let result_left = key_to_shortcut(VK_LEFT, ctrl_shift());
-        let result_right = key_to_shortcut(VK_RIGHT, ctrl_shift());
-        assert_ne!(
-            result_left,
-            Some(ShortcutAction::CycleProjectPrev),
-            "Ctrl+Shift+← must no longer cycle project (moved to ↑)"
-        );
-        assert_ne!(
-            result_right,
-            Some(ShortcutAction::CycleProjectNext),
-            "Ctrl+Shift+→ must no longer cycle project (moved to ↓)"
-        );
     }
 
     #[test]
