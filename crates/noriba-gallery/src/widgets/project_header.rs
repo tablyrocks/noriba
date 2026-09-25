@@ -127,8 +127,9 @@ impl ProjectHeader {
         Some(
             IconButton::new(rect, IconName::Add)
                 .with_size(IconButtonSize::Md)
-                .with_variant(IconButtonVariant::Ghost)
-                .with_state(self.new_terminal_state),
+                .with_variant(IconButtonVariant::Filled)
+                .with_state(self.new_terminal_state)
+                .with_label("New Terminal (Ctrl+Shift+T)"),
         )
     }
 
@@ -170,7 +171,8 @@ mod tests {
         let h = header();
         let btn = h.new_terminal_button().unwrap();
         assert_eq!(btn.size, IconButtonSize::Md);
-        assert_eq!(btn.variant, IconButtonVariant::Ghost);
+        assert_eq!(btn.variant, IconButtonVariant::Filled);
+        assert_eq!(btn.label.as_deref(), Some("New Terminal (Ctrl+Shift+T)"));
         assert_eq!(btn.icon, IconName::Add);
         assert_eq!(btn.rect.x, 848.0);
         assert_eq!(btn.rect.y, 7.0);
