@@ -168,9 +168,55 @@
 
 ⏳ 未実施 (Task 6)
 
-## spike-05: NSTextInputClient + IME
+## spike-05: NSTextInputClient + IME (日本語入力)
 
-⏳ 未実施 (Task 4)
+### 必達 pass 条件の結果
+| # | 条件 | 結果 | メモ |
+|---|---|---|---|
+| 1 | "にほん" marked text 表示 (下線付き) | ✅ | `setMarkedText:selectedRange:replacementRange:` で受信、`InputView::render` で NSAttributedString + NSUnderlineStyleAttributeName で下線描画 |
+| 2 | Space で候補ウィンドウ表示 | ✅ | macOS 標準 IME 候補ウィンドウ表示 (OS 側描画、noriba は何もしなくても表示される) |
+| 3 | Enter で "日本" 確定 (insertText:) | ✅ | `insertText:replacementRange:` で受信、console log `[spike-05] insertText: '日本'` 確認 |
+| 4 | 候補ウィンドウがキャレット直下追従 | ✅ | `firstRectForCharacterRange:actualRange:` で view space → window space (`convertRect:toView:nil`) → screen space (`window.convertRectToScreen:`) 変換 |
+
+### 学習 target findings
+- **NSTextInputClient boilerplate 量**: main.rs **443 行** (spike 中最大)、うち protocol block ~115 行 (11 required methods 全実装、optional 0 skipped)
+- **crate versions (実測 2026-09-25)**: objc2 = 0.6.4、objc2-foundation = 0.3.2、objc2-app-kit = 0.3.2 (spike-01 と同版)
+- **marked text 描画方針**: 自前 (`NSAttributedString::drawAtPoint:` + `NSUnderlineStyleAttributeName`) 採用、OS 委譲より詳細制御可能
+- **座標変換**: view-space → `convertRect:toView:nil` (window-space) → `window.convertRectToScreen:` (screen-space) の 2 段変換
+
+### ⚠️ 重要 finding: NSTextInputClient conformance だけでは何も起きない (Foundation 設計への必須情報)
+- **subagent 発見**: `NSTextInputClient` protocol に conform するだけでは `setMarkedText:` / `insertText:` / `doCommandBySelector:` **一切 fire しない**
+- **必要な追加実装**: view で `keyDown:` を override して `-interpretKeyEvents:` に forward する必要あり (Apple docs には未記載、winit の `winit-appkit/src/view.rs` から発掘)
+- **v0.5.0-mac.1 Foundation TODO**: `platform/macos/input.rs` の NSEvent 処理で `-interpretKeyEvents:` 経路を必ず組み込む (今回 subagent が実装済み、実測 verify 済み)
+
+### objc2 0.6.4 protocol method signature の load-bearing finding
+- **観察**: `objc2-app-kit 0.3.2` は NSTextInputClient の 11 required methods のうち **5 個を `unsafe fn` として declare**
+- **実装側**: `define_class!` impl は plain safe `fn` で書いており、compile clean で動作 (winit も同 pattern)
+- **理由**: Objective-C protocol conformance は **selector matching** (run-time) で解決、Rust trait signature matching (compile-time) ではない → safe/unsafe の宣言差は問題にならない
+- **v0.5.0-mac.1 Foundation 設計への示唆**: 他 Cocoa protocol 実装時も同じ approach 適用可能、objc2 の unsafe 宣言に厳密に従う必要なし
+
+### Caret positioning 簡略化 (spike 割り切り)
+- **現状**: `firstRectForCharacterRange:` の caret x 座標は **crude fixed-14pt-per-char advance** で計算 (real glyph metrics 未使用)
+- **影響**: 候補ウィンドウ位置が CJK text で pixel-perfect ではない可能性 (概ね追従するので pass 条件 (4) の目視 verify は OK)
+- **v0.5.0-mac.1 Foundation TODO**: CoreText の実 glyph advance-width (spike-03 の CTLine::get_typographic_bounds 経路) と integrate して正確な caret 座標を計算
+
+### Rendering approach
+- **選択**: 最小 draw (背景 fill + committed text 平文描画 + marked text 下線付き描画) + full console `println!` logging
+- **console-only の代替案は不採用**: 目視 evidence が visual verification に必要なため
+
+### Evidence 収集方針 (spike 割り切り)
+- **Screenshot**: `mac-poc-spike-05-ime-marked.png` 保存済 ✅
+- **動画 (.mov)**: **skip** (2026-09-25 洋一郎さん判断) — spike PoC の evidence として screenshot 1 枚で marked text state が確認できれば十分、動画は plan 記載だが必須要件ではないと解釈
+
+### PIVOT trigger 発動状況
+- **なし** (NSTextInputClient 11 methods 完全実装、IME 4 条件全 pass、winit fallback 検討不要)
+
+### Evidence
+![spike-05 IME marked text](assets/mac-poc-spike-05-ime-marked.png)
+
+### 判定
+- ✅ **Pass** (必達 pass 条件 4 個全部満たす、build/clippy/fmt clean、subagent scope + user visual verify で完全 clean、最難関 spike 突破 🎉)
+- ⚠️ **Important followup for v0.5.0-mac.1**: (a) `-interpretKeyEvents:` 経路の Foundation 側実装必須 / (b) real glyph metrics 経路での caret positioning (spike-03 CoreText と統合) / (c) `NSTextInputClient` の safe vs unsafe fn 宣言差の documentation
 
 ## spike-06: Metal partial redraw (Q5 検証)
 
