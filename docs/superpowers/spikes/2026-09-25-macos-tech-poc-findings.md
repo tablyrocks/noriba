@@ -63,7 +63,7 @@
 |---|---|---|---|
 | 1 | 赤矩形描画 | ✅ | CAMetalLayer + Metal render pipeline で `float4(1.0, 0.0, 0.0, 1.0)` の fragment shader 出力 |
 | 2 | resize でスケール追従 | ✅ | `setFrameSize:` + `viewDidChangeBackingProperties` で `layer.drawableSize` を `bounds × backingScaleFactor` に同期 |
-| 3 | 60 FPS 維持 | ✅ | `CAMetalDisplayLink` で駆動、簡易目視ヌルヌル (ProMotion 対応環境) |
+| 3 | 60 FPS 維持 | ⚠️ Pass (visual only) | `CAMetalDisplayLink` で駆動、**簡易目視ヌルヌル**のみ (Instruments trace 未取得)。plan Step 5 の `Instruments 実測: XX.X FPS avg (jitter YY.Y)` 要求は本 spike の feasibility 目的では overkill と洋一郎さん判断 (2026-09-25) — spike-06 (Q5) も同方式で確定 |
 
 ### 学習 target findings
 - **MSL basic pipeline 学習コスト**: vertex + fragment 単純 shader で赤矩形描画は数十分レベル。`xcrun -sdk macosx metal → .air → metallib` build.rs パイプラインは 55 行程度、`include_bytes!(concat!(env!("OUT_DIR"), "/default.metallib"))` で埋め込み
@@ -97,7 +97,9 @@
 ![spike-02 red rect](assets/mac-poc-spike-02-red-rect.png)
 
 ### 判定
-- ✅ **Pass** (必達 pass 条件 3 個全部満たす、Runtime fix 適用済み、build/clippy/fmt clean)
+- ⚠️ **Pass with concerns** (必達 pass 条件 (1)(2) は ✅ 完全 pass、(3) は visual smoothness only で Instruments 未取得 = plan verification standard より weaker、洋一郎さん judgment で spike gate では受諾)
+- Runtime fix (`f5a11d2`) 適用済み、build/clippy/fmt clean
+- **Production quality gate (v0.5.0-mac.1+)** では Instruments FPS trace を含む rigor 高い verification が別途必要
 
 ## spike-03: CoreText グリフ描画
 

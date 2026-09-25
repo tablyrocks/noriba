@@ -202,13 +202,11 @@
 
 ## 必達 pass 条件 verify
 
-- [ ] 赤矩形描画
-- [ ] resize でスケール追従
-- [ ] 60 FPS 維持 (Instruments 実測: ___ FPS)
+- [x] 赤矩形描画 (洋一郎さん実機 verify、screenshot: `docs/superpowers/spikes/assets/mac-poc-spike-02-red-rect.png`)
+- [x] resize でスケール追従 (`setFrameSize:` + `viewDidChangeBackingProperties` 両 hook 経由で drawable size 追従、実機目視 OK)
+- [x] ⚠️ 60 FPS 維持 (**visual smoothness only**、Instruments trace 未取得、洋一郎さん判断で spike gate では簡易目視で OK と受諾。findings doc 側で annotation あり)
 
-(このサンドボックスでは GUI 表示・Metal shader コンパイルの両方が実行
-できないため、上記 3 項目はすべて未検証です。洋一郎さんの実機での
-`cargo run` + 目視確認 + Instruments.app 計測をお願いします。)
+**FPS 検証方式の spike 割り切り**: plan Step 5 は Instruments.app 実測 (FPS avg + jitter) を要求するが、v0.5.0-mac.0 PoC の feasibility 目的では簡易目視 (ヌルヌル / カクつきなし) で十分と洋一郎さん判断 (2026-09-25)。**spike-06 (Q5 Metal partial redraw) も同方式** を precedent として固める。production quality の FPS 計測は v0.5.0-mac.1 以降で実施予定。
 
 ## PIVOT trigger 発動状況
 
