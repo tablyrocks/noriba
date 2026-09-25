@@ -37,9 +37,7 @@ pub fn key_to_shortcut(vk: u32, mods: KeyMods) -> Option<ShortcutAction> {
     // `state/modal.rs` — no shared VK module exists in the workspace.
     const VK_UP: u32 = 0x26;
     const VK_DOWN: u32 = 0x28;
-    #[allow(dead_code)]
     const VK_LEFT: u32 = 0x25;
-    #[allow(dead_code)]
     const VK_RIGHT: u32 = 0x27;
     const VK_0: u32 = 0x30;
     const VK_1: u32 = 0x31;
@@ -57,6 +55,8 @@ pub fn key_to_shortcut(vk: u32, mods: KeyMods) -> Option<ShortcutAction> {
             VK_1..=VK_9 => Some(ShortcutAction::SelectTerminalByIndex((vk - VK_0) as u8)),
             VK_UP => Some(ShortcutAction::CycleProjectPrev),
             VK_DOWN => Some(ShortcutAction::CycleProjectNext),
+            VK_LEFT => Some(ShortcutAction::FocusPrevTerminal),
+            VK_RIGHT => Some(ShortcutAction::FocusNextTerminal),
             VK_T => Some(ShortcutAction::OpenShellPicker),
             VK_W => Some(ShortcutAction::CloseActiveTerminal),
             VK_N => Some(ShortcutAction::OpenNewProject),
@@ -319,5 +319,22 @@ mod tests {
         // v0.4.10 moved DeleteActiveProject from Ctrl+Shift+Delete to
         // Ctrl+Shift+D (letter three-way symmetry with N/R/D, spec §2.3).
         assert_eq!(key_to_shortcut(VK_DELETE, ctrl_shift()), None);
+    }
+
+    #[test]
+    fn ctrl_shift_left_maps_to_focus_prev_terminal() {
+        // Spatial mnemonic: horizontal (←/→) = terminal (spec §2.3).
+        assert_eq!(
+            key_to_shortcut(VK_LEFT, ctrl_shift()),
+            Some(ShortcutAction::FocusPrevTerminal)
+        );
+    }
+
+    #[test]
+    fn ctrl_shift_right_maps_to_focus_next_terminal() {
+        assert_eq!(
+            key_to_shortcut(VK_RIGHT, ctrl_shift()),
+            Some(ShortcutAction::FocusNextTerminal)
+        );
     }
 }
