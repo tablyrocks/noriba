@@ -6,10 +6,40 @@
 **Decision:** [../decisions/2026-09-25-macos-poc-gate-decision.md](../decisions/2026-09-25-macos-poc-gate-decision.md) (Task 5 / Task 9 で作成)
 
 ## Executive Summary
-- Mini-gate 判定: ⏳ 未実施 (Task 5)
-- Full-gate 判定: ⏳ 未実施 (Task 9)
-- 主要な学び (3 個): TBD (全 spike 完了後)
-- Phase 1 (mac.1) 設計への反映事項: TBD (全 spike 完了後)
+
+- **Mini-gate 判定**: ✅ **GO** (2026-09-25、Task 1-4 = critical path completed、PIVOT trigger 未発動、洋一郎さん承認)
+- **Full-gate 判定**: ⏳ 未実施 (Task 9、spike-04/06/07 実施後)
+
+### Critical Path までの主要な学び (3 個)
+
+1. **objc2 0.6.4 の `define_class!` は API 変化速い** — plan skeleton (~0.5 前提) は inline struct field ivars だったが、実 released 0.6.4 は separate struct + `#[ivars = Ivars]` + `struct Delegate;` (semicolon) + `self.ivars()` accessor 契約。crate 同梱 doc-example から判読 (GitHub main branch example も stale)。→ Foundation 段階でも crates.io release + bundled docs で cross-check 運用必須
+2. **CoreText の text drawing は attribute-based** — `CTLine::draw` は CGContext fill color を読まない、attributed string の `kCTForegroundColorAttributeName` が唯一の指定経路 (spike-03 で実測 bug)。→ `TextLayoutEngine` trait 設計時に color 指定は attribute-first で組む
+3. **`NSTextInputClient` conform だけでは何も起きない** (spike-05 で発掘、Apple docs 未記載) — view の `keyDown:` を override して `-interpretKeyEvents:` に forward しないと setMarkedText:/insertText: 一切 fire しない。winit source から発掘。→ `platform/macos/input.rs` は Foundation 段階から `interpretKeyEvents:` 経路を組み込む
+
+### Phase 1 (mac.1) 設計への反映事項
+
+**Detail は decision doc (`../decisions/2026-09-25-macos-poc-gate-decision.md`) の "v0.5.0-mac.1 Foundation 着手方針" 節参照**。summary:
+
+- `RenderBackend` trait: draw_rect / draw_glyph_run / begin_frame / end_frame / present、Retina scale は begin_frame(scale) で明示
+- `TextLayoutEngine` trait: attribute-based color 必須、font descriptor と drawing font の 2 段構成 (SF Mono fallback 問題対応)
+- `FontLoader` trait 分離: platform 固有 API (macOS `NSFont::monospacedSystemFontOfSize:weight:` / Windows DirectWrite system font collection)
+- `platform/macos/event_loop.rs`: spike-01 pattern base (NSApplication + Delegate + Window + Delegate ivar OnceCell)
+- `platform/macos/input.rs`: **`keyDown:` override + `interpretKeyEvents:` forward を Foundation 段階から組み込む** (spike-05 finding 反映)
+- `platform/macos/ime.rs`: NSTextInputClient 11 methods、marked text state は RefCell/Cell 経由
+
+### PIVOT trigger 発動サマリ (Task 1-4 = critical path)
+
+- spike-01: なし
+- spike-02: なし (runtime layerClass bug は fix で解決、Metal 直叩き諦めて wgpu 検討する必要なし)
+- spike-03: なし (runtime color bug は attribute-based fix で解決、CoreText 諦めて別 API 検討する必要なし)
+- spike-05: なし (runtime IME panic は graceful fallback で解決、NSTextInputClient boilerplate は 443 行で許容範囲)
+
+### Runtime fix history (Task 1-4)
+
+- `f5a11d2` spike-02: `+layerClass` override → `setLayer:` pre-install
+- `02c4e54` spike-03: text color を `kCTForegroundColorAttributeName` 経由に
+- `2f113b1` spike-05: IME callback panic → graceful eprintln+empty return
+- (audit-trail fixes for spike-02/03/05: findings ⚠️ Pass with concerns 化 + notes.md sync)
 
 ---
 
