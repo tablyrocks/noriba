@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.4.4**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.4.9**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -289,6 +289,33 @@ disagreement / M2: 失敗時空 .dmp 削除)、10 項目 manual QA all pass
 いたこと。fix: `std::ptr::write_volatile(std::ptr::null_mut::<u32>(),
 42u32)` に置換 (compiler intrinsic → optimizer が絶対削除不可 → 確実に
 AV 発火 → SEH filter catch)。
+v0.4.9 (2026-09-25): Windows GUI subsystem 化 (別コンソールウィンドウ抑止)
+— `crate install` した `noriba.exe` を Explorer / PowerShell から起動した際に
+別コンソールがおまけで開く問題を解消。`crates/noriba-gui/src/main.rs` 先頭に
+`#![windows_subsystem = "windows"]` を追加し Rust バイナリの PE Subsystem を
+`IMAGE_SUBSYSTEM_WINDOWS_GUI` (2) に切替、`main()` 冒頭 (tracing init 直後) で
+`AttachConsole(ATTACH_PARENT_PROCESS)` を呼び出して PowerShell / CMD 起動時の
+CLI 3 モード (`--help` / `--version` / `--crash-reports [--detail]`) の
+stdout / stderr を親コンソールに担保 (Pattern B; `AllocConsole` フォールバック
+は意図的に非採用)。`Cargo.toml` に `Win32_System_Console` feature 追加、
+`windows =0.62.2` pin 維持。Code review Critical fix: CLI branch の
+`print!`/`println!`/`eprintln!` を `write!`/`writeln!(std::io::stdout()/stderr(),
+...).ok()` パターン (main.rs 3 + crash/cli.rs 6 = 9 sites) に置換 —
+Explorer 経由 shortcut (`noriba.exe --help`) や `noriba.exe` への file
+drag-drop で AttachConsole 失敗 → NULL stdio → Rust std `_print` panic の
+regression を回避。`AttachConsole` の Err は `tracing::debug!` 経由で
+`RUST_LOG=debug` / `NORIBA_TRACE_LOG` から診断可能。`NORIBA_TRACE_LOG`
+file fallback は subsystem 非依存で継続動作。Roadmap §5.3 に follow-up 2 件
+追加 (Finding 4: XTVERSION 応答が noriba-terminal の crate version 0.0.1
+のまま / Finding 8: `SetConsoleOutputCP(CP_UTF8)` 未設定で pipe redirect
+時 CJK garble、いずれも pre-existing で v0.4.9 スコープ外)。実装本体 15 行
++ Cargo.toml 2 行の極小 diff、`cargo test --workspace` 1349 passed / 0
+failed / 4 ignored (v0.4.8 baseline 完全維持)、clippy `-D warnings` clean、
+fmt clean、release build clean、opus final review all findings addressed、
+16 項目 manual QA (14 機能 + 2 regression coverage QA-10b Windows shortcut
+`--help` panic 抑止 / QA-10c Explorer drag-drop-file panic 抑止) all pass
+(`docs/manual-qa-v0.4.9.md`)。2026-09-25 洋一郎さん指示により既存 v0.4.9
+(ターミナル追加ボタン統合) は v0.4.10 へ後倒し。
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
@@ -313,7 +340,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.6 补正設計 (WSL rcfile / ZDOTDIR): `docs/superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`
 - v0.4.7 design (power & battery optimization): `docs/superpowers/specs/2026-09-23-noriba-v0.4.7-power-optimization-design.md`
 - v0.4.8 design (crash diagnostics): `docs/superpowers/specs/2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`
+- v0.4.9 design (Windows GUI subsystem): `docs/superpowers/specs/2026-09-25-noriba-v0.4.9-gui-subsystem-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`
 
 
 ## Environment constraints
