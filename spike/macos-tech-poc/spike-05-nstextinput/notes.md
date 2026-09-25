@@ -143,15 +143,12 @@ than assuming — this Cargo.toml (like spike-01/02's) declares no `features =
 
 ## 必達 pass 条件 verify
 
-(Left unchecked — actual Japanese-keyboard typing and visual verification is
-洋一郎さん's part of this task, not the subagent's. See the "実行状況"
-section below for what *was* verified: full build/lint success, but no
-`cargo run` + manual IME interaction.)
+(洋一郎さん実機 verify 完了 2026-09-25 — Japanese IME で "nihon" → space → Enter flow で全 4 条件 pass 確認)
 
-- [ ] "にほん" marked text 表示
-- [ ] Space で候補ウィンドウ
-- [ ] Enter で "日本" 確定 (insertText: 経由)
-- [ ] 候補ウィンドウがキャレット直下追従
+- [x] "にほん" marked text 表示 (下線付き、live composition 中に画面表示確認)
+- [x] Space で候補ウィンドウ (macOS OS 標準候補ウィンドウ表示)
+- [x] Enter で "日本" 確定 (insertText: 経由、console log `[spike-05] insertText: '日本'` 確認)
+- [x] 候補ウィンドウがキャレット直下追従 (`firstRectForCharacterRange:` の view→window→screen 変換動作)
 
 ## 実行状況 (このサブエージェントが実施した範囲)
 
