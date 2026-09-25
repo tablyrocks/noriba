@@ -1,4 +1,5 @@
 #![cfg(target_os = "windows")]
+#![windows_subsystem = "windows"]
 
 use std::fs::File;
 use std::path::PathBuf;
@@ -660,6 +661,19 @@ impl Runner {
 }
 
 fn main() -> anyhow::Result<()> {
+    // v0.4.9: attach to the parent process's console (if any) so CLI modes
+    // like `--help` / `--version` / `--crash-reports` remain visible when
+    // noriba.exe is launched from PowerShell or CMD. Explorer double-click
+    // has no parent console, so the call fails and we fall through to
+    // GUI-only operation — that is the intended behavior and the whole
+    // reason for switching to the `windows` subsystem in the first place.
+    // Called before `tracing_subscriber::fmt().init()` so the fmt writer
+    // captures the freshly-attached stderr, not the pre-attach null handle.
+    unsafe {
+        use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+
     // If NORIBA_TRACE_LOG=<path> is set, write tracing output to that file
     // instead of stderr. Useful for GUI/subprocess capture where PowerShell
     // `2> file` redirection doesn't reach the cargo-spawned noriba subprocess.
