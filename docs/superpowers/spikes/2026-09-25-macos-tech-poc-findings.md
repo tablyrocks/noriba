@@ -313,7 +313,35 @@ After (Mode B: 中央青矩形、周囲赤保持): ![after](assets/mac-poc-spike
 
 ## spike-07: .app bundle + ad-hoc codesign
 
-⏳ 未実施 (Task 8)
+### 必達 pass 条件の結果
+| # | 条件 | 結果 | メモ |
+|---|---|---|---|
+| 1 | `.app` bundle 構造生成 | ✅ | `Contents/{MacOS/noriba, Info.plist, Resources/noriba.icns}` 生成、`find noriba.app -type f` で 3 files 確認 |
+| 2 | Finder ダブルクリック起動 | ✅ | 洋一郎さん実機 verify、spike-01 の NSWindow (800×600, "spike-01 NSWindow") 表示成功、Gatekeeper block なし (自ビルド quarantine 無し) |
+| 3 | codesign --sign - 成功 | ✅ | ad-hoc 署名 + hardened runtime (`--options runtime --deep --force --entitlements`)、exit 0、`flags=0x10002(adhoc,runtime)` |
+| 4 | codesign --verify pass | ✅ | `--deep --strict --verbose=2` で `valid on disk` / `satisfies its Designated Requirement` |
+
+### 学習 target findings
+- **Info.plist 必須キー実測 (12 keys)**: `CFBundleIdentifier=rocks.tably.noriba.spike` / `CFBundleDisplayName` / `CFBundleName` / `CFBundleExecutable=noriba` / `CFBundleIconFile=noriba.icns` / `CFBundleShortVersionString=0.5.0-mac.0` / `CFBundleVersion` / `CFBundlePackageType=APPL` / `CFBundleInfoDictionaryVersion=6.0` / `LSMinimumSystemVersion=14.0` / `NSHighResolutionCapable=true` / `NSPrincipalClass=NSApplication`
+- **iconutil 手順**: `sips -z <size> <size>` で macOS 標準 GenericApplicationIcon.icns から 10 sizes (16/32/128/256/512 × @1x/@2x) PNG 生成 → `iconutil -c icns icon.iconset -o noriba.icns` で `.icns` 生成 (subagent は `generate_icons.sh` helper 化)
+- **entitlements 最小構成 (6 keys)**: `com.apple.security.cs.allow-jit=false` / `allow-unsigned-executable-memory=false` / `allow-dyld-environment-variables=false` / `disable-library-validation=false` / `get-task-allow=true` (dev/debug) / `inherit=true` (PTY 継承)
+- **`codesign --sign -`** で ad-hoc 署名成功、Developer ID 不要で local Gatekeeper 通過可能 (Notary Service は v0.5.0-mac.6 で verify)
+- **"replacing existing signature" 警告**: Rust/Apple Silicon linker が binary を pre-sign ad-hoc、bundle-level codesign が上書きするだけ、想定内 (エラーではない)
+
+### v0.5.0-mac.6 (配布基盤) 設計への具体反映
+- **本 spike の `build_app.sh` は v0.5.0-mac.6 のたたき台として流用可能** (Developer ID 署名への extend + notarize step 追加のみで production 用)
+- **`entitlements.plist` 最小構成は既に固まった** — release 時に `get-task-allow=false` だけ切替
+- **Gatekeeper `xattr -cr` テストは自ビルド (quarantine 無し) のみ、DL 配布 flow は v0.5.0-mac.6 で verify** (subagent flag)
+- **Info.plist / iconset の template は commit 済み、build_app.sh 実行で再現可能**
+
+### PIVOT trigger 発動状況
+- **なし** (`.app` bundle 生成 + ad-hoc codesign pipeline がシンプルで cargo-bundle 不要、自前 shell script で十分)
+
+### Evidence
+![spike-07 Finder launch](assets/mac-poc-spike-07-finder-launch.png)
+
+### 判定
+- ✅ **Pass** (必達 pass 条件 4 個全部満たす、subagent 3 条件 + 洋一郎さん 1 条件で完全 verify、build script pipeline 動作、`build_app.sh` は v0.5.0-mac.6 に流用可能な quality)
 
 ---
 
