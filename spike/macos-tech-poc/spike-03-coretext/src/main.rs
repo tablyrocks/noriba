@@ -35,12 +35,13 @@ use core_foundation::attributed_string::CFMutableAttributedString;
 use core_foundation::base::{CFRange, TCFType};
 use core_foundation::string::CFString;
 use core_graphics::base::kCGImageAlphaPremultipliedLast;
+use core_graphics::color::CGColor;
 use core_graphics::color_space::CGColorSpace;
 use core_graphics::context::CGContext;
 use core_graphics::geometry::{CGPoint, CGRect, CGSize};
 use core_text::font::{CTFont, new_from_name};
 use core_text::line::CTLine;
-use core_text::string_attributes::kCTFontAttributeName;
+use core_text::string_attributes::{kCTFontAttributeName, kCTForegroundColorAttributeName};
 use unicode_width::UnicodeWidthChar;
 
 /// The multilang test string pass condition (1) requires to render.
@@ -154,15 +155,30 @@ fn print_font_metrics(label: &str, font: &CTFont) {
 /// Builds a single-run `CTLine` for `text` entirely in `font`, following
 /// the same `CFMutableAttributedString` + `kCTFontAttributeName` pattern as
 /// the `core-text` crate's own `run.rs` test (`create_runs`).
+///
+/// Also stamps `kCTForegroundColorAttributeName` (= `FOREGROUND_RGB`) onto
+/// the whole run. `CTLine::draw` does not reliably inherit the drawing
+/// context's `set_rgb_fill_color` state for glyph fill — see the
+/// `root cause` note in notes.md — so the color must be carried as an
+/// attribute on the attributed string itself, which CoreText always
+/// honors ahead of context state.
 fn build_line(font: &CTFont, text: &str) -> CTLine {
     let mut attr_string = CFMutableAttributedString::new();
     attr_string.replace_str(&CFString::new(text), CFRange::init(0, 0));
     let len = attr_string.char_len();
-    // SAFETY: `kCTFontAttributeName` is a CoreText-owned static CFStringRef,
-    // valid for the process's entire lifetime; reading it here to pass as
-    // the attribute key is CoreText's documented usage.
+    let (fr, fg, fb) = FOREGROUND_RGB;
+    let color = CGColor::rgb(fr, fg, fb, 1.0);
+    // SAFETY: `kCTFontAttributeName` / `kCTForegroundColorAttributeName` are
+    // CoreText-owned static CFStringRefs, valid for the process's entire
+    // lifetime; reading them here to pass as attribute keys is CoreText's
+    // documented usage.
     unsafe {
         attr_string.set_attribute(CFRange::init(0, len), kCTFontAttributeName, font);
+        attr_string.set_attribute(
+            CFRange::init(0, len),
+            kCTForegroundColorAttributeName,
+            &color,
+        );
     }
     CTLine::new_with_attributed_string(attr_string.as_concrete_TypeRef())
 }

@@ -115,6 +115,45 @@ warnings` / `cargo fmt --check` の3つはすべてこのマシン上でクリ�
 - `cargo clippy --all-targets -- -D warnings`: ✅ 0 warnings
 - `cargo fmt --check`: ✅ 差分なし
 
+## 2026-09-25 色バグ修正 (文字が背景色とほぼ同化していた件)
+
+洋一郎さんが `cargo run` を実行したところ、「"Hello 世界" と背景がどちらも
+黒色（背景色が完全な黒ではないので、かろうじて文字が判別できる）」と報告。
+期待は `FOREGROUND_RGB = (0.92, 0.92, 0.95)`（明るいグレー）で文字が描画
+されることだったが、実際は `BACKGROUND_RGB` に近い暗色（CoreText のデフォ
+ルト塗り色 = ほぼ黒）で描画されていた。
+
+### root cause
+
+`CTLine::draw(&context)` はグリフの塗り色を **`CGContext` の
+`set_rgb_fill_color` 状態からは継承しない**。CoreText はグリフ描画色を
+アトリビュート文字列側の `kCTForegroundColorAttributeName`（未設定なら
+CoreText 内部のデフォルト＝黒に近い色）から決定する。修正前の
+`build_line()` は `kCTFontAttributeName` だけを設定しており、色の
+アトリビュートを一切持たない `CFMutableAttributedString` を渡していた
+ため、211行目 (旧) の `context.set_rgb_fill_color(fr, fg, fb, 1.0)` は
+（`fill_rect` などパス塗りには効くが）`CTLine::draw` の呼び出しには一切
+反映されていなかった。これは「コンテキストの塗り色状態を CTLine::draw
+が読み取ってくれるはず」という誤った前提に基づく実装バグであり、CoreText
+の一般的な仕様（属性が常にコンテキスト状態より優先される）通りの挙動。
+
+### fix
+
+`build_line()` 内で `CGColor::rgb(fr, fg, fb, 1.0)`
+(`core_graphics::color::CGColor`) を生成し、`kCTFontAttributeName` と
+同じ `CFRange` に対して `kCTForegroundColorAttributeName`
+(`core_text::string_attributes`) を `set_attribute` で追加設定するよう
+変更 (`src/main.rs:157-184`)。`context.set_rgb_fill_color(...)`
+(`src/main.rs:213` 付近) はフォールバック兼背景塗りとの対称性のため
+そのまま残している（実質的には無害・no-op に近いが、将来
+`kCTForegroundColorFromContextAttributeName` を使う設計に変えた場合に
+備えて維持）。
+
+修正後の確認: `cargo build` / `cargo clippy --all-targets -- -D warnings`
+/ `cargo fmt --check` すべてクリーン（本 subagent 実行時点、実機
+`cargo run` による見た目の再検証は未実施 — 洋一郎さんに再度
+`cargo run` していただく必要あり）。
+
 ## 必達 pass 条件 verify
 
 - [ ] "Hello 世界 🎉" 描画 (SF Mono)
