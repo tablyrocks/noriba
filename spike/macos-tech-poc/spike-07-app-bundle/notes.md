@@ -37,7 +37,7 @@
       (`Contents/MacOS/noriba`, `Contents/Info.plist`, `Contents/Resources/noriba.icns`,
       `Contents/_CodeSignature/CodeResources` — 最後の1つは codesign が自動生成する
       副産物で、必達3ファイルは全て含まれる)
-- [ ] Finder ダブルクリック起動 (window 表示) — **ユーザー確認待ち** (subagent scope外)
+- [x] Finder ダブルクリック起動 (window 表示) — 洋一郎さん実機 verify 完了 2026-09-25、spike-01 の NSWindow (800×600, "spike-01 NSWindow") 表示成功、Gatekeeper block なし (自ビルド quarantine 無し)
 - [x] codesign --sign 成功 — exit 0, `noriba.app: valid on disk` /
       `satisfies its Designated Requirement`
 - [x] codesign --verify --deep --strict 成功 — exit 0,
