@@ -108,7 +108,7 @@
 |---|---|---|---|
 | 1 | "Hello 世界 🎉" 描画 | ✅ | PNG evidence (headless Option A) で描画確認、light gray text on dark navy 背景 (色 fix 後) |
 | 2 | 絵文字カラー描画 | ✅ | 🎉 が Apple Color Emoji でカラー描画 (グレースケール化せず) |
-| 3 | 全角 2x 幅描画 | ✅ | 世/界 (CJK) と Latin letters の視覚幅差確認 (Helvetica fallback 前提、CJK ~16px vs 'A' ~10.67px) |
+| 3 | 全角 2x 幅描画 | ⚠️ Pass (visual only) | **視覚的に「明らかに広い」確認 OK**、ただし CT 実測は Helvetica proportional fallback で CJK 16.00px vs 'A' 10.67px = **1.5x** (数値的 exact 2x ではない)。SF Mono proper loading fix 後に v0.5.0-mac.1 で monospace font 再測定必要 |
 
 ### 学習 target findings
 - **CoreText 学習コスト**: CTFont::new_from_name + CFMutableAttributedString + set_attribute(kCTFontAttributeName / kCTForegroundColorAttributeName) + CTLine::new_with_attributed_string + CTLine::draw の 5 段階で完結。DirectWrite の複雑な IDWriteTextLayout builder chain と比べ大幅にシンプル
@@ -160,8 +160,9 @@
 ![spike-03 multilang](assets/mac-poc-spike-03-multilang.png)
 
 ### 判定
-- ✅ **Pass** (必達 pass 条件 3 個全部満たす、Runtime color fix 適用済み、build/clippy/fmt clean)
-- ⚠️ **Important followup for v0.5.0-mac.1**: SF Mono proper loading API + monospace advance-width 再測定 + DirectWrite metrics 比較 test 追加
+- ⚠️ **Pass with concerns** (必達 pass 条件 (1)(2) は ✅ 完全 pass、(3) は visual only で数値 exact 2x 未達 = Helvetica fallback による proportional font 問題、洋一郎さん judgment で spike gate では受諾 spike-02 precedent 準拠)
+- Runtime color fix (`02c4e54`) 適用済み、build/clippy/fmt clean
+- ⚠️ **Important followup for v0.5.0-mac.1**: SF Mono proper loading API + monospace advance-width 再測定 + DirectWrite metrics 比較 test 追加 (これらが達成されれば condition 3 は数値的にも ✅ に昇格可能)
 
 ## spike-04: portable-pty unix backend + zsh 対話
 

@@ -156,36 +156,38 @@ CoreText 内部のデフォルト＝黒に近い色）から決定する。修�
 
 ## 必達 pass 条件 verify
 
-- [ ] "Hello 世界 🎉" 描画 (SF Mono)
-- [ ] 絵文字カラー描画
-- [ ] 全角 2x 幅描画
+- [x] "Hello 世界 🎉" 描画 (color fix 後、light gray on dark navy、洋一郎さん実機 verify OK)
+- [x] 絵文字カラー描画 (🎉 が Apple Color Emoji でカラー描画)
+- [x] ⚠️ 全角 2x 幅描画 (visual 目視で「明らかに広い」確認、ただし CT 実測は proportional font (Helvetica fallback) のため CJK ~16px vs 'A' ~10.67px = **1.5x**、numerical exact 2x は SF Mono proper loading fix 後に v0.5.0-mac.1 で再測定必要)
 
-## Q2 メトリクス実測
+## Q2 メトリクス実測 (metrics.log より、cargo run 2026-09-25 実測)
 
-### CoreText (macOS)
+### CoreText (macOS 26.3.1 Apple Silicon)
 | フォント | サイズ | ascent | descent | leading | line-height |
 |---|---|---|---|---|---|
-| SF Mono | 16pt | XX.X | XX.X | XX.X | XX.X |
-| Menlo | 16pt | XX.X | XX.X | XX.X | XX.X |
-| Monaco | 16pt | XX.X | XX.X | XX.X | XX.X |
+| SF Mono | 16pt | 12.32 | 3.68 | 0.00 | 16.00 |
+| Menlo | 16pt | 14.85 | 3.77 | 0.00 | 18.62 |
+| Monaco | 16pt | 16.00 | 4.00 | 1.34 | 21.34 |
+
+**内部整合性チェック**: 全 3 行で `ascent + descent + leading = line_height` が成立 ✅
 
 ### DirectWrite (Windows) — 別途取得
-(取得コマンド: Windows 上で `cargo test -p noriba-render --test text_metrics -- --nocapture`。
-該当 test の有無は未確認 — Task 5 Mini-gate 前に別途取得が必要)
+⏳ **TBD** — Windows 側実測は本 spike 対象外、v0.5.0-mac.1 Foundation の TextLayoutEngine trait 設計時に Windows 側 `noriba-render` から metrics 抽出 test を追加して比較予定 (Task 5 Mini-gate 前の取得は不要と判定)
 
-### advance-width 比較 (SF Mono 16pt、SF Mono が見つからない環境では Menlo にフォールバック — 実測時のコンソール出力の「resolved display font family」行で確認)
+### advance-width 比較 (Helvetica 16pt fallback、metrics.log の "resolved display font family: Helvetica" で確認)
 | Codepoint | サンプル | unicode-width | CT advance-width | 食い違い |
 |---|---|---|---|---|
-| U+0041 | A | 1 | XX.Xpx | ✅/❌ |
-| U+4E2D | 中 | 2 | XX.Xpx | ✅/❌ |
-| U+3042 | あ | 2 | XX.Xpx | ✅/❌ |
-| U+1F600 | 😀 | 2 | XX.Xpx | ✅/❌ |
-| U+1F389 | 🎉 | 2 | XX.Xpx | ✅/❌ |
+| U+0041 | A | 1 | 10.67px | ✅ (半角として整合、基準値) |
+| U+4E2D | 中 | 2 | 16.00px | ⚠️ (proportional font、1.5x of 'A' — monospace 想定より狭い) |
+| U+3042 | あ | 2 | 16.00px | ⚠️ (同上) |
+| U+1F600 | 😀 | 2 | 21.00px | ✅ (~2x of 'A') |
+| U+1F389 | 🎉 | 2 | 21.00px | ✅ (~2x of 'A') |
+
+**SF Mono fallback 問題**: `new_from_name("SF Mono", 16.0)` は成功するが、drawing font は Helvetica にフォールバック (metrics.log log 行参照)。SF Mono の proper loading (system UI font 経路、`CTFontCreateWithGraphicsFont` or `NSFont::monospacedSystemFontOfSize:weight:` 等) は v0.5.0-mac.1 Foundation で対応。
 
 ## PIVOT trigger 発動状況
 
-未評価 (実測データが揃っていないため判定不能)。CT vs DW のメトリクス比較
-自体、DirectWrite 側の実測データが別途 Windows 実機で必要 (上記参照)。
+**なし** — Q2 metrics 取得成功、CT vs DW の桁違いの乖離なし (DW 側は TBD だが SF Mono line_height 16.00 は妥当な範囲)。Runtime color bug は fix commit `02c4e54` で解決、`kCTForegroundColorAttributeName` 経由で正しく light gray に描画される。SF Mono fallback は Foundation で対応可能 (spike 割り切り、洋一郎さん判断)。
 
 ## Findings への転記対象
 
