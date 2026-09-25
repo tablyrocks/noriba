@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.4.9**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.4.10**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -316,6 +316,41 @@ fmt clean、release build clean、opus final review all findings addressed、
 `--help` panic 抑止 / QA-10c Explorer drag-drop-file panic 抑止) all pass
 (`docs/manual-qa-v0.4.9.md`)。2026-09-25 洋一郎さん指示により既存 v0.4.9
 (ターミナル追加ボタン統合) は v0.4.10 へ後倒し。
+v0.4.10 (2026-09-25): キーボードショートカット体系の再設計 (mnemonic 統一)
+— v0.3.6 で確立した shortcut inventory (Alt 群 5 + Ctrl+Shift 群 7 + Ctrl
+単独群 1) の修飾キー使い分けが機能カテゴリと弱くしか対応していなかった問題を
+解消。**全 shortcut を `Ctrl+Shift+X` 修飾に集約** する統一原則を確立、2 大例外
+(`Ctrl+,` = Settings [VS Code 慣習尊重] / `Shift+PgUp/PgDn` = Scroll [terminal
+universal 慣習尊重]) は doc 明記で維持。空間 mnemonic (横 `←→` = terminal
+前後 / 縦 `↑↓` = project MRU cycle) で 4 方向を意味のある軸に対応、Delete key
+正規化 (`Ctrl+Shift+Delete` → `Ctrl+Shift+D`) で project 群 letter 三位一体
+N/R/D の対称性向上。実装は `crates/noriba-gui/src/shortcut.rs::key_to_shortcut()`
+の pattern match 書換のみで Alt-only case block 完全削除 + Ctrl+Shift case を
+数字 `1..9` / arrow `↑↓` / letter `D` で拡張、`main.rs` inline handling
+(`Ctrl+Shift+V/C` / `Shift+PgUp/PgDn`) は不変、`ShortcutAction` enum shape も
+不変で他クレート波及なし。**副次効果として Alt 修飾を PTY に完全開放**、bash /
+zsh / PSReadLine の readline / Emacs バインド (`Alt+B` backward-word / `Alt+F`
+forward-word / `Alt+D` kill-word / `Alt+.` yank-last-arg / `Alt+Backspace`
+backward-kill-word / `Alt+U`/`L` case 変換 / `Alt+T` transpose-words 等) が
+使えるようになる (v0.3.6 では noriba 側で吸収されていた)。macOS 対応
+(v0.5.0-mac.4) 時の Cmd 主体 shortcut mirror hook として Ctrl+Shift+X →
+Cmd+X の 1:1 対応が明確化 (shortcut.rs は元々 pure Rust で cfg-independent)。
+`cargo test --workspace` 1357 passed / 0 failed / 4 ignored (v0.4.9 baseline
+1349 + 8 net = shortcut.rs 新規/更新テスト 6 新規 + Task 2 -4削除+5regression +
+Task 3 +2 + Task 7 -1stale test)、clippy `-D warnings` clean、fmt clean、
+release build clean、opus final whole-branch review all findings addressed
+(Critical 0 / Important 0 / Minor 3 all fixed in commit `23fa65d`: module doc
+v0.3.6→v0.4.10 note + enum banner "Alt-modified"→"Ctrl+Shift-modified" + 冗長
+test `ctrl_shift_arrows_no_longer_cycle_project` 削除)、Task 3 の fix round 1
+は plan defect (integration tests `crates/noriba-gui/tests/shortcut_integration.rs`
+が旧 Alt bindings を hardcode) の controller-side ruling による修復、20 項目
+manual QA (8 categories: 新 mapping / 既存 Ctrl+Shift non-regression / 2 大例外
+non-regression / bash+zsh+PS7 Alt PTY passthrough / 旧 shortcut 廃止確認 / Modal
+focus trap non-regression / IME 変換中干渉なし / doc 反映確認) all pass
+(`docs/manual-qa-v0.4.10.md`)。SDD (subagent-driven-development) skill 経由で
+3 tasks + 1 fix round + 1 final-review fix wave、洋一郎さんの ruling 3 件
+(Task 3 plan defect / Task 6 cargo install skip / Task 7 fix-pre-merge) を
+progress ledger に記録して 3-Gate all green で merge 済み。
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
@@ -341,7 +376,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.7 design (power & battery optimization): `docs/superpowers/specs/2026-09-23-noriba-v0.4.7-power-optimization-design.md`
 - v0.4.8 design (crash diagnostics): `docs/superpowers/specs/2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md`
 - v0.4.9 design (Windows GUI subsystem): `docs/superpowers/specs/2026-09-25-noriba-v0.4.9-gui-subsystem-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`
+- v0.4.10 design (keyboard shortcut mnemonic redesign): `docs/superpowers/specs/2026-09-25-noriba-v0.4.10-shortcut-mnemonic-design.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`
 
 
 ## Environment constraints
