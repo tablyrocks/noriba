@@ -9,12 +9,17 @@ pub enum RenderError {
     Hr(String),
 }
 
+pub mod snapshot;
+
 #[cfg(target_os = "windows")]
 mod device;
 #[cfg(target_os = "windows")]
 mod frame;
 #[cfg(target_os = "windows")]
 mod grid_painter;
+#[cfg(target_os = "windows")]
+#[doc(hidden)]
+pub mod offscreen;
 #[cfg(target_os = "windows")]
 mod swapchain;
 #[cfg(target_os = "windows")]

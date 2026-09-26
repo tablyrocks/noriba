@@ -18,6 +18,7 @@ mod common;
 
 use common::OffscreenTarget;
 use noriba_config::{FontConfig, ThemeConfig};
+use noriba_render::snapshot::Image;
 use noriba_render::{GraphicsDevice, GridPainter};
 use noriba_terminal::{CursorStyle, Row, Terminal};
 
@@ -42,25 +43,6 @@ fn fnv1a(bytes: &[u8]) -> u64 {
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     h
-}
-
-/// Write BGRA pixels (as returned by `OffscreenTarget::read_back`) out as
-/// a binary PPM (P6). PPM needs no crate — a text header followed by raw
-/// RGB triples — and is a format any image viewer can open, which is all
-/// a human eyeballing a before/after snapshot needs.
-fn write_ppm(path: &std::path::Path, buf: &[u8], width: u32, height: u32) {
-    let mut out = Vec::with_capacity(buf.len() + 32);
-    out.extend_from_slice(format!("P6\n{width} {height}\n255\n").as_bytes());
-    for chunk in buf.as_chunks::<4>().0 {
-        // BGRA -> RGB, dropping alpha.
-        out.push(chunk[2]);
-        out.push(chunk[1]);
-        out.push(chunk[0]);
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).expect("create target dir");
-    }
-    std::fs::write(path, &out).expect("write PPM");
 }
 
 #[test]
@@ -147,7 +129,15 @@ fn dump_full_grid_snapshot() {
     println!("grid_golden hash: {hash:016x}");
 
     let out_path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/grid_golden.ppm");
-    write_ppm(&out_path, &buf, W, H);
-    println!("grid_golden PPM written to: {}", out_path.display());
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/grid_golden.bmp");
+    noriba_render::snapshot::write_bmp(
+        &out_path,
+        &Image {
+            width: W,
+            height: H,
+            bgra: buf.clone(),
+        },
+    )
+    .expect("write BMP");
+    println!("grid_golden BMP written to: {}", out_path.display());
 }
