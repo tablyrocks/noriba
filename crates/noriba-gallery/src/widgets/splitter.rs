@@ -2,11 +2,10 @@
 //! spec §4.4). A 6px column that is mostly invisible until hovered; the
 //! grip is three small dots at the vertical centre.
 
-// NOTE: `Radius` is imported inside `win_impl`, not here — only the
-// drawing code uses it, and an unused import in the pure-data half would
-// fail the non-Windows CI job under `clippy -D warnings`.
-use crate::primitives::{InteractionState, Rect};
+use crate::primitives::{InteractionState, Rect, RoundedRect};
+use crate::tokens::{Palette, Radius};
 use crate::widgets::Sidebar;
+use noriba_render::Canvas;
 
 /// Drag bookkeeping for one splitter (spec §4.4). Pure arithmetic — the
 /// window-level `SetCapture` / cursor handling is P3's job.
@@ -131,6 +130,49 @@ impl Splitter {
     }
 }
 
+impl Splitter {
+    /// No `fonts` parameter: the splitter draws only
+    /// dots, so requiring it would be dead weight at every call site.
+    pub fn draw(&self, canvas: &mut dyn Canvas, palette: &Palette) {
+        // Track: invisible at rest, mint while hovered, teal-soft
+        // while actually dragging.
+        let track = if self.drag.is_dragging() {
+            Some((palette.primary_teal_soft, 0.9))
+        } else if matches!(
+            self.state,
+            InteractionState::Hover | InteractionState::Pressed
+        ) {
+            Some((palette.surface_mint_subtle, 1.0))
+        } else {
+            None
+        };
+        if track.is_some() {
+            RoundedRect {
+                rect: self.rect,
+                radius: Radius::Full,
+                fill: track,
+                stroke: None,
+            }
+            .draw(canvas);
+        }
+
+        let dot_color = if self.drag.is_dragging() {
+            palette.primary_teal
+        } else {
+            palette.outline_variant
+        };
+        for dot in self.dot_rects() {
+            RoundedRect {
+                rect: dot,
+                radius: Radius::Full,
+                fill: Some((dot_color, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +242,55 @@ mod tests {
         );
     }
 
+    fn dot_fill(dot: Rect, color: crate::tokens::Rgb) -> noriba_render::DrawCmd {
+        noriba_render::DrawCmd::FillRoundedRect {
+            bounds: noriba_render::Bounds::from(dot),
+            radius: Splitter::DOT_SIZE_PX / 2.0,
+            paint: noriba_render::Paint::Solid(color.with_alpha(1.0)),
+        }
+    }
+
+    #[test]
+    fn idle_draw_paints_only_the_three_outline_dots() {
+        use crate::tokens::Palette;
+        use noriba_render::RecordingCanvas;
+
+        let palette = Palette::mint_and_sky_studio_light();
+        let s = splitter();
+        let mut canvas = RecordingCanvas::new(1.0);
+        s.draw(&mut canvas, &palette);
+        let expected: Vec<_> = s
+            .dot_rects()
+            .into_iter()
+            .map(|d| dot_fill(d, palette.outline_variant))
+            .collect();
+        assert_eq!(canvas.cmds, expected);
+    }
+
+    #[test]
+    fn dragging_draw_paints_the_teal_soft_track_then_teal_dots() {
+        use crate::tokens::Palette;
+        use noriba_render::{Bounds, DrawCmd, Paint, RecordingCanvas};
+
+        let palette = Palette::mint_and_sky_studio_light();
+        let mut d = SplitterDragState::idle();
+        d.begin(288.0, 288.0);
+        let s = splitter().with_drag(d);
+        let mut canvas = RecordingCanvas::new(1.0);
+        s.draw(&mut canvas, &palette);
+        let mut expected = vec![DrawCmd::FillRoundedRect {
+            bounds: Bounds::from(s.rect),
+            radius: s.rect.height / 2.0,
+            paint: Paint::Solid(palette.primary_teal_soft.with_alpha(0.9)),
+        }];
+        expected.extend(
+            s.dot_rects()
+                .into_iter()
+                .map(|dot| dot_fill(dot, palette.primary_teal)),
+        );
+        assert_eq!(canvas.cmds, expected);
+    }
+
     #[test]
     fn hit_test_covers_the_column_and_nothing_else() {
         let s = splitter();
@@ -220,56 +311,5 @@ mod tests {
         d.begin(288.0, 288.0);
         // Still true even though the pointer has left the column.
         assert!(splitter().with_drag(d).wants_resize_cursor());
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::RoundedRect;
-    use crate::tokens::{Palette, Radius};
-    use noriba_render::Canvas;
-
-    impl Splitter {
-        /// No `fonts` parameter: the splitter draws only
-        /// dots, so requiring it would be dead weight at every call site.
-        pub fn draw(&self, canvas: &mut dyn Canvas, palette: &Palette) {
-            // Track: invisible at rest, mint while hovered, teal-soft
-            // while actually dragging.
-            let track = if self.drag.is_dragging() {
-                Some((palette.primary_teal_soft, 0.9))
-            } else if matches!(
-                self.state,
-                InteractionState::Hover | InteractionState::Pressed
-            ) {
-                Some((palette.surface_mint_subtle, 1.0))
-            } else {
-                None
-            };
-            if track.is_some() {
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Radius::Full,
-                    fill: track,
-                    stroke: None,
-                }
-                .draw(canvas);
-            }
-
-            let dot_color = if self.drag.is_dragging() {
-                palette.primary_teal
-            } else {
-                palette.outline_variant
-            };
-            for dot in self.dot_rects() {
-                RoundedRect {
-                    rect: dot,
-                    radius: Radius::Full,
-                    fill: Some((dot_color, 1.0)),
-                    stroke: None,
-                }
-                .draw(canvas);
-            }
-        }
     }
 }

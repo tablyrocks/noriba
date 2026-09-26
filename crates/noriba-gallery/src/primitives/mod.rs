@@ -1,9 +1,8 @@
 //! Primitive drawing operations for gallery / noriba-gui widgets.
 //!
 //! Each primitive is a small data struct (Rect, Radius, colors) plus a
-//! `draw` method. Migrated primitives draw through `noriba_render::Canvas`
-//! on every target; the rest still issue D2D calls on Windows until
-//! their migration (v0.5.0-mac.1b).
+//! `draw` method. Every primitive draws through `noriba_render::Canvas`
+//! and compiles on every target (v0.5.0-mac.1b).
 
 pub mod button;
 pub mod elevation_shadow;
@@ -25,15 +24,6 @@ pub use interaction_state::{FadeDir, HoverFade, InteractionEvent, InteractionSta
 pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
 pub use spinner::Spinner;
 pub use text::{Text, TextAlign, TruncateMode};
-#[cfg(target_os = "windows")]
-pub use text_field::BodyMdFontMetrics;
-pub use text_field::{CompositionSnapshot, CursorDir, FontMetrics, KeyMods, TextField};
-
-/// Errors that primitives can surface during draw. Mirrors
-/// `noriba_render::RenderError` shape so P3 can bubble both up
-/// uniformly.
-#[derive(Debug, thiserror::Error)]
-pub enum DrawError {
-    #[error("D2D: {0}")]
-    D2d(String),
-}
+pub use text_field::{
+    BodyMdCaretMetrics, CaretMetrics, CompositionSnapshot, CursorDir, KeyMods, TextField,
+};

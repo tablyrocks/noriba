@@ -7,20 +7,16 @@
 //! spanning the full width: at `Radius::Default` (20px) a full-bleed bar
 //! would be clipped into a wedge at each end.
 
-use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
-use crate::tokens::{Radius, TextStyle};
+use crate::primitives::{
+    ElevationShadow, Icon, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
+    hit_test_rounded_rect,
+};
+use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::ui_fonts::UiFonts;
 use crate::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop, TerminalBadges,
 };
-
-// `resolve_border` (below) is the only consumer of `StrokeSpec` + `Palette`
-// in this half of the file. It is itself gated to
-// `cfg(any(test, target_os = "windows"))` — mirror that here so the
-// imports don't trip `unused_imports` on a non-Windows, non-test build.
-#[cfg(any(test, target_os = "windows"))]
-use crate::primitives::StrokeSpec;
-#[cfg(any(test, target_os = "windows"))]
-use crate::tokens::Palette;
+use noriba_render::{Bounds, Canvas, GradientStop, Paint, Point};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewCardHit {
@@ -279,11 +275,6 @@ impl PreviewCard {
 /// Border treatment per state. Active gets the sky ring from the
 /// mockup; hover warms the border to teal; idle is the quiet
 /// terminal border.
-///
-/// Pure — no D2D type touches this — but its only callers are `mod tests`
-/// and the Windows-only `draw` impl in `win_impl`, so it is compiled only
-/// where one of those exists; otherwise it is dead code under `-D warnings`.
-#[cfg(any(test, target_os = "windows"))]
 fn resolve_border(state: InteractionState, palette: &Palette) -> StrokeSpec {
     match state {
         InteractionState::Active => StrokeSpec {
@@ -301,6 +292,252 @@ fn resolve_border(state: InteractionState, palette: &Palette) -> StrokeSpec {
             alpha: 1.0,
             width_px: 1.0,
         },
+    }
+}
+
+impl PreviewCard {
+    fn draw_gradient_bar(&self, canvas: &mut dyn Canvas, palette: &Palette, bar: Rect, alpha: f32) {
+        canvas.fill_rounded_rect(
+            Bounds::from(bar),
+            bar.height / 2.0,
+            &Paint::LinearGradient {
+                start: Point::new(bar.x, bar.y),
+                end: Point::new(bar.right(), bar.y),
+                stops: vec![
+                    GradientStop {
+                        offset: 0.0,
+                        color: palette.primary_teal.with_alpha(alpha),
+                    },
+                    GradientStop {
+                        offset: 0.5,
+                        color: palette.secondary_sky.with_alpha(alpha),
+                    },
+                    GradientStop {
+                        offset: 1.0,
+                        color: palette.tertiary_mint.with_alpha(alpha),
+                    },
+                ],
+            },
+        );
+    }
+
+    /// Shadow + card fill — everything painted BEFORE the body (real
+    /// grid or fake backdrop). Split out so `noriba-gui`'s P3 draw
+    /// walk can inject the real scaled grid between this and
+    /// `draw_above_body`; see `MainTerminalContainer::draw_below_body`
+    /// for the sibling split and why it exists.
+    pub fn draw_below_body(
+        &self,
+        canvas: &mut dyn Canvas,
+        _fonts: &UiFonts,
+        palette: &Palette,
+        glow: &ElevationShadow,
+    ) {
+        glow.draw(canvas, self.rect);
+        RoundedRect {
+            rect: self.rect,
+            radius: Self::RADIUS,
+            fill: Some((palette.terminal_bg, 1.0)),
+            stroke: None,
+        }
+        .draw(canvas);
+    }
+
+    /// Header band + name + close button, hover wash, border, and the
+    /// active accent bar — everything painted AFTER the body, over
+    /// whatever grid `draw_below_body`'s caller drew in between.
+    pub fn draw_above_body(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        // Header band + its contents, over the grid. Draws the
+        // header strip WITHOUT square corners: clip to the strip,
+        // then paint a rounded rect the size of the whole card, so
+        // the card's own 20px corners survive at the top.
+        crate::widgets::draw_clipped_header_band(
+            canvas,
+            self.rect,
+            self.header_rect(),
+            Self::RADIUS,
+            palette.terminal_header,
+        );
+        let header = self.header_rect();
+        let name_color = if self.state == InteractionState::Active {
+            palette.primary_teal_soft
+        } else {
+            palette.terminal_fg
+        };
+        let lh = Self::NAME_STYLE.line_height_px();
+        let close = self.close_button();
+        let text_right = if let Some(spinner) = self.spinner_badge_rect() {
+            spinner.x - Self::HEADER_PAD_X
+        } else if let Some(bell) = self.unread_bell_rect() {
+            bell.x - Self::HEADER_PAD_X
+        } else if let Some(failed) = self.failed_badge_rect() {
+            failed.x - Self::HEADER_PAD_X
+        } else if let Some(badge) = self.dead_badge_rect() {
+            badge.x - Self::HEADER_PAD_X
+        } else {
+            close.rect.x - Self::HEADER_PAD_X
+        };
+        Text::new(
+            Rect::new(
+                header.x + Self::HEADER_PAD_X,
+                header.y + (header.height - lh) / 2.0,
+                (text_right - (header.x + Self::HEADER_PAD_X)).max(0.0),
+                lh,
+            ),
+            self.session_name.clone(),
+            Self::NAME_STYLE,
+            name_color,
+        )
+        .draw(canvas, fonts);
+        close
+            .with_tint(palette.terminal_fg)
+            .draw(canvas, fonts, palette);
+
+        if let Some(bell_rect) = self.unread_bell_rect() {
+            Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
+                .draw(canvas, fonts);
+        }
+
+        if let Some(badge) = self.dead_badge_rect() {
+            let red = Rgb::new(239, 68, 68);
+            RoundedRect {
+                rect: badge,
+                radius: Radius::Xs,
+                fill: Some((red, 0.2)),
+                stroke: Some(StrokeSpec {
+                    color: red,
+                    alpha: 0.4,
+                    width_px: 1.0,
+                }),
+            }
+            .draw(canvas);
+
+            Text::new(
+                Rect::new(
+                    badge.x,
+                    badge.y + (badge.height - TextStyle::LabelXs.line_height_px()) / 2.0,
+                    badge.width,
+                    TextStyle::LabelXs.line_height_px(),
+                ),
+                "DEAD",
+                TextStyle::LabelXs,
+                red,
+            )
+            .centered()
+            .draw(canvas, fonts);
+        }
+
+        if let Some(failed_rect) = self.failed_badge_rect() {
+            Icon::new(failed_rect, IconName::Failed, 16.0, palette.danger).draw(canvas, fonts);
+        }
+
+        if let Some(spinner_rect) = self.spinner_badge_rect() {
+            // Blue-500 matches `STATUS_RUNNING_COLOR` / the MainTerminal
+            // header's Running label. The card header sits on
+            // `palette.terminal_header` (a dark strip), where the
+            // previous subdued `on_surface_variant` treatment was
+            // washing out — this saturated blue reads clearly on
+            // both the dark header AND the light sidebar row so
+            // both surfaces share one color.
+            Icon::new(
+                spinner_rect,
+                IconName::Hourglass,
+                16.0,
+                Rgb::new(0x3B, 0x82, 0xF6),
+            )
+            .draw(canvas, fonts);
+        }
+
+        // Hover wash — the mockup's `brightness-110`, approximated
+        // as a low-alpha white veil (D2D has no brightness filter
+        // outside an effect graph, which is too heavy per frame).
+        if matches!(
+            self.state,
+            InteractionState::Hover | InteractionState::Pressed
+        ) {
+            RoundedRect {
+                rect: self.rect,
+                radius: Self::RADIUS,
+                fill: Some((palette.surface_card, 0.06)),
+                stroke: None,
+            }
+            .draw(canvas);
+        }
+
+        // Border, then the active accent bar on top of everything.
+        RoundedRect {
+            rect: self.rect,
+            radius: Self::RADIUS,
+            fill: None,
+            stroke: Some(resolve_border(self.state, palette)),
+        }
+        .draw(canvas);
+        if let Some(bar) = self.gradient_bar_rect() {
+            self.draw_gradient_bar(canvas, palette, bar, self.effective_gradient_alpha());
+        }
+    }
+
+    /// Convenience wrapper used by the gallery bin, which has no real
+    /// grid to inject — it draws the same fake `TerminalBackdrop` P2
+    /// always drew between the two halves.
+    pub fn draw(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        shadow: &ElevationShadow,
+    ) {
+        self.draw_below_body(canvas, fonts, palette, shadow);
+        self.backdrop().draw(canvas, fonts, palette);
+        self.draw_above_body(canvas, fonts, palette);
+    }
+}
+
+#[cfg(test)]
+mod draw_tests {
+    use super::*;
+    use noriba_render::{Bounds, DrawCmd, RecordingCanvas};
+
+    #[test]
+    fn gradient_bar_is_one_rounded_teal_sky_mint_gradient_fill() {
+        let palette = Palette::mint_and_sky_studio_light();
+        let card = PreviewCard::new(Rect::new(10.0, 20.0, 180.0, 120.0), "x");
+        let bar = Rect::new(12.0, 136.0, 150.0, 3.0);
+        let alpha = 0.37;
+        let mut canvas = RecordingCanvas::new(1.0);
+
+        card.draw_gradient_bar(&mut canvas, &palette, bar, alpha);
+
+        assert_eq!(
+            canvas.cmds,
+            vec![DrawCmd::FillRoundedRect {
+                bounds: Bounds {
+                    left: 12.0,
+                    top: 136.0,
+                    right: 162.0,
+                    bottom: 139.0,
+                },
+                radius: 1.5,
+                paint: Paint::LinearGradient {
+                    start: Point::new(12.0, 136.0),
+                    end: Point::new(162.0, 136.0),
+                    stops: vec![
+                        GradientStop {
+                            offset: 0.0,
+                            color: palette.primary_teal.with_alpha(alpha),
+                        },
+                        GradientStop {
+                            offset: 0.5,
+                            color: palette.secondary_sky.with_alpha(alpha),
+                        },
+                        GradientStop {
+                            offset: 1.0,
+                            color: palette.tertiary_mint.with_alpha(alpha),
+                        },
+                    ],
+                },
+            }]
+        );
     }
 }
 
@@ -556,268 +793,5 @@ mod v0_4_6_tests {
         let spinner = c.spinner_badge_rect().expect("spinner badge present");
         let bell = c.unread_bell_rect().expect("bell badge present");
         assert!(spinner.right() < bell.x);
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
-    use crate::primitives::{ElevationShadow, Icon, IconName, RoundedRect, Text};
-    use crate::tokens::Rgb;
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::{Bounds, Canvas, GradientStop, Paint, Point};
-
-    impl PreviewCard {
-        fn draw_gradient_bar(
-            &self,
-            canvas: &mut dyn Canvas,
-            palette: &Palette,
-            bar: Rect,
-            alpha: f32,
-        ) {
-            canvas.fill_rounded_rect(
-                Bounds::from(bar),
-                bar.height / 2.0,
-                &Paint::LinearGradient {
-                    start: Point::new(bar.x, bar.y),
-                    end: Point::new(bar.right(), bar.y),
-                    stops: vec![
-                        GradientStop {
-                            offset: 0.0,
-                            color: palette.primary_teal.with_alpha(alpha),
-                        },
-                        GradientStop {
-                            offset: 0.5,
-                            color: palette.secondary_sky.with_alpha(alpha),
-                        },
-                        GradientStop {
-                            offset: 1.0,
-                            color: palette.tertiary_mint.with_alpha(alpha),
-                        },
-                    ],
-                },
-            );
-        }
-
-        /// Shadow + card fill — everything painted BEFORE the body (real
-        /// grid or fake backdrop). Split out so `noriba-gui`'s P3 draw
-        /// walk can inject the real scaled grid between this and
-        /// `draw_above_body`; see `MainTerminalContainer::draw_below_body`
-        /// for the sibling split and why it exists.
-        pub fn draw_below_body(
-            &self,
-            canvas: &mut dyn Canvas,
-            _fonts: &UiFonts,
-            palette: &Palette,
-            glow: &ElevationShadow,
-        ) {
-            let ctx = legacy_ctx(canvas);
-            legacy(canvas, glow.draw(&ctx, self.rect));
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: Some((palette.terminal_bg, 1.0)),
-                stroke: None,
-            }
-            .draw(canvas);
-        }
-
-        /// Header band + name + close button, hover wash, border, and the
-        /// active accent bar — everything painted AFTER the body, over
-        /// whatever grid `draw_below_body`'s caller drew in between.
-        pub fn draw_above_body(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            // Header band + its contents, over the grid. Draws the
-            // header strip WITHOUT square corners: clip to the strip,
-            // then paint a rounded rect the size of the whole card, so
-            // the card's own 20px corners survive at the top.
-            crate::widgets::draw_clipped_header_band(
-                canvas,
-                self.rect,
-                self.header_rect(),
-                Self::RADIUS,
-                palette.terminal_header,
-            );
-            let header = self.header_rect();
-            let name_color = if self.state == InteractionState::Active {
-                palette.primary_teal_soft
-            } else {
-                palette.terminal_fg
-            };
-            let lh = Self::NAME_STYLE.line_height_px();
-            let close = self.close_button();
-            let text_right = if let Some(spinner) = self.spinner_badge_rect() {
-                spinner.x - Self::HEADER_PAD_X
-            } else if let Some(bell) = self.unread_bell_rect() {
-                bell.x - Self::HEADER_PAD_X
-            } else if let Some(failed) = self.failed_badge_rect() {
-                failed.x - Self::HEADER_PAD_X
-            } else if let Some(badge) = self.dead_badge_rect() {
-                badge.x - Self::HEADER_PAD_X
-            } else {
-                close.rect.x - Self::HEADER_PAD_X
-            };
-            Text::new(
-                Rect::new(
-                    header.x + Self::HEADER_PAD_X,
-                    header.y + (header.height - lh) / 2.0,
-                    (text_right - (header.x + Self::HEADER_PAD_X)).max(0.0),
-                    lh,
-                ),
-                self.session_name.clone(),
-                Self::NAME_STYLE,
-                name_color,
-            )
-            .draw(canvas, fonts);
-            close
-                .with_tint(palette.terminal_fg)
-                .draw(canvas, fonts, palette);
-
-            if let Some(bell_rect) = self.unread_bell_rect() {
-                Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
-                    .draw(canvas, fonts);
-            }
-
-            if let Some(badge) = self.dead_badge_rect() {
-                let red = Rgb::new(239, 68, 68);
-                RoundedRect {
-                    rect: badge,
-                    radius: Radius::Xs,
-                    fill: Some((red, 0.2)),
-                    stroke: Some(StrokeSpec {
-                        color: red,
-                        alpha: 0.4,
-                        width_px: 1.0,
-                    }),
-                }
-                .draw(canvas);
-
-                Text::new(
-                    Rect::new(
-                        badge.x,
-                        badge.y + (badge.height - TextStyle::LabelXs.line_height_px()) / 2.0,
-                        badge.width,
-                        TextStyle::LabelXs.line_height_px(),
-                    ),
-                    "DEAD",
-                    TextStyle::LabelXs,
-                    red,
-                )
-                .centered()
-                .draw(canvas, fonts);
-            }
-
-            if let Some(failed_rect) = self.failed_badge_rect() {
-                Icon::new(failed_rect, IconName::Failed, 16.0, palette.danger).draw(canvas, fonts);
-            }
-
-            if let Some(spinner_rect) = self.spinner_badge_rect() {
-                // Blue-500 matches `STATUS_RUNNING_COLOR` / the MainTerminal
-                // header's Running label. The card header sits on
-                // `palette.terminal_header` (a dark strip), where the
-                // previous subdued `on_surface_variant` treatment was
-                // washing out — this saturated blue reads clearly on
-                // both the dark header AND the light sidebar row so
-                // both surfaces share one color.
-                Icon::new(
-                    spinner_rect,
-                    IconName::Hourglass,
-                    16.0,
-                    Rgb::new(0x3B, 0x82, 0xF6),
-                )
-                .draw(canvas, fonts);
-            }
-
-            // Hover wash — the mockup's `brightness-110`, approximated
-            // as a low-alpha white veil (D2D has no brightness filter
-            // outside an effect graph, which is too heavy per frame).
-            if matches!(
-                self.state,
-                InteractionState::Hover | InteractionState::Pressed
-            ) {
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Self::RADIUS,
-                    fill: Some((palette.surface_card, 0.06)),
-                    stroke: None,
-                }
-                .draw(canvas);
-            }
-
-            // Border, then the active accent bar on top of everything.
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: None,
-                stroke: Some(resolve_border(self.state, palette)),
-            }
-            .draw(canvas);
-            if let Some(bar) = self.gradient_bar_rect() {
-                self.draw_gradient_bar(canvas, palette, bar, self.effective_gradient_alpha());
-            }
-        }
-
-        /// Convenience wrapper used by the gallery bin, which has no real
-        /// grid to inject — it draws the same fake `TerminalBackdrop` P2
-        /// always drew between the two halves.
-        pub fn draw(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-            shadow: &ElevationShadow,
-        ) {
-            self.draw_below_body(canvas, fonts, palette, shadow);
-            self.backdrop().draw(canvas, fonts, palette);
-            self.draw_above_body(canvas, fonts, palette);
-        }
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use noriba_render::{Bounds, DrawCmd, RecordingCanvas};
-
-        #[test]
-        fn gradient_bar_is_one_rounded_teal_sky_mint_gradient_fill() {
-            let palette = Palette::mint_and_sky_studio_light();
-            let card = PreviewCard::new(Rect::new(10.0, 20.0, 180.0, 120.0), "x");
-            let bar = Rect::new(12.0, 136.0, 150.0, 3.0);
-            let alpha = 0.37;
-            let mut canvas = RecordingCanvas::new(1.0);
-
-            card.draw_gradient_bar(&mut canvas, &palette, bar, alpha);
-
-            assert_eq!(
-                canvas.cmds,
-                vec![DrawCmd::FillRoundedRect {
-                    bounds: Bounds {
-                        left: 12.0,
-                        top: 136.0,
-                        right: 162.0,
-                        bottom: 139.0,
-                    },
-                    radius: 1.5,
-                    paint: Paint::LinearGradient {
-                        start: Point::new(12.0, 136.0),
-                        end: Point::new(162.0, 136.0),
-                        stops: vec![
-                            GradientStop {
-                                offset: 0.0,
-                                color: palette.primary_teal.with_alpha(alpha),
-                            },
-                            GradientStop {
-                                offset: 0.5,
-                                color: palette.secondary_sky.with_alpha(alpha),
-                            },
-                            GradientStop {
-                                offset: 1.0,
-                                color: palette.tertiary_mint.with_alpha(alpha),
-                            },
-                        ],
-                    },
-                }]
-            );
-        }
     }
 }

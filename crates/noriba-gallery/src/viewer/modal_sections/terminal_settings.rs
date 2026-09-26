@@ -12,7 +12,6 @@ pub(super) fn draw_terminal_settings_mockup(
     rect: Rect,
     label: &str,
 ) {
-    let ctx = legacy_ctx(canvas);
     Text::new(
         Rect::new(rect.x, rect.y - LABEL_HEIGHT, rect.width, LABEL_HEIGHT),
         label,
@@ -21,7 +20,7 @@ pub(super) fn draw_terminal_settings_mockup(
     )
     .draw(canvas, fonts);
 
-    legacy(canvas, shadow.draw(&ctx, rect));
+    shadow.draw(canvas, rect);
 
     canvas.fill_rounded_rect(
         Bounds {
@@ -54,7 +53,7 @@ pub(super) fn draw_terminal_settings_mockup(
 
     let x0 = rect.x + ModalFrame::BODY_PADDING_DIP;
     let body_w = rect.width - ModalFrame::BODY_PADDING_DIP * 2.0;
-    let metrics = BodyMdFontMetrics(fonts.legacy());
+    let metrics = BodyMdCaretMetrics(fonts);
 
     // ── 1. Font Section ──
     let mut cur_y = rect.y + 46.0;

@@ -33,8 +33,7 @@ pub(super) fn draw_modal(
     form_view: &ModalFormView,
     alpha: f32,
 ) {
-    let ctx = legacy_ctx(canvas);
-    legacy(canvas, shadow.draw(&ctx, rect));
+    shadow.draw(canvas, rect);
 
     // `ModalFrame::CORNER_RADIUS_DIP` (12px) has no matching `Radius`
     // enum preset, so the background is filled directly rather than via
@@ -139,7 +138,7 @@ pub(super) fn draw_modal_text_field(
         max_len: None,
         scroll_offset_dip: view.scroll_offset_dip,
     };
-    let metrics = BodyMdFontMetrics(fonts.legacy());
+    let metrics = BodyMdCaretMetrics(fonts);
     field.draw(canvas, fonts, palette, &metrics);
     if view.focused {
         FocusRing::new(view.rect, Radius::Sm).draw(canvas, palette);

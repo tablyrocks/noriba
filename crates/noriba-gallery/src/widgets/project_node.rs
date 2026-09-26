@@ -17,21 +17,14 @@
 //! `docs/superpowers/specs/2026-09-16-noriba-v0.3.3-project-crud-design.md`
 //! "Spec revision (2026-09-17)" section for the rationale.
 
-#[cfg(target_os = "windows")]
-use crate::primitives::IconName;
-use crate::primitives::{InteractionState, Rect, hit_test_rounded_rect};
+use crate::primitives::{
+    Icon, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text, hit_test_rounded_rect,
+};
 use crate::text_layout::TextMeasure;
-use crate::tokens::Radius;
+use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::ui_fonts::UiFonts;
 use crate::widgets::{Badge, TerminalListItem};
-
-// `resolve_row_surface` (below) is the only consumer of these two tokens. It
-// is itself gated to `cfg(any(test, target_os = "windows"))` — mirror that
-// here so the imports don't trip `unused_imports` on a non-Windows,
-// non-test build.
-#[cfg(any(test, target_os = "windows"))]
-use crate::primitives::StrokeSpec;
-#[cfg(any(test, target_os = "windows"))]
-use crate::tokens::{Palette, Rgb};
+use noriba_render::Canvas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectNodeHit {
@@ -195,12 +188,6 @@ impl ProjectNode {
 
 /// Row background + border for one interaction state (spec §6.5).
 /// Active is the sky-tinted selected look; Hover is the mint wash.
-///
-/// Pure — no D2D type touches this — but its only callers are `mod
-/// tests` and the Windows-only `draw` impl in `win_impl`, so it is
-/// compiled only where one of those exists; otherwise it is dead code
-/// under `-D warnings`.
-#[cfg(any(test, target_os = "windows"))]
 fn resolve_row_surface(
     state: InteractionState,
     palette: &Palette,
@@ -217,6 +204,91 @@ fn resolve_row_surface(
         InteractionState::Hover => (Some((palette.surface_mint_subtle, 0.7)), None),
         InteractionState::Pressed => (Some((palette.surface_mint_subtle, 1.0)), None),
         _ => (None, None),
+    }
+}
+
+impl ProjectNode {
+    pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        let row = self.row_rect();
+
+        // 1) Row surface. Active is the sky-tinted selected look
+        //    (spec §6.5); Hover is the mint wash.
+        let (fill, stroke) = resolve_row_surface(self.state, palette);
+        if fill.is_some() || stroke.is_some() {
+            RoundedRect {
+                rect: row,
+                radius: Self::ROW_RADIUS,
+                fill,
+                stroke,
+            }
+            .draw(canvas);
+        }
+
+        // 2) Chevron — points down when expanded, right when collapsed.
+        let chevron_name = if self.expanded {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        };
+        Icon::new(
+            self.chevron_rect(),
+            chevron_name,
+            Self::CHEVRON_SIZE_PX,
+            palette.primary_teal,
+        )
+        .draw(canvas, fonts);
+
+        // 3) Project name. Bold teal while active, medium otherwise.
+        let (name_style, name_color) = if self.state == InteractionState::Active {
+            (TextStyle::LabelLg, palette.on_teal)
+        } else {
+            (TextStyle::LabelMd, palette.on_surface_variant)
+        };
+        let chevron = self.chevron_rect();
+        let name_left = chevron.right() + Self::PAD_X;
+        let badge = self.badge(fonts);
+        let name_right = badge.rect.x - Self::PAD_X;
+        let lh = name_style.line_height_px();
+        Text::new(
+            Rect::new(
+                name_left,
+                row.y + (row.height - lh) / 2.0,
+                (name_right - name_left).max(0.0),
+                lh,
+            ),
+            self.name.clone(),
+            name_style,
+            name_color,
+        )
+        .draw(canvas, fonts);
+
+        // 4) Count badge. Per-row rename/delete icons were removed in
+        //    the 2026-09-17 spec revision — see this module's header.
+        badge.draw(canvas, fonts, palette);
+
+        // 5) Children + the rail they hang off.
+        if self.expanded && !self.items.is_empty() {
+            let rail_top = row.bottom() + Self::ITEM_GAP_PX;
+            let rail_bottom = self.rect.y + self.total_height();
+            RoundedRect {
+                rect: Rect::new(
+                    self.rect.x + Self::INDENT_PX,
+                    rail_top,
+                    Self::RAIL_WIDTH_PX,
+                    (rail_bottom - rail_top).max(0.0),
+                ),
+                radius: Radius::Full,
+                fill: Some((palette.primary_teal_soft, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
+
+            for index in 0..self.items.len() {
+                if let Some(item) = self.positioned_item(index) {
+                    item.draw(canvas, fonts, palette);
+                }
+            }
+        }
     }
 }
 
@@ -381,99 +453,5 @@ mod tests {
             .unwrap()
             .0;
         assert_ne!(active_color, hover_color);
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::{Icon, RoundedRect, Text};
-    use crate::tokens::{Palette, TextStyle};
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::Canvas;
-
-    impl ProjectNode {
-        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let row = self.row_rect();
-
-            // 1) Row surface. Active is the sky-tinted selected look
-            //    (spec §6.5); Hover is the mint wash.
-            let (fill, stroke) = resolve_row_surface(self.state, palette);
-            if fill.is_some() || stroke.is_some() {
-                RoundedRect {
-                    rect: row,
-                    radius: Self::ROW_RADIUS,
-                    fill,
-                    stroke,
-                }
-                .draw(canvas);
-            }
-
-            // 2) Chevron — points down when expanded, right when collapsed.
-            let chevron_name = if self.expanded {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            };
-            Icon::new(
-                self.chevron_rect(),
-                chevron_name,
-                Self::CHEVRON_SIZE_PX,
-                palette.primary_teal,
-            )
-            .draw(canvas, fonts);
-
-            // 3) Project name. Bold teal while active, medium otherwise.
-            let (name_style, name_color) = if self.state == InteractionState::Active {
-                (TextStyle::LabelLg, palette.on_teal)
-            } else {
-                (TextStyle::LabelMd, palette.on_surface_variant)
-            };
-            let chevron = self.chevron_rect();
-            let name_left = chevron.right() + Self::PAD_X;
-            let badge = self.badge(fonts);
-            let name_right = badge.rect.x - Self::PAD_X;
-            let lh = name_style.line_height_px();
-            Text::new(
-                Rect::new(
-                    name_left,
-                    row.y + (row.height - lh) / 2.0,
-                    (name_right - name_left).max(0.0),
-                    lh,
-                ),
-                self.name.clone(),
-                name_style,
-                name_color,
-            )
-            .draw(canvas, fonts);
-
-            // 4) Count badge. Per-row rename/delete icons were removed in
-            //    the 2026-09-17 spec revision — see this module's header.
-            badge.draw(canvas, fonts, palette);
-
-            // 5) Children + the rail they hang off.
-            if self.expanded && !self.items.is_empty() {
-                let rail_top = row.bottom() + Self::ITEM_GAP_PX;
-                let rail_bottom = self.rect.y + self.total_height();
-                RoundedRect {
-                    rect: Rect::new(
-                        self.rect.x + Self::INDENT_PX,
-                        rail_top,
-                        Self::RAIL_WIDTH_PX,
-                        (rail_bottom - rail_top).max(0.0),
-                    ),
-                    radius: Radius::Full,
-                    fill: Some((palette.primary_teal_soft, 1.0)),
-                    stroke: None,
-                }
-                .draw(canvas);
-
-                for index in 0..self.items.len() {
-                    if let Some(item) = self.positioned_item(index) {
-                        item.draw(canvas, fonts, palette);
-                    }
-                }
-            }
-        }
     }
 }

@@ -25,23 +25,21 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::fonts::LegacyFontLoader;
 use crate::primitives::ElevationShadow;
 use crate::tokens::{Elevation, Palette};
 use crate::ui_fonts::UiFonts;
 
 pub struct Viewer {
     hwnd: HWND,
-    /// Owns the Direct2D device, swap chain and brush cache. Legacy
-    /// gallery primitives/widgets are reached via `backend.legacy_device()`
-    /// until they migrate onto `Canvas` (Task 10+).
+    /// Owns the Direct2D device, swap chain, brush cache and baked
+    /// shadows. `GridPainter` still reaches the device via
+    /// `backend.legacy_device()` until it migrates onto `Canvas`.
     backend: D2dBackend,
     fonts: UiFonts,
     palette: Palette,
-    /// Pre-baked once in `Viewer::new` — `ElevationShadow::new_baked`
-    /// swaps the shared device context's render target and must not be
-    /// called between `begin_draw`/`end_draw` (see its doc comment), so
-    /// `render()` must never bake on the fly.
+    /// Pre-baked once in `Viewer::new` through the backend's
+    /// `ShadowFactory`, which cannot run while a frame borrows the
+    /// backend, so `render()` never bakes on the fly.
     elevation_shadows: [ElevationShadow; 3],
     /// The real terminal renderer, borrowed by widget #9. Built once
     /// because it owns brushes and a text engine.
@@ -70,19 +68,15 @@ pub struct Viewer {
 impl Viewer {
     pub fn new(hwnd: HWND, width: u32, height: u32, dpi_scale: f32) -> Result<Self> {
         let dpi_scale = dpi_scale.max(0.1);
-        let backend = D2dBackend::new(hwnd, width, height, dpi_scale).context("D2dBackend::new")?;
-        let fonts = UiFonts::new(backend.font_loader())
-            .context("UiFonts::new")?
-            .with_legacy(
-                LegacyFontLoader::new(backend.legacy_device().dwrite_factory())
-                    .context("LegacyFontLoader::new")?,
-            );
+        let mut backend =
+            D2dBackend::new(hwnd, width, height, dpi_scale).context("D2dBackend::new")?;
+        let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
         let elevation_shadows = [
-            ElevationShadow::new_baked(backend.legacy_device(), Elevation::Level1, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0)
                 .context("bake Level1 shadow")?,
-            ElevationShadow::new_baked(backend.legacy_device(), Elevation::Level2, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0)
                 .context("bake Level2 shadow")?,
-            ElevationShadow::new_baked(backend.legacy_device(), Elevation::TerminalGlow, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
                 .context("bake TerminalGlow shadow")?,
         ];
         // Built last: `GridPainter::new` pins the shared context's text

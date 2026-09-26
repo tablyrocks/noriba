@@ -6,7 +6,6 @@
 
 #![cfg(target_os = "windows")]
 
-use crate::legacy::{legacy, legacy_ctx};
 use crate::primitives::{
     ElevationShadow, FocusRing, Icon, IconName, Rect, RoundedRect, StrokeSpec, Text,
 };
@@ -33,8 +32,8 @@ pub fn calculate_total_height() -> f32 {
 /// (which the caller has already offset by -scroll_y_dip).
 ///
 /// `elevation_shadows` must be pre-baked (via `ElevationShadow::new_baked`)
-/// *before* `begin_draw` — baking swaps the shared device context's
-/// render target and must not run mid-frame. See `ElevationShadow::new_baked`.
+/// before the frame begins — the backend's `ShadowFactory` cannot run
+/// while a frame borrows it.
 pub fn draw_primitives_page(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -218,12 +217,10 @@ fn draw_elevation_samples(
     palette: &Palette,
     y: f32,
 ) {
-    // ElevationShadow still draws through the legacy D2D hatch.
-    let ctx = legacy_ctx(canvas);
     let xs = [CANVAS_PAD_X, CANVAS_PAD_X + 220.0, CANVAS_PAD_X + 440.0];
     for (shadow, x) in elevation_shadows.iter().zip(xs) {
         let card_rect = Rect::new(x, y + 15.0, 180.0, 70.0);
-        legacy(canvas, shadow.draw(&ctx, card_rect));
+        shadow.draw(canvas, card_rect);
         let level = shadow.level;
         let card_fill = if level == Elevation::TerminalGlow {
             (palette.terminal_bg, 1.0)

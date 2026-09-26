@@ -4,8 +4,7 @@
 //! Owns the `TextStyle -> FontHandle` mapping (lazy), the Material
 //! Symbols `size -> FontHandle` mapping, and the text-measurement cache
 //! the old DirectWrite-typed gallery `FontLoader` (now `LegacyFontLoader`)
-//! kept. Compiles on every target; only the temporary `legacy` hatch is
-//! Windows-only.
+//! kept. Compiles on every target.
 
 use crate::text_layout::TextMeasure;
 use crate::tokens::{FontFamily, TextStyle};
@@ -13,9 +12,6 @@ use noriba_render::{FontDescriptor, FontError, FontHandle, FontLoader, FontSourc
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-
-#[cfg(target_os = "windows")]
-use crate::fonts::LegacyFontLoader;
 
 /// Bundled font bytes. `include_bytes!` fails at compile time with a
 /// clear error if a file is missing — that becomes the "did you drop the
@@ -68,10 +64,6 @@ pub struct UiFonts {
     /// pairs the UI can show, which is the project count plus the terminal
     /// count plus a fixed set of labels.
     measure_cache: RefCell<HashMap<TextStyle, HashMap<String, f32>>>,
-    /// Escape hatch (temporary, Task 10 -> Task 15) for primitives /
-    /// widgets that still draw through DirectWrite formats directly.
-    #[cfg(target_os = "windows")]
-    legacy: Option<LegacyFontLoader>,
 }
 
 impl UiFonts {
@@ -88,8 +80,6 @@ impl UiFonts {
             text_fonts: RefCell::new(HashMap::new()),
             symbol_fonts: RefCell::new(HashMap::new()),
             measure_cache: RefCell::new(HashMap::new()),
-            #[cfg(target_os = "windows")]
-            legacy: None,
         })
     }
 
@@ -155,28 +145,6 @@ impl UiFonts {
                     })
             }
         }
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl UiFonts {
-    /// Escape hatch (temporary, Task 10 -> Task 15): attach the
-    /// DirectWrite-typed loader the not-yet-migrated primitives draw with.
-    pub fn with_legacy(mut self, legacy: LegacyFontLoader) -> Self {
-        self.legacy = Some(legacy);
-        self
-    }
-
-    /// Escape hatch (temporary, Task 10 -> Task 15): the loader attached
-    /// by `with_legacy`.
-    ///
-    /// # Panics
-    /// If `with_legacy` was never called — a construction bug, since every
-    /// production / tool construction site attaches one.
-    pub fn legacy(&self) -> &LegacyFontLoader {
-        self.legacy
-            .as_ref()
-            .expect("UiFonts::legacy: with_legacy was not called")
     }
 }
 

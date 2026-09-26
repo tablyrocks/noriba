@@ -88,8 +88,6 @@ pub enum AppError {
     Pty(#[from] noriba_pty::PtyError),
     #[error("font: {0}")]
     Font(#[from] noriba_gallery::fonts::FontError),
-    #[error("draw: {0}")]
-    Draw(#[from] noriba_gallery::primitives::DrawError),
     /// Signals that the current frame was intentionally skipped because
     /// the child is inside a `?2026` synchronized update block. Not a
     /// true error — the caller (Runner) treats it as "arm the watchdog

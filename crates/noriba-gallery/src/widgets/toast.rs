@@ -1,9 +1,13 @@
 //! Toast notification widget for session crash recovery (v0.4.2).
 //!
-//! Provides toast card layout, button bounds, hit testing, and Direct2D
-//! rendering for abnormal session terminations.
+//! Provides toast card layout, button bounds, hit testing, and rendering
+//! for abnormal session terminations.
 
-use crate::primitives::Rect;
+use crate::primitives::{ElevationShadow, Icon, IconName, Rect, RoundedRect, StrokeSpec, Text};
+use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::ui_fonts::UiFonts;
+use crate::widgets::preview_card::{STATUS_FAILED_COLOR, STATUS_SUCCESS_COLOR};
+use noriba_render::Canvas;
 
 pub const TOAST_WIDTH: f32 = 320.0;
 pub const TOAST_HEIGHT: f32 = 88.0;
@@ -179,7 +183,6 @@ impl ToastNotification {
 
 /// Truncates `s` to at most `max_chars` characters, appending `…` when
 /// truncated. Multibyte-safe (counts chars, not bytes).
-#[cfg(target_os = "windows")]
 fn truncate_head(s: &str, max_chars: usize) -> String {
     if s.chars().count() <= max_chars {
         s.to_string()
@@ -190,305 +193,293 @@ fn truncate_head(s: &str, max_chars: usize) -> String {
     }
 }
 
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
-    use crate::primitives::{ElevationShadow, Icon, IconName, RoundedRect, StrokeSpec, Text};
-    use crate::tokens::{Palette, Radius, Rgb, TextStyle};
-    use crate::ui_fonts::UiFonts;
-    use crate::widgets::preview_card::{STATUS_FAILED_COLOR, STATUS_SUCCESS_COLOR};
-    use noriba_render::Canvas;
+impl ToastNotification {
+    pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        self.draw_with_shadow(canvas, fonts, palette, None)
+    }
 
-    impl ToastNotification {
-        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            self.draw_with_shadow(canvas, fonts, palette, None)
+    pub fn draw_with_shadow(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        shadow: Option<&ElevationShadow>,
+    ) {
+        if let Some(shadow) = shadow {
+            shadow.draw(canvas, self.rect);
         }
 
-        pub fn draw_with_shadow(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-            shadow: Option<&ElevationShadow>,
-        ) {
-            let ctx = legacy_ctx(canvas);
-            if let Some(shadow) = shadow {
-                legacy(canvas, shadow.draw(&ctx, self.rect));
-            }
+        // Card background and subtle border — shared by both layouts.
+        RoundedRect {
+            rect: self.rect,
+            radius: Radius::Sm,
+            fill: Some((palette.surface_card, 1.0)),
+            stroke: Some(StrokeSpec {
+                color: palette.outline_variant,
+                alpha: 1.0,
+                width_px: 1.0,
+            }),
+        }
+        .draw(canvas);
 
-            // Card background and subtle border — shared by both layouts.
-            RoundedRect {
-                rect: self.rect,
-                radius: Radius::Sm,
-                fill: Some((palette.surface_card, 1.0)),
-                stroke: Some(StrokeSpec {
-                    color: palette.outline_variant,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
+        match &self.data {
+            ToastData::Crash { exit_code } => {
+                self.draw_crash_body(canvas, fonts, palette, *exit_code)
             }
-            .draw(canvas);
-
-            match &self.data {
-                ToastData::Crash { exit_code } => {
-                    self.draw_crash_body(canvas, fonts, palette, *exit_code)
-                }
-                ToastData::Completion {
-                    command,
-                    exit_code,
-                    duration,
-                } => self.draw_completion_body(
-                    canvas,
-                    fonts,
-                    palette,
-                    command.as_deref(),
-                    *exit_code,
-                    *duration,
-                ),
-                ToastData::StartupCrash { summary } => {
-                    self.draw_startup_crash_body(canvas, fonts, palette, summary)
-                }
+            ToastData::Completion {
+                command,
+                exit_code,
+                duration,
+            } => self.draw_completion_body(
+                canvas,
+                fonts,
+                palette,
+                command.as_deref(),
+                *exit_code,
+                *duration,
+            ),
+            ToastData::StartupCrash { summary } => {
+                self.draw_startup_crash_body(canvas, fonts, palette, summary)
             }
-
-            self.draw_dismiss_button(canvas, fonts, palette)
         }
 
-        fn draw_crash_body(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-            exit_code: Option<u32>,
-        ) {
-            // 1) Warning icon / title text
-            let title = format!("⚠ {}", self.terminal_name);
-            let title_lh = TextStyle::LabelMd.line_height_px();
-            let dis_rect = self.dismiss_button_rect();
-            let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0,
-                    title_width,
-                    title_lh,
-                ),
-                title,
-                TextStyle::LabelMd,
-                palette.terminal_fg,
-            )
-            .draw(canvas, fonts);
+        self.draw_dismiss_button(canvas, fonts, palette)
+    }
 
-            // 2) Subtitle text
-            let subtitle = match exit_code {
-                Some(code) => format!("Process exited with code {code}"),
-                None => "Process exited unexpectedly".to_string(),
-            };
-            let sub_lh = TextStyle::LabelXs.line_height_px();
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0 + title_lh + 2.0,
-                    (self.rect.width - 28.0).max(0.0),
-                    sub_lh,
-                ),
-                subtitle,
-                TextStyle::LabelXs,
-                palette.on_surface_variant,
-            )
-            .draw(canvas, fonts);
+    fn draw_crash_body(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        exit_code: Option<u32>,
+    ) {
+        // 1) Warning icon / title text
+        let title = format!("⚠ {}", self.terminal_name);
+        let title_lh = TextStyle::LabelMd.line_height_px();
+        let dis_rect = self.dismiss_button_rect();
+        let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
+        Text::new(
+            Rect::new(
+                self.rect.x + 14.0,
+                self.rect.y + 10.0,
+                title_width,
+                title_lh,
+            ),
+            title,
+            TextStyle::LabelMd,
+            palette.terminal_fg,
+        )
+        .draw(canvas, fonts);
 
-            // 3) [ Reconnect ] button
-            let rec_rect = self.reconnect_button_rect();
-            RoundedRect {
-                rect: rec_rect,
-                radius: Radius::Xs,
-                fill: Some((palette.primary_teal, 1.0)),
-                stroke: None,
-            }
-            .draw(canvas);
-            let rec_lh = TextStyle::LabelSm.line_height_px();
-            Text::new(
-                Rect::new(
-                    rec_rect.x,
-                    rec_rect.y + (rec_rect.height - rec_lh) / 2.0,
-                    rec_rect.width,
-                    rec_lh,
-                ),
-                "Reconnect",
-                TextStyle::LabelSm,
-                Rgb::new(255, 255, 255),
-            )
-            .centered()
-            .draw(canvas, fonts);
+        // 2) Subtitle text
+        let subtitle = match exit_code {
+            Some(code) => format!("Process exited with code {code}"),
+            None => "Process exited unexpectedly".to_string(),
+        };
+        let sub_lh = TextStyle::LabelXs.line_height_px();
+        Text::new(
+            Rect::new(
+                self.rect.x + 14.0,
+                self.rect.y + 10.0 + title_lh + 2.0,
+                (self.rect.width - 28.0).max(0.0),
+                sub_lh,
+            ),
+            subtitle,
+            TextStyle::LabelXs,
+            palette.on_surface_variant,
+        )
+        .draw(canvas, fonts);
 
-            // 4) [ Delete ] button
-            let del_rect = self.delete_button_rect();
-            RoundedRect {
-                rect: del_rect,
-                radius: Radius::Xs,
-                fill: Some((palette.surface_card, 1.0)),
-                stroke: Some(StrokeSpec {
-                    color: palette.outline_variant,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(canvas);
-            let del_lh = TextStyle::LabelSm.line_height_px();
-            Text::new(
-                Rect::new(
-                    del_rect.x,
-                    del_rect.y + (del_rect.height - del_lh) / 2.0,
-                    del_rect.width,
-                    del_lh,
-                ),
-                "Delete",
-                TextStyle::LabelSm,
-                Rgb::new(239, 68, 68),
-            )
-            .centered()
-            .draw(canvas, fonts);
+        // 3) [ Reconnect ] button
+        let rec_rect = self.reconnect_button_rect();
+        RoundedRect {
+            rect: rec_rect,
+            radius: Radius::Xs,
+            fill: Some((palette.primary_teal, 1.0)),
+            stroke: None,
         }
+        .draw(canvas);
+        let rec_lh = TextStyle::LabelSm.line_height_px();
+        Text::new(
+            Rect::new(
+                rec_rect.x,
+                rec_rect.y + (rec_rect.height - rec_lh) / 2.0,
+                rec_rect.width,
+                rec_lh,
+            ),
+            "Reconnect",
+            TextStyle::LabelSm,
+            Rgb::new(255, 255, 255),
+        )
+        .centered()
+        .draw(canvas, fonts);
 
-        fn draw_completion_body(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-            command: Option<&str>,
-            exit_code: Option<i32>,
-            duration: std::time::Duration,
-        ) {
-            let (glyph, color) = match exit_code {
-                Some(0) | None => ("✓", STATUS_SUCCESS_COLOR),
-                Some(_) => ("❌", STATUS_FAILED_COLOR),
-            };
-            let (r, g, b, _) = color;
-
-            // 1) Status glyph + terminal name header
-            let title = format!("{glyph} {}", self.terminal_name);
-            let title_lh = TextStyle::LabelMd.line_height_px();
-            let dis_rect = self.dismiss_button_rect();
-            let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0,
-                    title_width,
-                    title_lh,
-                ),
-                title,
-                TextStyle::LabelMd,
-                Rgb::new(r, g, b),
-            )
-            .draw(canvas, fonts);
-
-            // 2) `{command} (exit N in Ms)` subtitle
-            let code_str = exit_code
-                .map(|c| format!("exit {c}"))
-                .unwrap_or_else(|| "exit ?".to_string());
-            let head = truncate_head(command.unwrap_or(""), 60);
-            let subtitle = if head.is_empty() {
-                format!("({code_str} in {}s)", duration.as_secs())
-            } else {
-                format!("{head} ({code_str} in {}s)", duration.as_secs())
-            };
-            let sub_lh = TextStyle::LabelXs.line_height_px();
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0 + title_lh + 2.0,
-                    (self.rect.width - 28.0).max(0.0),
-                    sub_lh,
-                ),
-                subtitle,
-                TextStyle::LabelXs,
-                palette.on_surface_variant,
-            )
-            .draw(canvas, fonts);
+        // 4) [ Delete ] button
+        let del_rect = self.delete_button_rect();
+        RoundedRect {
+            rect: del_rect,
+            radius: Radius::Xs,
+            fill: Some((palette.surface_card, 1.0)),
+            stroke: Some(StrokeSpec {
+                color: palette.outline_variant,
+                alpha: 1.0,
+                width_px: 1.0,
+            }),
         }
+        .draw(canvas);
+        let del_lh = TextStyle::LabelSm.line_height_px();
+        Text::new(
+            Rect::new(
+                del_rect.x,
+                del_rect.y + (del_rect.height - del_lh) / 2.0,
+                del_rect.width,
+                del_lh,
+            ),
+            "Delete",
+            TextStyle::LabelSm,
+            Rgb::new(239, 68, 68),
+        )
+        .centered()
+        .draw(canvas, fonts);
+    }
 
-        fn draw_startup_crash_body(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-            summary: &str,
-        ) {
-            // 1) Warning icon / title text
-            let title = "⚠ Previous session crashed";
-            let title_lh = TextStyle::LabelMd.line_height_px();
-            let dis_rect = self.dismiss_button_rect();
-            let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0,
-                    title_width,
-                    title_lh,
-                ),
-                title,
-                TextStyle::LabelMd,
-                palette.terminal_fg,
-            )
-            .draw(canvas, fonts);
+    fn draw_completion_body(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        command: Option<&str>,
+        exit_code: Option<i32>,
+        duration: std::time::Duration,
+    ) {
+        let (glyph, color) = match exit_code {
+            Some(0) | None => ("✓", STATUS_SUCCESS_COLOR),
+            Some(_) => ("❌", STATUS_FAILED_COLOR),
+        };
+        let (r, g, b, _) = color;
 
-            // 2) Summary text (already truncated to 60 chars by the caller)
-            let sub_lh = TextStyle::LabelXs.line_height_px();
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0 + title_lh + 2.0,
-                    (self.rect.width - 28.0).max(0.0),
-                    sub_lh,
-                ),
-                summary,
-                TextStyle::LabelXs,
-                palette.on_surface_variant,
-            )
-            .draw(canvas, fonts);
+        // 1) Status glyph + terminal name header
+        let title = format!("{glyph} {}", self.terminal_name);
+        let title_lh = TextStyle::LabelMd.line_height_px();
+        let dis_rect = self.dismiss_button_rect();
+        let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
+        Text::new(
+            Rect::new(
+                self.rect.x + 14.0,
+                self.rect.y + 10.0,
+                title_width,
+                title_lh,
+            ),
+            title,
+            TextStyle::LabelMd,
+            Rgb::new(r, g, b),
+        )
+        .draw(canvas, fonts);
 
-            // 3) [ Open reports folder ] button
-            let folder_rect = self.open_folder_button_rect();
-            RoundedRect {
-                rect: folder_rect,
-                radius: Radius::Xs,
-                fill: Some((palette.primary_teal, 1.0)),
-                stroke: None,
-            }
-            .draw(canvas);
-            let folder_lh = TextStyle::LabelSm.line_height_px();
-            Text::new(
-                Rect::new(
-                    folder_rect.x,
-                    folder_rect.y + (folder_rect.height - folder_lh) / 2.0,
-                    folder_rect.width,
-                    folder_lh,
-                ),
-                "Open reports folder",
-                TextStyle::LabelSm,
-                Rgb::new(255, 255, 255),
-            )
-            .centered()
-            .draw(canvas, fonts);
+        // 2) `{command} (exit N in Ms)` subtitle
+        let code_str = exit_code
+            .map(|c| format!("exit {c}"))
+            .unwrap_or_else(|| "exit ?".to_string());
+        let head = truncate_head(command.unwrap_or(""), 60);
+        let subtitle = if head.is_empty() {
+            format!("({code_str} in {}s)", duration.as_secs())
+        } else {
+            format!("{head} ({code_str} in {}s)", duration.as_secs())
+        };
+        let sub_lh = TextStyle::LabelXs.line_height_px();
+        Text::new(
+            Rect::new(
+                self.rect.x + 14.0,
+                self.rect.y + 10.0 + title_lh + 2.0,
+                (self.rect.width - 28.0).max(0.0),
+                sub_lh,
+            ),
+            subtitle,
+            TextStyle::LabelXs,
+            palette.on_surface_variant,
+        )
+        .draw(canvas, fonts);
+    }
+
+    fn draw_startup_crash_body(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        summary: &str,
+    ) {
+        // 1) Warning icon / title text
+        let title = "⚠ Previous session crashed";
+        let title_lh = TextStyle::LabelMd.line_height_px();
+        let dis_rect = self.dismiss_button_rect();
+        let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
+        Text::new(
+            Rect::new(
+                self.rect.x + 14.0,
+                self.rect.y + 10.0,
+                title_width,
+                title_lh,
+            ),
+            title,
+            TextStyle::LabelMd,
+            palette.terminal_fg,
+        )
+        .draw(canvas, fonts);
+
+        // 2) Summary text (already truncated to 60 chars by the caller)
+        let sub_lh = TextStyle::LabelXs.line_height_px();
+        Text::new(
+            Rect::new(
+                self.rect.x + 14.0,
+                self.rect.y + 10.0 + title_lh + 2.0,
+                (self.rect.width - 28.0).max(0.0),
+                sub_lh,
+            ),
+            summary,
+            TextStyle::LabelXs,
+            palette.on_surface_variant,
+        )
+        .draw(canvas, fonts);
+
+        // 3) [ Open reports folder ] button
+        let folder_rect = self.open_folder_button_rect();
+        RoundedRect {
+            rect: folder_rect,
+            radius: Radius::Xs,
+            fill: Some((palette.primary_teal, 1.0)),
+            stroke: None,
         }
+        .draw(canvas);
+        let folder_lh = TextStyle::LabelSm.line_height_px();
+        Text::new(
+            Rect::new(
+                folder_rect.x,
+                folder_rect.y + (folder_rect.height - folder_lh) / 2.0,
+                folder_rect.width,
+                folder_lh,
+            ),
+            "Open reports folder",
+            TextStyle::LabelSm,
+            Rgb::new(255, 255, 255),
+        )
+        .centered()
+        .draw(canvas, fonts);
+    }
 
-        fn draw_dismiss_button(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let dis_rect = self.dismiss_button_rect();
-            let icon_dim = 14.0;
-            let icon_rect = Rect::new(
-                dis_rect.x + (dis_rect.width - icon_dim) / 2.0,
-                dis_rect.y + (dis_rect.height - icon_dim) / 2.0,
-                icon_dim,
-                icon_dim,
-            );
-            let close_icon = Icon::new(icon_rect, IconName::Close, icon_dim, palette.outline);
-            // Canvas ops are infallible (a failure is deferred to the
-            // frame, which then does not present), so the old "✕" text
-            // fallback for a failed icon draw has no failure to react to.
-            close_icon.draw(canvas, fonts);
-        }
+    fn draw_dismiss_button(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        let dis_rect = self.dismiss_button_rect();
+        let icon_dim = 14.0;
+        let icon_rect = Rect::new(
+            dis_rect.x + (dis_rect.width - icon_dim) / 2.0,
+            dis_rect.y + (dis_rect.height - icon_dim) / 2.0,
+            icon_dim,
+            icon_dim,
+        );
+        let close_icon = Icon::new(icon_rect, IconName::Close, icon_dim, palette.outline);
+        // Canvas ops are infallible (a failure is deferred to the
+        // frame, which then does not present), so the old "✕" text
+        // fallback for a failed icon draw has no failure to react to.
+        close_icon.draw(canvas, fonts);
     }
 }
 

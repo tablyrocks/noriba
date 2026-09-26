@@ -5,14 +5,13 @@
 //! `Radius::Sm` (16px) rather than `Radius::Full`: at 34px tall a full
 //! pill would read as a button, and this is a list row.
 
-use crate::primitives::{InteractionState, Rect, hit_test_rounded_rect};
-use crate::tokens::Radius;
-
-// `resolve_look` (below) is the only consumer of these three tokens. It is
-// itself gated to `cfg(any(test, target_os = "windows"))` — mirror that here
-// so the imports don't trip `unused_imports` on a non-Windows, non-test build.
-#[cfg(any(test, target_os = "windows"))]
-use crate::tokens::{Palette, Rgb, TextStyle};
+use crate::primitives::{
+    FocusRing, Icon, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
+    hit_test_rounded_rect,
+};
+use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::ui_fonts::UiFonts;
+use noriba_render::Canvas;
 
 /// v0.4.6: which badges to render at the right edge of a
 /// `TerminalListItem`. Rendered right-to-left in priority order:
@@ -117,11 +116,6 @@ impl TerminalListItem {
 }
 
 /// Surface + text treatment for one row state (spec §6.5).
-///
-/// Pure — no D2D type touches this — but its only callers are `mod tests`
-/// and the Windows-only `draw` impl in `win_impl`, so it is compiled only
-/// where one of those exists; otherwise it is dead code under `-D warnings`.
-#[cfg(any(test, target_os = "windows"))]
 struct RowLook {
     fill: Option<(Rgb, f32)>,
     stroke: Option<(Rgb, f32)>,
@@ -130,7 +124,6 @@ struct RowLook {
     alpha: f32,
 }
 
-#[cfg(any(test, target_os = "windows"))]
 fn resolve_look(state: InteractionState, palette: &Palette) -> RowLook {
     match state {
         // Active wins over everything else: selection must stay
@@ -172,6 +165,115 @@ fn resolve_look(state: InteractionState, palette: &Palette) -> RowLook {
             text_style: TextStyle::LabelMd,
             alpha: 1.0,
         },
+    }
+}
+
+impl TerminalListItem {
+    pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        let look = resolve_look(self.state, palette);
+
+        if look.fill.is_some() || look.stroke.is_some() {
+            RoundedRect {
+                rect: self.rect,
+                radius: Self::RADIUS,
+                fill: look.fill,
+                stroke: look.stroke.map(|(c, a)| StrokeSpec {
+                    color: c,
+                    alpha: a,
+                    width_px: 1.0,
+                }),
+            }
+            .draw(canvas);
+        }
+
+        // Single-line label. The rect is exactly one line-height
+        // tall, and `Text::draw` elides an over-long session name
+        // from the middle rather than wrapping or clipping it.
+        let lh = look.text_style.line_height_px();
+        let width_reduction = elision_margin_for(self.badges) as f32;
+        let text_rect = Rect::new(
+            self.rect.x + Self::PAD_X,
+            self.rect.y + (self.rect.height - lh) / 2.0,
+            (self.rect.width - Self::PAD_X * 2.0 - width_reduction).max(0.0),
+            lh,
+        );
+        Text::new(
+            text_rect,
+            self.name.clone(),
+            look.text_style,
+            look.text_color,
+        )
+        .with_alpha(look.alpha)
+        .draw(canvas, fonts);
+
+        self.draw_badges(canvas, fonts, palette);
+
+        if self.state == InteractionState::Focused {
+            FocusRing::new(self.rect, Self::RADIUS).draw(canvas, palette);
+        }
+    }
+
+    /// v0.4.6: right-to-left badge stack — DEAD, Failed, Bell,
+    /// Hourglass (outermost to innermost) — each occupying a 16px
+    /// icon + 4px gap slot, matching `elision_margin_for`'s
+    /// per-badge accounting. The Hourglass replaced the animated
+    /// `Spinner` primitive in the v0.4.6 revision.
+    fn draw_badges(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        const ICON_SIZE: f32 = 16.0;
+        const GAP: f32 = 4.0;
+        let cy = self.rect.y + self.rect.height / 2.0;
+        let mut right = self.rect.right() - Self::PAD_X;
+
+        if self.badges.dead {
+            let r = Rect::new(
+                right - ICON_SIZE,
+                cy - ICON_SIZE / 2.0,
+                ICON_SIZE,
+                ICON_SIZE,
+            );
+            Icon::new(r, IconName::Close, ICON_SIZE, palette.outline).draw(canvas, fonts);
+            right -= ICON_SIZE + GAP;
+        }
+        if self.badges.failed {
+            let r = Rect::new(
+                right - ICON_SIZE,
+                cy - ICON_SIZE / 2.0,
+                ICON_SIZE,
+                ICON_SIZE,
+            );
+            Icon::new(r, IconName::Failed, ICON_SIZE, palette.danger).draw(canvas, fonts);
+            right -= ICON_SIZE + GAP;
+        }
+        if self.badges.bell {
+            let r = Rect::new(
+                right - ICON_SIZE,
+                cy - ICON_SIZE / 2.0,
+                ICON_SIZE,
+                ICON_SIZE,
+            );
+            Icon::new(r, IconName::Bell, ICON_SIZE, Rgb::new(0xF5, 0x9E, 0x0B)).draw(canvas, fonts);
+            right -= ICON_SIZE + GAP;
+        }
+        if self.badges.spinner {
+            let r = Rect::new(
+                right - ICON_SIZE,
+                cy - ICON_SIZE / 2.0,
+                ICON_SIZE,
+                ICON_SIZE,
+            );
+            // Blue-500 matches `STATUS_RUNNING_COLOR` / the MainTerminal
+            // header's Running label — keeps the "command in flight"
+            // semantic color consistent across every surface, and
+            // reads clearly on both the sky-tinted active row and the
+            // idle chrome-free row without needing a per-state tweak.
+            Icon::new(
+                r,
+                IconName::Hourglass,
+                ICON_SIZE,
+                Rgb::new(0x3B, 0x82, 0xF6),
+            )
+            .draw(canvas, fonts);
+        }
     }
 }
 
@@ -371,123 +473,5 @@ mod v0_4_6_badge_tests {
             });
         assert!(i.has_unread_bell);
         assert!(i.badges.bell);
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::{FocusRing, Icon, IconName, RoundedRect, StrokeSpec, Text};
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::Canvas;
-
-    impl TerminalListItem {
-        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let look = resolve_look(self.state, palette);
-
-            if look.fill.is_some() || look.stroke.is_some() {
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Self::RADIUS,
-                    fill: look.fill,
-                    stroke: look.stroke.map(|(c, a)| StrokeSpec {
-                        color: c,
-                        alpha: a,
-                        width_px: 1.0,
-                    }),
-                }
-                .draw(canvas);
-            }
-
-            // Single-line label. The rect is exactly one line-height
-            // tall, and `Text::draw` elides an over-long session name
-            // from the middle rather than wrapping or clipping it.
-            let lh = look.text_style.line_height_px();
-            let width_reduction = elision_margin_for(self.badges) as f32;
-            let text_rect = Rect::new(
-                self.rect.x + Self::PAD_X,
-                self.rect.y + (self.rect.height - lh) / 2.0,
-                (self.rect.width - Self::PAD_X * 2.0 - width_reduction).max(0.0),
-                lh,
-            );
-            Text::new(
-                text_rect,
-                self.name.clone(),
-                look.text_style,
-                look.text_color,
-            )
-            .with_alpha(look.alpha)
-            .draw(canvas, fonts);
-
-            self.draw_badges(canvas, fonts, palette);
-
-            if self.state == InteractionState::Focused {
-                FocusRing::new(self.rect, Self::RADIUS).draw(canvas, palette);
-            }
-        }
-
-        /// v0.4.6: right-to-left badge stack — DEAD, Failed, Bell,
-        /// Hourglass (outermost to innermost) — each occupying a 16px
-        /// icon + 4px gap slot, matching `elision_margin_for`'s
-        /// per-badge accounting. The Hourglass replaced the animated
-        /// `Spinner` primitive in the v0.4.6 revision.
-        fn draw_badges(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            const ICON_SIZE: f32 = 16.0;
-            const GAP: f32 = 4.0;
-            let cy = self.rect.y + self.rect.height / 2.0;
-            let mut right = self.rect.right() - Self::PAD_X;
-
-            if self.badges.dead {
-                let r = Rect::new(
-                    right - ICON_SIZE,
-                    cy - ICON_SIZE / 2.0,
-                    ICON_SIZE,
-                    ICON_SIZE,
-                );
-                Icon::new(r, IconName::Close, ICON_SIZE, palette.outline).draw(canvas, fonts);
-                right -= ICON_SIZE + GAP;
-            }
-            if self.badges.failed {
-                let r = Rect::new(
-                    right - ICON_SIZE,
-                    cy - ICON_SIZE / 2.0,
-                    ICON_SIZE,
-                    ICON_SIZE,
-                );
-                Icon::new(r, IconName::Failed, ICON_SIZE, palette.danger).draw(canvas, fonts);
-                right -= ICON_SIZE + GAP;
-            }
-            if self.badges.bell {
-                let r = Rect::new(
-                    right - ICON_SIZE,
-                    cy - ICON_SIZE / 2.0,
-                    ICON_SIZE,
-                    ICON_SIZE,
-                );
-                Icon::new(r, IconName::Bell, ICON_SIZE, Rgb::new(0xF5, 0x9E, 0x0B))
-                    .draw(canvas, fonts);
-                right -= ICON_SIZE + GAP;
-            }
-            if self.badges.spinner {
-                let r = Rect::new(
-                    right - ICON_SIZE,
-                    cy - ICON_SIZE / 2.0,
-                    ICON_SIZE,
-                    ICON_SIZE,
-                );
-                // Blue-500 matches `STATUS_RUNNING_COLOR` / the MainTerminal
-                // header's Running label — keeps the "command in flight"
-                // semantic color consistent across every surface, and
-                // reads clearly on both the sky-tinted active row and the
-                // idle chrome-free row without needing a per-state tweak.
-                Icon::new(
-                    r,
-                    IconName::Hourglass,
-                    ICON_SIZE,
-                    Rgb::new(0x3B, 0x82, 0xF6),
-                )
-                .draw(canvas, fonts);
-            }
-        }
     }
 }

@@ -31,7 +31,7 @@ pub struct CompositionSnapshot {
     pub cursor_wchar: usize,
 }
 
-pub trait FontMetrics {
+pub trait CaretMetrics {
     fn char_advance_dip(&self, ch: char) -> f32;
     fn line_height_dip(&self) -> f32;
 }
@@ -256,7 +256,7 @@ impl TextField {
     /// Unscrolled x-coordinate (DIP) `byte_offset` would occupy if the
     /// field never scrolled — i.e. `content_left_x()` plus the summed
     /// advance of every char before it.
-    fn unscrolled_x_at_offset(&self, byte_offset: usize, font: &dyn FontMetrics) -> f32 {
+    fn unscrolled_x_at_offset(&self, byte_offset: usize, font: &dyn CaretMetrics) -> f32 {
         let mut x = self.content_left_x();
         for ch in self.text[..byte_offset].chars() {
             x += font.char_advance_dip(ch);
@@ -273,7 +273,7 @@ impl TextField {
     /// scroll advance (in either direction). Callers must invoke this
     /// after any mutation that changes `cursor_pos` or `text` —
     /// `App::apply_modal_key_action` and IME commit paths both do so.
-    pub fn ensure_caret_visible(&mut self, font: &dyn FontMetrics) {
+    pub fn ensure_caret_visible(&mut self, font: &dyn CaretMetrics) {
         // Keep the caret CARET_TAIL_DIP inside the right edge so a
         // 1-dip caret painted exactly at content_right_x isn't erased
         // by the PushAxisAlignedClip boundary the draw path uses.
@@ -302,15 +302,15 @@ impl TextField {
     /// current horizontal scroll. Shared by `caret_x_dip` and
     /// `selection_rect_dip` so both agree on the same per-char advance
     /// math and the same scroll.
-    fn x_at_offset(&self, byte_offset: usize, font: &dyn FontMetrics) -> f32 {
+    fn x_at_offset(&self, byte_offset: usize, font: &dyn CaretMetrics) -> f32 {
         self.unscrolled_x_at_offset(byte_offset, font) - self.scroll_offset_dip
     }
 
-    pub fn caret_x_dip(&self, font: &dyn FontMetrics) -> f32 {
+    pub fn caret_x_dip(&self, font: &dyn CaretMetrics) -> f32 {
         self.x_at_offset(self.cursor_pos, font)
     }
 
-    pub fn cursor_pixel_rect(&self, font: &dyn FontMetrics) -> Rect {
+    pub fn cursor_pixel_rect(&self, font: &dyn CaretMetrics) -> Rect {
         let x = self.caret_x_dip(font);
         let h = font.line_height_dip();
         Rect::new(x, self.rect.y + (self.rect.height - h) / 2.0, 1.0, h)
@@ -319,7 +319,7 @@ impl TextField {
     /// Highlight rect for the current selection, or `None` when nothing
     /// is selected. Order-independent — works whether the drag went
     /// left-to-right or right-to-left.
-    pub fn selection_rect_dip(&self, font: &dyn FontMetrics) -> Option<Rect> {
+    pub fn selection_rect_dip(&self, font: &dyn CaretMetrics) -> Option<Rect> {
         let range = self.selection.clone()?;
         let (lo, hi) = if range.start <= range.end {
             (range.start, range.end)
@@ -418,7 +418,7 @@ impl TextField {
         canvas: &mut dyn Canvas,
         fonts: &UiFonts,
         palette: &Palette,
-        font: &dyn FontMetrics,
+        font: &dyn CaretMetrics,
     ) {
         // 1 + 2: background and border in one pass — RoundedRect
         // carries both a fill and a stroke, so there is no separate
@@ -487,7 +487,7 @@ impl TextField {
         canvas: &mut dyn Canvas,
         fonts: &UiFonts,
         palette: &Palette,
-        font: &dyn FontMetrics,
+        font: &dyn CaretMetrics,
         text_y: f32,
         line_h: f32,
     ) {
@@ -573,7 +573,7 @@ impl TextField {
         canvas: &mut dyn Canvas,
         fonts: &UiFonts,
         palette: &Palette,
-        font: &dyn FontMetrics,
+        font: &dyn CaretMetrics,
         start_x: f32,
     ) -> f32 {
         let ime = self
@@ -638,27 +638,24 @@ impl TextField {
     }
 }
 
-/// `FontMetrics` adapter over `LegacyFontLoader`, pinned to `TextStyle::BodyMd`
-/// — the only style `TextField::draw` renders with (`windows_impl`
-/// above hardcodes it for every `Text::new` call). A newtype rather than
-/// `impl FontMetrics for LegacyFontLoader` directly because `LegacyFontLoader` itself
-/// serves every `TextStyle`, not just this one; wrapping keeps that
-/// BodyMd assumption visible at the call site (`noriba-gui`'s modal
-/// draw code) instead of silently baked into the font stack.
-#[cfg(target_os = "windows")]
-pub struct BodyMdFontMetrics<'a>(pub &'a crate::fonts::LegacyFontLoader);
+/// `CaretMetrics` adapter over `UiFonts`, pinned to `TextStyle::BodyMd`
+/// — the only style `TextField::draw` renders with (`draw_content` /
+/// `draw_composition` above hardcode it for every `Text::new` call). A
+/// newtype rather than `impl CaretMetrics for UiFonts` directly because
+/// `UiFonts` itself serves every `TextStyle`, not just this one; wrapping
+/// keeps that BodyMd assumption visible at the call site (`noriba-gui`'s
+/// modal draw / input code) instead of silently baked into the font stack.
+pub struct BodyMdCaretMetrics<'a>(pub &'a UiFonts);
 
-#[cfg(target_os = "windows")]
-impl FontMetrics for BodyMdFontMetrics<'_> {
+impl CaretMetrics for BodyMdCaretMetrics<'_> {
     fn char_advance_dip(&self, ch: char) -> f32 {
         use crate::text_layout::TextMeasure;
         let mut buf = [0u8; 4];
-        self.0
-            .measure(crate::tokens::TextStyle::BodyMd, ch.encode_utf8(&mut buf))
+        self.0.measure(TextStyle::BodyMd, ch.encode_utf8(&mut buf))
     }
 
     fn line_height_dip(&self) -> f32 {
-        crate::tokens::TextStyle::BodyMd.line_height_px()
+        TextStyle::BodyMd.line_height_px()
     }
 }
 

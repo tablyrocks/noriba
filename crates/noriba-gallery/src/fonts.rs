@@ -4,9 +4,10 @@
 //! The bundled TTFs (Plus Jakarta Sans, JetBrains Mono, Material Symbols
 //! Rounded) live in `ui_fonts::BUNDLED`. `LegacyFontLoader` registers
 //! them with DirectWrite through `IDWriteFactory5::CreateInMemoryFontFileLoader`
-//! (Windows 10 1607+) and hands out `IDWriteTextFormat`s to the primitives
-//! that have not moved onto `Canvas` yet. Migrated code uses
-//! `ui_fonts::UiFonts` instead, which reaches it through `UiFonts::legacy`.
+//! (Windows 10 1607+) and hands out `IDWriteTextFormat`s. Every gallery
+//! primitive now draws through `ui_fonts::UiFonts`; this loader remains
+//! only as the reference `text_measure_smoke` pins `UiFonts` measurement
+//! against, until its removal in Task 15.
 //!
 //! Windows-only — the loader / factory calls are gated on
 //! `target_os = "windows"`.
@@ -27,9 +28,9 @@ use windows::core::{HSTRING, Interface};
 
 pub use noriba_render::FontError;
 
-/// Owns the custom DirectWrite font collection. Passed (via
-/// `UiFonts::legacy`) to primitives so they can build `IDWriteTextFormat`
-/// for any TextStyle without depending on system-installed fonts.
+/// Owns the custom DirectWrite font collection and builds an
+/// `IDWriteTextFormat` for any TextStyle without depending on
+/// system-installed fonts.
 pub struct LegacyFontLoader {
     collection: IDWriteFontCollection1,
     /// The IDWriteFactory5 handle; kept alive because format creation

@@ -9,7 +9,7 @@ use std::time::Instant;
 use noriba_config::FontConfig;
 use noriba_config::crash_report::ActionKind;
 use noriba_config::settings::TerminalSettings;
-use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods};
+use noriba_gallery::primitives::{BodyMdCaretMetrics, CompositionSnapshot, KeyMods};
 use noriba_render::RenderBackend;
 
 use crate::composition::CompositionState;
@@ -75,7 +75,7 @@ impl App {
             }
             _ => {}
         }
-        let font_metrics = BodyMdFontMetrics(self.fonts.legacy());
+        let font_metrics = BodyMdCaretMetrics(&self.fonts);
         let win = self.window();
         let Some(modal) = self.state.modal_stack.last_mut() else {
             return;
@@ -296,7 +296,7 @@ impl App {
         // pre-filled name; scroll so the caret is visible from the
         // start (otherwise a 100-char name would open with the caret
         // painted outside the field).
-        let font_metrics = BodyMdFontMetrics(self.fonts.legacy());
+        let font_metrics = BodyMdCaretMetrics(&self.fonts);
         if let Some(top) = self.state.modal_stack.last_mut()
             && let Some(tf) = top.text_field_mut()
         {

@@ -6,9 +6,13 @@
 //! note: the mockup's `#f0fdfa` tint has no palette token and a square
 //! band would poke out of the Sidebar container's 20px rounded corners.
 
-use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
-use crate::tokens::Radius;
+use crate::primitives::{
+    IconName, InteractionState, Rect, RoundedRect, Text, hit_test_rounded_rect,
+};
+use crate::tokens::{Palette, Radius, TextStyle};
+use crate::ui_fonts::UiFonts;
 use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant};
+use noriba_render::Canvas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarHeaderHit {
@@ -102,6 +106,40 @@ impl SidebarHeader {
     }
 }
 
+impl SidebarHeader {
+    pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        // 1) "PROJECTS" label. LabelLg (13px mono 600, +0.02em) is
+        //    the closest token to the mockup's bold/tracking-wider
+        //    small caps treatment.
+        let style = TextStyle::LabelLg;
+        let dim = IconButtonSize::Md.dim_px();
+        let buttons_reserved = Self::BUTTON_INSET_X + dim * 2.0 + Self::BUTTON_GAP_PX;
+        let text_rect = Rect::new(
+            self.rect.x + Self::LABEL_PAD_X,
+            self.rect.y + (self.rect.height - style.line_height_px()) / 2.0,
+            self.rect.width - Self::LABEL_PAD_X - buttons_reserved,
+            style.line_height_px(),
+        );
+        Text::new(text_rect, "PROJECTS", style, palette.on_teal).draw(canvas, fonts);
+
+        // 2) The buttons: settings (ghost) and add project (filled).
+        self.settings_button().draw(canvas, fonts, palette);
+        self.add_button().draw(canvas, fonts, palette);
+
+        // 3) Bottom hairline. `Radius::Full` on a 1px-tall rect
+        //    resolves to a 0.5px radius, i.e. a plain line — this is
+        //    how the crate draws hairlines without a `Radius::None`
+        //    token.
+        RoundedRect {
+            rect: Rect::new(self.rect.x, self.rect.bottom() - 1.0, self.rect.width, 1.0),
+            radius: Radius::Full,
+            fill: Some((palette.outline_variant, 1.0)),
+            stroke: None,
+        }
+        .draw(canvas);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,48 +212,5 @@ mod tests {
         let h = header();
         // Left side of the band, where "PROJECTS" sits.
         assert_eq!(h.hit_test((30.0, 46.0)), None);
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::{RoundedRect, Text};
-    use crate::tokens::{Palette, TextStyle};
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::Canvas;
-
-    impl SidebarHeader {
-        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            // 1) "PROJECTS" label. LabelLg (13px mono 600, +0.02em) is
-            //    the closest token to the mockup's bold/tracking-wider
-            //    small caps treatment.
-            let style = TextStyle::LabelLg;
-            let dim = IconButtonSize::Md.dim_px();
-            let buttons_reserved = Self::BUTTON_INSET_X + dim * 2.0 + Self::BUTTON_GAP_PX;
-            let text_rect = Rect::new(
-                self.rect.x + Self::LABEL_PAD_X,
-                self.rect.y + (self.rect.height - style.line_height_px()) / 2.0,
-                self.rect.width - Self::LABEL_PAD_X - buttons_reserved,
-                style.line_height_px(),
-            );
-            Text::new(text_rect, "PROJECTS", style, palette.on_teal).draw(canvas, fonts);
-
-            // 2) The buttons: settings (ghost) and add project (filled).
-            self.settings_button().draw(canvas, fonts, palette);
-            self.add_button().draw(canvas, fonts, palette);
-
-            // 3) Bottom hairline. `Radius::Full` on a 1px-tall rect
-            //    resolves to a 0.5px radius, i.e. a plain line — this is
-            //    how the crate draws hairlines without a `Radius::None`
-            //    token.
-            RoundedRect {
-                rect: Rect::new(self.rect.x, self.rect.bottom() - 1.0, self.rect.width, 1.0),
-                radius: Radius::Full,
-                fill: Some((palette.outline_variant, 1.0)),
-                stroke: None,
-            }
-            .draw(canvas);
-        }
     }
 }

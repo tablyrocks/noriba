@@ -19,9 +19,8 @@
 
 #![cfg(target_os = "windows")]
 
-use crate::legacy::{legacy, legacy_ctx};
 use crate::primitives::{
-    BodyMdFontMetrics, ElevationShadow, FocusRing, InteractionState, ModalButton, ModalButtonKind,
+    BodyMdCaretMetrics, ElevationShadow, FocusRing, InteractionState, ModalButton, ModalButtonKind,
     Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField,
 };
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};

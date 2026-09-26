@@ -3,9 +3,13 @@
 //! and 8px inter-item gap. Content is horizontally centered inside
 //! the pill.
 
-use crate::primitives::{IconName, InteractionState, Rect};
+use crate::primitives::{
+    FocusRing, Icon, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
+};
 use crate::text_layout::TextMeasure;
-use crate::tokens::TextStyle;
+use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::ui_fonts::UiFonts;
+use noriba_render::Canvas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PillButtonVariant {
@@ -91,6 +95,136 @@ impl PillButton {
     }
 }
 
+/// Fill/text/border color triple resolved from variant + state.
+/// Pulled out so the palette wiring is easy to eyeball against
+/// spec §6.5 (state overlays) and §6.1 (color tokens).
+struct Colors {
+    fill: Option<(Rgb, f32)>,
+    border: Option<(Rgb, f32, f32)>, // (color, alpha, width_px)
+    content: (Rgb, f32),             // text + icon color
+}
+
+fn resolve_colors(
+    variant: PillButtonVariant,
+    state: InteractionState,
+    palette: &Palette,
+) -> Colors {
+    // Disabled dims everything uniformly (spec §6.5).
+    let disabled_alpha = if state == InteractionState::Disabled {
+        0.4
+    } else {
+        1.0
+    };
+    match variant {
+        PillButtonVariant::Primary => Colors {
+            fill: Some((palette.primary_teal, disabled_alpha)),
+            border: None,
+            content: (palette.surface_card, disabled_alpha),
+        },
+        PillButtonVariant::Secondary => Colors {
+            fill: None,
+            border: Some((palette.primary_teal, disabled_alpha, 1.5)),
+            content: (palette.primary_teal, disabled_alpha),
+        },
+        PillButtonVariant::Ghost => Colors {
+            fill: None,
+            border: None,
+            content: (palette.on_surface, disabled_alpha),
+        },
+    }
+}
+
+/// Hover / Pressed overlay alpha (spec §6.5). Returns 0 when no
+/// overlay applies (Idle / Focused / Active / Disabled).
+fn hover_overlay_alpha(state: InteractionState) -> f32 {
+    match state {
+        InteractionState::Hover => 0.5, // spec §6.5 says 0.4-0.6 → pick midpoint
+        InteractionState::Pressed => 0.8,
+        _ => 0.0,
+    }
+}
+
+impl PillButton {
+    pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        let colors = resolve_colors(self.variant, self.state, palette);
+
+        // 1) Base pill (fill and/or outline).
+        RoundedRect {
+            rect: self.rect,
+            radius: Radius::Full,
+            fill: colors.fill,
+            stroke: colors.border.map(|(c, a, w)| StrokeSpec {
+                color: c,
+                alpha: a,
+                width_px: w,
+            }),
+        }
+        .draw(canvas);
+
+        // 2) Hover / Pressed overlay — spec §6.5 mint-subtle wash on
+        //    top of the base. Kept as a separate rounded rect (rather
+        //    than blending into `fill`) so it composites over both
+        //    filled and outline variants uniformly.
+        let overlay_a = hover_overlay_alpha(self.state);
+        if overlay_a > 0.0 {
+            RoundedRect {
+                rect: self.rect,
+                radius: Radius::Full,
+                fill: Some((palette.surface_mint_subtle, overlay_a)),
+                stroke: None,
+            }
+            .draw(canvas);
+        }
+
+        // 3) Layout icon + label. Vertically centered; horizontally
+        //    centered as a group.
+        let (content_color, content_alpha) = colors.content;
+        let pad = self.horizontal_pad();
+        let gap = self.icon_label_gap();
+        let icon_size = Self::LEADING_ICON_SIZE_PX;
+        let label_w = fonts.measure(self.text_style, &self.label);
+        let icon_w = if self.leading_icon.is_some() {
+            icon_size + gap
+        } else {
+            0.0
+        };
+        // `.max(0.0)`: a pill narrower than its own padding would
+        // otherwise produce a negative content width, which centres the
+        // group outside the pill and hands DirectWrite an inverted rect.
+        let group_w = (icon_w + label_w).min(self.rect.width - pad * 2.0).max(0.0);
+        let mut x = self.rect.x + (self.rect.width - group_w) / 2.0;
+        let cy = self.rect.y + self.rect.height / 2.0;
+
+        if let Some(icon_name) = self.leading_icon {
+            let icon_rect = Rect::new(x, cy - icon_size / 2.0, icon_size, icon_size);
+            let mut icon = Icon::new(icon_rect, icon_name, icon_size, content_color);
+            icon.alpha = content_alpha;
+            icon.draw(canvas, fonts);
+            x += icon_size + gap;
+        }
+
+        let text_rect = Rect::new(
+            x,
+            cy - self.text_style.line_height_px() / 2.0,
+            (self.rect.right() - x - pad).max(0.0),
+            self.text_style.line_height_px(),
+        );
+        Text::new(
+            text_rect,
+            self.label.clone(),
+            self.text_style,
+            content_color,
+        )
+        .with_alpha(content_alpha)
+        .draw(canvas, fonts);
+
+        // 4) Focus ring on top of everything else.
+        if self.state == InteractionState::Focused {
+            FocusRing::new(self.rect, Radius::Full).draw(canvas, palette);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,144 +279,5 @@ mod tests {
             (delta - (PillButton::LEADING_ICON_SIZE_PX + plain.icon_label_gap())).abs() < 0.01,
             "delta was {delta}"
         );
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::{FocusRing, Icon, RoundedRect, StrokeSpec, Text};
-    use crate::tokens::{Palette, Radius, Rgb};
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::Canvas;
-
-    /// Fill/text/border color triple resolved from variant + state.
-    /// Pulled out so the palette wiring is easy to eyeball against
-    /// spec §6.5 (state overlays) and §6.1 (color tokens).
-    struct Colors {
-        fill: Option<(Rgb, f32)>,
-        border: Option<(Rgb, f32, f32)>, // (color, alpha, width_px)
-        content: (Rgb, f32),             // text + icon color
-    }
-
-    fn resolve_colors(
-        variant: PillButtonVariant,
-        state: InteractionState,
-        palette: &Palette,
-    ) -> Colors {
-        // Disabled dims everything uniformly (spec §6.5).
-        let disabled_alpha = if state == InteractionState::Disabled {
-            0.4
-        } else {
-            1.0
-        };
-        match variant {
-            PillButtonVariant::Primary => Colors {
-                fill: Some((palette.primary_teal, disabled_alpha)),
-                border: None,
-                content: (palette.surface_card, disabled_alpha),
-            },
-            PillButtonVariant::Secondary => Colors {
-                fill: None,
-                border: Some((palette.primary_teal, disabled_alpha, 1.5)),
-                content: (palette.primary_teal, disabled_alpha),
-            },
-            PillButtonVariant::Ghost => Colors {
-                fill: None,
-                border: None,
-                content: (palette.on_surface, disabled_alpha),
-            },
-        }
-    }
-
-    /// Hover / Pressed overlay alpha (spec §6.5). Returns 0 when no
-    /// overlay applies (Idle / Focused / Active / Disabled).
-    fn hover_overlay_alpha(state: InteractionState) -> f32 {
-        match state {
-            InteractionState::Hover => 0.5, // spec §6.5 says 0.4-0.6 → pick midpoint
-            InteractionState::Pressed => 0.8,
-            _ => 0.0,
-        }
-    }
-
-    impl PillButton {
-        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let colors = resolve_colors(self.variant, self.state, palette);
-
-            // 1) Base pill (fill and/or outline).
-            RoundedRect {
-                rect: self.rect,
-                radius: Radius::Full,
-                fill: colors.fill,
-                stroke: colors.border.map(|(c, a, w)| StrokeSpec {
-                    color: c,
-                    alpha: a,
-                    width_px: w,
-                }),
-            }
-            .draw(canvas);
-
-            // 2) Hover / Pressed overlay — spec §6.5 mint-subtle wash on
-            //    top of the base. Kept as a separate rounded rect (rather
-            //    than blending into `fill`) so it composites over both
-            //    filled and outline variants uniformly.
-            let overlay_a = hover_overlay_alpha(self.state);
-            if overlay_a > 0.0 {
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Radius::Full,
-                    fill: Some((palette.surface_mint_subtle, overlay_a)),
-                    stroke: None,
-                }
-                .draw(canvas);
-            }
-
-            // 3) Layout icon + label. Vertically centered; horizontally
-            //    centered as a group.
-            let (content_color, content_alpha) = colors.content;
-            let pad = self.horizontal_pad();
-            let gap = self.icon_label_gap();
-            let icon_size = Self::LEADING_ICON_SIZE_PX;
-            let label_w = fonts.measure(self.text_style, &self.label);
-            let icon_w = if self.leading_icon.is_some() {
-                icon_size + gap
-            } else {
-                0.0
-            };
-            // `.max(0.0)`: a pill narrower than its own padding would
-            // otherwise produce a negative content width, which centres the
-            // group outside the pill and hands DirectWrite an inverted rect.
-            let group_w = (icon_w + label_w).min(self.rect.width - pad * 2.0).max(0.0);
-            let mut x = self.rect.x + (self.rect.width - group_w) / 2.0;
-            let cy = self.rect.y + self.rect.height / 2.0;
-
-            if let Some(icon_name) = self.leading_icon {
-                let icon_rect = Rect::new(x, cy - icon_size / 2.0, icon_size, icon_size);
-                let mut icon = Icon::new(icon_rect, icon_name, icon_size, content_color);
-                icon.alpha = content_alpha;
-                icon.draw(canvas, fonts);
-                x += icon_size + gap;
-            }
-
-            let text_rect = Rect::new(
-                x,
-                cy - self.text_style.line_height_px() / 2.0,
-                (self.rect.right() - x - pad).max(0.0),
-                self.text_style.line_height_px(),
-            );
-            Text::new(
-                text_rect,
-                self.label.clone(),
-                self.text_style,
-                content_color,
-            )
-            .with_alpha(content_alpha)
-            .draw(canvas, fonts);
-
-            // 4) Focus ring on top of everything else.
-            if self.state == InteractionState::Focused {
-                FocusRing::new(self.rect, Radius::Full).draw(canvas, palette);
-            }
-        }
     }
 }

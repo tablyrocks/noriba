@@ -2,10 +2,15 @@
 //! as PreviewCard but at full resolution, with a taller header carrying
 //! the session name as a teal pill.
 
-use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
+use crate::primitives::{
+    ElevationShadow, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
+    hit_test_rounded_rect,
+};
 use crate::text_layout::TextMeasure;
-use crate::tokens::{Radius, TextStyle};
+use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::ui_fonts::UiFonts;
 use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop};
+use noriba_render::Canvas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MainTerminalContainerHit {
@@ -196,6 +201,122 @@ impl MainTerminalContainer {
     }
 }
 
+impl MainTerminalContainer {
+    /// Shadow + card fill + header band — everything that must be
+    /// painted BEFORE the body (real grid or fake backdrop). Split out
+    /// so `noriba-gui`'s P3 draw walk can inject `GridPainter`'s real
+    /// grid between this and `draw_above_body` (see `draw` below for
+    /// the gallery's own fake-grid composition of the same halves).
+    ///
+    /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
+    /// `Radius::Default` (20px) before the frame started.
+    pub fn draw_below_body(
+        &self,
+        canvas: &mut dyn Canvas,
+        _fonts: &UiFonts,
+        palette: &Palette,
+        glow: &ElevationShadow,
+    ) {
+        glow.draw(canvas, self.rect);
+        RoundedRect {
+            rect: self.rect,
+            radius: Self::RADIUS,
+            fill: Some((palette.terminal_bg, 1.0)),
+            stroke: None,
+        }
+        .draw(canvas);
+
+        // Same clip-then-paint-the-whole-card idiom as PreviewCard, so
+        // the header band inherits the container's rounded top corners.
+        crate::widgets::draw_clipped_header_band(
+            canvas,
+            self.rect,
+            self.header_rect(),
+            Self::RADIUS,
+            palette.terminal_header,
+        );
+    }
+
+    /// Name pill + close button + border — everything painted AFTER
+    /// the body, over whatever grid `draw_below_body`'s caller drew
+    /// in between.
+    pub fn draw_above_body(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        // Session-name pill: dark teal chip with a teal hairline,
+        // matching the mockup's `bg-teal-950/80 border-teal-500/40`.
+        let pill = self.name_pill_rect(fonts);
+        RoundedRect {
+            rect: pill,
+            radius: Radius::Full,
+            fill: Some((palette.on_teal, 0.8)),
+            stroke: Some(StrokeSpec {
+                color: palette.primary_teal,
+                alpha: 0.4,
+                width_px: 1.0,
+            }),
+        }
+        .draw(canvas);
+        let lh = Self::NAME_STYLE.line_height_px();
+        Text::new(
+            Rect::new(
+                pill.x + Self::NAME_PILL_PAD_X,
+                pill.y + (pill.height - lh) / 2.0,
+                (pill.width - Self::NAME_PILL_PAD_X * 2.0).max(0.0),
+                lh,
+            ),
+            self.session_name.clone(),
+            Self::NAME_STYLE,
+            palette.primary_teal_soft,
+        )
+        .draw(canvas, fonts);
+
+        if let (Some(label), Some(label_rect)) = (&self.status_label, self.status_label_rect(fonts))
+        {
+            let (r, g, b, _) = label.color;
+            Text::new(
+                label_rect,
+                label.text.clone(),
+                Self::STATUS_LABEL_STYLE,
+                Rgb::new(r, g, b),
+            )
+            .draw(canvas, fonts);
+        }
+
+        self.close_button()
+            .with_tint(palette.terminal_fg)
+            .draw(canvas, fonts, palette);
+
+        // Border last so it sits over both the band and the grid.
+        RoundedRect {
+            rect: self.rect,
+            radius: Self::RADIUS,
+            fill: None,
+            stroke: Some(StrokeSpec {
+                color: palette.terminal_border,
+                alpha: 1.0,
+                width_px: 1.0,
+            }),
+        }
+        .draw(canvas);
+    }
+
+    /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
+    /// `Radius::Default` (20px) before the frame started. Convenience
+    /// wrapper used by the gallery bin, which has no real grid to
+    /// inject — it draws the same fake `TerminalBackdrop` P2 always
+    /// drew between the two halves.
+    pub fn draw(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        glow: &ElevationShadow,
+    ) {
+        self.draw_below_body(canvas, fonts, palette, glow);
+        self.backdrop().draw(canvas, fonts, palette);
+        self.draw_above_body(canvas, fonts, palette);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,133 +424,5 @@ mod tests {
             pill.y + pill.height / 2.0,
             "label vertically centred on the pill"
         );
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
-    use crate::primitives::{ElevationShadow, RoundedRect, StrokeSpec, Text};
-    use crate::tokens::{Palette, Rgb};
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::Canvas;
-
-    impl MainTerminalContainer {
-        /// Shadow + card fill + header band — everything that must be
-        /// painted BEFORE the body (real grid or fake backdrop). Split out
-        /// so `noriba-gui`'s P3 draw walk can inject `GridPainter`'s real
-        /// grid between this and `draw_above_body` (see `draw` below for
-        /// the gallery's own fake-grid composition of the same halves).
-        ///
-        /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
-        /// `Radius::Default` (20px) before the frame started.
-        pub fn draw_below_body(
-            &self,
-            canvas: &mut dyn Canvas,
-            _fonts: &UiFonts,
-            palette: &Palette,
-            glow: &ElevationShadow,
-        ) {
-            let ctx = legacy_ctx(canvas);
-            legacy(canvas, glow.draw(&ctx, self.rect));
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: Some((palette.terminal_bg, 1.0)),
-                stroke: None,
-            }
-            .draw(canvas);
-
-            // Same clip-then-paint-the-whole-card idiom as PreviewCard, so
-            // the header band inherits the container's rounded top corners.
-            crate::widgets::draw_clipped_header_band(
-                canvas,
-                self.rect,
-                self.header_rect(),
-                Self::RADIUS,
-                palette.terminal_header,
-            );
-        }
-
-        /// Name pill + close button + border — everything painted AFTER
-        /// the body, over whatever grid `draw_below_body`'s caller drew
-        /// in between.
-        pub fn draw_above_body(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            // Session-name pill: dark teal chip with a teal hairline,
-            // matching the mockup's `bg-teal-950/80 border-teal-500/40`.
-            let pill = self.name_pill_rect(fonts);
-            RoundedRect {
-                rect: pill,
-                radius: Radius::Full,
-                fill: Some((palette.on_teal, 0.8)),
-                stroke: Some(StrokeSpec {
-                    color: palette.primary_teal,
-                    alpha: 0.4,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(canvas);
-            let lh = Self::NAME_STYLE.line_height_px();
-            Text::new(
-                Rect::new(
-                    pill.x + Self::NAME_PILL_PAD_X,
-                    pill.y + (pill.height - lh) / 2.0,
-                    (pill.width - Self::NAME_PILL_PAD_X * 2.0).max(0.0),
-                    lh,
-                ),
-                self.session_name.clone(),
-                Self::NAME_STYLE,
-                palette.primary_teal_soft,
-            )
-            .draw(canvas, fonts);
-
-            if let (Some(label), Some(label_rect)) =
-                (&self.status_label, self.status_label_rect(fonts))
-            {
-                let (r, g, b, _) = label.color;
-                Text::new(
-                    label_rect,
-                    label.text.clone(),
-                    Self::STATUS_LABEL_STYLE,
-                    Rgb::new(r, g, b),
-                )
-                .draw(canvas, fonts);
-            }
-
-            self.close_button()
-                .with_tint(palette.terminal_fg)
-                .draw(canvas, fonts, palette);
-
-            // Border last so it sits over both the band and the grid.
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: None,
-                stroke: Some(StrokeSpec {
-                    color: palette.terminal_border,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(canvas);
-        }
-
-        /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
-        /// `Radius::Default` (20px) before the frame started. Convenience
-        /// wrapper used by the gallery bin, which has no real grid to
-        /// inject — it draws the same fake `TerminalBackdrop` P2 always
-        /// drew between the two halves.
-        pub fn draw(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-            glow: &ElevationShadow,
-        ) {
-            self.draw_below_body(canvas, fonts, palette, glow);
-            self.backdrop().draw(canvas, fonts, palette);
-            self.draw_above_body(canvas, fonts, palette);
-        }
     }
 }

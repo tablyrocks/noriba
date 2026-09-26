@@ -14,7 +14,6 @@ use noriba_config::crash_report::{
 use noriba_config::settings::SettingsState;
 use noriba_config::workspace::WorkspaceState;
 use noriba_config::{Config, FontConfig};
-use noriba_gallery::fonts::LegacyFontLoader;
 use noriba_gallery::primitives::Rect;
 use noriba_gallery::tokens::Palette;
 use noriba_gallery::ui_fonts::UiFonts;
@@ -386,7 +385,7 @@ impl App {
         // too, but `present_scale` reads the stored copy, so it has to be
         // the same number.
         let dpi_scale = dpi_scale.max(0.1);
-        let backend = D2dBackend::new(hwnd, initial_w, initial_h, dpi_scale)?;
+        let mut backend = D2dBackend::new(hwnd, initial_w, initial_h, dpi_scale)?;
         let font_cfg = FontConfig {
             family: settings.terminal.font.family.clone(),
             size: settings.terminal.font.size,
@@ -396,11 +395,8 @@ impl App {
                 .map(|s| s.to_theme_config())
                 .unwrap_or(config.theme);
         let painter = GridPainter::new(backend.legacy_device(), &font_cfg, &theme_cfg, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(backend.legacy_device())
-            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
-        let fonts = UiFonts::new(backend.font_loader())?.with_legacy(LegacyFontLoader::new(
-            backend.legacy_device().dwrite_factory(),
-        )?);
+        let shadows = crate::shadows::bake_all(&mut backend)?;
+        let fonts = UiFonts::new(backend.font_loader())?;
         let palette = Palette::mint_and_sky_studio_light();
 
         // HWND wraps a raw pointer that is not `Send`, but the numeric handle
@@ -573,7 +569,7 @@ impl App {
             .hwnd();
 
         let dpi_scale = 1.0;
-        let backend = D2dBackend::new(hwnd, 800, 600, dpi_scale)?;
+        let mut backend = D2dBackend::new(hwnd, 800, 600, dpi_scale)?;
         let font_cfg = noriba_config::FontConfig {
             family: settings.terminal.font.family.clone(),
             size: settings.terminal.font.size,
@@ -583,11 +579,8 @@ impl App {
                 .map(|s| s.to_theme_config())
                 .unwrap_or_default();
         let painter = GridPainter::new(backend.legacy_device(), &font_cfg, &theme_cfg, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(backend.legacy_device())
-            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
-        let fonts = UiFonts::new(backend.font_loader())?.with_legacy(LegacyFontLoader::new(
-            backend.legacy_device().dwrite_factory(),
-        )?);
+        let shadows = crate::shadows::bake_all(&mut backend)?;
+        let fonts = UiFonts::new(backend.font_loader())?;
         let palette = Palette::mint_and_sky_studio_light();
 
         let (state, _pid) = AppState::seeded();

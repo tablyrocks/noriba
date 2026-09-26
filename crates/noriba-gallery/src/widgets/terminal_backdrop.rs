@@ -17,8 +17,10 @@
 //! caller's rounded fill is what gives the bottom corners the right
 //! shape; this widget only draws sample lines on top of it.
 
-use crate::primitives::Rect;
-use crate::tokens::TextStyle;
+use crate::primitives::{Rect, Text};
+use crate::tokens::{Palette, Rgb, TextStyle};
+use crate::ui_fonts::UiFonts;
+use noriba_render::{Bounds, Canvas, ClipShape};
 
 /// Which palette colour a sample line is drawn in. Three tones is enough
 /// to read as terminal output without pretending to be SGR support.
@@ -77,6 +79,40 @@ impl TerminalBackdrop {
     }
 }
 
+fn tone_color(tone: BackdropTone, palette: &Palette) -> Rgb {
+    match tone {
+        BackdropTone::Body => palette.terminal_fg,
+        BackdropTone::Mint => palette.syntax_mint,
+        BackdropTone::Sky => palette.syntax_sky,
+    }
+}
+
+impl TerminalBackdrop {
+    pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        // Clip guards the sample lines from horizontal overflow if a
+        // future sample were widened. The body's background colour is
+        // NOT painted here — the caller's own rounded card fill
+        // provides it, and painting a plain rectangle here would square
+        // off the card's rounded bottom corners (see module doc).
+        canvas.push_clip(ClipShape::Rect {
+            bounds: Bounds::from(self.rect),
+            antialiased: true,
+        });
+
+        let line_h = self.style.line_height_px();
+        for (index, (text, tone)) in SAMPLE.iter().take(self.visible_lines()).enumerate() {
+            let line = Rect::new(
+                self.rect.x + Self::PAD_PX,
+                self.rect.y + Self::PAD_PX + index as f32 * line_h,
+                (self.rect.width - Self::PAD_PX * 2.0).max(0.0),
+                line_h,
+            );
+            Text::new(line, *text, self.style, tone_color(*tone, palette)).draw(canvas, fonts);
+        }
+        canvas.pop_clip();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,48 +134,5 @@ mod tests {
     fn a_backdrop_smaller_than_its_padding_shows_nothing() {
         let tiny = TerminalBackdrop::new(Rect::new(0.0, 0.0, 200.0, 4.0), TextStyle::LabelSm);
         assert_eq!(tiny.visible_lines(), 0);
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::Text;
-    use crate::tokens::{Palette, Rgb};
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::{Bounds, Canvas, ClipShape};
-
-    fn tone_color(tone: BackdropTone, palette: &Palette) -> Rgb {
-        match tone {
-            BackdropTone::Body => palette.terminal_fg,
-            BackdropTone::Mint => palette.syntax_mint,
-            BackdropTone::Sky => palette.syntax_sky,
-        }
-    }
-
-    impl TerminalBackdrop {
-        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            // Clip guards the sample lines from horizontal overflow if a
-            // future sample were widened. The body's background colour is
-            // NOT painted here — the caller's own rounded card fill
-            // provides it, and painting a plain rectangle here would square
-            // off the card's rounded bottom corners (see module doc).
-            canvas.push_clip(ClipShape::Rect {
-                bounds: Bounds::from(self.rect),
-                antialiased: true,
-            });
-
-            let line_h = self.style.line_height_px();
-            for (index, (text, tone)) in SAMPLE.iter().take(self.visible_lines()).enumerate() {
-                let line = Rect::new(
-                    self.rect.x + Self::PAD_PX,
-                    self.rect.y + Self::PAD_PX + index as f32 * line_h,
-                    (self.rect.width - Self::PAD_PX * 2.0).max(0.0),
-                    line_h,
-                );
-                Text::new(line, *text, self.style, tone_color(*tone, palette)).draw(canvas, fonts);
-            }
-            canvas.pop_clip();
-        }
     }
 }

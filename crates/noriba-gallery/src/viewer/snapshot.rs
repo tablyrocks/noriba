@@ -15,7 +15,6 @@ use noriba_render::snapshot::{self, Image};
 use noriba_render::{Canvas, Color, GridPainter, RenderBackend, RenderFrame};
 use noriba_terminal::{CursorStyle, Row, Terminal};
 
-use crate::fonts::LegacyFontLoader;
 use crate::legacy::legacy_ctx;
 use crate::primitives::{ElevationShadow, Spinner};
 use crate::tokens::{Elevation, Palette};
@@ -165,26 +164,17 @@ fn render_all() -> Result<Vec<Shot>> {
                     scale,
                 )
                 .context("D2dBackend::new_offscreen")?;
-                let fonts = UiFonts::new(backend.font_loader())
-                    .context("UiFonts::new")?
-                    .with_legacy(
-                        LegacyFontLoader::new(backend.legacy_device().dwrite_factory())
-                            .context("LegacyFontLoader::new")?,
-                    );
+                let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
                 let palette = Palette::mint_and_sky_studio_light();
                 // Built in the same order `Viewer::new` uses (see its doc
                 // comment): shadows before the painter.
                 let elevation_shadows = [
-                    ElevationShadow::new_baked(backend.legacy_device(), Elevation::Level1, 20.0)
+                    ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0)
                         .context("bake Level1 shadow")?,
-                    ElevationShadow::new_baked(backend.legacy_device(), Elevation::Level2, 20.0)
+                    ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0)
                         .context("bake Level2 shadow")?,
-                    ElevationShadow::new_baked(
-                        backend.legacy_device(),
-                        Elevation::TerminalGlow,
-                        20.0,
-                    )
-                    .context("bake TerminalGlow shadow")?,
+                    ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
+                        .context("bake TerminalGlow shadow")?,
                 ];
                 let mut painter = GridPainter::new(
                     backend.legacy_device(),

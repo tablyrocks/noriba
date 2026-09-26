@@ -72,7 +72,6 @@ mod tests {
 mod win_impl {
     use super::*;
     use crate::legacy::{legacy, legacy_ctx};
-    use crate::primitives::DrawError;
     use noriba_render::{Affine, Bounds, Canvas, ClipShape, GridPainter};
     use noriba_terminal::Row;
 
@@ -119,7 +118,7 @@ mod win_impl {
             let ctx = legacy_ctx(canvas);
             let r = painter
                 .paint(&ctx, (0.0, 0.0), rows, cols, lines, None, true, &[], None)
-                .map_err(|e| DrawError::D2d(format!("grid paint: {e}")));
+                .map_err(|e| format!("D2D: grid paint: {e}"));
             legacy(canvas, r);
             // Resets to this exact matrix (not a saved one), as before.
             canvas.set_transform(Affine::scale_translate(1.0, 0.0, 0.0));

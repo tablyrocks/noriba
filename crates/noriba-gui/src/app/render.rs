@@ -592,7 +592,7 @@ impl App {
             return;
         }
         self.painter.set_dpi(self.dpi_scale);
-        match crate::shadows::bake_all(self.backend.legacy_device()) {
+        match crate::shadows::bake_all(&mut self.backend) {
             Ok(shadows) => self.shadows = shadows,
             Err(e) => tracing::warn!(error = %e, "shadow rebake failed; keeping prior bake"),
         }

@@ -67,7 +67,6 @@ pub(super) fn draw_modal_showcase(
     alpha: f32,
     body: ModalBody,
 ) {
-    let ctx = legacy_ctx(canvas);
     Text::new(
         Rect::new(rect.x, rect.y - LABEL_HEIGHT, rect.width, LABEL_HEIGHT),
         label,
@@ -76,7 +75,7 @@ pub(super) fn draw_modal_showcase(
     )
     .draw(canvas, fonts);
 
-    legacy(canvas, shadow.draw(&ctx, rect));
+    shadow.draw(canvas, rect);
 
     // `ModalFrame::CORNER_RADIUS_DIP` (12px) has no matching `Radius`
     // preset, so the background is filled directly — same approach
@@ -121,7 +120,7 @@ pub(super) fn draw_modal_showcase(
                 (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
                 32.0,
             );
-            let metrics = BodyMdFontMetrics(fonts.legacy());
+            let metrics = BodyMdCaretMetrics(fonts);
             field.draw(canvas, fonts, palette, &metrics);
             if field.focused {
                 FocusRing::new(field.rect, Radius::Sm).draw(canvas, palette);

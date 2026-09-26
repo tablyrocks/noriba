@@ -1,10 +1,12 @@
 //! The project header bar above the preview carousel (spec §3.2 #8):
 //! project name, rename / delete actions, and one "new terminal" button (+).
 
-use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
+use crate::primitives::{IconName, InteractionState, Rect, Text, hit_test_rounded_rect};
 use crate::text_layout::TextMeasure;
-use crate::tokens::{Radius, TextStyle};
+use crate::tokens::{Palette, Radius, TextStyle};
+use crate::ui_fonts::UiFonts;
 use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant};
+use noriba_render::Canvas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectHeaderHit {
@@ -153,6 +155,32 @@ impl ProjectHeader {
     }
 }
 
+impl ProjectHeader {
+    pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+        // The header sits directly on the canvas — no surface of its
+        // own (the mockup wraps it in the same card as the carousel,
+        // which is a P3 layout concern).
+        Text::new(
+            self.name_rect(fonts),
+            self.project_name.clone(),
+            Self::NAME_STYLE,
+            palette.on_surface,
+        )
+        .draw(canvas, fonts);
+
+        if let Some(b) = self.rename_button(fonts) {
+            b.draw(canvas, fonts, palette);
+        }
+        if let Some(b) = self.delete_button(fonts) {
+            // Destructive action reads red (spec §6.1 `error`).
+            b.with_tint(palette.error).draw(canvas, fonts, palette);
+        }
+        if let Some(b) = self.new_terminal_button() {
+            b.draw(canvas, fonts, palette);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,40 +326,5 @@ mod tests {
             default.name_rect(&m).right(),
             new_terminal.x
         );
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::Text;
-    use crate::tokens::Palette;
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::Canvas;
-
-    impl ProjectHeader {
-        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            // The header sits directly on the canvas — no surface of its
-            // own (the mockup wraps it in the same card as the carousel,
-            // which is a P3 layout concern).
-            Text::new(
-                self.name_rect(fonts),
-                self.project_name.clone(),
-                Self::NAME_STYLE,
-                palette.on_surface,
-            )
-            .draw(canvas, fonts);
-
-            if let Some(b) = self.rename_button(fonts) {
-                b.draw(canvas, fonts, palette);
-            }
-            if let Some(b) = self.delete_button(fonts) {
-                // Destructive action reads red (spec §6.1 `error`).
-                b.with_tint(palette.error).draw(canvas, fonts, palette);
-            }
-            if let Some(b) = self.new_terminal_button() {
-                b.draw(canvas, fonts, palette);
-            }
-        }
     }
 }

@@ -17,12 +17,14 @@
 //! the nav buttons scroll one card at a time and are disabled when
 //! everything already fits.
 
-use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
-use crate::tokens::Radius;
+use crate::primitives::{ElevationShadow, IconName, InteractionState, Rect, hit_test_rounded_rect};
+use crate::tokens::{Palette, Radius};
+use crate::ui_fonts::UiFonts;
 use crate::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PreviewCard,
     PreviewCardHit,
 };
+use noriba_render::{Bounds, Canvas, ClipShape};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewCarouselHit {
@@ -232,6 +234,45 @@ impl PreviewCarousel {
             }
         }
         None
+    }
+}
+
+impl PreviewCarousel {
+    pub fn draw(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        shadow: &ElevationShadow,
+    ) {
+        self.prev_button().draw(canvas, fonts, palette);
+        self.next_button().draw(canvas, fonts, palette);
+
+        let viewport = self.viewport_rect();
+        // The viewport clip is generous vertically so each card's
+        // Level 1 shadow is not sheared off at the top and bottom.
+        let clip = Bounds {
+            left: viewport.x,
+            top: viewport.y - 24.0,
+            right: viewport.right(),
+            bottom: viewport.bottom() + 24.0,
+        };
+        canvas.push_clip(ClipShape::Rect {
+            bounds: clip,
+            antialiased: true,
+        });
+        for index in 0..self.cards.len() {
+            if let Some(card) = self.positioned_card(index) {
+                // Skip cards entirely outside the viewport — the clip
+                // would hide them anyway, and each one costs a scaled
+                // grid draw.
+                if card.rect.right() < viewport.x || card.rect.x > viewport.right() {
+                    continue;
+                }
+                card.draw(canvas, fonts, palette, shadow);
+            }
+        }
+        canvas.pop_clip();
     }
 }
 
@@ -452,53 +493,5 @@ mod tests {
         // isolate the body. If that constant ever moves this test fails and
         // whoever changed it must revisit the aspect derivation.
         assert_eq!(MainTerminalContainer::HEADER_HEIGHT_PX, 44.0);
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::ElevationShadow;
-    use crate::tokens::Palette;
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::{Bounds, Canvas, ClipShape};
-
-    impl PreviewCarousel {
-        pub fn draw(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-            shadow: &ElevationShadow,
-        ) {
-            self.prev_button().draw(canvas, fonts, palette);
-            self.next_button().draw(canvas, fonts, palette);
-
-            let viewport = self.viewport_rect();
-            // The viewport clip is generous vertically so each card's
-            // Level 1 shadow is not sheared off at the top and bottom.
-            let clip = Bounds {
-                left: viewport.x,
-                top: viewport.y - 24.0,
-                right: viewport.right(),
-                bottom: viewport.bottom() + 24.0,
-            };
-            canvas.push_clip(ClipShape::Rect {
-                bounds: clip,
-                antialiased: true,
-            });
-            for index in 0..self.cards.len() {
-                if let Some(card) = self.positioned_card(index) {
-                    // Skip cards entirely outside the viewport — the clip
-                    // would hide them anyway, and each one costs a scaled
-                    // grid draw.
-                    if card.rect.right() < viewport.x || card.rect.x > viewport.right() {
-                        continue;
-                    }
-                    card.draw(canvas, fonts, palette, shadow);
-                }
-            }
-            canvas.pop_clip();
-        }
     }
 }

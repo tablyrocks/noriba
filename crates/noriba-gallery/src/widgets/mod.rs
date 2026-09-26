@@ -7,10 +7,10 @@
 //! enum where meaningful); P3 will translate these into its app-wide
 //! `WidgetId` scheme (spec §5.3).
 //!
-//! Windows-gated modules are marked with `#[cfg(target_os = "windows")]`
-//! only where they hold Direct2D-typed fields. Pure-data widget structs
-//! (rect, config, state) compile everywhere so unit tests keep running
-//! on non-Windows CI.
+//! Widgets draw through `noriba_render::Canvas` and compile on every
+//! target. The one exception is `ScaledTerminalRenderer::draw`, which is
+//! `#[cfg(target_os = "windows")]` while it still hatches into the
+//! Direct2D-typed `GridPainter`.
 
 pub mod badge;
 pub mod icon_button;
@@ -52,11 +52,6 @@ pub use toast::*;
 /// both `PreviewCard` and `MainTerminalContainer` to give a header band
 /// square-cornered edges on the sides that meet the body while keeping
 /// the card's own rounded corners at the top.
-///
-/// Gated to Windows only because every consumer still lives in a `win_impl`
-/// block (an ungated `pub(crate)` fn would be dead code on other targets
-/// until those gates lift).
-#[cfg(target_os = "windows")]
 pub(crate) fn draw_clipped_header_band(
     canvas: &mut dyn noriba_render::Canvas,
     card_rect: crate::primitives::Rect,

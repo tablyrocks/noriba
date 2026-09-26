@@ -6,9 +6,11 @@
 //! child geometry — the `rect` stored on each ProjectNode is ignored and
 //! `positioned_node` hands back a copy carrying the computed rect.
 
-use crate::primitives::{InteractionState, Rect};
-use crate::tokens::Radius;
+use crate::primitives::{ElevationShadow, InteractionState, Rect, RoundedRect, StrokeSpec};
+use crate::tokens::{Palette, Radius};
+use crate::ui_fonts::UiFonts;
 use crate::widgets::{ProjectNode, ProjectNodeHit, SidebarHeader, SidebarHeaderHit};
+use noriba_render::{Bounds, Canvas, ClipShape};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SidebarHit {
@@ -147,6 +149,50 @@ impl Sidebar {
             }
         }
         None
+    }
+}
+
+impl Sidebar {
+    /// `shadow` must have been baked with `ElevationShadow::new_baked`
+    /// before the frame started — the backend's `ShadowFactory` cannot run
+    /// while a frame borrows it.
+    pub fn draw(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        shadow: &ElevationShadow,
+    ) {
+        // 1) Shadow under the card, then the card itself.
+        shadow.draw(canvas, self.rect);
+        RoundedRect {
+            rect: self.rect,
+            radius: Self::RADIUS,
+            fill: Some((palette.surface_card, 1.0)),
+            stroke: Some(StrokeSpec {
+                color: palette.primary_teal_soft,
+                alpha: 1.0,
+                width_px: 1.0,
+            }),
+        }
+        .draw(canvas);
+
+        // 2) Header band.
+        self.header().draw(canvas, fonts, palette);
+
+        // 3) Project list, clipped to the viewport so scrolled-out
+        //    nodes don't bleed over the card's rounded bottom edge.
+        let list = self.list_rect();
+        canvas.push_clip(ClipShape::Rect {
+            bounds: Bounds::from(list),
+            antialiased: true,
+        });
+        for index in 0..self.nodes.len() {
+            if let Some(node) = self.positioned_node(index) {
+                node.draw(canvas, fonts, palette);
+            }
+        }
+        canvas.pop_clip();
     }
 }
 
@@ -295,60 +341,5 @@ mod tests {
         let s = sidebar();
         // Inside the header band but not on the `+` button.
         assert_eq!(s.hit_test((40.0, 10.0)), None);
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
-    use crate::primitives::{ElevationShadow, RoundedRect, StrokeSpec};
-    use crate::tokens::Palette;
-    use crate::ui_fonts::UiFonts;
-    use noriba_render::{Bounds, Canvas, ClipShape};
-
-    impl Sidebar {
-        /// `shadow` must have been baked with `ElevationShadow::new_baked`
-        /// BEFORE the frame started — baking swaps the shared context's
-        /// render target and cannot run mid-`begin_draw`.
-        pub fn draw(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-            shadow: &ElevationShadow,
-        ) {
-            let ctx = legacy_ctx(canvas);
-            // 1) Shadow under the card, then the card itself.
-            legacy(canvas, shadow.draw(&ctx, self.rect));
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: Some((palette.surface_card, 1.0)),
-                stroke: Some(StrokeSpec {
-                    color: palette.primary_teal_soft,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(canvas);
-
-            // 2) Header band.
-            self.header().draw(canvas, fonts, palette);
-
-            // 3) Project list, clipped to the viewport so scrolled-out
-            //    nodes don't bleed over the card's rounded bottom edge.
-            let list = self.list_rect();
-            canvas.push_clip(ClipShape::Rect {
-                bounds: Bounds::from(list),
-                antialiased: true,
-            });
-            for index in 0..self.nodes.len() {
-                if let Some(node) = self.positioned_node(index) {
-                    node.draw(canvas, fonts, palette);
-                }
-            }
-            canvas.pop_clip();
-        }
     }
 }

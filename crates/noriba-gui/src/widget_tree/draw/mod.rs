@@ -13,9 +13,8 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use noriba_gallery::primitives::{
-    BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, IconName, InteractionState,
-    ModalButton, ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign,
-    TextField as GalleryTextField,
+    BodyMdCaretMetrics, ElevationShadow, FocusRing, IconName, InteractionState, ModalButton,
+    ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField as GalleryTextField,
 };
 use noriba_gallery::tokens::{Palette, Radius, Rgb, TextStyle};
 use noriba_gallery::ui_fonts::UiFonts;

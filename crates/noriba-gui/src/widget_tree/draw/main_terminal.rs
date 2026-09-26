@@ -141,7 +141,7 @@ fn paint_active_grid(
             &selection,
             composition_overlay,
         )
-        .map_err(|e| DrawError::D2d(format!("grid paint: {e}")));
+        .map_err(|e| format!("D2D: grid paint: {e}"));
     legacy(canvas, paint_result);
     canvas.pop_clip();
     true

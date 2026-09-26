@@ -197,13 +197,76 @@ fn on_composition_cancel_discards_ime() {
 }
 
 struct FixedFont;
-impl FontMetrics for FixedFont {
+impl CaretMetrics for FixedFont {
     fn char_advance_dip(&self, _ch: char) -> f32 {
         8.0
     }
     fn line_height_dip(&self) -> f32 {
         16.0
     }
+}
+
+#[test]
+fn draw_focused_paints_the_caret_at_the_caret_metrics_x_inside_the_content_clip() {
+    use noriba_render::{DrawCmd, FakeFontLoader, Paint, RecordingCanvas};
+    use std::rc::Rc;
+
+    let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    let palette = Palette::mint_and_sky_studio_light();
+    let t = tf("ab");
+    let mut canvas = RecordingCanvas::new(1.0);
+    t.draw(&mut canvas, &fonts, &palette, &FixedFont);
+
+    // 12 (padding) + 2 chars * 8 = 28; text_y = (32 - 16) / 2 = 8.
+    let caret_x = t.caret_x_dip(&FixedFont);
+    assert_eq!(caret_x, 28.0);
+    let n = canvas.cmds.len();
+    assert!(n >= 2, "{:?}", canvas.cmds);
+    assert_eq!(
+        canvas.cmds[n - 2],
+        DrawCmd::FillRoundedRect {
+            bounds: Bounds {
+                left: caret_x,
+                top: 8.0,
+                right: caret_x + 1.0,
+                bottom: 24.0,
+            },
+            radius: 8.0,
+            paint: Paint::Solid(palette.on_surface.with_alpha(1.0)),
+        }
+    );
+    assert_eq!(canvas.cmds[n - 1], DrawCmd::PopClip);
+    assert!(
+        matches!(
+            canvas.cmds[2],
+            DrawCmd::PushClip(ClipShape::Rect {
+                antialiased: true,
+                ..
+            })
+        ),
+        "{:?}",
+        canvas.cmds
+    );
+}
+
+#[test]
+fn body_md_caret_metrics_measures_through_ui_fonts_at_body_md() {
+    use crate::text_layout::TextMeasure;
+    use noriba_render::FakeFontLoader;
+    use std::rc::Rc;
+
+    let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    let m = BodyMdCaretMetrics(&fonts);
+    for ch in ['a', 'W', 'あ'] {
+        let mut buf = [0u8; 4];
+        assert_eq!(
+            m.char_advance_dip(ch).to_bits(),
+            fonts
+                .measure(TextStyle::BodyMd, ch.encode_utf8(&mut buf))
+                .to_bits()
+        );
+    }
+    assert_eq!(m.line_height_dip(), TextStyle::BodyMd.line_height_px());
 }
 
 #[test]
