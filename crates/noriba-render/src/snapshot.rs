@@ -2,7 +2,7 @@
 //!
 //! Pure Rust (file IO only) so the format and comparison logic are unit
 //! tested on every target. Images are BGRA8, row-major, tightly packed —
-//! the layout `OffscreenTarget::read_back` returns. BMP is written by hand
+//! the layout `D2dBackend::read_back` returns. BMP is written by hand
 //! (32-bit BI_RGB, top-down) so no image crate is needed and Windows'
 //! built-in viewer opens the files.
 
