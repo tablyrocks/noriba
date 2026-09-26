@@ -156,20 +156,18 @@ impl NativePty {
             }
         });
 
-        // The waiter thread is the single exit-status path on every OS.
-        // On Windows it additionally guarantees `alive = false` promptly,
-        // because ConPTY does not always push EOF down the master pipe
-        // when the child exits.
-        // Waiter thread — blocks on the child process handle so a shell that
-        // exits cleanly (`exit`, Ctrl-D, natural termination) still surfaces
-        // `alive = false` even when Windows ConPTY does not push EOF down the
-        // master pipe fast enough for the reader thread's `read` to unblock.
-        // Without this the App::render reap loop never sees the session go
-        // dead and the terminal stays visible in the sidebar forever after
-        // `exit`. Redundant when the reader thread wins the race (both paths
-        // set `alive = false` and fire the wake); the AtomicBool store is
-        // idempotent and one extra WM_NORIBA_WAKE causes at most one extra
-        // paint, so a double-fire is harmless.
+        // The waiter thread is the single exit-status path on every OS, and
+        // blocks on the child process handle so a shell that exits cleanly
+        // (`exit`, Ctrl-D, natural termination) still surfaces `alive =
+        // false` promptly. On Windows this additionally guarantees the flip
+        // happens fast: ConPTY does not always push EOF down the master pipe
+        // when the child exits, so the reader thread's `read` can be slow to
+        // unblock. Without this the App::render reap loop never sees the
+        // session go dead and the terminal stays visible in the sidebar
+        // forever after `exit`. Redundant when the reader thread wins the
+        // race (both paths set `alive = false` and fire the wake); the
+        // AtomicBool store is idempotent and one extra WM_NORIBA_WAKE causes
+        // at most one extra paint, so a double-fire is harmless.
         let alive_waiter = alive.clone();
         let wake_waiter = wake;
         let exit_status_waiter = exit_status.clone();

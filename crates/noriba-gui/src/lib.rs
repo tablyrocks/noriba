@@ -1,7 +1,8 @@
 //! noriba-gui library surface — the shared module set that both
 //! `main.rs` (the bin) and `tests/*.rs` (integration tests) pull from.
-//! The bin file wires up the event loop; everything referenced from
-//! tests must go through this file.
+//! `main_windows.rs` wires up the event loop on Windows (dispatched from
+//! `main.rs`'s `#[cfg(target_os = "windows")]` entry point); everything
+//! referenced from tests must go through this file.
 
 pub mod animation;
 #[cfg(target_os = "windows")]

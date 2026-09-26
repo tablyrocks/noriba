@@ -9,7 +9,6 @@ use noriba_gallery::primitives::KeyMods;
 use noriba_gui::app::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
 use noriba_gui::dispatch;
 use noriba_gui::input::{char_to_key_event, vk_to_key_event};
-use noriba_gui::state::shell_choice::ShellChoice;
 use noriba_gui::window::{
     self as window, MB_LEFT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton, WidgetId, Window,
     WindowHandler, arm_sync_watchdog, cancel_sync_watchdog, run_event_loop, set_anim_tick_awake,
@@ -792,11 +791,12 @@ pub(crate) fn main() -> anyhow::Result<()> {
     // (it already recorded what was actually running), so --shell is
     // ignored whenever a workspace was restored — warn rather than
     // silently dropping the flag (spec §6.3).
-    let cli_shell = parsed
+    let cli_shell = match parsed
         .overrides
         .shell_kind
-        .map(|kind| ShellChoice::from_kind(kind, parsed.overrides.distribution.clone()));
-    let cli_shell = match cli_shell.map(cli::validate_cli_shell).transpose() {
+        .map(|kind| cli::validate_cli_shell(kind, parsed.overrides.distribution.clone()))
+        .transpose()
+    {
         Ok(c) => c,
         Err(msg) => {
             writeln!(std::io::stderr(), "{msg}").ok();

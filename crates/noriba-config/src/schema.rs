@@ -119,6 +119,18 @@ impl ShellKind {
             ShellKind::Login
         }
     }
+
+    /// Exact CLI/serde spelling for this shell kind (e.g. `--shell wsl`).
+    /// Exhaustive match: a new `ShellKind` variant must extend this so its
+    /// CLI spelling is chosen consciously rather than defaulted.
+    pub fn cli_name(self) -> &'static str {
+        match self {
+            ShellKind::PowerShell5 => "powershell5",
+            ShellKind::PowerShell7 => "powershell7",
+            ShellKind::Wsl => "wsl",
+            ShellKind::Login => "login",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
@@ -315,8 +327,19 @@ mod tests {
     }
 
     #[test]
-    fn shell_kind_defaults_to_powershell5() {
+    fn shell_config_default_kind_is_platform_default() {
         assert_eq!(ShellConfig::default().kind, ShellKind::platform_default());
+    }
+
+    #[test]
+    fn shell_kind_cli_name_matches_cli_parse_shell_kind_spellings() {
+        // Mirrors crates/noriba-gui/src/cli.rs::parse_shell_kind's match arms
+        // (noriba-config cannot depend on noriba-gui, so this pins the
+        // spellings both sides agree on instead of calling it directly).
+        assert_eq!(ShellKind::PowerShell5.cli_name(), "powershell5");
+        assert_eq!(ShellKind::PowerShell7.cli_name(), "powershell7");
+        assert_eq!(ShellKind::Wsl.cli_name(), "wsl");
+        assert_eq!(ShellKind::Login.cli_name(), "login");
     }
 
     #[cfg(target_os = "windows")]

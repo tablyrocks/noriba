@@ -140,16 +140,21 @@ pub fn compose_integration_enabled(settings_enabled: bool, cli_no: bool) -> bool
 
 /// Reject a `--shell` choice this OS cannot run. Unlike config / persisted
 /// values (which silently fall back), an explicit CLI flag is a direct
-/// request, so it errors out instead of launching something else.
+/// request, so it errors out instead of launching something else. The
+/// error echoes the CLI token itself (`kind.cli_name()`, e.g. `login`)
+/// rather than a human display name, so the message matches what the
+/// user actually typed after `--shell`.
 pub fn validate_cli_shell(
-    choice: crate::state::shell_choice::ShellChoice,
+    kind: ShellKind,
+    distribution: Option<String>,
 ) -> Result<crate::state::shell_choice::ShellChoice, String> {
+    let choice = crate::state::shell_choice::ShellChoice::from_kind(kind, distribution);
     if choice.is_available() {
         Ok(choice)
     } else {
         Err(format!(
             "noriba: --shell {} is not available on this platform",
-            crate::state::shell_choice::shell_display_name(&choice)
+            kind.cli_name()
         ))
     }
 }
@@ -371,10 +376,9 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn validate_cli_shell_rejects_login_on_windows() {
-        use crate::state::shell_choice::ShellChoice;
-        let err = validate_cli_shell(ShellChoice::LoginShell).unwrap_err();
-        assert!(err.contains("not available"), "got: {err}");
-        assert!(validate_cli_shell(ShellChoice::PowerShell7).is_ok());
+        let err = validate_cli_shell(ShellKind::Login, None).unwrap_err();
+        assert!(err.contains("--shell login is not available"), "got: {err}");
+        assert!(validate_cli_shell(ShellKind::PowerShell7, None).is_ok());
     }
 
     #[test]
