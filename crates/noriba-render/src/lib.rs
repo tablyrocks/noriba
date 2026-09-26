@@ -37,9 +37,11 @@ mod dwrite_text;
 mod frame;
 #[cfg(target_os = "windows")]
 mod grid_painter;
+/// Legacy path kept until Task 15 so pre-Task-7 callers
+/// (`noriba_render::offscreen::OffscreenTarget`) keep compiling.
 #[cfg(target_os = "windows")]
 #[doc(hidden)]
-pub mod offscreen;
+pub use d2d::offscreen;
 #[cfg(target_os = "windows")]
 mod swapchain;
 #[cfg(target_os = "windows")]

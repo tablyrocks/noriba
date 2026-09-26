@@ -209,13 +209,9 @@ impl DWriteFontLoader {
         }
     }
 
-    /// Crate-internal (Task 7 will call this from `D2dCanvas`). `pub` +
-    /// `#[doc(hidden)]` rather than `pub(crate)` so it does not trip the
-    /// dead-code lint before Task 7 adds the only other call site — see
-    /// task-6-report.md for the rationale. Narrow back to `pub(crate)`
-    /// once Task 7 lands.
-    #[doc(hidden)]
-    pub fn format_for(
+    /// Text format for `font` with the given alignment / wrap, cached per
+    /// combination. Called by `D2dCanvas::draw_text`.
+    pub(crate) fn format_for(
         &self,
         font: FontHandle,
         h: HAlign,

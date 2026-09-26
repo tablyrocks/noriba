@@ -1,0 +1,378 @@
+//! `D2dBackend` / `D2dFrame`: the Direct2D implementation of
+//! `RenderBackend` / `RenderFrame` / `ShadowFactory` (spec §5.1–§5.3).
+//!
+//! The backend owns the `GraphicsDevice`, either a swap-chain
+//! `RenderSurface` or an `OffscreenTarget`, the font loader, the shadow
+//! store and the brush cache. `begin_frame` split-borrows those fields
+//! into a `D2dFrame<'_>` whose `D2dCanvas` holds the context / fonts /
+//! shadows / brushes by reference, so a frame keeps the whole backend
+//! mutably borrowed and `create_shadow` cannot run mid-frame (compile
+//! time, no runtime check).
+
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Direct2D::{D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE, ID2D1DeviceContext};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_PIXEL_GEOMETRY_RGB, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, IDWriteFactory,
+};
+
+use super::canvas::{BrushCache, D2dCanvas};
+use super::fonts::DWriteFontLoader;
+use super::offscreen::OffscreenTarget;
+use super::shadow::ShadowStore;
+use crate::device::GraphicsDevice;
+use crate::swapchain::RenderSurface;
+use crate::{
+    Canvas, FontLoader, Rect, RenderBackend, RenderError, RenderFrame, ShadowFactory, ShadowId,
+    ShadowSpec,
+};
+
+fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
+    RenderError::Hr(format!("{msg}: {e}"))
+}
+
+/// Pin the D2D context's text pipeline to ClearType + subpixel RGB +
+/// `NATURAL_SYMMETRIC` rendering, keeping the per-user gamma / contrast /
+/// cleartype-level values the system already carries. Called at painter
+/// / backend construction; a DPI change no longer rebuilds anything here,
+/// so it does not need reapplying then.
+///
+/// SAFETY: `ctx` and `factory` must remain valid for the duration of this
+/// call. All DirectWrite / Direct2D calls it wraps are FFI and are marked
+/// unsafe individually.
+pub(crate) fn apply_text_rendering_params(
+    ctx: &ID2D1DeviceContext,
+    factory: &IDWriteFactory,
+) -> Result<(), RenderError> {
+    // SAFETY: plain COM calls on live `ctx` / `factory` handles (see the
+    // doc comment); no pointers outlive the block.
+    unsafe {
+        ctx.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+        let defaults = factory
+            .CreateRenderingParams()
+            .map_err(|e| hr("CreateRenderingParams", e))?;
+        let custom = factory
+            .CreateCustomRenderingParams(
+                defaults.GetGamma(),
+                defaults.GetEnhancedContrast(),
+                defaults.GetClearTypeLevel(),
+                DWRITE_PIXEL_GEOMETRY_RGB,
+                DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
+            )
+            .map_err(|e| hr("CreateCustomRenderingParams", e))?;
+        // ID2D1RenderTarget::SetTextRenderingParams returns void — nothing
+        // to bubble up. The Result-returning variant lives on ID2D1CommandSink,
+        // which we do not use.
+        ctx.SetTextRenderingParams(&custom);
+    }
+    Ok(())
+}
+
+/// Number of timed draws `render_offscreen` runs (median reported), the
+/// same count the Task 1–3 snapshot harness uses.
+const OFFSCREEN_RUNS: usize = 20;
+
+enum Target {
+    Surface(RenderSurface),
+    Offscreen {
+        target: OffscreenTarget,
+        /// Scale applied to the context by the last `begin_frame` /
+        /// `set_dpi` (the bitmap itself is always physical pixels).
+        dpi_scale: f32,
+    },
+}
+
+/// Direct2D render backend (swap chain or offscreen bitmap).
+pub struct D2dBackend {
+    // Declared before `device` so the resources it created drop first.
+    brushes: BrushCache,
+    shadows: ShadowStore,
+    target: Target,
+    fonts: Rc<DWriteFontLoader>,
+    present_count: AtomicU64,
+    device: GraphicsDevice,
+}
+
+impl D2dBackend {
+    /// Swap-chain backend presenting to `hwnd` through DirectComposition.
+    pub fn new(
+        hwnd: HWND,
+        width_px: u32,
+        height_px: u32,
+        dpi_scale: f32,
+    ) -> Result<Self, RenderError> {
+        let device = GraphicsDevice::new()?;
+        let surface = RenderSurface::new(&device, hwnd, width_px, height_px, dpi_scale)?;
+        Self::finish(device, Target::Surface(surface))
+    }
+
+    /// Offscreen backend drawing into a CPU-readable bitmap (tests and
+    /// pixel snapshots). Never presents; read pixels with `read_back`.
+    pub fn new_offscreen(
+        width_px: u32,
+        height_px: u32,
+        dpi_scale: f32,
+    ) -> Result<Self, RenderError> {
+        let device = GraphicsDevice::new()?;
+        let target = OffscreenTarget::try_new(&device, width_px, height_px, dpi_scale)?;
+        Self::finish(device, Target::Offscreen { target, dpi_scale })
+    }
+
+    fn finish(device: GraphicsDevice, target: Target) -> Result<Self, RenderError> {
+        apply_text_rendering_params(device.d2d_context(), device.dwrite_factory())?;
+        let fonts = DWriteFontLoader::new(device.dwrite_factory())
+            .map_err(|e| RenderError::Init(format!("DWriteFontLoader: {e}")))?;
+        Ok(Self {
+            brushes: BrushCache::default(),
+            shadows: ShadowStore::default(),
+            target,
+            fonts: Rc::new(fonts),
+            present_count: AtomicU64::new(0),
+            device,
+        })
+    }
+
+    /// Target size in physical pixels.
+    pub fn size(&self) -> (u32, u32) {
+        match &self.target {
+            Target::Surface(s) => s.size(),
+            Target::Offscreen { target, .. } => (target.width, target.height),
+        }
+    }
+
+    pub fn dpi_scale(&self) -> f32 {
+        match &self.target {
+            Target::Surface(s) => s.dpi_scale(),
+            Target::Offscreen { dpi_scale, .. } => *dpi_scale,
+        }
+    }
+
+    /// Adopt a new DPI scale outside a frame (no-op when unchanged).
+    pub fn set_dpi(&mut self, scale: f32) -> Result<(), RenderError> {
+        match &mut self.target {
+            Target::Surface(s) => s.set_dpi(&self.device, scale),
+            Target::Offscreen { dpi_scale, .. } => {
+                *dpi_scale = scale;
+                Ok(())
+            }
+        }
+    }
+
+    /// Number of successful swap-chain `Present`s (always 0 offscreen).
+    pub fn present_count(&self) -> u64 {
+        self.present_count.load(Ordering::Relaxed)
+    }
+
+    /// BGRA pixels of the offscreen target, row-major, `width * 4` stride.
+    /// Errors on a swap-chain backend.
+    pub fn read_back(&self) -> Result<Vec<u8>, RenderError> {
+        match &self.target {
+            Target::Offscreen { target, .. } => target.try_read_back(),
+            Target::Surface(_) => Err(RenderError::Init(
+                "read_back is only available on an offscreen backend".into(),
+            )),
+        }
+    }
+
+    /// Draws `f` into a temporary `width_px × height_px` offscreen bitmap
+    /// at `scale` — 20 timed BeginDraw..EndDraw runs through the same
+    /// `D2dCanvas` machinery, no Present — and returns the last run's
+    /// pixels plus the median draw time. The context's target and DPI are
+    /// restored afterwards (swap chain via `RenderSurface::rebind`,
+    /// offscreen via its own bitmap), including when a run records a
+    /// deferred canvas error, which is then returned.
+    pub fn render_offscreen(
+        &mut self,
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        mut f: impl FnMut(&mut dyn Canvas),
+    ) -> Result<(Vec<u8>, Duration), RenderError> {
+        let Self {
+            brushes,
+            shadows,
+            target,
+            fonts,
+            device,
+            ..
+        } = self;
+        let temp = OffscreenTarget::try_new(device, width_px, height_px, scale)?;
+        let mut samples = Vec::with_capacity(OFFSCREEN_RUNS);
+        let mut error: Option<String> = None;
+        for _ in 0..OFFSCREEN_RUNS {
+            samples.push(temp.draw_timed(device, |ctx| {
+                let mut canvas = D2dCanvas::new(ctx, fonts, shadows, &mut *brushes, scale);
+                f(&mut canvas);
+                let leftover = canvas.unwind_clips();
+                if leftover > 0 {
+                    tracing::warn!(leftover, "render_offscreen: unwound unbalanced clips");
+                }
+                if let Some(e) = canvas.take_error() {
+                    error.get_or_insert(e);
+                }
+            }));
+        }
+        let pixels = temp.try_read_back();
+
+        match target {
+            Target::Surface(s) => s.rebind(device),
+            Target::Offscreen { target, dpi_scale } => {
+                let dpi = 96.0 * *dpi_scale;
+                // SAFETY: the bitmap belongs to this device's context.
+                unsafe {
+                    device.d2d_context().SetTarget(&target.target);
+                    device.d2d_context().SetDpi(dpi, dpi);
+                }
+            }
+        }
+
+        if let Some(e) = error {
+            return Err(RenderError::Hr(e));
+        }
+        Ok((pixels?, crate::snapshot::median(&mut samples)))
+    }
+
+    /// Escape hatch for code not yet migrated off `GraphicsDevice`
+    /// (temporary: Task 7 → Task 15, spec §9.1).
+    #[doc(hidden)]
+    pub fn legacy_device(&self) -> &GraphicsDevice {
+        &self.device
+    }
+}
+
+impl ShadowFactory for D2dBackend {
+    fn create_shadow(&mut self, spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
+        self.shadows.create(&self.device, spec)
+    }
+}
+
+impl RenderBackend for D2dBackend {
+    type Frame<'a> = D2dFrame<'a>;
+
+    fn begin_frame(&mut self, scale: f32) -> Result<D2dFrame<'_>, RenderError> {
+        let Self {
+            brushes,
+            shadows,
+            target,
+            fonts,
+            present_count,
+            device,
+        } = self;
+        let surface: Option<&RenderSurface> = match target {
+            Target::Surface(s) => {
+                // No-ops when the scale is unchanged, so a repeated scale
+                // never rebuilds the target bitmap.
+                s.set_dpi(device, scale)?;
+                Some(s)
+            }
+            Target::Offscreen { target, dpi_scale } => {
+                let dpi = 96.0 * scale;
+                // SAFETY: the bitmap belongs to this device's context,
+                // which is not inside BeginDraw here.
+                unsafe {
+                    device.d2d_context().SetTarget(&target.target);
+                    device.d2d_context().SetDpi(dpi, dpi);
+                }
+                *dpi_scale = scale;
+                None
+            }
+        };
+        let ctx = device.d2d_context();
+        // SAFETY: paired with EndDraw by `D2dFrame::end_frame` or its Drop.
+        unsafe { ctx.BeginDraw() };
+        Ok(D2dFrame {
+            canvas: D2dCanvas::new(ctx, fonts, shadows, brushes, scale),
+            surface,
+            present_count,
+            ended: false,
+        })
+    }
+
+    /// Direct2D ignores `dirty` and draws the full frame (spec §5.2, D11):
+    /// flip-sequential back buffers hold N-frames-old content, so a
+    /// partial redraw would expose stale pixels.
+    fn begin_partial_frame(
+        &mut self,
+        scale: f32,
+        _dirty: Rect,
+    ) -> Result<D2dFrame<'_>, RenderError> {
+        self.begin_frame(scale)
+    }
+
+    fn resize(&mut self, width_px: u32, height_px: u32) -> Result<(), RenderError> {
+        match &mut self.target {
+            Target::Surface(s) => s.resize(&self.device, width_px, height_px),
+            Target::Offscreen { target, dpi_scale } => {
+                *target = OffscreenTarget::try_new(&self.device, width_px, height_px, *dpi_scale)?;
+                Ok(())
+            }
+        }
+    }
+
+    fn font_loader(&self) -> Rc<dyn FontLoader> {
+        self.fonts.clone()
+    }
+}
+
+/// One Direct2D frame. `end_frame` unwinds leftover clips, ends the draw
+/// session and presents (swap chain only); dropping without `end_frame`
+/// unwinds and ends the draw session without presenting, so an early
+/// return can never leave the context stuck in its drawing state.
+pub struct D2dFrame<'a> {
+    canvas: D2dCanvas<'a>,
+    /// `None` for an offscreen backend (nothing to present).
+    surface: Option<&'a RenderSurface>,
+    present_count: &'a AtomicU64,
+    /// Set by `end_frame` so the following `Drop` does not end the draw
+    /// session a second time.
+    ended: bool,
+}
+
+impl D2dFrame<'_> {
+    /// Unwinds leftover clips and issues `EndDraw`.
+    fn end_draw(&mut self) -> Result<(), RenderError> {
+        let leftover = self.canvas.unwind_clips();
+        if leftover > 0 {
+            tracing::warn!(leftover, "frame ended with unbalanced push_clip; unwound");
+        }
+        // SAFETY: paired with the BeginDraw issued by `begin_frame`.
+        unsafe { self.canvas.context().EndDraw(None, None) }.map_err(|e| hr("EndDraw", e))
+    }
+}
+
+impl RenderFrame for D2dFrame<'_> {
+    fn canvas(&mut self) -> &mut dyn Canvas {
+        &mut self.canvas
+    }
+
+    fn end_frame(mut self) -> Result<(), RenderError> {
+        self.ended = true;
+        let end = self.end_draw();
+        // D18: a deferred canvas error means this frame is not presented.
+        if let Some(e) = self.canvas.take_error() {
+            return Err(RenderError::Hr(e));
+        }
+        end?;
+        if let Some(surface) = self.surface {
+            surface.present()?;
+            self.present_count.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for D2dFrame<'_> {
+    fn drop(&mut self) {
+        if self.ended {
+            return;
+        }
+        // Best effort: the caller is bailing out, so a second error has
+        // nowhere useful to go. What matters is leaving the drawing state.
+        if let Err(e) = self.end_draw() {
+            tracing::warn!(error = %e, "EndDraw failed while dropping an unended frame");
+        }
+    }
+}

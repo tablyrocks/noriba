@@ -20,14 +20,12 @@ use noriba_terminal::{Color, CursorStyle, Row, char_cell_width, cluster_cell_wid
 use std::collections::HashMap;
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE, ID2D1DeviceContext, ID2D1RenderTarget, ID2D1SolidColorBrush,
-};
-use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_PIXEL_GEOMETRY_RGB, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, IDWriteFactory,
+    ID2D1DeviceContext, ID2D1RenderTarget, ID2D1SolidColorBrush,
 };
 use windows::core::Interface;
 
 use crate::RenderError;
+use crate::d2d::apply_text_rendering_params;
 use crate::device::GraphicsDevice;
 use crate::dwrite_text::TextEngine;
 
@@ -40,41 +38,6 @@ const MAX_RGB_CACHE: usize = 1024;
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
     RenderError::Hr(format!("{msg}: {e}"))
-}
-
-/// Pin the D2D context's text pipeline to ClearType + subpixel RGB +
-/// `NATURAL_SYMMETRIC` rendering, keeping the per-user gamma / contrast /
-/// cleartype-level values the system already carries. Called at painter
-/// construction; a DPI change no longer rebuilds anything here, so it
-/// does not need reapplying then.
-///
-/// SAFETY: `ctx` and `factory` must remain valid for the duration of this
-/// call. All DirectWrite / Direct2D calls it wraps are FFI and are marked
-/// unsafe individually.
-fn apply_text_rendering_params(
-    ctx: &ID2D1DeviceContext,
-    factory: &IDWriteFactory,
-) -> Result<(), RenderError> {
-    unsafe {
-        ctx.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
-        let defaults = factory
-            .CreateRenderingParams()
-            .map_err(|e| hr("CreateRenderingParams", e))?;
-        let custom = factory
-            .CreateCustomRenderingParams(
-                defaults.GetGamma(),
-                defaults.GetEnhancedContrast(),
-                defaults.GetClearTypeLevel(),
-                DWRITE_PIXEL_GEOMETRY_RGB,
-                DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
-            )
-            .map_err(|e| hr("CreateCustomRenderingParams", e))?;
-        // ID2D1RenderTarget::SetTextRenderingParams returns void — nothing
-        // to bubble up. The Result-returning variant lives on ID2D1CommandSink,
-        // which we do not use.
-        ctx.SetTextRenderingParams(&custom);
-    }
-    Ok(())
 }
 
 fn rgb(r: u8, g: u8, b: u8) -> D2D1_COLOR_F {

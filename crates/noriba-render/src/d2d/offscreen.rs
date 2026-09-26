@@ -5,6 +5,7 @@
 //! the shared device context can be pointed at, plus a CPU-readable
 //! staging bitmap to copy the result into.
 
+use crate::RenderError;
 use crate::device::GraphicsDevice;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
@@ -46,6 +47,17 @@ impl OffscreenTarget {
     /// the bitmap's own size never changes with DPI, only how many DIPs
     /// it represents does.
     pub fn new(device: &GraphicsDevice, width: u32, height: u32, dpi_scale: f32) -> Self {
+        Self::try_new(device, width, height, dpi_scale).expect("OffscreenTarget::new")
+    }
+
+    /// Fallible form of `new`, used by `D2dBackend` so a bitmap-creation
+    /// failure surfaces as a `RenderError` instead of a panic.
+    pub(crate) fn try_new(
+        device: &GraphicsDevice,
+        width: u32,
+        height: u32,
+        dpi_scale: f32,
+    ) -> Result<Self, RenderError> {
         let size = D2D_SIZE_U { width, height };
         let dpi = 96.0 * dpi_scale;
         // SAFETY: `ctx` is the device's own D2D context, valid for the
@@ -55,7 +67,7 @@ impl OffscreenTarget {
             let ctx = device.d2d_context();
             let target = ctx
                 .CreateBitmap(size, None, 0, &props(dpi, D2D1_BITMAP_OPTIONS_TARGET))
-                .expect("CreateBitmap target");
+                .map_err(|e| RenderError::Hr(format!("CreateBitmap target: {e}")))?;
             let staging = ctx
                 .CreateBitmap(
                     size,
@@ -66,14 +78,14 @@ impl OffscreenTarget {
                         D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
                     ),
                 )
-                .expect("CreateBitmap staging");
-            Self {
+                .map_err(|e| RenderError::Hr(format!("CreateBitmap staging: {e}")))?;
+            Ok(Self {
                 target,
                 staging,
                 width,
                 height,
                 dpi,
-            }
+            })
         }
     }
 
@@ -120,23 +132,32 @@ impl OffscreenTarget {
     /// necessarily `width * 4`, so the source is walked a `pitch` at a
     /// time while the returned buffer stays tightly packed.
     pub fn read_back(&self) -> Vec<u8> {
+        self.try_read_back().expect("OffscreenTarget::read_back")
+    }
+
+    /// Fallible form of `read_back` (see `try_new`).
+    pub(crate) fn try_read_back(&self) -> Result<Vec<u8>, RenderError> {
+        let hr = |msg: &str, e: windows::core::Error| RenderError::Hr(format!("{msg}: {e}"));
         // SAFETY: `mapped.bits` is valid for `mapped.pitch * height` bytes
         // for the duration of the Map/Unmap pair below, and each row read
         // (`width * 4` bytes) fits within one `pitch`-sized row.
         unsafe {
             self.staging
                 .CopyFromBitmap(None, &self.target, None)
-                .expect("CopyFromBitmap");
+                .map_err(|e| hr("CopyFromBitmap", e))?;
             // `windows` 0.62 returns the mapped rect rather than filling an
             // out-parameter the way the raw C signature does.
-            let mapped = self.staging.Map(D2D1_MAP_OPTIONS_READ).expect("Map");
+            let mapped = self
+                .staging
+                .Map(D2D1_MAP_OPTIONS_READ)
+                .map_err(|e| hr("Map", e))?;
             let mut out = Vec::with_capacity((self.width * self.height * 4) as usize);
             for y in 0..self.height {
                 let row = mapped.bits.add((y * mapped.pitch) as usize);
                 out.extend_from_slice(std::slice::from_raw_parts(row, (self.width * 4) as usize));
             }
-            self.staging.Unmap().expect("Unmap");
-            out
+            self.staging.Unmap().map_err(|e| hr("Unmap", e))?;
+            Ok(out)
         }
     }
 }
