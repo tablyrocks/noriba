@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.11** (Feature complete through Milestone v0.4.11).
+Currently at **v0.4.12** (Feature complete through Milestone v0.4.12).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -17,6 +17,9 @@ Authoritative roadmap & design docs:
 
 ## Key Features
 
+- **Crash Diagnostics Reliability Fix (v0.4.12)**:
+  - Serialized `MiniDumpWriteDump` calls behind a process-wide lock (DbgHelp is single-threaded), fixing an intermittent self-dump deadlock that hung the crash-writer tests.
+  - Added a dedicated concurrency regression test (`tests/minidump_concurrency.rs`).
 - **Unified Shell Launch UX & Single New Terminal Button (v0.4.11)**:
   - Unified launch affordance: replaced the 3 shell pills in the ProjectHeaderBar with a single prominent 36×36 `+` button rendered in the signature Mint & Sky soft teal `Filled` chip style with a teal Material Symbols `add` icon (`\u{e145}`) and tooltip label `New Terminal (Ctrl+Shift+T)`.
   - Streamlined spawn flow: clicking the `+` button or pressing `Ctrl+Shift+T` both launch the unified `ShellPickerModal`, preserving the last spawned shell focus, numeric instant shortcuts (`1` for PS5, `2` for PS7, `3` for WSL), and keyboard navigation.

@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.4.11**: multi-terminal,
+management. Rust + `windows-rs`. Currently at **v0.4.12**: multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -365,6 +365,20 @@ Material Symbols `add` アイコン、`label: "New Terminal (Ctrl+Shift+T)"` 付
 呼応するプライマリアフォーダンスを確立。`cargo test --workspace` 1357 passed / 0 failed / 4 ignored、
 clippy `-D warnings` clean、fmt clean、release build clean、全 11 項目 manual QA all pass
 (`docs/manual-qa-v0.4.11.md`)。
+v0.4.12 (2026-09-26): crash writer self-dump deadlock fix — the
+`crates/noriba-gui/tests/crash_writer.rs` binary hung intermittently (v0.4.8
+origin; 3/8 isolated runs on main). Root cause: DbgHelp is single-threaded
+(MSDN requires callers to synchronize), but parallel test threads called
+`MiniDumpWriteDump` concurrently (parallel 4/12 hung vs `--test-threads=1`
+0/12; serializing only the dump call → 0/20). Fix: process-wide
+`static DBGHELP_LOCK: Mutex<()>` (poison-tolerant) in `crash/minidump.rs`.
+Regression test `tests/minidump_concurrency.rs` (8 threads × 5 dumps, 60s
+deadline) lives in its own test binary on purpose: an in-process self-dump
+suspends every other thread, and next to the ~380 lib unit tests it can
+deadlock on locks those threads hold (loader / heap lock). That residual
+risk is inherent to in-process dumping; out-of-process dumping is in
+roadmap Backlog §5.3. `cargo test --workspace` 1387 passed / 0 failed / 4
+ignored.
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
