@@ -6,13 +6,13 @@
 #![cfg(target_os = "windows")]
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use noriba_config::{FontConfig, ThemeConfig};
 use noriba_render::d2d::D2dBackend;
 use noriba_render::snapshot::{self, Image};
-use noriba_render::{Canvas, Color, GridPainter, RenderBackend, RenderFrame};
+use noriba_render::{Canvas, Color, GridPainter, RenderBackend};
 use noriba_terminal::{CursorStyle, Row, Terminal};
 
 use crate::primitives::{ElevationShadow, Spinner};
@@ -22,7 +22,6 @@ use crate::ui_fonts::UiFonts;
 pub const SCALES: [f32; 2] = [1.0, 1.5];
 const TILE_DIP: f32 = 1024.0;
 const PAGE_WIDTH_DIP: f32 = 1280.0;
-const TIMING_RUNS: usize = 20;
 
 const SPINNER_SIZE_DIP: f32 = 80.0;
 
@@ -119,80 +118,86 @@ pub struct Shot {
     pub median: Duration,
 }
 
-/// Run `f` `TIMING_RUNS` times against `target`, returning the pixels
-/// from the last run and the median wall time. `f` is redefined by each
-/// call site (rather than hoisted once) so it can freshly reborrow
-/// `&mut` resources such as `GridPainter` on every iteration.
-fn timed_shot<F: FnMut() -> Duration>(mut f: F) -> Duration {
-    let mut timings = Vec::with_capacity(TIMING_RUNS);
-    for _ in 0..TIMING_RUNS {
-        timings.push(f());
-    }
-    snapshot::median(&mut timings)
-}
-
-/// One timed `begin_frame -> draw -> end_frame` run against `backend`,
-/// clearing to `bg` first. Panics on a backend failure (device loss),
-/// matching the harness's existing `OffscreenTarget::draw_timed`
-/// contract (`render_offscreen` inherits the same `expect` behaviour).
-fn timed_frame(
+/// Draws one scene into a temporary `width_dip x height_dip` offscreen
+/// target at `scale` through `backend.render_offscreen` (20 timed
+/// BeginDraw..EndDraw runs, median; the Task 3 baseline's methodology),
+/// clearing to `bg` first on every run.
+fn shot(
     backend: &mut D2dBackend,
+    name: String,
+    width_dip: f32,
+    height_dip: f32,
     scale: f32,
     bg: Color,
     mut draw: impl FnMut(&mut dyn Canvas),
-) -> Duration {
-    let start = Instant::now();
-    let mut frame = backend.begin_frame(scale).expect("begin_frame");
-    let canvas = frame.canvas();
-    canvas.clear(bg);
-    draw(canvas);
-    frame.end_frame().expect("end_frame");
-    start.elapsed()
+) -> Result<Shot> {
+    let (width, height) = (physical(width_dip, scale), physical(height_dip, scale));
+    let (bgra, median) = backend
+        .render_offscreen(width, height, scale, |canvas| {
+            canvas.clear(bg);
+            draw(canvas);
+        })
+        .with_context(|| format!("render_offscreen {name}"))?;
+    Ok(Shot {
+        name,
+        image: Image {
+            width,
+            height,
+            bgra,
+        },
+        median,
+    })
 }
 
 fn render_all() -> Result<Vec<Shot>> {
     let mut shots = Vec::new();
 
     for &scale in &SCALES {
+        // One backend (device + brush cache + shadow store) and one set of
+        // fonts / shadows / painter per scale, like the Task 3 baseline;
+        // each scene then draws into its own temporary offscreen target.
+        // The backend's own 1x1 target is never drawn into.
+        let mut backend =
+            D2dBackend::new_offscreen(1, 1, scale).context("D2dBackend::new_offscreen")?;
+        let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
+        let palette = Palette::mint_and_sky_studio_light();
+        // Built in the same order `Viewer::new` uses (see its doc
+        // comment): shadows before the painter.
+        let elevation_shadows = [
+            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0)
+                .context("bake Level1 shadow")?,
+            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0)
+                .context("bake Level2 shadow")?,
+            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
+                .context("bake TerminalGlow shadow")?,
+        ];
+        let mut painter = GridPainter::new(
+            &*backend.font_loader(),
+            &FontConfig::default(),
+            &ThemeConfig::default(),
+            scale,
+        )
+        .context("GridPainter::new")?;
+        let sample = crate::sample_terminal::build(60, 18);
+        let [bg_r, bg_g, bg_b, bg_a] = palette.canvas_bg.to_rgba_f32(1.0);
+        let canvas_bg = Color {
+            r: bg_r,
+            g: bg_g,
+            b: bg_b,
+            a: bg_a,
+        };
+
         for spec in &PAGES {
             let height = (spec.height)();
             for (i, tile_offset) in tiles_for(height).into_iter().enumerate() {
-                let mut backend = D2dBackend::new_offscreen(
-                    physical(PAGE_WIDTH_DIP, scale),
-                    physical(TILE_DIP, scale),
+                shots.push(shot(
+                    &mut backend,
+                    file_name(&format!("{}-t{i}", spec.name), scale),
+                    PAGE_WIDTH_DIP,
+                    TILE_DIP,
                     scale,
-                )
-                .context("D2dBackend::new_offscreen")?;
-                let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
-                let palette = Palette::mint_and_sky_studio_light();
-                // Built in the same order `Viewer::new` uses (see its doc
-                // comment): shadows before the painter.
-                let elevation_shadows = [
-                    ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0)
-                        .context("bake Level1 shadow")?,
-                    ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0)
-                        .context("bake Level2 shadow")?,
-                    ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
-                        .context("bake TerminalGlow shadow")?,
-                ];
-                let mut painter = GridPainter::new(
-                    &*backend.font_loader(),
-                    &FontConfig::default(),
-                    &ThemeConfig::default(),
-                    scale,
-                )
-                .context("GridPainter::new")?;
-                let sample = crate::sample_terminal::build(60, 18);
-                let [bg_r, bg_g, bg_b, bg_a] = palette.canvas_bg.to_rgba_f32(1.0);
-                let bg = Color {
-                    r: bg_r,
-                    g: bg_g,
-                    b: bg_b,
-                    a: bg_a,
-                };
-
-                let median = timed_shot(|| {
-                    timed_frame(&mut backend, scale, bg, |canvas| match spec.page {
+                    canvas_bg,
+                    |canvas| match spec.page {
                         ScenePage::Primitives => {
                             crate::viewer::sections::draw_primitives_page(
                                 canvas,
@@ -225,65 +230,31 @@ fn render_all() -> Result<Vec<Shot>> {
                                 -tile_offset,
                             );
                         }
-                    })
-                });
-                let (width, height_px) = backend.size();
-                let bgra = backend.read_back().context("read_back")?;
-                let image = Image {
-                    width,
-                    height: height_px,
-                    bgra,
-                };
-                shots.push(Shot {
-                    name: file_name(&format!("{}-t{i}", spec.name), scale),
-                    image,
-                    median,
-                });
+                    },
+                )?);
             }
         }
 
         // ── spinner ──
         // Spinner has no other caller in the app (spec §4.2); this is
         // its only exercised draw path.
-        {
-            let mut backend = D2dBackend::new_offscreen(
-                physical(SPINNER_SIZE_DIP, scale),
-                physical(SPINNER_SIZE_DIP, scale),
-                scale,
-            )
-            .context("D2dBackend::new_offscreen")?;
-            let palette = Palette::mint_and_sky_studio_light();
-            let [bg_r, bg_g, bg_b, bg_a] = palette.canvas_bg.to_rgba_f32(1.0);
-            let bg = Color {
-                r: bg_r,
-                g: bg_g,
-                b: bg_b,
-                a: bg_a,
-            };
-            let median = timed_shot(|| {
-                timed_frame(&mut backend, scale, bg, |canvas| {
-                    let spinner = Spinner {
-                        center: (40.0, 40.0),
-                        radius: 16.0,
-                        color: (20, 184, 166, 255),
-                        phase: 0.125,
-                    };
-                    spinner.draw(canvas);
-                })
-            });
-            let (width, height_px) = backend.size();
-            let bgra = backend.read_back().context("read_back")?;
-            let image = Image {
-                width,
-                height: height_px,
-                bgra,
-            };
-            shots.push(Shot {
-                name: file_name("spinner", scale),
-                image,
-                median,
-            });
-        }
+        shots.push(shot(
+            &mut backend,
+            file_name("spinner", scale),
+            SPINNER_SIZE_DIP,
+            SPINNER_SIZE_DIP,
+            scale,
+            canvas_bg,
+            |canvas| {
+                let spinner = Spinner {
+                    center: (40.0, 40.0),
+                    radius: 16.0,
+                    color: (20, 184, 166, 255),
+                    phase: 0.125,
+                };
+                spinner.draw(canvas);
+            },
+        )?);
 
         // ── grid / grid-unfocused ──
         {
@@ -308,23 +279,16 @@ fn render_all() -> Result<Vec<Shot>> {
                 3u16,
             ));
 
+            let grid_bg = painter.background();
             for (name, focused) in [("grid", true), ("grid-unfocused", false)] {
-                let mut backend = D2dBackend::new_offscreen(
-                    physical(GRID_W_DIP, scale),
-                    physical(GRID_H_DIP, scale),
+                shots.push(shot(
+                    &mut backend,
+                    file_name(name, scale),
+                    GRID_W_DIP,
+                    GRID_H_DIP,
                     scale,
-                )
-                .context("D2dBackend::new_offscreen")?;
-                let mut painter = GridPainter::new(
-                    &*backend.font_loader(),
-                    &FontConfig::default(),
-                    &ThemeConfig::default(),
-                    scale,
-                )
-                .context("GridPainter::new")?;
-                let bg = painter.background();
-                let median = timed_shot(|| {
-                    timed_frame(&mut backend, scale, bg, |canvas| {
+                    grid_bg,
+                    |canvas| {
                         painter.paint(
                             canvas,
                             (0.0, 0.0),
@@ -336,20 +300,8 @@ fn render_all() -> Result<Vec<Shot>> {
                             &selection_spans,
                             composition,
                         );
-                    })
-                });
-                let (width, height_px) = backend.size();
-                let bgra = backend.read_back().context("read_back")?;
-                let image = Image {
-                    width,
-                    height: height_px,
-                    bgra,
-                };
-                shots.push(Shot {
-                    name: file_name(name, scale),
-                    image,
-                    median,
-                });
+                    },
+                )?);
             }
         }
     }
