@@ -1,65 +1,65 @@
-# Manual QA: v0.5.0-mac.1b (macOS Render Abstraction)
+# 手動QAチェックリスト: v0.5.0-mac.1b (macOS 描画抽象化)
 
-This manual QA ensures that the massive `ID2D1DeviceContext` replacement with the OS-neutral `Canvas` trait caused absolutely zero rendering regressions or layout collapses on Windows.
+この手動QAチェックリストは、Direct2D (`ID2D1DeviceContext`) から OS中立な `Canvas` トレイトへの大規模なリプレースにおいて、Windows上での描画リグレッションやレイアウト崩れが一切発生していないことを手動で検証するためのものです。
 
-## QA Checklist
+## QAチェックリスト
 
-- [ ] **1) Launch + all regions render**
-  - **Steps**: Run `cargo run -p noriba-gui`.
-  - **Expected**: Application launches without errors. Sidebar, PreviewCarousel, MainTerminal, ProjectHeaderBar all render correctly with their backgrounds and separators.
+- [ ] **1) 起動と全領域の描画 (Launch + all regions render)**
+  - **手順**: `cargo run -p noriba-gui` を実行します。
+  - **期待結果**: アプリケーションがエラーなく起動すること。サイドバー、プレビューカルーセル、メインターミナル、プロジェクトヘッダーバーの各領域が、それぞれの背景色および境界線を含めて正しく描画されること。
 
-- [ ] **2) Hover fades on UI elements**
-  - **Steps**: Move the mouse over sidebar rows, carousel left/right buttons, and tab close buttons.
-  - **Expected**: Smooth alpha transition fades appear and disappear correctly exactly as in v0.4.12.
+- [ ] **2) UI要素のホバーフェード (Hover fades on UI elements)**
+  - **手順**: マウスカーソルをサイドバーの各行、カルーセルの左右ボタン、タブの閉じるボタンの上に移動させます。
+  - **期待結果**: v0.4.12と同様に、滑らかなアルファ遷移によるフェードイン・フェードアウトが正しく機能すること。
 
-- [ ] **3) Cursor blink and focus states**
-  - **Steps**: Focus the terminal (click inside), then defocus it (click on another window or another part of the UI).
-  - **Expected**: When focused, the cursor blinks normally (block/underscore/bar). When unfocused, the Block cursor renders as a hollow rectangle.
+- [ ] **3) カーソルの点滅とフォーカス状態 (Cursor blink and focus states)**
+  - **手順**: ターミナル内をクリックしてフォーカスを当て、その後別のウィンドウやUIの別の場所をクリックしてフォーカスを外します。
+  - **期待結果**: フォーカス時はカーソルが正常に点滅すること（ブロック／アンダースコア／バー）。非フォーカス時は、ブロックカーソルが中空の長方形（枠線のみ）として描画されること。
 
-- [ ] **4) IME composition overlay**
-  - **Steps**: Activate MS-IME (and ATOK or Google IME if available) and type `nihongo` (日本語) followed by Space to convert, then Enter to commit.
-  - **Expected**: Preedit overlay text, underline, and converted-segment highlights render exactly over the typed characters without layout shifting.
+- [ ] **4) IME入力（未確定文字列と変換候補のオーバーレイ） (IME composition overlay)**
+  - **手順**: MS-IME（またはATOK／Google日本語入力）を有効化し、`nihongo`（日本語）と入力してスペースキーで変換し、Enterキーで確定します。
+  - **期待結果**: 変換中の未確定テキスト、下線、変換文節のハイライトが、入力した文字の真上にレイアウト崩れなく正確に描画されること。
 
-- [ ] **5) DPI move between monitors (100% ↔ 150%)**
-  - **Steps**: Drag the application window from a 100% DPI monitor to a 150% DPI monitor, and vice-versa.
-  - **Expected**: Text remains crisp (re-rasterized for the new DPI), shadows are correctly scaled, and no layout collapse or clipping occurs.
+- [ ] **5) モニタ間のDPI移動（100% ↔ 150%） (DPI move between monitors)**
+  - **手順**: アプリケーションウィンドウを100% DPIのモニタから150% DPIのモニタへドラッグ＆ドロップで移動させ、また元に戻します。
+  - **期待結果**: テキストが新しいDPIに合わせて再ラスタライズされ鮮明（クリスプ）であること。ドロップシャドウが正しく拡大縮小され、レイアウト崩れやクリッピング欠けが発生しないこと。
 
-- [ ] **6) Terminal Settings live update**
-  - **Steps**: Open settings (`Ctrl+,`). Change font family, font size, color scheme, and cursor style.
-  - **Expected**: Changes apply immediately across all terminal sessions without visual glitches.
+- [ ] **6) ターミナル設定のリアルタイム反映 (Terminal Settings live update)**
+  - **手順**: 設定画面を開きます（`Ctrl+,`）。フォントファミリー、フォントサイズ、カラースキーム、カーソルスタイルを変更します。
+  - **期待結果**: 表示の乱れ（グリッチ）なく、すべてのターミナルセッションに変更が即座に反映されること。
 
-- [ ] **7) Scrollback & Mouse Wheel**
-  - **Steps**: Output some text (e.g. `ls -R` or `dir /s`). Use `Shift+PgUp`/`PgDn` and the mouse wheel.
-  - **Expected**: Viewport scrolls smoothly without tearing.
+- [ ] **7) スクロールバックとマウスホイール (Scrollback & Mouse Wheel)**
+  - **手順**: テキストを大量に出力します（例: `dir C:\Windows /s` や `ls -R`）。`Shift+PgUp` / `Shift+PgDn` やマウスホイールでスクロールします。
+  - **期待結果**: テアリング（画面の乱れ・描画の破綻）なく、ビューポートが滑らかにスクロールすること。
 
-- [ ] **8) Modal fade animations**
-  - **Steps**: Open and close every modal: New Project, Rename Project, Delete Project, Close Terminal, Exit, Shell Picker (`Ctrl+Shift+T`), and Settings (`Ctrl+,`).
-  - **Expected**: The background scrim and modal dialog fade in and out smoothly.
+- [ ] **8) モーダルのフェードアニメーション (Modal fade animations)**
+  - **手順**: すべてのモーダルを開閉します: 新規プロジェクト、プロジェクト名変更、プロジェクト削除、ターミナル終了、アプリ終了、シェルピッカー（`Ctrl+Shift+T`）、設定画面（`Ctrl+,`）。
+  - **期待結果**: 背景の暗幕（スクリム）とダイアログが滑らかにフェードイン・フェードアウトすること。
 
-- [ ] **9) Notifications (Crash & Completion toasts)**
-  - **Steps**: 
-    1. In one shell, run `exit 1`.
-    2. In another shell, run `Start-Sleep 6; echo done` (PowerShell) or `sleep 6; echo done` (bash) and quickly click on the sidebar to make the terminal inactive.
-  - **Expected**: 
-    1. A crash toast with Reconnect/Delete options appears.
-    2. A completion toast appears for the background task.
+- [ ] **9) 通知トースト（クラッシュおよびバックグラウンド完了） (Notifications)**
+  - **手順**: 
+    1. 一つのシェルで `exit 1` を実行します。
+    2. 別のシェルで `Start-Sleep 6; echo done`（PowerShell）または `sleep 6; echo done`（bash）を実行し、素早くサイドバーなどをクリックしてターミナルを非アクティブにします。
+  - **期待結果**: 
+    1. 「再接続 / 削除」オプションを含むクラッシュトーストが表示されること。
+    2. バックグラウンドタスクの完了トーストが表示されること。
 
-- [ ] **10) Minimize/Restore**
-  - **Steps**: Click the minimize button, wait a few seconds, then click the taskbar icon to restore.
-  - **Expected**: Window restores correctly. No stuck rendering or blank black screens.
+- [ ] **10) 最小化と復元 (Minimize/Restore)**
+  - **手順**: 最小化ボタンをクリックし、数秒待ってからタスクバーアイコンをクリックして復元します。
+  - **期待結果**: ウィンドウが正常に復元されること。描画停止や黒画面のままにならないこと。
 
-- [ ] **11) `noriba-gallery` visual parity**
-  - **Steps**: Run `cargo run -p noriba-gallery` and scroll through all pages (primitives, widgets, modals, showcase).
-  - **Expected**: Visually identical to the v0.4.12 build.
+- [ ] **11) `noriba-gallery` のビジュアル一致性 (`noriba-gallery` visual parity)**
+  - **手順**: `cargo run -p noriba-gallery` を実行し、全ページ（primitives, widgets, modals, showcase）をスクロールして確認します。
+  - **期待結果**: v0.4.12のビルドと視覚的に完全に一致していること。
 
-- [ ] **12) Emoji / CJK / ZWJ output**
-  - **Steps**: In a terminal, run `echo "👨‍👩‍👦 日本語"`.
-  - **Expected**: The ZWJ sequence renders as a single family emoji. CJK characters render correctly in wide cells (2 columns) without cutting off or overlapping.
+- [ ] **12) 絵文字 / CJK / ZWJ シーケンスの表示 (Emoji / CJK / ZWJ output)**
+  - **手順**: ターミナル上で `echo "👨‍👩‍👦 日本語"` を実行します。
+  - **期待結果**: ZWJシーケンスが1つの家族絵文字（👨‍👩‍👦）として描画されること。CJK文字がワイドセル（2列幅）で正しく描画され、文字切れや重なりがないこと。
 
-- [ ] **13) Truecolor stress (>1024 colors)**
-  - **Steps**: Run a 24-bit color gradient script (e.g. `lolcat` or a custom script outputting more than 1024 unique colors on the screen).
-  - **Expected**: Gradient renders smoothly with correct colors. The application does NOT crash (proving the brush cache eviction logic works).
+- [ ] **13) トゥルーカラーストレス描画（1024色超） (Truecolor stress (>1024 colors))**
+  - **手順**: 24ビットカラーグラデーションスクリプト（`lolcat` や画面上に1024色以上の異なる色を出力するスクリプト等）を実行します。
+  - **期待結果**: 正しい色調でグラデーションが滑らかに描画されること。アプリがクラッシュしないこと（ブラシキャッシュの追い出し・エビクションロジックが正常に機能していることの証明）。
 
-- [ ] **14) AA probe verification**
-  - **Steps**: Review the recorded probe line generated during the snapshot tests (e.g. `outside_layer_chroma=0 inside_layer_chroma=0 cleartype_level=0`) and compare the main terminal text visually with v0.4.12.
-  - **Expected**: Text rendering antialiasing matches v0.4.12. No unintended shift to grayscale or different weight.
+- [ ] **14) アンチエイリアス（AA）プローブの検証 (AA probe verification)**
+  - **手順**: スナップショットテスト時に記録されたプローブライン（例: `outside_layer_chroma=0 inside_layer_chroma=0 cleartype_level=0`）を確認し、メインターミナルのテキスト描画をv0.4.12と目視で比較します。
+  - **期待結果**: テキストのアンチエイリアス描画がv0.4.12と同等であること。予期せぬグレースケール化やフォントウェイトの変動がないこと。
