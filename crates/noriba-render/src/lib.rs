@@ -28,6 +28,8 @@ pub use text_api::{
 pub mod snapshot;
 
 #[cfg(target_os = "windows")]
+pub mod d2d;
+#[cfg(target_os = "windows")]
 mod device;
 #[cfg(target_os = "windows")]
 mod dwrite_text;

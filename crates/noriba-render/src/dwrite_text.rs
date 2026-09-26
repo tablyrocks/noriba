@@ -4,9 +4,9 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
     DWRITE_LINE_METRICS, DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_MEASURING_MODE_NATURAL,
-    IDWriteFactory, IDWriteLocalizedStrings, IDWriteTextFormat,
+    IDWriteFactory, IDWriteTextFormat,
 };
-use windows::core::{BOOL, HSTRING, w};
+use windows::core::HSTRING;
 
 use crate::RenderError;
 use crate::device::GraphicsDevice;
@@ -256,61 +256,12 @@ impl TextEngine {
     }
 }
 
+/// Kept as a thin delegator to `d2d::system_font_families` (Task 6) so
+/// there is exactly one copy of the enumeration logic; this free function
+/// stays until Task 15 migrates its remaining callers onto `FontLoader`.
 pub fn enumerate_system_font_families(device: &GraphicsDevice) -> Result<Vec<String>, RenderError> {
-    unsafe {
-        let factory: &IDWriteFactory = device.dwrite_factory();
-        let mut collection = None;
-        factory
-            .GetSystemFontCollection(&mut collection, false)
-            .map_err(|e| hr("GetSystemFontCollection", e))?;
-        let collection = collection.ok_or_else(|| hr("collection is None", ""))?;
-
-        let count = collection.GetFontFamilyCount();
-        let mut families = Vec::with_capacity(count as usize);
-
-        for i in 0..count {
-            let family = collection
-                .GetFontFamily(i)
-                .map_err(|e| hr("GetFontFamily", e))?;
-            let names = family
-                .GetFamilyNames()
-                .map_err(|e| hr("GetFamilyNames", e))?;
-            if let Some(name) = extract_localized_string(&names) {
-                families.push(name);
-            }
-        }
-
-        families.sort_by_key(|a| a.to_lowercase());
-        families.dedup();
-        Ok(families)
-    }
-}
-
-unsafe fn extract_localized_string(strings: &IDWriteLocalizedStrings) -> Option<String> {
-    unsafe {
-        let mut index = 0u32;
-        let mut exists = BOOL::default();
-        let hr_find = strings.FindLocaleName(w!("en-us"), &mut index, &mut exists);
-        if hr_find.is_err() || !exists.as_bool() {
-            index = 0;
-        }
-
-        let len = strings.GetStringLength(index).unwrap_or(0);
-        if len == 0 {
-            return None;
-        }
-
-        let mut buf = vec![0u16; (len + 1) as usize];
-        if strings.GetString(index, &mut buf).is_err() {
-            return None;
-        }
-
-        if buf.last() == Some(&0) {
-            buf.pop();
-        }
-
-        String::from_utf16(&buf).ok()
-    }
+    let factory: &IDWriteFactory = device.dwrite_factory();
+    crate::d2d::system_font_families(factory).map_err(|e| RenderError::Hr(e.to_string()))
 }
 
 #[cfg(test)]
