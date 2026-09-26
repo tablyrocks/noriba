@@ -1,10 +1,13 @@
-//! Single-line, IME-aware text input primitive. Draw code lives in a
-//! Windows-gated `impl` block later in this file (Task 4). All pure
-//! logic is here so unit tests run on every target.
+//! Single-line, IME-aware text input primitive. Draw code (through
+//! `noriba_render::Canvas`) and all pure logic compile on every target,
+//! so unit tests run everywhere.
 
 use std::ops::Range;
 
-use crate::primitives::Rect;
+use crate::primitives::{Rect, RoundedRect, StrokeSpec, Text, TruncateMode};
+use crate::tokens::{Palette, Radius, TextStyle};
+use crate::ui_fonts::UiFonts;
+use noriba_render::{Bounds, Canvas, ClipShape};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct KeyMods {
@@ -335,321 +338,303 @@ impl TextField {
     }
 }
 
-#[cfg(target_os = "windows")]
-mod windows_impl {
-    use super::*;
-    use crate::fonts::LegacyFontLoader;
-    use crate::primitives::{DrawError, RoundedRect, StrokeSpec, Text, TruncateMode};
-    use crate::tokens::{Palette, Radius, TextStyle};
-    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext,
+/// Visual treatment for a run of composition wchars, resolved from
+/// the raw `GCS_COMPATTR` byte. Duplicated (rather than shared with
+/// `noriba_gui::composition` or `noriba-render`'s `OverlayStyle`) for
+/// the same reason `noriba-render` gives for its own copy: each
+/// medium maps attrs to its own drawing primitives, and this crate
+/// stays free of a GUI-layer dependency. Keep the attr numbers in
+/// sync with those two if IMM32 behavior is ever revisited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CompRunStyle {
+    /// attr 0 (ATTR_INPUT) and any unrecognized attr value — plain
+    /// underline, the default IME preview look.
+    Underline,
+    /// attr 1 (ATTR_TARGET_CONVERTED) — reverse-video style highlight.
+    Highlight,
+    /// attr 3 (ATTR_TARGET_NOTCONVERTED / ATOK inline hint) — dimmed.
+    Dimmed,
+}
+
+impl CompRunStyle {
+    fn from_attr(attr: u8) -> Self {
+        match attr {
+            1 => Self::Highlight,
+            3 => Self::Dimmed,
+            _ => Self::Underline,
+        }
+    }
+}
+
+fn draw_comp_run(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    style: CompRunStyle,
+    text: &str,
+    rect: Rect,
+) {
+    if text.is_empty() {
+        return;
+    }
+    if style == CompRunStyle::Highlight {
+        RoundedRect {
+            rect,
+            radius: Radius::Full,
+            fill: Some((palette.secondary_sky_soft, 1.0)),
+            stroke: None,
+        }
+        .draw(canvas);
+    }
+    let color = if style == CompRunStyle::Dimmed {
+        palette.on_surface_variant
+    } else {
+        palette.on_surface
     };
-
-    /// Visual treatment for a run of composition wchars, resolved from
-    /// the raw `GCS_COMPATTR` byte. Duplicated (rather than shared with
-    /// `noriba_gui::composition` or `noriba-render`'s `OverlayStyle`) for
-    /// the same reason `noriba-render` gives for its own copy: each
-    /// medium maps attrs to its own drawing primitives, and this crate
-    /// stays free of a GUI-layer dependency. Keep the attr numbers in
-    /// sync with those two if IMM32 behavior is ever revisited.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum CompRunStyle {
-        /// attr 0 (ATTR_INPUT) and any unrecognized attr value — plain
-        /// underline, the default IME preview look.
-        Underline,
-        /// attr 1 (ATTR_TARGET_CONVERTED) — reverse-video style highlight.
-        Highlight,
-        /// attr 3 (ATTR_TARGET_NOTCONVERTED / ATOK inline hint) — dimmed.
-        Dimmed,
-    }
-
-    impl CompRunStyle {
-        fn from_attr(attr: u8) -> Self {
-            match attr {
-                1 => Self::Highlight,
-                3 => Self::Dimmed,
-                _ => Self::Underline,
-            }
+    Text::new(rect, text.to_string(), TextStyle::BodyMd, color).draw(canvas, fonts);
+    // Underline for Input/Unknown, matching the OS's default preview
+    // look. Skipped for Highlight (the background already carries
+    // the emphasis) and Dimmed (de-emphasis reads oddly underlined).
+    if style == CompRunStyle::Underline {
+        const THICKNESS: f32 = 1.0;
+        RoundedRect {
+            rect: Rect::new(rect.x, rect.bottom() - THICKNESS, rect.width, THICKNESS),
+            radius: Radius::Full,
+            fill: Some((palette.on_surface, 1.0)),
+            stroke: None,
         }
+        .draw(canvas);
     }
+}
 
-    fn draw_comp_run(
-        ctx: &ID2D1DeviceContext,
-        fonts: &LegacyFontLoader,
+impl TextField {
+    /// Draw the field: background + border, current text (or
+    /// placeholder), selection highlight, inline IME composition
+    /// overlay, and caret. `font` supplies the pure per-char advance
+    /// math (Task 3) used for caret/selection positioning; `fonts` is
+    /// the UI font set that actually paints glyphs.
+    pub fn draw(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
         palette: &Palette,
-        style: CompRunStyle,
-        text: &str,
-        rect: Rect,
-    ) -> Result<(), DrawError> {
-        if text.is_empty() {
-            return Ok(());
+        font: &dyn FontMetrics,
+    ) {
+        // 1 + 2: background and border in one pass — RoundedRect
+        // carries both a fill and a stroke, so there is no separate
+        // "outline" primitive to reach for. Accent stroke when
+        // focused, subtle outline otherwise.
+        let (stroke_color, stroke_width) = if self.focused {
+            (palette.primary_teal, 2.0)
+        } else {
+            (palette.outline_variant, 1.0)
+        };
+        RoundedRect {
+            rect: self.rect,
+            radius: Radius::Sm,
+            fill: Some((palette.surface_card, 1.0)),
+            stroke: Some(StrokeSpec {
+                color: stroke_color,
+                alpha: 1.0,
+                width_px: stroke_width,
+            }),
         }
-        if style == CompRunStyle::Highlight {
+        .draw(canvas);
+
+        let line_h = font.line_height_dip();
+        let text_y = self.rect.y + (self.rect.height - line_h) / 2.0;
+
+        if self.text.is_empty() && !self.focused && !self.placeholder.is_empty() {
+            // 3: placeholder, shown only while empty and unfocused.
+            Text::new(
+                Rect::new(
+                    self.content_left_x(),
+                    text_y,
+                    (self.content_right_x() - self.content_left_x()).max(0.0),
+                    line_h,
+                ),
+                self.placeholder.clone(),
+                TextStyle::BodyMd,
+                palette.on_surface_variant,
+            )
+            .draw(canvas, fonts);
+        } else {
+            // Selection/text/IME/caret can all sit outside the field
+            // once scrolled (see `x_at_offset`) — clip everything
+            // from here on to the content area so nothing paints
+            // past the field's own border (Manual QA finding B8).
+            let content_rect = Bounds {
+                left: self.content_left_x(),
+                top: self.rect.y,
+                right: self.content_right_x(),
+                bottom: self.rect.bottom(),
+            };
+            canvas.push_clip(ClipShape::Rect {
+                bounds: content_rect,
+                antialiased: true,
+            });
+            self.draw_content(canvas, fonts, palette, font, text_y, line_h);
+            canvas.pop_clip();
+        }
+    }
+
+    /// Selection highlight, text (split around the cursor so the IME
+    /// composition overlay can be inserted between the two halves),
+    /// and caret — everything the caller wraps in a clip to the
+    /// field's content area.
+    fn draw_content(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        font: &dyn FontMetrics,
+        text_y: f32,
+        line_h: f32,
+    ) {
+        // 4: selection highlight, under the glyphs so they stay legible.
+        if let Some(rect) = self.selection_rect_dip(font) {
             RoundedRect {
                 rect,
+                // Degenerate on a text-height-tall rect — same
+                // "Radius::Full as a plain-rect substitute" trick
+                // `sidebar_header`'s hairline uses; there is no
+                // `Radius::None`.
                 radius: Radius::Full,
-                fill: Some((palette.secondary_sky_soft, 1.0)),
+                fill: Some((palette.primary_teal_soft, 0.5)),
                 stroke: None,
             }
-            .draw(ctx)?;
+            .draw(canvas);
         }
-        let color = if style == CompRunStyle::Dimmed {
-            palette.on_surface_variant
-        } else {
-            palette.on_surface
-        };
-        Text::new(rect, text.to_string(), TextStyle::BodyMd, color).draw(ctx, fonts)?;
-        // Underline for Input/Unknown, matching the OS's default preview
-        // look. Skipped for Highlight (the background already carries
-        // the emphasis) and Dimmed (de-emphasis reads oddly underlined).
-        if style == CompRunStyle::Underline {
-            const THICKNESS: f32 = 1.0;
+
+        let before = &self.text[..self.cursor_pos];
+        let after = &self.text[self.cursor_pos..];
+        if !before.is_empty() {
+            // Give the text run the FULL text width — not just what's
+            // currently visible — so its own `clip` does not truncate
+            // mid-glyph when the field is scrolled. The outer
+            // `ClipShape::Rect` push is what actually hides
+            // anything painted past the field's inner edge.
+            let before_width =
+                self.unscrolled_x_at_offset(self.cursor_pos, font) - self.content_left_x();
+            Text::new(
+                Rect::new(self.x_at_offset(0, font), text_y, before_width, line_h),
+                before,
+                TextStyle::BodyMd,
+                palette.on_surface,
+            )
+            // Live-edited content scrolls into view rather than
+            // eliding to "…" mid-edit — the clip above is what keeps
+            // it from bleeding past the field.
+            .with_truncate(TruncateMode::None)
+            .draw(canvas, fonts);
+        }
+
+        // 5: inline IME composition overlay, styled per GCS_COMPATTR run.
+        let mut after_x = self.x_at_offset(self.cursor_pos, font);
+        if self.ime.is_some() {
+            after_x = self.draw_composition(canvas, fonts, palette, font, after_x);
+        }
+
+        if !after.is_empty() {
+            let after_width = self.unscrolled_x_at_offset(self.text.len(), font)
+                - self.unscrolled_x_at_offset(self.cursor_pos, font);
+            Text::new(
+                Rect::new(after_x, text_y, after_width, line_h),
+                after,
+                TextStyle::BodyMd,
+                palette.on_surface,
+            )
+            .with_truncate(TruncateMode::None)
+            .draw(canvas, fonts);
+        }
+
+        // 6: caret — unconditional 1dip bar while focused. Blinking
+        // is App::render's job (it toggles a phase and skips this
+        // call on the "off" half); this method never decides
+        // visibility on its own.
+        if self.focused {
             RoundedRect {
-                rect: Rect::new(rect.x, rect.bottom() - THICKNESS, rect.width, THICKNESS),
+                rect: Rect::new(self.caret_x_dip(font), text_y, 1.0, line_h),
                 radius: Radius::Full,
                 fill: Some((palette.on_surface, 1.0)),
                 stroke: None,
             }
-            .draw(ctx)?;
+            .draw(canvas);
         }
-        Ok(())
     }
 
-    impl TextField {
-        /// Draw the field: background + border, current text (or
-        /// placeholder), selection highlight, inline IME composition
-        /// overlay, and caret. `font` supplies the pure per-char advance
-        /// math (Task 3) used for caret/selection positioning; `fonts` is
-        /// the DirectWrite backend that actually paints glyphs.
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
-            palette: &Palette,
-            font: &dyn FontMetrics,
-        ) -> Result<(), DrawError> {
-            // 1 + 2: background and border in one pass — RoundedRect
-            // carries both a fill and a stroke, so there is no separate
-            // "outline" primitive to reach for. Accent stroke when
-            // focused, subtle outline otherwise.
-            let (stroke_color, stroke_width) = if self.focused {
-                (palette.primary_teal, 2.0)
-            } else {
-                (palette.outline_variant, 1.0)
-            };
-            RoundedRect {
-                rect: self.rect,
-                radius: Radius::Sm,
-                fill: Some((palette.surface_card, 1.0)),
-                stroke: Some(StrokeSpec {
-                    color: stroke_color,
-                    alpha: 1.0,
-                    width_px: stroke_width,
-                }),
-            }
-            .draw(ctx)?;
+    /// Draw the active IME composition starting at `start_x`,
+    /// grouping consecutive same-attr wchars into runs so each run is
+    /// one `Text::draw` call rather than one per char. Returns the x
+    /// position immediately after the composition, i.e. where the
+    /// remaining (post-cursor) field text resumes.
+    fn draw_composition(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        font: &dyn FontMetrics,
+        start_x: f32,
+    ) -> f32 {
+        let ime = self
+            .ime
+            .as_ref()
+            .expect("draw_composition only called when self.ime is Some");
+        let line_h = font.line_height_dip();
+        let text_y = self.rect.y + (self.rect.height - line_h) / 2.0;
 
-            let line_h = font.line_height_dip();
-            let text_y = self.rect.y + (self.rect.height - line_h) / 2.0;
+        let mut x = start_x;
+        // GCS_COMPATTR has one byte per UTF-16 code unit, not per
+        // char — advance by `len_utf16()` so surrogate-pair scalars
+        // (e.g. emoji) consume two attr bytes, matching IMM32.
+        let mut wchar_index = 0usize;
+        let mut run_style: Option<CompRunStyle> = None;
+        let mut run_text = String::new();
+        let mut run_x = start_x;
+        let mut run_w = 0.0f32;
 
-            if self.text.is_empty() && !self.focused && !self.placeholder.is_empty() {
-                // 3: placeholder, shown only while empty and unfocused.
-                Text::new(
-                    Rect::new(
-                        self.content_left_x(),
-                        text_y,
-                        (self.content_right_x() - self.content_left_x()).max(0.0),
-                        line_h,
-                    ),
-                    self.placeholder.clone(),
-                    TextStyle::BodyMd,
-                    palette.on_surface_variant,
-                )
-                .draw(ctx, fonts)?;
-            } else {
-                // Selection/text/IME/caret can all sit outside the field
-                // once scrolled (see `x_at_offset`) — clip everything
-                // from here on to the content area so nothing paints
-                // past the field's own border (Manual QA finding B8).
-                let content_rect = D2D_RECT_F {
-                    left: self.content_left_x(),
-                    top: self.rect.y,
-                    right: self.content_right_x(),
-                    bottom: self.rect.bottom(),
-                };
-                unsafe {
-                    ctx.PushAxisAlignedClip(&content_rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE)
-                };
-                let result = self.draw_content(ctx, fonts, palette, font, text_y, line_h);
-                unsafe { ctx.PopAxisAlignedClip() };
-                result?;
-            }
-
-            Ok(())
-        }
-
-        /// Selection highlight, text (split around the cursor so the IME
-        /// composition overlay can be inserted between the two halves),
-        /// and caret — everything the caller wraps in a clip to the
-        /// field's content area. Split out from `draw` only so that clip
-        /// push/pop can wrap a single fallible call with `?`.
-        fn draw_content(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
-            palette: &Palette,
-            font: &dyn FontMetrics,
-            text_y: f32,
-            line_h: f32,
-        ) -> Result<(), DrawError> {
-            // 4: selection highlight, under the glyphs so they stay legible.
-            if let Some(rect) = self.selection_rect_dip(font) {
-                RoundedRect {
-                    rect,
-                    // Degenerate on a text-height-tall rect — same
-                    // "Radius::Full as a plain-rect substitute" trick
-                    // `sidebar_header`'s hairline uses; there is no
-                    // `Radius::None`.
-                    radius: Radius::Full,
-                    fill: Some((palette.primary_teal_soft, 0.5)),
-                    stroke: None,
+        for ch in ime.text.chars() {
+            let attr = ime.attrs.get(wchar_index).copied().unwrap_or(0);
+            let style = CompRunStyle::from_attr(attr);
+            let w = font.char_advance_dip(ch);
+            match run_style {
+                Some(s) if s == style => {
+                    run_text.push(ch);
+                    run_w += w;
                 }
-                .draw(ctx)?;
-            }
-
-            let before = &self.text[..self.cursor_pos];
-            let after = &self.text[self.cursor_pos..];
-            if !before.is_empty() {
-                // Give DrawText the FULL text width — not just what's
-                // currently visible — so `D2D1_DRAW_TEXT_OPTIONS_CLIP`
-                // does not truncate mid-glyph when the field is scrolled.
-                // The outer `PushAxisAlignedClip` is what actually hides
-                // anything painted past the field's inner edge.
-                let before_width =
-                    self.unscrolled_x_at_offset(self.cursor_pos, font) - self.content_left_x();
-                Text::new(
-                    Rect::new(self.x_at_offset(0, font), text_y, before_width, line_h),
-                    before,
-                    TextStyle::BodyMd,
-                    palette.on_surface,
-                )
-                // Live-edited content scrolls into view rather than
-                // eliding to "…" mid-edit — the clip above is what keeps
-                // it from bleeding past the field.
-                .with_truncate(TruncateMode::None)
-                .draw(ctx, fonts)?;
-            }
-
-            // 5: inline IME composition overlay, styled per GCS_COMPATTR run.
-            let mut after_x = self.x_at_offset(self.cursor_pos, font);
-            if self.ime.is_some() {
-                after_x = self.draw_composition(ctx, fonts, palette, font, after_x)?;
-            }
-
-            if !after.is_empty() {
-                let after_width = self.unscrolled_x_at_offset(self.text.len(), font)
-                    - self.unscrolled_x_at_offset(self.cursor_pos, font);
-                Text::new(
-                    Rect::new(after_x, text_y, after_width, line_h),
-                    after,
-                    TextStyle::BodyMd,
-                    palette.on_surface,
-                )
-                .with_truncate(TruncateMode::None)
-                .draw(ctx, fonts)?;
-            }
-
-            // 6: caret — unconditional 1dip bar while focused. Blinking
-            // is App::render's job (it toggles a phase and skips this
-            // call on the "off" half); this method never decides
-            // visibility on its own.
-            if self.focused {
-                RoundedRect {
-                    rect: Rect::new(self.caret_x_dip(font), text_y, 1.0, line_h),
-                    radius: Radius::Full,
-                    fill: Some((palette.on_surface, 1.0)),
-                    stroke: None,
-                }
-                .draw(ctx)?;
-            }
-
-            Ok(())
-        }
-
-        /// Draw the active IME composition starting at `start_x`,
-        /// grouping consecutive same-attr wchars into runs so each run is
-        /// one `Text::draw` call rather than one per char. Returns the x
-        /// position immediately after the composition, i.e. where the
-        /// remaining (post-cursor) field text resumes.
-        fn draw_composition(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
-            palette: &Palette,
-            font: &dyn FontMetrics,
-            start_x: f32,
-        ) -> Result<f32, DrawError> {
-            let ime = self
-                .ime
-                .as_ref()
-                .expect("draw_composition only called when self.ime is Some");
-            let line_h = font.line_height_dip();
-            let text_y = self.rect.y + (self.rect.height - line_h) / 2.0;
-
-            let mut x = start_x;
-            // GCS_COMPATTR has one byte per UTF-16 code unit, not per
-            // char — advance by `len_utf16()` so surrogate-pair scalars
-            // (e.g. emoji) consume two attr bytes, matching IMM32.
-            let mut wchar_index = 0usize;
-            let mut run_style: Option<CompRunStyle> = None;
-            let mut run_text = String::new();
-            let mut run_x = start_x;
-            let mut run_w = 0.0f32;
-
-            for ch in ime.text.chars() {
-                let attr = ime.attrs.get(wchar_index).copied().unwrap_or(0);
-                let style = CompRunStyle::from_attr(attr);
-                let w = font.char_advance_dip(ch);
-                match run_style {
-                    Some(s) if s == style => {
-                        run_text.push(ch);
-                        run_w += w;
+                _ => {
+                    if let Some(s) = run_style {
+                        draw_comp_run(
+                            canvas,
+                            fonts,
+                            palette,
+                            s,
+                            &run_text,
+                            Rect::new(run_x, text_y, run_w, line_h),
+                        );
                     }
-                    _ => {
-                        if let Some(s) = run_style {
-                            draw_comp_run(
-                                ctx,
-                                fonts,
-                                palette,
-                                s,
-                                &run_text,
-                                Rect::new(run_x, text_y, run_w, line_h),
-                            )?;
-                        }
-                        run_style = Some(style);
-                        run_x = x;
-                        run_text.clear();
-                        run_text.push(ch);
-                        run_w = w;
-                    }
+                    run_style = Some(style);
+                    run_x = x;
+                    run_text.clear();
+                    run_text.push(ch);
+                    run_w = w;
                 }
-                x += w;
-                wchar_index += ch.len_utf16();
             }
-            if let Some(s) = run_style {
-                draw_comp_run(
-                    ctx,
-                    fonts,
-                    palette,
-                    s,
-                    &run_text,
-                    Rect::new(run_x, text_y, run_w, line_h),
-                )?;
-            }
-
-            Ok(x)
+            x += w;
+            wchar_index += ch.len_utf16();
         }
+        if let Some(s) = run_style {
+            draw_comp_run(
+                canvas,
+                fonts,
+                palette,
+                s,
+                &run_text,
+                Rect::new(run_x, text_y, run_w, line_h),
+            );
+        }
+
+        x
     }
 }
 

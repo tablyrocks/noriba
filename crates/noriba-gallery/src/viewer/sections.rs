@@ -6,15 +6,13 @@
 
 #![cfg(target_os = "windows")]
 
-use crate::fonts::LegacyFontLoader;
-use crate::legacy::legacy_ctx;
+use crate::legacy::{legacy, legacy_ctx};
 use crate::primitives::{
-    DrawError, ElevationShadow, FocusRing, Icon, IconName, Rect, RoundedRect, StrokeSpec, Text,
+    ElevationShadow, FocusRing, Icon, IconName, Rect, RoundedRect, StrokeSpec, Text,
 };
 use crate::tokens::{Elevation, Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
 use noriba_render::Canvas;
-use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 pub(crate) const CANVAS_PAD_X: f32 = 32.0;
 pub(crate) const SECTION_GAP: f32 = 32.0;
@@ -45,99 +43,91 @@ pub fn draw_primitives_page(
     canvas_width: f32,
     top_y: f32,
 ) {
-    let ctx = legacy_ctx(canvas);
-    // Every primitive still draws through the legacy D2D hatch.
-    let fonts = fonts.legacy();
     let mut y = top_y + 20.0;
 
     // Page header.
-    let _ = Text::new(
+    Text::new(
         Rect::new(CANVAS_PAD_X, y, canvas_width - CANVAS_PAD_X * 2.0, 40.0),
         "Primitives (P1)",
         TextStyle::HeadlineMd,
         palette.on_surface,
     )
-    .draw(&ctx, fonts);
+    .draw(canvas, fonts);
     y += 60.0;
 
     // ── Section 1: Text ──
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
         "Text — Plus Jakarta Sans / JetBrains Mono",
     );
     y += CAPTION_HEIGHT;
-    let _ = draw_text_samples(&ctx, fonts, palette, y);
+    draw_text_samples(canvas, fonts, palette, y);
     y += SAMPLE_ROW_HEIGHT + SECTION_GAP;
 
     // ── Section 2: RoundedRect ──
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
         "RoundedRect — pill / card / stroke variants",
     );
     y += CAPTION_HEIGHT;
-    let _ = draw_rounded_rect_samples(&ctx, palette, y);
+    draw_rounded_rect_samples(canvas, palette, y);
     y += SAMPLE_ROW_HEIGHT + SECTION_GAP;
 
     // ── Section 3: Icon ──
-    let _ = draw_caption(&ctx, fonts, palette, y, "Icon — Material Symbols Rounded");
+    draw_caption(canvas, fonts, palette, y, "Icon — Material Symbols Rounded");
     y += CAPTION_HEIGHT;
-    let _ = draw_icon_samples(&ctx, fonts, palette, y);
+    draw_icon_samples(canvas, fonts, palette, y);
     y += SAMPLE_ROW_HEIGHT + SECTION_GAP;
 
     // ── Section 4: ElevationShadow ──
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
         "ElevationShadow — Level1 / Level2 / TerminalGlow",
     );
     y += CAPTION_HEIGHT;
-    let _ = draw_elevation_samples(&ctx, elevation_shadows, palette, y);
+    draw_elevation_samples(canvas, elevation_shadows, palette, y);
     y += SAMPLE_ROW_HEIGHT + SECTION_GAP;
 
     // ── Section 5: FocusRing ──
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
         "FocusRing — 1.5px teal border + 4px halo",
     );
     y += CAPTION_HEIGHT;
-    let _ = draw_focus_ring_samples(&ctx, palette, y);
+    draw_focus_ring_samples(canvas, palette, y);
 
     let _ = y; // suppress unused_variable if new sections are appended below
 }
 
 pub(crate) fn draw_caption(
-    ctx: &ID2D1DeviceContext,
-    fonts: &LegacyFontLoader,
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
     palette: &Palette,
     y: f32,
     text: &str,
-) -> Result<(), DrawError> {
+) {
     Text::new(
         Rect::new(CANVAS_PAD_X, y, 1200.0, CAPTION_HEIGHT),
         text,
         TextStyle::HeadlineSm,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)
+    .draw(canvas, fonts);
 }
 
-fn draw_text_samples(
-    ctx: &ID2D1DeviceContext,
-    fonts: &LegacyFontLoader,
-    palette: &Palette,
-    y: f32,
-) -> Result<(), DrawError> {
+fn draw_text_samples(canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette, y: f32) {
     let styles = [
         ("HeadlineMd 22/600", TextStyle::HeadlineMd),
         ("HeadlineSm 18/600", TextStyle::HeadlineSm),
@@ -153,17 +143,12 @@ fn draw_text_samples(
             style,
             palette.on_surface,
         )
-        .draw(ctx, fonts)?;
+        .draw(canvas, fonts);
         x += 242.0;
     }
-    Ok(())
 }
 
-fn draw_rounded_rect_samples(
-    ctx: &ID2D1DeviceContext,
-    palette: &Palette,
-    y: f32,
-) -> Result<(), DrawError> {
+fn draw_rounded_rect_samples(canvas: &mut dyn Canvas, palette: &Palette, y: f32) {
     // Pill button-like.
     RoundedRect {
         rect: Rect::new(CANVAS_PAD_X, y + 20.0, 160.0, 40.0),
@@ -171,7 +156,7 @@ fn draw_rounded_rect_samples(
         fill: Some((palette.primary_teal, 1.0)),
         stroke: None,
     }
-    .draw(ctx)?;
+    .draw(canvas);
     // Default card.
     RoundedRect {
         rect: Rect::new(CANVAS_PAD_X + 200.0, y, 200.0, 90.0),
@@ -183,7 +168,7 @@ fn draw_rounded_rect_samples(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
+    .draw(canvas);
     // Md card in mint subtle.
     RoundedRect {
         rect: Rect::new(CANVAS_PAD_X + 430.0, y, 220.0, 90.0),
@@ -191,7 +176,7 @@ fn draw_rounded_rect_samples(
         fill: Some((palette.surface_mint_subtle, 1.0)),
         stroke: None,
     }
-    .draw(ctx)?;
+    .draw(canvas);
     // Sm badge-ish pill.
     RoundedRect {
         rect: Rect::new(CANVAS_PAD_X + 680.0, y + 30.0, 60.0, 24.0),
@@ -199,16 +184,10 @@ fn draw_rounded_rect_samples(
         fill: Some((palette.secondary_sky_soft, 1.0)),
         stroke: None,
     }
-    .draw(ctx)?;
-    Ok(())
+    .draw(canvas);
 }
 
-fn draw_icon_samples(
-    ctx: &ID2D1DeviceContext,
-    fonts: &LegacyFontLoader,
-    palette: &Palette,
-    y: f32,
-) -> Result<(), DrawError> {
+fn draw_icon_samples(canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette, y: f32) {
     let icons = [
         IconName::Add,
         IconName::Edit,
@@ -228,22 +207,23 @@ fn draw_icon_samples(
             24.0,
             palette.on_surface,
         )
-        .draw(ctx, fonts)?;
+        .draw(canvas, fonts);
         x += 56.0;
     }
-    Ok(())
 }
 
 fn draw_elevation_samples(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     elevation_shadows: &[ElevationShadow],
     palette: &Palette,
     y: f32,
-) -> Result<(), DrawError> {
+) {
+    // ElevationShadow still draws through the legacy D2D hatch.
+    let ctx = legacy_ctx(canvas);
     let xs = [CANVAS_PAD_X, CANVAS_PAD_X + 220.0, CANVAS_PAD_X + 440.0];
     for (shadow, x) in elevation_shadows.iter().zip(xs) {
         let card_rect = Rect::new(x, y + 15.0, 180.0, 70.0);
-        shadow.draw(ctx, card_rect)?;
+        legacy(canvas, shadow.draw(&ctx, card_rect));
         let level = shadow.level;
         let card_fill = if level == Elevation::TerminalGlow {
             (palette.terminal_bg, 1.0)
@@ -264,16 +244,11 @@ fn draw_elevation_samples(
                 None
             },
         }
-        .draw(ctx)?;
+        .draw(canvas);
     }
-    Ok(())
 }
 
-fn draw_focus_ring_samples(
-    ctx: &ID2D1DeviceContext,
-    palette: &Palette,
-    y: f32,
-) -> Result<(), DrawError> {
+fn draw_focus_ring_samples(canvas: &mut dyn Canvas, palette: &Palette, y: f32) {
     // Draw two host RoundedRects (pill and card) then a FocusRing on
     // each so the viewer sees the ring on the actual widget shape.
     let pill_rect = Rect::new(CANVAS_PAD_X + 20.0, y + 30.0, 160.0, 40.0);
@@ -287,8 +262,8 @@ fn draw_focus_ring_samples(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
-    FocusRing::new(pill_rect, Radius::Full).draw(ctx, palette)?;
+    .draw(canvas);
+    FocusRing::new(pill_rect, Radius::Full).draw(canvas, palette);
 
     let card_rect = Rect::new(CANVAS_PAD_X + 240.0, y + 10.0, 200.0, 80.0);
     RoundedRect {
@@ -297,7 +272,6 @@ fn draw_focus_ring_samples(
         fill: Some((palette.surface_card, 1.0)),
         stroke: None,
     }
-    .draw(ctx)?;
-    FocusRing::new(card_rect, Radius::Default).draw(ctx, palette)?;
-    Ok(())
+    .draw(canvas);
+    FocusRing::new(card_rect, Radius::Default).draw(canvas, palette);
 }

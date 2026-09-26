@@ -104,11 +104,10 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx, to_bounds};
     use crate::primitives::Text;
     use crate::tokens::{Palette, Rgb};
     use crate::ui_fonts::UiFonts;
-    use noriba_render::{Canvas, ClipShape};
+    use noriba_render::{Bounds, Canvas, ClipShape};
 
     fn tone_color(tone: BackdropTone, palette: &Palette) -> Rgb {
         match tone {
@@ -126,11 +125,10 @@ mod win_impl {
             // provides it, and painting a plain rectangle here would square
             // off the card's rounded bottom corners (see module doc).
             canvas.push_clip(ClipShape::Rect {
-                bounds: to_bounds(self.rect),
+                bounds: Bounds::from(self.rect),
                 antialiased: true,
             });
 
-            let ctx = legacy_ctx(canvas);
             let line_h = self.style.line_height_px();
             for (index, (text, tone)) in SAMPLE.iter().take(self.visible_lines()).enumerate() {
                 let line = Rect::new(
@@ -139,11 +137,7 @@ mod win_impl {
                     (self.rect.width - Self::PAD_PX * 2.0).max(0.0),
                     line_h,
                 );
-                legacy(
-                    canvas,
-                    Text::new(line, *text, self.style, tone_color(*tone, palette))
-                        .draw(&ctx, fonts.legacy()),
-                );
+                Text::new(line, *text, self.style, tone_color(*tone, palette)).draw(canvas, fonts);
             }
             canvas.pop_clip();
         }

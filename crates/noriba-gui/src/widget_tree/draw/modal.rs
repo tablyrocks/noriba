@@ -6,7 +6,7 @@ use super::*;
 /// together.
 pub(super) fn draw_scrim(canvas: &mut dyn Canvas, rect: Rect, opacity: f32) {
     let alpha = (0.4 * opacity).clamp(0.0, 1.0);
-    canvas.fill_rect(to_bounds(rect), to_color(Rgb::new(0, 0, 0), alpha));
+    canvas.fill_rect(Bounds::from(rect), to_color(Rgb::new(0, 0, 0), alpha));
 }
 
 fn modal_title(form_view: &ModalFormView) -> &str {
@@ -40,7 +40,7 @@ pub(super) fn draw_modal(
     // enum preset, so the background is filled directly rather than via
     // `RoundedRect`.
     canvas.fill_rounded_rect(
-        to_bounds(rect),
+        Bounds::from(rect),
         ModalFrame::CORNER_RADIUS_DIP,
         &Paint::Solid(to_color(palette.surface_card, alpha)),
     );
@@ -50,22 +50,19 @@ pub(super) fn draw_modal(
         title: modal_title(form_view).to_string(),
     };
     let title_rect = frame.title_rect();
-    legacy(
-        canvas,
-        Text::new(
-            Rect::new(
-                title_rect.x + ModalFrame::BODY_PADDING_DIP,
-                title_rect.y + ModalFrame::TITLE_TOP_PADDING_DIP,
-                (title_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
-                (title_rect.height - ModalFrame::TITLE_TOP_PADDING_DIP).max(0.0),
-            ),
-            frame.title.clone(),
-            TextStyle::HeadlineSm,
-            palette.on_surface,
-        )
-        .with_alpha(alpha)
-        .draw(&ctx, fonts.legacy()),
-    );
+    Text::new(
+        Rect::new(
+            title_rect.x + ModalFrame::BODY_PADDING_DIP,
+            title_rect.y + ModalFrame::TITLE_TOP_PADDING_DIP,
+            (title_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+            (title_rect.height - ModalFrame::TITLE_TOP_PADDING_DIP).max(0.0),
+        ),
+        frame.title.clone(),
+        TextStyle::HeadlineSm,
+        palette.on_surface,
+    )
+    .with_alpha(alpha)
+    .draw(canvas, fonts);
 
     match form_view {
         ModalFormView::NameEntry {
@@ -131,7 +128,6 @@ pub(super) fn draw_modal_text_field(
     palette: &Palette,
     view: &TextFieldView,
 ) {
-    let ctx = legacy_ctx(canvas);
     let field = GalleryTextField {
         rect: view.rect,
         text: view.text.clone(),
@@ -144,12 +140,9 @@ pub(super) fn draw_modal_text_field(
         scroll_offset_dip: view.scroll_offset_dip,
     };
     let metrics = BodyMdFontMetrics(fonts.legacy());
-    legacy(canvas, field.draw(&ctx, fonts.legacy(), palette, &metrics));
+    field.draw(canvas, fonts, palette, &metrics);
     if view.focused {
-        legacy(
-            canvas,
-            FocusRing::new(view.rect, Radius::Sm).draw(&ctx, palette),
-        );
+        FocusRing::new(view.rect, Radius::Sm).draw(canvas, palette);
     }
 }
 
@@ -163,23 +156,19 @@ pub(super) fn draw_modal_field_error(
     text_field_view: &TextFieldView,
     message: &str,
 ) {
-    let ctx = legacy_ctx(canvas);
     let line_h = TextStyle::BodyMd.line_height_px();
-    legacy(
-        canvas,
-        Text::new(
-            Rect::new(
-                text_field_view.rect.x,
-                text_field_view.rect.bottom() + 6.0,
-                text_field_view.rect.width,
-                line_h,
-            ),
-            message.to_string(),
-            TextStyle::BodyMd,
-            palette.danger,
-        )
-        .draw(&ctx, fonts.legacy()),
-    );
+    Text::new(
+        Rect::new(
+            text_field_view.rect.x,
+            text_field_view.rect.bottom() + 6.0,
+            text_field_view.rect.width,
+            line_h,
+        ),
+        message.to_string(),
+        TextStyle::BodyMd,
+        palette.danger,
+    )
+    .draw(canvas, fonts);
 }
 
 /// Draws one modal footer button (spec §9.2 `ModalButton`) by rebuilding
@@ -194,7 +183,6 @@ pub(super) fn draw_modal_button(
     palette: &Palette,
     button: &ButtonView,
 ) {
-    let ctx = legacy_ctx(canvas);
     let btn = ModalButton {
         rect: button.rect,
         label: button.label.clone(),
@@ -219,40 +207,31 @@ pub(super) fn draw_modal_button(
         }),
         ModalButtonKind::Primary | ModalButtonKind::Destructive => None,
     };
-    legacy(
-        canvas,
-        RoundedRect {
-            rect: btn.rect,
-            radius: Radius::Sm,
-            fill: Some((btn.fill_color(palette), if btn.enabled { 1.0 } else { 0.5 })),
-            stroke,
-        }
-        .draw(&ctx),
-    );
+    RoundedRect {
+        rect: btn.rect,
+        radius: Radius::Sm,
+        fill: Some((btn.fill_color(palette), if btn.enabled { 1.0 } else { 0.5 })),
+        stroke,
+    }
+    .draw(canvas);
 
     let line_h = TextStyle::LabelLg.line_height_px();
-    legacy(
-        canvas,
-        Text::new(
-            Rect::new(
-                btn.rect.x,
-                btn.rect.y + (btn.rect.height - line_h) / 2.0,
-                btn.rect.width,
-                line_h,
-            ),
-            btn.label.clone(),
-            TextStyle::LabelLg,
-            btn.text_color(palette),
-        )
-        .with_align(TextAlign::Center)
-        .draw(&ctx, fonts.legacy()),
-    );
+    Text::new(
+        Rect::new(
+            btn.rect.x,
+            btn.rect.y + (btn.rect.height - line_h) / 2.0,
+            btn.rect.width,
+            line_h,
+        ),
+        btn.label.clone(),
+        TextStyle::LabelLg,
+        btn.text_color(palette),
+    )
+    .with_align(TextAlign::Center)
+    .draw(canvas, fonts);
 
     if btn.focused {
-        legacy(
-            canvas,
-            FocusRing::new(btn.rect, Radius::Sm).draw(&ctx, palette),
-        );
+        FocusRing::new(btn.rect, Radius::Sm).draw(canvas, palette);
     }
 }
 
@@ -266,27 +245,23 @@ pub(super) fn draw_modal_body_lines(
     body_lines: &[String],
     alpha: f32,
 ) {
-    let ctx = legacy_ctx(canvas);
     let body = frame.body_rect();
     let line_h = TextStyle::BodyMd.line_height_px();
     let mut y = body.y + ModalFrame::BODY_PADDING_DIP;
     for line in body_lines {
-        legacy(
-            canvas,
-            Text::new(
-                Rect::new(
-                    body.x + ModalFrame::BODY_PADDING_DIP,
-                    y,
-                    (body.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
-                    line_h,
-                ),
-                line.clone(),
-                TextStyle::BodyMd,
-                palette.on_surface,
-            )
-            .with_alpha(alpha)
-            .draw(&ctx, fonts.legacy()),
-        );
+        Text::new(
+            Rect::new(
+                body.x + ModalFrame::BODY_PADDING_DIP,
+                y,
+                (body.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+                line_h,
+            ),
+            line.clone(),
+            TextStyle::BodyMd,
+            palette.on_surface,
+        )
+        .with_alpha(alpha)
+        .draw(canvas, fonts);
         y += line_h + 4.0;
     }
 }

@@ -5,6 +5,7 @@
 //! visual.
 
 use crate::primitives::Rect;
+use noriba_render::{Canvas, Color, Point};
 
 #[derive(Clone, Debug)]
 pub struct Spinner {
@@ -20,90 +21,26 @@ impl Spinner {
     pub fn bounding_box(&self) -> Rect {
         Rect::from_center_size(self.center, self.radius * 2.0, self.radius * 2.0)
     }
-}
 
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::DrawError;
-    use windows::Win32::Graphics::Direct2D::Common::{
-        D2D_SIZE_F, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN,
-    };
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL, D2D1_SWEEP_DIRECTION_CLOCKWISE,
-        ID2D1DeviceContext, ID2D1Geometry, ID2D1RenderTarget,
-    };
-    use windows::core::Interface;
-    use windows_numerics::Vector2;
-
-    impl Spinner {
-        /// Emit a D2D stroked arc: a 270-degree sweep starting at
-        /// `phase * 360` degrees, at a ~1.5px stroke width so the
-        /// spinner reads as light and unobtrusive. Built as a one-shot
-        /// `ID2D1PathGeometry` (D2D has no direct "draw arc" call).
-        pub fn draw(&self, ctx: &ID2D1DeviceContext) -> Result<(), DrawError> {
-            let (cx, cy) = self.center;
-            let start_angle = (self.phase.rem_euclid(1.0) * 360.0).to_radians();
-            const SWEEP_DEG: f32 = 270.0;
-            let end_angle = start_angle + SWEEP_DEG.to_radians();
-
-            let start = Vector2 {
-                X: cx + self.radius * start_angle.cos(),
-                Y: cy + self.radius * start_angle.sin(),
-            };
-            let end = Vector2 {
-                X: cx + self.radius * end_angle.cos(),
-                Y: cy + self.radius * end_angle.sin(),
-            };
-
-            let factory = unsafe { ctx.GetFactory() }
-                .map_err(|e| DrawError::D2d(format!("GetFactory: {e}")))?;
-            let path = unsafe { factory.CreatePathGeometry() }
-                .map_err(|e| DrawError::D2d(format!("CreatePathGeometry: {e}")))?;
-            let sink = unsafe { path.Open() }
-                .map_err(|e| DrawError::D2d(format!("Open geometry sink: {e}")))?;
-            unsafe {
-                sink.BeginFigure(start, D2D1_FIGURE_BEGIN_HOLLOW);
-                sink.AddArc(&D2D1_ARC_SEGMENT {
-                    point: end,
-                    size: D2D_SIZE_F {
-                        width: self.radius,
-                        height: self.radius,
-                    },
-                    rotationAngle: 0.0,
-                    sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                    arcSize: if SWEEP_DEG > 180.0 {
-                        D2D1_ARC_SIZE_LARGE
-                    } else {
-                        D2D1_ARC_SIZE_SMALL
-                    },
-                });
-                sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                sink.Close()
-                    .map_err(|e| DrawError::D2d(format!("Close geometry sink: {e}")))?;
-            }
-
-            let geometry: ID2D1Geometry = path
-                .cast()
-                .map_err(|e| DrawError::D2d(format!("cast ID2D1Geometry: {e}")))?;
-            let rt: ID2D1RenderTarget = ctx
-                .cast()
-                .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
-            let (r, g, b, a) = self.color;
-            let color = D2D1_COLOR_F {
+    /// Stroke a 270-degree arc starting at `phase * 360` degrees, at a
+    /// ~1.5px stroke width so the spinner reads as light and unobtrusive.
+    pub fn draw(&self, canvas: &mut dyn Canvas) {
+        let start = (self.phase.rem_euclid(1.0) * 360.0).to_radians();
+        const SWEEP_DEG: f32 = 270.0;
+        let (r, g, b, a) = self.color;
+        canvas.stroke_arc(
+            Point::new(self.center.0, self.center.1),
+            self.radius,
+            start,
+            SWEEP_DEG.to_radians(),
+            Color {
                 r: r as f32 / 255.0,
                 g: g as f32 / 255.0,
                 b: b as f32 / 255.0,
                 a: a as f32 / 255.0,
-            };
-            unsafe {
-                let brush = rt
-                    .CreateSolidColorBrush(&color, None)
-                    .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush spinner: {e}")))?;
-                ctx.DrawGeometry(&geometry, &brush, 1.5, None);
-            }
-            Ok(())
-        }
+            },
+            1.5,
+        );
     }
 }
 
@@ -133,5 +70,35 @@ mod tests {
         let bb = s.bounding_box();
         assert!((bb.width() - 16.0).abs() < 0.01);
         assert!((bb.height() - 16.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn draw_strokes_one_270_degree_arc_from_the_phase_angle() {
+        use noriba_render::{DrawCmd, RecordingCanvas};
+
+        let s = Spinner {
+            center: (10.0, 12.0),
+            radius: 8.0,
+            color: (51, 102, 153, 204),
+            phase: 0.125,
+        };
+        let mut canvas = RecordingCanvas::new(1.0);
+        s.draw(&mut canvas);
+        assert_eq!(
+            canvas.cmds,
+            vec![DrawCmd::StrokeArc {
+                center: Point::new(10.0, 12.0),
+                radius: 8.0,
+                start_rad: (0.125f32 * 360.0).to_radians(),
+                sweep_rad: 270.0f32.to_radians(),
+                color: Color {
+                    r: 51.0 / 255.0,
+                    g: 102.0 / 255.0,
+                    b: 153.0 / 255.0,
+                    a: 204.0 / 255.0,
+                },
+                width: 1.5,
+            }]
+        );
     }
 }

@@ -7,8 +7,8 @@ use crate::{Affine, Bounds, ClipShape, Color, Paint, Point};
 
 /// Immediate-mode drawing surface. One method corresponds to one D2D
 /// call sequence in the current implementation (e.g. `push_clip(BottomRounded)`
-/// is the same "axis clip + rounded geometric layer" pair as today's
-/// `push_body_clip`), so migrating a call site to `Canvas` does not move
+/// is the same "axis clip + rounded geometric layer" pair as the former
+/// gallery `push_body_clip`), so migrating a call site to `Canvas` does not move
 /// a pixel.
 ///
 /// Every op is infallible (D5): if the D2D backend fails to build a

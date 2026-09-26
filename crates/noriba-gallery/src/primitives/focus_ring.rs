@@ -6,7 +6,8 @@
 //! outline that gives focus its "clicked-in" feel.
 
 use crate::primitives::Rect;
-use crate::tokens::Radius;
+use crate::tokens::{Palette, Radius};
+use noriba_render::{Bounds, Canvas, Color};
 
 pub struct FocusRing {
     pub rect: Rect,
@@ -19,84 +20,44 @@ impl FocusRing {
     }
 }
 
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::primitives::DrawError;
-    use crate::tokens::Palette;
-    use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1RenderTarget,
-    };
-    use windows::core::Interface;
+impl FocusRing {
+    pub fn draw(&self, canvas: &mut dyn Canvas, palette: &Palette) {
+        // Halo: expand rect by 4px outward, stroke it 4px wide at
+        // 0.45 alpha of primary_teal_soft.
+        let halo = Bounds {
+            left: self.rect.x - 2.0,
+            top: self.rect.y - 2.0,
+            right: self.rect.right() + 2.0,
+            bottom: self.rect.bottom() + 2.0,
+        };
+        let halo_radius = self.radius.px(self.rect.height + 4.0);
+        let [hr, hg, hb, _] = palette.primary_teal_soft.to_rgba_f32(1.0);
+        canvas.stroke_rounded_rect(
+            halo,
+            halo_radius,
+            Color {
+                r: hr,
+                g: hg,
+                b: hb,
+                a: 0.45,
+            },
+            4.0,
+        );
 
-    impl FocusRing {
-        pub fn draw(&self, ctx: &ID2D1DeviceContext, palette: &Palette) -> Result<(), DrawError> {
-            let rt: ID2D1RenderTarget = ctx
-                .cast()
-                .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
-
-            // Halo: expand rect by 4px outward, stroke it 4px wide at
-            // 0.45 alpha of primary_teal_soft.
-            let halo_rect = D2D_RECT_F {
-                left: self.rect.x - 2.0,
-                top: self.rect.y - 2.0,
-                right: self.rect.right() + 2.0,
-                bottom: self.rect.bottom() + 2.0,
-            };
-            let halo_radius = self.radius.px(self.rect.height + 4.0);
-            let halo_rounded = D2D1_ROUNDED_RECT {
-                rect: halo_rect,
-                radiusX: halo_radius,
-                radiusY: halo_radius,
-            };
-            let [hr, hg, hb, _] = palette.primary_teal_soft.to_rgba_f32(1.0);
-            let halo_brush = unsafe {
-                rt.CreateSolidColorBrush(
-                    &D2D1_COLOR_F {
-                        r: hr,
-                        g: hg,
-                        b: hb,
-                        a: 0.45,
-                    },
-                    None,
-                )
-                .map_err(|e| DrawError::D2d(format!("halo brush: {e}")))?
-            };
-            unsafe {
-                ctx.DrawRoundedRectangle(&halo_rounded, &halo_brush, 4.0, None);
-            }
-
-            // Inner border: 1.5px teal on the widget rect itself.
-            let inner_radius = self.radius.px(self.rect.height);
-            let inner_rounded = D2D1_ROUNDED_RECT {
-                rect: D2D_RECT_F {
-                    left: self.rect.x,
-                    top: self.rect.y,
-                    right: self.rect.right(),
-                    bottom: self.rect.bottom(),
-                },
-                radiusX: inner_radius,
-                radiusY: inner_radius,
-            };
-            let [ir, ig, ib, ia] = palette.primary_teal.to_rgba_f32(1.0);
-            let inner_brush = unsafe {
-                rt.CreateSolidColorBrush(
-                    &D2D1_COLOR_F {
-                        r: ir,
-                        g: ig,
-                        b: ib,
-                        a: ia,
-                    },
-                    None,
-                )
-                .map_err(|e| DrawError::D2d(format!("inner brush: {e}")))?
-            };
-            unsafe {
-                ctx.DrawRoundedRectangle(&inner_rounded, &inner_brush, 1.5, None);
-            }
-            Ok(())
-        }
+        // Inner border: 1.5px teal on the widget rect itself.
+        let inner_radius = self.radius.px(self.rect.height);
+        let [ir, ig, ib, ia] = palette.primary_teal.to_rgba_f32(1.0);
+        canvas.stroke_rounded_rect(
+            Bounds::from(self.rect),
+            inner_radius,
+            Color {
+                r: ir,
+                g: ig,
+                b: ib,
+                a: ia,
+            },
+            1.5,
+        );
     }
 }
 
@@ -109,5 +70,50 @@ mod tests {
         let f = FocusRing::new(Rect::new(0.0, 0.0, 100.0, 40.0), Radius::Full);
         assert_eq!(f.rect.width, 100.0);
         assert_eq!(f.radius, Radius::Full);
+    }
+
+    #[test]
+    fn draw_strokes_the_halo_then_the_inner_border() {
+        use noriba_render::{DrawCmd, RecordingCanvas};
+
+        let palette = Palette::mint_and_sky_studio_light();
+        let rect = Rect::new(10.0, 10.0, 100.0, 40.0);
+        let mut canvas = RecordingCanvas::new(1.0);
+        FocusRing::new(rect, Radius::Full).draw(&mut canvas, &palette);
+
+        let [hr, hg, hb, _] = palette.primary_teal_soft.to_rgba_f32(1.0);
+        let [ir, ig, ib, ia] = palette.primary_teal.to_rgba_f32(1.0);
+        assert_eq!(
+            canvas.cmds,
+            vec![
+                DrawCmd::StrokeRoundedRect {
+                    bounds: Bounds {
+                        left: 8.0,
+                        top: 8.0,
+                        right: 112.0,
+                        bottom: 52.0
+                    },
+                    radius: 22.0,
+                    color: Color {
+                        r: hr,
+                        g: hg,
+                        b: hb,
+                        a: 0.45
+                    },
+                    width: 4.0,
+                },
+                DrawCmd::StrokeRoundedRect {
+                    bounds: Bounds::from(rect),
+                    radius: 20.0,
+                    color: Color {
+                        r: ir,
+                        g: ig,
+                        b: ib,
+                        a: ia
+                    },
+                    width: 1.5,
+                },
+            ]
+        );
     }
 }

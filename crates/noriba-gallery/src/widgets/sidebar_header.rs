@@ -180,7 +180,6 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
     use crate::primitives::{RoundedRect, Text};
     use crate::tokens::{Palette, TextStyle};
     use crate::ui_fonts::UiFonts;
@@ -188,7 +187,6 @@ mod win_impl {
 
     impl SidebarHeader {
         pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let ctx = legacy_ctx(canvas);
             // 1) "PROJECTS" label. LabelLg (13px mono 600, +0.02em) is
             //    the closest token to the mockup's bold/tracking-wider
             //    small caps treatment.
@@ -201,10 +199,7 @@ mod win_impl {
                 self.rect.width - Self::LABEL_PAD_X - buttons_reserved,
                 style.line_height_px(),
             );
-            legacy(
-                canvas,
-                Text::new(text_rect, "PROJECTS", style, palette.on_teal).draw(&ctx, fonts.legacy()),
-            );
+            Text::new(text_rect, "PROJECTS", style, palette.on_teal).draw(canvas, fonts);
 
             // 2) The buttons: settings (ghost) and add project (filled).
             self.settings_button().draw(canvas, fonts, palette);
@@ -214,16 +209,13 @@ mod win_impl {
             //    resolves to a 0.5px radius, i.e. a plain line — this is
             //    how the crate draws hairlines without a `Radius::None`
             //    token.
-            legacy(
-                canvas,
-                RoundedRect {
-                    rect: Rect::new(self.rect.x, self.rect.bottom() - 1.0, self.rect.width, 1.0),
-                    radius: Radius::Full,
-                    fill: Some((palette.outline_variant, 1.0)),
-                    stroke: None,
-                }
-                .draw(&ctx),
-            );
+            RoundedRect {
+                rect: Rect::new(self.rect.x, self.rect.bottom() - 1.0, self.rect.width, 1.0),
+                radius: Radius::Full,
+                fill: Some((palette.outline_variant, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
         }
     }
 }

@@ -1,9 +1,9 @@
 //! Primitive drawing operations for gallery / noriba-gui widgets.
 //!
-//! Each primitive is a small data struct (Rect, Radius, colors) plus,
-//! on Windows, a `draw(&ID2D1DeviceContext)` method that issues D2D
-//! calls. Pure-data pieces stay compile-clean on non-Windows so unit
-//! tests run in CI.
+//! Each primitive is a small data struct (Rect, Radius, colors) plus a
+//! `draw` method. Migrated primitives draw through `noriba_render::Canvas`
+//! on every target; the rest still issue D2D calls on Windows until
+//! their migration (v0.5.0-mac.1b).
 
 pub mod button;
 pub mod elevation_shadow;
@@ -23,8 +23,6 @@ pub use hit_test::{HitTest, hit_test_rounded_rect};
 pub use icon::{Icon, IconName};
 pub use interaction_state::{FadeDir, HoverFade, InteractionEvent, InteractionState};
 pub use rounded_rect::{Rect, RoundedRect, StrokeSpec};
-#[cfg(target_os = "windows")]
-pub use rounded_rect::{pop_body_clip, push_body_clip};
 pub use spinner::Spinner;
 pub use text::{Text, TextAlign, TruncateMode};
 #[cfg(target_os = "windows")]

@@ -151,7 +151,6 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
     use crate::primitives::{FocusRing, Icon, RoundedRect, StrokeSpec, Text};
     use crate::tokens::{Palette, Radius, Rgb};
     use crate::ui_fonts::UiFonts;
@@ -208,24 +207,20 @@ mod win_impl {
 
     impl PillButton {
         pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let ctx = legacy_ctx(canvas);
             let colors = resolve_colors(self.variant, self.state, palette);
 
             // 1) Base pill (fill and/or outline).
-            legacy(
-                canvas,
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Radius::Full,
-                    fill: colors.fill,
-                    stroke: colors.border.map(|(c, a, w)| StrokeSpec {
-                        color: c,
-                        alpha: a,
-                        width_px: w,
-                    }),
-                }
-                .draw(&ctx),
-            );
+            RoundedRect {
+                rect: self.rect,
+                radius: Radius::Full,
+                fill: colors.fill,
+                stroke: colors.border.map(|(c, a, w)| StrokeSpec {
+                    color: c,
+                    alpha: a,
+                    width_px: w,
+                }),
+            }
+            .draw(canvas);
 
             // 2) Hover / Pressed overlay — spec §6.5 mint-subtle wash on
             //    top of the base. Kept as a separate rounded rect (rather
@@ -233,16 +228,13 @@ mod win_impl {
             //    filled and outline variants uniformly.
             let overlay_a = hover_overlay_alpha(self.state);
             if overlay_a > 0.0 {
-                legacy(
-                    canvas,
-                    RoundedRect {
-                        rect: self.rect,
-                        radius: Radius::Full,
-                        fill: Some((palette.surface_mint_subtle, overlay_a)),
-                        stroke: None,
-                    }
-                    .draw(&ctx),
-                );
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Radius::Full,
+                    fill: Some((palette.surface_mint_subtle, overlay_a)),
+                    stroke: None,
+                }
+                .draw(canvas);
             }
 
             // 3) Layout icon + label. Vertically centered; horizontally
@@ -268,7 +260,7 @@ mod win_impl {
                 let icon_rect = Rect::new(x, cy - icon_size / 2.0, icon_size, icon_size);
                 let mut icon = Icon::new(icon_rect, icon_name, icon_size, content_color);
                 icon.alpha = content_alpha;
-                legacy(canvas, icon.draw(&ctx, fonts.legacy()));
+                icon.draw(canvas, fonts);
                 x += icon_size + gap;
             }
 
@@ -278,24 +270,18 @@ mod win_impl {
                 (self.rect.right() - x - pad).max(0.0),
                 self.text_style.line_height_px(),
             );
-            legacy(
-                canvas,
-                Text::new(
-                    text_rect,
-                    self.label.clone(),
-                    self.text_style,
-                    content_color,
-                )
-                .with_alpha(content_alpha)
-                .draw(&ctx, fonts.legacy()),
-            );
+            Text::new(
+                text_rect,
+                self.label.clone(),
+                self.text_style,
+                content_color,
+            )
+            .with_alpha(content_alpha)
+            .draw(canvas, fonts);
 
             // 4) Focus ring on top of everything else.
             if self.state == InteractionState::Focused {
-                legacy(
-                    canvas,
-                    FocusRing::new(self.rect, Radius::Full).draw(&ctx, palette),
-                );
+                FocusRing::new(self.rect, Radius::Full).draw(canvas, palette);
             }
         }
     }

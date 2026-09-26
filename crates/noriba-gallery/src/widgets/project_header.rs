@@ -304,7 +304,6 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
     use crate::primitives::Text;
     use crate::tokens::Palette;
     use crate::ui_fonts::UiFonts;
@@ -312,20 +311,16 @@ mod win_impl {
 
     impl ProjectHeader {
         pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let ctx = legacy_ctx(canvas);
             // The header sits directly on the canvas — no surface of its
             // own (the mockup wraps it in the same card as the carousel,
             // which is a P3 layout concern).
-            legacy(
-                canvas,
-                Text::new(
-                    self.name_rect(fonts),
-                    self.project_name.clone(),
-                    Self::NAME_STYLE,
-                    palette.on_surface,
-                )
-                .draw(&ctx, fonts.legacy()),
-            );
+            Text::new(
+                self.name_rect(fonts),
+                self.project_name.clone(),
+                Self::NAME_STYLE,
+                palette.on_surface,
+            )
+            .draw(canvas, fonts);
 
             if let Some(b) = self.rename_button(fonts) {
                 b.draw(canvas, fonts, palette);

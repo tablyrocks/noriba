@@ -53,9 +53,9 @@ pub use toast::*;
 /// square-cornered edges on the sides that meet the body while keeping
 /// the card's own rounded corners at the top.
 ///
-/// Windows-only: it still reaches `RoundedRect` through the legacy D2D
-/// hatch (Task 10 -> Task 12), and every consumer lives in a `win_impl`
-/// block.
+/// Gated to Windows only because every consumer still lives in a `win_impl`
+/// block (an ungated `pub(crate)` fn would be dead code on other targets
+/// until those gates lift).
 #[cfg(target_os = "windows")]
 pub(crate) fn draw_clipped_header_band(
     canvas: &mut dyn noriba_render::Canvas,
@@ -64,24 +64,19 @@ pub(crate) fn draw_clipped_header_band(
     radius: crate::tokens::Radius,
     color: crate::tokens::Rgb,
 ) {
-    use crate::legacy::{legacy, legacy_ctx, to_bounds};
     use crate::primitives::RoundedRect;
-    use noriba_render::ClipShape;
+    use noriba_render::{Bounds, ClipShape};
 
     canvas.push_clip(ClipShape::Rect {
-        bounds: to_bounds(header_rect),
+        bounds: Bounds::from(header_rect),
         antialiased: true,
     });
-    let ctx = legacy_ctx(canvas);
-    legacy(
-        canvas,
-        RoundedRect {
-            rect: card_rect,
-            radius,
-            fill: Some((color, 1.0)),
-            stroke: None,
-        }
-        .draw(&ctx),
-    );
+    RoundedRect {
+        rect: card_rect,
+        radius,
+        fill: Some((color, 1.0)),
+        stroke: None,
+    }
+    .draw(canvas);
     canvas.pop_clip();
 }

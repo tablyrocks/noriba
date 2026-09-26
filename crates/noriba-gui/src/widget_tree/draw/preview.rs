@@ -196,7 +196,7 @@ fn draw_preview_card(
 /// so the strip never covers terminal content; its bottom edge always
 /// matches `body_rect`'s, so the rounded-corner math below stays correct.
 ///
-/// Wrapped in a `push_body_clip` layer so the grid's per-cell background
+/// Wrapped in a `ClipShape::BottomRounded` clip so the grid's per-cell background
 /// `FillRectangle`s honour the card's rounded bottom corners; without
 /// this the corner pixels would be square-painted over the card's
 /// rounded fill from `PreviewCard::draw_below_body`.
@@ -220,7 +220,7 @@ fn paint_card_grid(
     let cols = session.cols();
     let radius_px = GalleryPreviewCard::RADIUS.px(grid_area_rect.height);
     canvas.push_clip(ClipShape::BottomRounded {
-        bounds: to_bounds(grid_area_rect),
+        bounds: Bounds::from(grid_area_rect),
         radius: radius_px,
     });
     ScaledTerminalRenderer::new(grid_area_rect, scale).draw(

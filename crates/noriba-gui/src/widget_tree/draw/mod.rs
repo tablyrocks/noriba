@@ -42,7 +42,7 @@ use super::node::{
 use super::{WidgetNode, WidgetTree};
 
 mod helpers;
-use helpers::{legacy, legacy_ctx, to_bounds, to_color};
+use helpers::{legacy, legacy_ctx, to_color};
 
 mod sidebar;
 use sidebar::{draw_sidebar, draw_splitter};

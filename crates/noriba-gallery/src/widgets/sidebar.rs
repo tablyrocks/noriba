@@ -301,11 +301,11 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx, to_bounds};
+    use crate::legacy::{legacy, legacy_ctx};
     use crate::primitives::{ElevationShadow, RoundedRect, StrokeSpec};
     use crate::tokens::Palette;
     use crate::ui_fonts::UiFonts;
-    use noriba_render::{Canvas, ClipShape};
+    use noriba_render::{Bounds, Canvas, ClipShape};
 
     impl Sidebar {
         /// `shadow` must have been baked with `ElevationShadow::new_baked`
@@ -321,20 +321,17 @@ mod win_impl {
             let ctx = legacy_ctx(canvas);
             // 1) Shadow under the card, then the card itself.
             legacy(canvas, shadow.draw(&ctx, self.rect));
-            legacy(
-                canvas,
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Self::RADIUS,
-                    fill: Some((palette.surface_card, 1.0)),
-                    stroke: Some(StrokeSpec {
-                        color: palette.primary_teal_soft,
-                        alpha: 1.0,
-                        width_px: 1.0,
-                    }),
-                }
-                .draw(&ctx),
-            );
+            RoundedRect {
+                rect: self.rect,
+                radius: Self::RADIUS,
+                fill: Some((palette.surface_card, 1.0)),
+                stroke: Some(StrokeSpec {
+                    color: palette.primary_teal_soft,
+                    alpha: 1.0,
+                    width_px: 1.0,
+                }),
+            }
+            .draw(canvas);
 
             // 2) Header band.
             self.header().draw(canvas, fonts, palette);
@@ -343,7 +340,7 @@ mod win_impl {
             //    nodes don't bleed over the card's rounded bottom edge.
             let list = self.list_rect();
             canvas.push_clip(ClipShape::Rect {
-                bounds: to_bounds(list),
+                bounds: Bounds::from(list),
                 antialiased: true,
             });
             for index in 0..self.nodes.len() {

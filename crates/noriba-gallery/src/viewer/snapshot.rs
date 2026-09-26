@@ -273,14 +273,13 @@ fn render_all() -> Result<Vec<Shot>> {
             };
             let median = timed_shot(|| {
                 timed_frame(&mut backend, scale, bg, |canvas| {
-                    let ctx = legacy_ctx(canvas);
                     let spinner = Spinner {
                         center: (40.0, 40.0),
                         radius: 16.0,
                         color: (20, 184, 166, 255),
                         phase: 0.125,
                     };
-                    let _ = spinner.draw(&ctx);
+                    spinner.draw(canvas);
                 })
             });
             let (width, height_px) = backend.size();

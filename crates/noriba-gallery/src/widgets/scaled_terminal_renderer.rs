@@ -71,9 +71,9 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx, to_bounds};
+    use crate::legacy::{legacy, legacy_ctx};
     use crate::primitives::DrawError;
-    use noriba_render::{Affine, Canvas, ClipShape, GridPainter};
+    use noriba_render::{Affine, Bounds, Canvas, ClipShape, GridPainter};
     use noriba_terminal::Row;
 
     impl ScaledTerminalRenderer {
@@ -99,7 +99,7 @@ mod win_impl {
             // the push comes before `set_transform`: it is a page-space
             // rectangle, not a grid-space one.
             canvas.push_clip(ClipShape::Rect {
-                bounds: to_bounds(self.rect),
+                bounds: Bounds::from(self.rect),
                 antialiased: true,
             });
             // Scale by `self.scale`, then translate (unscaled) to the

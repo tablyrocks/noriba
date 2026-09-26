@@ -59,7 +59,6 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
     use crate::primitives::{RoundedRect, Text};
     use crate::tokens::{Palette, Radius};
     use crate::ui_fonts::UiFonts;
@@ -67,23 +66,18 @@ mod win_impl {
 
     impl Badge {
         pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let ctx = legacy_ctx(canvas);
             // 1) Mint-subtle chip.
-            legacy(
-                canvas,
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Radius::Full,
-                    fill: Some((palette.surface_mint_subtle, 1.0)),
-                    stroke: None,
-                }
-                .draw(&ctx),
-            );
+            RoundedRect {
+                rect: self.rect,
+                radius: Radius::Full,
+                fill: Some((palette.surface_mint_subtle, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
 
-            // 2) Digit, centred by positioning. DirectWrite lays text out
-            //    from the leading edge and neither `Text` nor
-            //    `LegacyFontLoader::text_format` sets an alignment, so a
-            //    full-width rect puts the digit against the left edge.
+            // 2) Digit, centred by positioning. `Text` defaults to
+            //    `TextAlign::Leading`, so a full-width rect puts the digit
+            //    against the left edge.
             //    Measuring and centring the rect is what actually centres
             //    it — and it is cheap now that measurement is real.
             let label = format!("{}", self.count);
@@ -96,7 +90,7 @@ mod win_impl {
                 lh,
             );
             let text = Text::new(text_rect, label, TextStyle::LabelSm, palette.primary_teal);
-            legacy(canvas, text.draw(&ctx, fonts.legacy()));
+            text.draw(canvas, fonts);
         }
     }
 }

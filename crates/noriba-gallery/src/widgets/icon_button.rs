@@ -131,7 +131,6 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
     use crate::primitives::{FocusRing, Icon, RoundedRect};
     use crate::tokens::{Palette, Radius};
     use crate::ui_fonts::UiFonts;
@@ -185,19 +184,15 @@ mod win_impl {
 
     impl IconButton {
         pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let ctx = legacy_ctx(canvas);
             // 1) Background chip.
             if let Some(fill) = resolve_fill(self.variant, self.state, palette) {
-                legacy(
-                    canvas,
-                    RoundedRect {
-                        rect: self.rect,
-                        radius: Radius::Full,
-                        fill: Some(fill),
-                        stroke: None,
-                    }
-                    .draw(&ctx),
-                );
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Radius::Full,
+                    fill: Some(fill),
+                    stroke: None,
+                }
+                .draw(canvas);
             }
 
             // 2) Icon glyph, vertically + horizontally centered inside rect.
@@ -212,14 +207,11 @@ mod win_impl {
             );
             let mut icon = Icon::new(icon_rect, self.icon, icon_dim, color);
             icon.alpha = alpha;
-            legacy(canvas, icon.draw(&ctx, fonts.legacy()));
+            icon.draw(canvas, fonts);
 
             // 3) Focus ring on top.
             if self.state == InteractionState::Focused {
-                legacy(
-                    canvas,
-                    FocusRing::new(self.rect, Radius::Full).draw(&ctx, palette),
-                );
+                FocusRing::new(self.rect, Radius::Full).draw(canvas, palette);
             }
         }
     }

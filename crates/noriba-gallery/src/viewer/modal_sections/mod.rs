@@ -19,18 +19,16 @@
 
 #![cfg(target_os = "windows")]
 
-use crate::fonts::LegacyFontLoader;
-use crate::legacy::legacy_ctx;
+use crate::legacy::{legacy, legacy_ctx};
 use crate::primitives::{
-    BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, InteractionState, ModalButton,
-    ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField,
+    BodyMdFontMetrics, ElevationShadow, FocusRing, InteractionState, ModalButton, ModalButtonKind,
+    Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField,
 };
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::CANVAS_PAD_X;
 use crate::widgets::ModalFrame;
 use noriba_render::{Bounds, Canvas, Color, Paint};
-use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 mod showcase;
 mod terminal_settings;
@@ -64,16 +62,13 @@ pub fn draw_modals_page(
     let shadow = &elevation_shadows[1];
     let mut y = top_y + 20.0;
 
-    let ctx = legacy_ctx(canvas);
-    // Every modal part still draws through the legacy D2D hatch.
-    let fonts = fonts.legacy();
-    let _ = Text::new(
+    Text::new(
         Rect::new(CANVAS_PAD_X, y, 800.0, 40.0),
         "Modals (Task 14)",
         TextStyle::HeadlineMd,
         palette.on_surface,
     )
-    .draw(&ctx, fonts);
+    .draw(canvas, fonts);
     y += 60.0;
 
     let col0 = CANVAS_PAD_X;
@@ -84,7 +79,7 @@ pub fn draw_modals_page(
     {
         let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "");
         field.focused = true;
-        let _ = draw_modal_showcase(
+        draw_modal_showcase(
             canvas,
             fonts,
             palette,
@@ -115,7 +110,7 @@ pub fn draw_modals_page(
     {
         let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "my-project");
         field.focused = true;
-        let _ = draw_modal_showcase(
+        draw_modal_showcase(
             canvas,
             fonts,
             palette,
@@ -147,7 +142,7 @@ pub fn draw_modals_page(
 
     // ── Row 2: Delete Project confirms ──
     y += LABEL_HEIGHT;
-    let _ = draw_modal_showcase(
+    draw_modal_showcase(
         canvas,
         fonts,
         palette,
@@ -164,7 +159,7 @@ pub fn draw_modals_page(
             buttons: confirm_buttons("Delete", true),
         },
     );
-    let _ = draw_modal_showcase(
+    draw_modal_showcase(
         canvas,
         fonts,
         palette,
@@ -185,7 +180,7 @@ pub fn draw_modals_page(
 
     // ── Row 3: Close Terminal / Exit App confirms ──
     y += LABEL_HEIGHT;
-    let _ = draw_modal_showcase(
+    draw_modal_showcase(
         canvas,
         fonts,
         palette,
@@ -202,7 +197,7 @@ pub fn draw_modals_page(
             buttons: confirm_buttons("Close", true),
         },
     );
-    let _ = draw_modal_showcase(
+    draw_modal_showcase(
         canvas,
         fonts,
         palette,
@@ -226,7 +221,7 @@ pub fn draw_modals_page(
     // the animation drives the whole frame's opacity regardless of which
     // form is open.
     y += LABEL_HEIGHT;
-    let _ = draw_modal_showcase(
+    draw_modal_showcase(
         canvas,
         fonts,
         palette,
@@ -243,7 +238,7 @@ pub fn draw_modals_page(
             buttons: confirm_buttons("Quit", true),
         },
     );
-    let _ = draw_modal_showcase(
+    draw_modal_showcase(
         canvas,
         fonts,
         palette,
@@ -263,7 +258,7 @@ pub fn draw_modals_page(
     y += 200.0 + ROW_GAP;
 
     y += LABEL_HEIGHT;
-    let _ = draw_modal_showcase(
+    draw_modal_showcase(
         canvas,
         fonts,
         palette,
@@ -284,7 +279,7 @@ pub fn draw_modals_page(
 
     // ── Row 6: Terminal Settings Modal (v0.4.0) ──
     y += LABEL_HEIGHT;
-    let _ = draw_terminal_settings_mockup(
+    draw_terminal_settings_mockup(
         canvas,
         fonts,
         palette,

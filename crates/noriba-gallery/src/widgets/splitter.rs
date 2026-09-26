@@ -226,7 +226,6 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
     use crate::primitives::RoundedRect;
     use crate::tokens::{Palette, Radius};
     use noriba_render::Canvas;
@@ -235,7 +234,6 @@ mod win_impl {
         /// No `fonts` parameter: the splitter draws only
         /// dots, so requiring it would be dead weight at every call site.
         pub fn draw(&self, canvas: &mut dyn Canvas, palette: &Palette) {
-            let ctx = legacy_ctx(canvas);
             // Track: invisible at rest, mint while hovered, teal-soft
             // while actually dragging.
             let track = if self.drag.is_dragging() {
@@ -249,16 +247,13 @@ mod win_impl {
                 None
             };
             if track.is_some() {
-                legacy(
-                    canvas,
-                    RoundedRect {
-                        rect: self.rect,
-                        radius: Radius::Full,
-                        fill: track,
-                        stroke: None,
-                    }
-                    .draw(&ctx),
-                );
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Radius::Full,
+                    fill: track,
+                    stroke: None,
+                }
+                .draw(canvas);
             }
 
             let dot_color = if self.drag.is_dragging() {
@@ -267,16 +262,13 @@ mod win_impl {
                 palette.outline_variant
             };
             for dot in self.dot_rects() {
-                legacy(
-                    canvas,
-                    RoundedRect {
-                        rect: dot,
-                        radius: Radius::Full,
-                        fill: Some((dot_color, 1.0)),
-                        stroke: None,
-                    }
-                    .draw(&ctx),
-                );
+                RoundedRect {
+                    rect: dot,
+                    radius: Radius::Full,
+                    fill: Some((dot_color, 1.0)),
+                    stroke: None,
+                }
+                .draw(canvas);
             }
         }
     }

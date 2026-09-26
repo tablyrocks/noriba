@@ -7,7 +7,6 @@
 
 #![cfg(target_os = "windows")]
 
-use crate::legacy::legacy_ctx;
 use crate::primitives::{ElevationShadow, IconName, InteractionState, Rect, Text};
 use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
@@ -83,23 +82,18 @@ pub fn draw_widgets_page(
     canvas_width: f32,
     top_y: f32,
 ) {
-    let ctx = legacy_ctx(canvas);
-    // Migrated widgets take `canvas` / `ui`; everything else still draws
-    // through the legacy D2D hatch with the DirectWrite-typed loader.
-    let ui = fonts;
-    let fonts = ui.legacy();
     let level1 = &elevation_shadows[0];
     let glow = &elevation_shadows[2];
     let content_w = canvas_width - CANVAS_PAD_X * 2.0;
     let mut y = top_y + 20.0;
 
-    let _ = Text::new(
+    Text::new(
         Rect::new(CANVAS_PAD_X, y, content_w, 40.0),
         "Widgets (P2)",
         TextStyle::HeadlineMd,
         palette.on_surface,
     )
-    .draw(&ctx, fonts);
+    .draw(canvas, fonts);
     y += 60.0;
 
     // ── buttons & badges ──
@@ -107,8 +101,8 @@ pub fn draw_widgets_page(
     // scopes Active to list rows ("list item bg = ..."), and no pill in
     // this UI is a selection target. Said in the caption so visual QA
     // does not read it as a bug.
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -131,18 +125,18 @@ pub fn draw_widgets_page(
             let probe = PillButton::new(Rect::new(0.0, 0.0, 0.0, 36.0), "New Project")
                 .with_variant(variant)
                 .with_leading_icon(IconName::Add);
-            let w = probe.preferred_width(ui);
+            let w = probe.preferred_width(fonts);
             let mut b = probe.with_state(state);
             // `rect` is a public field and `PillButton` has no `with_rect`
             // builder — assign it directly rather than inventing one.
             b.rect = Rect::new(CANVAS_PAD_X + col as f32 * COLUMN_PITCH, row_y, w, 36.0);
-            b.draw(canvas, ui, palette);
+            b.draw(canvas, fonts, palette);
         }
     }
     y += BUTTON_ROW_H * 3.0 + SECTION_GAP;
 
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -162,7 +156,7 @@ pub fn draw_widgets_page(
             .with_size(IconButtonSize::Sm)
             .with_variant(variant)
             .with_state(state)
-            .draw(canvas, ui, palette);
+            .draw(canvas, fonts, palette);
         }
         // Every icon in the set, at Md, after the state run.
         for (col, icon) in [
@@ -188,25 +182,25 @@ pub fn draw_widgets_page(
             )
             .with_size(IconButtonSize::Md)
             .with_variant(variant)
-            .draw(canvas, ui, palette);
+            .draw(canvas, fonts, palette);
         }
     }
     y += BUTTON_ROW_H * 2.0 + SECTION_GAP;
 
-    let _ = draw_caption(&ctx, fonts, palette, y, "Badge — count 1 / 10 / 999");
+    draw_caption(canvas, fonts, palette, y, "Badge — count 1 / 10 / 999");
     y += CAPTION_HEIGHT;
     let mut badge_x = CANVAS_PAD_X;
     for count in [1u32, 10, 999] {
-        let w = Badge::preferred_width(count, ui);
+        let w = Badge::preferred_width(count, fonts);
         Badge::new(Rect::new(badge_x, y + 8.0, w, Badge::HEIGHT_PX), count)
-            .draw(canvas, ui, palette);
+            .draw(canvas, fonts, palette);
         badge_x += w + 16.0;
     }
     y += BUTTON_ROW_H + SECTION_GAP;
 
     // ── sidebar family ──
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -219,11 +213,11 @@ pub fn draw_widgets_page(
         Sidebar::DEFAULT_WIDTH_PX,
         SidebarHeader::HEIGHT_PX,
     ))
-    .draw(canvas, ui, palette);
+    .draw(canvas, fonts, palette);
     y += SidebarHeader::HEIGHT_PX + SECTION_GAP;
 
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -251,12 +245,12 @@ pub fn draw_widgets_page(
         )
         .with_state(state)
         .with_unread_bell(bell)
-        .draw(canvas, ui, palette);
+        .draw(canvas, fonts, palette);
     }
     y += BUTTON_ROW_H + SECTION_GAP;
 
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -293,12 +287,12 @@ pub fn draw_widgets_page(
     for (col, template) in variants.into_iter().enumerate() {
         let mut node = template.with_items(node_items());
         node.rect = Rect::new(CANVAS_PAD_X + col as f32 * 280.0, y, 264.0, 0.0);
-        node.draw(canvas, ui, palette);
+        node.draw(canvas, fonts, palette);
     }
     y += 200.0 + SECTION_GAP;
 
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -322,12 +316,12 @@ pub fn draw_widgets_page(
             .with_default_flag(true)
             .with_items(node_items()),
     ])
-    .draw(canvas, ui, palette, level1);
+    .draw(canvas, fonts, palette, level1);
     y += SIDEBAR_SAMPLE_H + SECTION_GAP;
 
     // ── right side family ──
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -338,17 +332,17 @@ pub fn draw_widgets_page(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce",
     )
-    .draw(canvas, ui, palette);
+    .draw(canvas, fonts, palette);
     y += ProjectHeader::HEIGHT_PX + 8.0;
     ProjectHeader::new(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce Platform — Staging Environment (ap-northeast-1) / feature-payments-refactor / webhook-retry-backoff-phase-2",
     )
-    .draw(canvas, ui, palette);
+    .draw(canvas, fonts, palette);
     y += ProjectHeader::HEIGHT_PX + SECTION_GAP;
 
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -378,12 +372,12 @@ pub fn draw_widgets_page(
         .with_state(state)
         .with_dead(is_dead)
         .with_unread_bell(bell)
-        .draw(canvas, ui, palette, level1);
+        .draw(canvas, fonts, palette, level1);
     }
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -420,11 +414,11 @@ pub fn draw_widgets_page(
     )
     .with_cards(carousel_cards)
     .with_leftmost_index(1)
-    .draw(canvas, ui, palette, level1);
+    .draw(canvas, fonts, palette, level1);
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -435,14 +429,14 @@ pub fn draw_widgets_page(
         Rect::new(CANVAS_PAD_X, y, content_w, MAIN_TERMINAL_SAMPLE_H),
         "Next.js :3000",
     )
-    .draw(canvas, ui, palette, glow);
+    .draw(canvas, fonts, palette, glow);
     y += MAIN_TERMINAL_SAMPLE_H + SECTION_GAP;
 
     // ── ScaledTerminalRenderer (widget #9) ──
     // The real `GridPainter` under a scale transform, next door to the
     // faked `TerminalBackdrop` above so the two can be compared directly.
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -471,8 +465,8 @@ pub fn draw_widgets_page(
     }
     y += SCALED_SAMPLE_H + SECTION_GAP;
 
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -498,8 +492,8 @@ pub fn draw_widgets_page(
     }
     y += 160.0 + SECTION_GAP;
 
-    let _ = draw_caption(
-        &ctx,
+    draw_caption(
+        canvas,
         fonts,
         palette,
         y,
@@ -522,6 +516,6 @@ pub fn draw_widgets_page(
             name,
             code,
         );
-        card.draw_with_shadow(canvas, ui, palette, Some(level1));
+        card.draw_with_shadow(canvas, fonts, palette, Some(level1));
     }
 }

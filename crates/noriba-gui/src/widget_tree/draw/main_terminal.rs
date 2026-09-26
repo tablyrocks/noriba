@@ -43,10 +43,10 @@ pub(super) fn draw_main_terminal_container(
         let body = container.body_rect();
         let radius_px = MainTerminalContainer::RADIUS.px(body.height);
         canvas.push_clip(ClipShape::BottomRounded {
-            bounds: to_bounds(body),
+            bounds: Bounds::from(body),
             radius: radius_px,
         });
-        canvas.fill_rect(to_bounds(body), color);
+        canvas.fill_rect(Bounds::from(body), color);
         canvas.pop_clip();
     }
 
@@ -68,7 +68,7 @@ pub(super) fn draw_main_terminal_container(
 /// when `tid` has no live session, so the caller falls back to the fake
 /// backdrop.
 ///
-/// Wrapped in a `push_body_clip` layer so the grid's per-cell background
+/// Wrapped in a `ClipShape::BottomRounded` clip so the grid's per-cell background
 /// `FillRectangle`s honour the container's rounded bottom corners; see
 /// `paint_card_grid` for the sibling wrap and the mechanism.
 fn paint_active_grid(
@@ -124,7 +124,7 @@ fn paint_active_grid(
     let grid_ox = area_x + ((area_w - grid_w) / 2.0).max(0.0);
     let grid_oy = area_y + ((area_h - grid_h) / 2.0).max(0.0);
     canvas.push_clip(ClipShape::BottomRounded {
-        bounds: to_bounds(body_rect),
+        bounds: Bounds::from(body_rect),
         radius: radius_px,
     });
     let ctx = legacy_ctx(canvas);
@@ -152,15 +152,11 @@ pub(super) fn draw_empty_state(canvas: &mut dyn Canvas, palette: &Palette, rect:
     // Placeholder chrome for "active project has no terminals" (spec
     // §4.1). No copy/CTA yet — Task 9 (NewTerminal) is what would make
     // this state reachable and worth designing further.
-    let ctx = legacy_ctx(canvas);
-    legacy(
-        canvas,
-        RoundedRect {
-            rect,
-            radius: Radius::Default,
-            fill: Some((palette.surface_card, 1.0)),
-            stroke: None,
-        }
-        .draw(&ctx),
-    );
+    RoundedRect {
+        rect,
+        radius: Radius::Default,
+        fill: Some((palette.surface_card, 1.0)),
+        stroke: None,
+    }
+    .draw(canvas);
 }

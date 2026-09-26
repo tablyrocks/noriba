@@ -58,7 +58,7 @@ pub(super) fn confirm_buttons(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_modal_showcase(
     canvas: &mut dyn Canvas,
-    fonts: &LegacyFontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     shadow: &ElevationShadow,
     rect: Rect,
@@ -66,7 +66,7 @@ pub(super) fn draw_modal_showcase(
     title: &str,
     alpha: f32,
     body: ModalBody,
-) -> Result<(), DrawError> {
+) {
     let ctx = legacy_ctx(canvas);
     Text::new(
         Rect::new(rect.x, rect.y - LABEL_HEIGHT, rect.width, LABEL_HEIGHT),
@@ -74,9 +74,9 @@ pub(super) fn draw_modal_showcase(
         TextStyle::LabelLg,
         palette.on_surface_variant,
     )
-    .draw(&ctx, fonts)?;
+    .draw(canvas, fonts);
 
-    shadow.draw(&ctx, rect)?;
+    legacy(canvas, shadow.draw(&ctx, rect));
 
     // `ModalFrame::CORNER_RADIUS_DIP` (12px) has no matching `Radius`
     // preset, so the background is filled directly — same approach
@@ -109,7 +109,7 @@ pub(super) fn draw_modal_showcase(
         palette.on_surface,
     )
     .with_alpha(alpha)
-    .draw(&ctx, fonts)?;
+    .draw(canvas, fonts);
 
     let body_rect = frame.body_rect();
     let btn_rects = frame.footer_button_rects(2);
@@ -121,13 +121,13 @@ pub(super) fn draw_modal_showcase(
                 (body_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
                 32.0,
             );
-            let metrics = BodyMdFontMetrics(fonts);
-            field.draw(&ctx, fonts, palette, &metrics)?;
+            let metrics = BodyMdFontMetrics(fonts.legacy());
+            field.draw(canvas, fonts, palette, &metrics);
             if field.focused {
-                FocusRing::new(field.rect, Radius::Sm).draw(&ctx, palette)?;
+                FocusRing::new(field.rect, Radius::Sm).draw(canvas, palette);
             }
-            draw_showcase_button(&ctx, fonts, palette, &buttons[0], btn_rects[0])?;
-            draw_showcase_button(&ctx, fonts, palette, &buttons[1], btn_rects[1])?;
+            draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
+            draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);
         }
         ModalBody::Confirm { lines, buttons } => {
             let line_h = TextStyle::BodyMd.line_height_px();
@@ -145,24 +145,22 @@ pub(super) fn draw_modal_showcase(
                     palette.on_surface,
                 )
                 .with_alpha(alpha)
-                .draw(&ctx, fonts)?;
+                .draw(canvas, fonts);
                 ly += line_h + 4.0;
             }
-            draw_showcase_button(&ctx, fonts, palette, &buttons[0], btn_rects[0])?;
-            draw_showcase_button(&ctx, fonts, palette, &buttons[1], btn_rects[1])?;
+            draw_showcase_button(canvas, fonts, palette, &buttons[0], btn_rects[0]);
+            draw_showcase_button(canvas, fonts, palette, &buttons[1], btn_rects[1]);
         }
     }
-
-    Ok(())
 }
 
 pub(super) fn draw_showcase_button(
-    ctx: &ID2D1DeviceContext,
-    fonts: &LegacyFontLoader,
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
     palette: &Palette,
     button: &ShowcaseButton,
     rect: Rect,
-) -> Result<(), DrawError> {
+) {
     let btn = ModalButton {
         rect,
         label: button.label.clone(),
@@ -189,7 +187,7 @@ pub(super) fn draw_showcase_button(
         fill: Some((btn.fill_color(palette), if btn.enabled { 1.0 } else { 0.5 })),
         stroke,
     }
-    .draw(ctx)?;
+    .draw(canvas);
 
     let line_h = TextStyle::LabelLg.line_height_px();
     Text::new(
@@ -204,10 +202,9 @@ pub(super) fn draw_showcase_button(
         btn.text_color(palette),
     )
     .with_align(TextAlign::Center)
-    .draw(ctx, fonts)?;
+    .draw(canvas, fonts);
 
     if btn.focused {
-        FocusRing::new(btn.rect, Radius::Sm).draw(ctx, palette)?;
+        FocusRing::new(btn.rect, Radius::Sm).draw(canvas, palette);
     }
-    Ok(())
 }

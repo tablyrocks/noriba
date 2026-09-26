@@ -2,7 +2,7 @@
 //!
 //! Every op issues the same D2D call sequence (same parameters) as the
 //! pre-migration code it replaces, so migrating a call site moves no
-//! pixel: `push_clip(BottomRounded)` is `rounded_rect.rs::push_body_clip`,
+//! pixel: `push_clip(BottomRounded)` is the former gallery `push_body_clip`,
 //! `stroke_arc` is `spinner.rs`, the gradient fill is `preview_card.rs`,
 //! `draw_shadow` is `ElevationShadow::draw`.
 //!
@@ -200,7 +200,7 @@ impl<'a> D2dCanvas<'a> {
         }
     }
 
-    /// Today's `push_body_clip` (`rounded_rect.rs`), verbatim: a
+    /// The former gallery `push_body_clip` (`rounded_rect.rs`), verbatim: a
     /// rounded-rect geometric layer extended UP by `radius` (so its top
     /// corners fall outside) under an axis clip pinned to `bounds`.
     fn push_bottom_rounded(&mut self, bounds: Bounds, radius_px: f32) {

@@ -8,6 +8,8 @@
 
 use crate::primitives::Rect;
 use crate::tokens::Rgb;
+use crate::ui_fonts::UiFonts;
+use noriba_render::{Bounds, Canvas, HAlign, TextRun, VAlign};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IconName {
@@ -84,6 +86,25 @@ impl Icon {
             alpha: 1.0,
         }
     }
+
+    /// Draw the glyph centered in `rect` in the Material Symbols font at
+    /// `size_px` (icons are not part of the Typography tokens, so the
+    /// font comes from `UiFonts::symbols_font` rather than a TextStyle).
+    pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts) {
+        let mut buf = [0u8; 4];
+        let s = self.name.codepoint().encode_utf8(&mut buf);
+        canvas.draw_text(&TextRun {
+            text: s,
+            font: fonts.symbols_font(self.size_px),
+            bounds: Bounds::from(self.rect),
+            color: self.color.with_alpha(self.alpha),
+            h_align: HAlign::Center,
+            v_align: VAlign::Center,
+            wrap: false,
+            clip: false,
+            color_glyphs: true,
+        });
+    }
 }
 
 #[cfg(test)]
@@ -129,79 +150,33 @@ mod tests {
         // for two icons and both rendered as `x`.
         assert_ne!(IconName::Add.codepoint(), IconName::Close.codepoint());
     }
-}
 
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::fonts::LegacyFontLoader;
-    use crate::primitives::DrawError;
-    use crate::tokens::FontFamily;
-    use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, ID2D1DeviceContext, ID2D1RenderTarget,
-    };
-    use windows::Win32::Graphics::DirectWrite::{
-        DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-        DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
-    };
-    use windows::core::{HSTRING, Interface};
+    #[test]
+    fn draw_emits_a_centered_unclipped_run_of_the_codepoint() {
+        use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+        use std::rc::Rc;
 
-    impl Icon {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
-        ) -> Result<(), DrawError> {
-            // Build a one-shot IDWriteTextFormat for the icon font at
-            // the requested size. LegacyFontLoader::text_format is TextStyle-
-            // scoped and Material Symbols doesn't have a TextStyle
-            // entry (icons aren't part of Typography tokens), so we go
-            // through the collection directly.
-            let family = crate::ui_fonts::family_name(FontFamily::MaterialSymbols);
-            let size_effective = self.size_px.max(1.0);
-            let format = fonts
-                .create_material_symbols_format(family, size_effective)
-                .map_err(|e| DrawError::D2d(format!("material symbols format: {e}")))?;
-            unsafe {
-                format
-                    .SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)
-                    .map_err(|e| DrawError::D2d(format!("SetTextAlignment: {e}")))?;
-                format
-                    .SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)
-                    .map_err(|e| DrawError::D2d(format!("SetParagraphAlignment: {e}")))?;
-                format
-                    .SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
-                    .map_err(|e| DrawError::D2d(format!("SetWordWrapping: {e}")))?;
-            }
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let rect = Rect::new(8.0, 8.0, 24.0, 24.0);
+        let color = Rgb::new(9, 8, 7);
+        let mut icon = Icon::new(rect, IconName::Bell, 20.0, color);
+        icon.alpha = 0.5;
 
-            let rt: ID2D1RenderTarget = ctx
-                .cast()
-                .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
-            let [r, g, b, a] = self.color.to_rgba_f32(self.alpha);
-            let brush = unsafe {
-                rt.CreateSolidColorBrush(&D2D1_COLOR_F { r, g, b, a }, None)
-                    .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush icon: {e}")))?
-            };
-            let s = self.name.codepoint().to_string();
-            let wide = HSTRING::from(s);
-            let layout = D2D_RECT_F {
-                left: self.rect.x,
-                top: self.rect.y,
-                right: self.rect.right(),
-                bottom: self.rect.bottom(),
-            };
-            unsafe {
-                ctx.DrawText(
-                    &wide,
-                    &format,
-                    &layout,
-                    &brush,
-                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-                    DWRITE_MEASURING_MODE_NATURAL,
-                );
-            }
-            Ok(())
-        }
+        let mut canvas = RecordingCanvas::new(1.0);
+        icon.draw(&mut canvas, &fonts);
+        assert_eq!(
+            canvas.cmds,
+            vec![DrawCmd::Text {
+                text: "\u{e7f4}".to_string(),
+                font: fonts.symbols_font(20.0),
+                bounds: Bounds::from(rect),
+                color: color.with_alpha(0.5),
+                h_align: HAlign::Center,
+                v_align: VAlign::Center,
+                wrap: false,
+                clip: false,
+                color_glyphs: true,
+            }]
+        );
     }
 }

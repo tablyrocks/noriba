@@ -562,11 +562,11 @@ mod v0_4_6_tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::{legacy, legacy_ctx, to_bounds};
+    use crate::legacy::{legacy, legacy_ctx};
     use crate::primitives::{ElevationShadow, Icon, IconName, RoundedRect, Text};
     use crate::tokens::Rgb;
     use crate::ui_fonts::UiFonts;
-    use noriba_render::{Canvas, GradientStop, Paint, Point};
+    use noriba_render::{Bounds, Canvas, GradientStop, Paint, Point};
 
     impl PreviewCard {
         fn draw_gradient_bar(
@@ -577,7 +577,7 @@ mod win_impl {
             alpha: f32,
         ) {
             canvas.fill_rounded_rect(
-                to_bounds(bar),
+                Bounds::from(bar),
                 bar.height / 2.0,
                 &Paint::LinearGradient {
                     start: Point::new(bar.x, bar.y),
@@ -614,23 +614,19 @@ mod win_impl {
         ) {
             let ctx = legacy_ctx(canvas);
             legacy(canvas, glow.draw(&ctx, self.rect));
-            legacy(
-                canvas,
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Self::RADIUS,
-                    fill: Some((palette.terminal_bg, 1.0)),
-                    stroke: None,
-                }
-                .draw(&ctx),
-            );
+            RoundedRect {
+                rect: self.rect,
+                radius: Self::RADIUS,
+                fill: Some((palette.terminal_bg, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
         }
 
         /// Header band + name + close button, hover wash, border, and the
         /// active accent bar — everything painted AFTER the body, over
         /// whatever grid `draw_below_body`'s caller drew in between.
         pub fn draw_above_body(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-            let ctx = legacy_ctx(canvas);
             // Header band + its contents, over the grid. Draws the
             // header strip WITHOUT square corners: clip to the strip,
             // then paint a rounded rect the size of the whole card, so
@@ -661,74 +657,58 @@ mod win_impl {
             } else {
                 close.rect.x - Self::HEADER_PAD_X
             };
-            legacy(
-                canvas,
-                Text::new(
-                    Rect::new(
-                        header.x + Self::HEADER_PAD_X,
-                        header.y + (header.height - lh) / 2.0,
-                        (text_right - (header.x + Self::HEADER_PAD_X)).max(0.0),
-                        lh,
-                    ),
-                    self.session_name.clone(),
-                    Self::NAME_STYLE,
-                    name_color,
-                )
-                .draw(&ctx, fonts.legacy()),
-            );
+            Text::new(
+                Rect::new(
+                    header.x + Self::HEADER_PAD_X,
+                    header.y + (header.height - lh) / 2.0,
+                    (text_right - (header.x + Self::HEADER_PAD_X)).max(0.0),
+                    lh,
+                ),
+                self.session_name.clone(),
+                Self::NAME_STYLE,
+                name_color,
+            )
+            .draw(canvas, fonts);
             close
                 .with_tint(palette.terminal_fg)
                 .draw(canvas, fonts, palette);
 
             if let Some(bell_rect) = self.unread_bell_rect() {
-                legacy(
-                    canvas,
-                    Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
-                        .draw(&ctx, fonts.legacy()),
-                );
+                Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
+                    .draw(canvas, fonts);
             }
 
             if let Some(badge) = self.dead_badge_rect() {
                 let red = Rgb::new(239, 68, 68);
-                legacy(
-                    canvas,
-                    RoundedRect {
-                        rect: badge,
-                        radius: Radius::Xs,
-                        fill: Some((red, 0.2)),
-                        stroke: Some(StrokeSpec {
-                            color: red,
-                            alpha: 0.4,
-                            width_px: 1.0,
-                        }),
-                    }
-                    .draw(&ctx),
-                );
+                RoundedRect {
+                    rect: badge,
+                    radius: Radius::Xs,
+                    fill: Some((red, 0.2)),
+                    stroke: Some(StrokeSpec {
+                        color: red,
+                        alpha: 0.4,
+                        width_px: 1.0,
+                    }),
+                }
+                .draw(canvas);
 
-                legacy(
-                    canvas,
-                    Text::new(
-                        Rect::new(
-                            badge.x,
-                            badge.y + (badge.height - TextStyle::LabelXs.line_height_px()) / 2.0,
-                            badge.width,
-                            TextStyle::LabelXs.line_height_px(),
-                        ),
-                        "DEAD",
-                        TextStyle::LabelXs,
-                        red,
-                    )
-                    .centered()
-                    .draw(&ctx, fonts.legacy()),
-                );
+                Text::new(
+                    Rect::new(
+                        badge.x,
+                        badge.y + (badge.height - TextStyle::LabelXs.line_height_px()) / 2.0,
+                        badge.width,
+                        TextStyle::LabelXs.line_height_px(),
+                    ),
+                    "DEAD",
+                    TextStyle::LabelXs,
+                    red,
+                )
+                .centered()
+                .draw(canvas, fonts);
             }
 
             if let Some(failed_rect) = self.failed_badge_rect() {
-                legacy(
-                    canvas,
-                    Icon::new(failed_rect, IconName::Failed, 16.0, palette.danger)
-                        .draw(&ctx, fonts.legacy()),
-                );
+                Icon::new(failed_rect, IconName::Failed, 16.0, palette.danger).draw(canvas, fonts);
             }
 
             if let Some(spinner_rect) = self.spinner_badge_rect() {
@@ -739,16 +719,13 @@ mod win_impl {
                 // washing out — this saturated blue reads clearly on
                 // both the dark header AND the light sidebar row so
                 // both surfaces share one color.
-                legacy(
-                    canvas,
-                    Icon::new(
-                        spinner_rect,
-                        IconName::Hourglass,
-                        16.0,
-                        Rgb::new(0x3B, 0x82, 0xF6),
-                    )
-                    .draw(&ctx, fonts.legacy()),
-                );
+                Icon::new(
+                    spinner_rect,
+                    IconName::Hourglass,
+                    16.0,
+                    Rgb::new(0x3B, 0x82, 0xF6),
+                )
+                .draw(canvas, fonts);
             }
 
             // Hover wash — the mockup's `brightness-110`, approximated
@@ -758,29 +735,23 @@ mod win_impl {
                 self.state,
                 InteractionState::Hover | InteractionState::Pressed
             ) {
-                legacy(
-                    canvas,
-                    RoundedRect {
-                        rect: self.rect,
-                        radius: Self::RADIUS,
-                        fill: Some((palette.surface_card, 0.06)),
-                        stroke: None,
-                    }
-                    .draw(&ctx),
-                );
-            }
-
-            // Border, then the active accent bar on top of everything.
-            legacy(
-                canvas,
                 RoundedRect {
                     rect: self.rect,
                     radius: Self::RADIUS,
-                    fill: None,
-                    stroke: Some(resolve_border(self.state, palette)),
+                    fill: Some((palette.surface_card, 0.06)),
+                    stroke: None,
                 }
-                .draw(&ctx),
-            );
+                .draw(canvas);
+            }
+
+            // Border, then the active accent bar on top of everything.
+            RoundedRect {
+                rect: self.rect,
+                radius: Self::RADIUS,
+                fill: None,
+                stroke: Some(resolve_border(self.state, palette)),
+            }
+            .draw(canvas);
             if let Some(bar) = self.gradient_bar_rect() {
                 self.draw_gradient_bar(canvas, palette, bar, self.effective_gradient_alpha());
             }
