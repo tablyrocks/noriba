@@ -88,7 +88,42 @@ impl ShellChoice {
     }
 
     pub fn from_config(config: &Config) -> Self {
-        Self::from_kind(config.shell.kind, config.shell.distribution.clone())
+        Self::from_kind(config.shell.kind, config.shell.distribution.clone()).or_platform_default()
+    }
+
+    /// Whether this shell can be spawned on the current OS. Enum variants
+    /// exist on every target (stable serde, exhaustive matches everywhere);
+    /// this is the single place that decides per-platform availability.
+    pub fn is_available(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            !matches!(self, ShellChoice::LoginShell)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            matches!(self, ShellChoice::LoginShell)
+        }
+    }
+
+    pub fn platform_default() -> Self {
+        Self::from_kind(ShellKind::platform_default(), None)
+    }
+
+    /// Replace a shell this OS cannot run with `platform_default()`,
+    /// logging a warning. Used for config / persisted values, which may
+    /// have been written on another OS.
+    pub fn or_platform_default(self) -> Self {
+        if self.is_available() {
+            self
+        } else {
+            let fallback = Self::platform_default();
+            tracing::warn!(
+                requested = %shell_display_name(&self),
+                fallback = %shell_display_name(&fallback),
+                "shell is not available on this platform; using the platform default"
+            );
+            fallback
+        }
     }
 
     /// Map a `NewTerminalButton` widget's shell choice (spec §4.2's
@@ -273,8 +308,22 @@ pub fn available_picker_shells() -> &'static [PickerShellEntry] {
     &WINDOWS_SHELLS
 }
 
-/// Available shells for the shell picker modal on non-Windows platforms.
-#[cfg(not(target_os = "windows"))]
+/// Available shells for the shell picker modal on macOS: the login shell
+/// only (noriba never asks for bash vs zsh). Whether a single-entry
+/// picker should be skipped entirely is a mac.4 UX decision.
+#[cfg(target_os = "macos")]
+pub fn available_picker_shells() -> &'static [PickerShellEntry] {
+    const MACOS_SHELLS: [PickerShellEntry; 1] = [PickerShellEntry {
+        shell: NewTerminalShell::LoginShell,
+        label: "Shell",
+        // VK_1 == ASCII '1'; macOS key handling is ported in mac.4.
+        mnemonic_digit: 0x31,
+    }];
+    &MACOS_SHELLS
+}
+
+/// No picker on other targets (Linux is a Backlog §5.4 non-goal).
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn available_picker_shells() -> &'static [PickerShellEntry] {
     &[]
 }
@@ -293,14 +342,19 @@ mod wsl_init_bytes_tests {
 
     #[test]
     fn wsl_variant_appends_exec_sh_c_wrapper_when_integration_enabled() {
-        // Requires a resolvable LocalAppData dir so wsl_hook_dir() returns Some; on Windows it always is.
+        // Requires a resolvable LocalAppData dir so wsl_hook_dir() returns
+        // Some; on Windows it always is. On macOS dirs() also returns Some,
+        // but the wrapper itself rejects the unix path, so probe both.
         let (spec, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
         assert!(
             matches!(init, ShellInit::None),
             "WSL init must be None in rcfile mode"
         );
         let has_exec = spec.args.iter().any(|a| a == "--exec");
-        if crate::shell_integration::wsl_hook_dir().is_some() {
+        if crate::shell_integration::wsl_hook_dir()
+            .and_then(|d| crate::shell_integration::wsl_sh_c_wrapper(&d))
+            .is_some()
+        {
             assert!(
                 has_exec,
                 "expected --exec sh -c wrapper in argv; got {:?}",
@@ -821,6 +875,62 @@ mod login_shell_spec_tests {
 }
 
 #[cfg(test)]
+mod availability_tests {
+    use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_availability_matrix() {
+        assert!(ShellChoice::PowerShell5.is_available());
+        assert!(ShellChoice::PowerShell7.is_available());
+        assert!(ShellChoice::Wsl { distribution: None }.is_available());
+        assert!(!ShellChoice::LoginShell.is_available());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_availability_matrix() {
+        assert!(ShellChoice::LoginShell.is_available());
+        assert!(!ShellChoice::PowerShell5.is_available());
+        assert!(!ShellChoice::PowerShell7.is_available());
+        assert!(!ShellChoice::Wsl { distribution: None }.is_available());
+    }
+
+    #[test]
+    fn platform_default_is_available_and_matches_config_default() {
+        let d = ShellChoice::platform_default();
+        assert!(d.is_available());
+        assert_eq!(
+            shell_display_name(&d),
+            shell_display_name(&ShellChoice::from_kind(ShellKind::platform_default(), None))
+        );
+    }
+
+    #[test]
+    fn or_platform_default_keeps_available_and_replaces_unavailable() {
+        let kept = ShellChoice::platform_default().or_platform_default();
+        assert!(kept.is_available());
+        #[cfg(target_os = "windows")]
+        assert!(matches!(
+            ShellChoice::LoginShell.or_platform_default(),
+            ShellChoice::PowerShell5
+        ));
+    }
+
+    /// Review Focus #5: `kind = "login"` in config.toml on Windows.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn from_config_login_falls_back_on_windows() {
+        let mut cfg = Config::default();
+        cfg.shell.kind = ShellKind::Login;
+        assert!(matches!(
+            ShellChoice::from_config(&cfg),
+            ShellChoice::PowerShell5
+        ));
+    }
+}
+
+#[cfg(test)]
 mod available_picker_shells_tests {
     use super::*;
 
@@ -841,9 +951,25 @@ mod available_picker_shells_tests {
     }
 
     #[test]
-    #[cfg(not(target_os = "windows"))]
-    fn test_available_picker_shells_non_windows() {
+    #[cfg(target_os = "macos")]
+    fn test_available_picker_shells_macos() {
         let shells = available_picker_shells();
-        assert_eq!(shells.len(), 0);
+        assert_eq!(shells.len(), 1);
+        assert_eq!(shells[0].shell, NewTerminalShell::LoginShell);
+        assert_eq!(shells[0].label, "Shell");
+        assert_eq!(shells[0].mnemonic_digit, 0x31);
+    }
+
+    #[test]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    fn test_available_picker_shells_other() {
+        assert!(available_picker_shells().is_empty());
+    }
+
+    #[test]
+    fn every_picker_entry_is_available() {
+        for e in available_picker_shells() {
+            assert!(ShellChoice::from_new_shell(e.shell).is_available(), "{e:?}");
+        }
     }
 }

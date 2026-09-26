@@ -452,11 +452,8 @@ impl App {
         };
         // Task 18: preselect the ShellPicker with whatever shell was last
         // spawned, persisted independently of the per-workspace layout.
-        if let Some(persisted) = settings.last_spawned_shell.as_ref() {
-            state.last_spawned_shell = Some(
-                crate::state::persist::persisted_to_new_terminal_shell(persisted),
-            );
-        }
+        state.last_spawned_shell =
+            crate::state::persist::restore_last_spawned_shell(settings.last_spawned_shell.as_ref());
 
         // Seed the active terminal's accent bar as already fully faded in
         // (a start time far enough in the past that `HoverFade`'s duration

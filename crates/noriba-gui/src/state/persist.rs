@@ -137,7 +137,7 @@ fn terminal_from_persisted(t: &PersistedTerminalSpec) -> TerminalSpec {
 }
 
 fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
-    match s {
+    (match s {
         PersistedShellChoice::PowerShell5 => ShellChoice::PowerShell5,
         PersistedShellChoice::PowerShell7 => ShellChoice::PowerShell7,
         // Field rename: config-side `distro` ↔ gui-side `distribution`.
@@ -145,7 +145,8 @@ fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
             distribution: distro.clone(),
         },
         PersistedShellChoice::LoginShell => ShellChoice::LoginShell,
-    }
+    })
+    .or_platform_default()
 }
 
 // ─── SettingsState ↔ last_spawned_shell ──────────────────────────────────
@@ -167,6 +168,24 @@ pub(crate) fn new_terminal_shell_to_persisted(shell: NewTerminalShell) -> Persis
         NewTerminalShell::Ps7 => PersistedShellChoice::PowerShell7,
         NewTerminalShell::Wsl => PersistedShellChoice::Wsl { distro: None },
         NewTerminalShell::LoginShell => PersistedShellChoice::LoginShell,
+    }
+}
+
+/// `settings.last_spawned_shell` → picker preselection, dropping a shell
+/// this OS cannot run (the picker then uses its own default focus).
+#[cfg(target_os = "windows")]
+pub(crate) fn restore_last_spawned_shell(
+    p: Option<&PersistedShellChoice>,
+) -> Option<NewTerminalShell> {
+    let shell = persisted_to_new_terminal_shell(p?);
+    if ShellChoice::from_new_shell(shell).is_available() {
+        Some(shell)
+    } else {
+        tracing::warn!(
+            ?shell,
+            "last_spawned_shell is not available on this platform; ignoring"
+        );
+        None
     }
 }
 
@@ -586,5 +605,29 @@ mod tests {
 
         s_handle.flush_and_join();
         ws_handle.flush_and_join();
+    }
+
+    /// Review Focus #2: a workspace.toml written on another OS.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn persisted_login_shell_restores_as_platform_default_on_windows() {
+        assert!(matches!(
+            shell_from_persisted(&PersistedShellChoice::LoginShell),
+            ShellChoice::PowerShell5
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn restore_last_spawned_shell_drops_unavailable_shell() {
+        assert_eq!(
+            restore_last_spawned_shell(Some(&PersistedShellChoice::LoginShell)),
+            None
+        );
+        assert_eq!(
+            restore_last_spawned_shell(Some(&PersistedShellChoice::PowerShell7)),
+            Some(NewTerminalShell::Ps7)
+        );
+        assert_eq!(restore_last_spawned_shell(None), None);
     }
 }

@@ -4,8 +4,8 @@
 use super::*;
 
 impl Modal {
-    /// Focus starts on `last_spawned`'s button (or PS7, index 1, when
-    /// `None` — spec §3.8 default).
+    /// Focus starts on `last_spawned`'s button, else PS7 when present
+    /// (spec §3.8 default), else the first entry.
     pub fn shell_picker(last_spawned: Option<NewTerminalShell>) -> Self {
         let shells = crate::state::shell_choice::available_picker_shells();
         let focused_ordinal = last_spawned

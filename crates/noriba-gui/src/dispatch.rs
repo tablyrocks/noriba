@@ -215,13 +215,10 @@ pub fn widget_id_to_action(
         WidgetId::ModalSecondaryButton => Some(WidgetAction::ModalCancel),
         WidgetId::ModalTextField => Some(WidgetAction::ModalFocusTextField),
         WidgetId::ShellPickerButton(idx) => {
-            let shell = match idx {
-                0 => NewTerminalShell::Ps5,
-                1 => NewTerminalShell::Ps7,
-                2 => NewTerminalShell::Wsl,
-                _ => return None, // defensive: silently drop malformed ids
-            };
-            Some(WidgetAction::ShellPickerConfirm(shell))
+            // Index into the platform's picker list (macOS has 1 entry,
+            // Windows 3); out-of-range ids are silently dropped.
+            let entry = crate::state::shell_choice::available_picker_shells().get(idx as usize)?;
+            Some(WidgetAction::ShellPickerConfirm(entry.shell))
         }
         WidgetId::ShellPickerCancelButton | WidgetId::TerminalSettingsCancel => {
             Some(WidgetAction::ModalCancel)
@@ -291,6 +288,33 @@ mod tests {
         assert_eq!(
             action,
             Some(WidgetAction::ShellPickerConfirm(NewTerminalShell::Wsl))
+        );
+    }
+
+    /// Review Focus #3: picker button N launches the platform list's Nth shell.
+    #[test]
+    fn shell_picker_button_index_follows_available_list() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let shells = crate::state::shell_choice::available_picker_shells();
+        for (i, e) in shells.iter().enumerate() {
+            assert_eq!(
+                widget_id_to_action(WidgetId::ShellPickerButton(i as u8), 0.0, 0.0, None, &ctx),
+                Some(WidgetAction::ShellPickerConfirm(e.shell))
+            );
+        }
+        assert_eq!(
+            widget_id_to_action(
+                WidgetId::ShellPickerButton(shells.len() as u8),
+                0.0,
+                0.0,
+                None,
+                &ctx
+            ),
+            None
         );
     }
 

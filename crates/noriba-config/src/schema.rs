@@ -79,7 +79,7 @@ pub struct ShellConfig {
 impl Default for ShellConfig {
     fn default() -> Self {
         Self {
-            kind: ShellKind::PowerShell5,
+            kind: ShellKind::platform_default(),
             distribution: None,
         }
     }
@@ -103,6 +103,22 @@ pub enum ShellKind {
     /// analogue of how WSL launches the distro's login shell — noriba
     /// never asks the user to pick bash vs zsh. Serde value: `"login"`.
     Login,
+}
+
+impl ShellKind {
+    /// Shell used when nothing is configured: PowerShell 5 on Windows
+    /// (in-box, v0.1.0 default), the login shell elsewhere. Keeps a
+    /// missing `config.toml` on macOS from triggering a fallback warning.
+    pub fn platform_default() -> Self {
+        #[cfg(target_os = "windows")]
+        {
+            ShellKind::PowerShell5
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            ShellKind::Login
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
@@ -300,7 +316,19 @@ mod tests {
 
     #[test]
     fn shell_kind_defaults_to_powershell5() {
-        assert_eq!(ShellConfig::default().kind, ShellKind::PowerShell5);
+        assert_eq!(ShellConfig::default().kind, ShellKind::platform_default());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn shell_kind_platform_default_is_powershell5_on_windows() {
+        assert_eq!(ShellKind::platform_default(), ShellKind::PowerShell5);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn shell_kind_platform_default_is_login_on_macos() {
+        assert_eq!(ShellKind::platform_default(), ShellKind::Login);
     }
 
     #[test]

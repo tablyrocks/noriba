@@ -796,6 +796,13 @@ pub(crate) fn main() -> anyhow::Result<()> {
         .overrides
         .shell_kind
         .map(|kind| ShellChoice::from_kind(kind, parsed.overrides.distribution.clone()));
+    let cli_shell = match cli_shell.map(cli::validate_cli_shell).transpose() {
+        Ok(c) => c,
+        Err(msg) => {
+            writeln!(std::io::stderr(), "{msg}").ok();
+            std::process::exit(2);
+        }
+    };
     let cli_shell = if workspace.is_some() && cli_shell.is_some() {
         tracing::warn!(
             "workspace restored from %APPDATA%\\noriba\\workspace.toml; --shell ignored"
