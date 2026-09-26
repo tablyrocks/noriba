@@ -17,7 +17,9 @@
 //! `docs/superpowers/specs/2026-09-16-noriba-v0.3.3-project-crud-design.md`
 //! "Spec revision (2026-09-17)" section for the rationale.
 
-use crate::primitives::{IconName, InteractionState, Rect, hit_test_rounded_rect};
+#[cfg(target_os = "windows")]
+use crate::primitives::IconName;
+use crate::primitives::{InteractionState, Rect, hit_test_rounded_rect};
 use crate::text_layout::TextMeasure;
 use crate::tokens::Radius;
 use crate::widgets::{Badge, TerminalListItem};

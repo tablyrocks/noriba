@@ -179,6 +179,7 @@ impl ToastNotification {
 
 /// Truncates `s` to at most `max_chars` characters, appending `…` when
 /// truncated. Multibyte-safe (counts chars, not bytes).
+#[cfg(target_os = "windows")]
 fn truncate_head(s: &str, max_chars: usize) -> String {
     if s.chars().count() <= max_chars {
         s.to_string()

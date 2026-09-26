@@ -9,6 +9,7 @@
 //! and found it cost too much when 5+ preview cards each want their
 //! own drop shadow. Pre-baking amortises the blur to startup.
 
+#[cfg(target_os = "windows")]
 use crate::primitives::Rect;
 use crate::tokens::Elevation;
 
