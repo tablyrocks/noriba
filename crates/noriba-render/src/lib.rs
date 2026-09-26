@@ -1,5 +1,4 @@
-//! Direct2D / DirectWrite / DirectComposition renderer for the terminal grid.
-//! Windows-only.
+//! OS-neutral drawing types and traits, plus the Direct2D backend (Windows) and macOS stubs.
 
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
@@ -8,6 +7,9 @@ pub enum RenderError {
     #[error("HRESULT: {0}")]
     Hr(String),
 }
+
+mod types;
+pub use types::{Affine, Bounds, ClipShape, Color, GradientStop, Paint, Point, Rect};
 
 pub mod snapshot;
 
