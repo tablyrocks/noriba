@@ -13,7 +13,7 @@
 - [ ] QA-5: `+` button → ShellPicker shows PS 5 / PS 7 / WSL; click each → correct shell spawns.
 - [ ] QA-6: `Ctrl+Shift+T` → picker focus is on the last spawned shell; digits 1 / 2 / 3 spawn PS5 / PS7 / WSL.
 - [ ] QA-7: After deleting `workspace.toml`: `noriba.exe --shell powershell7` and `--shell wsl` each start the requested shell.
-- [ ] QA-8: `noriba.exe --shell login` from PowerShell prints `noriba: --shell zsh is not available on this platform` (the exact format is `noriba: --shell {shell_display_name} is not available on this platform` from `validate_cli_shell` in `crates/noriba-gui/src/cli.rs`; the shell name resolves via `resolve_login_shell` [passwd → `$SHELL` → `/bin/zsh` fallback] so it is normally `zsh` on a plain PowerShell session, but may differ if `$env:SHELL` is set) and exits without opening a window; `echo $LASTEXITCODE` → `2`.
+- [ ] QA-8: `noriba.exe` is a GUI-subsystem exe, so interactive PowerShell does not wait for it and `$LASTEXITCODE` is stale — use `Start-Process` instead: `$p = Start-Process .\target\release\noriba.exe -ArgumentList '--shell','login' -Wait -PassThru -NoNewWindow; $p.ExitCode` → expected `2`, and stderr shows `noriba: --shell login is not available on this platform`; no window opens.
 - [ ] QA-9: `noriba.exe --shell fish` starts normally with the config default (unknown values are ignored, as in v0.4.11).
 - [ ] QA-10: With `[shell] kind = "login"` in `%APPDATA%\noriba\config.toml` and no workspace.toml, noriba starts PowerShell 5 (fallback) instead of failing.
 
