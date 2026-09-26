@@ -9,7 +9,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_sidebar(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     shadows: &PhaseShadows,
     animations: &AnimationState,
@@ -18,7 +18,6 @@ pub(super) fn draw_sidebar(
     rect: Rect,
     project_rows: &[ProjectRow],
 ) {
-    let ctx = legacy_ctx(canvas);
     let nodes: Vec<GalleryProjectNode> = project_rows.iter().map(project_row_to_node).collect();
     let sidebar = Sidebar::new(rect).with_nodes(nodes);
 
@@ -63,7 +62,7 @@ pub(super) fn draw_sidebar(
         }
     }
 
-    legacy(canvas, sidebar.draw(&ctx, fonts, palette, &shadows.level1));
+    sidebar.draw(canvas, fonts, palette, &shadows.level1);
 
     draw_hover_overlay(
         canvas,
@@ -137,6 +136,5 @@ pub(super) fn draw_splitter(
     rect: Rect,
 ) {
     hits.push(rect, 0.0, WidgetId::Splitter);
-    let ctx = legacy_ctx(canvas);
-    legacy(canvas, Splitter::new(rect).draw(&ctx, palette));
+    Splitter::new(rect).draw(canvas, palette);
 }

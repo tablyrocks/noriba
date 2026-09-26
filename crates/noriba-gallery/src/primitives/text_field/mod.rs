@@ -338,7 +338,7 @@ impl TextField {
 #[cfg(target_os = "windows")]
 mod windows_impl {
     use super::*;
-    use crate::fonts::FontLoader;
+    use crate::fonts::LegacyFontLoader;
     use crate::primitives::{DrawError, RoundedRect, StrokeSpec, Text, TruncateMode};
     use crate::tokens::{Palette, Radius, TextStyle};
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
@@ -376,7 +376,7 @@ mod windows_impl {
 
     fn draw_comp_run(
         ctx: &ID2D1DeviceContext,
-        fonts: &FontLoader,
+        fonts: &LegacyFontLoader,
         palette: &Palette,
         style: CompRunStyle,
         text: &str,
@@ -425,7 +425,7 @@ mod windows_impl {
         pub fn draw(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
             font: &dyn FontMetrics,
         ) -> Result<(), DrawError> {
@@ -497,7 +497,7 @@ mod windows_impl {
         fn draw_content(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
             font: &dyn FontMetrics,
             text_y: f32,
@@ -585,7 +585,7 @@ mod windows_impl {
         fn draw_composition(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
             font: &dyn FontMetrics,
             start_x: f32,
@@ -653,15 +653,15 @@ mod windows_impl {
     }
 }
 
-/// `FontMetrics` adapter over `FontLoader`, pinned to `TextStyle::BodyMd`
+/// `FontMetrics` adapter over `LegacyFontLoader`, pinned to `TextStyle::BodyMd`
 /// — the only style `TextField::draw` renders with (`windows_impl`
 /// above hardcodes it for every `Text::new` call). A newtype rather than
-/// `impl FontMetrics for FontLoader` directly because `FontLoader` itself
+/// `impl FontMetrics for LegacyFontLoader` directly because `LegacyFontLoader` itself
 /// serves every `TextStyle`, not just this one; wrapping keeps that
 /// BodyMd assumption visible at the call site (`noriba-gui`'s modal
 /// draw code) instead of silently baked into the font stack.
 #[cfg(target_os = "windows")]
-pub struct BodyMdFontMetrics<'a>(pub &'a crate::fonts::FontLoader);
+pub struct BodyMdFontMetrics<'a>(pub &'a crate::fonts::LegacyFontLoader);
 
 #[cfg(target_os = "windows")]
 impl FontMetrics for BodyMdFontMetrics<'_> {

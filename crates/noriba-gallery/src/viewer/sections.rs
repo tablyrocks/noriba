@@ -6,12 +6,13 @@
 
 #![cfg(target_os = "windows")]
 
-use crate::fonts::FontLoader;
+use crate::fonts::LegacyFontLoader;
 use crate::legacy::legacy_ctx;
 use crate::primitives::{
     DrawError, ElevationShadow, FocusRing, Icon, IconName, Rect, RoundedRect, StrokeSpec, Text,
 };
 use crate::tokens::{Elevation, Palette, Radius, TextStyle};
+use crate::ui_fonts::UiFonts;
 use noriba_render::Canvas;
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
@@ -38,13 +39,15 @@ pub fn calculate_total_height() -> f32 {
 /// render target and must not run mid-frame. See `ElevationShadow::new_baked`.
 pub fn draw_primitives_page(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     elevation_shadows: &[ElevationShadow],
     canvas_width: f32,
     top_y: f32,
 ) {
     let ctx = legacy_ctx(canvas);
+    // Every primitive still draws through the legacy D2D hatch.
+    let fonts = fonts.legacy();
     let mut y = top_y + 20.0;
 
     // Page header.
@@ -115,7 +118,7 @@ pub fn draw_primitives_page(
 
 pub(crate) fn draw_caption(
     ctx: &ID2D1DeviceContext,
-    fonts: &FontLoader,
+    fonts: &LegacyFontLoader,
     palette: &Palette,
     y: f32,
     text: &str,
@@ -131,7 +134,7 @@ pub(crate) fn draw_caption(
 
 fn draw_text_samples(
     ctx: &ID2D1DeviceContext,
-    fonts: &FontLoader,
+    fonts: &LegacyFontLoader,
     palette: &Palette,
     y: f32,
 ) -> Result<(), DrawError> {
@@ -202,7 +205,7 @@ fn draw_rounded_rect_samples(
 
 fn draw_icon_samples(
     ctx: &ID2D1DeviceContext,
-    fonts: &FontLoader,
+    fonts: &LegacyFontLoader,
     palette: &Palette,
     y: f32,
 ) -> Result<(), DrawError> {

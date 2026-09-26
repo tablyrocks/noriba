@@ -58,7 +58,7 @@ pub(super) fn confirm_buttons(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_modal_showcase(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &LegacyFontLoader,
     palette: &Palette,
     shadow: &ElevationShadow,
     rect: Rect,
@@ -158,7 +158,7 @@ pub(super) fn draw_modal_showcase(
 
 pub(super) fn draw_showcase_button(
     ctx: &ID2D1DeviceContext,
-    fonts: &FontLoader,
+    fonts: &LegacyFontLoader,
     palette: &Palette,
     button: &ShowcaseButton,
     rect: Rect,

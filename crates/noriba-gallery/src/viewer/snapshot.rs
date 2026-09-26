@@ -15,10 +15,11 @@ use noriba_render::snapshot::{self, Image};
 use noriba_render::{Canvas, Color, GridPainter, RenderBackend, RenderFrame};
 use noriba_terminal::{CursorStyle, Row, Terminal};
 
-use crate::fonts::FontLoader;
+use crate::fonts::LegacyFontLoader;
 use crate::legacy::legacy_ctx;
 use crate::primitives::{ElevationShadow, Spinner};
 use crate::tokens::{Elevation, Palette};
+use crate::ui_fonts::UiFonts;
 
 pub const SCALES: [f32; 2] = [1.0, 1.5];
 const TILE_DIP: f32 = 1024.0;
@@ -164,8 +165,12 @@ fn render_all() -> Result<Vec<Shot>> {
                     scale,
                 )
                 .context("D2dBackend::new_offscreen")?;
-                let fonts = FontLoader::new(backend.legacy_device().dwrite_factory())
-                    .context("FontLoader::new")?;
+                let fonts = UiFonts::new(backend.font_loader())
+                    .context("UiFonts::new")?
+                    .with_legacy(
+                        LegacyFontLoader::new(backend.legacy_device().dwrite_factory())
+                            .context("LegacyFontLoader::new")?,
+                    );
                 let palette = Palette::mint_and_sky_studio_light();
                 // Built in the same order `Viewer::new` uses (see its doc
                 // comment): shadows before the painter.

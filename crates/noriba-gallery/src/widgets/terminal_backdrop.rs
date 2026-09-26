@@ -104,7 +104,7 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
+    use crate::fonts::LegacyFontLoader;
     use crate::primitives::{DrawError, Text};
     use crate::tokens::{Palette, Rgb};
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
@@ -124,7 +124,7 @@ mod win_impl {
         pub fn draw(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
         ) -> Result<(), DrawError> {
             let clip = D2D_RECT_F {

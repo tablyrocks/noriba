@@ -134,7 +134,7 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
+    use crate::fonts::LegacyFontLoader;
     use crate::primitives::DrawError;
     use crate::tokens::FontFamily;
     use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
@@ -148,13 +148,17 @@ mod win_impl {
     use windows::core::{HSTRING, Interface};
 
     impl Icon {
-        pub fn draw(&self, ctx: &ID2D1DeviceContext, fonts: &FontLoader) -> Result<(), DrawError> {
+        pub fn draw(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &LegacyFontLoader,
+        ) -> Result<(), DrawError> {
             // Build a one-shot IDWriteTextFormat for the icon font at
-            // the requested size. FontLoader::text_format is TextStyle-
+            // the requested size. LegacyFontLoader::text_format is TextStyle-
             // scoped and Material Symbols doesn't have a TextStyle
             // entry (icons aren't part of Typography tokens), so we go
             // through the collection directly.
-            let family = FontLoader::family_name(FontFamily::MaterialSymbols);
+            let family = crate::ui_fonts::family_name(FontFamily::MaterialSymbols);
             let size_effective = self.size_px.max(1.0);
             let format = fonts
                 .create_material_symbols_format(family, size_effective)

@@ -254,7 +254,7 @@ impl App {
         if self.state.focused_widget == WidgetId::ModalTextField {
             let cs = CompositionState::new(text, attrs, cursor_wchar);
             let snapshot: CompositionSnapshot = (&cs).into();
-            let font_metrics = BodyMdFontMetrics(&self.fonts);
+            let font_metrics = BodyMdFontMetrics(self.fonts.legacy());
             if let Some(modal) = self.state.modal_stack.last_mut()
                 && let Some(tf) = modal.text_field_mut()
             {
@@ -283,7 +283,7 @@ impl App {
     /// sends the bytes to the active terminal session.
     pub fn on_widget_ime_result(&mut self, text: String) {
         if self.state.focused_widget == WidgetId::ModalTextField {
-            let font_metrics = BodyMdFontMetrics(&self.fonts);
+            let font_metrics = BodyMdFontMetrics(self.fonts.legacy());
             if let Some(modal) = self.state.modal_stack.last_mut()
                 && let Some(tf) = modal.text_field_mut()
             {
@@ -330,7 +330,7 @@ impl App {
         let Some(text_field) = modal.text_field() else {
             return;
         };
-        let font_metrics = BodyMdFontMetrics(&self.fonts);
+        let font_metrics = BodyMdFontMetrics(self.fonts.legacy());
         let caret_rect = text_field.cursor_pixel_rect(&font_metrics);
         let scale = self.dpi_scale;
 

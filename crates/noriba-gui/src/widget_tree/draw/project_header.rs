@@ -3,7 +3,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_project_header_bar(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     animations: &AnimationState,
     now: Instant,
@@ -13,7 +13,6 @@ pub(super) fn draw_project_header_bar(
     project_name: Option<&str>,
     is_default: bool,
 ) {
-    let ctx = legacy_ctx(canvas);
     let header = ProjectHeader::new(rect, project_name.unwrap_or("")).with_default_flag(is_default);
 
     hits.push(rect, 0.0, WidgetId::ProjectHeader);
@@ -47,7 +46,8 @@ pub(super) fn draw_project_header_bar(
         new_terminal_btn = Some(btn.rect);
     }
 
-    legacy(canvas, header.draw(&ctx, fonts, palette));
+    let drawn = header.draw(canvas, fonts, palette);
+    legacy(canvas, drawn);
 
     if let Some((rect, pid)) = edit_button {
         draw_hover_overlay(

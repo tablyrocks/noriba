@@ -26,7 +26,7 @@ fn modal_title(form_view: &ModalFormView) -> &str {
 /// scale is not also applied here.
 pub(super) fn draw_modal(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     shadow: &ElevationShadow,
     rect: Rect,
@@ -64,7 +64,7 @@ pub(super) fn draw_modal(
             palette.on_surface,
         )
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     match form_view {
@@ -127,7 +127,7 @@ pub(super) fn draw_modal(
 /// the fade is ~140ms.
 pub(super) fn draw_modal_text_field(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     view: &TextFieldView,
 ) {
@@ -143,8 +143,8 @@ pub(super) fn draw_modal_text_field(
         max_len: None,
         scroll_offset_dip: view.scroll_offset_dip,
     };
-    let metrics = BodyMdFontMetrics(fonts);
-    legacy(canvas, field.draw(&ctx, fonts, palette, &metrics));
+    let metrics = BodyMdFontMetrics(fonts.legacy());
+    legacy(canvas, field.draw(&ctx, fonts.legacy(), palette, &metrics));
     if view.focused {
         legacy(
             canvas,
@@ -158,7 +158,7 @@ pub(super) fn draw_modal_text_field(
 /// visible reason rather than just silently refusing to enable.
 pub(super) fn draw_modal_field_error(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     text_field_view: &TextFieldView,
     message: &str,
@@ -178,7 +178,7 @@ pub(super) fn draw_modal_field_error(
             TextStyle::BodyMd,
             palette.danger,
         )
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 }
 
@@ -190,7 +190,7 @@ pub(super) fn draw_modal_field_error(
 /// + `Text` directly instead.
 pub(super) fn draw_modal_button(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     button: &ButtonView,
 ) {
@@ -245,7 +245,7 @@ pub(super) fn draw_modal_button(
             btn.text_color(palette),
         )
         .with_align(TextAlign::Center)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     if btn.focused {
@@ -260,7 +260,7 @@ pub(super) fn draw_modal_button(
 /// starting just below the frame's title, inside its `body_rect`.
 pub(super) fn draw_modal_body_lines(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     frame: &ModalFrame,
     body_lines: &[String],
@@ -285,7 +285,7 @@ pub(super) fn draw_modal_body_lines(
                 palette.on_surface,
             )
             .with_alpha(alpha)
-            .draw(&ctx, fonts),
+            .draw(&ctx, fonts.legacy()),
         );
         y += line_h + 4.0;
     }

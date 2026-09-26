@@ -3,6 +3,8 @@
 //! Values are the design-system-authoritative hex codes from the
 //! DESIGN.md — never round, blend, or approximate them here.
 
+use noriba_render::Color;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Rgb {
     pub r: u8,
@@ -24,6 +26,21 @@ impl Rgb {
             self.b as f32 / 255.0,
             alpha.clamp(0.0, 1.0),
         ]
+    }
+
+    /// This colour at `alpha` as a Canvas `Color`. Goes through
+    /// `to_rgba_f32`, so the four f32 values are bit-identical to what the
+    /// Direct2D paths built from it (alpha clamped to `0.0..=1.0`).
+    pub fn with_alpha(self, alpha: f32) -> Color {
+        let [r, g, b, a] = self.to_rgba_f32(alpha);
+        Color { r, g, b, a }
+    }
+}
+
+/// Opaque conversion — the same as `rgb.with_alpha(1.0)`.
+impl From<Rgb> for Color {
+    fn from(rgb: Rgb) -> Self {
+        rgb.with_alpha(1.0)
     }
 }
 
@@ -109,6 +126,21 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn with_alpha_matches_to_rgba_f32() {
+        let c = Rgb::new(0x12, 0xAB, 0xFE);
+        for alpha in [0.0f32, 0.37, 1.5] {
+            let [r, g, b, a] = c.to_rgba_f32(alpha);
+            let got = c.with_alpha(alpha);
+            assert_eq!(got.r.to_bits(), r.to_bits());
+            assert_eq!(got.g.to_bits(), g.to_bits());
+            assert_eq!(got.b.to_bits(), b.to_bits());
+            assert_eq!(got.a.to_bits(), a.to_bits());
+        }
+        // 1.5 is clamped, exactly like `to_rgba_f32`.
+        assert_eq!(c.with_alpha(1.5).a, 1.0);
+    }
 
     #[test]
     fn rgb_to_rgba_f32_matches_normalization() {

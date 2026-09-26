@@ -53,39 +53,35 @@ pub use toast::*;
 /// square-cornered edges on the sides that meet the body while keeping
 /// the card's own rounded corners at the top.
 ///
-/// Windows-only: every consumer lives in a `win_impl` block, so without
-/// the `cfg` this would be dead code (and its D2D-typed imports unused)
-/// on a non-Windows build.
+/// Windows-only: it still reaches `RoundedRect` through the legacy D2D
+/// hatch (Task 10 -> Task 12), and every consumer lives in a `win_impl`
+/// block.
 #[cfg(target_os = "windows")]
 pub(crate) fn draw_clipped_header_band(
-    ctx: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
+    canvas: &mut dyn noriba_render::Canvas,
     card_rect: crate::primitives::Rect,
     header_rect: crate::primitives::Rect,
     radius: crate::tokens::Radius,
     color: crate::tokens::Rgb,
-) -> Result<(), crate::primitives::DrawError> {
+) {
+    use crate::legacy::{legacy, legacy_ctx, to_bounds};
     use crate::primitives::RoundedRect;
-    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
+    use noriba_render::ClipShape;
 
-    let clip = D2D_RECT_F {
-        left: header_rect.x,
-        top: header_rect.y,
-        right: header_rect.right(),
-        bottom: header_rect.bottom(),
-    };
-    // PushAxisAlignedClip / PopAxisAlignedClip return `()`, not a Result.
-    unsafe { ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
-    // Collect the result rather than `?`-ing out, so the clip is always
-    // popped — even when the paint call fails — instead of being left
-    // stacked on the shared device context for the rest of the frame.
-    let result = RoundedRect {
-        rect: card_rect,
-        radius,
-        fill: Some((color, 1.0)),
-        stroke: None,
-    }
-    .draw(ctx);
-    unsafe { ctx.PopAxisAlignedClip() };
-    result
+    canvas.push_clip(ClipShape::Rect {
+        bounds: to_bounds(header_rect),
+        antialiased: true,
+    });
+    let ctx = legacy_ctx(canvas);
+    legacy(
+        canvas,
+        RoundedRect {
+            rect: card_rect,
+            radius,
+            fill: Some((color, 1.0)),
+            stroke: None,
+        }
+        .draw(&ctx),
+    );
+    canvas.pop_clip();
 }

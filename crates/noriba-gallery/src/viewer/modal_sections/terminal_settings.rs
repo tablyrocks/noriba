@@ -6,7 +6,7 @@ use super::*;
 /// Draws a visual showcase of the Terminal Settings modal (v0.4.0, 540×500 DIP).
 pub(super) fn draw_terminal_settings_mockup(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &LegacyFontLoader,
     palette: &Palette,
     shadow: &ElevationShadow,
     rect: Rect,

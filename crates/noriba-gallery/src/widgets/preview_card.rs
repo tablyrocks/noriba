@@ -562,9 +562,11 @@ mod v0_4_6_tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
+    use crate::legacy::legacy_ctx;
     use crate::primitives::{DrawError, ElevationShadow, Icon, IconName, RoundedRect, Text};
     use crate::tokens::Rgb;
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::Canvas;
     use windows::Win32::Graphics::Direct2D::Common::{
         D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
     };
@@ -648,11 +650,14 @@ mod win_impl {
         /// for the sibling split and why it exists.
         pub fn draw_below_body(
             &self,
-            ctx: &ID2D1DeviceContext,
-            _fonts: &FontLoader,
+            canvas: &mut dyn Canvas,
+            _fonts: &UiFonts,
             palette: &Palette,
             glow: &ElevationShadow,
         ) -> Result<(), DrawError> {
+            // Bridge (Task 10 -> Task 11): the body still draws through the
+            // legacy D2D hatch.
+            let ctx = &legacy_ctx(canvas);
             glow.draw(ctx, self.rect)?;
             RoundedRect {
                 rect: self.rect,
@@ -668,21 +673,26 @@ mod win_impl {
         /// whatever grid `draw_below_body`'s caller drew in between.
         pub fn draw_above_body(
             &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            canvas: &mut dyn Canvas,
+            fonts: &UiFonts,
             palette: &Palette,
         ) -> Result<(), DrawError> {
+            // Bridge (Task 10 -> Task 11): the body still draws through the
+            // legacy D2D hatch; only the migrated children take `canvas` / `ui`.
+            let ctx = &legacy_ctx(canvas);
+            let ui = fonts;
+            let fonts = ui.legacy();
             // Header band + its contents, over the grid. Draws the
             // header strip WITHOUT square corners: clip to the strip,
             // then paint a rounded rect the size of the whole card, so
             // the card's own 20px corners survive at the top.
             crate::widgets::draw_clipped_header_band(
-                ctx,
+                canvas,
                 self.rect,
                 self.header_rect(),
                 Self::RADIUS,
                 palette.terminal_header,
-            )?;
+            );
             let header = self.header_rect();
             let name_color = if self.state == InteractionState::Active {
                 palette.primary_teal_soft
@@ -716,7 +726,7 @@ mod win_impl {
             .draw(ctx, fonts)?;
             close
                 .with_tint(palette.terminal_fg)
-                .draw(ctx, fonts, palette)?;
+                .draw(canvas, ui, palette);
 
             if let Some(bell_rect) = self.unread_bell_rect() {
                 Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
@@ -808,14 +818,15 @@ mod win_impl {
         /// always drew between the two halves.
         pub fn draw(
             &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            canvas: &mut dyn Canvas,
+            fonts: &UiFonts,
             palette: &Palette,
             shadow: &ElevationShadow,
         ) -> Result<(), DrawError> {
-            self.draw_below_body(ctx, fonts, palette, shadow)?;
-            self.backdrop().draw(ctx, fonts, palette)?;
-            self.draw_above_body(ctx, fonts, palette)
+            self.draw_below_body(canvas, fonts, palette, shadow)?;
+            self.backdrop()
+                .draw(&legacy_ctx(canvas), fonts.legacy(), palette)?;
+            self.draw_above_body(canvas, fonts, palette)
         }
     }
 }

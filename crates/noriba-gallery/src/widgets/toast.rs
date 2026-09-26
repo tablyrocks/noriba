@@ -193,7 +193,7 @@ fn truncate_head(s: &str, max_chars: usize) -> String {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
+    use crate::fonts::LegacyFontLoader;
     use crate::primitives::{
         DrawError, ElevationShadow, Icon, IconName, RoundedRect, StrokeSpec, Text,
     };
@@ -205,7 +205,7 @@ mod win_impl {
         pub fn draw(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
         ) -> Result<(), DrawError> {
             self.draw_with_shadow(ctx, fonts, palette, None)
@@ -214,7 +214,7 @@ mod win_impl {
         pub fn draw_with_shadow(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
             shadow: Option<&ElevationShadow>,
         ) -> Result<(), DrawError> {
@@ -262,7 +262,7 @@ mod win_impl {
         fn draw_crash_body(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
             exit_code: Option<u32>,
         ) -> Result<(), DrawError> {
@@ -361,7 +361,7 @@ mod win_impl {
         fn draw_completion_body(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
             command: Option<&str>,
             exit_code: Option<i32>,
@@ -421,7 +421,7 @@ mod win_impl {
         fn draw_startup_crash_body(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
             summary: &str,
         ) -> Result<(), DrawError> {
@@ -488,7 +488,7 @@ mod win_impl {
         fn draw_dismiss_button(
             &self,
             ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            fonts: &LegacyFontLoader,
             palette: &Palette,
         ) -> Result<(), DrawError> {
             let dis_rect = self.dismiss_button_rect();

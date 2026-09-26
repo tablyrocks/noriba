@@ -387,31 +387,31 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, Icon, RoundedRect, Text};
+    use crate::legacy::{legacy, legacy_ctx};
+    use crate::primitives::{Icon, RoundedRect, Text};
     use crate::tokens::{Palette, TextStyle};
-    use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::Canvas;
 
     impl ProjectNode {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
+        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             let row = self.row_rect();
 
             // 1) Row surface. Active is the sky-tinted selected look
             //    (spec §6.5); Hover is the mint wash.
             let (fill, stroke) = resolve_row_surface(self.state, palette);
             if fill.is_some() || stroke.is_some() {
-                RoundedRect {
-                    rect: row,
-                    radius: Self::ROW_RADIUS,
-                    fill,
-                    stroke,
-                }
-                .draw(ctx)?;
+                legacy(
+                    canvas,
+                    RoundedRect {
+                        rect: row,
+                        radius: Self::ROW_RADIUS,
+                        fill,
+                        stroke,
+                    }
+                    .draw(&ctx),
+                );
             }
 
             // 2) Chevron — points down when expanded, right when collapsed.
@@ -420,13 +420,16 @@ mod win_impl {
             } else {
                 IconName::ChevronRight
             };
-            Icon::new(
-                self.chevron_rect(),
-                chevron_name,
-                Self::CHEVRON_SIZE_PX,
-                palette.primary_teal,
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Icon::new(
+                    self.chevron_rect(),
+                    chevron_name,
+                    Self::CHEVRON_SIZE_PX,
+                    palette.primary_teal,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
 
             // 3) Project name. Bold teal while active, medium otherwise.
             let (name_style, name_color) = if self.state == InteractionState::Active {
@@ -439,48 +442,52 @@ mod win_impl {
             let badge = self.badge(fonts);
             let name_right = badge.rect.x - Self::PAD_X;
             let lh = name_style.line_height_px();
-            Text::new(
-                Rect::new(
-                    name_left,
-                    row.y + (row.height - lh) / 2.0,
-                    (name_right - name_left).max(0.0),
-                    lh,
-                ),
-                self.name.clone(),
-                name_style,
-                name_color,
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        name_left,
+                        row.y + (row.height - lh) / 2.0,
+                        (name_right - name_left).max(0.0),
+                        lh,
+                    ),
+                    self.name.clone(),
+                    name_style,
+                    name_color,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
 
             // 4) Count badge. Per-row rename/delete icons were removed in
             //    the 2026-09-17 spec revision — see this module's header.
-            badge.draw(ctx, fonts, palette)?;
+            badge.draw(canvas, fonts, palette);
 
             // 5) Children + the rail they hang off.
             if self.expanded && !self.items.is_empty() {
                 let rail_top = row.bottom() + Self::ITEM_GAP_PX;
                 let rail_bottom = self.rect.y + self.total_height();
-                RoundedRect {
-                    rect: Rect::new(
-                        self.rect.x + Self::INDENT_PX,
-                        rail_top,
-                        Self::RAIL_WIDTH_PX,
-                        (rail_bottom - rail_top).max(0.0),
-                    ),
-                    radius: Radius::Full,
-                    fill: Some((palette.primary_teal_soft, 1.0)),
-                    stroke: None,
-                }
-                .draw(ctx)?;
+                legacy(
+                    canvas,
+                    RoundedRect {
+                        rect: Rect::new(
+                            self.rect.x + Self::INDENT_PX,
+                            rail_top,
+                            Self::RAIL_WIDTH_PX,
+                            (rail_bottom - rail_top).max(0.0),
+                        ),
+                        radius: Radius::Full,
+                        fill: Some((palette.primary_teal_soft, 1.0)),
+                        stroke: None,
+                    }
+                    .draw(&ctx),
+                );
 
                 for index in 0..self.items.len() {
                     if let Some(item) = self.positioned_item(index) {
-                        item.draw(ctx, fonts, palette)?;
+                        item.draw(canvas, fonts, palette);
                     }
                 }
             }
-
-            Ok(())
         }
     }
 }

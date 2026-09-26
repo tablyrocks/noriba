@@ -180,18 +180,15 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, RoundedRect, Text};
+    use crate::legacy::{legacy, legacy_ctx};
+    use crate::primitives::{RoundedRect, Text};
     use crate::tokens::{Palette, TextStyle};
-    use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::Canvas;
 
     impl SidebarHeader {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
+        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             // 1) "PROJECTS" label. LabelLg (13px mono 600, +0.02em) is
             //    the closest token to the mockup's bold/tracking-wider
             //    small caps treatment.
@@ -204,25 +201,29 @@ mod win_impl {
                 self.rect.width - Self::LABEL_PAD_X - buttons_reserved,
                 style.line_height_px(),
             );
-            Text::new(text_rect, "PROJECTS", style, palette.on_teal).draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(text_rect, "PROJECTS", style, palette.on_teal).draw(&ctx, fonts.legacy()),
+            );
 
             // 2) The buttons: settings (ghost) and add project (filled).
-            self.settings_button().draw(ctx, fonts, palette)?;
-            self.add_button().draw(ctx, fonts, palette)?;
+            self.settings_button().draw(canvas, fonts, palette);
+            self.add_button().draw(canvas, fonts, palette);
 
             // 3) Bottom hairline. `Radius::Full` on a 1px-tall rect
             //    resolves to a 0.5px radius, i.e. a plain line — this is
             //    how the crate draws hairlines without a `Radius::None`
             //    token.
-            RoundedRect {
-                rect: Rect::new(self.rect.x, self.rect.bottom() - 1.0, self.rect.width, 1.0),
-                radius: Radius::Full,
-                fill: Some((palette.outline_variant, 1.0)),
-                stroke: None,
-            }
-            .draw(ctx)?;
-
-            Ok(())
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: Rect::new(self.rect.x, self.rect.bottom() - 1.0, self.rect.width, 1.0),
+                    radius: Radius::Full,
+                    fill: Some((palette.outline_variant, 1.0)),
+                    stroke: None,
+                }
+                .draw(&ctx),
+            );
         }
     }
 }

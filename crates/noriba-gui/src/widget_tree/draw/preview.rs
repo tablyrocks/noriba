@@ -14,7 +14,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_preview_carousel(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     shadows: &PhaseShadows,
     animations: &AnimationState,
@@ -29,7 +29,6 @@ pub(super) fn draw_preview_carousel(
     prev_enabled: bool,
     next_enabled: bool,
 ) {
-    let ctx = legacy_ctx(canvas);
     hits.push(rect, 0.0, WidgetId::PreviewCarousel);
     hits.push(
         prev_rect,
@@ -64,22 +63,16 @@ pub(super) fn draw_preview_carousel(
             InteractionState::Disabled
         }
     };
-    legacy(
-        canvas,
-        IconButton::new(prev_rect, IconName::ChevronLeft)
-            .with_size(IconButtonSize::Sm)
-            .with_variant(IconButtonVariant::Ghost)
-            .with_state(nav_state(prev_enabled))
-            .draw(&ctx, fonts, palette),
-    );
-    legacy(
-        canvas,
-        IconButton::new(next_rect, IconName::ChevronRight)
-            .with_size(IconButtonSize::Sm)
-            .with_variant(IconButtonVariant::Ghost)
-            .with_state(nav_state(next_enabled))
-            .draw(&ctx, fonts, palette),
-    );
+    IconButton::new(prev_rect, IconName::ChevronLeft)
+        .with_size(IconButtonSize::Sm)
+        .with_variant(IconButtonVariant::Ghost)
+        .with_state(nav_state(prev_enabled))
+        .draw(canvas, fonts, palette);
+    IconButton::new(next_rect, IconName::ChevronRight)
+        .with_size(IconButtonSize::Sm)
+        .with_variant(IconButtonVariant::Ghost)
+        .with_state(nav_state(next_enabled))
+        .draw(canvas, fonts, palette);
     if prev_enabled {
         draw_hover_overlay(
             canvas,
@@ -133,7 +126,7 @@ pub(super) fn draw_preview_carousel(
 #[allow(clippy::too_many_arguments)]
 fn draw_preview_card(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     shadows: &PhaseShadows,
     animations: &AnimationState,
@@ -159,18 +152,20 @@ fn draw_preview_card(
         .with_gradient_alpha(gradient_alpha)
         .with_badges(badges);
 
-    legacy(
-        canvas,
-        widget.draw_below_body(&ctx, fonts, palette, &shadows.level1),
-    );
+    let below = widget.draw_below_body(canvas, fonts, palette, &shadows.level1);
+    legacy(canvas, below);
     let painted = match grid {
         Some(grid) => paint_card_grid(canvas, grid, card.tid, widget.grid_area_rect()),
         None => false,
     };
     if !painted {
-        legacy(canvas, widget.backdrop().draw(&ctx, fonts, palette));
+        legacy(
+            canvas,
+            widget.backdrop().draw(&ctx, fonts.legacy(), palette),
+        );
     }
-    legacy(canvas, widget.draw_above_body(&ctx, fonts, palette));
+    let above = widget.draw_above_body(canvas, fonts, palette);
+    legacy(canvas, above);
 
     draw_hover_overlay(
         canvas,

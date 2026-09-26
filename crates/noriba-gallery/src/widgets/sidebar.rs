@@ -301,13 +301,11 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, ElevationShadow, RoundedRect, StrokeSpec};
+    use crate::legacy::{legacy, legacy_ctx, to_bounds};
+    use crate::primitives::{ElevationShadow, RoundedRect, StrokeSpec};
     use crate::tokens::Palette;
-    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext,
-    };
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::{Canvas, ClipShape};
 
     impl Sidebar {
         /// `shadow` must have been baked with `ElevationShadow::new_baked`
@@ -315,57 +313,45 @@ mod win_impl {
         /// render target and cannot run mid-`begin_draw`.
         pub fn draw(
             &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            canvas: &mut dyn Canvas,
+            fonts: &UiFonts,
             palette: &Palette,
             shadow: &ElevationShadow,
-        ) -> Result<(), DrawError> {
+        ) {
+            let ctx = legacy_ctx(canvas);
             // 1) Shadow under the card, then the card itself.
-            shadow.draw(ctx, self.rect)?;
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: Some((palette.surface_card, 1.0)),
-                stroke: Some(StrokeSpec {
-                    color: palette.primary_teal_soft,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(ctx)?;
+            legacy(canvas, shadow.draw(&ctx, self.rect));
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Self::RADIUS,
+                    fill: Some((palette.surface_card, 1.0)),
+                    stroke: Some(StrokeSpec {
+                        color: palette.primary_teal_soft,
+                        alpha: 1.0,
+                        width_px: 1.0,
+                    }),
+                }
+                .draw(&ctx),
+            );
 
             // 2) Header band.
-            self.header().draw(ctx, fonts, palette)?;
+            self.header().draw(canvas, fonts, palette);
 
             // 3) Project list, clipped to the viewport so scrolled-out
             //    nodes don't bleed over the card's rounded bottom edge.
-            //    PushAxisAlignedClip / PopAxisAlignedClip return `()`, not
-            //    a Result — do not add `?`.
             let list = self.list_rect();
-            let clip = D2D_RECT_F {
-                left: list.x,
-                top: list.y,
-                right: list.right(),
-                bottom: list.bottom(),
-            };
-            unsafe {
-                ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            }
-            // Collect the result rather than `?`-ing out, so the clip is
-            // always popped even when a child draw fails.
-            let mut result = Ok(());
+            canvas.push_clip(ClipShape::Rect {
+                bounds: to_bounds(list),
+                antialiased: true,
+            });
             for index in 0..self.nodes.len() {
                 if let Some(node) = self.positioned_node(index) {
-                    result = node.draw(ctx, fonts, palette);
-                    if result.is_err() {
-                        break;
-                    }
+                    node.draw(canvas, fonts, palette);
                 }
             }
-            unsafe {
-                ctx.PopAxisAlignedClip();
-            }
-            result
+            canvas.pop_clip();
         }
     }
 }

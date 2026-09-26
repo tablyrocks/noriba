@@ -59,30 +59,30 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, RoundedRect, Text};
+    use crate::legacy::{legacy, legacy_ctx};
+    use crate::primitives::{RoundedRect, Text};
     use crate::tokens::{Palette, Radius};
-    use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::Canvas;
 
     impl Badge {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
+        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             // 1) Mint-subtle chip.
-            RoundedRect {
-                rect: self.rect,
-                radius: Radius::Full,
-                fill: Some((palette.surface_mint_subtle, 1.0)),
-                stroke: None,
-            }
-            .draw(ctx)?;
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Radius::Full,
+                    fill: Some((palette.surface_mint_subtle, 1.0)),
+                    stroke: None,
+                }
+                .draw(&ctx),
+            );
 
             // 2) Digit, centred by positioning. DirectWrite lays text out
             //    from the leading edge and neither `Text` nor
-            //    `FontLoader::text_format` sets an alignment, so a
+            //    `LegacyFontLoader::text_format` sets an alignment, so a
             //    full-width rect puts the digit against the left edge.
             //    Measuring and centring the rect is what actually centres
             //    it — and it is cheap now that measurement is real.
@@ -96,7 +96,7 @@ mod win_impl {
                 lh,
             );
             let text = Text::new(text_rect, label, TextStyle::LabelSm, palette.primary_teal);
-            text.draw(ctx, fonts)
+            legacy(canvas, text.draw(&ctx, fonts.legacy()));
         }
     }
 }

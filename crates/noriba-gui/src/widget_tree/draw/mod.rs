@@ -12,13 +12,13 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{
     BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, IconName, InteractionState,
     ModalButton, ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign,
     TextField as GalleryTextField,
 };
 use noriba_gallery::tokens::{Palette, Radius, Rgb, TextStyle};
+use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
     PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectNode as GalleryProjectNode,
@@ -113,7 +113,7 @@ pub fn walk_and_draw(
     canvas: &mut dyn Canvas,
     now: Instant,
     palette: &Palette,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     shadows: &PhaseShadows,
     animations: &AnimationState,
     mut grid: Option<&mut GridDrawContext<'_>>,

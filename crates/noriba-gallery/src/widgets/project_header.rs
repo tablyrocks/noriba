@@ -304,18 +304,24 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
+    use crate::legacy::legacy_ctx;
     use crate::primitives::{DrawError, Text};
     use crate::tokens::Palette;
-    use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::Canvas;
 
     impl ProjectHeader {
         pub fn draw(
             &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            canvas: &mut dyn Canvas,
+            fonts: &UiFonts,
             palette: &Palette,
         ) -> Result<(), DrawError> {
+            // Bridge (Task 10 -> Task 11): the body still draws through the
+            // legacy D2D hatch; only the migrated children take `canvas` / `ui`.
+            let ctx = &legacy_ctx(canvas);
+            let ui = fonts;
+            let fonts = ui.legacy();
             // The header sits directly on the canvas — no surface of its
             // own (the mockup wraps it in the same card as the carousel,
             // which is a P3 layout concern).
@@ -328,14 +334,14 @@ mod win_impl {
             .draw(ctx, fonts)?;
 
             if let Some(b) = self.rename_button(fonts) {
-                b.draw(ctx, fonts, palette)?;
+                b.draw(canvas, ui, palette);
             }
             if let Some(b) = self.delete_button(fonts) {
                 // Destructive action reads red (spec §6.1 `error`).
-                b.with_tint(palette.error).draw(ctx, fonts, palette)?;
+                b.with_tint(palette.error).draw(canvas, ui, palette);
             }
             if let Some(b) = self.new_terminal_button() {
-                b.draw(ctx, fonts, palette)?;
+                b.draw(canvas, ui, palette);
             }
             Ok(())
         }

@@ -19,8 +19,8 @@ use std::time::Instant;
 pub use noriba_config::BellStyle;
 use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState};
 use noriba_config::workspace::WorkspaceState;
-use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::tokens::Palette;
+use noriba_gallery::ui_fonts::UiFonts;
 use noriba_render::GridPainter;
 use noriba_render::d2d::D2dBackend;
 use noriba_terminal::{CursorStyle, TerminalDefaults};
@@ -109,7 +109,7 @@ pub struct App {
     palette: Palette,
     /// Custom DirectWrite font collection backing every P3 widget's
     /// text (spec §6.2). Built once against the shared `IDWriteFactory`.
-    fonts: FontLoader,
+    fonts: UiFonts,
     /// The widget tree drawn on the most recent successful frame. `None`
     /// until the first `render` call. Read by `main_terminal_body_rect`
     /// to translate a `MainTerminal` hit into body-local coordinates.

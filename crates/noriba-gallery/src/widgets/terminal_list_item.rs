@@ -377,31 +377,31 @@ mod v0_4_6_badge_tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, FocusRing, Icon, IconName, RoundedRect, StrokeSpec, Text};
-    use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
+    use crate::legacy::{legacy, legacy_ctx};
+    use crate::primitives::{FocusRing, Icon, IconName, RoundedRect, StrokeSpec, Text};
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::Canvas;
 
     impl TerminalListItem {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
+        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             let look = resolve_look(self.state, palette);
 
             if look.fill.is_some() || look.stroke.is_some() {
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Self::RADIUS,
-                    fill: look.fill,
-                    stroke: look.stroke.map(|(c, a)| StrokeSpec {
-                        color: c,
-                        alpha: a,
-                        width_px: 1.0,
-                    }),
-                }
-                .draw(ctx)?;
+                legacy(
+                    canvas,
+                    RoundedRect {
+                        rect: self.rect,
+                        radius: Self::RADIUS,
+                        fill: look.fill,
+                        stroke: look.stroke.map(|(c, a)| StrokeSpec {
+                            color: c,
+                            alpha: a,
+                            width_px: 1.0,
+                        }),
+                    }
+                    .draw(&ctx),
+                );
             }
 
             // Single-line label. The rect is exactly one line-height
@@ -415,21 +415,26 @@ mod win_impl {
                 (self.rect.width - Self::PAD_X * 2.0 - width_reduction).max(0.0),
                 lh,
             );
-            Text::new(
-                text_rect,
-                self.name.clone(),
-                look.text_style,
-                look.text_color,
-            )
-            .with_alpha(look.alpha)
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    text_rect,
+                    self.name.clone(),
+                    look.text_style,
+                    look.text_color,
+                )
+                .with_alpha(look.alpha)
+                .draw(&ctx, fonts.legacy()),
+            );
 
-            self.draw_badges(ctx, fonts, palette)?;
+            self.draw_badges(canvas, fonts, palette);
 
             if self.state == InteractionState::Focused {
-                FocusRing::new(self.rect, Self::RADIUS).draw(ctx, palette)?;
+                legacy(
+                    canvas,
+                    FocusRing::new(self.rect, Self::RADIUS).draw(&ctx, palette),
+                );
             }
-            Ok(())
         }
 
         /// v0.4.6: right-to-left badge stack — DEAD, Failed, Bell,
@@ -437,12 +442,8 @@ mod win_impl {
         /// icon + 4px gap slot, matching `elision_margin_for`'s
         /// per-badge accounting. The Hourglass replaced the animated
         /// `Spinner` primitive in the v0.4.6 revision.
-        fn draw_badges(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
+        fn draw_badges(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             const ICON_SIZE: f32 = 16.0;
             const GAP: f32 = 4.0;
             let cy = self.rect.y + self.rect.height / 2.0;
@@ -455,7 +456,11 @@ mod win_impl {
                     ICON_SIZE,
                     ICON_SIZE,
                 );
-                Icon::new(r, IconName::Close, ICON_SIZE, palette.outline).draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Icon::new(r, IconName::Close, ICON_SIZE, palette.outline)
+                        .draw(&ctx, fonts.legacy()),
+                );
                 right -= ICON_SIZE + GAP;
             }
             if self.badges.failed {
@@ -465,7 +470,11 @@ mod win_impl {
                     ICON_SIZE,
                     ICON_SIZE,
                 );
-                Icon::new(r, IconName::Failed, ICON_SIZE, palette.danger).draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Icon::new(r, IconName::Failed, ICON_SIZE, palette.danger)
+                        .draw(&ctx, fonts.legacy()),
+                );
                 right -= ICON_SIZE + GAP;
             }
             if self.badges.bell {
@@ -475,8 +484,11 @@ mod win_impl {
                     ICON_SIZE,
                     ICON_SIZE,
                 );
-                Icon::new(r, IconName::Bell, ICON_SIZE, Rgb::new(0xF5, 0x9E, 0x0B))
-                    .draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Icon::new(r, IconName::Bell, ICON_SIZE, Rgb::new(0xF5, 0x9E, 0x0B))
+                        .draw(&ctx, fonts.legacy()),
+                );
                 right -= ICON_SIZE + GAP;
             }
             if self.badges.spinner {
@@ -491,15 +503,17 @@ mod win_impl {
                 // semantic color consistent across every surface, and
                 // reads clearly on both the sky-tinted active row and the
                 // idle chrome-free row without needing a per-state tweak.
-                Icon::new(
-                    r,
-                    IconName::Hourglass,
-                    ICON_SIZE,
-                    Rgb::new(0x3B, 0x82, 0xF6),
-                )
-                .draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Icon::new(
+                        r,
+                        IconName::Hourglass,
+                        ICON_SIZE,
+                        Rgb::new(0x3B, 0x82, 0xF6),
+                    )
+                    .draw(&ctx, fonts.legacy()),
+                );
             }
-            Ok(())
         }
     }
 }

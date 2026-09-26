@@ -4,14 +4,52 @@
 
 #![cfg(target_os = "windows")]
 
-use noriba_gallery::fonts::FontLoader;
+use std::rc::Rc;
+
+use noriba_gallery::fonts::LegacyFontLoader;
 use noriba_gallery::text_layout::TextMeasure;
 use noriba_gallery::tokens::TextStyle;
+use noriba_gallery::ui_fonts::UiFonts;
 use noriba_render::GraphicsDevice;
+use noriba_render::d2d::DWriteFontLoader;
 
-fn loader() -> FontLoader {
+fn loader() -> UiFonts {
     let device = GraphicsDevice::new().expect("GraphicsDevice::new");
-    FontLoader::new(device.dwrite_factory()).expect("FontLoader::new")
+    let dwrite = DWriteFontLoader::new(device.dwrite_factory()).expect("DWriteFontLoader::new");
+    UiFonts::new(Rc::new(dwrite)).expect("UiFonts::new")
+}
+
+/// Layout (middle elision, pill widths, hit rects) mixes both loaders
+/// while primitives still draw through `LegacyFontLoader`, so the two must
+/// agree bit for bit.
+#[test]
+fn ui_fonts_measures_exactly_like_the_legacy_loader() {
+    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
+    let dwrite = DWriteFontLoader::new(device.dwrite_factory()).expect("DWriteFontLoader::new");
+    let ui = UiFonts::new(Rc::new(dwrite)).expect("UiFonts::new");
+    let legacy = LegacyFontLoader::new(device.dwrite_factory()).expect("LegacyFontLoader::new");
+    for style in [
+        TextStyle::BodyMd,
+        TextStyle::LabelSm,
+        TextStyle::LabelMd,
+        TextStyle::LabelLg,
+        TextStyle::HeadlineSm,
+        TextStyle::CodeBody,
+    ] {
+        for text in [
+            "New Project",
+            "PROJECTS",
+            " ",
+            "Payment Webhook (:4242)",
+            "字…",
+        ] {
+            assert_eq!(
+                ui.measure(style, text).to_bits(),
+                legacy.measure(style, text).to_bits(),
+                "{style:?} {text:?}"
+            );
+        }
+    }
 }
 
 #[test]

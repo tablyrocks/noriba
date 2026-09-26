@@ -131,10 +131,11 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
-    use crate::primitives::{DrawError, FocusRing, Icon, RoundedRect};
+    use crate::legacy::{legacy, legacy_ctx};
+    use crate::primitives::{FocusRing, Icon, RoundedRect};
     use crate::tokens::{Palette, Radius};
-    use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::Canvas;
 
     /// Fill under the icon based on variant + state. Kept small since
     /// icon buttons have no border in the mockup.
@@ -183,21 +184,20 @@ mod win_impl {
     }
 
     impl IconButton {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
+        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             // 1) Background chip.
             if let Some(fill) = resolve_fill(self.variant, self.state, palette) {
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Radius::Full,
-                    fill: Some(fill),
-                    stroke: None,
-                }
-                .draw(ctx)?;
+                legacy(
+                    canvas,
+                    RoundedRect {
+                        rect: self.rect,
+                        radius: Radius::Full,
+                        fill: Some(fill),
+                        stroke: None,
+                    }
+                    .draw(&ctx),
+                );
             }
 
             // 2) Icon glyph, vertically + horizontally centered inside rect.
@@ -212,14 +212,15 @@ mod win_impl {
             );
             let mut icon = Icon::new(icon_rect, self.icon, icon_dim, color);
             icon.alpha = alpha;
-            icon.draw(ctx, fonts)?;
+            legacy(canvas, icon.draw(&ctx, fonts.legacy()));
 
             // 3) Focus ring on top.
             if self.state == InteractionState::Focused {
-                FocusRing::new(self.rect, Radius::Full).draw(ctx, palette)?;
+                legacy(
+                    canvas,
+                    FocusRing::new(self.rect, Radius::Full).draw(&ctx, palette),
+                );
             }
-
-            Ok(())
         }
     }
 }

@@ -458,24 +458,27 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
+    use crate::legacy::legacy_ctx;
     use crate::primitives::{DrawError, ElevationShadow};
     use crate::tokens::Palette;
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::Canvas;
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext,
-    };
+    use windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
 
     impl PreviewCarousel {
         pub fn draw(
             &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &FontLoader,
+            canvas: &mut dyn Canvas,
+            fonts: &UiFonts,
             palette: &Palette,
             shadow: &ElevationShadow,
         ) -> Result<(), DrawError> {
-            self.prev_button().draw(ctx, fonts, palette)?;
-            self.next_button().draw(ctx, fonts, palette)?;
+            // Bridge (Task 10 -> Task 11): the viewport clip still goes
+            // through the legacy D2D hatch.
+            let ctx = &legacy_ctx(canvas);
+            self.prev_button().draw(canvas, fonts, palette);
+            self.next_button().draw(canvas, fonts, palette);
 
             let viewport = self.viewport_rect();
             // The viewport clip is generous vertically so each card's
@@ -496,7 +499,7 @@ mod win_impl {
                     if card.rect.right() < viewport.x || card.rect.x > viewport.right() {
                         continue;
                     }
-                    result = card.draw(ctx, fonts, palette, shadow);
+                    result = card.draw(canvas, fonts, palette, shadow);
                     if result.is_err() {
                         break;
                     }

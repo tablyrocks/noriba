@@ -14,12 +14,13 @@ use noriba_config::crash_report::{
 use noriba_config::settings::SettingsState;
 use noriba_config::workspace::WorkspaceState;
 use noriba_config::{Config, FontConfig};
-use noriba_gallery::fonts::FontLoader;
+use noriba_gallery::fonts::LegacyFontLoader;
 use noriba_gallery::primitives::Rect;
 use noriba_gallery::tokens::Palette;
+use noriba_gallery::ui_fonts::UiFonts;
 use noriba_pty::{NativePty, Pty, PtySpec};
 use noriba_render::d2d::D2dBackend;
-use noriba_render::{Bounds, GridPainter};
+use noriba_render::{Bounds, GridPainter, RenderBackend};
 use noriba_terminal::{CursorStyle, TerminalDefaults};
 // TODO(macos): HWND is required verbatim by `noriba_render::d2d::D2dBackend::new`,
 // which creates the DXGI swap chain directly against the raw window handle —
@@ -397,7 +398,9 @@ impl App {
         let painter = GridPainter::new(backend.legacy_device(), &font_cfg, &theme_cfg, dpi_scale)?;
         let shadows = crate::shadows::bake_all(backend.legacy_device())
             .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
-        let fonts = FontLoader::new(backend.legacy_device().dwrite_factory())?;
+        let fonts = UiFonts::new(backend.font_loader())?.with_legacy(LegacyFontLoader::new(
+            backend.legacy_device().dwrite_factory(),
+        )?);
         let palette = Palette::mint_and_sky_studio_light();
 
         // HWND wraps a raw pointer that is not `Send`, but the numeric handle
@@ -582,7 +585,9 @@ impl App {
         let painter = GridPainter::new(backend.legacy_device(), &font_cfg, &theme_cfg, dpi_scale)?;
         let shadows = crate::shadows::bake_all(backend.legacy_device())
             .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
-        let fonts = FontLoader::new(backend.legacy_device().dwrite_factory())?;
+        let fonts = UiFonts::new(backend.font_loader())?.with_legacy(LegacyFontLoader::new(
+            backend.legacy_device().dwrite_factory(),
+        )?);
         let palette = Palette::mint_and_sky_studio_light();
 
         let (state, _pid) = AppState::seeded();

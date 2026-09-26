@@ -25,9 +25,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::fonts::FontLoader;
+use crate::fonts::LegacyFontLoader;
 use crate::primitives::ElevationShadow;
 use crate::tokens::{Elevation, Palette};
+use crate::ui_fonts::UiFonts;
 
 pub struct Viewer {
     hwnd: HWND,
@@ -35,7 +36,7 @@ pub struct Viewer {
     /// gallery primitives/widgets are reached via `backend.legacy_device()`
     /// until they migrate onto `Canvas` (Task 10+).
     backend: D2dBackend,
-    fonts: FontLoader,
+    fonts: UiFonts,
     palette: Palette,
     /// Pre-baked once in `Viewer::new` — `ElevationShadow::new_baked`
     /// swaps the shared device context's render target and must not be
@@ -70,8 +71,12 @@ impl Viewer {
     pub fn new(hwnd: HWND, width: u32, height: u32, dpi_scale: f32) -> Result<Self> {
         let dpi_scale = dpi_scale.max(0.1);
         let backend = D2dBackend::new(hwnd, width, height, dpi_scale).context("D2dBackend::new")?;
-        let fonts =
-            FontLoader::new(backend.legacy_device().dwrite_factory()).context("FontLoader::new")?;
+        let fonts = UiFonts::new(backend.font_loader())
+            .context("UiFonts::new")?
+            .with_legacy(
+                LegacyFontLoader::new(backend.legacy_device().dwrite_factory())
+                    .context("LegacyFontLoader::new")?,
+            );
         let elevation_shadows = [
             ElevationShadow::new_baked(backend.legacy_device(), Elevation::Level1, 20.0)
                 .context("bake Level1 shadow")?,

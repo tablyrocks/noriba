@@ -3,7 +3,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_main_terminal_container(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     shadows: &PhaseShadows,
     animations: &AnimationState,
@@ -28,16 +28,17 @@ pub(super) fn draw_main_terminal_container(
         WidgetId::MainTerminalClose,
     );
 
-    legacy(
-        canvas,
-        container.draw_below_body(&ctx, fonts, palette, &shadows.terminal_glow),
-    );
+    let below = container.draw_below_body(canvas, fonts, palette, &shadows.terminal_glow);
+    legacy(canvas, below);
     let painted = match (grid, active_terminal) {
         (Some(grid), Some(tid)) => paint_active_grid(canvas, grid, tid, container.body_rect()),
         _ => false,
     };
     if !painted {
-        legacy(canvas, container.backdrop().draw(&ctx, fonts, palette));
+        legacy(
+            canvas,
+            container.backdrop().draw(&ctx, fonts.legacy(), palette),
+        );
     }
 
     if let Some(alpha) = bell_flash_alpha
@@ -54,7 +55,8 @@ pub(super) fn draw_main_terminal_container(
         canvas.pop_clip();
     }
 
-    legacy(canvas, container.draw_above_body(&ctx, fonts, palette));
+    let above = container.draw_above_body(canvas, fonts, palette);
+    legacy(canvas, above);
 
     draw_hover_overlay(
         canvas,

@@ -1,5 +1,5 @@
 //! Text drawing primitive. Wraps DirectWrite `DrawText` with a
-//! FontLoader-resolved IDWriteTextFormat for a given TextStyle.
+//! LegacyFontLoader-resolved IDWriteTextFormat for a given TextStyle.
 
 use crate::primitives::Rect;
 use crate::tokens::{Rgb, TextStyle};
@@ -72,7 +72,7 @@ impl Text {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::FontLoader;
+    use crate::fonts::LegacyFontLoader;
     use crate::primitives::DrawError;
     use crate::text_layout::{TextMeasure, middle_truncate};
     use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
@@ -87,7 +87,11 @@ mod win_impl {
     use windows::core::{HSTRING, Interface};
 
     impl Text {
-        pub fn draw(&self, ctx: &ID2D1DeviceContext, fonts: &FontLoader) -> Result<(), DrawError> {
+        pub fn draw(
+            &self,
+            ctx: &ID2D1DeviceContext,
+            fonts: &LegacyFontLoader,
+        ) -> Result<(), DrawError> {
             // Measurement and drawing are both in DIPs and the device
             // context's DPI does the physical scaling, so there is no
             // scale for the two to disagree about. The debug_assert that

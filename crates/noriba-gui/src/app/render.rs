@@ -8,9 +8,9 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::Rect;
 use noriba_gallery::tokens::Palette;
+use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::MainTerminalContainer;
 
 use noriba_render::d2d::D2dBackend;
@@ -122,7 +122,7 @@ pub(super) fn viewport_rect_for(size_px: (u32, u32), scale: f32) -> Rect {
 /// the canvas) and the painter can be borrowed at the same time.
 pub(super) struct SceneInputs<'a> {
     pub palette: &'a Palette,
-    pub fonts: &'a FontLoader,
+    pub fonts: &'a UiFonts,
     pub shadows: &'a PhaseShadows,
     pub animations: &'a AnimationState,
     pub grid: GridDrawContext<'a>,

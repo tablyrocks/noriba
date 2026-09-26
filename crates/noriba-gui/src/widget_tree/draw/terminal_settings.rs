@@ -4,7 +4,7 @@ use super::*;
 /// Draws the Terminal Settings modal dialog layout (v0.4.0, spec §3.3).
 pub(super) fn draw_terminal_settings(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     frame: &ModalFrame,
     view: &TerminalSettingsView,
@@ -26,7 +26,7 @@ pub(super) fn draw_terminal_settings(
             palette.on_surface_variant,
         )
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     // Current font badge
@@ -59,7 +59,7 @@ pub(super) fn draw_terminal_settings(
         )
         .with_align(TextAlign::Center)
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     legacy(
@@ -71,7 +71,7 @@ pub(super) fn draw_terminal_settings(
             palette.on_surface_variant,
         )
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     // Search field
@@ -110,7 +110,7 @@ pub(super) fn draw_terminal_settings(
         )
         .with_align(TextAlign::Center)
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
     if view.size_minus_focused {
         legacy(
@@ -149,7 +149,7 @@ pub(super) fn draw_terminal_settings(
         )
         .with_align(TextAlign::Center)
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
     if view.size_plus_focused {
         legacy(
@@ -206,7 +206,7 @@ pub(super) fn draw_terminal_settings(
                 text_color,
             )
             .with_alpha(alpha)
-            .draw(&ctx, fonts),
+            .draw(&ctx, fonts.legacy()),
         );
     }
 
@@ -244,7 +244,7 @@ pub(super) fn draw_terminal_settings(
             palette.on_surface_variant,
         )
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     for (btn_rect, label, is_active, is_focused, _) in &view.cursor_styles {
@@ -294,7 +294,7 @@ pub(super) fn draw_terminal_settings(
             )
             .with_align(TextAlign::Center)
             .with_alpha(alpha)
-            .draw(&ctx, fonts),
+            .draw(&ctx, fonts.legacy()),
         );
         if *is_focused {
             legacy(
@@ -352,7 +352,7 @@ pub(super) fn draw_terminal_settings(
         )
         .with_align(TextAlign::Center)
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
     if *blink_focused {
         legacy(
@@ -372,7 +372,7 @@ pub(super) fn draw_terminal_settings(
             palette.on_surface_variant,
         )
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     // Scheme list container
@@ -445,7 +445,7 @@ pub(super) fn draw_terminal_settings(
                 text_color,
             )
             .with_alpha(alpha)
-            .draw(&ctx, fonts),
+            .draw(&ctx, fonts.legacy()),
         );
     }
 
@@ -509,7 +509,7 @@ pub(super) fn draw_terminal_settings(
             palette.on_surface_variant,
         )
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     let chip_w = 17.0;
@@ -562,7 +562,7 @@ pub(super) fn draw_terminal_settings(
             view.scheme_preview_fg,
         )
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     // ── 4. Drag & Drop and Bell Notification Sections (2-column layout) ──
@@ -576,7 +576,7 @@ pub(super) fn draw_terminal_settings(
             palette.on_surface_variant,
         )
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     legacy(
@@ -588,7 +588,7 @@ pub(super) fn draw_terminal_settings(
             palette.on_surface_variant,
         )
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
 
     let (wsl_rect, wsl_label, is_enabled, wsl_focused, _) = &view.wsl_dnd;
@@ -638,7 +638,7 @@ pub(super) fn draw_terminal_settings(
         )
         .with_align(TextAlign::Center)
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
     if *wsl_focused {
         legacy(
@@ -694,7 +694,7 @@ pub(super) fn draw_terminal_settings(
         )
         .with_align(TextAlign::Center)
         .with_alpha(alpha)
-        .draw(&ctx, fonts),
+        .draw(&ctx, fonts.legacy()),
     );
     if *bell_focused {
         legacy(

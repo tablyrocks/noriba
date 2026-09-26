@@ -7,10 +7,10 @@
 
 #![cfg(target_os = "windows")]
 
-use crate::fonts::FontLoader;
 use crate::legacy::legacy_ctx;
 use crate::primitives::{ElevationShadow, IconName, InteractionState, Rect, Text};
 use crate::tokens::{Palette, TextStyle};
+use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
     Badge, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PillButton,
@@ -75,7 +75,7 @@ pub fn calculate_total_height() -> f32 {
 #[allow(clippy::too_many_arguments)]
 pub fn draw_widgets_page(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     elevation_shadows: &[ElevationShadow],
     painter: &mut GridPainter,
@@ -84,6 +84,10 @@ pub fn draw_widgets_page(
     top_y: f32,
 ) {
     let ctx = legacy_ctx(canvas);
+    // Migrated widgets take `canvas` / `ui`; everything else still draws
+    // through the legacy D2D hatch with the DirectWrite-typed loader.
+    let ui = fonts;
+    let fonts = ui.legacy();
     let level1 = &elevation_shadows[0];
     let glow = &elevation_shadows[2];
     let content_w = canvas_width - CANVAS_PAD_X * 2.0;
@@ -127,12 +131,12 @@ pub fn draw_widgets_page(
             let probe = PillButton::new(Rect::new(0.0, 0.0, 0.0, 36.0), "New Project")
                 .with_variant(variant)
                 .with_leading_icon(IconName::Add);
-            let w = probe.preferred_width(fonts);
+            let w = probe.preferred_width(ui);
             let mut b = probe.with_state(state);
             // `rect` is a public field and `PillButton` has no `with_rect`
             // builder — assign it directly rather than inventing one.
             b.rect = Rect::new(CANVAS_PAD_X + col as f32 * COLUMN_PITCH, row_y, w, 36.0);
-            let _ = b.draw(&ctx, fonts, palette);
+            b.draw(canvas, ui, palette);
         }
     }
     y += BUTTON_ROW_H * 3.0 + SECTION_GAP;
@@ -151,14 +155,14 @@ pub fn draw_widgets_page(
     {
         let row_y = y + row as f32 * BUTTON_ROW_H;
         for (col, state) in STATES.into_iter().enumerate() {
-            let _ = IconButton::new(
+            IconButton::new(
                 Rect::new(CANVAS_PAD_X + col as f32 * 60.0, row_y, 28.0, 28.0),
                 IconName::Add,
             )
             .with_size(IconButtonSize::Sm)
             .with_variant(variant)
             .with_state(state)
-            .draw(&ctx, fonts, palette);
+            .draw(canvas, ui, palette);
         }
         // Every icon in the set, at Md, after the state run.
         for (col, icon) in [
@@ -173,7 +177,7 @@ pub fn draw_widgets_page(
         .into_iter()
         .enumerate()
         {
-            let _ = IconButton::new(
+            IconButton::new(
                 Rect::new(
                     CANVAS_PAD_X + 400.0 + col as f32 * 52.0,
                     row_y - 4.0,
@@ -184,7 +188,7 @@ pub fn draw_widgets_page(
             )
             .with_size(IconButtonSize::Md)
             .with_variant(variant)
-            .draw(&ctx, fonts, palette);
+            .draw(canvas, ui, palette);
         }
     }
     y += BUTTON_ROW_H * 2.0 + SECTION_GAP;
@@ -193,9 +197,9 @@ pub fn draw_widgets_page(
     y += CAPTION_HEIGHT;
     let mut badge_x = CANVAS_PAD_X;
     for count in [1u32, 10, 999] {
-        let w = Badge::preferred_width(count, fonts);
-        let _ = Badge::new(Rect::new(badge_x, y + 8.0, w, Badge::HEIGHT_PX), count)
-            .draw(&ctx, fonts, palette);
+        let w = Badge::preferred_width(count, ui);
+        Badge::new(Rect::new(badge_x, y + 8.0, w, Badge::HEIGHT_PX), count)
+            .draw(canvas, ui, palette);
         badge_x += w + 16.0;
     }
     y += BUTTON_ROW_H + SECTION_GAP;
@@ -209,13 +213,13 @@ pub fn draw_widgets_page(
         "SidebarHeader — label + Filled add button",
     );
     y += CAPTION_HEIGHT;
-    let _ = SidebarHeader::new(Rect::new(
+    SidebarHeader::new(Rect::new(
         CANVAS_PAD_X,
         y,
         Sidebar::DEFAULT_WIDTH_PX,
         SidebarHeader::HEIGHT_PX,
     ))
-    .draw(&ctx, fonts, palette);
+    .draw(canvas, ui, palette);
     y += SidebarHeader::HEIGHT_PX + SECTION_GAP;
 
     let _ = draw_caption(
@@ -236,7 +240,7 @@ pub fn draw_widgets_page(
     .into_iter()
     .enumerate()
     {
-        let _ = TerminalListItem::new(
+        TerminalListItem::new(
             Rect::new(
                 CANVAS_PAD_X + col as f32 * 240.0,
                 y + 8.0,
@@ -247,7 +251,7 @@ pub fn draw_widgets_page(
         )
         .with_state(state)
         .with_unread_bell(bell)
-        .draw(&ctx, fonts, palette);
+        .draw(canvas, ui, palette);
     }
     y += BUTTON_ROW_H + SECTION_GAP;
 
@@ -289,7 +293,7 @@ pub fn draw_widgets_page(
     for (col, template) in variants.into_iter().enumerate() {
         let mut node = template.with_items(node_items());
         node.rect = Rect::new(CANVAS_PAD_X + col as f32 * 280.0, y, 264.0, 0.0);
-        let _ = node.draw(&ctx, fonts, palette);
+        node.draw(canvas, ui, palette);
     }
     y += 200.0 + SECTION_GAP;
 
@@ -301,7 +305,7 @@ pub fn draw_widgets_page(
         "Sidebar — full container at 288px (mockup w-72)",
     );
     y += CAPTION_HEIGHT;
-    let _ = Sidebar::new(Rect::new(
+    Sidebar::new(Rect::new(
         CANVAS_PAD_X,
         y,
         Sidebar::DEFAULT_WIDTH_PX,
@@ -318,7 +322,7 @@ pub fn draw_widgets_page(
             .with_default_flag(true)
             .with_items(node_items()),
     ])
-    .draw(&ctx, fonts, palette, level1);
+    .draw(canvas, ui, palette, level1);
     y += SIDEBAR_SAMPLE_H + SECTION_GAP;
 
     // ── right side family ──
@@ -334,13 +338,13 @@ pub fn draw_widgets_page(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce",
     )
-    .draw(&ctx, fonts, palette);
+    .draw(canvas, ui, palette);
     y += ProjectHeader::HEIGHT_PX + 8.0;
     let _ = ProjectHeader::new(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce Platform — Staging Environment (ap-northeast-1) / feature-payments-refactor / webhook-retry-backoff-phase-2",
     )
-    .draw(&ctx, fonts, palette);
+    .draw(canvas, ui, palette);
     y += ProjectHeader::HEIGHT_PX + SECTION_GAP;
 
     let _ = draw_caption(
@@ -374,7 +378,7 @@ pub fn draw_widgets_page(
         .with_state(state)
         .with_dead(is_dead)
         .with_unread_bell(bell)
-        .draw(&ctx, fonts, palette, level1);
+        .draw(canvas, ui, palette, level1);
     }
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
@@ -416,7 +420,7 @@ pub fn draw_widgets_page(
     )
     .with_cards(carousel_cards)
     .with_leftmost_index(1)
-    .draw(&ctx, fonts, palette, level1);
+    .draw(canvas, ui, palette, level1);
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
     let _ = draw_caption(
@@ -431,7 +435,7 @@ pub fn draw_widgets_page(
         Rect::new(CANVAS_PAD_X, y, content_w, MAIN_TERMINAL_SAMPLE_H),
         "Next.js :3000",
     )
-    .draw(&ctx, fonts, palette, glow);
+    .draw(canvas, ui, palette, glow);
     y += MAIN_TERMINAL_SAMPLE_H + SECTION_GAP;
 
     // ── ScaledTerminalRenderer (widget #9) ──
@@ -491,7 +495,7 @@ pub fn draw_widgets_page(
         .with_drag(dragging),
     ];
     for s in splitters {
-        let _ = s.draw(&ctx, palette);
+        s.draw(canvas, palette);
     }
     y += 160.0 + SECTION_GAP;
 

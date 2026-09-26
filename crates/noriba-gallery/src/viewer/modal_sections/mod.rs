@@ -19,13 +19,14 @@
 
 #![cfg(target_os = "windows")]
 
-use crate::fonts::FontLoader;
+use crate::fonts::LegacyFontLoader;
 use crate::legacy::legacy_ctx;
 use crate::primitives::{
     BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, InteractionState, ModalButton,
     ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField,
 };
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::CANVAS_PAD_X;
 use crate::widgets::ModalFrame;
 use noriba_render::{Bounds, Canvas, Color, Paint};
@@ -51,7 +52,7 @@ pub fn calculate_total_height() -> f32 {
 
 pub fn draw_modals_page(
     canvas: &mut dyn Canvas,
-    fonts: &FontLoader,
+    fonts: &UiFonts,
     palette: &Palette,
     elevation_shadows: &[ElevationShadow],
     canvas_width: f32,
@@ -64,6 +65,8 @@ pub fn draw_modals_page(
     let mut y = top_y + 20.0;
 
     let ctx = legacy_ctx(canvas);
+    // Every modal part still draws through the legacy D2D hatch.
+    let fonts = fonts.legacy();
     let _ = Text::new(
         Rect::new(CANVAS_PAD_X, y, 800.0, 40.0),
         "Modals (Task 14)",
