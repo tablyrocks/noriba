@@ -13,7 +13,7 @@ use super::*;
 /// `draw_above_body`, mirroring `draw_main_terminal_container`'s split.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_preview_carousel(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
@@ -28,7 +28,8 @@ pub(super) fn draw_preview_carousel(
     cards: &[PreviewCardLayout],
     prev_enabled: bool,
     next_enabled: bool,
-) -> Result<(), DrawError> {
+) {
+    let ctx = legacy_ctx(canvas);
     hits.push(rect, 0.0, WidgetId::PreviewCarousel);
     hits.push(
         prev_rect,
@@ -63,52 +64,60 @@ pub(super) fn draw_preview_carousel(
             InteractionState::Disabled
         }
     };
-    IconButton::new(prev_rect, IconName::ChevronLeft)
-        .with_size(IconButtonSize::Sm)
-        .with_variant(IconButtonVariant::Ghost)
-        .with_state(nav_state(prev_enabled))
-        .draw(ctx, fonts, palette)?;
-    IconButton::new(next_rect, IconName::ChevronRight)
-        .with_size(IconButtonSize::Sm)
-        .with_variant(IconButtonVariant::Ghost)
-        .with_state(nav_state(next_enabled))
-        .draw(ctx, fonts, palette)?;
+    legacy(
+        canvas,
+        IconButton::new(prev_rect, IconName::ChevronLeft)
+            .with_size(IconButtonSize::Sm)
+            .with_variant(IconButtonVariant::Ghost)
+            .with_state(nav_state(prev_enabled))
+            .draw(&ctx, fonts, palette),
+    );
+    legacy(
+        canvas,
+        IconButton::new(next_rect, IconName::ChevronRight)
+            .with_size(IconButtonSize::Sm)
+            .with_variant(IconButtonVariant::Ghost)
+            .with_state(nav_state(next_enabled))
+            .draw(&ctx, fonts, palette),
+    );
     if prev_enabled {
         draw_hover_overlay(
-            ctx,
+            canvas,
             palette,
             prev_rect,
             Radius::Full,
             animations.hover_value(WidgetId::CarouselPrev, now),
-        )?;
+        );
     }
     if next_enabled {
         draw_hover_overlay(
-            ctx,
+            canvas,
             palette,
             next_rect,
             Radius::Full,
             animations.hover_value(WidgetId::CarouselNext, now),
-        )?;
+        );
     }
 
     // Generous vertical clip so each card's Level 1 shadow isn't sheared
     // off at the top and bottom, matching the gallery widget's own
     // viewport clip.
-    let clip = D2D_RECT_F {
+    let clip = Bounds {
         left: viewport_rect.x,
         top: viewport_rect.y - 24.0,
         right: viewport_rect.right(),
         bottom: viewport_rect.bottom() + 24.0,
     };
-    unsafe { ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
-    let mut result = Ok(());
+    canvas.push_clip(ClipShape::Rect {
+        bounds: clip,
+        antialiased: true,
+    });
     for card in cards {
         if card.rect.right() < viewport_rect.x || card.rect.x > viewport_rect.right() {
             continue;
         }
-        result = draw_preview_card(
-            ctx,
+        draw_preview_card(
+            canvas,
             fonts,
             palette,
             shadows,
@@ -117,17 +126,13 @@ pub(super) fn draw_preview_carousel(
             grid.as_deref_mut(),
             card,
         );
-        if result.is_err() {
-            break;
-        }
     }
-    unsafe { ctx.PopAxisAlignedClip() };
-    result
+    canvas.pop_clip();
 }
 
 #[allow(clippy::too_many_arguments)]
 fn draw_preview_card(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
@@ -135,7 +140,8 @@ fn draw_preview_card(
     now: Instant,
     grid: Option<&mut GridDrawContext<'_>>,
     card: &PreviewCardLayout,
-) -> Result<(), DrawError> {
+) {
+    let ctx = legacy_ctx(canvas);
     let state = if card.active {
         InteractionState::Active
     } else {
@@ -153,26 +159,29 @@ fn draw_preview_card(
         .with_gradient_alpha(gradient_alpha)
         .with_badges(badges);
 
-    widget.draw_below_body(ctx, fonts, palette, &shadows.level1)?;
+    legacy(
+        canvas,
+        widget.draw_below_body(&ctx, fonts, palette, &shadows.level1),
+    );
     let painted = match grid {
-        Some(grid) => paint_card_grid(ctx, grid, card.tid, widget.grid_area_rect())?,
+        Some(grid) => paint_card_grid(canvas, grid, card.tid, widget.grid_area_rect()),
         None => false,
     };
     if !painted {
-        widget.backdrop().draw(ctx, fonts, palette)?;
+        legacy(canvas, widget.backdrop().draw(&ctx, fonts, palette));
     }
-    widget.draw_above_body(ctx, fonts, palette)?;
+    legacy(canvas, widget.draw_above_body(&ctx, fonts, palette));
 
     draw_hover_overlay(
-        ctx,
+        canvas,
         palette,
         card.rect,
         GalleryPreviewCard::RADIUS,
         animations.hover_value(WidgetId::PreviewCard(card.tid), now),
-    )?;
+    );
     let close = widget.close_button().rect;
     draw_hover_overlay(
-        ctx,
+        canvas,
         palette,
         close,
         Radius::Full,
@@ -203,33 +212,37 @@ fn draw_preview_card(
 /// this the corner pixels would be square-painted over the card's
 /// rounded fill from `PreviewCard::draw_below_body`.
 fn paint_card_grid(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     grid: &mut GridDrawContext<'_>,
     tid: TerminalId,
     grid_area_rect: Rect,
-) -> Result<bool, DrawError> {
+) -> bool {
     let Some(session) = grid.sessions.get(&tid) else {
-        return Ok(false);
+        return false;
     };
     let (_, cell_h) = grid.painter.cell_size();
     let lines = session.rows();
     let native_h = lines as f32 * cell_h;
     if native_h <= 0.0 {
-        return Ok(false);
+        return false;
     }
     let scale = (grid_area_rect.height / native_h).max(0.01);
     let rows = session.visible_rows();
     let cols = session.cols();
     let radius_px = GalleryPreviewCard::RADIUS.px(grid_area_rect.height);
-    push_body_clip(ctx, grid_area_rect, radius_px)?;
+    canvas.push_clip(ClipShape::BottomRounded {
+        bounds: to_bounds(grid_area_rect),
+        radius: radius_px,
+    });
+    let ctx = legacy_ctx(canvas);
     let paint_result = ScaledTerminalRenderer::new(grid_area_rect, scale).draw(
-        ctx,
+        &ctx,
         grid.painter,
         &rows,
         cols,
         lines,
     );
-    pop_body_clip(ctx);
-    paint_result?;
-    Ok(true)
+    legacy(canvas, paint_result);
+    canvas.pop_clip();
+    true
 }

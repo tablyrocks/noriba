@@ -8,7 +8,7 @@ use super::*;
 /// feed the same `Sidebar` stacking math, so the two stay pixel-identical.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_sidebar(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
@@ -17,7 +17,8 @@ pub(super) fn draw_sidebar(
     hits: &mut HitTestMap,
     rect: Rect,
     project_rows: &[ProjectRow],
-) -> Result<(), DrawError> {
+) {
+    let ctx = legacy_ctx(canvas);
     let nodes: Vec<GalleryProjectNode> = project_rows.iter().map(project_row_to_node).collect();
     let sidebar = Sidebar::new(rect).with_nodes(nodes);
 
@@ -62,46 +63,45 @@ pub(super) fn draw_sidebar(
         }
     }
 
-    sidebar.draw(ctx, fonts, palette, &shadows.level1)?;
+    legacy(canvas, sidebar.draw(&ctx, fonts, palette, &shadows.level1));
 
     draw_hover_overlay(
-        ctx,
+        canvas,
         palette,
         settings_button,
         Radius::Full,
         animations.hover_value(WidgetId::SidebarSettingsButton, now),
-    )?;
+    );
     draw_hover_overlay(
-        ctx,
+        canvas,
         palette,
         add_button,
         Radius::Full,
         animations.hover_value(WidgetId::NewProjectButton, now),
-    )?;
+    );
     for row in project_rows {
         let hover_val = animations
             .hover_value(WidgetId::SidebarProject(row.pid), now)
             .max(animations.hover_value(WidgetId::SidebarProjectChevron(row.pid), now));
         draw_hover_overlay(
-            ctx,
+            canvas,
             palette,
             row.rect,
             GalleryProjectNode::ROW_RADIUS,
             hover_val,
-        )?;
+        );
         if row.expanded {
             for terminal in &row.terminals {
                 draw_hover_overlay(
-                    ctx,
+                    canvas,
                     palette,
                     terminal.rect,
                     GalleryTerminalListItem::RADIUS,
                     animations.hover_value(WidgetId::TerminalListItem(terminal.tid), now),
-                )?;
+                );
             }
         }
     }
-    Ok(())
 }
 
 pub(super) fn project_row_to_node(row: &ProjectRow) -> GalleryProjectNode {
@@ -131,11 +131,12 @@ pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem
 }
 
 pub(super) fn draw_splitter(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     palette: &Palette,
     hits: &mut HitTestMap,
     rect: Rect,
-) -> Result<(), DrawError> {
+) {
     hits.push(rect, 0.0, WidgetId::Splitter);
-    Splitter::new(rect).draw(ctx, palette)
+    let ctx = legacy_ctx(canvas);
+    legacy(canvas, Splitter::new(rect).draw(&ctx, palette));
 }

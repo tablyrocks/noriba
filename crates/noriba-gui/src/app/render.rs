@@ -9,19 +9,12 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use noriba_gallery::fonts::FontLoader;
-use noriba_gallery::primitives::{DrawError, Rect};
-use noriba_gallery::tokens::{Palette, Rgb};
+use noriba_gallery::primitives::Rect;
+use noriba_gallery::tokens::Palette;
 use noriba_gallery::widgets::MainTerminalContainer;
-// TODO(macos): D2D1_COLOR_F is a Direct2D value type, not a Win32 windowing
-// API — it's the colour representation the Direct2D-backed render pipeline
-// (`noriba-render`, itself Windows-only) already speaks everywhere. A macOS
-// backend would render through a different graphics API with its own native
-// colour type, at which point this conversion moves with the rest of the
-// render backend rather than living behind `platform::Window`.
-use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
-use windows::Win32::Graphics::Direct2D::{D2D1_ANTIALIAS_MODE_ALIASED, ID2D1DeviceContext};
 
-use noriba_render::{GraphicsDevice, RenderSurface};
+use noriba_render::d2d::D2dBackend;
+use noriba_render::{Affine, Bounds, Canvas, ClipShape, Color, RenderBackend, RenderFrame};
 
 use crate::animation::AnimationState;
 use crate::hit_test::HitTestMap;
@@ -36,16 +29,6 @@ use crate::widget_tree::{WidgetNode, WidgetTree};
 
 use super::sync::should_skip_paint;
 use super::{App, AppError, WINDOW_PADDING_DIP};
-
-/// Convert a `noriba-gallery` design-token colour to a Direct2D colour.
-/// Every widget module bakes its own private copy of this conversion
-/// (see e.g. `noriba_gallery::primitives::rounded_rect::win_impl`) since
-/// it's a two-line leaf; `App::render` needs the same conversion for the
-/// canvas `Clear` call, which happens before any widget draw runs.
-fn palette_to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
-    let [r, g, b, a] = rgb.to_rgba_f32(alpha);
-    D2D1_COLOR_F { r, g, b, a }
-}
 
 /// Convert client-area pixel coordinates — which the OS delivers in
 /// *physical* client pixels — to a `(col, screen_row)` cell address.
@@ -134,9 +117,9 @@ pub(super) fn viewport_rect_for(size_px: (u32, u32), scale: f32) -> Rect {
     Rect::new(pad, pad, inner_w, inner_h)
 }
 
-/// Everything `draw_scene` reads besides the device context, borrowed
-/// disjointly from `App` by `split_for_draw` so the context (owned by the
-/// render device) and the painter can be borrowed at the same time.
+/// Everything `draw_scene` reads besides the canvas, borrowed disjointly
+/// from `App` by `split_for_draw` so the render backend (which produces
+/// the canvas) and the painter can be borrowed at the same time.
 pub(super) struct SceneInputs<'a> {
     pub palette: &'a Palette,
     pub fonts: &'a FontLoader,
@@ -174,45 +157,39 @@ impl SceneInputs<'_> {
 /// Shared by `App::render` and the pixel-snapshot harness so the snapshot
 /// covers the real draw order (spec §6.3 / §7.2).
 pub(super) fn draw_scene(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     tree: &WidgetTree,
     mut inputs: SceneInputs<'_>,
     now: Instant,
-    update_clip: Option<Rect>,
+    update_clip: Option<Bounds>,
     bell_flash_alpha: Option<f32>,
-) -> Result<HitTestMap, DrawError> {
+) -> HitTestMap {
     // Clearing the whole surface is the frame's job, not any single
-    // widget's. No explicit transform is set here — the D2D context
-    // sits at identity (`ScaledTerminalRenderer` is the only widget
-    // that touches `SetTransform` and always resets itself), and the
-    // identity `SetTransform` at the end of this function reasserts it
-    // in case a future widget forgets.
-    unsafe { ctx.Clear(Some(&palette_to_d2d_color(inputs.palette.canvas_bg, 1.0))) };
+    // widget's. No explicit transform is set here — the canvas sits at
+    // identity (`ScaledTerminalRenderer` is the only widget that touches
+    // the transform and always resets itself), and the identity
+    // `set_transform` at the end of this function reasserts it in case a
+    // future widget forgets.
+    let [r, g, b, a] = inputs.palette.canvas_bg.to_rgba_f32(1.0);
+    canvas.clear(Color { r, g, b, a });
 
-    // v0.4.7: bracket walk_and_draw with a PushAxisAlignedClip when the
-    // current update region is smaller than the full client area (the
-    // caller passes `None` for full repaints).
-    if let Some(clip) = update_clip {
-        let d2d_clip = D2D_RECT_F {
-            left: clip.x,
-            top: clip.y,
-            right: clip.x + clip.width,
-            bottom: clip.y + clip.height,
-        };
-        unsafe {
-            ctx.PushAxisAlignedClip(&d2d_clip, D2D1_ANTIALIAS_MODE_ALIASED);
-        }
+    // v0.4.7: bracket walk_and_draw with an ALIASED axis-aligned clip
+    // when the current update region is smaller than the full client
+    // area (the caller passes `None` for full repaints).
+    if let Some(bounds) = update_clip {
+        canvas.push_clip(ClipShape::Rect {
+            bounds,
+            antialiased: false,
+        });
     }
 
     let mut hits = HitTestMap::new();
-    // Capture the result rather than `?`-returning immediately: the
-    // clip pushed above must be popped unconditionally, even on this
-    // path, or an unbalanced Push leaves the D2D context in a state
-    // where the next frame's `BeginDraw` fails permanently (see
-    // `Frame`'s drop-impl doc comment in noriba-render/src/frame.rs).
-    let walk_result = walk_and_draw(
+    // Draw errors are deferred into the canvas (the frame then ends
+    // without presenting), so the walk always runs to completion and the
+    // clip above is always popped.
+    walk_and_draw(
         tree,
-        ctx,
+        canvas,
         now,
         inputs.palette,
         inputs.fonts,
@@ -225,24 +202,12 @@ pub(super) fn draw_scene(
     );
 
     if update_clip.is_some() {
-        unsafe { ctx.PopAxisAlignedClip() };
+        canvas.pop_clip();
     }
 
-    walk_result?;
-
     // Identity, same as the old `frame.reset_transform()`.
-    // SAFETY: `ctx` is inside the caller's BeginDraw/EndDraw pair.
-    unsafe {
-        ctx.SetTransform(&windows_numerics::Matrix3x2 {
-            M11: 1.0,
-            M12: 0.0,
-            M21: 0.0,
-            M22: 1.0,
-            M31: 0.0,
-            M32: 0.0,
-        })
-    };
-    Ok(hits)
+    canvas.set_transform(Affine::IDENTITY);
+    hits
 }
 
 impl App {
@@ -253,7 +218,7 @@ impl App {
     }
 
     /// Viewport rect for the widget-tree layout, in DIPs. The client
-    /// area (`self.surface.size()`) is physical pixels; dividing by
+    /// area (`self.backend.size()`) is physical pixels; dividing by
     /// `present_scale()` (= DPI, the same factor `pixel_to_cell_math`
     /// uses) undoes the DPI scaling D2D's device context applies.
     ///
@@ -265,15 +230,15 @@ impl App {
     /// treats this rect as authoritative, so the inset propagates
     /// consistently without touching any other call site.
     fn viewport_rect_dip(&self) -> Rect {
-        viewport_rect_for(self.surface.size(), self.present_scale())
+        viewport_rect_for(self.backend.size(), self.present_scale())
     }
 
-    /// Disjoint field borrows for one frame's drawing: the device and
-    /// surface (which own the device context) alongside every input
+    /// Disjoint field borrows for one frame's drawing: the render backend
+    /// (which produces the frame's canvas) alongside every input
     /// `draw_scene` reads, including the mutably borrowed grid painter.
     /// Shared by `render` and the offscreen snapshot harness
     /// (`test_render_offscreen`) so both draw from identical inputs.
-    pub(super) fn split_for_draw(&mut self) -> (&GraphicsDevice, &RenderSurface, SceneInputs<'_>) {
+    pub(super) fn split_for_draw(&mut self) -> (&mut D2dBackend, SceneInputs<'_>) {
         // A modal gates all foreground input while it's open, so the
         // terminal caret reads as inactive too — force the "off" blink
         // phase rather than let a stale phase happen to show it lit.
@@ -296,7 +261,7 @@ impl App {
             },
             modal_active: !self.state.modal_stack.is_empty(),
         };
-        (&self.device, &self.surface, inputs)
+        (&mut self.backend, inputs)
     }
 
     /// Resize every live session belonging to the active project to
@@ -458,18 +423,27 @@ impl App {
         // update region full and get None here — no clip pushed, walk runs
         // normally. Computed before `split_for_draw` below borrows
         // `self.painter` mutably.
-        let clip_dip = self.window().get_update_rect(self.present_scale());
-        let (device, surface, inputs) = self.split_for_draw();
-        let frame = surface.begin_frame(device);
+        let clip_dip = self
+            .window()
+            .get_update_rect(self.present_scale())
+            .map(|r| Bounds {
+                left: r.x,
+                top: r.y,
+                right: r.x + r.width,
+                bottom: r.y + r.height,
+            });
+        let scale = self.dpi_scale;
+        let (backend, inputs) = self.split_for_draw();
+        let mut frame = backend.begin_frame(scale)?;
         let hits = draw_scene(
-            frame.context(),
+            frame.canvas(),
             &tree,
             inputs,
             now,
             clip_dip,
             bell_flash_alpha,
-        )?;
-        frame.present()?;
+        );
+        frame.end_frame()?;
         self.last_tree = Some(tree);
         self.hits = hits;
         Ok(())
@@ -581,14 +555,14 @@ impl App {
     /// backbuffer so Direct2D can paint into the new physical client
     /// extent; the widget-tree layout picks up the new viewport rect on
     /// the next `render` via `viewport_rect_dip`, which reads
-    /// `self.surface.size()` fresh every frame.
+    /// `self.backend.size()` fresh every frame.
     pub fn resize(&mut self, width: u32, height: u32) {
         // Minimize fires WM_SIZE(0, 0); mark_settings_dirty happens via the
         // accompanying WM_MOVE path instead.
         if width == 0 || height == 0 {
             return;
         }
-        if let Err(e) = self.surface.resize(&self.device, width, height) {
+        if let Err(e) = self.backend.resize(width, height) {
             tracing::warn!(error = %e, width, height, "surface resize failed");
         }
         self.mark_settings_dirty();
@@ -610,12 +584,12 @@ impl App {
     /// lets `resize_all_project_sessions_to_layout` reflow the grid.
     pub fn rescale(&mut self, scale: f32) {
         self.dpi_scale = scale.max(0.1);
-        if let Err(e) = self.surface.set_dpi(&self.device, self.dpi_scale) {
+        if let Err(e) = self.backend.set_dpi(self.dpi_scale) {
             tracing::warn!(error = %e, scale, "surface DPI update failed");
             return;
         }
         self.painter.set_dpi(self.dpi_scale);
-        match crate::shadows::bake_all(&self.device) {
+        match crate::shadows::bake_all(self.backend.legacy_device()) {
             Ok(shadows) => self.shadows = shadows,
             Err(e) => tracing::warn!(error = %e, "shadow rebake failed; keeping prior bake"),
         }

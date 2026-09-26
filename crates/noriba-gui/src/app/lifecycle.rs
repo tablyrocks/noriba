@@ -18,11 +18,10 @@ use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::Rect;
 use noriba_gallery::tokens::Palette;
 use noriba_pty::{NativePty, Pty, PtySpec};
-use noriba_render::offscreen::OffscreenTarget;
-use noriba_render::snapshot::median;
-use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
+use noriba_render::d2d::D2dBackend;
+use noriba_render::{Bounds, GridPainter};
 use noriba_terminal::{CursorStyle, TerminalDefaults};
-// TODO(macos): HWND is required verbatim by `noriba_render::RenderSurface::new`,
+// TODO(macos): HWND is required verbatim by `noriba_render::d2d::D2dBackend::new`,
 // which creates the DXGI swap chain directly against the raw window handle —
 // abstracting this would mean changing noriba-render's public API, which is
 // out of scope here. A macOS backend would pass its own surface handle type.
@@ -386,8 +385,7 @@ impl App {
         // too, but `present_scale` reads the stored copy, so it has to be
         // the same number.
         let dpi_scale = dpi_scale.max(0.1);
-        let device = GraphicsDevice::new()?;
-        let surface = RenderSurface::new(&device, hwnd, initial_w, initial_h, dpi_scale)?;
+        let backend = D2dBackend::new(hwnd, initial_w, initial_h, dpi_scale)?;
         let font_cfg = FontConfig {
             family: settings.terminal.font.family.clone(),
             size: settings.terminal.font.size,
@@ -396,10 +394,10 @@ impl App {
             noriba_config::color_scheme::find_color_scheme(&settings.terminal.color_scheme)
                 .map(|s| s.to_theme_config())
                 .unwrap_or(config.theme);
-        let painter = GridPainter::new(&device, &font_cfg, &theme_cfg, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(&device)
+        let painter = GridPainter::new(backend.legacy_device(), &font_cfg, &theme_cfg, dpi_scale)?;
+        let shadows = crate::shadows::bake_all(backend.legacy_device())
             .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
-        let fonts = FontLoader::new(device.dwrite_factory())?;
+        let fonts = FontLoader::new(backend.legacy_device().dwrite_factory())?;
         let palette = Palette::mint_and_sky_studio_light();
 
         // HWND wraps a raw pointer that is not `Send`, but the numeric handle
@@ -481,8 +479,7 @@ impl App {
         let mut app = Self {
             sessions,
             state,
-            device,
-            surface,
+            backend,
             painter,
             dpi_scale,
             blink_visible: true,
@@ -573,8 +570,7 @@ impl App {
             .hwnd();
 
         let dpi_scale = 1.0;
-        let device = GraphicsDevice::new()?;
-        let surface = RenderSurface::new(&device, hwnd, 800, 600, dpi_scale)?;
+        let backend = D2dBackend::new(hwnd, 800, 600, dpi_scale)?;
         let font_cfg = noriba_config::FontConfig {
             family: settings.terminal.font.family.clone(),
             size: settings.terminal.font.size,
@@ -583,10 +579,10 @@ impl App {
             noriba_config::color_scheme::find_color_scheme(&settings.terminal.color_scheme)
                 .map(|s| s.to_theme_config())
                 .unwrap_or_default();
-        let painter = GridPainter::new(&device, &font_cfg, &theme_cfg, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(&device)
+        let painter = GridPainter::new(backend.legacy_device(), &font_cfg, &theme_cfg, dpi_scale)?;
+        let shadows = crate::shadows::bake_all(backend.legacy_device())
             .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
-        let fonts = FontLoader::new(device.dwrite_factory())?;
+        let fonts = FontLoader::new(backend.legacy_device().dwrite_factory())?;
         let palette = Palette::mint_and_sky_studio_light();
 
         let (state, _pid) = AppState::seeded();
@@ -602,8 +598,7 @@ impl App {
         Ok(Self {
             sessions,
             state,
-            device,
-            surface,
+            backend,
             painter,
             dpi_scale,
             blink_visible: true,
@@ -727,8 +722,7 @@ impl App {
     /// returning BGRA pixels and the median BeginDraw..EndDraw time of 20
     /// runs. The painter's snapping DPI is switched to `scale` for the
     /// duration and restored afterwards; the device context's target and
-    /// DPI are restored to the swap chain's by `OffscreenTarget::draw`
-    /// followed by `RenderSurface::rebind`.
+    /// DPI are restored to the swap chain's by `D2dBackend::render_offscreen`.
     #[doc(hidden)]
     pub fn test_render_offscreen(
         &mut self,
@@ -738,7 +732,6 @@ impl App {
         now: Instant,
         update_clip: Option<Rect>,
     ) -> Result<(Vec<u8>, Duration), AppError> {
-        const RUNS: usize = 20;
         let prior_dpi = self.dpi_scale;
         self.painter.set_dpi(scale);
         let viewport = viewport_rect_for((width_px, height_px), scale);
@@ -746,19 +739,18 @@ impl App {
         apply_running_badges(&mut tree, &self.sessions);
         self.resize_all_project_sessions_to_layout(&tree);
 
-        let (device, surface, mut inputs) = self.split_for_draw();
-        let target = OffscreenTarget::new(device, width_px, height_px, scale);
-        let mut samples = Vec::with_capacity(RUNS);
-        let mut result = Ok(HitTestMap::new());
-        for _ in 0..RUNS {
-            samples.push(target.draw_timed(device, |ctx| {
-                result = draw_scene(ctx, &tree, inputs.reborrow(), now, update_clip, None);
-            }));
-        }
-        surface.rebind(device);
+        let clip = update_clip.map(|r| Bounds {
+            left: r.x,
+            top: r.y,
+            right: r.x + r.width,
+            bottom: r.y + r.height,
+        });
+        let (backend, mut inputs) = self.split_for_draw();
+        let result = backend.render_offscreen(width_px, height_px, scale, |canvas| {
+            draw_scene(canvas, &tree, inputs.reborrow(), now, clip, None);
+        });
         self.painter.set_dpi(prior_dpi);
-        result.map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
-        Ok((target.read_back(), median(&mut samples)))
+        Ok(result?)
     }
 
     /// Test-only: fabricate a `TerminalId`, insert into the seeded General
@@ -810,10 +802,10 @@ impl App {
         self.state.modal_stack.pop();
     }
 
-    /// Test-only: expose the surface's Present counter.
+    /// Test-only: expose the backend's Present counter.
     #[doc(hidden)]
     pub fn test_present_count(&self) -> u64 {
-        self.surface.present_count()
+        self.backend.present_count()
     }
 
     /// Test-only: seed a Session backed by a `FakePty` pre-loaded with

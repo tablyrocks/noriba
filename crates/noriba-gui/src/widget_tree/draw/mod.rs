@@ -16,7 +16,7 @@ use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::primitives::{
     BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, IconName, InteractionState,
     ModalButton, ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign,
-    TextField as GalleryTextField, pop_body_clip, push_body_clip,
+    TextField as GalleryTextField,
 };
 use noriba_gallery::tokens::{Palette, Radius, Rgb, TextStyle};
 use noriba_gallery::widgets::{
@@ -25,12 +25,7 @@ use noriba_gallery::widgets::{
     ScaledTerminalRenderer, Sidebar, Splitter, StatusLabel, TerminalBadges,
     TerminalListItem as GalleryTerminalListItem,
 };
-use noriba_render::GridPainter;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1RenderTarget,
-};
-use windows::core::Interface;
+use noriba_render::{Bounds, Canvas, ClipShape, GridPainter, Paint};
 
 use crate::animation::AnimationState;
 use crate::composition::CompositionState;
@@ -47,7 +42,7 @@ use super::node::{
 use super::{WidgetNode, WidgetTree};
 
 mod helpers;
-use helpers::to_d2d_color;
+use helpers::{legacy, legacy_ctx, to_bounds, to_color};
 
 mod sidebar;
 use sidebar::{draw_sidebar, draw_splitter};
@@ -115,7 +110,7 @@ pub struct GridDrawContext<'a> {
 #[allow(clippy::too_many_arguments)]
 pub fn walk_and_draw(
     tree: &WidgetTree,
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     now: Instant,
     palette: &Palette,
     fonts: &FontLoader,
@@ -125,7 +120,7 @@ pub fn walk_and_draw(
     hits: &mut HitTestMap,
     modal_active: bool,
     bell_flash_alpha: Option<f32>,
-) -> Result<(), DrawError> {
+) {
     let mut background_hits = HitTestMap::new();
     for node in &tree.nodes {
         match node {
@@ -136,7 +131,7 @@ pub fn walk_and_draw(
                     &mut *hits
                 };
                 draw_sidebar(
-                    ctx,
+                    canvas,
                     fonts,
                     palette,
                     shadows,
@@ -145,7 +140,7 @@ pub fn walk_and_draw(
                     target,
                     *rect,
                     project_rows,
-                )?
+                )
             }
             WidgetNode::Splitter { rect } => {
                 let target = if modal_active {
@@ -153,7 +148,7 @@ pub fn walk_and_draw(
                 } else {
                     &mut *hits
                 };
-                draw_splitter(ctx, palette, target, *rect)?
+                draw_splitter(canvas, palette, target, *rect)
             }
             WidgetNode::ProjectHeaderBar {
                 rect,
@@ -167,7 +162,7 @@ pub fn walk_and_draw(
                     &mut *hits
                 };
                 draw_project_header_bar(
-                    ctx,
+                    canvas,
                     fonts,
                     palette,
                     animations,
@@ -177,7 +172,7 @@ pub fn walk_and_draw(
                     *pid,
                     project_name.as_deref(),
                     *is_default,
-                )?
+                )
             }
             WidgetNode::PreviewCarousel {
                 rect,
@@ -194,7 +189,7 @@ pub fn walk_and_draw(
                     &mut *hits
                 };
                 draw_preview_carousel(
-                    ctx,
+                    canvas,
                     fonts,
                     palette,
                     shadows,
@@ -209,7 +204,7 @@ pub fn walk_and_draw(
                     cards,
                     *prev_enabled,
                     *next_enabled,
-                )?
+                )
             }
             WidgetNode::MainTerminalContainer {
                 rect,
@@ -223,7 +218,7 @@ pub fn walk_and_draw(
                     &mut *hits
                 };
                 draw_main_terminal_container(
-                    ctx,
+                    canvas,
                     fonts,
                     palette,
                     shadows,
@@ -236,15 +231,15 @@ pub fn walk_and_draw(
                     session_name.as_deref(),
                     bell_flash_alpha,
                     status_label.clone(),
-                )?
+                )
             }
-            WidgetNode::Empty { rect } => draw_empty_state(ctx, palette, *rect)?,
+            WidgetNode::Empty { rect } => draw_empty_state(canvas, palette, *rect),
             WidgetNode::Scrim {
                 rect,
                 opacity,
                 close_on_click: _,
             } => {
-                draw_scrim(ctx, *rect, *opacity)?;
+                draw_scrim(canvas, *rect, *opacity);
                 if modal_active {
                     hits.push(*rect, 0.0, WidgetId::ModalScrim);
                 }
@@ -266,14 +261,14 @@ pub fn walk_and_draw(
                 animation_scale: _,
             } => {
                 draw_modal(
-                    ctx,
+                    canvas,
                     fonts,
                     palette,
                     &shadows.level2,
                     *rect,
                     form_view,
                     *animation_alpha,
-                )?;
+                );
                 if modal_active {
                     // Panel itself claims hit tests inside its rounded
                     // rect first, so clicks that miss every control below
@@ -417,11 +412,10 @@ pub fn walk_and_draw(
                 } else {
                     &mut *hits
                 };
-                draw_toast_overlay(ctx, fonts, palette, target, toasts)?;
+                draw_toast_overlay(canvas, fonts, palette, target, toasts);
             }
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]

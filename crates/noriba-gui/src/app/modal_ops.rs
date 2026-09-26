@@ -10,6 +10,7 @@ use noriba_config::FontConfig;
 use noriba_config::crash_report::ActionKind;
 use noriba_config::settings::TerminalSettings;
 use noriba_gallery::primitives::{BodyMdFontMetrics, CompositionSnapshot, KeyMods};
+use noriba_render::RenderBackend;
 
 use crate::composition::CompositionState;
 use crate::dispatch::{self, WidgetAction};
@@ -202,7 +203,7 @@ impl App {
             return;
         }
         if self.cached_system_fonts.is_none() {
-            let fonts = match noriba_render::enumerate_system_font_families(&self.device) {
+            let fonts = match self.backend.font_loader().system_families() {
                 Ok(fonts) => fonts,
                 Err(err) => {
                     tracing::warn!(
@@ -268,9 +269,9 @@ impl App {
             family: new_settings.font.family,
             size: new_settings.font.size,
         };
-        if let Err(err) = self
-            .painter
-            .update_appearance(&self.device, &font_cfg, &theme)
+        if let Err(err) =
+            self.painter
+                .update_appearance(self.backend.legacy_device(), &font_cfg, &theme)
         {
             tracing::error!(?err, "failed to update terminal appearance");
         }

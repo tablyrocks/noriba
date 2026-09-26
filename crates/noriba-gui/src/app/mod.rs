@@ -21,7 +21,8 @@ use noriba_config::settings::{CURRENT_SETTINGS_SCHEMA_VERSION, SettingsState};
 use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::tokens::Palette;
-use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
+use noriba_render::GridPainter;
+use noriba_render::d2d::D2dBackend;
 use noriba_terminal::{CursorStyle, TerminalDefaults};
 
 use crate::animation::AnimationState;
@@ -63,12 +64,11 @@ pub struct App {
     /// active, sidebar/carousel bookkeeping, focus/hover. Carries no
     /// PTY/Session handles itself — those live in `sessions` above.
     state: AppState,
-    /// Graphics device + swap-chain surface + grid painter. Before P2.5
-    /// these were bundled inside `Renderer`, which owned the frame and
-    /// therefore could not be nested inside another one. `App` owns them
-    /// now so `render` can open one frame and draw everything into it.
-    device: GraphicsDevice,
-    surface: RenderSurface,
+    /// Direct2D render backend (device + swap-chain surface) and the grid
+    /// painter. `render` opens one `D2dFrame` per paint and draws the
+    /// whole widget tree into its `Canvas`; the painter (not yet on
+    /// `Canvas`) reaches the device through `D2dBackend::legacy_device`.
+    backend: D2dBackend,
     pub painter: GridPainter,
     /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via
     /// `present_scale` at every DIP → physical boundary.

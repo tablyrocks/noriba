@@ -2,7 +2,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_main_terminal_container(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     shadows: &PhaseShadows,
@@ -15,7 +15,8 @@ pub(super) fn draw_main_terminal_container(
     session_name: Option<&str>,
     bell_flash_alpha: Option<f32>,
     status_label: Option<StatusLabel>,
-) -> Result<(), DrawError> {
+) {
+    let ctx = legacy_ctx(canvas);
     let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""))
         .with_status_label(status_label);
 
@@ -27,42 +28,36 @@ pub(super) fn draw_main_terminal_container(
         WidgetId::MainTerminalClose,
     );
 
-    container.draw_below_body(ctx, fonts, palette, &shadows.terminal_glow)?;
+    legacy(
+        canvas,
+        container.draw_below_body(&ctx, fonts, palette, &shadows.terminal_glow),
+    );
     let painted = match (grid, active_terminal) {
-        (Some(grid), Some(tid)) => paint_active_grid(ctx, grid, tid, container.body_rect())?,
+        (Some(grid), Some(tid)) => paint_active_grid(canvas, grid, tid, container.body_rect()),
         _ => false,
     };
     if !painted {
-        container.backdrop().draw(ctx, fonts, palette)?;
+        legacy(canvas, container.backdrop().draw(&ctx, fonts, palette));
     }
 
     if let Some(alpha) = bell_flash_alpha
         && alpha > 0.0
     {
-        let rt: ID2D1RenderTarget = ctx
-            .cast()
-            .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
-        let brush = unsafe {
-            rt.CreateSolidColorBrush(&to_d2d_color(Rgb::new(255, 255, 255), alpha), None)
-                .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush visual bell: {e}")))?
-        };
+        let color = to_color(Rgb::new(255, 255, 255), alpha);
         let body = container.body_rect();
-        let d2d_rect = D2D_RECT_F {
-            left: body.x,
-            top: body.y,
-            right: body.right(),
-            bottom: body.bottom(),
-        };
         let radius_px = MainTerminalContainer::RADIUS.px(body.height);
-        push_body_clip(ctx, body, radius_px)?;
-        unsafe { ctx.FillRectangle(&d2d_rect, &brush) };
-        pop_body_clip(ctx);
+        canvas.push_clip(ClipShape::BottomRounded {
+            bounds: to_bounds(body),
+            radius: radius_px,
+        });
+        canvas.fill_rect(to_bounds(body), color);
+        canvas.pop_clip();
     }
 
-    container.draw_above_body(ctx, fonts, palette)?;
+    legacy(canvas, container.draw_above_body(&ctx, fonts, palette));
 
     draw_hover_overlay(
-        ctx,
+        canvas,
         palette,
         close,
         Radius::Full,
@@ -81,13 +76,13 @@ pub(super) fn draw_main_terminal_container(
 /// `FillRectangle`s honour the container's rounded bottom corners; see
 /// `paint_card_grid` for the sibling wrap and the mechanism.
 fn paint_active_grid(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     grid: &mut GridDrawContext<'_>,
     tid: TerminalId,
     body_rect: Rect,
-) -> Result<bool, DrawError> {
+) -> bool {
     let Some(session) = grid.sessions.get(&tid) else {
-        return Ok(false);
+        return false;
     };
     let rows = session.visible_rows();
     let cols = session.cols();
@@ -132,11 +127,15 @@ fn paint_active_grid(
     let grid_h = lines as f32 * ch;
     let grid_ox = area_x + ((area_w - grid_w) / 2.0).max(0.0);
     let grid_oy = area_y + ((area_h - grid_h) / 2.0).max(0.0);
-    push_body_clip(ctx, body_rect, radius_px)?;
+    canvas.push_clip(ClipShape::BottomRounded {
+        bounds: to_bounds(body_rect),
+        radius: radius_px,
+    });
+    let ctx = legacy_ctx(canvas);
     let paint_result = grid
         .painter
         .paint(
-            ctx,
+            &ctx,
             (grid_ox, grid_oy),
             &rows,
             cols,
@@ -147,25 +146,25 @@ fn paint_active_grid(
             composition_overlay,
         )
         .map_err(|e| DrawError::D2d(format!("grid paint: {e}")));
-    pop_body_clip(ctx);
-    paint_result?;
-    Ok(true)
+    legacy(canvas, paint_result);
+    canvas.pop_clip();
+    true
 }
 
-pub(super) fn draw_empty_state(
-    ctx: &ID2D1DeviceContext,
-    palette: &Palette,
-    rect: Rect,
-) -> Result<(), DrawError> {
+pub(super) fn draw_empty_state(canvas: &mut dyn Canvas, palette: &Palette, rect: Rect) {
     use noriba_gallery::primitives::RoundedRect;
     // Placeholder chrome for "active project has no terminals" (spec
     // §4.1). No copy/CTA yet — Task 9 (NewTerminal) is what would make
     // this state reachable and worth designing further.
-    RoundedRect {
-        rect,
-        radius: Radius::Default,
-        fill: Some((palette.surface_card, 1.0)),
-        stroke: None,
-    }
-    .draw(ctx)
+    let ctx = legacy_ctx(canvas);
+    legacy(
+        canvas,
+        RoundedRect {
+            rect,
+            radius: Radius::Default,
+            fill: Some((palette.surface_card, 1.0)),
+            stroke: None,
+        }
+        .draw(&ctx),
+    );
 }

@@ -52,9 +52,6 @@ windows = { workspace = true, features = [
     "Win32_Storage_FileSystem",
     "Wdk_System_SystemServices",
 ] }
-# Matrix3x2 for `draw_scene`'s identity SetTransform (mac.1b Task 3);
-# replaced by the OS-neutral `Affine` in Task 8.
-windows-numerics = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

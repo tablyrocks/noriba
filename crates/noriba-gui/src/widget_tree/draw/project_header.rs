@@ -2,7 +2,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_project_header_bar(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     animations: &AnimationState,
@@ -12,7 +12,8 @@ pub(super) fn draw_project_header_bar(
     pid: Option<ProjectId>,
     project_name: Option<&str>,
     is_default: bool,
-) -> Result<(), DrawError> {
+) {
+    let ctx = legacy_ctx(canvas);
     let header = ProjectHeader::new(rect, project_name.unwrap_or("")).with_default_flag(is_default);
 
     hits.push(rect, 0.0, WidgetId::ProjectHeader);
@@ -46,34 +47,33 @@ pub(super) fn draw_project_header_bar(
         new_terminal_btn = Some(btn.rect);
     }
 
-    header.draw(ctx, fonts, palette)?;
+    legacy(canvas, header.draw(&ctx, fonts, palette));
 
     if let Some((rect, pid)) = edit_button {
         draw_hover_overlay(
-            ctx,
+            canvas,
             palette,
             rect,
             Radius::Full,
             animations.hover_value(WidgetId::EditProjectButton(pid), now),
-        )?;
+        );
     }
     if let Some((rect, pid)) = delete_button {
         draw_hover_overlay(
-            ctx,
+            canvas,
             palette,
             rect,
             Radius::Full,
             animations.hover_value(WidgetId::DeleteProjectButton(pid), now),
-        )?;
+        );
     }
     if let Some(rect) = new_terminal_btn {
         draw_hover_overlay(
-            ctx,
+            canvas,
             palette,
             rect,
             Radius::Full,
             animations.hover_value(WidgetId::NewTerminalButton, now),
-        )?;
+        );
     }
-    Ok(())
 }

@@ -24,15 +24,16 @@ fn toast_notification_for(t: &ToastNodeView) -> ToastNotification {
 }
 
 pub(super) fn draw_toast_overlay(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     hits: &mut HitTestMap,
     toasts: &[ToastNodeView],
-) -> Result<(), DrawError> {
+) {
+    let ctx = legacy_ctx(canvas);
     for t in toasts {
         let toast_widget = toast_notification_for(t);
-        toast_widget.draw(ctx, fonts, palette)?;
+        legacy(canvas, toast_widget.draw(&ctx, fonts, palette));
         // `StartupCrash` cards have no `TerminalId` (the crash happened
         // before any session existed), so the card body itself is not a
         // hit target — only its two buttons below are.
@@ -95,7 +96,6 @@ pub(super) fn draw_toast_overlay(
             }
         }
     }
-    Ok(())
 }
 
 /// A translucent mint wash over `rect`, scaled by `value` (0.0 = invisible,
@@ -108,20 +108,24 @@ pub(super) fn draw_toast_overlay(
 /// hit-testable control the fade the mockup calls for. A no-op for
 /// `value <= 0.0` so idle widgets pay nothing extra.
 pub(super) fn draw_hover_overlay(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     palette: &Palette,
     rect: Rect,
     radius: Radius,
     value: f32,
-) -> Result<(), DrawError> {
+) {
     if value <= 0.0 {
-        return Ok(());
+        return;
     }
-    RoundedRect {
-        rect,
-        radius,
-        fill: Some((palette.surface_mint_subtle, 0.7 * value.clamp(0.0, 1.0))),
-        stroke: None,
-    }
-    .draw(ctx)
+    let ctx = legacy_ctx(canvas);
+    legacy(
+        canvas,
+        RoundedRect {
+            rect,
+            radius,
+            fill: Some((palette.surface_mint_subtle, 0.7 * value.clamp(0.0, 1.0))),
+            stroke: None,
+        }
+        .draw(&ctx),
+    );
 }
