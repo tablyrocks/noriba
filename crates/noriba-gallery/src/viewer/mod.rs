@@ -9,6 +9,7 @@
 
 pub mod modal_sections;
 pub mod sections;
+pub mod snapshot;
 pub mod widget_sections;
 pub mod window;
 

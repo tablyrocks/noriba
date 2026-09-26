@@ -1,10 +1,30 @@
 //! noriba-gallery bin — widget development sandbox entrypoint.
 
+#[cfg(target_os = "windows")]
+use anyhow::Context;
 use anyhow::Result;
 
 #[cfg(target_os = "windows")]
 fn main() -> Result<()> {
     tracing_subscriber::fmt().init();
+
+    // `--snapshot <out_dir>` / `--compare <baseline_dir>`: offscreen pixel
+    // snapshot mode for the mac.1b migration gate (spec §7.2). Neither
+    // path opens the Win32 window.
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("--snapshot") => {
+            let dir = args.get(2).context("--snapshot <out_dir>")?;
+            return noriba_gallery::viewer::snapshot::run_snapshot(std::path::Path::new(dir));
+        }
+        Some("--compare") => {
+            let dir = args.get(2).context("--compare <baseline_dir>")?;
+            let ok = noriba_gallery::viewer::snapshot::run_compare(std::path::Path::new(dir))?;
+            std::process::exit(if ok { 0 } else { 1 });
+        }
+        _ => {}
+    }
+
     tracing::info!("noriba-gallery v{} starting", noriba_gallery::VERSION);
     noriba_gallery::viewer::run()?;
     Ok(())
