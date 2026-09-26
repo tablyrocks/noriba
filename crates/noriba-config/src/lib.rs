@@ -1,6 +1,6 @@
 //! User-facing configuration for noriba.
 //!
-//! Loads `%APPDATA%\noriba\config.toml` at startup, falls back to sensible
+//! Loads `<config_dir>/noriba/config.toml` (`%APPDATA%\noriba` on Windows, `~/Library/Application Support/noriba` on macOS) at startup, falls back to sensible
 //! defaults when the file is missing or malformed, and lets the GUI layer
 //! layer CLI flags on top before the config reaches the rest of the app.
 //!
@@ -36,4 +36,6 @@ pub use schema::{
     CURRENT_SCHEMA_VERSION, Config, CursorConfig, FontConfig, GridConfig, ScrollbackConfig,
     SerdeCursorStyle, ShellConfig, ShellKind, ThemeConfig,
 };
-pub use settings::{BellStyle, CursorSettings, FontSettings, TerminalSettings};
+pub use settings::{
+    BellStyle, CursorSettings, FontSettings, TerminalSettings, default_font_family,
+};

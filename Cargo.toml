@@ -26,3 +26,4 @@ taffy = "0.9"
 toml = "0.8"
 unicode-segmentation = "=1.11.0"
 unicode-properties = { version = "0.1", features = ["emoji"] }
+dirs = "6"

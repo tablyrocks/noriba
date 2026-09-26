@@ -63,7 +63,7 @@ pub struct FontConfig {
 impl Default for FontConfig {
     fn default() -> Self {
         Self {
-            family: "Cascadia Mono".into(),
+            family: crate::settings::default_font_family().into(),
             size: 14.0,
         }
     }

@@ -61,6 +61,24 @@ impl Default for TerminalSettings {
     }
 }
 
+/// Platform default terminal font family. macOS uses Menlo rather than
+/// SF Mono because loading SF Mono by name renders as Helvetica
+/// (mac.0 spike-03); revisit once the mac.2 FontLoader loads it properly.
+pub fn default_font_family() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "Cascadia Mono"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "Menlo"
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        "monospace"
+    }
+}
+
 /// Font settings for the terminal grid.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -72,7 +90,7 @@ pub struct FontSettings {
 impl Default for FontSettings {
     fn default() -> Self {
         Self {
-            family: "Cascadia Mono".into(),
+            family: default_font_family().into(),
             size: 14.0,
         }
     }
@@ -633,5 +651,28 @@ battery_defer_background_ticks = false
         let toml_out = toml::to_string(&ss).expect("serialize");
         let ss2: SettingsState = toml::from_str(&toml_out).expect("re-parse");
         assert_eq!(ss.power, ss2.power);
+    }
+}
+
+#[cfg(test)]
+mod font_default_tests {
+    use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn default_font_family_is_cascadia_mono_on_windows() {
+        assert_eq!(default_font_family(), "Cascadia Mono");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn default_font_family_is_menlo_on_macos() {
+        assert_eq!(default_font_family(), "Menlo");
+    }
+
+    #[test]
+    fn font_settings_and_font_config_share_the_platform_default() {
+        assert_eq!(FontSettings::default().family, default_font_family());
+        assert_eq!(crate::FontConfig::default().family, default_font_family());
     }
 }

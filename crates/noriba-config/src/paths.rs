@@ -1,13 +1,17 @@
 use std::path::PathBuf;
 
-/// Resolve the user-global directory that hosts `config.toml`, `workspace.toml`,
-/// and `settings.toml`. Returns `%APPDATA%/noriba` on a normal Windows session;
-/// falls back to `./noriba` when `APPDATA` is unset (e.g. sandboxed CI).
+/// Pure resolver: `<base>/noriba`, falling back to `./noriba` when the
+/// platform directory is unknown (e.g. sandboxed CI).
+pub fn config_dir_from(base: Option<PathBuf>) -> PathBuf {
+    base.unwrap_or_else(|| PathBuf::from(".")).join("noriba")
+}
+
+/// Resolve the user-global directory that hosts `config.toml`,
+/// `workspace.toml`, and `settings.toml`: `%APPDATA%\noriba`
+/// (FOLDERID_RoamingAppData) on Windows, `~/Library/Application
+/// Support/noriba` on macOS.
 pub fn config_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("noriba")
+    config_dir_from(dirs::config_dir())
 }
 
 #[cfg(test)]
@@ -15,36 +19,25 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    // These two tests mutate the APPDATA env var; run them sequentially by
-    // colocating in the same #[test] to avoid inter-thread interference.
     #[test]
-    fn config_dir_resolves_appdata_and_falls_back_when_missing() {
-        let saved = std::env::var_os("APPDATA");
+    fn config_dir_from_joins_noriba_under_base() {
+        let base = PathBuf::from(r"C:\Users\test\AppData\Roaming");
+        assert_eq!(config_dir_from(Some(base.clone())), base.join("noriba"));
+    }
 
-        unsafe {
-            std::env::set_var("APPDATA", r"C:\Users\test\AppData\Roaming");
-        }
-        let dir = config_dir();
-        assert_eq!(
-            dir,
-            PathBuf::from(r"C:\Users\test\AppData\Roaming").join("noriba"),
-            "APPDATA should compose into <appdata>/noriba",
-        );
+    #[test]
+    fn config_dir_from_falls_back_to_cwd_when_base_unknown() {
+        assert_eq!(config_dir_from(None), Path::new(".").join("noriba"));
+    }
 
-        unsafe {
-            std::env::remove_var("APPDATA");
-        }
-        let fallback = config_dir();
-        assert_eq!(
-            fallback,
-            Path::new(".").join("noriba"),
-            "missing APPDATA should fall back to ./noriba",
-        );
-
-        // Restore for other tests in the same process.
-        match saved {
-            Some(v) => unsafe { std::env::set_var("APPDATA", v) },
-            None => unsafe { std::env::remove_var("APPDATA") },
+    /// Review Focus #1: upgrading users must keep reading the same
+    /// directory. `dirs::config_dir()` (FOLDERID_RoamingAppData) must equal
+    /// the `%APPDATA%` value v0.4.11 used, on a normal Windows session.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn dirs_config_dir_matches_appdata_env() {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            assert_eq!(dirs::config_dir(), Some(PathBuf::from(appdata)));
         }
     }
 }
