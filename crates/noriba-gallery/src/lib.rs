@@ -1,7 +1,7 @@
 //! noriba-gallery — Widget development sandbox and reusable widget
 //! library for noriba.
 //!
-//! The `lib` half exposes tokens / fonts / primitives so `noriba-gui`
+//! The `lib` half exposes tokens / UI fonts / primitives so `noriba-gui`
 //! (P3) can compose them into the real app UI. The `bin` half
 //! (`src/main.rs`) is a scrollable canvas that renders every primitive
 //! and widget for visual QA against the mockup.
@@ -11,7 +11,6 @@
 //! compile on any target so unit tests can run in CI without a Windows
 //! host.
 
-pub mod fonts;
 pub mod primitives;
 pub mod sample_terminal;
 pub mod text_layout;

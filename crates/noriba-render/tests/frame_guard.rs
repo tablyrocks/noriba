@@ -1,5 +1,5 @@
-//! `Frame` must call EndDraw exactly once, including on the path where
-//! the caller drops it instead of presenting.
+//! `D2dFrame` must call EndDraw exactly once, including on the path where
+//! the caller drops it instead of ending (and presenting) it.
 //!
 //! This is the only automated proof that an early `?` between BeginDraw
 //! and EndDraw cannot brick rendering: without the guard, the next
@@ -8,7 +8,8 @@
 
 #![cfg(target_os = "windows")]
 
-use noriba_render::{GraphicsDevice, RenderSurface};
+use noriba_render::d2d::D2dBackend;
+use noriba_render::{RenderBackend, RenderFrame};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -66,31 +67,32 @@ fn hidden_window() -> HWND {
 
 #[test]
 fn a_dropped_frame_leaves_the_context_reusable() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new should succeed on Windows");
     let hwnd = hidden_window();
-    let surface = RenderSurface::new(&device, hwnd, 64, 64, 1.0).expect("RenderSurface::new");
+    let mut backend = D2dBackend::new(hwnd, 64, 64, 1.0).expect("D2dBackend::new");
 
-    // Frame 1: dropped without present, simulating an early `?`.
+    // Frame 1: dropped without end_frame, simulating an early `?`.
     {
-        let _frame = surface.begin_frame(&device);
+        let _frame = backend.begin_frame(1.0).expect("begin_frame");
     }
+    assert_eq!(backend.present_count(), 0, "a dropped frame never presents");
 
     // Frame 2: must still be able to begin and present. Without the
     // Drop impl this fails with D2DERR_WRONG_STATE.
-    let frame = surface.begin_frame(&device);
+    let frame = backend.begin_frame(1.0).expect("begin_frame");
     frame
-        .present()
+        .end_frame()
         .expect("second frame should present cleanly");
+    assert_eq!(backend.present_count(), 1);
 }
 
 #[test]
 fn consecutive_presented_frames_succeed() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new should succeed on Windows");
     let hwnd = hidden_window();
-    let surface = RenderSurface::new(&device, hwnd, 64, 64, 1.0).expect("RenderSurface::new");
+    let mut backend = D2dBackend::new(hwnd, 64, 64, 1.0).expect("D2dBackend::new");
 
-    for _ in 0..3 {
-        let frame = surface.begin_frame(&device);
-        frame.present().expect("frame should present cleanly");
+    for i in 1..=3 {
+        let frame = backend.begin_frame(1.0).expect("begin_frame");
+        frame.end_frame().expect("frame should present cleanly");
+        assert_eq!(backend.present_count(), i, "end_frame presents");
     }
 }

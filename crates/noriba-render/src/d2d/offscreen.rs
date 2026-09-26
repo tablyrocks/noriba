@@ -17,11 +17,11 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
-pub struct OffscreenTarget {
-    pub target: ID2D1Bitmap1,
-    pub staging: ID2D1Bitmap1,
-    pub width: u32,
-    pub height: u32,
+pub(crate) struct OffscreenTarget {
+    pub(crate) target: ID2D1Bitmap1,
+    staging: ID2D1Bitmap1,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
     /// DPI in D2D units (96.0 = 100%). Applied to the shared device
     /// context inside `draw`, mirroring what `RenderSurface` does for
     /// the real swap-chain target.
@@ -45,13 +45,8 @@ impl OffscreenTarget {
     /// `dpi_scale` of 1.0 means a 96-DPI bitmap, i.e. one DIP == one
     /// physical pixel. `width` / `height` are always PHYSICAL pixels —
     /// the bitmap's own size never changes with DPI, only how many DIPs
-    /// it represents does.
-    pub fn new(device: &GraphicsDevice, width: u32, height: u32, dpi_scale: f32) -> Self {
-        Self::try_new(device, width, height, dpi_scale).expect("OffscreenTarget::new")
-    }
-
-    /// Fallible form of `new`, used by `D2dBackend` so a bitmap-creation
-    /// failure surfaces as a `RenderError` instead of a panic.
+    /// it represents does. Fallible so a bitmap-creation failure surfaces
+    /// as a `RenderError` instead of a panic.
     pub(crate) fn try_new(
         device: &GraphicsDevice,
         width: u32,
@@ -64,7 +59,7 @@ impl OffscreenTarget {
         // device's lifetime; `CreateBitmap` is a plain COM call with a
         // well-formed properties struct.
         unsafe {
-            let ctx = device.d2d_context();
+            let ctx = device.context();
             let target = ctx
                 .CreateBitmap(size, None, 0, &props(dpi, D2D1_BITMAP_OPTIONS_TARGET))
                 .map_err(|e| RenderError::Hr(format!("CreateBitmap target: {e}")))?;
@@ -98,11 +93,11 @@ impl OffscreenTarget {
     /// does the same thing for the real swap-chain target. The context
     /// is shared and outlives this target, so the DPI is put back to 96
     /// afterwards.
-    pub fn draw<F: FnOnce(&ID2D1DeviceContext)>(&self, device: &GraphicsDevice, f: F) {
+    fn draw<F: FnOnce(&ID2D1DeviceContext)>(&self, device: &GraphicsDevice, f: F) {
         // SAFETY: BeginDraw/EndDraw are correctly paired around `f`, and
         // `f` only receives `ctx` for the duration of this block.
         unsafe {
-            let ctx = device.d2d_context();
+            let ctx = device.context();
             ctx.SetTarget(&self.target);
             ctx.SetDpi(self.dpi, self.dpi);
             ctx.BeginDraw();
@@ -115,7 +110,7 @@ impl OffscreenTarget {
 
     /// Same as `draw`, returning the wall time from just before
     /// `BeginDraw` to just after `EndDraw` (readback excluded, spec §5.5).
-    pub fn draw_timed<F: FnOnce(&ID2D1DeviceContext)>(
+    pub(crate) fn draw_timed<F: FnOnce(&ID2D1DeviceContext)>(
         &self,
         device: &GraphicsDevice,
         f: F,
@@ -131,11 +126,6 @@ impl OffscreenTarget {
     /// `D2D1_MAPPED_RECT::pitch` is the row stride in BYTES and is not
     /// necessarily `width * 4`, so the source is walked a `pitch` at a
     /// time while the returned buffer stays tightly packed.
-    pub fn read_back(&self) -> Vec<u8> {
-        self.try_read_back().expect("OffscreenTarget::read_back")
-    }
-
-    /// Fallible form of `read_back` (see `try_new`).
     pub(crate) fn try_read_back(&self) -> Result<Vec<u8>, RenderError> {
         let hr = |msg: &str, e: windows::core::Error| RenderError::Hr(format!("{msg}: {e}"));
         // SAFETY: `mapped.bits` is valid for `mapped.pitch * height` bytes
@@ -160,10 +150,4 @@ impl OffscreenTarget {
             Ok(out)
         }
     }
-}
-
-/// BGRA pixel at (x, y) as `(r, g, b)`.
-pub fn pixel_at(buf: &[u8], width: u32, x: u32, y: u32) -> (u8, u8, u8) {
-    let i = ((y * width + x) * 4) as usize;
-    (buf[i + 2], buf[i + 1], buf[i])
 }

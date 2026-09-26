@@ -39,20 +39,4 @@ pub trait Canvas {
     fn set_transform(&mut self, t: Affine);
     /// Physical-pixel snapping basis (1.5 = 150%). Not a drawing scale.
     fn dpi_scale(&self) -> f32;
-
-    /// Escape hatch for code not yet migrated off raw D2D. Windows-only,
-    /// temporary: exists only between Task 7 and Task 15 and is removed
-    /// once migration completes (spec §5.1).
-    #[cfg(target_os = "windows")]
-    #[doc(hidden)]
-    fn d2d_context(&self) -> Option<windows::Win32::Graphics::Direct2D::ID2D1DeviceContext> {
-        None
-    }
-    /// Escape hatch: records a deferred error raised by legacy-path code
-    /// still calling raw D2D directly (temporary, see `d2d_context`).
-    #[cfg(target_os = "windows")]
-    #[doc(hidden)]
-    fn record_error(&mut self, message: String) {
-        let _ = message;
-    }
 }

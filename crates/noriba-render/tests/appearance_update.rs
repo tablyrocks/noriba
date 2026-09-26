@@ -2,12 +2,15 @@
 
 use noriba_config::{FontConfig, RgbColor, ThemeConfig};
 use noriba_render::d2d::D2dBackend;
-use noriba_render::{GraphicsDevice, GridPainter, RenderBackend, enumerate_system_font_families};
+use noriba_render::{GridPainter, RenderBackend};
 
 #[test]
-fn test_enumerate_system_font_families_returns_fonts() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
-    let fonts = enumerate_system_font_families(&device).expect("enumerate_system_font_families");
+fn test_system_families_returns_fonts() {
+    let backend = D2dBackend::new_offscreen(16, 16, 1.0).expect("D2dBackend::new_offscreen");
+    let fonts = backend
+        .font_loader()
+        .system_families()
+        .expect("system_families");
 
     assert!(!fonts.is_empty(), "Font list should not be empty");
 

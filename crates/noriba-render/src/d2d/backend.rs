@@ -36,9 +36,9 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
 
 /// Pin the D2D context's text pipeline to ClearType + subpixel RGB +
 /// `NATURAL_SYMMETRIC` rendering, keeping the per-user gamma / contrast /
-/// cleartype-level values the system already carries. Called at painter
-/// / backend construction; a DPI change no longer rebuilds anything here,
-/// so it does not need reapplying then.
+/// cleartype-level values the system already carries. Called once, when
+/// `D2dBackend` is constructed; a DPI change does not rebuild the context
+/// or the text pipeline, so it never needs reapplying.
 ///
 /// SAFETY: `ctx` and `factory` must remain valid for the duration of this
 /// call. All DirectWrite / Direct2D calls it wraps are FFI and are marked
@@ -122,7 +122,7 @@ impl D2dBackend {
     }
 
     fn finish(device: GraphicsDevice, target: Target) -> Result<Self, RenderError> {
-        apply_text_rendering_params(device.d2d_context(), device.dwrite_factory())?;
+        apply_text_rendering_params(device.context(), device.dwrite_factory())?;
         let fonts = DWriteFontLoader::new(device.dwrite_factory())
             .map_err(|e| RenderError::Init(format!("DWriteFontLoader: {e}")))?;
         Ok(Self {
@@ -223,8 +223,8 @@ impl D2dBackend {
                 let dpi = 96.0 * *dpi_scale;
                 // SAFETY: the bitmap belongs to this device's context.
                 unsafe {
-                    device.d2d_context().SetTarget(&target.target);
-                    device.d2d_context().SetDpi(dpi, dpi);
+                    device.context().SetTarget(&target.target);
+                    device.context().SetDpi(dpi, dpi);
                 }
             }
         }
@@ -233,13 +233,6 @@ impl D2dBackend {
             return Err(RenderError::Hr(e));
         }
         Ok((pixels?, crate::snapshot::median(&mut samples)))
-    }
-
-    /// Escape hatch for code not yet migrated off `GraphicsDevice`
-    /// (temporary: Task 7 → Task 15, spec §9.1).
-    #[doc(hidden)]
-    pub fn legacy_device(&self) -> &GraphicsDevice {
-        &self.device
     }
 }
 
@@ -273,14 +266,14 @@ impl RenderBackend for D2dBackend {
                 // SAFETY: the bitmap belongs to this device's context,
                 // which is not inside BeginDraw here.
                 unsafe {
-                    device.d2d_context().SetTarget(&target.target);
-                    device.d2d_context().SetDpi(dpi, dpi);
+                    device.context().SetTarget(&target.target);
+                    device.context().SetDpi(dpi, dpi);
                 }
                 *dpi_scale = scale;
                 None
             }
         };
-        let ctx = device.d2d_context();
+        let ctx = device.context();
         // SAFETY: paired with EndDraw by `D2dFrame::end_frame` or its Drop.
         unsafe { ctx.BeginDraw() };
         Ok(D2dFrame {

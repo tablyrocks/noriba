@@ -1,31 +1,44 @@
 #![cfg(target_os = "windows")]
 
 use noriba_render::d2d::DWriteFontLoader;
-use noriba_render::{
-    FontDescriptor, FontError, FontLoader, FontSource, GraphicsDevice, TextEngine,
+use noriba_render::{FontDescriptor, FontError, FontLoader, FontSource};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
 };
 
 const JETBRAINS: &[u8] =
     include_bytes!("../../noriba-gallery/assets/JetBrainsMono-VariableFont_wght.ttf");
 
-fn loader() -> (GraphicsDevice, DWriteFontLoader) {
-    let device = GraphicsDevice::new().expect("device");
-    let l = DWriteFontLoader::new(device.dwrite_factory()).expect("loader");
-    (device, l)
+fn loader() -> DWriteFontLoader {
+    // SAFETY: plain DirectWrite factory creation; no pointers involved.
+    let factory: IDWriteFactory =
+        unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.expect("DWriteCreateFactory");
+    DWriteFontLoader::new(&factory).expect("loader")
 }
+
+/// `(cell_width, cell_height)` the removed `TextEngine::new(&device,
+/// "Cascadia Mono", 14.0, 1.0).cell_size()` reported at commit 30daf77
+/// (the last commit that still had it) on the development machine. Like
+/// `grid_golden.rs`, this depends on the installed Cascadia Mono build.
+const TEXT_ENGINE_CASCADIA_MONO_14: (f32, f32) = (8.203125, 16.269531);
 
 #[test]
 fn terminal_font_cell_size_matches_text_engine() {
-    let (device, l) = loader();
+    let l = loader();
     let h = l.terminal_font("Cascadia Mono", 14.0).expect("font");
     let m = l.metrics(h);
-    let legacy = TextEngine::new(&device, "Cascadia Mono", 14.0, 1.0).expect("engine");
-    assert_eq!((m.cell_width, m.cell_height), legacy.cell_size());
+    assert_eq!(
+        (m.cell_width.to_bits(), m.cell_height.to_bits()),
+        (
+            TEXT_ENGINE_CASCADIA_MONO_14.0.to_bits(),
+            TEXT_ENGINE_CASCADIA_MONO_14.1.to_bits()
+        )
+    );
 }
 
 #[test]
 fn terminal_font_with_missing_family_falls_back() {
-    let (_d, l) = loader();
+    let l = loader();
     let h = l
         .terminal_font("NoSuchFont-mac1b-xyz", 14.0)
         .expect("fallback must succeed");
@@ -35,7 +48,7 @@ fn terminal_font_with_missing_family_falls_back() {
 
 #[test]
 fn bundled_font_requires_registration_and_registers_once() {
-    let (_d, l) = loader();
+    let l = loader();
     let d = FontDescriptor {
         source: FontSource::Bundled("JetBrains Mono"),
         weight: 400,
@@ -55,7 +68,7 @@ fn bundled_font_requires_registration_and_registers_once() {
 
 #[test]
 fn measure_includes_trailing_whitespace() {
-    let (_d, l) = loader();
+    let l = loader();
     let h = l.terminal_font("Cascadia Mono", 14.0).unwrap();
     let one = l.measure(h, "a").unwrap();
     assert!(l.measure(h, "a ").unwrap() > one);
@@ -64,6 +77,6 @@ fn measure_includes_trailing_whitespace() {
 
 #[test]
 fn system_families_is_nonempty() {
-    let (_d, l) = loader();
+    let l = loader();
     assert!(!l.system_families().unwrap().is_empty());
 }

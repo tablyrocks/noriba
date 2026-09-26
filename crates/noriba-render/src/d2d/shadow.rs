@@ -130,7 +130,7 @@ fn bake_layer(
     let side = (corner_radius * 2.0 + margin * 2.0 + 4.0).max(margin * 2.0 + 4.0);
     let side_px = side.ceil() as u32;
 
-    let ctx = device.d2d_context();
+    let ctx = device.context();
     // Captured *before* any SetTarget below so we can put the context
     // back exactly as bake_layer found it, success or failure.
     // SAFETY: plain COM getter on the device's own context.

@@ -35,21 +35,4 @@ pub mod d2d;
 #[cfg(target_os = "windows")]
 mod device;
 #[cfg(target_os = "windows")]
-mod dwrite_text;
-#[cfg(target_os = "windows")]
-mod frame;
-/// Legacy path kept until Task 15 so pre-Task-7 callers
-/// (`noriba_render::offscreen::OffscreenTarget`) keep compiling.
-#[cfg(target_os = "windows")]
-#[doc(hidden)]
-pub use d2d::offscreen;
-#[cfg(target_os = "windows")]
 mod swapchain;
-#[cfg(target_os = "windows")]
-pub use device::GraphicsDevice;
-#[cfg(target_os = "windows")]
-pub use dwrite_text::{TextEngine, enumerate_system_font_families};
-#[cfg(target_os = "windows")]
-pub use frame::Frame;
-#[cfg(target_os = "windows")]
-pub use swapchain::RenderSurface;

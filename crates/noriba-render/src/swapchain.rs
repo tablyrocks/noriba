@@ -48,7 +48,7 @@ fn bitmap_props(dpi_scale: f32) -> D2D1_BITMAP_PROPERTIES1 {
     }
 }
 
-pub struct RenderSurface {
+pub(crate) struct RenderSurface {
     swapchain: IDXGISwapChain1,
     target_bitmap: ID2D1Bitmap1,
     #[allow(dead_code)]
@@ -63,16 +63,10 @@ pub struct RenderSurface {
     /// every WM_SIZE and would otherwise fall back to whatever literal
     /// the resize path happened to carry.
     dpi_scale: f32,
-    /// v0.4.7: test-only Present counter, incremented once per successful
-    /// `present()` call. Lets integration tests assert whether a `render()`
-    /// call reached the GPU pipeline (e.g. the minimize Gate 1 bypass)
-    /// without needing a real on-screen window.
-    #[doc(hidden)]
-    pub present_count: std::sync::atomic::AtomicU64,
 }
 
 impl RenderSurface {
-    pub fn new(
+    pub(crate) fn new(
         device: &GraphicsDevice,
         hwnd: HWND,
         width: u32,
@@ -135,7 +129,6 @@ impl RenderSurface {
                 dcomp_visual,
                 size: (width, height),
                 dpi_scale,
-                present_count: std::sync::atomic::AtomicU64::new(0),
             })
         }
     }
@@ -173,28 +166,8 @@ impl RenderSurface {
         }
     }
 
-    /// Begin a frame. The returned guard issues `EndDraw` on drop, so a
-    /// caller may use `?` freely between here and `Frame::present`.
-    pub fn begin_frame<'a>(&'a self, device: &'a GraphicsDevice) -> crate::frame::Frame<'a> {
-        crate::frame::Frame::new(device, self)
-    }
-
-    pub(crate) fn begin_draw(&self, device: &GraphicsDevice) {
-        unsafe {
-            device.d2d_context.BeginDraw();
-        }
-    }
-
-    pub(crate) fn end_draw(&self, device: &GraphicsDevice) -> Result<(), RenderError> {
-        unsafe {
-            device
-                .d2d_context
-                .EndDraw(None, None)
-                .map_err(|e| hr("EndDraw", e))?;
-        }
-        Ok(())
-    }
-
+    /// Present the back buffer. `D2dBackend` counts successful presents
+    /// (`D2dBackend::present_count`); this type keeps no counter of its own.
     pub(crate) fn present(&self) -> Result<(), RenderError> {
         unsafe {
             self.swapchain
@@ -202,19 +175,10 @@ impl RenderSurface {
                 .ok()
                 .map_err(|e| hr("Present", e))?;
         }
-        self.present_count
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 
-    /// Test-only: current value of the Present counter.
-    #[doc(hidden)]
-    pub fn present_count(&self) -> u64 {
-        self.present_count
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    pub fn resize(
+    pub(crate) fn resize(
         &mut self,
         device: &GraphicsDevice,
         width: u32,
@@ -259,7 +223,7 @@ impl RenderSurface {
         Ok(())
     }
 
-    pub fn size(&self) -> (u32, u32) {
+    pub(crate) fn size(&self) -> (u32, u32) {
         self.size
     }
 
@@ -275,7 +239,11 @@ impl RenderSurface {
     /// That is why `apply_text_rendering_params` does not need
     /// re-applying here even though the old `rebuild_text_engine_for_dpi`
     /// used to do so.
-    pub fn set_dpi(&mut self, device: &GraphicsDevice, dpi_scale: f32) -> Result<(), RenderError> {
+    pub(crate) fn set_dpi(
+        &mut self,
+        device: &GraphicsDevice,
+        dpi_scale: f32,
+    ) -> Result<(), RenderError> {
         let clamped = dpi_scale.max(0.1);
         if (clamped - self.dpi_scale).abs() < f32::EPSILON {
             return Ok(());
@@ -299,14 +267,13 @@ impl RenderSurface {
         Ok(())
     }
 
-    pub fn dpi_scale(&self) -> f32 {
+    pub(crate) fn dpi_scale(&self) -> f32 {
         self.dpi_scale
     }
 
     /// Re-attach this surface's target bitmap and DPI to the shared
     /// context after something else (an offscreen snapshot) retargeted it.
-    #[doc(hidden)]
-    pub fn rebind(&self, device: &GraphicsDevice) {
+    pub(crate) fn rebind(&self, device: &GraphicsDevice) {
         let dpi = 96.0 * self.dpi_scale;
         unsafe {
             // SAFETY: target_bitmap belongs to device's context.

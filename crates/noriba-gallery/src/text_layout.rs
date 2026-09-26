@@ -43,7 +43,7 @@ pub const ELLIPSIS: &str = "…";
 /// tolerance belongs here rather than in each widget.
 ///
 /// One hundredth of a pixel is far below anything visible, and
-/// `Text::draw` passes `D2D1_DRAW_TEXT_OPTIONS_CLIP`, so a string that
+/// `Text::draw` draws with `clip: true`, so a string that
 /// overruns its rect by this much is clipped, never drawn outside it.
 pub const FIT_TOLERANCE_PX: f32 = 0.01;
 

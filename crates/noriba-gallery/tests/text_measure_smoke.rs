@@ -4,49 +4,70 @@
 
 #![cfg(target_os = "windows")]
 
-use std::rc::Rc;
-
-use noriba_gallery::fonts::LegacyFontLoader;
 use noriba_gallery::text_layout::TextMeasure;
 use noriba_gallery::tokens::TextStyle;
 use noriba_gallery::ui_fonts::UiFonts;
-use noriba_render::GraphicsDevice;
-use noriba_render::d2d::DWriteFontLoader;
+use noriba_render::RenderBackend;
+use noriba_render::d2d::D2dBackend;
 
 fn loader() -> UiFonts {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
-    let dwrite = DWriteFontLoader::new(device.dwrite_factory()).expect("DWriteFontLoader::new");
-    UiFonts::new(Rc::new(dwrite)).expect("UiFonts::new")
+    let backend = D2dBackend::new_offscreen(4, 4, 1.0).expect("D2dBackend::new_offscreen");
+    UiFonts::new(backend.font_loader()).expect("UiFonts::new")
 }
 
-/// Layout (middle elision, pill widths, hit rects) mixes both loaders
-/// while primitives still draw through `LegacyFontLoader`, so the two must
-/// agree bit for bit.
+/// Widths (`f32::to_bits`) the removed legacy gallery font loader
+/// reported at commit 30daf77 (the last commit that still had it) on the
+/// development machine, for every style x text pair below. Layout (middle
+/// elision, pill widths, hit rects) was computed with those widths before
+/// the migration, so `UiFonts` must keep reproducing them bit for bit.
+/// The fonts are bundled, so only the "字" fallback glyph depends on the
+/// machine's installed CJK font.
+const LEGACY_WIDTHS: [(TextStyle, [u32; 5]); 6] = [
+    (
+        TextStyle::BodyMd,
+        [0x42a2020d, 0x428eb021, 0x401851ec, 0x432f4084, 0x41bcd4fe],
+    ),
+    (
+        TextStyle::LabelSm,
+        [0x42913332, 0x42533332, 0x40d33333, 0x4317cccd, 0x418ccccd],
+    ),
+    (
+        TextStyle::LabelMd,
+        [0x429e6666, 0x42666667, 0x40e66667, 0x43259997, 0x4199999a],
+    ),
+    (
+        TextStyle::LabelLg,
+        [0x42ab999a, 0x42799999, 0x40f9999a, 0x43336669, 0x41a66666],
+    ),
+    (
+        TextStyle::HeadlineSm,
+        [0x42d4d4fc, 0x42b87ffe, 0x40499999, 0x4367b6c8, 0x41fb9168],
+    ),
+    (
+        TextStyle::CodeBody,
+        [0x42ab999a, 0x42799999, 0x40f9999a, 0x43336669, 0x41a66666],
+    ),
+];
+
+const LEGACY_TEXTS: [&str; 5] = [
+    "New Project",
+    "PROJECTS",
+    " ",
+    "Payment Webhook (:4242)",
+    "字…",
+];
+
 #[test]
 fn ui_fonts_measures_exactly_like_the_legacy_loader() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
-    let dwrite = DWriteFontLoader::new(device.dwrite_factory()).expect("DWriteFontLoader::new");
-    let ui = UiFonts::new(Rc::new(dwrite)).expect("UiFonts::new");
-    let legacy = LegacyFontLoader::new(device.dwrite_factory()).expect("LegacyFontLoader::new");
-    for style in [
-        TextStyle::BodyMd,
-        TextStyle::LabelSm,
-        TextStyle::LabelMd,
-        TextStyle::LabelLg,
-        TextStyle::HeadlineSm,
-        TextStyle::CodeBody,
-    ] {
-        for text in [
-            "New Project",
-            "PROJECTS",
-            " ",
-            "Payment Webhook (:4242)",
-            "字…",
-        ] {
+    let ui = loader();
+    for (style, widths) in LEGACY_WIDTHS {
+        for (text, bits) in LEGACY_TEXTS.iter().zip(widths) {
+            let got = ui.measure(style, text);
             assert_eq!(
-                ui.measure(style, text).to_bits(),
-                legacy.measure(style, text).to_bits(),
-                "{style:?} {text:?}"
+                got.to_bits(),
+                bits,
+                "{style:?} {text:?}: got {got}, legacy {}",
+                f32::from_bits(bits)
             );
         }
     }

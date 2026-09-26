@@ -16,14 +16,13 @@ use windows::core::Interface;
 
 use crate::RenderError;
 
-// Fields marked #[allow(dead_code)] here are used starting in Task 16
-// (RenderSurface swapchain wiring).
-#[allow(dead_code)]
-pub struct GraphicsDevice {
-    pub(crate) d2d_factory: ID2D1Factory1,
+pub(crate) struct GraphicsDevice {
+    /// Held only to keep the factory alive for the context's lifetime.
+    _d2d_factory: ID2D1Factory1,
     pub(crate) dwrite_factory: IDWriteFactory,
     pub(crate) d3d_device: ID3D11Device,
-    pub(crate) d2d_device: ID2D1Device,
+    /// Held only to keep the device alive for the context's lifetime.
+    _d2d_device: ID2D1Device,
     pub(crate) d2d_context: ID2D1DeviceContext,
 }
 
@@ -32,7 +31,7 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
 }
 
 impl GraphicsDevice {
-    pub fn new() -> Result<Self, RenderError> {
+    pub(crate) fn new() -> Result<Self, RenderError> {
         unsafe {
             let options = D2D1_FACTORY_OPTIONS::default();
             let d2d_factory: ID2D1Factory1 =
@@ -71,20 +70,20 @@ impl GraphicsDevice {
             let _ = D2D1_ALPHA_MODE_PREMULTIPLIED;
 
             Ok(Self {
-                d2d_factory,
+                _d2d_factory: d2d_factory,
                 dwrite_factory,
                 d3d_device,
-                d2d_device,
+                _d2d_device: d2d_device,
                 d2d_context,
             })
         }
     }
 
-    pub fn d2d_context(&self) -> &ID2D1DeviceContext {
+    pub(crate) fn context(&self) -> &ID2D1DeviceContext {
         &self.d2d_context
     }
 
-    pub fn dwrite_factory(&self) -> &IDWriteFactory {
+    pub(crate) fn dwrite_factory(&self) -> &IDWriteFactory {
         &self.dwrite_factory
     }
 }

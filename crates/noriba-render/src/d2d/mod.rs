@@ -5,12 +5,9 @@
 mod backend;
 mod canvas;
 mod fonts;
-#[doc(hidden)]
-pub mod offscreen;
+mod offscreen;
 mod shadow;
 
 pub use backend::{D2dBackend, D2dFrame};
 pub use canvas::D2dCanvas;
-pub(crate) use canvas::encode_cluster_utf16;
 pub use fonts::DWriteFontLoader;
-pub(crate) use fonts::system_font_families;

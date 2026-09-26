@@ -107,8 +107,8 @@ pub struct App {
     /// Mint & Sky Studio design tokens (spec §6.1). Built once — the
     /// palette has no DPI dependence, unlike `shadows`.
     palette: Palette,
-    /// Custom DirectWrite font collection backing every P3 widget's
-    /// text (spec §6.2). Built once against the shared `IDWriteFactory`.
+    /// UI font set backing every P3 widget's text (spec §6.2), built
+    /// once on the backend's `FontLoader`.
     fonts: UiFonts,
     /// The widget tree drawn on the most recent successful frame. `None`
     /// until the first `render` call. Read by `main_terminal_body_rect`

@@ -524,14 +524,6 @@ impl Canvas for D2dCanvas<'_> {
     fn dpi_scale(&self) -> f32 {
         self.dpi_scale
     }
-
-    fn d2d_context(&self) -> Option<ID2D1DeviceContext> {
-        Some(self.ctx.clone())
-    }
-
-    fn record_error(&mut self, message: String) {
-        record(&mut self.error, message);
-    }
 }
 
 #[cfg(test)]
@@ -558,5 +550,29 @@ mod tests {
         let s = encode_cluster_utf16(&long_cluster, &mut stack_buf, &mut heap_buf);
         assert_eq!(s.len(), 35);
         assert!(heap_buf.is_some());
+    }
+
+    /// Single-scalar clusters (the per-cell common case): BMP scalars are
+    /// one code unit, astral scalars a surrogate pair. Replaces the test of
+    /// the removed `encode_char_utf16` (it lived beside `TextEngine`).
+    #[test]
+    fn encode_cluster_utf16_handles_bmp_and_astral_scalars() {
+        let mut stack_buf = [0u16; 32];
+        let mut heap_buf = None;
+        assert_eq!(
+            encode_cluster_utf16("A", &mut stack_buf, &mut heap_buf),
+            &[0x0041]
+        );
+        let mut heap_buf = None;
+        assert_eq!(
+            encode_cluster_utf16("漢", &mut stack_buf, &mut heap_buf),
+            &[0x6F22]
+        );
+        let mut heap_buf = None;
+        assert_eq!(
+            encode_cluster_utf16("🦀", &mut stack_buf, &mut heap_buf),
+            &[0xD83E, 0xDD80]
+        );
+        assert!(heap_buf.is_none());
     }
 }

@@ -3,8 +3,8 @@
 //!
 //! Owns the `TextStyle -> FontHandle` mapping (lazy), the Material
 //! Symbols `size -> FontHandle` mapping, and the text-measurement cache
-//! the old DirectWrite-typed gallery `FontLoader` (now `LegacyFontLoader`)
-//! kept. Compiles on every target.
+//! the former DirectWrite-typed gallery font loader kept (removed in
+//! Task 15). Compiles on every target.
 
 use crate::text_layout::TextMeasure;
 use crate::tokens::{FontFamily, TextStyle};

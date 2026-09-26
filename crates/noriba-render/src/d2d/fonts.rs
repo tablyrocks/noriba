@@ -3,8 +3,9 @@
 //!
 //! Bundled-font registration mirrors `noriba-gallery`'s
 //! `FontLoader::new` (in-memory `IDWriteFactory5` collection); terminal
-//! font resolution mirrors `TextEngine::new` step for step so cell
-//! metrics stay pixel-identical to the pre-Task-6 code path.
+//! font resolution reproduces the former `TextEngine::new` (removed in
+//! Task 15) step for step so cell metrics stay pixel-identical to the
+//! pre-migration code path.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -38,8 +39,8 @@ struct FontEntry {
     weight: DWRITE_FONT_WEIGHT,
     size_dip: f32,
     /// The format built at handle-creation time; `measure()` reuses it
-    /// directly. Terminal handles already carry the `SetLineSpacing`
-    /// call `TextEngine::new` applies.
+    /// directly. Terminal handles already carry the uniform
+    /// `SetLineSpacing` call `terminal_font` applies.
     base_format: IDWriteTextFormat,
     metrics: FontMetrics,
     /// Whether this handle came from `terminal_font` (gates the uniform
@@ -457,8 +458,20 @@ impl FontLoader for DWriteFontLoader {
 
         let (cell_width, cell_height, baseline) = self.measure_m_layout(&base_format)?;
 
-        // Pin fallback-font glyphs to the primary font's baseline — same
-        // rationale as `TextEngine::new` (see its module comment).
+        // Pin every glyph — primary text AND emoji / CJK / symbol
+        // fallbacks — to the primary font's baseline. Without this,
+        // DrawText positions each font run at its own baseline computed
+        // from that font's metrics, so a mismatched fallback (e.g. Segoe
+        // UI Emoji drawn alongside a composite mono font like Bizin Gothic
+        // whose ascent/descent don't align with MS's emoji font) drops
+        // emoji noticeably below the surrounding text — a shift that grows
+        // with font size and is very visible from ~18pt up.
+        // `SetLineSpacing(UNIFORM, height, baseline)` tells DirectWrite
+        // "always place the baseline `baseline` pixels below the layout
+        // rect's top, regardless of the run's own metrics", which forces
+        // fallback glyphs onto the primary font's baseline. The baseline
+        // comes from the primary font's "M" layout above, which already
+        // reflects the requested size.
         // SAFETY: `base_format` is a live interface held by this scope.
         unsafe {
             let _ = base_format.SetLineSpacing(
@@ -539,10 +552,9 @@ impl FontLoader for DWriteFontLoader {
     }
 }
 
-/// Shared body for `FontLoader::system_families` and the legacy free
-/// function `dwrite_text::enumerate_system_font_families` (kept as a thin
-/// delegator until Task 15 removes it) — one copy of the enumeration logic.
-pub(crate) fn system_font_families(factory: &IDWriteFactory) -> Result<Vec<String>, FontError> {
+/// Body of `FontLoader::system_families`: every system family name,
+/// sorted case-insensitively and deduplicated.
+fn system_font_families(factory: &IDWriteFactory) -> Result<Vec<String>, FontError> {
     // SAFETY: `collection` is a valid out-pointer; every object obtained
     // from it is held only for the duration of this call.
     unsafe {
