@@ -458,13 +458,10 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::legacy_ctx;
-    use crate::primitives::{DrawError, ElevationShadow};
+    use crate::primitives::ElevationShadow;
     use crate::tokens::Palette;
     use crate::ui_fonts::UiFonts;
-    use noriba_render::Canvas;
-    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
+    use noriba_render::{Bounds, Canvas, ClipShape};
 
     impl PreviewCarousel {
         pub fn draw(
@@ -473,24 +470,23 @@ mod win_impl {
             fonts: &UiFonts,
             palette: &Palette,
             shadow: &ElevationShadow,
-        ) -> Result<(), DrawError> {
-            // Bridge (Task 10 -> Task 11): the viewport clip still goes
-            // through the legacy D2D hatch.
-            let ctx = &legacy_ctx(canvas);
+        ) {
             self.prev_button().draw(canvas, fonts, palette);
             self.next_button().draw(canvas, fonts, palette);
 
             let viewport = self.viewport_rect();
             // The viewport clip is generous vertically so each card's
             // Level 1 shadow is not sheared off at the top and bottom.
-            let clip = D2D_RECT_F {
+            let clip = Bounds {
                 left: viewport.x,
                 top: viewport.y - 24.0,
                 right: viewport.right(),
                 bottom: viewport.bottom() + 24.0,
             };
-            unsafe { ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
-            let mut result = Ok(());
+            canvas.push_clip(ClipShape::Rect {
+                bounds: clip,
+                antialiased: true,
+            });
             for index in 0..self.cards.len() {
                 if let Some(card) = self.positioned_card(index) {
                     // Skip cards entirely outside the viewport — the clip
@@ -499,14 +495,10 @@ mod win_impl {
                     if card.rect.right() < viewport.x || card.rect.x > viewport.right() {
                         continue;
                     }
-                    result = card.draw(canvas, fonts, palette, shadow);
-                    if result.is_err() {
-                        break;
-                    }
+                    card.draw(canvas, fonts, palette, shadow);
                 }
             }
-            unsafe { ctx.PopAxisAlignedClip() };
-            result
+            canvas.pop_clip();
         }
     }
 }

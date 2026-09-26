@@ -71,67 +71,44 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
+    use crate::legacy::{legacy, legacy_ctx, to_bounds};
     use crate::primitives::DrawError;
-    use noriba_render::GridPainter;
+    use noriba_render::{Affine, Canvas, ClipShape, GridPainter};
     use noriba_terminal::Row;
-    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext,
-    };
-    use windows_numerics::Matrix3x2;
-
-    /// Scale by `s`, then translate by `(tx, ty)`. Multiplication order
-    /// matters: the translation must NOT be scaled, so it is applied
-    /// after — which in D2D's row-vector convention means putting it in
-    /// M31/M32 of the combined matrix while M11/M22 carry the scale.
-    fn scale_then_translate(s: f32, tx: f32, ty: f32) -> Matrix3x2 {
-        Matrix3x2 {
-            M11: s,
-            M12: 0.0,
-            M21: 0.0,
-            M22: s,
-            M31: tx,
-            M32: ty,
-        }
-    }
 
     impl ScaledTerminalRenderer {
         /// Paint `rows` through the real `GridPainter`, shrunk by
         /// `self.scale` and placed at `self.rect`'s top-left.
         ///
-        /// `ctx` must belong to the same `GraphicsDevice` that built
+        /// `canvas` must belong to the same `GraphicsDevice` that built
         /// `painter` — `GridPainter`'s brushes are device-bound and a
         /// foreign context fails at the draw call, not at compile time.
         /// The `Viewer` owns exactly one device, so its painter and its
         /// frame context always match.
         pub fn draw(
             &self,
-            ctx: &ID2D1DeviceContext,
+            canvas: &mut dyn Canvas,
             painter: &mut GridPainter,
             rows: &[&Row],
             cols: u16,
             lines: u16,
-        ) -> Result<(), DrawError> {
-            let clip = D2D_RECT_F {
-                left: self.rect.x,
-                top: self.rect.y,
-                right: self.rect.right(),
-                bottom: self.rect.bottom(),
-            };
+        ) {
             // Clip first so an oversized grid cannot bleed into the
             // neighbouring showcase section. The clip rect is evaluated
             // against the transform in force at push time, which is why
-            // the push comes before `SetTransform`: it is a page-space
+            // the push comes before `set_transform`: it is a page-space
             // rectangle, not a grid-space one.
-            //
-            // The paint result is collected rather than `?`-ed out — a
-            // clip (or a transform) left stacked on the shared device
-            // context would corrupt the rest of the frame. Same idiom as
-            // `TerminalBackdrop::draw` and `draw_clipped_header_band`.
-            unsafe {
-                ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                ctx.SetTransform(&scale_then_translate(self.scale, self.rect.x, self.rect.y));
-            }
+            canvas.push_clip(ClipShape::Rect {
+                bounds: to_bounds(self.rect),
+                antialiased: true,
+            });
+            // Scale by `self.scale`, then translate (unscaled) to the
+            // rect's corner.
+            canvas.set_transform(Affine::scale_translate(
+                self.scale,
+                self.rect.x,
+                self.rect.y,
+            ));
             // Origin stays at (0, 0): the matrix already does the
             // placement. Passing `self.rect`'s corner here as well would
             // put the offset inside the scaled space and land every card
@@ -139,14 +116,14 @@ mod win_impl {
             // `cursor` is always `None` here — preview cards never draw a
             // cursor — so `focused` is inert; `true` keeps the call site
             // reading as the "normal" default.
-            let result = painter
-                .paint(ctx, (0.0, 0.0), rows, cols, lines, None, true, &[], None)
+            let ctx = legacy_ctx(canvas);
+            let r = painter
+                .paint(&ctx, (0.0, 0.0), rows, cols, lines, None, true, &[], None)
                 .map_err(|e| DrawError::D2d(format!("grid paint: {e}")));
-            unsafe {
-                ctx.SetTransform(&scale_then_translate(1.0, 0.0, 0.0));
-                ctx.PopAxisAlignedClip();
-            }
-            result
+            legacy(canvas, r);
+            // Resets to this exact matrix (not a saved one), as before.
+            canvas.set_transform(Affine::scale_translate(1.0, 0.0, 0.0));
+            canvas.pop_clip();
         }
     }
 }

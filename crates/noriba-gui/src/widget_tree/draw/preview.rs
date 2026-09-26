@@ -134,7 +134,6 @@ fn draw_preview_card(
     grid: Option<&mut GridDrawContext<'_>>,
     card: &PreviewCardLayout,
 ) {
-    let ctx = legacy_ctx(canvas);
     let state = if card.active {
         InteractionState::Active
     } else {
@@ -152,20 +151,15 @@ fn draw_preview_card(
         .with_gradient_alpha(gradient_alpha)
         .with_badges(badges);
 
-    let below = widget.draw_below_body(canvas, fonts, palette, &shadows.level1);
-    legacy(canvas, below);
+    widget.draw_below_body(canvas, fonts, palette, &shadows.level1);
     let painted = match grid {
         Some(grid) => paint_card_grid(canvas, grid, card.tid, widget.grid_area_rect()),
         None => false,
     };
     if !painted {
-        legacy(
-            canvas,
-            widget.backdrop().draw(&ctx, fonts.legacy(), palette),
-        );
+        widget.backdrop().draw(canvas, fonts, palette);
     }
-    let above = widget.draw_above_body(canvas, fonts, palette);
-    legacy(canvas, above);
+    widget.draw_above_body(canvas, fonts, palette);
 
     draw_hover_overlay(
         canvas,
@@ -229,15 +223,13 @@ fn paint_card_grid(
         bounds: to_bounds(grid_area_rect),
         radius: radius_px,
     });
-    let ctx = legacy_ctx(canvas);
-    let paint_result = ScaledTerminalRenderer::new(grid_area_rect, scale).draw(
-        &ctx,
+    ScaledTerminalRenderer::new(grid_area_rect, scale).draw(
+        canvas,
         grid.painter,
         &rows,
         cols,
         lines,
     );
-    legacy(canvas, paint_result);
     canvas.pop_clip();
     true
 }

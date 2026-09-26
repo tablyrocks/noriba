@@ -16,7 +16,6 @@ pub(super) fn draw_main_terminal_container(
     bell_flash_alpha: Option<f32>,
     status_label: Option<StatusLabel>,
 ) {
-    let ctx = legacy_ctx(canvas);
     let container = MainTerminalContainer::new(rect, session_name.unwrap_or(""))
         .with_status_label(status_label);
 
@@ -28,17 +27,13 @@ pub(super) fn draw_main_terminal_container(
         WidgetId::MainTerminalClose,
     );
 
-    let below = container.draw_below_body(canvas, fonts, palette, &shadows.terminal_glow);
-    legacy(canvas, below);
+    container.draw_below_body(canvas, fonts, palette, &shadows.terminal_glow);
     let painted = match (grid, active_terminal) {
         (Some(grid), Some(tid)) => paint_active_grid(canvas, grid, tid, container.body_rect()),
         _ => false,
     };
     if !painted {
-        legacy(
-            canvas,
-            container.backdrop().draw(&ctx, fonts.legacy(), palette),
-        );
+        container.backdrop().draw(canvas, fonts, palette);
     }
 
     if let Some(alpha) = bell_flash_alpha
@@ -55,8 +50,7 @@ pub(super) fn draw_main_terminal_container(
         canvas.pop_clip();
     }
 
-    let above = container.draw_above_body(canvas, fonts, palette);
-    legacy(canvas, above);
+    container.draw_above_body(canvas, fonts, palette);
 
     draw_hover_overlay(
         canvas,

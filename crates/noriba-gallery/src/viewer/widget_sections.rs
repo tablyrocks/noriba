@@ -334,13 +334,13 @@ pub fn draw_widgets_page(
         "ProjectHeader — name + rename/delete + [+] (2nd row: an over-long name)",
     );
     y += CAPTION_HEIGHT;
-    let _ = ProjectHeader::new(
+    ProjectHeader::new(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce",
     )
     .draw(canvas, ui, palette);
     y += ProjectHeader::HEIGHT_PX + 8.0;
-    let _ = ProjectHeader::new(
+    ProjectHeader::new(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce Platform — Staging Environment (ap-northeast-1) / feature-payments-refactor / webhook-retry-backoff-phase-2",
     )
@@ -366,7 +366,7 @@ pub fn draw_widgets_page(
     .into_iter()
     .enumerate()
     {
-        let _ = PreviewCard::new(
+        PreviewCard::new(
             Rect::new(
                 CANVAS_PAD_X + col as f32 * 200.0,
                 y,
@@ -414,7 +414,7 @@ pub fn draw_widgets_page(
     // main terminal that drives card sizing, so what the gallery shows here
     // is what P3 would produce given the same widths. Position doesn't
     // matter to card_width(), only width and height.
-    let _ = PreviewCarousel::new(
+    PreviewCarousel::new(
         Rect::new(CANVAS_PAD_X, y, content_w, PreviewCard::HEIGHT_PX),
         Rect::new(0.0, 0.0, content_w, MAIN_TERMINAL_SAMPLE_H),
     )
@@ -431,7 +431,7 @@ pub fn draw_widgets_page(
         "MainTerminalContainer — full-resolution grid + TerminalGlow",
     );
     y += CAPTION_HEIGHT;
-    let _ = MainTerminalContainer::new(
+    MainTerminalContainer::new(
         Rect::new(CANVAS_PAD_X, y, content_w, MAIN_TERMINAL_SAMPLE_H),
         "Next.js :3000",
     )
@@ -466,8 +466,7 @@ pub fn draw_widgets_page(
                 SCALED_SAMPLE_W,
                 SCALED_SAMPLE_H,
             );
-            let _ =
-                ScaledTerminalRenderer::new(rect, *scale).draw(&ctx, painter, &rows, cols, lines);
+            ScaledTerminalRenderer::new(rect, *scale).draw(canvas, painter, &rows, cols, lines);
         }
     }
     y += SCALED_SAMPLE_H + SECTION_GAP;
@@ -523,6 +522,6 @@ pub fn draw_widgets_page(
             name,
             code,
         );
-        let _ = card.draw_with_shadow(&ctx, fonts, palette, Some(level1));
+        card.draw_with_shadow(canvas, ui, palette, Some(level1));
     }
 }

@@ -104,13 +104,11 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::LegacyFontLoader;
-    use crate::primitives::{DrawError, Text};
+    use crate::legacy::{legacy, legacy_ctx, to_bounds};
+    use crate::primitives::Text;
     use crate::tokens::{Palette, Rgb};
-    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, ID2D1DeviceContext,
-    };
+    use crate::ui_fonts::UiFonts;
+    use noriba_render::{Canvas, ClipShape};
 
     fn tone_color(tone: BackdropTone, palette: &Palette) -> Rgb {
         match tone {
@@ -121,30 +119,19 @@ mod win_impl {
     }
 
     impl TerminalBackdrop {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
-            let clip = D2D_RECT_F {
-                left: self.rect.x,
-                top: self.rect.y,
-                right: self.rect.right(),
-                bottom: self.rect.bottom(),
-            };
+        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
             // Clip guards the sample lines from horizontal overflow if a
             // future sample were widened. The body's background colour is
             // NOT painted here — the caller's own rounded card fill
             // provides it, and painting a plain rectangle here would square
             // off the card's rounded bottom corners (see module doc).
-            // PushAxisAlignedClip / PopAxisAlignedClip return `()`.
-            unsafe {
-                ctx.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            }
+            canvas.push_clip(ClipShape::Rect {
+                bounds: to_bounds(self.rect),
+                antialiased: true,
+            });
 
+            let ctx = legacy_ctx(canvas);
             let line_h = self.style.line_height_px();
-            let mut result = Ok(());
             for (index, (text, tone)) in SAMPLE.iter().take(self.visible_lines()).enumerate() {
                 let line = Rect::new(
                     self.rect.x + Self::PAD_PX,
@@ -152,14 +139,13 @@ mod win_impl {
                     (self.rect.width - Self::PAD_PX * 2.0).max(0.0),
                     line_h,
                 );
-                result =
-                    Text::new(line, *text, self.style, tone_color(*tone, palette)).draw(ctx, fonts);
-                if result.is_err() {
-                    break;
-                }
+                legacy(
+                    canvas,
+                    Text::new(line, *text, self.style, tone_color(*tone, palette))
+                        .draw(&ctx, fonts.legacy()),
+                );
             }
-            unsafe { ctx.PopAxisAlignedClip() };
-            result
+            canvas.pop_clip();
         }
     }
 }

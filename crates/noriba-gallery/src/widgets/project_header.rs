@@ -304,46 +304,39 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::legacy_ctx;
-    use crate::primitives::{DrawError, Text};
+    use crate::legacy::{legacy, legacy_ctx};
+    use crate::primitives::Text;
     use crate::tokens::Palette;
     use crate::ui_fonts::UiFonts;
     use noriba_render::Canvas;
 
     impl ProjectHeader {
-        pub fn draw(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
-            // Bridge (Task 10 -> Task 11): the body still draws through the
-            // legacy D2D hatch; only the migrated children take `canvas` / `ui`.
-            let ctx = &legacy_ctx(canvas);
-            let ui = fonts;
-            let fonts = ui.legacy();
+        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             // The header sits directly on the canvas — no surface of its
             // own (the mockup wraps it in the same card as the carousel,
             // which is a P3 layout concern).
-            Text::new(
-                self.name_rect(fonts),
-                self.project_name.clone(),
-                Self::NAME_STYLE,
-                palette.on_surface,
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    self.name_rect(fonts),
+                    self.project_name.clone(),
+                    Self::NAME_STYLE,
+                    palette.on_surface,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
 
             if let Some(b) = self.rename_button(fonts) {
-                b.draw(canvas, ui, palette);
+                b.draw(canvas, fonts, palette);
             }
             if let Some(b) = self.delete_button(fonts) {
                 // Destructive action reads red (spec §6.1 `error`).
-                b.with_tint(palette.error).draw(canvas, ui, palette);
+                b.with_tint(palette.error).draw(canvas, fonts, palette);
             }
             if let Some(b) = self.new_terminal_button() {
-                b.draw(canvas, ui, palette);
+                b.draw(canvas, fonts, palette);
             }
-            Ok(())
         }
     }
 }

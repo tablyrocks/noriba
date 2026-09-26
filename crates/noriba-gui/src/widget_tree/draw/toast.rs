@@ -30,10 +30,9 @@ pub(super) fn draw_toast_overlay(
     hits: &mut HitTestMap,
     toasts: &[ToastNodeView],
 ) {
-    let ctx = legacy_ctx(canvas);
     for t in toasts {
         let toast_widget = toast_notification_for(t);
-        legacy(canvas, toast_widget.draw(&ctx, fonts.legacy(), palette));
+        toast_widget.draw(canvas, fonts, palette);
         // `StartupCrash` cards have no `TerminalId` (the crash happened
         // before any session existed), so the card body itself is not a
         // hit target — only its two buttons below are.

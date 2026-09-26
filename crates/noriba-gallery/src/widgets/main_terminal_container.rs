@@ -309,8 +309,8 @@ mod tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::legacy_ctx;
-    use crate::primitives::{DrawError, ElevationShadow, RoundedRect, StrokeSpec, Text};
+    use crate::legacy::{legacy, legacy_ctx};
+    use crate::primitives::{ElevationShadow, RoundedRect, StrokeSpec, Text};
     use crate::tokens::{Palette, Rgb};
     use crate::ui_fonts::UiFonts;
     use noriba_render::Canvas;
@@ -330,18 +330,19 @@ mod win_impl {
             _fonts: &UiFonts,
             palette: &Palette,
             glow: &ElevationShadow,
-        ) -> Result<(), DrawError> {
-            // Bridge (Task 10 -> Task 11): the body still draws through the
-            // legacy D2D hatch.
-            let ctx = &legacy_ctx(canvas);
-            glow.draw(ctx, self.rect)?;
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: Some((palette.terminal_bg, 1.0)),
-                stroke: None,
-            }
-            .draw(ctx)?;
+        ) {
+            let ctx = legacy_ctx(canvas);
+            legacy(canvas, glow.draw(&ctx, self.rect));
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Self::RADIUS,
+                    fill: Some((palette.terminal_bg, 1.0)),
+                    stroke: None,
+                }
+                .draw(&ctx),
+            );
 
             // Same clip-then-paint-the-whole-card idiom as PreviewCard, so
             // the header band inherits the container's rounded top corners.
@@ -352,81 +353,82 @@ mod win_impl {
                 Self::RADIUS,
                 palette.terminal_header,
             );
-            Ok(())
         }
 
         /// Name pill + close button + border — everything painted AFTER
         /// the body, over whatever grid `draw_below_body`'s caller drew
         /// in between.
-        pub fn draw_above_body(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
-            // Bridge (Task 10 -> Task 11): the body still draws through the
-            // legacy D2D hatch; only the migrated children take `canvas` / `ui`.
-            let ctx = &legacy_ctx(canvas);
-            let ui = fonts;
-            let fonts = ui.legacy();
+        pub fn draw_above_body(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             // Session-name pill: dark teal chip with a teal hairline,
             // matching the mockup's `bg-teal-950/80 border-teal-500/40`.
             let pill = self.name_pill_rect(fonts);
-            RoundedRect {
-                rect: pill,
-                radius: Radius::Full,
-                fill: Some((palette.on_teal, 0.8)),
-                stroke: Some(StrokeSpec {
-                    color: palette.primary_teal,
-                    alpha: 0.4,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(ctx)?;
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: pill,
+                    radius: Radius::Full,
+                    fill: Some((palette.on_teal, 0.8)),
+                    stroke: Some(StrokeSpec {
+                        color: palette.primary_teal,
+                        alpha: 0.4,
+                        width_px: 1.0,
+                    }),
+                }
+                .draw(&ctx),
+            );
             let lh = Self::NAME_STYLE.line_height_px();
-            Text::new(
-                Rect::new(
-                    pill.x + Self::NAME_PILL_PAD_X,
-                    pill.y + (pill.height - lh) / 2.0,
-                    (pill.width - Self::NAME_PILL_PAD_X * 2.0).max(0.0),
-                    lh,
-                ),
-                self.session_name.clone(),
-                Self::NAME_STYLE,
-                palette.primary_teal_soft,
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        pill.x + Self::NAME_PILL_PAD_X,
+                        pill.y + (pill.height - lh) / 2.0,
+                        (pill.width - Self::NAME_PILL_PAD_X * 2.0).max(0.0),
+                        lh,
+                    ),
+                    self.session_name.clone(),
+                    Self::NAME_STYLE,
+                    palette.primary_teal_soft,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
 
             if let (Some(label), Some(label_rect)) =
                 (&self.status_label, self.status_label_rect(fonts))
             {
                 let (r, g, b, _) = label.color;
-                Text::new(
-                    label_rect,
-                    label.text.clone(),
-                    Self::STATUS_LABEL_STYLE,
-                    Rgb::new(r, g, b),
-                )
-                .draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Text::new(
+                        label_rect,
+                        label.text.clone(),
+                        Self::STATUS_LABEL_STYLE,
+                        Rgb::new(r, g, b),
+                    )
+                    .draw(&ctx, fonts.legacy()),
+                );
             }
 
             self.close_button()
                 .with_tint(palette.terminal_fg)
-                .draw(canvas, ui, palette);
+                .draw(canvas, fonts, palette);
 
             // Border last so it sits over both the band and the grid.
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: None,
-                stroke: Some(StrokeSpec {
-                    color: palette.terminal_border,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(ctx)?;
-            Ok(())
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Self::RADIUS,
+                    fill: None,
+                    stroke: Some(StrokeSpec {
+                        color: palette.terminal_border,
+                        alpha: 1.0,
+                        width_px: 1.0,
+                    }),
+                }
+                .draw(&ctx),
+            );
         }
 
         /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
@@ -440,11 +442,10 @@ mod win_impl {
             fonts: &UiFonts,
             palette: &Palette,
             glow: &ElevationShadow,
-        ) -> Result<(), DrawError> {
-            self.draw_below_body(canvas, fonts, palette, glow)?;
-            self.backdrop()
-                .draw(&legacy_ctx(canvas), fonts.legacy(), palette)?;
-            self.draw_above_body(canvas, fonts, palette)
+        ) {
+            self.draw_below_body(canvas, fonts, palette, glow);
+            self.backdrop().draw(canvas, fonts, palette);
+            self.draw_above_body(canvas, fonts, palette);
         }
     }
 }

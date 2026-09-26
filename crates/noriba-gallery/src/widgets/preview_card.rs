@@ -562,85 +562,42 @@ mod v0_4_6_tests {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::legacy::legacy_ctx;
-    use crate::primitives::{DrawError, ElevationShadow, Icon, IconName, RoundedRect, Text};
+    use crate::legacy::{legacy, legacy_ctx, to_bounds};
+    use crate::primitives::{ElevationShadow, Icon, IconName, RoundedRect, Text};
     use crate::tokens::Rgb;
     use crate::ui_fonts::UiFonts;
-    use noriba_render::Canvas;
-    use windows::Win32::Graphics::Direct2D::Common::{
-        D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
-    };
-    use windows::Win32::Graphics::Direct2D::{
-        D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
-        D2D1_COLOR_SPACE_SRGB, D2D1_EXTEND_MODE_CLAMP, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-        D2D1_ROUNDED_RECT, ID2D1DeviceContext,
-    };
-    use windows_numerics::Vector2;
-
-    fn to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
-        let [r, g, b, a] = rgb.to_rgba_f32(alpha);
-        D2D1_COLOR_F { r, g, b, a }
-    }
+    use noriba_render::{Canvas, GradientStop, Paint, Point};
 
     impl PreviewCard {
         fn draw_gradient_bar(
             &self,
-            ctx: &ID2D1DeviceContext,
+            canvas: &mut dyn Canvas,
             palette: &Palette,
             bar: Rect,
             alpha: f32,
-        ) -> Result<(), DrawError> {
-            let stops = [
-                D2D1_GRADIENT_STOP {
-                    position: 0.0,
-                    color: to_d2d_color(palette.primary_teal, alpha),
+        ) {
+            canvas.fill_rounded_rect(
+                to_bounds(bar),
+                bar.height / 2.0,
+                &Paint::LinearGradient {
+                    start: Point::new(bar.x, bar.y),
+                    end: Point::new(bar.right(), bar.y),
+                    stops: vec![
+                        GradientStop {
+                            offset: 0.0,
+                            color: palette.primary_teal.with_alpha(alpha),
+                        },
+                        GradientStop {
+                            offset: 0.5,
+                            color: palette.secondary_sky.with_alpha(alpha),
+                        },
+                        GradientStop {
+                            offset: 1.0,
+                            color: palette.tertiary_mint.with_alpha(alpha),
+                        },
+                    ],
                 },
-                D2D1_GRADIENT_STOP {
-                    position: 0.5,
-                    color: to_d2d_color(palette.secondary_sky, alpha),
-                },
-                D2D1_GRADIENT_STOP {
-                    position: 1.0,
-                    color: to_d2d_color(palette.tertiary_mint, alpha),
-                },
-            ];
-            unsafe {
-                // The 6-arg inherent overload on ID2D1DeviceContext — the
-                // 3-arg ID2D1RenderTarget one is never selected here.
-                let collection = ctx
-                    .CreateGradientStopCollection(
-                        &stops,
-                        D2D1_COLOR_SPACE_SRGB,
-                        D2D1_COLOR_SPACE_SRGB,
-                        D2D1_BUFFER_PRECISION_8BPC_UNORM,
-                        D2D1_EXTEND_MODE_CLAMP,
-                        D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
-                    )
-                    .map_err(|e| DrawError::D2d(format!("CreateGradientStopCollection: {e}")))?;
-                let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                    startPoint: Vector2 { X: bar.x, Y: bar.y },
-                    endPoint: Vector2 {
-                        X: bar.right(),
-                        Y: bar.y,
-                    },
-                };
-                let brush = ctx
-                    .CreateLinearGradientBrush(&props, None, &collection)
-                    .map_err(|e| DrawError::D2d(format!("CreateLinearGradientBrush: {e}")))?;
-                let radius = bar.height / 2.0;
-                let rounded = D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F {
-                        left: bar.x,
-                        top: bar.y,
-                        right: bar.right(),
-                        bottom: bar.bottom(),
-                    },
-                    radiusX: radius,
-                    radiusY: radius,
-                };
-                ctx.FillRoundedRectangle(&rounded, &brush);
-            }
-            Ok(())
+            );
         }
 
         /// Shadow + card fill — everything painted BEFORE the body (real
@@ -654,34 +611,26 @@ mod win_impl {
             _fonts: &UiFonts,
             palette: &Palette,
             glow: &ElevationShadow,
-        ) -> Result<(), DrawError> {
-            // Bridge (Task 10 -> Task 11): the body still draws through the
-            // legacy D2D hatch.
-            let ctx = &legacy_ctx(canvas);
-            glow.draw(ctx, self.rect)?;
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: Some((palette.terminal_bg, 1.0)),
-                stroke: None,
-            }
-            .draw(ctx)
+        ) {
+            let ctx = legacy_ctx(canvas);
+            legacy(canvas, glow.draw(&ctx, self.rect));
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Self::RADIUS,
+                    fill: Some((palette.terminal_bg, 1.0)),
+                    stroke: None,
+                }
+                .draw(&ctx),
+            );
         }
 
         /// Header band + name + close button, hover wash, border, and the
         /// active accent bar — everything painted AFTER the body, over
         /// whatever grid `draw_below_body`'s caller drew in between.
-        pub fn draw_above_body(
-            &self,
-            canvas: &mut dyn Canvas,
-            fonts: &UiFonts,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
-            // Bridge (Task 10 -> Task 11): the body still draws through the
-            // legacy D2D hatch; only the migrated children take `canvas` / `ui`.
-            let ctx = &legacy_ctx(canvas);
-            let ui = fonts;
-            let fonts = ui.legacy();
+        pub fn draw_above_body(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             // Header band + its contents, over the grid. Draws the
             // header strip WITHOUT square corners: clip to the strip,
             // then paint a rounded rect the size of the whole card, so
@@ -712,58 +661,74 @@ mod win_impl {
             } else {
                 close.rect.x - Self::HEADER_PAD_X
             };
-            Text::new(
-                Rect::new(
-                    header.x + Self::HEADER_PAD_X,
-                    header.y + (header.height - lh) / 2.0,
-                    (text_right - (header.x + Self::HEADER_PAD_X)).max(0.0),
-                    lh,
-                ),
-                self.session_name.clone(),
-                Self::NAME_STYLE,
-                name_color,
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        header.x + Self::HEADER_PAD_X,
+                        header.y + (header.height - lh) / 2.0,
+                        (text_right - (header.x + Self::HEADER_PAD_X)).max(0.0),
+                        lh,
+                    ),
+                    self.session_name.clone(),
+                    Self::NAME_STYLE,
+                    name_color,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
             close
                 .with_tint(palette.terminal_fg)
-                .draw(canvas, ui, palette);
+                .draw(canvas, fonts, palette);
 
             if let Some(bell_rect) = self.unread_bell_rect() {
-                Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
-                    .draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
+                        .draw(&ctx, fonts.legacy()),
+                );
             }
 
             if let Some(badge) = self.dead_badge_rect() {
                 let red = Rgb::new(239, 68, 68);
-                RoundedRect {
-                    rect: badge,
-                    radius: Radius::Xs,
-                    fill: Some((red, 0.2)),
-                    stroke: Some(StrokeSpec {
-                        color: red,
-                        alpha: 0.4,
-                        width_px: 1.0,
-                    }),
-                }
-                .draw(ctx)?;
+                legacy(
+                    canvas,
+                    RoundedRect {
+                        rect: badge,
+                        radius: Radius::Xs,
+                        fill: Some((red, 0.2)),
+                        stroke: Some(StrokeSpec {
+                            color: red,
+                            alpha: 0.4,
+                            width_px: 1.0,
+                        }),
+                    }
+                    .draw(&ctx),
+                );
 
-                Text::new(
-                    Rect::new(
-                        badge.x,
-                        badge.y + (badge.height - TextStyle::LabelXs.line_height_px()) / 2.0,
-                        badge.width,
-                        TextStyle::LabelXs.line_height_px(),
-                    ),
-                    "DEAD",
-                    TextStyle::LabelXs,
-                    red,
-                )
-                .centered()
-                .draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Text::new(
+                        Rect::new(
+                            badge.x,
+                            badge.y + (badge.height - TextStyle::LabelXs.line_height_px()) / 2.0,
+                            badge.width,
+                            TextStyle::LabelXs.line_height_px(),
+                        ),
+                        "DEAD",
+                        TextStyle::LabelXs,
+                        red,
+                    )
+                    .centered()
+                    .draw(&ctx, fonts.legacy()),
+                );
             }
 
             if let Some(failed_rect) = self.failed_badge_rect() {
-                Icon::new(failed_rect, IconName::Failed, 16.0, palette.danger).draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Icon::new(failed_rect, IconName::Failed, 16.0, palette.danger)
+                        .draw(&ctx, fonts.legacy()),
+                );
             }
 
             if let Some(spinner_rect) = self.spinner_badge_rect() {
@@ -774,13 +739,16 @@ mod win_impl {
                 // washing out — this saturated blue reads clearly on
                 // both the dark header AND the light sidebar row so
                 // both surfaces share one color.
-                Icon::new(
-                    spinner_rect,
-                    IconName::Hourglass,
-                    16.0,
-                    Rgb::new(0x3B, 0x82, 0xF6),
-                )
-                .draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Icon::new(
+                        spinner_rect,
+                        IconName::Hourglass,
+                        16.0,
+                        Rgb::new(0x3B, 0x82, 0xF6),
+                    )
+                    .draw(&ctx, fonts.legacy()),
+                );
             }
 
             // Hover wash — the mockup's `brightness-110`, approximated
@@ -790,27 +758,32 @@ mod win_impl {
                 self.state,
                 InteractionState::Hover | InteractionState::Pressed
             ) {
-                RoundedRect {
-                    rect: self.rect,
-                    radius: Self::RADIUS,
-                    fill: Some((palette.surface_card, 0.06)),
-                    stroke: None,
-                }
-                .draw(ctx)?;
+                legacy(
+                    canvas,
+                    RoundedRect {
+                        rect: self.rect,
+                        radius: Self::RADIUS,
+                        fill: Some((palette.surface_card, 0.06)),
+                        stroke: None,
+                    }
+                    .draw(&ctx),
+                );
             }
 
             // Border, then the active accent bar on top of everything.
-            RoundedRect {
-                rect: self.rect,
-                radius: Self::RADIUS,
-                fill: None,
-                stroke: Some(resolve_border(self.state, palette)),
-            }
-            .draw(ctx)?;
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Self::RADIUS,
+                    fill: None,
+                    stroke: Some(resolve_border(self.state, palette)),
+                }
+                .draw(&ctx),
+            );
             if let Some(bar) = self.gradient_bar_rect() {
-                self.draw_gradient_bar(ctx, palette, bar, self.effective_gradient_alpha())?;
+                self.draw_gradient_bar(canvas, palette, bar, self.effective_gradient_alpha());
             }
-            Ok(())
         }
 
         /// Convenience wrapper used by the gallery bin, which has no real
@@ -822,11 +795,58 @@ mod win_impl {
             fonts: &UiFonts,
             palette: &Palette,
             shadow: &ElevationShadow,
-        ) -> Result<(), DrawError> {
-            self.draw_below_body(canvas, fonts, palette, shadow)?;
-            self.backdrop()
-                .draw(&legacy_ctx(canvas), fonts.legacy(), palette)?;
-            self.draw_above_body(canvas, fonts, palette)
+        ) {
+            self.draw_below_body(canvas, fonts, palette, shadow);
+            self.backdrop().draw(canvas, fonts, palette);
+            self.draw_above_body(canvas, fonts, palette);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use noriba_render::{Bounds, DrawCmd, RecordingCanvas};
+
+        #[test]
+        fn gradient_bar_is_one_rounded_teal_sky_mint_gradient_fill() {
+            let palette = Palette::mint_and_sky_studio_light();
+            let card = PreviewCard::new(Rect::new(10.0, 20.0, 180.0, 120.0), "x");
+            let bar = Rect::new(12.0, 136.0, 150.0, 3.0);
+            let alpha = 0.37;
+            let mut canvas = RecordingCanvas::new(1.0);
+
+            card.draw_gradient_bar(&mut canvas, &palette, bar, alpha);
+
+            assert_eq!(
+                canvas.cmds,
+                vec![DrawCmd::FillRoundedRect {
+                    bounds: Bounds {
+                        left: 12.0,
+                        top: 136.0,
+                        right: 162.0,
+                        bottom: 139.0,
+                    },
+                    radius: 1.5,
+                    paint: Paint::LinearGradient {
+                        start: Point::new(12.0, 136.0),
+                        end: Point::new(162.0, 136.0),
+                        stops: vec![
+                            GradientStop {
+                                offset: 0.0,
+                                color: palette.primary_teal.with_alpha(alpha),
+                            },
+                            GradientStop {
+                                offset: 0.5,
+                                color: palette.secondary_sky.with_alpha(alpha),
+                            },
+                            GradientStop {
+                                offset: 1.0,
+                                color: palette.tertiary_mint.with_alpha(alpha),
+                            },
+                        ],
+                    },
+                }]
+            );
         }
     }
 }

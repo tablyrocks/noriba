@@ -193,96 +193,98 @@ fn truncate_head(s: &str, max_chars: usize) -> String {
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::*;
-    use crate::fonts::LegacyFontLoader;
-    use crate::primitives::{
-        DrawError, ElevationShadow, Icon, IconName, RoundedRect, StrokeSpec, Text,
-    };
+    use crate::legacy::{legacy, legacy_ctx};
+    use crate::primitives::{ElevationShadow, Icon, IconName, RoundedRect, StrokeSpec, Text};
     use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+    use crate::ui_fonts::UiFonts;
     use crate::widgets::preview_card::{STATUS_FAILED_COLOR, STATUS_SUCCESS_COLOR};
-    use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
+    use noriba_render::Canvas;
 
     impl ToastNotification {
-        pub fn draw(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
-            self.draw_with_shadow(ctx, fonts, palette, None)
+        pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            self.draw_with_shadow(canvas, fonts, palette, None)
         }
 
         pub fn draw_with_shadow(
             &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
+            canvas: &mut dyn Canvas,
+            fonts: &UiFonts,
             palette: &Palette,
             shadow: Option<&ElevationShadow>,
-        ) -> Result<(), DrawError> {
+        ) {
+            let ctx = legacy_ctx(canvas);
             if let Some(shadow) = shadow {
-                shadow.draw(ctx, self.rect)?;
+                legacy(canvas, shadow.draw(&ctx, self.rect));
             }
 
             // Card background and subtle border — shared by both layouts.
-            RoundedRect {
-                rect: self.rect,
-                radius: Radius::Sm,
-                fill: Some((palette.surface_card, 1.0)),
-                stroke: Some(StrokeSpec {
-                    color: palette.outline_variant,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(ctx)?;
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: self.rect,
+                    radius: Radius::Sm,
+                    fill: Some((palette.surface_card, 1.0)),
+                    stroke: Some(StrokeSpec {
+                        color: palette.outline_variant,
+                        alpha: 1.0,
+                        width_px: 1.0,
+                    }),
+                }
+                .draw(&ctx),
+            );
 
             match &self.data {
                 ToastData::Crash { exit_code } => {
-                    self.draw_crash_body(ctx, fonts, palette, *exit_code)?
+                    self.draw_crash_body(canvas, fonts, palette, *exit_code)
                 }
                 ToastData::Completion {
                     command,
                     exit_code,
                     duration,
                 } => self.draw_completion_body(
-                    ctx,
+                    canvas,
                     fonts,
                     palette,
                     command.as_deref(),
                     *exit_code,
                     *duration,
-                )?,
+                ),
                 ToastData::StartupCrash { summary } => {
-                    self.draw_startup_crash_body(ctx, fonts, palette, summary)?
+                    self.draw_startup_crash_body(canvas, fonts, palette, summary)
                 }
             }
 
-            self.draw_dismiss_button(ctx, fonts, palette)
+            self.draw_dismiss_button(canvas, fonts, palette)
         }
 
         fn draw_crash_body(
             &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
+            canvas: &mut dyn Canvas,
+            fonts: &UiFonts,
             palette: &Palette,
             exit_code: Option<u32>,
-        ) -> Result<(), DrawError> {
+        ) {
+            let ctx = legacy_ctx(canvas);
             // 1) Warning icon / title text
             let title = format!("⚠ {}", self.terminal_name);
             let title_lh = TextStyle::LabelMd.line_height_px();
             let dis_rect = self.dismiss_button_rect();
             let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0,
-                    title_width,
-                    title_lh,
-                ),
-                title,
-                TextStyle::LabelMd,
-                palette.terminal_fg,
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        self.rect.x + 14.0,
+                        self.rect.y + 10.0,
+                        title_width,
+                        title_lh,
+                    ),
+                    title,
+                    TextStyle::LabelMd,
+                    palette.terminal_fg,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
 
             // 2) Subtitle text
             let subtitle = match exit_code {
@@ -290,83 +292,97 @@ mod win_impl {
                 None => "Process exited unexpectedly".to_string(),
             };
             let sub_lh = TextStyle::LabelXs.line_height_px();
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0 + title_lh + 2.0,
-                    (self.rect.width - 28.0).max(0.0),
-                    sub_lh,
-                ),
-                subtitle,
-                TextStyle::LabelXs,
-                palette.on_surface_variant,
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        self.rect.x + 14.0,
+                        self.rect.y + 10.0 + title_lh + 2.0,
+                        (self.rect.width - 28.0).max(0.0),
+                        sub_lh,
+                    ),
+                    subtitle,
+                    TextStyle::LabelXs,
+                    palette.on_surface_variant,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
 
             // 3) [ Reconnect ] button
             let rec_rect = self.reconnect_button_rect();
-            RoundedRect {
-                rect: rec_rect,
-                radius: Radius::Xs,
-                fill: Some((palette.primary_teal, 1.0)),
-                stroke: None,
-            }
-            .draw(ctx)?;
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: rec_rect,
+                    radius: Radius::Xs,
+                    fill: Some((palette.primary_teal, 1.0)),
+                    stroke: None,
+                }
+                .draw(&ctx),
+            );
             let rec_lh = TextStyle::LabelSm.line_height_px();
-            Text::new(
-                Rect::new(
-                    rec_rect.x,
-                    rec_rect.y + (rec_rect.height - rec_lh) / 2.0,
-                    rec_rect.width,
-                    rec_lh,
-                ),
-                "Reconnect",
-                TextStyle::LabelSm,
-                Rgb::new(255, 255, 255),
-            )
-            .centered()
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        rec_rect.x,
+                        rec_rect.y + (rec_rect.height - rec_lh) / 2.0,
+                        rec_rect.width,
+                        rec_lh,
+                    ),
+                    "Reconnect",
+                    TextStyle::LabelSm,
+                    Rgb::new(255, 255, 255),
+                )
+                .centered()
+                .draw(&ctx, fonts.legacy()),
+            );
 
             // 4) [ Delete ] button
             let del_rect = self.delete_button_rect();
-            RoundedRect {
-                rect: del_rect,
-                radius: Radius::Xs,
-                fill: Some((palette.surface_card, 1.0)),
-                stroke: Some(StrokeSpec {
-                    color: palette.outline_variant,
-                    alpha: 1.0,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(ctx)?;
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: del_rect,
+                    radius: Radius::Xs,
+                    fill: Some((palette.surface_card, 1.0)),
+                    stroke: Some(StrokeSpec {
+                        color: palette.outline_variant,
+                        alpha: 1.0,
+                        width_px: 1.0,
+                    }),
+                }
+                .draw(&ctx),
+            );
             let del_lh = TextStyle::LabelSm.line_height_px();
-            Text::new(
-                Rect::new(
-                    del_rect.x,
-                    del_rect.y + (del_rect.height - del_lh) / 2.0,
-                    del_rect.width,
-                    del_lh,
-                ),
-                "Delete",
-                TextStyle::LabelSm,
-                Rgb::new(239, 68, 68),
-            )
-            .centered()
-            .draw(ctx, fonts)?;
-
-            Ok(())
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        del_rect.x,
+                        del_rect.y + (del_rect.height - del_lh) / 2.0,
+                        del_rect.width,
+                        del_lh,
+                    ),
+                    "Delete",
+                    TextStyle::LabelSm,
+                    Rgb::new(239, 68, 68),
+                )
+                .centered()
+                .draw(&ctx, fonts.legacy()),
+            );
         }
 
         fn draw_completion_body(
             &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
+            canvas: &mut dyn Canvas,
+            fonts: &UiFonts,
             palette: &Palette,
             command: Option<&str>,
             exit_code: Option<i32>,
             duration: std::time::Duration,
-        ) -> Result<(), DrawError> {
+        ) {
+            let ctx = legacy_ctx(canvas);
             let (glyph, color) = match exit_code {
                 Some(0) | None => ("✓", STATUS_SUCCESS_COLOR),
                 Some(_) => ("❌", STATUS_FAILED_COLOR),
@@ -378,18 +394,21 @@ mod win_impl {
             let title_lh = TextStyle::LabelMd.line_height_px();
             let dis_rect = self.dismiss_button_rect();
             let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0,
-                    title_width,
-                    title_lh,
-                ),
-                title,
-                TextStyle::LabelMd,
-                Rgb::new(r, g, b),
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        self.rect.x + 14.0,
+                        self.rect.y + 10.0,
+                        title_width,
+                        title_lh,
+                    ),
+                    title,
+                    TextStyle::LabelMd,
+                    Rgb::new(r, g, b),
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
 
             // 2) `{command} (exit N in Ms)` subtitle
             let code_str = exit_code
@@ -402,95 +421,103 @@ mod win_impl {
                 format!("{head} ({code_str} in {}s)", duration.as_secs())
             };
             let sub_lh = TextStyle::LabelXs.line_height_px();
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0 + title_lh + 2.0,
-                    (self.rect.width - 28.0).max(0.0),
-                    sub_lh,
-                ),
-                subtitle,
-                TextStyle::LabelXs,
-                palette.on_surface_variant,
-            )
-            .draw(ctx, fonts)?;
-
-            Ok(())
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        self.rect.x + 14.0,
+                        self.rect.y + 10.0 + title_lh + 2.0,
+                        (self.rect.width - 28.0).max(0.0),
+                        sub_lh,
+                    ),
+                    subtitle,
+                    TextStyle::LabelXs,
+                    palette.on_surface_variant,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
         }
 
         fn draw_startup_crash_body(
             &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
+            canvas: &mut dyn Canvas,
+            fonts: &UiFonts,
             palette: &Palette,
             summary: &str,
-        ) -> Result<(), DrawError> {
+        ) {
+            let ctx = legacy_ctx(canvas);
             // 1) Warning icon / title text
             let title = "⚠ Previous session crashed";
             let title_lh = TextStyle::LabelMd.line_height_px();
             let dis_rect = self.dismiss_button_rect();
             let title_width = (dis_rect.x - (self.rect.x + 14.0) - 4.0).max(0.0);
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0,
-                    title_width,
-                    title_lh,
-                ),
-                title,
-                TextStyle::LabelMd,
-                palette.terminal_fg,
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        self.rect.x + 14.0,
+                        self.rect.y + 10.0,
+                        title_width,
+                        title_lh,
+                    ),
+                    title,
+                    TextStyle::LabelMd,
+                    palette.terminal_fg,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
 
             // 2) Summary text (already truncated to 60 chars by the caller)
             let sub_lh = TextStyle::LabelXs.line_height_px();
-            Text::new(
-                Rect::new(
-                    self.rect.x + 14.0,
-                    self.rect.y + 10.0 + title_lh + 2.0,
-                    (self.rect.width - 28.0).max(0.0),
-                    sub_lh,
-                ),
-                summary,
-                TextStyle::LabelXs,
-                palette.on_surface_variant,
-            )
-            .draw(ctx, fonts)?;
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        self.rect.x + 14.0,
+                        self.rect.y + 10.0 + title_lh + 2.0,
+                        (self.rect.width - 28.0).max(0.0),
+                        sub_lh,
+                    ),
+                    summary,
+                    TextStyle::LabelXs,
+                    palette.on_surface_variant,
+                )
+                .draw(&ctx, fonts.legacy()),
+            );
 
             // 3) [ Open reports folder ] button
             let folder_rect = self.open_folder_button_rect();
-            RoundedRect {
-                rect: folder_rect,
-                radius: Radius::Xs,
-                fill: Some((palette.primary_teal, 1.0)),
-                stroke: None,
-            }
-            .draw(ctx)?;
+            legacy(
+                canvas,
+                RoundedRect {
+                    rect: folder_rect,
+                    radius: Radius::Xs,
+                    fill: Some((palette.primary_teal, 1.0)),
+                    stroke: None,
+                }
+                .draw(&ctx),
+            );
             let folder_lh = TextStyle::LabelSm.line_height_px();
-            Text::new(
-                Rect::new(
-                    folder_rect.x,
-                    folder_rect.y + (folder_rect.height - folder_lh) / 2.0,
-                    folder_rect.width,
-                    folder_lh,
-                ),
-                "Open reports folder",
-                TextStyle::LabelSm,
-                Rgb::new(255, 255, 255),
-            )
-            .centered()
-            .draw(ctx, fonts)?;
-
-            Ok(())
+            legacy(
+                canvas,
+                Text::new(
+                    Rect::new(
+                        folder_rect.x,
+                        folder_rect.y + (folder_rect.height - folder_lh) / 2.0,
+                        folder_rect.width,
+                        folder_lh,
+                    ),
+                    "Open reports folder",
+                    TextStyle::LabelSm,
+                    Rgb::new(255, 255, 255),
+                )
+                .centered()
+                .draw(&ctx, fonts.legacy()),
+            );
         }
 
-        fn draw_dismiss_button(
-            &self,
-            ctx: &ID2D1DeviceContext,
-            fonts: &LegacyFontLoader,
-            palette: &Palette,
-        ) -> Result<(), DrawError> {
+        fn draw_dismiss_button(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
+            let ctx = legacy_ctx(canvas);
             let dis_rect = self.dismiss_button_rect();
             let icon_dim = 14.0;
             let icon_rect = Rect::new(
@@ -500,24 +527,27 @@ mod win_impl {
                 icon_dim,
             );
             let close_icon = Icon::new(icon_rect, IconName::Close, icon_dim, palette.outline);
-            if close_icon.draw(ctx, fonts).is_err() {
+            // A failed icon draw is not an error here: it falls back to a
+            // plain "✕" glyph, exactly as before.
+            if close_icon.draw(&ctx, fonts.legacy()).is_err() {
                 let dis_lh = TextStyle::LabelSm.line_height_px();
-                Text::new(
-                    Rect::new(
-                        dis_rect.x,
-                        dis_rect.y + (dis_rect.height - dis_lh) / 2.0,
-                        dis_rect.width,
-                        dis_lh,
-                    ),
-                    "✕",
-                    TextStyle::LabelSm,
-                    palette.outline,
-                )
-                .centered()
-                .draw(ctx, fonts)?;
+                legacy(
+                    canvas,
+                    Text::new(
+                        Rect::new(
+                            dis_rect.x,
+                            dis_rect.y + (dis_rect.height - dis_lh) / 2.0,
+                            dis_rect.width,
+                            dis_lh,
+                        ),
+                        "✕",
+                        TextStyle::LabelSm,
+                        palette.outline,
+                    )
+                    .centered()
+                    .draw(&ctx, fonts.legacy()),
+                );
             }
-
-            Ok(())
         }
     }
 }

@@ -46,8 +46,7 @@ pub(super) fn draw_project_header_bar(
         new_terminal_btn = Some(btn.rect);
     }
 
-    let drawn = header.draw(canvas, fonts, palette);
-    legacy(canvas, drawn);
+    header.draw(canvas, fonts, palette);
 
     if let Some((rect, pid)) = edit_button {
         draw_hover_overlay(
