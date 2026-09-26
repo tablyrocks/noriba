@@ -66,8 +66,8 @@ pub struct App {
     state: AppState,
     /// Direct2D render backend (device + swap-chain surface) and the grid
     /// painter. `render` opens one `D2dFrame` per paint and draws the
-    /// whole widget tree into its `Canvas`; the painter (not yet on
-    /// `Canvas`) reaches the device through `D2dBackend::legacy_device`.
+    /// whole widget tree into its `Canvas`, the grid painter included
+    /// (it resolves its terminal font through `D2dBackend::font_loader`).
     backend: D2dBackend,
     pub painter: GridPainter,
     /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via

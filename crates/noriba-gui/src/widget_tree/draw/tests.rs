@@ -58,10 +58,9 @@ fn fixture_tree() -> WidgetTree {
     }
 }
 
-/// `walk_and_draw` needs a live Direct2D-backed `Canvas` (its
-/// `GridPainter` calls go through the `legacy_ctx` hatch until Task 14,
-/// so a `RecordingCanvas` cannot stand in yet) — so this test walks the
-/// fixture tree itself and
+/// `walk_and_draw` needs the full set of backend-built resources a real
+/// frame carries (baked phase shadows, a `GridPainter` and live sessions)
+/// — so this test walks the fixture tree itself and
 /// asserts every `WidgetNode` variant is present exactly once. The
 /// match is exhaustive (a new variant is a compile error, not a
 /// silent miss); this pins the fixture so it can't quietly drift out

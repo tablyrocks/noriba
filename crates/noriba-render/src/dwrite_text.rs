@@ -11,6 +11,7 @@ use windows::core::HSTRING;
 use crate::RenderError;
 use crate::d2d::encode_cluster_utf16;
 use crate::device::GraphicsDevice;
+use crate::grid::snap_to_pixel;
 
 pub struct TextEngine {
     format: IDWriteTextFormat,
@@ -24,25 +25,6 @@ pub struct TextEngine {
 
 fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
     RenderError::Hr(format!("{msg}: {e}"))
-}
-
-/// Snap a floating-point coordinate to the nearest device pixel by
-/// flooring. DirectWrite uses subpixel positioning by default which,
-/// when combined with our cell metrics coming out of `GetMetrics`
-/// (usually not integer-valued), lets consecutive glyphs land on
-/// fractional-pixel origins. That is exactly the "shimmery text"
-/// symptom we want to remove — snapping origins keeps stroke
-/// placement consistent from cell to cell.
-///
-/// `v` is a DIP coordinate. Before P2.5 the D2D context was pinned to
-/// 96 DPI, so DIPs and physical pixels were the same thing and a bare
-/// `floor()` snapped to the device grid. With DPI in the context a DIP
-/// boundary at 150% sits 1.5 physical pixels apart, so flooring in DIP
-/// space leaves glyph origins on half-pixels and the text blurs. Snap
-/// in physical space and convert back.
-pub(crate) fn snap_to_pixel(v: f32, dpi_scale: f32) -> f32 {
-    let dpi = dpi_scale.max(0.1);
-    (v * dpi).floor() / dpi
 }
 
 /// Encode a single `char` into UTF-16 using a stack-allocated buffer without
@@ -239,7 +221,7 @@ pub fn enumerate_system_font_families(device: &GraphicsDevice) -> Result<Vec<Str
 
 #[cfg(test)]
 mod tests {
-    use super::{encode_char_utf16, snap_to_pixel};
+    use super::encode_char_utf16;
 
     #[test]
     fn encode_char_utf16_handles_bmp_and_astral_scalars() {
@@ -255,60 +237,5 @@ mod tests {
         // Emoji (Astral, surrogate pair): 2 code units
         let res = encode_char_utf16('🦀', &mut buf);
         assert_eq!(res, &[0xD83E, 0xDD80]);
-    }
-
-    #[test]
-    fn snap_leaves_whole_numbers_alone() {
-        assert_eq!(snap_to_pixel(0.0, 1.0), 0.0);
-        assert_eq!(snap_to_pixel(12.0, 1.0), 12.0);
-    }
-
-    #[test]
-    fn snap_floors_fractional_values() {
-        assert_eq!(snap_to_pixel(8.6, 1.0), 8.0);
-        assert_eq!(snap_to_pixel(17.999, 1.0), 17.0);
-    }
-
-    #[test]
-    fn snap_handles_negative_values_by_flooring() {
-        // Flooring pushes negatives further from zero, but the renderer
-        // never asks about negative pixel origins in practice — this test
-        // just pins the behaviour so it can't drift silently.
-        assert_eq!(snap_to_pixel(-0.5, 1.0), -1.0);
-    }
-
-    #[test]
-    fn snap_at_dpi_one_matches_a_plain_floor() {
-        assert_eq!(snap_to_pixel(10.0, 1.0), 10.0);
-        assert_eq!(snap_to_pixel(10.7, 1.0), 10.0);
-        assert_eq!(snap_to_pixel(-0.3, 1.0), -1.0);
-    }
-
-    #[test]
-    fn snap_at_dpi_one_point_five_lands_on_physical_pixels() {
-        // A DIP boundary at 150% is 1.5 physical pixels, so snapping to
-        // DIPs would leave glyph origins on half-pixels. Snapping in
-        // physical space and converting back gives 1/1.5 DIP steps.
-        //
-        // 11.7 is chosen so a plain `floor()` cannot pass: it gives 11.0,
-        // which sits at 16.5 physical pixels — half a pixel off. (10.7
-        // would floor to 10.0 = 15.0 physical, a whole pixel by accident,
-        // and pin nothing.)
-        let snapped = snap_to_pixel(11.7, 1.5);
-        let physical = snapped * 1.5;
-        assert!(
-            (physical - physical.round()).abs() < 1e-4,
-            "snapped {snapped} DIPs is {physical} physical pixels, not a whole pixel"
-        );
-        assert!(snapped <= 11.7);
-    }
-
-    #[test]
-    fn snap_never_rounds_up() {
-        for dpi in [1.0_f32, 1.25, 1.5, 2.0] {
-            for v in [0.0_f32, 0.4, 7.9, 100.1] {
-                assert!(snap_to_pixel(v, dpi) <= v + 1e-4, "v={v} dpi={dpi}");
-            }
-        }
     }
 }

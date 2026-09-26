@@ -12,8 +12,6 @@
 //! host.
 
 pub mod fonts;
-#[cfg(target_os = "windows")]
-mod legacy;
 pub mod primitives;
 pub mod sample_terminal;
 pub mod text_layout;

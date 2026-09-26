@@ -127,22 +127,17 @@ fn paint_active_grid(
         bounds: Bounds::from(body_rect),
         radius: radius_px,
     });
-    let ctx = legacy_ctx(canvas);
-    let paint_result = grid
-        .painter
-        .paint(
-            &ctx,
-            (grid_ox, grid_oy),
-            &rows,
-            cols,
-            lines,
-            cursor,
-            grid.window_focused,
-            &selection,
-            composition_overlay,
-        )
-        .map_err(|e| format!("D2D: grid paint: {e}"));
-    legacy(canvas, paint_result);
+    grid.painter.paint(
+        canvas,
+        (grid_ox, grid_oy),
+        &rows,
+        cols,
+        lines,
+        cursor,
+        grid.window_focused,
+        &selection,
+        composition_overlay,
+    );
     canvas.pop_clip();
     true
 }

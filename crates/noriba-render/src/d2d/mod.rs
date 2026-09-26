@@ -9,7 +9,6 @@ mod fonts;
 pub mod offscreen;
 mod shadow;
 
-pub(crate) use backend::apply_text_rendering_params;
 pub use backend::{D2dBackend, D2dFrame};
 pub use canvas::D2dCanvas;
 pub(crate) use canvas::encode_cluster_utf16;

@@ -8,9 +8,8 @@
 //! `WidgetId` scheme (spec §5.3).
 //!
 //! Widgets draw through `noriba_render::Canvas` and compile on every
-//! target. The one exception is `ScaledTerminalRenderer::draw`, which is
-//! `#[cfg(target_os = "windows")]` while it still hatches into the
-//! Direct2D-typed `GridPainter`.
+//! target, including `ScaledTerminalRenderer::draw`, which nests the
+//! backend-neutral `GridPainter`.
 
 pub mod badge;
 pub mod icon_button;

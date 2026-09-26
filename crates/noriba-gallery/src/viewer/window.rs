@@ -31,9 +31,8 @@ use crate::ui_fonts::UiFonts;
 
 pub struct Viewer {
     hwnd: HWND,
-    /// Owns the Direct2D device, swap chain, brush cache and baked
-    /// shadows. `GridPainter` still reaches the device via
-    /// `backend.legacy_device()` until it migrates onto `Canvas`.
+    /// Owns the Direct2D device, swap chain, brush cache, baked shadows
+    /// and the `FontLoader` the `GridPainter` resolves its font through.
     backend: D2dBackend,
     fonts: UiFonts,
     palette: Palette,
@@ -42,7 +41,7 @@ pub struct Viewer {
     /// backend, so `render()` never bakes on the fly.
     elevation_shadows: [ElevationShadow; 3],
     /// The real terminal renderer, borrowed by widget #9. Built once
-    /// because it owns brushes and a text engine.
+    /// because it holds the resolved terminal font and theme colours.
     grid_painter: GridPainter,
     /// Canned terminal state the scaled-renderer showcase draws. Fixed
     /// content, so every run poses the same visual question.
@@ -79,12 +78,11 @@ impl Viewer {
             ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
                 .context("bake TerminalGlow shadow")?,
         ];
-        // Built last: `GridPainter::new` pins the shared context's text
-        // rendering params (ClearType / NATURAL_SYMMETRIC), and baking the
-        // elevation shadows swaps that same context's render target. Doing
-        // the painter afterwards keeps those two out of each other's way.
+        // The backend already pinned the text rendering params
+        // (ClearType / NATURAL_SYMMETRIC); the painter only resolves the
+        // terminal font through the backend's `FontLoader`.
         let grid_painter = GridPainter::new(
-            backend.legacy_device(),
+            &*backend.font_loader(),
             &FontConfig::default(),
             &ThemeConfig::default(),
             dpi_scale,

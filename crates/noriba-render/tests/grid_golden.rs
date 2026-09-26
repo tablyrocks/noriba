@@ -2,7 +2,7 @@
 //! ON THE SAME MACHINE.
 //!
 //! Not a committed fixture and not a CI gate. The terminal font is
-//! system-installed (`Cascadia Mono` by default) and
+//! system-installed (`Cascadia Mono` by default) and the backend's
 //! `apply_text_rendering_params` inherits the user's own ClearType gamma,
 //! contrast and level — so the exact pixels are a property of the
 //! machine, not of the code. What IS machine-independent lives in
@@ -16,10 +16,10 @@
 
 mod common;
 
-use common::OffscreenTarget;
+use common::{offscreen, render};
 use noriba_config::{FontConfig, ThemeConfig};
 use noriba_render::snapshot::Image;
-use noriba_render::{GraphicsDevice, GridPainter};
+use noriba_render::{GridPainter, RenderBackend};
 use noriba_terminal::{CursorStyle, Row, Terminal};
 
 const W: u32 = 640;
@@ -48,15 +48,14 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 #[test]
 #[ignore = "machine-specific snapshot; run manually for before/after comparison"]
 fn dump_full_grid_snapshot() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
+    let mut backend = offscreen(W, H, 1.0);
     let mut painter = GridPainter::new(
-        &device,
+        &*backend.font_loader(),
         &FontConfig::default(),
         &ThemeConfig::default(),
         1.0,
     )
     .expect("GridPainter::new");
-    let target = OffscreenTarget::new(&device, W, H, 1.0);
 
     let mut term = Terminal::new(COLS, ROWS);
     term.feed(SAMPLE);
@@ -90,24 +89,20 @@ fn dump_full_grid_snapshot() {
         3u16,
     ));
 
-    target.draw(&device, |ctx| {
-        unsafe { ctx.Clear(Some(&painter.background())) };
-        painter
-            .paint(
-                ctx,
-                (0.0, 0.0),
-                &rows,
-                term.cols(),
-                term.viewport_rows(),
-                cursor,
-                true,
-                &selection_spans,
-                composition,
-            )
-            .expect("paint");
+    let bg = painter.background();
+    let buf = render(&mut backend, 1.0, bg, |canvas| {
+        painter.paint(
+            canvas,
+            (0.0, 0.0),
+            &rows,
+            term.cols(),
+            term.viewport_rows(),
+            cursor,
+            true,
+            &selection_spans,
+            composition,
+        );
     });
-
-    let buf = target.read_back();
 
     // Not a claim that the RIGHT thing was drawn — only that something
     // was. A buffer that's empty or a single uniform colour would mean

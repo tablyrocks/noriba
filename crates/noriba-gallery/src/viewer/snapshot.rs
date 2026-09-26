@@ -15,7 +15,6 @@ use noriba_render::snapshot::{self, Image};
 use noriba_render::{Canvas, Color, GridPainter, RenderBackend, RenderFrame};
 use noriba_terminal::{CursorStyle, Row, Terminal};
 
-use crate::legacy::legacy_ctx;
 use crate::primitives::{ElevationShadow, Spinner};
 use crate::tokens::{Elevation, Palette};
 use crate::ui_fonts::UiFonts;
@@ -177,7 +176,7 @@ fn render_all() -> Result<Vec<Shot>> {
                         .context("bake TerminalGlow shadow")?,
                 ];
                 let mut painter = GridPainter::new(
-                    backend.legacy_device(),
+                    &*backend.font_loader(),
                     &FontConfig::default(),
                     &ThemeConfig::default(),
                     scale,
@@ -317,24 +316,17 @@ fn render_all() -> Result<Vec<Shot>> {
                 )
                 .context("D2dBackend::new_offscreen")?;
                 let mut painter = GridPainter::new(
-                    backend.legacy_device(),
+                    &*backend.font_loader(),
                     &FontConfig::default(),
                     &ThemeConfig::default(),
                     scale,
                 )
                 .context("GridPainter::new")?;
-                let bg_d2d = painter.background();
-                let bg = Color {
-                    r: bg_d2d.r,
-                    g: bg_d2d.g,
-                    b: bg_d2d.b,
-                    a: bg_d2d.a,
-                };
+                let bg = painter.background();
                 let median = timed_shot(|| {
                     timed_frame(&mut backend, scale, bg, |canvas| {
-                        let ctx = legacy_ctx(canvas);
-                        let _ = painter.paint(
-                            &ctx,
+                        painter.paint(
+                            canvas,
                             (0.0, 0.0),
                             &rows,
                             term.cols(),

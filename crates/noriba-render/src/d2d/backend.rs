@@ -43,7 +43,7 @@ fn hr<E: std::fmt::Display>(msg: &str, e: E) -> RenderError {
 /// SAFETY: `ctx` and `factory` must remain valid for the duration of this
 /// call. All DirectWrite / Direct2D calls it wraps are FFI and are marked
 /// unsafe individually.
-pub(crate) fn apply_text_rendering_params(
+fn apply_text_rendering_params(
     ctx: &ID2D1DeviceContext,
     factory: &IDWriteFactory,
 ) -> Result<(), RenderError> {

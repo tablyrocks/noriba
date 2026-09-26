@@ -25,6 +25,9 @@ pub use text_api::{
     VAlign,
 };
 
+pub mod grid;
+pub use grid::GridPainter;
+
 pub mod snapshot;
 
 #[cfg(target_os = "windows")]
@@ -35,8 +38,6 @@ mod device;
 mod dwrite_text;
 #[cfg(target_os = "windows")]
 mod frame;
-#[cfg(target_os = "windows")]
-mod grid_painter;
 /// Legacy path kept until Task 15 so pre-Task-7 callers
 /// (`noriba_render::offscreen::OffscreenTarget`) keep compiling.
 #[cfg(target_os = "windows")]
@@ -50,7 +51,5 @@ pub use device::GraphicsDevice;
 pub use dwrite_text::{TextEngine, enumerate_system_font_families};
 #[cfg(target_os = "windows")]
 pub use frame::Frame;
-#[cfg(target_os = "windows")]
-pub use grid_painter::GridPainter;
 #[cfg(target_os = "windows")]
 pub use swapchain::RenderSurface;

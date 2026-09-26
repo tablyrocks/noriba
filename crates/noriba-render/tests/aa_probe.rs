@@ -1,7 +1,7 @@
 //! Records (does not enforce) whether terminal glyphs are ClearType
 //! (chroma at edges) or grayscale, outside vs. inside a
 //! LAYER_OPTIONS1_NONE layer (spec §2 / §7.2). The AA mode depends on the
-//! machine: `GridPainter` forces CLEARTYPE + RGB + NATURAL_SYMMETRIC but
+//! machine: the backend forces CLEARTYPE + RGB + NATURAL_SYMMETRIC but
 //! inherits the system ClearType level, and a level of 0 (ClearType tuner)
 //! yields grayscale even outside any layer. The printed line is copied
 //! into the task report / manual QA doc; the assertions only guarantee
@@ -10,14 +10,12 @@
 
 mod common;
 
-use common::OffscreenTarget;
+use common::{offscreen, render};
 use noriba_config::{FontConfig, ThemeConfig};
-use noriba_render::{GraphicsDevice, GridPainter};
+use noriba_render::{Bounds, ClipShape, GridPainter, RenderBackend};
 use noriba_terminal::{Row, Terminal};
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
-    D2D1_ROUNDED_RECT,
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
 };
 
 fn drawn_pixels(buf: &[u8], width: u32, y0: u32, y1: u32, bg: (u8, u8, u8)) -> usize {
@@ -39,17 +37,20 @@ fn chroma_pixels(buf: &[u8], width: u32, y0: u32, y1: u32) -> usize {
 
 #[test]
 fn aa_mode_probe() {
-    let device = GraphicsDevice::new().expect("device");
-    // SAFETY: plain DirectWrite COM calls on the device's own factory.
+    // SAFETY: plain DirectWrite COM calls on a freshly created shared
+    // factory, which reports the same system-default rendering params the
+    // backend's own factory does.
     let cleartype_level = unsafe {
-        device
-            .dwrite_factory()
+        let factory: IDWriteFactory =
+            DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).expect("DWriteCreateFactory");
+        factory
             .CreateRenderingParams()
             .expect("rendering params")
             .GetClearTypeLevel()
     };
+    let mut backend = offscreen(320, 120, 1.0);
     let mut painter = GridPainter::new(
-        &device,
+        &*backend.font_loader(),
         &FontConfig::default(),
         &ThemeConfig::default(),
         1.0,
@@ -58,57 +59,19 @@ fn aa_mode_probe() {
     let mut term = Terminal::new(20, 1);
     term.feed(b"MMMMmmmmWWWW");
     let rows: Vec<&Row> = vec![term.visible_row(0).expect("row")];
-    let target = OffscreenTarget::new(&device, 320, 120, 1.0);
-    target.draw(&device, |ctx| unsafe {
-        // SAFETY: inside draw's BeginDraw/EndDraw.
-        ctx.Clear(Some(&painter.background()));
-        painter
-            .paint(ctx, (4.0, 4.0), &rows, 20, 1, None, true, &[], None)
-            .expect("outside");
-        let axis = D2D_RECT_F {
-            left: 0.0,
-            top: 60.0,
-            right: 320.0,
-            bottom: 120.0,
-        };
-        let factory = ctx.GetFactory().expect("factory");
-        let geo = factory
-            .CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT {
-                rect: D2D_RECT_F {
-                    left: 0.0,
-                    top: 50.0,
-                    right: 320.0,
-                    bottom: 120.0,
-                },
-                radiusX: 10.0,
-                radiusY: 10.0,
-            })
-            .expect("geo");
-        let params = D2D1_LAYER_PARAMETERS1 {
-            contentBounds: axis,
-            geometricMask: std::mem::ManuallyDrop::new(Some(geo.into())),
-            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-            maskTransform: windows_numerics::Matrix3x2 {
-                M11: 1.0,
-                M12: 0.0,
-                M21: 0.0,
-                M22: 1.0,
-                M31: 0.0,
-                M32: 0.0,
-            },
-            opacity: 1.0,
-            opacityBrush: std::mem::ManuallyDrop::new(None),
-            layerOptions: D2D1_LAYER_OPTIONS1_NONE,
-        };
-        ctx.PushAxisAlignedClip(&axis, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        ctx.PushLayer(&params, None);
-        painter
-            .paint(ctx, (4.0, 64.0), &rows, 20, 1, None, true, &[], None)
-            .expect("inside");
-        ctx.PopLayer();
-        ctx.PopAxisAlignedClip();
+    let clear = painter.background();
+    let buf = render(&mut backend, 1.0, clear, |canvas| {
+        painter.paint(canvas, (4.0, 4.0), &rows, 20, 1, None, true, &[], None);
+        // Axis clip 0..320 x 60..120 plus a LAYER_OPTIONS1_NONE layer whose
+        // mask is the 10-DIP rounded rect extended up by its radius (top
+        // 50) — the same pair the raw-D2D version of this probe pushed.
+        canvas.push_clip(ClipShape::BottomRounded {
+            bounds: Bounds::new(0.0, 60.0, 320.0, 120.0),
+            radius: 10.0,
+        });
+        painter.paint(canvas, (4.0, 64.0), &rows, 20, 1, None, true, &[], None);
+        canvas.pop_clip();
     });
-    let buf = target.read_back();
     let outside = chroma_pixels(&buf, 320, 0, 50);
     let inside = chroma_pixels(&buf, 320, 60, 120);
     println!(

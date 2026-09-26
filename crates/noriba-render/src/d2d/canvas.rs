@@ -35,8 +35,8 @@ use super::shadow::{ShadowStore, draw_layers};
 use crate::{Affine, Bounds, Canvas, ClipShape, Color, Paint, Point, ShadowId, TextRun};
 
 /// Brush-cache cap. When full, the cache is flushed and restarted before
-/// the next insert — the same flush-and-restart policy `GridPainter`
-/// uses for its RGB brushes. D2D keeps its own reference to any brush a
+/// the next insert — the same flush-and-restart policy the old D2D-typed
+/// `GridPainter` used for its RGB brushes. D2D keeps its own reference to any brush a
 /// batched draw still needs, so a mid-frame flush is safe.
 const MAX_BRUSHES: usize = 1024;
 

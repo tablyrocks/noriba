@@ -2,9 +2,10 @@
 
 mod common;
 
-use common::{OffscreenTarget, pixel_at};
+use common::{pixel_at, render};
 use noriba_config::{FontConfig, ThemeConfig};
-use noriba_render::{GraphicsDevice, GridPainter};
+use noriba_render::d2d::D2dBackend;
+use noriba_render::{GridPainter, RenderBackend};
 use noriba_terminal::{Cell, Color, CursorStyle, Row};
 
 const W: u32 = 320;
@@ -12,11 +13,11 @@ const H: u32 = 240;
 
 #[test]
 fn block_cursor_on_wide_char_spans_two_cells() {
-    let Ok(device) = GraphicsDevice::new() else {
+    let Ok(mut backend) = D2dBackend::new_offscreen(W, H, 1.0) else {
         return;
     };
     let Ok(mut painter) = GridPainter::new(
-        &device,
+        &*backend.font_loader(),
         &FontConfig::default(),
         &ThemeConfig::default(),
         1.0,
@@ -43,26 +44,11 @@ fn block_cursor_on_wide_char_spans_two_cells() {
     };
 
     let rows = [&row];
-    let target = OffscreenTarget::new(&device, W, H, 1.0);
-
-    target.draw(&device, |ctx| {
-        unsafe {
-            ctx.Clear(Some(
-                &windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: 1.0,
-                },
-            ));
-        }
+    let black = noriba_render::Color::from_rgb8(0, 0, 0);
+    let readback = render(&mut backend, 1.0, black, |canvas| {
         let cursor = Some((0u16, 0u16, CursorStyle::Block));
-        painter
-            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None)
-            .expect("paint");
+        painter.paint(canvas, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None);
     });
-
-    let readback = target.read_back();
 
     // The cursor background fill in default theme is default_fg (typically dark/light text color).
     // Cell 0 midpoint: x = cw * 0.5, y = ch * 0.5
@@ -80,11 +66,11 @@ fn block_cursor_on_wide_char_spans_two_cells() {
 
 #[test]
 fn block_cursor_on_continuation_cell_spans_two_cells() {
-    let Ok(device) = GraphicsDevice::new() else {
+    let Ok(mut backend) = D2dBackend::new_offscreen(W, H, 1.0) else {
         return;
     };
     let Ok(mut painter) = GridPainter::new(
-        &device,
+        &*backend.font_loader(),
         &FontConfig::default(),
         &ThemeConfig::default(),
         1.0,
@@ -111,27 +97,12 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
     };
 
     let rows = [&row];
-    let target = OffscreenTarget::new(&device, W, H, 1.0);
-
-    target.draw(&device, |ctx| {
-        unsafe {
-            ctx.Clear(Some(
-                &windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: 1.0,
-                },
-            ));
-        }
+    let black = noriba_render::Color::from_rgb8(0, 0, 0);
+    let readback = render(&mut backend, 1.0, black, |canvas| {
         // Cursor placed on continuation cell 1
         let cursor = Some((1u16, 0u16, CursorStyle::Block));
-        painter
-            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None)
-            .expect("paint");
+        painter.paint(canvas, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None);
     });
-
-    let readback = target.read_back();
 
     let p_cell1 = pixel_at(&readback, W, (cw * 1.5) as u32, (ch * 0.5) as u32);
     assert_ne!(
@@ -143,11 +114,11 @@ fn block_cursor_on_continuation_cell_spans_two_cells() {
 
 #[test]
 fn underscore_cursor_on_wide_char_spans_two_cells() {
-    let Ok(device) = GraphicsDevice::new() else {
+    let Ok(mut backend) = D2dBackend::new_offscreen(W, H, 1.0) else {
         return;
     };
     let Ok(mut painter) = GridPainter::new(
-        &device,
+        &*backend.font_loader(),
         &FontConfig::default(),
         &ThemeConfig::default(),
         1.0,
@@ -173,26 +144,11 @@ fn underscore_cursor_on_wide_char_spans_two_cells() {
     };
 
     let rows = [&row];
-    let target = OffscreenTarget::new(&device, W, H, 1.0);
-
-    target.draw(&device, |ctx| {
-        unsafe {
-            ctx.Clear(Some(
-                &windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: 1.0,
-                },
-            ));
-        }
+    let black = noriba_render::Color::from_rgb8(0, 0, 0);
+    let readback = render(&mut backend, 1.0, black, |canvas| {
         let cursor = Some((0u16, 0u16, CursorStyle::Underscore));
-        painter
-            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None)
-            .expect("paint");
+        painter.paint(canvas, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None);
     });
-
-    let readback = target.read_back();
 
     // At the bottom of Cell 1, the underscore cursor should cover the red background
     let bottom_y = (ch - 1.0) as u32;
@@ -206,11 +162,11 @@ fn underscore_cursor_on_wide_char_spans_two_cells() {
 
 #[test]
 fn block_cursor_on_narrow_char_does_not_span_second_cell() {
-    let Ok(device) = GraphicsDevice::new() else {
+    let Ok(mut backend) = D2dBackend::new_offscreen(W, H, 1.0) else {
         return;
     };
     let Ok(mut painter) = GridPainter::new(
-        &device,
+        &*backend.font_loader(),
         &FontConfig::default(),
         &ThemeConfig::default(),
         1.0,
@@ -237,26 +193,11 @@ fn block_cursor_on_narrow_char_does_not_span_second_cell() {
     };
 
     let rows = [&row];
-    let target = OffscreenTarget::new(&device, W, H, 1.0);
-
-    target.draw(&device, |ctx| {
-        unsafe {
-            ctx.Clear(Some(
-                &windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: 1.0,
-                },
-            ));
-        }
+    let black = noriba_render::Color::from_rgb8(0, 0, 0);
+    let readback = render(&mut backend, 1.0, black, |canvas| {
         let cursor = Some((0u16, 0u16, CursorStyle::Block));
-        painter
-            .paint(ctx, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None)
-            .expect("paint");
+        painter.paint(canvas, (0.0, 0.0), &rows, 10, 1, cursor, true, &[], None);
     });
-
-    let readback = target.read_back();
 
     // Cell 1 should retain its red background since 'a' is single-cell
     let p_cell1 = pixel_at(&readback, W, (cw * 1.5) as u32, (ch * 0.5) as u32);

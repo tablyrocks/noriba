@@ -271,7 +271,7 @@ impl App {
         };
         if let Err(err) =
             self.painter
-                .update_appearance(self.backend.legacy_device(), &font_cfg, &theme)
+                .update_appearance(&*self.backend.font_loader(), &font_cfg, &theme)
         {
             tracing::error!(?err, "failed to update terminal appearance");
         }

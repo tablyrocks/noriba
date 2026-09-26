@@ -14,6 +14,8 @@
 //! way, so what is judged here is what ships.
 
 use crate::primitives::Rect;
+use noriba_render::{Affine, Bounds, Canvas, ClipShape, GridPainter};
+use noriba_terminal::Row;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ScaledTerminalRenderer {
@@ -46,6 +48,47 @@ impl ScaledTerminalRenderer {
     }
 }
 
+impl ScaledTerminalRenderer {
+    /// Paint `rows` through the real `GridPainter`, shrunk by
+    /// `self.scale` and placed at `self.rect`'s top-left.
+    pub fn draw(
+        &self,
+        canvas: &mut dyn Canvas,
+        painter: &mut GridPainter,
+        rows: &[&Row],
+        cols: u16,
+        lines: u16,
+    ) {
+        // Clip first so an oversized grid cannot bleed into the
+        // neighbouring showcase section. The clip rect is evaluated
+        // against the transform in force at push time, which is why
+        // the push comes before `set_transform`: it is a page-space
+        // rectangle, not a grid-space one.
+        canvas.push_clip(ClipShape::Rect {
+            bounds: Bounds::from(self.rect),
+            antialiased: true,
+        });
+        // Scale by `self.scale`, then translate (unscaled) to the
+        // rect's corner.
+        canvas.set_transform(Affine::scale_translate(
+            self.scale,
+            self.rect.x,
+            self.rect.y,
+        ));
+        // Origin stays at (0, 0): the matrix already does the
+        // placement. Passing `self.rect`'s corner here as well would
+        // put the offset inside the scaled space and land every card
+        // in the wrong place.
+        // `cursor` is always `None` here — preview cards never draw a
+        // cursor — so `focused` is inert; `true` keeps the call site
+        // reading as the "normal" default.
+        painter.paint(canvas, (0.0, 0.0), rows, cols, lines, None, true, &[], None);
+        // Resets to this exact matrix (not a saved one), as before.
+        canvas.set_transform(Affine::scale_translate(1.0, 0.0, 0.0));
+        canvas.pop_clip();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,64 +108,5 @@ mod tests {
             ScaledTerminalRenderer::visible_cells(rect, 0.45, 10.0, 20.0),
             (0, 0)
         );
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod win_impl {
-    use super::*;
-    use crate::legacy::{legacy, legacy_ctx};
-    use noriba_render::{Affine, Bounds, Canvas, ClipShape, GridPainter};
-    use noriba_terminal::Row;
-
-    impl ScaledTerminalRenderer {
-        /// Paint `rows` through the real `GridPainter`, shrunk by
-        /// `self.scale` and placed at `self.rect`'s top-left.
-        ///
-        /// `canvas` must belong to the same `GraphicsDevice` that built
-        /// `painter` — `GridPainter`'s brushes are device-bound and a
-        /// foreign context fails at the draw call, not at compile time.
-        /// The `Viewer` owns exactly one device, so its painter and its
-        /// frame context always match.
-        pub fn draw(
-            &self,
-            canvas: &mut dyn Canvas,
-            painter: &mut GridPainter,
-            rows: &[&Row],
-            cols: u16,
-            lines: u16,
-        ) {
-            // Clip first so an oversized grid cannot bleed into the
-            // neighbouring showcase section. The clip rect is evaluated
-            // against the transform in force at push time, which is why
-            // the push comes before `set_transform`: it is a page-space
-            // rectangle, not a grid-space one.
-            canvas.push_clip(ClipShape::Rect {
-                bounds: Bounds::from(self.rect),
-                antialiased: true,
-            });
-            // Scale by `self.scale`, then translate (unscaled) to the
-            // rect's corner.
-            canvas.set_transform(Affine::scale_translate(
-                self.scale,
-                self.rect.x,
-                self.rect.y,
-            ));
-            // Origin stays at (0, 0): the matrix already does the
-            // placement. Passing `self.rect`'s corner here as well would
-            // put the offset inside the scaled space and land every card
-            // in the wrong place.
-            // `cursor` is always `None` here — preview cards never draw a
-            // cursor — so `focused` is inert; `true` keeps the call site
-            // reading as the "normal" default.
-            let ctx = legacy_ctx(canvas);
-            let r = painter
-                .paint(&ctx, (0.0, 0.0), rows, cols, lines, None, true, &[], None)
-                .map_err(|e| format!("D2D: grid paint: {e}"));
-            legacy(canvas, r);
-            // Resets to this exact matrix (not a saved one), as before.
-            canvas.set_transform(Affine::scale_translate(1.0, 0.0, 0.0));
-            canvas.pop_clip();
-        }
     }
 }

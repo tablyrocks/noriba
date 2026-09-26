@@ -2,7 +2,7 @@
 //! transform.
 //!
 //! Deliberately draws NO glyphs. Background, selection and cursor fills
-//! are all `FillRectangle`, which is rasterisation-independent and
+//! are all `fill_rect` (a D2D `FillRectangle`), which is rasterisation-independent and
 //! therefore identical on every machine — unlike text, whose ClearType
 //! gamma comes from the user's system settings. Geometry is also
 //! exactly what P2.5 changes, so this is the part worth pinning.
@@ -15,9 +15,10 @@
 
 mod common;
 
-use common::{OffscreenTarget, pixel_at};
+use common::{offscreen, pixel_at, render};
 use noriba_config::{FontConfig, ThemeConfig};
-use noriba_render::{GraphicsDevice, GridPainter};
+use noriba_render::d2d::D2dBackend;
+use noriba_render::{Affine, GridPainter, RenderBackend};
 use noriba_terminal::{Cell, Color, Row};
 
 const W: u32 = 320;
@@ -38,11 +39,16 @@ fn coloured_row(cols: u16, rgb: (u8, u8, u8)) -> Row {
     row
 }
 
-fn painter(device: &GraphicsDevice) -> GridPainter {
+fn painter(backend: &D2dBackend) -> GridPainter {
     // The trailing 1.0 is the dpi_scale argument — the pixel-snapping
     // basis these tests want. It does not scale the font.
-    GridPainter::new(device, &FontConfig::default(), &ThemeConfig::default(), 1.0)
-        .expect("GridPainter::new")
+    GridPainter::new(
+        &*backend.font_loader(),
+        &FontConfig::default(),
+        &ThemeConfig::default(),
+        1.0,
+    )
+    .expect("GridPainter::new")
 }
 
 /// Guard against a readback that silently hands back a uniform buffer
@@ -65,20 +71,17 @@ fn assert_readback_has_content(buf: &[u8]) {
 
 #[test]
 fn cell_zero_lands_at_the_origin_at_dpi_one() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
-    let mut p = painter(&device);
+    let mut backend = offscreen(W, H, 1.0);
+    let mut p = painter(&backend);
     let (cw, ch) = p.cell_size();
-    let target = OffscreenTarget::new(&device, W, H, 1.0);
 
     let r0 = coloured_row(4, (255, 0, 0));
     let rows: Vec<&Row> = vec![&r0];
 
-    target.draw(&device, |ctx| {
-        unsafe { ctx.Clear(Some(&p.background())) };
-        p.paint(ctx, (0.0, 0.0), &rows, 4, 1, None, true, &[], None)
-            .expect("paint");
+    let bg = p.background();
+    let buf = render(&mut backend, 1.0, bg, |canvas| {
+        p.paint(canvas, (0.0, 0.0), &rows, 4, 1, None, true, &[], None);
     });
-    let buf = target.read_back();
     assert_readback_has_content(&buf);
 
     // Centre of cell (0, 0).
@@ -88,20 +91,17 @@ fn cell_zero_lands_at_the_origin_at_dpi_one() {
 
 #[test]
 fn origin_offsets_every_cell_by_the_same_amount() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
-    let mut p = painter(&device);
+    let mut backend = offscreen(W, H, 1.0);
+    let mut p = painter(&backend);
     let (cw, ch) = p.cell_size();
-    let target = OffscreenTarget::new(&device, W, H, 1.0);
 
     let r0 = coloured_row(4, (0, 255, 0));
     let rows: Vec<&Row> = vec![&r0];
 
-    target.draw(&device, |ctx| {
-        unsafe { ctx.Clear(Some(&p.background())) };
-        p.paint(ctx, (37.0, 19.0), &rows, 4, 1, None, true, &[], None)
-            .expect("paint");
+    let bg = p.background();
+    let buf = render(&mut backend, 1.0, bg, |canvas| {
+        p.paint(canvas, (37.0, 19.0), &rows, 4, 1, None, true, &[], None);
     });
-    let buf = target.read_back();
     assert_readback_has_content(&buf);
 
     let (x, y) = ((37.0 + cw * 0.5) as u32, (19.0 + ch * 0.5) as u32);
@@ -113,26 +113,21 @@ fn origin_offsets_every_cell_by_the_same_amount() {
 
 #[test]
 fn a_scale_transform_shrinks_the_cell_pitch() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
-    let mut p = painter(&device);
+    let mut backend = offscreen(W, H, 1.0);
+    let mut p = painter(&backend);
     let (cw, ch) = p.cell_size();
-    let target = OffscreenTarget::new(&device, W, H, 1.0);
 
     // Two cells, different colours, so the pitch is observable.
     let mut r0 = coloured_row(2, (0, 0, 255));
     r0.cells[1].bg = Color::Rgb(255, 255, 0);
     let rows: Vec<&Row> = vec![&r0];
 
-    target.draw(&device, |ctx| {
-        unsafe {
-            ctx.Clear(Some(&p.background()));
-            ctx.SetTransform(&scale(0.45));
-        }
-        p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, true, &[], None)
-            .expect("paint");
-        unsafe { ctx.SetTransform(&scale(1.0)) };
+    let bg = p.background();
+    let buf = render(&mut backend, 1.0, bg, |canvas| {
+        canvas.set_transform(Affine::scale_translate(0.45, 0.0, 0.0));
+        p.paint(canvas, (0.0, 0.0), &rows, 2, 1, None, true, &[], None);
+        canvas.set_transform(Affine::scale_translate(1.0, 0.0, 0.0));
     });
-    let buf = target.read_back();
     assert_readback_has_content(&buf);
 
     // Cell 1 now starts at 0.45 * cw instead of cw.
@@ -154,10 +149,9 @@ fn a_scale_transform_shrinks_the_cell_pitch() {
 /// catching any drift bigger than that.
 #[test]
 fn the_cell_boundary_lands_within_two_pixels_of_the_cell_width() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
-    let mut p = painter(&device);
+    let mut backend = offscreen(W, H, 1.0);
+    let mut p = painter(&backend);
     let (cw, ch) = p.cell_size();
-    let target = OffscreenTarget::new(&device, W, H, 1.0);
 
     // Two adjacent cells in different colours, so the x at which the
     // second colour first appears IS the cell boundary.
@@ -165,12 +159,10 @@ fn the_cell_boundary_lands_within_two_pixels_of_the_cell_width() {
     r0.cells[1].bg = Color::Rgb(255, 255, 0);
     let rows: Vec<&Row> = vec![&r0];
 
-    target.draw(&device, |ctx| {
-        unsafe { ctx.Clear(Some(&p.background())) };
-        p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, true, &[], None)
-            .expect("paint");
+    let bg = p.background();
+    let buf = render(&mut backend, 1.0, bg, |canvas| {
+        p.paint(canvas, (0.0, 0.0), &rows, 2, 1, None, true, &[], None);
     });
-    let buf = target.read_back();
     assert_readback_has_content(&buf);
 
     let y = (ch * 0.5) as u32;
@@ -190,22 +182,19 @@ fn the_cell_boundary_lands_within_two_pixels_of_the_cell_width() {
 /// physical pixels, as the DPI rises — with no change to the painter.
 #[test]
 fn a_higher_dpi_puts_the_same_cell_further_out_in_physical_pixels() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
-    let mut p = painter(&device);
+    let mut backend = offscreen(W, H, 1.0);
+    let mut p = painter(&backend);
     let (cw, ch) = p.cell_size();
 
     for dpi in [1.0_f32, 1.5, 2.0] {
-        let target = OffscreenTarget::new(&device, W, H, dpi);
         let mut r0 = coloured_row(2, (0, 0, 255));
         r0.cells[1].bg = Color::Rgb(255, 255, 0);
         let rows: Vec<&Row> = vec![&r0];
 
-        target.draw(&device, |ctx| {
-            unsafe { ctx.Clear(Some(&p.background())) };
-            p.paint(ctx, (0.0, 0.0), &rows, 2, 1, None, true, &[], None)
-                .expect("paint");
+        let bg = p.background();
+        let buf = render(&mut backend, dpi, bg, |canvas| {
+            p.paint(canvas, (0.0, 0.0), &rows, 2, 1, None, true, &[], None);
         });
-        let buf = target.read_back();
         assert_readback_has_content(&buf);
 
         // Cell 1's centre in PHYSICAL pixels is (cw * 1.5) * dpi.
@@ -216,16 +205,5 @@ fn a_higher_dpi_puts_the_same_cell_further_out_in_physical_pixels() {
             (255, 255, 0),
             "cell 1 centre at dpi {dpi}"
         );
-    }
-}
-
-fn scale(f: f32) -> windows_numerics::Matrix3x2 {
-    windows_numerics::Matrix3x2 {
-        M11: f,
-        M12: 0.0,
-        M21: 0.0,
-        M22: f,
-        M31: 0.0,
-        M32: 0.0,
     }
 }

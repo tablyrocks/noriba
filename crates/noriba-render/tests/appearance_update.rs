@@ -1,7 +1,8 @@
 #![cfg(target_os = "windows")]
 
 use noriba_config::{FontConfig, RgbColor, ThemeConfig};
-use noriba_render::{GraphicsDevice, GridPainter, enumerate_system_font_families};
+use noriba_render::d2d::D2dBackend;
+use noriba_render::{GraphicsDevice, GridPainter, RenderBackend, enumerate_system_font_families};
 
 #[test]
 fn test_enumerate_system_font_families_returns_fonts() {
@@ -38,14 +39,15 @@ fn test_enumerate_system_font_families_returns_fonts() {
 
 #[test]
 fn test_update_appearance_changes_cell_size_and_theme() {
-    let device = GraphicsDevice::new().expect("GraphicsDevice::new");
+    let backend = D2dBackend::new_offscreen(16, 16, 1.0).expect("D2dBackend::new_offscreen");
+    let fonts = backend.font_loader();
     let font_small = FontConfig {
         family: "Consolas".to_string(),
         size: 12.0,
     };
     let theme_initial = ThemeConfig::default();
     let mut painter =
-        GridPainter::new(&device, &font_small, &theme_initial, 1.0).expect("GridPainter::new");
+        GridPainter::new(&*fonts, &font_small, &theme_initial, 1.0).expect("GridPainter::new");
 
     let (w1, h1) = painter.cell_size();
 
@@ -59,7 +61,7 @@ fn test_update_appearance_changes_cell_size_and_theme() {
     };
 
     painter
-        .update_appearance(&device, &font_large, &theme_new)
+        .update_appearance(&*fonts, &font_large, &theme_new)
         .expect("update_appearance");
 
     let (w2, h2) = painter.cell_size();
