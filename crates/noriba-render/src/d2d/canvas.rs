@@ -11,6 +11,7 @@
 //! instead of presenting (D18).
 
 use std::collections::HashMap;
+use std::hash::BuildHasherDefault;
 use std::mem::ManuallyDrop;
 
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -40,11 +41,50 @@ use crate::{Affine, Bounds, Canvas, ClipShape, Color, Paint, Point, ShadowId, Te
 /// batched draw still needs, so a mid-frame flush is safe.
 const MAX_BRUSHES: usize = 1024;
 
+/// Brush-cache key: the bit patterns of `r, g, b, a` packed into one
+/// `u128` (bit-exact, so two colours share a brush only when all four
+/// f32s are identical).
+fn brush_key(c: Color) -> u128 {
+    (c.r.to_bits() as u128)
+        | ((c.g.to_bits() as u128) << 32)
+        | ((c.b.to_bits() as u128) << 64)
+        | ((c.a.to_bits() as u128) << 96)
+}
+
+/// Multiply-xorshift hasher for `brush_key` values. The keys are not
+/// attacker-controlled, so SipHash's DoS resistance buys nothing on this
+/// per-op hot path (one lookup per fill / stroke / glyph).
+#[derive(Default)]
+struct BrushKeyHasher(u64);
+
+impl std::hash::Hasher for BrushKeyHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+
+    fn write_u128(&mut self, n: u128) {
+        let mixed = (n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            ^ ((n >> 64) as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f);
+        self.0 = mixed ^ (mixed >> 29);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 /// Solid-colour brushes keyed by the bit pattern of `r, g, b, a`. Owned
 /// by `D2dBackend` and lent to each frame's canvas.
 #[derive(Default)]
 pub(crate) struct BrushCache {
-    map: HashMap<[u32; 4], ID2D1SolidColorBrush>,
+    map: HashMap<u128, ID2D1SolidColorBrush, BuildHasherDefault<BrushKeyHasher>>,
+    /// The most recently returned brush. Consecutive ops very often share
+    /// a colour (a run of same-coloured glyphs, a widget's fill then its
+    /// label), so this skips the map entirely for them. Survives a flush
+    /// of `map`: it holds its own reference to a still-valid brush.
+    last: Option<(u128, ID2D1SolidColorBrush)>,
 }
 
 impl BrushCache {
@@ -53,17 +93,25 @@ impl BrushCache {
         ctx: &ID2D1DeviceContext,
         c: Color,
     ) -> windows::core::Result<&ID2D1SolidColorBrush> {
-        let key = [c.r.to_bits(), c.g.to_bits(), c.b.to_bits(), c.a.to_bits()];
-        if !self.map.contains_key(&key) {
-            // SAFETY: plain COM factory call on a live context with a
-            // well-formed colour struct.
-            let brush = unsafe { ctx.CreateSolidColorBrush(&color_f(c), None) }?;
-            if self.map.len() >= MAX_BRUSHES {
-                self.map.clear();
-            }
-            self.map.insert(key, brush);
+        let key = brush_key(c);
+        let last_matches = matches!(&self.last, Some((k, _)) if *k == key);
+        if !last_matches {
+            let brush = match self.map.get(&key) {
+                Some(brush) => brush.clone(),
+                None => {
+                    // SAFETY: plain COM factory call on a live context with
+                    // a well-formed colour struct.
+                    let brush = unsafe { ctx.CreateSolidColorBrush(&color_f(c), None) }?;
+                    if self.map.len() >= MAX_BRUSHES {
+                        self.map.clear();
+                    }
+                    self.map.insert(key, brush.clone());
+                    brush
+                }
+            };
+            self.last = Some((key, brush));
         }
-        Ok(&self.map[&key])
+        Ok(&self.last.as_ref().expect("`last` is set above").1)
     }
 }
 
@@ -427,16 +475,6 @@ impl Canvas for D2dCanvas<'_> {
         if run.text.is_empty() {
             return;
         }
-        let format = match self
-            .fonts
-            .format_for(run.font, run.h_align, run.v_align, run.wrap)
-        {
-            Ok(f) => f,
-            Err(e) => {
-                record(&mut self.error, format!("draw_text format: {e}"));
-                return;
-            }
-        };
         let mut options = D2D1_DRAW_TEXT_OPTIONS_NONE;
         if run.clip {
             options |= D2D1_DRAW_TEXT_OPTIONS_CLIP;
@@ -447,20 +485,34 @@ impl Canvas for D2dCanvas<'_> {
         let mut stack_buf = [0u16; 32];
         let mut heap_buf = None;
         let wide = encode_cluster_utf16(run.text, &mut stack_buf, &mut heap_buf);
-        match self.brushes.get(self.ctx, run.color) {
-            // SAFETY: format / brush are live COM objects; `wide` and the
-            // layout rect outlive the call.
-            Ok(brush) => unsafe {
-                self.ctx.DrawText(
-                    wide,
-                    &format,
-                    &rect_f(run.bounds),
-                    brush,
-                    options,
-                    DWRITE_MEASURING_MODE_NATURAL,
+        let ctx = self.ctx;
+        let brushes = &mut *self.brushes;
+        let error = &mut self.error;
+        let drawn =
+            self.fonts
+                .with_format(
+                    run.font,
+                    run.h_align,
+                    run.v_align,
+                    run.wrap,
+                    |format| match brushes.get(ctx, run.color) {
+                        // SAFETY: format / brush are live COM objects; `wide` and
+                        // the layout rect outlive the call.
+                        Ok(brush) => unsafe {
+                            ctx.DrawText(
+                                wide,
+                                format,
+                                &rect_f(run.bounds),
+                                brush,
+                                options,
+                                DWRITE_MEASURING_MODE_NATURAL,
+                            );
+                        },
+                        Err(e) => record(error, format!("draw_text brush: {e}")),
+                    },
                 );
-            },
-            Err(e) => record(&mut self.error, format!("draw_text brush: {e}")),
+        if let Err(e) = drawn {
+            record(&mut self.error, format!("draw_text format: {e}"));
         }
     }
 
@@ -528,7 +580,31 @@ impl Canvas for D2dCanvas<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::encode_cluster_utf16;
+    use super::{brush_key, encode_cluster_utf16};
+    use crate::Color;
+
+    /// Two colours share a cached brush only when all four channels are
+    /// bit-identical — the same rule as the former `[u32; 4]` key.
+    #[test]
+    fn brush_key_is_bit_exact_per_channel() {
+        let base = Color::rgba(0.25, 0.5, 0.75, 1.0);
+        assert_eq!(
+            brush_key(base),
+            brush_key(Color::rgba(0.25, 0.5, 0.75, 1.0))
+        );
+        for other in [
+            Color::rgba(0.5, 0.25, 0.75, 1.0),
+            Color::rgba(0.25, 0.5, 0.75, 0.5),
+            Color::rgba(0.25, 0.75, 0.5, 1.0),
+            Color::rgba(1.0, 0.5, 0.75, 0.25),
+        ] {
+            assert_ne!(brush_key(base), brush_key(other), "{other:?}");
+        }
+        assert_ne!(
+            brush_key(Color::rgba(0.0, 0.0, 0.0, 1.0)),
+            brush_key(Color::rgba(-0.0, 0.0, 0.0, 1.0))
+        );
+    }
 
     #[test]
     fn encode_cluster_utf16_stack_and_fallback() {

@@ -1,8 +1,8 @@
 //! `DWriteFontLoader`: the DirectWrite implementation of the OS-neutral
 //! `FontLoader` trait (spec §4.3, D-T4..D-T7).
 //!
-//! Bundled-font registration mirrors `noriba-gallery`'s
-//! `FontLoader::new` (in-memory `IDWriteFactory5` collection); terminal
+//! Bundled-font registration reproduces the former `noriba-gallery`
+//! font loader (in-memory `IDWriteFactory5` collection); terminal
 //! font resolution reproduces the former `TextEngine::new` (removed in
 //! Task 15) step for step so cell metrics stay pixel-identical to the
 //! pre-migration code path.
@@ -48,8 +48,11 @@ struct FontEntry {
     is_terminal: bool,
 }
 
+/// `format_for` / `with_format` cache key: font, alignments, wrap.
+type FormatKey = (FontHandle, HAlign, VAlign, bool);
+
 /// DirectWrite implementation of `FontLoader` (spec §4.3). Single-threaded
-/// (like `noriba-gallery`'s `FontLoader` today), so all caches use
+/// (the whole render path runs on the UI thread), so all caches use
 /// `RefCell` rather than a lock.
 pub struct DWriteFontLoader {
     factory: IDWriteFactory,
@@ -64,7 +67,9 @@ pub struct DWriteFontLoader {
     /// `System` descriptor and a `terminal_font` call for the same
     /// family/size never collide on `is_terminal`/line-spacing behavior.
     terminal_cache: RefCell<HashMap<(String, u32), FontHandle>>,
-    format_cache: RefCell<HashMap<(FontHandle, HAlign, VAlign, bool), IDWriteTextFormat>>,
+    format_cache: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
+    /// The combination `with_format` served last, with its format.
+    last_format: RefCell<Option<(FormatKey, IDWriteTextFormat)>>,
 }
 
 fn backend_err<E: std::fmt::Display>(msg: &str, e: E) -> FontError {
@@ -83,6 +88,7 @@ impl DWriteFontLoader {
             font_cache: RefCell::new(HashMap::new()),
             terminal_cache: RefCell::new(HashMap::new()),
             format_cache: RefCell::new(HashMap::new()),
+            last_format: RefCell::new(None),
         })
     }
 
@@ -210,8 +216,38 @@ impl DWriteFontLoader {
         }
     }
 
+    /// Runs `f` with the text format for `font` / alignment / wrap. The
+    /// per-glyph hot path of `D2dCanvas::draw_text`: when the combination
+    /// equals the previous call's (every cell of a terminal row, every
+    /// label of one style), `f` gets the remembered format directly — no
+    /// map lookup and no COM AddRef / Release. Formats are immutable once
+    /// built and `format_cache` is never pruned, so the remembered one can
+    /// never go stale.
+    pub(crate) fn with_format<R>(
+        &self,
+        font: FontHandle,
+        h: HAlign,
+        v: VAlign,
+        wrap: bool,
+        f: impl FnOnce(&IDWriteTextFormat) -> R,
+    ) -> Result<R, FontError> {
+        let key = (font, h, v, wrap);
+        {
+            let last = self.last_format.borrow();
+            if let Some((last_key, format)) = last.as_ref()
+                && *last_key == key
+            {
+                return Ok(f(format));
+            }
+        }
+        let format = self.format_for(font, h, v, wrap)?;
+        let out = f(&format);
+        *self.last_format.borrow_mut() = Some((key, format));
+        Ok(out)
+    }
+
     /// Text format for `font` with the given alignment / wrap, cached per
-    /// combination. Called by `D2dCanvas::draw_text`.
+    /// combination. Backs `with_format`.
     pub(crate) fn format_for(
         &self,
         font: FontHandle,
@@ -674,5 +710,36 @@ mod tests {
             );
             assert_eq!(format.GetWordWrapping(), DWRITE_WORD_WRAPPING_NO_WRAP);
         }
+    }
+
+    #[test]
+    fn with_format_serves_the_same_format_as_format_for() {
+        let device = GraphicsDevice::new().expect("device");
+        let loader = DWriteFontLoader::new(device.dwrite_factory()).expect("loader");
+        let term = loader
+            .terminal_font("Cascadia Mono", 14.0)
+            .expect("terminal font");
+        let raw = |f: &IDWriteTextFormat| f.as_raw();
+        let cached = loader
+            .format_for(term, HAlign::Leading, VAlign::Top, true)
+            .expect("format_for");
+        // First call fills the last-used slot, second is served from it,
+        // third (different combination) must not reuse it.
+        let first = loader
+            .with_format(term, HAlign::Leading, VAlign::Top, true, raw)
+            .expect("with_format");
+        let second = loader
+            .with_format(term, HAlign::Leading, VAlign::Top, true, raw)
+            .expect("with_format");
+        let other = loader
+            .with_format(term, HAlign::Center, VAlign::Top, true, raw)
+            .expect("with_format");
+        assert_eq!(first, cached.as_raw());
+        assert_eq!(second, cached.as_raw());
+        assert_ne!(other, cached.as_raw());
+        assert!(matches!(
+            loader.with_format(FontHandle(9999), HAlign::Leading, VAlign::Top, true, raw),
+            Err(FontError::UnknownHandle(_))
+        ));
     }
 }
