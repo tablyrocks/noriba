@@ -29,12 +29,14 @@ unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // SAFETY: calling DefWindowProcW with the parameters we were passed.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
 /// A never-shown WS_POPUP window (copied from `frame_guard.rs`):
 /// DirectComposition needs a real HWND, not a message-only window.
 fn hidden_window() -> HWND {
+    // SAFETY: FFI calls to Windows APIs with correct parameters and sizes.
     unsafe {
         let hinstance: HINSTANCE = GetModuleHandleW(None).expect("GetModuleHandleW").into();
         let class_name = HSTRING::from("NoribaRenderD2dBackendTest");

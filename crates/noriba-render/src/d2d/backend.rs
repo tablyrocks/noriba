@@ -344,11 +344,11 @@ impl RenderFrame for D2dFrame<'_> {
     fn end_frame(mut self) -> Result<(), RenderError> {
         self.ended = true;
         let end = self.end_draw();
+        end?;
         // D18: a deferred canvas error means this frame is not presented.
         if let Some(e) = self.canvas.take_error() {
             return Err(RenderError::Hr(e));
         }
-        end?;
         if let Some(surface) = self.surface {
             surface.present()?;
             self.present_count.fetch_add(1, Ordering::Relaxed);

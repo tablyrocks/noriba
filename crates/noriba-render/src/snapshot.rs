@@ -71,7 +71,10 @@ pub fn read_bmp(path: &Path) -> std::io::Result<Image> {
         return Err(bad("unsupported BMP layout (expect 32bpp top-down)"));
     }
     let (w, h) = (width as u32, (-height) as u32);
-    let len = (w * h * 4) as usize;
+    let len = w
+        .checked_mul(h)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| bad("buffer size overflow"))? as usize;
     let bgra = bytes
         .get(offset..offset + len)
         .ok_or_else(|| bad("truncated pixel data"))?
@@ -143,6 +146,9 @@ pub fn write_diff_bmp(path: &Path, expected: &Image, actual: &Image) -> std::io:
 }
 
 pub fn median(samples: &mut [Duration]) -> Duration {
+    if samples.is_empty() {
+        return Duration::ZERO;
+    }
     samples.sort();
     samples[samples.len() / 2]
 }

@@ -201,6 +201,8 @@ impl<'a> D2dCanvas<'a> {
         brushes: &'a mut BrushCache,
         dpi_scale: f32,
     ) -> Self {
+        // SAFETY: reset context transform to identity to match initial canvas state.
+        unsafe { ctx.SetTransform(&Matrix3x2::identity()) };
         Self {
             ctx,
             fonts,

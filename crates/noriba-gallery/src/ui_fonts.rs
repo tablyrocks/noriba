@@ -95,16 +95,29 @@ impl UiFonts {
             return *h;
         }
         let size = style.size_px().max(1.0);
-        let handle = self.resolve(
-            &FontDescriptor {
-                source: FontSource::Bundled(family_name(style.family())),
-                weight: style.weight(),
-                size_dip: size,
-            },
-            size,
-        );
-        self.text_fonts.borrow_mut().insert(style, handle);
-        handle
+        let desc = FontDescriptor {
+            source: FontSource::Bundled(family_name(style.family())),
+            weight: style.weight(),
+            size_dip: size,
+        };
+        match self.loader.font(&desc) {
+            Ok(handle) => {
+                self.text_fonts.borrow_mut().insert(style, handle);
+                handle
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "font {:?} unavailable, falling back to {FALLBACK_FAMILY}: {e}",
+                    desc.source
+                );
+                self.loader
+                    .terminal_font(FALLBACK_FAMILY, size)
+                    .unwrap_or_else(|e| {
+                        tracing::warn!("fallback font {FALLBACK_FAMILY} unavailable: {e}");
+                        INVALID_HANDLE
+                    })
+            }
+        }
     }
 
     /// Material Symbols handle at `size_px` (weight 400, size clamped to
@@ -115,23 +128,16 @@ impl UiFonts {
             return *h;
         }
         let size = size_px.max(1.0);
-        let handle = self.resolve(
-            &FontDescriptor {
-                source: FontSource::Bundled(family_name(FontFamily::MaterialSymbols)),
-                weight: 400,
-                size_dip: size,
-            },
-            size,
-        );
-        self.symbol_fonts.borrow_mut().insert(key, handle);
-        handle
-    }
-
-    /// `loader.font(desc)`, degrading instead of panicking: on failure
-    /// fall back to the system UI family, then to `INVALID_HANDLE`.
-    fn resolve(&self, desc: &FontDescriptor, size: f32) -> FontHandle {
-        match self.loader.font(desc) {
-            Ok(h) => h,
+        let desc = FontDescriptor {
+            source: FontSource::Bundled(family_name(FontFamily::MaterialSymbols)),
+            weight: 400,
+            size_dip: size,
+        };
+        match self.loader.font(&desc) {
+            Ok(handle) => {
+                self.symbol_fonts.borrow_mut().insert(key, handle);
+                handle
+            }
             Err(e) => {
                 tracing::warn!(
                     "font {:?} unavailable, falling back to {FALLBACK_FAMILY}: {e}",
