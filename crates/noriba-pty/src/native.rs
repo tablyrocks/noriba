@@ -1,7 +1,9 @@
-//! Windows ConPTY backend, implemented on top of `portable-pty` for v0.0.1.
-//! A future revision may replace this with an in-house implementation modelled
-//! after wezterm's raw ConPTY code; the public API (`WindowsPty`, `PtySpec`,
-//! and the `Pty` trait implementation) is stable across that change.
+//! Native PTY backend built on `portable-pty`'s cross-platform API:
+//! ConPTY on Windows, `openpty` on unix (macOS / Linux). This file uses
+//! no OS-specific calls itself — portable-pty owns `openpty`,
+//! `TIOCSWINSZ` (inside `MasterPty::resize`) and `waitpid` (inside
+//! `Child::wait`). The public API (`NativePty`, `PtySpec`, `WakeFn`, and
+//! the `Pty` trait implementation) is stable across platforms.
 
 use crate::traits::{ProcessExitStatus, Pty, PtyError};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -37,7 +39,7 @@ pub struct PtySpec {
 /// it concurrently on shell EOF.
 pub type WakeFn = Arc<dyn Fn() + Send + Sync + 'static>;
 
-pub struct WindowsPty {
+pub struct NativePty {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     reader_rx: Receiver<Vec<u8>>,
@@ -50,7 +52,7 @@ fn io_err<E: std::fmt::Display>(msg: &str, e: E) -> PtyError {
     PtyError::Io(format!("{msg}: {e}"))
 }
 
-impl WindowsPty {
+impl NativePty {
     pub fn spawn(spec: PtySpec) -> Result<Self, PtyError> {
         Self::spawn_with_wake(spec, None)
     }
@@ -154,6 +156,10 @@ impl WindowsPty {
             }
         });
 
+        // The waiter thread is the single exit-status path on every OS.
+        // On Windows it additionally guarantees `alive = false` promptly,
+        // because ConPTY does not always push EOF down the master pipe
+        // when the child exits.
         // Waiter thread — blocks on the child process handle so a shell that
         // exits cleanly (`exit`, Ctrl-D, natural termination) still surfaces
         // `alive = false` even when Windows ConPTY does not push EOF down the
@@ -198,7 +204,7 @@ impl WindowsPty {
     }
 }
 
-impl Pty for WindowsPty {
+impl Pty for NativePty {
     fn write(&mut self, data: &[u8]) -> Result<(), PtyError> {
         if !self.alive.load(Ordering::Relaxed) {
             return Err(PtyError::Closed);
@@ -211,7 +217,7 @@ impl Pty for WindowsPty {
         // `portable-pty`'s master writer is buffered on Windows and previously
         // held onto the `ESC[201~` end-marker until the next write, which made
         // the shell think it was still inside a paste and echoed the Enter
-        // key as `^M`.
+        // key as `^M`. Harmless on unix, where the writer is an unbuffered fd.
         self.writer.flush().map_err(|e| io_err("flush", e))?;
         Ok(())
     }

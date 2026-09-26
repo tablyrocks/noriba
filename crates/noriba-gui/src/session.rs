@@ -1,7 +1,7 @@
 //! One live shell session: a PTY plus the terminal buffer it drives.
 //!
 //! `Session` is the seam between the OS-facing PTY (which may be a real
-//! `WindowsPty` in production or a `FakePty` in tests) and the pure-Rust
+//! `NativePty` in production or a `FakePty` in tests) and the pure-Rust
 //! terminal state. Keeping it Win32-free is what let `App` grow from a
 //! single startup session into a `HashMap<TerminalId, Session>` — one
 //! entry per terminal, spread across as many projects as the user has
@@ -109,7 +109,7 @@ impl Session {
     /// read error. `App::render`'s pump loop polls this every frame to
     /// reap exited terminals (spec §5.5): the same `WakeFn` that nudges a
     /// repaint on fresh output also fires once more on EOF (see
-    /// `noriba_pty::WindowsPty::spawn_with_wake`), so the next `WM_PAINT`
+    /// `noriba_pty::NativePty::spawn_with_wake`), so the next `WM_PAINT`
     /// after a shell exits is guaranteed to observe this go `false`.
     pub fn is_alive(&self) -> bool {
         self.pty.is_alive()

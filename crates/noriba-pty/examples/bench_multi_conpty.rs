@@ -16,7 +16,7 @@ fn main() {
 
 #[cfg(target_os = "windows")]
 mod imp {
-    use noriba_pty::{Pty, PtyError, PtySpec, WindowsPty};
+    use noriba_pty::{NativePty, Pty, PtyError, PtySpec};
     use std::ffi::OsString;
     use std::fs::File;
     use std::io::{BufWriter, Write as _};
@@ -121,7 +121,7 @@ mod imp {
     }
 
     pub struct BenchSession {
-        pub pty: WindowsPty,
+        pub pty: NativePty,
         pub idx: usize,
         pub name: String,
     }
@@ -417,7 +417,7 @@ mod imp {
             rows: 40,
             cwd: None,
         };
-        let pty = WindowsPty::spawn(spec)?;
+        let pty = NativePty::spawn(spec)?;
         Ok(BenchSession {
             pty,
             idx,
@@ -554,7 +554,7 @@ mod imp {
         // Task 9: derive reader-thread IDs from the baseline (post-spawn)
         // snapshot vs the pre-spawn snapshot. Any ID added between the
         // two is (with high probability) a reader thread that
-        // `WindowsPty::spawn_with_wake` started. IDs present in both are
+        // `NativePty::spawn_with_wake` started. IDs present in both are
         // pre-existing runtime threads (main + Rust std + libpthread).
         let pre_set: std::collections::HashSet<u32> = pre_spawn_ids.iter().copied().collect();
         let post_set: std::collections::HashSet<u32> =

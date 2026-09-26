@@ -16,7 +16,7 @@ use noriba_config::workspace::WorkspaceState;
 use noriba_config::{Config, FontConfig};
 use noriba_gallery::fonts::FontLoader;
 use noriba_gallery::tokens::Palette;
-use noriba_pty::{Pty, PtySpec, WindowsPty};
+use noriba_pty::{NativePty, Pty, PtySpec};
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{CursorStyle, TerminalDefaults};
 // TODO(macos): HWND is required verbatim by `noriba_render::RenderSurface::new`,
@@ -221,7 +221,7 @@ pub(super) fn spawn_session(
     include_pty_output: bool,
 ) -> Result<Session, AppError> {
     let wake = Window::from_raw(hwnd_raw).make_wake_fn();
-    let mut pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
+    let mut pty = NativePty::spawn_with_wake(pty_spec, Some(wake))?;
     if let ShellInit::SendBytes(bytes) = init {
         // Best-effort: shell may not be ready to read for a few ms after
         // spawn; portable-pty buffers writes so the bytes reach stdin once

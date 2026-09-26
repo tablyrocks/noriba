@@ -3,7 +3,7 @@
 //! `Ctrl+Shift+←/→` and `Alt+1..9`.
 
 use noriba_config::crash_report::ActionKind;
-use noriba_pty::{Pty, WindowsPty};
+use noriba_pty::{NativePty, Pty};
 
 use crate::session::Session;
 use crate::state::app_state::ToastItem;
@@ -101,7 +101,7 @@ impl App {
             spec.shell
                 .to_pty_spec(cols, rows, spec.cwd.as_deref(), integration_enabled);
         let wake = self.window().make_wake_fn();
-        let mut pty = WindowsPty::spawn_with_wake(pty_spec, Some(wake))?;
+        let mut pty = NativePty::spawn_with_wake(pty_spec, Some(wake))?;
         if let ShellInit::SendBytes(bytes) = init
             && let Err(e) = pty.write(&bytes)
         {

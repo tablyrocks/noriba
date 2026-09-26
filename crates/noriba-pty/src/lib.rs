@@ -1,13 +1,12 @@
 //! Pseudo-terminal (PTY) abstraction.
 //! Provides a trait-based interface with an in-memory FakePty for tests
-//! and a WindowsPty backed by ConPTY on Windows.
+//! and a NativePty backed by portable-pty (ConPTY on Windows, openpty on
+//! unix).
 
-#[cfg(target_os = "windows")]
-mod conpty;
 mod fake;
+mod native;
 mod traits;
 
-#[cfg(target_os = "windows")]
-pub use conpty::{PtySpec, WakeFn, WindowsPty};
 pub use fake::FakePty;
+pub use native::{NativePty, PtySpec, WakeFn};
 pub use traits::{ProcessExitStatus, Pty, PtyError};

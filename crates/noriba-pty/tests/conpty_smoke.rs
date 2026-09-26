@@ -1,6 +1,6 @@
 #![cfg(target_os = "windows")]
 
-use noriba_pty::{Pty, PtyError, PtySpec, WindowsPty};
+use noriba_pty::{NativePty, Pty, PtyError, PtySpec};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::thread;
@@ -20,7 +20,7 @@ fn conpty_spawns_powershell_and_reads_some_output_within_timeout() {
         rows: 24,
         cwd: None,
     };
-    let mut pty = WindowsPty::spawn(spec).expect("spawn should succeed");
+    let mut pty = NativePty::spawn(spec).expect("spawn should succeed");
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut accumulated = Vec::new();
     let mut buf = [0u8; 4096];
@@ -52,7 +52,7 @@ fn conpty_captures_exit_code() {
         cols: 80,
         rows: 24,
     };
-    let pty = WindowsPty::spawn(spec).expect("spawn cmd");
+    let pty = NativePty::spawn(spec).expect("spawn cmd");
     // Wait for exit
     let start = std::time::Instant::now();
     while pty.is_alive() && start.elapsed() < std::time::Duration::from_secs(5) {
@@ -66,7 +66,7 @@ fn conpty_captures_exit_code() {
 
 // ---- Phase 1 helpers (shared by ignored bench tests below) ----
 
-fn spawn_ps(idx: usize) -> Result<WindowsPty, PtyError> {
+fn spawn_ps(idx: usize) -> Result<NativePty, PtyError> {
     let spec = PtySpec {
         exe: PathBuf::from("powershell.exe"),
         args: vec![OsString::from("-NoLogo"), OsString::from("-NoExit")],
@@ -74,14 +74,14 @@ fn spawn_ps(idx: usize) -> Result<WindowsPty, PtyError> {
         rows: 40,
         cwd: None,
     };
-    let pty = WindowsPty::spawn(spec)?;
+    let pty = NativePty::spawn(spec)?;
     eprintln!("[phase1] spawned session-{idx:02}");
     Ok(pty)
 }
 
 /// Drain any startup banner bytes so the subsequent load-phase counts
 /// don't include the prompt / banner noise.
-fn drain_briefly(sessions: &mut [WindowsPty], ms: u64) {
+fn drain_briefly(sessions: &mut [NativePty], ms: u64) {
     thread::sleep(Duration::from_millis(ms));
     let mut buf = [0u8; 8192];
     for s in sessions.iter_mut() {
@@ -96,7 +96,7 @@ fn drain_briefly(sessions: &mut [WindowsPty], ms: u64) {
 /// Round-robin read across all sessions until `duration` elapses. Returns
 /// per-session (bytes_read, lines_read). Lines are approximated by
 /// counting `\n` occurrences.
-fn pump_and_count(sessions: &mut [WindowsPty], duration: Duration) -> Vec<(u64, u64)> {
+fn pump_and_count(sessions: &mut [NativePty], duration: Duration) -> Vec<(u64, u64)> {
     let mut stats: Vec<(u64, u64)> = vec![(0, 0); sessions.len()];
     let deadline = Instant::now() + duration;
     let mut buf = [0u8; 8192];
@@ -141,7 +141,7 @@ fn bench_n10_normal_load_manual() {
     thread::sleep(Duration::from_secs(5));
 
     let spawn_start = Instant::now();
-    let mut sessions: Vec<WindowsPty> = Vec::with_capacity(N);
+    let mut sessions: Vec<NativePty> = Vec::with_capacity(N);
     let mut spawn_errors = 0usize;
     for idx in 0..N {
         match spawn_ps(idx) {
@@ -215,7 +215,7 @@ fn bench_n10_burst_manual() {
     eprintln!("[phase1] Test starts in 5 seconds...");
     thread::sleep(Duration::from_secs(5));
 
-    let mut sessions: Vec<WindowsPty> = Vec::with_capacity(N);
+    let mut sessions: Vec<NativePty> = Vec::with_capacity(N);
     for idx in 0..N {
         match spawn_ps(idx) {
             Ok(p) => sessions.push(p),
@@ -276,7 +276,7 @@ fn bench_n5_runaway_manual() {
     eprintln!("[phase1] Test starts in 5 seconds...");
     thread::sleep(Duration::from_secs(5));
 
-    let mut sessions: Vec<WindowsPty> = Vec::with_capacity(N);
+    let mut sessions: Vec<NativePty> = Vec::with_capacity(N);
     for idx in 0..N {
         match spawn_ps(idx) {
             Ok(p) => sessions.push(p),
