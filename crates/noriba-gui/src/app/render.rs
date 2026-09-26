@@ -432,7 +432,10 @@ impl App {
                 right: r.x + r.width,
                 bottom: r.y + r.height,
             });
-        let scale = self.dpi_scale;
+        // The backend's last committed DPI, not `self.dpi_scale`: if
+        // `rescale`'s `set_dpi` failed (its early return), keep drawing at
+        // the stale DPI like the old infallible `begin_frame` did.
+        let scale = self.backend.dpi_scale();
         let (backend, inputs) = self.split_for_draw();
         let mut frame = backend.begin_frame(scale)?;
         let hits = draw_scene(
