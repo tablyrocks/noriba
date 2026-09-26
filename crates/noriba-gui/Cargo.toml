@@ -56,6 +56,17 @@ windows = { workspace = true, features = [
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# v0.5.0-mac.1a: versions verified by the mac.0 PoC (2026-09-25), default
+# features as used by spikes 01/02/05/06. Unused until mac.2; present so
+# `cargo check-mac` proves they resolve and compile for aarch64-apple-darwin.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.4"
+objc2-foundation = "0.3.2"
+objc2-app-kit = "0.3.2"
+objc2-metal = "0.3.2"
+objc2-quartz-core = "0.3.2"
+dispatch2 = "0.3.1"
+
 [dev-dependencies]
 tempfile = "3"
 
