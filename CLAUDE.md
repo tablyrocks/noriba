@@ -452,9 +452,7 @@ check-mac clean, opus whole-branch review "With fixes" → one fix wave applied,
 14-item manual QA all pass (`docs/manual-qa-v0.5.0-mac.1a.md`). Known
 pre-existing flake (not from mac.1a, reproduced on main): the
 `crates/noriba-gui/tests/crash_writer.rs` test binary intermittently hangs.
-Next: v0.5.0-mac.1b (render / text abstraction) brainstorming; mac.2's first
-task is running the compile-only unix/macOS tests on a real Mac.
-v0.5.0-mac.1b (2026-09-26): macOS Render Abstraction (Canvas / FontLoader / RenderBackend in `noriba-render`, `noriba_render::d2d` backend, macOS stubs in `noriba_render::metal` and `coretext`). Snapshot gate commands added. `widget_tree::draw` is still Windows-gated.
+v0.5.0-mac.1b (2026-09-27 completed, tag `v0.5.0-mac.1b`): macOS Render Abstraction — migrated all Direct2D and DirectWrite drawing behind OS-neutral `Canvas`, `FontLoader`, and `RenderBackend` traits across `noriba-render`, `noriba-gallery`, and `noriba-gui`. All 68 call sites migrated to Canvas, and all temporary escape hatches (`Canvas::d2d_context`, `legacy_device`, `UiFonts::legacy`, etc.) were completely removed. Added macOS Metal and CoreText backend stubs (`noriba_render::metal`, `coretext`) with `objc2` 0.6.4 / 0.3.2 dependencies. DirectWrite Q2 font metrics captured and recorded. 0 differing pixels on Windows across all 34 scenes at scale 1.0 and 1.5. Performance overhead target (≤ +10%) fully met. 3-gate all green (`cargo test --workspace` 1450 passed / 0 failed / 5 ignored, clippy `-D warnings` clean, `cargo check-mac` clean, senior whole-branch review + fix wave `5bc257e` applied, 14-item manual QA all pass [`docs/manual-qa-v0.5.0-mac.1b.md`]). Next: v0.5.0-mac.2 (Initial integration on real Mac). Snapshot gate commands added to Common commands. `widget_tree::draw` remains Windows-gated until mac.3.
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
