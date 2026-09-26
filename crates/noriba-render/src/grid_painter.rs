@@ -29,7 +29,7 @@ use windows::core::Interface;
 
 use crate::RenderError;
 use crate::device::GraphicsDevice;
-use crate::text::TextEngine;
+use crate::dwrite_text::TextEngine;
 
 /// Cap on the number of unique 24-bit RGB brushes we keep cached at once.
 /// Real terminal frames rarely use more than a few dozen distinct RGB

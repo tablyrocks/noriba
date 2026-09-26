@@ -25,14 +25,14 @@ pub mod offscreen;
 #[cfg(target_os = "windows")]
 mod swapchain;
 #[cfg(target_os = "windows")]
-mod text;
+mod dwrite_text;
 #[cfg(target_os = "windows")]
 pub use device::GraphicsDevice;
+#[cfg(target_os = "windows")]
+pub use dwrite_text::{TextEngine, enumerate_system_font_families};
 #[cfg(target_os = "windows")]
 pub use frame::Frame;
 #[cfg(target_os = "windows")]
 pub use grid_painter::GridPainter;
 #[cfg(target_os = "windows")]
 pub use swapchain::RenderSurface;
-#[cfg(target_os = "windows")]
-pub use text::{TextEngine, enumerate_system_font_families};
