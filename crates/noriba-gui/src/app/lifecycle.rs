@@ -15,8 +15,11 @@ use noriba_config::settings::SettingsState;
 use noriba_config::workspace::WorkspaceState;
 use noriba_config::{Config, FontConfig};
 use noriba_gallery::fonts::FontLoader;
+use noriba_gallery::primitives::Rect;
 use noriba_gallery::tokens::Palette;
 use noriba_pty::{NativePty, Pty, PtySpec};
+use noriba_render::offscreen::OffscreenTarget;
+use noriba_render::snapshot::median;
 use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
 use noriba_terminal::{CursorStyle, TerminalDefaults};
 // TODO(macos): HWND is required verbatim by `noriba_render::RenderSurface::new`,
@@ -37,8 +40,10 @@ use crate::state::project::{TerminalSpec, TerminalStatus};
 use crate::state::session_status::SessionStatus;
 use crate::state::shell_choice::{ShellChoice, ShellInit, shell_display_name};
 use crate::state::window_state::PowerSource;
+use crate::widget_tree::build::build_widget_tree;
 use crate::window::Window;
 
+use super::render::{apply_running_badges, draw_scene, viewport_rect_for};
 use super::{App, AppError};
 
 /// v0.4.8: read-only snapshot of `App` state shared with the panic hook /
@@ -699,6 +704,61 @@ impl App {
     #[doc(hidden)]
     pub fn settings(&self) -> &SettingsState {
         &self.settings
+    }
+
+    /// Test-only: mutable access to the app state for snapshot scenes.
+    #[doc(hidden)]
+    pub fn test_state_mut(&mut self) -> &mut AppState {
+        &mut self.state
+    }
+
+    /// Test-only: drain every session's pending PTY bytes into its
+    /// `Terminal` (the `session.pump()` step of `render`'s Phase A)
+    /// without running any of Phase A's other side effects.
+    #[doc(hidden)]
+    pub fn test_pump_all_sessions(&mut self) {
+        for session in self.sessions.values_mut() {
+            session.pump();
+        }
+    }
+
+    /// Test-only: build the widget tree for a `width_px × height_px`
+    /// surface at `scale` and draw it offscreen through `draw_scene`,
+    /// returning BGRA pixels and the median BeginDraw..EndDraw time of 20
+    /// runs. The painter's snapping DPI is switched to `scale` for the
+    /// duration and restored afterwards; the device context's target and
+    /// DPI are restored to the swap chain's by `OffscreenTarget::draw`
+    /// followed by `RenderSurface::rebind`.
+    #[doc(hidden)]
+    pub fn test_render_offscreen(
+        &mut self,
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        now: Instant,
+        update_clip: Option<Rect>,
+    ) -> Result<(Vec<u8>, Duration), AppError> {
+        const RUNS: usize = 20;
+        let prior_dpi = self.dpi_scale;
+        self.painter.set_dpi(scale);
+        let viewport = viewport_rect_for((width_px, height_px), scale);
+        let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
+        apply_running_badges(&mut tree, &self.sessions);
+        self.resize_all_project_sessions_to_layout(&tree);
+
+        let (device, surface, mut inputs) = self.split_for_draw();
+        let target = OffscreenTarget::new(device, width_px, height_px, scale);
+        let mut samples = Vec::with_capacity(RUNS);
+        let mut result = Ok(HitTestMap::new());
+        for _ in 0..RUNS {
+            samples.push(target.draw_timed(device, |ctx| {
+                result = draw_scene(ctx, &tree, inputs.reborrow(), now, update_clip, None);
+            }));
+        }
+        surface.rebind(device);
+        self.painter.set_dpi(prior_dpi);
+        result.map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
+        Ok((target.read_back(), median(&mut samples)))
     }
 
     /// Test-only: fabricate a `TerminalId`, insert into the seeded General

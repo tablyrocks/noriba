@@ -302,4 +302,16 @@ impl RenderSurface {
     pub fn dpi_scale(&self) -> f32 {
         self.dpi_scale
     }
+
+    /// Re-attach this surface's target bitmap and DPI to the shared
+    /// context after something else (an offscreen snapshot) retargeted it.
+    #[doc(hidden)]
+    pub fn rebind(&self, device: &GraphicsDevice) {
+        let dpi = 96.0 * self.dpi_scale;
+        unsafe {
+            // SAFETY: target_bitmap belongs to device's context.
+            device.d2d_context.SetTarget(&self.target_bitmap);
+            device.d2d_context.SetDpi(dpi, dpi);
+        }
+    }
 }

@@ -107,10 +107,16 @@ pub struct GridDrawContext<'a> {
 /// `ModalSecondaryButton` / `ModalDestructiveButton` are pushed into the
 /// real one — the latter four sourced from `WidgetNode::Modal`'s
 /// `form_view` (populated by `Modal::build_form_view`, Task 9).
+///
+/// `now` is the frame's timestamp, supplied by the caller (`App::render`
+/// passes the one it already computed) so every time-driven visual in the
+/// walk (hover fades, gradient bars, toast timers) reads one clock and a
+/// snapshot harness can draw the same frame repeatedly.
 #[allow(clippy::too_many_arguments)]
 pub fn walk_and_draw(
     tree: &WidgetTree,
     ctx: &ID2D1DeviceContext,
+    now: Instant,
     palette: &Palette,
     fonts: &FontLoader,
     shadows: &PhaseShadows,
@@ -120,7 +126,6 @@ pub fn walk_and_draw(
     modal_active: bool,
     bell_flash_alpha: Option<f32>,
 ) -> Result<(), DrawError> {
-    let now = Instant::now();
     let mut background_hits = HitTestMap::new();
     for node in &tree.nodes {
         match node {

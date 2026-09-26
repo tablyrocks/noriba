@@ -1,0 +1,166 @@
+//! mac.1b pixel gate for the composed gui (spec §7). Ignored by default:
+//!   write:   $env:NORIBA_SNAPSHOT_DIR="target/pixel-baseline/gui"
+//!   compare: $env:NORIBA_SNAPSHOT_BASELINE="target/pixel-baseline/gui"
+//! cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture
+#![cfg(target_os = "windows")]
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
+
+use noriba_gallery::primitives::Rect;
+use noriba_gui::app::App;
+use noriba_gui::state::app_state::ToastItem;
+use noriba_gui::state::modal::{Modal, ModalAnimation};
+use noriba_gui::state::session_status::{CommandRecord, CompletionToast};
+use noriba_render::snapshot::{self, Image};
+
+const W: u32 = 1280;
+const H: u32 = 800;
+const SAMPLE: &[u8] = b"\x1b[32m$ cargo test\x1b[0m\r\n\x1b[38;2;120;200;255mok\x1b[0m\r\n\
+\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x8e\x89\r\n";
+
+type Setup = fn(&mut App);
+
+fn settle_modal(app: &mut App) {
+    if let Some(top) = app.test_state_mut().modal_stack.last_mut() {
+        top.animation = ModalAnimation::Idle;
+    }
+}
+
+/// Two sessions; the last one seeded becomes active, so `SAMPLE` (SGR
+/// colours, truecolor, CJK, emoji) fills the main terminal and the plain
+/// session shows in the carousel.
+fn scene_base(app: &mut App) {
+    app.test_seed_fake_session_with_pending_bytes(b"second\r\n");
+    app.test_seed_fake_session_with_pending_bytes(SAMPLE);
+}
+fn scene_modal_confirm(app: &mut App) {
+    scene_base(app);
+    app.test_state_mut().modal_stack.push(Modal::exit_app(2));
+    settle_modal(app);
+}
+fn scene_terminal_settings(app: &mut App) {
+    scene_base(app);
+    let terminal = app.settings().terminal.clone();
+    let fonts = std::sync::Arc::new(vec!["Cascadia Mono".to_string(), "Consolas".to_string()]);
+    app.test_state_mut()
+        .modal_stack
+        .push(Modal::terminal_settings(&terminal, false, fonts));
+    settle_modal(app);
+}
+fn scene_toasts(app: &mut App) {
+    scene_base(app);
+    let tid = app.test_state_mut().active_terminal.expect("active");
+    let state = app.test_state_mut();
+    state.push_toast(ToastItem::SessionCrash {
+        terminal_id: tid,
+        terminal_name: "crashed".into(),
+        exit_code: Some(1),
+    });
+    state.completion_toasts.push(CompletionToast {
+        tid,
+        record: CommandRecord {
+            command: Some("cargo build".into()),
+            start: Instant::now(),
+            duration: Duration::from_secs(7),
+            exit_code: Some(0),
+            finished_at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+        },
+    });
+}
+fn scene_badges(app: &mut App) {
+    scene_base(app);
+    let tid = app.test_state_mut().active_terminal.expect("active");
+    app.test_state_mut().unread_bells.insert(tid);
+}
+fn scene_unfocused(app: &mut App) {
+    scene_base(app);
+    app.test_state_mut().window_state.focused = false;
+}
+
+const SCENES: &[(&str, Setup, Option<Rect>)] = &[
+    ("base", scene_base, None),
+    ("modal-confirm", scene_modal_confirm, None),
+    ("terminal-settings", scene_terminal_settings, None),
+    ("toasts", scene_toasts, None),
+    ("badges", scene_badges, None),
+    ("unfocused", scene_unfocused, None),
+    (
+        "partial-clip",
+        scene_base,
+        Some(Rect::new(300.0, 200.0, 400.0, 250.0)),
+    ),
+];
+
+/// Resolve a snapshot directory from the environment. Relative paths are
+/// taken from the workspace root, not from this crate's directory (cargo
+/// runs integration tests with the package root as cwd), so the gui
+/// snapshots land next to the gallery's under the workspace `target/`.
+fn snapshot_dir(var: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(std::env::var_os(var)?);
+    if path.is_absolute() {
+        return Some(path);
+    }
+    let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    Some(workspace_root.join(path))
+}
+
+#[test]
+#[ignore = "machine-specific pixel gate; run manually (see module docs)"]
+fn gui_pixel_snapshots() {
+    let write_dir = snapshot_dir("NORIBA_SNAPSHOT_DIR");
+    let baseline = snapshot_dir("NORIBA_SNAPSHOT_BASELINE");
+    assert!(
+        write_dir.is_some() || baseline.is_some(),
+        "set NORIBA_SNAPSHOT_DIR or NORIBA_SNAPSHOT_BASELINE"
+    );
+    let mut timings = String::new();
+    let mut differing = 0;
+    let mut total = 0;
+    for scale in [1.0f32, 1.5] {
+        for (name, setup, clip) in SCENES {
+            let mut app = App::new_test_app().expect("test app");
+            setup(&mut app);
+            app.test_pump_all_sessions();
+            let (w, h) = ((W as f32 * scale) as u32, (H as f32 * scale) as u32);
+            let (bgra, median) = app
+                .test_render_offscreen(w, h, scale, Instant::now(), *clip)
+                .expect("render");
+            let image = Image {
+                width: w,
+                height: h,
+                bgra,
+            };
+            let file = format!("{name}@{scale:.1}.bmp");
+            total += 1;
+            timings.push_str(&format!("{file} {}\n", median.as_micros()));
+            if let Some(dir) = &write_dir {
+                snapshot::write_bmp(&dir.join(&file), &image).expect("write");
+            }
+            if let Some(dir) = &baseline {
+                let expected = snapshot::read_bmp(&dir.join(&file)).expect("baseline");
+                let report = snapshot::compare(&expected, &image).expect("compare");
+                println!(
+                    "{file:<28} differing={} bbox={:?} time={}us",
+                    report.differing_pixels,
+                    report.bbox,
+                    median.as_micros()
+                );
+                if report.differing_pixels > 0 {
+                    differing += 1;
+                    snapshot::write_diff_bmp(
+                        &dir.with_file_name("gui-diff").join(&file),
+                        &expected,
+                        &image,
+                    )
+                    .expect("diff");
+                }
+            }
+        }
+    }
+    if let Some(dir) = &write_dir {
+        std::fs::write(dir.join("timings.txt"), timings).expect("timings");
+    }
+    println!("snapshot compare: {total} scenes, {differing} differing");
+    assert_eq!(differing, 0);
+}

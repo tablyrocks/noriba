@@ -8,8 +8,9 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use noriba_gallery::primitives::Rect;
-use noriba_gallery::tokens::Rgb;
+use noriba_gallery::fonts::FontLoader;
+use noriba_gallery::primitives::{DrawError, Rect};
+use noriba_gallery::tokens::{Palette, Rgb};
 use noriba_gallery::widgets::MainTerminalContainer;
 // TODO(macos): D2D1_COLOR_F is a Direct2D value type, not a Win32 windowing
 // API — it's the colour representation the Direct2D-backed render pipeline
@@ -18,10 +19,14 @@ use noriba_gallery::widgets::MainTerminalContainer;
 // colour type, at which point this conversion moves with the rest of the
 // render backend rather than living behind `platform::Window`.
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
-use windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED;
+use windows::Win32::Graphics::Direct2D::{D2D1_ANTIALIAS_MODE_ALIASED, ID2D1DeviceContext};
 
+use noriba_render::{GraphicsDevice, RenderSurface};
+
+use crate::animation::AnimationState;
 use crate::hit_test::HitTestMap;
 use crate::session::Session;
+use crate::shadows::PhaseShadows;
 use crate::state::ids::TerminalId;
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_id::WidgetId;
@@ -81,7 +86,7 @@ pub(super) fn pixel_to_cell_math(
 /// so this runs as a short post-pass right after the tree is built,
 /// mirroring how `resize_all_project_sessions_to_layout` also mutates live
 /// state from the freshly built tree.
-fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Session>) {
+pub(super) fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Session>) {
     let now = Instant::now();
     for node in &mut tree.nodes {
         match node {
@@ -116,6 +121,130 @@ fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Se
     }
 }
 
+/// Viewport rect for the widget-tree layout, in DIPs, for a surface of
+/// `size_px` physical pixels at DPI `scale`. See `App::viewport_rect_dip`
+/// for the rationale behind the division and the `WINDOW_PADDING_DIP`
+/// inset; kept free so the snapshot harness can lay out an offscreen
+/// target whose size differs from the swap chain's.
+pub(super) fn viewport_rect_for(size_px: (u32, u32), scale: f32) -> Rect {
+    let (w, h) = size_px;
+    let pad = WINDOW_PADDING_DIP;
+    let inner_w = ((w as f32 / scale) - pad * 2.0).max(0.0);
+    let inner_h = ((h as f32 / scale) - pad * 2.0).max(0.0);
+    Rect::new(pad, pad, inner_w, inner_h)
+}
+
+/// Everything `draw_scene` reads besides the device context, borrowed
+/// disjointly from `App` by `split_for_draw` so the context (owned by the
+/// render device) and the painter can be borrowed at the same time.
+pub(super) struct SceneInputs<'a> {
+    pub palette: &'a Palette,
+    pub fonts: &'a FontLoader,
+    pub shadows: &'a PhaseShadows,
+    pub animations: &'a AnimationState,
+    pub grid: GridDrawContext<'a>,
+    pub modal_active: bool,
+}
+
+impl SceneInputs<'_> {
+    /// A shorter-lived copy for one `draw_scene` call: shared refs are
+    /// copied and the painter is reborrowed mutably, so one
+    /// `split_for_draw` can feed several draws (the snapshot harness
+    /// draws each scene repeatedly to time it).
+    pub(super) fn reborrow(&mut self) -> SceneInputs<'_> {
+        SceneInputs {
+            palette: self.palette,
+            fonts: self.fonts,
+            shadows: self.shadows,
+            animations: self.animations,
+            grid: GridDrawContext {
+                painter: &mut *self.grid.painter,
+                sessions: self.grid.sessions,
+                blink_visible: self.grid.blink_visible,
+                composition: self.grid.composition,
+                window_focused: self.grid.window_focused,
+            },
+            modal_active: self.modal_active,
+        }
+    }
+}
+
+/// The frame's drawing, in production order: full-surface clear, optional
+/// update-region clip (ALIASED), widget walk, clip pop, identity transform.
+/// Shared by `App::render` and the pixel-snapshot harness so the snapshot
+/// covers the real draw order (spec §6.3 / §7.2).
+pub(super) fn draw_scene(
+    ctx: &ID2D1DeviceContext,
+    tree: &WidgetTree,
+    mut inputs: SceneInputs<'_>,
+    now: Instant,
+    update_clip: Option<Rect>,
+    bell_flash_alpha: Option<f32>,
+) -> Result<HitTestMap, DrawError> {
+    // Clearing the whole surface is the frame's job, not any single
+    // widget's. No explicit transform is set here — the D2D context
+    // sits at identity (`ScaledTerminalRenderer` is the only widget
+    // that touches `SetTransform` and always resets itself), and the
+    // identity `SetTransform` at the end of this function reasserts it
+    // in case a future widget forgets.
+    unsafe { ctx.Clear(Some(&palette_to_d2d_color(inputs.palette.canvas_bg, 1.0))) };
+
+    // v0.4.7: bracket walk_and_draw with a PushAxisAlignedClip when the
+    // current update region is smaller than the full client area (the
+    // caller passes `None` for full repaints).
+    if let Some(clip) = update_clip {
+        let d2d_clip = D2D_RECT_F {
+            left: clip.x,
+            top: clip.y,
+            right: clip.x + clip.width,
+            bottom: clip.y + clip.height,
+        };
+        unsafe {
+            ctx.PushAxisAlignedClip(&d2d_clip, D2D1_ANTIALIAS_MODE_ALIASED);
+        }
+    }
+
+    let mut hits = HitTestMap::new();
+    // Capture the result rather than `?`-returning immediately: the
+    // clip pushed above must be popped unconditionally, even on this
+    // path, or an unbalanced Push leaves the D2D context in a state
+    // where the next frame's `BeginDraw` fails permanently (see
+    // `Frame`'s drop-impl doc comment in noriba-render/src/frame.rs).
+    let walk_result = walk_and_draw(
+        tree,
+        ctx,
+        now,
+        inputs.palette,
+        inputs.fonts,
+        inputs.shadows,
+        inputs.animations,
+        Some(&mut inputs.grid),
+        &mut hits,
+        inputs.modal_active,
+        bell_flash_alpha,
+    );
+
+    if update_clip.is_some() {
+        unsafe { ctx.PopAxisAlignedClip() };
+    }
+
+    walk_result?;
+
+    // Identity, same as the old `frame.reset_transform()`.
+    // SAFETY: `ctx` is inside the caller's BeginDraw/EndDraw pair.
+    unsafe {
+        ctx.SetTransform(&windows_numerics::Matrix3x2 {
+            M11: 1.0,
+            M12: 0.0,
+            M21: 0.0,
+            M22: 1.0,
+            M31: 0.0,
+            M32: 0.0,
+        })
+    };
+    Ok(hits)
+}
+
 impl App {
     /// Flip the blink phase. Called from the blink-timer tick; the resulting
     /// visibility is applied on the next `render`.
@@ -136,12 +265,38 @@ impl App {
     /// treats this rect as authoritative, so the inset propagates
     /// consistently without touching any other call site.
     fn viewport_rect_dip(&self) -> Rect {
-        let (w, h) = self.surface.size();
-        let scale = self.present_scale();
-        let pad = WINDOW_PADDING_DIP;
-        let inner_w = ((w as f32 / scale) - pad * 2.0).max(0.0);
-        let inner_h = ((h as f32 / scale) - pad * 2.0).max(0.0);
-        Rect::new(pad, pad, inner_w, inner_h)
+        viewport_rect_for(self.surface.size(), self.present_scale())
+    }
+
+    /// Disjoint field borrows for one frame's drawing: the device and
+    /// surface (which own the device context) alongside every input
+    /// `draw_scene` reads, including the mutably borrowed grid painter.
+    /// Shared by `render` and the offscreen snapshot harness
+    /// (`test_render_offscreen`) so both draw from identical inputs.
+    pub(super) fn split_for_draw(&mut self) -> (&GraphicsDevice, &RenderSurface, SceneInputs<'_>) {
+        // A modal gates all foreground input while it's open, so the
+        // terminal caret reads as inactive too — force the "off" blink
+        // phase rather than let a stale phase happen to show it lit.
+        let blink_visible = if self.state.modal_stack.is_empty() {
+            self.blink_visible
+        } else {
+            false
+        };
+        let inputs = SceneInputs {
+            palette: &self.palette,
+            fonts: &self.fonts,
+            shadows: &self.shadows,
+            animations: &self.animations,
+            grid: GridDrawContext {
+                painter: &mut self.painter,
+                sessions: &self.sessions,
+                blink_visible,
+                composition: self.composition.as_ref(),
+                window_focused: self.state.window_state.focused,
+            },
+            modal_active: !self.state.modal_stack.is_empty(),
+        };
+        (&self.device, &self.surface, inputs)
     }
 
     /// Resize every live session belonging to the active project to
@@ -157,7 +312,7 @@ impl App {
     /// when `(cols, rows)` is unchanged, so no extra delta bookkeeping is
     /// needed to debounce sub-cell layout churn (e.g. during a splitter
     /// drag).
-    fn resize_all_project_sessions_to_layout(&mut self, tree: &WidgetTree) {
+    pub(super) fn resize_all_project_sessions_to_layout(&mut self, tree: &WidgetTree) {
         let (cw, ch) = self.painter.cell_size();
         let Some((cols, rows)) = tree.nodes.iter().find_map(|node| match node {
             WidgetNode::MainTerminalContainer { rect, .. } => {
@@ -297,79 +452,23 @@ impl App {
             None
         };
 
-        let frame = self.surface.begin_frame(&self.device);
-        let ctx = frame.context();
-        // Clearing the whole surface is the frame's job, not any single
-        // widget's. No explicit transform is set here — the D2D context
-        // sits at identity (`ScaledTerminalRenderer` is the only widget
-        // that touches `SetTransform` and always resets itself), and
-        // `frame.reset_transform` below reasserts identity in case a
-        // future widget forgets.
-        unsafe { ctx.Clear(Some(&palette_to_d2d_color(self.palette.canvas_bg, 1.0))) };
-
-        // A modal gates all foreground input while it's open, so the
-        // terminal caret reads as inactive too — force the "off" blink
-        // phase rather than let a stale phase happen to show it lit.
-        let blink_visible = if self.state.modal_stack.is_empty() {
-            self.blink_visible
-        } else {
-            false
-        };
         // v0.4.7: bracket walk_and_draw with a PushAxisAlignedClip when the
         // current update region is smaller than the full client area. Full
         // repaints (WM_NORIBA_WAKE / resize / focus recovery) leave the
         // update region full and get None here — no clip pushed, walk runs
-        // normally. Computed before `grid_ctx` below borrows `self.painter`
-        // mutably.
+        // normally. Computed before `split_for_draw` below borrows
+        // `self.painter` mutably.
         let clip_dip = self.window().get_update_rect(self.present_scale());
-
-        let composition = self.composition.as_ref();
-        let mut grid_ctx = GridDrawContext {
-            painter: &mut self.painter,
-            sessions: &self.sessions,
-            blink_visible,
-            composition,
-            window_focused: self.state.window_state.focused,
-        };
-
-        if let Some(clip) = clip_dip {
-            let d2d_clip = D2D_RECT_F {
-                left: clip.x,
-                top: clip.y,
-                right: clip.x + clip.width,
-                bottom: clip.y + clip.height,
-            };
-            unsafe {
-                ctx.PushAxisAlignedClip(&d2d_clip, D2D1_ANTIALIAS_MODE_ALIASED);
-            }
-        }
-
-        let mut hits = HitTestMap::new();
-        // Capture the result rather than `?`-returning immediately: the
-        // clip pushed above must be popped unconditionally, even on this
-        // path, or an unbalanced Push leaves the D2D context in a state
-        // where the next frame's `BeginDraw` fails permanently (see
-        // `Frame`'s drop-impl doc comment in noriba-render/src/frame.rs).
-        let walk_result = walk_and_draw(
+        let (device, surface, inputs) = self.split_for_draw();
+        let frame = surface.begin_frame(device);
+        let hits = draw_scene(
+            frame.context(),
             &tree,
-            ctx,
-            &self.palette,
-            &self.fonts,
-            &self.shadows,
-            &self.animations,
-            Some(&mut grid_ctx),
-            &mut hits,
-            !self.state.modal_stack.is_empty(),
+            inputs,
+            now,
+            clip_dip,
             bell_flash_alpha,
-        );
-
-        if clip_dip.is_some() {
-            unsafe { ctx.PopAxisAlignedClip() };
-        }
-
-        walk_result?;
-
-        frame.reset_transform();
+        )?;
         frame.present()?;
         self.last_tree = Some(tree);
         self.hits = hits;

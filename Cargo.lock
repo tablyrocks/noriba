@@ -329,6 +329,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "windows",
+ "windows-numerics",
  "winres",
 ]
 
