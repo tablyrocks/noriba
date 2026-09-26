@@ -268,16 +268,14 @@ mod wsl_init_bytes_tests {
 
     #[test]
     fn wsl_variant_appends_exec_sh_c_wrapper_when_integration_enabled() {
-        // Requires LOCALAPPDATA to be set so `wsl_hook_dir()` returns Some;
-        // in CI on Windows it always is. If not, this test degrades to
-        // asserting the fallback (no --exec) which is also acceptable.
+        // Requires a resolvable LocalAppData dir so wsl_hook_dir() returns Some; on Windows it always is.
         let (spec, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
         assert!(
             matches!(init, ShellInit::None),
             "WSL init must be None in rcfile mode"
         );
         let has_exec = spec.args.iter().any(|a| a == "--exec");
-        if std::env::var_os("LOCALAPPDATA").is_some() {
+        if crate::shell_integration::wsl_hook_dir().is_some() {
             assert!(
                 has_exec,
                 "expected --exec sh -c wrapper in argv; got {:?}",

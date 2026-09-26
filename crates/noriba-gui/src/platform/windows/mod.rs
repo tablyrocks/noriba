@@ -405,10 +405,6 @@ impl Window {
         }
     }
 
-    /// Play the system default beep sound (dummy implementation for non-Windows).
-    #[cfg(not(target_os = "windows"))]
-    pub fn play_bell_sound(&self) {}
-
     /// Flash the window taskbar entry until it comes to the foreground.
     #[cfg(target_os = "windows")]
     pub fn flash_taskbar(&self) {
@@ -424,10 +420,6 @@ impl Window {
         }
     }
 
-    /// Flash the window taskbar entry (dummy implementation for non-Windows).
-    #[cfg(not(target_os = "windows"))]
-    pub fn flash_taskbar(&self) {}
-
     /// Check whether this window is currently in the foreground and not minimized.
     #[cfg(target_os = "windows")]
     pub fn is_window_active(&self) -> bool {
@@ -438,12 +430,6 @@ impl Window {
         }
     }
 
-    /// Check whether this window is active (dummy implementation for non-Windows).
-    #[cfg(not(target_os = "windows"))]
-    pub fn is_window_active(&self) -> bool {
-        true
-    }
-
     /// Mark the whole client area dirty so the OS schedules a repaint.
     #[cfg(target_os = "windows")]
     pub fn invalidate(&self) {
@@ -451,9 +437,6 @@ impl Window {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
     }
-
-    #[cfg(not(target_os = "windows"))]
-    pub fn invalidate(&self) {}
 
     /// Post `WM_QUIT` to the calling thread's message queue with exit
     /// code 0. `PostQuitMessage` is thread-global rather than
@@ -465,9 +448,6 @@ impl Window {
             PostQuitMessage(0);
         }
     }
-
-    #[cfg(not(target_os = "windows"))]
-    pub fn post_quit(&self) {}
 
     /// The window's current client-area size in physical pixels.
     /// Falls back to `(1, 1)` if the OS query fails, matching the
@@ -485,11 +465,6 @@ impl Window {
                 (1, 1)
             }
         }
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    pub fn client_size(&self) -> (u32, u32) {
-        (1, 1)
     }
 
     /// Build a [`WakeFn`] that posts `WM_NORIBA_WAKE` to this window —
@@ -511,11 +486,6 @@ impl Window {
         })
     }
 
-    #[cfg(not(target_os = "windows"))]
-    pub fn make_wake_fn(&self) -> WakeFn {
-        std::sync::Arc::new(|| {})
-    }
-
     /// Snapshot this window's current placement (`GetWindowPlacement`)
     /// as a persist-facing [`WindowGeometry`]. Returns `None` on
     /// failure (logged at `debug`) so callers can fall back to whatever
@@ -535,11 +505,6 @@ impl Window {
         }
     }
 
-    #[cfg(not(target_os = "windows"))]
-    pub fn geometry(&self) -> Option<WindowGeometry> {
-        None
-    }
-
     /// Cancel any in-flight IMM32 composition at the OS level
     /// (`NI_COMPOSITIONSTR` / `CPS_CANCEL`) — used whenever focus moves
     /// away from an IME target so a live composition can't be carried
@@ -554,9 +519,6 @@ impl Window {
             }
         }
     }
-
-    #[cfg(not(target_os = "windows"))]
-    pub fn cancel_ime_composition(&self) {}
 
     /// Reposition the IMM32 composition/candidate windows: `anchor` is
     /// the physical client-area point the composition string starts
@@ -596,9 +558,6 @@ impl Window {
         }
     }
 
-    #[cfg(not(target_os = "windows"))]
-    pub fn position_ime_window(&self, _anchor: (i32, i32), _exclude: (i32, i32, i32, i32)) {}
-
     /// v0.4.7: query the OS for AC vs battery power. Called at App::new
     /// (baseline probe) and on every WM_POWERBROADCAST(PBT_APMPOWERSTATUSCHANGE).
     /// Failure returns `PowerSource::Unknown`, which the spinner-tick
@@ -620,11 +579,6 @@ impl Window {
         }
     }
 
-    #[cfg(not(target_os = "windows"))]
-    pub fn query_power_source() -> PowerSource {
-        PowerSource::Unknown
-    }
-
     /// v0.4.7: mark a specific rect (in DIPs) dirty instead of the whole
     /// client area. `dpi` is the current present scale — the DIP rect is
     /// converted to a physical `RECT` via `dip_rect_to_physical`.
@@ -641,9 +595,6 @@ impl Window {
             let _ = InvalidateRect(Some(self.hwnd), Some(&win_rect), false);
         }
     }
-
-    #[cfg(not(target_os = "windows"))]
-    pub fn invalidate_body_rect(&self, _rect_dip: noriba_gallery::primitives::Rect, _dpi: f32) {}
 
     /// v0.4.7: query the current update region as a DIP rect, or `None`
     /// if the region is empty. Used by `App::render` to decide whether
@@ -668,11 +619,6 @@ impl Window {
             (rect.right - rect.left) as f32 / dpi,
             (rect.bottom - rect.top) as f32 / dpi,
         ))
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    pub fn get_update_rect(&self, _dpi: f32) -> Option<noriba_gallery::primitives::Rect> {
-        None
     }
 
     /// Read the system clipboard's `CF_UNICODETEXT` payload, if any.

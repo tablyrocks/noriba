@@ -1,3 +1,5 @@
+#![cfg(target_os = "windows")]
+
 //! v0.4.7 — AppState-level tests for the WindowState / power / blink
 //! composite predicate matrix. Follows MEMORY
 //! `feedback_apptest_appstate_pattern`: App::new_test_app + direct

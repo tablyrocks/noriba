@@ -12,8 +12,9 @@ use super::{CrashConfig, WriterError};
 #[cfg(target_os = "windows")]
 use windows::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS;
 
+// Opaque pointee on targets without SEH; only the `None` case is ever passed.
 #[cfg(not(target_os = "windows"))]
-pub struct EXCEPTION_POINTERS;
+use std::ffi::c_void as EXCEPTION_POINTERS;
 
 pub fn write_crash_report(
     cfg: &CrashConfig,

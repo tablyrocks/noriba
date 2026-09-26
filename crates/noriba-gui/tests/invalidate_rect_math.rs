@@ -1,3 +1,5 @@
+#![cfg(target_os = "windows")]
+
 //! v0.4.7 — DIP → physical RECT conversion for Window::invalidate_body_rect.
 //! The math is pure; extract it into `noriba_gui::platform::windows::dip_rect_to_physical`
 //! so tests can drive it without a real HWND.

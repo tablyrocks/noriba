@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use noriba_gallery::primitives::{CursorDir, KeyMods, ModalButtonKind, Rect, TextField};
 use noriba_gallery::widgets::ModalFrame;
 
+#[cfg(target_os = "windows")]
 use crate::app::App;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
@@ -29,6 +30,7 @@ use shell_picker::handle_shell_picker_key;
 /// siblings `window`, `wheel`, `clipboard`, `cli`, `input`) into
 /// `lib.rs` as `pub mod`s, so `App` is a normal same-crate type here now
 /// and the bridge trait is gone.
+#[cfg(target_os = "windows")]
 pub type ModalOnComplete = Box<dyn FnOnce(&mut App) + Send>;
 
 pub struct Modal {
@@ -92,6 +94,7 @@ pub enum ModalAnimation {
     Idle,
     Closing {
         started_at: Instant,
+        #[cfg(target_os = "windows")]
         on_complete: ModalOnComplete,
     },
 }

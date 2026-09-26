@@ -1,3 +1,5 @@
+#![cfg(target_os = "windows")]
+
 //! Layer 3 tests for Modal push/pop, animation, focus save/restore.
 
 use std::time::{Duration, Instant};

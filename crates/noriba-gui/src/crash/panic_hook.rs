@@ -54,6 +54,7 @@ pub fn install_panic_hook_early() {
         default_hook(info);
 
         // 4) User-facing dialog, now including the report path when available.
+        #[cfg(target_os = "windows")]
         show_message_box_with_report_path(info, get_last_report_path());
 
         // 5) Force exit — unwinding back into the message loop would leave
@@ -68,6 +69,7 @@ pub(super) fn stash_last_report_path(path: std::path::PathBuf) {
     }
 }
 
+#[cfg(target_os = "windows")]
 pub(super) fn get_last_report_path() -> Option<std::path::PathBuf> {
     LAST_REPORT_PATH.lock().ok().and_then(|g| g.clone())
 }
@@ -137,6 +139,7 @@ fn parse_frame_line(index: u32, line: &str) -> Option<BacktraceFrame> {
 /// Enhanced `MessageBoxW` (formerly `main.rs::install_panic_hook`,
 /// crates/noriba-gui/src/main.rs:663-717) that appends the crash report path
 /// when the writer succeeded, falling back to the v0.3.3 message otherwise.
+#[cfg(target_os = "windows")]
 fn show_message_box_with_report_path(
     info: &std::panic::PanicHookInfo,
     report_path: Option<std::path::PathBuf>,
@@ -208,6 +211,7 @@ mod tests {
         apply_settings_inner(CrashConfig::early_default());
     }
 
+    #[cfg(target_os = "windows")]
     #[test]
     fn stash_and_get_last_report_path_roundtrip() {
         let _guard = TEST_GUARD.lock().unwrap();

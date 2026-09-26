@@ -21,15 +21,18 @@ pub const PS_INTEGRATION: &str = include_str!("./powershell.ps1");
 pub const BASH_RCFILE: &str = include_str!("./bash-rcfile.sh");
 pub const ZDOTDIR_ZSHRC: &str = include_str!("./zdotdir/.zshrc");
 
-/// Directory where noriba writes the WSL rcfile hooks:
-/// `%LOCALAPPDATA%\noriba\wsl-hook\`.
-///
-/// Returns `None` if `LOCALAPPDATA` is not set (e.g. minimal test
-/// environments), so the caller can gracefully skip installing hooks
-/// rather than panicking.
+/// Pure resolver for the WSL rcfile hook directory:
+/// `<base>\noriba\wsl-hook\`. `None` when the platform directory is
+/// unknown, so callers skip installing hooks instead of panicking.
+pub fn wsl_hook_dir_from(base: Option<PathBuf>) -> Option<PathBuf> {
+    Some(base?.join("noriba").join("wsl-hook"))
+}
+
+/// `%LOCALAPPDATA%\noriba\wsl-hook\` (FOLDERID_LocalAppData). Only
+/// meaningful on Windows (WSL); on other targets it resolves but is never
+/// used because `ShellChoice::Wsl` is unavailable there.
 pub fn wsl_hook_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(base).join("noriba").join("wsl-hook"))
+    wsl_hook_dir_from(dirs::data_local_dir())
 }
 
 /// Translate a Windows path to its WSL2 `/mnt/<drive>/...` equivalent.
@@ -196,28 +199,27 @@ mod tests {
     // --- wsl_hook_dir ---
 
     #[test]
-    fn wsl_hook_dir_uses_localappdata_when_set() {
-        // Save + restore the env var so parallel tests don't clobber each
-        // other's LOCALAPPDATA. `set_var` is unsafe as of Rust 1.98; the
-        // test is single-threaded within this fn so the invariant holds.
-        let key = "LOCALAPPDATA";
-        let orig = std::env::var_os(key);
-        unsafe {
-            std::env::set_var(key, r"C:\Users\test\AppData\Local");
-        }
-        let got = wsl_hook_dir();
-        unsafe {
-            match orig {
-                Some(v) => std::env::set_var(key, v),
-                None => std::env::remove_var(key),
-            }
-        }
+    fn wsl_hook_dir_from_joins_noriba_wsl_hook() {
         assert_eq!(
-            got,
+            wsl_hook_dir_from(Some(PathBuf::from(r"C:\Users\test\AppData\Local"))),
             Some(PathBuf::from(
                 r"C:\Users\test\AppData\Local\noriba\wsl-hook"
             ))
         );
+    }
+
+    #[test]
+    fn wsl_hook_dir_from_none_when_base_unknown() {
+        assert_eq!(wsl_hook_dir_from(None), None);
+    }
+
+    /// Review Focus #1: the hook files must land where v0.4.11 wrote them.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn dirs_data_local_dir_matches_localappdata_env() {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            assert_eq!(dirs::data_local_dir(), Some(PathBuf::from(local)));
+        }
     }
 
     // --- wsl_sh_c_wrapper ---

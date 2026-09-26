@@ -1,3 +1,5 @@
+#![cfg(target_os = "windows")]
+
 //! v0.4.7 — App::render Phase A / Gate 1 / Phase B integration tests.
 //! Uses FakePty so no real shell spawns; drives App::render directly.
 
