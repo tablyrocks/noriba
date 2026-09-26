@@ -20,6 +20,7 @@
 #![cfg(target_os = "windows")]
 
 use crate::fonts::FontLoader;
+use crate::legacy::legacy_ctx;
 use crate::primitives::{
     BodyMdFontMetrics, DrawError, ElevationShadow, FocusRing, InteractionState, ModalButton,
     ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField,
@@ -27,11 +28,8 @@ use crate::primitives::{
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::viewer::sections::CANVAS_PAD_X;
 use crate::widgets::ModalFrame;
-use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1RenderTarget,
-};
-use windows::core::Interface;
+use noriba_render::{Bounds, Canvas, Color, Paint};
+use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 mod showcase;
 mod terminal_settings;
@@ -52,26 +50,27 @@ pub fn calculate_total_height() -> f32 {
 }
 
 pub fn draw_modals_page(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     elevation_shadows: &[ElevationShadow],
     canvas_width: f32,
     top_y: f32,
-) -> Result<(), DrawError> {
+) {
     let _ = canvas_width;
     // Level2 matches noriba_gui::widget_tree::draw::draw_modal's own
     // shadow choice for the modal card.
     let shadow = &elevation_shadows[1];
     let mut y = top_y + 20.0;
 
-    Text::new(
+    let ctx = legacy_ctx(canvas);
+    let _ = Text::new(
         Rect::new(CANVAS_PAD_X, y, 800.0, 40.0),
         "Modals (Task 14)",
         TextStyle::HeadlineMd,
         palette.on_surface,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts);
     y += 60.0;
 
     let col0 = CANVAS_PAD_X;
@@ -82,8 +81,8 @@ pub fn draw_modals_page(
     {
         let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "");
         field.focused = true;
-        draw_modal_showcase(
-            ctx,
+        let _ = draw_modal_showcase(
+            canvas,
             fonts,
             palette,
             shadow,
@@ -108,13 +107,13 @@ pub fn draw_modals_page(
                     },
                 ],
             },
-        )?;
+        );
     }
     {
         let mut field = TextField::new(Rect::new(0.0, 0.0, 0.0, 0.0), "my-project");
         field.focused = true;
-        draw_modal_showcase(
-            ctx,
+        let _ = draw_modal_showcase(
+            canvas,
             fonts,
             palette,
             shadow,
@@ -139,14 +138,14 @@ pub fn draw_modals_page(
                     },
                 ],
             },
-        )?;
+        );
     }
     y += 180.0 + ROW_GAP;
 
     // ── Row 2: Delete Project confirms ──
     y += LABEL_HEIGHT;
-    draw_modal_showcase(
-        ctx,
+    let _ = draw_modal_showcase(
+        canvas,
         fonts,
         palette,
         shadow,
@@ -161,9 +160,9 @@ pub fn draw_modals_page(
             ],
             buttons: confirm_buttons("Delete", true),
         },
-    )?;
-    draw_modal_showcase(
-        ctx,
+    );
+    let _ = draw_modal_showcase(
+        canvas,
         fonts,
         palette,
         shadow,
@@ -178,13 +177,13 @@ pub fn draw_modals_page(
             ],
             buttons: confirm_buttons("Delete", true),
         },
-    )?;
+    );
     y += 220.0 + ROW_GAP;
 
     // ── Row 3: Close Terminal / Exit App confirms ──
     y += LABEL_HEIGHT;
-    draw_modal_showcase(
-        ctx,
+    let _ = draw_modal_showcase(
+        canvas,
         fonts,
         palette,
         shadow,
@@ -199,9 +198,9 @@ pub fn draw_modals_page(
             ],
             buttons: confirm_buttons("Close", true),
         },
-    )?;
-    draw_modal_showcase(
-        ctx,
+    );
+    let _ = draw_modal_showcase(
+        canvas,
         fonts,
         palette,
         shadow,
@@ -216,7 +215,7 @@ pub fn draw_modals_page(
             ],
             buttons: confirm_buttons("Quit", true),
         },
-    )?;
+    );
     y += 200.0 + ROW_GAP;
 
     // ── Row 4/5: animation alpha samples (Opening / Idle / Closing) ──
@@ -224,8 +223,8 @@ pub fn draw_modals_page(
     // the animation drives the whole frame's opacity regardless of which
     // form is open.
     y += LABEL_HEIGHT;
-    draw_modal_showcase(
-        ctx,
+    let _ = draw_modal_showcase(
+        canvas,
         fonts,
         palette,
         shadow,
@@ -240,9 +239,9 @@ pub fn draw_modals_page(
             ],
             buttons: confirm_buttons("Quit", true),
         },
-    )?;
-    draw_modal_showcase(
-        ctx,
+    );
+    let _ = draw_modal_showcase(
+        canvas,
         fonts,
         palette,
         shadow,
@@ -257,12 +256,12 @@ pub fn draw_modals_page(
             ],
             buttons: confirm_buttons("Quit", true),
         },
-    )?;
+    );
     y += 200.0 + ROW_GAP;
 
     y += LABEL_HEIGHT;
-    draw_modal_showcase(
-        ctx,
+    let _ = draw_modal_showcase(
+        canvas,
         fonts,
         palette,
         shadow,
@@ -277,26 +276,24 @@ pub fn draw_modals_page(
             ],
             buttons: confirm_buttons("Quit", true),
         },
-    )?;
+    );
     y += 200.0 + ROW_GAP;
 
     // ── Row 6: Terminal Settings Modal (v0.4.0) ──
     y += LABEL_HEIGHT;
-    draw_terminal_settings_mockup(
-        ctx,
+    let _ = draw_terminal_settings_mockup(
+        canvas,
         fonts,
         palette,
         shadow,
         Rect::new(col0, y, 540.0, 520.0),
         "Terminal Settings Modal (v0.4.0)",
-    )?;
-
-    Ok(())
+    );
 }
 
-fn to_d2d_color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
+fn to_color(rgb: Rgb, alpha: f32) -> Color {
     let [r, g, b, a] = rgb.to_rgba_f32(alpha);
-    D2D1_COLOR_F { r, g, b, a }
+    Color { r, g, b, a }
 }
 
 #[cfg(test)]

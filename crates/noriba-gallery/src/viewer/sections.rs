@@ -7,10 +7,12 @@
 #![cfg(target_os = "windows")]
 
 use crate::fonts::FontLoader;
+use crate::legacy::legacy_ctx;
 use crate::primitives::{
     DrawError, ElevationShadow, FocusRing, Icon, IconName, Rect, RoundedRect, StrokeSpec, Text,
 };
 use crate::tokens::{Elevation, Palette, Radius, TextStyle};
+use noriba_render::Canvas;
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 pub(crate) const CANVAS_PAD_X: f32 = 32.0;
@@ -35,80 +37,80 @@ pub fn calculate_total_height() -> f32 {
 /// *before* `begin_draw` — baking swaps the shared device context's
 /// render target and must not run mid-frame. See `ElevationShadow::new_baked`.
 pub fn draw_primitives_page(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     elevation_shadows: &[ElevationShadow],
     canvas_width: f32,
     top_y: f32,
-) -> Result<(), DrawError> {
+) {
+    let ctx = legacy_ctx(canvas);
     let mut y = top_y + 20.0;
 
     // Page header.
-    Text::new(
+    let _ = Text::new(
         Rect::new(CANVAS_PAD_X, y, canvas_width - CANVAS_PAD_X * 2.0, 40.0),
         "Primitives (P1)",
         TextStyle::HeadlineMd,
         palette.on_surface,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts);
     y += 60.0;
 
     // ── Section 1: Text ──
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "Text — Plus Jakarta Sans / JetBrains Mono",
-    )?;
+    );
     y += CAPTION_HEIGHT;
-    draw_text_samples(ctx, fonts, palette, y)?;
+    let _ = draw_text_samples(&ctx, fonts, palette, y);
     y += SAMPLE_ROW_HEIGHT + SECTION_GAP;
 
     // ── Section 2: RoundedRect ──
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "RoundedRect — pill / card / stroke variants",
-    )?;
+    );
     y += CAPTION_HEIGHT;
-    draw_rounded_rect_samples(ctx, palette, y)?;
+    let _ = draw_rounded_rect_samples(&ctx, palette, y);
     y += SAMPLE_ROW_HEIGHT + SECTION_GAP;
 
     // ── Section 3: Icon ──
-    draw_caption(ctx, fonts, palette, y, "Icon — Material Symbols Rounded")?;
+    let _ = draw_caption(&ctx, fonts, palette, y, "Icon — Material Symbols Rounded");
     y += CAPTION_HEIGHT;
-    draw_icon_samples(ctx, fonts, palette, y)?;
+    let _ = draw_icon_samples(&ctx, fonts, palette, y);
     y += SAMPLE_ROW_HEIGHT + SECTION_GAP;
 
     // ── Section 4: ElevationShadow ──
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "ElevationShadow — Level1 / Level2 / TerminalGlow",
-    )?;
+    );
     y += CAPTION_HEIGHT;
-    draw_elevation_samples(ctx, elevation_shadows, palette, y)?;
+    let _ = draw_elevation_samples(&ctx, elevation_shadows, palette, y);
     y += SAMPLE_ROW_HEIGHT + SECTION_GAP;
 
     // ── Section 5: FocusRing ──
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "FocusRing — 1.5px teal border + 4px halo",
-    )?;
+    );
     y += CAPTION_HEIGHT;
-    draw_focus_ring_samples(ctx, palette, y)?;
+    let _ = draw_focus_ring_samples(&ctx, palette, y);
 
     let _ = y; // suppress unused_variable if new sections are appended below
-    Ok(())
 }
 
 pub(crate) fn draw_caption(

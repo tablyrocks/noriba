@@ -8,7 +8,8 @@
 #![cfg(target_os = "windows")]
 
 use crate::fonts::FontLoader;
-use crate::primitives::{DrawError, ElevationShadow, IconName, InteractionState, Rect, Text};
+use crate::legacy::legacy_ctx;
+use crate::primitives::{ElevationShadow, IconName, InteractionState, Rect, Text};
 use crate::tokens::{Palette, TextStyle};
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
@@ -17,9 +18,8 @@ use crate::widgets::{
     ScaledTerminalRenderer, Sidebar, SidebarHeader, Splitter, SplitterDragState, TOAST_HEIGHT,
     TOAST_WIDTH, TerminalListItem, ToastNotification,
 };
-use noriba_render::GridPainter;
+use noriba_render::{Canvas, GridPainter};
 use noriba_terminal::{Row, Terminal};
-use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 /// Every state a button-like widget is shown in, left to right.
 const STATES: [InteractionState; 6] = [
@@ -74,7 +74,7 @@ pub fn calculate_total_height() -> f32 {
 /// purpose is to satisfy the lint. Same call made by `GridPainter::paint`.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_widgets_page(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     elevation_shadows: &[ElevationShadow],
@@ -82,19 +82,20 @@ pub fn draw_widgets_page(
     sample: &Terminal,
     canvas_width: f32,
     top_y: f32,
-) -> Result<(), DrawError> {
+) {
+    let ctx = legacy_ctx(canvas);
     let level1 = &elevation_shadows[0];
     let glow = &elevation_shadows[2];
     let content_w = canvas_width - CANVAS_PAD_X * 2.0;
     let mut y = top_y + 20.0;
 
-    Text::new(
+    let _ = Text::new(
         Rect::new(CANVAS_PAD_X, y, content_w, 40.0),
         "Widgets (P2)",
         TextStyle::HeadlineMd,
         palette.on_surface,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts);
     y += 60.0;
 
     // ── buttons & badges ──
@@ -102,13 +103,13 @@ pub fn draw_widgets_page(
     // scopes Active to list rows ("list item bg = ..."), and no pill in
     // this UI is a selection target. Said in the caption so visual QA
     // does not read it as a bug.
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "PillButton — Primary / Secondary / Ghost × 6 states (Active = Idle by design, §6.5)",
-    )?;
+    );
     y += CAPTION_HEIGHT;
     for (row, variant) in [
         PillButtonVariant::Primary,
@@ -131,18 +132,18 @@ pub fn draw_widgets_page(
             // `rect` is a public field and `PillButton` has no `with_rect`
             // builder — assign it directly rather than inventing one.
             b.rect = Rect::new(CANVAS_PAD_X + col as f32 * COLUMN_PITCH, row_y, w, 36.0);
-            b.draw(ctx, fonts, palette)?;
+            let _ = b.draw(&ctx, fonts, palette);
         }
     }
     y += BUTTON_ROW_H * 3.0 + SECTION_GAP;
 
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "IconButton — Ghost (row 1) / Filled (row 2), Sm × 6 states",
-    )?;
+    );
     y += CAPTION_HEIGHT;
     for (row, variant) in [IconButtonVariant::Ghost, IconButtonVariant::Filled]
         .into_iter()
@@ -150,14 +151,14 @@ pub fn draw_widgets_page(
     {
         let row_y = y + row as f32 * BUTTON_ROW_H;
         for (col, state) in STATES.into_iter().enumerate() {
-            IconButton::new(
+            let _ = IconButton::new(
                 Rect::new(CANVAS_PAD_X + col as f32 * 60.0, row_y, 28.0, 28.0),
                 IconName::Add,
             )
             .with_size(IconButtonSize::Sm)
             .with_variant(variant)
             .with_state(state)
-            .draw(ctx, fonts, palette)?;
+            .draw(&ctx, fonts, palette);
         }
         // Every icon in the set, at Md, after the state run.
         for (col, icon) in [
@@ -172,7 +173,7 @@ pub fn draw_widgets_page(
         .into_iter()
         .enumerate()
         {
-            IconButton::new(
+            let _ = IconButton::new(
                 Rect::new(
                     CANVAS_PAD_X + 400.0 + col as f32 * 52.0,
                     row_y - 4.0,
@@ -183,47 +184,47 @@ pub fn draw_widgets_page(
             )
             .with_size(IconButtonSize::Md)
             .with_variant(variant)
-            .draw(ctx, fonts, palette)?;
+            .draw(&ctx, fonts, palette);
         }
     }
     y += BUTTON_ROW_H * 2.0 + SECTION_GAP;
 
-    draw_caption(ctx, fonts, palette, y, "Badge — count 1 / 10 / 999")?;
+    let _ = draw_caption(&ctx, fonts, palette, y, "Badge — count 1 / 10 / 999");
     y += CAPTION_HEIGHT;
     let mut badge_x = CANVAS_PAD_X;
     for count in [1u32, 10, 999] {
         let w = Badge::preferred_width(count, fonts);
-        Badge::new(Rect::new(badge_x, y + 8.0, w, Badge::HEIGHT_PX), count)
-            .draw(ctx, fonts, palette)?;
+        let _ = Badge::new(Rect::new(badge_x, y + 8.0, w, Badge::HEIGHT_PX), count)
+            .draw(&ctx, fonts, palette);
         badge_x += w + 16.0;
     }
     y += BUTTON_ROW_H + SECTION_GAP;
 
     // ── sidebar family ──
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "SidebarHeader — label + Filled add button",
-    )?;
+    );
     y += CAPTION_HEIGHT;
-    SidebarHeader::new(Rect::new(
+    let _ = SidebarHeader::new(Rect::new(
         CANVAS_PAD_X,
         y,
         Sidebar::DEFAULT_WIDTH_PX,
         SidebarHeader::HEIGHT_PX,
     ))
-    .draw(ctx, fonts, palette)?;
+    .draw(&ctx, fonts, palette);
     y += SidebarHeader::HEIGHT_PX + SECTION_GAP;
 
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "TerminalListItem — idle / hover / active / focused / unread bell (v0.4.4)",
-    )?;
+    );
     y += CAPTION_HEIGHT;
     for (col, (state, bell)) in [
         (InteractionState::Idle, false),
@@ -235,7 +236,7 @@ pub fn draw_widgets_page(
     .into_iter()
     .enumerate()
     {
-        TerminalListItem::new(
+        let _ = TerminalListItem::new(
             Rect::new(
                 CANVAS_PAD_X + col as f32 * 240.0,
                 y + 8.0,
@@ -246,17 +247,17 @@ pub fn draw_widgets_page(
         )
         .with_state(state)
         .with_unread_bell(bell)
-        .draw(ctx, fonts, palette)?;
+        .draw(&ctx, fonts, palette);
     }
     y += BUTTON_ROW_H + SECTION_GAP;
 
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "ProjectNode — collapsed / expanded / hover / Default project",
-    )?;
+    );
     y += CAPTION_HEIGHT;
     let node_items = || {
         vec![
@@ -288,19 +289,19 @@ pub fn draw_widgets_page(
     for (col, template) in variants.into_iter().enumerate() {
         let mut node = template.with_items(node_items());
         node.rect = Rect::new(CANVAS_PAD_X + col as f32 * 280.0, y, 264.0, 0.0);
-        node.draw(ctx, fonts, palette)?;
+        let _ = node.draw(&ctx, fonts, palette);
     }
     y += 200.0 + SECTION_GAP;
 
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "Sidebar — full container at 288px (mockup w-72)",
-    )?;
+    );
     y += CAPTION_HEIGHT;
-    Sidebar::new(Rect::new(
+    let _ = Sidebar::new(Rect::new(
         CANVAS_PAD_X,
         y,
         Sidebar::DEFAULT_WIDTH_PX,
@@ -317,38 +318,38 @@ pub fn draw_widgets_page(
             .with_default_flag(true)
             .with_items(node_items()),
     ])
-    .draw(ctx, fonts, palette, level1)?;
+    .draw(&ctx, fonts, palette, level1);
     y += SIDEBAR_SAMPLE_H + SECTION_GAP;
 
     // ── right side family ──
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "ProjectHeader — name + rename/delete + [+] (2nd row: an over-long name)",
-    )?;
+    );
     y += CAPTION_HEIGHT;
-    ProjectHeader::new(
+    let _ = ProjectHeader::new(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce",
     )
-    .draw(ctx, fonts, palette)?;
+    .draw(&ctx, fonts, palette);
     y += ProjectHeader::HEIGHT_PX + 8.0;
-    ProjectHeader::new(
+    let _ = ProjectHeader::new(
         Rect::new(CANVAS_PAD_X, y, content_w, ProjectHeader::HEIGHT_PX),
         "NextGen E-Commerce Platform — Staging Environment (ap-northeast-1) / feature-payments-refactor / webhook-retry-backoff-phase-2",
     )
-    .draw(ctx, fonts, palette)?;
+    .draw(&ctx, fonts, palette);
     y += ProjectHeader::HEIGHT_PX + SECTION_GAP;
 
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "PreviewCard — idle / hover / active / dead / unread bell (v0.4.4)",
-    )?;
+    );
     y += CAPTION_HEIGHT;
     for (col, (state, is_dead, bell, name)) in [
         (InteractionState::Idle, false, false, "Next.js :3000"),
@@ -361,7 +362,7 @@ pub fn draw_widgets_page(
     .into_iter()
     .enumerate()
     {
-        PreviewCard::new(
+        let _ = PreviewCard::new(
             Rect::new(
                 CANVAS_PAD_X + col as f32 * 200.0,
                 y,
@@ -373,17 +374,17 @@ pub fn draw_widgets_page(
         .with_state(state)
         .with_dead(is_dead)
         .with_unread_bell(bell)
-        .draw(ctx, fonts, palette, level1)?;
+        .draw(&ctx, fonts, palette, level1);
     }
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "PreviewCarousel — 7 cards, fit 5, scrolled to index 1",
-    )?;
+    );
     y += CAPTION_HEIGHT;
     let carousel_cards: Vec<PreviewCard> = [
         "Next.js :3000",
@@ -409,40 +410,40 @@ pub fn draw_widgets_page(
     // main terminal that drives card sizing, so what the gallery shows here
     // is what P3 would produce given the same widths. Position doesn't
     // matter to card_width(), only width and height.
-    PreviewCarousel::new(
+    let _ = PreviewCarousel::new(
         Rect::new(CANVAS_PAD_X, y, content_w, PreviewCard::HEIGHT_PX),
         Rect::new(0.0, 0.0, content_w, MAIN_TERMINAL_SAMPLE_H),
     )
     .with_cards(carousel_cards)
     .with_leftmost_index(1)
-    .draw(ctx, fonts, palette, level1)?;
+    .draw(&ctx, fonts, palette, level1);
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
 
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "MainTerminalContainer — full-resolution grid + TerminalGlow",
-    )?;
+    );
     y += CAPTION_HEIGHT;
-    MainTerminalContainer::new(
+    let _ = MainTerminalContainer::new(
         Rect::new(CANVAS_PAD_X, y, content_w, MAIN_TERMINAL_SAMPLE_H),
         "Next.js :3000",
     )
-    .draw(ctx, fonts, palette, glow)?;
+    .draw(&ctx, fonts, palette, glow);
     y += MAIN_TERMINAL_SAMPLE_H + SECTION_GAP;
 
     // ── ScaledTerminalRenderer (widget #9) ──
     // The real `GridPainter` under a scale transform, next door to the
     // faked `TerminalBackdrop` above so the two can be compared directly.
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "ScaledTerminalRenderer — the real renderer at 0.40 / 0.45 / 0.50 / 0.60x",
-    )?;
+    );
     y += CAPTION_HEIGHT;
     {
         let cols = sample.cols();
@@ -461,12 +462,19 @@ pub fn draw_widgets_page(
                 SCALED_SAMPLE_W,
                 SCALED_SAMPLE_H,
             );
-            ScaledTerminalRenderer::new(rect, *scale).draw(ctx, painter, &rows, cols, lines)?;
+            let _ =
+                ScaledTerminalRenderer::new(rect, *scale).draw(&ctx, painter, &rows, cols, lines);
         }
     }
     y += SCALED_SAMPLE_H + SECTION_GAP;
 
-    draw_caption(ctx, fonts, palette, y, "Splitter — idle / hover / dragging")?;
+    let _ = draw_caption(
+        &ctx,
+        fonts,
+        palette,
+        y,
+        "Splitter — idle / hover / dragging",
+    );
     y += CAPTION_HEIGHT;
     let mut dragging = SplitterDragState::idle();
     dragging.begin(0.0, Sidebar::DEFAULT_WIDTH_PX);
@@ -483,17 +491,17 @@ pub fn draw_widgets_page(
         .with_drag(dragging),
     ];
     for s in splitters {
-        s.draw(ctx, palette)?;
+        let _ = s.draw(&ctx, palette);
     }
     y += 160.0 + SECTION_GAP;
 
-    draw_caption(
-        ctx,
+    let _ = draw_caption(
+        &ctx,
         fonts,
         palette,
         y,
         "ToastNotification — session crash recovery (v0.4.2)",
-    )?;
+    );
     y += CAPTION_HEIGHT;
     let toast_samples = [
         ("PowerShell (exit 1)", Some(1)),
@@ -511,8 +519,6 @@ pub fn draw_widgets_page(
             name,
             code,
         );
-        card.draw_with_shadow(ctx, fonts, palette, Some(level1))?;
+        let _ = card.draw_with_shadow(&ctx, fonts, palette, Some(level1));
     }
-
-    Ok(())
 }

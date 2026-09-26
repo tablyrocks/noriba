@@ -7,10 +7,10 @@
 
 use anyhow::{Context, Result};
 use noriba_config::{FontConfig, ThemeConfig};
-use noriba_render::{GraphicsDevice, GridPainter, RenderSurface};
+use noriba_render::d2d::D2dBackend;
+use noriba_render::{Color, GridPainter, RenderBackend, RenderFrame};
 use noriba_terminal::Terminal;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Gdi::{InvalidateRect, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
@@ -31,8 +31,10 @@ use crate::tokens::{Elevation, Palette};
 
 pub struct Viewer {
     hwnd: HWND,
-    device: GraphicsDevice,
-    surface: RenderSurface,
+    /// Owns the Direct2D device, swap chain and brush cache. Legacy
+    /// gallery primitives/widgets are reached via `backend.legacy_device()`
+    /// until they migrate onto `Canvas` (Task 10+).
+    backend: D2dBackend,
     fonts: FontLoader,
     palette: Palette,
     /// Pre-baked once in `Viewer::new` — `ElevationShadow::new_baked`
@@ -67,16 +69,15 @@ pub struct Viewer {
 impl Viewer {
     pub fn new(hwnd: HWND, width: u32, height: u32, dpi_scale: f32) -> Result<Self> {
         let dpi_scale = dpi_scale.max(0.1);
-        let device = GraphicsDevice::new().context("GraphicsDevice::new")?;
-        let surface = RenderSurface::new(&device, hwnd, width, height, dpi_scale)
-            .context("RenderSurface::new")?;
-        let fonts = FontLoader::new(device.dwrite_factory()).context("FontLoader::new")?;
+        let backend = D2dBackend::new(hwnd, width, height, dpi_scale).context("D2dBackend::new")?;
+        let fonts =
+            FontLoader::new(backend.legacy_device().dwrite_factory()).context("FontLoader::new")?;
         let elevation_shadows = [
-            ElevationShadow::new_baked(&device, Elevation::Level1, 20.0)
+            ElevationShadow::new_baked(backend.legacy_device(), Elevation::Level1, 20.0)
                 .context("bake Level1 shadow")?,
-            ElevationShadow::new_baked(&device, Elevation::Level2, 20.0)
+            ElevationShadow::new_baked(backend.legacy_device(), Elevation::Level2, 20.0)
                 .context("bake Level2 shadow")?,
-            ElevationShadow::new_baked(&device, Elevation::TerminalGlow, 20.0)
+            ElevationShadow::new_baked(backend.legacy_device(), Elevation::TerminalGlow, 20.0)
                 .context("bake TerminalGlow shadow")?,
         ];
         // Built last: `GridPainter::new` pins the shared context's text
@@ -84,7 +85,7 @@ impl Viewer {
         // elevation shadows swaps that same context's render target. Doing
         // the painter afterwards keeps those two out of each other's way.
         let grid_painter = GridPainter::new(
-            &device,
+            backend.legacy_device(),
             &FontConfig::default(),
             &ThemeConfig::default(),
             dpi_scale,
@@ -92,8 +93,7 @@ impl Viewer {
         .context("GridPainter::new")?;
         Ok(Self {
             hwnd,
-            device,
-            surface,
+            backend,
             fonts,
             palette: Palette::mint_and_sky_studio_light(),
             elevation_shadows,
@@ -118,45 +118,46 @@ impl Viewer {
     }
 
     pub fn render(&mut self) -> Result<()> {
-        let frame = self.surface.begin_frame(&self.device);
-        unsafe {
-            let ctx = frame.context();
-            let [r, g, b, a] = self.palette.canvas_bg.to_rgba_f32(1.0);
-            ctx.Clear(Some(&D2D1_COLOR_F { r, g, b, a }));
+        let (cw, _) = self.client_size_dip();
+        // top_y is negated scroll so scrolling down moves content up.
+        let top_y = -self.scroll_y_dip;
 
-            let (cw, _) = self.client_size_dip();
-            // top_y is negated scroll so scrolling down moves content up.
-            let top_y = -self.scroll_y_dip;
-            let _ = crate::viewer::sections::draw_primitives_page(
-                ctx,
-                &self.fonts,
-                &self.palette,
-                &self.elevation_shadows,
-                cw,
-                top_y,
-            );
-            let _ = crate::viewer::widget_sections::draw_widgets_page(
-                ctx,
-                &self.fonts,
-                &self.palette,
-                &self.elevation_shadows,
-                &mut self.grid_painter,
-                &self.sample,
-                cw,
-                top_y + crate::viewer::sections::calculate_total_height(),
-            );
-            let _ = crate::viewer::modal_sections::draw_modals_page(
-                ctx,
-                &self.fonts,
-                &self.palette,
-                &self.elevation_shadows,
-                cw,
-                top_y
-                    + crate::viewer::sections::calculate_total_height()
-                    + crate::viewer::widget_sections::calculate_total_height(),
-            );
-        }
-        frame.present().context("frame present")
+        let mut frame = self
+            .backend
+            .begin_frame(self.dpi_scale)
+            .context("begin_frame")?;
+        let canvas = frame.canvas();
+        let [r, g, b, a] = self.palette.canvas_bg.to_rgba_f32(1.0);
+        canvas.clear(Color { r, g, b, a });
+        crate::viewer::sections::draw_primitives_page(
+            canvas,
+            &self.fonts,
+            &self.palette,
+            &self.elevation_shadows,
+            cw,
+            top_y,
+        );
+        crate::viewer::widget_sections::draw_widgets_page(
+            canvas,
+            &self.fonts,
+            &self.palette,
+            &self.elevation_shadows,
+            &mut self.grid_painter,
+            &self.sample,
+            cw,
+            top_y + crate::viewer::sections::calculate_total_height(),
+        );
+        crate::viewer::modal_sections::draw_modals_page(
+            canvas,
+            &self.fonts,
+            &self.palette,
+            &self.elevation_shadows,
+            cw,
+            top_y
+                + crate::viewer::sections::calculate_total_height()
+                + crate::viewer::widget_sections::calculate_total_height(),
+        );
+        frame.end_frame().context("end_frame")
     }
 
     /// Pull the scroll offset back into the range the current viewport
@@ -187,9 +188,7 @@ impl Viewer {
         // Before the `?` below: a failed surface resize must not leave the
         // scroll offset stale for the viewport we already recorded.
         self.clamp_scroll();
-        self.surface
-            .resize(&self.device, w, h)
-            .context("surface resize")?;
+        self.backend.resize(w, h).context("backend resize")?;
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
@@ -214,9 +213,9 @@ impl Viewer {
         // The viewport's size in DIPs just changed even though its size in
         // pixels did not, so the scroll range moved with it.
         self.clamp_scroll();
-        self.surface
-            .set_dpi(&self.device, self.dpi_scale)
-            .context("surface set_dpi")?;
+        self.backend
+            .set_dpi(self.dpi_scale)
+            .context("backend set_dpi")?;
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }

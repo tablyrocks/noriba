@@ -5,41 +5,34 @@ use super::*;
 
 /// Draws a visual showcase of the Terminal Settings modal (v0.4.0, 540×500 DIP).
 pub(super) fn draw_terminal_settings_mockup(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     shadow: &ElevationShadow,
     rect: Rect,
     label: &str,
 ) -> Result<(), DrawError> {
+    let ctx = legacy_ctx(canvas);
     Text::new(
         Rect::new(rect.x, rect.y - LABEL_HEIGHT, rect.width, LABEL_HEIGHT),
         label,
         TextStyle::LabelLg,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
-    shadow.draw(ctx, rect)?;
+    shadow.draw(&ctx, rect)?;
 
-    let rt: ID2D1RenderTarget = ctx
-        .cast()
-        .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
-    let bg_rounded = D2D1_ROUNDED_RECT {
-        rect: D2D_RECT_F {
+    canvas.fill_rounded_rect(
+        Bounds {
             left: rect.x,
             top: rect.y,
             right: rect.right(),
             bottom: rect.bottom(),
         },
-        radiusX: ModalFrame::CORNER_RADIUS_DIP,
-        radiusY: ModalFrame::CORNER_RADIUS_DIP,
-    };
-    let bg_brush = unsafe {
-        rt.CreateSolidColorBrush(&to_d2d_color(palette.surface_card, 1.0), None)
-            .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush modal bg: {e}")))?
-    };
-    unsafe { ctx.FillRoundedRectangle(&bg_rounded, &bg_brush) };
+        ModalFrame::CORNER_RADIUS_DIP,
+        &Paint::Solid(to_color(palette.surface_card, 1.0)),
+    );
 
     let frame = ModalFrame {
         rect,
@@ -57,7 +50,7 @@ pub(super) fn draw_terminal_settings_mockup(
         TextStyle::HeadlineSm,
         palette.on_surface,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     let x0 = rect.x + ModalFrame::BODY_PADDING_DIP;
     let body_w = rect.width - ModalFrame::BODY_PADDING_DIP * 2.0;
@@ -71,7 +64,7 @@ pub(super) fn draw_terminal_settings_mockup(
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     // Current font badge (constantly visible selected font)
     let badge_rect = Rect::new(x0 + 96.0, cur_y, 140.0, 20.0);
@@ -85,7 +78,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     Text::new(
         Rect::new(
             badge_rect.x + 6.0,
@@ -98,7 +91,7 @@ pub(super) fn draw_terminal_settings_mockup(
         palette.primary_teal,
     )
     .with_align(TextAlign::Center)
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     Text::new(
         Rect::new(x0 + 320.0, cur_y + 2.0, 180.0, 16.0),
@@ -106,17 +99,17 @@ pub(super) fn draw_terminal_settings_mockup(
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     cur_y += 24.0;
     let mut search_field = TextField::new(Rect::new(x0, cur_y, 300.0, 30.0), "cas");
     search_field.placeholder = "Search font...".into();
     search_field.focused = true;
-    search_field.draw(ctx, fonts, palette, &metrics)?;
-    FocusRing::new(search_field.rect, Radius::Sm).draw(ctx, palette)?;
+    search_field.draw(&ctx, fonts, palette, &metrics)?;
+    FocusRing::new(search_field.rect, Radius::Sm).draw(&ctx, palette)?;
 
     let size_field = TextField::new(Rect::new(x0 + 320.0, cur_y, 60.0, 30.0), "14.0");
-    size_field.draw(ctx, fonts, palette, &metrics)?;
+    size_field.draw(&ctx, fonts, palette, &metrics)?;
 
     let minus_rect = Rect::new(x0 + 386.0, cur_y, 28.0, 30.0);
     RoundedRect {
@@ -129,7 +122,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     Text::new(
         Rect::new(
             minus_rect.x,
@@ -142,7 +135,7 @@ pub(super) fn draw_terminal_settings_mockup(
         palette.on_surface,
     )
     .with_align(TextAlign::Center)
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     let plus_rect = Rect::new(x0 + 418.0, cur_y, 28.0, 30.0);
     RoundedRect {
@@ -155,7 +148,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     Text::new(
         Rect::new(
             plus_rect.x,
@@ -168,7 +161,7 @@ pub(super) fn draw_terminal_settings_mockup(
         palette.on_surface,
     )
     .with_align(TextAlign::Center)
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     cur_y += 34.0;
     // Expanded candidate list: 92 DIP height (4 rows) + scrollbar
@@ -183,7 +176,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
 
     let candidate_fonts = [
         ("Cascadia Mono", true),
@@ -202,7 +195,7 @@ pub(super) fn draw_terminal_settings_mockup(
                 fill: Some((palette.surface_mint_subtle, 1.0)),
                 stroke: None,
             }
-            .draw(ctx)?;
+            .draw(&ctx)?;
         }
         let text_color = if *selected {
             palette.primary_teal
@@ -220,7 +213,7 @@ pub(super) fn draw_terminal_settings_mockup(
             TextStyle::LabelMd,
             text_color,
         )
-        .draw(ctx, fonts)?;
+        .draw(&ctx, fonts)?;
     }
 
     // Scrollbar track & thumb on the right side of the candidate list
@@ -236,7 +229,7 @@ pub(super) fn draw_terminal_settings_mockup(
         fill: Some((palette.canvas_bg, 1.0)),
         stroke: None,
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     let thumb_rect = Rect::new(track_rect.x, track_rect.y + 4.0, 4.0, 36.0);
     RoundedRect {
         rect: thumb_rect,
@@ -244,7 +237,7 @@ pub(super) fn draw_terminal_settings_mockup(
         fill: Some((palette.on_surface_variant, 0.6)),
         stroke: None,
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
 
     // ── 2. Cursor Section ──
     cur_y = rect.y + 208.0;
@@ -254,7 +247,7 @@ pub(super) fn draw_terminal_settings_mockup(
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     cur_y += 20.0;
     let cursor_styles = [("Block", true), ("Underscore", false), ("Bar", false)];
@@ -287,7 +280,7 @@ pub(super) fn draw_terminal_settings_mockup(
             fill,
             stroke,
         }
-        .draw(ctx)?;
+        .draw(&ctx)?;
         Text::new(
             Rect::new(
                 btn_rect.x,
@@ -300,7 +293,7 @@ pub(super) fn draw_terminal_settings_mockup(
             text_color,
         )
         .with_align(TextAlign::Center)
-        .draw(ctx, fonts)?;
+        .draw(&ctx, fonts)?;
     }
 
     let blink_rect = Rect::new(x0 + 3.0 * 84.0 + 16.0, cur_y, 116.0, 28.0);
@@ -314,7 +307,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.5,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     Text::new(
         Rect::new(
             blink_rect.x,
@@ -327,7 +320,7 @@ pub(super) fn draw_terminal_settings_mockup(
         palette.primary_teal,
     )
     .with_align(TextAlign::Center)
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     // ── 3. Terminal Color Scheme Section ──
     cur_y = rect.y + 266.0;
@@ -337,7 +330,7 @@ pub(super) fn draw_terminal_settings_mockup(
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     // Current scheme badge
     let scheme_badge_rect = Rect::new(x0 + 156.0, cur_y, 144.0, 20.0);
@@ -351,7 +344,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     Text::new(
         Rect::new(
             scheme_badge_rect.x + 6.0,
@@ -364,7 +357,7 @@ pub(super) fn draw_terminal_settings_mockup(
         palette.primary_teal,
     )
     .with_align(TextAlign::Center)
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     cur_y += 24.0;
     // Candidate scheme list: 92 DIP height (4 rows) + scrollbar
@@ -379,7 +372,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
 
     let candidate_schemes = [
         ("noriba-dark", false),
@@ -405,7 +398,7 @@ pub(super) fn draw_terminal_settings_mockup(
                 fill: Some((palette.surface_mint_subtle, 1.0)),
                 stroke: None,
             }
-            .draw(ctx)?;
+            .draw(&ctx)?;
         }
         let text_color = if *is_selected {
             palette.primary_teal
@@ -427,7 +420,7 @@ pub(super) fn draw_terminal_settings_mockup(
                 fill: Some((dot_rgb, 1.0)),
                 stroke: None,
             }
-            .draw(ctx)?;
+            .draw(&ctx)?;
         }
 
         Text::new(
@@ -441,7 +434,7 @@ pub(super) fn draw_terminal_settings_mockup(
             TextStyle::LabelMd,
             text_color,
         )
-        .draw(ctx, fonts)?;
+        .draw(&ctx, fonts)?;
     }
 
     // Scrollbar track & thumb on the right side of the scheme list
@@ -457,7 +450,7 @@ pub(super) fn draw_terminal_settings_mockup(
         fill: Some((palette.canvas_bg, 1.0)),
         stroke: None,
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     let thumb_rect = Rect::new(track_rect.x, track_rect.y + 6.0, 4.0, 32.0);
     RoundedRect {
         rect: thumb_rect,
@@ -465,7 +458,7 @@ pub(super) fn draw_terminal_settings_mockup(
         fill: Some((palette.on_surface_variant, 0.6)),
         stroke: None,
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
 
     // Palette preview on the right side of the scheme list (x0 + 320.0)
     let selected_scheme = noriba_config::find_color_scheme("campbell")
@@ -481,7 +474,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
 
     Text::new(
         Rect::new(
@@ -494,7 +487,7 @@ pub(super) fn draw_terminal_settings_mockup(
         TextStyle::LabelSm,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     let chip_w = 17.0;
     let chip_h = 16.0;
@@ -517,7 +510,7 @@ pub(super) fn draw_terminal_settings_mockup(
                 width_px: 0.5,
             }),
         }
-        .draw(ctx)?;
+        .draw(&ctx)?;
     }
 
     // Sample terminal text line inside preview card
@@ -543,7 +536,7 @@ pub(super) fn draw_terminal_settings_mockup(
         fill: Some((sel_bg, 1.0)),
         stroke: None,
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     Text::new(
         Rect::new(
             sample_bg_rect.x + 6.0,
@@ -555,7 +548,7 @@ pub(super) fn draw_terminal_settings_mockup(
         TextStyle::BodySm,
         sel_fg,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     // ── 4. Drag & Drop & Bell Notification Sections (2-column layout) ──
     cur_y = rect.y + 386.0;
@@ -565,7 +558,7 @@ pub(super) fn draw_terminal_settings_mockup(
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     Text::new(
         Rect::new(x0 + 250.0, cur_y, 230.0, 16.0),
@@ -573,7 +566,7 @@ pub(super) fn draw_terminal_settings_mockup(
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     cur_y += 20.0;
     let dnd_rect = Rect::new(x0, cur_y, 230.0, 28.0);
@@ -587,7 +580,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.0,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     Text::new(
         Rect::new(
             dnd_rect.x,
@@ -600,7 +593,7 @@ pub(super) fn draw_terminal_settings_mockup(
         palette.on_surface_variant,
     )
     .with_align(TextAlign::Center)
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     let bell_rect = Rect::new(x0 + 250.0, cur_y, 230.0, 28.0);
     RoundedRect {
@@ -613,7 +606,7 @@ pub(super) fn draw_terminal_settings_mockup(
             width_px: 1.5,
         }),
     }
-    .draw(ctx)?;
+    .draw(&ctx)?;
     Text::new(
         Rect::new(
             bell_rect.x,
@@ -626,7 +619,7 @@ pub(super) fn draw_terminal_settings_mockup(
         palette.primary_teal,
     )
     .with_align(TextAlign::Center)
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     // ── 5. Footer Buttons ──
     let footer_y = rect.y + rect.height - ModalFrame::FOOTER_HEIGHT_DIP
@@ -635,7 +628,7 @@ pub(super) fn draw_terminal_settings_mockup(
     let cancel_rect = Rect::new(save_rect.x - 8.0 - 96.0, footer_y, 96.0, 32.0);
 
     draw_showcase_button(
-        ctx,
+        &ctx,
         fonts,
         palette,
         &ShowcaseButton {
@@ -647,7 +640,7 @@ pub(super) fn draw_terminal_settings_mockup(
         cancel_rect,
     )?;
     draw_showcase_button(
-        ctx,
+        &ctx,
         fonts,
         palette,
         &ShowcaseButton {

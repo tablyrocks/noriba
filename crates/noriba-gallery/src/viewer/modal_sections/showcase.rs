@@ -57,7 +57,7 @@ pub(super) fn confirm_buttons(
 /// confirm lines) plus footer buttons, all at `alpha`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_modal_showcase(
-    ctx: &ID2D1DeviceContext,
+    canvas: &mut dyn Canvas,
     fonts: &FontLoader,
     palette: &Palette,
     shadow: &ElevationShadow,
@@ -67,37 +67,30 @@ pub(super) fn draw_modal_showcase(
     alpha: f32,
     body: ModalBody,
 ) -> Result<(), DrawError> {
+    let ctx = legacy_ctx(canvas);
     Text::new(
         Rect::new(rect.x, rect.y - LABEL_HEIGHT, rect.width, LABEL_HEIGHT),
         label,
         TextStyle::LabelLg,
         palette.on_surface_variant,
     )
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
-    shadow.draw(ctx, rect)?;
+    shadow.draw(&ctx, rect)?;
 
     // `ModalFrame::CORNER_RADIUS_DIP` (12px) has no matching `Radius`
     // preset, so the background is filled directly — same approach
     // `noriba_gui::widget_tree::draw::draw_modal` uses.
-    let rt: ID2D1RenderTarget = ctx
-        .cast()
-        .map_err(|e| DrawError::D2d(format!("cast ID2D1RenderTarget: {e}")))?;
-    let bg_rounded = D2D1_ROUNDED_RECT {
-        rect: D2D_RECT_F {
+    canvas.fill_rounded_rect(
+        Bounds {
             left: rect.x,
             top: rect.y,
             right: rect.right(),
             bottom: rect.bottom(),
         },
-        radiusX: ModalFrame::CORNER_RADIUS_DIP,
-        radiusY: ModalFrame::CORNER_RADIUS_DIP,
-    };
-    let bg_brush = unsafe {
-        rt.CreateSolidColorBrush(&to_d2d_color(palette.surface_card, alpha), None)
-            .map_err(|e| DrawError::D2d(format!("CreateSolidColorBrush modal bg: {e}")))?
-    };
-    unsafe { ctx.FillRoundedRectangle(&bg_rounded, &bg_brush) };
+        ModalFrame::CORNER_RADIUS_DIP,
+        &Paint::Solid(to_color(palette.surface_card, alpha)),
+    );
 
     let frame = ModalFrame {
         rect,
@@ -116,7 +109,7 @@ pub(super) fn draw_modal_showcase(
         palette.on_surface,
     )
     .with_alpha(alpha)
-    .draw(ctx, fonts)?;
+    .draw(&ctx, fonts)?;
 
     let body_rect = frame.body_rect();
     let btn_rects = frame.footer_button_rects(2);
@@ -129,12 +122,12 @@ pub(super) fn draw_modal_showcase(
                 32.0,
             );
             let metrics = BodyMdFontMetrics(fonts);
-            field.draw(ctx, fonts, palette, &metrics)?;
+            field.draw(&ctx, fonts, palette, &metrics)?;
             if field.focused {
-                FocusRing::new(field.rect, Radius::Sm).draw(ctx, palette)?;
+                FocusRing::new(field.rect, Radius::Sm).draw(&ctx, palette)?;
             }
-            draw_showcase_button(ctx, fonts, palette, &buttons[0], btn_rects[0])?;
-            draw_showcase_button(ctx, fonts, palette, &buttons[1], btn_rects[1])?;
+            draw_showcase_button(&ctx, fonts, palette, &buttons[0], btn_rects[0])?;
+            draw_showcase_button(&ctx, fonts, palette, &buttons[1], btn_rects[1])?;
         }
         ModalBody::Confirm { lines, buttons } => {
             let line_h = TextStyle::BodyMd.line_height_px();
@@ -152,11 +145,11 @@ pub(super) fn draw_modal_showcase(
                     palette.on_surface,
                 )
                 .with_alpha(alpha)
-                .draw(ctx, fonts)?;
+                .draw(&ctx, fonts)?;
                 ly += line_h + 4.0;
             }
-            draw_showcase_button(ctx, fonts, palette, &buttons[0], btn_rects[0])?;
-            draw_showcase_button(ctx, fonts, palette, &buttons[1], btn_rects[1])?;
+            draw_showcase_button(&ctx, fonts, palette, &buttons[0], btn_rects[0])?;
+            draw_showcase_button(&ctx, fonts, palette, &buttons[1], btn_rects[1])?;
         }
     }
 

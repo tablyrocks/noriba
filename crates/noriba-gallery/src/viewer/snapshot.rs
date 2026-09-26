@@ -6,17 +6,17 @@
 #![cfg(target_os = "windows")]
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use noriba_config::{FontConfig, ThemeConfig};
-use noriba_render::offscreen::OffscreenTarget;
+use noriba_render::d2d::D2dBackend;
 use noriba_render::snapshot::{self, Image};
-use noriba_render::{GraphicsDevice, GridPainter};
+use noriba_render::{Canvas, Color, GridPainter, RenderBackend, RenderFrame};
 use noriba_terminal::{CursorStyle, Row, Terminal};
-use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 
 use crate::fonts::FontLoader;
+use crate::legacy::legacy_ctx;
 use crate::primitives::{ElevationShadow, Spinner};
 use crate::tokens::{Elevation, Palette};
 
@@ -132,90 +132,113 @@ fn timed_shot<F: FnMut() -> Duration>(mut f: F) -> Duration {
     snapshot::median(&mut timings)
 }
 
+/// One timed `begin_frame -> draw -> end_frame` run against `backend`,
+/// clearing to `bg` first. Panics on a backend failure (device loss),
+/// matching the harness's existing `OffscreenTarget::draw_timed`
+/// contract (`render_offscreen` inherits the same `expect` behaviour).
+fn timed_frame(
+    backend: &mut D2dBackend,
+    scale: f32,
+    bg: Color,
+    mut draw: impl FnMut(&mut dyn Canvas),
+) -> Duration {
+    let start = Instant::now();
+    let mut frame = backend.begin_frame(scale).expect("begin_frame");
+    let canvas = frame.canvas();
+    canvas.clear(bg);
+    draw(canvas);
+    frame.end_frame().expect("end_frame");
+    start.elapsed()
+}
+
 fn render_all() -> Result<Vec<Shot>> {
     let mut shots = Vec::new();
 
     for &scale in &SCALES {
-        let device = GraphicsDevice::new().context("GraphicsDevice::new")?;
-        let fonts = FontLoader::new(device.dwrite_factory()).context("FontLoader::new")?;
-        let palette = Palette::mint_and_sky_studio_light();
-        let elevation_shadows = [
-            ElevationShadow::new_baked(&device, Elevation::Level1, 20.0)
-                .context("bake Level1 shadow")?,
-            ElevationShadow::new_baked(&device, Elevation::Level2, 20.0)
-                .context("bake Level2 shadow")?,
-            ElevationShadow::new_baked(&device, Elevation::TerminalGlow, 20.0)
-                .context("bake TerminalGlow shadow")?,
-        ];
-        // Built last: mirrors `Viewer::new`'s ordering (see its doc
-        // comment) — baking the elevation shadows swaps the shared
-        // context's render target, and `GridPainter::new` pins the
-        // context's text rendering params, so the painter goes last.
-        let mut painter = GridPainter::new(
-            &device,
-            &FontConfig::default(),
-            &ThemeConfig::default(),
-            scale,
-        )
-        .context("GridPainter::new")?;
-        let sample = crate::sample_terminal::build(60, 18);
-
         for spec in &PAGES {
             let height = (spec.height)();
             for (i, tile_offset) in tiles_for(height).into_iter().enumerate() {
-                let target = OffscreenTarget::new(
-                    &device,
+                let mut backend = D2dBackend::new_offscreen(
                     physical(PAGE_WIDTH_DIP, scale),
                     physical(TILE_DIP, scale),
                     scale,
-                );
-                let median = timed_shot(|| match spec.page {
-                    ScenePage::Primitives => target.draw_timed(&device, |ctx| unsafe {
-                        // SAFETY: ctx is inside BeginDraw/EndDraw owned by draw_timed.
-                        let [r, g, b, a] = palette.canvas_bg.to_rgba_f32(1.0);
-                        ctx.Clear(Some(&D2D1_COLOR_F { r, g, b, a }));
-                        let _ = crate::viewer::sections::draw_primitives_page(
-                            ctx,
-                            &fonts,
-                            &palette,
-                            &elevation_shadows,
-                            PAGE_WIDTH_DIP,
-                            -tile_offset,
-                        );
-                    }),
-                    ScenePage::Widgets => target.draw_timed(&device, |ctx| unsafe {
-                        // SAFETY: ctx is inside BeginDraw/EndDraw owned by draw_timed.
-                        let [r, g, b, a] = palette.canvas_bg.to_rgba_f32(1.0);
-                        ctx.Clear(Some(&D2D1_COLOR_F { r, g, b, a }));
-                        let _ = crate::viewer::widget_sections::draw_widgets_page(
-                            ctx,
-                            &fonts,
-                            &palette,
-                            &elevation_shadows,
-                            &mut painter,
-                            &sample,
-                            PAGE_WIDTH_DIP,
-                            -tile_offset,
-                        );
-                    }),
-                    ScenePage::Modals => target.draw_timed(&device, |ctx| unsafe {
-                        // SAFETY: ctx is inside BeginDraw/EndDraw owned by draw_timed.
-                        let [r, g, b, a] = palette.canvas_bg.to_rgba_f32(1.0);
-                        ctx.Clear(Some(&D2D1_COLOR_F { r, g, b, a }));
-                        let _ = crate::viewer::modal_sections::draw_modals_page(
-                            ctx,
-                            &fonts,
-                            &palette,
-                            &elevation_shadows,
-                            PAGE_WIDTH_DIP,
-                            -tile_offset,
-                        );
-                    }),
+                )
+                .context("D2dBackend::new_offscreen")?;
+                let fonts = FontLoader::new(backend.legacy_device().dwrite_factory())
+                    .context("FontLoader::new")?;
+                let palette = Palette::mint_and_sky_studio_light();
+                // Built in the same order `Viewer::new` uses (see its doc
+                // comment): shadows before the painter.
+                let elevation_shadows = [
+                    ElevationShadow::new_baked(backend.legacy_device(), Elevation::Level1, 20.0)
+                        .context("bake Level1 shadow")?,
+                    ElevationShadow::new_baked(backend.legacy_device(), Elevation::Level2, 20.0)
+                        .context("bake Level2 shadow")?,
+                    ElevationShadow::new_baked(
+                        backend.legacy_device(),
+                        Elevation::TerminalGlow,
+                        20.0,
+                    )
+                    .context("bake TerminalGlow shadow")?,
+                ];
+                let mut painter = GridPainter::new(
+                    backend.legacy_device(),
+                    &FontConfig::default(),
+                    &ThemeConfig::default(),
+                    scale,
+                )
+                .context("GridPainter::new")?;
+                let sample = crate::sample_terminal::build(60, 18);
+                let [bg_r, bg_g, bg_b, bg_a] = palette.canvas_bg.to_rgba_f32(1.0);
+                let bg = Color {
+                    r: bg_r,
+                    g: bg_g,
+                    b: bg_b,
+                    a: bg_a,
+                };
+
+                let median = timed_shot(|| {
+                    timed_frame(&mut backend, scale, bg, |canvas| match spec.page {
+                        ScenePage::Primitives => {
+                            crate::viewer::sections::draw_primitives_page(
+                                canvas,
+                                &fonts,
+                                &palette,
+                                &elevation_shadows,
+                                PAGE_WIDTH_DIP,
+                                -tile_offset,
+                            );
+                        }
+                        ScenePage::Widgets => {
+                            crate::viewer::widget_sections::draw_widgets_page(
+                                canvas,
+                                &fonts,
+                                &palette,
+                                &elevation_shadows,
+                                &mut painter,
+                                &sample,
+                                PAGE_WIDTH_DIP,
+                                -tile_offset,
+                            );
+                        }
+                        ScenePage::Modals => {
+                            crate::viewer::modal_sections::draw_modals_page(
+                                canvas,
+                                &fonts,
+                                &palette,
+                                &elevation_shadows,
+                                PAGE_WIDTH_DIP,
+                                -tile_offset,
+                            );
+                        }
+                    })
                 });
+                let (width, height_px) = backend.size();
+                let bgra = backend.read_back().context("read_back")?;
                 let image = Image {
-                    width: target.width,
-                    height: target.height,
-                    bgra: target.read_back(),
+                    width,
+                    height: height_px,
+                    bgra,
                 };
                 shots.push(Shot {
                     name: file_name(&format!("{}-t{i}", spec.name), scale),
@@ -229,30 +252,38 @@ fn render_all() -> Result<Vec<Shot>> {
         // Spinner has no other caller in the app (spec §4.2); this is
         // its only exercised draw path.
         {
-            let target = OffscreenTarget::new(
-                &device,
+            let mut backend = D2dBackend::new_offscreen(
                 physical(SPINNER_SIZE_DIP, scale),
                 physical(SPINNER_SIZE_DIP, scale),
                 scale,
-            );
+            )
+            .context("D2dBackend::new_offscreen")?;
+            let palette = Palette::mint_and_sky_studio_light();
+            let [bg_r, bg_g, bg_b, bg_a] = palette.canvas_bg.to_rgba_f32(1.0);
+            let bg = Color {
+                r: bg_r,
+                g: bg_g,
+                b: bg_b,
+                a: bg_a,
+            };
             let median = timed_shot(|| {
-                target.draw_timed(&device, |ctx| unsafe {
-                    // SAFETY: ctx is inside BeginDraw/EndDraw owned by draw_timed.
-                    let [r, g, b, a] = palette.canvas_bg.to_rgba_f32(1.0);
-                    ctx.Clear(Some(&D2D1_COLOR_F { r, g, b, a }));
+                timed_frame(&mut backend, scale, bg, |canvas| {
+                    let ctx = legacy_ctx(canvas);
                     let spinner = Spinner {
                         center: (40.0, 40.0),
                         radius: 16.0,
                         color: (20, 184, 166, 255),
                         phase: 0.125,
                     };
-                    let _ = spinner.draw(ctx);
+                    let _ = spinner.draw(&ctx);
                 })
             });
+            let (width, height_px) = backend.size();
+            let bgra = backend.read_back().context("read_back")?;
             let image = Image {
-                width: target.width,
-                height: target.height,
-                bgra: target.read_back(),
+                width,
+                height: height_px,
+                bgra,
             };
             shots.push(Shot {
                 name: file_name("spinner", scale),
@@ -285,18 +316,31 @@ fn render_all() -> Result<Vec<Shot>> {
             ));
 
             for (name, focused) in [("grid", true), ("grid-unfocused", false)] {
-                let target = OffscreenTarget::new(
-                    &device,
+                let mut backend = D2dBackend::new_offscreen(
                     physical(GRID_W_DIP, scale),
                     physical(GRID_H_DIP, scale),
                     scale,
-                );
+                )
+                .context("D2dBackend::new_offscreen")?;
+                let mut painter = GridPainter::new(
+                    backend.legacy_device(),
+                    &FontConfig::default(),
+                    &ThemeConfig::default(),
+                    scale,
+                )
+                .context("GridPainter::new")?;
+                let bg_d2d = painter.background();
+                let bg = Color {
+                    r: bg_d2d.r,
+                    g: bg_d2d.g,
+                    b: bg_d2d.b,
+                    a: bg_d2d.a,
+                };
                 let median = timed_shot(|| {
-                    target.draw_timed(&device, |ctx| unsafe {
-                        // SAFETY: ctx is inside BeginDraw/EndDraw owned by draw_timed.
-                        ctx.Clear(Some(&painter.background()));
+                    timed_frame(&mut backend, scale, bg, |canvas| {
+                        let ctx = legacy_ctx(canvas);
                         let _ = painter.paint(
-                            ctx,
+                            &ctx,
                             (0.0, 0.0),
                             &rows,
                             term.cols(),
@@ -308,10 +352,12 @@ fn render_all() -> Result<Vec<Shot>> {
                         );
                     })
                 });
+                let (width, height_px) = backend.size();
+                let bgra = backend.read_back().context("read_back")?;
                 let image = Image {
-                    width: target.width,
-                    height: target.height,
-                    bgra: target.read_back(),
+                    width,
+                    height: height_px,
+                    bgra,
                 };
                 shots.push(Shot {
                     name: file_name(name, scale),
