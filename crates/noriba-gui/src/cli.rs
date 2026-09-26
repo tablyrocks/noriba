@@ -143,6 +143,7 @@ fn parse_shell_kind(s: &str) -> Option<ShellKind> {
         "powershell5" => Some(ShellKind::PowerShell5),
         "powershell7" => Some(ShellKind::PowerShell7),
         "wsl" => Some(ShellKind::Wsl),
+        "login" => Some(ShellKind::Login),
         _ => None,
     }
 }
@@ -153,7 +154,7 @@ noriba - a Windows-native terminal focused on session and tab management.
 Usage: noriba [OPTIONS]
 
 Options:
-      --shell <SHELL>          Shell to spawn on startup: powershell5 | powershell7 | wsl
+      --shell <SHELL>          Shell to spawn on startup: powershell5 | powershell7 | wsl | login
                                (overrides the config file's [shell] section)
       --distribution <NAME>    WSL distribution to attach (only with --shell wsl,
                                or when config already selects WSL)
@@ -257,6 +258,12 @@ mod tests {
     fn shell_powershell7_captured() {
         let cli = parse_str(&["--shell=powershell7"]);
         assert_eq!(cli.overrides.shell_kind, Some(ShellKind::PowerShell7));
+    }
+
+    #[test]
+    fn parse_shell_kind_accepts_login() {
+        let cli = Cli::parse_from(["noriba", "--shell", "login"]);
+        assert_eq!(cli.overrides.shell_kind, Some(ShellKind::Login));
     }
 
     #[test]

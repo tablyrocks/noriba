@@ -1,5 +1,6 @@
 pub mod app_state;
 pub mod ids;
+pub mod login_shell;
 pub mod modal;
 pub mod persist;
 pub mod project;

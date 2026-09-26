@@ -286,6 +286,7 @@ version = "0.4.11"
 dependencies = [
  "anyhow",
  "dirs",
+ "libc",
  "noriba-config",
  "noriba-gallery",
  "noriba-input",

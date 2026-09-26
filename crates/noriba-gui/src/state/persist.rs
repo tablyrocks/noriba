@@ -73,6 +73,7 @@ fn persisted_shell(s: &ShellChoice) -> PersistedShellChoice {
         ShellChoice::Wsl { distribution } => PersistedShellChoice::Wsl {
             distro: distribution.clone(),
         },
+        ShellChoice::LoginShell => PersistedShellChoice::LoginShell,
     }
 }
 
@@ -143,6 +144,7 @@ fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
         PersistedShellChoice::Wsl { distro } => ShellChoice::Wsl {
             distribution: distro.clone(),
         },
+        PersistedShellChoice::LoginShell => ShellChoice::LoginShell,
     }
 }
 
@@ -154,6 +156,7 @@ pub(crate) fn persisted_to_new_terminal_shell(p: &PersistedShellChoice) -> NewTe
         PersistedShellChoice::PowerShell5 => NewTerminalShell::Ps5,
         PersistedShellChoice::PowerShell7 => NewTerminalShell::Ps7,
         PersistedShellChoice::Wsl { .. } => NewTerminalShell::Wsl,
+        PersistedShellChoice::LoginShell => NewTerminalShell::LoginShell,
     }
 }
 
@@ -163,6 +166,7 @@ pub(crate) fn new_terminal_shell_to_persisted(shell: NewTerminalShell) -> Persis
         NewTerminalShell::Ps5 => PersistedShellChoice::PowerShell5,
         NewTerminalShell::Ps7 => PersistedShellChoice::PowerShell7,
         NewTerminalShell::Wsl => PersistedShellChoice::Wsl { distro: None },
+        NewTerminalShell::LoginShell => PersistedShellChoice::LoginShell,
     }
 }
 

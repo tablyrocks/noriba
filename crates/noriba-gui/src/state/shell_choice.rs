@@ -25,6 +25,9 @@ pub enum ShellChoice {
         /// `wsl.exe -d <name>`. `None` uses the user's default distribution.
         distribution: Option<String>,
     },
+    /// unix login shell (macOS), resolved at spawn time via
+    /// `state::login_shell::current_login_shell()` and launched with `-l`.
+    LoginShell,
     // Future ShellChoice variants (SSH / cmd / fish / nu) will hook OSC 7
     // through the same mechanism as the existing three: PowerShell adds
     // the injection to its `-Command` string, cmd.exe would use
@@ -66,18 +69,26 @@ pub fn shell_display_name(shell: &ShellChoice) -> String {
         ShellChoice::Wsl {
             distribution: Some(name),
         } => format!("WSL ({name})"),
+        ShellChoice::LoginShell => crate::state::login_shell::login_shell_display_name(
+            &crate::state::login_shell::current_login_shell(),
+        ),
     }
 }
 
 impl ShellChoice {
-    pub fn from_config(config: &Config) -> Self {
-        match config.shell.kind {
+    /// Map a config-layer `ShellKind` (+ optional WSL distribution) to a
+    /// `ShellChoice`. Single mapping shared by `config.toml` and `--shell`.
+    pub fn from_kind(kind: ShellKind, distribution: Option<String>) -> Self {
+        match kind {
             ShellKind::PowerShell5 => ShellChoice::PowerShell5,
             ShellKind::PowerShell7 => ShellChoice::PowerShell7,
-            ShellKind::Wsl => ShellChoice::Wsl {
-                distribution: config.shell.distribution.clone(),
-            },
+            ShellKind::Wsl => ShellChoice::Wsl { distribution },
+            ShellKind::Login => ShellChoice::LoginShell,
         }
+    }
+
+    pub fn from_config(config: &Config) -> Self {
+        Self::from_kind(config.shell.kind, config.shell.distribution.clone())
     }
 
     /// Map a `NewTerminalButton` widget's shell choice (spec §4.2's
@@ -92,6 +103,7 @@ impl ShellChoice {
             NewTerminalShell::Ps5 => ShellChoice::PowerShell5,
             NewTerminalShell::Ps7 => ShellChoice::PowerShell7,
             NewTerminalShell::Wsl => ShellChoice::Wsl { distribution: None },
+            NewTerminalShell::LoginShell => ShellChoice::LoginShell,
         }
     }
 
@@ -175,6 +187,19 @@ impl ShellChoice {
                     ShellInit::None,
                 )
             }
+            // v0.5.0-mac.1a: shell integration (zsh → ZDOTDIR, bash →
+            // rcfile, others → none) arrives in mac.2, so
+            // `integration_enabled` is not consulted yet.
+            ShellChoice::LoginShell => (
+                PtySpec {
+                    exe: crate::state::login_shell::current_login_shell(),
+                    args: vec!["-l".into()],
+                    cols,
+                    rows,
+                    cwd: restore_cwd.map(Path::to_path_buf),
+                },
+                ShellInit::None,
+            ),
         }
     }
 }
@@ -769,6 +794,29 @@ mod v0_4_6_integration_tests {
             "disabled integration must launch the login shell directly; got {:?}",
             spec.args
         );
+    }
+}
+
+#[cfg(test)]
+mod login_shell_spec_tests {
+    use super::*;
+
+    #[test]
+    fn login_shell_spawns_resolved_shell_with_dash_l_and_restore_cwd() {
+        let cwd = PathBuf::from("/Users/test/src");
+        let (spec, init) = ShellChoice::LoginShell.to_pty_spec(80, 24, Some(&cwd), true);
+        assert_eq!(spec.exe, crate::state::login_shell::current_login_shell());
+        assert_eq!(spec.args, vec![OsString::from("-l")]);
+        assert_eq!(spec.cwd, Some(cwd));
+        assert!(matches!(init, ShellInit::None));
+    }
+
+    #[test]
+    fn from_kind_maps_login_to_login_shell() {
+        assert!(matches!(
+            ShellChoice::from_kind(ShellKind::Login, None),
+            ShellChoice::LoginShell
+        ));
     }
 }
 

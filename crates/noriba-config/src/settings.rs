@@ -579,6 +579,15 @@ mod last_spawned_shell_tests {
             Some(PersistedShellChoice::Wsl { .. })
         ));
     }
+
+    #[test]
+    fn last_spawned_shell_login_shell_round_trips() {
+        let toml_str = "[last_spawned_shell]\nkind = \"login_shell\"\n";
+        let s: SettingsState = toml::from_str(toml_str).unwrap();
+        assert_eq!(s.last_spawned_shell, Some(PersistedShellChoice::LoginShell));
+        let back = toml::to_string(&s).unwrap();
+        assert!(back.contains("kind = \"login_shell\""), "got: {back}");
+    }
 }
 
 #[cfg(test)]

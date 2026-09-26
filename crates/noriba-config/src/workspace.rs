@@ -52,6 +52,8 @@ pub enum PersistedShellChoice {
         #[serde(default)]
         distro: Option<String>,
     },
+    /// unix login shell (`kind = "login_shell"`), see `ShellKind::Login`.
+    LoginShell,
 }
 
 #[cfg(test)]
@@ -105,6 +107,7 @@ mod tests {
             PersistedShellChoice::Wsl {
                 distro: Some("Ubuntu".into()),
             },
+            PersistedShellChoice::LoginShell,
         ] {
             let text = toml::to_string(&shell).unwrap();
             let parsed: PersistedShellChoice = toml::from_str(&text).unwrap();

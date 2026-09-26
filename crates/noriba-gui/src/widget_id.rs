@@ -18,6 +18,7 @@ pub enum NewTerminalShell {
     Ps5,
     Ps7,
     Wsl,
+    LoginShell,
 }
 
 /// A widget within noriba's UI that can receive input events and

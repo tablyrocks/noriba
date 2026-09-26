@@ -98,6 +98,11 @@ pub enum ShellKind {
     /// falling back. Serde value: `"powershell7"`.
     PowerShell7,
     Wsl,
+    /// The user's login shell on unix (macOS): resolved at spawn time
+    /// from the user database / `$SHELL`, launched with `-l`. The macOS
+    /// analogue of how WSL launches the distro's login shell — noriba
+    /// never asks the user to pick bash vs zsh. Serde value: `"login"`.
+    Login,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
@@ -235,6 +240,12 @@ mod tests {
         // Untouched fields fall back to defaults.
         assert_eq!(parsed.font.family, "Cascadia Mono");
         assert_eq!(parsed.scrollback.lines, 10_000);
+    }
+
+    #[test]
+    fn shell_kind_login_parses_from_toml() {
+        let parsed: Config = toml::from_str("[shell]\nkind = \"login\"\n").unwrap();
+        assert_eq!(parsed.shell.kind, ShellKind::Login);
     }
 
     #[test]

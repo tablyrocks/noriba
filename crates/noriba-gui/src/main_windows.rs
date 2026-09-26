@@ -792,13 +792,10 @@ pub(crate) fn main() -> anyhow::Result<()> {
     // (it already recorded what was actually running), so --shell is
     // ignored whenever a workspace was restored — warn rather than
     // silently dropping the flag (spec §6.3).
-    let cli_shell = parsed.overrides.shell_kind.map(|kind| match kind {
-        noriba_config::ShellKind::PowerShell5 => ShellChoice::PowerShell5,
-        noriba_config::ShellKind::PowerShell7 => ShellChoice::PowerShell7,
-        noriba_config::ShellKind::Wsl => ShellChoice::Wsl {
-            distribution: parsed.overrides.distribution.clone(),
-        },
-    });
+    let cli_shell = parsed
+        .overrides
+        .shell_kind
+        .map(|kind| ShellChoice::from_kind(kind, parsed.overrides.distribution.clone()));
     let cli_shell = if workspace.is_some() && cli_shell.is_some() {
         tracing::warn!(
             "workspace restored from %APPDATA%\\noriba\\workspace.toml; --shell ignored"
