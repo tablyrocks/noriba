@@ -7,7 +7,7 @@
 //! - text color via kCTForegroundColorAttributeName
 //! - glyph atlas behind draw_text
 //! - SF Mono via NSFont::monospacedSystemFontOfSize:weight:, metrics() from the resolved CTFont
-//! 
+//!
 //! trait adjustments in mac.2 are expected (spec §1)
 
 use crate::backend::{RenderBackend, ShadowFactory, ShadowId, ShadowSpec};

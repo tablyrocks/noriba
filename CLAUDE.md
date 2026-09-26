@@ -454,6 +454,7 @@ pre-existing flake (not from mac.1a, reproduced on main): the
 `crates/noriba-gui/tests/crash_writer.rs` test binary intermittently hangs.
 Next: v0.5.0-mac.1b (render / text abstraction) brainstorming; mac.2's first
 task is running the compile-only unix/macOS tests on a real Mac.
+v0.5.0-mac.1b (2026-09-26): macOS Render Abstraction (Canvas / FontLoader / RenderBackend in `noriba-render`, `noriba_render::d2d` backend, macOS stubs in `noriba_render::metal` and `coretext`). Snapshot gate commands added. `widget_tree::draw` is still Windows-gated.
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
@@ -487,7 +488,9 @@ Authoritative documents (read these before touching architecture):
 - macOS overall design (2026-09-23): `docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`
 - v0.5.0-mac.1a design (macOS foundation + cross-check gate): `docs/superpowers/specs/2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md`
 - v0.5.0-mac.1a plan: `docs/superpowers/plans/2026-09-26-noriba-v0.5.0-mac.1a-foundation.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`
+- v0.5.0-mac.1b design (render abstraction): `docs/superpowers/specs/2026-09-26-noriba-v0.5.0-mac.1b-render-abstraction-design.md`
+- v0.5.0-mac.1b plan: `docs/superpowers/plans/2026-09-26-noriba-v0.5.0-mac.1b-render-abstraction.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`
 
 
 ## Environment constraints
@@ -532,6 +535,9 @@ cargo test -p noriba-input encode             # one test by name substring
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check-mac                               # type-check the workspace for aarch64-apple-darwin (no macOS host needed)
+
+cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery
+$env:NORIBA_SNAPSHOT_BASELINE = "target/pixel-baseline/gui"; cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture; Remove-Item Env:NORIBA_SNAPSHOT_BASELINE
 ```
 
 Close the GUI window with ✕ to terminate the shell and exit.
@@ -543,11 +549,11 @@ crate above it.
 
 ```
 noriba-gui       (bin: `noriba`, Windows-only)
-  ├── noriba-gallery (Windows-only draw impls; pure data structs compile everywhere)
+  ├── noriba-gallery (OS-neutral Canvas draw impls; pure data structs compile everywhere)
   │     ├── noriba-render
   │     ├── noriba-terminal
   │     └── noriba-config
-  ├── noriba-render   (Windows-only, Direct2D/DirectWrite/DirectComposition)
+  ├── noriba-render   (OS-neutral Canvas/FontLoader/RenderBackend trait and pure-Rust grid; Direct2D backend, Metal/CoreText stubs)
   │     └── noriba-terminal
   ├── noriba-pty      (ConPTY via portable-pty on Windows; FakePty for tests)
   ├── noriba-input    (pure Rust, OS-independent)
@@ -610,11 +616,11 @@ Win32 message loop (window.rs)
                     │     │                                    PreviewCarousel / MainTerminalContainer)
                     │     └─ WidgetNode variants shaped from AppState + slot rects
                     ├─ resize_all_project_sessions_to_layout (grid → main container's grid_area)
-                    ├─ frame.begin → Clear(canvas_bg) → walk_and_draw(tree, ctx, …)
+                    ├─ backend.begin_frame → Clear(canvas_bg) → walk_and_draw(tree, canvas, …)
                     │     │  ├─ Sidebar / Splitter / ProjectHeaderBar / PreviewCarousel /
                     │     │  │   MainTerminalContainer draw impls in noriba-gallery
                     │     │  ├─ Preview / Main grid painted by noriba-render's GridPainter
-                    │     │  │   (wrapped in push_body_clip so per-cell FillRectangles honour
+                    │     │  │   (wrapped in push_clip so per-cell FillRectangles honour
                     │     │  │    the card's rounded bottom corners)
                     │     │  └─ each hit-testable rect pushed onto HitTestMap alongside its draw
                     │     └─ frame.present → DXGI Present → dcomp

@@ -1,9 +1,9 @@
 //! macOS CoreText font loader stub.
 
-use std::cell::RefCell;
-use objc2_core_text::CTFont;
+use crate::text_api::{FontDescriptor, FontError, FontHandle, FontLoader, FontMetrics};
 use objc2_core_foundation::CFRetained;
-use crate::text_api::{FontLoader, FontDescriptor, FontHandle, FontMetrics, FontError};
+use objc2_core_text::CTFont;
+use std::cell::RefCell;
 
 pub struct CoreTextFontLoader {
     pub fonts: RefCell<Vec<CFRetained<CTFont>>>,

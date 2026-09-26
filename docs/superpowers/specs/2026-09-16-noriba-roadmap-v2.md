@@ -850,7 +850,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 **依存関係**: v0.5.0-mac.1a merge
 
-**Status**: ⏳ mac.1a 完了後 brainstorming
+**Status**: ⏳ 実装完了、manual QA と 3-gate (automated + review + manual QA) 待ち。macOS 描画スタブと D2D 実装が完了し `Canvas` / `FontLoader` / `RenderBackend` が導入された。次 = v0.5.0-mac.2 (Initial integration)
 
 ---
 
@@ -981,6 +981,7 @@ v0.3.0〜v0.3.2 の完了記録および元 roadmap の履歴情報は **元の�
 
 旧 §8 (v0.3.3 brainstorming 起動 / §6 supersede PR / CLAUDE.md 更新) は v0.3.3〜v0.4.11 の完了をもって消化済み。現時点の次アクション:
 
-1. **v0.5.0-mac.1a (周辺基盤 & クロスチェック Gate)** は ✅ **2026-09-26 完了** (3-gate all green: automated 1386 passed / check-mac clean、opus whole-branch review + final fix wave、14 項目 manual QA all pass)。`feature/mac-1a-foundation` の `main` への local merge / tag `v0.5.0-mac.1a` は洋一郎さんの指示待ち。
-2. mac.1a merge 後、**v0.5.0-mac.1b (描画・テキスト抽象化) の brainstorming session** を起動 (superpowers:brainstorming skill、§3.20 の Scope を入力に、`RenderBackend` / `TextLayoutEngine` / `FontLoader` trait 設計と `ctx: &ID2D1DeviceContext` 68 箇所置換の方針を整理)。brainstorming 完了後、spec (`docs/superpowers/specs/YYYY-MM-DD-noriba-v0.5.0-mac.1b-....md`) → plan → **phase 単位 branch policy** (`feature/mac-1b-<slug>`、git worktree。mac.1a で確立した「フェーズごとに branch を切る」運用を踏襲し、長期 `feature/macos-support` 一本化は不採用) で実装
-3. macOS 対応期間中の Windows 側 issue は引き続き §4 の v0.4.13 以降の patch 枠で並行処理 (v0.4.12 = crash writer deadlock 修正は 2026-09-26 完了)
+1. **v0.5.0-mac.1a (周辺基盤 & クロスチェック Gate)** は ✅ **2026-09-26 完了**。
+2. **v0.5.0-mac.1b (描画・テキスト抽象化)** は実装完了し、3-gate (automated tests + whole-branch review + manual QA) を通過後、`main` への local merge / tag を行う。
+3. その後、**v0.5.0-mac.2 (Initial integration)** へ進む。
+4. macOS 対応期間中の Windows 側 issue は引き続き §4 の v0.4.13 以降の patch 枠で並行処理。

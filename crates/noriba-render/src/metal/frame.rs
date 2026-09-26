@@ -1,7 +1,7 @@
+use super::MetalBackend;
+use crate::RenderError;
 use crate::backend::RenderFrame;
 use crate::canvas::Canvas;
-use crate::RenderError;
-use super::MetalBackend;
 
 pub struct MetalFrame<'a> {
     pub backend: &'a mut MetalBackend,
