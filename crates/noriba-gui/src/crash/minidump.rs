@@ -10,6 +10,13 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId,
 };
 
+/// Serializes every `MiniDumpWriteDump` call in the process. DbgHelp is
+/// single-threaded ("calls from more than one thread to this function will
+/// likely result in unexpected behavior or memory corruption", MSDN), and
+/// overlapping self-dumps were observed to deadlock — including at process
+/// exit — when crash-writer tests ran in parallel.
+static DBGHELP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const DUMP_FLAGS: MINIDUMP_TYPE = MINIDUMP_TYPE(
     0x0001 // MiniDumpWithDataSegs
     | 0x0004 // MiniDumpWithHandleData
@@ -37,6 +44,11 @@ pub fn write_minidump(
 
     let h_file = HANDLE(file.as_raw_handle() as *mut _);
 
+    // A poisoned lock only means an earlier dump panicked; the guarded state
+    // is `()`, so it is still safe to proceed and keep crash reporting alive.
+    let _dbghelp = DBGHELP_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let ok = unsafe {
         MiniDumpWriteDump(
             handle_process,
