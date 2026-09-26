@@ -1,26 +1,26 @@
-# Manual QA — v0.5.0-mac.1a (macOS Foundation, Windows non-regression)
+# 手動 QA — v0.5.0-mac.1a (macOS Foundation、Windows 非退行確認)
 
-**Build:** `cargo build -p noriba-gui --release` on branch `feature/mac-1a-foundation`
-**Pre-condition:** an existing v0.4.11 `%APPDATA%\noriba\settings.toml` and `workspace.toml` with ≥ 2 projects / ≥ 3 terminals (PS5, PS7, WSL), and ≥ 1 file under `%APPDATA%\noriba\crash-reports\`.
+**ビルド:** ブランチ `feature/mac-1a-foundation` で `cargo build -p noriba-gui --release`
+**事前条件:** v0.4.11 で作成済みの `%APPDATA%\noriba\settings.toml` と `workspace.toml` があること (プロジェクト 2 件以上 / ターミナル 3 件以上 [PS5・PS7・WSL])。また `%APPDATA%\noriba\crash-reports\` 配下にファイルが 1 件以上あること。
 
-## A. dirs migration — same paths as v0.4.11
-- [ ] QA-1: Launch `target\release\noriba.exe`. All projects / terminals / sidebar width / window position from the existing workspace & settings are restored.
-- [ ] QA-2: Terminal Settings (`Ctrl+,`) shows the previously saved font / color scheme (not defaults).
-- [ ] QA-3: `noriba.exe --crash-reports` in PowerShell lists the existing reports.
-- [ ] QA-4: Open a WSL terminal; run `true` → prompt returns, OSC 133 status label updates (hook files still found under `%LOCALAPPDATA%\noriba\wsl-hook\`).
+## A. dirs 移行 — v0.4.11 と同じパスが使われること
+- [x] QA-1: `target\release\noriba.exe` を起動する。既存の workspace / settings にあるすべてのプロジェクト・ターミナル・サイドバー幅・ウィンドウ位置が復元される。
+- [x] QA-2: Terminal Settings (`Ctrl+,`) を開くと、以前保存したフォント / カラースキームが表示される (デフォルト値ではない)。
+- [x] QA-3: PowerShell で `noriba.exe --crash-reports` を実行すると、既存のクラッシュレポートが一覧表示される。
+- [x] QA-4: WSL ターミナルを開いて `true` を実行する → プロンプトが戻り、OSC 133 のステータスラベルが更新される (hook ファイルが引き続き `%LOCALAPPDATA%\noriba\wsl-hook\` から見つかっている)。
 
-## B. Shell launch non-regression
-- [ ] QA-5: `+` button → ShellPicker shows PS 5 / PS 7 / WSL; click each → correct shell spawns.
-- [ ] QA-6: `Ctrl+Shift+T` → picker focus is on the last spawned shell; digits 1 / 2 / 3 spawn PS5 / PS7 / WSL.
-- [ ] QA-7: After deleting `workspace.toml`: `noriba.exe --shell powershell7` and `--shell wsl` each start the requested shell.
-- [ ] QA-8: `noriba.exe` is a GUI-subsystem exe, so interactive PowerShell does not wait for it and `$LASTEXITCODE` is stale — use `Start-Process` instead: `$p = Start-Process .\target\release\noriba.exe -ArgumentList '--shell','login' -Wait -PassThru -NoNewWindow; $p.ExitCode` → expected `2`, and stderr shows `noriba: --shell login is not available on this platform`; no window opens.
-- [ ] QA-9: `noriba.exe --shell fish` starts normally with the config default (unknown values are ignored, as in v0.4.11).
-- [ ] QA-10: With `[shell] kind = "login"` in `%APPDATA%\noriba\config.toml` and no workspace.toml, noriba starts PowerShell 5 (fallback) instead of failing.
+## B. シェル起動の非退行
+- [x] QA-5: `+` ボタン → ShellPicker に PS 5 / PS 7 / WSL が表示される。それぞれクリックすると正しいシェルが起動する。
+- [x] QA-6: `Ctrl+Shift+T` → picker のフォーカスが最後に起動したシェルに当たっている。数字キー 1 / 2 / 3 で PS5 / PS7 / WSL が起動する。
+- [x] QA-7: `workspace.toml` を削除した状態で、`noriba.exe --shell powershell7` と `--shell wsl` がそれぞれ指定したシェルで起動する。
+- [x] QA-8: `noriba.exe` は GUI サブシステムの exe のため、対話的な PowerShell は終了を待たず `$LASTEXITCODE` が古い値のままになる。代わりに `Start-Process` を使う: `$p = Start-Process .\target\release\noriba.exe -ArgumentList '--shell','login' -Wait -PassThru -NoNewWindow; $p.ExitCode` → 期待値は `2`。stderr に `noriba: --shell login is not available on this platform` が表示され、ウィンドウは開かない。
+- [x] QA-9: `noriba.exe --shell fish` を実行すると、config の既定シェルで普通に起動する (v0.4.11 と同様、未知の値は無視される)。
+- [x] QA-10: `%APPDATA%\noriba\config.toml` に `[shell] kind = "login"` を書き、workspace.toml が無い状態で起動すると、失敗せずに PowerShell 5 で起動する (fallback)。
 
-## C. Defaults
-- [ ] QA-11: With `[terminal.font]` removed from settings.toml, the terminal font is Cascadia Mono.
+## C. デフォルト値
+- [x] QA-11: settings.toml から `[terminal.font]` を削除した状態で起動すると、ターミナルのフォントが Cascadia Mono になる。
 
-## D. Build gates (run in the worktree)
-- [ ] QA-12: `cargo check-mac` → Finished, 0 warnings.
-- [ ] QA-13: `cargo test --workspace` aggregate → failed=0, passed ≥ 1357.
-- [ ] QA-14: The release `noriba.exe` launched from Explorer opens no extra console window (v0.4.9 GUI subsystem preserved).
+## D. ビルド gate (worktree で実行)
+- [x] QA-12: `cargo check-mac` → `Finished` で終わり、warning 0 件。
+- [x] QA-13: `cargo test --workspace` の集計 → failed=0、passed ≥ 1357 (最終 gate 時点の実測は 1386)。
+- [x] QA-14: release 版の `noriba.exe` をエクスプローラーから起動しても、余計なコンソールウィンドウが開かない (v0.4.9 の GUI サブシステムが維持されている)。

@@ -392,10 +392,54 @@ notes: `docs/superpowers/spikes/mac-poc-notes/spike-*.md`, evidence:
 `docs/superpowers/spikes/assets/mac-poc-spike-*.png` (7 files), spike code
 archived at `archive/spike-macos-tech-poc-2026-09-25` tag (spike branch
 deleted after cherry-pick, restore via `git checkout archive/spike-macos-tech-poc-2026-09-25`).
-Next: v0.5.0-mac.1 (Foundation & 抽象化) — `RenderBackend` / `TextLayoutEngine`
-/ `FontLoader` trait 設計 + `platform/macos/{event_loop,input,ime}.rs` skeleton
-+ `noriba-pty::unix` skeleton, all reflecting PoC learnings. Foundation must
-build in `-interpretKeyEvents:` from day one (spike-05 critical finding).
+v0.5.0-mac.1 was split on 2026-09-26 into mac.1a (peripheral foundation, below)
+and mac.1b (RenderBackend / TextLayoutEngine / FontLoader abstraction — the
+68 `ctx: &ID2D1DeviceContext` call sites), because code measurement showed the
+render abstraction dwarfs everything else.
+v0.5.0-mac.1a (2026-09-26): macOS Foundation (peripheral groundwork + cross-check
+gate), implemented entirely on Windows. **New gate `cargo check-mac`**
+(`.cargo/config.toml` alias = `clippy --workspace --all-targets --target
+aarch64-apple-darwin -- -D warnings`; `aarch64-apple-darwin` added to
+`rust-toolchain.toml` targets) type-checks the whole workspace for Apple Silicon
+from a Windows host — check/clippy never link, so no macOS SDK is needed, and
+cfg(unix)/cfg(macos) tests compile but do NOT run. `noriba-gui`'s crate-wide
+`#![cfg(windows)]` became per-module gates (`app`, `window`, `clipboard`,
+`shadows`, `wheel`, `widget_tree::draw`, Win32 parts of `crash` etc.; full list
+in the spec §3.2) and the bin was split into a tiny cfg dispatcher `main.rs`
+(`cfg_attr(windows, windows_subsystem = "windows")`, non-Windows stub exits 1)
++ `main_windows.rs` (the former main body); `windows` dep is target-gated.
+`noriba-pty`'s backend is OS-neutral: `conpty.rs` → `native.rs`, `WindowsPty`
+→ **`NativePty`** (no alias; portable-pty owns openpty / TIOCSWINSZ / waitpid),
+`PtySpec` / `WakeFn` exported on all targets, `tests/native_smoke_unix.rs`
+compile-only until mac.2. Config paths go through `dirs = "6"` via pure
+resolvers `config_dir_from(Option<PathBuf>)` / `wsl_hook_dir_from(..)`
+(Windows paths identical to v0.4.11, pinned by `dirs == %APPDATA%` /
+`%LOCALAPPDATA%` equality tests). `default_font_family()`: Windows
+`Cascadia Mono`, macOS `Menlo`. **macOS launches exactly one shell — the user's
+login shell** (like WSL; no bash/zsh choice): `ShellKind::Login` (`"login"`),
+`PersistedShellChoice::LoginShell` (`kind = "login_shell"`),
+`ShellChoice::LoginShell` / `NewTerminalShell::LoginShell`, resolved by
+`state::login_shell::resolve_login_shell` (`getpwuid_r` → `$SHELL` →
+`/bin/zsh`, launched with `-l`). Enum variants are never cfg-gated;
+`ShellChoice::is_available()` is the single per-platform oracle, with
+`platform_default()` (= `ShellKind::platform_default()` = `ShellConfig`
+default: PS5 on Windows, LoginShell elsewhere) and `or_platform_default()`
+fallback applied to config.toml and workspace-restored shells;
+`restore_last_spawned_shell` drops unavailable ones; `--shell login` on Windows
+errors (`noriba: --shell login is not available on this platform`, exit 2).
+ShellPicker dispatch indexes `available_picker_shells()` (macOS: one "Shell"
+entry). `platform/macos/{mod,event_loop,input,timer,geometry,ime,menu,dnd,tests}.rs`
+skeleton (`todo!()` bodies + PoC contracts in module docs, incl. the mandatory
+`keyDown:` → `-interpretKeyEvents:` forward) with objc2 0.6.4 family deps
+(macOS-only, default features). Phase-unit branch policy
+(`feature/mac-1a-foundation`, not a long-lived `feature/macos-support`).
+`cargo test --workspace` 1386 passed / 0 failed / 4 ignored, clippy / fmt /
+check-mac clean, opus whole-branch review "With fixes" → one fix wave applied,
+14-item manual QA all pass (`docs/manual-qa-v0.5.0-mac.1a.md`). Known
+pre-existing flake (not from mac.1a, reproduced on main): the
+`crates/noriba-gui/tests/crash_writer.rs` test binary intermittently hangs.
+Next: v0.5.0-mac.1b (render / text abstraction) brainstorming; mac.2's first
+task is running the compile-only unix/macOS tests on a real Mac.
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
@@ -427,7 +471,9 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.0 decision: `docs/superpowers/decisions/2026-09-25-macos-poc-gate-decision.md`
 - v0.5.0-mac.0 per-spike notes: `docs/superpowers/spikes/mac-poc-notes/spike-{01..07}.md`
 - macOS overall design (2026-09-23): `docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`
+- v0.5.0-mac.1a design (macOS foundation + cross-check gate): `docs/superpowers/specs/2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md`
+- v0.5.0-mac.1a plan: `docs/superpowers/plans/2026-09-26-noriba-v0.5.0-mac.1a-foundation.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`
 
 
 ## Environment constraints
@@ -435,6 +481,12 @@ Authoritative documents (read these before touching architecture):
 - **Target OS**: Windows 10 22H2 / Windows 11 only. Non-Windows targets build
   the pure-Rust crates but the render/gui/pty Windows modules are `cfg`-gated
   out.
+- **`aarch64-apple-darwin` is a pinned toolchain target** (v0.5.0-mac.1a) so
+  `cargo check-mac` can type-check the macOS side from Windows. Keep it clean:
+  gate Windows-only items with `#[cfg(target_os = "windows")]` at the highest
+  module that needs it, never silence cross-target warnings with
+  `#[allow(dead_code)]`, and never cfg-gate enum variants (decide availability
+  at runtime, e.g. `ShellChoice::is_available()`).
 - **Rust toolchain is pinned to 1.98.1** via `rust-toolchain.toml` (upgraded
   from 1.80.0 per ADR 0002; MSRV declarations were dropped since noriba
   ships as a binary with no downstream consumers). Workspace edition is
@@ -465,6 +517,7 @@ cargo test -p noriba-terminal                 # one crate
 cargo test -p noriba-input encode             # one test by name substring
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo check-mac                               # type-check the workspace for aarch64-apple-darwin (no macOS host needed)
 ```
 
 Close the GUI window with ✕ to terminate the shell and exit.
@@ -524,7 +577,7 @@ Win32 message loop (window.rs)
   │                    ↓
   │                    App::dispatch(WidgetAction) → state / spawn / close / …
   │
-  │  ┌──── background reader thread per PTY ← WindowsPty::spawn_with_wake ──┐
+  │  ┌──── background reader thread per PTY ← NativePty::spawn_with_wake ───┐
   │  │       reads chunks → mpsc::channel → WakeFn on every chunk           │
   │  │  ┌── waiter thread per PTY: blocks on child.wait() ──────────────────┤
   │  │  │  on exit: alive=false, WakeFn (so App::render reaps the session)  │
@@ -610,7 +663,8 @@ Key patterns that are easy to break:
 
 ## Testing conventions
 
-- **`Pty` is a trait** with `WindowsPty` (real ConPTY) and `FakePty`
+- **`Pty` is a trait** with `NativePty` (real PTY via portable-pty: ConPTY on
+  Windows, openpty on unix) and `FakePty`
   (in-memory) implementations. Prefer `FakePty` for unit tests that need
   PTY semantics without spawning a shell.
 - Windows-integration smoke tests live under `crates/*/tests/`
