@@ -160,7 +160,9 @@
 | Menlo | 16pt | 14.85 | 3.77 | 0.00 | 18.62 |
 | Monaco | 16pt | 16.00 | 4.00 | 1.34 | 21.34 |
 
-**DirectWrite 側 (Windows)**: ⏳ **TBD** — Windows 側実測は本 spike 対象外、v0.5.0-mac.1 Foundation の TextLayoutEngine trait 設計時に Windows 側 `noriba-render` から metrics 抽出 test を追加して比較予定
+**DirectWrite 側 (Windows)**: measured 2026-09-27 on Windows, via DWriteFontLoader::metrics (spec §4.3 D-T6)
+- Q2 JetBrains Mono 16 (bundled): ascent=16.320 descent=4.800 line_gap=0.000 baseline=16.320 cell_width=9.600 cell_height=21.120
+- Q2 Cascadia Mono 16 (terminal): ascent=14.844 descent=3.750 line_gap=0.000 baseline=14.844 cell_width=9.375 cell_height=18.594
 
 **観察**: SF Mono line-height 16.00 は size と完全一致 (leading=0 のため)、Menlo は 1.16x、Monaco は 1.33x — fontface ごとに vertical space が異なるため、Foundation 側でセル高計算は fontface metrics から derive 必須
 
