@@ -36,3 +36,8 @@ pub mod d2d;
 mod device;
 #[cfg(target_os = "windows")]
 mod swapchain;
+
+#[cfg(target_os = "macos")]
+pub mod metal;
+#[cfg(target_os = "macos")]
+pub mod coretext;

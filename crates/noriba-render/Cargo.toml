@@ -31,3 +31,11 @@ windows = { workspace = true, features = [
 # in the 0.60+ reorg. `windows` still depends on it internally but no longer
 # re-exports it, so we add it as a direct dep.
 windows-numerics = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.4"
+objc2-metal = { version = "0.3.2", features = ["MTLDevice"] }
+objc2-quartz-core = { version = "0.3.2", features = ["CAMetalLayer"] }
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
+objc2-core-text = { version = "0.3.2", features = ["CTFont"] }
