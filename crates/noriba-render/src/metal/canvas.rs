@@ -239,8 +239,44 @@ impl Canvas for MetalCanvas {
         }
     }
 
-    fn stroke_rect(&mut self, bounds: Bounds, color: Color, _width: f32) {
-        self.fill_rect(bounds, color);
+    fn stroke_rect(&mut self, bounds: Bounds, color: Color, width: f32) {
+        let w = width.max(1.0);
+        let width_val = bounds.right - bounds.left;
+        let height_val = bounds.bottom - bounds.top;
+        if width_val <= w * 2.0 || height_val <= w * 2.0 {
+            self.fill_rect(bounds, color);
+            return;
+        }
+        // Top edge
+        self.fill_rect(
+            Bounds::new(bounds.left, bounds.top, bounds.right, bounds.top + w),
+            color,
+        );
+        // Bottom edge
+        self.fill_rect(
+            Bounds::new(bounds.left, bounds.bottom - w, bounds.right, bounds.bottom),
+            color,
+        );
+        // Left edge (excluding corners already drawn)
+        self.fill_rect(
+            Bounds::new(
+                bounds.left,
+                bounds.top + w,
+                bounds.left + w,
+                bounds.bottom - w,
+            ),
+            color,
+        );
+        // Right edge (excluding corners already drawn)
+        self.fill_rect(
+            Bounds::new(
+                bounds.right - w,
+                bounds.top + w,
+                bounds.right,
+                bounds.bottom - w,
+            ),
+            color,
+        );
     }
 
     fn fill_rounded_rect(&mut self, bounds: Bounds, _radius: f32, paint: &Paint) {

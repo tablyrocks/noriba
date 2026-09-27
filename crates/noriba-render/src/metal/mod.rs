@@ -124,11 +124,16 @@ pub fn create_pipeline(
     let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
     color_att.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
 
+    color_att.setBlendingEnabled(true);
+    color_att.setRgbBlendOperation(MTLBlendOperation::Add);
+    color_att.setAlphaBlendOperation(MTLBlendOperation::Add);
     if textured {
-        color_att.setBlendingEnabled(true);
-        color_att.setRgbBlendOperation(MTLBlendOperation::Add);
-        color_att.setAlphaBlendOperation(MTLBlendOperation::Add);
         color_att.setSourceRGBBlendFactor(MTLBlendFactor::One);
+        color_att.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
+        color_att.setSourceAlphaBlendFactor(MTLBlendFactor::One);
+        color_att.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
+    } else {
+        color_att.setSourceRGBBlendFactor(MTLBlendFactor::SourceAlpha);
         color_att.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
         color_att.setSourceAlphaBlendFactor(MTLBlendFactor::One);
         color_att.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
@@ -381,6 +386,11 @@ mod tests {
                 clip: false,
                 color_glyphs: false,
             });
+            canvas.stroke_rect(
+                Bounds::new(60.0, 10.0, 100.0, 50.0),
+                Color::rgba(0.0, 1.0, 0.0, 0.8),
+                2.0,
+            );
             frame.end_frame().expect("end_frame");
         }
     }

@@ -284,6 +284,7 @@ impl TerminalView {
         if let Ok(mut inner_guard) = self.ivars().inner.try_borrow_mut()
             && let Some(inner) = inner_guard.as_mut()
         {
+            inner.painter.set_dpi(scale);
             let (cw, ch) = inner.painter.cell_size();
             let new_cols = ((new_size.width as f32) / cw).floor().max(1.0) as u16;
             let new_rows = ((new_size.height as f32) / ch).floor().max(1.0) as u16;
