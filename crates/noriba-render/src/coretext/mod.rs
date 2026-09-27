@@ -2,8 +2,8 @@ use crate::text_api::{FontDescriptor, FontError, FontHandle, FontLoader, FontMet
 use objc2_core_foundation::{CFAttributedString, CFDictionary, CFRetained, CFString};
 #[allow(deprecated)]
 use objc2_core_text::{
-    kCTFontAttributeName, CTFont, CTFontCreateWithName, CTFontGetAscent, CTFontGetDescent,
-    CTFontGetLeading, CTLine,
+    CTFont, CTFontCreateWithName, CTFontGetAscent, CTFontGetDescent, CTFontGetLeading, CTLine,
+    kCTFontAttributeName,
 };
 use std::cell::RefCell;
 
@@ -97,8 +97,9 @@ impl FontLoader for CoreTextFontLoader {
         let keys = [unsafe { kCTFontAttributeName }];
         let values: [&CTFont; 1] = [ct_font];
         let dict = CFDictionary::from_slices(&keys, &values);
-        let attr_str = unsafe { CFAttributedString::new(None, Some(&cf_str), Some(dict.as_opaque())) }
-            .ok_or_else(|| FontError::Backend("failed to create CFAttributedString".into()))?;
+        let attr_str =
+            unsafe { CFAttributedString::new(None, Some(&cf_str), Some(dict.as_opaque())) }
+                .ok_or_else(|| FontError::Backend("failed to create CFAttributedString".into()))?;
         let line = unsafe { CTLine::with_attributed_string(&attr_str) };
         let width = unsafe {
             line.typographic_bounds(
@@ -125,8 +126,16 @@ mod tests {
         let handle = loader.terminal_font("Menlo", 16.0).expect("resolve Menlo");
         let metrics = loader.metrics(handle);
 
-        assert!(metrics.cell_width > 5.0 && metrics.cell_width < 20.0, "cell_width: {}", metrics.cell_width);
-        assert!(metrics.cell_height > 10.0 && metrics.cell_height < 40.0, "cell_height: {}", metrics.cell_height);
+        assert!(
+            metrics.cell_width > 5.0 && metrics.cell_width < 20.0,
+            "cell_width: {}",
+            metrics.cell_width
+        );
+        assert!(
+            metrics.cell_height > 10.0 && metrics.cell_height < 40.0,
+            "cell_height: {}",
+            metrics.cell_height
+        );
         assert!(metrics.ascent > 0.0);
         assert!(metrics.descent > 0.0);
     }
@@ -135,10 +144,11 @@ mod tests {
     fn coretext_font_loader_measures_string() {
         let loader = CoreTextFontLoader::new();
         let handle = loader.terminal_font("Menlo", 16.0).expect("resolve Menlo");
-        let width = loader.measure(handle, "Hello World").expect("measure string");
+        let width = loader
+            .measure(handle, "Hello World")
+            .expect("measure string");
         let metrics = loader.metrics(handle);
 
         assert!((width - metrics.cell_width * 11.0).abs() < 2.0);
     }
 }
-

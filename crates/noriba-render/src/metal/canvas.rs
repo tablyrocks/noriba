@@ -311,19 +311,19 @@ impl Canvas for MetalCanvas {
         let vertices = [
             TexturedVertex {
                 position: [x0, y0],
-                uv: [0.0, 0.0],
-            },
-            TexturedVertex {
-                position: [x1, y1],
                 uv: [0.0, 1.0],
             },
             TexturedVertex {
+                position: [x1, y1],
+                uv: [0.0, 0.0],
+            },
+            TexturedVertex {
                 position: [x2, y2],
-                uv: [1.0, 0.0],
+                uv: [1.0, 1.0],
             },
             TexturedVertex {
                 position: [x3, y3],
-                uv: [1.0, 1.0],
+                uv: [1.0, 0.0],
             },
         ];
 

@@ -128,7 +128,7 @@ pub fn create_pipeline(
         color_att.setBlendingEnabled(true);
         color_att.setRgbBlendOperation(MTLBlendOperation::Add);
         color_att.setAlphaBlendOperation(MTLBlendOperation::Add);
-        color_att.setSourceRGBBlendFactor(MTLBlendFactor::SourceAlpha);
+        color_att.setSourceRGBBlendFactor(MTLBlendFactor::One);
         color_att.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
         color_att.setSourceAlphaBlendFactor(MTLBlendFactor::One);
         color_att.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
