@@ -302,7 +302,7 @@ impl TerminalView {
         if let Ok(mut inner_guard) = self.ivars().inner.try_borrow_mut()
             && let Some(inner) = inner_guard.as_mut()
         {
-            // 1. Drain pending bytes from PTY
+            // 1. Drain pending bytes from PTY into the terminal parser.
             let mut buf = [0u8; 8192];
             loop {
                 match inner.pty.read(&mut buf) {
@@ -310,6 +310,16 @@ impl TerminalView {
                     Ok(n) => inner.terminal.feed(&buf[..n]),
                     Err(_) => break,
                 }
+            }
+
+            // 1b. Flush any host-response bytes the terminal queued while
+            // parsing (DSR/CPR replies, XTVERSION, etc.) back into the PTY.
+            // Without this, zsh hangs after every prompt because its PROMPT_SP
+            // sends ESC[6n and never receives the cursor position report.
+            // Mirrors the Windows path in app/render.rs.
+            let response = inner.terminal.drain_out();
+            if !response.is_empty() {
+                let _ = inner.pty.write(&response);
             }
 
             // 2. Check shell process liveness (QA-05 clean exit)
