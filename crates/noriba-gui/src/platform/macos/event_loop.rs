@@ -81,6 +81,11 @@ define_class!(
     unsafe impl NSObjectProtocol for TerminalView {}
 
     impl TerminalView {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
         #[unsafe(method(acceptsFirstResponder))]
         fn accepts_first_responder(&self) -> bool {
             true
@@ -133,6 +138,14 @@ define_class!(
                 return;
             }
 
+            let has_marked = !self.ivars().marked_text.borrow().is_empty();
+            if has_marked {
+                // Route all keys to Cocoa IME interpreter when marked text is present
+                let events = NSArray::from_slice(&[event]);
+                self.interpretKeyEvents(&events);
+                return;
+            }
+
             let key_code = event.keyCode();
             let is_ctrl = mods.contains(NSEventModifierFlags::Control);
 
@@ -166,32 +179,26 @@ define_class!(
                         } else {
                             None
                         }
-                    } else if let Some(chars) = event.characters() {
-                        let s = chars.to_string();
-                        if !s.is_empty() {
-                            Some(s.into_bytes())
-                        } else {
-                            None
-                        }
                     } else {
                         None
                     }
                 }
             };
 
-            if let Some(bytes) = bytes
-                && let Ok(mut inner_guard) = self.ivars().inner.try_borrow_mut()
-                && let Some(inner) = inner_guard.as_mut()
-            {
-                let _ = inner.pty.write(&bytes);
+            if let Some(bytes) = bytes {
+                if let Ok(mut inner_guard) = self.ivars().inner.try_borrow_mut()
+                    && let Some(inner) = inner_guard.as_mut()
+                {
+                    let _ = inner.pty.write(&bytes);
+                }
+                self.render();
+                self.setNeedsDisplay(true);
+                return;
             }
 
             // Cocoa key event interpretation chain maintenance (spike-05 contract)
             let events = NSArray::from_slice(&[event]);
             self.interpretKeyEvents(&events);
-
-            self.render();
-            self.setNeedsDisplay(true);
         }
     }
 
@@ -495,6 +502,15 @@ impl TerminalView {
                 None
             };
 
+            let marked_text = self.ivars().marked_text.borrow().clone();
+            let composition = if !marked_text.is_empty() {
+                let (col, row) = inner.terminal.viewport_cursor().unwrap_or((0, 0));
+                let cursor_char_pos = marked_text.chars().count();
+                Some((marked_text.as_str(), &[][..], cursor_char_pos, col, row))
+            } else {
+                None
+            };
+
             if let Ok(mut frame) = inner.backend.begin_frame(scale) {
                 inner.painter.paint(
                     frame.canvas(),
@@ -505,7 +521,7 @@ impl TerminalView {
                     cursor,
                     focused,
                     &[],
-                    None,
+                    composition,
                 );
                 let _ = frame.end_frame();
             }
