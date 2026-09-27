@@ -1,0 +1,137 @@
+#![cfg(target_os = "macos")]
+
+use noriba_render::metal::canvas::intersect_scissor_rect;
+use noriba_render::metal::MetalBackend;
+use noriba_render::{Bounds, Canvas, ClipShape, RenderBackend, RenderFrame};
+use objc2_metal::MTLScissorRect;
+use objc2_quartz_core::CAMetalLayer;
+
+#[test]
+fn test_intersect_scissor_rect_overlapping() {
+    let a = MTLScissorRect {
+        x: 10,
+        y: 20,
+        width: 100,
+        height: 80,
+    };
+    let b = MTLScissorRect {
+        x: 30,
+        y: 40,
+        width: 50,
+        height: 70,
+    };
+    let result = intersect_scissor_rect(&a, &b);
+    assert_eq!(result.x, 30);
+    assert_eq!(result.y, 40);
+    assert_eq!(result.width, 50);
+    assert_eq!(result.height, 60);
+}
+
+#[test]
+fn test_intersect_scissor_rect_disjoint() {
+    let a = MTLScissorRect {
+        x: 10,
+        y: 10,
+        width: 20,
+        height: 20,
+    };
+    let b = MTLScissorRect {
+        x: 50,
+        y: 50,
+        width: 20,
+        height: 20,
+    };
+    let result = intersect_scissor_rect(&a, &b);
+    assert_eq!(
+        result.width, 1,
+        "Disjoint rect width must be clamped to 1x1 minimum"
+    );
+    assert_eq!(
+        result.height, 1,
+        "Disjoint rect height must be clamped to 1x1 minimum"
+    );
+}
+
+#[test]
+fn test_scissor_stack_push_and_pop_restoring_parent_state() {
+    let layer = CAMetalLayer::new();
+    let mut backend = match MetalBackend::new(layer) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
+            return;
+        }
+    };
+
+    backend.resize(800, 600).expect("resize");
+
+    let mut frame = backend.begin_frame(1.0).expect("begin_frame");
+    let canvas = &mut frame.canvas;
+
+    assert!(canvas.scissor_stack.is_empty());
+
+    // Push first clip
+    canvas.push_clip(ClipShape::Rect {
+        bounds: Bounds::new(50.0, 50.0, 200.0, 200.0),
+        antialiased: false,
+    });
+    assert_eq!(canvas.scissor_stack.len(), 1);
+    let first = canvas.scissor_stack.last().copied().unwrap();
+    assert_eq!(first.x, 50);
+    assert_eq!(first.y, 50);
+    assert_eq!(first.width, 150);
+    assert_eq!(first.height, 150);
+
+    // Push second nested clip (overlapping)
+    canvas.push_clip(ClipShape::Rect {
+        bounds: Bounds::new(100.0, 100.0, 300.0, 300.0),
+        antialiased: false,
+    });
+    assert_eq!(canvas.scissor_stack.len(), 2);
+    let second = canvas.scissor_stack.last().copied().unwrap();
+    assert_eq!(second.x, 100);
+    assert_eq!(second.y, 100);
+    assert_eq!(second.width, 100); // 200 - 100
+    assert_eq!(second.height, 100); // 200 - 100
+
+    // Pop nested clip -> restores first clip
+    canvas.pop_clip();
+    assert_eq!(canvas.scissor_stack.len(), 1);
+    let restored = canvas.scissor_stack.last().copied().unwrap();
+    assert_eq!(restored.x, first.x);
+    assert_eq!(restored.y, first.y);
+    assert_eq!(restored.width, first.width);
+    assert_eq!(restored.height, first.height);
+
+    // Pop outer clip -> stack is empty
+    canvas.pop_clip();
+    assert!(canvas.scissor_stack.is_empty());
+
+    frame.end_frame().expect("end_frame");
+}
+
+#[test]
+fn test_stroke_rounded_rect_does_not_panic() {
+    let layer = CAMetalLayer::new();
+    let mut backend = match MetalBackend::new(layer) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
+            return;
+        }
+    };
+
+    backend.resize(400, 300).expect("resize");
+
+    let mut frame = backend.begin_frame(1.0).expect("begin_frame");
+    let canvas = &mut frame.canvas;
+
+    canvas.stroke_rounded_rect(
+        Bounds::new(10.0, 10.0, 100.0, 50.0),
+        4.0,
+        noriba_render::Color::rgba(1.0, 0.0, 0.0, 1.0),
+        2.0,
+    );
+
+    frame.end_frame().expect("end_frame");
+}

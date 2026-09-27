@@ -201,6 +201,15 @@ pub enum ClipShape {
     BottomRounded { bounds: Bounds, radius: f32 },
 }
 
+impl ClipShape {
+    pub const fn bounds(&self) -> Bounds {
+        match *self {
+            Self::Rect { bounds, .. } => bounds,
+            Self::BottomRounded { bounds, .. } => bounds,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,5 +263,21 @@ mod tests {
             Rect::from_center_size((10.0, 10.0), 16.0, 16.0),
             Rect::new(2.0, 2.0, 16.0, 16.0)
         );
+    }
+
+    #[test]
+    fn clip_shape_bounds_returns_underlying_bounds() {
+        let b = Bounds::new(1.0, 2.0, 3.0, 4.0);
+        let rect_clip = ClipShape::Rect {
+            bounds: b,
+            antialiased: false,
+        };
+        assert_eq!(rect_clip.bounds(), b);
+
+        let rounded_clip = ClipShape::BottomRounded {
+            bounds: b,
+            radius: 8.0,
+        };
+        assert_eq!(rounded_clip.bounds(), b);
     }
 }

@@ -11,7 +11,7 @@ use objc2_core_graphics::{
 use objc2_core_text::{CTLine, kCTFontAttributeName, kCTForegroundColorAttributeName};
 use objc2_metal::{
     MTLDevice, MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder,
-    MTLRenderPipelineState, MTLSize, MTLTexture, MTLTextureDescriptor,
+    MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLTexture, MTLTextureDescriptor,
 };
 
 use super::{GlyphCache, SolidVertex, TexturedVertex};
@@ -32,6 +32,7 @@ pub struct MetalCanvas {
     pub drawable_height: f32,
     pub dpi_scale: f32,
     pub transform: Affine,
+    pub scissor_stack: Vec<MTLScissorRect>,
 }
 
 impl MetalCanvas {
@@ -58,7 +59,15 @@ impl MetalCanvas {
             drawable_height,
             dpi_scale,
             transform: Affine::IDENTITY,
+            scissor_stack: Vec::new(),
         }
+    }
+
+    pub fn intersect_scissor_rect(
+        a: &MTLScissorRect,
+        b: &MTLScissorRect,
+    ) -> MTLScissorRect {
+        intersect_scissor_rect(a, b)
     }
 
     fn dip_to_ndc(&self, x: f32, y: f32) -> (f32, f32) {
@@ -289,8 +298,8 @@ impl Canvas for MetalCanvas {
         self.fill_rect(bounds, color);
     }
 
-    fn stroke_rounded_rect(&mut self, bounds: Bounds, _radius: f32, color: Color, _width: f32) {
-        self.fill_rect(bounds, color);
+    fn stroke_rounded_rect(&mut self, bounds: Bounds, _radius: f32, color: Color, width: f32) {
+        self.stroke_rect(bounds, color, width);
     }
 
     fn stroke_arc(
@@ -381,9 +390,68 @@ impl Canvas for MetalCanvas {
 
     fn draw_shadow(&mut self, _shadow: ShadowId, _bounds: Bounds) {}
 
-    fn push_clip(&mut self, _clip: ClipShape) {}
+    fn push_clip(&mut self, clip: ClipShape) {
+        let bounds = clip.bounds();
+        let max_w = (self.drawable_width.max(1.0)).ceil() as usize;
+        let max_h = (self.drawable_height.max(1.0)).ceil() as usize;
 
-    fn pop_clip(&mut self) {}
+        let left_px = (bounds.left * self.dpi_scale).floor().max(0.0) as usize;
+        let top_px = (bounds.top * self.dpi_scale).floor().max(0.0) as usize;
+        let right_px = (bounds.right * self.dpi_scale).ceil().max(0.0) as usize;
+        let bottom_px = (bounds.bottom * self.dpi_scale).ceil().max(0.0) as usize;
+
+        let left_px = left_px.min(max_w.saturating_sub(1));
+        let top_px = top_px.min(max_h.saturating_sub(1));
+        let right_px = right_px.min(max_w);
+        let bottom_px = bottom_px.min(max_h);
+
+        let width_px = right_px.saturating_sub(left_px).max(1);
+        let height_px = bottom_px.saturating_sub(top_px).max(1);
+
+        let new_rect = MTLScissorRect {
+            x: left_px,
+            y: top_px,
+            width: width_px,
+            height: height_px,
+        };
+
+        let intersected = if let Some(parent) = self.scissor_stack.last() {
+            intersect_scissor_rect(parent, &new_rect)
+        } else {
+            new_rect
+        };
+
+        let safe_x = intersected.x.min(max_w.saturating_sub(1));
+        let safe_y = intersected.y.min(max_h.saturating_sub(1));
+        let safe_width = intersected.width.min(max_w.saturating_sub(safe_x)).max(1);
+        let safe_height = intersected.height.min(max_h.saturating_sub(safe_y)).max(1);
+        let final_rect = MTLScissorRect {
+            x: safe_x,
+            y: safe_y,
+            width: safe_width,
+            height: safe_height,
+        };
+
+        self.encoder.setScissorRect(final_rect);
+        self.scissor_stack.push(final_rect);
+    }
+
+    fn pop_clip(&mut self) {
+        self.scissor_stack.pop();
+        if let Some(prev) = self.scissor_stack.last() {
+            self.encoder.setScissorRect(*prev);
+        } else {
+            let width = (self.drawable_width.max(1.0)).ceil() as usize;
+            let height = (self.drawable_height.max(1.0)).ceil() as usize;
+            let full_rect = MTLScissorRect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            self.encoder.setScissorRect(full_rect);
+        }
+    }
 
     fn transform(&self) -> Affine {
         self.transform
@@ -395,6 +463,35 @@ impl Canvas for MetalCanvas {
 
     fn dpi_scale(&self) -> f32 {
         self.dpi_scale
+    }
+}
+
+pub fn intersect_scissor_rect(
+    a: &MTLScissorRect,
+    b: &MTLScissorRect,
+) -> MTLScissorRect {
+    let x_start = a.x.max(b.x);
+    let x_end = (a.x + a.width).min(b.x + b.width);
+    let y_start = a.y.max(b.y);
+    let y_end = (a.y + a.height).min(b.y + b.height);
+
+    let (x, width) = if x_end > x_start {
+        (x_start, x_end - x_start)
+    } else {
+        (x_start, 1)
+    };
+
+    let (y, height) = if y_end > y_start {
+        (y_start, y_end - y_start)
+    } else {
+        (y_start, 1)
+    };
+
+    MTLScissorRect {
+        x,
+        y,
+        width,
+        height,
     }
 }
 
