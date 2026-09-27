@@ -347,19 +347,19 @@ impl Canvas for MetalCanvas {
         let vertices = [
             TexturedVertex {
                 position: [x0, y0],
-                uv: [0.0, 1.0],
-            },
-            TexturedVertex {
-                position: [x1, y1],
                 uv: [0.0, 0.0],
             },
             TexturedVertex {
+                position: [x1, y1],
+                uv: [0.0, 1.0],
+            },
+            TexturedVertex {
                 position: [x2, y2],
-                uv: [1.0, 1.0],
+                uv: [1.0, 0.0],
             },
             TexturedVertex {
                 position: [x3, y3],
-                uv: [1.0, 0.0],
+                uv: [1.0, 1.0],
             },
         ];
 
@@ -395,5 +395,176 @@ impl Canvas for MetalCanvas {
 
     fn dpi_scale(&self) -> f32 {
         self.dpi_scale
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_glyph_rendering_orientation_is_upright() {
+        use crate::text_api::{HAlign, TextRun, VAlign};
+        use objc2_foundation::NSString;
+        use objc2_metal::{
+            MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue,
+            MTLCreateSystemDefaultDevice, MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLRegion,
+            MTLRenderPassDescriptor, MTLSize, MTLStoreAction, MTLTextureDescriptor,
+        };
+        use std::cell::RefCell;
+        use std::collections::HashMap;
+
+        let device = match MTLCreateSystemDefaultDevice() {
+            Some(d) => d,
+            None => return,
+        };
+        let queue = device.newCommandQueue().unwrap();
+
+        let width = 20usize;
+        let height = 20usize;
+        let tex_desc = unsafe {
+            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                MTLPixelFormat::BGRA8Unorm,
+                width,
+                height,
+                false,
+            )
+        };
+        tex_desc.setUsage(
+            objc2_metal::MTLTextureUsage::RenderTarget | objc2_metal::MTLTextureUsage::ShaderRead,
+        );
+        let target_tex = device.newTextureWithDescriptor(&tex_desc).unwrap();
+
+        let pass_desc = MTLRenderPassDescriptor::renderPassDescriptor();
+        let color_att = unsafe { pass_desc.colorAttachments().objectAtIndexedSubscript(0) };
+        color_att.setTexture(Some(&target_tex));
+        color_att.setLoadAction(MTLLoadAction::Clear);
+        color_att.setStoreAction(MTLStoreAction::Store);
+        color_att.setClearColor(MTLClearColor {
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 1.0,
+        });
+
+        let cmd_buf = queue.commandBuffer().unwrap();
+        let encoder = cmd_buf
+            .renderCommandEncoderWithDescriptor(&pass_desc)
+            .unwrap();
+
+        let shader_src = NSString::from_str(crate::metal::SHADER_SOURCE);
+        let library = device
+            .newLibraryWithSource_options_error(&shader_src, None)
+            .unwrap();
+        let solid_pipeline = crate::metal::create_pipeline(
+            &device,
+            &library,
+            "solid_vertex",
+            "solid_fragment",
+            false,
+        );
+        let textured_pipeline = crate::metal::create_pipeline(
+            &device,
+            &library,
+            "textured_vertex",
+            "textured_fragment",
+            true,
+        );
+
+        let font_loader = Rc::new(CoreTextFontLoader::new());
+        let handle = font_loader.terminal_font("Menlo", 16.0).unwrap();
+        let glyph_cache = Rc::new(RefCell::new(HashMap::new()));
+
+        let mut canvas = MetalCanvas::new(
+            encoder,
+            solid_pipeline,
+            textured_pipeline,
+            device,
+            glyph_cache,
+            font_loader,
+            width as f32,
+            height as f32,
+            1.0,
+        );
+
+        // Draw "F" in [2, 2, 12, 18]
+        canvas.draw_text(&TextRun {
+            text: "F",
+            font: handle,
+            bounds: Bounds::new(2.0, 2.0, 12.0, 18.0),
+            color: Color::rgba(1.0, 1.0, 1.0, 1.0),
+            h_align: HAlign::Leading,
+            v_align: VAlign::Top,
+            wrap: false,
+            clip: false,
+            color_glyphs: false,
+        });
+
+        canvas.encoder.endEncoding();
+        cmd_buf.commit();
+        cmd_buf.waitUntilCompleted();
+
+        let mut readback = vec![0u8; width * height * 4];
+        let region = MTLRegion {
+            origin: MTLOrigin { x: 0, y: 0, z: 0 },
+            size: MTLSize {
+                width,
+                height,
+                depth: 1,
+            },
+        };
+        unsafe {
+            target_tex.getBytes_bytesPerRow_fromRegion_mipmapLevel(
+                NonNull::new(readback.as_mut_ptr() as *mut c_void).unwrap(),
+                width * 4,
+                region,
+                0,
+            );
+        }
+
+        // Verify that 'F' is rendered upright and not mirrored:
+        // 1. Top bar of 'F' (around row 3-4) has many pixels across columns,
+        //    while the bottom stem (around row 11-14) has only a single column of pixels.
+        let mut top_bar_pixel_count = 0;
+        for x in 0..width {
+            if readback[(3 * width + x) * 4 + 2] > 64 || readback[(4 * width + x) * 4 + 2] > 64 {
+                top_bar_pixel_count += 1;
+            }
+        }
+        let mut bottom_stem_pixel_count = 0;
+        for x in 0..width {
+            if readback[(13 * width + x) * 4 + 2] > 64 || readback[(14 * width + x) * 4 + 2] > 64 {
+                bottom_stem_pixel_count += 1;
+            }
+        }
+        assert!(
+            top_bar_pixel_count > bottom_stem_pixel_count,
+            "Glyph 'F' must have wider top bar than bottom stem (upright orientation); got top={} bottom={}",
+            top_bar_pixel_count,
+            bottom_stem_pixel_count,
+        );
+
+        // 2. Vertical stem of 'F' on the lower half (row 11-14) is on the left side (x < 10),
+        //    not on the right side (x >= 10).
+        let mut left_pixel_count = 0;
+        let mut right_pixel_count = 0;
+        for y in 11..15 {
+            for x in 0..10 {
+                if readback[(y * width + x) * 4 + 2] > 64 {
+                    left_pixel_count += 1;
+                }
+            }
+            for x in 10..width {
+                if readback[(y * width + x) * 4 + 2] > 64 {
+                    right_pixel_count += 1;
+                }
+            }
+        }
+        assert!(
+            left_pixel_count > 0 && right_pixel_count == 0,
+            "Glyph 'F' stem must be on the left side; got left={} right={}",
+            left_pixel_count,
+            right_pixel_count,
+        );
     }
 }
