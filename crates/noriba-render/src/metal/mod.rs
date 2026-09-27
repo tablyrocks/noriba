@@ -287,6 +287,8 @@ pub struct MetalBackend {
     pub font_loader: Rc<CoreTextFontLoader>,
     pub current_drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
     pub current_command_buffer: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
+    pub dpi_scale: f32,
+    pub present_count: u64,
 }
 
 impl MetalBackend {
@@ -338,7 +340,27 @@ impl MetalBackend {
             font_loader,
             current_drawable: None,
             current_command_buffer: None,
+            dpi_scale: 1.0,
+            present_count: 0,
         })
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        let size = self.layer.drawableSize();
+        (size.width as u32, size.height as u32)
+    }
+
+    pub fn dpi_scale(&self) -> f32 {
+        self.dpi_scale
+    }
+
+    pub fn set_dpi(&mut self, scale: f32) -> Result<(), RenderError> {
+        self.dpi_scale = scale;
+        Ok(())
+    }
+
+    pub fn present_count(&self) -> u64 {
+        self.present_count
     }
 }
 

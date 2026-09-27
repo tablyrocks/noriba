@@ -26,6 +26,7 @@ impl<'a> RenderFrame for MetalFrame<'a> {
         ) {
             cmd_buf.presentDrawable(objc2::runtime::ProtocolObject::from_ref(&*drawable));
             cmd_buf.commit();
+            self.backend.present_count += 1;
         }
         Ok(())
     }
