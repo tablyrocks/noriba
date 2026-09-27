@@ -15,6 +15,12 @@ pub mod ime;
 pub mod input;
 pub mod menu;
 pub mod timer;
+pub mod window;
+
+pub use geometry::dip_to_px;
+pub use input::{MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton};
+pub use timer::{set_anim_tick_awake, set_blink_tick_awake};
+pub use window::Window;
 
 #[cfg(test)]
 mod tests;

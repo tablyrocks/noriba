@@ -3,7 +3,6 @@
 //! taffy pass. See `build::build_widget_tree` for the entry point.
 
 pub mod build;
-#[cfg(target_os = "windows")]
 pub mod draw;
 pub mod node;
 

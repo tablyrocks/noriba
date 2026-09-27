@@ -15,3 +15,13 @@ use objc2_app_kit::NSEvent;
 pub fn translate_key_down(_event: &NSEvent) -> Option<noriba_input::KeyEvent> {
     todo!("v0.5.0-mac.3: NSEvent keyCode/modifierFlags → KeyEvent")
 }
+
+pub use crate::dispatch::MouseButton;
+
+pub const MOD_CTRL: u32 = 1;
+pub const MOD_ALT: u32 = 2;
+pub const MOD_SHIFT: u32 = 4;
+
+pub const MB_LEFT: u32 = 1;
+pub const MB_MIDDLE: u32 = 2;
+pub const MB_RIGHT: u32 = 4;

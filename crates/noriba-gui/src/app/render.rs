@@ -13,7 +13,7 @@ use noriba_gallery::tokens::Palette;
 use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::MainTerminalContainer;
 
-use noriba_render::d2d::D2dBackend;
+use super::PlatformBackend;
 use noriba_render::{Affine, Bounds, Canvas, ClipShape, Color, RenderBackend, RenderFrame};
 
 use crate::animation::AnimationState;
@@ -134,6 +134,7 @@ impl SceneInputs<'_> {
     /// copied and the painter is reborrowed mutably, so one
     /// `split_for_draw` can feed several draws (the snapshot harness
     /// draws each scene repeatedly to time it).
+    #[allow(dead_code)]
     pub(super) fn reborrow(&mut self) -> SceneInputs<'_> {
         SceneInputs {
             palette: self.palette,
@@ -238,7 +239,7 @@ impl App {
     /// `draw_scene` reads, including the mutably borrowed grid painter.
     /// Shared by `render` and the offscreen snapshot harness
     /// (`test_render_offscreen`) so both draw from identical inputs.
-    pub(super) fn split_for_draw(&mut self) -> (&mut D2dBackend, SceneInputs<'_>) {
+    pub(super) fn split_for_draw(&mut self) -> (&mut PlatformBackend, SceneInputs<'_>) {
         // A modal gates all foreground input while it's open, so the
         // terminal caret reads as inactive too — force the "off" blink
         // phase rather than let a stale phase happen to show it lit.

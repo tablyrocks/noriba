@@ -22,8 +22,13 @@ use noriba_config::workspace::WorkspaceState;
 use noriba_gallery::tokens::Palette;
 use noriba_gallery::ui_fonts::UiFonts;
 use noriba_render::GridPainter;
-use noriba_render::d2d::D2dBackend;
 use noriba_terminal::{CursorStyle, TerminalDefaults};
+
+#[cfg(target_os = "windows")]
+pub type PlatformBackend = noriba_render::d2d::D2dBackend;
+
+#[cfg(target_os = "macos")]
+pub type PlatformBackend = noriba_render::metal::MetalBackend;
 
 use crate::animation::AnimationState;
 use crate::composition::CompositionState;
@@ -37,6 +42,9 @@ use crate::state::shell_choice::ShellChoice;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::WidgetTree;
 
+#[cfg(target_os = "macos")]
+use crate::platform::macos::timer::set_anim_tick_awake;
+#[cfg(target_os = "windows")]
 use crate::window::set_anim_tick_awake;
 
 /// Uniform inset applied to the widget-tree viewport on every side —
@@ -64,12 +72,12 @@ pub struct App {
     /// active, sidebar/carousel bookkeeping, focus/hover. Carries no
     /// PTY/Session handles itself — those live in `sessions` above.
     state: AppState,
-    /// Direct2D render backend (device + swap-chain surface) and the grid
-    /// painter. `render` opens one `D2dFrame` per paint and draws the
-    /// whole widget tree into its `Canvas`, the grid painter included
-    /// (it resolves its terminal font through `D2dBackend::font_loader`).
-    backend: D2dBackend,
+    /// Render backend (Direct2D on Windows, Metal on macOS) and the grid
+    /// painter.
+    backend: PlatformBackend,
     pub painter: GridPainter,
+    /// Wake callback to trigger repaint on PTY activity (used across platforms).
+    pub wake_fn: Option<noriba_pty::WakeFn>,
     /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via
     /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,

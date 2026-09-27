@@ -11,3 +11,7 @@ use objc2_app_kit::NSView;
 pub fn backing_scale_factor(_view: &NSView) -> f64 {
     todo!("v0.5.0-mac.3: NSWindow.backingScaleFactor")
 }
+
+pub fn dip_to_px(dip: f32, dpi_scale: f32) -> i32 {
+    (dip * dpi_scale).round() as i32
+}

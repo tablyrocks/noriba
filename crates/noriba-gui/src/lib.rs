@@ -5,7 +5,6 @@
 //! referenced from tests must go through this file.
 
 pub mod animation;
-#[cfg(target_os = "windows")]
 pub mod app;
 pub mod cli;
 #[cfg(target_os = "windows")]
@@ -21,14 +20,11 @@ pub mod input;
 pub mod layout;
 pub mod platform;
 pub mod session;
-#[cfg(target_os = "windows")]
 pub mod shadows;
 pub mod shell_integration; // v0.4.6
 pub mod shortcut;
 pub mod state;
-#[cfg(target_os = "windows")]
 pub mod wheel;
 pub mod widget_id;
 pub mod widget_tree;
-#[cfg(target_os = "windows")]
 pub mod window;

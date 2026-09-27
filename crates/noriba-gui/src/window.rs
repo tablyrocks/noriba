@@ -6,3 +6,6 @@
 
 #[cfg(target_os = "windows")]
 pub use crate::platform::windows::*;
+
+#[cfg(target_os = "macos")]
+pub use crate::platform::macos::*;

@@ -24,7 +24,6 @@ use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::{Project, TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::ShellChoice;
 use crate::state::window_state::WindowState;
-#[cfg(target_os = "windows")]
 use crate::widget_id::NewTerminalShell;
 use crate::widget_id::WidgetId;
 
@@ -151,7 +150,6 @@ fn shell_from_persisted(s: &PersistedShellChoice) -> ShellChoice {
 
 // ─── SettingsState ↔ last_spawned_shell ──────────────────────────────────
 
-#[cfg(target_os = "windows")]
 pub(crate) fn persisted_to_new_terminal_shell(p: &PersistedShellChoice) -> NewTerminalShell {
     match p {
         PersistedShellChoice::PowerShell5 => NewTerminalShell::Ps5,
@@ -161,7 +159,6 @@ pub(crate) fn persisted_to_new_terminal_shell(p: &PersistedShellChoice) -> NewTe
     }
 }
 
-#[cfg(target_os = "windows")]
 pub(crate) fn new_terminal_shell_to_persisted(shell: NewTerminalShell) -> PersistedShellChoice {
     match shell {
         NewTerminalShell::Ps5 => PersistedShellChoice::PowerShell5,
@@ -173,7 +170,6 @@ pub(crate) fn new_terminal_shell_to_persisted(shell: NewTerminalShell) -> Persis
 
 /// `settings.last_spawned_shell` → picker preselection, dropping a shell
 /// this OS cannot run (the picker then uses its own default focus).
-#[cfg(target_os = "windows")]
 pub(crate) fn restore_last_spawned_shell(
     p: Option<&PersistedShellChoice>,
 ) -> Option<NewTerminalShell> {

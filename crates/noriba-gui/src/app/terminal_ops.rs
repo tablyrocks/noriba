@@ -49,7 +49,7 @@ impl App {
         let session = spawn_session(
             pty_spec,
             init,
-            self.hwnd_raw,
+            self.wake_fn.clone(),
             cols,
             rows,
             self.terminal_defaults,
@@ -100,7 +100,10 @@ impl App {
         let (pty_spec, init) =
             spec.shell
                 .to_pty_spec(cols, rows, spec.cwd.as_deref(), integration_enabled);
-        let wake = self.window().make_wake_fn();
+        let wake = self
+            .wake_fn
+            .clone()
+            .unwrap_or_else(|| self.window().make_wake_fn());
         let mut pty = NativePty::spawn_with_wake(pty_spec, Some(wake))?;
         if let ShellInit::SendBytes(bytes) = init
             && let Err(e) = pty.write(&bytes)
