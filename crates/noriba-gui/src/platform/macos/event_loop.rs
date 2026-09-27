@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -232,14 +233,33 @@ impl TerminalView {
         let rows = ((frame.size.height as f32) / ch).floor().max(1.0) as u16;
 
         let view_ptr = Retained::as_ptr(&this) as usize;
+        let render_pending = Arc::new(AtomicBool::new(false));
+        let render_pending_wake = render_pending.clone();
         let wake: WakeFn = Arc::new(move || {
-            dispatch2::DispatchQueue::main().exec_async(move || {
-                let _mtm = MainThreadMarker::new().expect("must be on main thread in GCD callback");
-                // SAFETY: `this` is retained by the window as its contentView.
-                let view = unsafe { &*(view_ptr as *const TerminalView) };
-                view.render();
-                view.setNeedsDisplay(true);
-            });
+            // Coalesce wake calls: if a render block is already pending on the
+            // main queue, skip this dispatch. The pending render will drain all
+            // accumulated PTY data anyway, so no output is lost. Without this
+            // gate, `ls -R` floods the GCD main queue with hundreds of render
+            // blocks per second, starving AppKit event dispatch (keyboard,
+            // Ctrl+C) and freezing the app.
+            if render_pending_wake
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                let flag = render_pending_wake.clone();
+                dispatch2::DispatchQueue::main().exec_async(move || {
+                    // Clear BEFORE rendering so a wake that fires during or
+                    // after render() will schedule one more pass to pick up
+                    // any data that arrived in the meantime.
+                    flag.store(false, Ordering::SeqCst);
+                    let _mtm =
+                        MainThreadMarker::new().expect("must be on main thread in GCD callback");
+                    // SAFETY: `this` is retained by the window as its contentView.
+                    let view = unsafe { &*(view_ptr as *const TerminalView) };
+                    view.render();
+                    view.setNeedsDisplay(true);
+                });
+            }
         });
 
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
