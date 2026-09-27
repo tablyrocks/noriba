@@ -14,9 +14,9 @@ pub(crate) fn main() -> anyhow::Result<()> {
         tracing_subscriber::fmt().init();
     }
 
-    let _config = noriba_config::Config::load_or_default();
+    let config = noriba_config::Config::load_or_default();
 
-    let exit_code = noriba_gui::platform::macos::event_loop::run_app();
+    let exit_code = noriba_gui::platform::macos::event_loop::run_app(&config);
     if exit_code != 0 {
         std::process::exit(exit_code);
     }
