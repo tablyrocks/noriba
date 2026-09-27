@@ -16,16 +16,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSView, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask,
+    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSTextInputClient, NSView, NSWindow,
+    NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
-    ns_string,
+    MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
+    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString,
+    NSUInteger, ns_string,
 };
 use objc2_quartz_core::CAMetalLayer;
 
@@ -35,6 +36,23 @@ use noriba_render::grid::GridPainter;
 use noriba_render::metal::MetalBackend;
 use noriba_render::{RenderBackend, RenderFrame};
 use noriba_terminal::Terminal;
+
+/// Extracts the plain-text contents of the `string` argument that
+/// `NSTextInputClient` methods receive (either `NSString` or `NSAttributedString`).
+/// Falls back to an empty string without panicking if an unexpected type is passed.
+pub(crate) fn ns_object_to_string(string: &AnyObject) -> String {
+    if let Some(attributed) = string.downcast_ref::<NSAttributedString>() {
+        return attributed.string().to_string();
+    }
+    if let Some(plain) = string.downcast_ref::<NSString>() {
+        return plain.to_string();
+    }
+    tracing::warn!(
+        "NSTextInputClient string argument was neither NSString nor NSAttributedString (class: {:?})",
+        string.class().name()
+    );
+    String::new()
+}
 
 /// Inner terminal state connecting PTY, terminal buffer, and renderer.
 struct TerminalInner {
@@ -48,6 +66,7 @@ struct TerminalInner {
 #[derive(Default)]
 pub struct TerminalViewIvars {
     inner: RefCell<Option<TerminalInner>>,
+    pub(crate) marked_text: RefCell<String>,
 }
 
 define_class!(
@@ -174,9 +193,118 @@ define_class!(
             self.render();
             self.setNeedsDisplay(true);
         }
+    }
+
+    unsafe impl NSTextInputClient for TerminalView {
+        #[unsafe(method(hasMarkedText))]
+        fn has_marked_text(&self) -> bool {
+            !self.ivars().marked_text.borrow().is_empty()
+        }
+
+        #[unsafe(method(markedRange))]
+        fn marked_range(&self) -> NSRange {
+            let utf16_len = self.ivars().marked_text.borrow().encode_utf16().count();
+            if utf16_len > 0 {
+                NSRange::new(0, utf16_len)
+            } else {
+                NSRange::new(NSNotFound as NSUInteger, 0)
+            }
+        }
+
+        #[unsafe(method(selectedRange))]
+        fn selected_range(&self) -> NSRange {
+            NSRange::new(NSNotFound as NSUInteger, 0)
+        }
+
+        #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
+        fn set_marked_text(
+            &self,
+            string: &AnyObject,
+            _selected_range: NSRange,
+            _replacement_range: NSRange,
+        ) {
+            let text = ns_object_to_string(string);
+            *self.ivars().marked_text.borrow_mut() = text;
+            self.render();
+            self.setNeedsDisplay(true);
+        }
+
+        #[unsafe(method(unmarkText))]
+        fn unmark_text(&self) {
+            self.ivars().marked_text.borrow_mut().clear();
+            self.render();
+            self.setNeedsDisplay(true);
+        }
+
+        #[unsafe(method_id(validAttributesForMarkedText))]
+        fn valid_attributes_for_marked_text(&self) -> Retained<NSArray<NSAttributedStringKey>> {
+            NSArray::from_slice(&[])
+        }
+
+        #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
+        fn attributed_substring_for_proposed_range(
+            &self,
+            _range: NSRange,
+            _actual_range: *mut NSRange,
+        ) -> Option<Retained<NSAttributedString>> {
+            None
+        }
+
+        #[unsafe(method(insertText:replacementRange:))]
+        fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
+            let text = ns_object_to_string(string);
+            let bytes = text.into_bytes();
+            if let Ok(mut inner_guard) = self.ivars().inner.try_borrow_mut()
+                && let Some(inner) = inner_guard.as_mut()
+            {
+                let _ = inner.pty.write(&bytes);
+            }
+            self.ivars().marked_text.borrow_mut().clear();
+            self.render();
+            self.setNeedsDisplay(true);
+        }
+
+        #[unsafe(method(characterIndexForPoint:))]
+        fn character_index_for_point(&self, _point: NSPoint) -> NSUInteger {
+            0
+        }
+
+        #[unsafe(method(firstRectForCharacterRange:actualRange:))]
+        fn first_rect_for_character_range(
+            &self,
+            _range: NSRange,
+            _actual_range: *mut NSRange,
+        ) -> NSRect {
+            let (col, row) = if let Ok(inner_guard) = self.ivars().inner.try_borrow()
+                && let Some(inner) = inner_guard.as_ref()
+            {
+                inner.terminal.viewport_cursor().unwrap_or((0, 0))
+            } else {
+                (0, 0)
+            };
+            let (cell_w, cell_h) = if let Ok(inner_guard) = self.ivars().inner.try_borrow()
+                && let Some(inner) = inner_guard.as_ref()
+            {
+                inner.painter.cell_size()
+            } else {
+                (10.0, 20.0)
+            };
+            let caret_x = col as f64 * cell_w as f64;
+            let caret_y = row as f64 * cell_h as f64;
+            let view_rect = NSRect::new(
+                NSPoint::new(caret_x, caret_y),
+                NSSize::new(cell_w as f64, cell_h as f64),
+            );
+            let window_rect = self.convertRect_toView(view_rect, None);
+            if let Some(window) = self.window() {
+                window.convertRectToScreen(window_rect)
+            } else {
+                window_rect
+            }
+        }
 
         #[unsafe(method(doCommandBySelector:))]
-        fn do_command_by_selector(&self, _selector: objc2::runtime::Sel) {
+        fn do_command_by_selector(&self, _command: Sel) {
             // Drop unhandled commands to prevent system alert beeps
         }
     }
