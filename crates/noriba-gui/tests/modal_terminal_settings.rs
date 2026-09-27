@@ -233,7 +233,7 @@ fn return_emits_terminal_settings_confirm() {
     let action = handle_modal_key(&mut modal, VK_RETURN, KeyMods::default(), None);
     match action {
         ModalKeyAction::TerminalSettingsConfirm(settings, wsl) => {
-            assert_eq!(settings.font.family, "Cascadia Mono");
+            assert_eq!(settings.font.family, noriba_config::default_font_family());
             assert_eq!(settings.font.size, 14.0);
             assert_eq!(settings.cursor.style, SerdeCursorStyle::Block);
             assert!(settings.cursor.blinking);

@@ -8,13 +8,24 @@ use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
 use noriba_gui::state::shell_choice::ShellChoice;
 use std::path::PathBuf;
 
+fn test_cwd() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        PathBuf::from(r"C:\projects\noriba")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        PathBuf::from("/projects/noriba")
+    }
+}
+
 #[test]
 fn display_name_falls_back_to_cwd_when_name_empty() {
     let spec = TerminalSpec {
         id: TerminalId::new(),
         shell: ShellChoice::PowerShell7,
         name: String::new(),
-        cwd: Some(PathBuf::from(r"C:\projects\noriba")),
+        cwd: Some(test_cwd()),
         status: TerminalStatus::Alive,
     };
     assert_eq!(spec.display_name(), "noriba");
@@ -38,7 +49,7 @@ fn display_name_prefers_nonempty_name_over_cwd() {
         id: TerminalId::new(),
         shell: ShellChoice::PowerShell7,
         name: "custom".to_string(),
-        cwd: Some(PathBuf::from(r"C:\projects\noriba")),
+        cwd: Some(test_cwd()),
         status: TerminalStatus::Alive,
     };
     assert_eq!(spec.display_name(), "custom");
@@ -50,7 +61,7 @@ fn display_name_falls_back_to_cwd_when_name_is_pathlike() {
         id: TerminalId::new(),
         shell: ShellChoice::PowerShell7,
         name: r"C:\Program Files\PowerShell\7\pwsh.exe".to_string(),
-        cwd: Some(PathBuf::from(r"C:\projects\noriba")),
+        cwd: Some(test_cwd()),
         status: TerminalStatus::Alive,
     };
     assert_eq!(spec.display_name(), "noriba");
@@ -62,7 +73,7 @@ fn display_name_falls_back_to_cwd_when_name_has_trailing_space_pathlike() {
         id: TerminalId::new(),
         shell: ShellChoice::PowerShell7,
         name: r"C:\WINDOWS\system32\cmd.exe ".to_string(),
-        cwd: Some(PathBuf::from(r"C:\projects\noriba")),
+        cwd: Some(test_cwd()),
         status: TerminalStatus::Alive,
     };
     assert_eq!(spec.display_name(), "noriba");

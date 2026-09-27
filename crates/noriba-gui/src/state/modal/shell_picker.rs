@@ -52,7 +52,7 @@ pub(super) fn handle_shell_picker_key(modal: &Modal, vk: u32, mods: KeyMods) -> 
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
     use crate::widget_id::{NewTerminalShell, WidgetId};

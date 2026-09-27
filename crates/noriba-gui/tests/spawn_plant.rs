@@ -16,14 +16,13 @@ use std::path::PathBuf;
 
 #[test]
 fn plant_with_pty_cwd_sets_name_to_basename() {
-    let spec = TerminalSpec::plant(
-        ShellChoice::PowerShell7,
-        Some(PathBuf::from(r"C:\Users\yoichiro\projects\noriba")),
-    );
-    assert_eq!(
-        spec.cwd.as_deref(),
-        Some(std::path::Path::new(r"C:\Users\yoichiro\projects\noriba"))
-    );
+    #[cfg(target_os = "windows")]
+    let p = PathBuf::from(r"C:\Users\yoichiro\projects\noriba");
+    #[cfg(not(target_os = "windows"))]
+    let p = PathBuf::from("/Users/yoichiro/projects/noriba");
+
+    let spec = TerminalSpec::plant(ShellChoice::PowerShell7, Some(p.clone()));
+    assert_eq!(spec.cwd.as_deref(), Some(p.as_path()));
     assert_eq!(spec.name, "noriba");
     assert!(matches!(spec.status, TerminalStatus::Alive));
 }
@@ -53,6 +52,7 @@ fn plant_wsl_without_distribution_uses_bare_wsl() {
 }
 
 #[test]
+#[cfg(target_os = "windows")]
 fn plant_with_windows_drive_root_uses_drive_verbatim() {
     let spec = TerminalSpec::plant(ShellChoice::PowerShell5, Some(PathBuf::from(r"C:\")));
     assert_eq!(spec.name, r"C:\");

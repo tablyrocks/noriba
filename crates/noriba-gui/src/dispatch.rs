@@ -264,6 +264,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(target_os = "windows")]
     fn shell_picker_button_maps_to_confirm_action() {
         use crate::widget_id::NewTerminalShell;
 

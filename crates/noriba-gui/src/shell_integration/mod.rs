@@ -199,6 +199,7 @@ mod tests {
     // --- wsl_hook_dir ---
 
     #[test]
+    #[cfg(target_os = "windows")]
     fn wsl_hook_dir_from_joins_noriba_wsl_hook() {
         assert_eq!(
             wsl_hook_dir_from(Some(PathBuf::from(r"C:\Users\test\AppData\Local"))),

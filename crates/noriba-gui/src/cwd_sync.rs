@@ -147,24 +147,28 @@ mod tests {
     use crate::state::shell_choice::ShellChoice;
 
     #[test]
+    #[cfg(target_os = "windows")]
     fn display_dir_name_typical_windows_path() {
         let p = PathBuf::from(r"C:\Users\yoichiro\projects\noriba");
         assert_eq!(display_dir_name(&p), "noriba");
     }
 
     #[test]
+    #[cfg(target_os = "windows")]
     fn display_dir_name_windows_path_with_trailing_backslash() {
         let p = PathBuf::from(r"C:\Users\yoichiro\projects\noriba\");
         assert_eq!(display_dir_name(&p), "noriba");
     }
 
     #[test]
+    #[cfg(target_os = "windows")]
     fn display_dir_name_windows_drive_root() {
         let p = PathBuf::from(r"C:\");
         assert_eq!(display_dir_name(&p), r"C:\");
     }
 
     #[test]
+    #[cfg(target_os = "windows")]
     fn display_dir_name_windows_drive_only() {
         let p = PathBuf::from("C:");
         assert_eq!(display_dir_name(&p), r"C:\");
