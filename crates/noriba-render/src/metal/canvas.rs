@@ -14,11 +14,11 @@ use objc2_metal::{
     MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLTexture, MTLTextureDescriptor,
 };
 
-use super::{GlyphCache, RoundedRectVertex, SolidVertex, TexturedVertex};
+use super::{GlyphCache, GlyphKey, RoundedRectVertex, SolidVertex, TexturedVertex};
 use crate::backend::ShadowId;
 use crate::canvas::Canvas;
 use crate::coretext::CoreTextFontLoader;
-use crate::text_api::{FontHandle, FontLoader, TextRun};
+use crate::text_api::{FontHandle, FontLoader, HAlign, TextRun, VAlign};
 use crate::{Affine, Bounds, ClipShape, Color, GradientStop, Paint, Point};
 
 pub struct MetalCanvas {
@@ -91,12 +91,15 @@ impl MetalCanvas {
         (ndc_x, ndc_y)
     }
 
-    fn rasterize_glyph(
+    #[allow(clippy::too_many_arguments)]
+    fn rasterize_text(
         &self,
         text: &str,
         font_handle: FontHandle,
         color: Color,
         bounds: Bounds,
+        h_align: HAlign,
+        v_align: VAlign,
     ) -> Option<Retained<ProtocolObject<dyn MTLTexture>>> {
         let width_dip = (bounds.right - bounds.left).abs();
         let height_dip = (bounds.bottom - bounds.top).abs();
@@ -125,6 +128,32 @@ impl MetalCanvas {
             unsafe { CFAttributedString::new(None, Some(&cf_str), Some(dict.as_opaque()))? };
         let line = unsafe { CTLine::with_attributed_string(&attr_str) };
 
+        let text_width = unsafe {
+            line.typographic_bounds(
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        } as f32;
+
+        let x_offset = match h_align {
+            HAlign::Leading => 0.0,
+            HAlign::Center => ((width_dip - text_width) / 2.0).max(0.0),
+            HAlign::Trailing => (width_dip - text_width).max(0.0),
+        };
+
+        let y_offset = match v_align {
+            VAlign::Top => metrics.descent,
+            VAlign::Center => {
+                let text_h = metrics.ascent + metrics.descent;
+                if height_dip > text_h {
+                    (height_dip - (metrics.ascent - metrics.descent)) / 2.0
+                } else {
+                    metrics.descent
+                }
+            }
+        };
+
         let mut data = vec![0u8; width_px * height_px * 4];
         let color_space = CGColorSpace::new_device_rgb()?;
         let bitmap_info =
@@ -146,7 +175,7 @@ impl MetalCanvas {
             self.dpi_scale as CGFloat,
             self.dpi_scale as CGFloat,
         );
-        CGContext::set_text_position(Some(&context), 0.0, metrics.descent as CGFloat);
+        CGContext::set_text_position(Some(&context), x_offset as CGFloat, y_offset as CGFloat);
         unsafe {
             line.draw(&context);
         }
@@ -469,33 +498,48 @@ impl Canvas for MetalCanvas {
             return;
         }
 
+        let width_dip = (run.bounds.right - run.bounds.left).abs();
+        let height_dip = (run.bounds.bottom - run.bounds.top).abs();
+        if width_dip <= 0.0 || height_dip <= 0.0 {
+            return;
+        }
+
+        let width_px = (width_dip * self.dpi_scale).ceil().max(1.0) as u32;
+        let height_px = (height_dip * self.dpi_scale).ceil().max(1.0) as u32;
+
         let color_u32 = ((run.color.r.clamp(0.0, 1.0) * 255.0).round() as u32)
             | (((run.color.g.clamp(0.0, 1.0) * 255.0).round() as u32) << 8)
             | (((run.color.b.clamp(0.0, 1.0) * 255.0).round() as u32) << 16)
             | (((run.color.a.clamp(0.0, 1.0) * 255.0).round() as u32) << 24);
 
-        let mut chars = run.text.chars();
-        let first_char = chars.next();
-        let is_single_char = first_char.is_some() && chars.next().is_none();
+        let key = GlyphKey {
+            text: run.text.to_string(),
+            font: run.font,
+            color: color_u32,
+            width_px,
+            height_px,
+            h_align: run.h_align,
+            v_align: run.v_align,
+        };
 
-        let texture = if is_single_char {
-            let ch = first_char.unwrap();
-            let key = (ch, run.font, color_u32);
-            let cached = self.glyph_cache.borrow().get(&key).cloned();
-            if let Some(tex) = cached {
-                tex
-            } else {
-                let Some(tex) = self.rasterize_glyph(run.text, run.font, run.color, run.bounds)
-                else {
-                    return;
-                };
-                self.glyph_cache.borrow_mut().insert(key, tex.clone());
-                tex
-            }
+        let cached = self.glyph_cache.borrow().get(&key).cloned();
+        let texture = if let Some(tex) = cached {
+            tex
         } else {
-            let Some(tex) = self.rasterize_glyph(run.text, run.font, run.color, run.bounds) else {
+            let Some(tex) = self.rasterize_text(
+                run.text,
+                run.font,
+                run.color,
+                run.bounds,
+                run.h_align,
+                run.v_align,
+            ) else {
                 return;
             };
+            if self.glyph_cache.borrow().len() > 2048 {
+                self.glyph_cache.borrow_mut().clear();
+            }
+            self.glyph_cache.borrow_mut().insert(key, tex.clone());
             tex
         };
 
@@ -646,19 +690,18 @@ pub fn intersect_scissor_rect(a: &MTLScissorRect, b: &MTLScissorRect) -> MTLScis
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_api::{HAlign, TextRun, VAlign};
+    use objc2_foundation::NSString;
+    use objc2_metal::{
+        MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue,
+        MTLCreateSystemDefaultDevice, MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLRegion,
+        MTLRenderPassDescriptor, MTLSize, MTLStoreAction, MTLTextureDescriptor, MTLTextureUsage,
+    };
+    use std::cell::RefCell;
+    use std::collections::HashMap;
 
     #[test]
     fn test_glyph_rendering_orientation_is_upright() {
-        use crate::text_api::{HAlign, TextRun, VAlign};
-        use objc2_foundation::NSString;
-        use objc2_metal::{
-            MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue,
-            MTLCreateSystemDefaultDevice, MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLRegion,
-            MTLRenderPassDescriptor, MTLSize, MTLStoreAction, MTLTextureDescriptor,
-        };
-        use std::cell::RefCell;
-        use std::collections::HashMap;
-
         let device = match MTLCreateSystemDefaultDevice() {
             Some(d) => d,
             None => return,
@@ -818,6 +861,154 @@ mod tests {
             "Glyph 'F' stem must be on the left side; got left={} right={}",
             left_pixel_count,
             right_pixel_count,
+        );
+    }
+
+    #[test]
+    fn test_draw_text_horizontal_centering() {
+        let device = match objc2_metal::MTLCreateSystemDefaultDevice() {
+            Some(d) => d,
+            None => return,
+        };
+
+        let width = 40;
+        let height = 20;
+
+        let desc = unsafe {
+            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                MTLPixelFormat::RGBA8Unorm,
+                width,
+                height,
+                false,
+            )
+        };
+        desc.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+        let target_tex = device.newTextureWithDescriptor(&desc).unwrap();
+
+        let pass_desc = MTLRenderPassDescriptor::new();
+        let color_att = unsafe { pass_desc.colorAttachments().objectAtIndexedSubscript(0) };
+        color_att.setTexture(Some(&target_tex));
+        color_att.setLoadAction(MTLLoadAction::Clear);
+        color_att.setClearColor(MTLClearColor {
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 0.0,
+        });
+        color_att.setStoreAction(MTLStoreAction::Store);
+
+        let queue = device.newCommandQueue().unwrap();
+        let cmd_buf = queue.commandBuffer().unwrap();
+        let encoder = cmd_buf
+            .renderCommandEncoderWithDescriptor(&pass_desc)
+            .unwrap();
+
+        let shader_src = NSString::from_str(crate::metal::SHADER_SOURCE);
+        let library = device
+            .newLibraryWithSource_options_error(&shader_src, None)
+            .unwrap();
+        let solid_pipeline = crate::metal::create_pipeline(
+            &device,
+            &library,
+            "solid_vertex",
+            "solid_fragment",
+            false,
+        );
+        let textured_pipeline = crate::metal::create_pipeline(
+            &device,
+            &library,
+            "textured_vertex",
+            "textured_fragment",
+            true,
+        );
+        let rounded_rect_pipeline = crate::metal::create_pipeline(
+            &device,
+            &library,
+            "rounded_rect_vertex",
+            "rounded_rect_fragment",
+            false,
+        );
+
+        let font_loader = Rc::new(CoreTextFontLoader::new());
+        let handle = font_loader.terminal_font("Menlo", 16.0).unwrap();
+        let glyph_cache = Rc::new(RefCell::new(HashMap::new()));
+
+        let mut canvas = MetalCanvas::new(
+            encoder,
+            solid_pipeline,
+            textured_pipeline,
+            rounded_rect_pipeline,
+            device,
+            glyph_cache,
+            font_loader,
+            width as f32,
+            height as f32,
+            1.0,
+        );
+
+        // Draw "F" centered in [0, 0, 40, 20]
+        canvas.draw_text(&TextRun {
+            text: "F",
+            font: handle,
+            bounds: Bounds::new(0.0, 0.0, 40.0, 20.0),
+            color: Color::rgba(1.0, 1.0, 1.0, 1.0),
+            h_align: HAlign::Center,
+            v_align: VAlign::Top,
+            wrap: false,
+            clip: false,
+            color_glyphs: false,
+        });
+
+        canvas.encoder.endEncoding();
+        cmd_buf.commit();
+        cmd_buf.waitUntilCompleted();
+
+        let mut readback = vec![0u8; width * height * 4];
+        let region = MTLRegion {
+            origin: MTLOrigin { x: 0, y: 0, z: 0 },
+            size: MTLSize {
+                width,
+                height,
+                depth: 1,
+            },
+        };
+        unsafe {
+            target_tex.getBytes_bytesPerRow_fromRegion_mipmapLevel(
+                NonNull::new(readback.as_mut_ptr() as *mut c_void).unwrap(),
+                width * 4,
+                region,
+                0,
+            );
+        }
+
+        // In a 40px wide box, "F" (cell_width ~9.6) centered starts around x=15.
+        // Therefore, x in 0..10 MUST have 0 pixels rendered!
+        let mut left_edge_pixels = 0;
+        for y in 0..height {
+            for x in 0..10 {
+                if readback[(y * width + x) * 4 + 2] > 64 {
+                    left_edge_pixels += 1;
+                }
+            }
+        }
+        assert_eq!(
+            left_edge_pixels, 0,
+            "Centered text should leave left edge empty, got {} pixels in 0..10",
+            left_edge_pixels
+        );
+
+        // Center area (x in 12..28) must have the glyph pixels!
+        let mut center_pixels = 0;
+        for y in 0..height {
+            for x in 12..28 {
+                if readback[(y * width + x) * 4 + 2] > 64 {
+                    center_pixels += 1;
+                }
+            }
+        }
+        assert!(
+            center_pixels > 0,
+            "Centered text must have pixels in the center region (12..28)"
         );
     }
 }

@@ -17,7 +17,7 @@ use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
 use crate::backend::{RenderBackend, ShadowFactory, ShadowId, ShadowSpec};
 use crate::coretext::CoreTextFontLoader;
-use crate::text_api::{FontHandle, FontLoader};
+use crate::text_api::{FontHandle, FontLoader, HAlign, VAlign};
 use crate::{Rect, RenderError};
 
 pub mod canvas;
@@ -262,7 +262,17 @@ pub fn create_pipeline(
         .unwrap_or_else(|e| panic!("failed to create pipeline state: {:?}", e))
 }
 
-pub type GlyphKey = (char, FontHandle, u32);
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct GlyphKey {
+    pub text: String,
+    pub font: FontHandle,
+    pub color: u32,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub h_align: HAlign,
+    pub v_align: VAlign,
+}
+
 pub type GlyphTexture = Retained<ProtocolObject<dyn MTLTexture>>;
 pub type GlyphCache = Rc<RefCell<HashMap<GlyphKey, GlyphTexture>>>;
 
