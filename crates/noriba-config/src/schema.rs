@@ -266,7 +266,7 @@ mod tests {
         let parsed: Config = toml::from_str(text).unwrap();
         assert_eq!(parsed.font.size, 18.0);
         // Untouched fields fall back to defaults.
-        assert_eq!(parsed.font.family, "Cascadia Mono");
+        assert_eq!(parsed.font.family, crate::default_font_family());
         assert_eq!(parsed.scrollback.lines, 10_000);
     }
 

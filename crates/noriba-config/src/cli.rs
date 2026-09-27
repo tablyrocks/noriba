@@ -73,7 +73,7 @@ mod tests {
             ..CliOverrides::default()
         });
         assert_eq!(cfg.font.size, 20.0);
-        assert_eq!(cfg.font.family, "Cascadia Mono"); // untouched
+        assert_eq!(cfg.font.family, crate::default_font_family()); // untouched
     }
 
     #[test]

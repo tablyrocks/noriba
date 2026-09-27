@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn terminal_settings_defaults_and_round_trip() {
         let s = SettingsState::default();
-        assert_eq!(s.terminal.font.family, "Cascadia Mono");
+        assert_eq!(s.terminal.font.family, crate::default_font_family());
         assert_eq!(s.terminal.font.size, 14.0);
         assert_eq!(
             s.terminal.cursor.style,

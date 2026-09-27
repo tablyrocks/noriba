@@ -116,7 +116,7 @@ mod tests {
         let f = write_temp(text);
         let cfg = Config::load_from(f.path());
         assert_eq!(cfg, Config::default());
-        assert_eq!(cfg.font.family, "Cascadia Mono");
+        assert_eq!(cfg.font.family, crate::default_font_family());
     }
 
     #[test]
