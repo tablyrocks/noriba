@@ -26,12 +26,21 @@ fn main() -> Result<()> {
     }
 
     tracing::info!("noriba-gallery v{} starting", noriba_gallery::VERSION);
-    noriba_gallery::viewer::run()?;
+    noriba_gallery::viewer::window::run()?;
     Ok(())
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
 fn main() -> Result<()> {
-    eprintln!("noriba-gallery is Windows-only; build target is not Windows.");
+    tracing_subscriber::fmt().init();
+
+    tracing::info!("noriba-gallery v{} starting (macOS)", noriba_gallery::VERSION);
+    noriba_gallery::viewer::window_macos::run()?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn main() -> Result<()> {
+    eprintln!("noriba-gallery is supported on Windows and macOS only.");
     std::process::exit(1);
 }

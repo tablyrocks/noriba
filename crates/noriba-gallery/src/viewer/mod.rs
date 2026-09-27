@@ -5,12 +5,20 @@
 //! canvas bg and (in Task 12) renders every primitive in captioned
 //! sections that scroll vertically.
 
-#![cfg(target_os = "windows")]
-
 pub mod modal_sections;
 pub mod sections;
+#[cfg(target_os = "windows")]
 pub mod snapshot;
 pub mod widget_sections;
-pub mod window;
 
+#[cfg(target_os = "windows")]
+pub mod window;
+#[cfg(target_os = "windows")]
 pub use window::run;
+
+#[cfg(target_os = "macos")]
+pub mod window_macos;
+#[cfg(target_os = "macos")]
+pub use window_macos::run;
+#[cfg(target_os = "macos")]
+pub use window_macos::run as run_macos;

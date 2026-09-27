@@ -21,7 +21,6 @@ pub mod widgets;
 pub use widgets::toast;
 pub use widgets::toast::*;
 
-#[cfg(target_os = "windows")]
 pub mod viewer;
 
 /// Semver-ish version string for the crate. Kept for future use by

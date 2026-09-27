@@ -41,3 +41,9 @@ windows = { workspace = true, features = [
 # separate `windows-numerics` crate as of windows 0.62 —
 # `windows::Foundation::Numerics` no longer exists.
 windows-numerics = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.4"
+objc2-app-kit = { version = "0.3.2", features = ["NSWindow", "NSView", "NSApplication", "NSEvent", "NSResponder"] }
+objc2-foundation = { version = "0.3.2", features = ["NSGeometry", "NSRunLoop", "NSString", "NSNotification"] }
+objc2-quartz-core = { version = "0.3.2", features = ["CAMetalLayer"] }

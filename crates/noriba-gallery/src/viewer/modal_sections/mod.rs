@@ -17,7 +17,7 @@
 //! only, matching that established behavior rather than the plan's
 //! original "alpha + scale" sketch.
 
-#![cfg(target_os = "windows")]
+pub use draw_modals_page as draw_modal_page;
 
 use crate::primitives::{
     BodyMdCaretMetrics, ElevationShadow, FocusRing, InteractionState, ModalButton, ModalButtonKind,

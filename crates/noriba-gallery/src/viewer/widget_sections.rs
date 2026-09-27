@@ -5,7 +5,6 @@
 //! P2 has no mouse routing, so nothing here reacts to the pointer. The
 //! point is pixel comparison against the Mint & Sky Studio mockup.
 
-#![cfg(target_os = "windows")]
 
 use crate::primitives::{ElevationShadow, IconName, InteractionState, Rect, Text};
 use crate::tokens::{Palette, TextStyle};
