@@ -1,20 +1,26 @@
 use crate::text_api::{FontDescriptor, FontError, FontHandle, FontLoader, FontMetrics, FontSource};
-use objc2_core_foundation::{CFAttributedString, CFDictionary, CFRetained, CFString};
+use objc2_core_foundation::{
+    CFAttributedString, CFData, CFDictionary, CFError, CFRetained, CFString,
+};
+use objc2_core_graphics::{CGDataProvider, CGFont};
 #[allow(deprecated)]
 use objc2_core_text::{
-    CTFont, CTFontCreateWithName, CTFontGetAscent, CTFontGetDescent, CTFontGetLeading, CTLine,
-    kCTFontAttributeName,
+    CTFont, CTFontCreateWithName, CTFontGetAscent, CTFontGetDescent, CTFontGetLeading,
+    CTFontManagerRegisterGraphicsFont, CTLine, kCTFontAttributeName,
 };
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 pub struct CoreTextFontLoader {
     pub fonts: RefCell<Vec<CFRetained<CTFont>>>,
+    pub bundled_cg_fonts: RefCell<HashMap<String, CFRetained<CGFont>>>,
 }
 
 impl CoreTextFontLoader {
     pub fn new() -> Self {
         Self {
             fonts: RefCell::new(Vec::new()),
+            bundled_cg_fonts: RefCell::new(HashMap::new()),
         }
     }
 }
@@ -27,7 +33,53 @@ impl Default for CoreTextFontLoader {
 
 #[allow(deprecated)]
 impl FontLoader for CoreTextFontLoader {
-    fn register_bundled(&self, _ttf: &[&'static [u8]]) -> Result<(), FontError> {
+    fn register_bundled(&self, ttf: &[&'static [u8]]) -> Result<(), FontError> {
+        let mut map = self.bundled_cg_fonts.borrow_mut();
+        for &bytes in ttf {
+            let Some(cf_data) =
+                (unsafe { CFData::new(None, bytes.as_ptr(), bytes.len() as isize) })
+            else {
+                continue;
+            };
+            let Some(provider) = CGDataProvider::with_cf_data(Some(&cf_data)) else {
+                continue;
+            };
+            let Some(cg_font) = CGFont::with_data_provider(&provider) else {
+                continue;
+            };
+
+            // Register with system font manager so CTFontCreateWithName can also find it
+            unsafe {
+                let mut err: *mut CFError = std::ptr::null_mut();
+                let _ = CTFontManagerRegisterGraphicsFont(&cg_font, &mut err);
+            }
+
+            // Create temporary CTFont to extract all name variants
+            let temp_ct =
+                unsafe { CTFont::with_graphics_font(&cg_font, 12.0, std::ptr::null(), None) };
+            let fam = unsafe { temp_ct.family_name() }.to_string();
+            let full = unsafe { temp_ct.full_name() }.to_string();
+            let disp = unsafe { temp_ct.display_name() }.to_string();
+            let ps = unsafe { temp_ct.post_script_name() }.to_string();
+
+            let normalize = |s: &str| -> String {
+                s.chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect::<String>()
+                    .to_lowercase()
+            };
+
+            tracing::info!(family = %fam, full = %full, ps = %ps, "registered bundled font in CoreText");
+
+            map.insert(fam.to_lowercase(), cg_font.clone());
+            map.insert(normalize(&fam), cg_font.clone());
+            map.insert(full.to_lowercase(), cg_font.clone());
+            map.insert(normalize(&full), cg_font.clone());
+            map.insert(disp.to_lowercase(), cg_font.clone());
+            map.insert(normalize(&disp), cg_font.clone());
+            map.insert(ps.to_lowercase(), cg_font.clone());
+            map.insert(normalize(&ps), cg_font.clone());
+        }
         Ok(())
     }
 
@@ -41,18 +93,41 @@ impl FontLoader for CoreTextFontLoader {
 
     fn terminal_font(&self, family: &str, size_dip: f32) -> Result<FontHandle, FontError> {
         let req_name = if family.is_empty() { "Menlo" } else { family };
-        let cf_name = CFString::from_str(req_name);
-        let ct_font = unsafe { CTFontCreateWithName(&cf_name, size_dip as f64, std::ptr::null()) };
+        let req_lower = req_name.to_lowercase();
+        let req_norm = req_name
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_lowercase();
 
-        // Fall back to "Menlo" if the requested family could not be resolved.
-        let resolved_family = unsafe { ct_font.family_name() }.to_string();
-        let ct_font = if !req_name.eq_ignore_ascii_case("Menlo")
-            && !resolved_family.eq_ignore_ascii_case(req_name)
+        // 1. Check if it's one of the registered bundled CGFonts
+        let ct_font = if let Some(cg_font) = self.bundled_cg_fonts.borrow().get(&req_lower) {
+            unsafe { CTFont::with_graphics_font(cg_font, size_dip as f64, std::ptr::null(), None) }
+        } else if let Some(cg_font) = self.bundled_cg_fonts.borrow().get(&req_norm) {
+            unsafe { CTFont::with_graphics_font(cg_font, size_dip as f64, std::ptr::null(), None) }
+        } else if let Some((_, cg_font)) = self
+            .bundled_cg_fonts
+            .borrow()
+            .iter()
+            .find(|(k, _)| k.contains(&req_lower) || req_lower.contains(k.as_str()))
         {
-            let cf_fallback = CFString::from_str("Menlo");
-            unsafe { CTFontCreateWithName(&cf_fallback, size_dip as f64, std::ptr::null()) }
+            unsafe { CTFont::with_graphics_font(cg_font, size_dip as f64, std::ptr::null(), None) }
         } else {
-            ct_font
+            // 2. Otherwise look up by name in system fonts
+            let cf_name = CFString::from_str(req_name);
+            let ct_font =
+                unsafe { CTFontCreateWithName(&cf_name, size_dip as f64, std::ptr::null()) };
+
+            // Fall back to "Menlo" if the requested family could not be resolved.
+            let resolved_family = unsafe { ct_font.family_name() }.to_string();
+            if !req_name.eq_ignore_ascii_case("Menlo")
+                && !resolved_family.eq_ignore_ascii_case(req_name)
+            {
+                let cf_fallback = CFString::from_str("Menlo");
+                unsafe { CTFontCreateWithName(&cf_fallback, size_dip as f64, std::ptr::null()) }
+            } else {
+                ct_font
+            }
         };
 
         let mut fonts = self.fonts.borrow_mut();
