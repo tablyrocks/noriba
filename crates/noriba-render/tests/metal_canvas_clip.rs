@@ -135,3 +135,65 @@ fn test_stroke_rounded_rect_does_not_panic() {
 
     frame.end_frame().expect("end_frame");
 }
+
+#[test]
+fn test_fill_rounded_rect_and_stroke_arc_do_not_panic() {
+    use noriba_render::{GradientStop, Paint, Point};
+
+    let layer = CAMetalLayer::new();
+    let mut backend = match MetalBackend::new(layer) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
+            return;
+        }
+    };
+
+    backend.resize(400, 300).expect("resize");
+
+    let mut frame = backend.begin_frame(1.0).expect("begin_frame");
+    let canvas = &mut frame.canvas;
+
+    // Solid fill rounded rect
+    canvas.fill_rounded_rect(
+        Bounds::new(10.0, 10.0, 100.0, 50.0),
+        8.0,
+        &Paint::Solid(noriba_render::Color::rgba(0.0, 1.0, 0.0, 1.0)),
+    );
+
+    // Linear gradient fill rounded rect (3 stops)
+    canvas.fill_rounded_rect(
+        Bounds::new(10.0, 70.0, 200.0, 90.0),
+        10.0,
+        &Paint::LinearGradient {
+            start: Point::new(10.0, 70.0),
+            end: Point::new(200.0, 70.0),
+            stops: vec![
+                GradientStop {
+                    offset: 0.0,
+                    color: noriba_render::Color::rgba(0.0, 0.8, 0.8, 1.0),
+                },
+                GradientStop {
+                    offset: 0.5,
+                    color: noriba_render::Color::rgba(0.0, 0.5, 1.0, 1.0),
+                },
+                GradientStop {
+                    offset: 1.0,
+                    color: noriba_render::Color::rgba(0.2, 1.0, 0.6, 1.0),
+                },
+            ],
+        },
+    );
+
+    // Stroke arc
+    canvas.stroke_arc(
+        Point::new(50.0, 150.0),
+        16.0,
+        0.0,
+        std::f32::consts::PI * 1.5,
+        noriba_render::Color::rgba(1.0, 1.0, 0.0, 1.0),
+        2.0,
+    );
+
+    frame.end_frame().expect("end_frame");
+}

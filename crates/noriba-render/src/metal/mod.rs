@@ -82,6 +82,107 @@ fragment float4 textured_fragment(
     constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
     return tex.sample(s, in.uv);
 }
+
+struct RoundedRectVertexIn {
+    float2 position;
+    float2 local_pos;
+    float2 half_size;
+    float radius;
+    float stroke_width;
+    float4 color_0;
+    float4 color_1;
+    float4 color_2;
+    float4 grad_stops;
+    float4 grad_points;
+    float2 abs_pos;
+    float2 _pad;
+};
+
+struct RoundedRectVertexOut {
+    float4 position [[position]];
+    float2 local_pos;
+    float2 half_size;
+    float radius;
+    float stroke_width;
+    float4 color_0;
+    float4 color_1;
+    float4 color_2;
+    float4 grad_stops;
+    float4 grad_points;
+    float2 abs_pos;
+};
+
+vertex RoundedRectVertexOut rounded_rect_vertex(
+    uint vertexID [[vertex_id]],
+    constant RoundedRectVertexIn* vertices [[buffer(0)]]
+) {
+    RoundedRectVertexOut out;
+    out.position = float4(vertices[vertexID].position, 0.0, 1.0);
+    out.local_pos = vertices[vertexID].local_pos;
+    out.half_size = vertices[vertexID].half_size;
+    out.radius = vertices[vertexID].radius;
+    out.stroke_width = vertices[vertexID].stroke_width;
+    out.color_0 = vertices[vertexID].color_0;
+    out.color_1 = vertices[vertexID].color_1;
+    out.color_2 = vertices[vertexID].color_2;
+    out.grad_stops = vertices[vertexID].grad_stops;
+    out.grad_points = vertices[vertexID].grad_points;
+    out.abs_pos = vertices[vertexID].abs_pos;
+    return out;
+}
+
+fragment float4 rounded_rect_fragment(RoundedRectVertexOut in [[stage_in]]) {
+    float2 q = abs(in.local_pos) - in.half_size + in.radius;
+    float d = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - in.radius;
+
+    float dist;
+    if (in.stroke_width > 0.0) {
+        dist = abs(d) - in.stroke_width * 0.5;
+    } else {
+        dist = d;
+    }
+
+    float aa = max(fwidth(dist), 0.0001);
+    float coverage = smoothstep(aa * 0.5, -aa * 0.5, dist);
+    if (coverage <= 0.0001) {
+        discard_fragment();
+    }
+
+    float4 col = in.color_0;
+    int num_stops = int(in.grad_stops.w + 0.5);
+    if (num_stops >= 2) {
+        float2 p0 = in.grad_points.xy;
+        float2 p1 = in.grad_points.zw;
+        float2 v = p1 - p0;
+        float v_len_sq = dot(v, v);
+        float t = 0.0;
+        if (v_len_sq > 0.0) {
+            t = clamp(dot(in.abs_pos - p0, v) / v_len_sq, 0.0, 1.0);
+        }
+        if (num_stops == 2) {
+            float o0 = in.grad_stops.x;
+            float o1 = in.grad_stops.y;
+            float span = max(o1 - o0, 0.0001);
+            float factor = clamp((t - o0) / span, 0.0, 1.0);
+            col = mix(in.color_0, in.color_1, factor);
+        } else if (num_stops >= 3) {
+            float o0 = in.grad_stops.x;
+            float o1 = in.grad_stops.y;
+            float o2 = in.grad_stops.z;
+            if (t <= o1) {
+                float span = max(o1 - o0, 0.0001);
+                float factor = clamp((t - o0) / span, 0.0, 1.0);
+                col = mix(in.color_0, in.color_1, factor);
+            } else {
+                float span = max(o2 - o1, 0.0001);
+                float factor = clamp((t - o1) / span, 0.0, 1.0);
+                col = mix(in.color_1, in.color_2, factor);
+            }
+        }
+    }
+
+    return float4(col.rgb, col.a * coverage);
+}
 "#;
 
 #[repr(C)]
@@ -97,6 +198,23 @@ pub struct SolidVertex {
 pub struct TexturedVertex {
     pub position: [f32; 2],
     pub uv: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct RoundedRectVertex {
+    pub position: [f32; 2],
+    pub local_pos: [f32; 2],
+    pub half_size: [f32; 2],
+    pub radius: f32,
+    pub stroke_width: f32,
+    pub color_0: [f32; 4],
+    pub color_1: [f32; 4],
+    pub color_2: [f32; 4],
+    pub grad_stops: [f32; 4],
+    pub grad_points: [f32; 4],
+    pub abs_pos: [f32; 2],
+    pub _pad: [f32; 2],
 }
 
 pub fn create_pipeline(
@@ -154,6 +272,7 @@ pub struct MetalBackend {
     pub layer: Retained<CAMetalLayer>,
     pub solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub rounded_rect_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub glyph_cache: GlyphCache,
     pub font_loader: Rc<CoreTextFontLoader>,
     pub current_drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
@@ -187,6 +306,13 @@ impl MetalBackend {
             "textured_fragment",
             true,
         );
+        let rounded_rect_pipeline = create_pipeline(
+            &device,
+            &library,
+            "rounded_rect_vertex",
+            "rounded_rect_fragment",
+            false,
+        );
 
         let glyph_cache = Rc::new(RefCell::new(HashMap::new()));
         let font_loader = Rc::new(CoreTextFontLoader::new());
@@ -197,6 +323,7 @@ impl MetalBackend {
             layer,
             solid_pipeline,
             textured_pipeline,
+            rounded_rect_pipeline,
             glyph_cache,
             font_loader,
             current_drawable: None,
@@ -252,6 +379,7 @@ impl RenderBackend for MetalBackend {
             encoder,
             self.solid_pipeline.clone(),
             self.textured_pipeline.clone(),
+            self.rounded_rect_pipeline.clone(),
             self.device.clone(),
             self.glyph_cache.clone(),
             self.font_loader.clone(),
@@ -317,6 +445,15 @@ mod tests {
             true,
         );
         let _ = textured_pipeline.label();
+
+        let rounded_rect_pipeline = create_pipeline(
+            &device,
+            &library,
+            "rounded_rect_vertex",
+            "rounded_rect_fragment",
+            false,
+        );
+        let _ = rounded_rect_pipeline.label();
     }
 
     #[test]

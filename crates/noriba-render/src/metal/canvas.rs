@@ -14,17 +14,18 @@ use objc2_metal::{
     MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLTexture, MTLTextureDescriptor,
 };
 
-use super::{GlyphCache, SolidVertex, TexturedVertex};
+use super::{GlyphCache, RoundedRectVertex, SolidVertex, TexturedVertex};
 use crate::backend::ShadowId;
 use crate::canvas::Canvas;
 use crate::coretext::CoreTextFontLoader;
 use crate::text_api::{FontHandle, FontLoader, TextRun};
-use crate::{Affine, Bounds, ClipShape, Color, Paint, Point};
+use crate::{Affine, Bounds, ClipShape, Color, GradientStop, Paint, Point};
 
 pub struct MetalCanvas {
     pub encoder: Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
     pub solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub rounded_rect_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
     pub glyph_cache: GlyphCache,
     pub font_loader: Rc<CoreTextFontLoader>,
@@ -41,6 +42,7 @@ impl MetalCanvas {
         encoder: Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
         solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
         textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+        rounded_rect_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
         device: Retained<ProtocolObject<dyn MTLDevice>>,
         glyph_cache: GlyphCache,
         font_loader: Rc<CoreTextFontLoader>,
@@ -52,6 +54,7 @@ impl MetalCanvas {
             encoder,
             solid_pipeline,
             textured_pipeline,
+            rounded_rect_pipeline,
             device,
             glyph_cache,
             font_loader,
@@ -177,6 +180,109 @@ impl MetalCanvas {
 
         Some(texture)
     }
+
+    fn draw_rounded_rect_impl(
+        &mut self,
+        bounds: Bounds,
+        radius: f32,
+        stroke_width: f32,
+        paint: &Paint,
+        fallback_color: Color,
+    ) {
+        let width_val = bounds.right - bounds.left;
+        let height_val = bounds.bottom - bounds.top;
+        if width_val <= 0.0 || height_val <= 0.0 {
+            return;
+        }
+
+        let cx = (bounds.left + bounds.right) * 0.5;
+        let cy = (bounds.top + bounds.bottom) * 0.5;
+        let half_w = width_val * 0.5;
+        let half_h = height_val * 0.5;
+        let r = radius.max(0.0).min(half_w).min(half_h);
+
+        let pad = if stroke_width > 0.0 {
+            stroke_width * 0.5 + 1.5
+        } else {
+            1.5
+        };
+
+        let x_min = cx - half_w - pad;
+        let x_max = cx + half_w + pad;
+        let y_min = cy - half_h - pad;
+        let y_max = cy + half_h + pad;
+
+        let (ndc_x0, ndc_y0) = self.dip_to_ndc(x_min, y_min);
+        let (ndc_x1, ndc_y1) = self.dip_to_ndc(x_min, y_max);
+        let (ndc_x2, ndc_y2) = self.dip_to_ndc(x_max, y_min);
+        let (ndc_x3, ndc_y3) = self.dip_to_ndc(x_max, y_max);
+
+        let (color_0, color_1, color_2, grad_stops, grad_points) = match paint {
+            Paint::Solid(c) => (
+                [c.r, c.g, c.b, c.a],
+                [0.0; 4],
+                [0.0; 4],
+                [0.0, 0.0, 0.0, 0.0],
+                [0.0; 4],
+            ),
+            Paint::LinearGradient { start, end, stops } => {
+                let stop0 = stops.first().copied().unwrap_or(GradientStop {
+                    offset: 0.0,
+                    color: fallback_color,
+                });
+                let stop1 = stops.get(1).copied().unwrap_or(stop0);
+                let stop2 = stops.get(2).copied().unwrap_or(stop1);
+                let num_stops = stops.len().min(3) as f32;
+                (
+                    [stop0.color.r, stop0.color.g, stop0.color.b, stop0.color.a],
+                    [stop1.color.r, stop1.color.g, stop1.color.b, stop1.color.a],
+                    [stop2.color.r, stop2.color.g, stop2.color.b, stop2.color.a],
+                    [stop0.offset, stop1.offset, stop2.offset, num_stops],
+                    [start.x, start.y, end.x, end.y],
+                )
+            }
+        };
+
+        let make_vertex =
+            |ndc_x: f32, ndc_y: f32, loc_x: f32, loc_y: f32, abs_x: f32, abs_y: f32| {
+                RoundedRectVertex {
+                    position: [ndc_x, ndc_y],
+                    local_pos: [loc_x, loc_y],
+                    half_size: [half_w, half_h],
+                    radius: r,
+                    stroke_width,
+                    color_0,
+                    color_1,
+                    color_2,
+                    grad_stops,
+                    grad_points,
+                    abs_pos: [abs_x, abs_y],
+                    _pad: [0.0; 2],
+                }
+            };
+
+        let vertices = [
+            make_vertex(ndc_x0, ndc_y0, -half_w - pad, -half_h - pad, x_min, y_min),
+            make_vertex(ndc_x1, ndc_y1, -half_w - pad, half_h + pad, x_min, y_max),
+            make_vertex(ndc_x2, ndc_y2, half_w + pad, -half_h - pad, x_max, y_min),
+            make_vertex(ndc_x3, ndc_y3, half_w + pad, half_h + pad, x_max, y_max),
+        ];
+
+        self.encoder
+            .setRenderPipelineState(&self.rounded_rect_pipeline);
+        unsafe {
+            self.encoder.setVertexBytes_length_atIndex(
+                NonNull::new_unchecked(vertices.as_ptr() as *mut c_void),
+                std::mem::size_of_val(&vertices),
+                0,
+            );
+            self.encoder.drawPrimitives_vertexStart_vertexCount(
+                MTLPrimitiveType::TriangleStrip,
+                0,
+                4,
+            );
+        }
+    }
 }
 
 impl Canvas for MetalCanvas {
@@ -285,29 +391,77 @@ impl Canvas for MetalCanvas {
         );
     }
 
-    fn fill_rounded_rect(&mut self, bounds: Bounds, _radius: f32, paint: &Paint) {
-        let color = match paint {
-            Paint::Solid(c) => *c,
-            Paint::LinearGradient { stops, .. } => {
-                stops.first().map(|s| s.color).unwrap_or(Color::TRANSPARENT)
-            }
-        };
-        self.fill_rect(bounds, color);
+    fn fill_rounded_rect(&mut self, bounds: Bounds, radius: f32, paint: &Paint) {
+        if self.drawable_width <= 0.0 || self.drawable_height <= 0.0 {
+            return;
+        }
+        self.draw_rounded_rect_impl(bounds, radius, 0.0, paint, Color::TRANSPARENT);
     }
 
-    fn stroke_rounded_rect(&mut self, bounds: Bounds, _radius: f32, color: Color, width: f32) {
-        self.stroke_rect(bounds, color, width);
+    fn stroke_rounded_rect(&mut self, bounds: Bounds, radius: f32, color: Color, width: f32) {
+        if self.drawable_width <= 0.0 || self.drawable_height <= 0.0 {
+            return;
+        }
+        self.draw_rounded_rect_impl(bounds, radius, width.max(1.0), &Paint::Solid(color), color);
     }
 
     fn stroke_arc(
         &mut self,
-        _center: Point,
-        _radius: f32,
-        _start_rad: f32,
-        _sweep_rad: f32,
-        _color: Color,
-        _width: f32,
+        center: Point,
+        radius: f32,
+        start_rad: f32,
+        sweep_rad: f32,
+        color: Color,
+        width: f32,
     ) {
+        if self.drawable_width <= 0.0 || self.drawable_height <= 0.0 || radius <= 0.0 {
+            return;
+        }
+
+        const SEGMENTS: usize = 24;
+        let half_w = width.max(1.0) * 0.5;
+        let r_out = radius + half_w;
+        let r_in = (radius - half_w).max(0.0);
+
+        let mut vertices = Vec::with_capacity((SEGMENTS + 1) * 2);
+        for i in 0..=SEGMENTS {
+            let frac = i as f32 / SEGMENTS as f32;
+            let theta = start_rad + sweep_rad * frac;
+            let (sin_t, cos_t) = theta.sin_cos();
+
+            let x_out = center.x + r_out * cos_t;
+            let y_out = center.y + r_out * sin_t;
+            let (ndc_x_out, ndc_y_out) = self.dip_to_ndc(x_out, y_out);
+
+            let x_in = center.x + r_in * cos_t;
+            let y_in = center.y + r_in * sin_t;
+            let (ndc_x_in, ndc_y_in) = self.dip_to_ndc(x_in, y_in);
+
+            vertices.push(SolidVertex {
+                position: [ndc_x_out, ndc_y_out],
+                _pad: [0.0; 2],
+                color: [color.r, color.g, color.b, color.a],
+            });
+            vertices.push(SolidVertex {
+                position: [ndc_x_in, ndc_y_in],
+                _pad: [0.0; 2],
+                color: [color.r, color.g, color.b, color.a],
+            });
+        }
+
+        self.encoder.setRenderPipelineState(&self.solid_pipeline);
+        unsafe {
+            self.encoder.setVertexBytes_length_atIndex(
+                NonNull::new_unchecked(vertices.as_ptr() as *mut c_void),
+                std::mem::size_of_val(&vertices[..]),
+                0,
+            );
+            self.encoder.drawPrimitives_vertexStart_vertexCount(
+                MTLPrimitiveType::TriangleStrip,
+                0,
+                vertices.len(),
+            );
+        }
     }
 
     fn draw_text(&mut self, run: &TextRun<'_>) {
@@ -561,6 +715,13 @@ mod tests {
             "textured_fragment",
             true,
         );
+        let rounded_rect_pipeline = crate::metal::create_pipeline(
+            &device,
+            &library,
+            "rounded_rect_vertex",
+            "rounded_rect_fragment",
+            false,
+        );
 
         let font_loader = Rc::new(CoreTextFontLoader::new());
         let handle = font_loader.terminal_font("Menlo", 16.0).unwrap();
@@ -570,6 +731,7 @@ mod tests {
             encoder,
             solid_pipeline,
             textured_pipeline,
+            rounded_rect_pipeline,
             device,
             glyph_cache,
             font_loader,
