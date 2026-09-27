@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-**noriba** — a Windows-native terminal focused on high-quality session and tab
-management. Rust + `windows-rs`. Currently at **v0.4.12**: multi-terminal,
+**noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.12** (Windows) / **v0.5.0-mac.2** (macOS initial integration): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -453,6 +453,7 @@ check-mac clean, opus whole-branch review "With fixes" → one fix wave applied,
 pre-existing flake (not from mac.1a, reproduced on main): the
 `crates/noriba-gui/tests/crash_writer.rs` test binary intermittently hangs.
 v0.5.0-mac.1b (2026-09-27 completed, tag `v0.5.0-mac.1b`): macOS Render Abstraction — migrated all Direct2D and DirectWrite drawing behind OS-neutral `Canvas`, `FontLoader`, and `RenderBackend` traits across `noriba-render`, `noriba-gallery`, and `noriba-gui`. All 68 call sites migrated to Canvas, and all temporary escape hatches (`Canvas::d2d_context`, `legacy_device`, `UiFonts::legacy`, etc.) were completely removed. Added macOS Metal and CoreText backend stubs (`noriba_render::metal`, `coretext`) with `objc2` 0.6.4 / 0.3.2 dependencies. DirectWrite Q2 font metrics captured and recorded. 0 differing pixels on Windows across all 34 scenes at scale 1.0 and 1.5. Performance overhead target (≤ +10%) fully met. 3-gate all green (`cargo test --workspace` 1450 passed / 0 failed / 5 ignored, clippy `-D warnings` clean, `cargo check-mac` clean, senior whole-branch review + fix wave `5bc257e` applied, 14-item manual QA all pass [`docs/manual-qa-v0.5.0-mac.1b.md`]). Next: v0.5.0-mac.2 (Initial integration on real Mac). Snapshot gate commands added to Common commands. `widget_tree::draw` remains Windows-gated until mac.3.
+v0.5.0-mac.2 (2026-09-27 completed, tag `v0.5.0-mac.2`): macOS Initial Integration — integrated `noriba-gui` on Apple Silicon Mac (`arm64`, Darwin 25.3.0) with AppKit `NSApplication`, `NSWindow` (1024×640 DIP, title "noriba"), `TerminalView` (layer-hosted `CAMetalLayer`), `MetalBackend`, `MetalFrame`, `MetalCanvas`, `CoreTextFontLoader`, and `portable-pty` Unix backend (`NativePty`). Features an end-to-end interactive terminal screen with PTY background reader waking AppKit main thread via GCD (`dispatch2`), redraw loop (`drawRect:` / `render` via `GridPainter`), keyboard input (`keyDown:` / `interpretKeyEvents:` handling Enter, Backspace, Tab, Esc, arrows, Ctrl+C/D, UTF-8 / Japanese IME), window resize (`handle_resize` / DPI update), hollow cursor stroke rendering (`stroke_rect`), translucent alpha blending (`solid_pipeline`), and clean exit on shell termination (`NSApp terminate:`). 3-gate all green (`cargo test --workspace` 100% pass [227+ tests], `cargo check-mac` clean, clippy clean, fmt clean, whole-branch code review Approved with fixes [all 3 findings addressed], 9-item manual QA all pass [`docs/manual-qa-v0.5.0-mac.2.md`]). Next: v0.5.0-mac.3 (GUI core integration).
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
@@ -488,7 +489,9 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.1a plan: `docs/superpowers/plans/2026-09-26-noriba-v0.5.0-mac.1a-foundation.md`
 - v0.5.0-mac.1b design (render abstraction): `docs/superpowers/specs/2026-09-26-noriba-v0.5.0-mac.1b-render-abstraction-design.md`
 - v0.5.0-mac.1b plan: `docs/superpowers/plans/2026-09-26-noriba-v0.5.0-mac.1b-render-abstraction.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`
+- v0.5.0-mac.2 design (macOS initial integration): `docs/superpowers/specs/2026-09-27-noriba-v0.5.0-mac.2-initial-integration-design.md`
+- v0.5.0-mac.2 plan: `docs/superpowers/plans/2026-09-27-noriba-v0.5.0-mac.2-initial-integration.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`
 
 
 ## Environment constraints
