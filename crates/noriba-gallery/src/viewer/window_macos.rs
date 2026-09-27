@@ -225,6 +225,7 @@ impl GalleryView {
             let max_scroll = (inner.total_height_dip - bounds_h).max(0.0);
             inner.scroll_y_dip = inner.scroll_y_dip.clamp(0.0, max_scroll);
         }
+        self.render();
         self.setNeedsDisplay(true);
     }
 

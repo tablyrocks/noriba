@@ -63,10 +63,7 @@ impl MetalCanvas {
         }
     }
 
-    pub fn intersect_scissor_rect(
-        a: &MTLScissorRect,
-        b: &MTLScissorRect,
-    ) -> MTLScissorRect {
+    pub fn intersect_scissor_rect(a: &MTLScissorRect, b: &MTLScissorRect) -> MTLScissorRect {
         intersect_scissor_rect(a, b)
     }
 
@@ -466,10 +463,7 @@ impl Canvas for MetalCanvas {
     }
 }
 
-pub fn intersect_scissor_rect(
-    a: &MTLScissorRect,
-    b: &MTLScissorRect,
-) -> MTLScissorRect {
+pub fn intersect_scissor_rect(a: &MTLScissorRect, b: &MTLScissorRect) -> MTLScissorRect {
     let x_start = a.x.max(b.x);
     let x_end = (a.x + a.width).min(b.x + b.width);
     let y_start = a.y.max(b.y);

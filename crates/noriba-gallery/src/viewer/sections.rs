@@ -4,7 +4,6 @@
 //! the primitive samples arranged in a row. Sections are stacked
 //! vertically with `SECTION_GAP` between them.
 
-
 use crate::primitives::{
     ElevationShadow, FocusRing, Icon, IconName, Rect, RoundedRect, StrokeSpec, Text,
 };

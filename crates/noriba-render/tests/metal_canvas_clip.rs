@@ -1,7 +1,7 @@
 #![cfg(target_os = "macos")]
 
-use noriba_render::metal::canvas::intersect_scissor_rect;
 use noriba_render::metal::MetalBackend;
+use noriba_render::metal::canvas::intersect_scissor_rect;
 use noriba_render::{Bounds, Canvas, ClipShape, RenderBackend, RenderFrame};
 use objc2_metal::MTLScissorRect;
 use objc2_quartz_core::CAMetalLayer;

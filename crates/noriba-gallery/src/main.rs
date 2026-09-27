@@ -34,7 +34,10 @@ fn main() -> Result<()> {
 fn main() -> Result<()> {
     tracing_subscriber::fmt().init();
 
-    tracing::info!("noriba-gallery v{} starting (macOS)", noriba_gallery::VERSION);
+    tracing::info!(
+        "noriba-gallery v{} starting (macOS)",
+        noriba_gallery::VERSION
+    );
     noriba_gallery::viewer::window_macos::run()?;
     Ok(())
 }
