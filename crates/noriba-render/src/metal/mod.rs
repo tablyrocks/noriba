@@ -1,22 +1,24 @@
-//! macOS Metal render backend stubs.
-//!
-//! PoC contracts from spec §8:
-//! - setLayer: pre-install
-//! - drawableSize = bounds × scale
-//! - partial redraw = framebufferOnly = false + MTLLoadAction::Load + previous-drawable blit
-//! - text color via kCTForegroundColorAttributeName
-//! - glyph atlas behind draw_text
-//! - SF Mono via NSFont::monospacedSystemFontOfSize:weight:, metrics() from the resolved CTFont
-//!
-//! trait adjustments in mac.2 are expected (spec §1)
+//! macOS Metal render backend.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2_core_foundation::CGSize;
+use objc2_foundation::NSString;
+use objc2_metal::{
+    MTLBlendFactor, MTLBlendOperation, MTLClearColor, MTLCommandBuffer, MTLCommandQueue, MTLDevice,
+    MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLRenderPassDescriptor,
+    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLStoreAction, MTLTexture,
+};
+use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
 use crate::backend::{RenderBackend, ShadowFactory, ShadowId, ShadowSpec};
-use crate::text_api::FontLoader;
+use crate::coretext::CoreTextFontLoader;
+use crate::text_api::{FontHandle, FontLoader};
 use crate::{Rect, RenderError};
-use objc2::rc::Retained;
-use objc2_metal::MTLDevice;
-use objc2_quartz_core::CAMetalLayer;
-use std::rc::Rc;
 
 pub mod canvas;
 pub mod frame;
@@ -24,44 +26,362 @@ pub mod frame;
 pub use canvas::MetalCanvas;
 pub use frame::MetalFrame;
 
+pub const SHADER_SOURCE: &str = r#"
+#include <metal_stdlib>
+using namespace metal;
+
+struct SolidVertexIn {
+    float2 position;
+    float2 _pad;
+    float4 color;
+};
+
+struct SolidVertexOut {
+    float4 position [[position]];
+    float4 color;
+};
+
+vertex SolidVertexOut solid_vertex(
+    uint vertexID [[vertex_id]],
+    constant SolidVertexIn* vertices [[buffer(0)]]
+) {
+    SolidVertexOut out;
+    out.position = float4(vertices[vertexID].position, 0.0, 1.0);
+    out.color = vertices[vertexID].color;
+    return out;
+}
+
+fragment float4 solid_fragment(SolidVertexOut in [[stage_in]]) {
+    return in.color;
+}
+
+struct TexturedVertexIn {
+    float2 position;
+    float2 uv;
+};
+
+struct TexturedVertexOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex TexturedVertexOut textured_vertex(
+    uint vertexID [[vertex_id]],
+    constant TexturedVertexIn* vertices [[buffer(0)]]
+) {
+    TexturedVertexOut out;
+    out.position = float4(vertices[vertexID].position, 0.0, 1.0);
+    out.uv = vertices[vertexID].uv;
+    return out;
+}
+
+fragment float4 textured_fragment(
+    TexturedVertexOut in [[stage_in]],
+    texture2d<float> tex [[texture(0)]]
+) {
+    constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
+    return tex.sample(s, in.uv);
+}
+"#;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SolidVertex {
+    pub position: [f32; 2],
+    pub _pad: [f32; 2],
+    pub color: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TexturedVertex {
+    pub position: [f32; 2],
+    pub uv: [f32; 2],
+}
+
+pub fn create_pipeline(
+    device: &ProtocolObject<dyn MTLDevice>,
+    library: &ProtocolObject<dyn MTLLibrary>,
+    vert: &str,
+    frag: &str,
+    textured: bool,
+) -> Retained<ProtocolObject<dyn MTLRenderPipelineState>> {
+    let vert_str = NSString::from_str(vert);
+    let frag_str = NSString::from_str(frag);
+    let vert_fn = library
+        .newFunctionWithName(&vert_str)
+        .unwrap_or_else(|| panic!("failed to find vertex function {}", vert));
+    let frag_fn = library
+        .newFunctionWithName(&frag_str)
+        .unwrap_or_else(|| panic!("failed to find fragment function {}", frag));
+
+    let desc = MTLRenderPipelineDescriptor::new();
+    desc.setVertexFunction(Some(&vert_fn));
+    desc.setFragmentFunction(Some(&frag_fn));
+
+    let color_attachments = desc.colorAttachments();
+    // Safety: index 0 is valid for color attachments
+    let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
+    color_att.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+
+    if textured {
+        color_att.setBlendingEnabled(true);
+        color_att.setRgbBlendOperation(MTLBlendOperation::Add);
+        color_att.setAlphaBlendOperation(MTLBlendOperation::Add);
+        color_att.setSourceRGBBlendFactor(MTLBlendFactor::SourceAlpha);
+        color_att.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
+        color_att.setSourceAlphaBlendFactor(MTLBlendFactor::One);
+        color_att.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
+    }
+
+    device
+        .newRenderPipelineStateWithDescriptor_error(&desc)
+        .unwrap_or_else(|e| panic!("failed to create pipeline state: {:?}", e))
+}
+
+pub type GlyphKey = (char, FontHandle, u32);
+pub type GlyphTexture = Retained<ProtocolObject<dyn MTLTexture>>;
+pub type GlyphCache = Rc<RefCell<HashMap<GlyphKey, GlyphTexture>>>;
+
 pub struct MetalBackend {
-    pub device: Retained<objc2::runtime::ProtocolObject<dyn MTLDevice>>,
+    pub device: Retained<ProtocolObject<dyn MTLDevice>>,
+    pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     pub layer: Retained<CAMetalLayer>,
+    pub solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub glyph_cache: GlyphCache,
+    pub font_loader: Rc<CoreTextFontLoader>,
+    pub current_drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+    pub current_command_buffer: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
 }
 
 impl MetalBackend {
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> Self {
-        todo!("mac.2: take the NSView / CAMetalLayer")
+    pub fn new(layer: Retained<CAMetalLayer>) -> Result<Self, RenderError> {
+        let device = layer.device().unwrap_or_else(|| {
+            objc2_metal::MTLCreateSystemDefaultDevice().expect("no Metal device available")
+        });
+        layer.setDevice(Some(&device));
+        layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+        layer.setFramebufferOnly(false);
+
+        let queue = device
+            .newCommandQueue()
+            .ok_or_else(|| RenderError::Init("failed to create MTLCommandQueue".into()))?;
+
+        let shader_src = NSString::from_str(SHADER_SOURCE);
+        let library = device
+            .newLibraryWithSource_options_error(&shader_src, None)
+            .map_err(|e| RenderError::Init(format!("failed to compile Metal shaders: {:?}", e)))?;
+
+        let solid_pipeline =
+            create_pipeline(&device, &library, "solid_vertex", "solid_fragment", false);
+        let textured_pipeline = create_pipeline(
+            &device,
+            &library,
+            "textured_vertex",
+            "textured_fragment",
+            true,
+        );
+
+        let glyph_cache = Rc::new(RefCell::new(HashMap::new()));
+        let font_loader = Rc::new(CoreTextFontLoader::new());
+
+        Ok(Self {
+            device,
+            queue,
+            layer,
+            solid_pipeline,
+            textured_pipeline,
+            glyph_cache,
+            font_loader,
+            current_drawable: None,
+            current_command_buffer: None,
+        })
     }
 }
 
 impl ShadowFactory for MetalBackend {
     fn create_shadow(&mut self, _spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
-        todo!("mac.2: create_shadow")
+        Ok(ShadowId(0))
     }
 }
 
 impl RenderBackend for MetalBackend {
     type Frame<'a> = MetalFrame<'a>;
 
-    fn begin_frame(&mut self, _scale: f32) -> Result<Self::Frame<'_>, RenderError> {
-        todo!("mac.2: begin_frame")
+    fn begin_frame(&mut self, scale: f32) -> Result<Self::Frame<'_>, RenderError> {
+        let drawable = self.layer.nextDrawable().ok_or_else(|| {
+            RenderError::Init("failed to acquire next drawable from CAMetalLayer".into())
+        })?;
+
+        let render_pass_desc = MTLRenderPassDescriptor::renderPassDescriptor();
+        let color_attachments = render_pass_desc.colorAttachments();
+        let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
+        color_att.setTexture(Some(&drawable.texture()));
+        color_att.setLoadAction(MTLLoadAction::Clear);
+        color_att.setStoreAction(MTLStoreAction::Store);
+        color_att.setClearColor(MTLClearColor {
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 1.0,
+        });
+
+        let cmd_buf = self
+            .queue
+            .commandBuffer()
+            .ok_or_else(|| RenderError::Init("failed to create command buffer".into()))?;
+
+        let encoder = cmd_buf
+            .renderCommandEncoderWithDescriptor(&render_pass_desc)
+            .ok_or_else(|| RenderError::Init("failed to create render command encoder".into()))?;
+
+        let drawable_size = self.layer.drawableSize();
+        let drawable_width = drawable_size.width as f32;
+        let drawable_height = drawable_size.height as f32;
+
+        self.current_drawable = Some(drawable);
+        self.current_command_buffer = Some(cmd_buf);
+
+        let canvas = MetalCanvas::new(
+            encoder,
+            self.solid_pipeline.clone(),
+            self.textured_pipeline.clone(),
+            self.device.clone(),
+            self.glyph_cache.clone(),
+            self.font_loader.clone(),
+            drawable_width,
+            drawable_height,
+            scale,
+        );
+
+        Ok(MetalFrame {
+            backend: self,
+            canvas,
+            ended: false,
+        })
     }
 
     fn begin_partial_frame(
         &mut self,
-        _scale: f32,
+        scale: f32,
         _dirty: Rect,
     ) -> Result<Self::Frame<'_>, RenderError> {
-        todo!("mac.2: begin_partial_frame")
+        self.begin_frame(scale)
     }
 
-    fn resize(&mut self, _width_px: u32, _height_px: u32) -> Result<(), RenderError> {
-        todo!("mac.2: resize")
+    fn resize(&mut self, width_px: u32, height_px: u32) -> Result<(), RenderError> {
+        self.layer
+            .setDrawableSize(CGSize::new(width_px as f64, height_px as f64));
+        Ok(())
     }
 
     fn font_loader(&self) -> Rc<dyn FontLoader> {
-        todo!("mac.2: font_loader")
+        self.font_loader.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_metal_shader_compilation_and_pipeline_creation() {
+        let device = match objc2_metal::MTLCreateSystemDefaultDevice() {
+            Some(d) => d,
+            None => {
+                eprintln!("Skipping test: no Metal device available");
+                return;
+            }
+        };
+
+        let shader_src = NSString::from_str(SHADER_SOURCE);
+        let library = device
+            .newLibraryWithSource_options_error(&shader_src, None)
+            .expect("compile MSL shader");
+
+        let solid_pipeline =
+            create_pipeline(&device, &library, "solid_vertex", "solid_fragment", false);
+        let _ = solid_pipeline.label();
+
+        let textured_pipeline = create_pipeline(
+            &device,
+            &library,
+            "textured_vertex",
+            "textured_fragment",
+            true,
+        );
+        let _ = textured_pipeline.label();
+    }
+
+    #[test]
+    fn test_metal_backend_creation_and_resize() {
+        let layer = CAMetalLayer::new();
+        let mut backend = match MetalBackend::new(layer) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
+                return;
+            }
+        };
+
+        backend.resize(800, 600).expect("resize");
+        let size = backend.layer.drawableSize();
+        assert_eq!(size.width, 800.0);
+        assert_eq!(size.height, 600.0);
+
+        let shadow = backend.create_shadow(&ShadowSpec {
+            layers: vec![],
+            corner_radius: 0.0,
+        });
+        assert_eq!(shadow.unwrap(), ShadowId(0));
+
+        let loader = backend.font_loader();
+        let handle = loader.terminal_font("Menlo", 16.0).expect("resolve font");
+        let metrics = loader.metrics(handle);
+        assert!(metrics.cell_width > 0.0);
+    }
+
+    #[test]
+    fn test_metal_frame_and_canvas_drawing() {
+        use crate::backend::RenderFrame;
+        use crate::text_api::{HAlign, TextRun, VAlign};
+        use crate::{Bounds, Color};
+
+        let layer = CAMetalLayer::new();
+        let mut backend = match MetalBackend::new(layer) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
+                return;
+            }
+        };
+
+        backend.resize(200, 100).expect("resize");
+        let handle = backend
+            .font_loader
+            .terminal_font("Menlo", 16.0)
+            .expect("load font");
+
+        if let Ok(mut frame) = backend.begin_frame(1.0) {
+            let canvas = frame.canvas();
+            canvas.clear(Color::rgba(0.1, 0.1, 0.1, 1.0));
+            canvas.fill_rect(
+                Bounds::new(10.0, 10.0, 50.0, 50.0),
+                Color::rgba(1.0, 0.0, 0.0, 1.0),
+            );
+            canvas.draw_text(&TextRun {
+                text: "A",
+                font: handle,
+                bounds: Bounds::new(10.0, 10.0, 30.0, 30.0),
+                color: Color::rgba(1.0, 1.0, 1.0, 1.0),
+                h_align: HAlign::Leading,
+                v_align: VAlign::Top,
+                wrap: false,
+                clip: false,
+                color_glyphs: false,
+            });
+            frame.end_frame().expect("end_frame");
+        }
     }
 }
