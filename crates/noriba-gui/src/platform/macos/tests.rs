@@ -240,7 +240,7 @@ use std::collections::VecDeque;
 use objc2_app_kit::NSEventModifierFlags;
 
 use super::event_loop::{MacHost, MacInputHost, PendingInput, drain_pending};
-use super::input::{MOD_ALT, MOD_CTRL, MOD_SHIFT, ns_modifiers_to_mods};
+use super::input::{MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, ns_modifiers_to_mods};
 use crate::app::{App, InputHost};
 
 #[test]
@@ -296,7 +296,7 @@ fn drain_pending_keeps_the_queue_when_the_host_is_borrowed() {
 }
 
 #[test]
-fn ns_modifiers_map_control_and_shift_only() {
+fn ns_modifiers_map_control_shift_and_command() {
     assert_eq!(ns_modifiers_to_mods(NSEventModifierFlags::empty()), 0);
     assert_eq!(
         ns_modifiers_to_mods(NSEventModifierFlags::Control),
@@ -307,11 +307,15 @@ fn ns_modifiers_map_control_and_shift_only() {
         ns_modifiers_to_mods(NSEventModifierFlags::Control | NSEventModifierFlags::Shift),
         MOD_CTRL | MOD_SHIFT
     );
-    // D13: Option is left to AppKit's character generation and Command is
-    // never forwarded, so neither sets a bit.
-    let opt_cmd = NSEventModifierFlags::Option | NSEventModifierFlags::Command;
-    assert_eq!(ns_modifiers_to_mods(opt_cmd), 0);
-    assert_eq!(ns_modifiers_to_mods(opt_cmd) & MOD_ALT, 0);
+    // mac.4 §1-1: Command → MOD_CMD. Option is still left to AppKit's
+    // character generation until Task 3b.
+    assert_eq!(ns_modifiers_to_mods(NSEventModifierFlags::Command), MOD_CMD);
+    assert_eq!(ns_modifiers_to_mods(NSEventModifierFlags::Option), 0);
+    assert_eq!(
+        ns_modifiers_to_mods(NSEventModifierFlags::Option) & MOD_ALT,
+        0,
+        "Option alone must not set MOD_ALT yet"
+    );
 }
 
 #[test]
@@ -601,14 +605,15 @@ fn translate_key_down_modifiers_follow_d13() {
         ),
         Some((0x25, MOD_CTRL | MOD_SHIFT))
     );
-    // Option / Command set no bits (Option-as-Meta is mac.4).
+    // Option sets no bit yet (Option as Meta lands in Task 3b).
     assert_eq!(
         translate_key_down(0x11, Some("t"), NSEventModifierFlags::Option),
         Some((0x54, 0))
     );
+    // mac.4 §1-1: Command sets MOD_CMD.
     assert_eq!(
         translate_key_down(0x11, Some("t"), NSEventModifierFlags::Command),
-        Some((0x54, 0))
+        Some((0x54, MOD_CMD))
     );
     // Ctrl+, opens Terminal Settings: "," → VK_OEM_COMMA.
     assert_eq!(
@@ -877,4 +882,98 @@ fn mac_host_ctrl_release_is_forwarded_as_vk_control() {
         mods: 0,
         ctrl_char: None,
     }));
+}
+
+#[test]
+fn mac_host_cmd_shortcut_is_consumed_by_the_router() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    let input = key_down_input(0x2D, Some("n"), NSEventModifierFlags::Command)
+        .expect("Cmd+N must be routed");
+    assert_eq!(host.key_down(input), KeyRouted::Consumed);
+    assert_eq!(
+        host.app.modal_stack().last().map(|m| m.form.kind_name()),
+        Some("NewProject")
+    );
+    assert!(outgoing(&fake).is_empty());
+}
+
+#[test]
+fn mac_host_unbound_cmd_chords_are_left_to_appkit() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    // ⌘H (Hide), ⌃⌘F (Enter Full Screen: must not become ACK), ⌘Home.
+    for (key_code, chars, flags) in [
+        (0x04, "h", NSEventModifierFlags::Command),
+        (
+            0x03,
+            "f",
+            NSEventModifierFlags::Command | NSEventModifierFlags::Control,
+        ),
+        (0x73, "", NSEventModifierFlags::Command),
+    ] {
+        let input = key_down_input(key_code, Some(chars), flags).expect("routed");
+        assert_eq!(host.key_down(input), KeyRouted::NotConsumed, "{chars:?}");
+    }
+    assert!(outgoing(&fake).is_empty());
+}
+
+#[test]
+fn mac_host_ctrl_shift_letter_reaches_the_pty() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    // Q3: Ctrl+Shift+T is DC4 on the Mac, not "new terminal".
+    let input = key_down_input(
+        0x11,
+        Some("T"),
+        NSEventModifierFlags::Control | NSEventModifierFlags::Shift,
+    )
+    .unwrap();
+    assert_eq!(host.key_down(input), KeyRouted::Consumed);
+    assert_eq!(outgoing(&fake), b"\x14");
+    assert!(host.app.modal_stack().is_empty());
+}
+
+#[test]
+fn mac_host_command_release_commits_a_project_cycle() {
+    let Some((mut host, _fake)) = seeded_host() else {
+        return;
+    };
+    host.app.test_state_mut().add_project("B".into());
+    let snapshot = host.app.snapshot_project_ids();
+    let down = key_down_input(0x7D, None, NSEventModifierFlags::Command).unwrap();
+    assert_eq!(host.key_down(down), KeyRouted::Consumed);
+    let target = host.app.state().active_project.unwrap();
+    assert_eq!(host.app.snapshot_project_ids(), snapshot);
+    host.apply(PendingInput::KeyUp(
+        crate::shortcut::ShortcutScheme::Mac.primary_release_vk(),
+    ));
+    assert_eq!(host.app.snapshot_project_ids()[0], target);
+}
+
+#[test]
+fn mac_host_cmd_v_during_marked_text_pastes_and_keeps_the_preedit() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    // Headless window: in-memory clipboard shared by `App::window()` clones.
+    assert!(host.app.window().write_clipboard_text("pasted"));
+    host.app.begin_composition();
+    host.app.update_composition("かな".into(), vec![0, 0], 2);
+    // kVK_ANSI_V with Command, as `performKeyEquivalent:` hands it over;
+    // `keyDown:`'s "marked text → interpretKeyEvents:" skip is never reached.
+    let input = key_down_input(0x09, Some("v"), NSEventModifierFlags::Command)
+        .expect("Cmd+V must be routed");
+    assert_eq!(host.key_down(input), KeyRouted::Consumed);
+    // Only the clipboard reaches the PTY — never the preedit.
+    assert_eq!(outgoing(&fake), b"pasted");
+    // The composition is not silently dropped: still marked for the IME.
+    assert_eq!(
+        host.app.composition().map(|c| c.text.as_str()),
+        Some("かな")
+    );
+    assert_eq!(host.app.ime_marked_utf16_len(), Some(2));
 }

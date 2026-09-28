@@ -26,7 +26,7 @@ use objc2_app_kit::NSEventModifierFlags;
 ///    Shift+1 reads "!"), AZERTY's unshifted top row, non-Latin layouts
 ///    — matching the positional digit / letter VKs Win32 reports there.
 ///
-/// Only Control and Shift map to modifier bits (`ns_modifiers_to_mods`).
+/// Control, Shift and Command map to modifier bits (`ns_modifiers_to_mods`).
 pub fn translate_key_down(
     key_code: u16,
     chars_ignoring_modifiers: Option<&str>,
@@ -170,9 +170,9 @@ pub const MOD_SHIFT: u32 = 4;
 /// Command (v0.5.0-mac.4, spec §1-1).
 pub const MOD_CMD: u32 = 8;
 
-/// AppKit modifier flags → `MOD_*` bits (D13). Only Control and Shift
-/// map: Option is left to AppKit's character generation (Option-as-Meta
-/// is a mac.4 setting) and Command keys never reach the router.
+/// AppKit modifier flags → `MOD_*` bits (D13, revised for mac.4 §1-1).
+/// Control, Shift and Command map; Option is still left to AppKit's
+/// character generation (Option as Meta decides per key, Task 3b).
 pub fn ns_modifiers_to_mods(flags: NSEventModifierFlags) -> u32 {
     let mut mods = 0;
     if flags.contains(NSEventModifierFlags::Control) {
@@ -180,6 +180,9 @@ pub fn ns_modifiers_to_mods(flags: NSEventModifierFlags) -> u32 {
     }
     if flags.contains(NSEventModifierFlags::Shift) {
         mods |= MOD_SHIFT;
+    }
+    if flags.contains(NSEventModifierFlags::Command) {
+        mods |= MOD_CMD;
     }
     mods
 }

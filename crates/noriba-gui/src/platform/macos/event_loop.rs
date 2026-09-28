@@ -29,7 +29,10 @@
 //! `InputRouter::route_key` with a direct borrow (it needs the
 //! [`KeyRouted`] answer), and only a key the router did not consume
 //! reaches `-interpretKeyEvents:` — with no borrow held, since AppKit
-//! re-enters `insertText:` / `setMarkedText:` from inside it.
+//! re-enters `insertText:` / `setMarkedText:` from inside it. Command
+//! chords arrive first through `performKeyEquivalent:`, which asks the
+//! router and hands anything it does not consume to AppKit (menus); a
+//! Command chord that still reaches `keyDown:` is dropped (spec §1-3).
 //!
 //! Rendering has a single entry point, [`TerminalView::render_now`], driven
 //! by the coalesced [`RedrawScheduler`] (D11); `drawRect:` is only a
@@ -45,8 +48,8 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSTextInputClient, NSTrackingArea,
-    NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSEventType, NSTextInputClient,
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
@@ -63,14 +66,15 @@ use noriba_render::metal::MetalBackend;
 use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use crate::cli::Cli;
 use crate::crash::PreviousCrash;
+use crate::shortcut::ShortcutScheme;
 use crate::state::shell_choice::ShellChoice;
 use crate::widget_id::WidgetId;
 
 use super::geometry::{backing_scale_factor, physical_size, view_point_to_px};
 use super::ime::{marked_attrs_and_cursor, ns_object_to_string};
 use super::input::{
-    MOD_CTRL, MouseButton, ctrl_control_char, ns_modifiers_to_mods, pressed_buttons_to_mask,
-    translate_key_down, wheel_delta_to_raw,
+    MOD_CMD, MOD_CTRL, MouseButton, ctrl_control_char, ns_modifiers_to_mods,
+    pressed_buttons_to_mask, translate_key_down, wheel_delta_to_raw,
 };
 use super::redraw::RedrawScheduler;
 use super::timer::{arm_sync_watchdog, cancel_sync_watchdog, start_tick_threads};
@@ -88,8 +92,8 @@ const DOUBLE_CLICK_SLOP_DIP: f64 = 4.0;
 /// non-finite value (Windows' default `GetDoubleClickTime`).
 const FALLBACK_DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Win32 `VK_CONTROL`: what `InputRouter::on_key_up` expects on a Control
-/// release (it commits an in-progress project cycle).
+/// Win32 `VK_CONTROL`: reported on a Control release (Windows parity; the
+/// Mac scheme commits a project cycle on Command release instead).
 const VK_CONTROL: u32 = 0x11;
 
 /// A translated `keyDown:` (spec §4.2 step 1).
@@ -189,7 +193,8 @@ pub enum PendingInput {
     /// It is routed when drained, but without the `interpretKeyEvents:`
     /// fallback: that must run inside `keyDown:` itself.
     Key(KeyDownInput),
-    /// A key release as a Win32 VK (`flagsChanged:` → `VK_CONTROL`).
+    /// A key release as a Win32 VK (`flagsChanged:` → `VK_CONTROL` / the
+    /// Command sentinel `VK_LWIN`).
     KeyUp(u32),
     /// `setMarkedText:selectedRange:replacementRange:`; `selected` is the
     /// selected range's `(location, length)` in UTF-16 units.
@@ -377,12 +382,13 @@ impl MacHost {
     /// "1" / "-"). `NotConsumed` tells `keyDown:` to fall through to
     /// `interpretKeyEvents:`.
     pub fn key_down(&mut self, input: KeyDownInput) -> KeyRouted {
-        let routed = match input.vk {
-            Some(vk) => self
-                .router
-                .route_key(&mut self.app, &mut self.host, vk, input.mods, false),
-            None => KeyRouted::NotConsumed,
-        };
+        let routed = self.route_translated_key(input);
+        // Command chords (from `performKeyEquivalent:`) are the router's
+        // alone: no control-character or swallow fallback, so an unbound
+        // ⌃⌘F / ⌘H / ⌘Q stays `NotConsumed` and reaches AppKit.
+        if input.mods & MOD_CMD != 0 {
+            return routed;
+        }
         if routed == KeyRouted::NotConsumed
             && let Some(ch) = input.ctrl_char
         {
@@ -393,6 +399,17 @@ impl MacHost {
             return KeyRouted::Consumed;
         }
         routed
+    }
+
+    /// `InputRouter::route_key` for a translated key, with no fallback;
+    /// `NotConsumed` when no VK is derivable.
+    fn route_translated_key(&mut self, input: KeyDownInput) -> KeyRouted {
+        match input.vk {
+            Some(vk) => self
+                .router
+                .route_key(&mut self.app, &mut self.host, vk, input.mods, false),
+            None => KeyRouted::NotConsumed,
+        }
     }
 
     /// What the `NSTextInputClient` queries should answer right now.
@@ -502,6 +519,9 @@ pub struct TerminalViewIvars {
     /// Whether Control was down at the last `flagsChanged:`, to detect
     /// its release.
     ctrl_down: Cell<bool>,
+    /// Whether Command was down at the last `flagsChanged:`, to detect its
+    /// release (commits a Cmd+↑/↓ project cycle, spec §1-2).
+    cmd_down: Cell<bool>,
 }
 
 define_class!(
@@ -621,12 +641,10 @@ define_class!(
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
             let flags = event.modifierFlags();
-            // Step 0: Command shortcuts are mac.4 (D13); keep them on the
-            // responder chain and away from the PTY.
+            // Step 0: a Command chord only gets here when neither the router
+            // (`performKeyEquivalent:`) nor a menu item took it; it never
+            // reaches the PTY or `interpretKeyEvents:` (spec §1-3).
             if flags.contains(NSEventModifierFlags::Command) {
-                // SAFETY: Forwarding to NSView's keyDown: keeps Command
-                // combinations on the responder chain (D13).
-                let _: () = unsafe { msg_send![super(self), keyDown: event] };
                 return;
             }
             // Step 2: while the IME has marked text every key is its.
@@ -646,12 +664,45 @@ define_class!(
             self.interpretKeyEvents(&NSArray::from_slice(&[event]));
         }
 
+        /// Command chords, before the menu bar sees them (spec §1-3, Q10
+        /// option 1: the router is the only decision point). Consumed →
+        /// `YES`, so a menu item with the same key equivalent does not fire;
+        /// otherwise `super` (the view hierarchy, then AppKit tries the main
+        /// menu: ⌘H / ⌘M / ⌘Q …).
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            let flags = event.modifierFlags();
+            // No early `return`: `define_class!` converts only the tail
+            // expression to the selector's `Bool`.
+            let consumed = event.r#type() == NSEventType::KeyDown
+                && flags.contains(NSEventModifierFlags::Command)
+                && {
+                    let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
+                    key_down_input(event.keyCode(), chars.as_deref(), flags)
+                        .is_some_and(|input| self.route_key_equivalent(input) == KeyRouted::Consumed)
+                };
+            if consumed {
+                true
+            } else {
+                // SAFETY: forwarding to NSView's performKeyEquivalent: keeps
+                // AppKit's key-equivalent search (subviews, then the menu bar).
+                unsafe { msg_send![super(self), performKeyEquivalent: event] }
+            }
+        }
+
         #[unsafe(method(flagsChanged:))]
         fn flags_changed(&self, event: &NSEvent) {
-            let ctrl = event.modifierFlags().contains(NSEventModifierFlags::Control);
+            let flags = event.modifierFlags();
+            let ctrl = flags.contains(NSEventModifierFlags::Control);
             if self.ivars().ctrl_down.replace(ctrl) && !ctrl {
-                // Releasing Control commits a Ctrl+Shift+↑/↓ project cycle.
+                // Kept for parity with Windows' WM_KEYUP(VK_CONTROL); the Mac
+                // scheme does not commit on it.
                 self.dispatch(PendingInput::KeyUp(VK_CONTROL));
+            }
+            let cmd = flags.contains(NSEventModifierFlags::Command);
+            if self.ivars().cmd_down.replace(cmd) && !cmd {
+                // Releasing Command commits a Cmd+↑/↓ project cycle.
+                self.dispatch(PendingInput::KeyUp(ShortcutScheme::Mac.primary_release_vk()));
             }
             // SAFETY: Forwarding to NSResponder's flagsChanged: keeps the
             // event on the responder chain.
@@ -803,6 +854,7 @@ impl TerminalView {
             tracking_area: RefCell::new(None),
             ime: Cell::new(ImeSnapshot::default()),
             ctrl_down: Cell::new(false),
+            cmd_down: Cell::new(false),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -1008,11 +1060,7 @@ impl TerminalView {
     /// is borrowed for the duration of this call.
     fn route_key_down(&self, input: KeyDownInput) -> KeyRouted {
         let ivars = self.ivars();
-        let routed = match ivars.host.try_borrow_mut() {
-            Ok(mut guard) if guard.is_some() => guard.as_mut().map(|host| host.key_down(input)),
-            _ => None,
-        };
-        let routed = routed.unwrap_or_else(|| {
+        let routed = self.try_key_down(input).unwrap_or_else(|| {
             tracing::debug!(?input, "host busy on keyDown:; key queued");
             ivars
                 .pending
@@ -1022,6 +1070,29 @@ impl TerminalView {
         });
         self.drain_pending_inputs();
         routed
+    }
+
+    /// Route a `performKeyEquivalent:` Command chord without queuing it.
+    /// Unlike `route_key_down`, a busy (or not yet booted) host reports
+    /// `NotConsumed`: queuing it would answer `YES` and keep ⌘H / ⌘M / ⌘Q
+    /// from AppKit (spec §1-3). The cost is that a noriba ⌘ shortcut
+    /// pressed at that moment is lost (`keyDown:` drops Command chords);
+    /// as with `route_key_down`, the top-level run loop never delivers a
+    /// key while the host is borrowed, so only a pre-boot key can hit it.
+    fn route_key_equivalent(&self, input: KeyDownInput) -> KeyRouted {
+        let routed = self.try_key_down(input);
+        if routed.is_none() {
+            tracing::debug!(?input, "host busy on performKeyEquivalent:; left to AppKit");
+        }
+        self.drain_pending_inputs();
+        routed.unwrap_or(KeyRouted::NotConsumed)
+    }
+
+    /// `MacHost::key_down` with a direct borrow, released on return;
+    /// `None` while the host is busy or not booted yet.
+    fn try_key_down(&self, input: KeyDownInput) -> Option<KeyRouted> {
+        let mut guard = self.ivars().host.try_borrow_mut().ok()?;
+        guard.as_mut().map(|host| host.key_down(input))
     }
 
     /// Re-read the `NSTextInputClient` answers from the `App` (borrow rule
