@@ -30,6 +30,12 @@ impl App {
         self.action_history.push(ActionKind::KeyDown { vk });
     }
 
+    /// The Option-as-Meta setting (v0.5.0-mac.4), read by the macOS
+    /// `keyDown:` adapter for every Option-modified key.
+    pub fn option_as_meta(&self) -> noriba_config::OptionAsMeta {
+        self.settings.keyboard.option_as_meta
+    }
+
     /// Pure shortcut resolution and dispatch for `(vk, mods)` under the
     /// running build's `ShortcutScheme`. Returns `false` if a modal is
     /// active or no shortcut resolved, `true` if handled.

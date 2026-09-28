@@ -264,6 +264,7 @@ impl App {
             notification: self.settings.notification.clone(),
             power: self.settings.power.clone(),
             crash_diagnostics: self.settings.crash_diagnostics.clone(),
+            keyboard: self.settings.keyboard,
         });
     }
 

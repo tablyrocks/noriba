@@ -118,6 +118,7 @@ mod tests {
             notification: crate::settings::NotificationSettings::default(),
             power: crate::settings::PowerSettings::default(),
             crash_diagnostics: crate::settings::CrashDiagnosticsSettings::default(),
+            keyboard: crate::settings::KeyboardSettings::default(),
         }
     }
 
@@ -174,6 +175,19 @@ mod tests {
                 .any(|n| n.starts_with("settings.toml.broken.")),
             "expected quarantine sidecar for schema mismatch"
         );
+    }
+
+    #[test]
+    fn load_unknown_option_as_meta_quarantines() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.toml");
+        fs::write(
+            &path,
+            b"schema_version = 1\n[keyboard]\noption_as_meta = \"sideways\"\n",
+        )
+        .unwrap();
+        assert!(load(&path).is_none());
+        assert!(!path.exists(), "quarantined file should be renamed away");
     }
 
     #[test]
