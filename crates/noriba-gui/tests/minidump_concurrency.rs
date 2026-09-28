@@ -1,11 +1,8 @@
-//! Regression test: concurrent `write_minidump` calls must not deadlock.
-//!
-//! DbgHelp is single-threaded, so overlapping `MiniDumpWriteDump` calls in
-//! one process can hang forever; `write_minidump` serializes them. This lives
-//! in its own test binary on purpose: an in-process self-dump suspends every
-//! other thread, so running it next to the ~380 unrelated lib unit tests can
-//! deadlock on locks those threads hold (e.g. the loader lock), which is not
-//! what this test is about.
+//! Regression tests for `write_minidump` isolation. All tests that perform
+//! in-process self-dumps must live in this dedicated binary, never in the lib
+//! unit tests, because a self-dump suspends every other thread and can deadlock
+//! on locks those threads hold (e.g. loader lock) when run concurrently with
+//! ~380 other tests.
 #![cfg(target_os = "windows")]
 
 use std::sync::mpsc;
@@ -47,4 +44,15 @@ fn concurrent_write_minidump_calls_all_complete() {
             Err(_) => panic!("only {completed}/{TOTAL} concurrent minidumps completed within 60s"),
         }
     }
+}
+
+#[test]
+fn write_minidump_with_no_exception_produces_mdmp_file() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("test.dmp");
+    write_minidump(&path, None).expect("write_minidump should succeed");
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes.len() > 4);
+    // MINIDUMP_SIGNATURE 'MDMP' (little-endian 0x504D444D)
+    assert_eq!(&bytes[0..4], b"MDMP");
 }

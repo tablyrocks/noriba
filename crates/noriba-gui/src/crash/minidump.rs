@@ -78,20 +78,3 @@ pub enum MinidumpError {
     #[error("MiniDumpWriteDump failed")]
     WriteFailed,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::TempDir;
-
-    #[test]
-    fn write_minidump_with_no_exception_produces_mdmp_file() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("test.dmp");
-        write_minidump(&path, None).expect("write_minidump should succeed");
-        let bytes = std::fs::read(&path).unwrap();
-        assert!(bytes.len() > 4);
-        // MINIDUMP_SIGNATURE 'MDMP' (little-endian 0x504D444D)
-        assert_eq!(&bytes[0..4], b"MDMP");
-    }
-}
