@@ -204,6 +204,7 @@ pub struct App {
     action_history: Arc<crate::crash::action_history::ActionHistoryRing>,
 }
 
+pub mod boot;
 mod lifecycle;
 use lifecycle::spawn_session;
 

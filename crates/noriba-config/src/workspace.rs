@@ -1,8 +1,10 @@
 //! Workspace state persistence schema (spec §4).
 //!
-//! Serialized to `%APPDATA%\noriba\workspace.toml` with round-trip stability
-//! (HashSets sorted to Vec, Uuids as strings, ShellChoice as internally-tagged
-//! enum). Types here are pure data; I/O lives in [`crate::workspace_io`].
+//! Serialized to `workspace.toml` under [`crate::paths::config_dir`]
+//! (`%APPDATA%\noriba\` on Windows, `~/Library/Application Support/noriba/`
+//! on macOS) with round-trip stability (HashSets sorted to Vec, Uuids as
+//! strings, ShellChoice as internally-tagged enum). Types here are pure
+//! data; I/O lives in [`crate::workspace_io`].
 
 use std::path::PathBuf;
 

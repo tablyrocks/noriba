@@ -23,8 +23,10 @@ impl WorkspacePath {
     }
 }
 
-/// Default: `%APPDATA%\noriba\workspace.toml`. Falls back to `.\noriba\workspace.toml`
-/// when APPDATA is unset (matches `default_path()` for config.toml).
+/// Default: `workspace.toml` under [`crate::paths::config_dir`] —
+/// `%APPDATA%\noriba\` on Windows, `~/Library/Application Support/noriba/`
+/// on macOS. Falls back to `./noriba/workspace.toml` when the platform
+/// directory is unknown (matches `default_path()` for config.toml).
 pub fn default_workspace_path() -> PathBuf {
     crate::paths::config_dir().join("workspace.toml")
 }

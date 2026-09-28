@@ -344,54 +344,27 @@ pub(crate) fn main() -> anyhow::Result<()> {
     let mut config = Config::load_or_default();
     config.apply_cli(&parsed.overrides);
 
-    // Load the persisted workspace (v0.3.1 P4), if any. A missing or
-    // broken file is silent/quarantined inside `load` and comes back as
-    // `None`, which routes `App::new` into first-run mode.
-    let workspace =
-        noriba_config::workspace_io::load(&noriba_config::workspace_io::WorkspacePath::default());
-
-    // A persisted workspace is authoritative over each terminal's shell
-    // (it already recorded what was actually running), so --shell is
-    // ignored whenever a workspace was restored — warn rather than
-    // silently dropping the flag (spec §6.3).
-    let cli_shell = match parsed
-        .overrides
-        .shell_kind
-        .map(|kind| cli::validate_cli_shell(kind, parsed.overrides.distribution.clone()))
-        .transpose()
-    {
-        Ok(c) => c,
+    // v0.5.0-mac.4 D1: loading workspace.toml / settings.toml, validating
+    // --shell and the "a restored workspace wins over --shell" rule
+    // (spec §6.3) are shared with macOS in `app::boot`. A missing or
+    // broken file is silent/quarantined and comes back as first-run mode
+    // / default settings.
+    let boot = match noriba_gui::app::boot::load_boot(
+        &noriba_gui::app::boot::BootPaths::user_default(),
+        &parsed,
+    ) {
+        Ok(boot) => boot,
         Err(msg) => {
             writeln!(std::io::stderr(), "{msg}").ok();
             std::process::exit(2);
         }
     };
-    let cli_shell = if workspace.is_some() && cli_shell.is_some() {
-        tracing::warn!(
-            "workspace restored from %APPDATA%\\noriba\\workspace.toml; --shell ignored"
-        );
-        None
-    } else {
-        cli_shell
-    };
-
-    // Load the persisted window geometry (v0.3.4), if any. A missing or
-    // broken file is silent/quarantined inside `load` and comes back as
-    // `None`, in which case the window opens at the OS/style default
-    // (`Window::create`'s `restore = None` path). A saved geometry that
-    // no longer intersects any monitor (e.g. a display was unplugged, or
-    // the file was hand-edited) is replaced by a centered default on the
-    // primary monitor rather than opening off-screen and unreachable.
-    let settings =
-        noriba_config::settings_io::load(&noriba_config::settings_io::default_settings_path())
-            .unwrap_or_default();
 
     // v0.4.8: second phase of the two-phase crash-diagnostics install —
     // swap the panic hook / SEH filter's runtime config from
     // `CrashConfig::early_default()` to the real settings.toml values now
     // that they've loaded.
-    let crash_cfg = noriba_gui::crash::CrashConfig::from_settings(&settings.crash_diagnostics);
-    noriba_gui::crash::apply_settings(crash_cfg.clone());
+    let crash_cfg = boot.apply_crash_settings();
 
     // Install the SEH top-level filter after the panic hook's runtime
     // config has been applied, since it shares the same CrashConfig.
@@ -404,7 +377,14 @@ pub(crate) fn main() -> anyhow::Result<()> {
         &noriba_gui::crash::default_launch_marker_path(),
     );
 
-    let restore = settings
+    // Restore the persisted window geometry (v0.3.4), if any. `None`
+    // opens the window at the OS/style default (`Window::create`'s
+    // `restore = None` path). A saved geometry that no longer intersects
+    // any monitor (e.g. a display was unplugged, or the file was
+    // hand-edited) is replaced by a centered default on the primary
+    // monitor rather than opening off-screen and unreachable.
+    let restore = boot
+        .settings
         .window
         .clone()
         .map(persisted_window_from_geometry)
@@ -443,9 +423,9 @@ pub(crate) fn main() -> anyhow::Result<()> {
         hwnd,
         &config,
         dpi_scale,
-        workspace,
-        cli_shell,
-        settings,
+        boot.workspace,
+        boot.cli_shell,
+        boot.settings,
         parsed,
         previous_crashes,
     )?;

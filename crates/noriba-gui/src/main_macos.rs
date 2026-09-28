@@ -61,12 +61,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
     let mut config = Config::load_or_default();
     config.apply_cli(&parsed.overrides);
 
-    let cli_shell = match parsed
-        .overrides
-        .shell_kind
-        .map(|kind| cli::validate_cli_shell(kind, parsed.overrides.distribution.clone()))
-        .transpose()
-    {
+    let cli_shell = match noriba_gui::app::boot::resolve_cli_shell(&parsed) {
         Ok(c) => c,
         Err(msg) => {
             writeln!(std::io::stderr(), "{msg}").ok();
