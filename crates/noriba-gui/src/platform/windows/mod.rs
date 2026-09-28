@@ -726,7 +726,7 @@ pub use wnd_proc::run_event_loop;
 
 mod input;
 pub use input::{
-    MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton, modifiers,
+    MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton, modifiers,
 };
 
 #[cfg(test)]

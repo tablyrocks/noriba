@@ -30,13 +30,16 @@ impl App {
         self.action_history.push(ActionKind::KeyDown { vk });
     }
 
-    /// Pure shortcut resolution and dispatch for `(vk, mods)`.
-    /// Returns `false` if a modal is active or no shortcut resolved, `true` if handled.
+    /// Pure shortcut resolution and dispatch for `(vk, mods)` under the
+    /// running build's `ShortcutScheme`. Returns `false` if a modal is
+    /// active or no shortcut resolved, `true` if handled.
     pub fn handle_key_shortcut(&mut self, vk: u32, mods: KeyMods) -> bool {
         if !self.state.modal_stack.is_empty() {
             return false;
         }
-        if let Some(action) = crate::shortcut::key_to_shortcut(vk, mods) {
+        if let Some(action) =
+            crate::shortcut::key_to_shortcut(vk, mods, crate::shortcut::ShortcutScheme::current())
+        {
             return self.dispatch_shortcut(action);
         }
         false

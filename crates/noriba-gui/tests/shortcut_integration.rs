@@ -1,5 +1,5 @@
 //! Integration tests spanning the shortcut layer's contract end-to-end at
-//! the `AppState` level: `key_to_shortcut(vk, mods)` resolves the right
+//! the `AppState` level: `key_to_shortcut(vk, mods, ShortcutScheme::Windows)` resolves the right
 //! `ShortcutAction`, and applying the corresponding `AppState` method
 //! produces the expected state mutation. Modal-opening shortcuts
 //! (Ctrl+Shift+T/W/N/R/D) require `App::push_modal` and are covered
@@ -8,7 +8,7 @@
 #![cfg(target_os = "windows")]
 
 use noriba_gallery::primitives::KeyMods;
-use noriba_gui::shortcut::{ShortcutAction, key_to_shortcut};
+use noriba_gui::shortcut::{ShortcutAction, ShortcutScheme, key_to_shortcut};
 use noriba_gui::state::app_state::{AppState, TerminalCycleDir};
 use noriba_gui::state::ids::{ProjectId, TerminalId};
 use noriba_gui::state::project::{TerminalSpec, TerminalStatus};
@@ -75,6 +75,7 @@ fn ctrl_shift() -> KeyMods {
         shift: true,
         ctrl: true,
         alt: false,
+        cmd: false,
     }
 }
 
@@ -88,7 +89,8 @@ fn ctrl_shift_2_resolves_and_selects_second_terminal_of_active_project() {
     let (mut state, terms) = state_with_n_terminals(3);
     state.set_active_terminal(terms[0]);
 
-    let action = key_to_shortcut(VK_2, ctrl_shift()).expect("Ctrl+Shift+2 resolves");
+    let action = key_to_shortcut(VK_2, ctrl_shift(), ShortcutScheme::Windows)
+        .expect("Ctrl+Shift+2 resolves");
     assert!(matches!(action, ShortcutAction::SelectTerminalByIndex(2)));
 
     if let ShortcutAction::SelectTerminalByIndex(i) = action {
@@ -103,7 +105,8 @@ fn ctrl_shift_right_cycles_terminals_and_wraps() {
     state.set_active_terminal(terms[0]);
 
     for expected in [terms[1], terms[2], terms[0]] {
-        let action = key_to_shortcut(VK_RIGHT, ctrl_shift()).expect("Ctrl+Shift+-> resolves");
+        let action = key_to_shortcut(VK_RIGHT, ctrl_shift(), ShortcutScheme::Windows)
+            .expect("Ctrl+Shift+-> resolves");
         assert!(matches!(action, ShortcutAction::FocusNextTerminal));
         state.focus_terminal_in_active_project(TerminalCycleDir::Next);
         assert_eq!(state.active_terminal, Some(expected));
@@ -116,7 +119,8 @@ fn ctrl_shift_left_cycles_terminals_and_wraps() {
     state.set_active_terminal(terms[0]);
 
     for expected in [terms[2], terms[1], terms[0]] {
-        let action = key_to_shortcut(VK_LEFT, ctrl_shift()).expect("Ctrl+Shift+<- resolves");
+        let action = key_to_shortcut(VK_LEFT, ctrl_shift(), ShortcutScheme::Windows)
+            .expect("Ctrl+Shift+<- resolves");
         assert!(matches!(action, ShortcutAction::FocusPrevTerminal));
         state.focus_terminal_in_active_project(TerminalCycleDir::Prev);
         assert_eq!(state.active_terminal, Some(expected));
@@ -131,7 +135,8 @@ fn ctrl_shift_down_cycles_projects_and_commit_moves_mru_front() {
     let snapshot = state.snapshot_project_ids();
     assert_eq!(snapshot, vec![p1, p2]);
 
-    let action = key_to_shortcut(VK_DOWN, ctrl_shift()).expect("Ctrl+Shift+Down resolves");
+    let action = key_to_shortcut(VK_DOWN, ctrl_shift(), ShortcutScheme::Windows)
+        .expect("Ctrl+Shift+Down resolves");
     assert!(matches!(action, ShortcutAction::CycleProjectNext));
 
     // Simulate what Runner::step_project_cycle does: step to the next

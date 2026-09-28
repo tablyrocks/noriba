@@ -33,6 +33,9 @@ pub const MOD_CTRL: u32 = 1;
 pub const MOD_ALT: u32 = 2;
 #[allow(dead_code)]
 pub const MOD_SHIFT: u32 = 4;
+/// macOS Command (v0.5.0-mac.4). Part of the shared `MOD_*` vocabulary so
+/// the router compiles identically on both OSes; `modifiers()` never sets it.
+pub const MOD_CMD: u32 = 8;
 
 /// Which mouse buttons are currently held. Bitmask surfaced on
 /// `on_mouse_move` so a handler can tell "drag" from "hover" without

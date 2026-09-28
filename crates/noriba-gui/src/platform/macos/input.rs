@@ -167,6 +167,8 @@ pub use crate::dispatch::MouseButton;
 pub const MOD_CTRL: u32 = 1;
 pub const MOD_ALT: u32 = 2;
 pub const MOD_SHIFT: u32 = 4;
+/// Command (v0.5.0-mac.4, spec §1-1).
+pub const MOD_CMD: u32 = 8;
 
 /// AppKit modifier flags → `MOD_*` bits (D13). Only Control and Shift
 /// map: Option is left to AppKit's character generation (Option-as-Meta

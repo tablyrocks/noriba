@@ -50,6 +50,7 @@ fn shift_tab_maps_to_focus_prev() {
         shift: true,
         ctrl: false,
         alt: false,
+        cmd: false,
     };
     assert!(matches!(
         handle_modal_key(&mut m, VK_TAB, mods, None),
@@ -95,6 +96,7 @@ fn shift_left_on_text_field_maps_to_text_cursor_with_shift() {
         shift: true,
         ctrl: false,
         alt: false,
+        cmd: false,
     };
     match handle_modal_key(&mut m, VK_LEFT, mods, None) {
         ModalKeyAction::TextCursor(CursorDir::Left, got_mods) => assert!(got_mods.shift),
@@ -110,6 +112,7 @@ fn shift_right_on_text_field_maps_to_text_cursor_with_shift() {
         shift: true,
         ctrl: false,
         alt: false,
+        cmd: false,
     };
     match handle_modal_key(&mut m, VK_RIGHT, mods, None) {
         ModalKeyAction::TextCursor(CursorDir::Right, got_mods) => assert!(got_mods.shift),
@@ -128,6 +131,7 @@ fn shift_ctrl_right_on_text_field_still_maps_to_text_cursor_with_shift() {
         shift: true,
         ctrl: true,
         alt: false,
+        cmd: false,
     };
     match handle_modal_key(&mut m, VK_RIGHT, mods, None) {
         ModalKeyAction::TextCursor(CursorDir::Right, got_mods) => assert!(got_mods.shift),
@@ -143,6 +147,7 @@ fn text_field_ctrl_a_selects_all() {
         ctrl: true,
         shift: false,
         alt: false,
+        cmd: false,
     };
     assert!(matches!(
         handle_modal_key(&mut m, VK_A, mods, None),
@@ -158,6 +163,7 @@ fn text_field_ctrl_c_copies() {
         ctrl: true,
         shift: false,
         alt: false,
+        cmd: false,
     };
     assert!(matches!(
         handle_modal_key(&mut m, VK_C, mods, None),
@@ -173,6 +179,7 @@ fn text_field_ctrl_v_pastes() {
         ctrl: true,
         shift: false,
         alt: false,
+        cmd: false,
     };
     assert!(matches!(
         handle_modal_key(&mut m, VK_V, mods, None),
@@ -188,6 +195,7 @@ fn text_field_ctrl_x_cuts() {
         ctrl: true,
         shift: false,
         alt: false,
+        cmd: false,
     };
     assert!(matches!(
         handle_modal_key(&mut m, VK_X, mods, None),

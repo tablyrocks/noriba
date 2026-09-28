@@ -263,6 +263,7 @@ fn tab_and_shift_tab_key_actions() {
         shift: true,
         ctrl: false,
         alt: false,
+        cmd: false,
     };
     let action = handle_modal_key(&mut modal, VK_TAB, shift_mods, None);
     assert!(matches!(action, ModalKeyAction::FocusPrev));

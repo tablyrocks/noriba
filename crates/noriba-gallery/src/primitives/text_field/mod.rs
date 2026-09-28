@@ -9,11 +9,13 @@ use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
 use noriba_render::{Bounds, Canvas, ClipShape};
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KeyMods {
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
+    /// macOS Command (v0.5.0-mac.4). Never set on Windows.
+    pub cmd: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

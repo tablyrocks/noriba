@@ -20,11 +20,13 @@ use noriba_input::CharDecoder;
 
 use crate::dispatch;
 use crate::input::{char_to_key_event, vk_to_key_event};
-use crate::shortcut::{ShortcutAction, key_to_shortcut};
+use crate::shortcut::{ShortcutAction, ShortcutScheme, key_to_shortcut};
 use crate::state::ids::ProjectId;
 use crate::state::modal::ModalKeyAction;
 use crate::widget_id::WidgetId;
-use crate::window::{MB_LEFT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton, set_anim_tick_awake};
+use crate::window::{
+    MB_LEFT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton, set_anim_tick_awake,
+};
 
 use super::super::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
 
@@ -267,6 +269,7 @@ impl InputRouter {
             shift: mods_bits & MOD_SHIFT != 0,
             ctrl: mods_bits & MOD_CTRL != 0,
             alt: mods_bits & MOD_ALT != 0,
+            cmd: mods_bits & MOD_CMD != 0,
         };
 
         if !is_syskey && let Some(action) = app.dispatch_key_maybe_modal_outcome(vk, key_mods, None)
@@ -279,7 +282,7 @@ impl InputRouter {
             };
         }
 
-        if let Some(action) = key_to_shortcut(vk, key_mods) {
+        if let Some(action) = key_to_shortcut(vk, key_mods, ShortcutScheme::Windows) {
             match action {
                 ShortcutAction::CycleProjectPrev => {
                     self.step_project_cycle(app, CycleDirection::Prev);

@@ -20,7 +20,7 @@ pub mod timer;
 pub mod window;
 
 pub use geometry::dip_to_px;
-pub use input::{MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton};
+pub use input::{MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 pub use redraw::RedrawScheduler;
 pub use timer::{
     arm_sync_watchdog, cancel_sync_watchdog, clear_tick_callbacks, set_anim_tick_awake,
