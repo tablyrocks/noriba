@@ -1,0 +1,668 @@
+//! Shared OS-neutral input router (v0.5.0-mac.3, spec §2.7 / D7).
+//!
+//! Moved out of the Windows bin's `Runner` (`main_windows.rs`) so the
+//! Windows and macOS platform adapters drive `App` through the exact same
+//! path: key routing order (`record_key_down` → modal → shortcut →
+//! paste/copy/scroll → PTY), click counting, `pressed_route` pinning, the
+//! drag state machines, and Ctrl+Shift+↑/↓ project cycling. The few OS
+//! services the router needs but `App`/`Window` do not own (cursor shape,
+//! double-click metrics, live modifier state, the sync watchdog timer)
+//! come in through `InputHost`.
+//!
+//! Coordinates are physical pixels, as Win32 delivers them; the router
+//! converts to DIPs itself where hit-testing / splitter / scrollbar drags
+//! need it (`physical_to_dip`).
+
+use std::time::{Duration, Instant};
+
+use noriba_gallery::primitives::KeyMods;
+use noriba_input::CharDecoder;
+
+use crate::dispatch;
+use crate::input::{char_to_key_event, vk_to_key_event};
+use crate::shortcut::{ShortcutAction, key_to_shortcut};
+use crate::state::ids::ProjectId;
+use crate::state::modal::ModalKeyAction;
+use crate::widget_id::WidgetId;
+use crate::window::{MB_LEFT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton, set_anim_tick_awake};
+
+use super::super::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
+
+/// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
+/// shortcut (Ctrl+V alone is left to the shell so PSReadLine / readline can
+/// bind it as usual).
+const VK_V: u32 = 0x56;
+/// VK_C - virtual-key for the "C" key. Reserved for the Ctrl+Shift+C copy
+/// shortcut. Bare Ctrl+C stays with the shell as SIGINT.
+const VK_C: u32 = 0x43;
+/// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown. Kept
+/// alongside `VK_V` so the shortcut table lives in one place.
+const VK_PRIOR: u32 = 0x21;
+const VK_NEXT: u32 = 0x22;
+
+fn is_paste_shortcut(vk: u32, mods: u32) -> bool {
+    vk == VK_V && (mods & MOD_CTRL) != 0 && (mods & MOD_SHIFT) != 0
+}
+
+fn is_copy_shortcut(vk: u32, mods: u32) -> bool {
+    vk == VK_C && (mods & MOD_CTRL) != 0 && (mods & MOD_SHIFT) != 0
+}
+
+fn is_scroll_page_up_shortcut(vk: u32, mods: u32) -> bool {
+    vk == VK_PRIOR && (mods & MOD_SHIFT) != 0
+}
+
+fn is_scroll_page_down_shortcut(vk: u32, mods: u32) -> bool {
+    vk == VK_NEXT && (mods & MOD_SHIFT) != 0
+}
+
+/// Index into `InputRouter::pressed_route`. `MouseButton` carries no
+/// explicit discriminants (and Windows only wires WM_LBUTTONDOWN/UP today —
+/// see `pressed_route`'s doc), so map explicitly rather than relying on
+/// `as usize`.
+fn button_idx(b: MouseButton) -> usize {
+    match b {
+        MouseButton::Left => 0,
+        MouseButton::Middle => 1,
+        MouseButton::Right => 2,
+    }
+}
+
+/// Translate the window layer's `MouseButton` into `dispatch`'s copy
+/// (lib-side, free of `windows-rs`). On Windows these are distinct enums;
+/// on macOS `window::MouseButton` *is* `dispatch::MouseButton`, so this is
+/// the identity there.
+fn gui_to_dispatch_button(b: MouseButton) -> dispatch::MouseButton {
+    match b {
+        MouseButton::Left => dispatch::MouseButton::Left,
+        MouseButton::Middle => dispatch::MouseButton::Middle,
+        MouseButton::Right => dispatch::MouseButton::Right,
+    }
+}
+
+/// Mouse cursor shapes the router asks the platform to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CursorShape {
+    Arrow,
+    /// Horizontal resize (Win32 `IDC_SIZEWE`), shown over / while
+    /// dragging the Splitter.
+    ResizeLeftRight,
+}
+
+/// OS services the router needs but `App`/`Window` do not own.
+pub trait InputHost {
+    /// Show `shape` for the current pointer position. Windows re-resolves
+    /// the cursor via `WM_SETCURSOR` before every `WM_MOUSEMOVE`, so the
+    /// router calls this on every move rather than on enter/leave.
+    fn set_cursor(&mut self, shape: CursorShape);
+    /// Maximum delay between two clicks of a double / triple click.
+    fn double_click_interval(&self) -> Duration;
+    /// Maximum drift (physical px, x / y) between two clicks of a
+    /// double / triple click.
+    fn double_click_slop(&self) -> (i32, i32);
+    /// Live `MOD_*` keyboard state, for events that do not carry their
+    /// own modifiers (Win32 `WM_LBUTTONUP`).
+    fn live_modifiers(&self) -> u32;
+    /// Schedule a re-paint shortly so a `?2026` synchronized-output skip
+    /// eventually hits its watchdog deadline even if ESU never arrives.
+    fn arm_sync_watchdog(&mut self);
+    /// Stop the timer `arm_sync_watchdog` started.
+    fn cancel_sync_watchdog(&mut self);
+}
+
+/// Whether `InputRouter::route_key` handled a keydown, or the caller
+/// should still run its character-input path for it (spec §2.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyRouted {
+    Consumed,
+    /// Only returned when (a) a modal is open and ignored the key
+    /// (`ModalKeyAction::Ignore`, e.g. a letter keydown whose character
+    /// arrives separately), or (b) no modal is open and the key is
+    /// neither a shortcut nor a special key `vk_to_key_event` maps.
+    NotConsumed,
+}
+
+/// Direction of a Ctrl+Shift+↑/↓ project-cycle step.
+#[derive(Debug, Clone, Copy)]
+enum CycleDirection {
+    Prev,
+    Next,
+}
+
+/// In-progress Ctrl+Shift+↑/↓ project cycle. Created on the first press
+/// and dropped once committed (Ctrl release, Task 17) or superseded by a
+/// modal-opening shortcut (spec §3.4).
+struct ProjectCycle {
+    /// MRU order captured at cycle start and frozen for its duration, so
+    /// successive presses index into a stable list rather than the live
+    /// (mutation-in-progress) `AppState.projects` order.
+    snapshot: Vec<ProjectId>,
+    /// Index into `snapshot` of the project the cycle is currently
+    /// previewing. Advances by +/-1 with wraparound per press.
+    current: usize,
+}
+
+pub struct InputRouter {
+    char_decoder: CharDecoder,
+    /// Set when a WM_KEYDOWN was handled as a terminal-level shortcut
+    /// (currently Ctrl+Shift+V paste and Ctrl+Shift+C copy). Windows
+    /// still turns the key into a WM_CHAR via `TranslateMessage`, so
+    /// without this flag Ctrl+V's SYN (0x16) or Ctrl+C's ETX (0x03)
+    /// would race into the PTY and either put the line editor into
+    /// quoted-insert (V) or interrupt whatever is running (C).
+    swallow_next_char: bool,
+    /// Most recent left-click info, used to detect double / triple
+    /// clicks against `InputHost::double_click_interval` /
+    /// `double_click_slop`.
+    last_click_at: Option<Instant>,
+    last_click_xy: (i32, i32),
+    click_count: u32,
+    /// True while the left button is held after a press, so
+    /// `on_mouse_move` knows whether to extend the selection or ignore
+    /// the plain hover.
+    dragging: bool,
+    /// Route decided at button-press time, so the release routes to the
+    /// same destination even if the user toggled Shift mid-click (final
+    /// review finding I2). Indexed by `button_idx` — since only the left
+    /// button is wired today, index 0 (Left) is the only slot that gets
+    /// written; the other two are there for forward-compat with the
+    /// middle / right button wires that Feature 3's Minor M2 flags as
+    /// follow-up work.
+    pressed_route: [Option<ClickRoute>; 3],
+    /// Set while a Ctrl+Shift+↑/↓ project cycle is in progress; `None`
+    /// otherwise. See `ProjectCycle` and `InputRouter::step_project_cycle`.
+    cycling_project: Option<ProjectCycle>,
+}
+
+impl Default for InputRouter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InputRouter {
+    pub fn new() -> Self {
+        Self {
+            char_decoder: CharDecoder::new(),
+            swallow_next_char: false,
+            last_click_at: None,
+            last_click_xy: (i32::MIN / 2, i32::MIN / 2),
+            click_count: 0,
+            dragging: false,
+            pressed_route: [None, None, None],
+            cycling_project: None,
+        }
+    }
+
+    /// Test-only: the click count the last left press resolved to.
+    #[doc(hidden)]
+    pub fn test_click_count(&self) -> u32 {
+        self.click_count
+    }
+
+    /// Test-only: whether the next `on_char` will be dropped.
+    #[doc(hidden)]
+    pub fn test_swallow_next_char(&self) -> bool {
+        self.swallow_next_char
+    }
+
+    /// Convert physical client-area pixels (what `WM_LBUTTONDOWN` /
+    /// `WM_MOUSEMOVE` deliver) into the DIPs that `App::hit_test_at` and
+    /// the widget tree's rects are expressed in. Only DPI/zoom-scale-facing
+    /// call sites (hit-test, splitter drag) need this — the selection path
+    /// (`begin_selection` / `update_selection` / `handle_mouse_*`) converts
+    /// physical pixels to cells internally via `pixel_to_cell_math` and
+    /// must keep receiving physical pixels.
+    fn physical_to_dip(app: &App, x: i32, y: i32) -> (f32, f32) {
+        let s = app.present_scale();
+        (x as f32 / s, y as f32 / s)
+    }
+
+    /// Drive `App::render` and react to its result. A successful draw
+    /// cancels any pending sync-watchdog timer (there's nothing left to
+    /// wait for); a `SyncPending` skip arms it so the window gets another
+    /// chance to repaint within 50ms even if the child never sends the
+    /// closing ESU. Every render call site goes through here so the
+    /// watchdog stays armed/cancelled consistently regardless of what
+    /// triggered the frame.
+    pub fn render_frame(&mut self, app: &mut App, host: &mut impl InputHost) {
+        match app.render() {
+            Ok(()) => host.cancel_sync_watchdog(),
+            Err(AppError::SyncPending) => host.arm_sync_watchdog(),
+            Err(other) => {
+                tracing::error!(error = %other, "render failed");
+            }
+        }
+    }
+
+    /// Shared key-routing path for both `WM_KEYDOWN` (`is_syskey = false`)
+    /// and `WM_SYSKEYDOWN` (`is_syskey = true`, Task 17). Order matters:
+    ///
+    /// 1. Modal (spec §3.5) — gates all foreground input; skipped for
+    ///    syskeys since Alt combos never target a modal text field.
+    /// 2. App shortcuts (`shortcut::key_to_shortcut`) — Ctrl+Shift+↑/↓
+    ///    project cycling is intercepted here to update `cycling_project`
+    ///    rather than going through `App::dispatch_shortcut`; any other
+    ///    shortcut that opens a modal first commits an in-progress cycle
+    ///    (spec §3.4) so its MRU reorder is not lost.
+    /// 3. PTY fallback (paste/copy/scroll/`handle_key`) — `WM_KEYDOWN`
+    ///    only. Syskeys never reach the shell.
+    ///
+    /// `_host` is unused today; it is part of the spec §2.7 signature so
+    /// every entry point takes the same `(app, host)` pair.
+    pub fn route_key(
+        &mut self,
+        app: &mut App,
+        _host: &mut impl InputHost,
+        vk: u32,
+        mods_bits: u32,
+        is_syskey: bool,
+    ) -> KeyRouted {
+        // v0.4.8: record every keydown into the crash-diagnostics action
+        // history before any modal/shortcut/PTY branching below — this is
+        // the single choke point both WM_KEYDOWN and WM_SYSKEYDOWN pass
+        // through.
+        app.record_key_down(vk);
+        let key_mods = KeyMods {
+            shift: mods_bits & MOD_SHIFT != 0,
+            ctrl: mods_bits & MOD_CTRL != 0,
+            alt: mods_bits & MOD_ALT != 0,
+        };
+
+        if !is_syskey && let Some(action) = app.dispatch_key_maybe_modal_outcome(vk, key_mods, None)
+        {
+            app.invalidate();
+            return if matches!(action, ModalKeyAction::Ignore) {
+                KeyRouted::NotConsumed
+            } else {
+                KeyRouted::Consumed
+            };
+        }
+
+        if let Some(action) = key_to_shortcut(vk, key_mods) {
+            match action {
+                ShortcutAction::CycleProjectPrev => {
+                    self.step_project_cycle(app, CycleDirection::Prev);
+                    app.invalidate();
+                    return KeyRouted::Consumed;
+                }
+                ShortcutAction::CycleProjectNext => {
+                    self.step_project_cycle(app, CycleDirection::Next);
+                    app.invalidate();
+                    return KeyRouted::Consumed;
+                }
+                other => {
+                    let opens_modal = matches!(
+                        other,
+                        ShortcutAction::OpenShellPicker
+                            | ShortcutAction::OpenNewProject
+                            | ShortcutAction::RenameActiveProject
+                            | ShortcutAction::DeleteActiveProject
+                            | ShortcutAction::CloseActiveTerminal
+                            | ShortcutAction::OpenTerminalSettings
+                    );
+                    if opens_modal && self.cycling_project.is_some() {
+                        self.cycling_project = None;
+                        app.commit_cycle_mru();
+                    }
+                    app.dispatch_shortcut(other);
+                    app.invalidate();
+                    return KeyRouted::Consumed;
+                }
+            }
+        }
+
+        if is_syskey {
+            return KeyRouted::Consumed;
+        }
+
+        if is_paste_shortcut(vk, mods_bits) {
+            self.swallow_next_char = true;
+            if let Some(text) = app.window().read_clipboard_text() {
+                app.paste(&text);
+                app.invalidate();
+            }
+            return KeyRouted::Consumed;
+        }
+        if is_copy_shortcut(vk, mods_bits) {
+            // Windows will still hand us WM_CHAR (0x03 SYN) for
+            // Ctrl+Shift+C via TranslateMessage; drop it so the shell
+            // does not get interrupted.
+            self.swallow_next_char = true;
+            if let Some(text) = app.selected_text()
+                && !text.is_empty()
+            {
+                let _ = app.window().write_clipboard_text(&text);
+            }
+            return KeyRouted::Consumed;
+        }
+        // Scroll-history shortcuts stay local: they must never reach the
+        // shell (PSReadLine would misinterpret Shift+PgUp as a history
+        // search) and they specifically do NOT snap the viewport back to
+        // live — that's the whole point of using them.
+        if is_scroll_page_up_shortcut(vk, mods_bits) {
+            app.scroll_page_up();
+            app.invalidate();
+            return KeyRouted::Consumed;
+        }
+        if is_scroll_page_down_shortcut(vk, mods_bits) {
+            app.scroll_page_down();
+            app.invalidate();
+            return KeyRouted::Consumed;
+        }
+        if let Some(ev) = vk_to_key_event(vk, mods_bits) {
+            app.handle_key(ev);
+            app.invalidate();
+            return KeyRouted::Consumed;
+        }
+        KeyRouted::NotConsumed
+    }
+
+    /// Advance the in-progress project cycle by one step, starting a new
+    /// one anchored on the currently active project if none is in
+    /// progress yet. No-ops when fewer than 2 projects exist (nothing to
+    /// cycle to).
+    fn step_project_cycle(&mut self, app: &mut App, dir: CycleDirection) {
+        let cycle = self.cycling_project.get_or_insert_with(|| {
+            let snapshot = app.snapshot_project_ids();
+            let active = app.state().active_project;
+            let current = active
+                .and_then(|pid| snapshot.iter().position(|p| *p == pid))
+                .unwrap_or(0);
+            ProjectCycle { snapshot, current }
+        });
+        let n = cycle.snapshot.len();
+        if n < 2 {
+            return;
+        }
+        cycle.current = match dir {
+            CycleDirection::Next => (cycle.current + 1) % n,
+            CycleDirection::Prev => (cycle.current + n - 1) % n,
+        };
+        let pid = cycle.snapshot[cycle.current];
+        app.cycle_step(pid);
+    }
+
+    /// Key release: releasing Ctrl commits an in-progress project cycle's
+    /// MRU reorder.
+    pub fn on_key_up(&mut self, app: &mut App, vk: u32) {
+        const VK_CONTROL: u32 = 0x11;
+        const VK_LCONTROL: u32 = 0xA2;
+        const VK_RCONTROL: u32 = 0xA3;
+        if matches!(vk, VK_CONTROL | VK_LCONTROL | VK_RCONTROL)
+            && self.cycling_project.take().is_some()
+        {
+            app.commit_cycle_mru();
+            app.invalidate();
+        }
+    }
+
+    /// One UTF-16 code unit from Windows `WM_CHAR`. Astral scalars (emoji,
+    /// higher-plane CJK) arrive as a surrogate pair across two messages;
+    /// the decoder buffers the high half until the low half lands, then
+    /// the scalar goes through `on_scalar`.
+    pub fn on_char(&mut self, app: &mut App, ch: u16) {
+        if self.swallow_next_char {
+            self.swallow_next_char = false;
+            // Also drop any partially-buffered surrogate half so the next
+            // real character starts from a clean state.
+            self.char_decoder = CharDecoder::new();
+            return;
+        }
+        let Some(scalar) = self.char_decoder.feed(ch) else {
+            return;
+        };
+        self.on_scalar(app, scalar);
+    }
+
+    /// One already-decoded scalar (macOS `insertText:`, or `on_char` once
+    /// its surrogate pair is complete). Deliberately ignores
+    /// `swallow_next_char`: that flag compensates for the WM_CHAR that
+    /// Win32 `TranslateMessage` generates after a handled keydown, which
+    /// has no macOS counterpart — honoring it here would eat the next
+    /// real character typed after a Ctrl+Shift+V on macOS.
+    pub fn on_scalar(&mut self, app: &mut App, scalar: char) {
+        if app.dispatch_key_maybe_modal(0, KeyMods::default(), Some(scalar)) {
+            app.invalidate();
+            return;
+        }
+        if let Some(ev) = char_to_key_event(scalar, 0) {
+            app.handle_key(ev);
+            app.invalidate();
+        }
+    }
+
+    pub fn on_mouse_down(
+        &mut self,
+        app: &mut App,
+        host: &mut impl InputHost,
+        button: MouseButton,
+        x: i32,
+        y: i32,
+        mods: u32,
+    ) {
+        // Consecutive clicks within the OS's double-click interval AND
+        // within its spatial slop count up (1 → single, 2 → word, 3+ →
+        // line). A miss on either resets to 1. Recomputed up front (P3
+        // Task 14) so the hit-test/dispatch block below always sees the
+        // count for *this* click rather than the stale pre-click value.
+        if button == MouseButton::Left {
+            let now = Instant::now();
+            let within_time = self
+                .last_click_at
+                .map(|t| now.duration_since(t) <= host.double_click_interval())
+                .unwrap_or(false);
+            let (slop_x, slop_y) = host.double_click_slop();
+            let within_slop = (x - self.last_click_xy.0).abs() <= slop_x
+                && (y - self.last_click_xy.1).abs() <= slop_y;
+            self.click_count = if within_time && within_slop {
+                self.click_count + 1
+            } else {
+                1
+            };
+            self.last_click_at = Some(now);
+            self.last_click_xy = (x, y);
+        }
+
+        let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
+        if let Some(widget) = app.hit_test_at(dip_x, dip_y) {
+            let ctx = dispatch::ClickCtx {
+                button: gui_to_dispatch_button(button),
+                click_count: self.click_count,
+                mods,
+            };
+            let body_rect = app.main_terminal_body_rect();
+            if let Some(action) =
+                dispatch::widget_id_to_action(widget, dip_x, dip_y, body_rect, &ctx)
+            {
+                let is_main_terminal_body =
+                    matches!(action, dispatch::WidgetAction::MainTerminalBody { .. });
+                let route = app.dispatch(action);
+                app.invalidate();
+                if is_main_terminal_body {
+                    // `App::dispatch` already routed the click (PTY bytes
+                    // sent, or `begin_selection` called) — mirror its
+                    // route decision into the router-owned drag/release
+                    // bookkeeping that `on_mouse_move` / `on_mouse_up`
+                    // read. `route` is `None` when there was no active
+                    // terminal to click into.
+                    self.pressed_route[button_idx(button)] = route;
+                    if button == MouseButton::Left {
+                        self.dragging = route == Some(ClickRoute::Selection);
+                    }
+                }
+                return;
+            }
+        }
+        // Structural widget hit (no `WidgetAction` of its own, e.g. bare
+        // Sidebar background) or a hit-test miss (before the first frame
+        // has rendered) falls back to the pre-widget-tree click routing.
+        let route = app.handle_mouse_click(button, x, y, mods);
+        self.pressed_route[button_idx(button)] = Some(route);
+        if route == ClickRoute::Pty {
+            // Bytes sent to PTY; child will drive repaint. No selection
+            // state change and no local invalidate.
+            return;
+        }
+        if button != MouseButton::Left {
+            return;
+        }
+        self.dragging = true;
+        app.begin_selection(x, y, mode_for_click_count(self.click_count));
+        app.invalidate();
+    }
+
+    pub fn on_mouse_move(
+        &mut self,
+        app: &mut App,
+        host: &mut impl InputHost,
+        x: i32,
+        y: i32,
+        buttons: u32,
+        mods: u32,
+    ) {
+        if app.is_splitter_dragging() {
+            host.set_cursor(CursorShape::ResizeLeftRight);
+            let (dip_x, _dip_y) = Self::physical_to_dip(app, x, y);
+            app.drag_splitter_to(dip_x);
+            app.invalidate();
+            return;
+        }
+        if app.is_font_scrollbar_dragging() {
+            let (_dip_x, dip_y) = Self::physical_to_dip(app, x, y);
+            app.drag_font_scrollbar_to(dip_y);
+            app.invalidate();
+            return;
+        }
+        if app.is_scheme_scrollbar_dragging() {
+            let (_dip_x, dip_y) = Self::physical_to_dip(app, x, y);
+            app.drag_scheme_scrollbar_to(dip_y);
+            app.invalidate();
+            return;
+        }
+        let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
+        let hit = app.hit_test_at(dip_x, dip_y);
+        if hit == Some(WidgetId::Splitter) {
+            host.set_cursor(CursorShape::ResizeLeftRight);
+        } else {
+            host.set_cursor(CursorShape::Arrow);
+        }
+        let prev_hover = app.hover_widget();
+        if hit != prev_hover {
+            app.on_hover_change(prev_hover, hit);
+            app.invalidate();
+        }
+        let route = app.handle_mouse_drag(x, y, buttons, mods);
+        if route == ClickRoute::Pty {
+            return;
+        }
+        // Only extend while the button we started the drag with is still
+        // held. Bare hover moves don't do anything (no hover state yet;
+        // Feature 7's URL hover will grow this).
+        if !self.dragging || (buttons & MB_LEFT) == 0 {
+            return;
+        }
+        app.update_selection(x, y);
+        app.invalidate();
+    }
+
+    pub fn on_mouse_up(
+        &mut self,
+        app: &mut App,
+        host: &mut impl InputHost,
+        button: MouseButton,
+        x: i32,
+        y: i32,
+    ) {
+        if app.is_splitter_dragging() {
+            app.end_splitter_drag();
+            app.invalidate();
+            return;
+        }
+        if app.is_font_scrollbar_dragging() {
+            app.end_font_scrollbar_drag();
+            app.invalidate();
+            return;
+        }
+        if app.is_scheme_scrollbar_dragging() {
+            app.end_scheme_scrollbar_drag();
+            app.invalidate();
+            return;
+        }
+        // WM_LBUTTONUP does not carry modifier state in wParam, so we
+        // still reconstruct live keyboard state for the SGR byte's own
+        // modifier bits below — but the *route* itself is never
+        // re-derived from it. It's pinned to whatever `on_mouse_down`
+        // decided for this button, so a press/release pair can't split
+        // across Selection/Pty when Shift gets toggled mid-click (final
+        // review finding I2). A release with no matching press (should
+        // not happen given only one button is wired today) falls back to
+        // Selection, the pre-Feature-3 default.
+        let mods = host.live_modifiers();
+        let forced_route = self.pressed_route[button_idx(button)]
+            .take()
+            .unwrap_or(ClickRoute::Selection);
+        let route = app.handle_mouse_release(button, x, y, mods, forced_route);
+        if route == ClickRoute::Pty {
+            return;
+        }
+        if button != MouseButton::Left {
+            return;
+        }
+        self.dragging = false;
+        // The selection itself stays put — it only clears on shell
+        // output, resize, or a fresh mouse-down elsewhere.
+    }
+
+    /// The pointer left the view (macOS `mouseExited:`): clear the hover
+    /// widget so its hover fade runs out. Windows does not track
+    /// `WM_MOUSELEAVE` and never calls this.
+    pub fn on_mouse_leave(&mut self, app: &mut App) {
+        let prev_hover = app.hover_widget();
+        if prev_hover.is_some() {
+            app.on_hover_change(prev_hover, None);
+            app.invalidate();
+        }
+    }
+
+    pub fn on_wheel(&mut self, app: &mut App, delta_raw: i32, x: i32, y: i32, mods: u32) {
+        match app.handle_wheel(delta_raw, x, y, mods) {
+            WheelOutcome::NoOp => {
+                // Accumulator not yet at a full notch; nothing changed
+                // on-screen (typical Precision Touchpad path where a
+                // gesture is spread over several small deltas).
+            }
+            WheelOutcome::LocalScrolled => {
+                // Visible viewport changed; repaint via the normal path.
+                app.invalidate();
+            }
+            WheelOutcome::PtyForwarded => {
+                // Child will drive the next repaint via its wake, so no
+                // invalidate here (avoids a redundant paint sandwich).
+            }
+        }
+    }
+
+    pub fn on_anim_tick(&mut self, app: &mut App) {
+        // Advance any active animations, then invalidate so the next
+        // paint re-renders their new state.
+        app.animations_mut().tick(Instant::now());
+        // Put the tick source back to sleep once every hover fade,
+        // gradient-bar transition, and modal open/close animation has
+        // finished — otherwise it would keep ticking (and this handler
+        // would keep invalidating) forever after the very first hover or
+        // modal open.
+        let hover_animating = app.animations_mut().is_active();
+        let modal_animating = app.is_modal_animating();
+        set_anim_tick_awake(hover_animating || modal_animating);
+        app.invalidate();
+    }
+
+    pub fn on_blink_tick(&mut self, app: &mut App) {
+        app.toggle_blink();
+        // v0.4.7: partial invalidate (MainTerminal body_rect) instead of
+        // the old full-client-area InvalidateRect. Falls back to full
+        // invalidate on Empty state / pre-first-frame.
+        app.invalidate_for_blink();
+    }
+}

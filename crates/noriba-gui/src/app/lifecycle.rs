@@ -974,11 +974,25 @@ impl App {
         &mut self,
         pending: &[u8],
     ) -> crate::state::ids::TerminalId {
+        let (tid, fake) = self.test_seed_fake_session();
+        fake.lock().expect("fake pty lock").push_incoming(pending);
+        tid
+    }
+
+    /// Test-only: seed an active Session backed by a fresh `FakePty` and
+    /// hand back the shared `FakePty` so the test can feed it bytes and
+    /// inspect what the app wrote to it (`FakePty::outgoing`).
+    #[doc(hidden)]
+    pub fn test_seed_fake_session(
+        &mut self,
+    ) -> (
+        crate::state::ids::TerminalId,
+        std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
+    ) {
         let tid = self.test_seed_active_terminal();
         let (session, fake) = crate::session::session_with_fake(80, 24);
-        fake.lock().expect("fake pty lock").push_incoming(pending);
         self.sessions.insert(tid, session);
-        tid
+        (tid, fake)
     }
 
     /// Test-only: capture the active terminal's visible screen text as a

@@ -210,6 +210,7 @@ use lifecycle::spawn_session;
 mod sync;
 
 mod input;
+pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 
 mod modal_ops;
 

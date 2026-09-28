@@ -34,8 +34,11 @@ impl Window {
     pub fn position_ime_window(&self, _anchor: (i32, i32), _exclude: (i32, i32, i32, i32)) {}
     pub fn post_quit(&self) {}
     pub fn open_reports_folder(&self, _dir: &Path) {}
-    pub fn write_clipboard_text(&self, _text: &str) -> Result<(), String> {
-        Ok(())
+    /// Returns whether the write succeeded, matching the Windows
+    /// signature (D17). Stub until Task 7: nothing is written, so it
+    /// reports failure rather than a silent success.
+    pub fn write_clipboard_text(&self, _text: &str) -> bool {
+        false
     }
     pub fn read_clipboard_text(&self) -> Option<String> {
         None

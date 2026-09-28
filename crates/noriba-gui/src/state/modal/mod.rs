@@ -843,7 +843,7 @@ impl Modal {
 /// `App::route_key_to_modal` applies the variant; `handle_modal_key`
 /// below is the pure decision function so the mapping is unit-testable
 /// without an `App`.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum ModalKeyAction {
     Cancel,
     Confirm,

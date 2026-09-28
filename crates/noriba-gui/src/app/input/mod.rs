@@ -1,5 +1,7 @@
-//! Input handling: keyboard/IME, mouse, and external drag-and-drop.
+//! Input handling: keyboard/IME, mouse, external drag-and-drop, and the
+//! shared OS-neutral `InputRouter` both platform adapters drive `App` with.
 
 pub(in crate::app) mod dnd;
 mod keyboard;
 pub(in crate::app) mod mouse;
+pub(in crate::app) mod router;

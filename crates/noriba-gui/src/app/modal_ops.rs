@@ -43,12 +43,26 @@ impl App {
     /// `false` (and does nothing) when no modal is open, so the Runner
     /// knows to run its normal terminal-routing path instead.
     pub fn dispatch_key_maybe_modal(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> bool {
-        let Some(top_modal) = self.state.modal_stack.last_mut() else {
-            return false;
-        };
+        self.dispatch_key_maybe_modal_outcome(vk, mods, ch)
+            .is_some()
+    }
+
+    /// Same as `dispatch_key_maybe_modal`, but reports which
+    /// `ModalKeyAction` the top modal resolved the key to (`None` = no
+    /// modal open, nothing done). `InputRouter::route_key` needs the
+    /// `Ignore` case: a letter keydown (`ch: None`) is ignored by the
+    /// modal and its character must still go through the caller's
+    /// character path (macOS `interpretKeyEvents:`, spec §2.7).
+    pub fn dispatch_key_maybe_modal_outcome(
+        &mut self,
+        vk: u32,
+        mods: KeyMods,
+        ch: Option<char>,
+    ) -> Option<ModalKeyAction> {
+        let top_modal = self.state.modal_stack.last_mut()?;
         let action = handle_modal_key(top_modal, vk, mods, ch);
-        self.route_key_to_modal(action);
-        true
+        self.route_key_to_modal(action.clone());
+        Some(action)
     }
 
     /// Apply a `ModalKeyAction` decided by `handle_modal_key` to the
