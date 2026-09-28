@@ -247,7 +247,12 @@ pub struct TerminalSettingsView {
     pub scheme_preview_palette: [noriba_gallery::tokens::Rgb; 16],
     pub scheme_preview_bg: noriba_gallery::tokens::Rgb,
     pub scheme_preview_fg: noriba_gallery::tokens::Rgb,
-    pub wsl_dnd: (Rect, String, bool, bool, WidgetId),
+    /// Heading drawn above the bottom-left control ("Drag & Drop" /
+    /// "Keyboard", v0.5.0-mac.4).
+    pub bottom_left_heading: &'static str,
+    /// Bottom-left control: WSL translation toggle (Windows) or
+    /// Option-as-Meta selector (macOS).
+    pub bottom_left: (Rect, String, bool, bool, WidgetId),
     pub bell_mode: (Rect, String, bool, bool, WidgetId),
     pub cancel_button: ButtonView,
     pub save_button: ButtonView,

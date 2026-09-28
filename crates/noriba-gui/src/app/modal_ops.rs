@@ -16,6 +16,7 @@ use crate::composition::CompositionState;
 use crate::dispatch::{self, WidgetAction};
 use crate::shortcut::ShortcutScheme;
 use crate::state::app_state::ToastItem;
+use crate::state::modal::terminal_settings::BottomLeftPanel;
 use crate::state::modal::{
     Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key_with,
 };
@@ -248,9 +249,11 @@ impl App {
             };
             self.cached_system_fonts = Some(Arc::new(fonts));
         }
-        let modal = Modal::terminal_settings(
+        let modal = Modal::terminal_settings_for(
             &self.settings.terminal,
             self.settings.drag_drop.wsl_translate_paths,
+            self.settings.keyboard.option_as_meta,
+            BottomLeftPanel::current(),
             Arc::clone(self.cached_system_fonts.as_ref().unwrap()),
         );
         self.push_modal(modal);
@@ -279,6 +282,15 @@ impl App {
     /// Commit Terminal Settings: update settings, live appearance, cursor,
     /// persistence to settings.toml, and close the modal dialog with animation.
     pub fn confirm_terminal_settings(&mut self, new_settings: TerminalSettings, wsl_paths: bool) {
+        // mac.4 §1-5: the Option-as-Meta selector lives in the modal
+        // itself (it has no slot in `ModalKeyAction::TerminalSettingsConfirm`),
+        // so read it before the modal closes. `None` on the Windows panel.
+        if let Some(value) = self.state.modal_stack.last().and_then(|m| match &m.form {
+            ModalForm::TerminalSettings(state) => state.option_as_meta_to_commit(),
+            _ => None,
+        }) {
+            self.settings.keyboard.option_as_meta = value;
+        }
         self.settings.terminal = new_settings.clone();
         self.settings.drag_drop.wsl_translate_paths = wsl_paths;
         self.cursor_style = new_settings.cursor.style.into();

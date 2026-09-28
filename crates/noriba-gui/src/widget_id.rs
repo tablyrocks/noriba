@@ -109,6 +109,9 @@ pub enum WidgetId {
     TerminalSettingsWslDrop,
     /// Terminal Settings modal (v0.4.4): Bell notification mode selector button.
     TerminalSettingsBellMode,
+    /// Terminal Settings modal (v0.5.0-mac.4): Option-as-Meta selector
+    /// button (macOS bottom-left panel).
+    TerminalSettingsOptionAsMeta,
     /// Terminal Settings modal (v0.4.0): cancel button.
     TerminalSettingsCancel,
     /// Terminal Settings modal (v0.4.0): save button.

@@ -138,16 +138,37 @@ fn ease_out_cubic(t: f32) -> f32 {
 }
 
 impl Modal {
-    /// Task 4 (v0.4.0): Terminal settings modal.
+    /// Task 4 (v0.4.0): Terminal settings modal with the WSL translation
+    /// toggle in the bottom-left slot (the Windows layout).
     pub fn terminal_settings(
         current: &noriba_config::settings::TerminalSettings,
         wsl_paths: bool,
         fonts: std::sync::Arc<Vec<String>>,
     ) -> Self {
+        Self::terminal_settings_for(
+            current,
+            wsl_paths,
+            noriba_config::OptionAsMeta::default(),
+            terminal_settings::BottomLeftPanel::WslTranslatePaths,
+            fonts,
+        )
+    }
+
+    /// Terminal settings modal with an explicit bottom-left panel
+    /// (v0.5.0-mac.4: the Option-as-Meta selector on macOS).
+    pub fn terminal_settings_for(
+        current: &noriba_config::settings::TerminalSettings,
+        wsl_paths: bool,
+        option_as_meta: noriba_config::OptionAsMeta,
+        panel: terminal_settings::BottomLeftPanel,
+        fonts: std::sync::Arc<Vec<String>>,
+    ) -> Self {
+        let mut state = terminal_settings::TerminalSettingsState::new(current, wsl_paths, fonts);
+        if panel == terminal_settings::BottomLeftPanel::OptionAsMeta {
+            state = state.with_option_as_meta_panel(option_as_meta);
+        }
         Self {
-            form: ModalForm::TerminalSettings(Box::new(
-                terminal_settings::TerminalSettingsState::new(current, wsl_paths, fonts),
-            )),
+            form: ModalForm::TerminalSettings(Box::new(state)),
             animation: ModalAnimation::Opening {
                 started_at: Instant::now(),
             },
@@ -599,24 +620,44 @@ impl Modal {
                 let scheme_list_focused = state.focused_control
                     == terminal_settings::TerminalSettingsFocus::ColorSchemeList;
 
-                // 4. Drag & Drop and Bell Notification sections (2-column layout)
+                // 4. Bottom-left panel (Drag & Drop on Windows, Keyboard on macOS) and Bell Notification (2-column layout)
                 cur_y = rect.y + 386.0;
                 cur_y += 20.0;
-                let wsl_rect = Rect::new(x0, cur_y, 230.0, 28.0);
-                let wsl_label = if state.wsl_translate_paths {
-                    "WSL Path Translation: Enabled".to_string()
-                } else {
-                    "WSL Path Translation: Disabled".to_string()
+                let bottom_left_rect = Rect::new(x0, cur_y, 230.0, 28.0);
+                let (bottom_left_heading, bottom_left) = match state.bottom_left {
+                    terminal_settings::BottomLeftPanel::WslTranslatePaths => {
+                        let label = if state.wsl_translate_paths {
+                            "WSL Path Translation: Enabled".to_string()
+                        } else {
+                            "WSL Path Translation: Disabled".to_string()
+                        };
+                        (
+                            "Drag & Drop",
+                            (
+                                bottom_left_rect,
+                                label,
+                                state.wsl_translate_paths,
+                                state.focused_control
+                                    == terminal_settings::TerminalSettingsFocus::WslTranslatePaths,
+                                WidgetId::TerminalSettingsWslDrop,
+                            ),
+                        )
+                    }
+                    terminal_settings::BottomLeftPanel::OptionAsMeta => (
+                        "Keyboard",
+                        (
+                            bottom_left_rect,
+                            format!(
+                                "Option as Meta: {}",
+                                terminal_settings::option_as_meta_label(state.option_as_meta)
+                            ),
+                            state.option_as_meta != noriba_config::OptionAsMeta::Off,
+                            state.focused_control
+                                == terminal_settings::TerminalSettingsFocus::OptionAsMeta,
+                            WidgetId::TerminalSettingsOptionAsMeta,
+                        ),
+                    ),
                 };
-                let wsl_focused = state.focused_control
-                    == terminal_settings::TerminalSettingsFocus::WslTranslatePaths;
-                let wsl_dnd = (
-                    wsl_rect,
-                    wsl_label,
-                    state.wsl_translate_paths,
-                    wsl_focused,
-                    WidgetId::TerminalSettingsWslDrop,
-                );
 
                 let bell_rect = Rect::new(x0 + 250.0, cur_y, 230.0, 28.0);
                 let bell_mode_str = match state.bell_mode {
@@ -710,7 +751,8 @@ impl Modal {
                     scheme_preview_palette,
                     scheme_preview_bg,
                     scheme_preview_fg,
-                    wsl_dnd,
+                    bottom_left_heading,
+                    bottom_left,
                     bell_mode,
                     cancel_button,
                     save_button,

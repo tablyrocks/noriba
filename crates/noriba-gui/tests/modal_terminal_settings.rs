@@ -1,11 +1,14 @@
 use std::sync::Arc;
 
+use noriba_config::OptionAsMeta;
 use noriba_config::settings::TerminalSettings;
 use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{KeyMods, Rect};
+use noriba_gui::state::modal::terminal_settings::BottomLeftPanel;
 use noriba_gui::state::modal::terminal_settings::{TerminalSettingsFocus, TerminalSettingsState};
 use noriba_gui::state::modal::{Modal, ModalForm, ModalKeyAction, handle_modal_key};
 use noriba_gui::widget_id::WidgetId;
+use noriba_gui::widget_tree::node::ModalFormView;
 
 const VK_ESCAPE: u32 = 0x1B;
 const VK_RETURN: u32 = 0x0D;
@@ -731,4 +734,120 @@ fn saving_commits_bell_mode() {
         }
         other => panic!("expected TerminalSettingsConfirm, got {other:?}"),
     }
+}
+
+fn option_panel_state(setting: OptionAsMeta) -> TerminalSettingsState {
+    TerminalSettingsState::new(&TerminalSettings::default(), false, sample_fonts())
+        .with_option_as_meta_panel(setting)
+}
+
+#[test]
+fn bottom_left_panel_follows_the_build_target() {
+    let expected = if cfg!(target_os = "macos") {
+        BottomLeftPanel::OptionAsMeta
+    } else {
+        BottomLeftPanel::WslTranslatePaths
+    };
+    assert_eq!(BottomLeftPanel::current(), expected);
+}
+
+#[test]
+fn option_panel_takes_the_wsl_slot_in_tab_order() {
+    let mut state = option_panel_state(OptionAsMeta::Left);
+    state.focused_control = TerminalSettingsFocus::ColorSchemeList;
+    state.focus_next();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::OptionAsMeta);
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsOptionAsMeta
+    );
+    state.focus_next();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::OptionAsMeta);
+    state.focus_prev();
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::ColorSchemeList
+    );
+}
+
+#[test]
+fn click_option_as_meta_cycles_off_left_both() {
+    let mut state = option_panel_state(OptionAsMeta::Left);
+    state.handle_click(WidgetId::TerminalSettingsOptionAsMeta);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Both);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::OptionAsMeta);
+    state.handle_click(WidgetId::TerminalSettingsOptionAsMeta);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Off);
+    state.handle_click(WidgetId::TerminalSettingsOptionAsMeta);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Left);
+}
+
+#[test]
+fn option_as_meta_keys_work_like_the_bell_selector() {
+    let mut state = option_panel_state(OptionAsMeta::Left);
+    state.focused_control = TerminalSettingsFocus::OptionAsMeta;
+    state.handle_key(VK_RIGHT, KeyMods::default(), None);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Both);
+    state.handle_key(VK_LEFT, KeyMods::default(), None);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Left);
+    state.handle_key(VK_LEFT, KeyMods::default(), None);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Off);
+    state.handle_key(VK_3, KeyMods::default(), None);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Both);
+    state.handle_key(VK_2, KeyMods::default(), None);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Left);
+    state.handle_key(VK_1, KeyMods::default(), None);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Off);
+    state.handle_key(VK_SPACE, KeyMods::default(), None);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Left);
+    state.handle_key(VK_RETURN, KeyMods::default(), None);
+    assert_eq!(state.option_as_meta, OptionAsMeta::Both);
+}
+
+#[test]
+fn only_the_option_panel_commits_option_as_meta() {
+    let wsl = TerminalSettingsState::new(&TerminalSettings::default(), false, sample_fonts());
+    assert_eq!(wsl.option_as_meta_to_commit(), None);
+    assert_eq!(
+        option_panel_state(OptionAsMeta::Off).option_as_meta_to_commit(),
+        Some(OptionAsMeta::Off)
+    );
+}
+
+const VIEWPORT: Rect = Rect {
+    x: 0.0,
+    y: 0.0,
+    width: 1280.0,
+    height: 800.0,
+};
+
+#[test]
+fn view_shows_the_selected_bottom_left_panel() {
+    let current = TerminalSettings::default();
+    let mut mac = Modal::terminal_settings_for(
+        &current,
+        false,
+        OptionAsMeta::Left,
+        BottomLeftPanel::OptionAsMeta,
+        sample_fonts(),
+    );
+    let ModalFormView::TerminalSettings(view) = mac.build_form_view(&[], VIEWPORT) else {
+        panic!("TerminalSettings view expected");
+    };
+    assert_eq!(view.bottom_left_heading, "Keyboard");
+    assert_eq!(view.bottom_left.1, "Option as Meta: Left");
+    assert_eq!(view.bottom_left.4, WidgetId::TerminalSettingsOptionAsMeta);
+    let bell_rect = view.bell_mode.0;
+
+    let mut win = Modal::terminal_settings(&current, false, sample_fonts());
+    let ModalFormView::TerminalSettings(view) = win.build_form_view(&[], VIEWPORT) else {
+        panic!("TerminalSettings view expected");
+    };
+    assert_eq!(view.bottom_left_heading, "Drag & Drop");
+    assert_eq!(view.bottom_left.1, "WSL Path Translation: Disabled");
+    assert_eq!(view.bottom_left.4, WidgetId::TerminalSettingsWslDrop);
+    // Same slot, same geometry: the 540×520 layout is untouched.
+    assert_eq!(view.bell_mode.0, bell_rect);
 }

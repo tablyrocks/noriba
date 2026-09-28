@@ -382,9 +382,9 @@ pub fn walk_and_draw(
                                 WidgetId::TerminalSettingsColorSchemeScrollbar,
                             );
                             hits.push(
-                                view.wsl_dnd.0,
-                                Radius::Sm.px(view.wsl_dnd.0.height),
-                                view.wsl_dnd.4.clone(),
+                                view.bottom_left.0,
+                                Radius::Sm.px(view.bottom_left.0.height),
+                                view.bottom_left.4.clone(),
                             );
                             hits.push(
                                 view.bell_mode.0,
