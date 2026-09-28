@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.12** (Windows) / **v0.5.0-mac.2** (macOS initial integration): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.12** (Windows) / **v0.5.0-mac.3** (macOS GUI core): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -454,6 +454,48 @@ pre-existing flake (not from mac.1a, reproduced on main): the
 `crates/noriba-gui/tests/crash_writer.rs` test binary intermittently hangs.
 v0.5.0-mac.1b (2026-09-27 completed, tag `v0.5.0-mac.1b`): macOS Render Abstraction — migrated all Direct2D and DirectWrite drawing behind OS-neutral `Canvas`, `FontLoader`, and `RenderBackend` traits across `noriba-render`, `noriba-gallery`, and `noriba-gui`. All 68 call sites migrated to Canvas, and all temporary escape hatches (`Canvas::d2d_context`, `legacy_device`, `UiFonts::legacy`, etc.) were completely removed. Added macOS Metal and CoreText backend stubs (`noriba_render::metal`, `coretext`) with `objc2` 0.6.4 / 0.3.2 dependencies. DirectWrite Q2 font metrics captured and recorded. 0 differing pixels on Windows across all 34 scenes at scale 1.0 and 1.5. Performance overhead target (≤ +10%) fully met. 3-gate all green (`cargo test --workspace` 1450 passed / 0 failed / 5 ignored, clippy `-D warnings` clean, `cargo check-mac` clean, senior whole-branch review + fix wave `5bc257e` applied, 14-item manual QA all pass [`docs/manual-qa-v0.5.0-mac.1b.md`]). Next: v0.5.0-mac.2 (Initial integration on real Mac). Snapshot gate commands added to Common commands. `widget_tree::draw` remains Windows-gated until mac.3.
 v0.5.0-mac.2 (2026-09-27 completed, tag `v0.5.0-mac.2`): macOS Initial Integration — integrated `noriba-gui` on Apple Silicon Mac (`arm64`, Darwin 25.3.0) with AppKit `NSApplication`, `NSWindow` (1024×640 DIP, title "noriba"), `TerminalView` (layer-hosted `CAMetalLayer`, `isFlipped` top-left coordinate origin), `MetalBackend`, `MetalFrame`, `MetalCanvas` (top-down upright glyph rendering), `CoreTextFontLoader`, and `portable-pty` Unix backend (`NativePty`). Features an end-to-end interactive terminal screen with PTY background reader waking AppKit main thread via GCD (`dispatch2`) with wake coalescing (`AtomicBool`), prompt DSR/CPR response write-back loop (preventing hang after command completion), redraw loop (`drawRect:` / `render` via `GridPainter`), keyboard input (hybrid `keyDown:` / `interpretKeyEvents:` handling Enter, Backspace, Tab, Esc, arrows, Ctrl+C/D, UTF-8), full `NSTextInputClient` Japanese IME integration (11 protocol methods, inline marked text composition overlay with `GridPainter`, screen-space candidate window positioning under cursor, commit to PTY), window resize (`handle_resize` / DPI update), hollow cursor stroke rendering (`stroke_rect`), translucent alpha blending (`solid_pipeline`), and clean exit on shell termination (`NSApp terminate:`). 3-gate all green (`cargo test --workspace` 100% pass [227+ tests], `cargo check-mac` clean, clippy clean, fmt clean, whole-branch code reviews Approved, 10-item manual QA all pass [`docs/manual-qa-v0.5.0-mac.2.md`]). Next: v0.5.0-mac.3 (GUI core integration).
+v0.5.0-mac.3 (2026-09-28 completed, branch `feature/mac-3-gui-core`): macOS GUI
+Core Integration — the full multi-terminal, multi-project GUI core (`App`,
+Taffy `WidgetTree`, `HitTestMap`, `noriba-gallery` draw pipeline) now runs on
+Apple Silicon. A mid-phase design review found the original Tasks 5-8's Cocoa
+<-> `App` seam unexecutable (non-existent APIs, input re-implemented in the
+view, silent no-op stubs), so the phase re-planned as Rev.2 (commit `3401f6d`,
+rulings D7-D21) and resumed from Task 5. Key deliverable: a shared
+`InputRouter` (`app/input/router.rs` + `InputHost` trait) extracted from the
+Windows bin's `Runner`, used by both platforms — Windows behavior-neutral,
+verified on a Windows host (merge condition). Also lands: DSR/CPR write-back
+for every session (not just the active one, Task 6b); real macOS `Window`
+services with a coalesced `RedrawScheduler`, condvar tick threads posting to
+GCD, `NSPasteboard` clipboard, and `Window::headless` for tests (Task 7);
+`TerminalView` hosting `App` with boot sequence, resize/DPI, focus/minimize/
+close, and D8 exit semantics matching Windows (Task 8); mouse/hover/wheel and
+keyboard/`NSTextInputClient` routed through the shared router and single `App`
+composition model, with `unmarkText` committing preedit per Apple's contract
+(Tasks 9-10); Metal quality fixes (LRU glyph cache, `VAlign::Top`, font
+weight, empty-clip handling, `MetalBackend::new` returning `Err` on no device,
+`NORIBA_REQUIRE_METAL` test policy, Task 11). New gate alias `cargo
+check-win` (clippy for `x86_64-pc-windows-msvc` from a Mac host). A Windows
+console-attached `cargo test --workspace` hang was root-caused to an
+in-process self-dump test living in the ~380-test lib binary (v0.4.12
+isolation gap) and fixed by moving it into `tests/minidump_concurrency.rs`
+(Task 11b). Gate 3 real-device macOS QA surfaced four bugs, all fixed within
+mac.3: `ClipShape::BottomRounded` was a rectangular-scissor approximation
+(now an SDF discard in the Metal fragment shaders, Task 11c, `611e774`); the
+PTY reader queue was unbounded with O(n) drain, causing `yes`/`ls -R` to slow
+down and Ctrl+C to feel unresponsive (now a 256 KiB backpressure-bounded
+queue with O(1) consumption plus a Windows `ClosePseudoConsole` drain fix,
+Task 11d, `bf93441`+`4824aab`; worst-case pump 78 ms -> 0.79 ms, post-Ctrl+C
+backlog 68 MiB -> 0); the VT parser dropped `ESC ( B` (SCS) and printed a
+stray "B" (now ESC-intermediate parsing + DEC Special Graphics G0/G1, Task
+11e, `f4d9960`); and `CoreTextFontLoader::system_families` was a 3-name
+mac.1b stub (now enumerates via `CTFontManagerCopyAvailableFontFamilyNames`,
+248 families, Task 11f, `8d24c23`). Final Gate 1 on macOS at `8d24c23`:
+`NORIBA_REQUIRE_METAL=1 cargo test --workspace` 1309 passed / 0 failed / 0
+ignored, clippy / `cargo check-win` / fmt clean; Windows host: tests +
+clippy pass, W-1..W-4 all pass; macOS QA-0..21 + S-1..8 all pass
+(`docs/manual-qa-v0.5.0-mac.3.md`). Persistence stays disabled on macOS in
+mac.3 (D9); Cmd+Q / `NSMenu` / Cocoa shortcuts remain mac.4 scope. Next:
+v0.5.0-mac.4 (Cocoa UX).
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
@@ -493,7 +535,9 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.2 plan: `docs/superpowers/plans/2026-09-27-noriba-v0.5.0-mac.2-initial-integration.md`
 - v0.5.0-mac.2 IME design: `docs/superpowers/specs/2026-09-27-noriba-v0.5.0-mac.2-ime-design.md`
 - v0.5.0-mac.2 IME plan: `docs/superpowers/plans/2026-09-27-noriba-v0.5.0-mac.2-ime.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`
+- v0.5.0-mac.3 design (GUI core integration, Rev.2): `docs/superpowers/specs/2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md`
+- v0.5.0-mac.3 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.3-gui-core.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`
 
 
 ## Environment constraints
@@ -507,6 +551,14 @@ Authoritative documents (read these before touching architecture):
   module that needs it, never silence cross-target warnings with
   `#[allow(dead_code)]`, and never cfg-gate enum variants (decide availability
   at runtime, e.g. `ShellChoice::is_available()`).
+- **`cargo check-win` is the mirror-image gate** (v0.5.0-mac.3), added once
+  development moved to a Mac host: `.cargo/config.toml` alias = `clippy
+  --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings`.
+  The Windows target is pinned alongside `aarch64-apple-darwin`. It catches
+  Windows-side compile breakage from a Mac, but it is still only a type
+  check — Windows *runtime* behavior (input, IME, rendering) requires an
+  actual Windows-host test pass before merge (see the mac.3 `InputRouter`
+  Windows checkpoint precedent).
 - **Rust toolchain is pinned to 1.98.1** via `rust-toolchain.toml` (upgraded
   from 1.80.0 per ADR 0002; MSRV declarations were dropped since noriba
   ships as a binary with no downstream consumers). Workspace edition is
@@ -538,6 +590,7 @@ cargo test -p noriba-input encode             # one test by name substring
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check-mac                               # type-check the workspace for aarch64-apple-darwin (no macOS host needed)
+cargo check-win                               # type-check the workspace for x86_64-pc-windows-msvc (no Windows host needed)
 
 cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery
 $env:NORIBA_SNAPSHOT_BASELINE = "target/pixel-baseline/gui"; cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture; Remove-Item Env:NORIBA_SNAPSHOT_BASELINE
@@ -683,6 +736,18 @@ Key patterns that are easy to break:
   not a `dyn` trait object, because `SetWindowLongPtrW` only stores a
   thin pointer. If you add handler methods, extend `DispatchOp` and the
   `dispatch<H>` shim in `window.rs` together.
+- **Input routing lives in `app/input/router.rs`** (`InputRouter` +
+  `InputHost` trait, v0.5.0-mac.3). Platform layers (`platform/windows/`,
+  `platform/macos/`) only translate OS events into the router's lingua
+  franca — VK code + `MOD_*` bitflags + physical pixel coordinates — and
+  must never re-implement routing, modal focus-trap, or shortcut logic
+  themselves; that logic lives once in the router and is shared by both
+  OSes. On macOS every redraw request goes through the coalesced
+  `RedrawScheduler` (never call AppKit's redraw directly), and
+  `TerminalView` follows strict borrow rules hosting `App`: never hold the
+  `RefCell<App>` borrow across an AppKit call (delegate callbacks can
+  re-enter), and IME-related queries read from the snapshot type
+  (`ImeSnapshot`) rather than borrowing the host live.
 
 ## Testing conventions
 
@@ -702,6 +767,16 @@ Key patterns that are easy to break:
   helpers (`name_pill_rect`, `card_rect`, `visible_count`, …) are
   pure and get unit-tested on any target.
 - CI treats clippy warnings as errors (`-D warnings`) — keep the tree clean.
+- **Metal-device tests** (macOS) use `noriba_render::metal::test_support`
+  (device-check policy + readback harness) and are written to fail loudly
+  under `NORIBA_REQUIRE_METAL=1` rather than silently skip — set that env
+  var when running the workspace suite on a real Mac so a missing/broken
+  Metal device is a hard failure, not a false green.
+- **Every in-process self-dump test must live in
+  `tests/minidump_concurrency.rs`**, never in the main lib unit test binary
+  (v0.4.12 / v0.5.0-mac.3 Task 11b precedent) — a self-dump suspends every
+  other thread in the process, which can deadlock against loader/heap locks
+  held by unrelated concurrently-running tests.
 
 ## When adding a shell backend
 

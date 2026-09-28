@@ -41,6 +41,9 @@
 - 2026-09-26: v0.5.0-mac.1 を mac.1a (周辺基盤 + クロスチェック Gate、spec 2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md) / mac.1b (RenderBackend・TextLayoutEngine・FontLoader 抽象化) に分割。macOS のシェルは login shell 1 種類に訂正 (Zsh/Bash/Fish 列挙を撤回)。branch は phase 単位 feature/mac-1a-foundation に変更
 - 2026-09-26: **v0.5.0-mac.1a 完了** (周辺基盤 & クロスチェック Gate: `cargo check-mac` 新設、noriba-gui のモジュール単位 gate 化 + bin 分割 [`main.rs` dispatcher / `main_windows.rs`]、`NativePty` 共通化、`dirs` 経由 path 解決、font default platform 分岐、macOS login shell 1 種類 [`LoginShell`] + 可用性判定 / fallback、`platform/macos/` 骨組み + objc2 依存。1386 passed / check-mac clean / 14 項目 manual QA all pass)。次は mac.1b brainstorming
 - 2026-09-26: **v0.4.12 完了** (crash writer テストの間欠ハング修正: DbgHelp の `MiniDumpWriteDump` はシングルスレッド前提なのに、並列テストスレッドから同時に self-dump してデッドロックしていた。`crash/minidump.rs` の process-wide `DBGHELP_LOCK` で直列化 + 専用 binary の並行回帰テスト `tests/minidump_concurrency.rs` 追加。1387 passed。out-of-process minidump 化は §5.3 Backlog へ)
+- 2026-09-27: **v0.5.0-mac.1b 完了** (描画・テキスト抽象化: `RenderBackend`/`Canvas`/`FontLoader` trait への全面移行、68 call sites migrated、Metal/CoreText stub 追加、Windows 側 0 差分ピクセル snapshot gate、1450 passed / check-mac clean / 14 項目 manual QA all pass)。次: v0.5.0-mac.2
+- 2026-09-27 (2nd pass): **v0.5.0-mac.2 完了** (Initial Integration: Apple Silicon Mac 実機で `NSWindow`/`CAMetalLayer`/`MetalBackend`/`CoreTextFontLoader`/`portable-pty` Unix backend を統合し、統合ターミナル 1 画面がシェルとリアルタイム対話 [キー入力・DSR/CPR write-back・日本語 IME 完全統合・リサイズ・exit] を達成。3-gate all green、10 項目 manual QA all pass)。次: v0.5.0-mac.3
+- 2026-09-28: **v0.5.0-mac.3 完了** (GUI コア統合: 中間見直しレビューで旧 Task 5〜8 の Cocoa ⇔ `App` 接合部を実行不能と判定し Rev.2 re-plan [`3401f6d`, D7〜D21] で仕切り直し。Windows `Runner` から共有 `InputRouter` を抽出し Windows/macOS 双方で使用 (Windows 挙動非破壊、実機検証済み)、実 macOS `Window` サービス群 + `RedrawScheduler` + `TerminalView` への `App` ホスティングでマルチターミナル・マルチプロジェクト GUI コアを macOS で完全動作させた。`cargo check-win` gate 新設。Gate 3 実機 QA で発覚した PTY 背圧欠如・ESC intermediate 未対応・角丸クリップ近似・CoreText フォント列挙スタブの 4 件を mac.3 内で修正 [Task 11c/11d/11e/11f]。3-gate all green [macOS 1309 passed / Windows W-1〜W-4 pass / macOS QA-0〜21 + S-1〜8 all pass]、詳細 §3.22)。次: v0.5.0-mac.4 (Cocoa UX)
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -878,6 +881,29 @@ mac.1b で確立した `RenderBackend` / `Canvas` / `FontLoader` trait 等の抽
 
 ---
 
+### 3.22 v0.5.0-mac.3 — macOS Phase 3: GUI コア統合 【2026-09-25 新設、2026-09-28 完了 ✅】
+
+**Status**: ✅ **2026-09-28 完了** (`v0.5.0-mac.3`, ブランチ `feature/mac-3-gui-core`) — 3-gate all green (macOS `NORIBA_REQUIRE_METAL=1 cargo test --workspace` 1309 passed / 0 failed / 0 ignored、clippy / `cargo check-win` / fmt clean、Windows 実機 test + clippy pass、macOS QA-0〜21 + S-1〜8 / Windows W-1〜W-4 all pass [`docs/manual-qa-v0.5.0-mac.3.md`])。次 = v0.5.0-mac.4 (Cocoa UX)
+
+**背景と目的**:
+mac.2 の単一ターミナル画面統合を受けて、noriba の中核である **マルチターミナル・マルチプロジェクト GUI コア (`App`, Taffy `WidgetTree`, `HitTestMap`, `noriba-gallery` 描画パイプライン)** を Apple Silicon Mac 実機で完全統合するフェーズ。中間見直しレビュー (3 並列レビュアー + 改訂版への adversarial 検証) が旧 Task 5〜8 の Cocoa ⇔ `App` 接合部を実行不能と判定し、Rev.2 re-plan (commit `3401f6d`, D7〜D21) で仕切り直した。
+
+**成果 (Rev.2 実行分)**:
+- **共有 `InputRouter`** (`app/input/router.rs` + `InputHost` trait) を Windows bin の `Runner` から抽出し Windows/macOS 双方で使用 (Windows は挙動非破壊、実機で洋一郎さん検証済み)。
+- **6b**: 非アクティブセッションも含む全セッションへの DSR/CPR write-back。
+- **Task 7/8**: 実 macOS `Window` サービス群 (coalesced `RedrawScheduler`、condvar tick スレッド → GCD post、`NSPasteboard` クリップボード、テスト用 `Window::headless`) と `TerminalView` への `App` ホスティング (起動シーケンス / resize・DPI / focus・minimize・close、D8: exit 挙動を Windows と同一に統一)。
+- **Task 9/10**: マウス / ホバー / ホイールおよびキーボード + `NSTextInputClient` を `InputRouter` 経由でルーティング (単一 `App` composition model)、`unmarkText` は Apple 契約どおり確定 (cancel ではない)。
+- **Task 11 系 (品質)**: Metal LRU グリフキャッシュ、`VAlign::Top`、フォント weight、空クリップ処理、`MetalBackend::new` の `Result` 化。Gate 3 実機 QA で発覚した 4 件の不具合を mac.3 内で修正: Task 11c (`BottomRounded` の SDF discard クリップ, `611e774`)、Task 11d (PTY 256 KiB 背圧付き有界キュー + O(1) 消費、pump 最悪 78ms→0.79ms / Ctrl+C 後 backlog 68MiB→0, `bf93441`+`4824aab`)、Task 11e (ESC intermediate 解析 + DEC Special Graphics 罫線, `f4d9960`)、Task 11f (CoreText フォントファミリー列挙 248 件, `8d24c23`)。
+- 新規 gate エイリアス `cargo check-win` (Mac ホストから Windows ターゲットを clippy 型検査)。
+- Persistence は D9 により mac.3 では無効のまま (mac.4 で有効化予定)。
+
+**成果物**:
+- spec (Rev.2): [`docs/superpowers/specs/2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md`](2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md)
+- plan: [`docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.3-gui-core.md`](../plans/2026-09-28-noriba-v0.5.0-mac.3-gui-core.md)
+- QA: [`docs/manual-qa-v0.5.0-mac.3.md`](../../manual-qa-v0.5.0-mac.3.md) (macOS 30 項目 + Windows 4 項目 all pass)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -900,7 +926,7 @@ mac.1b で確立した `RenderBackend` / `Canvas` / `FontLoader` trait 等の抽
 | **v0.5.0-mac.1a** 【2026-09-25 新設、2026-09-26 mac.1a/mac.1b に分割】 | **macOS Phase 1a: 周辺基盤 & クロスチェック Gate** — クロスチェック Gate 新設 (`cargo check-mac` = `clippy --target aarch64-apple-darwin -- -D warnings`)、`noriba-gui` の crate 全体 gate → モジュール単位 gate 化 (non-Windows stub `main`)、`noriba-gallery` の dead code 解消、`noriba-pty` の `NativePty` 共通化 (`conpty.rs` → `native.rs`)、`noriba-config` の `dirs` crate 経由 path 解決 (Windows 側も dirs 移行)、フォント default の platform 分岐 (Windows `Cascadia Mono` / macOS `Menlo`)、macOS login shell 型追加 (`ShellKind::Login` 等) とシェルの platform 可用性判定、`platform/macos/` 骨組み (9 ファイル、`todo!()`)。**Windows 側 baseline 完全非破壊** (`cargo test --workspace` 全 pass / clippy `-D warnings` clean / fmt clean / `cargo check-mac` clean)。設計書 [`2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md`](2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md) 相当 | ✅ 2026-09-26 完了 (`feature/mac-1a-foundation`、1386 passed / check-mac clean / 14 項目 manual QA all pass) |
 | **v0.5.0-mac.1b** 【2026-09-26 新設 (mac.1 分割の後半)】 | **macOS Phase 1b: 描画・テキスト抽象化** — `RenderBackend` / `TextLayoutEngine` / `FontLoader` trait 定義 + Direct2D 実装 (Metal / CoreText 実装は空、v0.5.0-mac.2 以降で埋める)、`noriba-gui` 側の `D2D1_COLOR_F` / `D2D_RECT_F` / `Matrix3x2` 等の型露出を trait 越しに隠蔽、`noriba-gallery` primitive (`RoundedRect`/`Text`/`Icon`/`IconButton`/`ElevationShadow`/`FocusRing`) の trait 経由描画置換、CoreText binding 選定。mac.1a より高リスクなため分離、詳細設計は mac.1a merge 後に brainstorming | ✅ **2026-09-27 完了** (`feature/mac-1b-render-abstraction`、1450 passed / snapshot gate 0 差分 / check-mac clean / 14 項目 manual QA all pass) |
 | **v0.5.0-mac.2** 【2026-09-25 新設、2026-09-27 完了】 | **macOS Phase 2: Initial integration (統合ターミナル 1 画面 + 日本語 IME)** — Apple Silicon Mac 実機上で `noriba-gui` の `NSWindow` + `CAMetalLayer` + `MetalBackend` / `MetalCanvas` + `CoreTextFontLoader` + `portable-pty` Unix backend (`NativePty`) + `GridPainter` を統合。ターミナル 1 画面が起動し、シェル (zsh) とのリアルタイム対話（キー入力、コマンド実行、矢印キー移動、Ctrl+C/D、`NSTextInputClient` 日本語 IME [インライン下線＋変換候補窓追従＋確定]、リサイズ、exit 終了）が動作。3-gate all green (`cargo test --workspace` 100% pass / clippy / fmt / `cargo check-mac` clean / whole-branch review 修正適用 / 10 項目 manual QA all pass [`docs/manual-qa-v0.5.0-mac.2.md`]) | ✅ **2026-09-27 完了** (`feature/mac-2-initial-integration`) |
-| **v0.5.0-mac.3** 【2026-09-25 新設】 | **macOS Phase 3: GUI コア統合** — Taffy レイアウトによる Sidebar / PreviewCarousel / MainTerminal / ProjectHeaderBar の macOS 描画 (`noriba-gallery` primitive の Metal 実装 `#[cfg(target_os = "macos")]` block)、Modal 基盤 (Scrim / ModalFrame) の Metal 描画、マウス/キーボード基本操作 (`NSEvent` → `noriba-input::Key` 変換 `platform/macos/input.rs`)、Retina (2x/3x scale) 対応、hollow cursor 描画 (v0.4.7 由来、`focused: bool` は既に platform 独立)、multi-monitor 基本対応 | ⏳ v0.5.0-mac.2 完了後 |
+| **v0.5.0-mac.3** 【2026-09-25 新設、2026-09-28 Rev.2 re-plan・完了】 | **macOS Phase 3: GUI コア統合** — Taffy レイアウトによる Sidebar / PreviewCarousel / MainTerminal / ProjectHeaderBar の macOS 描画 (`noriba-gallery` primitive の Metal 実装)、Modal 基盤 (Scrim / ModalFrame) の Metal 描画、マウス/キーボード基本操作は Windows `Runner` から抽出した **共有 `InputRouter`** (`app/input/router.rs` + `InputHost` trait、VK + MOD_* を共通語彙とする) 経由に変更 (当初案の `NSEvent → noriba-input::Key` 直接変換は Rev.2 re-plan で不採用)、Retina (2x/3x scale) 対応、hollow cursor 描画 (v0.4.7 由来)、multi-monitor 基本対応を配線済み。`cargo check-win` gate 新設 | ✅ 2026-09-28 完了 (`feature/mac-3-gui-core`、詳細 §3.22) |
 | **v0.5.0-mac.4** 【2026-09-25 新設、2026-09-27 スコープ調整】 | **macOS Phase 4: Cocoa UX + IME 発展** — （※基本的な日本語 IME 入力・インライン表示・候補枠追従は v0.5.0-mac.2 で前倒し完了済み）。文節ごとの属性装飾・複雑な preedit 表現のリッチ化、Cmd 主体ショートカット (`Cmd+C/V/T/W/N/R/,/Q/1..9/←→/Delete/Option+←→`) と `shortcut.rs` の cfg 分岐、`NSMenu` グローバルメニューバー (App/File/Edit/View/Window/Help)、`NSDraggingDestination` によるファイル D&D (`format_drop_payload` 共有)、`Cmd+Q` 安全終了 (`applicationShouldTerminate:` → `NSTerminateLater` → `ExitAppModal`)、`~/Library/Application Support/noriba/` への settings.toml / workspace.toml 保存/復元、ShellPicker 候補 1 件時の UX (即起動 or picker) | ⏳ v0.5.0-mac.3 完了後 |
 | **v0.5.0-mac.5** 【2026-09-25 新設】 | **macOS Phase 5: Feature parity + Polish** — v0.4.6 shell integration (zsh/bash rcfile 流用、WSL wrapper 不要でシンプル化)、v0.4.7 window state / power source (`NSWindowDidBecomeMain` / `NSWindowDidMiniaturize` / `IOPMCopyPowerSourcesInfo` or `NSProcessInfo.isLowPowerModeEnabled`、`BLINK_TICK_WAKE` condvar は pure Rust で共通利用可)、v0.4.8 crash diagnostics (macOS `Application Support/noriba/crash-reports/`、SEH 相当は Mach exception ports or signal handler、minidump 相当は `NSException` + backtrace)、v0.4.2 session crash recovery、v0.4.4 ベル (`NSBeep()` + Dock バウンス `[NSApp requestUserAttention:NSInformationalRequest]`)、SF Mono への font default 切替再判断 (mac.1a で `Menlo` 暫定採用済み、mac.2 の FontLoader 修正後に判断)、Apple Silicon 最適化、multi-monitor 完全対応 | ⏳ v0.5.0-mac.4 完了後 |
 | **v0.5.0-mac.6** 【2026-09-25 新設】 | **macOS Phase 6: 配布基盤** — `noriba.app` バンドル生成 (`Contents/{Info.plist, MacOS/noriba, Resources/noriba.icns}`)、`Info.plist` 確定 (`CFBundleIdentifier=rocks.tably.noriba` / `LSMinimumSystemVersion=14.0` / `NSHighResolutionCapable=YES`)、`iconutil` による `noriba.icns` 生成、`entitlements.plist` 最小構成 (sandbox off, hardened runtime, `com.apple.security.inherit` PTY 継承)、Developer ID Application 署名 (`codesign --options runtime --entitlements ... --deep`)、Apple Notary Service 公証 (`xcrun notarytool submit --wait`) + `stapler staple`、GitHub Actions `macos-latest` (Apple Silicon runner) での build + 署名 + 公証 CI 統合、証明書 / App-Specific Password の GitHub Secrets 管理 | ⏳ v0.5.0-mac.5 完了後 |
@@ -945,6 +971,10 @@ mac.1b で確立した `RenderBackend` / `Canvas` / `FontLoader` trait 等の抽
 | **XTVERSION 応答を noriba-gui バージョンに揃える** 【2026-09-25 v0.4.9 code review Finding 4】 | `crates/noriba-terminal/src/terminal/vt/csi.rs::write_xtversion` | 現状 `noriba-terminal` の crate version (`0.0.1`) を返す。全リリースで同一文字列になり feature detection が機能しない。`option_env!` or build script or version crate で `noriba-gui` の `env!("CARGO_PKG_VERSION")` を注入する fix が必要。トリガー: 外部ツールから XTVERSION 応答を参照するユースケースが実運用で発生した場合、または OSS 公開後の user demand |
 | **CLI mode 出力の CP_UTF8 明示化** 【2026-09-25 v0.4.9 code review Finding 8】 | `crates/noriba-gui/src/main.rs` AttachConsole 直後 | 現状 pipe redirect (`noriba --crash-reports > out.txt`) 時に親コンソールが legacy CP932 なら CJK JSON が garble する可能性。`SetConsoleOutputCP(CP_UTF8)` / `SetConsoleCP(CP_UTF8)` を AttachConsole 成功直後に呼ぶ fix。トリガー: 洋一郎さんまたは OSS ユーザーが日本語入り crash report を pipe redirect して garble を報告した場合 |
 | **Minidump の out-of-process 化 (helper process から `MiniDumpWriteDump`)** 【2026-09-26 v0.4.12 調査で判明】 | `crates/noriba-gui/src/crash/minidump.rs` | v0.4.12 で同一プロセス内の同時呼び出しは `DBGHELP_LOCK` で解消したが、in-process self-dump は他スレッドを suspend するため、suspend されたスレッドが loader lock / heap lock を保持していると deadlock しうる (lib unit test ~380 本と並走させた際に実際に再現)。Microsoft 推奨は別プロセスからの dump。実運用で crash 時 hang が報告された場合、または crash diagnostics を強化するタイミングで helper process 方式 (`noriba.exe --dump-helper <pid>` 等) を検討 |
+| **DCS/SOS/PM/APC 文字列ペイロード (`ESC P`/`X`/`^`/`_`) が生テキストとして表示される** 【2026-09-28 v0.5.0-mac.3 Task 11e で判明】 | `crates/noriba-terminal` VT parser (ESC intermediate 対応は Task 11e で実装済み、string payload の消費は未対応) | tmux passthrough や XTGETTCAP 等、DCS/APC を使うツールを macOS 生 PTY 経由で使う実運用ニーズが出た場合に対応 |
+| **`noriba_render::metal::test_support` を `test-support` cargo feature でゲートする** 【2026-09-28 v0.5.0-mac.3 Task 11 final review で判明】 | `crates/noriba-render/src/metal/test_support.rs` (`#[doc(hidden)] pub mod` として本体 lib に同梱) | 現状は device-check policy + readback harness が本番 lib バイナリに常時同梱される。実害はないが tidy-up として dev-dependencies 経由の feature gate 化が望ましい。次回 macOS 系フェーズ着手時に着手候補 |
+| **DECSC/DECRC/RIS + charset save/restore** 【2026-09-28 v0.5.0-mac.3 Task 11e で判明】 | `crates/noriba-terminal` (RIS/DECSC 自体が未実装) | `?1049` alt-screen 切替等で charset が保存されない。カーソル位置保存/復元付き charset 状態管理が必要になる実運用ケースが出た場合に対応 |
+| **遮蔽ウィンドウ (occluded window) 時のレンダリングスキップ** 【2026-09-28 v0.5.0-mac.3 QA-20 で仕様確認、実装は mac.5 送り】 | macOS `TerminalView` / `RedrawScheduler` | mac.3 QA-20 では `nextDrawable` ブロッキングが体感遅延を起こさないことを確認済みだが、恒常的な省電力最適化としては未対応。v0.5.0-mac.5 の省電力枠 (Q5 partial redraw / `CAMetalDisplayLink`) と合流して対応 |
 
 ### 5.4 プラットフォーム対応 (クロスプラットフォーム拡張) 【2026-09-17 追加、2026-09-25 macOS 昇格】
 
@@ -1001,11 +1031,13 @@ mac.1b で確立した `RenderBackend` / `Canvas` / `FontLoader` trait 等の抽
 
 ---
 
-## 8. 次アクション (2026-09-26 更新)
+## 8. 次アクション (2026-09-28 更新)
 
-旧 §8 (v0.3.3 brainstorming 起動 / §6 supersede PR / CLAUDE.md 更新) は v0.3.3〜v0.4.11 の完了をもって消化済み。現時点の次アクション:
+旧 §8 (v0.3.3 brainstorming 起動 / §6 supersede PR / CLAUDE.md 更新 / mac.1a〜mac.2 進行管理) は v0.3.3〜v0.5.0-mac.3 の完了をもって消化済み。現時点の次アクション:
 
 1. **v0.5.0-mac.1a (周辺基盤 & クロスチェック Gate)** は ✅ **2026-09-26 完了**。
-2. **v0.5.0-mac.1b (描画・テキスト抽象化)** は ✅ **2026-09-27 完了** (3-gate all green: 1450 unit tests, check-mac clean, clippy clean, snapshot gate 0 差分, 14 項目 manual QA all pass)。`main` への local merge を行い、ブランチを完了する。
-3. その後、**v0.5.0-mac.2 (Initial integration)** へ進む。
-4. macOS 対応期間中の Windows 側 issue は引き続き §4 の v0.4.13 以降の patch 枠で並行処理。
+2. **v0.5.0-mac.1b (描画・テキスト抽象化)** は ✅ **2026-09-27 完了**。
+3. **v0.5.0-mac.2 (Initial integration)** は ✅ **2026-09-27 完了**。
+4. **v0.5.0-mac.3 (GUI コア統合)** は ✅ **2026-09-28 完了** (3-gate all green、詳細 §3.22)。`feature/mac-3-gui-core` の `main` への local merge を行い、ブランチを完了する。
+5. その後、**v0.5.0-mac.4 (Cocoa UX: Cmd 主体ショートカット / `NSMenu` / D&D / `~/Library/Application Support/noriba/` 永続化)** へ進む。
+6. macOS 対応期間中の Windows 側 issue は引き続き §4 の v0.4.13 以降の patch 枠で並行処理。
