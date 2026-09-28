@@ -365,6 +365,16 @@ impl App {
         self.dpi_scale
     }
 
+    /// Terminal cell metrics `(width, height)` in DIPs.
+    pub fn cell_size_dip(&self) -> (f32, f32) {
+        self.painter.cell_size()
+    }
+
+    /// Lines scrolled per wheel notch (`set_scroll_lines`, default 3).
+    pub fn scroll_lines(&self) -> u32 {
+        self.cached_scroll_lines
+    }
+
     /// Read-only view of `AppState::modal_stack`.
     pub fn modal_stack(&self) -> &[Modal] {
         &self.state.modal_stack

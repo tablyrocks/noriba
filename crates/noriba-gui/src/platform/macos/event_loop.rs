@@ -31,11 +31,11 @@ use std::time::Duration;
 
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
-use objc2::{ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSView, NSWindow,
-    NSWindowDelegate, NSWindowStyleMask,
+    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSTrackingArea,
+    NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
     MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
@@ -53,8 +53,10 @@ use crate::cli::Cli;
 use crate::crash::PreviousCrash;
 use crate::state::shell_choice::ShellChoice;
 
-use super::geometry::{backing_scale_factor, physical_size};
-use super::input::ns_modifiers_to_mods;
+use super::geometry::{backing_scale_factor, physical_size, view_point_to_px};
+use super::input::{
+    MouseButton, ns_modifiers_to_mods, pressed_buttons_to_mask, wheel_delta_to_raw,
+};
 use super::redraw::RedrawScheduler;
 use super::timer::{arm_sync_watchdog, cancel_sync_watchdog, start_tick_threads};
 use super::window::Window;
@@ -88,6 +90,36 @@ pub enum PendingInput {
     CloseRequest,
     AnimTick,
     BlinkTick,
+    /// `mouseDown:` (left button only; right / middle stay unwired,
+    /// Windows parity). Coordinates are physical px, top-left origin.
+    MouseDown {
+        x: i32,
+        y: i32,
+        mods: u32,
+    },
+    /// `mouseMoved:` / `mouseDragged:`; `buttons` is the `MB_*` mask.
+    MouseMove {
+        x: i32,
+        y: i32,
+        buttons: u32,
+        mods: u32,
+    },
+    /// `mouseUp:` (left button).
+    MouseUp {
+        x: i32,
+        y: i32,
+    },
+    /// `mouseExited:` — clears the hover widget.
+    MouseLeave,
+    /// `scrollWheel:` in AppKit units; converted to `WHEEL_DELTA` units
+    /// when applied, against the `App`'s current cell height.
+    Wheel {
+        delta_y: f64,
+        precise: bool,
+        x: i32,
+        y: i32,
+        mods: u32,
+    },
 }
 
 /// Apply queued items one at a time. `acquire` borrows the host (or
@@ -168,6 +200,8 @@ pub struct MacHost {
     pub app: App,
     pub router: InputRouter,
     pub host: MacInputHost,
+    /// Sub-unit remainder of precise scroll deltas (`wheel_delta_to_raw`).
+    pub(crate) wheel_carry: f64,
 }
 
 impl MacHost {
@@ -176,6 +210,7 @@ impl MacHost {
             app,
             router: InputRouter::new(),
             host,
+            wheel_carry: 0.0,
         }
     }
 
@@ -204,6 +239,45 @@ impl MacHost {
             }
             PendingInput::AnimTick => self.router.on_anim_tick(&mut self.app),
             PendingInput::BlinkTick => self.router.on_blink_tick(&mut self.app),
+            PendingInput::MouseDown { x, y, mods } => self.router.on_mouse_down(
+                &mut self.app,
+                &mut self.host,
+                MouseButton::Left,
+                x,
+                y,
+                mods,
+            ),
+            PendingInput::MouseMove {
+                x,
+                y,
+                buttons,
+                mods,
+            } => self
+                .router
+                .on_mouse_move(&mut self.app, &mut self.host, x, y, buttons, mods),
+            PendingInput::MouseUp { x, y } => {
+                self.router
+                    .on_mouse_up(&mut self.app, &mut self.host, MouseButton::Left, x, y)
+            }
+            PendingInput::MouseLeave => self.router.on_mouse_leave(&mut self.app),
+            PendingInput::Wheel {
+                delta_y,
+                precise,
+                x,
+                y,
+                mods,
+            } => {
+                let raw = wheel_delta_to_raw(
+                    delta_y,
+                    precise,
+                    self.app.cell_size_dip().1,
+                    self.app.scroll_lines(),
+                    &mut self.wheel_carry,
+                );
+                if raw != 0 {
+                    self.router.on_wheel(&mut self.app, raw, x, y, mods);
+                }
+            }
         }
     }
 
@@ -229,6 +303,8 @@ pub struct TerminalViewIvars {
     /// Strong owner of the view's redraw scheduler. Lives on the main
     /// thread with the view; other threads only get its requester.
     redraw: RedrawScheduler,
+    /// The hover tracking area installed by `install_tracking_area`.
+    tracking_area: RefCell<Option<Retained<NSTrackingArea>>>,
 }
 
 define_class!(
@@ -266,11 +342,60 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            // SAFETY: Forwarding to NSView's mouseDown: with the same event.
-            let _: () = unsafe { msg_send![super(self), mouseDown: event] };
+            // AppKit call first, with no host borrow held (borrow rule 1).
             if let Some(window) = self.window() {
                 window.makeFirstResponder(Some(self.as_super()));
             }
+            let (x, y) = self.event_px(event);
+            let mods = ns_modifiers_to_mods(event.modifierFlags());
+            self.dispatch(PendingInput::MouseDown { x, y, mods });
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            self.dispatch_mouse_move(event);
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.dispatch_mouse_move(event);
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            let (x, y) = self.event_px(event);
+            self.dispatch(PendingInput::MouseUp { x, y });
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.dispatch(PendingInput::MouseLeave);
+        }
+
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            let (x, y) = self.event_px(event);
+            let precise = event.hasPreciseScrollingDeltas();
+            let delta_y = if precise {
+                event.scrollingDeltaY()
+            } else {
+                event.deltaY()
+            };
+            let mods = ns_modifiers_to_mods(event.modifierFlags());
+            self.dispatch(PendingInput::Wheel {
+                delta_y,
+                precise,
+                x,
+                y,
+                mods,
+            });
+        }
+
+        #[unsafe(method(updateTrackingAreas))]
+        fn update_tracking_areas(&self) {
+            self.install_tracking_area();
+            // SAFETY: Forwarding to the NSView hook.
+            let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
         }
 
         #[unsafe(method(drawRect:))]
@@ -357,6 +482,7 @@ impl TerminalView {
             host: RefCell::new(None),
             pending: RefCell::new(VecDeque::new()),
             redraw,
+            tracking_area: RefCell::new(None),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -375,7 +501,57 @@ impl TerminalView {
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
+        // Hover must work before AppKit's first `updateTrackingAreas`.
+        this.install_tracking_area();
         this
+    }
+
+    /// Replace this view's hover tracking area (spec §4.1). With
+    /// `InVisibleRect` AppKit keeps the rect in sync itself, so the rect
+    /// passed here is ignored.
+    fn install_tracking_area(&self) {
+        let mut slot = self.ivars().tracking_area.borrow_mut();
+        if let Some(old) = slot.take() {
+            self.removeTrackingArea(&old);
+        }
+        let options = NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::MouseEnteredAndExited
+            | NSTrackingAreaOptions::ActiveInKeyWindow
+            | NSTrackingAreaOptions::InVisibleRect;
+        // SAFETY: the owner is this view, which implements the
+        // `mouseMoved:` / `mouseExited:` messages the options request;
+        // the tracking area does not retain its owner, and the view
+        // removes the area before replacing it. No user info is passed.
+        let area = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                NSTrackingArea::alloc(),
+                NSRect::ZERO,
+                options,
+                Some(self),
+                None,
+            )
+        };
+        self.addTrackingArea(&area);
+        *slot = Some(area);
+    }
+
+    /// The event's location in this view as physical px, top-left origin
+    /// (the view is flipped, so no Y flip; spec §4.1).
+    fn event_px(&self, event: &NSEvent) -> (i32, i32) {
+        let p = self.convertPoint_fromView(event.locationInWindow(), None);
+        view_point_to_px(p.x, p.y, backing_scale_factor(self))
+    }
+
+    fn dispatch_mouse_move(&self, event: &NSEvent) {
+        let (x, y) = self.event_px(event);
+        let buttons = pressed_buttons_to_mask(NSEvent::pressedMouseButtons());
+        let mods = ns_modifiers_to_mods(event.modifierFlags());
+        self.dispatch(PendingInput::MouseMove {
+            x,
+            y,
+            buttons,
+            mods,
+        });
     }
 
     /// Downcasts `self.layer()` back to `CAMetalLayer`.

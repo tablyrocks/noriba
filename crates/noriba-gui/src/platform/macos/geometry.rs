@@ -41,3 +41,14 @@ pub fn physical_size(width_dip: f64, height_dip: f64, scale: f64) -> (u32, u32) 
 pub fn dip_to_px(dip: f32, dpi_scale: f32) -> i32 {
     (dip * dpi_scale).round() as i32
 }
+
+/// A point in the view's own (flipped, top-left origin) DIP space →
+/// physical px, the unit `InputRouter` takes. Floors to the pixel that
+/// contains the point, like Win32 client coordinates; no Y flip, since
+/// `TerminalView::isFlipped` is `YES` (spec §4.1).
+pub fn view_point_to_px(x_dip: f64, y_dip: f64, scale: f64) -> (i32, i32) {
+    (
+        (x_dip * scale).floor() as i32,
+        (y_dip * scale).floor() as i32,
+    )
+}
