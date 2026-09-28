@@ -446,3 +446,30 @@ fn mac_scheme_cmd_v_during_composition_keeps_the_preedit_out_of_the_pty() {
         "the composition must survive the chord"
     );
 }
+
+#[test]
+fn mac_scheme_modal_text_field_selects_all_on_cmd_a_via_the_router() {
+    // Task 2a fix round 1 (Important): this must go through
+    // `InputRouter::route_key` with an actually-open modal, not
+    // `handle_modal_key_with` directly (that's already covered by
+    // `text_field_cmd_chords_edit_on_the_mac_scheme` in
+    // modal_input_routing.rs) — otherwise a regression back to
+    // `ShortcutScheme::current()` in `route_key`'s
+    // `dispatch_key_maybe_modal_outcome_with` call would not be caught.
+    let mut f = mac_fixture();
+    f.app.push_modal(Modal::new_project());
+    f.router.on_scalar(&mut f.app, 'a');
+    f.router.on_scalar(&mut f.app, 'b');
+    f.router.on_scalar(&mut f.app, 'c');
+    let text_field = |f: &Fixture| {
+        f.app.modal_stack()[0]
+            .text_field()
+            .and_then(|tf| tf.selection.clone())
+    };
+    assert_eq!(text_field(&f), None);
+    // Ctrl alone is not the Mac scheme's primary modifier.
+    assert_eq!(f.key(VK_A, MOD_CTRL), KeyRouted::NotConsumed);
+    assert_eq!(text_field(&f), None);
+    assert_eq!(f.key(VK_A, MOD_CMD), KeyRouted::Consumed);
+    assert_eq!(text_field(&f), Some(0..3));
+}
