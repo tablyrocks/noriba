@@ -761,7 +761,7 @@ impl App {
 
         Self::from_parts(AppParts {
             backend,
-            window: Window::new(),
+            window: Window::headless(),
             wake_fn: None,
             config: Config::default(),
             dpi_scale: 1.0,

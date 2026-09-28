@@ -1,55 +1,246 @@
-//! macOS window stub for compatibility with App / Window abstractions.
+//! macOS `Window`: the OS services `App` reaches through
+//! `crate::window::Window` (spec §2.6, D16, D17). Method signatures match
+//! the Windows `Window` exactly so shared code compiles on both.
 //!
-//! Intentionally a no-op stub in mac.3 Task 5 — Task 7 replaces the
-//! bodies below with real AppKit/`RedrawScheduler` behavior (spec §2.6).
-//! `Clone` (not `Copy`) because the real implementation wraps an `Arc`
-//! (`RedrawScheduler`) and a view handle that cannot be duplicated
-//! bitwise the way Windows' bare-`HWND` `Window` can.
+//! `Clone` is cheap (one `Arc`) because `App::window()` hands out a clone
+//! on every `invalidate()` / clipboard call. Side effects on AppKit are
+//! asynchronous (`invalidate` and `post_quit` post to the GCD main queue,
+//! spec §2.5 rule 3) so AppKit never re-enters the view while `App` is
+//! borrowed — `cancel_ime_composition` is the one synchronous exception.
 
+use std::fmt;
 use std::path::Path;
+use std::sync::{Arc, Mutex, Once, PoisonError};
+
+use dispatch2::{DispatchQueue, MainThreadBound};
+use objc2::rc::{Retained, Weak};
+use objc2_app_kit::{NSApplication, NSPasteboard, NSPasteboardTypeString, NSView};
+use objc2_foundation::{MainThreadMarker, NSString};
 
 use noriba_config::settings::WindowGeometry;
 use noriba_gallery::primitives::Rect;
 use noriba_pty::WakeFn;
 
-#[derive(Debug, Clone, Default)]
-pub struct Window {}
+use super::geometry::{backing_scale_factor, physical_size};
+use super::redraw::RedrawScheduler;
+
+/// Client size reported by [`Window::headless`]; matches the 800×600
+/// headless `MetalBackend` the test constructors build.
+const HEADLESS_CLIENT_SIZE: (u32, u32) = (800, 600);
+
+#[derive(Clone)]
+pub struct Window {
+    inner: Arc<Inner>,
+}
+
+enum Inner {
+    AppKit {
+        redraw: RedrawScheduler,
+        /// Weak so `App` (owned by the view) does not keep its own view
+        /// alive. `MainThreadBound` because `Weak<NSView>` is not `Send`.
+        view: MainThreadBound<Weak<NSView>>,
+    },
+    Headless {
+        clipboard: Mutex<Option<String>>,
+    },
+}
 
 impl Window {
-    pub fn new() -> Self {
-        Self::default()
+    /// A window backed by `view` (the `TerminalView` hosting `App`).
+    /// `redraw` is the scheduler whose render callback drives that view.
+    pub fn new(mtm: MainThreadMarker, view: &NSView, redraw: RedrawScheduler) -> Self {
+        Self {
+            inner: Arc::new(Inner::AppKit {
+                redraw,
+                view: MainThreadBound::new(Weak::new(view), mtm),
+            }),
+        }
     }
 
+    /// **Test only — the explicit D17 exception (spec §2.6).** `cargo test`
+    /// runs on worker threads where the GCD main queue never drains and no
+    /// `MainThreadMarker` exists, so this window makes no AppKit call at
+    /// all: it is always active, `invalidate` / `make_wake_fn` are no-ops,
+    /// and the clipboard is process memory shared by clones.
+    pub fn headless() -> Self {
+        Self {
+            inner: Arc::new(Inner::Headless {
+                clipboard: Mutex::new(None),
+            }),
+        }
+    }
+
+    /// The live view, or `None` for a headless window, a torn-down view,
+    /// or a call off the main thread (logged: every `App` path runs on it).
+    fn view(&self) -> Option<Retained<NSView>> {
+        let Inner::AppKit { view, .. } = &*self.inner else {
+            return None;
+        };
+        let Some(mtm) = MainThreadMarker::new() else {
+            tracing::error!("macOS Window used off the main thread");
+            return None;
+        };
+        view.get(mtm).load()
+    }
+
+    /// Not implemented in mac.3 (bell sound lands in mac.5); warns once.
+    pub fn play_bell_sound(&self) {
+        static WARNED: Once = Once::new();
+        warn_once(&WARNED, "play_bell_sound is not implemented on macOS yet");
+    }
+
+    /// Not implemented in mac.3 (Dock attention request lands in mac.5);
+    /// warns once.
+    pub fn flash_taskbar(&self) {
+        static WARNED: Once = Once::new();
+        warn_once(&WARNED, "flash_taskbar is not implemented on macOS yet");
+    }
+
+    /// Whether the window is the key window (D10: key, not main, matches
+    /// keyboard-focus semantics).
     pub fn is_window_active(&self) -> bool {
-        true
+        match &*self.inner {
+            Inner::Headless { .. } => true,
+            Inner::AppKit { .. } => self
+                .view()
+                .and_then(|v| v.window())
+                .is_some_and(|w| w.isKeyWindow()),
+        }
     }
 
-    pub fn play_bell_sound(&self) {}
-    pub fn flash_taskbar(&self) {}
-    pub fn invalidate(&self) {}
-    pub fn get_update_rect(&self, _scale: f32) -> Option<Rect> {
+    /// Queue one coalesced render on the main queue (D11). No-op headless.
+    pub fn invalidate(&self) {
+        if let Inner::AppKit { redraw, .. } = &*self.inner {
+            redraw.request();
+        }
+    }
+
+    /// Partial redraw is mac.5; this repaints the whole view. Kept for
+    /// signature parity with Windows even though nothing calls it today.
+    pub fn invalidate_body_rect(&self, _rect_dip: Rect, _dpi: f32) {
+        self.invalidate();
+    }
+
+    /// Intentionally always `None`: without partial redraw (mac.5) every
+    /// frame is a full frame, which is what `None` tells `App::render`.
+    pub fn get_update_rect(&self, _dpi: f32) -> Option<Rect> {
         None
     }
-    pub fn cancel_ime_composition(&self) {}
+
+    /// Discard the in-flight marked text. Runs synchronously while `App`
+    /// is borrowed (spec §2.5 rule 3 exception); AppKit may re-enter the
+    /// view's `unmarkText` / query methods, which must not borrow the host.
+    pub fn cancel_ime_composition(&self) {
+        if let Some(context) = self.view().and_then(|v| v.inputContext()) {
+            context.discardMarkedText();
+        }
+    }
+
+    /// Intentional no-op: macOS pulls the candidate-window position via
+    /// `firstRectForCharacterRange:actualRange:` instead of being pushed it.
     pub fn position_ime_window(&self, _anchor: (i32, i32), _exclude: (i32, i32, i32, i32)) {}
-    pub fn post_quit(&self) {}
-    pub fn open_reports_folder(&self, _dir: &Path) {}
-    /// Returns whether the write succeeded, matching the Windows
-    /// signature (D17). Stub until Task 7: nothing is written, so it
-    /// reports failure rather than a silent success.
-    pub fn write_clipboard_text(&self, _text: &str) -> bool {
-        false
+
+    /// `NSApp.terminate(nil)`, posted asynchronously so AppKit's
+    /// termination callbacks never run while `App` is borrowed. Headless
+    /// windows have no application to terminate.
+    pub fn post_quit(&self) {
+        if let Inner::Headless { .. } = &*self.inner {
+            return;
+        }
+        DispatchQueue::main().exec_async(|| {
+            let Some(mtm) = MainThreadMarker::new() else {
+                tracing::error!("post_quit block ran off the main thread");
+                return;
+            };
+            NSApplication::sharedApplication(mtm).terminate(None);
+        });
     }
+
+    /// Not implemented in mac.3 (Finder reveal lands in mac.5); warns once.
+    pub fn open_reports_folder(&self, _dir: &Path) {
+        static WARNED: Once = Once::new();
+        warn_once(
+            &WARNED,
+            "open_reports_folder is not implemented on macOS yet",
+        );
+    }
+
+    /// Write `text` to the general pasteboard as `NSPasteboardTypeString`.
+    /// Returns whether the write succeeded.
+    pub fn write_clipboard_text(&self, text: &str) -> bool {
+        if let Inner::Headless { clipboard } = &*self.inner {
+            *clipboard.lock().unwrap_or_else(PoisonError::into_inner) = Some(text.to_owned());
+            return true;
+        }
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        // SAFETY: `NSPasteboardTypeString` is an immutable AppKit constant
+        // that is initialised before any Rust code runs.
+        let ty = unsafe { NSPasteboardTypeString };
+        pasteboard.setString_forType(&NSString::from_str(text), ty)
+    }
+
+    /// Read the general pasteboard's `NSPasteboardTypeString`, if any.
     pub fn read_clipboard_text(&self) -> Option<String> {
-        None
+        if let Inner::Headless { clipboard } = &*self.inner {
+            return clipboard
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+        }
+        // SAFETY: see `write_clipboard_text`.
+        let ty = unsafe { NSPasteboardTypeString };
+        NSPasteboard::generalPasteboard()
+            .stringForType(ty)
+            .map(|s| s.to_string())
     }
+
+    /// Intentionally `None`: window geometry persistence is mac.4 (D9), so
+    /// there is nothing to snapshot into yet.
     pub fn geometry(&self) -> Option<WindowGeometry> {
         None
     }
+
+    /// The view's bounds in physical pixels (bounds × backing scale).
+    /// Falls back to `(1, 1)` if the view is gone, like Windows does when
+    /// `GetClientRect` fails.
     pub fn client_size(&self) -> (u32, u32) {
-        (800, 600)
+        match &*self.inner {
+            Inner::Headless { .. } => HEADLESS_CLIENT_SIZE,
+            Inner::AppKit { .. } => match self.view() {
+                Some(view) => {
+                    let size = view.bounds().size;
+                    physical_size(size.width, size.height, backing_scale_factor(&view))
+                }
+                None => (1, 1),
+            },
+        }
     }
+
+    /// A [`WakeFn`] that queues a coalesced render from any thread. It
+    /// holds only a weak requester, so a PTY reader thread outliving the
+    /// view never drops main-thread state.
     pub fn make_wake_fn(&self) -> WakeFn {
-        std::sync::Arc::new(|| {})
+        match &*self.inner {
+            Inner::AppKit { redraw, .. } => {
+                let requester = redraw.requester();
+                Arc::new(move || requester.request())
+            }
+            Inner::Headless { .. } => Arc::new(|| {}),
+        }
     }
+}
+
+impl fmt::Debug for Window {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = match &*self.inner {
+            Inner::AppKit { .. } => "AppKit",
+            Inner::Headless { .. } => "Headless",
+        };
+        f.debug_struct("Window").field("kind", &kind).finish()
+    }
+}
+
+fn warn_once(once: &'static Once, message: &'static str) {
+    once.call_once(|| tracing::warn!("{message}"));
 }

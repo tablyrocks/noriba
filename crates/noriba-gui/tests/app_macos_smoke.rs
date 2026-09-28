@@ -50,7 +50,7 @@ fn test_app_new_macos_smoke() {
 
     let app = App::new_macos(
         backend,
-        Window::new(),
+        Window::headless(),
         wake_fn,
         &config,
         2.0,
