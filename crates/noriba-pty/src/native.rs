@@ -56,9 +56,15 @@ const MAX_BUFFERED_BYTES: usize = 256 * 1024;
 const QUEUE_CHUNKS: usize = MAX_BUFFERED_BYTES / READ_CHUNK_BYTES;
 
 pub struct NativePty {
+    /// Declared first so it drops first (fields drop in declaration
+    /// order). A reader thread blocked in `send` on a full queue is then
+    /// released before `master` drops. On Windows dropping `master` runs
+    /// `ClosePseudoConsole`, which (before Windows 11 24H2) waits for
+    /// conhost to flush its final output into the pipe — if nobody is
+    /// draining that pipe the call never returns and the GUI thread hangs.
+    reader_rx: Receiver<Vec<u8>>,
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
-    reader_rx: Receiver<Vec<u8>>,
     /// Chunk currently being handed out by `read`, consumed from
     /// `read_pos` on. Advancing an offset keeps `read` O(bytes copied)
     /// instead of memmoving the remaining backlog on every call.
@@ -159,11 +165,21 @@ impl NativePty {
                             let _ = writeln!(f, "            asc: {}", asc);
                             let _ = f.flush();
                         }
-                        // Blocks while the queue is full (backpressure). If
-                        // the `NativePty` is dropped meanwhile, the receiver
-                        // goes away and `send` returns `Err`, so this thread
-                        // never outlives its consumer by more than one read.
+                        // Blocks while the queue is full (backpressure).
+                        // `NativePty` drops `reader_rx` before `master`, so
+                        // on drop a blocked `send` returns `Err` before the
+                        // PTY itself is torn down.
                         if tx.send(buf[..n].to_vec()).is_err() {
+                            // Windows: keep draining (and discarding) until
+                            // ConPTY closes the pipe, so the concurrent
+                            // `ClosePseudoConsole` in `master`'s drop can
+                            // flush conhost's final output and return. Not
+                            // on unix: this thread's dup of the master fd
+                            // keeps the child's tty open, so draining there
+                            // would never see EOF and would leak the thread
+                            // and the child.
+                            #[cfg(windows)]
+                            while matches!(reader.read(&mut buf), Ok(n) if n > 0) {}
                             break;
                         }
                         if let Some(w) = wake_reader.as_ref() {
@@ -249,8 +265,15 @@ impl Pty for NativePty {
         // Copy out of the current chunk, pulling further chunks from the
         // reader thread only as `buf` has room, so queued output stays
         // inside the bounded channel instead of piling up here.
+        //
+        // An empty `buf` still polls the queue once, so it returns
+        // `Err(Closed)` once the stream has ended and `Ok(0)` otherwise —
+        // the same contract as `FakePty::read`.
         let mut n = 0;
-        while n < buf.len() {
+        loop {
+            if n > 0 && n == buf.len() {
+                break;
+            }
             if self.read_pos == self.read_chunk.len() {
                 match self.reader_rx.try_recv() {
                     Ok(chunk) => {
@@ -266,6 +289,9 @@ impl Pty for NativePty {
                         break;
                     }
                 }
+            }
+            if n == buf.len() {
+                break;
             }
             let take = (self.read_chunk.len() - self.read_pos).min(buf.len() - n);
             buf[n..n + take].copy_from_slice(&self.read_chunk[self.read_pos..self.read_pos + take]);

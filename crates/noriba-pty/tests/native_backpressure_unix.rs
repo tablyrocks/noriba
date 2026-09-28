@@ -72,22 +72,28 @@ fn output_stops_promptly_after_ctrl_c() {
 fn reads_stay_cheap_while_output_floods() {
     let mut pty = spawn_yes();
     // Build up whatever backlog the backend allows before measuring.
-    std::thread::sleep(Duration::from_millis(500));
+    std::thread::sleep(Duration::from_secs(2));
 
     let mut buf = [0u8; 8192];
-    let mut worst = Duration::ZERO;
+    let mut times = Vec::with_capacity(200);
     let mut got = 0usize;
     for _ in 0..200 {
         let t = Instant::now();
         let n = pty.read(&mut buf).expect("read while yes runs");
-        worst = worst.max(t.elapsed());
+        times.push(t.elapsed());
         got += n;
     }
     let _ = pty.write(b"\x03");
     assert!(got > 0, "expected some output from yes");
+    // p95 rather than max, so a single descheduled read on a loaded
+    // machine cannot flake the test; the old O(n) memmove made nearly
+    // every read cost several milliseconds.
+    times.sort();
+    let p95 = times[times.len() * 95 / 100];
     assert!(
-        worst < Duration::from_millis(2),
-        "worst read took {worst:?}; expected < 2ms"
+        p95 < Duration::from_millis(2),
+        "p95 read took {p95:?} (max {:?}); expected < 2ms",
+        times.last().unwrap()
     );
 }
 
@@ -142,5 +148,34 @@ fn dropping_pty_releases_reader_blocked_on_full_queue() {
         Arc::strong_count(&wake),
         1,
         "reader and waiter threads should both exit after drop"
+    );
+}
+
+#[test]
+fn empty_buffer_read_reports_closed_after_exit() {
+    // Same contract as `FakePty::read`: a zero-length read still reports
+    // `Closed` once the child is gone and all output has been consumed.
+    let mut pty = NativePty::spawn(PtySpec {
+        exe: "/bin/sh".into(),
+        args: vec!["-c".into(), "exit 0".into()],
+        cols: 80,
+        rows: 24,
+        cwd: None,
+    })
+    .expect("spawn /bin/sh -c 'exit 0'");
+
+    let mut buf = [0u8; 4096];
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match pty.read(&mut buf) {
+            Ok(_) => std::thread::sleep(Duration::from_millis(10)),
+            Err(PtyError::Closed) => break,
+            Err(e) => panic!("unexpected read error: {e:?}"),
+        }
+        assert!(Instant::now() < deadline, "stream never closed");
+    }
+    assert!(
+        matches!(pty.read(&mut []), Err(PtyError::Closed)),
+        "empty read after end of stream should be Closed"
     );
 }
