@@ -1,5 +1,6 @@
 use noriba_gallery::primitives::{CursorDir, KeyMods};
-use noriba_gui::state::modal::{Modal, ModalKeyAction, handle_modal_key};
+use noriba_gui::shortcut::ShortcutScheme;
+use noriba_gui::state::modal::{Modal, ModalKeyAction, handle_modal_key, handle_modal_key_with};
 use noriba_gui::widget_id::WidgetId;
 
 const VK_ESCAPE: u32 = 0x1B;
@@ -150,7 +151,7 @@ fn text_field_ctrl_a_selects_all() {
         cmd: false,
     };
     assert!(matches!(
-        handle_modal_key(&mut m, VK_A, mods, None),
+        handle_modal_key_with(&mut m, VK_A, mods, None, ShortcutScheme::Windows),
         ModalKeyAction::TextSelectAll
     ));
 }
@@ -166,7 +167,7 @@ fn text_field_ctrl_c_copies() {
         cmd: false,
     };
     assert!(matches!(
-        handle_modal_key(&mut m, VK_C, mods, None),
+        handle_modal_key_with(&mut m, VK_C, mods, None, ShortcutScheme::Windows),
         ModalKeyAction::TextCopy
     ));
 }
@@ -182,7 +183,7 @@ fn text_field_ctrl_v_pastes() {
         cmd: false,
     };
     assert!(matches!(
-        handle_modal_key(&mut m, VK_V, mods, None),
+        handle_modal_key_with(&mut m, VK_V, mods, None, ShortcutScheme::Windows),
         ModalKeyAction::TextPaste
     ));
 }
@@ -198,7 +199,7 @@ fn text_field_ctrl_x_cuts() {
         cmd: false,
     };
     assert!(matches!(
-        handle_modal_key(&mut m, VK_X, mods, None),
+        handle_modal_key_with(&mut m, VK_X, mods, None, ShortcutScheme::Windows),
         ModalKeyAction::TextCut
     ));
 }
@@ -272,5 +273,54 @@ fn text_field_delete_deletes_forward() {
     assert!(matches!(
         handle_modal_key(&mut m, VK_DELETE, KeyMods::default(), None),
         ModalKeyAction::TextDeleteFwd
+    ));
+}
+
+fn cmd_mods() -> KeyMods {
+    KeyMods {
+        cmd: true,
+        ..KeyMods::default()
+    }
+}
+
+#[test]
+fn text_field_cmd_chords_edit_on_the_mac_scheme() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0;
+    let s = ShortcutScheme::Mac;
+    assert!(matches!(
+        handle_modal_key_with(&mut m, VK_A, cmd_mods(), None, s),
+        ModalKeyAction::TextSelectAll
+    ));
+    assert!(matches!(
+        handle_modal_key_with(&mut m, VK_C, cmd_mods(), None, s),
+        ModalKeyAction::TextCopy
+    ));
+    assert!(matches!(
+        handle_modal_key_with(&mut m, VK_V, cmd_mods(), None, s),
+        ModalKeyAction::TextPaste
+    ));
+    assert!(matches!(
+        handle_modal_key_with(&mut m, VK_X, cmd_mods(), None, s),
+        ModalKeyAction::TextCut
+    ));
+}
+
+#[test]
+fn text_field_ctrl_a_is_not_select_all_on_the_mac_scheme() {
+    let mut m = Modal::new_project();
+    m.focused_ordinal = 0;
+    let ctrl = KeyMods {
+        ctrl: true,
+        ..KeyMods::default()
+    };
+    assert!(matches!(
+        handle_modal_key_with(&mut m, VK_A, ctrl, None, ShortcutScheme::Mac),
+        ModalKeyAction::Ignore
+    ));
+    // And Cmd does nothing on the Windows scheme.
+    assert!(matches!(
+        handle_modal_key_with(&mut m, VK_A, cmd_mods(), None, ShortcutScheme::Windows),
+        ModalKeyAction::Ignore
     ));
 }

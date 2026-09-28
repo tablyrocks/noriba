@@ -14,8 +14,11 @@ use noriba_render::RenderBackend;
 
 use crate::composition::CompositionState;
 use crate::dispatch::{self, WidgetAction};
+use crate::shortcut::ShortcutScheme;
 use crate::state::app_state::ToastItem;
-use crate::state::modal::{Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key};
+use crate::state::modal::{
+    Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key_with,
+};
 use crate::widget_id::{NewTerminalShell, ToastKind, WidgetId};
 
 use super::{App, ClickRoute, dispatch_button_to_gui, mode_for_click_count};
@@ -52,15 +55,31 @@ impl App {
     /// modal open, nothing done). `InputRouter::route_key` needs the
     /// `Ignore` case: a letter keydown (`ch: None`) is ignored by the
     /// modal and its character must still go through the caller's
-    /// character path (macOS `interpretKeyEvents:`, spec §2.7).
+    /// character path (macOS `interpretKeyEvents:`, spec §2.7). Resolves
+    /// text-field A/C/V/X chords with `ShortcutScheme::current()`; see
+    /// `dispatch_key_maybe_modal_outcome_with` for the scheme-aware caller
+    /// (`InputRouter` threads its own per-instance scheme through it so
+    /// the Mac scheme is testable on any host, mac.4 ruling 1).
     pub fn dispatch_key_maybe_modal_outcome(
         &mut self,
         vk: u32,
         mods: KeyMods,
         ch: Option<char>,
     ) -> Option<ModalKeyAction> {
+        self.dispatch_key_maybe_modal_outcome_with(vk, mods, ch, ShortcutScheme::current())
+    }
+
+    /// `dispatch_key_maybe_modal_outcome` with an explicit `ShortcutScheme`
+    /// for the modal's text-field editing chords (Windows Ctrl, Mac Cmd).
+    pub fn dispatch_key_maybe_modal_outcome_with(
+        &mut self,
+        vk: u32,
+        mods: KeyMods,
+        ch: Option<char>,
+        scheme: ShortcutScheme,
+    ) -> Option<ModalKeyAction> {
         let top_modal = self.state.modal_stack.last_mut()?;
-        let action = handle_modal_key(top_modal, vk, mods, ch);
+        let action = handle_modal_key_with(top_modal, vk, mods, ch, scheme);
         self.route_key_to_modal(action.clone());
         Some(action)
     }

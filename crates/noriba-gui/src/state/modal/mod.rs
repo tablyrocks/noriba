@@ -8,6 +8,7 @@ use noriba_gallery::primitives::{CursorDir, KeyMods, ModalButtonKind, Rect, Text
 use noriba_gallery::widgets::ModalFrame;
 
 use crate::app::App;
+use crate::shortcut::ShortcutScheme;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::Project;
 use crate::widget_id::{NewTerminalShell, WidgetId};
@@ -890,15 +891,30 @@ const VK_X: u32 = 0x58;
 /// `WM_KEYDOWN` — see `App::dispatch_key_maybe_modal`), the shift/ctrl
 /// modifiers captured at `WM_KEYDOWN` time, and the decoded character (if
 /// any) captured at `WM_CHAR` time. Pure and side-effect free so it is
-/// testable without an `App`.
+/// testable without an `App`. Resolves text-field A/C/V/X chords with
+/// `ShortcutScheme::current()`; see `handle_modal_key_with` for the
+/// scheme-aware entry point.
 pub fn handle_modal_key(
     modal: &mut Modal,
     vk: u32,
     mods: KeyMods,
     ch: Option<char>,
 ) -> ModalKeyAction {
+    handle_modal_key_with(modal, vk, mods, ch, ShortcutScheme::current())
+}
+
+/// `handle_modal_key` with an explicit `ShortcutScheme`: text-field
+/// A/C/V/X editing chords use the scheme's primary modifier (Windows Ctrl,
+/// Mac Cmd; spec §1-2). Pure, so both schemes are testable on any host.
+pub fn handle_modal_key_with(
+    modal: &mut Modal,
+    vk: u32,
+    mods: KeyMods,
+    ch: Option<char>,
+    scheme: ShortcutScheme,
+) -> ModalKeyAction {
     if let ModalForm::TerminalSettings(state) = &mut modal.form {
-        return state.handle_key(vk, mods, ch);
+        return state.handle_key_with(vk, mods, ch, scheme);
     }
 
     // ShellPicker handling is standalone — no text field, no cursor.
@@ -910,6 +926,7 @@ pub fn handle_modal_key(
         modal.form,
         ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
     ) && modal.focused_ordinal == 0;
+    let primary = scheme.primary_held(mods);
 
     match vk {
         VK_ESCAPE => ModalKeyAction::Cancel,
@@ -922,10 +939,10 @@ pub fn handle_modal_key(
         VK_END if focused_is_text_field => ModalKeyAction::TextCursor(CursorDir::End, mods),
         VK_BACK if focused_is_text_field => ModalKeyAction::TextDeleteBack,
         VK_DELETE if focused_is_text_field => ModalKeyAction::TextDeleteFwd,
-        VK_A if focused_is_text_field && mods.ctrl => ModalKeyAction::TextSelectAll,
-        VK_C if focused_is_text_field && mods.ctrl => ModalKeyAction::TextCopy,
-        VK_V if focused_is_text_field && mods.ctrl => ModalKeyAction::TextPaste,
-        VK_X if focused_is_text_field && mods.ctrl => ModalKeyAction::TextCut,
+        VK_A if focused_is_text_field && primary => ModalKeyAction::TextSelectAll,
+        VK_C if focused_is_text_field && primary => ModalKeyAction::TextCopy,
+        VK_V if focused_is_text_field && primary => ModalKeyAction::TextPaste,
+        VK_X if focused_is_text_field && primary => ModalKeyAction::TextCut,
         _ => {
             if focused_is_text_field
                 && let Some(c) = ch

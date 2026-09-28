@@ -20,7 +20,9 @@ use noriba_input::CharDecoder;
 
 use crate::dispatch;
 use crate::input::{char_to_key_event, vk_to_key_event};
-use crate::shortcut::{ShortcutAction, ShortcutScheme, key_to_shortcut};
+use crate::shortcut::{
+    ShortcutAction, ShortcutScheme, is_copy_chord, is_paste_chord, key_to_shortcut,
+};
 use crate::state::ids::ProjectId;
 use crate::state::modal::ModalKeyAction;
 use crate::widget_id::WidgetId;
@@ -30,24 +32,18 @@ use crate::window::{
 
 use super::super::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
 
-/// VK_V - virtual-key for the "V" key. Reserved for the Ctrl+Shift+V paste
-/// shortcut (Ctrl+V alone is left to the shell so PSReadLine / readline can
-/// bind it as usual).
-const VK_V: u32 = 0x56;
-/// VK_C - virtual-key for the "C" key. Reserved for the Ctrl+Shift+C copy
-/// shortcut. Bare Ctrl+C stays with the shell as SIGINT.
-const VK_C: u32 = 0x43;
-/// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown. Kept
-/// alongside `VK_V` so the shortcut table lives in one place.
+/// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown.
 const VK_PRIOR: u32 = 0x21;
 const VK_NEXT: u32 = 0x22;
 
-fn is_paste_shortcut(vk: u32, mods: u32) -> bool {
-    vk == VK_V && (mods & MOD_CTRL) != 0 && (mods & MOD_SHIFT) != 0
-}
-
-fn is_copy_shortcut(vk: u32, mods: u32) -> bool {
-    vk == VK_C && (mods & MOD_CTRL) != 0 && (mods & MOD_SHIFT) != 0
+/// `MOD_*` bits → the `KeyMods` the shortcut table and modals read.
+pub(crate) fn key_mods_from_bits(mods_bits: u32) -> KeyMods {
+    KeyMods {
+        shift: mods_bits & MOD_SHIFT != 0,
+        ctrl: mods_bits & MOD_CTRL != 0,
+        alt: mods_bits & MOD_ALT != 0,
+        cmd: mods_bits & MOD_CMD != 0,
+    }
 }
 
 fn is_scroll_page_up_shortcut(vk: u32, mods: u32) -> bool {
@@ -174,6 +170,10 @@ pub struct InputRouter {
     /// Set while a Ctrl+Shift+↑/↓ project cycle is in progress; `None`
     /// otherwise. See `ProjectCycle` and `InputRouter::step_project_cycle`.
     cycling_project: Option<ProjectCycle>,
+    /// Which platform's shortcut table, clipboard chords and cycle-commit
+    /// key apply (spec §1-2). `ShortcutScheme::current()` in production;
+    /// tests pin either scheme on any host.
+    scheme: ShortcutScheme,
 }
 
 impl Default for InputRouter {
@@ -184,6 +184,11 @@ impl Default for InputRouter {
 
 impl InputRouter {
     pub fn new() -> Self {
+        Self::with_scheme(ShortcutScheme::current())
+    }
+
+    /// A router resolving keys with `scheme`'s table.
+    pub fn with_scheme(scheme: ShortcutScheme) -> Self {
         Self {
             char_decoder: CharDecoder::new(),
             swallow_next_char: false,
@@ -193,7 +198,12 @@ impl InputRouter {
             dragging: false,
             pressed_route: [None, None, None],
             cycling_project: None,
+            scheme,
         }
+    }
+
+    pub fn scheme(&self) -> ShortcutScheme {
+        self.scheme
     }
 
     /// Test-only: the click count the last left press resolved to.
@@ -247,8 +257,8 @@ impl InputRouter {
     ///    rather than going through `App::dispatch_shortcut`; any other
     ///    shortcut that opens a modal first commits an in-progress cycle
     ///    (spec §3.4) so its MRU reorder is not lost.
-    /// 3. PTY fallback (paste/copy/scroll/`handle_key`) — `WM_KEYDOWN`
-    ///    only. Syskeys never reach the shell.
+    /// 3. PTY fallback (paste/copy/scroll/`handle_key`) — WM_KEYDOWN only;
+    ///    syskeys and unbound Command chords never reach the shell.
     ///
     /// `_host` is unused today; it is part of the spec §2.7 signature so
     /// every entry point takes the same `(app, host)` pair.
@@ -265,14 +275,11 @@ impl InputRouter {
         // the single choke point both WM_KEYDOWN and WM_SYSKEYDOWN pass
         // through.
         app.record_key_down(vk);
-        let key_mods = KeyMods {
-            shift: mods_bits & MOD_SHIFT != 0,
-            ctrl: mods_bits & MOD_CTRL != 0,
-            alt: mods_bits & MOD_ALT != 0,
-            cmd: mods_bits & MOD_CMD != 0,
-        };
+        let key_mods = key_mods_from_bits(mods_bits);
 
-        if !is_syskey && let Some(action) = app.dispatch_key_maybe_modal_outcome(vk, key_mods, None)
+        if !is_syskey
+            && let Some(action) =
+                app.dispatch_key_maybe_modal_outcome_with(vk, key_mods, None, self.scheme)
         {
             app.invalidate();
             return if matches!(action, ModalKeyAction::Ignore) {
@@ -282,7 +289,7 @@ impl InputRouter {
             };
         }
 
-        if let Some(action) = key_to_shortcut(vk, key_mods, ShortcutScheme::Windows) {
+        if let Some(action) = key_to_shortcut(vk, key_mods, self.scheme) {
             match action {
                 ShortcutAction::CycleProjectPrev => {
                     self.step_project_cycle(app, CycleDirection::Prev);
@@ -319,7 +326,7 @@ impl InputRouter {
             return KeyRouted::Consumed;
         }
 
-        if is_paste_shortcut(vk, mods_bits) {
+        if is_paste_chord(vk, key_mods, self.scheme) {
             self.swallow_next_char = true;
             if let Some(text) = app.window().read_clipboard_text() {
                 app.paste(&text);
@@ -327,7 +334,7 @@ impl InputRouter {
             }
             return KeyRouted::Consumed;
         }
-        if is_copy_shortcut(vk, mods_bits) {
+        if is_copy_chord(vk, key_mods, self.scheme) {
             // Windows will still hand us WM_CHAR (0x03 SYN) for
             // Ctrl+Shift+C via TranslateMessage; drop it so the shell
             // does not get interrupted.
@@ -352,6 +359,13 @@ impl InputRouter {
             app.scroll_page_down();
             app.invalidate();
             return KeyRouted::Consumed;
+        }
+        // A Command chord that is neither a shortcut, a clipboard chord nor
+        // a modal key belongs to AppKit (⌘H / ⌘M / ⌘Q, menus) and must
+        // never be encoded for the shell (spec §1-3). Windows never sets
+        // MOD_CMD, so this is unreachable there.
+        if mods_bits & MOD_CMD != 0 {
+            return KeyRouted::NotConsumed;
         }
         if let Some(ev) = vk_to_key_event(vk, mods_bits) {
             app.handle_key(ev);
@@ -386,15 +400,11 @@ impl InputRouter {
         app.cycle_step(pid);
     }
 
-    /// Key release: releasing Ctrl commits an in-progress project cycle's
-    /// MRU reorder.
+    /// Key release: releasing the scheme's primary modifier (Windows Ctrl,
+    /// Mac Command — reported as `ShortcutScheme::primary_release_vk`)
+    /// commits an in-progress project cycle's MRU reorder.
     pub fn on_key_up(&mut self, app: &mut App, vk: u32) {
-        const VK_CONTROL: u32 = 0x11;
-        const VK_LCONTROL: u32 = 0xA2;
-        const VK_RCONTROL: u32 = 0xA3;
-        if matches!(vk, VK_CONTROL | VK_LCONTROL | VK_RCONTROL)
-            && self.cycling_project.take().is_some()
-        {
+        if self.scheme.is_primary_release(vk) && self.cycling_project.take().is_some() {
             app.commit_cycle_mru();
             app.invalidate();
         }

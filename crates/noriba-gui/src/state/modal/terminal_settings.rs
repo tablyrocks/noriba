@@ -7,6 +7,7 @@ use noriba_config::settings::{CursorSettings, FontSettings, TerminalSettings};
 use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{CursorDir, KeyMods, Rect, TextField};
 
+use crate::shortcut::ShortcutScheme;
 use crate::state::modal::ModalKeyAction;
 use crate::widget_id::WidgetId;
 
@@ -550,6 +551,18 @@ impl TerminalSettingsState {
     }
 
     pub fn handle_key(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+        self.handle_key_with(vk, mods, ch, ShortcutScheme::current())
+    }
+
+    /// `handle_key` with an explicit scheme (font filter / size field
+    /// select-all uses the scheme's primary modifier).
+    pub fn handle_key_with(
+        &mut self,
+        vk: u32,
+        mods: KeyMods,
+        ch: Option<char>,
+        scheme: ShortcutScheme,
+    ) -> ModalKeyAction {
         match vk {
             VK_ESCAPE => ModalKeyAction::Cancel,
             VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
@@ -636,7 +649,7 @@ impl TerminalSettingsState {
                     self.bell_mode = next_bell_mode(self.bell_mode);
                     ModalKeyAction::Ignore
                 }
-                _ => self.handle_text_editing(vk, mods, ch),
+                _ => self.handle_text_editing(vk, mods, ch, scheme),
             },
             VK_UP => {
                 if matches!(
@@ -681,7 +694,7 @@ impl TerminalSettingsState {
                     self.bell_mode = prev_bell_mode(self.bell_mode);
                     ModalKeyAction::Ignore
                 }
-                _ => self.handle_text_editing(vk, mods, ch),
+                _ => self.handle_text_editing(vk, mods, ch, scheme),
             },
             VK_RIGHT => match self.focused_control {
                 TerminalSettingsFocus::CursorStyle(idx) => {
@@ -698,7 +711,7 @@ impl TerminalSettingsState {
                     self.bell_mode = next_bell_mode(self.bell_mode);
                     ModalKeyAction::Ignore
                 }
-                _ => self.handle_text_editing(vk, mods, ch),
+                _ => self.handle_text_editing(vk, mods, ch, scheme),
             },
             VK_1 if matches!(self.focused_control, TerminalSettingsFocus::CursorStyle(_)) => {
                 self.focused_control = TerminalSettingsFocus::CursorStyle(0);
@@ -731,14 +744,21 @@ impl TerminalSettingsState {
                 self.bell_mode = BellStyle::Off;
                 ModalKeyAction::Ignore
             }
-            _ => self.handle_text_editing(vk, mods, ch),
+            _ => self.handle_text_editing(vk, mods, ch, scheme),
         }
     }
 
-    fn handle_text_editing(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+    fn handle_text_editing(
+        &mut self,
+        vk: u32,
+        mods: KeyMods,
+        ch: Option<char>,
+        scheme: ShortcutScheme,
+    ) -> ModalKeyAction {
         match self.focused_control {
             TerminalSettingsFocus::FontFilter => {
-                let changed = self.apply_text_key(&mut self.font_filter.clone(), vk, mods, ch);
+                let changed =
+                    self.apply_text_key(&mut self.font_filter.clone(), vk, mods, ch, scheme);
                 if let Some(new_tf) = changed {
                     self.font_filter = new_tf;
                     self.on_filter_changed();
@@ -746,7 +766,8 @@ impl TerminalSettingsState {
                 ModalKeyAction::Ignore
             }
             TerminalSettingsFocus::FontSizeField => {
-                let changed = self.apply_text_key(&mut self.font_size_field.clone(), vk, mods, ch);
+                let changed =
+                    self.apply_text_key(&mut self.font_size_field.clone(), vk, mods, ch, scheme);
                 if let Some(new_tf) = changed {
                     self.font_size_field = new_tf;
                     if let Ok(parsed) = self.font_size_field.text.trim().parse::<f32>() {
@@ -765,6 +786,7 @@ impl TerminalSettingsState {
         vk: u32,
         mods: KeyMods,
         ch: Option<char>,
+        scheme: ShortcutScheme,
     ) -> Option<TextField> {
         let mut modified = false;
         match vk {
@@ -780,7 +802,7 @@ impl TerminalSettingsState {
                 tf.delete_forward();
                 modified = true;
             }
-            VK_A if mods.ctrl => tf.select_all(),
+            VK_A if scheme.primary_held(mods) => tf.select_all(),
             _ => {
                 if let Some(c) = ch
                     && !c.is_control()

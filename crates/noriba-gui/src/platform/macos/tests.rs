@@ -832,8 +832,8 @@ fn key_down_ctrl_underscore_reaches_the_pty_as_unit_separator() {
         .expect("Ctrl+^ must be routed");
     assert_eq!(host.key_down(input), KeyRouted::Consumed);
     assert_eq!(outgoing(&fake), b"\x1f\x1e");
-    // US Ctrl+Shift+6 is VK_6 + Ctrl+Shift = SelectTerminalByIndex(6)
-    // first, exactly as on Windows: the shortcut wins over RS.
+    // mac.4 Q3: Ctrl+Shift+6 is no longer SelectTerminalByIndex(6) on the
+    // Mac scheme, so it sends RS like any other Ctrl+^.
     let input = key_down_input(
         0x16,
         Some("^"),
@@ -841,7 +841,7 @@ fn key_down_ctrl_underscore_reaches_the_pty_as_unit_separator() {
     )
     .unwrap();
     assert_eq!(host.key_down(input), KeyRouted::Consumed);
-    assert_eq!(outgoing(&fake), b"\x1f\x1e");
+    assert_eq!(outgoing(&fake), b"\x1f\x1e\x1e");
 }
 
 #[test]
