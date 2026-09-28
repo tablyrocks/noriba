@@ -49,7 +49,8 @@ use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, ms
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
     NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSEventType, NSTextInputClient,
-    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowCollectionBehavior,
+    NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
@@ -63,7 +64,7 @@ use noriba_config::settings::SettingsState;
 use noriba_render::RenderBackend;
 use noriba_render::metal::MetalBackend;
 
-use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
+use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted, MenuCommand};
 use crate::cli::Cli;
 use crate::crash::PreviousCrash;
 use crate::shortcut::ShortcutScheme;
@@ -218,6 +219,8 @@ pub enum PendingInput {
     ImeInsert(String),
     /// `unmarkText`.
     ImeUnmark,
+    /// A main-menu click (`menu::MenuTarget`, spec §2-2).
+    Menu(MenuCommand),
 }
 
 /// Apply queued items one at a time. `acquire` borrows the host (or
@@ -383,6 +386,7 @@ impl MacHost {
             PendingInput::ImeSetMarked { text, selected } => self.set_marked_text(text, selected),
             PendingInput::ImeInsert(text) => self.insert_text(text),
             PendingInput::ImeUnmark => self.commit_marked_text(),
+            PendingInput::Menu(cmd) => self.app.dispatch_menu(cmd),
         }
     }
 
@@ -1089,6 +1093,26 @@ impl TerminalView {
         self.drain_pending_inputs();
     }
 
+    /// Queue a main-menu command (borrow rule 2); `menu::MenuTarget`'s
+    /// `menuAction:` calls this.
+    pub(crate) fn dispatch_menu_command(&self, cmd: MenuCommand) {
+        self.dispatch(PendingInput::Menu(cmd));
+    }
+
+    /// `validateMenuItem:` answer, via a shared borrow. `false` before
+    /// boot. If the host is busy (validation re-entered during an `App`
+    /// call) answer `true`: `App::dispatch_menu` re-checks
+    /// `menu_item_enabled` before acting, so a stale "enabled" can never
+    /// run a disabled command.
+    pub(crate) fn menu_item_enabled(&self, cmd: MenuCommand) -> bool {
+        match self.ivars().host.try_borrow() {
+            Ok(guard) => guard
+                .as_ref()
+                .is_some_and(|host| host.app.menu_item_enabled(cmd)),
+            Err(_) => true,
+        }
+    }
+
     fn drain_pending_inputs(&self) {
         let ivars = self.ivars();
         drain_pending(
@@ -1210,6 +1234,9 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
 
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    // Kept alive until the process exits: NSMenuItem holds its target
+    // weakly (spec §2-1).
+    let menu_target = super::menu::install_main_menu(mtm, &app);
 
     let delegate = AppDelegate::new(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -1238,8 +1265,12 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     // without an NSWindowController.
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(ns_string!("noriba"));
+    // The View ▸ Enter Full Screen item and the green button enter native
+    // full screen.
+    window.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenPrimary);
 
     let view = TerminalView::new(mtm, frame, RedrawScheduler::new());
+    menu_target.attach_view(&view);
     window.setContentView(Some(view.as_super()));
     window.setDelegate(Some(ProtocolObject::from_ref(&*view)));
     view.boot(mtm, args)?;

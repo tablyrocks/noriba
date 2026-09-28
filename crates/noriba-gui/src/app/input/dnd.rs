@@ -40,6 +40,19 @@ impl App {
         self.send_as_paste(&normalised);
     }
 
+    /// Paste the system clipboard's text into the running shell (the
+    /// router's paste chord and the Edit ▸ Paste menu item). Returns
+    /// whether the clipboard held text.
+    pub fn paste_clipboard(&mut self) -> bool {
+        match self.window().read_clipboard_text() {
+            Some(text) => {
+                self.paste(&text);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Send `text` as if the user had pasted it: wraps with
     /// `ESC[200~` / `ESC[201~` when the shell has opted into xterm
     /// bracketed-paste mode, otherwise sends raw. Empty text is a

@@ -328,8 +328,7 @@ impl InputRouter {
 
         if is_paste_chord(vk, key_mods, self.scheme) {
             self.swallow_next_char = true;
-            if let Some(text) = app.window().read_clipboard_text() {
-                app.paste(&text);
+            if app.paste_clipboard() {
                 app.invalidate();
             }
             return KeyRouted::Consumed;
@@ -339,11 +338,7 @@ impl InputRouter {
             // Ctrl+Shift+C via TranslateMessage; drop it so the shell
             // does not get interrupted.
             self.swallow_next_char = true;
-            if let Some(text) = app.selected_text()
-                && !text.is_empty()
-            {
-                let _ = app.window().write_clipboard_text(&text);
-            }
+            app.copy_selection_to_clipboard();
             return KeyRouted::Consumed;
         }
         // Scroll-history shortcuts stay local: they must never reach the

@@ -212,6 +212,11 @@ mod sync;
 mod input;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 
+mod menu;
+pub use menu::{
+    MENU_COMMANDS, MenuCommand, appkit_key_equivalent, menu_key_equivalent, one_step_index,
+};
+
 mod modal_ops;
 
 mod terminal_ops;
