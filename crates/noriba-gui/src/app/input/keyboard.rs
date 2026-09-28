@@ -199,13 +199,22 @@ impl App {
     }
 
     /// Begin a new IME composition session. Called from the Runner's
-    /// `on_ime_start` on WM_IME_STARTCOMPOSITION. Resets state so the
-    /// first `update_composition` starts from a clean slate.
+    /// `on_ime_start` on WM_IME_STARTCOMPOSITION and from the macOS
+    /// adapter's first `setMarkedText:`. Resets state so the first
+    /// `update_composition` starts from a clean slate.
     pub fn begin_composition(&mut self) {
         // No active terminal to preedit into — leave composition unset so
         // the overlay never anchors at the (0, 0) fallback `cursor_pixel_pos`
         // would otherwise hand it.
         if self.state.active_terminal.is_none() {
+            return;
+        }
+        // While a modal is up the preedit belongs to its `TextField` (or
+        // is cancelled when focus is elsewhere in the modal); the
+        // `on_widget_ime_*` modal arms never touch `App.composition`, so a
+        // terminal composition started here would be a phantom until the
+        // focus change on close cleared it (spec §4.3).
+        if !self.state.modal_stack.is_empty() {
             return;
         }
         self.composition = Some(CompositionState::new(String::new(), Vec::new(), 0));
@@ -381,9 +390,52 @@ impl App {
 
     /// Read-only view of the active composition (renderer / manual QA
     /// hooks). `None` when no composition is active.
-    #[allow(dead_code)] // renderer/QA hook API; not consumed on the main path today
     pub fn composition(&self) -> Option<&CompositionState> {
         self.composition.as_ref()
+    }
+
+    /// UTF-16 length of the preedit the IME is composing into the focused
+    /// widget, or `None` when nothing is marked (macOS `hasMarkedText` /
+    /// `markedRange`, spec §4.3). A focused modal `TextField` reports its
+    /// own `tf.ime`; anything else reports `App.composition`. An empty
+    /// preedit (IME started, nothing typed yet) counts as unmarked.
+    pub fn ime_marked_utf16_len(&self) -> Option<usize> {
+        let len = if self.state.focused_widget == WidgetId::ModalTextField {
+            let tf = self.state.modal_stack.last()?.text_field()?;
+            tf.ime.as_ref()?.text.encode_utf16().count()
+        } else {
+            self.composition.as_ref()?.utf16_len()
+        };
+        (len > 0).then_some(len)
+    }
+
+    /// Where the IME candidate window should anchor, as `(x, y, w, h)`
+    /// physical px from the client top-left (macOS
+    /// `firstRectForCharacterRange:`, spec §4.3): the focused modal
+    /// `TextField`'s caret, else the start of the terminal preedit (the
+    /// cursor cell when nothing is composing).
+    pub fn ime_caret_rect_px(&self) -> (i32, i32, i32, i32) {
+        if self.state.focused_widget == WidgetId::ModalTextField
+            && let Some(tf) = self.state.modal_stack.last().and_then(|m| m.text_field())
+        {
+            let caret = tf.cursor_pixel_rect(&BodyMdCaretMetrics(&self.fonts));
+            let scale = self.dpi_scale;
+            let x = dip_to_px(caret.x, scale);
+            let y = dip_to_px(caret.y, scale);
+            return (
+                x,
+                y,
+                (dip_to_px(caret.x + caret.width, scale) - x).max(1),
+                (dip_to_px(caret.y + caret.height, scale) - y).max(1),
+            );
+        }
+        if let Some(rect) = self.composition_char_pixel_pos(0) {
+            return rect;
+        }
+        let (cw, ch) = self.painter.cell_size();
+        let z = self.present_scale();
+        let (x, y) = self.cursor_pixel_pos();
+        (x, y, (cw * z) as i32, (ch * z) as i32)
     }
 
     /// Provide the current line context around the cursor for the IME's

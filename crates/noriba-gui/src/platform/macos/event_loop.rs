@@ -17,28 +17,40 @@
 //!    while the host is borrowed (AppKit re-entrancy) stays queued and is
 //!    drained by the outer frame once it releases — it is never dropped.
 //! 3. `App`-side effects on AppKit (`Window::invalidate` / `post_quit`)
-//!    are asynchronous, so they never re-enter the view mid-borrow.
+//!    are asynchronous, so they never re-enter the view mid-borrow. The
+//!    exception is `Window::cancel_ime_composition` (`discardMarkedText`),
+//!    whose re-entrant `NSTextInputClient` callbacks queue per rule 2.
+//! 4. The `NSTextInputClient` queries (`hasMarkedText` / `markedRange` /
+//!    `selectedRange` / `firstRectForCharacterRange:`) must answer
+//!    synchronously and never borrow the host: they read the
+//!    [`ImeSnapshot`] cell, refreshed after every host-borrowing call.
+//!
+//! Keyboard (spec §4.2): `keyDown:` routes `(VK, MOD_*)` through
+//! `InputRouter::route_key` with a direct borrow (it needs the
+//! [`KeyRouted`] answer), and only a key the router did not consume
+//! reaches `-interpretKeyEvents:` — with no borrow held, since AppKit
+//! re-enters `insertText:` / `setMarkedText:` from inside it.
 //!
 //! Rendering has a single entry point, [`TerminalView::render_now`], driven
 //! by the coalesced [`RedrawScheduler`] (D11); `drawRect:` is only a
 //! fallback, since a layer-hosting view never gets it from
 //! `setNeedsDisplay`.
 
-use std::cell::{RefCell, RefMut};
+use std::cell::{Cell, RefCell, RefMut};
 use std::collections::VecDeque;
-use std::sync::Once;
 use std::time::Duration;
 
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::ProtocolObject;
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSTrackingArea,
+    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSTextInputClient, NSTrackingArea,
     NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
+    MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
+    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSUInteger,
     ns_string,
 };
 use objc2_quartz_core::CAMetalLayer;
@@ -48,14 +60,16 @@ use noriba_config::settings::SettingsState;
 use noriba_render::RenderBackend;
 use noriba_render::metal::MetalBackend;
 
-use crate::app::{App, CursorShape, InputHost, InputRouter};
+use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use crate::cli::Cli;
 use crate::crash::PreviousCrash;
 use crate::state::shell_choice::ShellChoice;
 
 use super::geometry::{backing_scale_factor, physical_size, view_point_to_px};
+use super::ime::{marked_attrs_and_cursor, ns_object_to_string};
 use super::input::{
-    MouseButton, ns_modifiers_to_mods, pressed_buttons_to_mask, wheel_delta_to_raw,
+    MouseButton, ctrl_control_char, ns_modifiers_to_mods, pressed_buttons_to_mask,
+    translate_key_down, wheel_delta_to_raw,
 };
 use super::redraw::RedrawScheduler;
 use super::timer::{arm_sync_watchdog, cancel_sync_watchdog, start_tick_threads};
@@ -73,8 +87,33 @@ const DOUBLE_CLICK_SLOP_DIP: f64 = 4.0;
 /// non-finite value (Windows' default `GetDoubleClickTime`).
 const FALLBACK_DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(500);
 
+/// Win32 `VK_CONTROL`: what `InputRouter::on_key_up` expects on a Control
+/// release (it commits an in-progress project cycle).
+const VK_CONTROL: u32 = 0x11;
+
+/// A translated `keyDown:` (spec §4.2 step 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyDownInput {
+    pub vk: u32,
+    pub mods: u32,
+    /// The control character to send if the router leaves a `Ctrl+<char>`
+    /// unconsumed (`ctrl_control_char`).
+    pub ctrl_char: Option<char>,
+}
+
+/// What the `NSTextInputClient` queries answer from without borrowing the
+/// host (borrow rule 4). Refreshed after every host-borrowing call.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ImeSnapshot {
+    /// `App::ime_marked_utf16_len`: `Some` while the IME has marked text.
+    pub marked_len_utf16: Option<usize>,
+    /// `App::ime_caret_rect_px`: candidate-window anchor, physical px from
+    /// the view's top-left.
+    pub caret_rect_px: (i32, i32, i32, i32),
+}
+
 /// A host-mutating event, applied with the host borrowed (borrow rule 2).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PendingInput {
     /// The view's frame changed; the new physical size is read from
     /// `Window::client_size` when applied, so a stale queued resize never
@@ -120,6 +159,22 @@ pub enum PendingInput {
         y: i32,
         mods: u32,
     },
+    /// A `keyDown:` that arrived while the host was busy (or before boot).
+    /// It is routed when drained, but without the `interpretKeyEvents:`
+    /// fallback: that must run inside `keyDown:` itself.
+    Key(KeyDownInput),
+    /// A key release as a Win32 VK (`flagsChanged:` → `VK_CONTROL`).
+    KeyUp(u32),
+    /// `setMarkedText:selectedRange:replacementRange:`; `selected` is the
+    /// selected range's `(location, length)` in UTF-16 units.
+    ImeSetMarked {
+        text: String,
+        selected: (usize, usize),
+    },
+    /// `insertText:replacementRange:`.
+    ImeInsert(String),
+    /// `unmarkText`.
+    ImeUnmark,
 }
 
 /// Apply queued items one at a time. `acquire` borrows the host (or
@@ -278,7 +333,83 @@ impl MacHost {
                     self.router.on_wheel(&mut self.app, raw, x, y, mods);
                 }
             }
+            PendingInput::Key(input) => {
+                let _ = self.key_down(input);
+            }
+            PendingInput::KeyUp(vk) => self.router.on_key_up(&mut self.app, vk),
+            PendingInput::ImeSetMarked { text, selected } => self.set_marked_text(text, selected),
+            PendingInput::ImeInsert(text) => self.insert_text(text),
+            PendingInput::ImeUnmark => self.end_marked_text(),
         }
+    }
+
+    /// Route one keydown (spec §4.2 step 3). A `Ctrl+<char>` the router
+    /// leaves unconsumed (modal `Ignore` included) becomes its control
+    /// character through `on_scalar`, standing in for the WM_CHAR Windows
+    /// would deliver. `NotConsumed` tells `keyDown:` to fall through to
+    /// `interpretKeyEvents:`.
+    pub fn key_down(&mut self, input: KeyDownInput) -> KeyRouted {
+        let routed =
+            self.router
+                .route_key(&mut self.app, &mut self.host, input.vk, input.mods, false);
+        if routed == KeyRouted::NotConsumed
+            && let Some(ch) = input.ctrl_char
+        {
+            self.router.on_scalar(&mut self.app, ch);
+            return KeyRouted::Consumed;
+        }
+        routed
+    }
+
+    /// What the `NSTextInputClient` queries should answer right now.
+    pub fn ime_snapshot(&self) -> ImeSnapshot {
+        ImeSnapshot {
+            marked_len_utf16: self.app.ime_marked_utf16_len(),
+            caret_rect_px: self.app.ime_caret_rect_px(),
+        }
+    }
+
+    /// `setMarkedText:` → `begin_composition` (first update only) +
+    /// `on_widget_ime_composition` (spec §4.3). An empty string is
+    /// AppKit's "remove the marked text" and ends the composition.
+    fn set_marked_text(&mut self, text: String, (location, length): (usize, usize)) {
+        if text.is_empty() {
+            self.end_marked_text();
+            return;
+        }
+        if self.app.ime_marked_utf16_len().is_none() {
+            self.app.begin_composition();
+        }
+        let (attrs, cursor) =
+            marked_attrs_and_cursor(text.encode_utf16().count(), location, length);
+        self.app.on_widget_ime_composition(text, attrs, cursor);
+        self.app.window().invalidate();
+    }
+
+    /// `insertText:` → a commit while composing, otherwise typed text
+    /// scalar by scalar (the Windows `WM_CHAR` path, spec §4.3).
+    fn insert_text(&mut self, text: String) {
+        if self.app.ime_marked_utf16_len().is_some() {
+            self.app.on_widget_ime_result(text);
+            self.app.window().invalidate();
+            return;
+        }
+        for ch in text.chars() {
+            self.router.on_scalar(&mut self.app, ch);
+        }
+    }
+
+    /// `unmarkText` / an emptied preedit → `on_widget_ime_end`. Skipped
+    /// when nothing is composing: in a modal whose focus is not a
+    /// `TextField`, `on_widget_ime_end` calls `discardMarkedText`, which
+    /// may re-enter `unmarkText` — without this check the two would
+    /// chase each other through the pending queue forever.
+    fn end_marked_text(&mut self) {
+        if self.app.ime_marked_utf16_len().is_none() && self.app.composition().is_none() {
+            return;
+        }
+        self.app.on_widget_ime_end();
+        self.app.window().invalidate();
     }
 
     fn resize_to_view(&mut self) {
@@ -305,6 +436,11 @@ pub struct TerminalViewIvars {
     redraw: RedrawScheduler,
     /// The hover tracking area installed by `install_tracking_area`.
     tracking_area: RefCell<Option<Retained<NSTrackingArea>>>,
+    /// Answers for the `NSTextInputClient` queries (borrow rule 4).
+    ime: Cell<ImeSnapshot>,
+    /// Whether Control was down at the last `flagsChanged:`, to detect
+    /// its release.
+    ctrl_down: Cell<bool>,
 }
 
 define_class!(
@@ -423,19 +559,143 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            if event.modifierFlags().contains(NSEventModifierFlags::Command) {
+            let flags = event.modifierFlags();
+            // Step 0: Command shortcuts are mac.4 (D13); keep them on the
+            // responder chain and away from the PTY.
+            if flags.contains(NSEventModifierFlags::Command) {
                 // SAFETY: Forwarding to NSView's keyDown: keeps Command
                 // combinations on the responder chain (D13).
                 let _: () = unsafe { msg_send![super(self), keyDown: event] };
                 return;
             }
-            // Keyboard / IME routing through `InputRouter` lands in mac.3
-            // Task 10; until then keys are dropped (without a beep).
-            static WARNED: Once = Once::new();
-            WARNED.call_once(|| {
-                tracing::warn!("keyboard input is not routed on macOS yet");
+            // Step 2: while the IME has marked text every key is its.
+            if self.ivars().ime.get().marked_len_utf16.is_none() {
+                let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
+                // Steps 1 + 3.
+                if let Some((vk, mods)) = translate_key_down(event.keyCode(), chars.as_deref(), flags)
+                {
+                    let input = KeyDownInput {
+                        vk,
+                        mods,
+                        ctrl_char: ctrl_control_char(chars.as_deref(), mods),
+                    };
+                    if self.route_key_down(input) == KeyRouted::Consumed {
+                        return;
+                    }
+                }
+            }
+            // Step 4, with no borrow held: AppKit re-enters `insertText:` /
+            // `setMarkedText:` / `doCommandBySelector:` from in here
+            // (mac.0 spike-05: without this forward no NSTextInputClient
+            // callback fires).
+            self.interpretKeyEvents(&NSArray::from_slice(&[event]));
+        }
+
+        #[unsafe(method(flagsChanged:))]
+        fn flags_changed(&self, event: &NSEvent) {
+            let ctrl = event.modifierFlags().contains(NSEventModifierFlags::Control);
+            if self.ivars().ctrl_down.replace(ctrl) && !ctrl {
+                // Releasing Control commits a Ctrl+Shift+↑/↓ project cycle.
+                self.dispatch(PendingInput::KeyUp(VK_CONTROL));
+            }
+            // SAFETY: Forwarding to NSResponder's flagsChanged: keeps the
+            // event on the responder chain.
+            let _: () = unsafe { msg_send![super(self), flagsChanged: event] };
+        }
+    }
+
+    // SAFETY: every method below matches the NSTextInputClient selector's
+    // signature. The mutating callbacks only queue `PendingInput`s; the
+    // queries read `ImeSnapshot` and never borrow the host (spec §2.5
+    // rules 2 and 4). Pointer arguments (`actualRange`) are never written.
+    unsafe impl NSTextInputClient for TerminalView {
+        #[unsafe(method(hasMarkedText))]
+        fn has_marked_text(&self) -> bool {
+            self.ivars().ime.get().marked_len_utf16.is_some()
+        }
+
+        #[unsafe(method(markedRange))]
+        fn marked_range(&self) -> NSRange {
+            match self.ivars().ime.get().marked_len_utf16 {
+                Some(len) => NSRange::new(0, len),
+                None => NSRange::new(NSNotFound as NSUInteger, 0),
+            }
+        }
+
+        /// The terminal exposes no document selection to the IME (the
+        /// value mac.2 validated on real hardware; winit does the same).
+        #[unsafe(method(selectedRange))]
+        fn selected_range(&self) -> NSRange {
+            NSRange::new(NSNotFound as NSUInteger, 0)
+        }
+
+        #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
+        fn set_marked_text(
+            &self,
+            string: &AnyObject,
+            selected_range: NSRange,
+            _replacement_range: NSRange,
+        ) {
+            self.dispatch(PendingInput::ImeSetMarked {
+                text: ns_object_to_string(string),
+                selected: (selected_range.location, selected_range.length),
             });
         }
+
+        #[unsafe(method(unmarkText))]
+        fn unmark_text(&self) {
+            self.dispatch(PendingInput::ImeUnmark);
+        }
+
+        #[unsafe(method_id(validAttributesForMarkedText))]
+        fn valid_attributes_for_marked_text(&self) -> Retained<NSArray<NSAttributedStringKey>> {
+            NSArray::from_slice(&[])
+        }
+
+        #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
+        fn attributed_substring_for_proposed_range(
+            &self,
+            _range: NSRange,
+            _actual_range: *mut NSRange,
+        ) -> Option<Retained<NSAttributedString>> {
+            None
+        }
+
+        #[unsafe(method(insertText:replacementRange:))]
+        fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
+            self.dispatch(PendingInput::ImeInsert(ns_object_to_string(string)));
+        }
+
+        #[unsafe(method(characterIndexForPoint:))]
+        fn character_index_for_point(&self, _point: NSPoint) -> NSUInteger {
+            0
+        }
+
+        /// The candidate-window anchor: `ImeSnapshot::caret_rect_px`
+        /// (physical px, top-left origin) → view DIP → window → screen.
+        #[unsafe(method(firstRectForCharacterRange:actualRange:))]
+        fn first_rect_for_character_range(
+            &self,
+            _range: NSRange,
+            _actual_range: *mut NSRange,
+        ) -> NSRect {
+            let (x, y, w, h) = self.ivars().ime.get().caret_rect_px;
+            let scale = backing_scale_factor(self);
+            let view_rect = NSRect::new(
+                NSPoint::new(f64::from(x) / scale, f64::from(y) / scale),
+                NSSize::new(f64::from(w) / scale, f64::from(h) / scale),
+            );
+            let window_rect = self.convertRect_toView(view_rect, None);
+            match self.window() {
+                Some(window) => window.convertRectToScreen(window_rect),
+                None => window_rect,
+            }
+        }
+
+        /// Intentional no-op: special keys were already routed by
+        /// `keyDown:`, and an unhandled selector must not `NSBeep`.
+        #[unsafe(method(doCommandBySelector:))]
+        fn do_command_by_selector(&self, _command: Sel) {}
     }
 
     // SAFETY: every method below matches the NSWindowDelegate selector's
@@ -483,6 +743,8 @@ impl TerminalView {
             pending: RefCell::new(VecDeque::new()),
             redraw,
             tracking_area: RefCell::new(None),
+            ime: Cell::new(ImeSnapshot::default()),
+            ctrl_down: Cell::new(false),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -669,6 +931,41 @@ impl TerminalView {
             },
             |host, input| host.apply(input),
         );
+        self.refresh_ime_snapshot();
+    }
+
+    /// Route a keydown with a direct borrow, since `keyDown:` needs the
+    /// `KeyRouted` answer. If the host is busy (or not booted yet) the key
+    /// is queued and reported `Consumed`: it is still routed, only without
+    /// the `interpretKeyEvents:` fallback, which cannot be deferred.
+    fn route_key_down(&self, input: KeyDownInput) -> KeyRouted {
+        let ivars = self.ivars();
+        let routed = match ivars.host.try_borrow_mut() {
+            Ok(mut guard) if guard.is_some() => guard.as_mut().map(|host| host.key_down(input)),
+            _ => None,
+        };
+        let routed = routed.unwrap_or_else(|| {
+            tracing::debug!(?input, "host busy on keyDown:; key queued");
+            ivars
+                .pending
+                .borrow_mut()
+                .push_back(PendingInput::Key(input));
+            KeyRouted::Consumed
+        });
+        self.drain_pending_inputs();
+        routed
+    }
+
+    /// Re-read the `NSTextInputClient` answers from the `App` (borrow rule
+    /// 4). Skipped while the host is borrowed; the outer frame refreshes
+    /// once it releases.
+    fn refresh_ime_snapshot(&self) {
+        let ivars = self.ivars();
+        if let Ok(guard) = ivars.host.try_borrow()
+            && let Some(host) = guard.as_ref()
+        {
+            ivars.ime.set(host.ime_snapshot());
+        }
     }
 }
 
