@@ -1,4 +1,5 @@
 //! Terminal emulator unit tests.
+mod charset;
 mod csi;
 mod cursor;
 mod osc;

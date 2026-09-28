@@ -40,6 +40,7 @@ use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 mod types;
+use types::Charset;
 pub use types::{
     MouseEncoding, MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SyncOutput, TerminalDefaults,
 };
@@ -106,6 +107,13 @@ pub struct Terminal {
     current_attrs: Attributes,
     current_fg: Color,
     current_bg: Color,
+    /// Charsets designated into G0 / G1 by SCS (`ESC ( F` / `ESC ) F`).
+    /// Lives beside the SGR state because, like it, it shapes every glyph
+    /// printed next and is shared by both screens.
+    charsets: [Charset; 2],
+    /// Which of `charsets` is invoked into GL: 0 after SI (0x0F), 1 after
+    /// SO (0x0E).
+    gl: usize,
     parser: Parser,
     /// UTF-8 continuation buffer: printable bytes arrive one at a time from
     /// the parser, but a Japanese character (or any non-ASCII scalar) spans
@@ -211,6 +219,8 @@ impl Terminal {
             current_attrs: Attributes::default(),
             current_fg: Color::Default,
             current_bg: Color::Default,
+            charsets: [Charset::Ascii; 2],
+            gl: 0,
             parser: Parser::new(),
             utf8_buf: Vec::with_capacity(4),
             last_leader: None,
@@ -538,6 +548,8 @@ impl Terminal {
                     0x0a => self.line_feed(),
                     0x0d => self.carriage_return(),
                     0x07 => self.bell_count = self.bell_count.saturating_add(1),
+                    0x0e => self.gl = 1,
+                    0x0f => self.gl = 0,
                     _ => {}
                 }
             }
@@ -554,6 +566,14 @@ impl Terminal {
                 self.utf8_buf.clear();
                 self.last_leader = None;
                 self.handle_osc(&params);
+            }
+            ParserEvent::Esc {
+                intermediates,
+                final_byte,
+            } => {
+                self.utf8_buf.clear();
+                self.last_leader = None;
+                self.handle_esc(&intermediates, final_byte);
             }
         }
     }
@@ -575,8 +595,9 @@ impl Terminal {
     /// can't accumulate indefinitely.
     fn handle_print_byte(&mut self, b: u8) {
         // ASCII fast path — bypass UTF-8 buffer and cluster iteration.
+        // The GL charset only ever remaps ASCII, so it rides this path.
         if b < 0x80 && self.utf8_buf.is_empty() {
-            self.print(b as char);
+            self.print(self.charsets[self.gl].map(b));
             return;
         }
         self.utf8_buf.push(b);

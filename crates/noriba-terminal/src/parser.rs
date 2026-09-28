@@ -15,11 +15,26 @@ pub enum ParserEvent {
     Osc {
         params: Vec<Vec<u8>>,
     },
+    /// An escape sequence that is neither CSI nor OSC: `ESC`, zero or
+    /// more intermediates (0x20..=0x2f), then one final byte
+    /// (0x30..=0x7e). `ESC ( B` (SCS: designate G0 = US-ASCII) arrives as
+    /// `intermediates: [b'(']`, `final_byte: b'B'`; single-byte forms such
+    /// as `ESC 7` carry no intermediates.
+    Esc {
+        intermediates: Vec<u8>,
+        final_byte: u8,
+    },
 }
+
+/// Upper bound on intermediates collected for an `ESC` sequence. Real
+/// sequences carry at most two; extra bytes are consumed but dropped so a
+/// malformed stream cannot grow the buffer without bound.
+const ESC_INTERMEDIATES_CAP: usize = 4;
 
 enum State {
     Ground,
     Escape,
+    EscapeIntermediate,
     CsiEntry,
     CsiParam,
     CsiIntermediate,
@@ -50,6 +65,7 @@ impl Parser {
         match self.state {
             State::Ground => self.ground(byte),
             State::Escape => self.escape(byte),
+            State::EscapeIntermediate => self.escape_intermediate(byte),
             State::CsiEntry => self.csi_entry(byte),
             State::CsiParam => self.csi_param(byte),
             State::CsiIntermediate => self.csi_intermediate(byte),
@@ -84,16 +100,49 @@ impl Parser {
                 None
             }
             _ => {
-                // Unknown escape: revert to Ground (v0.0.1 keeps it simple).
-                // Also log the dropped byte so `/diff` investigation can
-                // spot when Ink relies on ESC-prefix single-byte sequences
-                // like `\E7` (DECSC) or `\E8` (DECRC) that we don't emit.
-                tracing::warn!(
+                self.intermediates.clear();
+                self.escape_intermediate(byte)
+            }
+        }
+    }
+
+    /// Body of a non-CSI/OSC escape sequence (DEC/xterm VT500 model):
+    /// intermediates accumulate until a final byte ends the sequence, and
+    /// neither is ever printed. C0 controls other than ESC/CAN/SUB abort
+    /// to Ground, mirroring the CSI states.
+    fn escape_intermediate(&mut self, byte: u8) -> Option<ParserEvent> {
+        match byte {
+            0x1b => {
+                // ESC restarts the sequence.
+                self.intermediates.clear();
+                self.state = State::Escape;
+                None
+            }
+            0x20..=0x2f => {
+                if self.intermediates.len() < ESC_INTERMEDIATES_CAP {
+                    self.intermediates.push(byte);
+                }
+                self.state = State::EscapeIntermediate;
+                None
+            }
+            0x30..=0x7e => {
+                self.state = State::Ground;
+                Some(ParserEvent::Esc {
+                    intermediates: std::mem::take(&mut self.intermediates),
+                    final_byte: byte,
+                })
+            }
+            0x7f => None,
+            _ => {
+                // CAN / SUB abort the sequence; other C0 and non-ASCII
+                // bytes bail to Ground like a malformed CSI.
+                tracing::trace!(
                     byte_hex = format_args!("{:#x}", byte),
-                    "unhandled ESC-prefix single-byte sequence {:?}, silently dropped",
+                    "escape sequence aborted by {:?}",
                     byte as char
                 );
                 self.state = State::Ground;
+                self.intermediates.clear();
                 None
             }
         }
@@ -434,6 +483,65 @@ mod tests {
                 ParserEvent::Print(b'o'),
                 ParserEvent::Print(b'o'),
             ]
+        );
+    }
+    #[test]
+    fn esc_with_intermediate_emits_esc_event_and_prints_nothing() {
+        let evs = events(b"\x1b(BX");
+        assert_eq!(
+            evs,
+            vec![
+                ParserEvent::Esc {
+                    intermediates: vec![b'('],
+                    final_byte: b'B'
+                },
+                ParserEvent::Print(b'X'),
+            ]
+        );
+    }
+
+    #[test]
+    fn single_byte_esc_emits_esc_event_without_intermediates() {
+        let evs = events(b"\x1b7");
+        assert_eq!(
+            evs,
+            vec![ParserEvent::Esc {
+                intermediates: vec![],
+                final_byte: b'7'
+            }]
+        );
+    }
+
+    #[test]
+    fn esc_inside_escape_restarts_the_sequence() {
+        let evs = events(b"\x1b(\x1b)0");
+        assert_eq!(
+            evs,
+            vec![ParserEvent::Esc {
+                intermediates: vec![b')'],
+                final_byte: b'0'
+            }]
+        );
+    }
+
+    #[test]
+    fn can_and_sub_abort_escape_sequences() {
+        let evs = events(b"\x1b(\x18A\x1b\x1aB");
+        assert_eq!(
+            evs,
+            vec![ParserEvent::Print(b'A'), ParserEvent::Print(b'B')]
+        );
+    }
+
+    #[test]
+    fn esc_intermediates_are_capped() {
+        let evs = events(b"\x1b((((((((B");
+        assert_eq!(
+            evs,
+            vec![ParserEvent::Esc {
+                intermediates: vec![b'('; ESC_INTERMEDIATES_CAP],
+                final_byte: b'B'
+            }]
         );
     }
 }

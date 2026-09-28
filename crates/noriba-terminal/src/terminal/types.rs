@@ -83,3 +83,76 @@ impl SyncOutput {
         }
     }
 }
+
+/// Character set designated into G0 / G1 via SCS (`ESC ( F` / `ESC ) F`).
+/// Only the two sets real applications use are modelled; every other SCS
+/// final byte falls back to `Ascii`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Charset {
+    /// `B`: US-ASCII — bytes print as themselves.
+    #[default]
+    Ascii,
+    /// `0`: DEC Special Graphics — 0x5F..=0x7E become line-drawing and
+    /// symbol glyphs (see `dec_special_graphics`).
+    DecSpecialGraphics,
+}
+
+impl Charset {
+    /// Map an SCS final byte to the charset it designates.
+    pub(crate) fn from_scs_final(final_byte: u8) -> Self {
+        match final_byte {
+            b'0' => Self::DecSpecialGraphics,
+            _ => Self::Ascii,
+        }
+    }
+
+    /// Translate a printable ASCII byte through this charset.
+    pub(crate) fn map(self, byte: u8) -> char {
+        match self {
+            Self::Ascii => byte as char,
+            Self::DecSpecialGraphics => dec_special_graphics(byte),
+        }
+    }
+}
+
+/// DEC Special Graphics → Unicode, following xterm's table. Bytes outside
+/// 0x5F..=0x7E are unchanged. 0x5F is "blank" in the DEC set; we emit a
+/// plain U+0020 space (as alacritty does) rather than xterm's U+00A0 so
+/// copied text does not pick up a no-break space.
+fn dec_special_graphics(byte: u8) -> char {
+    match byte {
+        b'_' => ' ',
+        b'`' => '\u{25C6}', // ◆
+        b'a' => '\u{2592}', // ▒
+        b'b' => '\u{2409}', // ␉
+        b'c' => '\u{240C}', // ␌
+        b'd' => '\u{240D}', // ␍
+        b'e' => '\u{240A}', // ␊
+        b'f' => '\u{00B0}', // °
+        b'g' => '\u{00B1}', // ±
+        b'h' => '\u{2424}', // ␤
+        b'i' => '\u{240B}', // ␋
+        b'j' => '\u{2518}', // ┘
+        b'k' => '\u{2510}', // ┐
+        b'l' => '\u{250C}', // ┌
+        b'm' => '\u{2514}', // └
+        b'n' => '\u{253C}', // ┼
+        b'o' => '\u{23BA}', // ⎺
+        b'p' => '\u{23BB}', // ⎻
+        b'q' => '\u{2500}', // ─
+        b'r' => '\u{23BC}', // ⎼
+        b's' => '\u{23BD}', // ⎽
+        b't' => '\u{251C}', // ├
+        b'u' => '\u{2524}', // ┤
+        b'v' => '\u{2534}', // ┴
+        b'w' => '\u{252C}', // ┬
+        b'x' => '\u{2502}', // │
+        b'y' => '\u{2264}', // ≤
+        b'z' => '\u{2265}', // ≥
+        b'{' => '\u{03C0}', // π
+        b'|' => '\u{2260}', // ≠
+        b'}' => '\u{00A3}', // £
+        b'~' => '\u{00B7}', // ·
+        _ => byte as char,
+    }
+}
