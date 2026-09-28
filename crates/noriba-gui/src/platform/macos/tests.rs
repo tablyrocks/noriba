@@ -1,67 +1,5 @@
-//! Unit tests for the macOS platform layer (v0.5.0-mac.2 IME).
+//! Unit tests for the macOS platform layer.
 //! Compiled by `cargo check-mac`, executed on macOS hosts.
-
-use objc2_foundation::NSString;
-
-use super::event_loop::{TerminalViewIvars, ns_object_to_string};
-
-#[test]
-fn test_terminal_view_ivars_marked_text_lifecycle() {
-    let ivars = TerminalViewIvars::default();
-
-    // 1. Initial state: marked text is empty
-    assert!(
-        ivars.marked_text.borrow().is_empty(),
-        "initial marked_text must be empty"
-    );
-    assert_eq!(*ivars.marked_text.borrow(), "");
-
-    // 2. Simulating IME composition start (setMarkedText:)
-    *ivars.marked_text.borrow_mut() = "こんにちは".to_string();
-    assert!(
-        !ivars.marked_text.borrow().is_empty(),
-        "marked_text must not be empty during composition"
-    );
-    assert_eq!(*ivars.marked_text.borrow(), "こんにちは");
-
-    // 3. Simulating IME composition change/conversion (setMarkedText:)
-    *ivars.marked_text.borrow_mut() = "今日は".to_string();
-    assert_eq!(*ivars.marked_text.borrow(), "今日は");
-
-    // 4. Simulating IME commit (insertText:) or cancel (unmarkText:)
-    ivars.marked_text.borrow_mut().clear();
-    assert!(
-        ivars.marked_text.borrow().is_empty(),
-        "marked_text must be empty after commit or cancellation"
-    );
-    assert_eq!(*ivars.marked_text.borrow(), "");
-}
-
-#[test]
-fn test_ns_object_to_string_with_nsstring() {
-    let test_str = "日本語のIMEテスト文字列 123";
-    let ns_str = NSString::from_str(test_str);
-    let extracted = ns_object_to_string(&ns_str);
-    assert_eq!(extracted, test_str);
-
-    let empty_ns_str = NSString::from_str("");
-    let extracted_empty = ns_object_to_string(&empty_ns_str);
-    assert_eq!(extracted_empty, "");
-}
-
-#[test]
-fn test_marked_text_composition_char_count_and_utf16_length() {
-    // Standard Japanese hiragana
-    let text = "とうきょう";
-    assert_eq!(text.chars().count(), 5);
-    assert_eq!(text.encode_utf16().count(), 5);
-    assert_eq!(text.len(), 15); // 3 bytes per hiragana char in UTF-8
-
-    // Text containing surrogate pairs (e.g. U+29E3D 𩸽)
-    let surrogate_text = "𩸽定食";
-    assert_eq!(surrogate_text.chars().count(), 3);
-    assert_eq!(surrogate_text.encode_utf16().count(), 4); // 2 + 1 + 1
-}
 
 // ---------------------------------------------------------------------
 // v0.5.0-mac.3 Task 7: platform services (pure parts only — AppKit's
@@ -278,4 +216,145 @@ fn physical_size_scales_rounds_and_clamps_to_one() {
     assert_eq!(physical_size(1024.0, 640.0, 2.0), (2048, 1280));
     assert_eq!(physical_size(100.4, 50.6, 1.0), (100, 51));
     assert_eq!(physical_size(0.0, 0.0, 2.0), (1, 1));
+}
+
+// ---------------------------------------------------------------------
+// v0.5.0-mac.3 Task 8: `TerminalView` hosting (spec §2.5 / §4.5 / §4.6).
+// ---------------------------------------------------------------------
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+
+use objc2_app_kit::NSEventModifierFlags;
+
+use super::event_loop::{MacHost, MacInputHost, PendingInput, drain_pending};
+use super::input::{MOD_ALT, MOD_CTRL, MOD_SHIFT, ns_modifiers_to_mods};
+use crate::app::{App, InputHost};
+
+#[test]
+fn drain_pending_applies_in_fifo_order() {
+    let queue = RefCell::new(VecDeque::from([1, 2, 3]));
+    let host = RefCell::new(Vec::new());
+
+    drain_pending(
+        &queue,
+        || host.try_borrow_mut().ok(),
+        |h, item| h.push(item),
+    );
+
+    assert_eq!(*host.borrow(), vec![1, 2, 3]);
+    assert!(queue.borrow().is_empty());
+}
+
+#[test]
+fn drain_pending_picks_up_items_queued_while_applying() {
+    // A re-entrant AppKit callback during `apply` pushes onto the queue;
+    // the queue must not be borrowed across `apply`, and the new item
+    // must be drained by the same call (spec §2.5 rule 2).
+    let queue = RefCell::new(VecDeque::from([1]));
+    let host = RefCell::new(Vec::new());
+
+    drain_pending(
+        &queue,
+        || host.try_borrow_mut().ok(),
+        |h, item| {
+            if item == 1 {
+                queue.borrow_mut().push_back(2);
+            }
+            h.push(item);
+        },
+    );
+
+    assert_eq!(*host.borrow(), vec![1, 2]);
+}
+
+#[test]
+fn drain_pending_keeps_the_queue_when_the_host_is_borrowed() {
+    let queue = RefCell::new(VecDeque::from([1, 2]));
+    let host: RefCell<Vec<i32>> = RefCell::new(Vec::new());
+    let _outer = host.borrow_mut();
+
+    drain_pending(
+        &queue,
+        || host.try_borrow_mut().ok(),
+        |h, item| h.push(item),
+    );
+
+    assert_eq!(queue.borrow().len(), 2, "nothing may be dropped");
+}
+
+#[test]
+fn ns_modifiers_map_control_and_shift_only() {
+    assert_eq!(ns_modifiers_to_mods(NSEventModifierFlags::empty()), 0);
+    assert_eq!(
+        ns_modifiers_to_mods(NSEventModifierFlags::Control),
+        MOD_CTRL
+    );
+    assert_eq!(ns_modifiers_to_mods(NSEventModifierFlags::Shift), MOD_SHIFT);
+    assert_eq!(
+        ns_modifiers_to_mods(NSEventModifierFlags::Control | NSEventModifierFlags::Shift),
+        MOD_CTRL | MOD_SHIFT
+    );
+    // D13: Option is left to AppKit's character generation and Command is
+    // never forwarded, so neither sets a bit.
+    let opt_cmd = NSEventModifierFlags::Option | NSEventModifierFlags::Command;
+    assert_eq!(ns_modifiers_to_mods(opt_cmd), 0);
+    assert_eq!(ns_modifiers_to_mods(opt_cmd) & MOD_ALT, 0);
+}
+
+#[test]
+fn mac_input_host_slop_is_four_dip_in_physical_px() {
+    let host = MacInputHost::new(RedrawScheduler::with_post(local_queue().0), 2.0);
+    assert_eq!(host.double_click_slop(), (8, 8));
+    let host = MacInputHost::new(RedrawScheduler::with_post(local_queue().0), 1.0);
+    assert_eq!(host.double_click_slop(), (4, 4));
+}
+
+fn test_host() -> Option<MacHost> {
+    match App::new_test_app() {
+        Ok(app) => Some(MacHost::new(
+            app,
+            MacInputHost::new(RedrawScheduler::with_post(local_queue().0), 1.0),
+        )),
+        Err(e) => {
+            eprintln!("Skipping test: no Metal device or init error: {e:?}");
+            None
+        }
+    }
+}
+
+#[test]
+fn mac_host_applies_focus_and_minimize() {
+    let Some(mut host) = test_host() else { return };
+
+    host.apply(PendingInput::Focus(false));
+    assert!(!host.app.test_state_mut().window_state.focused);
+    host.apply(PendingInput::Focus(true));
+    assert!(host.app.test_state_mut().window_state.focused);
+
+    host.apply(PendingInput::Minimized(true));
+    assert!(host.app.test_state_mut().window_state.minimized);
+    host.apply(PendingInput::Minimized(false));
+    assert!(!host.app.test_state_mut().window_state.minimized);
+}
+
+#[test]
+fn mac_host_backing_change_rescales_app_and_slop() {
+    let Some(mut host) = test_host() else { return };
+
+    host.apply(PendingInput::BackingChanged(2.0));
+
+    assert_eq!(host.app.test_backend_dpi_scale(), 2.0);
+    assert_eq!(host.app.present_scale(), 2.0);
+    assert_eq!(host.host.double_click_slop(), (8, 8));
+}
+
+#[test]
+fn mac_host_close_request_opens_exit_confirmation() {
+    let Some(mut host) = test_host() else { return };
+    host.app.test_seed_active_terminal();
+
+    host.apply(PendingInput::CloseRequest);
+
+    assert_eq!(host.app.modal_stack().len(), 1, "ExitApp modal expected");
 }

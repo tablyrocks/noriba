@@ -1,4 +1,5 @@
-//! NSApplication / NSWindow / NSView event loop (v0.5.0-mac.2).
+//! NSApplication / NSWindow / `TerminalView` event loop hosting the shared
+//! multi-terminal `App` (v0.5.0-mac.3, spec §2.5 / §4.5 / §4.6 / §4.7).
 //!
 //! Implementation contract (mac.0 spikes 01/02):
 //! - Use `NSView` + `CAMetalLayer`, not `MTKView`.
@@ -6,67 +7,228 @@
 //!   overriding `+layerClass` does not work in objc2 0.6.4 (fix f5a11d2).
 //! - `define_class!` ivars live in a separate struct (`#[ivars = X]`),
 //!   accessed via `self.ivars()`.
-//! - Take `MainThreadMarker` once in `main`; the App owns the
-//!   `Retained<NSWindow>` rather than a global `OnceCell`.
+//!
+//! Host borrow discipline (spec §2.5):
+//! 1. `TerminalViewIvars::host` is borrowed for exactly one `App` /
+//!    `InputRouter` call and released before any AppKit call that can
+//!    re-enter the view.
+//! 2. Every host-mutating event goes through [`PendingInput`]: it is
+//!    queued, then drained while the host is free. An event that arrives
+//!    while the host is borrowed (AppKit re-entrancy) stays queued and is
+//!    drained by the outer frame once it releases — it is never dropped.
+//! 3. `App`-side effects on AppKit (`Window::invalidate` / `post_quit`)
+//!    are asynchronous, so they never re-enter the view mid-borrow.
+//!
+//! Rendering has a single entry point, [`TerminalView::render_now`], driven
+//! by the coalesced [`RedrawScheduler`] (D11); `drawRect:` is only a
+//! fallback, since a layer-hosting view never gets it from
+//! `setNeedsDisplay`.
 
-use std::cell::RefCell;
-use std::ffi::OsString;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::{RefCell, RefMut};
+use std::collections::VecDeque;
+use std::sync::Once;
+use std::time::Duration;
 
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, ProtocolObject, Sel};
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::ProtocolObject;
 use objc2::{ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSTextInputClient, NSView, NSWindow,
+    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSView, NSWindow,
     NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
-    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString,
-    NSUInteger, ns_string,
+    MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
+    ns_string,
 };
 use objc2_quartz_core::CAMetalLayer;
 
 use noriba_config::Config;
-use noriba_pty::{NativePty, Pty, PtySpec, WakeFn};
-use noriba_render::grid::GridPainter;
+use noriba_config::settings::SettingsState;
+use noriba_render::RenderBackend;
 use noriba_render::metal::MetalBackend;
-use noriba_render::{RenderBackend, RenderFrame};
-use noriba_terminal::Terminal;
 
-/// Extracts the plain-text contents of the `string` argument that
-/// `NSTextInputClient` methods receive (either `NSString` or `NSAttributedString`).
-/// Falls back to an empty string without panicking if an unexpected type is passed.
-pub(crate) fn ns_object_to_string(string: &AnyObject) -> String {
-    if let Some(attributed) = string.downcast_ref::<NSAttributedString>() {
-        return attributed.string().to_string();
-    }
-    if let Some(plain) = string.downcast_ref::<NSString>() {
-        return plain.to_string();
-    }
-    tracing::warn!(
-        "NSTextInputClient string argument was neither NSString nor NSAttributedString (class: {:?})",
-        string.class().name()
-    );
-    String::new()
+use crate::app::{App, CursorShape, InputHost, InputRouter};
+use crate::cli::Cli;
+use crate::crash::PreviousCrash;
+use crate::state::shell_choice::ShellChoice;
+
+use super::geometry::{backing_scale_factor, physical_size};
+use super::input::ns_modifiers_to_mods;
+use super::redraw::RedrawScheduler;
+use super::timer::{arm_sync_watchdog, cancel_sync_watchdog, start_tick_threads};
+use super::window::Window;
+
+/// Initial content size (DIP) of the main window.
+const INITIAL_CONTENT_SIZE: (f64, f64) = (1024.0, 640.0);
+
+/// Double-click drift tolerance in DIP. AppKit exposes no system metric
+/// for it; 4 DIP matches the Windows default (`SM_CXDOUBLECLK` = 4 px at
+/// 96 DPI).
+const DOUBLE_CLICK_SLOP_DIP: f64 = 4.0;
+
+/// Fallback when `NSEvent.doubleClickInterval` reports a non-positive or
+/// non-finite value (Windows' default `GetDoubleClickTime`).
+const FALLBACK_DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(500);
+
+/// A host-mutating event, applied with the host borrowed (borrow rule 2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PendingInput {
+    /// The view's frame changed; the new physical size is read from
+    /// `Window::client_size` when applied, so a stale queued resize never
+    /// applies an outdated size.
+    Resize,
+    /// The backing scale factor changed to the carried value (D15).
+    BackingChanged(f64),
+    /// `windowDidBecomeKey:` (`true`) / `windowDidResignKey:` (D10).
+    Focus(bool),
+    /// `windowDidMiniaturize:` (`true`) / `windowDidDeminiaturize:`.
+    Minimized(bool),
+    /// `windowShouldClose:` — the ✕ button.
+    CloseRequest,
+    AnimTick,
+    BlinkTick,
 }
 
-/// Inner terminal state connecting PTY, terminal buffer, and renderer.
-struct TerminalInner {
-    terminal: Terminal,
-    painter: GridPainter,
-    backend: MetalBackend,
-    pty: NativePty,
+/// Apply queued items one at a time. `acquire` borrows the host (or
+/// returns `None` while it is busy, leaving the queue intact for the
+/// outer frame); the queue itself is borrowed only for each `pop_front`,
+/// so `apply` may push new items, which this same call then drains.
+pub(crate) fn drain_pending<T, G>(
+    queue: &RefCell<VecDeque<T>>,
+    mut acquire: impl FnMut() -> Option<G>,
+    mut apply: impl FnMut(&mut G, T),
+) {
+    loop {
+        let Some(mut guard) = acquire() else {
+            return;
+        };
+        let Some(item) = queue.borrow_mut().pop_front() else {
+            return;
+        };
+        apply(&mut guard, item);
+    }
+}
+
+/// AppKit implementation of the OS services `InputRouter` needs.
+pub struct MacInputHost {
+    redraw: RedrawScheduler,
+    /// Current backing scale factor, for the DIP → physical slop.
+    scale: f64,
+}
+
+impl MacInputHost {
+    pub fn new(redraw: RedrawScheduler, scale: f64) -> Self {
+        Self { redraw, scale }
+    }
+}
+
+impl InputHost for MacInputHost {
+    fn set_cursor(&mut self, shape: CursorShape) {
+        let cursor = match shape {
+            CursorShape::Arrow => NSCursor::arrowCursor(),
+            // The replacement (`columnResizeCursorInDirections:`) is
+            // macOS 15+ only; this one works on every supported release.
+            #[allow(deprecated)]
+            CursorShape::ResizeLeftRight => NSCursor::resizeLeftRightCursor(),
+        };
+        cursor.set();
+    }
+
+    fn double_click_interval(&self) -> Duration {
+        let secs = NSEvent::doubleClickInterval();
+        if secs.is_finite() && secs > 0.0 {
+            Duration::from_secs_f64(secs)
+        } else {
+            FALLBACK_DOUBLE_CLICK_INTERVAL
+        }
+    }
+
+    fn double_click_slop(&self) -> (i32, i32) {
+        let px = ((DOUBLE_CLICK_SLOP_DIP * self.scale).round() as i32).max(1);
+        (px, px)
+    }
+
+    fn live_modifiers(&self) -> u32 {
+        ns_modifiers_to_mods(NSEvent::modifierFlags_class())
+    }
+
+    fn arm_sync_watchdog(&mut self) {
+        arm_sync_watchdog(&self.redraw);
+    }
+
+    fn cancel_sync_watchdog(&mut self) {
+        cancel_sync_watchdog();
+    }
+}
+
+/// The shared `App` plus the router and platform services that drive it —
+/// the macOS counterpart of the Windows bin's `Runner`.
+pub struct MacHost {
+    pub app: App,
+    pub router: InputRouter,
+    pub host: MacInputHost,
+}
+
+impl MacHost {
+    pub fn new(app: App, host: MacInputHost) -> Self {
+        Self {
+            app,
+            router: InputRouter::new(),
+            host,
+        }
+    }
+
+    /// Render one frame; a `SyncPending` skip arms the sync watchdog.
+    pub fn render(&mut self) {
+        self.router.render_frame(&mut self.app, &mut self.host);
+    }
+
+    /// Apply one event. Resize / backing changes do not request a redraw:
+    /// their callers render synchronously right after (live resize must
+    /// not lag a main-queue turn), and a re-entrant caller whose render
+    /// finds the host busy requests one itself.
+    pub fn apply(&mut self, input: PendingInput) {
+        match input {
+            PendingInput::Resize => self.resize_to_view(),
+            PendingInput::BackingChanged(scale) => {
+                self.host.scale = scale;
+                self.app.rescale(scale as f32);
+                self.resize_to_view();
+            }
+            PendingInput::Focus(focused) => self.app.set_window_focus(focused),
+            PendingInput::Minimized(minimized) => self.app.set_window_minimized(minimized),
+            PendingInput::CloseRequest => {
+                self.app.on_close_request();
+                self.app.window().invalidate();
+            }
+            PendingInput::AnimTick => self.router.on_anim_tick(&mut self.app),
+            PendingInput::BlinkTick => self.router.on_blink_tick(&mut self.app),
+        }
+    }
+
+    fn resize_to_view(&mut self) {
+        let (w, h) = self.app.window().client_size();
+        self.app.resize(w, h);
+    }
+}
+
+/// Everything `main_macos` hands to [`run_app`] (spec §4.7).
+pub struct BootArgs {
+    pub config: Config,
+    pub cli_shell: Option<ShellChoice>,
+    pub cli: Cli,
+    pub previous_crashes: Vec<PreviousCrash>,
 }
 
 /// Instance variables for `TerminalView`.
-#[derive(Default)]
 pub struct TerminalViewIvars {
-    inner: RefCell<Option<TerminalInner>>,
-    pub(crate) marked_text: RefCell<String>,
+    /// `None` until [`TerminalView::boot`] has built the `App`.
+    pub(crate) host: RefCell<Option<MacHost>>,
+    pub(crate) pending: RefCell<VecDeque<PendingInput>>,
+    /// Strong owner of the view's redraw scheduler. Lives on the main
+    /// thread with the view; other threads only get its requester.
+    redraw: RedrawScheduler,
 }
 
 define_class!(
@@ -78,6 +240,7 @@ define_class!(
     #[ivars = TerminalViewIvars]
     pub struct TerminalView;
 
+    // SAFETY: NSObjectProtocol has no requirements beyond NSObject's own.
     unsafe impl NSObjectProtocol for TerminalView {}
 
     impl TerminalView {
@@ -103,7 +266,7 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            // SAFETY: Forwarding to NSView's mouseDown.
+            // SAFETY: Forwarding to NSView's mouseDown: with the same event.
             let _: () = unsafe { msg_send![super(self), mouseDown: event] };
             if let Some(window) = self.window() {
                 window.makeFirstResponder(Some(self.as_super()));
@@ -112,220 +275,89 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty_rect: NSRect) {
-            self.render();
+            self.render_now();
         }
 
         #[unsafe(method(setFrameSize:))]
         fn set_frame_size(&self, new_size: NSSize) {
             // SAFETY: Forwarding to NSView's designated method to preserve AppKit layout.
             let _: () = unsafe { msg_send![super(self), setFrameSize: new_size] };
-            self.handle_resize(new_size);
+            self.dispatch(PendingInput::Resize);
+            self.render_now();
         }
 
         #[unsafe(method(viewDidChangeBackingProperties))]
         fn view_did_change_backing_properties(&self) {
-            // SAFETY: Forwarding to NSView hook.
+            // SAFETY: Forwarding to the NSView hook.
             let _: () = unsafe { msg_send![super(self), viewDidChangeBackingProperties] };
-            self.handle_resize(self.bounds().size);
+            let scale = backing_scale_factor(self);
+            self.metal_layer().setContentsScale(scale);
+            self.dispatch(PendingInput::BackingChanged(scale));
+            self.render_now();
         }
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            let mods = event.modifierFlags();
-            if mods.contains(NSEventModifierFlags::Command) {
-                // Pass Cmd key combinations (e.g. Cmd+Q, Cmd+W) up the responder chain
+            if event.modifierFlags().contains(NSEventModifierFlags::Command) {
+                // SAFETY: Forwarding to NSView's keyDown: keeps Command
+                // combinations on the responder chain (D13).
                 let _: () = unsafe { msg_send![super(self), keyDown: event] };
                 return;
             }
-
-            let has_marked = !self.ivars().marked_text.borrow().is_empty();
-            if has_marked {
-                // Route all keys to Cocoa IME interpreter when marked text is present
-                let events = NSArray::from_slice(&[event]);
-                self.interpretKeyEvents(&events);
-                return;
-            }
-
-            let key_code = event.keyCode();
-            let is_ctrl = mods.contains(NSEventModifierFlags::Control);
-
-            let bytes: Option<Vec<u8>> = match key_code {
-                36 => Some(b"\r".to_vec()),     // Enter (kVK_Return)
-                51 => Some(b"\x7f".to_vec()),   // Backspace (kVK_Delete)
-                48 => Some(b"\t".to_vec()),     // Tab (kVK_Tab)
-                53 => Some(b"\x1b".to_vec()),   // Esc (kVK_Escape)
-                126 => Some(b"\x1b[A".to_vec()), // Up arrow
-                125 => Some(b"\x1b[B".to_vec()), // Down arrow
-                124 => Some(b"\x1b[C".to_vec()), // Right arrow
-                123 => Some(b"\x1b[D".to_vec()), // Left arrow
-                115 => Some(b"\x1b[H".to_vec()), // Home
-                119 => Some(b"\x1b[F".to_vec()), // End
-                116 => Some(b"\x1b[5~".to_vec()), // PageUp
-                121 => Some(b"\x1b[6~".to_vec()), // PageDown
-                117 => Some(b"\x1b[3~".to_vec()), // ForwardDelete
-                _ => {
-                    if is_ctrl {
-                        if let Some(chars) = event.charactersIgnoringModifiers() {
-                            let s = chars.to_string();
-                            if let Some(ch) = s.chars().next() {
-                                if ch.is_ascii() {
-                                    Some(vec![(ch as u8) & 0x1f])
-                                } else {
-                                    None
-                                }
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
-                }
-            };
-
-            if let Some(bytes) = bytes {
-                if let Ok(mut inner_guard) = self.ivars().inner.try_borrow_mut()
-                    && let Some(inner) = inner_guard.as_mut()
-                {
-                    let _ = inner.pty.write(&bytes);
-                }
-                self.render();
-                self.setNeedsDisplay(true);
-                return;
-            }
-
-            // Cocoa key event interpretation chain maintenance (spike-05 contract)
-            let events = NSArray::from_slice(&[event]);
-            self.interpretKeyEvents(&events);
+            // Keyboard / IME routing through `InputRouter` lands in mac.3
+            // Task 10; until then keys are dropped (without a beep).
+            static WARNED: Once = Once::new();
+            WARNED.call_once(|| {
+                tracing::warn!("keyboard input is not routed on macOS yet");
+            });
         }
     }
 
-    unsafe impl NSTextInputClient for TerminalView {
-        #[unsafe(method(hasMarkedText))]
-        fn has_marked_text(&self) -> bool {
-            !self.ivars().marked_text.borrow().is_empty()
+    // SAFETY: every method below matches the NSWindowDelegate selector's
+    // signature; the window holds its delegate weakly and the view outlives
+    // it as the window's content view.
+    unsafe impl NSWindowDelegate for TerminalView {
+        #[unsafe(method(windowShouldClose:))]
+        fn window_should_close(&self, _sender: &NSWindow) -> bool {
+            // The ExitApp confirmation (or `Window::post_quit` when no
+            // terminal is live) decides; AppKit must never close the
+            // window itself (spec §4.6).
+            self.dispatch(PendingInput::CloseRequest);
+            false
         }
 
-        #[unsafe(method(markedRange))]
-        fn marked_range(&self) -> NSRange {
-            let utf16_len = self.ivars().marked_text.borrow().encode_utf16().count();
-            if utf16_len > 0 {
-                NSRange::new(0, utf16_len)
-            } else {
-                NSRange::new(NSNotFound as NSUInteger, 0)
-            }
+        #[unsafe(method(windowDidBecomeKey:))]
+        fn window_did_become_key(&self, _notification: &NSNotification) {
+            self.dispatch(PendingInput::Focus(true));
         }
 
-        #[unsafe(method(selectedRange))]
-        fn selected_range(&self) -> NSRange {
-            NSRange::new(NSNotFound as NSUInteger, 0)
+        #[unsafe(method(windowDidResignKey:))]
+        fn window_did_resign_key(&self, _notification: &NSNotification) {
+            self.dispatch(PendingInput::Focus(false));
         }
 
-        #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
-        fn set_marked_text(
-            &self,
-            string: &AnyObject,
-            _selected_range: NSRange,
-            _replacement_range: NSRange,
-        ) {
-            let text = ns_object_to_string(string);
-            *self.ivars().marked_text.borrow_mut() = text;
-            self.render();
-            self.setNeedsDisplay(true);
+        #[unsafe(method(windowDidMiniaturize:))]
+        fn window_did_miniaturize(&self, _notification: &NSNotification) {
+            self.dispatch(PendingInput::Minimized(true));
         }
 
-        #[unsafe(method(unmarkText))]
-        fn unmark_text(&self) {
-            self.ivars().marked_text.borrow_mut().clear();
-            self.render();
-            self.setNeedsDisplay(true);
-        }
-
-        #[unsafe(method_id(validAttributesForMarkedText))]
-        fn valid_attributes_for_marked_text(&self) -> Retained<NSArray<NSAttributedStringKey>> {
-            NSArray::from_slice(&[])
-        }
-
-        #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
-        fn attributed_substring_for_proposed_range(
-            &self,
-            _range: NSRange,
-            _actual_range: *mut NSRange,
-        ) -> Option<Retained<NSAttributedString>> {
-            None
-        }
-
-        #[unsafe(method(insertText:replacementRange:))]
-        fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
-            let text = ns_object_to_string(string);
-            let bytes = text.into_bytes();
-            if let Ok(mut inner_guard) = self.ivars().inner.try_borrow_mut()
-                && let Some(inner) = inner_guard.as_mut()
-            {
-                let _ = inner.pty.write(&bytes);
-            }
-            self.ivars().marked_text.borrow_mut().clear();
-            self.render();
-            self.setNeedsDisplay(true);
-        }
-
-        #[unsafe(method(characterIndexForPoint:))]
-        fn character_index_for_point(&self, _point: NSPoint) -> NSUInteger {
-            0
-        }
-
-        #[unsafe(method(firstRectForCharacterRange:actualRange:))]
-        fn first_rect_for_character_range(
-            &self,
-            _range: NSRange,
-            _actual_range: *mut NSRange,
-        ) -> NSRect {
-            let (col, row) = if let Ok(inner_guard) = self.ivars().inner.try_borrow()
-                && let Some(inner) = inner_guard.as_ref()
-            {
-                inner.terminal.viewport_cursor().unwrap_or((0, 0))
-            } else {
-                (0, 0)
-            };
-            let (cell_w, cell_h) = if let Ok(inner_guard) = self.ivars().inner.try_borrow()
-                && let Some(inner) = inner_guard.as_ref()
-            {
-                inner.painter.cell_size()
-            } else {
-                (10.0, 20.0)
-            };
-            let caret_x = col as f64 * cell_w as f64;
-            let caret_y = row as f64 * cell_h as f64;
-            let view_rect = NSRect::new(
-                NSPoint::new(caret_x, caret_y),
-                NSSize::new(cell_w as f64, cell_h as f64),
-            );
-            let window_rect = self.convertRect_toView(view_rect, None);
-            if let Some(window) = self.window() {
-                window.convertRectToScreen(window_rect)
-            } else {
-                window_rect
-            }
-        }
-
-        #[unsafe(method(doCommandBySelector:))]
-        fn do_command_by_selector(&self, _command: Sel) {
-            // Drop unhandled commands to prevent system alert beeps
+        #[unsafe(method(windowDidDeminiaturize:))]
+        fn window_did_deminiaturize(&self, _notification: &NSNotification) {
+            self.dispatch(PendingInput::Minimized(false));
         }
     }
 );
 
 impl TerminalView {
-    /// Creates a new `TerminalView` hosted by a `CAMetalLayer` and initializes
-    /// `TerminalInner` (Terminal, GridPainter, MetalBackend, NativePty).
-    pub fn new(
-        mtm: MainThreadMarker,
-        frame: NSRect,
-        config: &Config,
-    ) -> Result<Retained<Self>, anyhow::Error> {
-        let this = Self::alloc(mtm).set_ivars(TerminalViewIvars::default());
+    /// Creates a `TerminalView` hosted by a `CAMetalLayer`. The `App` is
+    /// built later by [`TerminalView::boot`], once the view is in its
+    /// window (so the real backing scale factor is known).
+    fn new(mtm: MainThreadMarker, frame: NSRect, redraw: RedrawScheduler) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(TerminalViewIvars {
+            host: RefCell::new(None),
+            pending: RefCell::new(VecDeque::new()),
+            redraw,
+        });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -343,189 +375,124 @@ impl TerminalView {
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
-
-        let scale = 2.0f32;
-        metal_layer.setContentsScale(scale as f64);
-        let w_px = (frame.size.width as f32 * scale).round().max(1.0) as u32;
-        let h_px = (frame.size.height as f32 * scale).round().max(1.0) as u32;
-
-        let mut backend = MetalBackend::new(metal_layer)
-            .map_err(|e| anyhow::anyhow!("failed to create MetalBackend: {:?}", e))?;
-        backend
-            .resize(w_px, h_px)
-            .map_err(|e| anyhow::anyhow!("failed to resize MetalBackend: {:?}", e))?;
-
-        let painter = GridPainter::new(
-            backend.font_loader().as_ref(),
-            &config.font,
-            &config.theme,
-            scale,
-        )
-        .map_err(|e| anyhow::anyhow!("failed to create GridPainter: {:?}", e))?;
-
-        let (cw, ch) = painter.cell_size();
-        let cols = ((frame.size.width as f32) / cw).floor().max(1.0) as u16;
-        let rows = ((frame.size.height as f32) / ch).floor().max(1.0) as u16;
-
-        let view_ptr = Retained::as_ptr(&this) as usize;
-        let render_pending = Arc::new(AtomicBool::new(false));
-        let render_pending_wake = render_pending.clone();
-        let wake: WakeFn = Arc::new(move || {
-            // Coalesce wake calls: if a render block is already pending on the
-            // main queue, skip this dispatch. The pending render will drain all
-            // accumulated PTY data anyway, so no output is lost. Without this
-            // gate, `ls -R` floods the GCD main queue with hundreds of render
-            // blocks per second, starving AppKit event dispatch (keyboard,
-            // Ctrl+C) and freezing the app.
-            if render_pending_wake
-                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok()
-            {
-                let flag = render_pending_wake.clone();
-                dispatch2::DispatchQueue::main().exec_async(move || {
-                    // Clear BEFORE rendering so a wake that fires during or
-                    // after render() will schedule one more pass to pick up
-                    // any data that arrived in the meantime.
-                    flag.store(false, Ordering::SeqCst);
-                    let _mtm =
-                        MainThreadMarker::new().expect("must be on main thread in GCD callback");
-                    // SAFETY: `this` is retained by the window as its contentView.
-                    let view = unsafe { &*(view_ptr as *const TerminalView) };
-                    view.render();
-                    view.setNeedsDisplay(true);
-                });
-            }
-        });
-
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
-        let spec = PtySpec {
-            exe: PathBuf::from(&shell),
-            args: vec![OsString::from("-l")],
-            cols,
-            rows,
-            cwd: None,
-        };
-
-        let pty = NativePty::spawn_with_wake(spec, Some(wake))
-            .map_err(|e| anyhow::anyhow!("failed to spawn NativePty: {:?}", e))?;
-
-        let terminal = Terminal::new(cols, rows);
-
-        *this.ivars().inner.borrow_mut() = Some(TerminalInner {
-            terminal,
-            painter,
-            backend,
-            pty,
-        });
-
-        Ok(this)
+        this
     }
 
     /// Downcasts `self.layer()` back to `CAMetalLayer`.
-    pub fn metal_layer(&self) -> Retained<CAMetalLayer> {
+    fn metal_layer(&self) -> Retained<CAMetalLayer> {
         self.layer()
             .expect("setLayer(Some(&metal_layer)) must run before metal_layer() is called")
             .downcast::<CAMetalLayer>()
             .expect("TerminalView's installed layer must remain a CAMetalLayer")
     }
 
-    /// Handles view resizing, updating terminal, PTY, and Metal backend dimensions.
-    pub fn handle_resize(&self, new_size: NSSize) {
-        let scale = self.window().map(|w| w.backingScaleFactor()).unwrap_or(2.0) as f32;
-        self.metal_layer().setContentsScale(scale as f64);
-        let w_px = (new_size.width as f32 * scale).round().max(1.0) as u32;
-        let h_px = (new_size.height as f32 * scale).round().max(1.0) as u32;
+    /// Build the Metal backend, `Window` and `App`, install the host, then
+    /// wire the render callback and tick timers (spec §4.7). Call after
+    /// the view is its window's content view.
+    fn boot(&self, mtm: MainThreadMarker, args: BootArgs) -> anyhow::Result<()> {
+        let scale = backing_scale_factor(self);
+        let layer = self.metal_layer();
+        layer.setContentsScale(scale);
+        let size = self.bounds().size;
+        let (w_px, h_px) = physical_size(size.width, size.height, scale);
 
-        if let Ok(mut inner_guard) = self.ivars().inner.try_borrow_mut()
-            && let Some(inner) = inner_guard.as_mut()
-        {
-            inner.painter.set_dpi(scale);
-            let (cw, ch) = inner.painter.cell_size();
-            let new_cols = ((new_size.width as f32) / cw).floor().max(1.0) as u16;
-            let new_rows = ((new_size.height as f32) / ch).floor().max(1.0) as u16;
+        let mut backend = MetalBackend::new(layer)
+            .map_err(|e| anyhow::anyhow!("failed to create MetalBackend: {e:?}"))?;
+        backend
+            .resize(w_px, h_px)
+            .map_err(|e| anyhow::anyhow!("failed to size MetalBackend: {e:?}"))?;
 
-            inner.terminal.resize(new_cols, new_rows);
-            let _ = inner.pty.resize(new_cols, new_rows);
-            let _ = inner.backend.resize(w_px, h_px);
-        }
-        self.render();
-        self.setNeedsDisplay(true);
+        let redraw = self.ivars().redraw.clone();
+        let window = Window::new(mtm, self, redraw.clone());
+        let wake = window.make_wake_fn();
+        // D9: no workspace, default settings, persistence disabled inside
+        // `new_macos`.
+        let app = App::new_macos(
+            backend,
+            window,
+            wake,
+            &args.config,
+            scale as f32,
+            None,
+            args.cli_shell,
+            SettingsState::default(),
+            args.cli,
+            args.previous_crashes,
+        )?;
+
+        *self.ivars().host.borrow_mut() = Some(MacHost::new(app, MacInputHost::new(redraw, scale)));
+        self.install_callbacks(mtm);
+        // Apply anything AppKit delivered while the host did not exist yet
+        // (the `setContentView:` resize, early focus).
+        self.drain_pending_inputs();
+        Ok(())
     }
 
-    /// Drains pending PTY output into terminal buffer and renders the frame.
-    pub fn render(&self) {
-        if let Ok(mut inner_guard) = self.ivars().inner.try_borrow_mut()
-            && let Some(inner) = inner_guard.as_mut()
-        {
-            // 1. Drain pending bytes from PTY into the terminal parser.
-            let mut buf = [0u8; 8192];
-            loop {
-                match inner.pty.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => inner.terminal.feed(&buf[..n]),
-                    Err(_) => break,
+    /// Point the redraw scheduler and the tick threads at this view. The
+    /// closures hold a weak reference so the view's own scheduler does not
+    /// keep it alive.
+    fn install_callbacks(&self, mtm: MainThreadMarker) {
+        let view = Weak::new(self);
+        self.ivars().redraw.set_render_callback(
+            mtm,
+            Box::new(move || {
+                if let Some(view) = view.load() {
+                    view.render_now();
+                }
+            }),
+        );
+        let anim_view = Weak::new(self);
+        let blink_view = Weak::new(self);
+        start_tick_threads(
+            mtm,
+            Box::new(move || {
+                if let Some(view) = anim_view.load() {
+                    view.dispatch(PendingInput::AnimTick);
+                }
+            }),
+            Box::new(move || {
+                if let Some(view) = blink_view.load() {
+                    view.dispatch(PendingInput::BlinkTick);
+                }
+            }),
+        );
+    }
+
+    /// The single render entry (D11). If the host is already borrowed (a
+    /// re-entrant `drawRect:` / `setFrameSize:`), the frame is retried on
+    /// the next main-queue turn instead of being skipped for good.
+    pub fn render_now(&self) {
+        let ivars = self.ivars();
+        match ivars.host.try_borrow_mut() {
+            Ok(mut guard) => {
+                if let Some(host) = guard.as_mut() {
+                    host.render();
                 }
             }
-
-            // 1b. Flush any host-response bytes the terminal queued while
-            // parsing (DSR/CPR replies, XTVERSION, etc.) back into the PTY.
-            // Without this, zsh hangs after every prompt because its PROMPT_SP
-            // sends ESC[6n and never receives the cursor position report.
-            // Mirrors the Windows path in app/render.rs.
-            let response = inner.terminal.drain_out();
-            if !response.is_empty() {
-                let _ = inner.pty.write(&response);
-            }
-
-            // 2. Check shell process liveness (QA-05 clean exit)
-            if !inner.pty.is_alive() {
-                let app = NSApplication::sharedApplication(self.mtm());
-                app.terminate(None);
+            Err(_) => {
+                ivars.redraw.request();
                 return;
             }
-
-            // 3. Render grid via MetalBackend
-            let scale = self.window().map(|w| w.backingScaleFactor()).unwrap_or(2.0) as f32;
-
-            let lines = inner.terminal.viewport_rows();
-            let rows: Vec<&noriba_terminal::Row> = (0..lines)
-                .filter_map(|r| inner.terminal.visible_row(r))
-                .collect();
-            let cols = inner.terminal.cols();
-            let focused = self.window().map(|w| w.isKeyWindow()).unwrap_or(true);
-            let cursor = if inner.terminal.cursor_visible() {
-                inner
-                    .terminal
-                    .viewport_cursor()
-                    .map(|(col, row)| (col, row, inner.terminal.cursor_style()))
-            } else {
-                None
-            };
-
-            let marked_text = self.ivars().marked_text.borrow().clone();
-            let composition = if !marked_text.is_empty() {
-                let (col, row) = inner.terminal.viewport_cursor().unwrap_or((0, 0));
-                let cursor_char_pos = marked_text.chars().count();
-                Some((marked_text.as_str(), &[][..], cursor_char_pos, col, row))
-            } else {
-                None
-            };
-
-            if let Ok(mut frame) = inner.backend.begin_frame(scale) {
-                inner.painter.paint(
-                    frame.canvas(),
-                    (0.0, 0.0),
-                    &rows,
-                    cols,
-                    lines,
-                    cursor,
-                    focused,
-                    &[],
-                    composition,
-                );
-                let _ = frame.end_frame();
-            }
         }
+        self.drain_pending_inputs();
+    }
+
+    /// Queue `input` and apply everything queued if the host is free.
+    fn dispatch(&self, input: PendingInput) {
+        self.ivars().pending.borrow_mut().push_back(input);
+        self.drain_pending_inputs();
+    }
+
+    fn drain_pending_inputs(&self) {
+        let ivars = self.ivars();
+        drain_pending(
+            &ivars.pending,
+            || {
+                let guard = ivars.host.try_borrow_mut().ok()?;
+                RefMut::filter_map(guard, Option::as_mut).ok()
+            },
+            |host, input| host.apply(input),
+        );
     }
 }
 
@@ -542,20 +509,17 @@ define_class!(
     #[ivars = AppDelegateIvars]
     struct AppDelegate;
 
+    // SAFETY: NSObjectProtocol has no requirements beyond NSObject's own.
     unsafe impl NSObjectProtocol for AppDelegate {}
 
+    // SAFETY: the method below matches the NSApplicationDelegate selector's
+    // signature.
     unsafe impl NSApplicationDelegate for AppDelegate {
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
-            true
-        }
-    }
-
-    unsafe impl NSWindowDelegate for AppDelegate {
-        #[unsafe(method(windowWillClose:))]
-        fn window_will_close(&self, _notification: &NSNotification) {
-            let app = NSApplication::sharedApplication(self.mtm());
-            app.terminate(None);
+            // Quitting goes through `App::on_close_request` → ExitApp →
+            // `Window::post_quit` only (D8, spec §4.6).
+            false
         }
     }
 );
@@ -568,9 +532,16 @@ impl AppDelegate {
     }
 }
 
-/// Run the AppKit event loop with the given configuration; returns process exit code.
-pub fn run_app(config: &Config) -> i32 {
-    let mtm = MainThreadMarker::new().expect("run_app must run on the main thread");
+/// Build the window and the `App`, then run the AppKit event loop. Only
+/// returns on a boot failure: quitting terminates the process from
+/// `Window::post_quit`.
+pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
+    let mtm = MainThreadMarker::new()
+        .ok_or_else(|| anyhow::anyhow!("run_app must run on the main thread"))?;
+    let panic_test = args.cli.panic_test;
+    if args.cli.seh_test {
+        tracing::warn!("--seh-test is Windows-only; ignored on macOS");
+    }
 
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
@@ -578,7 +549,10 @@ pub fn run_app(config: &Config) -> i32 {
     let delegate = AppDelegate::new(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
-    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1024.0, 640.0));
+    let frame = NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(INITIAL_CONTENT_SIZE.0, INITIAL_CONTENT_SIZE.1),
+    );
     let style = NSWindowStyleMask::Titled
         | NSWindowStyleMask::Closable
         | NSWindowStyleMask::Miniaturizable
@@ -598,24 +572,28 @@ pub fn run_app(config: &Config) -> i32 {
     // SAFETY: disable auto-release-on-close since window lifetime is managed
     // without an NSWindowController.
     unsafe { window.setReleasedWhenClosed(false) };
-
     window.setTitle(ns_string!("noriba"));
-    window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
-    let view = TerminalView::new(mtm, frame, config).expect("failed to initialize TerminalView");
+    let view = TerminalView::new(mtm, frame, RedrawScheduler::new());
     window.setContentView(Some(view.as_super()));
-    window.makeFirstResponder(Some(view.as_super()));
+    window.setDelegate(Some(ProtocolObject::from_ref(&*view)));
+    view.boot(mtm, args)?;
 
+    window.makeFirstResponder(Some(view.as_super()));
     window.center();
     window.makeKeyAndOrderFront(None);
 
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
 
-    view.handle_resize(frame.size);
-    view.render();
+    view.render_now();
+
+    // Fires after boot so the crash writer sees the real `App` state hook,
+    // mirroring the Windows ordering (v0.4.8 final review, I1).
+    if panic_test {
+        panic!("Manual QA panic test triggered by --panic-test flag");
+    }
 
     app.run();
-
-    0
+    Ok(())
 }
