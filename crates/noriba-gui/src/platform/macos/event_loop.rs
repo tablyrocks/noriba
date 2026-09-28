@@ -64,11 +64,12 @@ use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use crate::cli::Cli;
 use crate::crash::PreviousCrash;
 use crate::state::shell_choice::ShellChoice;
+use crate::widget_id::WidgetId;
 
 use super::geometry::{backing_scale_factor, physical_size, view_point_to_px};
 use super::ime::{marked_attrs_and_cursor, ns_object_to_string};
 use super::input::{
-    MouseButton, ctrl_control_char, ns_modifiers_to_mods, pressed_buttons_to_mask,
+    MOD_CTRL, MouseButton, ctrl_control_char, ns_modifiers_to_mods, pressed_buttons_to_mask,
     translate_key_down, wheel_delta_to_raw,
 };
 use super::redraw::RedrawScheduler;
@@ -94,11 +95,36 @@ const VK_CONTROL: u32 = 0x11;
 /// A translated `keyDown:` (spec §4.2 step 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyDownInput {
-    pub vk: u32,
+    /// `None` when no VK is derivable; only the control character (if
+    /// any) can then apply.
+    pub vk: Option<u32>,
     pub mods: u32,
     /// The control character to send if the router leaves a `Ctrl+<char>`
     /// unconsumed (`ctrl_control_char`).
     pub ctrl_char: Option<char>,
+}
+
+/// `keyDown:` steps 1 + 3 input, or `None` when the key goes straight to
+/// `interpretKeyEvents:` (spec §4.2): no VK is derivable and Control is
+/// up. With Control down the key is always routed — the control
+/// character does not depend on a VK (US `Ctrl+Shift+-` reads "_" and
+/// has none, yet must send `0x1F`), and a `Ctrl+<key>` with neither is
+/// swallowed by `MacHost::key_down`.
+pub fn key_down_input(
+    key_code: u16,
+    chars_ignoring_modifiers: Option<&str>,
+    flags: NSEventModifierFlags,
+) -> Option<KeyDownInput> {
+    let mods = ns_modifiers_to_mods(flags);
+    let vk = translate_key_down(key_code, chars_ignoring_modifiers, flags).map(|(vk, _)| vk);
+    if vk.is_none() && mods & MOD_CTRL == 0 {
+        return None;
+    }
+    Some(KeyDownInput {
+        vk,
+        mods,
+        ctrl_char: ctrl_control_char(chars_ignoring_modifiers, mods),
+    })
 }
 
 /// What the `NSTextInputClient` queries answer from without borrowing the
@@ -339,23 +365,31 @@ impl MacHost {
             PendingInput::KeyUp(vk) => self.router.on_key_up(&mut self.app, vk),
             PendingInput::ImeSetMarked { text, selected } => self.set_marked_text(text, selected),
             PendingInput::ImeInsert(text) => self.insert_text(text),
-            PendingInput::ImeUnmark => self.end_marked_text(),
+            PendingInput::ImeUnmark => self.commit_marked_text(),
         }
     }
 
     /// Route one keydown (spec §4.2 step 3). A `Ctrl+<char>` the router
     /// leaves unconsumed (modal `Ignore` included) becomes its control
     /// character through `on_scalar`, standing in for the WM_CHAR Windows
-    /// would deliver. `NotConsumed` tells `keyDown:` to fall through to
+    /// would deliver; any other unconsumed `Ctrl+<key>` is swallowed, as
+    /// Windows produces no WM_CHAR for it (AppKit would insert the bare
+    /// "1" / "-"). `NotConsumed` tells `keyDown:` to fall through to
     /// `interpretKeyEvents:`.
     pub fn key_down(&mut self, input: KeyDownInput) -> KeyRouted {
-        let routed =
-            self.router
-                .route_key(&mut self.app, &mut self.host, input.vk, input.mods, false);
+        let routed = match input.vk {
+            Some(vk) => self
+                .router
+                .route_key(&mut self.app, &mut self.host, vk, input.mods, false),
+            None => KeyRouted::NotConsumed,
+        };
         if routed == KeyRouted::NotConsumed
             && let Some(ch) = input.ctrl_char
         {
             self.router.on_scalar(&mut self.app, ch);
+            return KeyRouted::Consumed;
+        }
+        if routed == KeyRouted::NotConsumed && input.mods & MOD_CTRL != 0 {
             return KeyRouted::Consumed;
         }
         routed
@@ -374,7 +408,7 @@ impl MacHost {
     /// AppKit's "remove the marked text" and ends the composition.
     fn set_marked_text(&mut self, text: String, (location, length): (usize, usize)) {
         if text.is_empty() {
-            self.end_marked_text();
+            self.cancel_marked_text();
             return;
         }
         if self.app.ime_marked_utf16_len().is_none() {
@@ -399,17 +433,44 @@ impl MacHost {
         }
     }
 
-    /// `unmarkText` / an emptied preedit → `on_widget_ime_end`. Skipped
-    /// when nothing is composing: in a modal whose focus is not a
-    /// `TextField`, `on_widget_ime_end` calls `discardMarkedText`, which
-    /// may re-enter `unmarkText` — without this check the two would
-    /// chase each other through the pending queue forever.
-    fn end_marked_text(&mut self) {
+    /// An emptied preedit (`setMarkedText:""`) → `on_widget_ime_end`
+    /// (a cancel). Skipped when nothing is composing: in a modal whose
+    /// focus is not a `TextField`, `on_widget_ime_end` calls
+    /// `discardMarkedText`, which may re-enter `unmarkText` /
+    /// `setMarkedText:` — without this check they would chase each other
+    /// through the pending queue forever.
+    fn cancel_marked_text(&mut self) {
         if self.app.ime_marked_utf16_len().is_none() && self.app.composition().is_none() {
             return;
         }
         self.app.on_widget_ime_end();
         self.app.window().invalidate();
+    }
+
+    /// `unmarkText` → commit the current preedit via
+    /// `on_widget_ime_result` (Apple: "accept the marked text as if it had
+    /// been inserted normally"), e.g. on an input-source switch that never
+    /// sends `insertText:`. A no-op when nothing is composing, which also
+    /// breaks the `discardMarkedText` re-entry loop: the only commit arm
+    /// that calls `discardMarkedText` (a modal focused off its
+    /// `TextField`) never has a preedit to commit, since
+    /// `begin_composition` refuses to start one under a modal.
+    fn commit_marked_text(&mut self) {
+        let Some(text) = self.marked_text() else {
+            return;
+        };
+        self.app.on_widget_ime_result(text);
+        self.app.window().invalidate();
+    }
+
+    /// The preedit of whichever widget the IME is composing into
+    /// (mirrors `App::ime_marked_utf16_len`'s routing).
+    fn marked_text(&self) -> Option<String> {
+        if self.app.focused_widget() == WidgetId::ModalTextField {
+            let tf = self.app.modal_stack().last()?.text_field()?;
+            return tf.ime.as_ref().map(|ime| ime.text.clone());
+        }
+        self.app.composition().map(|c| c.text.clone())
     }
 
     fn resize_to_view(&mut self) {
@@ -572,16 +633,10 @@ define_class!(
             if self.ivars().ime.get().marked_len_utf16.is_none() {
                 let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
                 // Steps 1 + 3.
-                if let Some((vk, mods)) = translate_key_down(event.keyCode(), chars.as_deref(), flags)
+                if let Some(input) = key_down_input(event.keyCode(), chars.as_deref(), flags)
+                    && self.route_key_down(input) == KeyRouted::Consumed
                 {
-                    let input = KeyDownInput {
-                        vk,
-                        mods,
-                        ctrl_char: ctrl_control_char(chars.as_deref(), mods),
-                    };
-                    if self.route_key_down(input) == KeyRouted::Consumed {
-                        return;
-                    }
+                    return;
                 }
             }
             // Step 4, with no borrow held: AppKit re-enters `insertText:` /

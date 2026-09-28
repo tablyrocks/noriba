@@ -489,7 +489,7 @@ fn mac_host_wheel_carries_the_precise_remainder() {
 
 use objc2_foundation::{NSAttributedString, NSString};
 
-use super::event_loop::{ImeSnapshot, KeyDownInput};
+use super::event_loop::{ImeSnapshot, KeyDownInput, key_down_input};
 use super::ime::{marked_attrs_and_cursor, ns_object_to_string};
 use super::input::{ctrl_control_char, translate_key_down};
 use crate::app::KeyRouted;
@@ -677,7 +677,7 @@ fn mac_host_key_down_routes_special_keys_and_ctrl_chars() {
         return;
     };
     let enter = KeyDownInput {
-        vk: 0x0D,
+        vk: Some(0x0D),
         mods: 0,
         ctrl_char: None,
     };
@@ -686,7 +686,7 @@ fn mac_host_key_down_routes_special_keys_and_ctrl_chars() {
 
     // Ctrl+C: not a shortcut → the synthesized ETX reaches the PTY.
     let ctrl_c = KeyDownInput {
-        vk: 0x43,
+        vk: Some(0x43),
         mods: MOD_CTRL,
         ctrl_char: Some('\u{3}'),
     };
@@ -695,7 +695,7 @@ fn mac_host_key_down_routes_special_keys_and_ctrl_chars() {
 
     // A plain letter is left to `interpretKeyEvents:`.
     let letter = KeyDownInput {
-        vk: 0x41,
+        vk: Some(0x41),
         mods: 0,
         ctrl_char: None,
     };
@@ -727,7 +727,7 @@ fn mac_host_ime_marks_then_commits_to_the_terminal() {
 }
 
 #[test]
-fn mac_host_empty_or_unmarked_preedit_ends_the_composition() {
+fn mac_host_emptied_preedit_cancels_the_composition() {
     let Some((mut host, fake)) = seeded_host() else {
         return;
     };
@@ -740,14 +740,117 @@ fn mac_host_empty_or_unmarked_preedit_ends_the_composition() {
         selected: (0, 0),
     });
     assert!(host.app.composition().is_none());
+    assert!(outgoing(&fake).is_empty(), "setMarkedText:\"\" is a cancel");
+}
 
+#[test]
+fn mac_host_unmark_commits_the_terminal_preedit() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
     host.apply(PendingInput::ImeSetMarked {
-        text: "か".into(),
+        text: "かな".into(),
+        selected: (2, 0),
+    });
+    // Apple: unmarkText accepts the marked text as if inserted normally.
+    host.apply(PendingInput::ImeUnmark);
+    assert!(host.app.composition().is_none());
+    assert_eq!(host.app.ime_marked_utf16_len(), None);
+    assert_eq!(outgoing(&fake), "かな".as_bytes());
+    // Nothing left to commit: a second unmark is a no-op.
+    host.apply(PendingInput::ImeUnmark);
+    assert_eq!(outgoing(&fake), "かな".as_bytes());
+}
+
+#[test]
+fn mac_host_unmark_commits_the_text_field_preedit() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    host.app
+        .push_modal(crate::state::modal::Modal::new_project());
+    host.apply(PendingInput::ImeSetMarked {
+        text: "あ".into(),
         selected: (1, 0),
     });
     host.apply(PendingInput::ImeUnmark);
+    assert_eq!(host.app.ime_marked_utf16_len(), None);
+    let typed = host.app.modal_stack()[0]
+        .text_field()
+        .map(|tf| tf.text.clone());
+    assert_eq!(typed.as_deref(), Some("あ"));
+    assert!(outgoing(&fake).is_empty(), "the modal traps the commit");
+}
+
+#[test]
+fn mac_host_unmark_in_a_button_focused_modal_is_a_no_op() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    host.app.push_modal(crate::state::modal::Modal::exit_app(1));
+    // The modal arm cancels this preedit (`discardMarkedText`), so the
+    // re-entrant unmark finds nothing to commit and must not recurse.
+    host.apply(PendingInput::ImeSetMarked {
+        text: "あ".into(),
+        selected: (1, 0),
+    });
+    host.apply(PendingInput::ImeUnmark);
+    assert_eq!(host.app.ime_marked_utf16_len(), None);
     assert!(host.app.composition().is_none());
     assert!(outgoing(&fake).is_empty());
+}
+
+#[test]
+fn key_down_ctrl_underscore_reaches_the_pty_as_unit_separator() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    // US Ctrl+Shift+- : charactersIgnoringModifiers is "_", and no VK is
+    // derivable for kVK_ANSI_Minus + "_".
+    let input = key_down_input(
+        0x1B,
+        Some("_"),
+        NSEventModifierFlags::Control | NSEventModifierFlags::Shift,
+    )
+    .expect("Ctrl+_ must be routed");
+    assert_eq!(host.key_down(input), KeyRouted::Consumed);
+    // Ctrl+^ where the layout types "^" unshifted (German: the ISO key,
+    // no VK) → RS.
+    let input = key_down_input(0x0A, Some("^"), NSEventModifierFlags::Control)
+        .expect("Ctrl+^ must be routed");
+    assert_eq!(host.key_down(input), KeyRouted::Consumed);
+    assert_eq!(outgoing(&fake), b"\x1f\x1e");
+    // US Ctrl+Shift+6 is VK_6 + Ctrl+Shift = SelectTerminalByIndex(6)
+    // first, exactly as on Windows: the shortcut wins over RS.
+    let input = key_down_input(
+        0x16,
+        Some("^"),
+        NSEventModifierFlags::Control | NSEventModifierFlags::Shift,
+    )
+    .unwrap();
+    assert_eq!(host.key_down(input), KeyRouted::Consumed);
+    assert_eq!(outgoing(&fake), b"\x1f\x1e");
+}
+
+#[test]
+fn key_down_ctrl_without_a_control_char_inserts_nothing() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    // Ctrl+1 (not a shortcut without Shift), Ctrl+-, and a Ctrl'd key no
+    // table knows: Windows produces no WM_CHAR for any of them, so none
+    // may fall through to `interpretKeyEvents:`.
+    for (key_code, chars) in [(0x12, "1"), (0x1B, "-"), (0x0A, "§")] {
+        let input = key_down_input(key_code, Some(chars), NSEventModifierFlags::Control)
+            .unwrap_or_else(|| panic!("Ctrl+{chars} must not reach interpretKeyEvents:"));
+        assert_eq!(host.key_down(input), KeyRouted::Consumed, "Ctrl+{chars}");
+    }
+    assert!(outgoing(&fake).is_empty());
+    // Without Ctrl an unknown key still goes to `interpretKeyEvents:`.
+    assert_eq!(key_down_input(0x0A, Some("§"), NO_FLAGS), None);
+    // A plain letter is still left to the character path.
+    let letter = key_down_input(0x00, Some("a"), NO_FLAGS).unwrap();
+    assert_eq!(host.key_down(letter), KeyRouted::NotConsumed);
 }
 
 #[test]
@@ -758,7 +861,7 @@ fn mac_host_ctrl_release_is_forwarded_as_vk_control() {
     // Nothing to commit; must simply not panic.
     host.apply(PendingInput::KeyUp(0x11));
     host.apply(PendingInput::Key(KeyDownInput {
-        vk: 0x0D,
+        vk: Some(0x0D),
         mods: 0,
         ctrl_char: None,
     }));
