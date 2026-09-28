@@ -1,13 +1,14 @@
 use crate::text_api::{FontDescriptor, FontError, FontHandle, FontLoader, FontMetrics, FontSource};
 use objc2_core_foundation::{
-    CFAttributedString, CFData, CFDictionary, CFError, CFNumber, CFRetained, CFString,
+    CFArray, CFAttributedString, CFData, CFDictionary, CFError, CFNumber, CFRetained, CFString,
 };
 use objc2_core_graphics::{CGDataProvider, CGFont};
 #[allow(deprecated)]
 use objc2_core_text::{
     CTFont, CTFontDescriptor, CTFontGetAscent, CTFontGetDescent, CTFontGetLeading,
-    CTFontManagerError, CTFontManagerRegisterGraphicsFont, CTFontSymbolicTraits, CTLine,
-    kCTFontAttributeName, kCTFontVariationAttribute,
+    CTFontManagerCopyAvailableFontFamilyNames, CTFontManagerError,
+    CTFontManagerRegisterGraphicsFont, CTFontSymbolicTraits, CTLine, kCTFontAttributeName,
+    kCTFontVariationAttribute,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -252,7 +253,29 @@ impl FontLoader for CoreTextFontLoader {
     }
 
     fn system_families(&self) -> Result<Vec<String>, FontError> {
-        Ok(vec!["Menlo".into(), "Monaco".into(), "SF Mono".into()])
+        // SAFETY: `CTFontManagerCopyAvailableFontFamilyNames` always returns
+        // a +1 retained array (CoreText docs: "Returns: An array of
+        // CFStrings", never NULL — an empty system returns an empty array).
+        let names = unsafe { CTFontManagerCopyAvailableFontFamilyNames() };
+        // SAFETY: the array's element type is CFString per the API's
+        // documented return type; CoreFoundation arrays carry no
+        // compile-time element type of their own.
+        let names = unsafe { CFRetained::cast_unchecked::<CFArray<CFString>>(names) };
+
+        let mut families: Vec<String> = names
+            .iter()
+            .map(|name| name.to_string())
+            // Hidden system families (e.g. ".SF NS Mono") are an
+            // implementation detail Apple never surfaces in font pickers.
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+
+        // Mirror the D2D loader's sort/dedup rule
+        // (`d2d/fonts.rs::system_font_families`): sort case-insensitively,
+        // then drop only exact-string duplicates.
+        families.sort_by_key(|a| a.to_lowercase());
+        families.dedup();
+        Ok(families)
     }
 }
 
@@ -356,6 +379,42 @@ mod tests {
         assert_ne!(family_of(&loader, partial), "JetBrains Mono");
         let partial = bundled(&loader, "Jakarta", 400);
         assert_ne!(family_of(&loader, partial), "Plus Jakarta Sans");
+    }
+
+    #[test]
+    fn system_families_lists_every_installed_font_sorted_deduped_and_visible() {
+        let loader = CoreTextFontLoader::new();
+        let families = loader.system_families().expect("system_families");
+
+        assert!(
+            families.iter().any(|f| f == "Menlo"),
+            "expected Menlo in {families:?}"
+        );
+        assert!(
+            families.iter().any(|f| f == "Monaco"),
+            "expected Monaco in {families:?}"
+        );
+        assert!(
+            families.iter().any(|f| f == "Helvetica"),
+            "expected a non-monospace system family (Helvetica) in {families:?}"
+        );
+        assert!(
+            families.len() > 20,
+            "expected more than the 3-entry stub, got {}: {families:?}",
+            families.len()
+        );
+        assert!(
+            !families.iter().any(|f| f.starts_with('.')),
+            "hidden families must be excluded: {families:?}"
+        );
+
+        let mut sorted = families.clone();
+        sorted.sort_by_key(|a| a.to_lowercase());
+        assert_eq!(families, sorted, "must be sorted case-insensitively");
+
+        let mut deduped = families.clone();
+        deduped.dedup();
+        assert_eq!(families, deduped, "must contain no duplicates");
     }
 
     #[test]
