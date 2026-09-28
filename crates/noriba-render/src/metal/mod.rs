@@ -33,6 +33,37 @@ pub const SHADER_SOURCE: &str = r#"
 #include <metal_stdlib>
 using namespace metal;
 
+// Active rounded clip (`ClipShape::BottomRounded`), bound once per
+// push/pop at fragment buffer 0 and shared by every pipeline. `rect` is
+// (left, top, right, bottom) and `radii` is (top-left, top-right,
+// bottom-right, bottom-left), all in physical pixels, the space of
+// `[[position]]`. The rectangular part is also enforced by the hardware
+// scissor; this only adds the curved corners.
+struct ClipUniform {
+    float4 rect;
+    float4 radii;
+    uint enabled;
+    uint3 _pad;
+};
+
+// Coverage of the fragment at `pos` by the rounded clip: exactly 1.0 when
+// the clip is disabled, so unclipped output is bit-identical.
+static float clip_coverage(constant ClipUniform& clip, float2 pos) {
+    if (clip.enabled == 0) {
+        return 1.0;
+    }
+    float2 center = (clip.rect.xy + clip.rect.zw) * 0.5;
+    float2 half_size = (clip.rect.zw - clip.rect.xy) * 0.5;
+    float2 p = pos - center;
+    // y grows downwards, so p.y > 0 is the bottom half.
+    float r = p.x > 0.0 ? (p.y > 0.0 ? clip.radii.z : clip.radii.y)
+                        : (p.y > 0.0 ? clip.radii.w : clip.radii.x);
+    float2 q = abs(p) - half_size + r;
+    float d = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    float aa = max(fwidth(d), 0.0001);
+    return 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+}
+
 struct SolidVertexIn {
     float2 position;
     float2 _pad;
@@ -54,8 +85,18 @@ vertex SolidVertexOut solid_vertex(
     return out;
 }
 
-fragment float4 solid_fragment(SolidVertexOut in [[stage_in]]) {
-    return in.color;
+fragment float4 solid_fragment(
+    SolidVertexOut in [[stage_in]],
+    constant ClipUniform& clip [[buffer(0)]]
+) {
+    if (clip.enabled == 0) {
+        return in.color;
+    }
+    float coverage = clip_coverage(clip, in.position.xy);
+    if (coverage <= 0.0001) {
+        discard_fragment();
+    }
+    return float4(in.color.rgb, in.color.a * coverage);
 }
 
 struct TexturedVertexIn {
@@ -80,10 +121,20 @@ vertex TexturedVertexOut textured_vertex(
 
 fragment float4 textured_fragment(
     TexturedVertexOut in [[stage_in]],
-    texture2d<float> tex [[texture(0)]]
+    texture2d<float> tex [[texture(0)]],
+    constant ClipUniform& clip [[buffer(0)]]
 ) {
     constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
-    return tex.sample(s, in.uv);
+    float4 texel = tex.sample(s, in.uv);
+    if (clip.enabled == 0) {
+        return texel;
+    }
+    float coverage = clip_coverage(clip, in.position.xy);
+    if (coverage <= 0.0001) {
+        discard_fragment();
+    }
+    // Premultiplied alpha: scale every channel.
+    return texel * coverage;
 }
 
 struct RoundedRectVertexIn {
@@ -134,7 +185,10 @@ vertex RoundedRectVertexOut rounded_rect_vertex(
     return out;
 }
 
-fragment float4 rounded_rect_fragment(RoundedRectVertexOut in [[stage_in]]) {
+fragment float4 rounded_rect_fragment(
+    RoundedRectVertexOut in [[stage_in]],
+    constant ClipUniform& clip [[buffer(0)]]
+) {
     float2 q = abs(in.local_pos) - in.half_size + in.radius;
     float d = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - in.radius;
 
@@ -149,6 +203,10 @@ fragment float4 rounded_rect_fragment(RoundedRectVertexOut in [[stage_in]]) {
     // smoothstep requires edge0 < edge1 in MSL, so invert an ascending
     // step rather than passing reversed edges.
     float coverage = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, dist);
+    // Evaluated before any discard so `fwidth` inside stays in uniform
+    // control flow; multiplying by the disabled clip's exact 1.0 keeps the
+    // unclipped output bit-identical.
+    coverage *= clip_coverage(clip, in.position.xy);
     if (coverage <= 0.0001) {
         discard_fragment();
     }
@@ -220,6 +278,29 @@ pub struct RoundedRectVertex {
     pub grad_points: [f32; 4],
     pub abs_pos: [f32; 2],
     pub _pad: [f32; 2],
+}
+
+/// Mirror of the shaders' `ClipUniform` (fragment buffer 0): the active
+/// rounded clip in physical pixels. `enabled == 0` disables it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClipUniform {
+    /// (left, top, right, bottom).
+    pub rect: [f32; 4],
+    /// (top-left, top-right, bottom-right, bottom-left).
+    pub radii: [f32; 4],
+    pub enabled: u32,
+    pub _pad: [u32; 3],
+}
+
+impl ClipUniform {
+    /// No rounded clip: every fragment keeps full coverage.
+    pub const DISABLED: Self = Self {
+        rect: [0.0; 4],
+        radii: [0.0; 4],
+        enabled: 0,
+        _pad: [0; 3],
+    };
 }
 
 pub fn create_pipeline(

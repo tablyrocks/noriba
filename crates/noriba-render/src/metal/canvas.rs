@@ -14,7 +14,7 @@ use objc2_metal::{
     MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLTexture, MTLTextureDescriptor,
 };
 
-use super::{GlyphCache, GlyphParams, RoundedRectVertex, SolidVertex, TexturedVertex};
+use super::{ClipUniform, GlyphCache, GlyphParams, RoundedRectVertex, SolidVertex, TexturedVertex};
 use crate::backend::ShadowId;
 use crate::canvas::Canvas;
 use crate::coretext::CoreTextFontLoader;
@@ -39,6 +39,11 @@ pub struct MetalCanvas {
     /// empty scissor, so an empty clip installs a 1×1 placeholder and every
     /// draw is skipped while it is on top.
     clip_empty_stack: Vec<bool>,
+    /// Parallel to `scissor_stack`: the rounded clip in effect at that
+    /// depth (a `BottomRounded` push installs its own, any other push
+    /// inherits its parent's). The top entry is what fragment buffer 0
+    /// holds; with an empty stack it holds [`ClipUniform::DISABLED`].
+    rounded_clip_stack: Vec<ClipUniform>,
 }
 
 impl MetalCanvas {
@@ -55,7 +60,7 @@ impl MetalCanvas {
         drawable_height: f32,
         dpi_scale: f32,
     ) -> Self {
-        Self {
+        let canvas = Self {
             encoder,
             solid_pipeline,
             textured_pipeline,
@@ -69,6 +74,52 @@ impl MetalCanvas {
             transform: Affine::IDENTITY,
             scissor_stack: Vec::new(),
             clip_empty_stack: Vec::new(),
+            rounded_clip_stack: Vec::new(),
+        };
+        // Every fragment shader reads buffer 0, and encoder bindings
+        // persist across pipeline switches, so it is bound once here and
+        // only rebound when push / pop changes the active rounded clip.
+        canvas.bind_clip_uniform(&ClipUniform::DISABLED);
+        canvas
+    }
+
+    fn active_rounded_clip(&self) -> ClipUniform {
+        self.rounded_clip_stack
+            .last()
+            .copied()
+            .unwrap_or(ClipUniform::DISABLED)
+    }
+
+    fn bind_clip_uniform(&self, uniform: &ClipUniform) {
+        // SAFETY: `uniform` is a live `#[repr(C)]` struct matching the
+        // shaders' `ClipUniform` layout (48 bytes, well under the 4 KB
+        // `setFragmentBytes` limit); Metal copies the bytes during the
+        // call.
+        unsafe {
+            self.encoder.setFragmentBytes_length_atIndex(
+                NonNull::from(uniform).cast::<c_void>(),
+                std::mem::size_of::<ClipUniform>(),
+                0,
+            );
+        }
+    }
+
+    /// The fragment-shader half of `ClipShape::BottomRounded`: `bounds`
+    /// (DIP, under the push-time transform) as physical px, with square
+    /// top corners and `radius`-rounded bottom ones. The radius is scaled
+    /// by the DPI only; callers push rounded clips under a translation-only
+    /// transform.
+    fn bottom_rounded_uniform(&self, bounds: Bounds, radius: f32) -> ClipUniform {
+        let b = self.transform_bounds(bounds);
+        let s = self.dpi_scale;
+        let rect = [b.left * s, b.top * s, b.right * s, b.bottom * s];
+        let half_min = ((rect[2] - rect[0]).min(rect[3] - rect[1]) * 0.5).max(0.0);
+        let r = (radius * s).clamp(0.0, half_min);
+        ClipUniform {
+            rect,
+            radii: [0.0, 0.0, r, r],
+            enabled: 1,
+            _pad: [0; 3],
         }
     }
 
@@ -656,6 +707,22 @@ impl Canvas for MetalCanvas {
     fn draw_shadow(&mut self, _shadow: ShadowId, _bounds: Bounds) {}
 
     fn push_clip(&mut self, clip: ClipShape) {
+        // Rounded part: the innermost `BottomRounded` wins. Nesting two
+        // rounded clips keeps only the inner one's corners (an
+        // approximation; no caller nests them), while the rectangular part
+        // below still intersects with every ancestor.
+        let parent_rounded = self.active_rounded_clip();
+        let rounded = match clip {
+            ClipShape::BottomRounded { bounds, radius } => {
+                self.bottom_rounded_uniform(bounds, radius)
+            }
+            ClipShape::Rect { .. } => parent_rounded,
+        };
+        if rounded != parent_rounded {
+            self.bind_clip_uniform(&rounded);
+        }
+        self.rounded_clip_stack.push(rounded);
+
         let bounds = self.transform_bounds(clip.bounds());
         let max_w = self.drawable_width.max(0.0).ceil() as usize;
         let max_h = self.drawable_height.max(0.0).ceil() as usize;
@@ -701,6 +768,12 @@ impl Canvas for MetalCanvas {
     fn pop_clip(&mut self) {
         self.scissor_stack.pop();
         self.clip_empty_stack.pop();
+        if let Some(popped) = self.rounded_clip_stack.pop() {
+            let restored = self.active_rounded_clip();
+            if restored != popped {
+                self.bind_clip_uniform(&restored);
+            }
+        }
         if let Some(prev) = self.scissor_stack.last() {
             self.encoder.setScissorRect(*prev);
         } else {
