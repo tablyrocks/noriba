@@ -3,6 +3,7 @@
 **作成日:** 2026-09-23 (2026-09-24 Claude Code review 反映により v2 revise)  
 **対象バージョン:** Backlog (マイルストーン未定 / 将来の機能拡張)  
 **Status:** Draft v2 (Claude Code review 反映済み、洋一郎さん最終レビュー待ち)  
+**進捗 (2026-09-28 追記):** mac.0 (PoC) / mac.1a / mac.1b / mac.2 / **mac.3 (GUI コア統合) 完了**。Phase 3 (本書 §Phase 3) の GUI・ウィジェット・IME 統合は mac.3 で実施済み — 入力は Windows と共有の `InputRouter` (VK + `MOD_*` を共通語) 経由とし、本書 §2.4 の `NSEvent → noriba-input::Key` 案から変更した (mac.3 spec D7 / D13)。Cmd 主体ショートカット / `NSMenu` / 永続化は mac.4。詳細は [`2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md`](2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md) と roadmap v2 §3.22。  
 **Author:** 洋一郎さん (方針決定) + Antigravity (起草 v1) + Claude Code (v2 review revision)
 
 **関連ドキュメント:**

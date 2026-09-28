@@ -1,10 +1,10 @@
 # noriba
 
-A Windows-native terminal application focused on high-quality session and project management. Built with Rust, `windows-rs`, and Direct2D.
+A Windows-native terminal application focused on high-quality session and project management, with macOS (Apple Silicon) support in development. Built with Rust — `windows-rs` / Direct2D on Windows, `objc2` / Metal / CoreText on macOS.
 
 ## Status
 
-Currently at **v0.4.12** (Feature complete through Milestone v0.4.12).
+Currently at **v0.4.12** on Windows (feature complete through Milestone v0.4.12) and **v0.5.0-mac.3** on macOS (in development — the full multi-terminal GUI core now runs on Apple Silicon; Cocoa UX such as Cmd shortcuts, the menu bar and persistence arrives in v0.5.0-mac.4).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,10 +13,15 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md), [`docs/manual-qa-v0.4.4.md`](docs/manual-qa-v0.4.4.md), [`docs/manual-qa-v0.4.5.md`](docs/manual-qa-v0.4.5.md), [`docs/manual-qa-v0.4.6.md`](docs/manual-qa-v0.4.6.md), [`docs/manual-qa-v0.4.7.md`](docs/manual-qa-v0.4.7.md), [`docs/manual-qa-v0.4.8.md`](docs/manual-qa-v0.4.8.md), [`docs/manual-qa-v0.4.9.md`](docs/manual-qa-v0.4.9.md), [`docs/manual-qa-v0.4.10.md`](docs/manual-qa-v0.4.10.md), [`docs/manual-qa-v0.4.11.md`](docs/manual-qa-v0.4.11.md)
+- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md), [`docs/manual-qa-v0.4.4.md`](docs/manual-qa-v0.4.4.md), [`docs/manual-qa-v0.4.5.md`](docs/manual-qa-v0.4.5.md), [`docs/manual-qa-v0.4.6.md`](docs/manual-qa-v0.4.6.md), [`docs/manual-qa-v0.4.7.md`](docs/manual-qa-v0.4.7.md), [`docs/manual-qa-v0.4.8.md`](docs/manual-qa-v0.4.8.md), [`docs/manual-qa-v0.4.9.md`](docs/manual-qa-v0.4.9.md), [`docs/manual-qa-v0.4.10.md`](docs/manual-qa-v0.4.10.md), [`docs/manual-qa-v0.4.11.md`](docs/manual-qa-v0.4.11.md), [`docs/manual-qa-v0.5.0-mac.1a.md`](docs/manual-qa-v0.5.0-mac.1a.md), [`docs/manual-qa-v0.5.0-mac.1b.md`](docs/manual-qa-v0.5.0-mac.1b.md), [`docs/manual-qa-v0.5.0-mac.2.md`](docs/manual-qa-v0.5.0-mac.2.md), [`docs/manual-qa-v0.5.0-mac.3.md`](docs/manual-qa-v0.5.0-mac.3.md)
 
 ## Key Features
 
+- **macOS Support — in development (v0.5.0-mac.0 → mac.3)**:
+  - Apple Silicon build with AppKit (`NSWindow` / layer-hosted `CAMetalLayer`), a Metal renderer and CoreText text shaping behind the same OS-neutral `Canvas` / `FontLoader` / `RenderBackend` traits used by Direct2D.
+  - The full multi-terminal, multi-project UI (Sidebar, PreviewCarousel, MainTerminal, ProjectHeaderBar, modals) with mouse, splitter drag, hover, wheel, Retina / multi-display scaling and Japanese IME (`NSTextInputClient`), driven through the same shared `InputRouter` as Windows.
+  - Login-shell sessions via `openpty`, with bounded output backpressure so floods like `yes` stay responsive to Ctrl+C.
+  - Not yet: Cmd-based shortcuts, `NSMenu`, file drag-and-drop and settings/workspace persistence (v0.5.0-mac.4), shell integration / power tuning (mac.5), signed `.app` distribution (mac.6).
 - **Crash Diagnostics Reliability Fix (v0.4.12)**:
   - Serialized `MiniDumpWriteDump` calls behind a process-wide lock (DbgHelp is single-threaded), fixing an intermittent self-dump deadlock that hung the crash-writer tests.
   - Added a dedicated concurrency regression test (`tests/minidump_concurrency.rs`).
@@ -116,14 +121,14 @@ Authoritative roadmap & design docs:
 The project is structured as a modular Cargo workspace consisting of 7 crates:
 
 ```
-noriba-gui       (main executable: `noriba`, Win32 window & event loop, taffy layout, App state)
+noriba-gui       (main executable: `noriba`, Win32 / AppKit window & event loop, shared InputRouter, taffy layout, App state)
   ├── noriba-gallery (design system tokens, primitives, composite widgets, gallery preview app)
   │     ├── noriba-render
   │     ├── noriba-terminal
   │     └── noriba-config
-  ├── noriba-render   (Direct2D / DirectWrite / DirectComposition hardware renderer, GridPainter)
+  ├── noriba-render   (OS-neutral Canvas traits + GridPainter; Direct2D / DirectWrite / DirectComposition on Windows, Metal / CoreText on macOS)
   │     └── noriba-terminal
-  ├── noriba-pty      (ConPTY via portable-pty on Windows; FakePty for tests)
+  ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; FakePty for tests)
   ├── noriba-input    (pure Rust, OS-independent: keyboard/mouse encoding, escape sequences)
   ├── noriba-terminal (pure Rust, OS-independent: terminal grid, VT parser, scrollback)
   └── noriba-config   (pure Rust, OS-independent: TOML schema & CLI arguments)
@@ -131,9 +136,10 @@ noriba-gui       (main executable: `noriba`, Win32 window & event loop, taffy la
 
 ## Prerequisites
 
-- **OS**: Windows 10 (version 22H2 or later) or Windows 11 (MSVC x64).
+- **OS**: Windows 10 (version 22H2 or later) or Windows 11 (MSVC x64). macOS on Apple Silicon (`aarch64-apple-darwin`) is supported for development builds (`cargo run -p noriba-gui`); a signed `.app` is planned for v0.5.0-mac.6.
 - **Rust**: Version **1.98.1** (pinned via [`rust-toolchain.toml`](rust-toolchain.toml); Rust edition 2024 with `resolver = "3"`).
-- **C++ Build Tools**: Visual Studio 2022 or Build Tools for Visual Studio with the "Desktop development with C++" workload.
+- **C++ Build Tools** (Windows): Visual Studio 2022 or Build Tools for Visual Studio with the "Desktop development with C++" workload.
+- **Xcode Command Line Tools** (macOS): required for linking against the Apple frameworks.
 
 ## Usage
 
@@ -193,15 +199,20 @@ cargo fmt --all --check
 
 # Run Clippy lints
 cargo clippy --workspace --all-targets -- -D warnings
+
+# Cross-target type checks (no second host needed)
+cargo check-mac   # aarch64-apple-darwin, from Windows
+cargo check-win   # x86_64-pc-windows-msvc, from macOS
 ```
 
 ## Roadmap Highlights
 
 Development follows the [noriba roadmap v2](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md):
-- **v0.3.6**: Comprehensive keyboard shortcut inventory (navigation, tab creation/switching, project management).
-- **v0.3.7**: Session crash recovery & notification toast UX.
-- **v0.4.0**: Terminal appearance settings UI (font family/size, theme presets Nord/Dracula/Solarized/Monokai, cursor styles).
-- **v0.5.0**: Command palette & search history.
+- **v0.3.x – v0.4.12** ✅: session/project CRUD, persistence, shortcuts, terminal settings, crash recovery, shell integration (OSC 133), bell, power optimization, crash diagnostics (Windows).
+- **v0.5.0-mac.0 – mac.3** ✅: macOS technology PoC, foundation, render abstraction, initial integration and full GUI core on Apple Silicon.
+- **v0.5.0-mac.4** (next): Cocoa UX — Cmd shortcuts, `NSMenu`, file drag-and-drop, settings/workspace persistence.
+- **v0.5.0-mac.5 / mac.6**: macOS feature parity & polish, then signed / notarized `.app` distribution.
+- **v0.5.0**: first cross-platform (Windows + macOS) release.
 
 ## License
 

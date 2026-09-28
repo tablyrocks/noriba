@@ -542,9 +542,11 @@ Authoritative documents (read these before touching architecture):
 
 ## Environment constraints
 
-- **Target OS**: Windows 10 22H2 / Windows 11 only. Non-Windows targets build
-  the pure-Rust crates but the render/gui/pty Windows modules are `cfg`-gated
-  out.
+- **Target OS**: Windows 10 22H2 / Windows 11 (shipping) and macOS on Apple
+  Silicon (`aarch64-apple-darwin`, in development through the v0.5.0-mac.*
+  series; runs since mac.2, full GUI core since mac.3). `noriba-gui` builds
+  only for Windows and macOS (`app` is gated to `any(windows, macos)`); other
+  targets build the pure-Rust crates only.
 - **`aarch64-apple-darwin` is a pinned toolchain target** (v0.5.0-mac.1a) so
   `cargo check-mac` can type-check the macOS side from Windows. Keep it clean:
   gate Windows-only items with `#[cfg(target_os = "windows")]` at the highest
@@ -604,14 +606,14 @@ Seven crates. Dependency arrows point downward; a crate never depends on a
 crate above it.
 
 ```
-noriba-gui       (bin: `noriba`, Windows-only)
+noriba-gui       (bin: `noriba`, Windows + macOS; shared App + InputRouter, per-OS platform layer)
   ├── noriba-gallery (OS-neutral Canvas draw impls; pure data structs compile everywhere)
   │     ├── noriba-render
   │     ├── noriba-terminal
   │     └── noriba-config
-  ├── noriba-render   (OS-neutral Canvas/FontLoader/RenderBackend trait and pure-Rust grid; Direct2D backend, Metal/CoreText stubs)
+  ├── noriba-render   (OS-neutral Canvas/FontLoader/RenderBackend trait and pure-Rust grid; Direct2D backend on Windows, Metal/CoreText backend on macOS)
   │     └── noriba-terminal
-  ├── noriba-pty      (ConPTY via portable-pty on Windows; FakePty for tests)
+  ├── noriba-pty      (portable-pty: ConPTY on Windows, openpty on macOS; bounded-backpressure reader; FakePty for tests)
   ├── noriba-input    (pure Rust, OS-independent)
   ├── noriba-terminal (pure Rust, OS-independent)
   └── noriba-config   (pure Rust, OS-independent — TOML schema + CLI overrides)
