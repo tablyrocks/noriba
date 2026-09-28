@@ -473,3 +473,58 @@ fn mac_scheme_modal_text_field_selects_all_on_cmd_a_via_the_router() {
     assert_eq!(f.key(VK_A, MOD_CMD), KeyRouted::Consumed);
     assert_eq!(text_field(&f), Some(0..3));
 }
+
+const VK_LEFT: u32 = 0x25;
+const VK_RIGHT: u32 = 0x27;
+
+#[test]
+fn meta_scalar_sends_esc_prefixed_char() {
+    let mut f = fixture();
+    f.router.on_meta_scalar(&mut f.app, 'b');
+    f.router.on_meta_scalar(&mut f.app, '.');
+    assert_eq!(f.outgoing(), b"\x1bb\x1b.");
+}
+
+#[test]
+fn meta_scalar_in_a_modal_types_into_its_text_field() {
+    let mut f = fixture();
+    f.app.push_modal(Modal::new_project());
+    f.router.on_meta_scalar(&mut f.app, 'x');
+    let typed = f.app.modal_stack()[0]
+        .text_field()
+        .map(|tf| tf.text.clone());
+    assert_eq!(typed.as_deref(), Some("x"));
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn word_motion_sends_readline_sequences() {
+    let mut f = fixture();
+    assert_eq!(
+        f.router
+            .route_word_motion(&mut f.app, &mut f.host, VK_LEFT, MOD_ALT),
+        KeyRouted::Consumed
+    );
+    assert_eq!(
+        f.router
+            .route_word_motion(&mut f.app, &mut f.host, VK_RIGHT, MOD_ALT),
+        KeyRouted::Consumed
+    );
+    assert_eq!(f.outgoing(), b"\x1bb\x1bf");
+}
+
+#[test]
+fn word_motion_in_a_modal_moves_the_caret() {
+    let mut f = fixture();
+    f.app.push_modal(Modal::new_project());
+    f.router.on_scalar(&mut f.app, 'a');
+    f.router.on_scalar(&mut f.app, 'b');
+    assert_eq!(
+        f.router
+            .route_word_motion(&mut f.app, &mut f.host, VK_LEFT, MOD_ALT),
+        KeyRouted::Consumed
+    );
+    let caret = f.app.modal_stack()[0].text_field().map(|tf| tf.cursor_pos);
+    assert_eq!(caret, Some(1));
+    assert!(f.outgoing().is_empty());
+}

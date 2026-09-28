@@ -16,7 +16,7 @@
 use std::time::{Duration, Instant};
 
 use noriba_gallery::primitives::KeyMods;
-use noriba_input::CharDecoder;
+use noriba_input::{CharDecoder, KeyEvent, Modifiers};
 
 use crate::dispatch;
 use crate::input::{char_to_key_event, vk_to_key_event};
@@ -443,6 +443,51 @@ impl InputRouter {
             app.handle_key(ev);
             app.invalidate();
         }
+    }
+
+    /// One scalar typed with an Option key acting as Meta (macOS, spec
+    /// §1-4): the PTY gets `ESC` + the scalar through the same encoder path
+    /// as a Windows Alt+char. A modal still receives it as a character.
+    pub fn on_meta_scalar(&mut self, app: &mut App, scalar: char) {
+        let alt = KeyMods {
+            alt: true,
+            ..KeyMods::default()
+        };
+        if app.dispatch_key_maybe_modal(0, alt, Some(scalar)) {
+            app.invalidate();
+            return;
+        }
+        let ev = KeyEvent::char(scalar).with_modifiers(Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        });
+        app.handle_key(ev);
+        app.invalidate();
+    }
+
+    /// macOS Option+←/→ (spec §1-4): readline word motion, `ESC b` /
+    /// `ESC f`, whatever the Option-as-Meta setting. With a modal open the
+    /// arrow goes to the modal as usual (text-field caret).
+    pub fn route_word_motion(
+        &mut self,
+        app: &mut App,
+        host: &mut impl InputHost,
+        vk: u32,
+        mods_bits: u32,
+    ) -> KeyRouted {
+        const VK_LEFT: u32 = 0x25;
+        if !app.modal_stack().is_empty() {
+            return self.route_key(app, host, vk, mods_bits, false);
+        }
+        app.record_key_down(vk);
+        let word = if vk == VK_LEFT { 'b' } else { 'f' };
+        let ev = KeyEvent::char(word).with_modifiers(Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        });
+        app.handle_key(ev);
+        app.invalidate();
+        KeyRouted::Consumed
     }
 
     pub fn on_mouse_down(

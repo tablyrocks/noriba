@@ -73,8 +73,9 @@ use crate::widget_id::WidgetId;
 use super::geometry::{backing_scale_factor, physical_size, view_point_to_px};
 use super::ime::{marked_attrs_and_cursor, ns_object_to_string};
 use super::input::{
-    MOD_CMD, MOD_CTRL, MouseButton, ctrl_control_char, ns_modifiers_to_mods,
-    pressed_buttons_to_mask, translate_key_down, wheel_delta_to_raw,
+    MOD_ALT, MOD_CMD, MOD_CTRL, MouseButton, ctrl_control_char, meta_exempt_key,
+    ns_modifiers_to_mods, option_meta_applies, pressed_buttons_to_mask, single_scalar,
+    translate_key_down, wheel_delta_to_raw,
 };
 use super::redraw::RedrawScheduler;
 use super::timer::{arm_sync_watchdog, cancel_sync_watchdog, start_tick_threads};
@@ -106,14 +107,22 @@ pub struct KeyDownInput {
     /// The control character to send if the router leaves a `Ctrl+<char>`
     /// unconsumed (`ctrl_control_char`).
     pub ctrl_char: Option<char>,
+    /// Raw `NSEvent.modifierFlags` bits, for `option_meta_applies`.
+    pub modifier_flags: usize,
+    /// `charactersIgnoringModifiers` as one scalar: what a Meta key sends
+    /// after `ESC` (spec §1-4).
+    pub base_char: Option<char>,
+    /// `meta_exempt_key`: this key's Option combination is never Meta.
+    pub meta_exempt: bool,
 }
 
 /// `keyDown:` steps 1 + 3 input, or `None` when the key goes straight to
-/// `interpretKeyEvents:` (spec §4.2): no VK is derivable and Control is
-/// up. With Control down the key is always routed — the control
-/// character does not depend on a VK (US `Ctrl+Shift+-` reads "_" and
-/// has none, yet must send `0x1F`), and a `Ctrl+<key>` with neither is
-/// swallowed by `MacHost::key_down`.
+/// `interpretKeyEvents:` (spec §4.2): no VK is derivable and neither
+/// Control nor Option is down. With Control down the key is always routed
+/// — the control character does not depend on a VK (US `Ctrl+Shift+-`
+/// reads "_" and has none, yet must send `0x1F`), and a `Ctrl+<key>` with
+/// neither is swallowed by `MacHost::key_down`. With Option down it is
+/// routed so `MacHost::key_down` can apply Option as Meta (mac.4 §1-4).
 pub fn key_down_input(
     key_code: u16,
     chars_ignoring_modifiers: Option<&str>,
@@ -121,13 +130,16 @@ pub fn key_down_input(
 ) -> Option<KeyDownInput> {
     let mods = ns_modifiers_to_mods(flags);
     let vk = translate_key_down(key_code, chars_ignoring_modifiers, flags).map(|(vk, _)| vk);
-    if vk.is_none() && mods & MOD_CTRL == 0 {
+    if vk.is_none() && mods & (MOD_CTRL | MOD_ALT) == 0 {
         return None;
     }
     Some(KeyDownInput {
         vk,
         mods,
         ctrl_char: ctrl_control_char(chars_ignoring_modifiers, mods),
+        modifier_flags: flags.0,
+        base_char: single_scalar(chars_ignoring_modifiers),
+        meta_exempt: meta_exempt_key(key_code),
     })
 }
 
@@ -374,31 +386,72 @@ impl MacHost {
         }
     }
 
-    /// Route one keydown (spec §4.2 step 3). A `Ctrl+<char>` the router
-    /// leaves unconsumed (modal `Ignore` included) becomes its control
-    /// character through `on_scalar`, standing in for the WM_CHAR Windows
-    /// would deliver; any other unconsumed `Ctrl+<key>` is swallowed, as
-    /// Windows produces no WM_CHAR for it (AppKit would insert the bare
-    /// "1" / "-"). `NotConsumed` tells `keyDown:` to fall through to
-    /// `interpretKeyEvents:`.
+    /// Route one keydown (spec §4.2 step 3, mac.4 §1-3 / §1-4).
+    ///
+    /// - Command chords (from `performKeyEquivalent:`) are the router's
+    ///   alone: no control-character or swallow fallback, so an unbound
+    ///   ⌃⌘F / ⌘H / ⌘Q stays `NotConsumed` and reaches AppKit.
+    /// - Option+←/→ (without Control) are word motion, whatever the
+    ///   Option-as-Meta setting.
+    /// - Any other Option key is Meta only when `option_meta_applies`;
+    ///   otherwise its `MOD_ALT` is stripped so the key behaves exactly as
+    ///   in mac.3 (AppKit composes the character).
+    /// - A `Ctrl+<char>` the router leaves unconsumed (modal `Ignore`
+    ///   included) becomes its control character through `on_scalar`
+    ///   (ESC-prefixed through `on_meta_scalar` under Meta), standing in
+    ///   for the WM_CHAR Windows would deliver; an unconsumed Meta key
+    ///   sends `ESC` + its unmodified character; any other unconsumed
+    ///   Control / Meta key is swallowed, as Windows produces no WM_CHAR
+    ///   for it (AppKit would insert the bare "1" / "-"). `NotConsumed`
+    ///   tells `keyDown:` to fall through to `interpretKeyEvents:`.
+    ///
+    /// The Meta decision lives here rather than in the router because it
+    /// is modifier translation, not shortcut logic (Q10): which physical
+    /// Option key is down is only visible in the device-dependent
+    /// `NX_DEVICE{L,R}ALTKEYMASK` bits of this platform's event, and the
+    /// outcome is just whether `MOD_ALT` reaches the router. The `ESC`
+    /// prefix itself is still produced by the router's shared encoder.
     pub fn key_down(&mut self, input: KeyDownInput) -> KeyRouted {
-        let routed = self.route_translated_key(input);
-        // Command chords (from `performKeyEquivalent:`) are the router's
-        // alone: no control-character or swallow fallback, so an unbound
-        // ⌃⌘F / ⌘H / ⌘Q stays `NotConsumed` and reaches AppKit.
+        const VK_LEFT: u32 = 0x25;
+        const VK_RIGHT: u32 = 0x27;
         if input.mods & MOD_CMD != 0 {
+            return self.route_translated_key(input);
+        }
+        let mut mods = input.mods;
+        if mods & MOD_ALT != 0 {
+            if mods & MOD_CTRL == 0
+                && let Some(vk @ (VK_LEFT | VK_RIGHT)) = input.vk
+            {
+                return self
+                    .router
+                    .route_word_motion(&mut self.app, &mut self.host, vk, mods);
+            }
+            let meta = !input.meta_exempt
+                && option_meta_applies(input.modifier_flags, self.app.option_as_meta());
+            if !meta {
+                mods &= !MOD_ALT;
+            }
+        }
+        let meta = mods & MOD_ALT != 0;
+        let routed = self.route_translated_key(KeyDownInput { mods, ..input });
+        if routed == KeyRouted::Consumed {
             return routed;
         }
-        if routed == KeyRouted::NotConsumed
-            && let Some(ch) = input.ctrl_char
-        {
-            self.router.on_scalar(&mut self.app, ch);
+        let fallback = input
+            .ctrl_char
+            .or(if meta { input.base_char } else { None });
+        if let Some(ch) = fallback {
+            if meta {
+                self.router.on_meta_scalar(&mut self.app, ch);
+            } else {
+                self.router.on_scalar(&mut self.app, ch);
+            }
             return KeyRouted::Consumed;
         }
-        if routed == KeyRouted::NotConsumed && input.mods & MOD_CTRL != 0 {
+        if mods & MOD_CTRL != 0 || meta {
             return KeyRouted::Consumed;
         }
-        routed
+        KeyRouted::NotConsumed
     }
 
     /// `InputRouter::route_key` for a translated key, with no fallback;
