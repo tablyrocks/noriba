@@ -8,8 +8,7 @@ use noriba_config::settings::SettingsState;
 use noriba_config::workspace::{CURRENT_WORKSPACE_SCHEMA_VERSION, WorkspaceState};
 use noriba_gui::app::App;
 use noriba_gui::platform::Window;
-use noriba_render::metal::MetalBackend;
-use objc2_quartz_core::CAMetalLayer;
+use noriba_render::metal::test_support::metal_backend;
 
 /// A workspace with zero projects/terminals. `App::new_macos` restores
 /// this via `restore_from_workspace` instead of falling into `first_run`,
@@ -29,13 +28,8 @@ fn empty_workspace() -> WorkspaceState {
 
 #[test]
 fn test_app_new_macos_smoke() {
-    let layer = CAMetalLayer::new();
-    let backend = match MetalBackend::new(layer) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("Skipping test: no Metal device or init error: {:?}", e);
-            return;
-        }
+    let Some(backend) = metal_backend("test_app_new_macos_smoke") else {
+        return;
     };
 
     let wake_flag = Arc::new(AtomicBool::new(false));

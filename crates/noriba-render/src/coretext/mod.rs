@@ -1,18 +1,34 @@
 use crate::text_api::{FontDescriptor, FontError, FontHandle, FontLoader, FontMetrics, FontSource};
 use objc2_core_foundation::{
-    CFAttributedString, CFData, CFDictionary, CFError, CFRetained, CFString,
+    CFAttributedString, CFData, CFDictionary, CFError, CFNumber, CFRetained, CFString,
 };
 use objc2_core_graphics::{CGDataProvider, CGFont};
 #[allow(deprecated)]
 use objc2_core_text::{
-    CTFont, CTFontCreateWithName, CTFontGetAscent, CTFontGetDescent, CTFontGetLeading,
-    CTFontManagerRegisterGraphicsFont, CTLine, kCTFontAttributeName,
+    CTFont, CTFontDescriptor, CTFontGetAscent, CTFontGetDescent, CTFontGetLeading,
+    CTFontManagerError, CTFontManagerRegisterGraphicsFont, CTFontSymbolicTraits, CTLine,
+    kCTFontAttributeName, kCTFontVariationAttribute,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ptr::NonNull;
+
+/// Weight applied when a caller does not name one (terminal fonts).
+const REGULAR_WEIGHT: u16 = 400;
+
+/// Weights at or above this get the bold trait on system (non-variable)
+/// fonts, mirroring DirectWrite's nearest-face matching for 2-face families.
+const BOLD_WEIGHT: u16 = 600;
+
+/// OpenType `wght` axis tag as the CoreText variation identifier.
+const WGHT_AXIS_TAG: i32 = i32::from_be_bytes(*b"wght");
 
 pub struct CoreTextFontLoader {
     pub fonts: RefCell<Vec<CFRetained<CTFont>>>,
+    /// Bundled fonts keyed by every lowercased and whitespace-stripped
+    /// name variant (family / full / display / PostScript). Lookups are
+    /// exact key matches only, so resolution never depends on map
+    /// iteration order.
     pub bundled_cg_fonts: RefCell<HashMap<String, CFRetained<CGFont>>>,
 }
 
@@ -23,6 +39,53 @@ impl CoreTextFontLoader {
             bundled_cg_fonts: RefCell::new(HashMap::new()),
         }
     }
+
+    /// The bundled font whose name matches `name` exactly (ignoring case),
+    /// else after stripping whitespace. No substring matching.
+    fn bundled_font(&self, name: &str) -> Option<CFRetained<CGFont>> {
+        let map = self.bundled_cg_fonts.borrow();
+        map.get(&name.to_lowercase())
+            .or_else(|| map.get(&normalize_name(name)))
+            .cloned()
+    }
+
+    fn resolve(&self, family: &str, size_dip: f32, weight: u16) -> CFRetained<CTFont> {
+        let req_name = if family.is_empty() { "Menlo" } else { family };
+        let size = size_dip as f64;
+
+        if let Some(cg_font) = self.bundled_font(req_name) {
+            return variable_font_at_weight(&cg_font, size, weight);
+        }
+
+        let cf_name = CFString::from_str(req_name);
+        // SAFETY: a null matrix means "identity"; `cf_name` is a valid string.
+        let ct_font = unsafe { CTFont::with_name(&cf_name, size, std::ptr::null()) };
+
+        // Fall back to "Menlo" if the requested family could not be resolved.
+        // SAFETY: `family_name` only reads the font's name table.
+        let resolved_family = unsafe { ct_font.family_name() }.to_string();
+        let ct_font = if !req_name.eq_ignore_ascii_case("Menlo")
+            && !resolved_family.eq_ignore_ascii_case(req_name)
+        {
+            let cf_fallback = CFString::from_str("Menlo");
+            // SAFETY: as above.
+            unsafe { CTFont::with_name(&cf_fallback, size, std::ptr::null()) }
+        } else {
+            ct_font
+        };
+
+        if weight >= BOLD_WEIGHT {
+            let bold = CTFontSymbolicTraits::TraitBold;
+            // SAFETY: a null matrix keeps the font's own matrix. `None`
+            // (no bold face in the family) keeps the regular face.
+            if let Some(bold_font) =
+                unsafe { ct_font.copy_with_symbolic_traits(size, std::ptr::null(), bold, bold) }
+            {
+                return bold_font;
+            }
+        }
+        ct_font
+    }
 }
 
 impl Default for CoreTextFontLoader {
@@ -31,11 +94,37 @@ impl Default for CoreTextFontLoader {
     }
 }
 
+fn normalize_name(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_lowercase()
+}
+
+/// A `CTFont` for `cg_font` with its `wght` axis set to `weight`. Fonts
+/// without that axis ignore the variation and use their only instance.
+fn variable_font_at_weight(cg_font: &CGFont, size: f64, weight: u16) -> CFRetained<CTFont> {
+    let axis = CFNumber::new_i32(WGHT_AXIS_TAG);
+    let value = CFNumber::new_f64(weight as f64);
+    let variation = CFDictionary::from_slices(&[&*axis], &[&*value]);
+    // SAFETY: CoreText's attribute-name constants are immutable statics
+    // initialized by the framework before any user code runs.
+    let key = unsafe { kCTFontVariationAttribute };
+    let attrs = CFDictionary::from_slices(&[key], &[&*variation]);
+    // SAFETY: `attrs` maps `kCTFontVariationAttribute` to a dictionary of
+    // CFNumber axis identifiers to CFNumber values, as CoreText documents.
+    let desc = unsafe { CTFontDescriptor::with_attributes(attrs.as_opaque()) };
+    // SAFETY: a null matrix means "identity"; `desc` is a valid descriptor.
+    unsafe { CTFont::with_graphics_font(cg_font, size, std::ptr::null(), Some(&desc)) }
+}
+
 #[allow(deprecated)]
 impl FontLoader for CoreTextFontLoader {
     fn register_bundled(&self, ttf: &[&'static [u8]]) -> Result<(), FontError> {
         let mut map = self.bundled_cg_fonts.borrow_mut();
         for &bytes in ttf {
+            // SAFETY: `bytes` is `'static`, so the pointer / length pair
+            // stays valid for as long as CoreFoundation copies from it.
             let Some(cf_data) =
                 (unsafe { CFData::new(None, bytes.as_ptr(), bytes.len() as isize) })
             else {
@@ -49,36 +138,43 @@ impl FontLoader for CoreTextFontLoader {
             };
 
             // Register with system font manager so CTFontCreateWithName can also find it
-            unsafe {
-                let mut err: *mut CFError = std::ptr::null_mut();
-                let _ = CTFontManagerRegisterGraphicsFont(&cg_font, &mut err);
+            let mut err: *mut CFError = std::ptr::null_mut();
+            // SAFETY: `err` is a valid out-pointer for the call's duration.
+            let registered = unsafe { CTFontManagerRegisterGraphicsFont(&cg_font, &mut err) };
+            if !registered && let Some(err) = NonNull::new(err) {
+                // SAFETY: on failure CoreText hands back a +1 retained
+                // CFError (Create rule); taking ownership releases it.
+                let err = unsafe { CFRetained::from_raw(err) };
+                // Registering the same font twice in one process (e.g. two
+                // loaders) is expected and harmless.
+                if err.code() != CTFontManagerError::AlreadyRegistered.0 {
+                    tracing::warn!(
+                        code = err.code(),
+                        "CTFontManagerRegisterGraphicsFont failed"
+                    );
+                }
             }
 
             // Create temporary CTFont to extract all name variants
+            // SAFETY: a null matrix means "identity"; the name getters only
+            // read the font's name table.
             let temp_ct =
                 unsafe { CTFont::with_graphics_font(&cg_font, 12.0, std::ptr::null(), None) };
-            let fam = unsafe { temp_ct.family_name() }.to_string();
-            let full = unsafe { temp_ct.full_name() }.to_string();
-            let disp = unsafe { temp_ct.display_name() }.to_string();
-            let ps = unsafe { temp_ct.post_script_name() }.to_string();
-
-            let normalize = |s: &str| -> String {
-                s.chars()
-                    .filter(|c| !c.is_whitespace())
-                    .collect::<String>()
-                    .to_lowercase()
+            let names = unsafe {
+                [
+                    temp_ct.family_name().to_string(),
+                    temp_ct.full_name().to_string(),
+                    temp_ct.display_name().to_string(),
+                    temp_ct.post_script_name().to_string(),
+                ]
             };
 
-            tracing::info!(family = %fam, full = %full, ps = %ps, "registered bundled font in CoreText");
+            tracing::info!(family = %names[0], full = %names[1], ps = %names[3], "registered bundled font in CoreText");
 
-            map.insert(fam.to_lowercase(), cg_font.clone());
-            map.insert(normalize(&fam), cg_font.clone());
-            map.insert(full.to_lowercase(), cg_font.clone());
-            map.insert(normalize(&full), cg_font.clone());
-            map.insert(disp.to_lowercase(), cg_font.clone());
-            map.insert(normalize(&disp), cg_font.clone());
-            map.insert(ps.to_lowercase(), cg_font.clone());
-            map.insert(normalize(&ps), cg_font.clone());
+            for name in &names {
+                map.insert(name.to_lowercase(), cg_font.clone());
+                map.insert(normalize_name(name), cg_font.clone());
+            }
         }
         Ok(())
     }
@@ -88,52 +184,11 @@ impl FontLoader for CoreTextFontLoader {
             FontSource::Bundled(name) => *name,
             FontSource::System(name) => name.as_str(),
         };
-        self.terminal_font(family, desc.size_dip)
+        Ok(self.push(self.resolve(family, desc.size_dip, desc.weight)))
     }
 
     fn terminal_font(&self, family: &str, size_dip: f32) -> Result<FontHandle, FontError> {
-        let req_name = if family.is_empty() { "Menlo" } else { family };
-        let req_lower = req_name.to_lowercase();
-        let req_norm = req_name
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect::<String>()
-            .to_lowercase();
-
-        // 1. Check if it's one of the registered bundled CGFonts
-        let ct_font = if let Some(cg_font) = self.bundled_cg_fonts.borrow().get(&req_lower) {
-            unsafe { CTFont::with_graphics_font(cg_font, size_dip as f64, std::ptr::null(), None) }
-        } else if let Some(cg_font) = self.bundled_cg_fonts.borrow().get(&req_norm) {
-            unsafe { CTFont::with_graphics_font(cg_font, size_dip as f64, std::ptr::null(), None) }
-        } else if let Some((_, cg_font)) = self
-            .bundled_cg_fonts
-            .borrow()
-            .iter()
-            .find(|(k, _)| k.contains(&req_lower) || req_lower.contains(k.as_str()))
-        {
-            unsafe { CTFont::with_graphics_font(cg_font, size_dip as f64, std::ptr::null(), None) }
-        } else {
-            // 2. Otherwise look up by name in system fonts
-            let cf_name = CFString::from_str(req_name);
-            let ct_font =
-                unsafe { CTFontCreateWithName(&cf_name, size_dip as f64, std::ptr::null()) };
-
-            // Fall back to "Menlo" if the requested family could not be resolved.
-            let resolved_family = unsafe { ct_font.family_name() }.to_string();
-            if !req_name.eq_ignore_ascii_case("Menlo")
-                && !resolved_family.eq_ignore_ascii_case(req_name)
-            {
-                let cf_fallback = CFString::from_str("Menlo");
-                unsafe { CTFontCreateWithName(&cf_fallback, size_dip as f64, std::ptr::null()) }
-            } else {
-                ct_font
-            }
-        };
-
-        let mut fonts = self.fonts.borrow_mut();
-        let handle = FontHandle(fonts.len() as u32);
-        fonts.push(ct_font);
-        Ok(handle)
+        Ok(self.push(self.resolve(family, size_dip, REGULAR_WEIGHT)))
     }
 
     fn metrics(&self, font: FontHandle) -> FontMetrics {
@@ -142,9 +197,14 @@ impl FontLoader for CoreTextFontLoader {
             .get(font.0 as usize)
             .unwrap_or_else(|| panic!("unknown font handle: {:?}", font));
 
-        let ascent = unsafe { CTFontGetAscent(ct_font) } as f32;
-        let descent = unsafe { CTFontGetDescent(ct_font) } as f32;
-        let line_gap = unsafe { CTFontGetLeading(ct_font) } as f32;
+        // SAFETY: the getters only read metrics of a valid font.
+        let (ascent, descent, line_gap) = unsafe {
+            (
+                CTFontGetAscent(ct_font) as f32,
+                CTFontGetDescent(ct_font) as f32,
+                CTFontGetLeading(ct_font) as f32,
+            )
+        };
         let cell_width = self.measure(font, "M").unwrap_or(0.0);
         let cell_height = (ascent + descent + line_gap).ceil();
         let baseline = ascent;
@@ -169,13 +229,18 @@ impl FontLoader for CoreTextFontLoader {
             .ok_or(FontError::UnknownHandle(font))?;
 
         let cf_str = CFString::from_str(text);
+        // SAFETY: CoreText's attribute-name constants are immutable statics.
         let keys = [unsafe { kCTFontAttributeName }];
         let values: [&CTFont; 1] = [ct_font];
         let dict = CFDictionary::from_slices(&keys, &values);
+        // SAFETY: `dict` maps `kCTFontAttributeName` to a CTFont, the value
+        // type CoreText expects for that key.
         let attr_str =
             unsafe { CFAttributedString::new(None, Some(&cf_str), Some(dict.as_opaque())) }
                 .ok_or_else(|| FontError::Backend("failed to create CFAttributedString".into()))?;
+        // SAFETY: `attr_str` is a valid attributed string built above.
         let line = unsafe { CTLine::with_attributed_string(&attr_str) };
+        // SAFETY: null out-pointers are documented as "not requested".
         let width = unsafe {
             line.typographic_bounds(
                 std::ptr::null_mut(),
@@ -188,6 +253,15 @@ impl FontLoader for CoreTextFontLoader {
 
     fn system_families(&self) -> Result<Vec<String>, FontError> {
         Ok(vec!["Menlo".into(), "Monaco".into(), "SF Mono".into()])
+    }
+}
+
+impl CoreTextFontLoader {
+    fn push(&self, ct_font: CFRetained<CTFont>) -> FontHandle {
+        let mut fonts = self.fonts.borrow_mut();
+        let handle = FontHandle(fonts.len() as u32);
+        fonts.push(ct_font);
+        handle
     }
 }
 
@@ -225,5 +299,75 @@ mod tests {
         let metrics = loader.metrics(handle);
 
         assert!((width - metrics.cell_width * 11.0).abs() < 2.0);
+    }
+
+    const PLUS_JAKARTA_SANS: &[u8] =
+        include_bytes!("../../../noriba-gallery/assets/PlusJakartaSans-VariableFont_wght.ttf");
+    const JETBRAINS_MONO: &[u8] =
+        include_bytes!("../../../noriba-gallery/assets/JetBrainsMono-VariableFont_wght.ttf");
+
+    fn bundled(loader: &CoreTextFontLoader, family: &'static str, weight: u16) -> FontHandle {
+        loader
+            .font(&FontDescriptor {
+                source: FontSource::Bundled(family),
+                weight,
+                size_dip: 16.0,
+            })
+            .expect("resolve bundled font")
+    }
+
+    fn family_of(loader: &CoreTextFontLoader, handle: FontHandle) -> String {
+        let fonts = loader.fonts.borrow();
+        // SAFETY: `family_name` only reads the font's name table.
+        unsafe { fonts[handle.0 as usize].family_name() }.to_string()
+    }
+
+    #[test]
+    fn font_weight_is_applied_to_bundled_variable_font() {
+        let loader = CoreTextFontLoader::new();
+        loader.register_bundled(&[PLUS_JAKARTA_SANS]).unwrap();
+        let regular = bundled(&loader, "Plus Jakarta Sans", 400);
+        let semibold = bundled(&loader, "Plus Jakarta Sans", 600);
+
+        let text = "Hello World";
+        let w_regular = loader.measure(regular, text).unwrap();
+        let w_semibold = loader.measure(semibold, text).unwrap();
+        assert!(
+            w_semibold > w_regular + 0.5,
+            "semibold must be wider than regular: regular={w_regular} semibold={w_semibold}"
+        );
+    }
+
+    #[test]
+    fn bundled_name_match_is_exact_or_normalized_only() {
+        let loader = CoreTextFontLoader::new();
+        loader
+            .register_bundled(&[PLUS_JAKARTA_SANS, JETBRAINS_MONO])
+            .unwrap();
+
+        let exact = bundled(&loader, "JetBrains Mono", 400);
+        assert_eq!(family_of(&loader, exact), "JetBrains Mono");
+        let normalized = bundled(&loader, "jetbrainsmono", 400);
+        assert_eq!(family_of(&loader, normalized), "JetBrains Mono");
+
+        // A mere substring must not pick an arbitrary bundled font; it
+        // resolves through the system lookup (and its Menlo fallback).
+        let partial = bundled(&loader, "Mono", 400);
+        assert_ne!(family_of(&loader, partial), "JetBrains Mono");
+        let partial = bundled(&loader, "Jakarta", 400);
+        assert_ne!(family_of(&loader, partial), "Plus Jakarta Sans");
+    }
+
+    #[test]
+    fn registering_the_same_bundle_twice_succeeds() {
+        let first = CoreTextFontLoader::new();
+        first.register_bundled(&[JETBRAINS_MONO]).unwrap();
+        // The second process-wide registration fails with "already
+        // registered" inside CoreText; the loader must swallow (and
+        // release) that error and still resolve the font.
+        let second = CoreTextFontLoader::new();
+        second.register_bundled(&[JETBRAINS_MONO]).unwrap();
+        let handle = bundled(&second, "JetBrains Mono", 400);
+        assert_eq!(family_of(&second, handle), "JetBrains Mono");
     }
 }

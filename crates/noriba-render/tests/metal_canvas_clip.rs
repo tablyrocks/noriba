@@ -1,10 +1,37 @@
 #![cfg(target_os = "macos")]
 
-use noriba_render::metal::MetalBackend;
 use noriba_render::metal::canvas::intersect_scissor_rect;
-use noriba_render::{Bounds, Canvas, ClipShape, RenderBackend, RenderFrame};
+use noriba_render::metal::test_support::{Offscreen, metal_backend};
+use noriba_render::{
+    Bounds, Canvas, ClipShape, Color, FontLoader, HAlign, Paint, Point, RenderBackend, RenderFrame,
+    TextRun, VAlign,
+};
 use objc2_metal::MTLScissorRect;
-use objc2_quartz_core::CAMetalLayer;
+
+const WHITE: Color = Color::rgba(1.0, 1.0, 1.0, 1.0);
+
+fn rect_clip(left: f32, top: f32, right: f32, bottom: f32) -> ClipShape {
+    ClipShape::Rect {
+        bounds: Bounds::new(left, top, right, bottom),
+        antialiased: false,
+    }
+}
+
+/// Every kind of primitive, covering the whole `size`-DIP canvas.
+fn draw_everything(canvas: &mut dyn Canvas, size: f32) {
+    let full = Bounds::new(0.0, 0.0, size, size);
+    canvas.fill_rect(full, WHITE);
+    canvas.fill_rounded_rect(full, 2.0, &Paint::Solid(WHITE));
+    canvas.stroke_rounded_rect(full, 2.0, WHITE, 4.0);
+    canvas.stroke_arc(
+        Point::new(size / 2.0, size / 2.0),
+        size / 4.0,
+        0.0,
+        std::f32::consts::TAU,
+        WHITE,
+        4.0,
+    );
+}
 
 #[test]
 fn test_intersect_scissor_rect_overlapping() {
@@ -54,13 +81,9 @@ fn test_intersect_scissor_rect_disjoint() {
 
 #[test]
 fn test_scissor_stack_push_and_pop_restoring_parent_state() {
-    let layer = CAMetalLayer::new();
-    let mut backend = match MetalBackend::new(layer) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
-            return;
-        }
+    let Some(mut backend) = metal_backend("test_scissor_stack_push_and_pop_restoring_parent_state")
+    else {
+        return;
     };
 
     backend.resize(800, 600).expect("resize");
@@ -112,13 +135,8 @@ fn test_scissor_stack_push_and_pop_restoring_parent_state() {
 
 #[test]
 fn test_stroke_rounded_rect_does_not_panic() {
-    let layer = CAMetalLayer::new();
-    let mut backend = match MetalBackend::new(layer) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
-            return;
-        }
+    let Some(mut backend) = metal_backend("test_stroke_rounded_rect_does_not_panic") else {
+        return;
     };
 
     backend.resize(400, 300).expect("resize");
@@ -138,15 +156,11 @@ fn test_stroke_rounded_rect_does_not_panic() {
 
 #[test]
 fn test_fill_rounded_rect_and_stroke_arc_do_not_panic() {
-    use noriba_render::{GradientStop, Paint, Point};
+    use noriba_render::GradientStop;
 
-    let layer = CAMetalLayer::new();
-    let mut backend = match MetalBackend::new(layer) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
-            return;
-        }
+    let Some(mut backend) = metal_backend("test_fill_rounded_rect_and_stroke_arc_do_not_panic")
+    else {
+        return;
     };
 
     backend.resize(400, 300).expect("resize");
@@ -196,4 +210,114 @@ fn test_fill_rounded_rect_and_stroke_arc_do_not_panic() {
     );
 
     frame.end_frame().expect("end_frame");
+}
+
+#[test]
+fn disjoint_nested_clip_draws_nothing() {
+    let Some(off) = Offscreen::new("disjoint_nested_clip_draws_nothing", 40, 40) else {
+        return;
+    };
+    let fonts = off.font_loader.clone();
+    let font = fonts.terminal_font("Menlo", 16.0).unwrap();
+    let buf = off.render(1.0, |canvas| {
+        canvas.push_clip(rect_clip(0.0, 0.0, 10.0, 10.0));
+        canvas.push_clip(rect_clip(20.0, 20.0, 30.0, 30.0));
+        draw_everything(canvas, 40.0);
+        canvas.draw_text(&TextRun {
+            text: "MMMM",
+            font,
+            bounds: Bounds::new(0.0, 0.0, 40.0, 40.0),
+            color: WHITE,
+            h_align: HAlign::Leading,
+            v_align: VAlign::Top,
+            wrap: false,
+            clip: false,
+            color_glyphs: false,
+        });
+        canvas.pop_clip();
+        canvas.pop_clip();
+    });
+    assert_eq!(off.count_lit(&buf, 0..40, 0..40, 0), 0);
+}
+
+#[test]
+fn off_screen_clip_draws_nothing() {
+    let Some(off) = Offscreen::new("off_screen_clip_draws_nothing", 40, 40) else {
+        return;
+    };
+    for clip in [
+        rect_clip(100.0, 100.0, 120.0, 120.0),
+        rect_clip(-50.0, -50.0, -10.0, -10.0),
+        rect_clip(10.0, 10.0, 10.0, 30.0),
+    ] {
+        let buf = off.render(1.0, |canvas| {
+            canvas.push_clip(clip);
+            draw_everything(canvas, 40.0);
+            canvas.pop_clip();
+        });
+        assert_eq!(
+            off.count_lit(&buf, 0..40, 0..40, 0),
+            0,
+            "clip {clip:?} must not leak"
+        );
+    }
+}
+
+#[test]
+fn drawing_resumes_after_popping_an_empty_clip() {
+    let Some(off) = Offscreen::new("drawing_resumes_after_popping_an_empty_clip", 40, 40) else {
+        return;
+    };
+    let buf = off.render(1.0, |canvas| {
+        canvas.push_clip(rect_clip(0.0, 0.0, 20.0, 20.0));
+        canvas.push_clip(rect_clip(30.0, 30.0, 40.0, 40.0));
+        canvas.pop_clip();
+        // Back inside the non-empty parent clip.
+        canvas.fill_rect(Bounds::new(0.0, 0.0, 40.0, 40.0), WHITE);
+        canvas.pop_clip();
+    });
+    assert_eq!(off.count_lit(&buf, 0..20, 0..20, 200), 400);
+    assert_eq!(off.count_lit(&buf, 0..40, 0..40, 0), 400);
+}
+
+#[test]
+fn scissor_scales_clip_by_dpi() {
+    let Some(off) = Offscreen::new("scissor_scales_clip_by_dpi", 80, 80) else {
+        return;
+    };
+    // 10..20 DIP at dpi 2.0 is 20..40 physical px.
+    let buf = off.render(2.0, |canvas| {
+        canvas.push_clip(rect_clip(10.0, 10.0, 20.0, 20.0));
+        canvas.fill_rect(Bounds::new(0.0, 0.0, 40.0, 40.0), WHITE);
+        canvas.pop_clip();
+    });
+    assert_eq!(off.count_lit(&buf, 20..40, 20..40, 200), 400);
+    assert_eq!(off.count_lit(&buf, 0..80, 0..80, 0), 400);
+}
+
+#[test]
+fn rounded_rect_coverage_is_full_inside_and_empty_outside() {
+    let Some(off) = Offscreen::new(
+        "rounded_rect_coverage_is_full_inside_and_empty_outside",
+        40,
+        40,
+    ) else {
+        return;
+    };
+    let buf = off.render(1.0, |canvas| {
+        canvas.fill_rounded_rect(Bounds::new(5.0, 5.0, 35.0, 35.0), 8.0, &Paint::Solid(WHITE));
+    });
+    // Interior and edge midpoints are fully covered.
+    assert_eq!(off.rgb(&buf, 20, 20), (255, 255, 255));
+    assert_eq!(off.rgb(&buf, 20, 5).0, 255);
+    assert_eq!(off.rgb(&buf, 5, 20).0, 255);
+    // Outside the rect and inside the cut-off corner stay empty.
+    assert_eq!(off.rgb(&buf, 2, 20).0, 0);
+    assert_eq!(off.rgb(&buf, 5, 5).0, 0);
+    // The corner arc is anti-aliased, not a hard step.
+    let arc_edge = (5..20).map(|i| off.rgb(&buf, i, i).0).collect::<Vec<_>>();
+    assert!(
+        arc_edge.iter().any(|&v| v > 0 && v < 255),
+        "corner diagonal must contain partial coverage: {arc_edge:?}"
+    );
 }

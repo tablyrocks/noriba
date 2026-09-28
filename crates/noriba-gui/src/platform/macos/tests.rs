@@ -317,7 +317,10 @@ fn test_host() -> Option<MacHost> {
             MacInputHost::new(RedrawScheduler::with_post(local_queue().0), 1.0),
         )),
         Err(e) => {
-            eprintln!("Skipping test: no Metal device or init error: {e:?}");
+            noriba_render::metal::test_support::report_missing_metal(
+                "macos::tests::test_host",
+                &format!("App::new_test_app failed: {e:?}"),
+            );
             None
         }
     }

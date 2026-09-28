@@ -1,7 +1,6 @@
 //! macOS Metal render backend.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use objc2::rc::Retained;
@@ -17,14 +16,18 @@ use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
 use crate::backend::{RenderBackend, ShadowFactory, ShadowId, ShadowSpec};
 use crate::coretext::CoreTextFontLoader;
-use crate::text_api::{FontHandle, FontLoader, HAlign, VAlign};
+use crate::text_api::FontLoader;
 use crate::{Rect, RenderError};
 
 pub mod canvas;
 pub mod frame;
+pub mod glyph_cache;
+#[doc(hidden)]
+pub mod test_support;
 
 pub use canvas::MetalCanvas;
 pub use frame::MetalFrame;
+pub use glyph_cache::{GenerationalCache, GlyphKey, GlyphParams};
 
 pub const SHADER_SOURCE: &str = r#"
 #include <metal_stdlib>
@@ -143,7 +146,9 @@ fragment float4 rounded_rect_fragment(RoundedRectVertexOut in [[stage_in]]) {
     }
 
     float aa = max(fwidth(dist), 0.0001);
-    float coverage = smoothstep(aa * 0.5, -aa * 0.5, dist);
+    // smoothstep requires edge0 < edge1 in MSL, so invert an ascending
+    // step rather than passing reversed edges.
+    float coverage = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, dist);
     if (coverage <= 0.0001) {
         discard_fragment();
     }
@@ -238,7 +243,7 @@ pub fn create_pipeline(
     desc.setFragmentFunction(Some(&frag_fn));
 
     let color_attachments = desc.colorAttachments();
-    // Safety: index 0 is valid for color attachments
+    // SAFETY: index 0 is valid for color attachments
     let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
     color_att.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
 
@@ -262,19 +267,8 @@ pub fn create_pipeline(
         .unwrap_or_else(|e| panic!("failed to create pipeline state: {:?}", e))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct GlyphKey {
-    pub text: String,
-    pub font: FontHandle,
-    pub color: u32,
-    pub width_px: u32,
-    pub height_px: u32,
-    pub h_align: HAlign,
-    pub v_align: VAlign,
-}
-
 pub type GlyphTexture = Retained<ProtocolObject<dyn MTLTexture>>;
-pub type GlyphCache = Rc<RefCell<HashMap<GlyphKey, GlyphTexture>>>;
+pub type GlyphCache = Rc<RefCell<GenerationalCache<GlyphTexture>>>;
 
 pub struct MetalBackend {
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
@@ -293,9 +287,10 @@ pub struct MetalBackend {
 
 impl MetalBackend {
     pub fn new(layer: Retained<CAMetalLayer>) -> Result<Self, RenderError> {
-        let device = layer.device().unwrap_or_else(|| {
-            objc2_metal::MTLCreateSystemDefaultDevice().expect("no Metal device available")
-        });
+        let device = layer
+            .device()
+            .or_else(|| objc2_metal::MTLCreateSystemDefaultDevice())
+            .ok_or_else(|| RenderError::Init("no Metal device available".into()))?;
         layer.setDevice(Some(&device));
         layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
         layer.setFramebufferOnly(false);
@@ -326,7 +321,7 @@ impl MetalBackend {
             false,
         );
 
-        let glyph_cache = Rc::new(RefCell::new(HashMap::new()));
+        let glyph_cache = GlyphCache::default();
         let font_loader = Rc::new(CoreTextFontLoader::new());
 
         Ok(Self {
@@ -380,6 +375,8 @@ impl RenderBackend for MetalBackend {
 
         let render_pass_desc = MTLRenderPassDescriptor::renderPassDescriptor();
         let color_attachments = render_pass_desc.colorAttachments();
+        // SAFETY: color attachment index 0 always exists on a render pass
+        // descriptor.
         let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
         color_att.setTexture(Some(&drawable.texture()));
         color_att.setLoadAction(MTLLoadAction::Clear);
@@ -452,12 +449,10 @@ mod tests {
 
     #[test]
     fn test_metal_shader_compilation_and_pipeline_creation() {
-        let device = match objc2_metal::MTLCreateSystemDefaultDevice() {
-            Some(d) => d,
-            None => {
-                eprintln!("Skipping test: no Metal device available");
-                return;
-            }
+        let Some(device) =
+            test_support::metal_device("test_metal_shader_compilation_and_pipeline_creation")
+        else {
+            return;
         };
 
         let shader_src = NSString::from_str(SHADER_SOURCE);
@@ -490,13 +485,10 @@ mod tests {
 
     #[test]
     fn test_metal_backend_creation_and_resize() {
-        let layer = CAMetalLayer::new();
-        let mut backend = match MetalBackend::new(layer) {
-            Ok(b) => b,
-            Err(e) => {
-                eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
-                return;
-            }
+        let Some(mut backend) =
+            test_support::metal_backend("test_metal_backend_creation_and_resize")
+        else {
+            return;
         };
 
         backend.resize(800, 600).expect("resize");
@@ -522,13 +514,9 @@ mod tests {
         use crate::text_api::{HAlign, TextRun, VAlign};
         use crate::{Bounds, Color};
 
-        let layer = CAMetalLayer::new();
-        let mut backend = match MetalBackend::new(layer) {
-            Ok(b) => b,
-            Err(e) => {
-                eprintln!("Skipping test: MetalBackend::new failed: {:?}", e);
-                return;
-            }
+        let Some(mut backend) = test_support::metal_backend("test_metal_frame_and_canvas_drawing")
+        else {
+            return;
         };
 
         backend.resize(200, 100).expect("resize");
