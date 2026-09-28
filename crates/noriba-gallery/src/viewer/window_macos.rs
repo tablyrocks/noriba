@@ -296,6 +296,8 @@ define_class!(
 
     unsafe impl NSObjectProtocol for AppDelegate {}
 
+    // SAFETY: the method below matches the NSApplicationDelegate selector's
+    // signature.
     unsafe impl NSApplicationDelegate for AppDelegate {
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
@@ -303,6 +305,9 @@ define_class!(
         }
     }
 
+    // SAFETY: the method below matches the NSWindowDelegate selector's
+    // signature; the window holds its delegate weakly and `AppDelegate`
+    // outlives it for the lifetime of the process.
     unsafe impl NSWindowDelegate for AppDelegate {
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, _notification: &NSNotification) {

@@ -394,7 +394,8 @@ impl App {
         if sync_pending {
             // Ask the caller to re-invalidate after a short delay so the
             // 150ms watchdog eventually forces a flush even if ESU never
-            // arrives. The Runner arms the actual OS timer (see main.rs).
+            // arrives. `InputRouter::render_frame` arms the actual OS
+            // timer via `InputHost::arm_sync_watchdog`.
             return Err(AppError::SyncPending);
         }
 

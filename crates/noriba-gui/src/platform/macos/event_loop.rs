@@ -723,7 +723,10 @@ define_class!(
 
         #[unsafe(method(characterIndexForPoint:))]
         fn character_index_for_point(&self, _point: NSPoint) -> NSUInteger {
-            0
+            // Per Apple's `NSTextInputClient` contract, a client that
+            // cannot determine a character index returns `NSNotFound`,
+            // not 0 (which would claim the first character).
+            NSNotFound as NSUInteger
         }
 
         /// The candidate-window anchor: `ImeSnapshot::caret_rect_px`
@@ -827,8 +830,13 @@ impl TerminalView {
     /// `InVisibleRect` AppKit keeps the rect in sync itself, so the rect
     /// passed here is ignored.
     fn install_tracking_area(&self) {
-        let mut slot = self.ivars().tracking_area.borrow_mut();
-        if let Some(old) = slot.take() {
+        // Each `borrow_mut()` below is short-lived and dropped before the
+        // AppKit call that follows it — holding the `RefCell` borrow across
+        // `removeTrackingArea:` / `addTrackingArea:` would violate the "never
+        // hold a borrow across an AppKit call" rule (spec §2.5) since those
+        // calls can re-enter this view (e.g. via a delegate callback).
+        let old = self.ivars().tracking_area.borrow_mut().take();
+        if let Some(old) = old {
             self.removeTrackingArea(&old);
         }
         let options = NSTrackingAreaOptions::MouseMoved
@@ -849,7 +857,7 @@ impl TerminalView {
             )
         };
         self.addTrackingArea(&area);
-        *slot = Some(area);
+        *self.ivars().tracking_area.borrow_mut() = Some(area);
     }
 
     /// The event's location in this view as physical px, top-left origin
@@ -991,8 +999,13 @@ impl TerminalView {
 
     /// Route a keydown with a direct borrow, since `keyDown:` needs the
     /// `KeyRouted` answer. If the host is busy (or not booted yet) the key
-    /// is queued and reported `Consumed`: it is still routed, only without
-    /// the `interpretKeyEvents:` fallback, which cannot be deferred.
+    /// is queued and reported `Consumed`, so `interpretKeyEvents:` never
+    /// runs for it: the queued key is still routed once `drain_pending`
+    /// picks it up, but a plain letter typed at that moment would be lost,
+    /// since only `interpretKeyEvents:` can turn it into an `insertText:`
+    /// call. Practically unreachable: `keyDown:` only ever arrives from
+    /// the top-level AppKit run loop, which never re-enters while `host`
+    /// is borrowed for the duration of this call.
     fn route_key_down(&self, input: KeyDownInput) -> KeyRouted {
         let ivars = self.ivars();
         let routed = match ivars.host.try_borrow_mut() {

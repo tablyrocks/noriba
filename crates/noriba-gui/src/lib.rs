@@ -5,10 +5,13 @@
 //! referenced from tests must go through this file.
 
 pub mod animation;
-// `App` depends on `PlatformBackend` (`noriba_render::d2d::D2dBackend` on
+// `noriba-gui` only supports Windows and macOS (`window`/`wheel`/`shadows`
+// and `state/modal` (`use crate::app::App`) are ungated, so the crate does
+// not build on any other target anyway). This gate exists because `App`
+// depends on `PlatformBackend` (`noriba_render::d2d::D2dBackend` on
 // Windows, `noriba_render::metal::MetalBackend` on macOS), which is only
-// defined on those two OSes — gate the module itself rather than let a
-// third target fail deep inside `app/mod.rs` on an undefined type.
+// defined on those two OSes — gate the module itself rather than let an
+// unsupported target fail deep inside `app/mod.rs` on an undefined type.
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub mod app;
 pub mod cli;

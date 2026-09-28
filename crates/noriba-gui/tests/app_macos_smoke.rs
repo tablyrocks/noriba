@@ -65,7 +65,7 @@ fn test_app_new_macos_smoke() {
     assert_eq!(app.present_scale(), 2.0);
     // Rev.2 C4: `from_parts` must retarget the backend's own DPI via
     // `set_dpi`, not just record the requested scale in `App::dpi_scale`
-    // — before Task 5 these could silently disagree.
+    // — an earlier version of this code let the two silently disagree.
     assert_eq!(app.test_backend_dpi_scale(), 2.0);
 
     assert!(app.wake_fn.is_some());

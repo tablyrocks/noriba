@@ -1,5 +1,5 @@
-//! `InputRouter` contract tests (v0.5.0-mac.3 Task 6, spec §2.7). The
-//! router is the OS-neutral half of the former Windows `Runner`, so these
+//! `InputRouter` contract tests (spec §2.7). The router is the
+//! OS-neutral half of the former Windows `Runner`, so these
 //! pin the Windows semantics it was moved from — key routing order, click
 //! counting, `pressed_route` pinning, swallow-next-char, project cycling,
 //! splitter drag, sync watchdog — and run on both Windows and macOS

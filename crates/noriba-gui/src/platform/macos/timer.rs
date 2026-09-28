@@ -39,6 +39,13 @@ struct TickState {
 pub struct TickWake {
     state: Mutex<TickState>,
     cvar: Condvar,
+    /// Bumped by `tick_thread_body` every time it stops ticking and is
+    /// about to re-enter its parked wait. Test-only: lets a test wait for
+    /// the thread to have actually parked (`parked_count()` change)
+    /// instead of sleeping a fixed duration and racing the thread's
+    /// last in-flight tick.
+    #[cfg(test)]
+    parked_count: AtomicU64,
 }
 
 impl TickWake {
@@ -49,6 +56,8 @@ impl TickWake {
                 stopped: false,
             }),
             cvar: Condvar::new(),
+            #[cfg(test)]
+            parked_count: AtomicU64::new(0),
         }
     }
 
@@ -71,6 +80,18 @@ impl TickWake {
     pub fn stop(&self) {
         self.lock().stopped = true;
         self.cvar.notify_all();
+    }
+
+    /// Number of times the thread has stopped ticking and re-entered its
+    /// parked wait. Test-only.
+    #[cfg(test)]
+    pub fn parked_count(&self) -> u64 {
+        self.parked_count.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    fn mark_parked(&self) {
+        self.parked_count.fetch_add(1, Ordering::SeqCst);
     }
 
     fn lock(&self) -> MutexGuard<'_, TickState> {
@@ -100,6 +121,8 @@ pub fn tick_thread_body(wake: &TickWake, interval: Duration, mut on_tick: impl F
                 return;
             }
             if !state.awake {
+                #[cfg(test)]
+                wake.mark_parked();
                 break;
             }
             drop(state);
@@ -134,9 +157,10 @@ pub fn set_blink_tick_awake(awake: bool) {
     BLINK_TICK_WAKE.set_awake(awake);
 }
 
-/// Register the main-thread tick handlers (Task 8 routes them to
-/// `InputRouter::{on_anim_tick, on_blink_tick}`) and spawn the two tick
-/// threads on the first call. Calling again replaces the handlers; the
+/// Register the main-thread tick handlers (`TerminalView::install_callbacks`
+/// wires them to dispatch `PendingInput::{AnimTick, BlinkTick}`, which
+/// `InputRouter::{on_anim_tick, on_blink_tick}` handle) and spawn the two
+/// tick threads on the first call. Calling again replaces the handlers; the
 /// threads are spawned only once per process. A tick that fires while a
 /// previous tick block is still queued is coalesced into it.
 pub fn start_tick_threads(

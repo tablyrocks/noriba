@@ -129,16 +129,16 @@ pub struct App {
     /// re-run layout or drawing just to answer "what's under the cursor".
     hits: HitTestMap,
     /// The OS window handle. Stored as a field (rather than reconstructed
-    /// on every `window()` call, as the pre-Task-5 `Window::from_raw`
-    /// pattern did) because macOS's `Window` wraps a `RedrawScheduler`
-    /// `Arc` and view handle that cannot be rebuilt from a raw pointer —
-    /// only Windows' `Window` (a bare `HWND`) ever could be. `Window` is
+    /// on every `window()` call, as an earlier `Window::from_raw` pattern
+    /// did) because macOS's `Window` wraps a `RedrawScheduler` `Arc` and
+    /// view handle that cannot be rebuilt from a raw pointer — only
+    /// Windows' `Window` (a bare `HWND`) ever could be. `Window` is
     /// `Clone` on every platform (and `Copy` too on Windows) so
     /// `window()` hands out an owned copy per call.
     ///
-    /// Note (Task 5): the design spec's `hwnd_raw: isize` sidecar field
-    /// was dropped here rather than kept "alongside" — once `window()`
-    /// reads this field instead of reconstructing via
+    /// Note: the design spec's `hwnd_raw: isize` sidecar field was
+    /// dropped here rather than kept "alongside" — once `window()` reads
+    /// this field instead of reconstructing via
     /// `Window::from_raw(self.hwnd_raw)`, `hwnd_raw` had no remaining
     /// reader on either platform, which is a hard `-D warnings` dead-code
     /// failure, not a style nit. Reintroduce it only alongside a real

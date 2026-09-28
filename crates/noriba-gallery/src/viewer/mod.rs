@@ -20,5 +20,3 @@ pub use window::run;
 pub mod window_macos;
 #[cfg(target_os = "macos")]
 pub use window_macos::run;
-#[cfg(target_os = "macos")]
-pub use window_macos::run as run_macos;

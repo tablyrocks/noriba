@@ -1,5 +1,5 @@
 //! `App::ime_marked_utf16_len` / `ime_caret_rect_px` and the
-//! `begin_composition` modal guard (v0.5.0-mac.3 Task 10, spec §4.3).
+//! `begin_composition` modal guard (spec §4.3).
 //! macOS answers `hasMarkedText` / `markedRange` /
 //! `firstRectForCharacterRange:` from these accessors, so they must track
 //! whichever widget the IME is composing into — the terminal's

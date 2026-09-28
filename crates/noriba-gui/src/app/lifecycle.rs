@@ -388,9 +388,11 @@ fn seeded_test_workspace() -> WorkspaceState {
 /// `#[allow(dead_code)]` and cfg-gating enum variants, and `-D warnings`
 /// must pass on this (macOS) host, `Option`/tuples (std/structural types,
 /// not subject to this crate-local "never constructed" analysis) are the
-/// only shape that satisfies both constraints. Flagged for controller
-/// review — reintroduce the named enum if a future task gives macOS a
-/// real (non-test) `Enabled` construction site.
+/// only shape that satisfies both constraints. This is a settled
+/// trade-off, not an open question: the spec's named enum would be dead
+/// code on macOS specifically (D9 — mac.3 never persists there), so
+/// reintroduce it only if a future feature gives macOS a real (non-test)
+/// `Enabled` construction site.
 pub(crate) type Persistence = Option<(std::path::PathBuf, std::path::PathBuf)>;
 
 /// Everything a platform-specific constructor (`App::new`, `App::new_macos`,

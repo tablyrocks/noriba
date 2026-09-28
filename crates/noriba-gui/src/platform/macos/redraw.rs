@@ -136,8 +136,8 @@ fn run_callback(slot: &Weak<CallbackSlot>) {
 }
 
 /// Main-thread-only redraw requester shared by the wake closure, the
-/// sync watchdog and `Window::invalidate` (spec §2.4, D11). Task 8 wires
-/// the render callback to `TerminalView::render_now`.
+/// sync watchdog and `Window::invalidate` (spec §2.4, D11).
+/// `TerminalView` wires its `set_render_callback` to `render_now`.
 #[derive(Clone)]
 pub struct RedrawScheduler(CoalescedMainCall);
 

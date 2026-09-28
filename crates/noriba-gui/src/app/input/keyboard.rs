@@ -388,8 +388,10 @@ impl App {
         ))
     }
 
-    /// Read-only view of the active composition (renderer / manual QA
-    /// hooks). `None` when no composition is active.
+    /// Read-only view of the active composition. Used by the renderer,
+    /// manual QA hooks, and the macOS `NSTextInputClient` adapter
+    /// (`hasMarkedText` / `markedRange` / `firstRectForCharacterRange:`).
+    /// `None` when no composition is active.
     pub fn composition(&self) -> Option<&CompositionState> {
         self.composition.as_ref()
     }

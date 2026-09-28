@@ -2,8 +2,8 @@
 //! Compiled by `cargo check-mac`, executed on macOS hosts.
 
 // ---------------------------------------------------------------------
-// v0.5.0-mac.3 Task 7: platform services (pure parts only — AppKit's
-// main thread never runs under `cargo test`, spec §2.6).
+// Platform services (pure parts only — AppKit's main thread never runs
+// under `cargo test`, spec §2.6).
 // ---------------------------------------------------------------------
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -124,8 +124,20 @@ fn tick_thread_parks_fires_and_parks_again() {
         "fires repeatedly while awake == true"
     );
 
+    let parked_before = wake.parked_count();
     wake.set_awake(false);
-    thread::sleep(Duration::from_millis(30));
+    // Wait for the thread to actually re-enter its parked wait (rather
+    // than sleeping a fixed duration) so a scheduling pause between
+    // `on_tick()` and the next `awake` check can't land a tick after
+    // `parked_at` is sampled below.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while wake.parked_count() == parked_before && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        wake.parked_count() > parked_before,
+        "tick thread failed to park within the deadline"
+    );
     let parked_at = ticks.load(Ordering::SeqCst);
     thread::sleep(Duration::from_millis(60));
     assert_eq!(
@@ -219,7 +231,7 @@ fn physical_size_scales_rounds_and_clamps_to_one() {
 }
 
 // ---------------------------------------------------------------------
-// v0.5.0-mac.3 Task 8: `TerminalView` hosting (spec §2.5 / §4.5 / §4.6).
+// `TerminalView` hosting (spec §2.5 / §4.5 / §4.6).
 // ---------------------------------------------------------------------
 
 use std::cell::RefCell;
@@ -363,7 +375,7 @@ fn mac_host_close_request_opens_exit_confirmation() {
 }
 
 // ---------------------------------------------------------------------
-// v0.5.0-mac.3 Task 9: mouse / hover / wheel adapter (spec §4.1).
+// Mouse / hover / wheel adapter (spec §4.1).
 // ---------------------------------------------------------------------
 
 use super::geometry::view_point_to_px;
@@ -484,7 +496,7 @@ fn mac_host_wheel_carries_the_precise_remainder() {
 }
 
 // ---------------------------------------------------------------------
-// v0.5.0-mac.3 Task 10: keyboard & IME adapter (spec §4.2 / §4.3).
+// Keyboard & IME adapter (spec §4.2 / §4.3).
 // ---------------------------------------------------------------------
 
 use objc2_foundation::{NSAttributedString, NSString};
