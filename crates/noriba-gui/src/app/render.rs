@@ -323,8 +323,22 @@ impl App {
         // ESU on the active one, or because the window is minimized.
         // Background OSC 133 completion toasts, crash notifications, bell
         // taskbar flashes, and dead-session detection all keep firing.
-        for session in self.sessions.values_mut() {
+        // Forward any host-response bytes each session queued while parsing
+        // that feed (DSR/CPR replies, later DA/DECRQM) back into its PTY.
+        // Drained right after `pump` — for EVERY session, not just the
+        // active one — and before the minimized gate / `SyncPending` early
+        // return below, so a background session's shell integration hook
+        // (e.g. zsh's PROMPT_SP emitting `ESC[6n` every prompt) never
+        // stalls waiting for a reply just because it's inactive, the
+        // window is minimized, or the active session is mid-ESU (D19).
+        for (tid, session) in self.sessions.iter_mut() {
             session.pump();
+            let response = session.drain_terminal_out();
+            if !response.is_empty()
+                && let Err(err) = session.send(&response)
+            {
+                tracing::warn!(?err, ?tid, "failed to forward terminal response to pty");
+            }
         }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).
@@ -382,22 +396,6 @@ impl App {
             // 150ms watchdog eventually forces a flush even if ESU never
             // arrives. The Runner arms the actual OS timer (see main.rs).
             return Err(AppError::SyncPending);
-        }
-
-        // Forward any host-response bytes the active terminal queued
-        // while parsing that feed (DSR/CPR replies, etc.) back into the
-        // PTY. Kept right after the pump so all events from *this* wake
-        // are folded into a single response burst — one syscall per pump
-        // rather than one per DSR.
-        if let Some(tid) = self.state.active_terminal
-            && let Some(session) = self.sessions.get_mut(&tid)
-        {
-            let response = session.drain_terminal_out();
-            if !response.is_empty()
-                && let Err(err) = session.send(&response)
-            {
-                tracing::warn!(?err, "failed to forward terminal response to pty");
-            }
         }
 
         let viewport = self.viewport_rect_dip();

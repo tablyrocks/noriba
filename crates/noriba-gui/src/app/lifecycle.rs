@@ -995,6 +995,39 @@ impl App {
         (tid, fake)
     }
 
+    /// Test-only: seed an INACTIVE Session backed by a fresh `FakePty` —
+    /// added to the currently active project's terminal list, like
+    /// `test_seed_active_terminal`, but WITHOUT touching
+    /// `state.active_terminal` — and hand back the shared `FakePty` so
+    /// the test can feed it bytes and inspect what the app wrote to it.
+    /// Used by D19 regression tests (`tests/host_response_drain.rs`) to
+    /// exercise the host-response write-back path for a background
+    /// session that never becomes the active terminal.
+    #[doc(hidden)]
+    pub fn test_seed_fake_session_inactive(
+        &mut self,
+    ) -> (
+        crate::state::ids::TerminalId,
+        std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
+    ) {
+        let tid = TerminalId::new();
+        let pid = self
+            .state
+            .active_project
+            .expect("test_seed: seeded project");
+        if let Some(project) = self.state.projects.iter_mut().find(|p| p.id == pid) {
+            project.terminals.push(TerminalSpec::plant(
+                ShellChoice::from_config(&Config::default()),
+                None,
+            ));
+            let last = project.terminals.last_mut().unwrap();
+            last.id = tid;
+        }
+        let (session, fake) = crate::session::session_with_fake(80, 24);
+        self.sessions.insert(tid, session);
+        (tid, fake)
+    }
+
     /// Test-only: capture the active terminal's visible screen text as a
     /// String, one row per line.
     #[doc(hidden)]
