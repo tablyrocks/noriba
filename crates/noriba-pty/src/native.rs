@@ -39,11 +39,31 @@ pub struct PtySpec {
 /// it concurrently on shell EOF.
 pub type WakeFn = Arc<dyn Fn() + Send + Sync + 'static>;
 
+/// Size of one read from the PTY master by the reader thread; each read
+/// becomes at most one queued chunk.
+const READ_CHUNK_BYTES: usize = 4096;
+
+/// Upper bound on PTY output buffered inside noriba (queued chunks between
+/// the reader thread and `read`). When the queue is full the reader thread
+/// blocks in `send`, the kernel PTY buffer fills, and the child blocks on
+/// write — standard terminal backpressure. Without it a flood (`yes`,
+/// `ls -R`) piles up an unbounded backlog that keeps replaying long after
+/// Ctrl+C killed the child. The chunk `read` is currently handing out and
+/// the one the blocked reader thread holds add at most two more chunks.
+const MAX_BUFFERED_BYTES: usize = 256 * 1024;
+
+/// Capacity of the reader-thread queue, in chunks.
+const QUEUE_CHUNKS: usize = MAX_BUFFERED_BYTES / READ_CHUNK_BYTES;
+
 pub struct NativePty {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     reader_rx: Receiver<Vec<u8>>,
-    read_buf: Vec<u8>,
+    /// Chunk currently being handed out by `read`, consumed from
+    /// `read_pos` on. Advancing an offset keeps `read` O(bytes copied)
+    /// instead of memmoving the remaining backlog on every call.
+    read_chunk: Vec<u8>,
+    read_pos: usize,
     alive: Arc<AtomicBool>,
     exit_status: Arc<std::sync::Mutex<Option<ProcessExitStatus>>>,
 }
@@ -102,7 +122,7 @@ impl NativePty {
         // output, waiter on shell exit. Clone the `Arc` for the reader now
         // and move the original into the waiter thread below.
         let wake_reader = wake.as_ref().map(Arc::clone);
-        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(QUEUE_CHUNKS);
         // Optional PTY-side hex dump. If NORIBA_PTY_DUMP=<path> is set at spawn,
         // every chunk read from ConPTY is appended to that file in a two-line
         // "hex + ascii" format. Useful for /diff investigation where the
@@ -114,7 +134,7 @@ impl NativePty {
             .and_then(|path| File::create(&path).ok())
             .map(BufWriter::new);
         thread::spawn(move || {
-            let mut buf = [0u8; 4096];
+            let mut buf = [0u8; READ_CHUNK_BYTES];
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
@@ -139,6 +159,10 @@ impl NativePty {
                             let _ = writeln!(f, "            asc: {}", asc);
                             let _ = f.flush();
                         }
+                        // Blocks while the queue is full (backpressure). If
+                        // the `NativePty` is dropped meanwhile, the receiver
+                        // goes away and `send` returns `Err`, so this thread
+                        // never outlives its consumer by more than one read.
                         if tx.send(buf[..n].to_vec()).is_err() {
                             break;
                         }
@@ -195,7 +219,8 @@ impl NativePty {
             master: pair.master,
             writer,
             reader_rx: rx,
-            read_buf: Vec::new(),
+            read_chunk: Vec::new(),
+            read_pos: 0,
             alive,
             exit_status,
         })
@@ -221,22 +246,32 @@ impl Pty for NativePty {
     }
 
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, PtyError> {
-        // Drain any pending chunks from the reader thread into our internal buffer.
-        loop {
-            match self.reader_rx.try_recv() {
-                Ok(mut chunk) => self.read_buf.append(&mut chunk),
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    if self.read_buf.is_empty() && !self.alive.load(Ordering::Relaxed) {
-                        return Err(PtyError::Closed);
+        // Copy out of the current chunk, pulling further chunks from the
+        // reader thread only as `buf` has room, so queued output stays
+        // inside the bounded channel instead of piling up here.
+        let mut n = 0;
+        while n < buf.len() {
+            if self.read_pos == self.read_chunk.len() {
+                match self.reader_rx.try_recv() {
+                    Ok(chunk) => {
+                        self.read_chunk = chunk;
+                        self.read_pos = 0;
+                        continue;
                     }
-                    break;
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        if n == 0 && !self.alive.load(Ordering::Relaxed) {
+                            return Err(PtyError::Closed);
+                        }
+                        break;
+                    }
                 }
             }
+            let take = (self.read_chunk.len() - self.read_pos).min(buf.len() - n);
+            buf[n..n + take].copy_from_slice(&self.read_chunk[self.read_pos..self.read_pos + take]);
+            self.read_pos += take;
+            n += take;
         }
-        let n = self.read_buf.len().min(buf.len());
-        buf[..n].copy_from_slice(&self.read_buf[..n]);
-        self.read_buf.drain(..n);
         Ok(n)
     }
 
