@@ -8,10 +8,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use noriba_terminal::{SYNC_OUTPUT_TIMEOUT_MS, ShellIntegrationEvent};
 
+use crate::platform::Window;
 use crate::session::Session;
 use crate::state::ids::TerminalId;
 use crate::state::session_status::{CommandRecord, CompletionToast, ExitInfo, SessionStatus};
-use crate::window::Window;
 
 use super::{App, BellFlashAnim, BellStyle, evaluate_bell_dispatch};
 
@@ -97,8 +97,14 @@ impl App {
     }
 
     /// Window handle wrapper for notification and window state APIs.
+    /// Returns an owned clone rather than a reference — some callers
+    /// (e.g. `modal_ops.rs`) mutably borrow `self.state` right after
+    /// getting this back. `.clone()` (not a plain copy) is deliberate:
+    /// Windows' `Window` is `Copy`, but macOS's wraps a `RedrawScheduler`
+    /// `Arc` and is `Clone`-only, so this one call must work for both.
+    #[allow(clippy::clone_on_copy)]
     pub fn window(&self) -> Window {
-        Window::from_raw(self.hwnd_raw)
+        self.window.clone()
     }
 
     /// Play the system default beep sound asynchronously.

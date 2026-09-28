@@ -1,8 +1,11 @@
-//! `App` construction: `App::new` (real Win32 window) and the
-//! `new_test_app`/`new_test_app_with_settings` headless test
-//! constructors, plus the free functions that seed the very first
-//! frame's sessions — restoring a persisted workspace or seeding a
-//! fresh "General" project when none exists.
+//! `App` construction (D20): `App::from_parts` holds the shared body;
+//! `App::new` (real Win32 window), `App::new_macos` (AppKit/Metal), and
+//! the `new_test_app`/`new_test_app_with_settings` headless test
+//! constructors are thin platform-specific wrappers that build only the
+//! backend, `Window`, and wake closure before handing off. Also hosts the
+//! free functions that seed the very first frame's sessions — restoring a
+//! persisted workspace or seeding a fresh "General" project when none
+//! exists.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -33,6 +36,7 @@ use crate::crash::CrashConfig;
 use crate::crash::action_history::ActionHistoryRing;
 use crate::crash::state_hook::StateSnapshotSource;
 use crate::hit_test::HitTestMap;
+use crate::platform::Window;
 use crate::session::Session;
 use crate::state::app_state::{AppState, ToastItem};
 use crate::state::ids::TerminalId;
@@ -42,12 +46,10 @@ use crate::state::shell_choice::{ShellChoice, ShellInit, shell_display_name};
 use crate::state::window_state::PowerSource;
 #[cfg(target_os = "windows")]
 use crate::widget_tree::build::build_widget_tree;
-#[cfg(target_os = "windows")]
-use crate::window::Window;
 
 #[cfg(target_os = "windows")]
 use super::render::{apply_running_badges, draw_scene, viewport_rect_for};
-use super::{App, AppError};
+use super::{App, AppError, PlatformBackend};
 
 /// v0.4.8: read-only snapshot of `App` state shared with the panic hook /
 /// SEH filter via `crash::state_hook::register`. Captured once at
@@ -357,36 +359,94 @@ fn first_run(
     Ok((state, sessions, true))
 }
 
+/// A workspace shaped exactly like `AppState::seeded()` (one default
+/// "General" project, zero terminals, no active terminal) but expressed
+/// as a `WorkspaceState` so headless test constructors can drive
+/// `from_parts` through the `restore_from_workspace` path instead of
+/// `first_run`, which would spawn a real shell process. Built via the
+/// real `AppState -> WorkspaceState` snapshot conversion rather than a
+/// hand-rolled literal, so it can never drift from what `seeded()`
+/// actually produces.
+fn seeded_test_workspace() -> WorkspaceState {
+    let (state, _pid) = AppState::seeded();
+    crate::state::persist::snapshot(&state)
+}
+
+/// Where `App::from_parts` persists the workspace/settings snapshots:
+/// `Some((workspace_path, settings_path))` spawns both background save
+/// threads, `None` spawns neither (D9: macOS does not persist in mac.3,
+/// and headless test constructors never should).
+///
+/// Design-note deviation: the spec's `Persistence::{Enabled{..},
+/// Disabled}` two-variant enum is not used here. A hand-rolled enum
+/// mirroring `Option` would have its `Enabled`-equivalent variant
+/// constructed only by `App::new` (Windows-only, non-test code) —
+/// `dead_code`'s "variant is never constructed" check is a real,
+/// per-target finding (verified empirically), not a false positive
+/// clippy is more aggressive about; it fires identically under plain
+/// `rustc`/`cargo build`. Since CLAUDE.md forbids both
+/// `#[allow(dead_code)]` and cfg-gating enum variants, and `-D warnings`
+/// must pass on this (macOS) host, `Option`/tuples (std/structural types,
+/// not subject to this crate-local "never constructed" analysis) are the
+/// only shape that satisfies both constraints. Flagged for controller
+/// review — reintroduce the named enum if a future task gives macOS a
+/// real (non-test) `Enabled` construction site.
+pub(crate) type Persistence = Option<(std::path::PathBuf, std::path::PathBuf)>;
+
+/// Everything a platform-specific constructor (`App::new`, `App::new_macos`,
+/// the headless test constructors) must build itself before handing off to
+/// the shared `App::from_parts` body (D20): the render backend, the
+/// `Window` handle, and the wake closure. Every other field is derived
+/// from `config`/`settings`/`workspace`/`cli` inside `from_parts`.
+pub(crate) struct AppParts {
+    pub backend: PlatformBackend,
+    pub window: Window,
+    pub wake_fn: Option<noriba_pty::WakeFn>,
+    pub config: Config,
+    pub dpi_scale: f32,
+    pub workspace: Option<WorkspaceState>,
+    pub cli_shell: Option<ShellChoice>,
+    pub settings: SettingsState,
+    pub cli: crate::cli::Cli,
+    pub previous_crashes: Vec<crate::crash::PreviousCrash>,
+    pub persistence: Persistence,
+}
+
 impl App {
-    #[cfg(target_os = "windows")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        hwnd: HWND,
-        config: &Config,
-        dpi_scale: f32,
-        workspace: Option<WorkspaceState>,
-        cli_shell: Option<ShellChoice>,
-        settings: SettingsState,
-        cli: crate::cli::Cli,
-        previous_crashes: Vec<crate::crash::PreviousCrash>,
-    ) -> Result<Self, AppError> {
+    /// Shared constructor body (D20): platform wrappers build only the
+    /// backend, the `Window` handle and the wake closure; everything else
+    /// — grid sizing, painter/shadows/fonts, workspace restore vs.
+    /// first-run seeding, animation seeding, persistence, and the
+    /// v0.4.8 crash-diagnostics wiring — lives here so it cannot drift
+    /// between platforms.
+    fn from_parts(parts: AppParts) -> Result<Self, AppError> {
+        let AppParts {
+            mut backend,
+            window,
+            wake_fn,
+            config,
+            dpi_scale,
+            workspace,
+            cli_shell,
+            settings,
+            cli,
+            previous_crashes,
+            persistence,
+        } = parts;
+
         let cols = config.grid.cols.max(1);
         let rows = config.grid.rows.max(1);
 
-        // The swap chain wants an initial physical size. We ask the OS
-        // for the window's current client area rather than pass a 1x1
-        // placeholder — the window has already been created by main.rs
-        // at some initial size, and matching that avoids a frame of
-        // degenerate paint before the first WM_SIZE arrives. Falls back
-        // to 1x1 if the query fails, which is what the earlier
-        // placeholder did anyway.
-        let (initial_w, initial_h) = Window::from_hwnd(hwnd).client_size();
         // Clamp once here so the value `App` stores is exactly the one
         // the surface and painter were built with. Both clamp defensively
         // too, but `present_scale` reads the stored copy, so it has to be
         // the same number.
         let dpi_scale = dpi_scale.max(0.1);
-        let mut backend = D2dBackend::new(hwnd, initial_w, initial_h, dpi_scale)?;
+        // Rev.2 C4: retarget the backend's own DPI to match — without
+        // this, `present_scale()` (which just reads `self.dpi_scale`)
+        // could disagree with what the backend actually renders at.
+        backend.set_dpi(dpi_scale)?;
+
         let font_cfg = FontConfig {
             family: settings.terminal.font.family.clone(),
             size: settings.terminal.font.size,
@@ -400,11 +460,6 @@ impl App {
         let fonts = UiFonts::new(backend.font_loader())?;
         let palette = Palette::mint_and_sky_studio_light();
 
-        // HWND wraps a raw pointer that is not `Send`, but the numeric handle
-        // value itself is thread-safe to pass to `PostMessage`. Squash it to
-        // `isize` for the move and reconstitute it inside the closure.
-        let hwnd_raw = hwnd.0 as isize;
-        let wake = Window::from_hwnd(hwnd).make_wake_fn();
         let cursor_style: CursorStyle = settings.terminal.cursor.style.into();
         let cursor_blinking = settings.terminal.cursor.blinking;
         let defaults = TerminalDefaults {
@@ -420,15 +475,6 @@ impl App {
             cli.no_shell_integration,
         );
 
-        // v0.4.6 (2026-09-23 revision): materialise the WSL rcfile / ZDOTDIR
-        // hook files under %LOCALAPPDATA%\noriba\wsl-hook\. Idempotent —
-        // repeated startups with unchanged embedded scripts are a no-op.
-        // A write failure is not fatal: WSL sessions will fall back to the
-        // no-integration launch path (see ShellChoice::Wsl::to_pty_spec).
-        if integration_enabled && let Err(e) = crate::shell_integration::write_wsl_hook_files() {
-            tracing::warn!(target: "noriba", "WSL hook file write failed: {e:?}");
-        }
-
         // Restore every persisted project/terminal, or seed a single
         // default project + one CLI-specified terminal when no workspace
         // exists yet (spec §6).
@@ -436,7 +482,7 @@ impl App {
         let (mut state, sessions, initial_dirty) = match workspace {
             Some(ws) => restore_from_workspace(
                 ws,
-                Some(wake.clone()),
+                wake_fn.clone(),
                 cols,
                 rows,
                 defaults,
@@ -445,8 +491,8 @@ impl App {
             )?,
             None => first_run(
                 cli_shell,
-                config,
-                Some(wake.clone()),
+                &config,
+                wake_fn.clone(),
                 cols,
                 rows,
                 defaults,
@@ -470,19 +516,24 @@ impl App {
             animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
         }
 
-        let save = crate::state::persist::SaveHandle::<WorkspaceState>::spawn(
-            noriba_config::workspace_io::default_workspace_path(),
-        );
-        let settings_save = crate::state::persist::SaveHandle::<SettingsState>::spawn(
-            noriba_config::settings_io::default_settings_path(),
-        );
+        let (save, settings_save) = match persistence {
+            Some((workspace_path, settings_path)) => (
+                Some(crate::state::persist::SaveHandle::<WorkspaceState>::spawn(
+                    workspace_path,
+                )),
+                Some(crate::state::persist::SaveHandle::<SettingsState>::spawn(
+                    settings_path,
+                )),
+            ),
+            None => (None, None),
+        };
 
         let mut app = Self {
             sessions,
             state,
             backend,
             painter,
-            wake_fn: Some(wake),
+            wake_fn,
             dpi_scale,
             blink_visible: true,
             composition: None,
@@ -494,12 +545,12 @@ impl App {
             fonts,
             last_tree: None,
             hits: HitTestMap::new(),
-            hwnd_raw,
+            window,
             terminal_defaults: defaults,
             cursor_style,
             cursor_blinking,
-            save: Some(save),
-            settings_save: Some(settings_save),
+            save,
+            settings_save,
             settings,
             cached_system_fonts: None,
             bell_flash: None,
@@ -514,11 +565,6 @@ impl App {
             app.mark_dirty();
         }
 
-        // v0.4.7: baseline power probe + initial blink park decision.
-        // WM_POWERBROADCAST only fires on transitions, so we sample the
-        // current state here so the spinner tick interval is correct
-        // even before the user unplugs / plugs in.
-        app.set_power_source(Window::query_power_source());
         app.refresh_blink_tick_awake();
 
         // v0.4.8: enable the action-history ring only when opted into —
@@ -557,11 +603,93 @@ impl App {
         Ok(app)
     }
 
-    /// Construct an `App` on macOS backed by `MetalBackend` and an AppKit wake callback.
+    /// Construct an `App` on Windows: build the D2D backend + `Window` +
+    /// wake closure, run the Windows-only side effects that must happen
+    /// before any session spawns inside `from_parts` (the WSL hook files),
+    /// then hand off. `set_power_source`'s baseline probe runs after,
+    /// since it only refines a predicate `from_parts` already primed via
+    /// `refresh_blink_tick_awake` (D20).
+    #[cfg(target_os = "windows")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        hwnd: HWND,
+        config: &Config,
+        dpi_scale: f32,
+        workspace: Option<WorkspaceState>,
+        cli_shell: Option<ShellChoice>,
+        settings: SettingsState,
+        cli: crate::cli::Cli,
+        previous_crashes: Vec<crate::crash::PreviousCrash>,
+    ) -> Result<Self, AppError> {
+        let window = Window::from_hwnd(hwnd);
+        // The swap chain wants an initial physical size. We ask the OS
+        // for the window's current client area rather than pass a 1x1
+        // placeholder — the window has already been created by main.rs
+        // at some initial size, and matching that avoids a frame of
+        // degenerate paint before the first WM_SIZE arrives. Falls back
+        // to 1x1 if the query fails, which is what the earlier
+        // placeholder did anyway.
+        let (initial_w, initial_h) = window.client_size();
+        let dpi_scale = dpi_scale.max(0.1);
+        let backend = D2dBackend::new(hwnd, initial_w, initial_h, dpi_scale)?;
+        let wake = window.make_wake_fn();
+
+        // v0.4.6: AND-compose settings.toml's `[shell_integration] enabled`
+        // with `--no-shell-integration` — either mechanism can opt out.
+        let integration_enabled = crate::cli::compose_integration_enabled(
+            settings.shell_integration.enabled,
+            cli.no_shell_integration,
+        );
+
+        // v0.4.6 (2026-09-23 revision): materialise the WSL rcfile / ZDOTDIR
+        // hook files under %LOCALAPPDATA%\noriba\wsl-hook\ before `from_parts`
+        // can spawn any WSL session that needs them. Idempotent — repeated
+        // startups with unchanged embedded scripts are a no-op. A write
+        // failure is not fatal: WSL sessions will fall back to the
+        // no-integration launch path (see ShellChoice::Wsl::to_pty_spec).
+        if integration_enabled && let Err(e) = crate::shell_integration::write_wsl_hook_files() {
+            tracing::warn!(target: "noriba", "WSL hook file write failed: {e:?}");
+        }
+
+        let mut app = Self::from_parts(AppParts {
+            backend,
+            window,
+            wake_fn: Some(wake),
+            config: config.clone(),
+            dpi_scale,
+            workspace,
+            cli_shell,
+            settings,
+            cli,
+            previous_crashes,
+            persistence: Some((
+                noriba_config::workspace_io::default_workspace_path(),
+                noriba_config::settings_io::default_settings_path(),
+            )),
+        })?;
+
+        // v0.4.7: baseline power probe + initial blink park decision.
+        // WM_POWERBROADCAST only fires on transitions, so we sample the
+        // current state here so the spinner tick interval is correct
+        // even before the user unplugs / plugs in. Blink rate is
+        // power-independent (see `set_power_source`'s doc), so the
+        // ordering relative to `from_parts`'s own `refresh_blink_tick_awake`
+        // call doesn't matter — this just keeps the probed value fresh.
+        app.set_power_source(Window::query_power_source());
+        app.refresh_blink_tick_awake();
+
+        Ok(app)
+    }
+
+    /// Construct an `App` on macOS backed by `MetalBackend` and an AppKit
+    /// wake callback. Persistence is always `Disabled` here (D9: mac.3
+    /// neither reads nor writes `~/Library/Application Support/noriba/` —
+    /// that lands in mac.4).
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     pub fn new_macos(
-        mut backend: noriba_render::metal::MetalBackend,
+        backend: noriba_render::metal::MetalBackend,
+        window: Window,
         wake_fn: noriba_pty::WakeFn,
         config: &Config,
         dpi_scale: f32,
@@ -571,135 +699,19 @@ impl App {
         cli: crate::cli::Cli,
         previous_crashes: Vec<crate::crash::PreviousCrash>,
     ) -> Result<Self, AppError> {
-        let cols = config.grid.cols.max(1);
-        let rows = config.grid.rows.max(1);
-        let dpi_scale = dpi_scale.max(0.1);
-
-        let font_cfg = FontConfig {
-            family: settings.terminal.font.family.clone(),
-            size: settings.terminal.font.size,
-        };
-        let theme_cfg =
-            noriba_config::color_scheme::find_color_scheme(&settings.terminal.color_scheme)
-                .map(|s| s.to_theme_config())
-                .unwrap_or(config.theme);
-        let painter = GridPainter::new(&*backend.font_loader(), &font_cfg, &theme_cfg, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(&mut backend)?;
-        let fonts = UiFonts::new(backend.font_loader())?;
-        let palette = Palette::mint_and_sky_studio_light();
-
-        let hwnd_raw = 0isize;
-        let cursor_style: CursorStyle = settings.terminal.cursor.style.into();
-        let cursor_blinking = settings.terminal.cursor.blinking;
-        let defaults = TerminalDefaults {
-            cursor_style,
-            cursor_blinking,
-            scrollback_lines: config.scrollback.lines,
-        };
-
-        let integration_enabled = crate::cli::compose_integration_enabled(
-            settings.shell_integration.enabled,
-            cli.no_shell_integration,
-        );
-
-        let include_pty_output = settings.crash_diagnostics.include_pty_output;
-        let (mut state, sessions, initial_dirty) = match workspace {
-            Some(ws) => restore_from_workspace(
-                ws,
-                Some(wake_fn.clone()),
-                cols,
-                rows,
-                defaults,
-                integration_enabled,
-                include_pty_output,
-            )?,
-            None => first_run(
-                cli_shell,
-                config,
-                Some(wake_fn.clone()),
-                cols,
-                rows,
-                defaults,
-                integration_enabled,
-                include_pty_output,
-            )?,
-        };
-        state.last_spawned_shell =
-            crate::state::persist::restore_last_spawned_shell(settings.last_spawned_shell.as_ref());
-
-        let mut animations = AnimationState::new();
-        if let Some(tid) = state.active_terminal {
-            animations.start_gradient_in(tid, Instant::now() - Duration::from_millis(1000));
-        }
-
-        let save = crate::state::persist::SaveHandle::<WorkspaceState>::spawn(
-            noriba_config::workspace_io::default_workspace_path(),
-        );
-        let settings_save = crate::state::persist::SaveHandle::<SettingsState>::spawn(
-            noriba_config::settings_io::default_settings_path(),
-        );
-
-        let mut app = Self {
-            sessions,
-            state,
+        Self::from_parts(AppParts {
             backend,
-            painter,
+            window,
             wake_fn: Some(wake_fn),
+            config: config.clone(),
             dpi_scale,
-            blink_visible: true,
-            composition: None,
-            wheel_accumulator: 0,
-            cached_scroll_lines: 3,
-            animations,
-            shadows,
-            palette,
-            fonts,
-            last_tree: None,
-            hits: HitTestMap::new(),
-            hwnd_raw,
-            terminal_defaults: defaults,
-            cursor_style,
-            cursor_blinking,
-            save: Some(save),
-            settings_save: Some(settings_save),
+            workspace,
+            cli_shell,
             settings,
-            cached_system_fonts: None,
-            bell_flash: None,
-            shell_integration_window_override: std::cell::Cell::new(None),
-            shell_integration_flash_count: std::cell::Cell::new(0),
-            last_spinner_tick: Instant::now(),
             cli,
-            state_hook_keeper: None,
-            action_history: Arc::new(ActionHistoryRing::new()),
-        };
-        if initial_dirty {
-            app.mark_dirty();
-        }
-
-        app.refresh_blink_tick_awake();
-
-        let crash_cfg = &app.settings.crash_diagnostics;
-        if crash_cfg.include_action_history {
-            app.action_history.set_enabled(true);
-        }
-
-        if crash_cfg.include_pty_output || crash_cfg.include_action_history {
-            let shared = Arc::new(AppSharedState::new(&app));
-            let dyn_shared: Arc<dyn StateSnapshotSource> = shared.clone();
-            crate::crash::state_hook::register(&dyn_shared);
-            app.state_hook_keeper = Some(shared);
-        }
-
-        let reports_dir = crate::crash::default_reports_dir();
-        for crash in previous_crashes.into_iter().take(3) {
-            app.state.push_toast(ToastItem::StartupCrash {
-                report_filename: crash.report_filename,
-                summary: crash.summary,
-                reports_dir: reports_dir.clone(),
-            });
-        }
-
-        Ok(app)
+            previous_crashes,
+            persistence: None,
+        })
     }
 
     /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
@@ -709,75 +721,37 @@ impl App {
         Self::new_test_app_with_settings(SettingsState::default())
     }
 
-    /// Test helper: construct an `App` with pre-populated settings state on Windows.
+    /// Test helper: construct an `App` with pre-populated settings state on
+    /// Windows. Goes through `from_parts` via the `restore_from_workspace`
+    /// path (`seeded_test_workspace()`) rather than `first_run`, so it
+    /// never spawns a real shell process.
     #[cfg(target_os = "windows")]
     #[doc(hidden)]
     pub fn new_test_app_with_settings(settings: SettingsState) -> Result<Self, AppError> {
-        let hwnd = Window::create_test()
-            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?
-            .hwnd();
-
+        let window = Window::create_test()
+            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
+        let hwnd = window.hwnd();
         let dpi_scale = 1.0;
-        let mut backend = D2dBackend::new(hwnd, 800, 600, dpi_scale)?;
-        let font_cfg = noriba_config::FontConfig {
-            family: settings.terminal.font.family.clone(),
-            size: settings.terminal.font.size,
-        };
-        let theme_cfg =
-            noriba_config::color_scheme::find_color_scheme(&settings.terminal.color_scheme)
-                .map(|s| s.to_theme_config())
-                .unwrap_or_default();
-        let painter = GridPainter::new(&*backend.font_loader(), &font_cfg, &theme_cfg, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(&mut backend)?;
-        let fonts = UiFonts::new(backend.font_loader())?;
-        let palette = Palette::mint_and_sky_studio_light();
+        let backend = D2dBackend::new(hwnd, 800, 600, dpi_scale)?;
 
-        let (state, _pid) = AppState::seeded();
-        let sessions = HashMap::new();
-        let cursor_style = settings.terminal.cursor.style.into();
-        let cursor_blinking = settings.terminal.cursor.blinking;
-        let defaults = TerminalDefaults {
-            cursor_style,
-            cursor_blinking,
-            scrollback_lines: 1000,
-        };
-
-        Ok(Self {
-            sessions,
-            state,
+        Self::from_parts(AppParts {
             backend,
-            painter,
+            window,
             wake_fn: None,
+            config: Config::default(),
             dpi_scale,
-            blink_visible: true,
-            composition: None,
-            wheel_accumulator: 0,
-            cached_scroll_lines: 3,
-            animations: AnimationState::new(),
-            shadows,
-            palette,
-            fonts,
-            last_tree: None,
-            hits: HitTestMap::new(),
-            hwnd_raw: hwnd.0 as isize,
-            terminal_defaults: defaults,
-            cursor_style,
-            cursor_blinking,
-            save: None,
-            settings_save: None,
+            workspace: Some(seeded_test_workspace()),
+            cli_shell: None,
             settings,
-            cached_system_fonts: None,
-            bell_flash: None,
-            shell_integration_window_override: std::cell::Cell::new(None),
-            shell_integration_flash_count: std::cell::Cell::new(0),
-            last_spinner_tick: Instant::now(),
             cli: crate::cli::Cli::parse_from(["noriba"]),
-            state_hook_keeper: None,
-            action_history: Arc::new(ActionHistoryRing::new()),
+            previous_crashes: Vec::new(),
+            persistence: None,
         })
     }
 
-    /// Test helper: construct an `App` with pre-populated settings state on macOS.
+    /// Test helper: construct an `App` with pre-populated settings state on
+    /// macOS. Same `seeded_test_workspace()` / `persistence: None`
+    /// shape as the Windows variant above.
     #[cfg(target_os = "macos")]
     #[doc(hidden)]
     pub fn new_test_app_with_settings(settings: SettingsState) -> Result<Self, AppError> {
@@ -785,62 +759,18 @@ impl App {
         let mut backend = noriba_render::metal::MetalBackend::new(layer)?;
         backend.resize(800, 600)?;
 
-        let dpi_scale = 1.0;
-        let font_cfg = noriba_config::FontConfig {
-            family: settings.terminal.font.family.clone(),
-            size: settings.terminal.font.size,
-        };
-        let theme_cfg =
-            noriba_config::color_scheme::find_color_scheme(&settings.terminal.color_scheme)
-                .map(|s| s.to_theme_config())
-                .unwrap_or_default();
-        let painter = GridPainter::new(&*backend.font_loader(), &font_cfg, &theme_cfg, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(&mut backend)?;
-        let fonts = UiFonts::new(backend.font_loader())?;
-        let palette = Palette::mint_and_sky_studio_light();
-
-        let (state, _pid) = AppState::seeded();
-        let sessions = HashMap::new();
-        let cursor_style = settings.terminal.cursor.style.into();
-        let cursor_blinking = settings.terminal.cursor.blinking;
-        let defaults = TerminalDefaults {
-            cursor_style,
-            cursor_blinking,
-            scrollback_lines: 1000,
-        };
-
-        Ok(Self {
-            sessions,
-            state,
+        Self::from_parts(AppParts {
             backend,
-            painter,
+            window: Window::new(),
             wake_fn: None,
-            dpi_scale,
-            blink_visible: true,
-            composition: None,
-            wheel_accumulator: 0,
-            cached_scroll_lines: 3,
-            animations: AnimationState::new(),
-            shadows,
-            palette,
-            fonts,
-            last_tree: None,
-            hits: HitTestMap::new(),
-            hwnd_raw: 0,
-            terminal_defaults: defaults,
-            cursor_style,
-            cursor_blinking,
-            save: None,
-            settings_save: None,
+            config: Config::default(),
+            dpi_scale: 1.0,
+            workspace: Some(seeded_test_workspace()),
+            cli_shell: None,
             settings,
-            cached_system_fonts: None,
-            bell_flash: None,
-            shell_integration_window_override: std::cell::Cell::new(None),
-            shell_integration_flash_count: std::cell::Cell::new(0),
-            last_spinner_tick: Instant::now(),
             cli: crate::cli::Cli::parse_from(["noriba"]),
-            state_hook_keeper: None,
-            action_history: Arc::new(ActionHistoryRing::new()),
+            previous_crashes: Vec::new(),
+            persistence: None,
         })
     }
 
@@ -1025,6 +955,15 @@ impl App {
     #[doc(hidden)]
     pub fn test_present_count(&self) -> u64 {
         self.backend.present_count()
+    }
+
+    /// Test-only: expose the render backend's own DPI (as opposed to
+    /// `present_scale()`, which reads `App`'s cached copy) — verifies
+    /// `from_parts` actually retargeted the backend via `set_dpi` rather
+    /// than just recording the requested scale (Rev.2 C4).
+    #[doc(hidden)]
+    pub fn test_backend_dpi_scale(&self) -> f32 {
+        self.backend.dpi_scale()
     }
 
     /// Test-only: seed a Session backed by a `FakePty` pre-loaded with

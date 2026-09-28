@@ -5,6 +5,11 @@
 //! referenced from tests must go through this file.
 
 pub mod animation;
+// `App` depends on `PlatformBackend` (`noriba_render::d2d::D2dBackend` on
+// Windows, `noriba_render::metal::MetalBackend` on macOS), which is only
+// defined on those two OSes — gate the module itself rather than let a
+// third target fail deep inside `app/mod.rs` on an undefined type.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub mod app;
 pub mod cli;
 #[cfg(target_os = "windows")]

@@ -1,20 +1,23 @@
 //! macOS window stub for compatibility with App / Window abstractions.
+//!
+//! Intentionally a no-op stub in mac.3 Task 5 — Task 7 replaces the
+//! bodies below with real AppKit/`RedrawScheduler` behavior (spec §2.6).
+//! `Clone` (not `Copy`) because the real implementation wraps an `Arc`
+//! (`RedrawScheduler`) and a view handle that cannot be duplicated
+//! bitwise the way Windows' bare-`HWND` `Window` can.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use noriba_config::settings::WindowGeometry;
 use noriba_gallery::primitives::Rect;
 use noriba_pty::WakeFn;
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Window {
-    _raw: isize,
-}
+#[derive(Debug, Clone, Default)]
+pub struct Window {}
 
 impl Window {
-    pub fn from_raw(raw: isize) -> Self {
-        Self { _raw: raw }
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn is_window_active(&self) -> bool {
@@ -44,6 +47,6 @@ impl Window {
         (800, 600)
     }
     pub fn make_wake_fn(&self) -> WakeFn {
-        Arc::new(|| {})
+        std::sync::Arc::new(|| {})
     }
 }

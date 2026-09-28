@@ -133,8 +133,10 @@ impl SceneInputs<'_> {
     /// A shorter-lived copy for one `draw_scene` call: shared refs are
     /// copied and the painter is reborrowed mutably, so one
     /// `split_for_draw` can feed several draws (the snapshot harness
-    /// draws each scene repeatedly to time it).
-    #[allow(dead_code)]
+    /// draws each scene repeatedly to time it). Sole caller is
+    /// `test_render_offscreen`, which is Windows-only (D2D snapshot
+    /// harness).
+    #[cfg(target_os = "windows")]
     pub(super) fn reborrow(&mut self) -> SceneInputs<'_> {
         SceneInputs {
             palette: self.palette,

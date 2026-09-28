@@ -46,10 +46,17 @@ impl App {
             "fresh TerminalId collided with an existing session"
         );
 
+        // Same wake-fallback rule as `reconnect_terminal`: prefer the
+        // startup `WakeFn` (always `Some` outside of headless test
+        // constructors), else build a fresh one from the current window.
+        let wake = self
+            .wake_fn
+            .clone()
+            .unwrap_or_else(|| self.window().make_wake_fn());
         let session = spawn_session(
             pty_spec,
             init,
-            self.wake_fn.clone(),
+            Some(wake),
             cols,
             rows,
             self.terminal_defaults,
