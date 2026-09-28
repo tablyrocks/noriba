@@ -10,6 +10,7 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, PoisonError};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
@@ -27,6 +28,32 @@ use super::redraw::RedrawScheduler;
 /// Client size reported by [`Window::headless`]; matches the 800×600
 /// headless `MetalBackend` the test constructors build.
 const HEADLESS_CLIENT_SIZE: (u32, u32) = (800, 600);
+
+/// Set by [`Window::post_quit`] once `App` has decided to quit (workspace
+/// flushed; ExitApp confirmed or nothing live). `applicationShouldTerminate:`
+/// lets AppKit terminate only when this is set; every other termination
+/// request (⌘Q, Dock Quit, logout) is cancelled and re-asked through
+/// `App::on_close_request`, the same function as the ✕ button (spec §2-3).
+pub static QUIT_CONFIRMED: AtomicBool = AtomicBool::new(false);
+
+/// What `applicationShouldTerminate:` answers (spec §2-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminateReply {
+    /// `NSTerminateNow`: `post_quit` already confirmed the quit.
+    Now,
+    /// `NSTerminateCancel`, then run `App::on_close_request` on a later
+    /// main-queue turn.
+    CancelAndRequestClose,
+}
+
+/// Pure decision behind `applicationShouldTerminate:`.
+pub fn terminate_reply(quit_confirmed: bool) -> TerminateReply {
+    if quit_confirmed {
+        TerminateReply::Now
+    } else {
+        TerminateReply::CancelAndRequestClose
+    }
+}
 
 #[derive(Clone)]
 pub struct Window {
@@ -141,12 +168,16 @@ impl Window {
     pub fn position_ime_window(&self, _anchor: (i32, i32), _exclude: (i32, i32, i32, i32)) {}
 
     /// `NSApp.terminate(nil)`, posted asynchronously so AppKit's
-    /// termination callbacks never run while `App` is borrowed. Headless
-    /// windows have no application to terminate.
+    /// termination callbacks never run while `App` is borrowed. Sets
+    /// [`QUIT_CONFIRMED`] first so `applicationShouldTerminate:` answers
+    /// `NSTerminateNow` for this request instead of re-asking `App`.
+    /// Headless windows have no application to terminate and leave the
+    /// flag alone.
     pub fn post_quit(&self) {
         if let Inner::Headless { .. } = &*self.inner {
             return;
         }
+        QUIT_CONFIRMED.store(true, Ordering::SeqCst);
         DispatchQueue::main().exec_async(|| {
             let Some(mtm) = MainThreadMarker::new() else {
                 tracing::error!("post_quit block ran off the main thread");

@@ -41,16 +41,18 @@
 
 use std::cell::{Cell, RefCell, RefMut};
 use std::collections::VecDeque;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSEventType, NSTextInputClient,
-    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowCollectionBehavior,
-    NSWindowDelegate, NSWindowStyleMask,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSApplicationTerminateReply, NSAutoresizingMaskOptions, NSBackingStoreType, NSCursor, NSEvent,
+    NSEventModifierFlags, NSEventType, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions,
+    NSView, NSWindow, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
@@ -80,7 +82,7 @@ use super::input::{
 };
 use super::redraw::RedrawScheduler;
 use super::timer::{arm_sync_watchdog, cancel_sync_watchdog, start_tick_threads};
-use super::window::Window;
+use super::window::{QUIT_CONFIRMED, TerminateReply, Window, terminate_reply};
 
 /// Initial content size (DIP) of the main window.
 const INITIAL_CONTENT_SIZE: (f64, f64) = (1024.0, 640.0);
@@ -1187,7 +1189,11 @@ impl TerminalView {
 
 /// Instance variables for `AppDelegate`.
 #[derive(Default)]
-struct AppDelegateIvars;
+struct AppDelegateIvars {
+    /// The view whose `App` answers termination requests; set by
+    /// `run_app` once the view exists. Weak: the window owns the view.
+    view: RefCell<Option<Weak<TerminalView>>>,
+}
 
 define_class!(
     // SAFETY:
@@ -1201,8 +1207,8 @@ define_class!(
     // SAFETY: NSObjectProtocol has no requirements beyond NSObject's own.
     unsafe impl NSObjectProtocol for AppDelegate {}
 
-    // SAFETY: the method below matches the NSApplicationDelegate selector's
-    // signature.
+    // SAFETY: the methods below match the NSApplicationDelegate
+    // selectors' signatures.
     unsafe impl NSApplicationDelegate for AppDelegate {
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
@@ -1210,15 +1216,59 @@ define_class!(
             // `Window::post_quit` only (D8, spec §4.6).
             false
         }
+
+        /// Every AppKit termination request (⌘Q / Quit menu, Dock Quit,
+        /// logout) lands here (spec §2-3). Only a quit `App` already
+        /// confirmed via `post_quit` passes; anything else is cancelled
+        /// and re-asked through `App::on_close_request` — the ✕ path —
+        /// which shows ExitApp, quits at once with nothing live, or does
+        /// nothing while a modal is open.
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn application_should_terminate(
+            &self,
+            _sender: &NSApplication,
+        ) -> NSApplicationTerminateReply {
+            let view = self.ivars().view.borrow().as_ref().and_then(Weak::load);
+            match (terminate_reply(QUIT_CONFIRMED.load(Ordering::SeqCst)), view) {
+                (TerminateReply::CancelAndRequestClose, Some(view)) => {
+                    schedule_close_request(&view);
+                    NSApplicationTerminateReply::TerminateCancel
+                }
+                // Confirmed by `post_quit`, or no view left whose `App`
+                // could ask the user: nothing left to protect.
+                _ => NSApplicationTerminateReply::TerminateNow,
+            }
+        }
     }
 );
 
 impl AppDelegate {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(AppDelegateIvars);
+        let this = Self::alloc(mtm).set_ivars(AppDelegateIvars::default());
         // SAFETY: The signature of `NSObject`'s `init` method is correct.
         unsafe { msg_send![super(this), init] }
     }
+
+    /// Point termination requests at `view`'s `App`.
+    fn attach_view(&self, view: &TerminalView) {
+        *self.ivars().view.borrow_mut() = Some(Weak::new(view));
+    }
+}
+
+/// Run the ✕ path (`PendingInput::CloseRequest` → `App::on_close_request`)
+/// on a later main-queue turn, after `terminate:` has returned, rather
+/// than inside AppKit's termination callback (spec §2-3).
+fn schedule_close_request(view: &TerminalView) {
+    let weak = MainThreadBound::new(Weak::new(view), view.mtm());
+    DispatchQueue::main().exec_async(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            tracing::error!("close-request block ran off the main thread");
+            return;
+        };
+        if let Some(view) = weak.get(mtm).load() {
+            view.dispatch(PendingInput::CloseRequest);
+        }
+    });
 }
 
 /// Build the window and the `App`, then run the AppKit event loop. Only
@@ -1271,6 +1321,7 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
 
     let view = TerminalView::new(mtm, frame, RedrawScheduler::new());
     menu_target.attach_view(&view);
+    delegate.attach_view(&view);
     window.setContentView(Some(view.as_super()));
     window.setDelegate(Some(ProtocolObject::from_ref(&*view)));
     view.boot(mtm, args)?;
