@@ -20,6 +20,9 @@ use crate::state::modal::terminal_settings::BottomLeftPanel;
 use crate::state::modal::{
     Modal, ModalAnimation, ModalForm, ModalKeyAction, handle_modal_key_with,
 };
+use crate::state::shell_choice::{
+    NewTerminalPlan, PickerShellEntry, available_picker_shells, new_terminal_plan,
+};
 use crate::widget_id::{NewTerminalShell, ToastKind, WidgetId};
 
 use super::{App, ClickRoute, dispatch_button_to_gui, mode_for_click_count};
@@ -218,15 +221,50 @@ impl App {
     /// to drive its `Opening` fade (spec §9.2). Later tasks (16-21) call
     /// this from the button handlers that open each modal form.
     /// Task 11 (v0.3.6): open the ShellPicker modal, preselecting
-    /// `last_spawned_shell` so a `Ctrl+Shift+T` after a WSL spawn opens
-    /// with WSL already focused. Called from `dispatch_shortcut`'s
-    /// `OpenShellPicker` arm (Ctrl+Shift+T) and — later — from the
-    /// ProjectHeaderBar's "+ new terminal (pick shell)" affordance once
-    /// that surface is added; for v0.3.6 the ProjectHeaderBar keeps its
-    /// per-shell pills as the direct-spawn path.
+    /// `last_spawned_shell` so a new-terminal request after a WSL spawn
+    /// opens with WSL already focused. Since v0.5.0-mac.4 only
+    /// `request_new_terminal_from` calls this (when the platform offers
+    /// more than one shell).
     pub fn push_shell_picker_modal(&mut self) {
         let last = self.state.last_spawned_shell;
         self.push_modal(Modal::shell_picker(last));
+    }
+
+    /// v0.5.0-mac.4 (spec §4-3): the single entry for every "new
+    /// terminal" request — Cmd+T / Ctrl+Shift+T (`dispatch_shortcut`), the
+    /// ProjectHeaderBar "+" button (`WidgetAction::OpenShellPicker`) and
+    /// the Shell ▸ New Terminal menu item (`dispatch_menu`). Windows offers
+    /// three shells and still opens the picker; macOS offers only the
+    /// login shell and spawns it straight away.
+    pub fn request_new_terminal(&mut self) {
+        self.request_new_terminal_from(available_picker_shells());
+    }
+
+    /// `request_new_terminal` with the candidate list injected, so tests
+    /// can drive both plans on either OS. Returns the plan acted on, or
+    /// `None` when a direct spawn was refused because a modal is open.
+    /// The picker path keeps its pre-mac.4 behavior unchanged (its callers
+    /// are already gated by the router's modal check and the modal scrim).
+    #[doc(hidden)]
+    pub fn request_new_terminal_from(
+        &mut self,
+        shells: &[PickerShellEntry],
+    ) -> Option<NewTerminalPlan> {
+        let plan = new_terminal_plan(shells);
+        match plan {
+            NewTerminalPlan::OpenPicker => self.push_shell_picker_modal(),
+            NewTerminalPlan::SpawnNow(shell) => {
+                // A spawn must never slip in underneath an open modal
+                // (e.g. a menu click racing a modal open).
+                if !self.state.modal_stack.is_empty() {
+                    return None;
+                }
+                if let Err(err) = self.spawn_terminal(shell) {
+                    tracing::warn!(error = %err, ?shell, "new terminal spawn failed");
+                }
+            }
+        }
+        Some(plan)
     }
 
     /// Task 5 (v0.4.0): open the Terminal Settings modal, initializing
@@ -666,7 +704,7 @@ impl App {
                 None
             }
             WidgetAction::OpenShellPicker => {
-                self.push_shell_picker_modal();
+                self.request_new_terminal();
                 None
             }
             WidgetAction::SelectTerminal(tid) => {

@@ -197,7 +197,7 @@ impl App {
                 true
             }
             ShortcutAction::OpenShellPicker => {
-                self.push_shell_picker_modal();
+                self.request_new_terminal();
                 true
             }
             ShortcutAction::OpenTerminalSettings => {

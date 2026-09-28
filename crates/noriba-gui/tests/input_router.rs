@@ -161,6 +161,7 @@ fn unmapped_key_without_modal_is_not_consumed() {
     assert_eq!(f.outgoing(), b"\r");
 }
 
+#[cfg(target_os = "windows")]
 #[test]
 fn ctrl_shift_t_opens_shell_picker() {
     let mut f = fixture();
