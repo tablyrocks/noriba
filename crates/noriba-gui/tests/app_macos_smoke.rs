@@ -173,6 +173,8 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
     };
     let dir = tempfile::TempDir::new().expect("tempdir");
     let hook = dir.path().join("shell-integration");
+    // A launch only uses the hook dir while its files are on disk.
+    noriba_gui::shell_integration::write_hook_files_to(&hook).expect("write hook files");
     let mut app = App::new_macos(
         backend,
         Window::headless(),
@@ -249,6 +251,44 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
             reconnect.env
         );
     }
+}
+
+/// If the hook directory vanishes while noriba runs, a new zsh / bash launch
+/// must be the plain `-l` one rather than pointing `ZDOTDIR` / `--rcfile` at
+/// missing files (which would leave a bare shell without PATH).
+#[test]
+fn launch_spec_without_hook_files_is_the_plain_login_launch() {
+    let Some(backend) = metal_backend("launch_spec_without_hook_files_is_the_plain_login_launch")
+    else {
+        return;
+    };
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let hook = dir.path().join("shell-integration");
+    noriba_gui::shell_integration::write_hook_files_to(&hook).expect("write hook files");
+    let mut app = App::new_macos(
+        backend,
+        Window::headless(),
+        Arc::new(|| {}),
+        &Config::default(),
+        1.0,
+        Some(empty_workspace()),
+        None,
+        SettingsState::default(),
+        noriba_gui::cli::Cli::parse_from(["noriba"]),
+        Vec::new(),
+        Persistence::Disabled,
+        Some(hook.clone()),
+    )
+    .expect("App::new_macos");
+    let shell = noriba_gui::state::login_shell::current_login_shell();
+    let plain = login_shell_pty_spec(&shell, 80, 24, None, true, None, None);
+
+    std::fs::remove_dir_all(&hook).expect("remove hook dir");
+    let (spec, _) = app.launch_spec(&ShellChoice::LoginShell, 80, 24, None);
+    assert_eq!(spec.args, plain.args);
+    assert_eq!(spec.env, plain.env);
+    assert!(!spec.env.iter().any(|(k, _)| k == "ZDOTDIR"));
+    let _ = &mut app;
 }
 
 /// Spec §3-4: crashes detected at startup reach the macOS `App` as

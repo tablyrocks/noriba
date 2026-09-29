@@ -41,7 +41,7 @@ impl App {
             rows,
             restore_cwd,
             integration_enabled,
-            self.hook_dir.as_deref(),
+            crate::shell_integration::hook_dir_if_complete(self.hook_dir.as_deref()),
         )
     }
 

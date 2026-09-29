@@ -141,6 +141,15 @@ pub fn install_hook_files(integration_enabled: bool) -> Option<PathBuf> {
     install_hook_files_at(integration_enabled, hook_dir())
 }
 
+/// `dir` only when the hook files a launch needs are still on disk. The
+/// files are written once at startup; if the directory is deleted while
+/// noriba runs, a spawn pointing `ZDOTDIR` / `--rcfile` at it would give a
+/// bare shell (no user startup files, no PATH), so callers fall back to the
+/// plain login launch instead.
+pub fn hook_dir_if_complete(dir: Option<&Path>) -> Option<&Path> {
+    dir.filter(|d| d.join("zdotdir/.zshenv").is_file() && d.join("bash-rcfile.sh").is_file())
+}
+
 /// [`install_hook_files`] against an explicit directory (tests).
 pub fn install_hook_files_at(integration_enabled: bool, dir: Option<PathBuf>) -> Option<PathBuf> {
     if !integration_enabled {
@@ -256,6 +265,17 @@ mod tests {
     fn wsl_path_from_win_rejects_non_ascii_drive() {
         // Cyrillic capital ES — same shape as C but different codepoint.
         assert_eq!(wsl_path_from_win(Path::new("С:\\foo")), None);
+    }
+
+    #[test]
+    fn hook_dir_if_complete_requires_the_written_files() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        assert_eq!(hook_dir_if_complete(None), None);
+        assert_eq!(hook_dir_if_complete(Some(tmp.path())), None, "empty dir");
+        write_hook_files_to(tmp.path()).unwrap();
+        assert_eq!(hook_dir_if_complete(Some(tmp.path())), Some(tmp.path()));
+        std::fs::remove_file(tmp.path().join("zdotdir/.zshenv")).unwrap();
+        assert_eq!(hook_dir_if_complete(Some(tmp.path())), None, "shim gone");
     }
 
     // --- hook_dir ---
