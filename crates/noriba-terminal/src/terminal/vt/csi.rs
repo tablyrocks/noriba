@@ -45,6 +45,8 @@ impl Terminal {
                 | b'T'
                 | b'L'
                 | b'M'
+                | b'@'
+                | b'P'
         ) {
             self.active_screen_mut().pending_wrap = false;
         }
@@ -190,6 +192,14 @@ impl Terminal {
             b'M' if plain => {
                 let n = Self::param_or_default(params, 0, 1) as usize;
                 self.delete_lines(n);
+            }
+            b'@' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.insert_chars(n);
+            }
+            b'P' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.delete_chars(n);
             }
             _ => {
                 tracing::warn!(
