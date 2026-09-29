@@ -424,6 +424,8 @@ impl Terminal {
     ///   Terminal parity: the shell's cursor stays glued to its absolute
     ///   buffer row, so shrinking hides top rows and widening reveals
     ///   scrollback above without pushing the cursor around.
+    /// - Any size change resets both screens' scroll regions to the whole
+    ///   screen (xterm).
     pub fn resize(&mut self, cols: u16, viewport_rows: u16) {
         let cols = cols.max(1);
         let viewport_rows = viewport_rows.max(1);
@@ -478,6 +480,7 @@ impl Terminal {
             }
             screen.cursor_col = screen.cursor_col.min(cols - 1);
             screen.pending_wrap = false;
+            screen.reset_scroll_region(viewport_rows);
         }
 
         self.utf8_buf.clear();

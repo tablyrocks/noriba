@@ -33,7 +33,7 @@ impl Terminal {
         // mode changes keep it, as in xterm.
         if matches!(
             final_byte,
-            b'A'..=b'H' | b'`' | b'f' | b'd' | b'J' | b'K' | b'X'
+            b'A'..=b'H' | b'`' | b'f' | b'd' | b'J' | b'K' | b'X' | b'r'
         ) {
             self.active_screen_mut().pending_wrap = false;
         }
@@ -41,6 +41,7 @@ impl Terminal {
         let viewport_rows = self.viewport_rows;
         let live_top = self.live_top();
         let live_bottom = live_top + viewport_rows as usize - 1;
+        let plain = intermediates.is_empty();
         match final_byte {
             b'A' => {
                 // CUU: cursor up N, bounded by the live-viewport top.
@@ -139,6 +140,7 @@ impl Terminal {
                     }
                 }
             }
+            b'r' if plain => self.set_scroll_region(params),
             _ => {
                 tracing::warn!(
                     ?params,
@@ -451,6 +453,22 @@ impl Terminal {
             }
             _ => {}
         }
+    }
+
+    /// DECSTBM (`CSI t;b r`). Omitted / zero params select the whole
+    /// screen. A pair whose top is not above its bottom, or whose bottom is
+    /// past the screen, is ignored (xterm). A valid pair homes the cursor.
+    fn set_scroll_region(&mut self, params: &[u16]) {
+        let rows = self.viewport_rows;
+        let top = Self::param_or_default(params, 0, 1);
+        let bottom = Self::param_or_default(params, 1, rows);
+        if top >= bottom || bottom > rows {
+            return;
+        }
+        let screen = self.active_screen_mut();
+        screen.scroll_top = top - 1;
+        screen.scroll_bottom = bottom - 1;
+        self.cursor_home();
     }
 
     fn param_or_default(params: &[u16], idx: usize, default: u16) -> u16 {

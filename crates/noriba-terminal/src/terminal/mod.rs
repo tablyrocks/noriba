@@ -45,6 +45,7 @@ pub use types::{
 };
 mod ops;
 mod print;
+mod scroll;
 #[cfg(test)]
 use ops::extract_row_slice;
 #[cfg(test)]
@@ -552,7 +553,7 @@ impl Terminal {
                 match b {
                     0x08 => self.backspace(),
                     0x09 => self.tab(),
-                    0x0a => self.line_feed(),
+                    0x0a..=0x0c => self.line_feed(),
                     0x0d => self.carriage_return(),
                     0x07 => self.bell_count = self.bell_count.saturating_add(1),
                     0x0e => self.gl = 1,
@@ -601,87 +602,16 @@ impl Terminal {
         screen.cursor_col = next.min(cols - 1);
     }
 
-    /// LF: end the current logical line and drop to the next one.
+    /// LF (also VT / FF, as in xterm): end the current logical line and
+    /// drop to the next one, scrolling the region at its bottom margin.
     fn line_feed(&mut self) {
-        self.advance_line(false);
+        self.index();
     }
 
     fn carriage_return(&mut self) {
         let screen = self.active_screen_mut();
         screen.pending_wrap = false;
         screen.cursor_col = 0;
-    }
-
-    /// Move the cursor to the next line. If it was already sitting at the
-    /// bottom of the live viewport we extend the buffer instead — the
-    /// buffer + viewport model turns "scroll" into "buffer grows".
-    fn advance_line(&mut self, wrapped: bool) {
-        self.active_screen_mut().pending_wrap = false;
-        let live_bottom = self.live_top() + self.viewport_rows as usize - 1;
-        if self.active_screen().cursor_row >= live_bottom {
-            self.extend_buffer_by_one();
-            // extend_buffer_by_one() may have shifted cursor_row down (if
-            // it evicted from the front) and/or grown buffer.len().
-            // Either way, the cursor's new home is the freshly pushed row
-            // at the very end.
-            let screen = self.active_screen_mut();
-            screen.cursor_row = screen.buffer.len() - 1;
-        } else {
-            self.active_screen_mut().cursor_row += 1;
-        }
-        let screen = self.active_screen_mut();
-        screen.buffer[screen.cursor_row].wrapped = wrapped;
-    }
-
-    /// Grow the buffer by one blank row at the bottom, evicting from the
-    /// front if we've exceeded scrollback_capacity + viewport_rows. When we
-    /// evict, `cursor_row`, `viewport_top` and the selection rows are
-    /// decremented by the eviction count so their semantic positions stay
-    /// the same; when
-    /// we're in follow-live mode, `viewport_top` is finally pinned to the
-    /// new live top so it always shows the fresh row.
-    fn extend_buffer_by_one(&mut self) {
-        let cols = self.cols;
-        let viewport_rows = self.viewport_rows as usize;
-        let mut evicted = 0usize;
-        {
-            let screen = self.active_screen_mut();
-            screen.buffer.push_back(Row::blank(cols));
-            let max_total = screen.scrollback_capacity + viewport_rows;
-            while screen.buffer.len() > max_total {
-                screen.buffer.pop_front();
-                screen.cursor_row = screen.cursor_row.saturating_sub(1);
-                screen.viewport_top = screen.viewport_top.saturating_sub(1);
-                evicted += 1;
-            }
-        }
-        if evicted > 0 {
-            self.shift_selection_up(evicted);
-        }
-        if self.active_screen().follow_live {
-            let live_top = self.live_top();
-            self.active_screen_mut().viewport_top = live_top;
-        }
-    }
-
-    /// Slide the selection's absolute rows up by `evicted` rows removed
-    /// from the buffer front. Drops the selection when either endpoint
-    /// sat on an evicted row: part of the text the user picked is gone,
-    /// so the range no longer describes it.
-    fn shift_selection_up(&mut self, evicted: usize) {
-        let Some(sel) = self.selection.as_mut() else {
-            return;
-        };
-        match (
-            sel.anchor.row.checked_sub(evicted),
-            sel.active.row.checked_sub(evicted),
-        ) {
-            (Some(anchor_row), Some(active_row)) => {
-                sel.anchor.row = anchor_row;
-                sel.active.row = active_row;
-            }
-            _ => self.selection = None,
-        }
     }
 
     // -------------------------------------------------------------------

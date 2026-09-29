@@ -36,6 +36,10 @@ pub struct Screen {
     /// Keeps `cursor_col < cols` true at all times. Cleared by any cursor
     /// motion, erase, edit, or scroll.
     pub(crate) pending_wrap: bool,
+    /// DECSTBM scroll region, as *live-viewport* rows (0-based, inclusive).
+    /// Defaults to the whole screen; reset on resize and on `clear()`.
+    pub(crate) scroll_top: u16,
+    pub(crate) scroll_bottom: u16,
 }
 
 impl Screen {
@@ -58,7 +62,15 @@ impl Screen {
             scrollback_capacity,
             saved_cursor: None,
             pending_wrap: false,
+            scroll_top: 0,
+            scroll_bottom: viewport_rows - 1,
         }
+    }
+
+    /// Make the scroll region the whole `viewport_rows`-row screen.
+    pub(crate) fn reset_scroll_region(&mut self, viewport_rows: u16) {
+        self.scroll_top = 0;
+        self.scroll_bottom = viewport_rows.max(1) - 1;
     }
 
     /// Discard all buffer content and reset cursor/viewport to a clean
@@ -85,6 +97,8 @@ impl Screen {
         self.viewport_top = 0;
         self.follow_live = true;
         self.pending_wrap = false;
+        self.scroll_top = 0;
+        self.scroll_bottom = (viewport_rows as u16).saturating_sub(1);
     }
 }
 
@@ -142,11 +156,16 @@ mod tests {
         s.cursor_col = 10;
         s.viewport_top = 3;
         s.follow_live = false;
+        s.scroll_top = 2;
+        s.scroll_bottom = 5;
+        s.pending_wrap = true;
         s.clear();
         assert_eq!(s.buffer[0].cells[0].ch, ' ');
         assert_eq!(s.cursor_row, 0);
         assert_eq!(s.cursor_col, 0);
         assert_eq!(s.viewport_top, 0);
         assert!(s.follow_live);
+        assert_eq!((s.scroll_top, s.scroll_bottom), (0, 23));
+        assert!(!s.pending_wrap);
     }
 }
