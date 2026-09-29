@@ -76,13 +76,13 @@ pub fn install_panic_hook_early() {
 }
 
 /// Runs `write` at most once per `once`, and only when this hook won the
-/// crash claim (`claimed`).
+/// crash claim (`claimed`). A lost claim never touches `once`, so it cannot
+/// consume the Once on behalf of the winning thread (which would leave the
+/// crash with zero reports).
 fn write_report_once(once: &Once, claimed: bool, write: impl FnOnce()) {
-    once.call_once(|| {
-        if claimed {
-            write();
-        }
-    });
+    if claimed {
+        once.call_once(write);
+    }
 }
 
 pub(super) fn stash_last_report_path(path: std::path::PathBuf) {
@@ -245,6 +245,15 @@ mod tests {
         write_report_once(&once, true, || count.set(count.get() + 1));
         write_report_once(&once, true, || count.set(count.get() + 1));
         assert_eq!(count.get(), 1, "Once still bounds it to one report");
+
+        // A lost claim must not consume the Once: a later winning writer
+        // (the thread that owns the crash) still has to write its report.
+        let once = Once::new();
+        let ran = std::cell::Cell::new(false);
+        write_report_once(&once, false, || ran.set(true));
+        assert!(!ran.get());
+        write_report_once(&once, true, || ran.set(true));
+        assert!(ran.get(), "a lost claim must leave the Once unconsumed");
     }
 
     #[test]
