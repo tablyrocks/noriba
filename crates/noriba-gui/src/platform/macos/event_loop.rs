@@ -41,6 +41,7 @@
 
 use std::cell::{Cell, RefCell, RefMut};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -50,9 +51,10 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-    NSApplicationTerminateReply, NSAutoresizingMaskOptions, NSBackingStoreType, NSCursor, NSEvent,
-    NSEventModifierFlags, NSEventType, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions,
-    NSView, NSWindow, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
+    NSApplicationTerminateReply, NSAutoresizingMaskOptions, NSBackingStoreType, NSCursor,
+    NSDragOperation, NSDraggingDestination, NSDraggingInfo, NSEvent, NSEventModifierFlags,
+    NSEventType, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
@@ -74,6 +76,9 @@ use crate::shortcut::ShortcutScheme;
 use crate::state::shell_choice::ShellChoice;
 use crate::widget_id::WidgetId;
 
+use super::dnd::{
+    drag_operation, dragging_point_px, file_paths_from_pasteboard, register_drag_types,
+};
 use super::geometry::{
     backing_scale_factor, launch_restore_plan, ns_rect, physical_size, view_point_to_px,
 };
@@ -229,6 +234,14 @@ pub enum PendingInput {
     ImeUnmark,
     /// A main-menu click (`menu::MenuTarget`, spec §2-2).
     Menu(MenuCommand),
+    /// `performDragOperation:` — Finder dropped `paths` at `(x, y)`
+    /// (physical px, top-left origin). Applied through
+    /// `App::on_drop_files`, which re-runs the drop gate.
+    DropFiles {
+        paths: Vec<PathBuf>,
+        x: i32,
+        y: i32,
+    },
 }
 
 /// Apply queued items one at a time. `acquire` borrows the host (or
@@ -396,6 +409,7 @@ impl MacHost {
             PendingInput::ImeInsert(text) => self.insert_text(text),
             PendingInput::ImeUnmark => self.commit_marked_text(),
             PendingInput::Menu(cmd) => self.app.dispatch_menu(cmd),
+            PendingInput::DropFiles { paths, x, y } => self.app.on_drop_files(paths, x, y),
         }
     }
 
@@ -956,6 +970,41 @@ define_class!(
             }
         }
     }
+
+    // SAFETY: every method below matches the NSDraggingDestination
+    // selector's signature. The two feedback queries borrow the host
+    // immutably for one side-effect-free `App` call and release it before
+    // returning (spec §2.5 rule 1); the drop itself is queued as a
+    // `PendingInput` (rule 2) after the pasteboard read, which runs with no
+    // borrow held.
+    unsafe impl NSDraggingDestination for TerminalView {
+        #[unsafe(method(draggingEntered:))]
+        fn dragging_entered(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            self.drag_operation_for(sender)
+        }
+
+        #[unsafe(method(draggingUpdated:))]
+        fn dragging_updated(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            self.drag_operation_for(sender)
+        }
+
+        #[unsafe(method(performDragOperation:))]
+        fn perform_drag_operation(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            // No early `return`: `define_class!` maps the `bool` result to
+            // `objc2::runtime::Bool` only for the body's tail expression.
+            let (x, y) = dragging_point_px(self, sender);
+            let paths = if self.drop_accepts(x, y) == Some(false) {
+                Vec::new()
+            } else {
+                file_paths_from_pasteboard(&sender.draggingPasteboard())
+            };
+            let accepted = !paths.is_empty();
+            if accepted {
+                self.dispatch(PendingInput::DropFiles { paths, x, y });
+            }
+            accepted
+        }
+    }
 );
 
 impl TerminalView {
@@ -992,6 +1041,8 @@ impl TerminalView {
         );
         // Hover must work before AppKit's first `updateTrackingAreas`.
         this.install_tracking_area();
+        // Finder file drops (spec §4-1). No host exists yet; nothing borrowed.
+        register_drag_types(&this);
         this
     }
 
@@ -1248,6 +1299,27 @@ impl TerminalView {
         {
             ivars.ime.set(host.ime_snapshot());
         }
+    }
+
+    /// The drop gate at `(x, y)` (physical px) for the drag callbacks that
+    /// must answer synchronously. Borrows the host immutably for exactly one
+    /// side-effect-free `App` call (borrow rule 1). `None` while the host is
+    /// mutably borrowed (AppKit re-entrancy); `Some(false)` before boot.
+    fn drop_accepts(&self, x: i32, y: i32) -> Option<bool> {
+        let guard = self.ivars().host.try_borrow().ok()?;
+        Some(
+            guard
+                .as_ref()
+                .is_some_and(|host| host.app.drop_would_accept(x, y)),
+        )
+    }
+
+    /// `draggingEntered:` / `draggingUpdated:` feedback: `Copy` over the
+    /// main terminal body when a drop would be accepted, `None` (the
+    /// forbidden cursor) elsewhere.
+    fn drag_operation_for(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+        let (x, y) = dragging_point_px(self, sender);
+        drag_operation(self.drop_accepts(x, y))
     }
 }
 
