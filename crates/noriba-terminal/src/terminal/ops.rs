@@ -107,9 +107,8 @@ impl Terminal {
         }
     }
 
-    /// Discard any active selection. Called from the GUI when the user
-    /// clicks somewhere with no drag, escapes out, or (via `feed`) when
-    /// the shell writes new output.
+    /// Discard any active selection. Called by the GUI, e.g. when the
+    /// user types, pastes or clicks into the shell.
     pub fn clear_selection(&mut self) {
         self.selection = None;
     }

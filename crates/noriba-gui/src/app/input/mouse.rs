@@ -220,6 +220,10 @@ impl App {
                     mods_to_input(mods),
                 );
                 if let Some(session) = self.active_session_mut() {
+                    // A click handed to a mouse-tracking app (vim
+                    // `mouse=a`, htop) makes it redraw, so a Shift+drag
+                    // selection would linger on unrelated cells.
+                    session.clear_selection();
                     let _ = session.send(&bytes);
                 }
                 ClickRoute::Pty
@@ -349,6 +353,9 @@ impl App {
             InputMouseButton::WheelDown
         };
         if let Some(session) = self.active_session_mut() {
+            // The app scrolls its own content, moving it out from under
+            // any selection.
+            session.clear_selection();
             for _ in 0..notches.unsigned_abs() as usize {
                 let bytes = encode_wheel(button, col + 1, row + 1, mods_to_input(mods));
                 let _ = session.send(&bytes);

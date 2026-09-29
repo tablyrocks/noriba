@@ -172,7 +172,8 @@ pub struct Terminal {
     cursor_key_app_mode: bool,
     /// User-driven text selection, if any. Coordinates are absolute buffer
     /// indices so scrolling the viewport does not disturb an active
-    /// selection. Any shell output invalidates it — see the `feed` path.
+    /// selection. Scrollback eviction slides it up (or drops it once its
+    /// rows are gone) — see `extend_buffer_by_one`.
     selection: Option<Selection>,
     /// Mouse event stream mode requested via `?1000` / `?1002`.
     mouse_tracking: MouseTrackingMode,
@@ -521,14 +522,12 @@ impl Terminal {
         if bytes.is_empty() {
             return;
         }
-        // Any shell output invalidates a mouse selection. The buffer
-        // absolute indices a selection stores would keep pointing at the
-        // right cells for a single append, but eviction on scrollback
-        // overflow would silently shift them off — and pragmatically,
-        // watching your highlight follow live output around is worse UX
-        // than losing it. Mainstream terminals (Windows Terminal, iTerm,
-        // alacritty) all clear-on-output too.
-        self.selection = None;
+        // Shell output does not clear a mouse selection: a running
+        // command's steady output would otherwise wipe it before the
+        // user can copy it. The stored absolute rows stay valid as the
+        // buffer grows, and `extend_buffer_by_one` slides them up on
+        // scrollback eviction (dropping the selection once its text is
+        // evicted).
         for &b in bytes {
             if let Some(ev) = self.parser.advance(b) {
                 self.handle_event(ev);
@@ -843,13 +842,15 @@ impl Terminal {
 
     /// Grow the buffer by one blank row at the bottom, evicting from the
     /// front if we've exceeded scrollback_capacity + viewport_rows. When we
-    /// evict, `cursor_row` and `viewport_top` slide down by the eviction
-    /// count so their semantic positions stay the same; when we're in
-    /// follow-live mode, `viewport_top` is finally pinned to the new live
-    /// top so it always shows the fresh row.
+    /// evict, `cursor_row`, `viewport_top` and the selection rows are
+    /// decremented by the eviction count so their semantic positions stay
+    /// the same; when
+    /// we're in follow-live mode, `viewport_top` is finally pinned to the
+    /// new live top so it always shows the fresh row.
     fn extend_buffer_by_one(&mut self) {
         let cols = self.cols;
         let viewport_rows = self.viewport_rows as usize;
+        let mut evicted = 0usize;
         {
             let screen = self.active_screen_mut();
             screen.buffer.push_back(Row::blank(cols));
@@ -858,11 +859,35 @@ impl Terminal {
                 screen.buffer.pop_front();
                 screen.cursor_row = screen.cursor_row.saturating_sub(1);
                 screen.viewport_top = screen.viewport_top.saturating_sub(1);
+                evicted += 1;
             }
+        }
+        if evicted > 0 {
+            self.shift_selection_up(evicted);
         }
         if self.active_screen().follow_live {
             let live_top = self.live_top();
             self.active_screen_mut().viewport_top = live_top;
+        }
+    }
+
+    /// Slide the selection's absolute rows up by `evicted` rows removed
+    /// from the buffer front. Drops the selection when either endpoint
+    /// sat on an evicted row: part of the text the user picked is gone,
+    /// so the range no longer describes it.
+    fn shift_selection_up(&mut self, evicted: usize) {
+        let Some(sel) = self.selection.as_mut() else {
+            return;
+        };
+        match (
+            sel.anchor.row.checked_sub(evicted),
+            sel.active.row.checked_sub(evicted),
+        ) {
+            (Some(anchor_row), Some(active_row)) => {
+                sel.anchor.row = anchor_row;
+                sel.active.row = active_row;
+            }
+            _ => self.selection = None,
         }
     }
 

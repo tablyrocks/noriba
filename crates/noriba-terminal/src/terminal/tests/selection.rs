@@ -274,17 +274,162 @@ fn selection_spans_returns_block_rectangle_for_block_mode() {
     assert_eq!(spans, vec![(0, 2, 5), (1, 2, 5)]);
 }
 
-// ---------- Selection auto-invalidation ----------
+// ---------- Selection lifetime across output / eviction / resize ----------
+
+/// Terminal with a tiny scrollback so tests can force front eviction.
+fn small_scrollback_terminal(cols: u16, rows: u16, scrollback_lines: usize) -> Terminal {
+    Terminal::with_defaults(
+        cols,
+        rows,
+        TerminalDefaults {
+            cursor_style: CursorStyle::Block,
+            cursor_blinking: true,
+            scrollback_lines,
+        },
+    )
+}
 
 #[test]
-fn feed_clears_an_active_selection() {
+fn feed_preserves_an_active_selection() {
     let mut t = Terminal::new(10, 3);
     t.feed(b"hello");
     t.begin_selection(0, 0, SelectionMode::Character);
     t.update_selection(0, 4);
+    // Shell output that does not evict the selected rows (a running
+    // command's log line, a spinner redraw) must keep the selection.
+    t.feed(b"\r\nworld");
+    assert_eq!(t.selected_text().as_deref(), Some("hello"));
+}
+
+#[test]
+fn drag_keeps_extending_after_output_arrives_mid_drag() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"hello\r\nworld");
+    t.begin_selection(0, 0, SelectionMode::Character);
+    t.update_selection(0, 2);
+    // Output lands between two WM_MOUSEMOVEs of the same drag.
+    t.feed(b"!");
+    t.update_selection(1, 4);
+    assert_eq!(t.selected_text().as_deref(), Some("hello\nworld"));
+}
+
+#[test]
+fn selection_follows_its_text_when_the_live_screen_scrolls() {
+    let mut t = Terminal::new(6, 3);
+    t.feed(b"aaa\r\nbbb\r\nccc");
+    t.begin_selection(1, 0, SelectionMode::Character);
+    t.update_selection(1, 2);
+    assert_eq!(t.selected_text().as_deref(), Some("bbb"));
+    // The screen scrolls (buffer grows at the bottom, nothing evicted):
+    // the absolute rows stay put and still point at "bbb".
+    t.feed(b"\r\nddd\r\neee");
+    assert_eq!(t.selected_text().as_deref(), Some("bbb"));
+}
+
+#[test]
+fn selection_shifts_with_scrollback_eviction() {
+    // scrollback 2 + viewport 3 = at most 5 buffer rows.
+    let mut t = small_scrollback_terminal(6, 3, 2);
+    t.feed(b"r0\r\nr1\r\nr2\r\nr3\r\nr4");
+    assert_eq!(t.buffer_len(), 5);
+    // Select "r3" (live screen row 1 = buffer row 3).
+    t.begin_selection(1, 0, SelectionMode::Character);
+    t.update_selection(1, 1);
+    assert_eq!(t.selected_text().as_deref(), Some("r3"));
+    // Two more lines evict r0 and r1 from the front; the stored rows
+    // must slide up by two so the selection still covers "r3".
+    t.feed(b"\r\nr5\r\nr6");
+    assert_eq!(t.buffer_len(), 5);
+    let sel = t.selection().expect("selection survives eviction");
+    assert_eq!(sel.anchor.row, 1);
+    assert_eq!(sel.active.row, 1);
+    assert_eq!(t.selected_text().as_deref(), Some("r3"));
+}
+
+#[test]
+fn selection_is_cleared_once_its_rows_are_evicted() {
+    let mut t = small_scrollback_terminal(6, 3, 2);
+    t.feed(b"r0\r\nr1\r\nr2\r\nr3\r\nr4");
+    // Select "r1" (buffer row 1), then evict rows 0 and 1.
+    t.scroll_by(1);
+    t.begin_selection(0, 0, SelectionMode::Character);
+    t.update_selection(0, 1);
+    assert_eq!(t.selected_text().as_deref(), Some("r1"));
+    t.feed(b"\r\nr5\r\nr6");
+    assert!(t.selection().is_none());
+}
+
+#[test]
+fn selection_is_cleared_when_one_endpoint_is_evicted() {
+    let mut t = small_scrollback_terminal(6, 3, 2);
+    t.feed(b"r0\r\nr1\r\nr2\r\nr3\r\nr4");
+    // Select from "r0" down to "r2" (buffer rows 0..=2).
+    t.scroll_by(2);
+    t.begin_selection(0, 0, SelectionMode::Character);
+    t.update_selection(2, 1);
+    assert_eq!(t.selected_text().as_deref(), Some("r0\nr1\nr2"));
+    // A single eviction drops r0 — the anchor's text is gone, so the
+    // selection can no longer describe what the user picked.
+    t.feed(b"\r\nr5");
+    assert!(t.selection().is_none());
+}
+
+#[test]
+fn alternate_screen_selection_shifts_and_drops_with_eviction() {
+    // The alternate screen has no scrollback, so every LF at the bottom
+    // evicts its top row.
+    let mut t = Terminal::new(6, 3);
+    t.feed(b"\x1b[?1049h");
+    t.feed(b"a0\r\na1\r\na2");
+    t.begin_selection(1, 0, SelectionMode::Character);
+    t.update_selection(1, 1);
+    assert_eq!(t.selected_text().as_deref(), Some("a1"));
+    t.feed(b"\r\na3");
+    assert_eq!(t.selection().expect("still selected").anchor.row, 0);
+    assert_eq!(t.selected_text().as_deref(), Some("a1"));
+    t.feed(b"\r\na4");
+    assert!(t.selection().is_none());
+}
+
+#[test]
+fn clear_screen_drops_a_selection_on_the_live_screen() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"hello\r\nworld");
+    t.begin_selection(0, 0, SelectionMode::Character);
+    t.update_selection(0, 4);
+    // `clear` / `watch` / a rebuilding dev server blanks the screen: the
+    // selected text is gone, so the selection must not linger on blanks.
+    t.feed(b"\x1b[2J");
+    assert!(t.selection().is_none());
+}
+
+#[test]
+fn clear_screen_keeps_a_selection_in_scrollback() {
+    let mut t = Terminal::new(6, 3);
+    for i in 0..6u8 {
+        t.feed(format!("r{i}\r\n").as_bytes());
+    }
+    // Scroll to the very top so screen row 0 is "r0".
+    t.scroll_by(i32::MAX);
+    t.begin_selection(0, 0, SelectionMode::Character);
+    t.update_selection(0, 1);
+    assert_eq!(t.selected_text().as_deref(), Some("r0"));
+    // ED 2 only blanks the live screen; history above it is untouched.
+    t.feed(b"\x1b[2J");
+    assert_eq!(t.selected_text().as_deref(), Some("r0"));
+}
+
+#[test]
+fn leaving_the_alternate_screen_clears_a_selection() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[?1049h");
+    t.feed(b"vim text");
+    t.begin_selection(0, 0, SelectionMode::Character);
+    t.update_selection(0, 2);
     assert!(t.selection().is_some());
-    // Any subsequent shell output wipes the selection.
-    t.feed(b"world");
+    // The alternate-screen buffer coords mean nothing on the primary
+    // screen, so switching back must drop the selection.
+    t.feed(b"\x1b[?1049l");
     assert!(t.selection().is_none());
 }
 

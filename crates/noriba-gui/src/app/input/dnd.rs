@@ -73,6 +73,9 @@ impl App {
             payload_len = text.len(),
             "send_as_paste"
         );
+        // Pasted / dropped text is user input just like typing, so it
+        // dismisses the selection the same way.
+        session.clear_selection();
         if bracketed {
             let mut buf = Vec::with_capacity(text.len() + 12);
             buf.extend_from_slice(b"\x1b[200~");

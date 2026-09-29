@@ -8,9 +8,12 @@
 //!   selection. The renderer translates the buffer coords back to visible
 //!   rows on the fly.
 //! - Shell output that grows the buffer past its scrollback cap evicts
-//!   rows from the front and would silently shift every stored index one
-//!   step. `Terminal` avoids the bookkeeping by invalidating the selection
-//!   on any incoming byte (see the `feed` path).
+//!   rows from the front, which would shift every stored index. `Terminal`
+//!   slides the selection up by the eviction count so it keeps covering
+//!   the same text, and drops it once an endpoint's row is evicted (see
+//!   `extend_buffer_by_one`). Beyond that, only a screen switch or a
+//!   full-screen erase (ED 2/3) touching the selected rows drops it;
+//!   ordinary output leaves it alone.
 
 /// How the anchor and active endpoints are interpreted when the selection
 /// is materialised into text and drawn as a highlight.
