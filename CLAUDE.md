@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.12** (Windows) / **v0.5.0-mac.3** (macOS GUI core): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.13** (Windows) / **v0.5.0-mac.3** (macOS GUI core): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -379,6 +379,29 @@ deadlock on locks those threads hold (loader / heap lock). That residual
 risk is inherent to in-process dumping; out-of-process dumping is in
 roadmap Backlog §5.3. `cargo test --workspace` 1387 passed / 0 failed / 4
 ignored.
+v0.4.13 (2026-09-29): mouse selection survives shell output — reported
+from daily use: while a command was printing, a selection vanished almost
+at once and could not be copied. Root cause: `Terminal::feed` set
+`selection = None` on every non-empty PTY chunk (so a mid-drag chunk also
+killed the drag, since `update_selection` no-ops without a selection).
+Fix (OS-neutral, noriba-terminal): `feed` no longer clears;
+`extend_buffer_by_one` decrements the selection rows with each front
+eviction (`shift_selection_up`) and drops the selection once an endpoint
+row is evicted; leaving the alternate screen (`?1049l`) now clears
+explicitly (it had relied on feed's clear), as does ED 2/3 when the
+selection touches the live screen (scrollback-only selections survive).
+Because output used to dismiss the selection as a side effect, noriba-gui
+now dismisses it on user input instead: `Session::prepare_for_typing`
+(scroll_to_live + clear_selection) in `handle_key` / `commit_composition`,
+`clear_selection` in `send_as_paste` (paste + D&D) and when a mouse
+press / wheel is forwarded to a mouse-tracking app. Copy
+(`Ctrl+Shift+C`), `Shift+PgUp/PgDn` and modifier-only keys keep it.
+Invariant to preserve: any code that restructures a screen buffer (row
+insert / remove / replace) must shift or clear `Terminal::selection`,
+since it stores absolute buffer rows. Partial-overwrite invalidation
+(alacritty-style) is out of scope (roadmap §3.23). `cargo test
+--workspace` 1505 passed / 0 failed / 5 ignored, clippy / fmt /
+check-mac clean, 17-item manual QA all pass (`docs/manual-qa-v0.4.13.md`).
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
@@ -537,7 +560,7 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.2 IME plan: `docs/superpowers/plans/2026-09-27-noriba-v0.5.0-mac.2-ime.md`
 - v0.5.0-mac.3 design (GUI core integration, Rev.2): `docs/superpowers/specs/2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md`
 - v0.5.0-mac.3 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.3-gui-core.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`
 
 
 ## Environment constraints
