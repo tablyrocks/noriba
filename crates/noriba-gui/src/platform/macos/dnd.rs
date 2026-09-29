@@ -1,6 +1,6 @@
 //! File drag-and-drop from Finder (v0.3.5 parity, v0.5.0-mac.4 spec §4-1).
 //!
-//! `TerminalView` (`event_loop.rs`) implements `NSDraggingDestination` and
+//! `TerminalView` (`event_loop/view.rs`) implements `NSDraggingDestination` and
 //! calls the helpers below. Contract:
 //! - The view registers for `NSPasteboardTypeFileURL` only, so AppKit only
 //!   consults it for drags that carry file URLs.
