@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.12** on Windows (feature complete through Milestone v0.4.12) and **v0.5.0-mac.3** on macOS (in development — the full multi-terminal GUI core now runs on Apple Silicon; Cocoa UX such as Cmd shortcuts, the menu bar and persistence arrives in v0.5.0-mac.4).
+Currently at **v0.4.12** on Windows (feature complete through Milestone v0.4.12) and **v0.5.0-mac.4** on macOS (in development — the full multi-terminal GUI core plus Cocoa UX now runs on Apple Silicon: Cmd shortcuts, the native menu bar, safe Cmd+Q, Finder drag-and-drop, and settings/workspace persistence; shell integration and power tuning arrive in v0.5.0-mac.5).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -17,11 +17,12 @@ Authoritative roadmap & design docs:
 
 ## Key Features
 
-- **macOS Support — in development (v0.5.0-mac.0 → mac.3)**:
+- **macOS Support — in development (v0.5.0-mac.0 → mac.4)**:
   - Apple Silicon build with AppKit (`NSWindow` / layer-hosted `CAMetalLayer`), a Metal renderer and CoreText text shaping behind the same OS-neutral `Canvas` / `FontLoader` / `RenderBackend` traits used by Direct2D.
-  - The full multi-terminal, multi-project UI (Sidebar, PreviewCarousel, MainTerminal, ProjectHeaderBar, modals) with mouse, splitter drag, hover, wheel, Retina / multi-display scaling and Japanese IME (`NSTextInputClient`), driven through the same shared `InputRouter` as Windows.
+  - The full multi-terminal, multi-project UI (Sidebar, PreviewCarousel, MainTerminal, ProjectHeaderBar, modals) with mouse, splitter drag, hover, wheel, Retina / multi-display scaling and Japanese IME (`NSTextInputClient`, now with clause-segmented composition display), driven through the same shared `InputRouter` as Windows.
   - Login-shell sessions via `openpty`, with bounded output backpressure so floods like `yes` stay responsive to Ctrl+C.
-  - Not yet: Cmd-based shortcuts, `NSMenu`, file drag-and-drop and settings/workspace persistence (v0.5.0-mac.4), shell integration / power tuning (mac.5), signed `.app` distribution (mac.6).
+  - Cocoa UX (v0.5.0-mac.4): Cmd-based shortcuts (⌘1..9, ⌘←/→/↑/↓, ⌘T/W/N/R/D, ⌘,, ⌘C/⌘V) mirroring Windows' `Ctrl+Shift+X` 1:1 through a shared `ShortcutScheme`, Left-Option-as-Meta for shell readline bindings, a native `NSMenu` menu bar, safe `Cmd+Q` (`applicationShouldTerminate:` → `NSTerminateLater` → the ExitApp modal), Finder drag-and-drop with POSIX quoting, single-shell instant spawn (no ShellPicker needed on macOS), and settings/workspace/window-geometry persistence under `~/Library/Application Support/noriba/`.
+  - Not yet: shell integration / power tuning (mac.5), signed `.app` distribution (mac.6).
 - **Crash Diagnostics Reliability Fix (v0.4.12)**:
   - Serialized `MiniDumpWriteDump` calls behind a process-wide lock (DbgHelp is single-threaded), fixing an intermittent self-dump deadlock that hung the crash-writer tests.
   - Added a dedicated concurrency regression test (`tests/minidump_concurrency.rs`).
@@ -210,8 +211,8 @@ cargo check-win   # x86_64-pc-windows-msvc, from macOS
 Development follows the [noriba roadmap v2](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md):
 - **v0.3.x – v0.4.12** ✅: session/project CRUD, persistence, shortcuts, terminal settings, crash recovery, shell integration (OSC 133), bell, power optimization, crash diagnostics (Windows).
 - **v0.5.0-mac.0 – mac.3** ✅: macOS technology PoC, foundation, render abstraction, initial integration and full GUI core on Apple Silicon.
-- **v0.5.0-mac.4** (next): Cocoa UX — Cmd shortcuts, `NSMenu`, file drag-and-drop, settings/workspace persistence.
-- **v0.5.0-mac.5 / mac.6**: macOS feature parity & polish, then signed / notarized `.app` distribution.
+- **v0.5.0-mac.4** ✅: Cocoa UX — Cmd shortcuts, Option as Meta, `NSMenu`, safe Cmd+Q, Finder drag-and-drop, settings/workspace persistence, and IME clause segmentation on both OSes.
+- **v0.5.0-mac.5** (next) **/ mac.6**: macOS feature parity & polish, then signed / notarized `.app` distribution.
 - **v0.5.0**: first cross-platform (Windows + macOS) release.
 
 ## License

@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.12** (Windows) / **v0.5.0-mac.3** (macOS GUI core): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.12** (Windows) / **v0.5.0-mac.4** (macOS Cocoa UX): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -493,9 +493,75 @@ mac.1b stub (now enumerates via `CTFontManagerCopyAvailableFontFamilyNames`,
 `NORIBA_REQUIRE_METAL=1 cargo test --workspace` 1309 passed / 0 failed / 0
 ignored, clippy / `cargo check-win` / fmt clean; Windows host: tests +
 clippy pass, W-1..W-4 all pass; macOS QA-0..21 + S-1..8 all pass
-(`docs/manual-qa-v0.5.0-mac.3.md`). Persistence stays disabled on macOS in
-mac.3 (D9); Cmd+Q / `NSMenu` / Cocoa shortcuts remain mac.4 scope. Next:
-v0.5.0-mac.4 (Cocoa UX).
+(`docs/manual-qa-v0.5.0-mac.3.md`).
+v0.5.0-mac.4 (2026-09-29 completed, branch `feature/mac-4-cocoa-ux`): macOS
+Cocoa UX — noriba on macOS gained the full ⌘-based interaction model. The
+shared `InputRouter`'s `MOD_*` lingua franca gained `MOD_CMD`; `shortcut.rs`
+grew an OS-selected `ShortcutScheme` (Windows `Ctrl+Shift+X` <-> Mac `Cmd+X`,
+1:1) so ⌘1..9, ⌘←/→/↑/↓, ⌘T/W/N/R/D, ⌘, and ⌘C/⌘V dispatch through the same
+router path Windows uses (`platform/macos/event_loop.rs`'s `MacHost::key_down`
+/ `route_translated_key`), and `performKeyEquivalent:` asks the router first —
+bound ⌘ chords are consumed there (no double-fire through the menu), unbound
+ones (⌘H/⌘M/⌘Q outside their own handlers) fall through to AppKit via a
+non-queuing `route_key_equivalent` path. Left-Option-as-Meta (`option_as_meta`
+setting: Left / Both / Off, a Terminal Settings modal selector) encodes
+Option+letter as an ESC-prefixed byte for shell readline bindings
+(`Alt+B/F/D/./⌫` etc.), while right-Option composed characters (é, ™) and
+Option+←/→ word motion keep working unconditionally; the Meta decision is
+skipped while a modal is open (`modal_stack().is_empty()` gate, final-review
+finding M4) so AppKit composes dead keys into modal text fields instead of
+noriba eating them. `NSMenu` (`app_delegate` in `platform/macos/event_loop.rs`)
+builds the noriba/Shell/Edit/View/Window menu bar with key equivalents rendered
+from `shortcut::key_equivalent_for` (the same table `performKeyEquivalent:`
+consults) and dispatches clicks through `App::dispatch_menu`, reusing the same
+`App::copy_selection_to_clipboard` / `App::paste_clipboard` helpers as the
+router (no duplicated clipboard code). Quit is now safe end-to-end: every path
+(⌘Q, Dock ▸ Quit, the noriba menu, logout/restart) funnels into
+`applicationShouldTerminate:` -> `NSTerminateLater` -> the existing ExitApp
+modal when terminals are live, or an immediate quit when none are; a
+final-review fix (`close_request_brings_app_forward` in
+`platform/macos/window.rs`, commit `06ab504`) brings the app forward (unhide /
+activate / deminiaturize) when Dock ▸ Quit or logout arrives while noriba is
+backgrounded or minimized, so the ExitApp modal is actually visible instead of
+silently blocking shutdown. Settings and workspace now persist under
+`~/Library/Application Support/noriba/` through the same `SaveHandle` / TOML
+schema as Windows, wired through a shared `app::boot` module; window geometry
+persistence is macOS-native via `crates/noriba-gui/src/cocoa_geometry.rs`
+(`CocoaFrame`, `frame_to_geometry` / `geometry_to_frame`, `is_frame_reachable`,
+`plan_window_restore`, `GeometryTracker` tracking zoom/full-screen pre-frames)
+with an off-screen fallback to a centered default frame, and a final-review fix
+(`675718b`) re-dispatches `GeometryChanged` once the launch frame is actually
+on screen so a first-launch / off-screen-fallback quit no longer persists the
+pre-centre frame. Finder drag-and-drop reuses the Windows `format_drop_payload`
+POSIX quoting path (`DropQuoting` in `drop.rs`) via `App::drop_would_accept` /
+`drop_decision_at`, answering Copy optimistically while the host is busy
+(re-gated on the actual drop so a refused drop can't be injected) and forbidden
+everywhere outside the main terminal body. macOS has exactly one shell (the
+login shell), so `available_picker_shells()` returns a single entry and both ⌘T
+and the "+" button spawn it immediately with no picker modal
+(`App::request_new_terminal` / `request_new_terminal_from` in `modal_ops.rs`).
+IME composition gained clause segmentation shared by both OSes: a normalized
+clause table (thin underline per clause, ~1 DIP gaps at boundaries, a
+highlighted focused clause) feeds `GridPainter` on Windows (read from IMM32
+`ImmGetCompositionString` attribute + clause byte offsets) and Metal on macOS
+(read from the marked `NSAttributedString`'s thick-underline run, falling back
+to `selectedRange` when no run is present), entry point
+`App::on_widget_ime_composition_with_clauses`; a 0-DIP-gap single continuous
+underline is preserved for pre-conversion typing and every existing single-run
+IME path (including modal `TextField`s) is unchanged on both OSes. `cargo test
+--workspace` under `NORIBA_REQUIRE_METAL=1` on macOS: 1509 passed / 0 failed /
+0 ignored (mac.3 baseline 1309 + 198 across Tasks 1-13 + 2 from the
+final-review fix wave), clippy / `cargo check-win` / `cargo check-mac` / fmt
+all clean, no `#[allow(dead_code)]` added. Whole-branch review: "With fixes"
+(Critical 0 / Important 2 / Minor 7) -> one fix wave (`06ab504`, `675718b`,
+`40b0819`, `c653b8a`, `b8cd634`, `9051738`, `2276b11`) -> re-review all 7
+addressed. 50-item macOS manual QA (M-1..M-50, plus M-12a added by the fix
+wave) and Windows manual QA (a mid checkpoint after Task 7 at `7082b37`
+covering shortcuts / settings / ShellPicker / boot non-regression, then
+W-2..W-20 at the branch head covering drag-and-drop non-regression, IME with
+ATOK / MS-IME / Google 日本語入力 including ATOK's inline hint, and a
+0-differing-pixels snapshot compare) all pass
+(`docs/manual-qa-v0.5.0-mac.4.md`). Next: v0.5.0-mac.5.
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
@@ -537,16 +603,20 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.2 IME plan: `docs/superpowers/plans/2026-09-27-noriba-v0.5.0-mac.2-ime.md`
 - v0.5.0-mac.3 design (GUI core integration, Rev.2): `docs/superpowers/specs/2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md`
 - v0.5.0-mac.3 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.3-gui-core.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`
+- v0.5.0-mac.4 design (Cocoa UX + IME clause segmentation): `docs/superpowers/specs/2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux-design.md`
+- v0.5.0-mac.4 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`
 
 
 ## Environment constraints
 
 - **Target OS**: Windows 10 22H2 / Windows 11 (shipping) and macOS on Apple
   Silicon (`aarch64-apple-darwin`, in development through the v0.5.0-mac.*
-  series; runs since mac.2, full GUI core since mac.3). `noriba-gui` builds
-  only for Windows and macOS (`app` is gated to `any(windows, macos)`); other
-  targets build the pure-Rust crates only.
+  series; runs since mac.2, full GUI core since mac.3, full Cocoa UX —
+  ⌘ shortcuts, `NSMenu`, safe ⌘Q, Finder drag-and-drop, and settings/workspace
+  persistence — since mac.4). `noriba-gui` builds only for Windows and macOS
+  (`app` is gated to `any(windows, macos)`); other targets build the
+  pure-Rust crates only.
 - **`aarch64-apple-darwin` is a pinned toolchain target** (v0.5.0-mac.1a) so
   `cargo check-mac` can type-check the macOS side from Windows. Keep it clean:
   gate Windows-only items with `#[cfg(target_os = "windows")]` at the highest
@@ -744,7 +814,10 @@ Key patterns that are easy to break:
   franca — VK code + `MOD_*` bitflags + physical pixel coordinates — and
   must never re-implement routing, modal focus-trap, or shortcut logic
   themselves; that logic lives once in the router and is shared by both
-  OSes. On macOS every redraw request goes through the coalesced
+  OSes. On macOS, `performKeyEquivalent:` asks the router before AppKit
+  (v0.5.0-mac.4), and `NSMenu` key equivalents are rendered from the same
+  table via `shortcut::key_equivalent_for` — never hand-write a menu
+  shortcut string. On macOS every redraw request goes through the coalesced
   `RedrawScheduler` (never call AppKit's redraw directly), and
   `TerminalView` follows strict borrow rules hosting `App`: never hold the
   `RefCell<App>` borrow across an AppKit call (delegate callbacks can
