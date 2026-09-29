@@ -519,9 +519,9 @@ impl MacHost {
         }
     }
 
-    /// `setMarkedText:` → `begin_composition` (first update only) +
-    /// `on_widget_ime_composition` (spec §4.3). An empty string is
-    /// AppKit's "remove the marked text" and ends the composition.
+    /// `setMarkedText:` with a plain string: `set_marked_text_decorated`
+    /// with no decoration (no thick runs, no clause table), so the target
+    /// comes from `selectedRange` alone.
     fn set_marked_text(&mut self, text: String, selected: (usize, usize)) {
         self.set_marked_text_decorated(text, selected, MarkedDecoration::default());
     }
@@ -529,7 +529,9 @@ impl MacHost {
     /// `set_marked_text` with the attributed-string decoration: thick
     /// runs override the `selectedRange` target estimate and the clause
     /// table feeds the clause gaps (spec §5-3). The caret always comes
-    /// from `selectedRange`.
+    /// from `selectedRange`. The first update calls `begin_composition`;
+    /// an empty string is AppKit's "remove the marked text" and ends the
+    /// composition.
     fn set_marked_text_decorated(
         &mut self,
         text: String,
