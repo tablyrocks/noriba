@@ -13,6 +13,7 @@ use crate::platform::macos::input::{
     MOD_ALT, MOD_CTRL, ctrl_control_char, meta_exempt_key, ns_modifiers_to_mods, single_scalar,
     translate_key_down,
 };
+use crate::state::window_state::PowerSource;
 
 /// A translated `keyDown:` (spec §4.2 step 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +85,12 @@ pub enum PendingInput {
     Focus(bool),
     /// `windowDidMiniaturize:` (`true`) / `windowDidDeminiaturize:`.
     Minimized(bool),
+    /// The IOKit power-source notification fired; carries the re-probed
+    /// `power::query_power_source()` (v0.5.0-mac.5a spec §2-1).
+    PowerSource(PowerSource),
+    /// `NSProcessInfoPowerStateDidChangeNotification`; carries the
+    /// re-probed `power::query_low_power_mode()` (spec §2-2).
+    LowPowerMode(bool),
     /// `windowShouldClose:` — the ✕ button.
     CloseRequest,
     /// `windowDidMove:` / `windowDidResize:` / full-screen exit:

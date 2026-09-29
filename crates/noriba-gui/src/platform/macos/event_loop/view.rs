@@ -36,6 +36,9 @@ use crate::platform::macos::dnd::{
 use crate::platform::macos::geometry::{backing_scale_factor, physical_size, view_point_to_px};
 use crate::platform::macos::ime::{marked_segments, ns_object_to_string};
 use crate::platform::macos::input::{ns_modifiers_to_mods, pressed_buttons_to_mask};
+use crate::platform::macos::power::{
+    install_power_observers, query_low_power_mode, query_power_source,
+};
 use crate::platform::macos::redraw::RedrawScheduler;
 use crate::platform::macos::timer::start_tick_threads;
 use crate::platform::macos::window::Window;
@@ -749,6 +752,23 @@ impl TerminalView {
             Box::new(move || {
                 if let Some(view) = blink_view.load() {
                     view.dispatch(PendingInput::BlinkTick);
+                }
+            }),
+        );
+        // v0.5.0-mac.5a spec §2-1 / §2-2: re-probe on every OS power
+        // notification and apply through the pending queue.
+        let power_view = Weak::new(self);
+        let low_power_view = Weak::new(self);
+        install_power_observers(
+            mtm,
+            Box::new(move || {
+                if let Some(view) = power_view.load() {
+                    view.dispatch(PendingInput::PowerSource(query_power_source()));
+                }
+            }),
+            Box::new(move || {
+                if let Some(view) = low_power_view.load() {
+                    view.dispatch(PendingInput::LowPowerMode(query_low_power_mode()));
                 }
             }),
         );

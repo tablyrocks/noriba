@@ -16,6 +16,7 @@ mod keyboard;
 mod menu;
 mod mouse;
 mod option_meta;
+mod power;
 mod quit;
 mod services;
 

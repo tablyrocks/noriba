@@ -706,7 +706,9 @@ impl App {
     /// `hook_dir` is the shell-integration directory `run_app`'s caller
     /// wrote with `shell_integration::install_hook_files` (v0.5.0-mac.5a);
     /// tests pass `None` so they never touch the real Application Support
-    /// directory.
+    /// directory. Like `App::new`, samples the power state once
+    /// (v0.5.0-mac.5a spec §2-1 / §2-2): the IOKit and NSProcessInfo
+    /// observers only report transitions.
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     pub fn new_macos(
@@ -723,7 +725,7 @@ impl App {
         persistence: Persistence,
         hook_dir: Option<PathBuf>,
     ) -> Result<Self, AppError> {
-        Self::from_parts(AppParts {
+        let mut app = Self::from_parts(AppParts {
             backend,
             window,
             wake_fn: Some(wake_fn),
@@ -736,7 +738,10 @@ impl App {
             previous_crashes,
             persistence,
             hook_dir,
-        })
+        })?;
+        app.set_power_source(crate::platform::macos::power::query_power_source());
+        app.set_window_low_power_mode(crate::platform::macos::power::query_low_power_mode());
+        Ok(app)
     }
 
     /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
@@ -852,22 +857,32 @@ impl App {
         }
     }
 
-    /// v0.4.7: apply a power-source change from WM_POWERBROADCAST or the
-    /// App::new startup probe. No `refresh_blink_tick_awake` — blink rate
-    /// is power-independent (spec §1.2). `spinner_tick_interval_ms`
-    /// reads this fresh at each render, no cache invalidation needed.
+    /// v0.4.7: apply a power-source change from WM_POWERBROADCAST (Windows),
+    /// the IOKit power-source notification (macOS, v0.5.0-mac.5a) or the
+    /// startup probe. No `refresh_blink_tick_awake` — blink rate is
+    /// power-independent (spec §1.2). `spinner_tick_interval_ms` reads
+    /// this fresh at each render, no cache invalidation needed.
     pub fn set_power_source(&mut self, src: PowerSource) {
         self.state.window_state.power_source = src;
     }
 
+    /// v0.5.0-mac.5a: apply a macOS Low Power Mode change
+    /// (`NSProcessInfoPowerStateDidChangeNotification` or the startup
+    /// probe). Idempotent; like `set_power_source` it touches neither the
+    /// blink thread nor the view — only the spinner cadence reads it.
+    /// Never called on Windows, where the flag stays `false`.
+    pub fn set_window_low_power_mode(&mut self, on: bool) {
+        self.state.window_state.low_power_mode = on;
+    }
+
     /// v0.4.7: spinner tick interval for the v0.4.6 Running-elapsed
-    /// counter. Foreground OR AC OR opt-out → 66 ms (v0.4.6 baseline);
-    /// non-foreground AND DC AND opt-in → 500 ms.
+    /// counter. Foreground OR not power-saving OR opt-out -> 66 ms;
+    /// background AND (battery OR Low Power Mode) AND opt-in -> 500 ms
+    /// (decision in `WindowState::spinner_tick_interval_ms`).
     pub fn spinner_tick_interval_ms(&self) -> u64 {
-        let bg = !self.state.window_state.focused;
-        let dc = matches!(self.state.window_state.power_source, PowerSource::Battery);
-        let defer = self.settings.power.battery_defer_background_ticks;
-        if bg && dc && defer { 500 } else { 66 }
+        self.state
+            .window_state
+            .spinner_tick_interval_ms(self.settings.power.battery_defer_background_ticks)
     }
 
     /// Test-only: expose `SettingsState` immutably.

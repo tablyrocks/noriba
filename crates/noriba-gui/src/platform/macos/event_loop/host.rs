@@ -50,6 +50,8 @@ impl MacHost {
             }
             PendingInput::Focus(focused) => self.app.set_window_focus(focused),
             PendingInput::Minimized(minimized) => self.app.set_window_minimized(minimized),
+            PendingInput::PowerSource(src) => self.app.set_power_source(src),
+            PendingInput::LowPowerMode(on) => self.app.set_window_low_power_mode(on),
             PendingInput::CloseRequest => {
                 self.app.on_close_request();
                 self.app.window().invalidate();
