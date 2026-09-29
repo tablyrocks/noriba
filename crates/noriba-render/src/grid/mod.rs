@@ -16,9 +16,11 @@
 //!   `background()` exposes the colour so the caller can do it.
 //! - text rendering params (ClearType etc.): the backend owns them.
 
+mod composition;
 mod cursor;
 mod palette;
 
+pub use composition::CompositionView;
 pub use cursor::hollow_cursor_inset_rect;
 pub(crate) use cursor::snap_to_pixel;
 
@@ -200,13 +202,13 @@ impl GridPainter {
     /// buffer to viewport coords; anything outside the visible rectangle
     /// is expected to be filtered out already. Empty means no highlight.
     ///
-    /// `composition` is `Some((text, attrs, cursor_wchar, cursor_col,
-    /// cursor_row))` when an IME composition is active. The overlay's own
-    /// `cursor_col`/`cursor_row` anchor is independent of the blink-gated
-    /// `cursor` parameter so the preedit stays visible during the cursor's
-    /// blink-off phase — see `App::render`. It is painted in the same pass
-    /// as the grid (see `paint_composition_overlay` for why a separate
-    /// pass would corrupt the flip-sequential swapchain).
+    /// `composition` is `Some(view)` when an IME composition is active
+    /// (see `CompositionView`). The overlay's own `view.col`/`view.row`
+    /// anchor is independent of the blink-gated `cursor` parameter so the
+    /// preedit stays visible during the cursor's blink-off phase — see
+    /// `App::render`. It is painted in the same pass as the grid (see
+    /// `paint_composition_overlay` for why a separate pass would corrupt
+    /// the flip-sequential swapchain).
     #[allow(clippy::too_many_arguments)]
     pub fn paint(
         &mut self,
@@ -218,7 +220,7 @@ impl GridPainter {
         cursor: Option<(u16, u16, CursorStyle)>,
         focused: bool,
         selection_spans: &[(u16, u16, u16)],
-        composition: Option<(&str, &[u8], usize, u16, u16)>,
+        composition: Option<CompositionView<'_>>,
     ) {
         let (cw, ch) = self.cell;
         // Background pass.
@@ -315,11 +317,8 @@ impl GridPainter {
         // same frame as the grid above — the flip-sequential swapchain
         // (BufferCount 2) would otherwise target the stale N-1 back
         // buffer on a second Present.
-        if let Some((text, attrs, cursor_wchar, cursor_col, cursor_row)) = composition {
-            let _ = cursor_wchar; // reserved for a caret indicator inside preedit
-            self.paint_composition_overlay(
-                canvas, origin, text, attrs, cursor_col, cursor_row, cols,
-            );
+        if let Some(view) = composition {
+            self.paint_composition_overlay(canvas, origin, &view, cols);
         }
     }
 
@@ -469,14 +468,14 @@ impl GridPainter {
         }
     }
 
-    /// Paint the IME composition preedit at (cursor_col, cursor_row) on
-    /// top of the already-drawn grid, with cell (0, 0) at `origin`.
-    /// `text` is the UTF-8 composition string; `attrs` has one byte per
-    /// UTF-16 code unit (parallel to what IMM32 returns from
-    /// `GCS_COMPATTR`). `cols` is the terminal grid width in cells — used
-    /// to clip the overlay so it never extends past the right edge (wrap
-    /// policy for long preedits is deferred; see the spec's "undecided"
-    /// section).
+    /// Paint the IME composition preedit at `(view.col, view.row)` on top
+    /// of the already-drawn grid, with cell (0, 0) at `origin`. `cols` is
+    /// the terminal grid width in cells — used to clip the overlay so it
+    /// never extends past the right edge (wrap policy for long preedits
+    /// is deferred; see the spec's "undecided" section). Geometry comes
+    /// from the pure `composition::layout_preedit` /
+    /// `composition::underline_x_range`; with no clauses the op stream is
+    /// identical to the pre-mac.4 overlay.
     ///
     /// Called by `paint()` inline, inside the same frame as the grid, so
     /// the overlay lands in the SAME back buffer as the fresh frame
@@ -485,76 +484,65 @@ impl GridPainter {
     /// (`BufferCount: 2`, see `crates/noriba-render/src/swapchain.rs`),
     /// which still holds stale N-1 frame content — the overlay would
     /// then paint on top of that stale grid, causing visual corruption.
-    #[allow(clippy::too_many_arguments)]
     fn paint_composition_overlay(
         &self,
         canvas: &mut dyn Canvas,
         origin: (f32, f32),
-        text: &str,
-        attrs: &[u8],
-        cursor_col: u16,
-        cursor_row: u16,
+        view: &CompositionView<'_>,
         cols: u16,
     ) {
-        if text.is_empty() {
+        if view.text.is_empty() {
             return;
         }
         let (cw, ch) = self.cell;
-
-        let mut cell_col = cursor_col;
-        let mut wchar_index: usize = 0;
-        for grapheme in text.chars() {
-            if cell_col >= cols {
-                break;
-            }
-            let span = char_cell_width(grapheme);
-            let style = if wchar_index < attrs.len() {
-                overlay_style(attrs[wchar_index])
-            } else {
-                OverlayStyle::Unknown
-            };
+        for cell in composition::layout_preedit(view, cols) {
             let rect = Bounds {
-                left: origin.0 + cell_col as f32 * cw,
-                top: origin.1 + cursor_row as f32 * ch,
-                right: origin.0 + (cell_col as f32 + span as f32) * cw,
-                bottom: origin.1 + (cursor_row as f32 + 1.0) * ch,
+                left: origin.0 + cell.col as f32 * cw,
+                top: origin.1 + view.row as f32 * ch,
+                right: origin.0 + (cell.col as f32 + cell.span as f32) * cw,
+                bottom: origin.1 + (view.row as f32 + 1.0) * ch,
             };
-            // Background pass: pick color by style.
-            let bg = match style {
+            // Background pass: the target clause carries the highlight.
+            let bg = match cell.style {
                 OverlayStyle::TargetConverted => self.selection_bg,
                 _ => self.default_bg,
             };
             canvas.fill_rect(rect, bg);
             // Foreground pass.
-            let fg = match style {
+            let fg = match cell.style {
                 OverlayStyle::Hint => self.hint,
                 _ => self.default_fg,
             };
             self.draw_glyph(
                 canvas,
-                grapheme.encode_utf8(&mut [0u8; 4]),
-                origin.0 + cell_col as f32 * cw,
-                origin.1 + cursor_row as f32 * ch,
+                cell.ch.encode_utf8(&mut [0u8; 4]),
+                rect.left,
+                rect.top,
                 fg,
-                span,
+                cell.span,
             );
-            // Underline for Input / Unknown (matches the OS's default
-            // composition-window look). Skip for TargetConverted (bg
-            // already carries the emphasis) and Hint (dimmed = de-emph).
-            if matches!(style, OverlayStyle::Input | OverlayStyle::Unknown) {
+            // One thin underline weight for every underlined style
+            // (option A: the target is never thickened). Clause / attr-run
+            // boundaries pull the touching ends inward to open a gap.
+            if cell.underline {
                 let thickness = (ch * 0.08).clamp(1.0, 2.0);
-                let underline = Bounds {
-                    left: rect.left,
-                    top: rect.bottom - thickness,
-                    right: rect.right,
-                    bottom: rect.bottom,
-                };
-                canvas.fill_rect(underline, self.default_fg);
+                let (left, right) = composition::underline_x_range(
+                    rect.left,
+                    rect.right,
+                    cell.gap_left,
+                    cell.gap_right,
+                    self.dpi_scale,
+                );
+                canvas.fill_rect(
+                    Bounds {
+                        left,
+                        top: rect.bottom - thickness,
+                        right,
+                        bottom: rect.bottom,
+                    },
+                    self.default_fg,
+                );
             }
-            cell_col = cell_col.saturating_add(span);
-            // Advance wchar index by the number of UTF-16 code units
-            // this scalar takes: 1 for BMP, 2 for surrogate pair.
-            wchar_index += grapheme.len_utf16();
         }
     }
 }
@@ -563,7 +551,8 @@ impl GridPainter {
 /// Duplicated as a small enum inside noriba-render (rather than importing
 /// from noriba-gui) so the render crate stays free of a GUI-layer
 /// dependency. The mapping mirrors `noriba_gui::composition::attr_style`
-/// — keep them in sync.
+/// — keep them in sync. Attr 2 (converted, non-target clause) maps to
+/// `Unknown` and is underlined like `Input`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OverlayStyle {
     Input,           // attr 0 → underline
@@ -893,7 +882,14 @@ mod recording_tests {
             None,
             true,
             &[],
-            Some(("私", &[3], 0, 1, 0)),
+            Some(CompositionView {
+                text: "私",
+                attrs: &[3],
+                clauses: &[],
+                cursor_wchar: 0,
+                col: 1,
+                row: 0,
+            }),
         );
         let fg = ThemeConfig::default().default_fg;
         let hint = Color {
@@ -919,5 +915,159 @@ mod recording_tests {
             }
             other => panic!("expected the hint glyph, got {other:?}"),
         }
+    }
+
+    fn fills(c: &RecordingCanvas) -> Vec<(Bounds, Color)> {
+        c.cmds
+            .iter()
+            .filter_map(|cmd| match cmd {
+                DrawCmd::FillRect { bounds, color } => Some((*bounds, *color)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Same expression as `paint_composition_overlay` (FakeFontLoader
+    /// cell height 12.5 → 1.0 DIP).
+    fn underline_thickness() -> f32 {
+        (12.5f32 * 0.08).clamp(1.0, 2.0)
+    }
+
+    #[test]
+    fn f_ime_overlay_without_clauses_keeps_the_legacy_fill_stream() {
+        let fonts = FakeFontLoader::new();
+        let mut p = painter(&fonts, 1.0);
+        let row = Row::blank(10);
+        let mut c = RecordingCanvas::new(1.0);
+        // Input, Target, Target, Hint — each kanji is 2 cells (12 DIP).
+        p.paint(
+            &mut c,
+            (0.0, 0.0),
+            &[&row],
+            10,
+            1,
+            None,
+            true,
+            &[],
+            Some(CompositionView {
+                text: "変換候補",
+                attrs: &[0, 1, 1, 3],
+                clauses: &[],
+                cursor_wchar: 2,
+                col: 0,
+                row: 0,
+            }),
+        );
+        let theme = ThemeConfig::default();
+        let (bg, fg, sel) = (
+            theme_rgb(theme.default_bg),
+            theme_rgb(theme.default_fg),
+            theme_rgb(theme.selection_bg),
+        );
+        let t = underline_thickness();
+        assert_eq!(
+            fills(&c),
+            vec![
+                (Bounds::new(0.0, 0.0, 60.0, 12.5), bg),
+                (Bounds::new(0.0, 0.0, 12.0, 12.5), bg),
+                (Bounds::new(0.0, 12.5 - t, 12.0, 12.5), fg),
+                (Bounds::new(12.0, 0.0, 24.0, 12.5), sel),
+                (Bounds::new(24.0, 0.0, 36.0, 12.5), sel),
+                (Bounds::new(36.0, 0.0, 48.0, 12.5), bg),
+            ]
+        );
+    }
+
+    #[test]
+    fn g_ime_clauses_underline_the_target_and_gap_at_the_boundary() {
+        let fonts = FakeFontLoader::new();
+        let mut p = painter(&fonts, 1.0);
+        let row = Row::blank(10);
+        let mut c = RecordingCanvas::new(1.0);
+        p.paint(
+            &mut c,
+            (0.0, 0.0),
+            &[&row],
+            10,
+            1,
+            None,
+            true,
+            &[],
+            Some(CompositionView {
+                text: "変換候補",
+                attrs: &[1, 1, 2, 2],
+                clauses: &[0, 2, 4],
+                cursor_wchar: 2,
+                col: 0,
+                row: 0,
+            }),
+        );
+        let theme = ThemeConfig::default();
+        let (bg, fg, sel) = (
+            theme_rgb(theme.default_bg),
+            theme_rgb(theme.default_fg),
+            theme_rgb(theme.selection_bg),
+        );
+        let t = underline_thickness();
+        assert_eq!(
+            fills(&c),
+            vec![
+                (Bounds::new(0.0, 0.0, 60.0, 12.5), bg),
+                // Target clause: highlight + the same thin underline.
+                (Bounds::new(0.0, 0.0, 12.0, 12.5), sel),
+                (Bounds::new(0.0, 12.5 - t, 12.0, 12.5), fg),
+                (Bounds::new(12.0, 0.0, 24.0, 12.5), sel),
+                (Bounds::new(12.0, 12.5 - t, 24.0, 12.5), fg),
+                // Next clause starts one physical pixel late: gap [24, 25).
+                (Bounds::new(24.0, 0.0, 36.0, 12.5), bg),
+                (Bounds::new(25.0, 12.5 - t, 36.0, 12.5), fg),
+                (Bounds::new(36.0, 0.0, 48.0, 12.5), bg),
+                (Bounds::new(36.0, 12.5 - t, 48.0, 12.5), fg),
+            ]
+        );
+    }
+
+    #[test]
+    fn h_ime_atok_hint_with_clauses_stays_dimmed_and_un_underlined() {
+        let fonts = FakeFontLoader::new();
+        let mut p = painter(&fonts, 1.0);
+        let row = Row::blank(10);
+        let mut c = RecordingCanvas::new(1.0);
+        p.paint(
+            &mut c,
+            (0.0, 0.0),
+            &[&row],
+            10,
+            1,
+            None,
+            true,
+            &[],
+            Some(CompositionView {
+                text: "I《私》",
+                attrs: &[1, 3, 3, 3],
+                clauses: &[0, 1, 4],
+                cursor_wchar: 0,
+                col: 0,
+                row: 0,
+            }),
+        );
+        let fg = theme_rgb(ThemeConfig::default().default_fg);
+        let underlines: Vec<_> = fills(&c)
+            .into_iter()
+            .filter(|(_, color)| *color == fg)
+            .collect();
+        // Only "I" (the target) is underlined; round(6 - 0.5) = 6 keeps its
+        // right end on the cell edge at 1x.
+        let t = underline_thickness();
+        assert_eq!(
+            underlines,
+            vec![(Bounds::new(0.0, 12.5 - t, 6.0, 12.5), fg)]
+        );
+        let hint_glyphs = c
+            .cmds
+            .iter()
+            .filter(|cmd| matches!(cmd, DrawCmd::Text { color, .. } if color.a == 0.5))
+            .count();
+        assert_eq!(hint_glyphs, 3, "《 私 》 stay dimmed");
     }
 }

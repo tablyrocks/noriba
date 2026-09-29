@@ -234,10 +234,24 @@ impl App {
     /// The IME always sends the full preedit string (not a delta) so we
     /// simply overwrite.
     pub fn update_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        self.update_composition_with_clauses(text, attrs, &[], cursor_wchar);
+    }
+
+    /// `update_composition` plus an IME clause table (`GCS_COMPCLAUSE` /
+    /// `NSMarkedClauseSegment`), validated by `normalize_clauses` — a
+    /// malformed table renders exactly like no table.
+    pub fn update_composition_with_clauses(
+        &mut self,
+        text: String,
+        attrs: Vec<u8>,
+        clauses: &[u32],
+        cursor_wchar: usize,
+    ) {
         if self.state.active_terminal.is_none() {
             return;
         }
-        self.composition = Some(CompositionState::new(text, attrs, cursor_wchar));
+        self.composition =
+            Some(CompositionState::new(text, attrs, cursor_wchar).with_clauses(clauses));
     }
 
     /// Commit the composition string as if the user had typed it — the
@@ -267,8 +281,22 @@ impl App {
     /// Widget-generic `WM_IME_COMPOSITION` (`GCS_COMPSTR`) routing (spec
     /// §3.5 / §4.5). `focused_widget` decides the destination: a modal's
     /// `TextField` when it is `ModalTextField`, otherwise the terminal's
-    /// existing inline-preedit overlay.
+    /// existing inline-preedit overlay. Carries no clause table; see
+    /// `on_widget_ime_composition_with_clauses`.
     pub fn on_widget_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
+        self.on_widget_ime_composition_with_clauses(text, attrs, Vec::new(), cursor_wchar);
+    }
+
+    /// `on_widget_ime_composition` plus the IME's clause table (v0.5.0-mac.4
+    /// F1). Only the terminal overlay draws clauses; a modal `TextField`
+    /// keeps its existing single-run preedit look.
+    pub fn on_widget_ime_composition_with_clauses(
+        &mut self,
+        text: String,
+        attrs: Vec<u8>,
+        clauses: Vec<u32>,
+        cursor_wchar: usize,
+    ) {
         if self.state.focused_widget == WidgetId::ModalTextField {
             let cs = CompositionState::new(text, attrs, cursor_wchar);
             let snapshot: CompositionSnapshot = (&cs).into();
@@ -291,7 +319,7 @@ impl App {
             self.cancel_imm32_composition();
             return;
         }
-        self.update_composition(text, attrs, cursor_wchar);
+        self.update_composition_with_clauses(text, attrs, &clauses, cursor_wchar);
     }
 
     /// Widget-generic `WM_IME_COMPOSITION` (`GCS_RESULTSTR`) commit,

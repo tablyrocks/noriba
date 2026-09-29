@@ -11,6 +11,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use noriba_config::{FontConfig, ThemeConfig};
 use noriba_render::d2d::D2dBackend;
+use noriba_render::grid::CompositionView;
 use noriba_render::snapshot::{self, Image};
 use noriba_render::{Canvas, Color, GridPainter, RenderBackend};
 use noriba_terminal::{CursorStyle, Row, Terminal};
@@ -271,13 +272,14 @@ fn render_all() -> Result<Vec<Shot>> {
             let selection_spans: [(u16, u16, u16); 1] = [(0, 0, 10)];
             let composition_text = "変換候補";
             let composition_attrs: [u8; 4] = [0, 1, 1, 3];
-            let composition = Some((
-                composition_text,
-                composition_attrs.as_slice(),
-                2usize,
-                6u16,
-                3u16,
-            ));
+            let composition = Some(CompositionView {
+                text: composition_text,
+                attrs: composition_attrs.as_slice(),
+                clauses: &[],
+                cursor_wchar: 2,
+                col: 6,
+                row: 3,
+            });
 
             let grid_bg = painter.background();
             for (name, focused) in [("grid", true), ("grid-unfocused", false)] {
