@@ -14,8 +14,9 @@
 //! into a fixed stack buffer with [`SliceWriter`], and uses only
 //! `clock_gettime` / `mkdir` / `open` / `write` / `close` / `unlink` /
 //! `sigaction` / `raise`. No state snapshot (action history / PTY output)
-//! is included, since collecting one needs locks. Rotation is left to the
-//! next launch's writer.
+//! is included, since collecting one needs locks. Rotation cannot run in the
+//! handler either; `main_macos` rotates at the next startup
+//! (`crash::rotate_reports_on_startup`), right after `detect_previous_crash`.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};

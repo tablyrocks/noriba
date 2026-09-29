@@ -94,6 +94,9 @@ pub(crate) fn main() -> anyhow::Result<()> {
         &crash_cfg.reports_dir,
         &noriba_gui::crash::default_launch_marker_path(),
     );
+    // The signal handler cannot rotate (async-signal-safety), so enforce
+    // `retention_count` here, after detection has seen every report.
+    noriba_gui::crash::rotate_reports_on_startup(&crash_cfg);
 
     run_app(BootArgs {
         config,

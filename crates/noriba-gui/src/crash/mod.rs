@@ -106,6 +106,16 @@ fn reset_crash_in_progress_for_test() {
     CRASH_IN_PROGRESS.store(false, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// Enforces `retention_count` on the reports directory at startup. The unix
+/// signal handler cannot rotate (async-signal-safety), so native crash
+/// reports are pruned here on the next launch. Failures are logged, never
+/// fatal.
+pub fn rotate_reports_on_startup(cfg: &CrashConfig) {
+    if let Err(e) = writer::apply_rotation(cfg) {
+        tracing::warn!(error = %e, "crash-report rotation at startup failed");
+    }
+}
+
 /// Rebuilds the signal handler's pre-rendered crash context (unix). See
 /// `prepared::refresh_prepared_context`.
 #[cfg(unix)]
@@ -181,6 +191,31 @@ mod tests {
         mark_crash_in_progress();
         assert!(!claim_crash_in_progress());
         reset_crash_in_progress_for_test();
+    }
+
+    #[test]
+    fn startup_rotation_keeps_only_the_newest_retention_count_reports() {
+        use noriba_config::crash_report::filename::{format_iso8601, timestamp_iso_to_filename};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut cfg = CrashConfig::early_default();
+        cfg.reports_dir = tmp.path().to_path_buf();
+        cfg.retention_count = 3;
+        let name = |i: u64| {
+            let iso = format_iso8601(
+                std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000 + i),
+            );
+            format!("crash-{}.json", timestamp_iso_to_filename(&iso))
+        };
+        for i in 0..7 {
+            std::fs::write(tmp.path().join(name(i)), "{}").unwrap();
+        }
+        rotate_reports_on_startup(&cfg);
+        let mut left: Vec<String> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec![name(4), name(5), name(6)]);
     }
 
     #[test]
