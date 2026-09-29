@@ -17,6 +17,7 @@ pub mod app;
 pub mod cli;
 #[cfg(target_os = "windows")]
 pub mod clipboard;
+pub mod cocoa_geometry;
 pub mod composition;
 pub mod crash;
 pub mod cwd_sync;
