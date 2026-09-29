@@ -15,6 +15,7 @@ pub mod geometry;
 pub mod ime;
 pub mod input;
 pub mod menu;
+pub mod power;
 pub mod redraw;
 pub mod timer;
 pub mod window;

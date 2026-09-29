@@ -17,6 +17,7 @@ fn native_pty_runs_sh_and_reports_exit_code() {
         cols: 80,
         rows: 24,
         cwd: None,
+        env: Vec::new(),
     };
     let mut pty = NativePty::spawn(spec).expect("spawn /bin/sh");
 
@@ -60,4 +61,84 @@ fn native_pty_runs_sh_and_reports_exit_code() {
     }
 
     assert_eq!(exit_status.and_then(|s| s.code), Some(3));
+}
+
+/// Read everything `pty` prints until its child exits (or 10 s pass),
+/// then drain whatever arrived between the last read and the exit flip.
+fn collect_until_exit(pty: &mut NativePty) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut out = Vec::new();
+    let mut buf = [0u8; 4096];
+    while pty.is_alive() && Instant::now() < deadline {
+        match pty.read(&mut buf) {
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(PtyError::Closed) => break,
+            Err(e) => panic!("unexpected read error: {e:?}"),
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    loop {
+        match pty.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(PtyError::Closed) => break,
+            Err(e) => panic!("unexpected read error: {e:?}"),
+        }
+    }
+    assert!(!pty.is_alive(), "child should have exited within 10s");
+    out
+}
+
+/// v0.5.0-mac.5a: `PtySpec.env` adds new variables and overrides
+/// inherited ones (HOME), while everything else is still inherited (PATH).
+///
+/// The overriding HOME must be an existing directory: with `cwd: None`,
+/// portable-pty 0.8.1 (`CommandBuilder::as_command`) chdirs the child to
+/// `HOME` read from the *builder's* env, so a missing directory makes the
+/// spawn fail with ENOENT (verified).
+#[test]
+fn native_pty_applies_spec_env_on_top_of_inherited_env() {
+    let home = std::env::temp_dir().join(format!("noriba-env-home-{}", std::process::id()));
+    std::fs::create_dir_all(&home).expect("create temp HOME");
+    let home_str = home.to_str().expect("utf-8 temp dir").to_owned();
+    let spec = PtySpec {
+        exe: "/bin/sh".into(),
+        args: vec![
+            "-c".into(),
+            r#"printf '[%s][%s][%s]' "$NORIBA_PTY_ENV_TEST" "$HOME" "${PATH:+path-set}""#.into(),
+        ],
+        cols: 80,
+        rows: 24,
+        cwd: None,
+        env: vec![
+            ("NORIBA_PTY_ENV_TEST".into(), "hello world".into()),
+            ("HOME".into(), home_str.clone()),
+        ],
+    };
+    let mut pty = NativePty::spawn(spec).expect("spawn /bin/sh");
+    let out = String::from_utf8_lossy(&collect_until_exit(&mut pty)).into_owned();
+    let _ = std::fs::remove_dir_all(&home);
+    assert!(
+        out.contains(&format!("[hello world][{home_str}][path-set]")),
+        "expected spec env applied over the inherited env, got {out:?}"
+    );
+}
+
+/// A later duplicate key wins (the pairs are applied in order).
+#[test]
+fn native_pty_spec_env_last_duplicate_wins() {
+    let spec = PtySpec {
+        exe: "/bin/sh".into(),
+        args: vec!["-c".into(), r#"printf '[%s]' "$NORIBA_PTY_DUP""#.into()],
+        cols: 80,
+        rows: 24,
+        cwd: None,
+        env: vec![
+            ("NORIBA_PTY_DUP".into(), "first".into()),
+            ("NORIBA_PTY_DUP".into(), "second".into()),
+        ],
+    };
+    let mut pty = NativePty::spawn(spec).expect("spawn /bin/sh");
+    let out = String::from_utf8_lossy(&collect_until_exit(&mut pty)).into_owned();
+    assert!(out.contains("[second]"), "got {out:?}");
 }

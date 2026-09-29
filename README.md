@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.13** on Windows (feature complete through Milestone v0.4.13) and **v0.5.0-mac.4** on macOS (in development — the full multi-terminal GUI core plus Cocoa UX now runs on Apple Silicon: Cmd shortcuts, the native menu bar, safe Cmd+Q, Finder drag-and-drop, and settings/workspace persistence; shell integration and power tuning arrive in v0.5.0-mac.5).
+Currently at **v0.4.13** on Windows (feature complete through Milestone v0.4.13) and **v0.5.0-mac.5a** on macOS (in development — the full multi-terminal GUI core, Cocoa UX and OS-level feature parity now run on Apple Silicon: Cmd shortcuts, the native menu bar, safe Cmd+Q, Finder drag-and-drop, persistence, zsh/bash shell integration, power-aware ticks, bell/Dock, and crash reports; rendering polish arrives in v0.5.0-mac.5b).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -17,12 +17,14 @@ Authoritative roadmap & design docs:
 
 ## Key Features
 
-- **macOS Support — in development (v0.5.0-mac.0 → mac.4)**:
+- **macOS Support — in development (v0.5.0-mac.0 → mac.5a)**:
   - Apple Silicon build with AppKit (`NSWindow` / layer-hosted `CAMetalLayer`), a Metal renderer and CoreText text shaping behind the same OS-neutral `Canvas` / `FontLoader` / `RenderBackend` traits used by Direct2D.
   - The full multi-terminal, multi-project UI (Sidebar, PreviewCarousel, MainTerminal, ProjectHeaderBar, modals) with mouse, splitter drag, hover, wheel, Retina / multi-display scaling and Japanese IME (`NSTextInputClient`, now with clause-segmented composition display), driven through the same shared `InputRouter` as Windows.
   - Login-shell sessions via `openpty`, with bounded output backpressure so floods like `yes` stay responsive to Ctrl+C.
   - Cocoa UX (v0.5.0-mac.4): Cmd-based shortcuts (⌘1..9, ⌘←/→/↑/↓, ⌘T/W/N/R/D, ⌘,, ⌘C/⌘V) mirroring Windows' `Ctrl+Shift+X` 1:1 through a shared `ShortcutScheme`, Left-Option-as-Meta for shell readline bindings, a native `NSMenu` menu bar, safe `Cmd+Q` (`applicationShouldTerminate:` answers `NSTerminateCancel` and re-asks `App::on_close_request` → the ExitApp modal), Finder drag-and-drop with POSIX quoting, single-shell instant spawn (no ShellPicker needed on macOS), and settings/workspace/window-geometry persistence under `~/Library/Application Support/noriba/`.
-  - Not yet: shell integration / power tuning (mac.5), signed `.app` distribution (mac.6).
+  - Feature parity (v0.5.0-mac.5a): OSC 133 / OSC 7 shell integration for the zsh and bash login shells without disturbing your dotfiles' startup order (a `.zshenv` shim for zsh, login emulation for bash; WSL zsh now reads `~/.zshenv` too), AC / battery and Low Power Mode aware background ticks, `NSBeep` + a single Dock bounce, following display changes, and crash reports for panics and fatal signals (with the OS `.ips` kept) plus signal names on the DEAD session toast.
+  - Known issue: full-screen apps (vim / less / htop / tmux) do not scroll correctly on macOS yet — fixed in v0.4.14 (VT scroll region).
+  - Not yet: Metal partial redraw / occlusion-aware rendering (mac.5b), ad-hoc signed `.app` distribution (mac.6; Developer ID signing + notarization in v1.0.0).
 - **Selection Persistence (v0.4.13)**:
   - A mouse selection now survives shell output (e.g. while a command is running), so it can still be copied; it follows scrollback eviction and is dismissed on keyboard / IME input to the PTY, paste / drop, leaving the alternate screen, and full-screen erase.
 - **Crash Diagnostics Reliability Fix (v0.4.12)**:
@@ -214,7 +216,9 @@ Development follows the [noriba roadmap v2](docs/superpowers/specs/2026-09-16-no
 - **v0.3.x – v0.4.13** ✅: session/project CRUD, persistence, shortcuts, terminal settings, crash recovery, shell integration (OSC 133), bell, power optimization, crash diagnostics, selection that survives shell output (Windows).
 - **v0.5.0-mac.0 – mac.3** ✅: macOS technology PoC, foundation, render abstraction, initial integration and full GUI core on Apple Silicon.
 - **v0.5.0-mac.4** ✅: Cocoa UX — Cmd shortcuts, Option as Meta, `NSMenu`, safe Cmd+Q, Finder drag-and-drop, settings/workspace persistence, and IME clause segmentation on both OSes.
-- **v0.5.0-mac.5** (next) **/ mac.6**: macOS feature parity & polish, then `.app` distribution (ad-hoc signed).
+- **v0.5.0-mac.5a** ✅: macOS feature parity — shell integration, power / Low Power Mode, bell / Dock, display changes, signal crash reports, DEAD-toast signal names.
+- **v0.4.14** (next): VT scroll region / line insert-delete (fixes full-screen apps such as vim / less / htop / tmux not scrolling on macOS).
+- **v0.5.0-mac.5b** **/ mac.6**: macOS rendering polish (partial redraw, occlusion, display link), then `.app` distribution (ad-hoc signed).
 - **v0.5.0**: first cross-platform (Windows + macOS) release.
 - **v1.0.0**: cross-platform stable release, including Developer ID signing and Apple notarization for macOS.
 

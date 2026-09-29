@@ -50,6 +50,7 @@ fn summarize_trigger(trigger: &TriggerKind) -> String {
     match trigger {
         TriggerKind::RustPanic { message, .. } => truncate(message, 60),
         TriggerKind::SehException { exception_name, .. } => exception_name.clone(),
+        TriggerKind::Signal { signal_name, .. } => signal_name.clone(),
     }
 }
 

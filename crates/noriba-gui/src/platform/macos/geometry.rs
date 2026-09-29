@@ -36,6 +36,15 @@ fn is_usable_scale(scale: f64) -> bool {
     scale.is_finite() && scale > 0.0
 }
 
+/// Whether the scale the Metal layer was last given (`applied`, its
+/// `contentsScale`) differs from the window's current backing scale — the
+/// `windowDidChangeScreen:` safety net for a missed
+/// `viewDidChangeBackingProperties` (v0.5.0-mac.5a spec §2-5). Scales are
+/// small exact values (1.0 / 2.0 / 3.0), so an epsilon compare suffices.
+pub fn backing_scale_changed(applied: f64, current: f64) -> bool {
+    (applied - current).abs() > f64::EPSILON
+}
+
 /// A DIP size scaled to physical pixels, rounded, and clamped to at least
 /// 1×1 (the same degenerate-but-safe floor as Windows' `client_size`).
 pub fn physical_size(width_dip: f64, height_dip: f64, scale: f64) -> (u32, u32) {

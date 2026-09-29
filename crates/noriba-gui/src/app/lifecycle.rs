@@ -8,6 +8,7 @@
 //! exists.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -211,9 +212,15 @@ fn pty_spec_for(
     cols: u16,
     rows: u16,
     integration_enabled: bool,
+    hook_dir: Option<&Path>,
 ) -> (PtySpec, ShellInit) {
-    spec.shell
-        .to_pty_spec(cols, rows, spec.cwd.as_deref(), integration_enabled)
+    spec.shell.to_pty_spec(
+        cols,
+        rows,
+        spec.cwd.as_deref(),
+        integration_enabled,
+        hook_dir,
+    )
 }
 
 /// Spawn a PTY-backed `Session` for `pty_spec`, wired to post wake notifications
@@ -254,6 +261,7 @@ pub(super) fn spawn_session(
 /// logged and dropped from `AppState` rather than aborting the whole
 /// restore — `initial_dirty` (the returned `bool`) tells `App::new`
 /// whether to persist that pruned state right away.
+#[allow(clippy::too_many_arguments)]
 fn restore_from_workspace(
     ws: WorkspaceState,
     wake: Option<noriba_pty::WakeFn>,
@@ -261,6 +269,7 @@ fn restore_from_workspace(
     rows: u16,
     defaults: TerminalDefaults,
     integration_enabled: bool,
+    hook_dir: Option<&Path>,
     include_pty_output: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let mut state = AppState::from_workspace(&ws);
@@ -271,7 +280,7 @@ fn restore_from_workspace(
     let mut failed: Vec<TerminalId> = Vec::new();
     for project in &state.projects {
         for spec in &project.terminals {
-            let (pty_spec, init) = pty_spec_for(spec, cols, rows, integration_enabled);
+            let (pty_spec, init) = pty_spec_for(spec, cols, rows, integration_enabled, hook_dir);
             match spawn_session(
                 pty_spec,
                 init,
@@ -330,11 +339,12 @@ fn first_run(
     rows: u16,
     defaults: TerminalDefaults,
     integration_enabled: bool,
+    hook_dir: Option<&Path>,
     include_pty_output: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
-    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled);
+    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled, hook_dir);
     let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
     let session = spawn_session(
         pty_spec,
@@ -412,6 +422,9 @@ pub(crate) struct AppParts {
     pub cli: crate::cli::Cli,
     pub previous_crashes: Vec<crate::crash::PreviousCrash>,
     pub persistence: Persistence,
+    /// Shell-integration hook dir already written by the caller
+    /// (`shell_integration::install_hook_files`), or `None`.
+    pub hook_dir: Option<PathBuf>,
 }
 
 impl App {
@@ -434,6 +447,7 @@ impl App {
             cli,
             previous_crashes,
             persistence,
+            hook_dir,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -489,6 +503,7 @@ impl App {
                 rows,
                 defaults,
                 integration_enabled,
+                hook_dir.as_deref(),
                 include_pty_output,
             )?,
             None => first_run(
@@ -499,6 +514,7 @@ impl App {
                 rows,
                 defaults,
                 integration_enabled,
+                hook_dir.as_deref(),
                 include_pty_output,
             )?,
         };
@@ -563,6 +579,7 @@ impl App {
             shell_integration_flash_count: std::cell::Cell::new(0),
             last_spinner_tick: Instant::now(),
             cli,
+            hook_dir,
             state_hook_keeper: None,
             action_history: Arc::new(ActionHistoryRing::new()),
         };
@@ -646,15 +663,13 @@ impl App {
             cli.no_shell_integration,
         );
 
-        // v0.4.6 (2026-09-23 revision): materialise the WSL rcfile / ZDOTDIR
-        // hook files under %LOCALAPPDATA%\noriba\wsl-hook\ before `from_parts`
-        // can spawn any WSL session that needs them. Idempotent — repeated
-        // startups with unchanged embedded scripts are a no-op. A write
-        // failure is not fatal: WSL sessions will fall back to the
-        // no-integration launch path (see ShellChoice::Wsl::to_pty_spec).
-        if integration_enabled && let Err(e) = crate::shell_integration::write_wsl_hook_files() {
-            tracing::warn!(target: "noriba", "WSL hook file write failed: {e:?}");
-        }
+        // v0.4.6 (2026-09-23 revision; v0.5.0-mac.5a shared helper):
+        // materialise the WSL hook files under
+        // %LOCALAPPDATA%\noriba\shell-integration\ before `from_parts` can
+        // spawn any WSL session that needs them. Idempotent. `None` (write
+        // failure, logged by the helper) makes WSL sessions fall back to
+        // the no-integration launch path (see ShellChoice::Wsl::to_pty_spec).
+        let hook_dir = crate::shell_integration::install_hook_files(integration_enabled);
 
         let mut app = Self::from_parts(AppParts {
             backend,
@@ -668,6 +683,7 @@ impl App {
             cli,
             previous_crashes,
             persistence: super::boot::BootPaths::user_default().persistence(),
+            hook_dir,
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -687,6 +703,12 @@ impl App {
     /// wake callback. `persistence` comes from the caller (v0.5.0-mac.4
     /// D2): `run_app` passes the user's real files, tests pass
     /// `Persistence::Disabled` or a `TempDir`.
+    /// `hook_dir` is the shell-integration directory `run_app`'s caller
+    /// wrote with `shell_integration::install_hook_files` (v0.5.0-mac.5a);
+    /// tests pass `None` so they never touch the real Application Support
+    /// directory. Like `App::new`, samples the power state once
+    /// (v0.5.0-mac.5a spec §2-1 / §2-2): the IOKit and NSProcessInfo
+    /// observers only report transitions.
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     pub fn new_macos(
@@ -701,8 +723,9 @@ impl App {
         cli: crate::cli::Cli,
         previous_crashes: Vec<crate::crash::PreviousCrash>,
         persistence: Persistence,
+        hook_dir: Option<PathBuf>,
     ) -> Result<Self, AppError> {
-        Self::from_parts(AppParts {
+        let mut app = Self::from_parts(AppParts {
             backend,
             window,
             wake_fn: Some(wake_fn),
@@ -714,7 +737,11 @@ impl App {
             cli,
             previous_crashes,
             persistence,
-        })
+            hook_dir,
+        })?;
+        app.set_power_source(crate::platform::macos::power::query_power_source());
+        app.set_window_low_power_mode(crate::platform::macos::power::query_low_power_mode());
+        Ok(app)
     }
 
     /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
@@ -749,6 +776,7 @@ impl App {
             cli: crate::cli::Cli::parse_from(["noriba"]),
             previous_crashes: Vec::new(),
             persistence: Persistence::Disabled,
+            hook_dir: None,
         })
     }
 
@@ -774,6 +802,7 @@ impl App {
             cli: crate::cli::Cli::parse_from(["noriba"]),
             previous_crashes: Vec::new(),
             persistence: Persistence::Disabled,
+            hook_dir: None,
         })
     }
 
@@ -828,22 +857,32 @@ impl App {
         }
     }
 
-    /// v0.4.7: apply a power-source change from WM_POWERBROADCAST or the
-    /// App::new startup probe. No `refresh_blink_tick_awake` — blink rate
-    /// is power-independent (spec §1.2). `spinner_tick_interval_ms`
-    /// reads this fresh at each render, no cache invalidation needed.
+    /// v0.4.7: apply a power-source change from WM_POWERBROADCAST (Windows),
+    /// the IOKit power-source notification (macOS, v0.5.0-mac.5a) or the
+    /// startup probe. No `refresh_blink_tick_awake` — blink rate is
+    /// power-independent (spec §1.2). `spinner_tick_interval_ms` reads
+    /// this fresh at each render, no cache invalidation needed.
     pub fn set_power_source(&mut self, src: PowerSource) {
         self.state.window_state.power_source = src;
     }
 
+    /// v0.5.0-mac.5a: apply a macOS Low Power Mode change
+    /// (`NSProcessInfoPowerStateDidChangeNotification` or the startup
+    /// probe). Idempotent; like `set_power_source` it touches neither the
+    /// blink thread nor the view — only the spinner cadence reads it.
+    /// Never called on Windows, where the flag stays `false`.
+    pub fn set_window_low_power_mode(&mut self, on: bool) {
+        self.state.window_state.low_power_mode = on;
+    }
+
     /// v0.4.7: spinner tick interval for the v0.4.6 Running-elapsed
-    /// counter. Foreground OR AC OR opt-out → 66 ms (v0.4.6 baseline);
-    /// non-foreground AND DC AND opt-in → 500 ms.
+    /// counter. Foreground OR not power-saving OR opt-out -> 66 ms;
+    /// background AND (battery OR Low Power Mode) AND opt-in -> 500 ms
+    /// (decision in `WindowState::spinner_tick_interval_ms`).
     pub fn spinner_tick_interval_ms(&self) -> u64 {
-        let bg = !self.state.window_state.focused;
-        let dc = matches!(self.state.window_state.power_source, PowerSource::Battery);
-        let defer = self.settings.power.battery_defer_background_ticks;
-        if bg && dc && defer { 500 } else { 66 }
+        self.state
+            .window_state
+            .spinner_tick_interval_ms(self.settings.power.battery_defer_background_ticks)
     }
 
     /// Test-only: expose `SettingsState` immutably.

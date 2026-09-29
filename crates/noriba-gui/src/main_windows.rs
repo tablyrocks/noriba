@@ -342,6 +342,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
     // `App::new`.
     let panic_test = parsed.panic_test;
     let seh_test = parsed.seh_test;
+    let native_crash_test = parsed.native_crash_test;
 
     // Load user config, then let the CLI flags override any values the user
     // wanted to change for this run only. A missing file is silent; a
@@ -450,7 +451,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
     // Must fire after `install_seh_handler` (already run above, before
     // `App::new`) and after `App::new` itself, for the same state_hook /
     // CrashConfig reasons as `--panic-test` above (v0.4.8 final review, I1).
-    if seh_test {
+    if seh_test || native_crash_test {
         // Use `write_volatile` — a plain `*null = 42` write is UB and gets
         // eliminated by LLVM's optimizer in release builds (the store is
         // never emitted, so no access violation ever fires and QA-2's

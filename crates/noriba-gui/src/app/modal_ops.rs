@@ -933,6 +933,7 @@ mod v0_4_6_toast_dismiss_tests {
             terminal_id: tid,
             terminal_name: "test".to_string(),
             exit_code: Some(139),
+            signal: None,
         });
     }
 

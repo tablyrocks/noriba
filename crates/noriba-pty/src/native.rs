@@ -26,6 +26,13 @@ pub struct PtySpec {
     /// `--cd <path>` in `args` instead — the WSL init cwd is inside the
     /// distro, not on the Win32 side.
     pub cwd: Option<PathBuf>,
+    /// Extra environment for the child, applied in order on top of
+    /// noriba's own environment (which the child inherits as before). A key
+    /// that already exists is overridden; a later duplicate wins. Empty =
+    /// exactly the inherited environment (v0.5.0-mac.5a: every PowerShell
+    /// and WSL launch keeps this empty; the macOS login shell uses it for
+    /// `ZDOTDIR` / `NORIBA_BASH_LOGIN` / `TERM_PROGRAM`).
+    pub env: Vec<(String, String)>,
 }
 
 /// Callback invoked by the reader thread every time a chunk of PTY output has
@@ -78,6 +85,18 @@ fn io_err<E: std::fmt::Display>(msg: &str, e: E) -> PtyError {
     PtyError::Io(format!("{msg}: {e}"))
 }
 
+/// Recover the signal name from a portable-pty `ExitStatus`'s `Display`
+/// output. portable-pty 0.8.1 keeps the `strsignal` text private and only
+/// formats it as `"Terminated by {sig}"`; every other status prints
+/// `"Success"` or `"Exited with code {code}"`, and the Windows backend never
+/// produces a signal at all. Returns `None` when no (non-empty) signal name
+/// is present.
+pub fn signal_from_display(s: &str) -> Option<String> {
+    s.strip_prefix("Terminated by ")
+        .filter(|sig| !sig.is_empty())
+        .map(str::to_owned)
+}
+
 impl NativePty {
     pub fn spawn(spec: PtySpec) -> Result<Self, PtyError> {
         Self::spawn_with_wake(spec, None)
@@ -105,6 +124,9 @@ impl NativePty {
         }
         if let Some(cwd) = &spec.cwd {
             cmd.cwd(cwd);
+        }
+        for (key, value) in &spec.env {
+            cmd.env(key, value);
         }
         let mut child = pair
             .slave
@@ -216,10 +238,12 @@ impl NativePty {
                 Ok(s) => ProcessExitStatus {
                     code: Some(s.exit_code()),
                     success: s.success(),
+                    signal: signal_from_display(&s.to_string()),
                 },
                 Err(_) => ProcessExitStatus {
                     code: None,
                     success: false,
+                    signal: None,
                 },
             };
             if let Ok(mut lock) = exit_status_waiter.lock() {
@@ -318,6 +342,40 @@ impl Pty for NativePty {
     }
 
     fn exit_status(&self) -> Option<ProcessExitStatus> {
-        self.exit_status.lock().ok().and_then(|guard| *guard)
+        self.exit_status.lock().ok().and_then(|guard| guard.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::signal_from_display;
+    use portable_pty::ExitStatus;
+
+    #[test]
+    fn signal_from_display_extracts_the_strsignal_text() {
+        let st = ExitStatus::with_signal("Segmentation fault: 11");
+        assert_eq!(
+            signal_from_display(&st.to_string()),
+            Some("Segmentation fault: 11".to_string())
+        );
+    }
+
+    #[test]
+    fn signal_from_display_is_none_for_a_clean_exit() {
+        let st = ExitStatus::with_exit_code(0);
+        assert_eq!(st.to_string(), "Success");
+        assert_eq!(signal_from_display(&st.to_string()), None);
+    }
+
+    #[test]
+    fn signal_from_display_is_none_for_a_plain_exit_code() {
+        let st = ExitStatus::with_exit_code(3);
+        assert_eq!(signal_from_display(&st.to_string()), None);
+    }
+
+    #[test]
+    fn signal_from_display_rejects_an_empty_signal_name() {
+        assert_eq!(signal_from_display("Terminated by "), None);
+        assert_eq!(signal_from_display(""), None);
     }
 }

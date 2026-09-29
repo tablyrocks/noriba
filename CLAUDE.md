@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.13** (Windows) / **v0.5.0-mac.4** (macOS Cocoa UX): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.13** (Windows) / **v0.5.0-mac.5a** (macOS feature parity): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -103,7 +103,9 @@ API call previously scattered across `app/**` is now encapsulated behind
 `Window::{invalidate,post_wake_message,get_client_rect,cancel_ime_composition,
 notify_ime_position,read_clipboard,write_clipboard,get_window_placement,
 post_quit_message}` methods so `grep windows::Win32 crates/noriba-gui/src/app/`
-returns zero hits. Final state: 0 files ≥ 1,000 lines, all `pub use` paths
+returns zero hits. Final state (at v0.4.5): 0 files ≥ 1,000 lines — no longer true after the
+macOS phases; see roadmap §5.3 for the files over the guideline and the split
+planned at the start of v0.5.0-mac.5b —, all `pub use` paths
 resolve unchanged, `cargo test --workspace` 1,124 passed / 0 failed (baseline
 preserved), clippy `-D warnings` clean, fmt clean, and 8-item manual QA
 (`docs/manual-qa-v0.4.5.md`) all pass.
@@ -127,13 +129,16 @@ v0.4.6 (2026-09-22, WSL rcfile revision 2026-09-23): Shell integration
 `noriba-terminal` emit `SessionStatus::{Unknown, Idle, Running, Finished}`
 events. Shell hook scripts externalized to
 `crates/noriba-gui/src/shell_integration/{powershell.ps1, bash-rcfile.sh,
-zdotdir/.zshrc}` and embedded via `include_str!`. PowerShell installs a
+zdotdir/.zshrc}` (since v0.5.0-mac.5a: `zdotdir/.zshenv` shim +
+`noriba-integration.zsh`) and embedded via `include_str!`. PowerShell installs a
 `prompt` override via `-Command`; WSL is launched as `wsl.exe --exec sh -c
 '<wrapper>'` where the wrapper probes `$SHELL` / `getent passwd $USER` and
 execs `bash --rcfile <hook>` or `zsh` with `ZDOTDIR=<hook>`, with a
 one-line stderr warning + login-shell fallback for fish / nushell / dash.
 The rcfile / zdotdir scripts are materialised under
 `%LOCALAPPDATA%\noriba\wsl-hook\` on App startup by `write_wsl_hook_files`
+(since v0.5.0-mac.5a: `<data_local_dir>/noriba/shell-integration/` on both
+OSes, written by `shell_integration::install_hook_files` / `write_hook_files`)
 (idempotent, bytes-equal skip; CRLF normalised to LF on write); their
 Windows path is translated to `/mnt/<drive>/...` via `wsl_path_from_win`.
 This replaces the initial post-spawn `SendBytes` installer flow so the
@@ -449,7 +454,8 @@ in the spec §3.2) and the bin was split into a tiny cfg dispatcher `main.rs`
 → **`NativePty`** (no alias; portable-pty owns openpty / TIOCSWINSZ / waitpid),
 `PtySpec` / `WakeFn` exported on all targets, `tests/native_smoke_unix.rs`
 compile-only until mac.2. Config paths go through `dirs = "6"` via pure
-resolvers `config_dir_from(Option<PathBuf>)` / `wsl_hook_dir_from(..)`
+resolvers `config_dir_from(Option<PathBuf>)` / `wsl_hook_dir_from(..)` (renamed
+`shell_integration::hook_dir_from` in v0.5.0-mac.5a)
 (Windows paths identical to v0.4.11, pinned by `dirs == %APPDATA%` /
 `%LOCALAPPDATA%` equality tests). `default_font_family()`: Windows
 `Cascadia Mono`, macOS `Menlo`. **macOS launches exactly one shell — the user's
@@ -522,7 +528,7 @@ Cocoa UX — noriba on macOS gained the full ⌘-based interaction model. The
 shared `InputRouter`'s `MOD_*` lingua franca gained `MOD_CMD`; `shortcut.rs`
 grew an OS-selected `ShortcutScheme` (Windows `Ctrl+Shift+X` <-> Mac `Cmd+X`,
 1:1) so ⌘1..9, ⌘←/→/↑/↓, ⌘T/W/N/R/D, ⌘, and ⌘C/⌘V dispatch through the same
-router path Windows uses (`platform/macos/event_loop.rs`'s `MacHost::key_down`
+router path Windows uses (`platform/macos/event_loop/host.rs`'s `MacHost::key_down`
 / `route_translated_key`), and `performKeyEquivalent:` asks the router first —
 bound ⌘ chords are consumed there (no double-fire through the menu), unbound
 ones (⌘H/⌘M/⌘Q outside their own handlers) fall through to AppKit via a
@@ -588,6 +594,184 @@ W-2..W-20 at the branch head covering drag-and-drop non-regression, IME with
 ATOK / MS-IME / Google 日本語入力 including ATOK's inline hint, and a
 0-differing-pixels snapshot compare) all pass
 (`docs/manual-qa-v0.5.0-mac.4.md`). Next: v0.5.0-mac.5.
+v0.5.0-mac.5a (2026-09-30 completed, branch `feature/mac-5a-feature-parity`): macOS
+feature parity at the OS boundary — the shared pipelines (OSC 133 / OSC 7,
+`SessionStatus`, completion toasts, DEAD badge, blink park, minimize gate)
+already ran on macOS since mac.3; mac.5a wires the missing macOS edges. The
+rendering half of the old mac.5 (Metal partial redraw, occluded-window skip,
+`CAMetalDisplayLink`, Metal elevation shadows, SF Mono default) is split out to
+v0.5.0-mac.5b. Task 0 split `platform/macos/event_loop.rs` (1,604 lines) into
+`platform/macos/event_loop/{mod,pending,input_host,host,view,app_delegate,run}.rs`
+and `platform/macos/tests.rs` into `platform/macos/tests/`, behaviour-neutral
+with public paths unchanged (new `PendingInput` variants go in
+`event_loop/pending.rs` and are applied in `MacHost::apply` in
+`event_loop/host.rs`; `define_class!` selectors stay thin delegates in
+`event_loop/view.rs`, and Task 6 put its helper bodies in the sibling
+`event_loop/view_callbacks.rs` to keep `view.rs` under 1,000 lines). **Shell integration on macOS**: `noriba_pty::PtySpec`
+gained `env: Vec<(String, String)>` (empty = unchanged behaviour). Reconnect
+rebuilds its launch through the same `App::launch_spec` as `spawn_terminal`
+(`App::reconnect_launch_spec`), so a reconnected LoginShell gets exactly its
+first spawn's argv + env (pinned by
+`app_macos_smoke::reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env`). Hook files moved to one OS-common
+directory `<data_local_dir>/noriba/shell-integration/`
+(`shell_integration::hook_dir` / `hook_dir_from` / `write_hook_files{,_to}`,
+renamed from `wsl_hook_*` / `write_wsl_hook_files*`; macOS
+`~/Library/Application Support/noriba/shell-integration/`, Windows
+`%LOCALAPPDATA%\noriba\shell-integration\`; the stale `zdotdir/.zshrc` is
+deleted, the old `wsl-hook/` is left alone) holding `bash-rcfile.sh`,
+`noriba-integration.zsh` and `zdotdir/.zshenv` (consts `BASH_RCFILE` /
+`ZSH_INTEGRATION` / `ZDOTDIR_ZSHENV`). zsh uses a kitty/Ghostty-style
+`.zshenv` shim: `ZDOTDIR=<hook>/zdotdir` (+ `NORIBA_USER_ZDOTDIR` when the
+user had one) → the shim restores the user's `ZDOTDIR`, sources their
+`.zshenv`, and (interactive only) sources `noriba-integration.zsh`, so
+`.zprofile` / `.zshrc` / `.zlogin` load in the user's normal order. PS1
+marking is p10k / oh-my-zsh robust: `_noriba_precmd` is registered first
+(133;D, OSC 7, OSC 0) and moves `_noriba_precmd_mark` back to the **end** of
+`precmd_functions` whenever something was added after it, so the idempotent
+133;A/B wrap runs after a theme rebuilt PS1 (zsh runs precmd hooks from a
+copy of the array, so the reorder takes effect from the next prompt), and a
+`zle line-init` fallback (`_noriba_line_init` via `add-zle-hook-widget`,
+registered on the first prompt so a plugin's own widget is chained) prints
+133;A + 133;B for a prompt that was drawn unmarked. bash starts non-login with
+`--rcfile <hook>/bash-rcfile.sh -i` and `NORIBA_BASH_LOGIN=1`, and the rcfile
+emulates login startup (`/etc/profile` + the first of `~/.bash_profile` /
+`~/.bash_login` / `~/.profile`); scripts are bash 3.2
+compatible. The v0.4.6 bash hook's DEBUG trap also fired for the
+`PROMPT_COMMAND` entries and emitted a spurious 133;E/C/D on every prompt
+(even an empty Enter); a new last `PROMPT_COMMAND` entry
+`_noriba_bash_prompt_ready` now re-marks PS1 and arms `_noriba_at_prompt`, so
+only the first command after a prompt counts (fixed for WSL too; entries are
+newline-joined so a user `PROMPT_COMMAND` ending in `;` stays valid; the
+DEBUG-trap status and a user `PROMPT_COMMAND`'s `$?` are preserved via
+`extdebug`, review fix `da96d9f`). **Documented limitations** (as in kitty /
+Ghostty / VS Code): an `/etc/zshenv` that sets `ZDOTDIR` overrides and defeats
+the shim; `exec zsh` inside a session drops the hooks (ZDOTDIR is already
+restored); a user DEBUG trap (bash-preexec, atuin) is replaced; with a bash
+>= 5.1 array `PROMPT_COMMAND` only element 0 is wrapped; the bash 133;E
+`cmd=` holds only the first simple command of `a; b` / `a | b`; bash `bind -x`
+widgets (fzf Ctrl-R, atuin) start a fake command; macOS bash login emulation
+is non-login (`logout` fails, `~/.bash_logout` is not run, `shopt login_shell`
+is off, `$0` is `bash`). `ShellChoice::to_pty_spec` takes a trailing
+`hook_dir: Option<&Path>` (`None` = integration off or the hook write
+failed; never resolved inside `to_pty_spec`) and dispatches on the login
+shell's file name through the pure `login_shell_pty_spec` /
+`login_shell_family` (zsh / bash hooked, anything else plain `-l`); the
+directory is written once at startup by
+`shell_integration::install_hook_files(integration_enabled)` (Windows
+`App::new`; macOS `main_macos` → `BootArgs.hook_dir` →
+`App::new_macos(.., hook_dir)`; tests pass `None` so nothing touches the real
+Application Support) and kept as `App.hook_dir` (`App::hook_dir()`) for every
+spawn / Reconnect path. `App::launch_spec` additionally passes the directory
+through `shell_integration::hook_dir_if_complete`, so if the hook files were
+deleted after startup the spawn / Reconnect falls back to the plain `-l`
+login launch instead of pointing `ZDOTDIR` / `--rcfile` at a missing
+directory (the startup spawn paths `restore_from_workspace` / first-run do
+not go through it yet; roadmap §5.3). Every macOS launch sets
+`TERM_PROGRAM=noriba` / `TERM_PROGRAM_VERSION`. The WSL wrapper now exports
+`ZDOTDIR` (preserving a user `ZDOTDIR` via `NORIBA_USER_ZDOTDIR`) so WSL zsh
+finally reads `~/.zshenv` (behaviour change: WSL zsh now runs with `ZDOTDIR`
+unset, i.e. the native default). OSC 7 paths are percent-encoded byte-wise
+(`_noriba_urlencode`, `[A-Za-z0-9/._~-]` kept) in both hooks. **Power**:
+`platform/macos/power.rs` probes AC/Battery through IOKit
+(`IOPSCopyPowerSourcesInfo` / `IOPSGetProvidingPowerSourceType`, pure
+`power_source_from_type`; unknown → `PowerSource::Unknown`, 66 ms) at boot
+and on `IOPSNotificationCreateRunLoopSource` changes (fed through the
+existing `App::set_power_source`, the same setter Windows' `WM_POWERBROADCAST`
+uses), and
+`WindowState.low_power_mode` (macOS Low Power Mode via
+`NSProcessInfo.isLowPowerModeEnabled` + its notification; always false on
+Windows) joins the spinner predicate: 500 ms when `!focused && (Battery ||
+low_power_mode) && battery_defer_background_ticks` (key name unchanged, now
+means "power-saving state"; the decision is the pure
+`WindowState::spinner_tick_interval_ms`), wired through
+`PendingInput::{PowerSource, LowPowerMode}` and
+`App::set_window_low_power_mode`. **Bell / Dock / Finder**: `play_bell_sound` →
+`NSBeep`, `flash_taskbar` → `requestUserAttention` informational (one
+bounce), `open_reports_folder` → `NSWorkspace` open in Finder (all three
+no-ops on `Window::headless()`). **Screens**: `windowDidChangeScreen:` queues
+`PendingInput::ScreenChanged` (geometry re-snapshot; a stale layer scale is
+re-applied through the existing `BackingChanged` path as a safety net), and
+`NSApplicationDidChangeScreenParametersNotification` (received as
+`AppDelegate::applicationDidChangeScreenParameters:`) moves a window no screen
+can reach (the launch restore's `is_frame_reachable` rule) to the centre of the
+primary screen's visible frame at its current size via the pure
+`cocoa_geometry::rescue_frame` (native full screen is left to AppKit), then
+queues `PendingInput::ScreenParametersChanged`.
+**Crash diagnostics**: `TriggerKind::Signal { signal, signal_name,
+fault_address, instruction_pointer, backtrace }` (backtrace always empty; the
+symbolicated stack lives in the OS `.ips`); a `cfg(unix)` async-signal-safe
+handler (`crash/signal_handler.rs`, SIGSEGV/BUS/ILL/FPE/ABRT/TRAP,
+`sigaltstack` + `SA_ONSTACK`, chains to the previous handler, then `SIG_DFL` +
+re-raise so ReportCrash still writes its `.ips`) hand-builds the JSON into a
+fixed buffer from a pre-serialized `PreparedCrashContext`
+(`crash/prepared.rs`, swapped through an `AtomicPtr` by
+`crash::refresh_prepared_context`, which `crash::apply_settings` and the
+`ScreenParametersChanged` apply arm call; replaced contexts are leaked on
+purpose); `render_signal_report` output is pinned to parse as a
+`CrashReport` by unit tests. libc has no Apple `ucontext_t`, so the handler
+reads the arm64 pc through a minimal `#[repr(C)]` mirror
+(`DarwinUcontext` / `DarwinMcontext64Head`, layout pinned by a unit test
+against the SDK offsets); it creates a missing reports dir with an
+allocation-free `mkdir_all`, and on a file-name collision bumps the timestamp
+by 1 ms (a suffix would hide the file from `list_pairs`). A subprocess test
+(`tests/crash_signal_unix.rs`) re-executes the test binary to crash for real.
+`CRASH_IN_PROGRESS: AtomicBool` keeps 1 crash → 1 report across panic → abort:
+the panic hook takes it with `crash::claim_crash_in_progress` and enters
+`CRASH_ONCE` only when the claim is won (a lost claim never consumes
+`CRASH_ONCE`; post-QA fix `83acd69` for a concurrent panic that produced zero
+reports), the SEH filter and `mark_crash_in_progress` only store, and the
+signal handler swaps it and writes nothing when already set; signal reports
+never include action history / PTY output. Because the handler cannot rotate
+files (async-signal-safety), `crash::rotate_reports_on_startup` prunes signal
+reports at macOS startup. Signal reports also carry no state snapshot and the
+process RSS from the last context refresh (may be stale), and a stack overflow
+on a thread without an alternate signal stack (GCD / AppKit threads) produces
+no JSON (the OS `.ips` still does). Real macOS `SystemEnv`
+(`crash/system_env_macos.rs`: sysctl OS version / Darwin major, Metal device
+name, `hw.memsize`, Mach resident size, `NSScreen` monitors, DPI =
+`backingScaleFactor × 96`). macOS now writes `last_launch.txt` and shows the
+startup-crash toast, and a panic shows `CFUserNotificationDisplayAlert`
+(thread-independent, no AppKit) with the Windows MessageBox text. New CLI
+`--native-crash-test` (both OSes: null `write_volatile` → SEH on Windows,
+SIGSEGV on macOS); `--seh-test` stays as the Windows alias (on macOS it only
+warns and points at `--native-crash-test`). `--crash-reports` keeps listing an
+unparsable report as `<unreadable>` (spec §3-2 proposed skipping; kept
+deliberately because the list is a diagnostic CLI — the startup toast path
+already skips them) and labels signal reports `Signal`. **DEAD toast**:
+`ProcessExitStatus.signal` (recovered from portable-pty 0.8.1's
+`"Terminated by {sig}"` Display text by the pure `signal_from_display` in
+`noriba-pty/src/native.rs`, since the crate exposes no accessor) flows into `TerminalStatus::Dead { exit_code, signal }` and
+`ToastItem::SessionCrash`, and the pure
+`noriba_gallery::widgets::crash_toast_subtitle` shows
+`Terminated by signal: Segmentation fault: 11`; with no signal the text is
+byte-identical (Windows pixel snapshots 0-diff). `ProcessExitStatus` and
+`TerminalStatus` are no longer `Copy`. **Known pre-existing issue found in QA
+(not a mac.5a regression)**: macOS full-screen apps (vim / less / htop / tmux)
+do not scroll because `noriba-terminal` lacks DECSTBM (`CSI r`), IL/DL
+(`CSI L/M`), SU/SD (`CSI S/T`), RI/IND (`ESC M/D`) and ICH/DCH (`CSI @/P`);
+Windows masks it because ConPTY re-renders the screen (Windows vim verified
+OK). Decision: fix on a separate branch as a v0.4.14-equivalent VT fix, before
+mac.5b (roadmap §4 / §8). File size: the v0.4.5 "no file ≥ 1,000
+lines" state no longer holds — after mac.5a `app/lifecycle.rs` (1,093
+lines) and `state/shell_choice.rs` (1,446 lines) exceed the
+guideline (several other files already did before mac.5a); a behaviour-neutral
+split of those two opens v0.5.0-mac.5b (roadmap §5.3). `NORIBA_REQUIRE_METAL=1 cargo test
+--workspace` on macOS: 1655 passed / 0 failed / 0 ignored (mac.4
+baseline 1509 + 146), clippy / `cargo check-win` / `cargo check-mac` / fmt
+all clean, no `#[allow(dead_code)]` added. Whole-branch review: "With fixes"
+(Critical 0 / Important 1 / Minor 6) → one fix wave (`98e15e3`, `e567e31`,
+`0d65e43`, `3d0e8d2`, `884b3c0`) → re-review all addressed; per-task fix rounds:
+Task 2 (`da96d9f`: bash extdebug DEBUG-trap status + user `PROMPT_COMMAND` `$?`),
+Task 3 (`86c3dff`: e2e drain race, `TERM_PROGRAM` assert, English comments),
+Task 4 (`8e71561`: honest FFI smoke tests, post-install re-probe,
+`kCFRunLoopCommonModes`), Task 8 (`ece6294`: raw errno in handler,
+stack-overflow chaining test); post-QA fix `83acd69` (concurrent panic
+zero-report) re-reviewed clean. 47-item macOS manual QA (M-1..M-47: 38 pass +
+9 N/A — external display M-21..M-24 and M-43, fish M-7, oh-my-zsh / p10k M-4
+and M-45, AC↔battery M-12) and 17-item Windows manual QA (W-1..W-17, incl. WSL
+zsh `~/.zshenv`, OSC 7 percent-encoding and pixel-snapshot 0-diff) all pass
+(`docs/manual-qa-v0.5.0-mac.5a.md`). Next: v0.4.14-equivalent VT scroll-region
+fix (separate branch), then v0.5.0-mac.5b.
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
@@ -631,7 +815,9 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.3 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.3-gui-core.md`
 - v0.5.0-mac.4 design (Cocoa UX + IME clause segmentation): `docs/superpowers/specs/2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux-design.md`
 - v0.5.0-mac.4 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`
+- v0.5.0-mac.5a design (feature parity at the OS boundary): `docs/superpowers/specs/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md`
+- v0.5.0-mac.5a plan: `docs/superpowers/plans/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`
 
 
 ## Environment constraints
@@ -640,7 +826,9 @@ Authoritative documents (read these before touching architecture):
   Silicon (`aarch64-apple-darwin`, in development through the v0.5.0-mac.*
   series; runs since mac.2, full GUI core since mac.3, full Cocoa UX —
   ⌘ shortcuts, `NSMenu`, safe ⌘Q, Finder drag-and-drop, and settings/workspace
-  persistence — since mac.4). `noriba-gui` builds only for Windows and macOS
+  persistence — since mac.4, OS-boundary feature parity — shell integration,
+  power / Low Power Mode, bell / Dock, screen changes, signal crash reports —
+  since mac.5a). `noriba-gui` builds only for Windows and macOS
   (`app` is gated to `any(windows, macos)`); other targets build the
   pure-Rust crates only.
 - **`aarch64-apple-darwin` is a pinned toolchain target** (v0.5.0-mac.1a) so
@@ -888,7 +1076,10 @@ pills dispatch as `WidgetAction::NewTerminal(shell)`).
 
 A new variant needs:
 1. A case in `ShellChoice::to_pty_spec` producing a `PtySpec` (encoding /
-   argv / cwd fed to `noriba-pty`).
+   argv / env / cwd fed to `noriba-pty`). Hook scripts live in the OS-common
+   `shell_integration::hook_dir()`; `to_pty_spec` receives it as its
+   `hook_dir: Option<&Path>` argument (never call `hook_dir()` inside it) and
+   must fall back to a plain launch when it is `None`.
 2. A `NewTerminalShell` variant if it should be launchable from the
    ProjectHeaderBar's pill row (add to `NEW_TERMINAL_SHELLS` in
    `widget_tree/draw.rs` so a pill actually renders for it).

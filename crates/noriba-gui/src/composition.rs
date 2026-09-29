@@ -337,7 +337,7 @@ mod clause_tests {
 /// `NSUnderlineStyleThick`: the macOS input methods mark the clause being
 /// converted with a thick underline and the others with a single one.
 /// Mirrored as a plain constant so the mapping stays OS-neutral and
-/// testable anywhere; `platform/macos/tests.rs` pins it to AppKit's value.
+/// testable anywhere; `platform/macos/tests/ime.rs` pins it to AppKit's value.
 pub const NS_UNDERLINE_STYLE_THICK: isize = 0x02;
 
 /// One effective-attribute run of an `NSAttributedString` preedit, in

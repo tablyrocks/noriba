@@ -29,12 +29,18 @@ static LAST_REPORT_PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 pub fn install_panic_hook_early() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // 0) Claim the crash for the panic report. This also tells the unix
+        //    signal handler a report is already being written (the abort a
+        //    panic can end in must not add a second report); conversely, if
+        //    a signal handler on another thread claimed it first, no second
+        //    report is written here.
+        let claimed = super::claim_crash_in_progress();
         // 1) Log via tracing — keeps a record even if the writer below fails.
         tracing::error!(panic = %info, "noriba panicked");
 
         // 2) Write the crash report at most once per process (CRASH_ONCE is
         //    shared with the SEH filter for the same reason).
-        CRASH_ONCE.call_once(|| {
+        write_report_once(&CRASH_ONCE, claimed, || {
             let Ok(cfg) = CFG.read() else {
                 return;
             };
@@ -56,11 +62,27 @@ pub fn install_panic_hook_early() {
         // 4) User-facing dialog, now including the report path when available.
         #[cfg(target_os = "windows")]
         show_message_box_with_report_path(info, get_last_report_path());
+        #[cfg(target_os = "macos")]
+        super::panic_dialog_macos::show_panic_dialog(&fatal_error_message(
+            &panic_location(info),
+            &extract_payload(info),
+            get_last_report_path().as_deref(),
+        ));
 
         // 5) Force exit — unwinding back into the message loop would leave
         //    the window in a broken state.
         std::process::exit(1);
     }));
+}
+
+/// Runs `write` at most once per `once`, and only when this hook won the
+/// crash claim (`claimed`). A lost claim never touches `once`, so it cannot
+/// consume the Once on behalf of the winning thread (which would leave the
+/// crash with zero reports).
+fn write_report_once(once: &Once, claimed: bool, write: impl FnOnce()) {
+    if claimed {
+        once.call_once(write);
+    }
 }
 
 pub(super) fn stash_last_report_path(path: std::path::PathBuf) {
@@ -69,14 +91,13 @@ pub(super) fn stash_last_report_path(path: std::path::PathBuf) {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(super) fn get_last_report_path() -> Option<std::path::PathBuf> {
     LAST_REPORT_PATH.lock().ok().and_then(|g| g.clone())
 }
 
-/// Snapshot of the current runtime config, for the SEH filter (Task 13) and
-/// this module's own writer call.
-#[allow(dead_code)] // consumed by Task 13's SEH filter; only tests call it today
+/// Snapshot of the current runtime config, for the SEH filter (Windows)
+/// and `prepared::refresh_prepared_context` (unix).
 pub(super) fn cfg() -> Option<CrashConfig> {
     CFG.read().ok().map(|g| g.clone())
 }
@@ -136,6 +157,39 @@ fn parse_frame_line(index: u32, line: &str) -> Option<BacktraceFrame> {
     })
 }
 
+/// Title of the fatal-error dialog, shared by the Windows `MessageBoxW`
+/// and the macOS `CFUserNotification` alert.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) const FATAL_ERROR_TITLE: &str = "noriba - fatal error";
+
+/// Body of the fatal-error dialog (v0.4.8 wording; spec §3-5 keeps it
+/// identical on macOS). `report_path` is the crash report the writer just
+/// saved, when it succeeded.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) fn fatal_error_message(
+    location: &str,
+    payload: &str,
+    report_path: Option<&std::path::Path>,
+) -> String {
+    let report_line = report_path
+        .map(|p| format!("\n\nA crash report has been saved to:\n{}", p.display()))
+        .unwrap_or_default();
+    format!(
+        "noriba encountered a fatal error and must exit.\n\n\
+         Location: {}\n\n\
+         Details: {}{}",
+        location, payload, report_line
+    )
+}
+
+/// `file:line:column` of the panic, or `<unknown location>`.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn panic_location(info: &std::panic::PanicHookInfo) -> String {
+    info.location()
+        .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+        .unwrap_or_else(|| "<unknown location>".to_string())
+}
+
 /// Enhanced `MessageBoxW` (formerly `main.rs::install_panic_hook`,
 /// crates/noriba-gui/src/main.rs:663-717) that appends the crash report path
 /// when the writer succeeded, falling back to the v0.3.3 message otherwise.
@@ -147,24 +201,14 @@ fn show_message_box_with_report_path(
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_TASKMODAL, MessageBoxW};
     use windows::core::PCWSTR;
 
-    let payload = extract_payload(info);
-    let location = info
-        .location()
-        .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
-        .unwrap_or_else(|| "<unknown location>".to_string());
-    let report_line = report_path
-        .as_ref()
-        .map(|p| format!("\n\nA crash report has been saved to:\n{}", p.display()))
-        .unwrap_or_default();
-    let full_msg = format!(
-        "noriba encountered a fatal error and must exit.\n\n\
-         Location: {}\n\n\
-         Details: {}{}",
-        location, payload, report_line
+    let full_msg = fatal_error_message(
+        &panic_location(info),
+        &extract_payload(info),
+        report_path.as_deref(),
     );
 
     let msg_utf16: Vec<u16> = full_msg.encode_utf16().chain(std::iter::once(0)).collect();
-    let title_utf16: Vec<u16> = "noriba - fatal error"
+    let title_utf16: Vec<u16> = FATAL_ERROR_TITLE
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -186,6 +230,31 @@ mod tests {
     // CFG and LAST_REPORT_PATH are process-global statics; serialize this
     // module's tests so they don't race each other (same pattern as Task 10).
     static TEST_GUARD: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn panic_report_is_skipped_when_another_hook_already_claimed_the_crash() {
+        let ran = std::cell::Cell::new(false);
+        write_report_once(&Once::new(), false, || ran.set(true));
+        assert!(!ran.get(), "a lost claim must not write a second report");
+
+        write_report_once(&Once::new(), true, || ran.set(true));
+        assert!(ran.get(), "the single-crash case still writes");
+
+        let count = std::cell::Cell::new(0);
+        let once = Once::new();
+        write_report_once(&once, true, || count.set(count.get() + 1));
+        write_report_once(&once, true, || count.set(count.get() + 1));
+        assert_eq!(count.get(), 1, "Once still bounds it to one report");
+
+        // A lost claim must not consume the Once: a later winning writer
+        // (the thread that owns the crash) still has to write its report.
+        let once = Once::new();
+        let ran = std::cell::Cell::new(false);
+        write_report_once(&once, false, || ran.set(true));
+        assert!(!ran.get());
+        write_report_once(&once, true, || ran.set(true));
+        assert!(ran.get(), "a lost claim must leave the Once unconsumed");
+    }
 
     #[test]
     fn cfg_returns_early_default_before_apply_settings() {
@@ -211,12 +280,42 @@ mod tests {
         apply_settings_inner(CrashConfig::early_default());
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[test]
     fn stash_and_get_last_report_path_roundtrip() {
         let _guard = TEST_GUARD.lock().unwrap();
         stash_last_report_path(std::path::PathBuf::from("C:\\test\\path.json"));
         let got = get_last_report_path();
         assert_eq!(got, Some(std::path::PathBuf::from("C:\\test\\path.json")));
+    }
+
+    /// Spec §3-5: the macOS dialog uses the Windows MessageBox wording
+    /// verbatim (v0.4.8 text, pinned byte-for-byte).
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[test]
+    fn fatal_error_message_keeps_the_v0_4_8_wording() {
+        let with_report = fatal_error_message(
+            "src/app/mod.rs:10:5",
+            "boom",
+            Some(std::path::Path::new(
+                "/r/crash-2026-09-29T10-11-12-345Z.json",
+            )),
+        );
+        assert_eq!(
+            with_report,
+            "noriba encountered a fatal error and must exit.\n\n\
+             Location: src/app/mod.rs:10:5\n\n\
+             Details: boom\n\n\
+             A crash report has been saved to:\n\
+             /r/crash-2026-09-29T10-11-12-345Z.json"
+        );
+        let without_report = fatal_error_message("<unknown location>", "boom", None);
+        assert_eq!(
+            without_report,
+            "noriba encountered a fatal error and must exit.\n\n\
+             Location: <unknown location>\n\n\
+             Details: boom"
+        );
+        assert_eq!(FATAL_ERROR_TITLE, "noriba - fatal error");
     }
 }

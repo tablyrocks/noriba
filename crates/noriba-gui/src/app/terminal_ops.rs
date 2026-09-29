@@ -3,7 +3,9 @@
 //! `Ctrl+Shift+←/→` and `Alt+1..9`.
 
 use noriba_config::crash_report::ActionKind;
-use noriba_pty::{NativePty, Pty};
+use std::path::Path;
+
+use noriba_pty::{NativePty, Pty, PtySpec};
 
 use crate::session::Session;
 use crate::state::app_state::ToastItem;
@@ -16,6 +18,47 @@ use crate::widget_id::NewTerminalShell;
 use super::{App, AppError, spawn_session};
 
 impl App {
+    /// v0.5.0-mac.5a: the launch a running `App` builds for `shell`. Both
+    /// `spawn_terminal` and `reconnect_terminal` go through here, so a
+    /// reconnected session gets exactly the argv + env (`ZDOTDIR`,
+    /// `NORIBA_USER_ZDOTDIR`, `NORIBA_BASH_LOGIN`, `TERM_PROGRAM`) its
+    /// first spawn got: the same `App.hook_dir` and the same composed
+    /// integration flag. `#[doc(hidden)] pub` for the reconnect test.
+    #[doc(hidden)]
+    pub fn launch_spec(
+        &self,
+        shell: &ShellChoice,
+        cols: u16,
+        rows: u16,
+        restore_cwd: Option<&Path>,
+    ) -> (PtySpec, ShellInit) {
+        let integration_enabled = crate::cli::compose_integration_enabled(
+            self.settings.shell_integration.enabled,
+            self.cli.no_shell_integration,
+        );
+        shell.to_pty_spec(
+            cols,
+            rows,
+            restore_cwd,
+            integration_enabled,
+            crate::shell_integration::hook_dir_if_complete(self.hook_dir.as_deref()),
+        )
+    }
+
+    /// The launch `reconnect_terminal(tid)` uses: `tid`'s own shell and cwd
+    /// at its session's current grid size (80x24 without a session).
+    /// `None` when `tid` is unknown.
+    #[doc(hidden)]
+    pub fn reconnect_launch_spec(&self, tid: TerminalId) -> Option<(PtySpec, ShellInit)> {
+        let spec = self.state.find_terminal(tid)?;
+        let (cols, rows) = self
+            .sessions
+            .get(&tid)
+            .map(|s| (s.cols(), s.rows()))
+            .unwrap_or((80, 24));
+        Some(self.launch_spec(&spec.shell, cols, rows, spec.cwd.as_deref()))
+    }
+
     /// Spawn a new terminal running `shell`: build its `ShellChoice` +
     /// `PtySpec`, launch the ConPTY, register a `Session`, attach its
     /// `TerminalSpec` to the active project, and make it the active
@@ -33,12 +76,9 @@ impl App {
 
         // Task 5: reuses the free-function wake-closure + spawn helper that
         // `restore_from_workspace` / `first_run` also call, instead of
-        // duplicating it here.
-        let integration_enabled = crate::cli::compose_integration_enabled(
-            self.settings.shell_integration.enabled,
-            self.cli.no_shell_integration,
-        );
-        let (pty_spec, init) = shell_choice.to_pty_spec(cols, rows, None, integration_enabled);
+        // duplicating it here. v0.5.0-mac.5a: the launch itself comes from
+        // `launch_spec`, shared with `reconnect_terminal`.
+        let (pty_spec, init) = self.launch_spec(&shell_choice, cols, rows, None);
         let spec = TerminalSpec::plant(shell_choice, pty_spec.cwd.clone());
         let tid = spec.id;
         debug_assert!(
@@ -92,21 +132,9 @@ impl App {
     /// Reconnect terminal `tid` by spawning a new shell process and attaching
     /// it to the existing session (v0.4.2).
     pub fn reconnect_terminal(&mut self, tid: TerminalId) -> Result<(), AppError> {
-        let Some(spec) = self.state.find_terminal(tid) else {
+        let Some((pty_spec, init)) = self.reconnect_launch_spec(tid) else {
             return Ok(());
         };
-        let (cols, rows) = self
-            .sessions
-            .get(&tid)
-            .map(|s| (s.cols(), s.rows()))
-            .unwrap_or((80, 24));
-        let integration_enabled = crate::cli::compose_integration_enabled(
-            self.settings.shell_integration.enabled,
-            self.cli.no_shell_integration,
-        );
-        let (pty_spec, init) =
-            spec.shell
-                .to_pty_spec(cols, rows, spec.cwd.as_deref(), integration_enabled);
         let wake = self
             .wake_fn
             .clone()
@@ -209,13 +237,20 @@ impl App {
             } else if let Some(spec) = self.state.find_terminal_mut(tid)
                 && spec.status == TerminalStatus::Alive
             {
-                let exit_code = exit_status.and_then(|st| st.code);
-                spec.status = TerminalStatus::Dead { exit_code };
+                let (exit_code, signal) = match exit_status {
+                    Some(st) => (st.code, st.signal),
+                    None => (None, None),
+                };
+                spec.status = TerminalStatus::Dead {
+                    exit_code,
+                    signal: signal.clone(),
+                };
                 let terminal_name = spec.display_name();
                 self.state.push_toast(ToastItem::SessionCrash {
                     terminal_id: tid,
                     terminal_name,
                     exit_code,
+                    signal,
                 });
                 self.mark_dirty();
             }
@@ -238,7 +273,7 @@ impl App {
 
     /// Status of terminal `tid` in `AppState`, if present.
     pub fn terminal_status(&self, tid: TerminalId) -> Option<TerminalStatus> {
-        self.state.find_terminal(tid).map(|t| t.status)
+        self.state.find_terminal(tid).map(|t| t.status.clone())
     }
 
     /// Active crash recovery toast notifications.
@@ -260,9 +295,27 @@ impl App {
     /// Simulate a shell exit for `tid` and immediately invoke `reap_exited_sessions`.
     #[doc(hidden)]
     pub fn simulate_session_exit(&mut self, tid: TerminalId, code: Option<u32>, success: bool) {
+        self.simulate_session_exit_status(
+            tid,
+            noriba_pty::ProcessExitStatus {
+                code,
+                success,
+                signal: None,
+            },
+        );
+    }
+
+    /// Like `simulate_session_exit`, with a full `ProcessExitStatus`
+    /// (v0.5.0-mac.5a: lets tests inject a signal death).
+    #[doc(hidden)]
+    pub fn simulate_session_exit_status(
+        &mut self,
+        tid: TerminalId,
+        status: noriba_pty::ProcessExitStatus,
+    ) {
         let mut fake_pty = noriba_pty::FakePty::new();
         fake_pty.kill();
-        fake_pty.set_exit_status(Some(noriba_pty::ProcessExitStatus { code, success }));
+        fake_pty.set_exit_status(Some(status));
         if let Some(session) = self.sessions.get_mut(&tid) {
             session.replace_pty(Box::new(fake_pty));
         } else {

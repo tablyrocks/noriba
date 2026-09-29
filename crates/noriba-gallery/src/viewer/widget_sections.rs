@@ -513,6 +513,7 @@ pub fn draw_widgets_page(
             ),
             name,
             code,
+            None,
         );
         card.draw_with_shadow(canvas, fonts, palette, Some(level1));
     }

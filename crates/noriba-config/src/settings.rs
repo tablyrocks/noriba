@@ -189,9 +189,11 @@ impl Default for NotificationSettings {
 /// rate, foreground repaint, and PTY-driven wake are never throttled.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PowerSettings {
-    /// When true AND on battery (DC) AND the window is not the foreground,
-    /// slow the spinner tick from 66ms to 500ms. Default true. Opt out to
-    /// keep 66ms unconditionally.
+    /// When true AND the machine is power-saving AND the window is not the
+    /// foreground, slow the spinner tick from 66ms to 500ms. "Power-saving"
+    /// is on battery (DC) OR, on macOS, Low Power Mode (v0.5.0-mac.5a; the
+    /// key name predates that and is kept for compatibility). Default true.
+    /// Opt out to keep 66ms unconditionally.
     #[serde(default = "default_true")]
     pub battery_defer_background_ticks: bool,
 }

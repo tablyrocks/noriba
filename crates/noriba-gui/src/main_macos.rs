@@ -71,11 +71,32 @@ pub(crate) fn main() -> anyhow::Result<()> {
             std::process::exit(2);
         }
     };
-    boot.apply_crash_settings();
+    let crash_cfg = boot.apply_crash_settings();
+    // v0.5.0-mac.5a (spec §3-1): install the fatal-signal handler after the
+    // real crash config is in place — `apply_settings` just built its
+    // PreparedCrashContext — mirroring the Windows SEH filter's position.
+    noriba_gui::crash::install_signal_handler();
 
-    // D21: `detect_previous_crash` writes `last_launch.txt` and feeds the
-    // startup crash toast, which is mac.5 scope; skip it until then.
-    let previous_crashes = Vec::new();
+    // v0.5.0-mac.5a: write the shell-integration hook files before any
+    // session spawns (spec §1-2); `None` (integration off / write failure,
+    // logged) makes every spawn use the plain `-l` launch.
+    let hook_dir =
+        noriba_gui::shell_integration::install_hook_files(cli::compose_integration_enabled(
+            boot.settings.shell_integration.enabled,
+            parsed.no_shell_integration,
+        ));
+
+    // v0.5.0-mac.5a (spec §3-4): surface crashes left by a previous launch
+    // as startup toasts and advance `last_launch.txt`, exactly as Windows
+    // does. mac.4 made persistence real, so the D21 conflict (a per-launch
+    // write while persistence was disabled) no longer exists.
+    let previous_crashes = noriba_gui::crash::detect_previous_crash(
+        &crash_cfg.reports_dir,
+        &noriba_gui::crash::default_launch_marker_path(),
+    );
+    // The signal handler cannot rotate (async-signal-safety), so enforce
+    // `retention_count` here, after detection has seen every report.
+    noriba_gui::crash::rotate_reports_on_startup(&crash_cfg);
 
     run_app(BootArgs {
         config,
@@ -85,5 +106,6 @@ pub(crate) fn main() -> anyhow::Result<()> {
         cli: parsed,
         previous_crashes,
         persistence: paths.persistence(),
+        hook_dir,
     })
 }

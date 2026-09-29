@@ -7,6 +7,9 @@ use noriba_config::crash_report::{
 };
 use std::path::PathBuf;
 
+#[cfg(not(target_os = "windows"))]
+use noriba_config::crash_report::SystemEnv;
+
 use super::{CrashConfig, WriterError};
 
 #[cfg(target_os = "windows")]
@@ -72,17 +75,13 @@ pub fn write_crash_report(
             {
                 super::system_env::collect()
             }
-            #[cfg(not(target_os = "windows"))]
+            #[cfg(target_os = "macos")]
             {
-                noriba_config::crash_report::SystemEnv {
-                    os_version: "n/a".into(),
-                    os_build: 0,
-                    gpu_adapter: "n/a".into(),
-                    physical_memory_bytes: 0,
-                    process_memory_bytes: 0,
-                    monitors: Vec::new(),
-                    primary_dpi: 96,
-                }
+                system_env_for_report()
+            }
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            {
+                placeholder_system_env()
             }
         },
         state_snapshot,
@@ -96,6 +95,34 @@ pub fn write_crash_report(
     }
 
     Ok(json_path)
+}
+
+/// macOS: the `SystemEnv` cached in the `PreparedCrashContext` (collected
+/// on the main thread at startup / on screen changes), with only
+/// `process_memory_bytes` re-read now (spec §3-3). Falls back to a fresh
+/// collection before the first refresh; off the main thread that leaves
+/// the monitor list empty rather than touching AppKit.
+#[cfg(target_os = "macos")]
+fn system_env_for_report() -> SystemEnv {
+    let mut env = super::prepared::load_prepared()
+        .map(|ctx| ctx.system_env().clone())
+        .unwrap_or_else(super::system_env_macos::collect_system_env);
+    env.process_memory_bytes = super::system_env_macos::process_resident_bytes();
+    env
+}
+
+/// Targets without a native collector (neither Windows nor macOS).
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub(crate) fn placeholder_system_env() -> SystemEnv {
+    SystemEnv {
+        os_version: "n/a".into(),
+        os_build: 0,
+        gpu_adapter: "n/a".into(),
+        physical_memory_bytes: 0,
+        process_memory_bytes: 0,
+        monitors: Vec::new(),
+        primary_dpi: 96,
+    }
 }
 
 pub fn apply_rotation(cfg: &CrashConfig) -> Result<(), std::io::Error> {

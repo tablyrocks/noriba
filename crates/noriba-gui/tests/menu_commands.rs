@@ -2,7 +2,7 @@
 //! `App::dispatch_menu` against a headless test `App`. OS-neutral — the
 //! AppKit builder only translates these answers. Clipboard items are
 //! exercised on macOS only (headless clipboard) in
-//! `platform/macos/tests.rs`; the Windows test window uses the real
+//! `platform/macos/tests/menu.rs`; the Windows test window uses the real
 //! system clipboard.
 
 use noriba_gui::app::{App, MENU_COMMANDS, MenuCommand};

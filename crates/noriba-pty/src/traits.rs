@@ -1,7 +1,15 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How a PTY child process ended.
+///
+/// `signal` is the OS's human-readable signal description when the child
+/// was killed by a signal (unix `strsignal` text, e.g. `"Segmentation
+/// fault: 11"` on macOS). It is always `None` on Windows, and `None` for a
+/// normal exit on unix. `code` is `Some(1)` for a signal death (portable-pty
+/// has no numeric code for it), so UI code must check `signal` first.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessExitStatus {
     pub code: Option<u32>,
     pub success: bool,
+    pub signal: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]

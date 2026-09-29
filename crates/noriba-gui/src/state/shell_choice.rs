@@ -2,7 +2,7 @@
 //! can reference `ShellChoice` without `noriba-gui`'s library surface
 //! depending on the bin-only `app` module.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use noriba_config::{Config, ShellKind};
@@ -26,7 +26,10 @@ pub enum ShellChoice {
         distribution: Option<String>,
     },
     /// unix login shell (macOS), resolved at spawn time via
-    /// `state::login_shell::current_login_shell()` and launched with `-l`.
+    /// `state::login_shell::current_login_shell()`. With shell integration
+    /// on, zsh starts through the ZDOTDIR shim and bash through rcfile
+    /// login emulation (`login_shell_pty_spec`); other shells, and every
+    /// launch without integration, run plainly with `-l`.
     LoginShell,
     // Future ShellChoice variants (SSH / cmd / fish / nu) will hook OSC 7
     // through the same mechanism as the existing three: PowerShell adds
@@ -72,6 +75,99 @@ pub fn shell_display_name(shell: &ShellChoice) -> String {
         ShellChoice::LoginShell => crate::state::login_shell::login_shell_display_name(
             &crate::state::login_shell::current_login_shell(),
         ),
+    }
+}
+
+/// Login-shell families noriba integrates with (v0.5.0-mac.5a spec §1-5),
+/// decided by the shell's file name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginShellFamily {
+    Zsh,
+    Bash,
+    /// fish, nushell, dash, … — launched plainly with `-l`.
+    Other,
+}
+
+/// Name-based only: the exact file name `zsh` / `bash` (any directory,
+/// symlinks not followed, no version suffix such as `zsh-5.9`, no `-zsh`
+/// argv[0] form). Anything else is `Other`, whose plain `-l` launch is
+/// always safe.
+pub fn login_shell_family(shell: &Path) -> LoginShellFamily {
+    match shell.file_name().and_then(|n| n.to_str()) {
+        Some("zsh") => LoginShellFamily::Zsh,
+        Some("bash") => LoginShellFamily::Bash,
+        _ => LoginShellFamily::Other,
+    }
+}
+
+/// Pure core of `ShellChoice::LoginShell`'s `to_pty_spec` (v0.5.0-mac.5a
+/// spec §1-3 / §1-4 / §1-5): `shell` is the resolved login shell and
+/// `user_zdotdir` noriba's own `ZDOTDIR` (both injected so tests and the
+/// macOS integration test need no live environment).
+///
+/// - zsh + integration + hook dir: `-l` with `ZDOTDIR=<hook>/zdotdir` and,
+///   when noriba itself has a ZDOTDIR, `NORIBA_USER_ZDOTDIR=<it>`. The
+///   shim restores it before any user file runs.
+/// - bash + integration + hook dir: `--rcfile <hook>/bash-rcfile.sh -i`
+///   with `NORIBA_BASH_LOGIN=1` (a login bash ignores `--rcfile`, so the
+///   rcfile replays the login sequence).
+/// - anything else: plain `-l`.
+///
+/// Every branch sets `TERM_PROGRAM=noriba` / `TERM_PROGRAM_VERSION`.
+pub fn login_shell_pty_spec(
+    shell: &Path,
+    cols: u16,
+    rows: u16,
+    restore_cwd: Option<&Path>,
+    integration_enabled: bool,
+    hook_dir: Option<&Path>,
+    user_zdotdir: Option<&OsStr>,
+) -> PtySpec {
+    let mut env = vec![
+        ("TERM_PROGRAM".to_string(), "noriba".to_string()),
+        (
+            "TERM_PROGRAM_VERSION".to_string(),
+            env!("CARGO_PKG_VERSION").to_string(),
+        ),
+    ];
+    let mut args: Vec<OsString> = vec!["-l".into()];
+    if let Some(hook) = hook_dir.filter(|_| integration_enabled) {
+        match login_shell_family(shell) {
+            LoginShellFamily::Zsh => {
+                // `PtySpec.env` is UTF-8. A hook dir or user ZDOTDIR that is
+                // not cannot be passed through (dropping the user's ZDOTDIR
+                // would make zsh read the wrong startup files), so those
+                // cases keep the plain launch. Outer `None` = unusable.
+                let zdotdir = hook.join("zdotdir").into_os_string().into_string().ok();
+                let user = match user_zdotdir {
+                    None => Some(None),
+                    Some(u) => u.to_str().map(Some),
+                };
+                if let (Some(zdotdir), Some(user)) = (zdotdir, user) {
+                    env.push(("ZDOTDIR".to_string(), zdotdir));
+                    if let Some(user) = user {
+                        env.push(("NORIBA_USER_ZDOTDIR".to_string(), user.to_string()));
+                    }
+                }
+            }
+            LoginShellFamily::Bash => {
+                args = vec![
+                    "--rcfile".into(),
+                    hook.join("bash-rcfile.sh").into_os_string(),
+                    "-i".into(),
+                ];
+                env.push(("NORIBA_BASH_LOGIN".to_string(), "1".to_string()));
+            }
+            LoginShellFamily::Other => {}
+        }
+    }
+    PtySpec {
+        exe: shell.to_path_buf(),
+        args,
+        cols,
+        rows,
+        cwd: restore_cwd.map(Path::to_path_buf),
+        env,
     }
 }
 
@@ -149,12 +245,19 @@ impl ShellChoice {
         matches!(self, ShellChoice::Wsl { .. })
     }
 
+    /// Build the launch for this shell. `hook_dir` is the shell-integration
+    /// directory whose files were written at startup
+    /// (`App::hook_dir`); `None` means the hook files are unavailable and
+    /// zsh / bash / WSL fall back to their plain launch even when
+    /// `integration_enabled` is true. PowerShell carries its hook inline in
+    /// `-Command` and ignores `hook_dir`.
     pub fn to_pty_spec(
         &self,
         cols: u16,
         rows: u16,
         restore_cwd: Option<&Path>,
         integration_enabled: bool,
+        hook_dir: Option<&Path>,
     ) -> (PtySpec, ShellInit) {
         match self {
             ShellChoice::PowerShell5 => (
@@ -164,6 +267,7 @@ impl ShellChoice {
                     cols,
                     rows,
                     cwd: restore_cwd.map(Path::to_path_buf),
+                    env: Vec::new(),
                 },
                 ShellInit::None,
             ),
@@ -174,6 +278,7 @@ impl ShellChoice {
                     cols,
                     rows,
                     cwd: restore_cwd.map(Path::to_path_buf),
+                    env: Vec::new(),
                 },
                 ShellInit::None,
             ),
@@ -195,16 +300,16 @@ impl ShellChoice {
                 // shell_integration module doc). The wrapper never types
                 // into the interactive prompt, so no HISTFILE entry and no
                 // readline echo. When integration is disabled, or the
-                // wrapper cannot be built (LOCALAPPDATA missing / UNC hook
-                // path), we fall back to the plain login-shell launch so
+                // wrapper cannot be built (no hook dir was written at
+                // startup / UNC hook path), we fall back to the plain login-shell launch so
                 // the terminal still comes up.
                 //
                 // `PtySpec.cwd` stays `None` — it would set the Win32
                 // wsl.exe launcher's cwd, not the shell's cwd inside the
                 // distro; `--cd` above is the only way to set that.
                 if integration_enabled
-                    && let Some(hook_dir) = crate::shell_integration::wsl_hook_dir()
-                    && let Some(wrapper) = crate::shell_integration::wsl_sh_c_wrapper(&hook_dir)
+                    && let Some(hook_dir) = hook_dir
+                    && let Some(wrapper) = crate::shell_integration::wsl_sh_c_wrapper(hook_dir)
                 {
                     args.push("--exec".into());
                     args.push("sh".into());
@@ -218,21 +323,21 @@ impl ShellChoice {
                         cols,
                         rows,
                         cwd: None,
+                        env: Vec::new(),
                     },
                     ShellInit::None,
                 )
             }
-            // v0.5.0-mac.1a: shell integration (zsh → ZDOTDIR, bash →
-            // rcfile, others → none) arrives in mac.2, so
-            // `integration_enabled` is not consulted yet.
             ShellChoice::LoginShell => (
-                PtySpec {
-                    exe: crate::state::login_shell::current_login_shell(),
-                    args: vec!["-l".into()],
+                login_shell_pty_spec(
+                    &crate::state::login_shell::current_login_shell(),
                     cols,
                     rows,
-                    cwd: restore_cwd.map(Path::to_path_buf),
-                },
+                    restore_cwd,
+                    integration_enabled,
+                    hook_dir,
+                    std::env::var_os("ZDOTDIR").as_deref(),
+                ),
                 ShellInit::None,
             ),
         }
@@ -357,51 +462,46 @@ mod wsl_init_bytes_tests {
 
     #[test]
     fn powershell_variants_produce_no_init_bytes() {
-        let (_, init5) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true);
-        let (_, init7) = ShellChoice::PowerShell7.to_pty_spec(80, 24, None, true);
+        let (_, init5) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true, None);
+        let (_, init7) = ShellChoice::PowerShell7.to_pty_spec(80, 24, None, true, None);
         assert!(matches!(init5, ShellInit::None));
         assert!(matches!(init7, ShellInit::None));
     }
 
     #[test]
     fn wsl_variant_appends_exec_sh_c_wrapper_when_integration_enabled() {
-        // Requires a resolvable LocalAppData dir so wsl_hook_dir() returns
-        // Some; on Windows it always is. On macOS dirs() also returns Some,
-        // but the wrapper itself rejects the unix path, so probe both.
-        let (spec, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
+        let hook = Path::new(r"C:\Users\me\AppData\Local\noriba\shell-integration");
+        let (spec, init) =
+            ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true, Some(hook));
         assert!(
             matches!(init, ShellInit::None),
             "WSL init must be None in rcfile mode"
         );
-        let has_exec = spec.args.iter().any(|a| a == "--exec");
-        if crate::shell_integration::wsl_hook_dir()
-            .and_then(|d| crate::shell_integration::wsl_sh_c_wrapper(&d))
-            .is_some()
-        {
-            assert!(
-                has_exec,
-                "expected --exec sh -c wrapper in argv; got {:?}",
-                spec.args
-            );
-            let sh_idx = spec.args.iter().position(|a| a == "--exec").unwrap();
-            assert_eq!(
-                spec.args.get(sh_idx + 1).and_then(|a| a.to_str()),
-                Some("sh")
-            );
-            assert_eq!(
-                spec.args.get(sh_idx + 2).and_then(|a| a.to_str()),
-                Some("-c")
-            );
-            let wrapper = spec.args.get(sh_idx + 3).unwrap().to_string_lossy();
-            assert!(wrapper.contains("*/bash)"));
-            assert!(wrapper.contains("*/zsh)"));
-            assert!(wrapper.contains("shell integration not supported"));
-        }
+        let sh_idx = spec
+            .args
+            .iter()
+            .position(|a| a == "--exec")
+            .unwrap_or_else(|| {
+                panic!("expected --exec sh -c wrapper in argv; got {:?}", spec.args)
+            });
+        assert_eq!(
+            spec.args.get(sh_idx + 1).and_then(|a| a.to_str()),
+            Some("sh")
+        );
+        assert_eq!(
+            spec.args.get(sh_idx + 2).and_then(|a| a.to_str()),
+            Some("-c")
+        );
+        let wrapper = spec.args.get(sh_idx + 3).unwrap().to_string_lossy();
+        assert!(wrapper.contains("*/bash)"));
+        assert!(wrapper.contains("*/zsh)"));
+        assert!(wrapper.contains("shell integration not supported"));
     }
 
     #[test]
     fn wsl_variant_omits_exec_wrapper_when_integration_disabled() {
-        let (spec, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false);
+        let (spec, init) =
+            ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false, None);
         assert!(matches!(init, ShellInit::None));
         assert!(
             spec.args.iter().all(|a| a != "--exec"),
@@ -444,7 +544,7 @@ mod restore_cwd_tests {
     #[test]
     fn powershell_carries_restore_cwd_into_ptyspec() {
         let cwd = Path::new(r"C:\Users\yoichiro\projects\noriba");
-        let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, Some(cwd), true);
+        let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, Some(cwd), true, None);
         assert_eq!(spec.cwd.as_deref(), Some(cwd));
     }
 
@@ -452,7 +552,7 @@ mod restore_cwd_tests {
     fn wsl_carries_restore_cwd_as_dashcd_argv_not_ptyspec_cwd() {
         let cwd = Path::new("/home/yoichiro/projects/noriba");
         let (spec, _) =
-            ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, Some(cwd), true);
+            ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, Some(cwd), true, None);
         assert_eq!(spec.cwd, None, "WSL must not set the Win32 process cwd");
         // Arg list should start with --cd <path> (before any -d <distro>).
         assert_eq!(spec.args.first().and_then(|a| a.to_str()), Some("--cd"));
@@ -473,7 +573,7 @@ mod restore_cwd_tests {
         let (spec, _) = ShellChoice::Wsl {
             distribution: Some("Ubuntu".into()),
         }
-        .to_pty_spec(80, 24, Some(cwd), false);
+        .to_pty_spec(80, 24, Some(cwd), false, None);
         let args: Vec<String> = spec
             .args
             .iter()
@@ -484,9 +584,10 @@ mod restore_cwd_tests {
 
     #[test]
     fn no_restore_cwd_leaves_ptyspec_and_args_unchanged() {
-        let (ps, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true);
+        let (ps, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true, None);
         assert!(ps.cwd.is_none());
-        let (wsl, _) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false);
+        let (wsl, _) =
+            ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false, None);
         assert!(wsl.args.iter().all(|a| a != "--cd"));
     }
 }
@@ -711,7 +812,7 @@ mod shell_display_name_tests {
 #[cfg(test)]
 mod v0_4_6_integration_tests {
     use super::*;
-    use crate::shell_integration::{BASH_RCFILE, PS_INTEGRATION, ZDOTDIR_ZSHRC};
+    use crate::shell_integration::{BASH_RCFILE, PS_INTEGRATION, ZSH_INTEGRATION};
 
     // --- PS_INTEGRATION content ---
     #[test]
@@ -764,7 +865,7 @@ mod v0_4_6_integration_tests {
         );
     }
 
-    // --- BASH_RCFILE / ZDOTDIR_ZSHRC content (v0.4.6 rcfile revision) ---
+    // --- BASH_RCFILE / ZSH_INTEGRATION content (v0.5.0-mac.5a layout) ---
     #[test]
     fn bash_rcfile_installs_hooks() {
         assert!(BASH_RCFILE.contains("PROMPT_COMMAND"));
@@ -772,33 +873,23 @@ mod v0_4_6_integration_tests {
     }
 
     #[test]
-    fn zdotdir_zshrc_installs_hooks() {
-        assert!(
-            ZDOTDIR_ZSHRC.contains("precmd_functions")
-                || ZDOTDIR_ZSHRC.contains("add-zsh-hook precmd")
-        );
-        assert!(
-            ZDOTDIR_ZSHRC.contains("preexec_functions")
-                || ZDOTDIR_ZSHRC.contains("add-zsh-hook preexec")
-        );
+    fn zsh_integration_installs_hooks() {
+        assert!(ZSH_INTEGRATION.contains("add-zsh-hook precmd"));
+        assert!(ZSH_INTEGRATION.contains("add-zsh-hook preexec"));
     }
 
     #[test]
     fn bash_rcfile_emits_all_osc_133_subtypes() {
-        assert!(BASH_RCFILE.contains("133;A"));
-        assert!(BASH_RCFILE.contains("133;B"));
-        assert!(BASH_RCFILE.contains("133;C"));
-        assert!(BASH_RCFILE.contains("133;D"));
-        assert!(BASH_RCFILE.contains("133;E"));
+        for sub in ["133;A", "133;B", "133;C", "133;D", "133;E"] {
+            assert!(BASH_RCFILE.contains(sub), "{sub} missing");
+        }
     }
 
     #[test]
-    fn zdotdir_zshrc_emits_all_osc_133_subtypes() {
-        assert!(ZDOTDIR_ZSHRC.contains("133;A"));
-        assert!(ZDOTDIR_ZSHRC.contains("133;B"));
-        assert!(ZDOTDIR_ZSHRC.contains("133;C"));
-        assert!(ZDOTDIR_ZSHRC.contains("133;D"));
-        assert!(ZDOTDIR_ZSHRC.contains("133;E"));
+    fn zsh_integration_emits_all_osc_133_subtypes() {
+        for sub in ["133;A", "133;B", "133;C", "133;D", "133;E"] {
+            assert!(ZSH_INTEGRATION.contains(sub), "{sub} missing");
+        }
     }
 
     #[test]
@@ -807,13 +898,13 @@ mod v0_4_6_integration_tests {
     }
 
     #[test]
-    fn zdotdir_zshrc_still_emits_osc_7_for_cwd() {
-        assert!(ZDOTDIR_ZSHRC.contains("7;file://"));
+    fn zsh_integration_still_emits_osc_7_for_cwd() {
+        assert!(ZSH_INTEGRATION.contains("7;file://"));
     }
 
     #[test]
     fn rcfiles_ps1_install_is_idempotent() {
-        for src in [BASH_RCFILE, ZDOTDIR_ZSHRC] {
+        for src in [BASH_RCFILE, ZSH_INTEGRATION] {
             assert!(
                 src.contains("133;A") && src.contains("case ") && src.contains("*'133;A'*"),
                 "PS1 install must guard duplicates via case pattern; got {src:?}"
@@ -824,7 +915,7 @@ mod v0_4_6_integration_tests {
     // --- to_pty_spec signature and behaviour ---
     #[test]
     fn powershell_to_pty_spec_with_integration_disabled_only_sets_utf8() {
-        let (spec, init) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, false);
+        let (spec, init) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, false, None);
         let combined: String = spec
             .args
             .iter()
@@ -848,7 +939,7 @@ mod v0_4_6_integration_tests {
 
     #[test]
     fn powershell_to_pty_spec_with_integration_enabled_includes_full_hook() {
-        let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true);
+        let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true, None);
         let combined: String = spec
             .args
             .iter()
@@ -864,7 +955,8 @@ mod v0_4_6_integration_tests {
 
     #[test]
     fn wsl_to_pty_spec_with_integration_disabled_uses_login_shell_launch() {
-        let (spec, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false);
+        let (spec, init) =
+            ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false, None);
         assert!(matches!(init, ShellInit::None));
         assert!(
             spec.args.iter().all(|a| a != "--exec"),
@@ -881,11 +973,18 @@ mod login_shell_spec_tests {
     #[test]
     fn login_shell_spawns_resolved_shell_with_dash_l_and_restore_cwd() {
         let cwd = PathBuf::from("/Users/test/src");
-        let (spec, init) = ShellChoice::LoginShell.to_pty_spec(80, 24, Some(&cwd), true);
+        let (spec, init) = ShellChoice::LoginShell.to_pty_spec(80, 24, Some(&cwd), true, None);
         assert_eq!(spec.exe, crate::state::login_shell::current_login_shell());
         assert_eq!(spec.args, vec![OsString::from("-l")]);
         assert_eq!(spec.cwd, Some(cwd));
         assert!(matches!(init, ShellInit::None));
+        assert_eq!(
+            spec.env
+                .iter()
+                .find(|(k, _)| k == "TERM_PROGRAM")
+                .map(|(_, v)| v.as_str()),
+            Some("noriba")
+        );
     }
 
     #[test]
@@ -1060,5 +1159,288 @@ mod new_terminal_plan_tests {
         );
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         assert_eq!(plan, NewTerminalPlan::OpenPicker);
+    }
+
+    /// v0.5.0-mac.5a spec §1-1: the Windows launches keep an empty
+    /// `PtySpec.env`, so their behaviour is byte-for-byte unchanged.
+    #[test]
+    fn powershell_and_wsl_specs_carry_no_env() {
+        for shell in [
+            ShellChoice::PowerShell5,
+            ShellChoice::PowerShell7,
+            ShellChoice::Wsl { distribution: None },
+        ] {
+            for integration in [true, false] {
+                let (spec, _) = shell.to_pty_spec(80, 24, None, integration, None);
+                assert!(spec.env.is_empty(), "{shell:?} integration={integration}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod login_shell_dispatch_tests {
+    use super::*;
+
+    /// A hook dir with a space in it, like the real
+    /// `~/Library/Application Support/noriba/shell-integration`.
+    fn hook() -> PathBuf {
+        PathBuf::from("/Users/me/Library/Application Support/noriba/shell-integration")
+    }
+
+    fn env_of<'a>(spec: &'a PtySpec, key: &str) -> Option<&'a str> {
+        spec.env
+            .iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn args_of(spec: &PtySpec) -> Vec<String> {
+        spec.args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn assert_term_program(spec: &PtySpec) {
+        assert_eq!(env_of(spec, "TERM_PROGRAM"), Some("noriba"));
+        assert_eq!(
+            env_of(spec, "TERM_PROGRAM_VERSION"),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+    }
+
+    #[test]
+    fn family_is_decided_by_the_file_name() {
+        assert_eq!(
+            login_shell_family(Path::new("/bin/zsh")),
+            LoginShellFamily::Zsh
+        );
+        assert_eq!(
+            login_shell_family(Path::new("/opt/homebrew/bin/bash")),
+            LoginShellFamily::Bash
+        );
+        for other in [
+            "/opt/homebrew/bin/fish",
+            "/bin/dash",
+            "/usr/local/bin/nu",
+            "/bin/zsh-5.9",
+        ] {
+            assert_eq!(
+                login_shell_family(Path::new(other)),
+                LoginShellFamily::Other,
+                "{other}"
+            );
+        }
+    }
+
+    /// Review Focus: the family is decided by the exact file name only —
+    /// no `canonicalize`, no prefix / version matching.
+    /// - Homebrew / MacPorts / `/usr/local` installs are recognised by name.
+    /// - A symlink named `zsh` counts as zsh whatever it points to: the
+    ///   name is what `pw_shell` / `$SHELL` says, Homebrew's
+    ///   `/opt/homebrew/bin/zsh` is itself a symlink into the Cellar, and
+    ///   the pure fn must not touch the filesystem.
+    /// - `-zsh` (the argv[0] login-shell convention) never appears in
+    ///   `pw_shell` / `$SHELL`; if it did it is not a runnable path, so it
+    ///   is `Other` (plain `-l`, and the spawn reports the bad path).
+    /// - A versioned binary such as `zsh-5.9` / `bash-5.2` is `Other`: the
+    ///   plain `-l` launch is always safe, whereas misclassifying a non-bash
+    ///   as bash would hand it `--rcfile`.
+    #[test]
+    fn family_is_name_based_only() {
+        for zsh in [
+            "/bin/zsh",
+            "/usr/local/bin/zsh",
+            "/opt/homebrew/bin/zsh",
+            "zsh",
+        ] {
+            assert_eq!(
+                login_shell_family(Path::new(zsh)),
+                LoginShellFamily::Zsh,
+                "{zsh}"
+            );
+        }
+        for bash in ["/bin/bash", "/opt/homebrew/bin/bash", "/usr/local/bin/bash"] {
+            assert_eq!(
+                login_shell_family(Path::new(bash)),
+                LoginShellFamily::Bash,
+                "{bash}"
+            );
+        }
+        for other in [
+            "-zsh",
+            "/bin/-zsh",
+            "zsh-5.9",
+            "/usr/local/bin/bash-5.2",
+            "/",
+            "",
+        ] {
+            assert_eq!(
+                login_shell_family(Path::new(other)),
+                LoginShellFamily::Other,
+                "{other:?}"
+            );
+        }
+    }
+
+    /// A symlink named `zsh` pointing at bash is still `Zsh` (name-based,
+    /// see above); a symlink named `bash` pointing at zsh is `Bash`.
+    #[cfg(unix)]
+    #[test]
+    fn family_does_not_follow_symlinks() {
+        let dir = std::env::temp_dir().join(format!(
+            "noriba-family-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let zsh = dir.join("zsh");
+        let bash = dir.join("bash");
+        std::os::unix::fs::symlink("/bin/bash", &zsh).unwrap();
+        std::os::unix::fs::symlink("/bin/zsh", &bash).unwrap();
+        assert_eq!(login_shell_family(&zsh), LoginShellFamily::Zsh);
+        assert_eq!(login_shell_family(&bash), LoginShellFamily::Bash);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// spec §1-3: zsh keeps `-l`; the shim is reached through ZDOTDIR.
+    #[test]
+    fn zsh_with_integration_gets_the_zdotdir_shim() {
+        let h = hook();
+        let spec = login_shell_pty_spec(Path::new("/bin/zsh"), 80, 24, None, true, Some(&h), None);
+        assert_eq!(spec.exe, PathBuf::from("/bin/zsh"));
+        assert_eq!(args_of(&spec), ["-l"]);
+        assert_eq!(env_of(&spec, "ZDOTDIR"), h.join("zdotdir").to_str());
+        assert_eq!(env_of(&spec, "NORIBA_USER_ZDOTDIR"), None);
+        assert_eq!(env_of(&spec, "NORIBA_BASH_LOGIN"), None);
+        assert_term_program(&spec);
+    }
+
+    #[test]
+    fn zsh_forwards_the_users_own_zdotdir() {
+        let h = hook();
+        let spec = login_shell_pty_spec(
+            Path::new("/bin/zsh"),
+            80,
+            24,
+            None,
+            true,
+            Some(&h),
+            Some(OsStr::new("/Users/me/.config/zsh")),
+        );
+        assert_eq!(env_of(&spec, "ZDOTDIR"), h.join("zdotdir").to_str());
+        assert_eq!(
+            env_of(&spec, "NORIBA_USER_ZDOTDIR"),
+            Some("/Users/me/.config/zsh")
+        );
+    }
+
+    /// A non-UTF-8 ZDOTDIR cannot travel through `PtySpec.env`; hiding it
+    /// would make zsh read the wrong startup files, so launch plainly.
+    #[cfg(unix)]
+    #[test]
+    fn zsh_with_a_non_utf8_user_zdotdir_launches_plainly() {
+        use std::os::unix::ffi::OsStrExt;
+        let h = hook();
+        let spec = login_shell_pty_spec(
+            Path::new("/bin/zsh"),
+            80,
+            24,
+            None,
+            true,
+            Some(&h),
+            Some(OsStr::from_bytes(b"/tmp/\xff")),
+        );
+        assert_eq!(args_of(&spec), ["-l"]);
+        assert_eq!(env_of(&spec, "ZDOTDIR"), None);
+        assert_term_program(&spec);
+    }
+
+    /// spec §1-4: a login bash ignores --rcfile, so bash runs non-login with
+    /// the rcfile replaying the login sequence.
+    #[test]
+    fn bash_with_integration_uses_rcfile_login_emulation() {
+        let h = hook();
+        let spec = login_shell_pty_spec(Path::new("/bin/bash"), 80, 24, None, true, Some(&h), None);
+        assert_eq!(spec.exe, PathBuf::from("/bin/bash"));
+        assert_eq!(
+            args_of(&spec),
+            [
+                "--rcfile".to_string(),
+                h.join("bash-rcfile.sh").to_string_lossy().into_owned(),
+                "-i".to_string(),
+            ]
+        );
+        assert_eq!(env_of(&spec, "NORIBA_BASH_LOGIN"), Some("1"));
+        assert_eq!(env_of(&spec, "ZDOTDIR"), None);
+        assert_term_program(&spec);
+    }
+
+    /// spec §1-5 table, "Other" row: no hook, plain `-l`.
+    #[test]
+    fn other_shells_launch_plainly_even_with_integration() {
+        let h = hook();
+        let spec = login_shell_pty_spec(
+            Path::new("/opt/homebrew/bin/fish"),
+            80,
+            24,
+            None,
+            true,
+            Some(&h),
+            Some(OsStr::new("/Users/me/.config/zsh")),
+        );
+        assert_eq!(args_of(&spec), ["-l"]);
+        assert_eq!(env_of(&spec, "ZDOTDIR"), None);
+        assert_eq!(env_of(&spec, "NORIBA_USER_ZDOTDIR"), None);
+        assert_eq!(env_of(&spec, "NORIBA_BASH_LOGIN"), None);
+        assert_term_program(&spec);
+    }
+
+    /// spec §1-5 table, "fallback" column: integration off or no hook dir.
+    #[test]
+    fn integration_disabled_or_missing_hook_dir_launches_plainly() {
+        let h = hook();
+        for (enabled, dir) in [(false, Some(h.as_path())), (true, None)] {
+            for shell in ["/bin/zsh", "/bin/bash"] {
+                let spec = login_shell_pty_spec(Path::new(shell), 80, 24, None, enabled, dir, None);
+                assert_eq!(args_of(&spec), ["-l"], "{shell} enabled={enabled}");
+                assert_eq!(env_of(&spec, "ZDOTDIR"), None);
+                assert_eq!(env_of(&spec, "NORIBA_BASH_LOGIN"), None);
+                assert_term_program(&spec);
+            }
+        }
+    }
+
+    #[test]
+    fn restore_cwd_is_carried_for_every_family() {
+        let h = hook();
+        let cwd = Path::new("/Users/me/src");
+        for shell in ["/bin/zsh", "/bin/bash", "/opt/homebrew/bin/fish"] {
+            let spec =
+                login_shell_pty_spec(Path::new(shell), 80, 24, Some(cwd), true, Some(&h), None);
+            assert_eq!(spec.cwd.as_deref(), Some(cwd), "{shell}");
+            assert_eq!((spec.cols, spec.rows), (80, 24));
+        }
+    }
+
+    /// The WSL arm reads the injected hook dir, never `hook_dir()` itself:
+    /// a failed startup write (`None`) must mean the plain launch.
+    #[test]
+    fn wsl_uses_only_the_injected_hook_dir() {
+        let wsl = ShellChoice::Wsl { distribution: None };
+        let (spec, _) = wsl.to_pty_spec(80, 24, None, true, None);
+        assert!(spec.args.iter().all(|a| a != "--exec"), "{:?}", spec.args);
+
+        let (spec, _) = wsl.to_pty_spec(80, 24, None, true, Some(Path::new(r"C:\hook")));
+        let wrapper = spec.args.last().unwrap().to_string_lossy().into_owned();
+        assert!(
+            wrapper.contains("ZDOTDIR='/mnt/c/hook/zdotdir'"),
+            "{wrapper}"
+        );
     }
 }

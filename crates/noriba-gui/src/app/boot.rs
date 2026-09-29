@@ -8,9 +8,9 @@
 //! The decision logic is the pure [`plan_boot`] (loaded values in, a
 //! [`BootPlan`] out), unit-tested on both OSes; [`load_boot`] is the thin
 //! I/O wrapper the entry points call. OS-specific steps stay in each
-//! entry point: the SEH filter and `detect_previous_crash` (Windows only —
-//! the macOS startup crash toast is mac.5, D21) and the window geometry
-//! restore. `restore_last_spawned_shell` and the per-terminal
+//! entry point: the native crash handler (SEH filter on Windows, signal
+//! handler on macOS), `detect_previous_crash` (both OSes since
+//! v0.5.0-mac.5a) and the window geometry restore. `restore_last_spawned_shell` and the per-terminal
 //! `or_platform_default()` fallback already run inside the shared
 //! `App::from_parts` / `AppState::from_workspace`, so they are not
 //! repeated here.
@@ -87,7 +87,7 @@ impl BootPlan {
     /// Second phase of the v0.4.8 two-phase crash-diagnostics install:
     /// swap the panic hook's runtime config from
     /// `CrashConfig::early_default()` to the loaded settings. Returns the
-    /// applied config (Windows reads its `reports_dir` for
+    /// applied config (both entry points read its `reports_dir` for
     /// `detect_previous_crash`).
     pub fn apply_crash_settings(&self) -> CrashConfig {
         crate::crash::apply_settings(self.crash_config.clone());

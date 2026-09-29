@@ -550,7 +550,8 @@ fn abnormal_exit_transitions_to_dead_and_pushes_toast() {
     assert_eq!(
         app.terminal_status(tid),
         Some(TerminalStatus::Dead {
-            exit_code: Some(137)
+            exit_code: Some(137),
+            signal: None,
         })
     );
     assert_eq!(
@@ -559,6 +560,7 @@ fn abnormal_exit_transitions_to_dead_and_pushes_toast() {
             terminal_id: tid,
             terminal_name: "crash_term".into(),
             exit_code: Some(137),
+            signal: None,
         }]
     );
 }
@@ -578,7 +580,10 @@ fn toast_dismiss_clears_toast_but_keeps_dead_status() {
     assert!(app.has_terminal(tid));
     assert_eq!(
         app.terminal_status(tid),
-        Some(TerminalStatus::Dead { exit_code: Some(1) })
+        Some(TerminalStatus::Dead {
+            exit_code: Some(1),
+            signal: None,
+        })
     );
 }
 
@@ -601,7 +606,10 @@ fn dead_terminal_ignores_key_input() {
     app.simulate_session_exit(tid, Some(1), false);
     assert_eq!(
         app.terminal_status(tid),
-        Some(TerminalStatus::Dead { exit_code: Some(1) })
+        Some(TerminalStatus::Dead {
+            exit_code: Some(1),
+            signal: None,
+        })
     );
 
     let char_handled = app.handle_char('x');
@@ -631,7 +639,10 @@ fn reconnect_terminal_with_pty_updates_status_and_focuses() {
     app.simulate_session_exit(tid, Some(1), false);
     assert_eq!(
         app.terminal_status(tid),
-        Some(TerminalStatus::Dead { exit_code: Some(1) })
+        Some(TerminalStatus::Dead {
+            exit_code: Some(1),
+            signal: None,
+        })
     );
 
     app.reconnect_terminal_with_pty(tid, Box::new(FakePty::new()));
@@ -816,6 +827,7 @@ impl TestApp {
             terminal_id: tid,
             terminal_name: "test".to_string(),
             exit_code: exit_code.map(|c| c as u32),
+            signal: None,
         });
     }
 

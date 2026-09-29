@@ -1,7 +1,7 @@
 //! Pure helpers for the `NSTextInputClient` adapter (v0.5.0-mac.3).
 //!
 //! Contract (spec §4.3, mac.0 spike-05):
-//! - `TerminalView` (`event_loop.rs`) implements the 11 protocol methods.
+//! - `TerminalView` (`event_loop/view.rs`) implements the 11 protocol methods.
 //!   It keeps NO marked text of its own: IMM32 (message-based) and
 //!   NSTextInputClient (callback-based) both feed the ONE OS-neutral
 //!   composition model in `App` (`begin_composition` /

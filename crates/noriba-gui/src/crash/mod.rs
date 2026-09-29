@@ -10,13 +10,21 @@ pub mod action_history;
 pub mod cli;
 #[cfg(target_os = "windows")]
 pub mod minidump;
+#[cfg(target_os = "macos")]
+pub mod panic_dialog_macos;
 pub mod panic_hook;
+#[cfg(unix)]
+pub mod prepared;
 #[cfg(target_os = "windows")]
 pub mod seh_handler;
+#[cfg(unix)]
+pub mod signal_handler;
 pub mod startup_detect;
 pub mod state_hook;
 #[cfg(target_os = "windows")]
 pub mod system_env;
+#[cfg(target_os = "macos")]
+pub mod system_env_macos;
 pub mod writer;
 
 /// Runtime config shared by the panic hook / SEH filter / crash writer.
@@ -73,12 +81,62 @@ pub fn default_launch_marker_path() -> std::path::PathBuf {
     noriba_config::paths::config_dir().join("last_launch.txt")
 }
 
+/// Set as soon as any crash path starts (spec §3-1, "1 crash -> 1 report").
+/// The Windows SEH filter only `store(true)`s and the panic hook claims it
+/// (skipping its report when it loses) — their mutual exclusion still also
+/// rests on `panic_hook::CRASH_ONCE`. The
+/// unix signal handler `swap`s it and writes no report when it was already
+/// set (e.g. the SIGABRT of an abort that follows a panic). `std::sync::Once`
+/// is not async-signal-safe, hence a plain lock-free atomic.
+static CRASH_IN_PROGRESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Marks a crash report as in progress (panic hook / SEH filter).
+pub fn mark_crash_in_progress() {
+    CRASH_IN_PROGRESS.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Claims the crash report for the caller: `true` only for the first
+/// caller since process start (or since `mark_crash_in_progress`, which
+/// makes every later claim fail). Async-signal-safe.
+pub fn claim_crash_in_progress() -> bool {
+    !CRASH_IN_PROGRESS.swap(true, std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(test)]
+fn reset_crash_in_progress_for_test() {
+    CRASH_IN_PROGRESS.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Enforces `retention_count` on the reports directory at startup. The unix
+/// signal handler cannot rotate (async-signal-safety), so native crash
+/// reports are pruned here on the next launch. Failures are logged, never
+/// fatal.
+pub fn rotate_reports_on_startup(cfg: &CrashConfig) {
+    if let Err(e) = writer::apply_rotation(cfg) {
+        tracing::warn!(error = %e, "crash-report rotation at startup failed");
+    }
+}
+
+/// Rebuilds the signal handler's pre-rendered crash context (unix). See
+/// `prepared::refresh_prepared_context`.
+#[cfg(unix)]
+pub use prepared::refresh_prepared_context;
+
+/// Installs the unix fatal-signal handler (SIGSEGV / SIGBUS / SIGILL /
+/// SIGFPE / SIGABRT / SIGTRAP). Call after `apply_settings`, mirroring the
+/// Windows `install_seh_handler`. See `signal_handler` for the contract.
+#[cfg(unix)]
+pub use signal_handler::install_signal_handler;
+
 /// Second phase of the two-phase install: called once settings.toml has
 /// loaded. The panic hook / SEH filter are already installed; this swaps
 /// the runtime config they read. Any panic that fires before this call runs
-/// against `CrashConfig::early_default()`.
+/// against `CrashConfig::early_default()`. On unix it also rebuilds the
+/// signal handler's `PreparedCrashContext` from the new config.
 pub fn apply_settings(cfg: CrashConfig) {
     panic_hook::apply_settings_inner(cfg);
+    #[cfg(unix)]
+    prepared::refresh_prepared_context();
 }
 
 /// Installs the Rust panic hook before settings.toml has loaded. See
@@ -122,6 +180,44 @@ pub struct PreviousCrash {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crash_in_progress_is_claimed_exactly_once() {
+        reset_crash_in_progress_for_test();
+        assert!(claim_crash_in_progress(), "first claimer wins");
+        assert!(!claim_crash_in_progress(), "second claimer loses");
+        // A panic hook / SEH filter that already started blocks the
+        // signal handler's report (e.g. panic -> abort -> SIGABRT).
+        reset_crash_in_progress_for_test();
+        mark_crash_in_progress();
+        assert!(!claim_crash_in_progress());
+        reset_crash_in_progress_for_test();
+    }
+
+    #[test]
+    fn startup_rotation_keeps_only_the_newest_retention_count_reports() {
+        use noriba_config::crash_report::filename::{format_iso8601, timestamp_iso_to_filename};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut cfg = CrashConfig::early_default();
+        cfg.reports_dir = tmp.path().to_path_buf();
+        cfg.retention_count = 3;
+        let name = |i: u64| {
+            let iso = format_iso8601(
+                std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000 + i),
+            );
+            format!("crash-{}.json", timestamp_iso_to_filename(&iso))
+        };
+        for i in 0..7 {
+            std::fs::write(tmp.path().join(name(i)), "{}").unwrap();
+        }
+        rotate_reports_on_startup(&cfg);
+        let mut left: Vec<String> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec![name(4), name(5), name(6)]);
+    }
 
     #[test]
     fn early_default_has_privacy_first_defaults() {

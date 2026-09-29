@@ -22,6 +22,7 @@ fn spawn_yes() -> NativePty {
         cols: 80,
         rows: 24,
         cwd: None,
+        env: Vec::new(),
     })
     .expect("spawn /bin/sh -c yes")
 }
@@ -114,6 +115,7 @@ fn dropping_pty_releases_reader_blocked_on_full_queue() {
             cols: 80,
             rows: 24,
             cwd: None,
+            env: Vec::new(),
         },
         Some(wake.clone()),
     )
@@ -161,6 +163,7 @@ fn empty_buffer_read_reports_closed_after_exit() {
         cols: 80,
         rows: 24,
         cwd: None,
+        env: Vec::new(),
     })
     .expect("spawn /bin/sh -c 'exit 0'");
 
