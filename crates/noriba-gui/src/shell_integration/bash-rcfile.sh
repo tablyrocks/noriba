@@ -56,12 +56,14 @@ _noriba_urlencode() {
 # something": _noriba_at_prompt is set by the last PROMPT_COMMAND entry and
 # cleared here. An empty Enter reaches _noriba_bash_precmd (the first
 # PROMPT_COMMAND entry) with the flag still set, which is not a command.
+# Every path must return 0: under `shopt -s extdebug` a non-zero status from
+# the DEBUG trap makes bash skip the command about to run.
 _noriba_bash_preexec() {
-    [ -n "$COMP_LINE" ] && return
-    [ -n "$_noriba_at_prompt" ] || return
+    [ -n "$COMP_LINE" ] && return 0
+    [ -n "$_noriba_at_prompt" ] || return 0
     _noriba_at_prompt=
     case "$BASH_COMMAND" in
-        _noriba_bash_precmd*) return ;;
+        _noriba_bash_precmd*) return 0 ;;
     esac
     printf '\e]133;E;cmd=%s\e\\' "$BASH_COMMAND"
     printf '\e]133;C\e\\'
@@ -82,6 +84,9 @@ _noriba_bash_precmd() {
         _b="${PWD##*/}"
         printf '\e]0;%s\a' "${_b:-/}"
     fi
+    # Hand the finished command's status on to the user's own PROMPT_COMMAND
+    # entries, which run after this one.
+    return "$ec"
 }
 
 # Last PROMPT_COMMAND entry: runs after prompt frameworks (starship,

@@ -169,3 +169,120 @@ fn zsh_shim_restores_the_users_own_zdotdir() {
         "{out:?}"
     );
 }
+
+// --- bash 3.2 end to end: rcfile driven through a real interactive bash ---
+
+/// Run `/bin/bash --rcfile <hook> -i` with `input` on stdin (bash is
+/// interactive because of `-i`, so readline echo, PROMPT_COMMAND and the
+/// DEBUG trap all run) and a temporary HOME whose `.bashrc` is `user_rc`.
+/// Returns stdout + stderr (the prompt goes to stderr). Killed at a
+/// deadline so a wedged shell fails the test instead of hanging it.
+fn run_bash_session(h: &Hooks, user_rc: &str, input: &str) -> String {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    fs::write(h.home.join(".bashrc"), user_rc).unwrap();
+    let mut child = Command::new("/bin/bash")
+        .env_clear()
+        .env("HOME", &h.home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("LANG", "en_US.UTF-8")
+        .arg("--rcfile")
+        .arg(h.hook.join("bash-rcfile.sh"))
+        .arg("-i")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn bash");
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    let mut out = child.stdout.take().unwrap();
+    let mut err = child.stderr.take().unwrap();
+    let t_out = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        out.read_to_end(&mut v).ok();
+        v
+    });
+    let t_err = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        err.read_to_end(&mut v).ok();
+        v
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if Instant::now() > deadline {
+            child.kill().ok();
+            child.wait().ok();
+            panic!("bash session did not finish within 20s");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut all = t_out.join().unwrap();
+    all.extend(t_err.join().unwrap());
+    String::from_utf8_lossy(&all).into_owned()
+}
+
+/// Under `shopt -s extdebug` a non-zero status from the DEBUG trap makes
+/// bash skip the command; every path of the noriba hook must return 0.
+#[test]
+fn bash_debug_trap_never_skips_commands_under_extdebug() {
+    let h = hooks();
+    let out = run_bash_session(
+        &h,
+        "shopt -s extdebug\n",
+        "echo AAA; echo BBB\necho CCC\nexit\necho AFTER_EXIT\n",
+    );
+    assert!(out.contains("AAA\nBBB"), "{out:?}");
+    assert!(out.contains("CCC\n"), "{out:?}");
+    assert!(
+        !out.contains("AFTER_EXIT\n"),
+        "exit must still exit: {out:?}"
+    );
+}
+
+/// The user's own PROMPT_COMMAND runs after noriba's first entry and must
+/// still see the finished command's exit status.
+#[test]
+fn bash_user_prompt_command_sees_the_real_exit_status() {
+    let h = hooks();
+    let out = run_bash_session(
+        &h,
+        "PROMPT_COMMAND='echo \"USERPC_STATUS=$?\"'\n",
+        "false\ntrue\n",
+    );
+    assert!(out.contains("USERPC_STATUS=1\n"), "{out:?}");
+    assert!(out.contains("USERPC_STATUS=0\n"), "{out:?}");
+    let one = out.find("USERPC_STATUS=1").unwrap();
+    let zero = out.rfind("USERPC_STATUS=0").unwrap();
+    assert!(
+        one < zero,
+        "false's status must come before true's: {out:?}"
+    );
+}
+
+fn count(hay: &str, needle: &str) -> usize {
+    hay.matches(needle).count()
+}
+
+/// Exactly one 133;C and one 133;D per command line, none for an empty
+/// Enter, with the right exit codes, even with a user PROMPT_COMMAND that
+/// ends in ';'.
+#[test]
+fn bash_emits_one_c_and_d_per_command_and_none_for_empty_enter() {
+    let h = hooks();
+    for user_rc in ["", "PROMPT_COMMAND='history -a;'\n"] {
+        let out = run_bash_session(&h, user_rc, "echo one\n\ntrue\nfalse\n");
+        assert_eq!(count(&out, "\x1b]133;C\x1b\\"), 3, "{user_rc:?}: {out:?}");
+        assert_eq!(count(&out, "\x1b]133;D;"), 3, "{user_rc:?}: {out:?}");
+        let d0 = count(&out, "\x1b]133;D;0\x1b\\");
+        let d1 = count(&out, "\x1b]133;D;1\x1b\\");
+        assert_eq!((d0, d1), (2, 1), "{user_rc:?}: {out:?}");
+        assert_eq!(count(&out, "133;E;cmd=_noriba"), 0, "{user_rc:?}: {out:?}");
+    }
+}

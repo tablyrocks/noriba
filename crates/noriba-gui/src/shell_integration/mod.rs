@@ -365,8 +365,9 @@ mod tests {
     fn bash_rcfile_debug_trap_only_counts_the_first_command_after_a_prompt() {
         let src = BASH_RCFILE;
         assert!(src.contains("_noriba_bash_prompt_ready()"));
-        assert!(src.contains("[ -n \"$_noriba_at_prompt\" ] || return"));
-        assert!(src.contains("_noriba_bash_precmd*) return ;;"));
+        assert!(src.contains("[ -n \"$_noriba_at_prompt\" ] || return 0"));
+        assert!(src.contains("[ -n \"$COMP_LINE\" ] && return 0"));
+        assert!(src.contains("_noriba_bash_precmd*) return 0 ;;"));
         // precmd first, prompt_ready last, newline-separated.
         assert!(src.contains("PROMPT_COMMAND=\"_noriba_bash_precmd${PROMPT_COMMAND:+\n$PROMPT_COMMAND}\n_noriba_bash_prompt_ready\""));
     }
