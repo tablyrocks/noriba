@@ -15,6 +15,7 @@ mod ime;
 mod keyboard;
 mod menu;
 mod mouse;
+mod notify;
 mod option_meta;
 mod power;
 mod quit;

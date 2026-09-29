@@ -11,13 +11,16 @@
 use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Once, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::MainThreadOnly;
 use objc2::rc::{Retained, Weak};
-use objc2_app_kit::{NSApplication, NSPasteboard, NSPasteboardTypeString, NSView, NSWindow};
-use objc2_foundation::{MainThreadMarker, NSString};
+use objc2_app_kit::{
+    NSApplication, NSBeep, NSPasteboard, NSPasteboardTypeString, NSRequestUserAttentionType,
+    NSView, NSWindow, NSWorkspace,
+};
+use objc2_foundation::{MainThreadMarker, NSString, NSURL};
 
 use noriba_config::settings::WindowGeometry;
 use noriba_gallery::primitives::Rect;
@@ -67,6 +70,19 @@ pub fn terminate_reply(quit_confirmed: bool) -> TerminateReply {
 /// quit needs nothing.
 pub fn close_request_brings_app_forward(modal_open: Option<bool>, quit_confirmed: bool) -> bool {
     !quit_confirmed && modal_open.unwrap_or(true)
+}
+
+/// What [`Window::flash_taskbar`] asks the Dock for: one bounce, the
+/// Terminal.app / iTerm2 default (v0.5.0-mac.5a spec §2-3). `Critical`
+/// would keep bouncing until noriba is activated.
+pub const DOCK_ATTENTION_REQUEST: NSRequestUserAttentionType =
+    NSRequestUserAttentionType::InformationalRequest;
+
+/// The directory file URL [`Window::open_reports_folder`] hands to
+/// `NSWorkspace` (spec §2-4). `None` for a path `NSURL` rejects (empty,
+/// interior NUL). Makes no AppKit call, so it is safe on any thread.
+pub fn reports_folder_url(dir: &Path) -> Option<Retained<NSURL>> {
+    NSURL::from_directory_path(dir)
 }
 
 #[derive(Clone)]
@@ -128,17 +144,31 @@ impl Window {
         view.get(mtm).load()
     }
 
-    /// Not implemented in mac.3 (bell sound lands in mac.5); warns once.
+    /// The system alert sound (`NSBeep`, the Windows `MessageBeep(MB_OK)`
+    /// counterpart). No-op headless.
     pub fn play_bell_sound(&self) {
-        static WARNED: Once = Once::new();
-        warn_once(&WARNED, "play_bell_sound is not implemented on macOS yet");
+        if let Inner::Headless { .. } = &*self.inner {
+            return;
+        }
+        NSBeep();
     }
 
-    /// Not implemented in mac.3 (Dock attention request lands in mac.5);
-    /// warns once.
+    /// Bounce the Dock icon once ([`DOCK_ATTENTION_REQUEST`]), the
+    /// counterpart of Windows' `FlashWindowEx`. The shared callers only
+    /// ask while noriba is not the key window, and AppKit itself ignores
+    /// the request while the app is active. No-op headless.
     pub fn flash_taskbar(&self) {
-        static WARNED: Once = Once::new();
-        warn_once(&WARNED, "flash_taskbar is not implemented on macOS yet");
+        if let Inner::Headless { .. } = &*self.inner {
+            return;
+        }
+        let Some(mtm) = MainThreadMarker::new() else {
+            tracing::error!("flash_taskbar called off the main thread");
+            return;
+        };
+        // The returned request id is only needed to cancel a Critical
+        // request; an Informational bounce ends by itself.
+        let _request =
+            NSApplication::sharedApplication(mtm).requestUserAttention(DOCK_ATTENTION_REQUEST);
     }
 
     /// Whether the window is the key window (D10: key, not main, matches
@@ -205,13 +235,21 @@ impl Window {
         });
     }
 
-    /// Not implemented in mac.3 (Finder reveal lands in mac.5); warns once.
-    pub fn open_reports_folder(&self, _dir: &Path) {
-        static WARNED: Once = Once::new();
-        warn_once(
-            &WARNED,
-            "open_reports_folder is not implemented on macOS yet",
-        );
+    /// Open the crash-reports folder in Finder (`NSWorkspace openURL:`
+    /// with a directory file URL), the counterpart of Windows'
+    /// `ShellExecuteW("open", dir)`. Best effort: a failure is only
+    /// logged, as on Windows. No-op headless.
+    pub fn open_reports_folder(&self, dir: &Path) {
+        if let Inner::Headless { .. } = &*self.inner {
+            return;
+        }
+        let Some(url) = reports_folder_url(dir) else {
+            tracing::warn!(path = %dir.display(), "crash reports folder is not a valid file URL");
+            return;
+        };
+        if !NSWorkspace::sharedWorkspace().openURL(&url) {
+            tracing::warn!(path = %dir.display(), "NSWorkspace failed to open the crash reports folder");
+        }
     }
 
     /// Write `text` to the general pasteboard as `NSPasteboardTypeString`.
@@ -356,8 +394,4 @@ impl fmt::Debug for Window {
         };
         f.debug_struct("Window").field("kind", &kind).finish()
     }
-}
-
-fn warn_once(once: &'static Once, message: &'static str) {
-    once.call_once(|| tracing::warn!("{message}"));
 }
