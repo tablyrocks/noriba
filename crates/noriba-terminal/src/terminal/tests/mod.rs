@@ -2,6 +2,7 @@
 mod charset;
 mod csi;
 mod cursor;
+mod line_edit; // v0.4.14
 mod osc;
 mod reflow;
 mod scroll_region; // v0.4.14

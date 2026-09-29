@@ -43,9 +43,10 @@ use types::Charset;
 pub use types::{
     MouseEncoding, MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SyncOutput, TerminalDefaults,
 };
+mod edit;
 mod ops;
 mod print;
-mod scroll;
+mod scroll; // v0.4.14
 #[cfg(test)]
 use ops::extract_row_slice;
 #[cfg(test)]

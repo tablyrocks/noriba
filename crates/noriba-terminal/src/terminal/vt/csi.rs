@@ -33,7 +33,18 @@ impl Terminal {
         // mode changes keep it, as in xterm.
         if matches!(
             final_byte,
-            b'A'..=b'H' | b'`' | b'f' | b'd' | b'J' | b'K' | b'X' | b'r' | b'S' | b'T'
+            b'A'..=b'H'
+                | b'`'
+                | b'f'
+                | b'd'
+                | b'J'
+                | b'K'
+                | b'X'
+                | b'r'
+                | b'S'
+                | b'T'
+                | b'L'
+                | b'M'
         ) {
             self.active_screen_mut().pending_wrap = false;
         }
@@ -171,6 +182,14 @@ impl Terminal {
                     let n = Self::param_or_default(params, 0, 1) as usize;
                     self.scroll_down(n);
                 }
+            }
+            b'L' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.insert_lines(n);
+            }
+            b'M' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.delete_lines(n);
             }
             _ => {
                 tracing::warn!(
