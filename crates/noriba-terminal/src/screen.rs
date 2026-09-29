@@ -122,6 +122,11 @@ impl Screen {
 ///   while the alternate screen is active).
 /// - DECSC / DECRC (`Screen::decsc`): `row` is *live-viewport relative*, so
 ///   scrollback eviction between save and restore cannot shift it.
+///
+/// `charsets`, `gl`, `origin_mode` and `pending_wrap` are restored only by
+/// DECRC. The `?1049l` path restores just `row`, `col` and the SGR state
+/// (`attrs` / `fg` / `bg`); it ignores the other captured fields and
+/// clears the primary screen's pending wrap.
 #[derive(Debug, Clone, Copy)]
 pub struct SavedCursor {
     pub row: usize,

@@ -75,6 +75,10 @@ fn recorded_full_screen_apps_render_as_expected() {
             &fs::read_to_string(dir.join("expected.txt")).unwrap(),
             &name,
         );
+        assert!(
+            !expected.lines.is_empty() || expected.cursor.is_some(),
+            "{name}: expected.txt compares no row and no cursor"
+        );
         let mut t = Terminal::new(expected.cols, expected.rows);
         t.feed(&output);
         for (row, want) in &expected.lines {
