@@ -424,7 +424,7 @@ charset / DECOM / pending wrap), whereas `?1049` keeps its absolute row and
 restores only row / col / SGR. New modules `terminal/{print,scroll,edit,decsc}.rs`
 (`print.rs` holds a ground-state ASCII fast path in `feed`; benchmark
 `tests/print_throughput.rs`, `#[ignore]`, 195 -> 187 ms, budget +15%);
-`terminal/mod.rs` shrank to ~715 lines. A deterministic random invariant test
+`terminal/mod.rs` shrank to 722 lines. A deterministic random invariant test
 (`terminal/tests/invariants.rs`, 24 seeds x 2,000 steps) also found and fixed
 3 older bugs (`Screen::clear` on an alt screen after a viewport shrink, a stale
 `?1049l` cursor after a resize, a CUF u16 overflow). The macOS login shell now
