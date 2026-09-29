@@ -6,6 +6,10 @@
 //! and then crashes; the parent inspects the report directory and the
 //! child's exit status. The crash happens in a separate process, so the
 //! `tests/minidump_concurrency.rs` isolation rule does not apply.
+//!
+//! Note: every crashing child makes macOS ReportCrash write an `.ips` file
+//! into the developer's `~/Library/Logs/DiagnosticReports` (as
+//! `noriba-pty`'s `native_signal_unix.rs` also does).
 
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::Path;
