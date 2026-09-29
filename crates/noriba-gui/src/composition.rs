@@ -333,3 +333,151 @@ mod clause_tests {
         assert_eq!(s.clauses, vec![0, 2, 3]);
     }
 }
+
+/// `NSUnderlineStyleThick`: the macOS input methods mark the clause being
+/// converted with a thick underline and the others with a single one.
+/// Mirrored as a plain constant so the mapping stays OS-neutral and
+/// testable anywhere; `platform/macos/tests.rs` pins it to AppKit's value.
+pub const NS_UNDERLINE_STYLE_THICK: isize = 0x02;
+
+/// One effective-attribute run of an `NSAttributedString` preedit, in
+/// UTF-16 units: the run's `NSMarkedClauseSegment` value (if any) and its
+/// `NSUnderlineStyle` value (0 when absent).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MarkedSegment {
+    pub start: usize,
+    pub len: usize,
+    pub clause: Option<isize>,
+    pub underline: isize,
+}
+
+/// What an attributed preedit says beyond its text.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MarkedDecoration {
+    /// Per-UTF-16-unit attrs (1 = thick-underlined target clause, 0 =
+    /// anything else), or `None` when no run was thick — the caller then
+    /// keeps its `selectedRange` estimate.
+    pub attrs: Option<Vec<u8>>,
+    /// Raw clause table `[first start, …, utf16_len]`, empty when no run
+    /// carried `NSMarkedClauseSegment`. Not yet validated: it goes through
+    /// `CompositionState::with_clauses`.
+    pub clauses: Vec<u32>,
+}
+
+/// Map attributed-preedit runs to the IMM32-shaped `(attrs, clauses)` the
+/// shared composition model uses (spec §5-3).
+pub fn marked_decoration(utf16_len: usize, segments: &[MarkedSegment]) -> MarkedDecoration {
+    let mut attrs = vec![0u8; utf16_len];
+    let mut any_thick = false;
+    let mut any_clause = false;
+    let mut clauses: Vec<u32> = Vec::new();
+    let mut previous_clause: Option<Option<isize>> = None;
+    for segment in segments {
+        let start = segment.start.min(utf16_len);
+        let end = segment.start.saturating_add(segment.len).min(utf16_len);
+        if start >= end {
+            continue;
+        }
+        if segment.underline & NS_UNDERLINE_STYLE_THICK != 0 {
+            any_thick = true;
+            attrs[start..end].fill(1);
+        }
+        any_clause |= segment.clause.is_some();
+        if previous_clause != Some(segment.clause) {
+            clauses.push(start as u32);
+        }
+        previous_clause = Some(segment.clause);
+    }
+    if any_clause {
+        clauses.push(utf16_len as u32);
+    } else {
+        clauses.clear();
+    }
+    MarkedDecoration {
+        attrs: any_thick.then_some(attrs),
+        clauses,
+    }
+}
+
+#[cfg(test)]
+mod marked_decoration_tests {
+    use super::*;
+
+    fn seg(start: usize, len: usize, clause: Option<isize>, underline: isize) -> MarkedSegment {
+        MarkedSegment {
+            start,
+            len,
+            clause,
+            underline,
+        }
+    }
+
+    #[test]
+    fn no_segments_means_no_decoration() {
+        assert_eq!(marked_decoration(4, &[]), MarkedDecoration::default());
+        assert_eq!(marked_decoration(0, &[]), MarkedDecoration::default());
+    }
+
+    #[test]
+    fn kotoeri_conversion_maps_thick_to_target_and_segments_to_clauses() {
+        // "変換候補": clause 0 thick (target), clause 1 single.
+        let d = marked_decoration(4, &[seg(0, 2, Some(0), 2), seg(2, 2, Some(1), 1)]);
+        assert_eq!(d.attrs, Some(vec![1, 1, 0, 0]));
+        assert_eq!(d.clauses, vec![0, 2, 4]);
+    }
+
+    #[test]
+    fn typing_without_a_thick_run_falls_back_to_the_selection_estimate() {
+        let d = marked_decoration(3, &[seg(0, 3, None, 1)]);
+        assert_eq!(d.attrs, None);
+        assert!(d.clauses.is_empty());
+    }
+
+    #[test]
+    fn runs_split_by_underline_inside_one_clause_do_not_split_the_clause() {
+        let d = marked_decoration(
+            4,
+            &[
+                seg(0, 1, Some(0), 2),
+                seg(1, 1, Some(0), 2),
+                seg(2, 2, Some(1), 1),
+            ],
+        );
+        assert_eq!(d.clauses, vec![0, 2, 4]);
+        assert_eq!(d.attrs, Some(vec![1, 1, 0, 0]));
+    }
+
+    #[test]
+    fn a_run_without_the_clause_attribute_is_its_own_clause() {
+        let d = marked_decoration(4, &[seg(0, 2, Some(0), 2), seg(2, 2, None, 1)]);
+        assert_eq!(d.clauses, vec![0, 2, 4]);
+    }
+
+    #[test]
+    fn thick_with_a_pattern_bit_is_still_thick_but_double_is_not() {
+        // Thick | PatternDot (0x0100) and Double (0x09).
+        let d = marked_decoration(2, &[seg(0, 1, Some(0), 0x0102), seg(1, 1, Some(1), 0x09)]);
+        assert_eq!(d.attrs, Some(vec![1, 0]));
+    }
+
+    #[test]
+    fn out_of_range_runs_clamp_to_the_string() {
+        let d = marked_decoration(4, &[seg(0, 10, Some(0), 2)]);
+        assert_eq!(d.attrs, Some(vec![1, 1, 1, 1]));
+        assert_eq!(d.clauses, vec![0, 4]);
+        // An empty / fully out-of-range run contributes nothing.
+        let d = marked_decoration(2, &[seg(0, 2, Some(0), 1), seg(5, 1, Some(1), 2)]);
+        assert_eq!(d.attrs, None);
+        assert_eq!(d.clauses, vec![0, 2]);
+    }
+
+    #[test]
+    fn the_raw_table_is_normalized_downstream() {
+        // A walker that skipped the first unit yields a table starting at 1;
+        // `with_clauses` then drops it.
+        let d = marked_decoration(3, &[seg(1, 2, Some(0), 1)]);
+        assert_eq!(d.clauses, vec![1, 3]);
+        let s = CompositionState::new("abc".into(), vec![0; 3], 3).with_clauses(&d.clauses);
+        assert!(s.clauses.is_empty());
+    }
+}
