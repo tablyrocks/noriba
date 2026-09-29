@@ -481,3 +481,48 @@ mod marked_decoration_tests {
         assert!(s.clauses.is_empty());
     }
 }
+
+#[cfg(test)]
+mod clause_bytes_tests {
+    use super::*;
+
+    #[test]
+    fn little_endian_dwords_decode_to_offsets() {
+        let bytes = [0, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0];
+        assert_eq!(clause_bytes_to_offsets(&bytes), vec![0, 2, 4]);
+        let wide = 0x0001_0203u32.to_le_bytes();
+        assert_eq!(clause_bytes_to_offsets(&wide), vec![0x0001_0203]);
+    }
+
+    #[test]
+    fn a_trailing_partial_dword_is_dropped() {
+        assert_eq!(clause_bytes_to_offsets(&[0, 0, 0, 0, 3, 0]), vec![0]);
+    }
+
+    #[test]
+    fn empty_bytes_decode_to_no_offsets() {
+        assert!(clause_bytes_to_offsets(&[]).is_empty());
+    }
+
+    #[test]
+    fn decoded_imm32_tables_normalize_like_any_other() {
+        // MS-IME "変換候補" in two clauses.
+        let raw = clause_bytes_to_offsets(&[0, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0]);
+        assert_eq!(normalize_clauses(&raw, 4), vec![0, 2, 4]);
+        // An IME that reports a table for a different string length.
+        assert!(normalize_clauses(&raw, 5).is_empty());
+    }
+}
+
+/// Decode an IMM32 `GCS_COMPCLAUSE` buffer — a DWORD array whose size
+/// `ImmGetCompositionStringW` reports in **bytes** — into clause offsets.
+/// Read from a byte buffer so no alignment is assumed; a trailing partial
+/// DWORD is dropped. Validation is `normalize_clauses`' job.
+pub fn clause_bytes_to_offsets(bytes: &[u8]) -> Vec<u32> {
+    bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|dword| u32::from_le_bytes(*dword))
+        .collect()
+}

@@ -130,12 +130,18 @@ impl WindowHandler for Runner {
         self.app.update_composition(text, attrs, cursor_wchar);
         self.invalidate();
     }
-    fn on_widget_ime_composition(&mut self, text: String, attrs: Vec<u8>, cursor_wchar: usize) {
-        // `App::on_widget_ime_composition` resolves the destination from
-        // `AppState::focused_widget` (main terminal vs. a modal's
-        // `TextField`) — see spec §3.5.
+    fn on_widget_ime_composition(
+        &mut self,
+        text: String,
+        attrs: Vec<u8>,
+        clauses: Vec<u32>,
+        cursor_wchar: usize,
+    ) {
+        // `App::on_widget_ime_composition_with_clauses` resolves the
+        // destination from `AppState::focused_widget` (main terminal vs. a
+        // modal's `TextField`) — see spec §3.5 — and validates `clauses`.
         self.app
-            .on_widget_ime_composition(text, attrs, cursor_wchar);
+            .on_widget_ime_composition_with_clauses(text, attrs, clauses, cursor_wchar);
         self.invalidate();
     }
     fn on_ime_result(&mut self, text: String) {

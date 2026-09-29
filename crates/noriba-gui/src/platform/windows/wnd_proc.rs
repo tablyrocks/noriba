@@ -12,10 +12,10 @@ use std::thread;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient, ValidateRect};
 use windows::Win32::UI::Input::Ime::{
-    CFS_POINT, COMPOSITIONFORM, GCS_COMPATTR, GCS_COMPSTR, GCS_CURSORPOS, GCS_RESULTSTR,
-    IME_COMPOSITION_STRING, IMECHARPOSITION, IMR_DOCUMENTFEED, IMR_QUERYCHARPOSITION,
-    ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow,
-    RECONVERTSTRING,
+    CFS_POINT, COMPOSITIONFORM, GCS_COMPATTR, GCS_COMPCLAUSE, GCS_COMPSTR, GCS_CURSORPOS,
+    GCS_RESULTSTR, IME_COMPOSITION_STRING, IMECHARPOSITION, IMR_DOCUMENTFEED,
+    IMR_QUERYCHARPOSITION, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext,
+    ImmSetCompositionWindow, RECONVERTSTRING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
@@ -138,6 +138,9 @@ enum DispatchOp {
     WidgetImeComposition {
         text: String,
         attrs: Vec<u8>,
+        /// Raw `GCS_COMPCLAUSE` offsets; empty when the IME reports none.
+        /// Validated by `App` (`CompositionState::with_clauses`).
+        clauses: Vec<u32>,
         cursor_wchar: usize,
     },
     ImeResult {
@@ -270,9 +273,10 @@ fn set_dispatcher<H: WindowHandler>() {
             DispatchOp::WidgetImeComposition {
                 text,
                 attrs,
+                clauses,
                 cursor_wchar,
             } => {
-                h.on_widget_ime_composition(text, attrs, cursor_wchar);
+                h.on_widget_ime_composition(text, attrs, clauses, cursor_wchar);
                 None
             }
             DispatchOp::ImeResult { text } => {
@@ -399,6 +403,38 @@ unsafe fn read_ime_composition_attrs(hwnd: HWND) -> Vec<u8> {
         }
         buf.truncate((copied as usize).min(buf.len()));
         buf
+    }
+}
+
+/// Fetch `GCS_COMPCLAUSE` (clause start offsets in wchars, then the total
+/// length, as a DWORD array whose size the IME reports in bytes). Returns
+/// an empty Vec when the IME context is unavailable or the IME reports no
+/// clause table (`IMM_ERROR_NODATA` / `IMM_ERROR_GENERAL` are negative) —
+/// the renderer then draws exactly the pre-clause overlay.
+unsafe fn read_ime_composition_clauses(hwnd: HWND) -> Vec<u32> {
+    unsafe {
+        let himc = ImmGetContext(hwnd);
+        if himc.is_invalid() {
+            return Vec::new();
+        }
+        let bytes = ImmGetCompositionStringW(himc, GCS_COMPCLAUSE, None, 0);
+        if bytes <= 0 {
+            let _ = ImmReleaseContext(hwnd, himc);
+            return Vec::new();
+        }
+        let mut buf = vec![0u8; bytes as usize];
+        let copied = ImmGetCompositionStringW(
+            himc,
+            GCS_COMPCLAUSE,
+            Some(buf.as_mut_ptr() as *mut _),
+            bytes as u32,
+        );
+        let _ = ImmReleaseContext(hwnd, himc);
+        if copied <= 0 {
+            return Vec::new();
+        }
+        buf.truncate((copied as usize).min(buf.len()));
+        crate::composition::clause_bytes_to_offsets(&buf)
     }
 }
 
@@ -714,6 +750,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
                         .map(|buf| String::from_utf16_lossy(&buf))
                         .unwrap_or_default();
                     let attrs = read_ime_composition_attrs(hwnd);
+                    let clauses = read_ime_composition_clauses(hwnd);
                     let cursor_wchar = read_ime_cursor_wchar(hwnd);
                     // Focus resolution happens on the handler side (see
                     // `WindowHandler::on_widget_ime_composition`) via
@@ -722,6 +759,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
                     call_handler(DispatchOp::WidgetImeComposition {
                         text,
                         attrs,
+                        clauses,
                         cursor_wchar,
                     });
                 }
