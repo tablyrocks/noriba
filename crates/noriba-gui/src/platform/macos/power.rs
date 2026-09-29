@@ -21,7 +21,7 @@ use std::sync::{LazyLock, Once};
 
 use block2::RcBlock;
 use objc2_core_foundation::{
-    CFRetained, CFRunLoop, CFRunLoopSource, CFString, CFType, kCFRunLoopDefaultMode,
+    CFRetained, CFRunLoop, CFRunLoopSource, CFString, CFType, kCFRunLoopCommonModes,
 };
 use objc2_foundation::{
     MainThreadMarker, NSNotification, NSNotificationCenter, NSProcessInfo,
@@ -115,6 +115,11 @@ pub fn install_power_observers(
         install_power_source_notification();
         install_low_power_mode_observer();
     });
+    // Re-probe once now: the startup probe in `App::new_macos` ran before
+    // the observers existed, so a transition in between would be missed
+    // until the next notification.
+    POWER_SOURCE_CALL.request();
+    LOW_POWER_CALL.request();
 }
 
 /// IOKit run-loop callback (main thread). Only requests the coalesced
@@ -140,9 +145,10 @@ fn install_power_source_notification() {
         tracing::warn!("CFRunLoopGetMain returned NULL; AC/battery changes are not tracked");
         return;
     };
-    // SAFETY: `kCFRunLoopDefaultMode` is an immutable CoreFoundation
+    // Common modes so delivery is not delayed during modal / event-tracking
+    // loops. SAFETY: `kCFRunLoopCommonModes` is an immutable CoreFoundation
     // constant initialised before any Rust code runs.
-    let mode = unsafe { kCFRunLoopDefaultMode };
+    let mode = unsafe { kCFRunLoopCommonModes };
     // The run loop retains the source for the process lifetime; our +1
     // is released when `source` drops.
     main.add_source(Some(&source), mode);

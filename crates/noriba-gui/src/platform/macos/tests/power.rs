@@ -22,22 +22,22 @@ fn providing_power_source_type_maps_ac_and_battery_only() {
     assert_eq!(power_source_from_type("AC Power "), PowerSource::Unknown);
 }
 
+/// FFI smoke test: exercises IOKit's copy/release pairing repeatedly. The
+/// value is host-dependent, so nothing is asserted beyond "no crash/leak".
 #[test]
-fn query_power_source_returns_a_variant_without_panicking() {
-    // Real IOKit call (thread-safe, read-only). A desktop Mac reports
-    // `Ac`, a MacBook `Ac` or `Battery`; `Unknown` only on failure / UPS.
-    let src = query_power_source();
-    assert!(matches!(
-        src,
-        PowerSource::Unknown | PowerSource::Ac | PowerSource::Battery
-    ));
+fn query_power_source_ffi_smoke() {
+    for _ in 0..1_000 {
+        let _ = query_power_source();
+    }
 }
 
+/// FFI smoke test: exercises `NSProcessInfo.isLowPowerModeEnabled`
+/// repeatedly; the value is host-dependent.
 #[test]
-fn query_low_power_mode_agrees_with_itself() {
-    // Real NSProcessInfo call; the value depends on the host, so only
-    // check it is stable across two immediate reads.
-    assert_eq!(query_low_power_mode(), query_low_power_mode());
+fn query_low_power_mode_ffi_smoke() {
+    for _ in 0..1_000 {
+        let _ = query_low_power_mode();
+    }
 }
 
 #[test]
