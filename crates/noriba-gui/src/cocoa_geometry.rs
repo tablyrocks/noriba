@@ -133,6 +133,35 @@ pub fn plan_window_restore(
     }
 }
 
+/// Where to move the live window after a display change leaves it where no
+/// screen can show it (v0.5.0-mac.5a spec §2-5: unplugged display,
+/// resolution / arrangement change). `visible_frames` are the screens'
+/// visible frames in `NSScreen.screens` order, so the first is the primary
+/// (menu-bar) screen.
+///
+/// `None` leaves the window alone: it is still reachable by the same
+/// [`is_frame_reachable`] rule the launch restore uses, the current frame
+/// is degenerate, or there is no usable primary screen. Otherwise the
+/// window keeps its size, clamped to the primary's visible frame, and is
+/// centred in it (rounded to whole points).
+pub fn rescue_frame(current: CocoaFrame, visible_frames: &[CocoaFrame]) -> Option<CocoaFrame> {
+    if !current.is_valid() || is_frame_reachable(current, visible_frames) {
+        return None;
+    }
+    let primary = *visible_frames.first()?;
+    if !primary.is_valid() {
+        return None;
+    }
+    let width = current.width.min(primary.width);
+    let height = current.height.min(primary.height);
+    Some(CocoaFrame::new(
+        (primary.x + (primary.width - width) / 2.0).round(),
+        (primary.y + (primary.height - height) / 2.0).round(),
+        width,
+        height,
+    ))
+}
+
 /// The state behind macOS `Window::geometry()` that AppKit does not
 /// expose: the frame a zoom started from (`normal_*` of a Maximized
 /// window) and the geometry native full screen started from (full screen
@@ -509,5 +538,135 @@ mod tests {
             tracker.geometry(CocoaFrame::new(0.0, 0.0, 1440.0, 900.0), true, PRIMARY_H),
             geometry(100, 100, 1024, 640, WindowShowState::Maximized)
         );
+    }
+
+    #[test]
+    fn rescue_leaves_a_reachable_window_alone() {
+        let frame = CocoaFrame::new(100.0, 160.0, 1024.0, 640.0);
+        assert_eq!(rescue_frame(frame, &[primary_visible()]), None);
+        // Reachable only through the second display: still left alone.
+        let upper = CocoaFrame::new(200.0, 1200.0, 800.0, 600.0);
+        assert_eq!(
+            rescue_frame(upper, &[primary_visible(), upper_visible()]),
+            None
+        );
+    }
+
+    #[test]
+    fn rescue_centres_a_window_from_an_unplugged_display_on_the_primary() {
+        // The window sat on the display above the primary, which is gone.
+        let upper = CocoaFrame::new(200.0, 1200.0, 800.0, 600.0);
+        let target = rescue_frame(upper, &[primary_visible()]).expect("must move");
+        // x = (1440 − 800) / 2 = 320; y = (875 − 600) / 2 = 137.5 → 138.
+        assert_eq!(target, CocoaFrame::new(320.0, 138.0, 800.0, 600.0));
+        assert!(is_frame_reachable(target, &[primary_visible()]));
+    }
+
+    #[test]
+    fn rescue_targets_the_primary_not_a_larger_second_display() {
+        // Off both displays: the primary (first entry, the menu-bar screen)
+        // wins over the larger upper display.
+        let lost = CocoaFrame::new(99_999.0, 99_999.0, 800.0, 600.0);
+        let target = rescue_frame(lost, &[primary_visible(), upper_visible()]).expect("must move");
+        assert_eq!(target, CocoaFrame::new(320.0, 138.0, 800.0, 600.0));
+    }
+
+    #[test]
+    fn rescue_honours_a_visible_frame_offset_by_the_dock() {
+        // Dock at the bottom: the primary's visible frame starts at y = 70.
+        let primary = CocoaFrame::new(0.0, 70.0, 1440.0, 805.0);
+        let lost = CocoaFrame::new(-5000.0, 100.0, 800.0, 600.0);
+        let target = rescue_frame(lost, &[primary]).expect("must move");
+        // y = 70 + (805 − 600) / 2 = 172.5 → 173.
+        assert_eq!(target, CocoaFrame::new(320.0, 173.0, 800.0, 600.0));
+    }
+
+    #[test]
+    fn rescue_clamps_a_window_larger_than_the_primary() {
+        let huge = CocoaFrame::new(99_999.0, 0.0, 2560.0, 1440.0);
+        let target = rescue_frame(huge, &[primary_visible()]).expect("must move");
+        assert_eq!(target, primary_visible());
+    }
+
+    #[test]
+    fn rescue_moves_a_window_left_with_only_a_sliver_on_screen() {
+        // 20 pt of width on the primary — below MIN_VISIBLE_OVERLAP_PT.
+        let sliver = CocoaFrame::new(1420.0, 100.0, 1024.0, 640.0);
+        let target = rescue_frame(sliver, &[primary_visible()]).expect("must move");
+        // x = (1440 − 1024) / 2 = 208; y = (875 − 640) / 2 = 117.5 → 118.
+        assert_eq!(target, CocoaFrame::new(208.0, 118.0, 1024.0, 640.0));
+    }
+
+    #[test]
+    fn rescue_does_nothing_without_a_usable_primary_or_frame() {
+        let lost = CocoaFrame::new(99_999.0, 99_999.0, 800.0, 600.0);
+        assert_eq!(rescue_frame(lost, &[]), None, "no screens");
+        assert_eq!(
+            rescue_frame(lost, &[CocoaFrame::new(0.0, 0.0, 0.0, 0.0)]),
+            None,
+            "degenerate primary"
+        );
+        assert_eq!(
+            rescue_frame(
+                CocoaFrame::new(f64::NAN, 0.0, 800.0, 600.0),
+                &[primary_visible()]
+            ),
+            None,
+            "degenerate current frame"
+        );
+        assert_eq!(
+            rescue_frame(
+                CocoaFrame::new(99_999.0, 0.0, 0.0, 600.0),
+                &[primary_visible()]
+            ),
+            None,
+            "zero-width current frame"
+        );
+    }
+
+    /// Review Focus: sleep/wake and lid open/close deliver several
+    /// `applicationDidChangeScreenParameters:` in a row. Once a rescue has
+    /// moved the window, the new frame is reachable, so every further
+    /// notification with the same screens is a no-op (the window is not
+    /// nudged again and again).
+    #[test]
+    fn rescue_is_idempotent() {
+        let docked = CocoaFrame::new(0.0, 70.0, 1440.0, 805.0);
+        let cases = [
+            (
+                CocoaFrame::new(200.0, 1200.0, 800.0, 600.0),
+                vec![primary_visible()],
+            ),
+            (
+                CocoaFrame::new(99_999.0, 99_999.0, 800.0, 600.0),
+                vec![primary_visible(), upper_visible()],
+            ),
+            (
+                CocoaFrame::new(99_999.0, 0.0, 2560.0, 1440.0),
+                vec![primary_visible()],
+            ),
+            (
+                CocoaFrame::new(1420.0, 100.0, 1024.0, 640.0),
+                vec![primary_visible()],
+            ),
+            (CocoaFrame::new(-5000.0, 100.0, 800.0, 600.0), vec![docked]),
+            // Odd sizes: the centring rounds, and the result must still be
+            // a fixed point.
+            (
+                CocoaFrame::new(-9000.0, 3.0, 801.0, 599.0),
+                vec![CocoaFrame::new(0.0, 25.0, 1511.0, 857.0)],
+            ),
+        ];
+        for (lost, screens) in cases {
+            let moved = rescue_frame(lost, &screens).expect("the first notification moves it");
+            assert!(is_frame_reachable(moved, &screens), "{lost:?} -> {moved:?}");
+            for _ in 0..3 {
+                assert_eq!(
+                    rescue_frame(moved, &screens),
+                    None,
+                    "{lost:?} -> {moved:?} must stay put on later notifications"
+                );
+            }
+        }
     }
 }

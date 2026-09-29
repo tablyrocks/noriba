@@ -57,6 +57,10 @@ impl MacHost {
                 self.app.window().invalidate();
             }
             PendingInput::GeometryChanged => self.app.mark_settings_dirty(),
+            PendingInput::ScreenChanged => self.app.mark_settings_dirty(),
+            PendingInput::ScreenParametersChanged => {
+                self.app.mark_settings_dirty();
+            }
             PendingInput::AnimTick => self.router.on_anim_tick(&mut self.app),
             PendingInput::BlinkTick => self.router.on_blink_tick(&mut self.app),
             PendingInput::MouseDown { x, y, mods } => self.router.on_mouse_down(

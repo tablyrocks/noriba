@@ -53,6 +53,7 @@ mod input_host;
 mod pending;
 mod run;
 mod view;
+mod view_callbacks;
 
 pub use host::MacHost;
 pub use input_host::MacInputHost;

@@ -342,6 +342,11 @@ define_class!(
             self.dispatch(PendingInput::GeometryChanged);
         }
 
+        #[unsafe(method(windowDidChangeScreen:))]
+        fn window_did_change_screen(&self, _notification: &NSNotification) {
+            self.window_changed_screen();
+        }
+
         #[unsafe(method(windowShouldZoom:toFrame:))]
         fn window_should_zoom(&self, _window: &NSWindow, _new_frame: NSRect) -> bool {
             // Title-bar double-click, Window ▸ Zoom and the launch-time
@@ -677,7 +682,7 @@ impl TerminalView {
     }
 
     /// Downcasts `self.layer()` back to `CAMetalLayer`.
-    fn metal_layer(&self) -> Retained<CAMetalLayer> {
+    pub(super) fn metal_layer(&self) -> Retained<CAMetalLayer> {
         self.layer()
             .expect("setLayer(Some(&metal_layer)) must run before metal_layer() is called")
             .downcast::<CAMetalLayer>()

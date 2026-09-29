@@ -8,7 +8,7 @@ use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSApplicationTerminateReply};
-use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol};
+use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol};
 
 use crate::platform::macos::window::{
     QUIT_CONFIRMED, TerminateReply, close_request_brings_app_forward, terminate_reply,
@@ -66,6 +66,19 @@ define_class!(
                 // Confirmed by `post_quit`, or no view left whose `App`
                 // could ask the user: nothing left to protect.
                 _ => NSApplicationTerminateReply::TerminateNow,
+            }
+        }
+
+        /// A display was attached / detached or its resolution or
+        /// arrangement changed (`NSApplicationDidChangeScreenParametersNotification`,
+        /// delivered to the delegate by `NSApplication`; spec §2-5).
+        #[unsafe(method(applicationDidChangeScreenParameters:))]
+        fn application_did_change_screen_parameters(&self, _notification: &NSNotification) {
+            // The ivar borrow ends with this statement, before the view
+            // makes any AppKit call.
+            let view = self.ivars().view.borrow().as_ref().and_then(Weak::load);
+            if let Some(view) = view {
+                view.screen_parameters_changed();
             }
         }
     }

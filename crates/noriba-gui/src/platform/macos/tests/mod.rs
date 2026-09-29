@@ -19,6 +19,7 @@ mod notify;
 mod option_meta;
 mod power;
 mod quit;
+mod screen;
 mod services;
 
 type Block = Box<dyn FnOnce() + Send>;

@@ -96,6 +96,17 @@ pub enum PendingInput {
     /// `windowDidMove:` / `windowDidResize:` / full-screen exit:
     /// re-snapshot the `[window]` geometry (spec §3-2).
     GeometryChanged,
+    /// `windowDidChangeScreen:` — the window now sits mostly on another
+    /// screen: re-snapshot the `[window]` geometry in that screen's
+    /// coordinates (v0.5.0-mac.5a spec §2-5). A scale change is delivered
+    /// separately as `BackingChanged`.
+    ScreenChanged,
+    /// `applicationDidChangeScreenParameters:` — a display was attached /
+    /// detached or its resolution / arrangement changed. The view has
+    /// already rescued an unreachable window (outside the host borrow);
+    /// this re-snapshots the geometry, since the primary screen's height
+    /// feeds the `[window]` y flip even when the window did not move.
+    ScreenParametersChanged,
     AnimTick,
     BlinkTick,
     /// `mouseDown:` (left button only; right / middle stay unwired,
