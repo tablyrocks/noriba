@@ -82,8 +82,9 @@ pub fn default_launch_marker_path() -> std::path::PathBuf {
 }
 
 /// Set as soon as any crash path starts (spec §3-1, "1 crash -> 1 report").
-/// The panic hook and the Windows SEH filter only `store(true)` — their
-/// mutual exclusion stays with `panic_hook::CRASH_ONCE`, unchanged. The
+/// The Windows SEH filter only `store(true)`s and the panic hook claims it
+/// (skipping its report when it loses) — their mutual exclusion still also
+/// rests on `panic_hook::CRASH_ONCE`. The
 /// unix signal handler `swap`s it and writes no report when it was already
 /// set (e.g. the SIGABRT of an abort that follows a panic). `std::sync::Once`
 /// is not async-signal-safe, hence a plain lock-free atomic.

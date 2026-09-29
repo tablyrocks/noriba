@@ -29,15 +29,18 @@ static LAST_REPORT_PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 pub fn install_panic_hook_early() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        // 0) Tell the unix signal handler a report is already being written
-        //    (the abort a panic can end in must not add a second report).
-        super::mark_crash_in_progress();
+        // 0) Claim the crash for the panic report. This also tells the unix
+        //    signal handler a report is already being written (the abort a
+        //    panic can end in must not add a second report); conversely, if
+        //    a signal handler on another thread claimed it first, no second
+        //    report is written here.
+        let claimed = super::claim_crash_in_progress();
         // 1) Log via tracing — keeps a record even if the writer below fails.
         tracing::error!(panic = %info, "noriba panicked");
 
         // 2) Write the crash report at most once per process (CRASH_ONCE is
         //    shared with the SEH filter for the same reason).
-        CRASH_ONCE.call_once(|| {
+        write_report_once(&CRASH_ONCE, claimed, || {
             let Ok(cfg) = CFG.read() else {
                 return;
             };
@@ -70,6 +73,16 @@ pub fn install_panic_hook_early() {
         //    the window in a broken state.
         std::process::exit(1);
     }));
+}
+
+/// Runs `write` at most once per `once`, and only when this hook won the
+/// crash claim (`claimed`).
+fn write_report_once(once: &Once, claimed: bool, write: impl FnOnce()) {
+    once.call_once(|| {
+        if claimed {
+            write();
+        }
+    });
 }
 
 pub(super) fn stash_last_report_path(path: std::path::PathBuf) {
@@ -217,6 +230,22 @@ mod tests {
     // CFG and LAST_REPORT_PATH are process-global statics; serialize this
     // module's tests so they don't race each other (same pattern as Task 10).
     static TEST_GUARD: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn panic_report_is_skipped_when_another_hook_already_claimed_the_crash() {
+        let ran = std::cell::Cell::new(false);
+        write_report_once(&Once::new(), false, || ran.set(true));
+        assert!(!ran.get(), "a lost claim must not write a second report");
+
+        write_report_once(&Once::new(), true, || ran.set(true));
+        assert!(ran.get(), "the single-crash case still writes");
+
+        let count = std::cell::Cell::new(0);
+        let once = Once::new();
+        write_report_once(&once, true, || count.set(count.get() + 1));
+        write_report_once(&once, true, || count.set(count.get() + 1));
+        assert_eq!(count.get(), 1, "Once still bounds it to one report");
+    }
 
     #[test]
     fn cfg_returns_early_default_before_apply_settings() {
