@@ -116,8 +116,10 @@ impl Terminal {
                 screen.buffer.insert(bottom, Row::blank(cols));
             }
             // The row now at the top margin no longer follows the row
-            // above it.
+            // above it, and the row below the bottom margin no longer
+            // follows the region's (new) bottom row.
             screen.buffer[top].wrapped = false;
+            screen.unlink_row_below(bottom);
         }
         self.rotate_selection(top..=bottom, -(n as isize));
     }
@@ -143,6 +145,7 @@ impl Terminal {
             if top + n <= bottom {
                 screen.buffer[top + n].wrapped = false;
             }
+            screen.unlink_row_below(bottom);
         }
         self.rotate_selection(top..=bottom, n as isize);
     }

@@ -412,3 +412,47 @@ fn decstbm_under_decom_homes_to_the_region_top() {
     t.feed(b"\x1b[?6h\x1b[2;4r");
     assert_eq!(t.cursor(), Cursor { col: 0, row: 1 });
 }
+
+/// 6x6 terminal: row 1 holds `aaaaaa` wrapping into `bb` on row 2, and the
+/// scroll region is rows 0..=1, so row 2 sits just below the bottom margin.
+fn wrapped_below_the_region() -> Terminal {
+    let mut t = Terminal::new(6, 6);
+    t.feed(b"\x1b[2;1Haaaaaabb\x1b[1;2r");
+    let live_top = t.active_screen().viewport_top;
+    assert!(t.active_screen().buffer[live_top + 2].wrapped);
+    t
+}
+
+#[test]
+fn region_ops_clear_the_wrap_flag_of_the_row_below_the_bottom_margin() {
+    let cases: [(&str, &[u8]); 5] = [
+        ("LF at bottom margin", b"\x1b[2;1H\n"),
+        ("SU", b"\x1b[S"),
+        ("SD", b"\x1b[T"),
+        ("IL", b"\x1b[1;1H\x1b[L"),
+        ("DL", b"\x1b[1;1H\x1b[M"),
+    ];
+    let stale: Vec<&str> = cases
+        .iter()
+        .filter(|(_, seq)| {
+            let mut t = wrapped_below_the_region();
+            t.feed(seq);
+            let live_top = t.active_screen().viewport_top;
+            t.active_screen().buffer[live_top + 2].wrapped
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "row 2 still marked as a continuation of the region's bottom row after: {stale:?}"
+    );
+}
+
+#[test]
+fn reflow_after_a_region_scroll_does_not_join_the_row_below_the_margin() {
+    let mut t = wrapped_below_the_region();
+    t.feed(b"\x1b[2;1H\nZZ");
+    t.resize(12, 6);
+    assert_eq!(row_text(&t, 1), "ZZ");
+    assert_eq!(row_text(&t, 2), "bb");
+}

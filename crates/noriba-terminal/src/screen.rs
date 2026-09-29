@@ -77,6 +77,16 @@ impl Screen {
         self.scroll_bottom = viewport_rows.max(1) - 1;
     }
 
+    /// The rows inside a partial scroll region were just rearranged, so the
+    /// row just below the bottom margin (absolute `bottom`) no longer
+    /// continues the row above it: clear its `wrapped` flag when it is
+    /// part of the buffer.
+    pub(crate) fn unlink_row_below(&mut self, bottom: usize) {
+        if let Some(row) = self.buffer.get_mut(bottom + 1) {
+            row.wrapped = false;
+        }
+    }
+
     /// Discard all buffer content and reset cursor/viewport to a clean
     /// `viewport_rows`-row state. Called on `?1049h` for the alternate
     /// screen so successive entries always start from a blank slate. The

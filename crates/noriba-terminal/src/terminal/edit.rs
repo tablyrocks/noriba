@@ -35,6 +35,7 @@ impl Terminal {
             if row + n <= bottom {
                 screen.buffer[row + n].wrapped = false;
             }
+            screen.unlink_row_below(bottom);
         }
         self.last_leader = None;
         self.rotate_selection(row..=bottom, n as isize);
@@ -59,6 +60,7 @@ impl Terminal {
                 screen.buffer.insert(bottom, Row::blank(cols));
             }
             screen.buffer[row].wrapped = false;
+            screen.unlink_row_below(bottom);
         }
         self.last_leader = None;
         self.rotate_selection(row..=bottom, -(n as isize));
