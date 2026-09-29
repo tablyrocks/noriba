@@ -6,6 +6,7 @@ impl Terminal {
     /// (`ESC ( F` / `ESC ) F`), IND (`ESC D`), NEL (`ESC E`) and RI
     /// (`ESC M`), DECSC (`ESC 7`) and DECRC (`ESC 8`). Everything else (DECKPAM, DECALN, G2/G3 designation, …)
     /// is consumed silently.
+    #[inline(never)]
     pub(in crate::terminal) fn handle_esc(&mut self, intermediates: &[u8], final_byte: u8) {
         match (intermediates, final_byte) {
             (b"(", f) => self.charsets[0] = Charset::from_scs_final(f),

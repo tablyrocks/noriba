@@ -548,6 +548,13 @@ impl Terminal {
         // scrollback eviction (dropping the selection once its text is
         // evicted).
         for &b in bytes {
+            // Fast path for plain text: in the ground state a printable
+            // ASCII byte is exactly `ParserEvent::Print(b)`, so hand it to
+            // the print path without building (and dropping) an event.
+            if (0x20..0x7f).contains(&b) && self.parser.is_ground() {
+                self.handle_print_byte(b);
+                continue;
+            }
             if let Some(ev) = self.parser.advance(b) {
                 self.handle_event(ev);
             }

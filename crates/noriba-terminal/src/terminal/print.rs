@@ -32,6 +32,7 @@ impl Terminal {
     /// The buffer cap is 32 bytes — enough for a family emoji with skin
     /// tones (~20 bytes) plus headroom, but bounded so a malformed stream
     /// can't accumulate indefinitely.
+    #[inline]
     pub(super) fn handle_print_byte(&mut self, b: u8) {
         // ASCII fast path — bypass UTF-8 buffer and cluster iteration.
         // The GL charset only ever remaps ASCII, so it rides this path.
@@ -39,6 +40,13 @@ impl Terminal {
             self.print(self.charsets[self.gl].map(b));
             return;
         }
+        self.handle_utf8_byte(b);
+    }
+
+    /// The non-ASCII half of `handle_print_byte`, kept out of line so the
+    /// ASCII fast path stays small.
+    #[inline(never)]
+    fn handle_utf8_byte(&mut self, b: u8) {
         self.utf8_buf.push(b);
         match std::str::from_utf8(&self.utf8_buf) {
             Ok(s) => {
@@ -126,7 +134,12 @@ impl Terminal {
     pub(super) fn print(&mut self, ch: char) {
         let cols = self.cols;
         let width = char_cell_width(ch).min(cols);
-        if !self.prepare_glyph(width) {
+        // Hot path: no pending wrap and the glyph fits, so there is nothing
+        // for `prepare_glyph` to resolve. Keeping that check inline (and
+        // `prepare_glyph` out of line) keeps plain ASCII output fast.
+        let screen = self.active_screen();
+        let fits = !screen.pending_wrap && screen.cursor_col + width <= cols;
+        if !fits && !self.prepare_glyph(width) {
             return;
         }
         let fg = self.current_fg;
@@ -170,6 +183,8 @@ impl Terminal {
     /// `width` cells wide is written at the cursor. Returns `false` when
     /// the glyph must be dropped: with DECAWM off, a glyph that does not
     /// fit in the rest of the row is discarded, as in xterm.
+    #[cold]
+    #[inline(never)]
     fn prepare_glyph(&mut self, width: u16) -> bool {
         let cols = self.cols;
         if self.active_screen().pending_wrap {
@@ -193,6 +208,7 @@ impl Terminal {
     /// Move the cursor past a glyph written at `col`. Reaching the right
     /// edge parks the cursor on the last column with a pending wrap
     /// instead of moving it off the grid, so `cursor_col < cols` holds.
+    #[inline(always)]
     fn finish_glyph(&mut self, col: u16, width: u16) {
         let cols = self.cols;
         let screen = self.active_screen_mut();

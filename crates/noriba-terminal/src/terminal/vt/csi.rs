@@ -4,6 +4,7 @@ use crate::{Attributes, Cell, Color, CursorStyle, MouseEncoding, MouseTrackingMo
 use std::time::Instant;
 
 impl Terminal {
+    #[inline(never)]
     pub(in crate::terminal) fn handle_csi(
         &mut self,
         params: &[u16],

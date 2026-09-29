@@ -61,6 +61,14 @@ impl Parser {
         }
     }
 
+    /// Whether the parser is between sequences, where a printable byte
+    /// (0x20..=0x7E) always yields `ParserEvent::Print` unchanged. Lets
+    /// `Terminal::feed` skip building an event for plain text.
+    #[inline]
+    pub fn is_ground(&self) -> bool {
+        matches!(self.state, State::Ground)
+    }
+
     pub fn advance(&mut self, byte: u8) -> Option<ParserEvent> {
         match self.state {
             State::Ground => self.ground(byte),
@@ -318,6 +326,24 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn is_ground_only_between_sequences() {
+        let mut p = Parser::new();
+        assert!(p.is_ground());
+        for &b in b"\x1b[1;2" {
+            p.advance(b);
+            assert!(!p.is_ground());
+        }
+        p.advance(b'H');
+        assert!(p.is_ground());
+        for &b in b"\x1b]0;t" {
+            p.advance(b);
+            assert!(!p.is_ground());
+        }
+        p.advance(0x07);
+        assert!(p.is_ground());
     }
 
     #[test]
