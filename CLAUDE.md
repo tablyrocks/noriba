@@ -506,19 +506,22 @@ ones (⌘H/⌘M/⌘Q outside their own handlers) fall through to AppKit via a
 non-queuing `route_key_equivalent` path. Left-Option-as-Meta (`option_as_meta`
 setting: Left / Both / Off, a Terminal Settings modal selector) encodes
 Option+letter as an ESC-prefixed byte for shell readline bindings
-(`Alt+B/F/D/./⌫` etc.), while right-Option composed characters (é, ™) and
-Option+←/→ word motion keep working unconditionally; the Meta decision is
+(`Alt+B/F/D/./⌫` etc.); with the default `left`, right-Option composed
+characters (é, ™) keep working, Option+←/→ always sends word motion, and the
+JIS ¥ key is never Meta; the Meta decision is
 skipped while a modal is open (`modal_stack().is_empty()` gate, final-review
 finding M4) so AppKit composes dead keys into modal text fields instead of
-noriba eating them. `NSMenu` (`app_delegate` in `platform/macos/event_loop.rs`)
-builds the noriba/Shell/Edit/View/Window menu bar with key equivalents rendered
+noriba eating them. `NSMenu` (`MenuTarget` / `install_main_menu` in `platform/macos/menu.rs`,
+model in `app/menu.rs`) builds the noriba/Shell/Edit/View/Window menu bar with key equivalents rendered
 from `shortcut::key_equivalent_for` (the same table `performKeyEquivalent:`
 consults) and dispatches clicks through `App::dispatch_menu`, reusing the same
 `App::copy_selection_to_clipboard` / `App::paste_clipboard` helpers as the
 router (no duplicated clipboard code). Quit is now safe end-to-end: every path
 (⌘Q, Dock ▸ Quit, the noriba menu, logout/restart) funnels into
-`applicationShouldTerminate:` -> `NSTerminateLater` -> the existing ExitApp
-modal when terminals are live, or an immediate quit when none are; a
+`applicationShouldTerminate:`, which answers `NSTerminateCancel` (unless
+`QUIT_CONFIRMED` is set) and re-asks `App::on_close_request` on the main
+queue -> the existing ExitApp modal when terminals are live, or an immediate
+quit when none are (`post_quit` sets `QUIT_CONFIRMED` before `terminate:`); a
 final-review fix (`close_request_brings_app_forward` in
 `platform/macos/window.rs`, commit `06ab504`) brings the app forward (unhide /
 activate / deminiaturize) when Dock ▸ Quit or logout arrives while noriba is
@@ -542,10 +545,10 @@ and the "+" button spawn it immediately with no picker modal
 (`App::request_new_terminal` / `request_new_terminal_from` in `modal_ops.rs`).
 IME composition gained clause segmentation shared by both OSes: a normalized
 clause table (thin underline per clause, ~1 DIP gaps at boundaries, a
-highlighted focused clause) feeds `GridPainter` on Windows (read from IMM32
-`ImmGetCompositionString` attribute + clause byte offsets) and Metal on macOS
-(read from the marked `NSAttributedString`'s thick-underline run, falling back
-to `selectedRange` when no run is present), entry point
+highlighted focused clause) feeds `GridPainter` via `CompositionView` on both OSes — read on Windows
+from IMM32 `GCS_COMPATTR` + `GCS_COMPCLAUSE`, and on macOS from the marked
+`NSAttributedString`'s `NSMarkedClauseSegment` runs + thick `NSUnderlineStyle`
+(falling back to the `selectedRange` estimate when no run is thick) — entry point
 `App::on_widget_ime_composition_with_clauses`; a 0-DIP-gap single continuous
 underline is preserved for pre-conversion typing and every existing single-run
 IME path (including modal `TextField`s) is unchanged on both OSes. `cargo test
