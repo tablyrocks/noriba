@@ -143,12 +143,80 @@ fn zwj_split_across_feeds_at_right_edge_still_joins() {
 }
 
 #[test]
-fn resize_clears_pending_wrap() {
+fn widening_resize_moves_a_pending_wrap_cursor_after_the_last_glyph() {
     let mut t = Terminal::new(10, 3);
     t.feed(b"0123456789");
-    t.resize(12, 3);
+    t.resize(20, 3);
+    // The logical cursor sat *after* '9'; with room to spare it lands on
+    // the column after it and no wrap is pending any more.
+    assert_eq!(t.cursor(), Cursor { col: 10, row: 0 });
     assert!(!t.active_screen().pending_wrap);
-    assert!(t.cursor().col < t.cols());
+    t.feed(b"X");
+    assert_eq!(row_text(&t, 0), "0123456789X");
+    assert_eq!(row_text(&t, 1), "");
+}
+
+#[test]
+fn narrowing_resize_keeps_the_last_glyph_before_the_cursor() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789");
+    t.resize(6, 3);
+    assert_eq!(row_text(&t, 0), "012345");
+    assert_eq!(row_text(&t, 1), "6789");
+    assert_eq!(t.cursor(), Cursor { col: 4, row: 1 });
+    assert!(!t.active_screen().pending_wrap);
+    t.feed(b"X");
+    assert_eq!(row_text(&t, 1), "6789X");
+}
+
+#[test]
+fn resize_that_ends_the_line_exactly_at_the_edge_keeps_the_wrap_pending() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789");
+    t.resize(5, 3);
+    assert_eq!(row_text(&t, 0), "01234");
+    assert_eq!(row_text(&t, 1), "56789");
+    assert_eq!(t.cursor(), Cursor { col: 4, row: 1 });
+    assert!(t.active_screen().pending_wrap);
+    t.feed(b"X");
+    assert_eq!(row_text(&t, 1), "56789");
+    assert_eq!(row_text(&t, 2), "X");
+    assert!(t.active_screen().buffer[t.active_screen().viewport_top + 2].wrapped);
+}
+
+#[test]
+fn rows_only_resize_preserves_pending_wrap() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789");
+    t.resize(10, 5);
+    assert_eq!(t.cursor(), Cursor { col: 9, row: 0 });
+    assert!(t.active_screen().pending_wrap);
+    t.feed(b"X");
+    assert_eq!(row_text(&t, 0), "0123456789");
+    assert_eq!(row_text(&t, 1), "X");
+}
+
+#[test]
+fn widening_resize_on_the_alternate_screen_keeps_the_last_glyph() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[?1049h0123456789");
+    t.resize(20, 3);
+    t.feed(b"X");
+    assert_eq!(row_text(&t, 0), "0123456789X");
+    assert_eq!(row_text(&t, 1), "");
+}
+
+#[test]
+fn resize_puts_a_cursor_on_a_chunk_boundary_at_the_start_of_the_next_row() {
+    let mut t = Terminal::new(10, 3);
+    // Cursor on '5' (no pending wrap); after narrowing to 5 columns '5'
+    // starts the second row, and so must the cursor.
+    t.feed(b"0123456789\r\x1b[5C");
+    t.resize(5, 3);
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 1 });
+    assert!(!t.active_screen().pending_wrap);
+    t.feed(b"X");
+    assert_eq!(row_text(&t, 1), "X6789");
 }
 
 #[test]
