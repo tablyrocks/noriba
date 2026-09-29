@@ -26,6 +26,13 @@ pub struct PtySpec {
     /// `--cd <path>` in `args` instead — the WSL init cwd is inside the
     /// distro, not on the Win32 side.
     pub cwd: Option<PathBuf>,
+    /// Extra environment for the child, applied in order on top of
+    /// noriba's own environment (which the child inherits as before). A key
+    /// that already exists is overridden; a later duplicate wins. Empty =
+    /// exactly the inherited environment (v0.5.0-mac.5a: every PowerShell
+    /// and WSL launch keeps this empty; the macOS login shell uses it for
+    /// `ZDOTDIR` / `NORIBA_BASH_LOGIN` / `TERM_PROGRAM`).
+    pub env: Vec<(String, String)>,
 }
 
 /// Callback invoked by the reader thread every time a chunk of PTY output has
@@ -105,6 +112,9 @@ impl NativePty {
         }
         if let Some(cwd) = &spec.cwd {
             cmd.cwd(cwd);
+        }
+        for (key, value) in &spec.env {
+            cmd.env(key, value);
         }
         let mut child = pair
             .slave

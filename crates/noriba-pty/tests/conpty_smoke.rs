@@ -19,6 +19,7 @@ fn conpty_spawns_powershell_and_reads_some_output_within_timeout() {
         cols: 80,
         rows: 24,
         cwd: None,
+        env: Vec::new(),
     };
     let mut pty = NativePty::spawn(spec).expect("spawn should succeed");
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -51,6 +52,7 @@ fn conpty_captures_exit_code() {
         cwd: None,
         cols: 80,
         rows: 24,
+        env: Vec::new(),
     };
     let pty = NativePty::spawn(spec).expect("spawn cmd");
     // Wait for exit
@@ -64,6 +66,39 @@ fn conpty_captures_exit_code() {
     assert!(!status.success);
 }
 
+/// v0.5.0-mac.5a: `PtySpec.env` reaches the ConPTY child as well.
+#[test]
+fn conpty_applies_spec_env() {
+    let spec = PtySpec {
+        exe: "cmd.exe".into(),
+        args: vec!["/C".into(), "echo [%NORIBA_PTY_ENV_TEST%]".into()],
+        cols: 80,
+        rows: 24,
+        cwd: None,
+        env: vec![("NORIBA_PTY_ENV_TEST".into(), "hello-conpty".into())],
+    };
+    let mut pty = NativePty::spawn(spec).expect("spawn cmd");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut out = Vec::new();
+    let mut buf = [0u8; 4096];
+    while std::time::Instant::now() < deadline {
+        match pty.read(&mut buf) {
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(PtyError::Closed) => break,
+            Err(e) => panic!("unexpected read error: {e:?}"),
+        }
+        if String::from_utf8_lossy(&out).contains("[hello-conpty]") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        String::from_utf8_lossy(&out).contains("[hello-conpty]"),
+        "got {:?}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
 // ---- Phase 1 helpers (shared by ignored bench tests below) ----
 
 fn spawn_ps(idx: usize) -> Result<NativePty, PtyError> {
@@ -73,6 +108,7 @@ fn spawn_ps(idx: usize) -> Result<NativePty, PtyError> {
         cols: 120,
         rows: 40,
         cwd: None,
+        env: Vec::new(),
     };
     let pty = NativePty::spawn(spec)?;
     eprintln!("[phase1] spawned session-{idx:02}");

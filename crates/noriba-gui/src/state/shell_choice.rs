@@ -164,6 +164,7 @@ impl ShellChoice {
                     cols,
                     rows,
                     cwd: restore_cwd.map(Path::to_path_buf),
+                    env: Vec::new(),
                 },
                 ShellInit::None,
             ),
@@ -174,6 +175,7 @@ impl ShellChoice {
                     cols,
                     rows,
                     cwd: restore_cwd.map(Path::to_path_buf),
+                    env: Vec::new(),
                 },
                 ShellInit::None,
             ),
@@ -218,6 +220,7 @@ impl ShellChoice {
                         cols,
                         rows,
                         cwd: None,
+                        env: Vec::new(),
                     },
                     ShellInit::None,
                 )
@@ -232,6 +235,7 @@ impl ShellChoice {
                     cols,
                     rows,
                     cwd: restore_cwd.map(Path::to_path_buf),
+                    env: Vec::new(),
                 },
                 ShellInit::None,
             ),
@@ -1060,5 +1064,21 @@ mod new_terminal_plan_tests {
         );
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         assert_eq!(plan, NewTerminalPlan::OpenPicker);
+    }
+
+    /// v0.5.0-mac.5a spec §1-1: the Windows launches keep an empty
+    /// `PtySpec.env`, so their behaviour is byte-for-byte unchanged.
+    #[test]
+    fn powershell_and_wsl_specs_carry_no_env() {
+        for shell in [
+            ShellChoice::PowerShell5,
+            ShellChoice::PowerShell7,
+            ShellChoice::Wsl { distribution: None },
+        ] {
+            for integration in [true, false] {
+                let (spec, _) = shell.to_pty_spec(80, 24, None, integration);
+                assert!(spec.env.is_empty(), "{shell:?} integration={integration}");
+            }
+        }
     }
 }

@@ -416,6 +416,7 @@ mod imp {
             cols: 120,
             rows: 40,
             cwd: None,
+            env: Vec::new(),
         };
         let pty = NativePty::spawn(spec)?;
         Ok(BenchSession {
