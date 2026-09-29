@@ -21,20 +21,16 @@ use noriba_config::crash_report::SystemEnv;
 use super::CrashConfig;
 
 pub struct PreparedCrashContext {
-    // The three JSON fragments are `pub` (not `pub(crate)`) because only
-    // Task 8's signal handler reads them; a `pub` field of a `pub` type in a
-    // `pub` module is exempt from the dead-code lint, so this commit stays
-    // clippy-clean without `#[allow(dead_code)]`.
     /// `CrashConfig::enabled`; also `false` when `reports_dir` has a NUL.
     pub(crate) enabled: bool,
     /// `CrashConfig::reports_dir`, NUL-terminated for `open(2)` / `mkdir(2)`.
     pub(crate) reports_dir: CString,
     /// `"0.4.13"` — a JSON string literal, quotes included.
-    pub noriba_version_json: String,
+    pub(crate) noriba_version_json: String,
     /// `"rustc 1.98.1 (...)"` — a JSON string literal, quotes included.
-    pub rust_toolchain_json: String,
+    pub(crate) rust_toolchain_json: String,
     /// `SystemEnv` rendered as a JSON object.
-    pub system_env_json: String,
+    pub(crate) system_env_json: String,
     /// The same `SystemEnv`, reused by the panic writer on macOS so a
     /// panicking (possibly non-main) thread never touches AppKit.
     pub(crate) system_env: SystemEnv,
