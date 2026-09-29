@@ -214,8 +214,9 @@ Development follows the [noriba roadmap v2](docs/superpowers/specs/2026-09-16-no
 - **v0.3.x – v0.4.13** ✅: session/project CRUD, persistence, shortcuts, terminal settings, crash recovery, shell integration (OSC 133), bell, power optimization, crash diagnostics, selection that survives shell output (Windows).
 - **v0.5.0-mac.0 – mac.3** ✅: macOS technology PoC, foundation, render abstraction, initial integration and full GUI core on Apple Silicon.
 - **v0.5.0-mac.4** ✅: Cocoa UX — Cmd shortcuts, Option as Meta, `NSMenu`, safe Cmd+Q, Finder drag-and-drop, settings/workspace persistence, and IME clause segmentation on both OSes.
-- **v0.5.0-mac.5** (next) **/ mac.6**: macOS feature parity & polish, then signed / notarized `.app` distribution.
+- **v0.5.0-mac.5** (next) **/ mac.6**: macOS feature parity & polish, then `.app` distribution (ad-hoc signed).
 - **v0.5.0**: first cross-platform (Windows + macOS) release.
+- **v1.0.0**: cross-platform stable release, including Developer ID signing and Apple notarization for macOS.
 
 ## License
 

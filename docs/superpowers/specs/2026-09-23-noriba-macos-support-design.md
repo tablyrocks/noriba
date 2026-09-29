@@ -4,7 +4,7 @@
 **対象バージョン:** Backlog (マイルストーン未定 / 将来の機能拡張)  
 **Status:** Draft v2 (Claude Code review 反映済み、洋一郎さん最終レビュー待ち)  
 **進捗 (2026-09-28 追記):** mac.0 (PoC) / mac.1a / mac.1b / mac.2 / **mac.3 (GUI コア統合) 完了**。Phase 3 (本書 §Phase 3) の GUI・ウィジェット・IME 統合は mac.3 で実施済み — 入力は Windows と共有の `InputRouter` (VK + `MOD_*` を共通語) 経由とし、本書 §2.4 の `NSEvent → noriba-input::Key` 案から変更した (mac.3 spec D7 / D13)。Cmd 主体ショートカット / `NSMenu` / 永続化は mac.4。詳細は [`2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md`](2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md) と roadmap v2 §3.22。  
-**進捗 (2026-09-29 追記):** **mac.4 (Cocoa UX + IME 発展) 完了**。Phase 4 のうち OS 統合部分 (Cmd 主体ショートカット [`ShortcutScheme` で Windows `Ctrl+Shift+X` と 1:1]、Option as Meta、`NSMenu` [本書 §Phase 3 の File / Help メニュー案は採らず noriba / Shell / Edit / View / Window の 5 本]、⌘Q / Dock / ログアウトの安全終了、`~/Library/Application Support/noriba/` への永続化とウィンドウジオメトリ復元、Finder D&D [POSIX バックスラッシュ方式]、IME 文節表示) は mac.4 で実施済み。配布基盤 (.app 署名・公証・CI) は mac.6。詳細は [`2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux-design.md`](2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux-design.md) と roadmap v2 §3.24。  
+**進捗 (2026-09-29 追記):** **mac.4 (Cocoa UX + IME 発展) 完了**。Phase 4 のうち OS 統合部分 (Cmd 主体ショートカット [`ShortcutScheme` で Windows `Ctrl+Shift+X` と 1:1]、Option as Meta、`NSMenu` [本書 §Phase 3 の File / Help メニュー案は採らず noriba / Shell / Edit / View / Window の 5 本]、⌘Q / Dock / ログアウトの安全終了、`~/Library/Application Support/noriba/` への永続化とウィンドウジオメトリ復元、Finder D&D [POSIX バックスラッシュ方式]、IME 文節表示) は mac.4 で実施済み。配布基盤 (.app・ad-hoc 署名・build CI) は mac.6。詳細は [`2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux-design.md`](2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux-design.md) と roadmap v2 §3.24。  
 **Author:** 洋一郎さん (方針決定) + Antigravity (起草 v1) + Claude Code (v2 review revision)
 
 **関連ドキュメント:**
@@ -207,6 +207,9 @@ noriba.app/
 - **アイコン:** 既存の `noriba.ico` / ベクターソースから `iconutil` を用いて `noriba.icns` を生成 (`iconset` ディレクトリを経由)。
 
 ### 3.3 署名と公証 (Codesign & Notarization)
+
+> **2026-09-29 追記 (洋一郎さん指示):** Developer ID Application 署名と Apple Notary Service 公証は **v1.0.0 へ見送り**。v0.5.0-mac.6 / v0.5.0 は Hardened Runtime + 下記 entitlements 付きの **ad-hoc 署名** (`codesign --sign -`) で配布し、未公証のため初回起動時の Gatekeeper 回避手順 (システム設定 ▸ プライバシーとセキュリティ ▸ このまま開く / `xattr -d com.apple.quarantine`) を配布手順に明記する。以下の Developer ID / Notary Service の記述は v1.0.0 時点の計画として残す。roadmap v2 §4 v0.5.0-mac.6 / v1.0.0 行参照。
+
 - **Hardened Runtime & Entitlements:**
   - **初期方針: sandbox off** (通常のターミナルアプリの慣例、Terminal.app / iTerm2 も sandbox off)。sandbox on は PTY で任意コマンドを spawn する要件と両立しない (App Store 配布とのトレードオフは §6 Non-goals 参照)。
   - `entitlements.plist` の最小構成 (初期案):
@@ -224,7 +227,7 @@ noriba.app/
 
 ### 3.4 CI/CD パイプライン
 - GitHub Actions の `macos-latest` (2026 時点で Apple Silicon runner) を用いたビルドおよび自動テストの構築。
-- macOS 特有の CI ステップ: `codesign` 用証明書のインポート (`Import-Certificate` 相当、`security import`)、Notarization 用 App-Specific Password の GitHub Secrets 管理。
+- macOS 特有の CI ステップ: `codesign` 用証明書のインポート (`Import-Certificate` 相当、`security import`)、Notarization 用 App-Specific Password の GitHub Secrets 管理。(2026-09-29: 証明書 / Secrets を伴う署名・公証ステップは v1.0.0 へ見送り、v0.5.0-mac.6 の CI は build + テスト + ad-hoc 署名まで)
 - `cargo test --workspace` は既存 Windows CI と同様に走らせ、`#[cfg(target_os = "macos")]` gate されたテスト (Metal / CoreText / IME 系) は macOS runner 上でのみ実行。
 
 ---
@@ -284,8 +287,8 @@ Phase 4: OS 統合 & 配布基盤 (.app, 署名, 公証, CI)
 - **ゴール:** 一般ユーザーが `.dmg` または `.zip` からインストールして即座に安全に起動できる。
 - **成果物:**
   - `.app` バンドル化スクリプト (`cargo-bundle` または 自作スクリプト)。
-  - Apple 公証パイプラインの整備 (`entitlements.plist` 確定、`xcrun notarytool` / `stapler` フロー確立)。
-  - GitHub Actions macos-latest でのビルド + 署名 + 公証の CI 統合。
+  - Apple 公証パイプラインの整備 (`entitlements.plist` 確定、`xcrun notarytool` / `stapler` フロー確立)。(2026-09-29: `entitlements.plist` 確定 + ad-hoc 署名は v0.5.0-mac.6、`notarytool` / `stapler` フローは v1.0.0 へ見送り)
+  - GitHub Actions macos-latest でのビルド + 署名 + 公証の CI 統合。(2026-09-29: ビルド CI は v0.5.0-mac.6、署名 + 公証の CI 統合は v1.0.0 へ見送り)
   - `Info.plist` の完全確定 (§3.1 主要キーすべて)。
 
 ---
@@ -301,6 +304,7 @@ Phase 4: OS 統合 & 配布基盤 (.app, 署名, 公証, CI)
 3. **CI/CD における Apple Developer 秘密鍵の運用:**
    - リポジトリのオープンソース化に伴い、署名・公証用証明書の GitHub Secrets 管理手法を確定する。
    - App-Specific Password / Notarization API Key の rotation 方針も同時に確立。
+   - *2026-09-29:* 署名・公証の v1.0.0 見送りに伴い、本項の決定も v1.0.0 着手時まで保留。
 4. **titlebar / traffic light UX:**
    - Windows 版は custom title bar を採用しているが、macOS では以下 2 択:
      - (a) `NSWindow.styleMask` で `.titled | .closable | .miniaturizable | .resizable` を設定し、標準の traffic light + custom content view を配置 (macOS 慣例、推奨)。
@@ -328,7 +332,7 @@ Phase 4: OS 統合 & 配布基盤 (.app, 署名, 公証, CI)
 - **Intel Mac (`x86_64-apple-darwin`) サポート**: §1.2.2 で Apple Silicon 専用と決定済み。Universal binary 化 (`aarch64 + x86_64`) は将来の Backlog 判定 (要望件数 3 件以上をトリガーに roadmap-v2 §5.4 相当の再判定)。
 - **`noribasvc` 相当のバックグラウンドサービス**: Windows 側の `noribasvc` (roadmap-v2 §4 v1.0.0) は Windows service model 前提。macOS では LaunchAgent (`~/Library/LaunchAgents/*.plist`) で対応するのが慣例だが、初期リリースでは対象外。
 - **VoiceOver / NSAccessibility の完全対応**: §5.6 参照。
-- **App Store 配布**: sandbox 制約が厳しく PTY 実行に致命的な影響を及ぼす (`com.apple.security.temporary-exception.files.absolute-path.read-write` 等の Exception Entitlement 申請が必要、レビュー通過の不確実性大)。Direct download (Developer ID 署名 + Notarization) のみ対応。
+- **App Store 配布**: sandbox 制約が厳しく PTY 実行に致命的な影響を及ぼす (`com.apple.security.temporary-exception.files.absolute-path.read-write` 等の Exception Entitlement 申請が必要、レビュー通過の不確実性大)。Direct download (Developer ID 署名 + Notarization) のみ対応。(2026-09-29: v1.0.0 までは Direct download でも ad-hoc 署名・未公証)
 - **iCloud Drive / Handoff / Universal Control 統合**: macOS エコシステム固有機能。実運用 needs が明確化するまで Backlog。
 - **Touch Bar 対応**: 2016-2021 世代 MBP 限定。現行 Apple Silicon 世代 (2024 以降) では非搭載のため対応価値低。
 - **Windows 版と完全に同一の UI レイアウト**: title bar / menu bar / shortcut 慣例など、macOS 固有の UX に合わせる箇所は許容 (§5.4)。

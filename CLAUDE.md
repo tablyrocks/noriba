@@ -419,8 +419,8 @@ forward required — Apple docs 未記載, from winit source), portable-pty unix
 redraw feasible on macOS** (`framebufferOnly=false` + explicit blit of previous
 drawable's texture, contrasting Windows v0.4.7 DXGI abandonment — v0.5.0-mac.5
 power optimization booster), `.app` bundle + ad-hoc codesign pipeline
-(`build_app.sh` reusable for v0.5.0-mac.6 with Developer ID + notarize
-extension). Runtime fix history: `f5a11d2` (layerClass → setLayer),
+(`build_app.sh` reusable for v0.5.0-mac.6's ad-hoc-signed `.app`; Developer
+ID signing + notarization were deferred to v1.0.0 on 2026-09-29). Runtime fix history: `f5a11d2` (layerClass → setLayer),
 `02c4e54` (kCTForegroundColorAttributeName), `2f113b1` (IME callback panic →
 graceful eprintln+empty). Findings:
 `docs/superpowers/spikes/2026-09-25-macos-tech-poc-findings.md`, Decision:
