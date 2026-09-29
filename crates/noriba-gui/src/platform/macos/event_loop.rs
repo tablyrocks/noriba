@@ -1582,6 +1582,11 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     if restore.zoom && !window.isZoomed() {
         window.zoom(None);
     }
+    // `boot` already snapshotted the `[window]` geometry at the initial
+    // (0, 0) origin (first resize / first terminal); re-snapshot the final
+    // on-screen frame, since `-center` is not documented to post
+    // `windowDidMove:` (final review I2).
+    view.dispatch(PendingInput::GeometryChanged);
 
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
