@@ -8,6 +8,14 @@ use crate::Cell;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
+/// The graphic character REP (`CSI n b`) repeats. `Char` keeps the ASCII /
+/// single-scalar hot path allocation-free.
+#[derive(Debug, Clone)]
+pub(super) enum Printed {
+    Char(char),
+    Cluster(Arc<str>),
+}
+
 impl Terminal {
     /// Feed one printable byte into the character-assembly pipeline.
     ///
@@ -154,6 +162,7 @@ impl Terminal {
         // here would let a following VS16/ZWJ/skin-tone byte splice onto
         // plain ASCII (e.g. "A" + "\u{FE0F}"), widening an ordinary letter
         // to 2 cells.
+        self.last_printed = Some(Printed::Char(ch));
         self.finish_glyph(col, width);
     }
 
@@ -270,7 +279,26 @@ impl Terminal {
             width,
             text: leader_text,
         });
+        self.last_printed = Some(if is_multiscalar {
+            Printed::Cluster(Arc::clone(&self.last_leader.as_ref().unwrap().text))
+        } else {
+            Printed::Char(first_char)
+        });
         self.finish_glyph(col, width);
+    }
+
+    /// REP: write the last graphic character `n` more times through the
+    /// ordinary print path (so wrap, DECAWM and scrolling apply).
+    pub(in crate::terminal) fn repeat_last_printed(&mut self, n: usize) {
+        let Some(printed) = self.last_printed.clone() else {
+            return;
+        };
+        for _ in 0..n {
+            match &printed {
+                Printed::Char(ch) => self.print(*ch),
+                Printed::Cluster(cluster) => self.print_cluster(cluster),
+            }
+        }
     }
 }
 

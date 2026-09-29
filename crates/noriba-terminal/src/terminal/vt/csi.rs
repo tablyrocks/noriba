@@ -201,6 +201,11 @@ impl Terminal {
                 let n = Self::param_or_default(params, 0, 1) as usize;
                 self.delete_chars(n);
             }
+            b'b' if plain => {
+                let cap = self.cols as usize * self.viewport_rows as usize;
+                let n = (Self::param_or_default(params, 0, 1) as usize).min(cap);
+                self.repeat_last_printed(n);
+            }
             _ => {
                 tracing::warn!(
                     ?params,

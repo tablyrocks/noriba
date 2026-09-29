@@ -6,6 +6,7 @@ mod cursor;
 mod line_edit; // v0.4.14
 mod osc;
 mod reflow;
+mod rep; // v0.4.14
 mod scroll_region; // v0.4.14
 mod selection;
 mod shell_integration; // v0.4.6 new

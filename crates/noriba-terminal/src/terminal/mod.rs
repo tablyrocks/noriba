@@ -139,6 +139,9 @@ pub struct Terminal {
     /// or buffer can move out from under it — see the `utf8_buf.clear()`
     /// call sites in `handle_event` and `resize`.
     last_leader: Option<LastLeader>,
+    /// Graphic character most recently written, for REP. Cleared by every
+    /// non-print event except REP itself.
+    last_printed: Option<print::Printed>,
     /// Tracks whether the shell has enabled xterm bracketed-paste mode (via
     /// `ESC[?2004h`). When true, callers pasting from the clipboard should
     /// wrap the payload with the `ESC[200~` / `ESC[201~` markers so the
@@ -237,6 +240,7 @@ impl Terminal {
             parser: Parser::new(),
             utf8_buf: Vec::with_capacity(4),
             last_leader: None,
+            last_printed: None,
             bracketed_paste: false,
             title: None,
             title_updated: false,
@@ -555,6 +559,7 @@ impl Terminal {
             ParserEvent::Execute(b) => {
                 self.utf8_buf.clear();
                 self.last_leader = None;
+                self.last_printed = None;
                 match b {
                     0x08 => self.backspace(),
                     0x09 => self.tab(),
@@ -573,11 +578,15 @@ impl Terminal {
             } => {
                 self.utf8_buf.clear();
                 self.last_leader = None;
+                if !(final_byte == b'b' && intermediates.is_empty()) {
+                    self.last_printed = None;
+                }
                 self.handle_csi(&params, &intermediates, final_byte);
             }
             ParserEvent::Osc { params } => {
                 self.utf8_buf.clear();
                 self.last_leader = None;
+                self.last_printed = None;
                 self.handle_osc(&params);
             }
             ParserEvent::Esc {
@@ -586,6 +595,7 @@ impl Terminal {
             } => {
                 self.utf8_buf.clear();
                 self.last_leader = None;
+                self.last_printed = None;
                 self.handle_esc(&intermediates, final_byte);
             }
         }
