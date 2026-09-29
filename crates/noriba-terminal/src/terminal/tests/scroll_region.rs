@@ -55,12 +55,22 @@ fn decstbm_without_params_selects_the_whole_screen() {
 #[test]
 fn invalid_decstbm_is_ignored_and_does_not_move_the_cursor() {
     let mut t = numbered(10, 5);
-    for seq in [&b"\x1b[4;2r"[..], b"\x1b[3;3r", b"\x1b[1;9r"] {
+    // Top at or below bottom, also after clamping the bottom to the screen.
+    for seq in [&b"\x1b[4;2r"[..], b"\x1b[3;3r", b"\x1b[7;9r"] {
         t.feed(b"\x1b[5;3H");
         t.feed(seq);
         assert_eq!(region(&t), (0, 4), "{seq:?}");
         assert_eq!(t.cursor(), Cursor { col: 2, row: 4 }, "{seq:?}");
     }
+}
+
+#[test]
+fn decstbm_bottom_past_the_screen_is_clamped_to_the_last_row() {
+    // xterm / VTE / alacritty clamp an out-of-range bottom margin.
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[5;3H\x1b[2;9r");
+    assert_eq!(region(&t), (1, 4));
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 0 });
 }
 
 #[test]

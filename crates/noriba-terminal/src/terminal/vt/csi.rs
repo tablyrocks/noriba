@@ -481,7 +481,7 @@ impl Terminal {
     fn erase_characters(&mut self, n: u16) {
         let cols = self.cols;
         let cursor_col = self.active_screen().cursor_col;
-        let end = (cursor_col + n.min(cols)).min(cols);
+        let end = cursor_col.saturating_add(n).min(cols);
         let screen = self.active_screen_mut();
         let row = &mut screen.buffer[screen.cursor_row];
         for c in cursor_col..end {
@@ -547,13 +547,16 @@ impl Terminal {
     }
 
     /// DECSTBM (`CSI t;b r`). Omitted / zero params select the whole
-    /// screen. A pair whose top is not above its bottom, or whose bottom is
-    /// past the screen, is ignored (xterm). A valid pair homes the cursor.
+    /// screen. A bottom past the screen is clamped to the last row; a pair
+    /// whose top is then not above its bottom is ignored. A valid pair
+    /// homes the cursor.
     fn set_scroll_region(&mut self, params: &[u16]) {
         let rows = self.viewport_rows;
         let top = Self::param_or_default(params, 0, 1);
-        let bottom = Self::param_or_default(params, 1, rows);
-        if top >= bottom || bottom > rows {
+        // A bottom margin past the screen is clamped (xterm / VTE /
+        // alacritty); a region that is still empty after that is ignored.
+        let bottom = Self::param_or_default(params, 1, rows).min(rows);
+        if top >= bottom {
             return;
         }
         let screen = self.active_screen_mut();
