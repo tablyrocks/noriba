@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.13** on Windows (feature complete through Milestone v0.4.13) and **v0.5.0-mac.5a** on macOS (in development — the full multi-terminal GUI core, Cocoa UX and OS-level feature parity now run on Apple Silicon: Cmd shortcuts, the native menu bar, safe Cmd+Q, Finder drag-and-drop, persistence, zsh/bash shell integration, power-aware ticks, bell/Dock, and crash reports; rendering polish arrives in v0.5.0-mac.5b).
+Currently at **v0.4.14** on Windows (implementation complete through Milestone v0.4.14; manual QA pending) and **v0.5.0-mac.5a** on macOS (in development — the full multi-terminal GUI core, Cocoa UX and OS-level feature parity now run on Apple Silicon: Cmd shortcuts, the native menu bar, safe Cmd+Q, Finder drag-and-drop, persistence, zsh/bash shell integration, power-aware ticks, bell/Dock, and crash reports; rendering polish arrives in v0.5.0-mac.5b).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -23,8 +23,10 @@ Authoritative roadmap & design docs:
   - Login-shell sessions via `openpty`, with bounded output backpressure so floods like `yes` stay responsive to Ctrl+C.
   - Cocoa UX (v0.5.0-mac.4): Cmd-based shortcuts (⌘1..9, ⌘←/→/↑/↓, ⌘T/W/N/R/D, ⌘,, ⌘C/⌘V) mirroring Windows' `Ctrl+Shift+X` 1:1 through a shared `ShortcutScheme`, Left-Option-as-Meta for shell readline bindings, a native `NSMenu` menu bar, safe `Cmd+Q` (`applicationShouldTerminate:` answers `NSTerminateCancel` and re-asks `App::on_close_request` → the ExitApp modal), Finder drag-and-drop with POSIX quoting, single-shell instant spawn (no ShellPicker needed on macOS), and settings/workspace/window-geometry persistence under `~/Library/Application Support/noriba/`.
   - Feature parity (v0.5.0-mac.5a): OSC 133 / OSC 7 shell integration for the zsh and bash login shells without disturbing your dotfiles' startup order (a `.zshenv` shim for zsh, login emulation for bash; WSL zsh now reads `~/.zshenv` too), AC / battery and Low Power Mode aware background ticks, `NSBeep` + a single Dock bounce, following display changes, and crash reports for panics and fatal signals (with the OS `.ips` kept) plus signal names on the DEAD session toast.
-  - Known issue: full-screen apps (vim / less / htop / tmux) do not scroll correctly on macOS yet — fixed in v0.4.14 (VT scroll region).
+  - Full-screen apps (vim / less / htop / tmux) scroll correctly with the v0.4.14 VT scroll region support (manual QA pending).
   - Not yet: Metal partial redraw / occlusion-aware rendering (mac.5b), ad-hoc signed `.app` distribution (mac.6; Developer ID signing + notarization in v1.0.0).
+- **VT Scroll Regions (v0.4.14, manual QA pending)**:
+  - The terminal core now implements scroll regions (DECSTBM), IND / NEL / RI, SU / SD, IL / DL, ICH / DCH, REP, DECOM, DECAWM and DECSC / DECRC, so vim / less / htop / tmux scroll and split correctly on macOS's raw PTY. Erased areas are not yet painted with the current background colour (BCE is on the backlog).
 - **Selection Persistence (v0.4.13)**:
   - A mouse selection now survives shell output (e.g. while a command is running), so it can still be copied; it follows scrollback eviction and is dismissed on keyboard / IME input to the PTY, paste / drop, leaving the alternate screen, and full-screen erase.
 - **Crash Diagnostics Reliability Fix (v0.4.12)**:
