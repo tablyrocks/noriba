@@ -978,6 +978,13 @@ mod login_shell_spec_tests {
         assert_eq!(spec.args, vec![OsString::from("-l")]);
         assert_eq!(spec.cwd, Some(cwd));
         assert!(matches!(init, ShellInit::None));
+        assert_eq!(
+            spec.env
+                .iter()
+                .find(|(k, _)| k == "TERM_PROGRAM")
+                .map(|(_, v)| v.as_str()),
+            Some("noriba")
+        );
     }
 
     #[test]
@@ -1374,7 +1381,7 @@ mod login_shell_dispatch_tests {
         assert_term_program(&spec);
     }
 
-    /// spec §1-5 table, "その他" row: no hook, plain `-l`.
+    /// spec §1-5 table, "Other" row: no hook, plain `-l`.
     #[test]
     fn other_shells_launch_plainly_even_with_integration() {
         let h = hook();
@@ -1394,7 +1401,7 @@ mod login_shell_dispatch_tests {
         assert_term_program(&spec);
     }
 
-    /// spec §1-5 table, "それ以外" column: integration off or no hook dir.
+    /// spec §1-5 table, "fallback" column: integration off or no hook dir.
     #[test]
     fn integration_disabled_or_missing_hook_dir_launches_plainly() {
         let h = hook();

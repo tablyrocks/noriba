@@ -375,11 +375,14 @@ impl ShellSession {
         }
     }
 
-    fn pump(&mut self) {
+    /// Drain what is readable now; returns true once the PTY reported
+    /// `Closed` (reader disconnected and child gone).
+    fn pump(&mut self) -> bool {
         let mut buf = [0u8; 8192];
         loop {
             match self.pty.read(&mut buf) {
-                Ok(0) | Err(PtyError::Closed) => return,
+                Err(PtyError::Closed) => return true,
+                Ok(0) => return false,
                 Ok(n) => self.out.extend_from_slice(&buf[..n]),
                 Err(e) => panic!("read error: {e:?}"),
             }
@@ -416,11 +419,11 @@ impl ShellSession {
     /// Wait for the shell to exit and return everything it printed.
     fn finish(mut self) -> Vec<u8> {
         let deadline = Instant::now() + STEP_TIMEOUT;
-        while self.pty.is_alive() && Instant::now() < deadline {
-            self.pump();
+        // `alive` can flip while the reader thread is still flushing the
+        // last bytes, so keep draining until the PTY reports `Closed`.
+        while !self.pump() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
-        self.pump();
         assert!(!self.pty.is_alive(), "shell did not exit:\n{}", self.dump());
         self.out
     }
