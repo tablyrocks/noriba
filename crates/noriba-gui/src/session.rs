@@ -316,6 +316,14 @@ impl Session {
         self.terminal.scroll_to_live();
     }
 
+    /// Get ready for input the user is about to send to the shell: snap
+    /// to the live tail and drop the selection. Shell output no longer
+    /// clears a selection (v0.4.13), so typing is what dismisses it.
+    pub fn prepare_for_typing(&mut self) {
+        self.terminal.scroll_to_live();
+        self.terminal.clear_selection();
+    }
+
     /// The `self.rows` rows the renderer should draw this frame,
     /// top-to-bottom. When the terminal is in a healthy state this is
     /// exactly `self.rows` entries; degenerate transitions may briefly
@@ -574,6 +582,30 @@ mod tests {
         s.scroll_by(3);
         s.scroll_to_live();
         assert!(!s.is_scrolled());
+    }
+
+    #[test]
+    fn prepare_for_typing_snaps_to_live_and_drops_the_selection() {
+        let (mut s, fake) = session_with_fake(4, 3);
+        accumulate_scrollback(&mut s, &fake, 5);
+        s.scroll_by(3);
+        s.begin_selection(0, 0, noriba_terminal::SelectionMode::Character);
+        s.update_selection(0, 1);
+        s.prepare_for_typing();
+        assert!(!s.is_scrolled());
+        assert!(s.selected_text().is_none());
+    }
+
+    #[test]
+    fn output_keeps_the_selection() {
+        let (mut s, fake) = session_with_fake(6, 3);
+        fake.lock().unwrap().push_incoming(b"abc");
+        s.pump();
+        s.begin_selection(0, 0, noriba_terminal::SelectionMode::Character);
+        s.update_selection(0, 2);
+        fake.lock().unwrap().push_incoming(b"\r\nmore output");
+        s.pump();
+        assert_eq!(s.selected_text().as_deref(), Some("abc"));
     }
 
     #[test]

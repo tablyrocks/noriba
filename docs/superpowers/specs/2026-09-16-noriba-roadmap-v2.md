@@ -44,6 +44,7 @@
 - 2026-09-27: **v0.5.0-mac.1b 完了** (描画・テキスト抽象化: `RenderBackend`/`Canvas`/`FontLoader` trait への全面移行、68 call sites migrated、Metal/CoreText stub 追加、Windows 側 0 差分ピクセル snapshot gate、1450 passed / check-mac clean / 14 項目 manual QA all pass)。次: v0.5.0-mac.2
 - 2026-09-27 (2nd pass): **v0.5.0-mac.2 完了** (Initial Integration: Apple Silicon Mac 実機で `NSWindow`/`CAMetalLayer`/`MetalBackend`/`CoreTextFontLoader`/`portable-pty` Unix backend を統合し、統合ターミナル 1 画面がシェルとリアルタイム対話 [キー入力・DSR/CPR write-back・日本語 IME 完全統合・リサイズ・exit] を達成。3-gate all green、10 項目 manual QA all pass)。次: v0.5.0-mac.3
 - 2026-09-28: **v0.5.0-mac.3 完了** (GUI コア統合: 中間見直しレビューで旧 Task 5〜8 の Cocoa ⇔ `App` 接合部を実行不能と判定し Rev.2 re-plan [`3401f6d`, D7〜D21] で仕切り直し。Windows `Runner` から共有 `InputRouter` を抽出し Windows/macOS 双方で使用 (Windows 挙動非破壊、実機検証済み)、実 macOS `Window` サービス群 + `RedrawScheduler` + `TerminalView` への `App` ホスティングでマルチターミナル・マルチプロジェクト GUI コアを macOS で完全動作させた。`cargo check-win` gate 新設。Gate 3 実機 QA で発覚した PTY 背圧欠如・ESC intermediate 未対応・角丸クリップ近似・CoreText フォント列挙スタブの 4 件を mac.3 内で修正 [Task 11c/11d/11e/11f]。3-gate all green [macOS 1309 passed / Windows W-1〜W-4 pass / macOS QA-0〜21 + S-1〜8 all pass]、詳細 §3.22)。次: v0.5.0-mac.4 (Cocoa UX)
+- 2026-09-29: 洋一郎さんの実運用報告 (「コマンド実行中に文字選択がすぐ解除され、クリップボードにコピーできない」) を受けて **v0.4.13 (文字選択の保持)** を新設、§3.23 に詳細、§4 の Windows patch 枠を v0.4.14 以降へ shift。root cause は `Terminal::feed` が PTY 出力のチャンクを受け取るたびに無条件で選択を破棄していたこと。macOS 対応 (mac.4 進行中) とは独立の `feature/v0.4.13-selection-persist` で着手し、同日 3-gate all green で完了 (1505 passed、17 項目 manual QA all pass)
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -904,6 +905,35 @@ mac.2 の単一ターミナル画面統合を受けて、noriba の中核であ�
 
 ---
 
+### 3.23 v0.4.13 — 文字選択の保持 (出力中も選択が解除されない) 【2026-09-29 新設・完了 ✅】
+
+**Status**: ✅ **2026-09-29 完了** (ブランチ `feature/v0.4.13-selection-persist`、`main` から分岐。mac.4 とは独立) — 3-gate all green (`cargo test --workspace` 1505 passed / 0 failed / 5 ignored、clippy `-D warnings` / fmt / `cargo check-mac` clean、subagent コードレビュー Critical 0 件・指摘は全件対応、17 項目 manual QA all pass [`docs/manual-qa-v0.4.13.md`])
+
+**背景 (洋一郎さんの実運用報告)**:
+シェルが入力待ちのときは文字選択が安定するが、コマンド実行中は選択してもすぐ解除され、クリップボードにコピーできないことが多い。
+
+**Root cause**:
+`crates/noriba-terminal/src/terminal/mod.rs` の `Terminal::feed` が、PTY 出力のチャンク (空でないもの) を受け取るたびに無条件で `self.selection = None` していた。コマンド実行中はログ・プログレスバー・スピナーの出力が数十 ms 間隔で届くため、そのたびに選択が消える。さらに `update_selection` は選択が `None` だと何もしないので、ドラッグ途中に出力が挟まるとドラッグを続けても選択が復活せず、`Ctrl+Shift+C` 直前に出力が来るとコピーも失敗する。消していた理由は「scrollback 上限超過時の `pop_front` で選択の絶対行番号がずれる」対策で、コメントにあった「主要ターミナルも出力で選択を消す」は事実と異なる (Windows Terminal / iTerm2 は出力中も選択を保持する)。
+
+**修正方針 (案 A、2026-09-29 洋一郎さん決裁)**:
+1. `feed` での無条件クリアを撤去する。
+2. `extend_buffer_by_one` の front eviction に合わせて選択の行番号を同じ数だけずらす (`cursor_row` / `viewport_top` と同じパターン)。どちらかの端点の行が追い出されたら選択を破棄する。
+3. 代替スクリーンを抜けたとき (`?1049l`) も選択を破棄する (これまでは `feed` の全クリアに暗黙に依存していた)。resize (reflow) と代替スクリーンに入るときの破棄は既存のまま。
+4. PTY に送るキー入力と IME 確定で選択を解除する (`Session::prepare_for_typing`)。これまでエコー出力の副作用で成り立っていた「打鍵で選択が外れる」挙動を明示化する (Windows Terminal と同じ)。コピー (`Ctrl+Shift+C`)・スクロール (`Shift+PgUp/PgDn`)・修飾キー単独では解除しない。
+5. 同じ理由で、貼り付け / ファイル D&D (`send_as_paste`)、マウストラッキング中のアプリへ転送するクリック / ホイール (vim `mouse=a`、`less`、`htop` など、アプリ側の再描画で選択と中身がずれる) でも選択を解除する。
+6. 画面全体の消去 (ED 2/3: `clear`、`watch`、再ビルド時に画面を消す dev server など) が選択行と重なったら選択を破棄する。scrollback だけにある選択は残す。
+
+(5 と 6 は 2026-09-29 の subagent コードレビューの指摘で追加。QA-6 / QA-9 の手順も、キー入力による解除と区別できる形に修正した。)
+
+**スコープ外 (Backlog 候補)**: 選択範囲のセルが部分的に上書きされたら破棄する alacritty 方式 (ED 0/1、EL、行単位の書き換えなど)。案 A の実運用後に必要なら検討する。
+
+**影響範囲**: `noriba-terminal` (pure Rust) と `noriba-gui` の `Session` / `app/input/{keyboard,mouse,dnd}.rs` のみ。OS 非依存なので Windows / macOS 両方に効く。
+
+**成果物**:
+- QA: [`docs/manual-qa-v0.4.13.md`](../../manual-qa-v0.4.13.md)
+
+---
+
 ## 4. 中期版 (v0.4.0 以降)
 
 | バージョン | スコープ | 判断根拠 |
@@ -921,7 +951,8 @@ mac.2 の単一ターミナル画面統合を受けて、noriba の中核であ�
 | **v0.4.10** 【2026-09-25 新設、同日完了】 | **キーボードショートカット体系の再設計 (mnemonic 統一)** — v0.3.6 で確立した shortcut inventory (Alt 群 5 + Ctrl+Shift 群 7 + Ctrl 単独群 1) の修飾キー使い分けが機能カテゴリと弱くしか対応していない問題を解消。**「全 shortcut を Ctrl+Shift 修飾に集約」する統一原則** を確立、2 大例外 (`Ctrl+,` = Settings [VS Code 慣習尊重] / `Shift+PgUp/PgDn` = Scroll [terminal 慣習尊重]) は doc 明記で維持。空間 mnemonic (横=terminal / 縦=project) で `Ctrl+Shift+←→` = terminal 前後 / `Ctrl+Shift+↑↓` = project cycle、Delete key 正規化で `Ctrl+Shift+D` = delete project (letter 三位一体 N/R/D)。副次効果として Alt 修飾が PTY に完全開放 → shell の Alt+B/F (word nav) / Alt+D / Alt+. が使えるようになる。macOS 対応 (v0.5.0-mac.4) 時の Cmd 主体 shortcut mirror hook 準備。実装本体は `shortcut.rs` の pattern match 書換のみで 30 行未満、他クレート/他ファイル波及なし。SDD 経由で 3 tasks + 1 fix round (plan defect: integration tests 更新漏れ) + 1 final-review fix wave (opus 3 Minor pre-merge 修復)、洋一郎さん ruling 3 件を ledger 記録、`cargo test --workspace` 1357 passed / 0 failed / 4 ignored、opus final review Ready to merge、20 項目 manual QA (8 categories) all pass | ✅ 2026-09-25 完了 (`v0.4.10`) |
 | **v0.4.11** 【2026-09-24 新設、2026-09-25 v0.4.9 → v0.4.10 → v0.4.11 リナンバー、2026-09-26 完了】 | **ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal 起動)** — 現行 ProjectHeaderBar の PS5/PS7/WSL 3 pill を Material Symbols `add` (`\u{e145}`) の単一 IconButton に置換 (配置は現行位置のまま)、クリックで v0.3.6 導入済み ShellPickerModal (`last_spawned_shell` initial focus + Enter 確定 + 数字キー即確定) を起動、キーボード `Ctrl+Shift+T` 経路 (v0.4.10 で mnemonic 統一済み) と mouse 経路の UX 二重化を解消、shell リスト provider を集約して macOS 対応 (§4 v0.5.0-mac.4/.5) 時の分岐 hook を準備。ボタン視覚は選択肢 A (シンプル "+" アイコン) 単独で確定 (2026-09-24 洋一郎さん決裁、QA 中に Filled スタイル昇格)。macOS 対応 (v0.5.0-mac.1〜) と独立 feature branch で並走可能 | ✅ 2026-09-26 完了 (`v0.4.11`) |
 | **v0.4.12** 【2026-09-26 新設・完了】 | **Crash writer 並列 self-dump デッドロック修正** — `crates/noriba-gui/tests/crash_writer.rs` が間欠的にハング (main c2058b6 で単独 8 回中 3 回、v0.4.8 由来)。実験 (並列 4/12 hang vs `--test-threads=1` 0/12、dump のみ直列化で 0/20) で「DbgHelp は single-threaded (MSDN: 複数スレッド呼び出しは呼び出し側で同期必須)」に反した `MiniDumpWriteDump` の同時呼び出しが root cause と確定。`crash/minidump.rs` に process-wide `static DBGHELP_LOCK: Mutex<()>` (poison-tolerant) を追加。回帰テスト `tests/minidump_concurrency.rs` (8 thread × 5 dump、60s deadline、fix 前 3/5 FAIL → fix 後 0/20) は lib の ~380 unit test と同居させると無関係スレッドとの self-dump deadlock を誘発するため専用 binary に隔離。`cargo test --workspace` 1387 passed / 0 failed / 4 ignored、clippy / fmt / check-mac clean | ✅ 2026-09-26 完了 (`v0.4.12`) |
-| **v0.4.13 / v0.4.14 / ...** 【2026-09-25 新設 (macOS 対応期間中の Windows patch 枠); 2026-09-25 (3rd pass) v0.4.10/v0.4.11 → v0.4.11/v0.4.12、(4th pass) v0.4.11/v0.4.12 → v0.4.12/v0.4.13 shift (v0.4.10 shortcut 見直し + v0.4.11 unified shell launch が占有)】 | **macOS 対応期間中の Windows 側新機能・改善は patch bump として release** — 通常 semver では minor bump 相当の新機能を patch に含める「ゆるい semver」運用 (noriba は binary 配布のため実害なし)。スコープは洋一郎さん判断で随時決定 (bug fix / small UX 改善 / v0.4.9〜v0.4.11 派生要望など)。macOS 全 phase 完了時に v0.5.0 で cross-platform 初回 release と合流 | ⏳ 随時 (v0.4.12 完了後) |
+| **v0.4.13** 【2026-09-29 新設】 | **文字選択の保持 (出力中も選択が解除されない)** — `Terminal::feed` の PTY 出力ごとの無条件選択クリアを撤去し、scrollback eviction に合わせて選択の行番号をずらす (端点の行が追い出されたら破棄)。代替スクリーンを抜けたとき / 画面全体の消去 (ED 2/3) で破棄、PTY に送るキー入力 / IME 確定 (`Session::prepare_for_typing`)・貼り付け / D&D・マウストラッキング中のクリック / ホイール転送で選択を解除。OS 非依存 (Windows / macOS 両方に効く)。1505 passed / 0 failed / 5 ignored、17 項目 manual QA all pass。詳細 §3.23 | ✅ 2026-09-29 完了 (`v0.4.13`) |
+| **v0.4.14 / v0.4.15 / ...** 【2026-09-25 新設 (macOS 対応期間中の Windows patch 枠); 2026-09-25 (3rd pass) v0.4.10/v0.4.11 → v0.4.11/v0.4.12、(4th pass) v0.4.11/v0.4.12 → v0.4.12/v0.4.13 shift (v0.4.10 shortcut 見直し + v0.4.11 unified shell launch が占有)、2026-09-29 v0.4.13 文字選択の保持が占有して v0.4.14 以降へ shift】 | **macOS 対応期間中の Windows 側新機能・改善は patch bump として release** — 通常 semver では minor bump 相当の新機能を patch に含める「ゆるい semver」運用 (noriba は binary 配布のため実害なし)。スコープは洋一郎さん判断で随時決定 (bug fix / small UX 改善 / v0.4.9〜v0.4.11 派生要望など)。macOS 全 phase 完了時に v0.5.0 で cross-platform 初回 release と合流 | ⏳ 随時 (v0.4.13 完了後) |
 | **v0.5.0-mac.0** 【2026-09-25 完了】 | **macOS Phase 0: 技術検証 PoC (Technology Spike / 意思決定ゲート)** — 7 spike (spike-01 NSWindow + イベントループ / spike-02 CAMetalLayer + 矩形描画 / spike-03 CoreText グリフ描画 [英数/CJK/絵文字] / spike-04 portable-pty unix backend + zsh 対話 / spike-05 NSTextInputClient + IME / spike-06 Metal partial redraw [Q5 検証] / spike-07 `.app` bundle + `codesign` + `notarize` dry-run) 全 pass、PIVOT trigger **0 件**発動、Mini-gate ✅ GO (2026-09-25 approval `ee7dae1`)、Full-gate ✅ GO (2026-09-25 approval `814bc76`)。**🎉 Q5 positive finding**: Metal partial redraw works on macOS (Windows v0.4.7 撤回対称の positive difference、v0.5.0-mac.5 で採用可)。**Critical Foundation finding**: NSTextInputClient conform だけでは何も起きない、`-interpretKeyEvents:` forward 必須 (Apple docs 未記載、winit source から発掘)。Findings: [`docs/superpowers/spikes/2026-09-25-macos-tech-poc-findings.md`](../spikes/2026-09-25-macos-tech-poc-findings.md)、Decision: [`docs/superpowers/decisions/2026-09-25-macos-poc-gate-decision.md`](../decisions/2026-09-25-macos-poc-gate-decision.md)、spike code は archive tag `archive/spike-macos-tech-poc-2026-09-25` に保存 | ✅ **2026-09-25 完了** (`v0.5.0-mac.0` release tag) |
 | **v0.5.0-mac.1a** 【2026-09-25 新設、2026-09-26 mac.1a/mac.1b に分割】 | **macOS Phase 1a: 周辺基盤 & クロスチェック Gate** — クロスチェック Gate 新設 (`cargo check-mac` = `clippy --target aarch64-apple-darwin -- -D warnings`)、`noriba-gui` の crate 全体 gate → モジュール単位 gate 化 (non-Windows stub `main`)、`noriba-gallery` の dead code 解消、`noriba-pty` の `NativePty` 共通化 (`conpty.rs` → `native.rs`)、`noriba-config` の `dirs` crate 経由 path 解決 (Windows 側も dirs 移行)、フォント default の platform 分岐 (Windows `Cascadia Mono` / macOS `Menlo`)、macOS login shell 型追加 (`ShellKind::Login` 等) とシェルの platform 可用性判定、`platform/macos/` 骨組み (9 ファイル、`todo!()`)。**Windows 側 baseline 完全非破壊** (`cargo test --workspace` 全 pass / clippy `-D warnings` clean / fmt clean / `cargo check-mac` clean)。設計書 [`2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md`](2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md) 相当 | ✅ 2026-09-26 完了 (`feature/mac-1a-foundation`、1386 passed / check-mac clean / 14 項目 manual QA all pass) |
 | **v0.5.0-mac.1b** 【2026-09-26 新設 (mac.1 分割の後半)】 | **macOS Phase 1b: 描画・テキスト抽象化** — `RenderBackend` / `TextLayoutEngine` / `FontLoader` trait 定義 + Direct2D 実装 (Metal / CoreText 実装は空、v0.5.0-mac.2 以降で埋める)、`noriba-gui` 側の `D2D1_COLOR_F` / `D2D_RECT_F` / `Matrix3x2` 等の型露出を trait 越しに隠蔽、`noriba-gallery` primitive (`RoundedRect`/`Text`/`Icon`/`IconButton`/`ElevationShadow`/`FocusRing`) の trait 経由描画置換、CoreText binding 選定。mac.1a より高リスクなため分離、詳細設計は mac.1a merge 後に brainstorming | ✅ **2026-09-27 完了** (`feature/mac-1b-render-abstraction`、1450 passed / snapshot gate 0 差分 / check-mac clean / 14 項目 manual QA all pass) |
@@ -1031,7 +1062,7 @@ mac.2 の単一ターミナル画面統合を受けて、noriba の中核であ�
 
 ---
 
-## 8. 次アクション (2026-09-28 更新)
+## 8. 次アクション (2026-09-29 更新)
 
 旧 §8 (v0.3.3 brainstorming 起動 / §6 supersede PR / CLAUDE.md 更新 / mac.1a〜mac.2 進行管理) は v0.3.3〜v0.5.0-mac.3 の完了をもって消化済み。現時点の次アクション:
 
@@ -1040,4 +1071,5 @@ mac.2 の単一ターミナル画面統合を受けて、noriba の中核であ�
 3. **v0.5.0-mac.2 (Initial integration)** は ✅ **2026-09-27 完了**。
 4. **v0.5.0-mac.3 (GUI コア統合)** は ✅ **2026-09-28 完了** (3-gate all green、詳細 §3.22)。`feature/mac-3-gui-core` の `main` への local merge を行い、ブランチを完了する。
 5. その後、**v0.5.0-mac.4 (Cocoa UX: Cmd 主体ショートカット / `NSMenu` / D&D / `~/Library/Application Support/noriba/` 永続化)** へ進む。
-6. macOS 対応期間中の Windows 側 issue は引き続き §4 の v0.4.13 以降の patch 枠で並行処理。
+6. macOS 対応期間中の Windows 側 issue は引き続き §4 の patch 枠で並行処理。
+7. **v0.4.13 (文字選択の保持、§3.23)** は ✅ **2026-09-29 完了** (3-gate all green)。`feature/v0.4.13-selection-persist` を `main` へ local merge し、mac.4 ブランチ (`feature/mac-4-cocoa-ux`) には merge 後の `main` を取り込む。

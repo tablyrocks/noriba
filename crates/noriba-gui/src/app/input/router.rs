@@ -610,8 +610,9 @@ impl InputRouter {
             return;
         }
         self.dragging = false;
-        // The selection itself stays put — it only clears on shell
-        // output, resize, or a fresh mouse-down elsewhere.
+        // The selection itself stays put — it only clears on input sent
+        // to the shell, resize, a screen switch or clear, scrollback
+        // eviction of its rows, or a fresh mouse-down elsewhere.
     }
 
     /// The pointer left the view (macOS `mouseExited:`): clear the hover

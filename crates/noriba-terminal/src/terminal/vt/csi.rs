@@ -278,8 +278,8 @@ impl Terminal {
             self.alternate.saved_cursor = Some(saved);
             self.alternate.clear();
             self.active = ActiveScreen::Alternate;
-            // Selection is a primary-buffer concept (absolute buffer coords);
-            // dropping it prevents stale spans from lingering across the switch.
+            // The selection holds the other screen's buffer coords; drop
+            // it so stale spans do not linger across the switch.
             self.selection = None;
         } else {
             if self.active == ActiveScreen::Primary {
@@ -293,6 +293,9 @@ impl Terminal {
                 self.current_bg = saved.bg;
             }
             self.active = ActiveScreen::Primary;
+            // A selection made on the alternate screen holds alternate
+            // buffer coords, which point at unrelated primary rows.
+            self.selection = None;
         }
     }
 
@@ -415,6 +418,16 @@ impl Terminal {
                 }
             }
             2 | 3 => {
+                // The live screen is blanked, so a selection touching it
+                // no longer covers the text the user picked. One that
+                // lives wholly in scrollback is left alone.
+                if let Some(sel) = self.selection {
+                    let top = sel.anchor.row.min(sel.active.row);
+                    let bottom = sel.anchor.row.max(sel.active.row);
+                    if bottom >= live_top && top <= live_bottom {
+                        self.selection = None;
+                    }
+                }
                 let screen = self.active_screen_mut();
                 for r in live_top..=live_bottom {
                     if r >= screen.buffer.len() {

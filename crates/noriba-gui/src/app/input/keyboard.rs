@@ -97,9 +97,9 @@ impl App {
         let bytes = encode(&ev, app_mode);
         if !bytes.is_empty() {
             // Any keypress that will be sent to the shell also snaps the
-            // viewport back to the live tail: browsing history must never
-            // eat what the user is trying to type.
-            session.scroll_to_live();
+            // viewport back to the live tail (browsing history must never
+            // eat what the user is trying to type) and drops the selection.
+            session.prepare_for_typing();
             let _ = session.send(&bytes);
             true
         } else {
@@ -243,7 +243,7 @@ impl App {
         let Some(session) = self.active_session_mut() else {
             return;
         };
-        session.scroll_to_live();
+        session.prepare_for_typing();
         let _ = session.send(text.as_bytes());
     }
 
