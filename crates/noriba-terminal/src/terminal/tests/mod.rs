@@ -3,6 +3,7 @@ mod char_edit; // v0.4.14
 mod charset;
 mod csi;
 mod cursor;
+mod decsc; // v0.4.14
 mod line_edit; // v0.4.14
 mod osc;
 mod reflow;

@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 
 use crate::cell::{Attributes, Color};
 use crate::grid::Row;
+use crate::terminal::Charset;
 
 pub struct Screen {
     /// Circular row buffer. Front rows are the oldest scrollback; the last
@@ -40,6 +41,8 @@ pub struct Screen {
     /// Defaults to the whole screen; reset on resize and on `clear()`.
     pub(crate) scroll_top: u16,
     pub(crate) scroll_bottom: u16,
+    /// DECSC slot (`ESC 7` / `CSI s`), one per screen as in xterm.
+    pub(crate) decsc: Option<SavedCursor>,
 }
 
 impl Screen {
@@ -64,6 +67,7 @@ impl Screen {
             pending_wrap: false,
             scroll_top: 0,
             scroll_bottom: viewport_rows - 1,
+            decsc: None,
         }
     }
 
@@ -99,13 +103,17 @@ impl Screen {
         self.pending_wrap = false;
         self.scroll_top = 0;
         self.scroll_bottom = (viewport_rows as u16).saturating_sub(1);
+        self.decsc = None;
     }
 }
 
-/// Snapshot of cursor + SGR state captured on entering the alternate
-/// screen (`?1049h`) and restored on leaving (`?1049l`). Kept per-screen
-/// (via `Screen::saved_cursor`) rather than global so future support for
-/// legacy `?1048` and DECSC/DECRC can share the same slot naturally.
+/// Snapshot of cursor + SGR state. Two users, with different `row` bases:
+///
+/// - `?1049h` / `?1049l` (`Screen::saved_cursor`): `row` is the primary
+///   screen's *absolute* buffer row (the primary buffer does not change
+///   while the alternate screen is active).
+/// - DECSC / DECRC (`Screen::decsc`): `row` is *live-viewport relative*, so
+///   scrollback eviction between save and restore cannot shift it.
 #[derive(Debug, Clone, Copy)]
 pub struct SavedCursor {
     pub row: usize,
@@ -113,6 +121,10 @@ pub struct SavedCursor {
     pub attrs: Attributes,
     pub fg: Color,
     pub bg: Color,
+    pub(crate) charsets: [Charset; 2],
+    pub(crate) gl: usize,
+    pub(crate) origin_mode: bool,
+    pub(crate) pending_wrap: bool,
 }
 
 /// Which of a `Terminal`'s two screens is currently receiving parser

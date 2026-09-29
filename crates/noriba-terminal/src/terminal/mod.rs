@@ -39,10 +39,11 @@ use crate::{Attributes, Cell, Color, CursorStyle, Parser, ParserEvent};
 use std::sync::Arc;
 
 mod types;
-use types::Charset;
+pub(crate) use types::Charset;
 pub use types::{
     MouseEncoding, MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, SyncOutput, TerminalDefaults,
 };
+mod decsc;
 mod edit;
 mod ops;
 mod print;

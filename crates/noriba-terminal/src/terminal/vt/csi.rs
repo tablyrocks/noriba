@@ -170,6 +170,12 @@ impl Terminal {
                 }
             }
             b'r' if plain => self.set_scroll_region(params),
+            // SCOSC: always a save, since DECSLRM (which shares `CSI s`)
+            // is not implemented.
+            b's' if plain => self.save_cursor(),
+            // SCORC only without params; `CSI > 1 u` etc. (kitty keyboard)
+            // carry intermediates and never get here as `plain`.
+            b'u' if plain && params.is_empty() => self.restore_cursor(),
             b'S' if plain => {
                 let n = Self::param_or_default(params, 0, 1) as usize;
                 self.scroll_up(n);
@@ -359,6 +365,10 @@ impl Terminal {
                 attrs: self.current_attrs,
                 fg: self.current_fg,
                 bg: self.current_bg,
+                charsets: self.charsets,
+                gl: self.gl,
+                origin_mode: self.origin_mode,
+                pending_wrap: self.primary.pending_wrap,
             };
             self.alternate.saved_cursor = Some(saved);
             self.alternate.clear();

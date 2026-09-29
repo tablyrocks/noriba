@@ -4,7 +4,7 @@ use super::super::types::Charset;
 impl Terminal {
     /// Handle a non-CSI/OSC escape sequence: SCS for G0 / G1
     /// (`ESC ( F` / `ESC ) F`), IND (`ESC D`), NEL (`ESC E`) and RI
-    /// (`ESC M`). Everything else (DECKPAM, DECALN, G2/G3 designation, …)
+    /// (`ESC M`), DECSC (`ESC 7`) and DECRC (`ESC 8`). Everything else (DECKPAM, DECALN, G2/G3 designation, …)
     /// is consumed silently.
     pub(in crate::terminal) fn handle_esc(&mut self, intermediates: &[u8], final_byte: u8) {
         match (intermediates, final_byte) {
@@ -16,6 +16,8 @@ impl Terminal {
                 self.index();
             }
             (b"", b'M') => self.reverse_index(),
+            (b"", b'7') => self.save_cursor(),
+            (b"", b'8') => self.restore_cursor(),
             _ => tracing::trace!(
                 ?intermediates,
                 final_byte = format_args!("{:?}", final_byte as char),
