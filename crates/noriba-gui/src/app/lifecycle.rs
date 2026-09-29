@@ -646,14 +646,15 @@ impl App {
             cli.no_shell_integration,
         );
 
-        // v0.4.6 (2026-09-23 revision): materialise the WSL rcfile / ZDOTDIR
-        // hook files under %LOCALAPPDATA%\noriba\wsl-hook\ before `from_parts`
-        // can spawn any WSL session that needs them. Idempotent — repeated
+        // v0.4.6 (2026-09-23 revision; v0.5.0-mac.5a path): materialise the
+        // WSL rcfile / zsh hook files under
+        // %LOCALAPPDATA%\noriba\shell-integration\ before `from_parts` can
+        // spawn any WSL session that needs them. Idempotent — repeated
         // startups with unchanged embedded scripts are a no-op. A write
         // failure is not fatal: WSL sessions will fall back to the
         // no-integration launch path (see ShellChoice::Wsl::to_pty_spec).
-        if integration_enabled && let Err(e) = crate::shell_integration::write_wsl_hook_files() {
-            tracing::warn!(target: "noriba", "WSL hook file write failed: {e:?}");
+        if integration_enabled && let Err(e) = crate::shell_integration::write_hook_files() {
+            tracing::warn!(target: "noriba", "shell integration hook file write failed: {e:?}");
         }
 
         let mut app = Self::from_parts(AppParts {

@@ -1,17 +1,30 @@
-//! v0.4.6: shell integration hook scripts embedded at build time.
+//! Shell integration hook scripts embedded at build time (v0.4.6;
+//! v0.5.0-mac.5a layout).
 //!
 //! OSC 7 (cwd tracking, v0.3.2) and OSC 133 (session status, v0.4.6)
 //! share the same prompt hook in each shell, so both live in a single
 //! script per shell family.
 //!
-//! WSL side uses the rcfile / ZDOTDIR delivery path (2026-09-23 revision):
-//! the two scripts below are materialised under
-//! `%LOCALAPPDATA%\noriba\wsl-hook\` at App startup, then referenced from
-//! a `wsl.exe --exec sh -c '<wrapper>'` launcher that dispatches to
-//! `bash --rcfile ...` or `zsh` with `ZDOTDIR=...` based on the login
-//! shell probe. This replaces v0.4.6's initial post-spawn `SendBytes`
-//! flow so the installer never enters the shell's history and never
-//! echoes at the prompt.
+//! PowerShell gets its script inline through `-Command`. The bash / zsh
+//! scripts are materialised on disk at App startup under
+//! `<data_local_dir>/noriba/shell-integration/`:
+//! `%LOCALAPPDATA%\noriba\shell-integration\` on Windows (for WSL), and
+//! `~/Library/Application Support/noriba/shell-integration/` on macOS.
+//!
+//! ```text
+//! shell-integration/
+//!   bash-rcfile.sh          bash --rcfile target (WSL; macOS with NORIBA_BASH_LOGIN=1)
+//!   noriba-integration.zsh  zsh hooks, sourced by the shim below
+//!   zdotdir/.zshenv         ZDOTDIR shim: restores the user's ZDOTDIR, then
+//!                           sources the user's .zshenv and the hooks
+//! ```
+//!
+//! zsh is started with `ZDOTDIR=<shell-integration>/zdotdir` (kitty /
+//! Ghostty style), so the user's own startup order (.zshenv → .zprofile →
+//! .zshrc → .zlogin) is untouched. None of this ever types into the
+//! interactive prompt, so nothing reaches the shell history. The pre-mac.5a
+//! `%LOCALAPPDATA%\noriba\wsl-hook\` directory is no longer written; a
+//! leftover copy is harmless and deliberately not deleted.
 
 use std::fs;
 use std::io;
@@ -19,20 +32,21 @@ use std::path::{Path, PathBuf};
 
 pub const PS_INTEGRATION: &str = include_str!("./powershell.ps1");
 pub const BASH_RCFILE: &str = include_str!("./bash-rcfile.sh");
-pub const ZDOTDIR_ZSHRC: &str = include_str!("./zdotdir/.zshrc");
+pub const ZSH_INTEGRATION: &str = include_str!("./noriba-integration.zsh");
+pub const ZDOTDIR_ZSHENV: &str = include_str!("./zdotdir/.zshenv");
 
-/// Pure resolver for the WSL rcfile hook directory:
-/// `<base>\noriba\wsl-hook\`. `None` when the platform directory is
-/// unknown, so callers skip installing hooks instead of panicking.
-pub fn wsl_hook_dir_from(base: Option<PathBuf>) -> Option<PathBuf> {
-    Some(base?.join("noriba").join("wsl-hook"))
+/// Pure resolver for the hook directory: `<base>/noriba/shell-integration`.
+/// `None` when the platform directory is unknown, so callers skip
+/// installing hooks instead of panicking.
+pub fn hook_dir_from(base: Option<PathBuf>) -> Option<PathBuf> {
+    Some(base?.join("noriba").join("shell-integration"))
 }
 
-/// `%LOCALAPPDATA%\noriba\wsl-hook\` (FOLDERID_LocalAppData). Only
-/// meaningful on Windows (WSL); on other targets it resolves but is never
-/// used because `ShellChoice::Wsl` is unavailable there.
-pub fn wsl_hook_dir() -> Option<PathBuf> {
-    wsl_hook_dir_from(dirs::data_local_dir())
+/// `<data_local_dir>/noriba/shell-integration` — `%LOCALAPPDATA%` on
+/// Windows (FOLDERID_LocalAppData), `~/Library/Application Support` on
+/// macOS.
+pub fn hook_dir() -> Option<PathBuf> {
+    hook_dir_from(dirs::data_local_dir())
 }
 
 /// Translate a Windows path to its WSL2 `/mnt/<drive>/...` equivalent.
@@ -74,33 +88,47 @@ fn write_if_changed(path: &Path, content: &[u8]) -> io::Result<()> {
     fs::write(path, content)
 }
 
-/// Materialise the WSL bash rcfile and zsh ZDOTDIR `.zshrc` under
-/// [`wsl_hook_dir`]. Idempotent — safe to call on every App startup.
+/// Delete `path` if it exists; a missing file is not an error.
+fn remove_if_exists(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Materialise the bash rcfile, the zsh hooks and the zsh ZDOTDIR shim
+/// under [`hook_dir`]. Idempotent — safe to call on every App startup.
+///
+/// Returns `Ok(())` on success or when `hook_dir()` is `None` (no data
+/// dir — the caller can decide to log and continue). I/O errors during
+/// write are surfaced.
+pub fn write_hook_files() -> io::Result<()> {
+    let Some(dir) = hook_dir() else {
+        return Ok(());
+    };
+    write_hook_files_to(&dir)
+}
+
+/// Same as [`write_hook_files`] but writes under a caller-supplied
+/// directory. Exposed for tests that must not touch the real data dir.
 ///
 /// The embedded scripts are normalised to LF line endings before writing
 /// (defence in depth against a `git config core.autocrlf=true` checkout
 /// or an editor that saved CRLF into the source file), because bash/zsh
 /// treat `\r` inside quoted strings as an ordinary character and the
-/// OSC hooks would emit malformed escape sequences.
-///
-/// Returns `Ok(())` on success or when `wsl_hook_dir()` is `None` (no
-/// `LOCALAPPDATA` — the caller can decide to log and continue). I/O
-/// errors during write are surfaced.
-pub fn write_wsl_hook_files() -> io::Result<()> {
-    let Some(dir) = wsl_hook_dir() else {
-        return Ok(());
-    };
-    write_wsl_hook_files_to(&dir)
-}
-
-/// Same as [`write_wsl_hook_files`] but writes under a caller-supplied
-/// directory. Exposed for tests that must not rely on the process-wide
-/// `LOCALAPPDATA` env var (parallel tests would race on it).
-pub fn write_wsl_hook_files_to(dir: &Path) -> io::Result<()> {
-    let bash = BASH_RCFILE.replace("\r\n", "\n");
-    let zsh = ZDOTDIR_ZSHRC.replace("\r\n", "\n");
-    write_if_changed(&dir.join("bash-rcfile.sh"), bash.as_bytes())?;
-    write_if_changed(&dir.join("zdotdir").join(".zshrc"), zsh.as_bytes())?;
+/// OSC hooks would emit malformed escape sequences. The zsh hooks are
+/// written before the shim that sources them. A stale v0.4.6
+/// `zdotdir/.zshrc` (a noriba artefact) is deleted.
+pub fn write_hook_files_to(dir: &Path) -> io::Result<()> {
+    let lf = |s: &str| s.replace("\r\n", "\n");
+    write_if_changed(&dir.join("bash-rcfile.sh"), lf(BASH_RCFILE).as_bytes())?;
+    write_if_changed(
+        &dir.join("noriba-integration.zsh"),
+        lf(ZSH_INTEGRATION).as_bytes(),
+    )?;
+    let zdotdir = dir.join("zdotdir");
+    write_if_changed(&zdotdir.join(".zshenv"), lf(ZDOTDIR_ZSHENV).as_bytes())?;
+    remove_if_exists(&zdotdir.join(".zshrc"))?;
     Ok(())
 }
 
@@ -196,25 +224,35 @@ mod tests {
         assert_eq!(wsl_path_from_win(Path::new("С:\\foo")), None);
     }
 
-    // --- wsl_hook_dir ---
+    // --- hook_dir ---
+
+    #[test]
+    fn hook_dir_from_joins_noriba_shell_integration() {
+        let base = PathBuf::from("base");
+        assert_eq!(
+            hook_dir_from(Some(base.clone())),
+            Some(base.join("noriba").join("shell-integration"))
+        );
+    }
 
     #[test]
     #[cfg(target_os = "windows")]
-    fn wsl_hook_dir_from_joins_noriba_wsl_hook() {
+    fn hook_dir_from_matches_the_localappdata_layout() {
         assert_eq!(
-            wsl_hook_dir_from(Some(PathBuf::from(r"C:\Users\test\AppData\Local"))),
+            hook_dir_from(Some(PathBuf::from(r"C:\Users\test\AppData\Local"))),
             Some(PathBuf::from(
-                r"C:\Users\test\AppData\Local\noriba\wsl-hook"
+                r"C:\Users\test\AppData\Local\noriba\shell-integration"
             ))
         );
     }
 
     #[test]
-    fn wsl_hook_dir_from_none_when_base_unknown() {
-        assert_eq!(wsl_hook_dir_from(None), None);
+    fn hook_dir_from_none_when_base_unknown() {
+        assert_eq!(hook_dir_from(None), None);
     }
 
-    /// Review Focus #1: the hook files must land where v0.4.11 wrote them.
+    /// v0.4.11 Review Focus #1, kept: `dirs::data_local_dir()` is
+    /// `%LOCALAPPDATA%` on Windows.
     #[cfg(target_os = "windows")]
     #[test]
     fn dirs_data_local_dir_matches_localappdata_env() {
@@ -223,21 +261,33 @@ mod tests {
         }
     }
 
+    /// spec §1-2: macOS hooks live next to settings / workspace under
+    /// `~/Library/Application Support/noriba/`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn hook_dir_is_under_application_support_on_macos() {
+        let dir = hook_dir().expect("macOS always has a data_local_dir");
+        assert!(
+            dir.ends_with("Library/Application Support/noriba/shell-integration"),
+            "got {dir:?}"
+        );
+    }
+
     // --- wsl_sh_c_wrapper ---
 
     #[test]
     fn wsl_sh_c_wrapper_contains_bash_and_zsh_arms() {
-        let dir = Path::new(r"C:\Users\yoichiro\AppData\Local\noriba\wsl-hook");
+        let dir = Path::new(r"C:\Users\yoichiro\AppData\Local\noriba\shell-integration");
         let w = wsl_sh_c_wrapper(dir).expect("wrapper must translate the path");
         assert!(w.contains("case \"$SHELL_PATH\""));
         assert!(w.contains("*/bash)"));
         assert!(w.contains("*/zsh)"));
         assert!(w.contains(
-            "--rcfile '/mnt/c/Users/yoichiro/AppData/Local/noriba/wsl-hook/bash-rcfile.sh'"
+            "--rcfile '/mnt/c/Users/yoichiro/AppData/Local/noriba/shell-integration/bash-rcfile.sh'"
         ));
-        assert!(
-            w.contains("ZDOTDIR='/mnt/c/Users/yoichiro/AppData/Local/noriba/wsl-hook/zdotdir'")
-        );
+        assert!(w.contains(
+            "ZDOTDIR='/mnt/c/Users/yoichiro/AppData/Local/noriba/shell-integration/zdotdir'"
+        ));
         assert!(w.contains("shell integration not supported"));
         assert!(w.contains(">&2"));
     }
@@ -254,7 +304,12 @@ mod tests {
         assert!(w.contains("${SHELL:-$(getent passwd"));
     }
 
-    // --- BASH_RCFILE / ZDOTDIR_ZSHRC content sanity ---
+    // --- BASH_RCFILE content ---
+
+    fn pos(src: &str, needle: &str) -> usize {
+        src.find(needle)
+            .unwrap_or_else(|| panic!("expected {needle:?} in script"))
+    }
 
     #[test]
     fn bash_rcfile_sources_user_bashrc_before_installing_hooks() {
@@ -262,33 +317,28 @@ mod tests {
         // PS1 wrap so a user's PS1 tweaks are preserved and only then
         // wrapped with the FTCS marks.
         let src = BASH_RCFILE;
-        let src_pos = src
-            .find(". \"$HOME/.bashrc\"")
-            .expect("must source ~/.bashrc");
-        let ps1_pos = src
-            .find("133;A")
-            .expect("must install OSC 133 A prompt mark");
-        assert!(
-            src_pos < ps1_pos,
-            "sourcing ~/.bashrc must precede PS1 wrap; got src={src_pos} ps1={ps1_pos}"
-        );
+        assert!(pos(src, ". \"$HOME/.bashrc\"") < pos(src, "133;A"));
     }
 
+    /// spec §1-4: NORIBA_BASH_LOGIN=1 replays bash's login order —
+    /// /etc/profile, then the first readable of ~/.bash_profile,
+    /// ~/.bash_login, ~/.profile — and never ~/.bashrc directly.
     #[test]
-    fn zdotdir_zshrc_resets_zdotdir_before_sourcing_user_zshrc() {
-        // ZDOTDIR must be restored to $HOME BEFORE ~/.zshrc runs so
-        // oh-my-zsh's `$ZSH` (typically `$ZDOTDIR/.oh-my-zsh`) resolves
-        // to the user's real installation, not noriba's hook dir.
-        let src = ZDOTDIR_ZSHRC;
-        let reset = src
-            .find("export ZDOTDIR=\"$HOME\"")
-            .expect("must restore ZDOTDIR");
-        let source = src
-            .find("source \"$HOME/.zshrc\"")
-            .expect("must source ~/.zshrc");
+    fn bash_rcfile_login_branch_replays_bash_login_order() {
+        let src = BASH_RCFILE;
+        let branch = pos(src, "if [ \"$NORIBA_BASH_LOGIN\" = 1 ]; then");
+        let unset = pos(src, "unset NORIBA_BASH_LOGIN");
+        let etc = pos(src, ". /etc/profile");
+        let profile = pos(src, ". \"$HOME/.bash_profile\"");
+        let login = pos(src, ". \"$HOME/.bash_login\"");
+        let dot_profile = pos(src, ". \"$HOME/.profile\"");
+        let bashrc = pos(src, ". \"$HOME/.bashrc\"");
+        assert!(branch < unset && unset < etc && etc < profile);
+        assert!(profile < login && login < dot_profile && dot_profile < bashrc);
         assert!(
-            reset < source,
-            "ZDOTDIR reset must precede sourcing ~/.zshrc; got reset={reset} source={source}"
+            src.contains("elif [ -r \"$HOME/.bash_login\" ]")
+                && src.contains("elif [ -r \"$HOME/.profile\" ]"),
+            "only the first existing login file may be sourced"
         );
     }
 
@@ -309,28 +359,83 @@ mod tests {
         );
     }
 
+    /// The DEBUG trap must ignore PROMPT_COMMAND's own entries (the
+    /// v0.4.6 script emitted a spurious C / D pair on every prompt).
     #[test]
-    fn zdotdir_zshrc_installs_osc7_and_osc133_hooks() {
-        let src = ZDOTDIR_ZSHRC;
+    fn bash_rcfile_debug_trap_only_counts_the_first_command_after_a_prompt() {
+        let src = BASH_RCFILE;
+        assert!(src.contains("_noriba_bash_prompt_ready()"));
+        assert!(src.contains("[ -n \"$_noriba_at_prompt\" ] || return"));
+        assert!(src.contains("_noriba_bash_precmd*) return ;;"));
+        // precmd first, prompt_ready last, newline-separated.
+        assert!(src.contains("PROMPT_COMMAND=\"_noriba_bash_precmd${PROMPT_COMMAND:+\n$PROMPT_COMMAND}\n_noriba_bash_prompt_ready\""));
+    }
+
+    // --- ZDOTDIR_ZSHENV (shim) content ---
+
+    /// spec §1-3: remember the hook dir, restore the user's ZDOTDIR, and
+    /// only then source the user's .zshenv; hooks load for interactive
+    /// shells only.
+    #[test]
+    fn zshenv_shim_restores_zdotdir_before_sourcing_user_zshenv() {
+        let src = ZDOTDIR_ZSHENV;
+        let remember = pos(src, "_noriba_dir=\"${ZDOTDIR:h}\"");
+        let user = pos(src, "export ZDOTDIR=\"$NORIBA_USER_ZDOTDIR\"");
+        let unset_user = pos(src, "unset NORIBA_USER_ZDOTDIR");
+        let unset = pos(src, "unset ZDOTDIR");
+        let source = pos(src, "source \"${ZDOTDIR:-$HOME}/.zshenv\"");
+        assert!(remember < user && user < unset_user && unset_user < unset);
+        assert!(unset < source);
+        let interactive = pos(src, "[[ -o interactive");
+        assert!(source < interactive);
+        assert!(src.contains("\"$_noriba_dir/noriba-integration.zsh\""));
+    }
+
+    // --- ZSH_INTEGRATION content ---
+
+    #[test]
+    fn zsh_integration_installs_osc7_and_osc133_hooks() {
+        let src = ZSH_INTEGRATION;
         assert!(src.contains(r"\e]7;file://"), "OSC 7 emit missing");
         assert!(src.contains(r"\e]133;E"), "OSC 133 E emit missing");
         assert!(src.contains(r"\e]133;C"), "OSC 133 C emit missing");
         assert!(src.contains(r"\e]133;D"), "OSC 133 D emit missing");
-        assert!(
-            src.contains("precmd_functions") || src.contains("add-zsh-hook precmd"),
-            "precmd hook install missing"
-        );
-        assert!(
-            src.contains("preexec_functions") || src.contains("add-zsh-hook preexec"),
-            "preexec hook install missing"
-        );
+        assert!(src.contains("add-zsh-hook preexec _noriba_preexec"));
     }
 
-    // --- write_wsl_hook_files_to idempotency ---
+    /// Drafter note in the plan: `_noriba_precmd` first, the PS1 marker
+    /// kept last, and a zle line-init fallback for the first prompt.
+    #[test]
+    fn zsh_integration_keeps_the_ps1_marker_hook_last() {
+        let src = ZSH_INTEGRATION;
+        let first = pos(src, "add-zsh-hook precmd _noriba_precmd\n");
+        let mark = pos(src, "add-zsh-hook precmd _noriba_precmd_mark\n");
+        assert!(first < mark);
+        assert!(src.contains(
+            "precmd_functions=(${precmd_functions:#_noriba_precmd_mark} _noriba_precmd_mark)"
+        ));
+        assert!(src.contains("add-zle-hook-widget line-init _noriba_line_init"));
+    }
+
+    // --- spec §1-6: OSC 7 percent-encode ---
+
+    #[test]
+    fn both_shells_percent_encode_osc7_bytewise() {
+        for src in [BASH_RCFILE, ZSH_INTEGRATION] {
+            assert!(src.contains("_noriba_urlencode \"$PWD\""));
+            assert!(
+                src.contains("local LC_ALL=C"),
+                "byte-wise loop needs LC_ALL=C"
+            );
+            assert!(src.contains("[A-Za-z0-9/._~-]"));
+            assert!(src.contains("'%%%02X'"), "upper-case %XX");
+        }
+    }
+
+    // --- write_hook_files_to ---
     //
-    // We test through `write_wsl_hook_files_to(dir)` rather than the
-    // top-level `write_wsl_hook_files()` so parallel tests don't race
-    // on the process-wide `LOCALAPPDATA` env var.
+    // Tested through `write_hook_files_to(dir)` rather than the top-level
+    // `write_hook_files()` so no test touches the real data dir.
 
     fn unique_tempdir(tag: &str) -> PathBuf {
         // Nanosecond timestamp keeps parallel test threads on distinct
@@ -345,49 +450,104 @@ mod tests {
         dir
     }
 
+    fn hook_files(dir: &Path) -> [PathBuf; 3] {
+        [
+            dir.join("bash-rcfile.sh"),
+            dir.join("noriba-integration.zsh"),
+            dir.join("zdotdir").join(".zshenv"),
+        ]
+    }
+
     #[test]
-    fn write_wsl_hook_files_is_idempotent() {
-        let tmp = unique_tempdir("wsl-hook-idempotent");
-        write_wsl_hook_files_to(&tmp).expect("first write");
-        let bash_path = tmp.join("bash-rcfile.sh");
-        let zsh_path = tmp.join("zdotdir").join(".zshrc");
-        assert!(bash_path.exists());
-        assert!(zsh_path.exists());
-        let mtime1 = fs::metadata(&bash_path).unwrap().modified().unwrap();
+    fn write_hook_files_writes_all_three_scripts() {
+        let tmp = unique_tempdir("hook-write");
+        write_hook_files_to(&tmp).expect("write");
+        let [bash, zsh, zshenv] = hook_files(&tmp);
+        assert_eq!(
+            fs::read_to_string(bash).unwrap(),
+            BASH_RCFILE.replace("\r\n", "\n")
+        );
+        assert_eq!(
+            fs::read_to_string(zsh).unwrap(),
+            ZSH_INTEGRATION.replace("\r\n", "\n")
+        );
+        assert_eq!(
+            fs::read_to_string(zshenv).unwrap(),
+            ZDOTDIR_ZSHENV.replace("\r\n", "\n")
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn write_hook_files_is_idempotent() {
+        let tmp = unique_tempdir("hook-idempotent");
+        write_hook_files_to(&tmp).expect("first write");
+        let mtimes1: Vec<_> = hook_files(&tmp)
+            .iter()
+            .map(|p| fs::metadata(p).unwrap().modified().unwrap())
+            .collect();
 
         std::thread::sleep(std::time::Duration::from_millis(50));
-        write_wsl_hook_files_to(&tmp).expect("second write");
-        let mtime2 = fs::metadata(&bash_path).unwrap().modified().unwrap();
-        assert_eq!(mtime1, mtime2, "idempotent call must not rewrite the file");
+        write_hook_files_to(&tmp).expect("second write");
+        let mtimes2: Vec<_> = hook_files(&tmp)
+            .iter()
+            .map(|p| fs::metadata(p).unwrap().modified().unwrap())
+            .collect();
+        assert_eq!(
+            mtimes1, mtimes2,
+            "idempotent call must not rewrite the files"
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
-    fn write_wsl_hook_files_restores_after_manual_edit() {
-        let tmp = unique_tempdir("wsl-hook-restore");
-        write_wsl_hook_files_to(&tmp).expect("initial write");
-        let bash_path = tmp.join("bash-rcfile.sh");
-        fs::write(&bash_path, b"tampered\n").unwrap();
+    fn write_hook_files_restores_after_manual_edit() {
+        let tmp = unique_tempdir("hook-restore");
+        write_hook_files_to(&tmp).expect("initial write");
+        let [bash, zsh, _] = hook_files(&tmp);
+        fs::write(&bash, b"tampered\n").unwrap();
+        fs::write(&zsh, b"tampered\n").unwrap();
 
-        write_wsl_hook_files_to(&tmp).expect("re-write");
-        let content = fs::read_to_string(&bash_path).unwrap();
-        assert!(content.contains("_noriba_bash_precmd"));
+        write_hook_files_to(&tmp).expect("re-write");
+        assert!(
+            fs::read_to_string(&bash)
+                .unwrap()
+                .contains("_noriba_bash_precmd")
+        );
+        assert!(fs::read_to_string(&zsh).unwrap().contains("_noriba_precmd"));
 
         let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
-    fn write_wsl_hook_files_normalises_crlf() {
+    fn write_hook_files_normalises_crlf() {
         // Even if the source came out as CRLF (autocrlf checkout), the
-        // materialised file must be LF-only so bash/zsh don't get \r
+        // materialised files must be LF-only so bash/zsh don't get \r
         // inside quoted OSC escape sequences.
-        let tmp = unique_tempdir("wsl-hook-crlf");
-        write_wsl_hook_files_to(&tmp).expect("write");
-        let bash = fs::read(tmp.join("bash-rcfile.sh")).unwrap();
-        assert!(!bash.contains(&b'\r'), "bash rcfile must not contain CR");
-        let zsh = fs::read(tmp.join("zdotdir").join(".zshrc")).unwrap();
-        assert!(!zsh.contains(&b'\r'), "zdotdir zshrc must not contain CR");
+        let tmp = unique_tempdir("hook-crlf");
+        write_hook_files_to(&tmp).expect("write");
+        for path in hook_files(&tmp) {
+            let bytes = fs::read(&path).unwrap();
+            assert!(!bytes.contains(&b'\r'), "{path:?} must not contain CR");
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// spec §1-2: the v0.4.6 `zdotdir/.zshrc` is a noriba artefact; the
+    /// writer deletes it so a stale copy can never shadow the shim design.
+    #[test]
+    fn write_hook_files_deletes_stale_zdotdir_zshrc() {
+        let tmp = unique_tempdir("hook-stale-zshrc");
+        let stale = tmp.join("zdotdir").join(".zshrc");
+        fs::create_dir_all(stale.parent().unwrap()).unwrap();
+        fs::write(&stale, b"# old noriba hook\n").unwrap();
+
+        write_hook_files_to(&tmp).expect("write");
+        assert!(!stale.exists(), "stale zdotdir/.zshrc must be removed");
+        // And a second run (nothing to delete) still succeeds.
+        write_hook_files_to(&tmp).expect("write again");
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

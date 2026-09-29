@@ -205,7 +205,7 @@ impl ShellChoice {
                 // wsl.exe launcher's cwd, not the shell's cwd inside the
                 // distro; `--cd` above is the only way to set that.
                 if integration_enabled
-                    && let Some(hook_dir) = crate::shell_integration::wsl_hook_dir()
+                    && let Some(hook_dir) = crate::shell_integration::hook_dir()
                     && let Some(wrapper) = crate::shell_integration::wsl_sh_c_wrapper(&hook_dir)
                 {
                     args.push("--exec".into());
@@ -369,7 +369,7 @@ mod wsl_init_bytes_tests {
 
     #[test]
     fn wsl_variant_appends_exec_sh_c_wrapper_when_integration_enabled() {
-        // Requires a resolvable LocalAppData dir so wsl_hook_dir() returns
+        // Requires a resolvable LocalAppData dir so hook_dir() returns
         // Some; on Windows it always is. On macOS dirs() also returns Some,
         // but the wrapper itself rejects the unix path, so probe both.
         let (spec, init) = ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true);
@@ -378,7 +378,7 @@ mod wsl_init_bytes_tests {
             "WSL init must be None in rcfile mode"
         );
         let has_exec = spec.args.iter().any(|a| a == "--exec");
-        if crate::shell_integration::wsl_hook_dir()
+        if crate::shell_integration::hook_dir()
             .and_then(|d| crate::shell_integration::wsl_sh_c_wrapper(&d))
             .is_some()
         {
@@ -715,7 +715,7 @@ mod shell_display_name_tests {
 #[cfg(test)]
 mod v0_4_6_integration_tests {
     use super::*;
-    use crate::shell_integration::{BASH_RCFILE, PS_INTEGRATION, ZDOTDIR_ZSHRC};
+    use crate::shell_integration::{BASH_RCFILE, PS_INTEGRATION, ZSH_INTEGRATION};
 
     // --- PS_INTEGRATION content ---
     #[test]
@@ -768,7 +768,7 @@ mod v0_4_6_integration_tests {
         );
     }
 
-    // --- BASH_RCFILE / ZDOTDIR_ZSHRC content (v0.4.6 rcfile revision) ---
+    // --- BASH_RCFILE / ZSH_INTEGRATION content (v0.5.0-mac.5a layout) ---
     #[test]
     fn bash_rcfile_installs_hooks() {
         assert!(BASH_RCFILE.contains("PROMPT_COMMAND"));
@@ -776,33 +776,23 @@ mod v0_4_6_integration_tests {
     }
 
     #[test]
-    fn zdotdir_zshrc_installs_hooks() {
-        assert!(
-            ZDOTDIR_ZSHRC.contains("precmd_functions")
-                || ZDOTDIR_ZSHRC.contains("add-zsh-hook precmd")
-        );
-        assert!(
-            ZDOTDIR_ZSHRC.contains("preexec_functions")
-                || ZDOTDIR_ZSHRC.contains("add-zsh-hook preexec")
-        );
+    fn zsh_integration_installs_hooks() {
+        assert!(ZSH_INTEGRATION.contains("add-zsh-hook precmd"));
+        assert!(ZSH_INTEGRATION.contains("add-zsh-hook preexec"));
     }
 
     #[test]
     fn bash_rcfile_emits_all_osc_133_subtypes() {
-        assert!(BASH_RCFILE.contains("133;A"));
-        assert!(BASH_RCFILE.contains("133;B"));
-        assert!(BASH_RCFILE.contains("133;C"));
-        assert!(BASH_RCFILE.contains("133;D"));
-        assert!(BASH_RCFILE.contains("133;E"));
+        for sub in ["133;A", "133;B", "133;C", "133;D", "133;E"] {
+            assert!(BASH_RCFILE.contains(sub), "{sub} missing");
+        }
     }
 
     #[test]
-    fn zdotdir_zshrc_emits_all_osc_133_subtypes() {
-        assert!(ZDOTDIR_ZSHRC.contains("133;A"));
-        assert!(ZDOTDIR_ZSHRC.contains("133;B"));
-        assert!(ZDOTDIR_ZSHRC.contains("133;C"));
-        assert!(ZDOTDIR_ZSHRC.contains("133;D"));
-        assert!(ZDOTDIR_ZSHRC.contains("133;E"));
+    fn zsh_integration_emits_all_osc_133_subtypes() {
+        for sub in ["133;A", "133;B", "133;C", "133;D", "133;E"] {
+            assert!(ZSH_INTEGRATION.contains(sub), "{sub} missing");
+        }
     }
 
     #[test]
@@ -811,13 +801,13 @@ mod v0_4_6_integration_tests {
     }
 
     #[test]
-    fn zdotdir_zshrc_still_emits_osc_7_for_cwd() {
-        assert!(ZDOTDIR_ZSHRC.contains("7;file://"));
+    fn zsh_integration_still_emits_osc_7_for_cwd() {
+        assert!(ZSH_INTEGRATION.contains("7;file://"));
     }
 
     #[test]
     fn rcfiles_ps1_install_is_idempotent() {
-        for src in [BASH_RCFILE, ZDOTDIR_ZSHRC] {
+        for src in [BASH_RCFILE, ZSH_INTEGRATION] {
             assert!(
                 src.contains("133;A") && src.contains("case ") && src.contains("*'133;A'*"),
                 "PS1 install must guard duplicates via case pattern; got {src:?}"
