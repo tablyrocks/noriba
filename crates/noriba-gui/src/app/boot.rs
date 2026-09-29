@@ -21,6 +21,7 @@ use noriba_config::settings::SettingsState;
 use noriba_config::workspace::WorkspaceState;
 use noriba_config::{settings_io, workspace_io};
 
+use super::Persistence;
 use crate::cli::{Cli, validate_cli_shell};
 use crate::crash::CrashConfig;
 use crate::state::shell_choice::ShellChoice;
@@ -41,6 +42,14 @@ impl BootPaths {
         Self {
             workspace: workspace_io::default_workspace_path(),
             settings: settings_io::default_settings_path(),
+        }
+    }
+
+    /// `Persistence::Enabled` writing back to these same files.
+    pub fn persistence(&self) -> Persistence {
+        Persistence::Enabled {
+            workspace: self.workspace.clone(),
+            settings: self.settings.clone(),
         }
     }
 }
@@ -383,6 +392,18 @@ mod tests {
         assert_eq!(
             std::mem::discriminant(restored),
             std::mem::discriminant(&ShellChoice::platform_default())
+        );
+    }
+
+    #[test]
+    fn boot_paths_persistence_points_at_the_same_files() {
+        let paths = fixed_paths();
+        assert_eq!(
+            paths.persistence(),
+            crate::app::Persistence::Enabled {
+                workspace: paths.workspace.clone(),
+                settings: paths.settings.clone(),
+            }
         );
     }
 }

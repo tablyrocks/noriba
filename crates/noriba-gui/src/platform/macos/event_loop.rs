@@ -63,10 +63,11 @@ use objc2_quartz_core::CAMetalLayer;
 
 use noriba_config::Config;
 use noriba_config::settings::SettingsState;
+use noriba_config::workspace::WorkspaceState;
 use noriba_render::RenderBackend;
 use noriba_render::metal::MetalBackend;
 
-use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted, MenuCommand};
+use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted, MenuCommand, Persistence};
 use crate::cli::Cli;
 use crate::crash::PreviousCrash;
 use crate::shortcut::ShortcutScheme;
@@ -555,12 +556,16 @@ impl MacHost {
     }
 }
 
-/// Everything `main_macos` hands to [`run_app`] (spec §4.7).
+/// Everything `main_macos` hands to [`run_app`] (spec §4.7): the loaded
+/// config plus `app::boot`'s startup plan (v0.5.0-mac.4 D2).
 pub struct BootArgs {
     pub config: Config,
+    pub workspace: Option<WorkspaceState>,
     pub cli_shell: Option<ShellChoice>,
+    pub settings: SettingsState,
     pub cli: Cli,
     pub previous_crashes: Vec<PreviousCrash>,
+    pub persistence: Persistence,
 }
 
 /// Instance variables for `TerminalView`.
@@ -1017,19 +1022,18 @@ impl TerminalView {
         let redraw = self.ivars().redraw.clone();
         let window = Window::new(mtm, self, redraw.clone());
         let wake = window.make_wake_fn();
-        // D9: no workspace, default settings, persistence disabled inside
-        // `new_macos`.
         let app = App::new_macos(
             backend,
             window,
             wake,
             &args.config,
             scale as f32,
-            None,
+            args.workspace,
             args.cli_shell,
-            SettingsState::default(),
+            args.settings,
             args.cli,
             args.previous_crashes,
+            args.persistence,
         )?;
 
         *self.ivars().host.borrow_mut() = Some(MacHost::new(app, MacInputHost::new(redraw, scale)));

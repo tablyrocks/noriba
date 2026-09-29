@@ -372,28 +372,28 @@ fn seeded_test_workspace() -> WorkspaceState {
     crate::state::persist::snapshot(&state)
 }
 
-/// Where `App::from_parts` persists the workspace/settings snapshots:
-/// `Some((workspace_path, settings_path))` spawns both background save
-/// threads, `None` spawns neither (D9: macOS does not persist in mac.3,
-/// and headless test constructors never should).
+/// Where `App::from_parts` persists the workspace/settings snapshots.
+/// `Enabled` spawns both background save threads; `Disabled` spawns
+/// neither.
 ///
-/// Design-note deviation: the spec's `Persistence::{Enabled{..},
-/// Disabled}` two-variant enum is not used here. A hand-rolled enum
-/// mirroring `Option` would have its `Enabled`-equivalent variant
-/// constructed only by `App::new` (Windows-only, non-test code) —
-/// `dead_code`'s "variant is never constructed" check is a real,
-/// per-target finding (verified empirically), not a false positive
-/// clippy is more aggressive about; it fires identically under plain
-/// `rustc`/`cargo build`. Since CLAUDE.md forbids both
-/// `#[allow(dead_code)]` and cfg-gating enum variants, and `-D warnings`
-/// must pass on this (macOS) host, `Option`/tuples (std/structural types,
-/// not subject to this crate-local "never constructed" analysis) are the
-/// only shape that satisfies both constraints. This is a settled
-/// trade-off, not an open question: the spec's named enum would be dead
-/// code on macOS specifically (D9 — mac.3 never persists there), so
-/// reintroduce it only if a future feature gives macOS a real (non-test)
-/// `Enabled` construction site.
-pub(crate) type Persistence = Option<(std::path::PathBuf, std::path::PathBuf)>;
+/// Production startup always passes `Enabled` with the user's real
+/// files (`app::boot::BootPaths::user_default().persistence()`): `App::new`
+/// on Windows and, since v0.5.0-mac.4 (D2), `run_app` on macOS. The
+/// headless test constructors always use `Disabled`, and any other test
+/// that builds an `App` must either pass `Disabled` or point `Enabled` at
+/// a temporary directory — tests never write the real `config_dir()`.
+///
+/// (mac.3 used `Option<(PathBuf, PathBuf)>` here because an `Enabled`
+/// variant built only by the Windows `App::new` would have been dead code
+/// on macOS; with macOS persisting too, that condition no longer holds.)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Persistence {
+    Enabled {
+        workspace: std::path::PathBuf,
+        settings: std::path::PathBuf,
+    },
+    Disabled,
+}
 
 /// Everything a platform-specific constructor (`App::new`, `App::new_macos`,
 /// the headless test constructors) must build itself before handing off to
@@ -519,7 +519,10 @@ impl App {
         }
 
         let (save, settings_save) = match persistence {
-            Some((workspace_path, settings_path)) => (
+            Persistence::Enabled {
+                workspace: workspace_path,
+                settings: settings_path,
+            } => (
                 Some(crate::state::persist::SaveHandle::<WorkspaceState>::spawn(
                     workspace_path,
                 )),
@@ -527,7 +530,7 @@ impl App {
                     settings_path,
                 )),
             ),
-            None => (None, None),
+            Persistence::Disabled => (None, None),
         };
 
         let mut app = Self {
@@ -664,10 +667,7 @@ impl App {
             settings,
             cli,
             previous_crashes,
-            persistence: Some((
-                noriba_config::workspace_io::default_workspace_path(),
-                noriba_config::settings_io::default_settings_path(),
-            )),
+            persistence: super::boot::BootPaths::user_default().persistence(),
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -684,9 +684,9 @@ impl App {
     }
 
     /// Construct an `App` on macOS backed by `MetalBackend` and an AppKit
-    /// wake callback. Persistence is always `Disabled` here (D9: mac.3
-    /// neither reads nor writes `~/Library/Application Support/noriba/` —
-    /// that lands in mac.4).
+    /// wake callback. `persistence` comes from the caller (v0.5.0-mac.4
+    /// D2): `run_app` passes the user's real files, tests pass
+    /// `Persistence::Disabled` or a `TempDir`.
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     pub fn new_macos(
@@ -700,6 +700,7 @@ impl App {
         settings: SettingsState,
         cli: crate::cli::Cli,
         previous_crashes: Vec<crate::crash::PreviousCrash>,
+        persistence: Persistence,
     ) -> Result<Self, AppError> {
         Self::from_parts(AppParts {
             backend,
@@ -712,7 +713,7 @@ impl App {
             settings,
             cli,
             previous_crashes,
-            persistence: None,
+            persistence,
         })
     }
 
@@ -747,12 +748,12 @@ impl App {
             settings,
             cli: crate::cli::Cli::parse_from(["noriba"]),
             previous_crashes: Vec::new(),
-            persistence: None,
+            persistence: Persistence::Disabled,
         })
     }
 
     /// Test helper: construct an `App` with pre-populated settings state on
-    /// macOS. Same `seeded_test_workspace()` / `persistence: None`
+    /// macOS. Same `seeded_test_workspace()` / `Persistence::Disabled`
     /// shape as the Windows variant above.
     #[cfg(target_os = "macos")]
     #[doc(hidden)]
@@ -772,7 +773,7 @@ impl App {
             settings,
             cli: crate::cli::Cli::parse_from(["noriba"]),
             previous_crashes: Vec::new(),
-            persistence: None,
+            persistence: Persistence::Disabled,
         })
     }
 

@@ -206,6 +206,7 @@ pub struct App {
 
 pub mod boot;
 mod lifecycle;
+pub use lifecycle::Persistence;
 use lifecycle::spawn_session;
 
 mod sync;
