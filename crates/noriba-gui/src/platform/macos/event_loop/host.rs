@@ -60,6 +60,11 @@ impl MacHost {
             PendingInput::ScreenChanged => self.app.mark_settings_dirty(),
             PendingInput::ScreenParametersChanged => {
                 self.app.mark_settings_dirty();
+                // Spec §3-3: the crash reports' monitor list follows the
+                // new screen set. Safe under the host borrow — NSScreen /
+                // MTLCreateSystemDefaultDevice queries never re-enter the
+                // view or its delegates.
+                crate::crash::refresh_prepared_context();
             }
             PendingInput::AnimTick => self.router.on_anim_tick(&mut self.app),
             PendingInput::BlinkTick => self.router.on_blink_tick(&mut self.app),

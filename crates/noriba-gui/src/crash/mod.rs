@@ -11,12 +11,16 @@ pub mod cli;
 #[cfg(target_os = "windows")]
 pub mod minidump;
 pub mod panic_hook;
+#[cfg(unix)]
+pub mod prepared;
 #[cfg(target_os = "windows")]
 pub mod seh_handler;
 pub mod startup_detect;
 pub mod state_hook;
 #[cfg(target_os = "windows")]
 pub mod system_env;
+#[cfg(target_os = "macos")]
+pub mod system_env_macos;
 pub mod writer;
 
 /// Runtime config shared by the panic hook / SEH filter / crash writer.
@@ -73,12 +77,20 @@ pub fn default_launch_marker_path() -> std::path::PathBuf {
     noriba_config::paths::config_dir().join("last_launch.txt")
 }
 
+/// Rebuilds the signal handler's pre-rendered crash context (unix). See
+/// `prepared::refresh_prepared_context`.
+#[cfg(unix)]
+pub use prepared::refresh_prepared_context;
+
 /// Second phase of the two-phase install: called once settings.toml has
 /// loaded. The panic hook / SEH filter are already installed; this swaps
 /// the runtime config they read. Any panic that fires before this call runs
-/// against `CrashConfig::early_default()`.
+/// against `CrashConfig::early_default()`. On unix it also rebuilds the
+/// signal handler's `PreparedCrashContext` from the new config.
 pub fn apply_settings(cfg: CrashConfig) {
     panic_hook::apply_settings_inner(cfg);
+    #[cfg(unix)]
+    prepared::refresh_prepared_context();
 }
 
 /// Installs the Rust panic hook before settings.toml has loaded. See

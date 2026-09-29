@@ -28,6 +28,7 @@ pub fn print_list(reports_dir: &Path) -> anyhow::Result<()> {
             Some(TriggerKind::SehException { exception_name, .. }) => {
                 ("SEH", exception_name.clone())
             }
+            Some(TriggerKind::Signal { signal_name, .. }) => ("Signal", signal_name.clone()),
             None => ("<unreadable>", "(json parse failed)".to_string()),
         };
         let dmp_info = pair
@@ -78,6 +79,38 @@ mod tests {
     fn print_list_empty_dir_prints_no_reports() {
         let dir = TempDir::new().unwrap();
         // Just ensure it doesn't panic on empty dir
+        print_list(dir.path()).unwrap();
+    }
+
+    #[test]
+    fn print_list_accepts_a_signal_report() {
+        use noriba_config::crash_report::{CrashReport, SystemEnv, write_report};
+        let dir = TempDir::new().unwrap();
+        let report = CrashReport {
+            schema_version: 1,
+            timestamp: "2026-09-29T10:11:12.345Z".into(),
+            noriba_version: "0.4.13".into(),
+            rust_toolchain: "rustc 1.98.1".into(),
+            trigger: TriggerKind::Signal {
+                signal: 6,
+                signal_name: "SIGABRT".into(),
+                fault_address: None,
+                instruction_pointer: None,
+                backtrace: Vec::new(),
+            },
+            system_env: SystemEnv {
+                os_version: "macOS 26.3 (25D125)".into(),
+                os_build: 25,
+                gpu_adapter: "Apple M1 Pro".into(),
+                physical_memory_bytes: 1024,
+                process_memory_bytes: 512,
+                monitors: Vec::new(),
+                primary_dpi: 192,
+            },
+            state_snapshot: None,
+            minidump_filename: None,
+        };
+        write_report(dir.path(), &report).unwrap();
         print_list(dir.path()).unwrap();
     }
 }

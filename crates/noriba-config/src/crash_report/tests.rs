@@ -338,3 +338,46 @@ mod io {
         assert!(read_report(&path).is_err());
     }
 }
+
+#[test]
+fn signal_trigger_roundtrip() {
+    for trigger in [
+        TriggerKind::Signal {
+            signal: 11,
+            signal_name: "SIGSEGV".into(),
+            fault_address: Some(0),
+            instruction_pointer: Some(0x1_0000_4000),
+            backtrace: Vec::new(),
+        },
+        TriggerKind::Signal {
+            signal: 6,
+            signal_name: "SIGABRT".into(),
+            fault_address: None,
+            instruction_pointer: None,
+            backtrace: Vec::new(),
+        },
+    ] {
+        let json = serde_json::to_string(&trigger).unwrap();
+        assert!(json.contains(r#""kind":"signal""#), "got: {json}");
+        let parsed: TriggerKind = serde_json::from_str(&json).unwrap();
+        assert_eq!(trigger, parsed);
+    }
+}
+
+/// Task 8's signal handler hand-writes this exact shape (no serde in a
+/// signal handler); pin that it parses.
+#[test]
+fn signal_trigger_parses_from_a_hand_written_literal() {
+    let json = r#"{"kind":"signal","signal":10,"signal_name":"SIGBUS","fault_address":4096,"instruction_pointer":null,"backtrace":[]}"#;
+    let parsed: TriggerKind = serde_json::from_str(json).unwrap();
+    assert_eq!(
+        parsed,
+        TriggerKind::Signal {
+            signal: 10,
+            signal_name: "SIGBUS".into(),
+            fault_address: Some(4096),
+            instruction_pointer: None,
+            backtrace: Vec::new(),
+        }
+    );
+}

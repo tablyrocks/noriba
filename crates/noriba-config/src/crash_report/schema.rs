@@ -12,7 +12,7 @@ pub struct CrashReport {
     pub noriba_version: String,
     /// rustc version embedded by build.rs
     pub rust_toolchain: String,
-    /// Trigger (Rust panic / SEH exception)
+    /// Trigger (Rust panic / SEH exception / POSIX signal)
     pub trigger: TriggerKind,
     /// System environment (collected unconditionally)
     pub system_env: SystemEnv,
@@ -36,6 +36,18 @@ pub enum TriggerKind {
         fault_address: Option<u64>,     // target address for access violations
         instruction_pointer: u64,       // RIP register value
         backtrace: Vec<BacktraceFrame>, // usually empty inside SEH
+    },
+    /// v0.5.0-mac.5a: a fatal POSIX signal (SIGSEGV / SIGBUS / SIGILL /
+    /// SIGFPE / SIGABRT / SIGTRAP) caught by the unix signal handler. The
+    /// handler writes this JSON by hand (no serde in a signal handler), so
+    /// every field is always present; `backtrace` is always empty — the
+    /// symbolicated stack lives in the OS crash report (`.ips`).
+    Signal {
+        signal: i32,                      // e.g. 11
+        signal_name: String,              // "SIGSEGV"
+        fault_address: Option<u64>,       // siginfo_t.si_addr (None for SIGABRT)
+        instruction_pointer: Option<u64>, // ucontext pc (arm64 __ss.__pc)
+        backtrace: Vec<BacktraceFrame>,   // always empty
     },
 }
 

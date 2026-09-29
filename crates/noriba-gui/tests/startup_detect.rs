@@ -111,3 +111,39 @@ fn summary_truncated_at_60_chars() {
     assert!(found[0].summary.chars().count() <= 62);
     assert!(found[0].summary.ends_with('…'));
 }
+
+#[test]
+fn signal_crash_is_summarized_by_signal_name() {
+    let dir = TempDir::new().unwrap();
+    let reports = dir.path().join("reports");
+    let marker = dir.path().join("last_launch.txt");
+    std::fs::create_dir_all(&reports).unwrap();
+    let report = CrashReport {
+        schema_version: 1,
+        timestamp: "2026-09-29T10:11:12.345Z".into(),
+        noriba_version: "0.4.13".into(),
+        rust_toolchain: "rustc 1.98.1".into(),
+        trigger: TriggerKind::Signal {
+            signal: 11,
+            signal_name: "SIGSEGV".into(),
+            fault_address: Some(0),
+            instruction_pointer: Some(0x1000),
+            backtrace: Vec::new(),
+        },
+        system_env: SystemEnv {
+            os_version: "macOS 26.3 (25D125)".into(),
+            os_build: 25,
+            gpu_adapter: "Apple M1 Pro".into(),
+            physical_memory_bytes: 1024,
+            process_memory_bytes: 512,
+            monitors: Vec::new(),
+            primary_dpi: 192,
+        },
+        state_snapshot: None,
+        minidump_filename: None,
+    };
+    write_report(&reports, &report).unwrap();
+    let found: Vec<PreviousCrash> = startup_detect::detect_and_advance(&reports, &marker);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].summary, "SIGSEGV");
+}

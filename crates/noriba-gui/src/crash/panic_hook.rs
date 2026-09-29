@@ -74,9 +74,8 @@ pub(super) fn get_last_report_path() -> Option<std::path::PathBuf> {
     LAST_REPORT_PATH.lock().ok().and_then(|g| g.clone())
 }
 
-/// Snapshot of the current runtime config, for the SEH filter (Task 13) and
-/// this module's own writer call.
-#[allow(dead_code)] // consumed by Task 13's SEH filter; only tests call it today
+/// Snapshot of the current runtime config, for the SEH filter (Windows)
+/// and `prepared::refresh_prepared_context` (unix).
 pub(super) fn cfg() -> Option<CrashConfig> {
     CFG.read().ok().map(|g| g.clone())
 }
