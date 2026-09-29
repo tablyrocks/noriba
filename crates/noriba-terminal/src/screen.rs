@@ -78,20 +78,18 @@ impl Screen {
     }
 
     /// Discard all buffer content and reset cursor/viewport to a clean
-    /// state. Called on `?1049h` for the alternate screen so successive
-    /// entries always start from a blank slate.
-    ///
-    /// Assumes `buffer.len()` == the target viewport height, which holds
-    /// for the alternate screen (`scrollback_capacity == 0`). Passing a
-    /// target size explicitly is left for the first future caller that
-    /// needs primary-side clearing.
-    pub fn clear(&mut self) {
+    /// `viewport_rows`-row state. Called on `?1049h` for the alternate
+    /// screen so successive entries always start from a blank slate. The
+    /// buffer is rebuilt at exactly `viewport_rows` rows (the alternate
+    /// screen keeps no scrollback), so an earlier viewport shrink that left
+    /// it taller than the screen cannot leave the cursor off the live rows.
+    pub fn clear(&mut self, viewport_rows: u16) {
         let cols = self
             .buffer
             .front()
             .map(|r| r.cells.len() as u16)
             .unwrap_or(1);
-        let viewport_rows = self.buffer.len();
+        let viewport_rows = viewport_rows.max(1);
         self.buffer.clear();
         for _ in 0..viewport_rows {
             self.buffer.push_back(Row::blank(cols));
@@ -102,7 +100,7 @@ impl Screen {
         self.follow_live = true;
         self.pending_wrap = false;
         self.scroll_top = 0;
-        self.scroll_bottom = (viewport_rows as u16).saturating_sub(1);
+        self.scroll_bottom = viewport_rows - 1;
         self.decsc = None;
     }
 }
@@ -171,7 +169,7 @@ mod tests {
         s.scroll_top = 2;
         s.scroll_bottom = 5;
         s.pending_wrap = true;
-        s.clear();
+        s.clear(24);
         assert_eq!(s.buffer[0].cells[0].ch, ' ');
         assert_eq!(s.cursor_row, 0);
         assert_eq!(s.cursor_col, 0);

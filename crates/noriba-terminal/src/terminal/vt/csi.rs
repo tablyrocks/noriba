@@ -89,7 +89,7 @@ impl Terminal {
             }
             b'C' => {
                 let n = Self::param_or_default(params, 0, 1);
-                let target = self.active_screen().cursor_col + n;
+                let target = self.active_screen().cursor_col.saturating_add(n);
                 self.active_screen_mut().cursor_col = target.min(cols - 1);
             }
             b'D' => {
@@ -371,7 +371,7 @@ impl Terminal {
                 pending_wrap: self.primary.pending_wrap,
             };
             self.alternate.saved_cursor = Some(saved);
-            self.alternate.clear();
+            self.alternate.clear(self.viewport_rows);
             self.active = ActiveScreen::Alternate;
             // The selection holds the other screen's buffer coords; drop
             // it so stale spans do not linger across the switch.
@@ -381,8 +381,16 @@ impl Terminal {
                 return;
             }
             if let Some(saved) = self.alternate.saved_cursor.take() {
-                self.primary.cursor_row = saved.row;
-                self.primary.cursor_col = saved.col;
+                // The snapshot predates any resize done while on the
+                // alternate screen, so clamp it into the current live screen.
+                let live_top = self
+                    .primary
+                    .buffer
+                    .len()
+                    .saturating_sub(self.viewport_rows as usize);
+                let live_bottom = live_top + self.viewport_rows as usize - 1;
+                self.primary.cursor_row = saved.row.clamp(live_top, live_bottom);
+                self.primary.cursor_col = saved.col.min(self.cols - 1);
                 self.current_attrs = saved.attrs;
                 self.current_fg = saved.fg;
                 self.current_bg = saved.bg;
@@ -473,7 +481,7 @@ impl Terminal {
     fn erase_characters(&mut self, n: u16) {
         let cols = self.cols;
         let cursor_col = self.active_screen().cursor_col;
-        let end = cursor_col.saturating_add(n).min(cols);
+        let end = (cursor_col + n.min(cols)).min(cols);
         let screen = self.active_screen_mut();
         let row = &mut screen.buffer[screen.cursor_row];
         for c in cursor_col..end {
