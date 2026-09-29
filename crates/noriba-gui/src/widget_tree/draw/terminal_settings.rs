@@ -459,11 +459,11 @@ pub(super) fn draw_terminal_settings(
     .with_alpha(alpha)
     .draw(canvas, fonts);
 
-    // ── 4. Drag & Drop and Bell Notification Sections (2-column layout) ──
+    // ── 4. Bottom-left panel and Bell Notification Sections (2-column layout) ──
     cur_y = rect.y + 386.0;
     Text::new(
         Rect::new(x0, cur_y, 230.0, 16.0),
-        "Drag & Drop",
+        view.bottom_left_heading,
         TextStyle::LabelMd,
         palette.on_surface_variant,
     )
@@ -479,7 +479,7 @@ pub(super) fn draw_terminal_settings(
     .with_alpha(alpha)
     .draw(canvas, fonts);
 
-    let (wsl_rect, wsl_label, is_enabled, wsl_focused, _) = &view.wsl_dnd;
+    let (wsl_rect, wsl_label, is_enabled, wsl_focused, _) = &view.bottom_left;
     let (fill, stroke, text_color) = if *is_enabled {
         (
             Some((palette.surface_mint_subtle, 1.0)),

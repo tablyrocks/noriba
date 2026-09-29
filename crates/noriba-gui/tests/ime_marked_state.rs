@@ -95,3 +95,41 @@ fn no_phantom_composition_after_a_modal_closes() {
     assert_eq!(app.ime_marked_utf16_len(), None);
     assert!(app.composition().is_none());
 }
+
+#[test]
+fn terminal_composition_keeps_only_well_formed_clauses() {
+    let mut app = app_with_session();
+    app.begin_composition();
+    app.on_widget_ime_composition_with_clauses(
+        "変換候補".into(),
+        vec![1, 1, 2, 2],
+        vec![0, 2, 4],
+        2,
+    );
+    let state = app.composition().expect("terminal composition");
+    assert_eq!(state.clauses, vec![0, 2, 4]);
+    assert_eq!(state.attrs, vec![1, 1, 2, 2]);
+
+    // A malformed table degrades to "no clauses", never a partial one.
+    app.on_widget_ime_composition_with_clauses(
+        "変換候補".into(),
+        vec![1, 1, 2, 2],
+        vec![0, 3, 2, 4],
+        2,
+    );
+    assert!(
+        app.composition()
+            .expect("still composing")
+            .clauses
+            .is_empty()
+    );
+
+    // The clause-less entry point stays clause-less.
+    app.on_widget_ime_composition("変換".into(), vec![1, 1], 2);
+    assert!(
+        app.composition()
+            .expect("still composing")
+            .clauses
+            .is_empty()
+    );
+}

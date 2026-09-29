@@ -3,7 +3,7 @@
 use noriba_gallery::primitives::KeyMods;
 use noriba_gui::app::App;
 use noriba_gui::dispatch::{ClickCtx, MouseButton, WidgetAction, widget_id_to_action};
-use noriba_gui::shortcut::{ShortcutAction, key_to_shortcut};
+use noriba_gui::shortcut::{ShortcutAction, ShortcutScheme, key_to_shortcut};
 use noriba_gui::state::modal::{Modal, ModalForm};
 use noriba_gui::widget_id::WidgetId;
 
@@ -14,6 +14,7 @@ fn ctrl_only() -> KeyMods {
         shift: false,
         ctrl: true,
         alt: false,
+        cmd: false,
     }
 }
 
@@ -27,7 +28,7 @@ fn ctx() -> ClickCtx {
 
 #[test]
 fn ctrl_comma_resolves_to_open_terminal_settings_shortcut() {
-    let action = key_to_shortcut(VK_OEM_COMMA, ctrl_only());
+    let action = key_to_shortcut(VK_OEM_COMMA, ctrl_only(), ShortcutScheme::Windows);
     assert_eq!(action, Some(ShortcutAction::OpenTerminalSettings));
 
     // Ctrl+Shift+, should not trigger
@@ -35,20 +36,31 @@ fn ctrl_comma_resolves_to_open_terminal_settings_shortcut() {
         shift: true,
         ctrl: true,
         alt: false,
+        cmd: false,
     };
-    assert_eq!(key_to_shortcut(VK_OEM_COMMA, with_shift), None);
+    assert_eq!(
+        key_to_shortcut(VK_OEM_COMMA, with_shift, ShortcutScheme::Windows),
+        None
+    );
 
     // Ctrl+Alt+, should not trigger
     let with_alt = KeyMods {
         shift: false,
         ctrl: true,
         alt: true,
+        cmd: false,
     };
-    assert_eq!(key_to_shortcut(VK_OEM_COMMA, with_alt), None);
+    assert_eq!(
+        key_to_shortcut(VK_OEM_COMMA, with_alt, ShortcutScheme::Windows),
+        None
+    );
 
     // Comma alone should not trigger
     let no_mods = KeyMods::default();
-    assert_eq!(key_to_shortcut(VK_OEM_COMMA, no_mods), None);
+    assert_eq!(
+        key_to_shortcut(VK_OEM_COMMA, no_mods, ShortcutScheme::Windows),
+        None
+    );
 }
 
 #[test]

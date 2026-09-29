@@ -179,6 +179,17 @@ impl App {
         self.active_session().and_then(|s| s.selected_text())
     }
 
+    /// Write the non-empty selection to the system clipboard (the
+    /// router's copy chord and the Edit ▸ Copy menu item). No selection
+    /// leaves the clipboard untouched.
+    pub fn copy_selection_to_clipboard(&self) {
+        if let Some(text) = self.selected_text()
+            && !text.is_empty()
+        {
+            let _ = self.window().write_clipboard_text(&text);
+        }
+    }
+
     /// Decide whether an incoming mouse event should drive local
     /// selection UI or be forwarded to the PTY as an SGR mouse sequence.
     /// Shift always forces `Selection`, even when the child app has

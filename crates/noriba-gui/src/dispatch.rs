@@ -239,7 +239,10 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsCursorBlink
         | WidgetId::TerminalSettingsColorSchemeItem(_)
         | WidgetId::TerminalSettingsWslDrop
-        | WidgetId::TerminalSettingsBellMode => Some(WidgetAction::TerminalSettingsClick(widget)),
+        | WidgetId::TerminalSettingsBellMode
+        | WidgetId::TerminalSettingsOptionAsMeta => {
+            Some(WidgetAction::TerminalSettingsClick(widget))
+        }
         WidgetId::ToastCard(tid, kind) => Some(WidgetAction::ToastCardClick { tid, kind }),
         WidgetId::ToastAction(tid, kind, action) => match (kind, action) {
             (ToastKind::Crash, ToastActionKind::Reconnect) => {
@@ -386,6 +389,23 @@ mod tests {
             action,
             Some(WidgetAction::TerminalSettingsClick(
                 WidgetId::TerminalSettingsBellMode
+            ))
+        );
+    }
+
+    #[test]
+    fn terminal_settings_option_as_meta_maps_to_terminal_settings_click() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        let action =
+            widget_id_to_action(WidgetId::TerminalSettingsOptionAsMeta, 0.0, 0.0, None, &ctx);
+        assert_eq!(
+            action,
+            Some(WidgetAction::TerminalSettingsClick(
+                WidgetId::TerminalSettingsOptionAsMeta
             ))
         );
     }

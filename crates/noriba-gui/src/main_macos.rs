@@ -5,7 +5,7 @@ use std::io::Write as _;
 use std::sync::Mutex;
 
 use noriba_config::Config;
-use noriba_config::settings::SettingsState;
+use noriba_gui::app::boot::{BootPaths, load_boot};
 use noriba_gui::cli;
 use noriba_gui::platform::macos::event_loop::{BootArgs, run_app};
 
@@ -61,33 +61,29 @@ pub(crate) fn main() -> anyhow::Result<()> {
     let mut config = Config::load_or_default();
     config.apply_cli(&parsed.overrides);
 
-    let cli_shell = match parsed
-        .overrides
-        .shell_kind
-        .map(|kind| cli::validate_cli_shell(kind, parsed.overrides.distribution.clone()))
-        .transpose()
-    {
-        Ok(c) => c,
+    // v0.5.0-mac.4 D2: the same startup loading as Windows (`app::boot`),
+    // reading and later writing ~/Library/Application Support/noriba/.
+    let paths = BootPaths::user_default();
+    let boot = match load_boot(&paths, &parsed) {
+        Ok(boot) => boot,
         Err(msg) => {
             writeln!(std::io::stderr(), "{msg}").ok();
             std::process::exit(2);
         }
     };
+    boot.apply_crash_settings();
 
-    // D9: settings.toml is neither read nor written in mac.3, so the crash
-    // config comes from the defaults.
-    let crash_cfg =
-        noriba_gui::crash::CrashConfig::from_settings(&SettingsState::default().crash_diagnostics);
-    noriba_gui::crash::apply_settings(crash_cfg);
-
-    // D9 / D21: `detect_previous_crash` writes `last_launch.txt`, so it is
-    // not called on macOS; the startup crash toast is mac.5.
+    // D21: `detect_previous_crash` writes `last_launch.txt` and feeds the
+    // startup crash toast, which is mac.5 scope; skip it until then.
     let previous_crashes = Vec::new();
 
     run_app(BootArgs {
         config,
-        cli_shell,
+        workspace: boot.workspace,
+        cli_shell: boot.cli_shell,
+        settings: boot.settings,
         cli: parsed,
         previous_crashes,
+        persistence: paths.persistence(),
     })
 }

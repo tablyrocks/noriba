@@ -144,7 +144,16 @@ pub trait WindowHandler {
     /// carried on the wire — the wnd_proc has no notion of focus, so the
     /// handler resolves which widget is focused itself (spec §3.5,
     /// `AppState::focused_widget`) and routes the update there.
-    fn on_widget_ime_composition(&mut self, _text: String, _attrs: Vec<u8>, _cursor_wchar: usize) {}
+    /// `clauses` is the raw `GCS_COMPCLAUSE` table (empty when the IME
+    /// reports none); the handler validates it.
+    fn on_widget_ime_composition(
+        &mut self,
+        _text: String,
+        _attrs: Vec<u8>,
+        _clauses: Vec<u32>,
+        _cursor_wchar: usize,
+    ) {
+    }
     /// Fires when `WM_IME_COMPOSITION` carries `GCS_RESULTSTR` — the
     /// user has committed. Handlers forward `text` to the shell (like
     /// WM_CHAR would) and clear their composition state.
@@ -726,7 +735,7 @@ pub use wnd_proc::run_event_loop;
 
 mod input;
 pub use input::{
-    MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton, modifiers,
+    MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton, modifiers,
 };
 
 #[cfg(test)]

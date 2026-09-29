@@ -23,7 +23,8 @@ pub mod writer;
 #[derive(Debug, Clone)]
 pub struct CrashConfig {
     pub enabled: bool,
-    /// `%APPDATA%\noriba\crash-reports\`
+    /// `<config_dir>/crash-reports/` (`%APPDATA%\noriba\crash-reports\` on
+    /// Windows, `~/Library/Application Support/noriba/crash-reports/` on macOS)
     pub reports_dir: std::path::PathBuf,
     pub retention_count: usize,
     pub include_pty_output: bool,
@@ -60,13 +61,14 @@ impl CrashConfig {
     }
 }
 
-/// `%APPDATA%\noriba\crash-reports\` — reuses `noriba_config::paths::config_dir()`
+/// `<config_dir>/crash-reports/` — reuses `noriba_config::paths::config_dir()`
 /// (already used for `workspace.toml` / `settings.toml`); no new `dirs` dependency.
 pub fn default_reports_dir() -> std::path::PathBuf {
     noriba_config::paths::config_dir().join("crash-reports")
 }
 
-/// `%APPDATA%\noriba\last_launch.txt`
+/// `<config_dir>/last_launch.txt` (`%APPDATA%\noriba\last_launch.txt` on
+/// Windows, `~/Library/Application Support/noriba/last_launch.txt` on macOS)
 pub fn default_launch_marker_path() -> std::path::PathBuf {
     noriba_config::paths::config_dir().join("last_launch.txt")
 }

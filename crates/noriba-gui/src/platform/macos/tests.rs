@@ -240,7 +240,7 @@ use std::collections::VecDeque;
 use objc2_app_kit::NSEventModifierFlags;
 
 use super::event_loop::{MacHost, MacInputHost, PendingInput, drain_pending};
-use super::input::{MOD_ALT, MOD_CTRL, MOD_SHIFT, ns_modifiers_to_mods};
+use super::input::{MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, ns_modifiers_to_mods};
 use crate::app::{App, InputHost};
 
 #[test]
@@ -296,7 +296,7 @@ fn drain_pending_keeps_the_queue_when_the_host_is_borrowed() {
 }
 
 #[test]
-fn ns_modifiers_map_control_and_shift_only() {
+fn ns_modifiers_map_control_shift_and_command() {
     assert_eq!(ns_modifiers_to_mods(NSEventModifierFlags::empty()), 0);
     assert_eq!(
         ns_modifiers_to_mods(NSEventModifierFlags::Control),
@@ -307,11 +307,10 @@ fn ns_modifiers_map_control_and_shift_only() {
         ns_modifiers_to_mods(NSEventModifierFlags::Control | NSEventModifierFlags::Shift),
         MOD_CTRL | MOD_SHIFT
     );
-    // D13: Option is left to AppKit's character generation and Command is
-    // never forwarded, so neither sets a bit.
-    let opt_cmd = NSEventModifierFlags::Option | NSEventModifierFlags::Command;
-    assert_eq!(ns_modifiers_to_mods(opt_cmd), 0);
-    assert_eq!(ns_modifiers_to_mods(opt_cmd) & MOD_ALT, 0);
+    // mac.4 §1-1: Command → MOD_CMD.
+    assert_eq!(ns_modifiers_to_mods(NSEventModifierFlags::Command), MOD_CMD);
+    // Option → MOD_ALT; whether it acts as Meta is decided per key (option_meta_applies).
+    assert_eq!(ns_modifiers_to_mods(NSEventModifierFlags::Option), MOD_ALT);
 }
 
 #[test]
@@ -601,14 +600,15 @@ fn translate_key_down_modifiers_follow_d13() {
         ),
         Some((0x25, MOD_CTRL | MOD_SHIFT))
     );
-    // Option / Command set no bits (Option-as-Meta is mac.4).
+    // Option sets MOD_ALT (mac.4 §1-4).
     assert_eq!(
         translate_key_down(0x11, Some("t"), NSEventModifierFlags::Option),
-        Some((0x54, 0))
+        Some((0x54, MOD_ALT))
     );
+    // mac.4 §1-1: Command sets MOD_CMD.
     assert_eq!(
         translate_key_down(0x11, Some("t"), NSEventModifierFlags::Command),
-        Some((0x54, 0))
+        Some((0x54, MOD_CMD))
     );
     // Ctrl+, opens Terminal Settings: "," → VK_OEM_COMMA.
     assert_eq!(
@@ -692,6 +692,9 @@ fn mac_host_key_down_routes_special_keys_and_ctrl_chars() {
         vk: Some(0x0D),
         mods: 0,
         ctrl_char: None,
+        modifier_flags: 0,
+        base_char: None,
+        meta_exempt: false,
     };
     assert_eq!(host.key_down(enter), KeyRouted::Consumed);
     assert_eq!(outgoing(&fake), b"\r");
@@ -701,6 +704,9 @@ fn mac_host_key_down_routes_special_keys_and_ctrl_chars() {
         vk: Some(0x43),
         mods: MOD_CTRL,
         ctrl_char: Some('\u{3}'),
+        modifier_flags: 0,
+        base_char: None,
+        meta_exempt: false,
     };
     assert_eq!(host.key_down(ctrl_c), KeyRouted::Consumed);
     assert_eq!(outgoing(&fake), b"\r\x03");
@@ -710,6 +716,9 @@ fn mac_host_key_down_routes_special_keys_and_ctrl_chars() {
         vk: Some(0x41),
         mods: 0,
         ctrl_char: None,
+        modifier_flags: 0,
+        base_char: None,
+        meta_exempt: false,
     };
     assert_eq!(host.key_down(letter), KeyRouted::NotConsumed);
     assert_eq!(outgoing(&fake), b"\r\x03");
@@ -832,8 +841,8 @@ fn key_down_ctrl_underscore_reaches_the_pty_as_unit_separator() {
         .expect("Ctrl+^ must be routed");
     assert_eq!(host.key_down(input), KeyRouted::Consumed);
     assert_eq!(outgoing(&fake), b"\x1f\x1e");
-    // US Ctrl+Shift+6 is VK_6 + Ctrl+Shift = SelectTerminalByIndex(6)
-    // first, exactly as on Windows: the shortcut wins over RS.
+    // mac.4 Q3: Ctrl+Shift+6 is no longer SelectTerminalByIndex(6) on the
+    // Mac scheme, so it sends RS like any other Ctrl+^.
     let input = key_down_input(
         0x16,
         Some("^"),
@@ -841,7 +850,7 @@ fn key_down_ctrl_underscore_reaches_the_pty_as_unit_separator() {
     )
     .unwrap();
     assert_eq!(host.key_down(input), KeyRouted::Consumed);
-    assert_eq!(outgoing(&fake), b"\x1f\x1e");
+    assert_eq!(outgoing(&fake), b"\x1f\x1e\x1e");
 }
 
 #[test]
@@ -876,5 +885,762 @@ fn mac_host_ctrl_release_is_forwarded_as_vk_control() {
         vk: Some(0x0D),
         mods: 0,
         ctrl_char: None,
+        modifier_flags: 0,
+        base_char: None,
+        meta_exempt: false,
     }));
+}
+
+#[test]
+fn mac_host_cmd_shortcut_is_consumed_by_the_router() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    let input = key_down_input(0x2D, Some("n"), NSEventModifierFlags::Command)
+        .expect("Cmd+N must be routed");
+    assert_eq!(host.key_down(input), KeyRouted::Consumed);
+    assert_eq!(
+        host.app.modal_stack().last().map(|m| m.form.kind_name()),
+        Some("NewProject")
+    );
+    assert!(outgoing(&fake).is_empty());
+}
+
+#[test]
+fn mac_host_unbound_cmd_chords_are_left_to_appkit() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    // ⌘H (Hide), ⌃⌘F (Enter Full Screen: must not become ACK), ⌘Home.
+    for (key_code, chars, flags) in [
+        (0x04, "h", NSEventModifierFlags::Command),
+        (
+            0x03,
+            "f",
+            NSEventModifierFlags::Command | NSEventModifierFlags::Control,
+        ),
+        (0x73, "", NSEventModifierFlags::Command),
+    ] {
+        let input = key_down_input(key_code, Some(chars), flags).expect("routed");
+        assert_eq!(host.key_down(input), KeyRouted::NotConsumed, "{chars:?}");
+    }
+    assert!(outgoing(&fake).is_empty());
+}
+
+#[test]
+fn mac_host_ctrl_shift_letter_reaches_the_pty() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    // Q3: Ctrl+Shift+T is DC4 on the Mac, not "new terminal".
+    let input = key_down_input(
+        0x11,
+        Some("T"),
+        NSEventModifierFlags::Control | NSEventModifierFlags::Shift,
+    )
+    .unwrap();
+    assert_eq!(host.key_down(input), KeyRouted::Consumed);
+    assert_eq!(outgoing(&fake), b"\x14");
+    assert!(host.app.modal_stack().is_empty());
+}
+
+#[test]
+fn mac_host_command_release_commits_a_project_cycle() {
+    let Some((mut host, _fake)) = seeded_host() else {
+        return;
+    };
+    host.app.test_state_mut().add_project("B".into());
+    let snapshot = host.app.snapshot_project_ids();
+    let down = key_down_input(0x7D, None, NSEventModifierFlags::Command).unwrap();
+    assert_eq!(host.key_down(down), KeyRouted::Consumed);
+    let target = host.app.state().active_project.unwrap();
+    assert_ne!(target, snapshot[0], "Cmd+Down must preview another project");
+    assert_eq!(host.app.snapshot_project_ids(), snapshot);
+    host.apply(PendingInput::KeyUp(
+        crate::shortcut::ShortcutScheme::Mac.primary_release_vk(),
+    ));
+    assert_eq!(host.app.snapshot_project_ids()[0], target);
+}
+
+#[test]
+fn mac_host_cmd_v_during_marked_text_pastes_and_keeps_the_preedit() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    // Headless window: in-memory clipboard shared by `App::window()` clones.
+    assert!(host.app.window().write_clipboard_text("pasted"));
+    host.app.begin_composition();
+    host.app.update_composition("かな".into(), vec![0, 0], 2);
+    // kVK_ANSI_V with Command, as `performKeyEquivalent:` hands it over;
+    // `keyDown:`'s "marked text → interpretKeyEvents:" skip is never reached.
+    let input = key_down_input(0x09, Some("v"), NSEventModifierFlags::Command)
+        .expect("Cmd+V must be routed");
+    assert_eq!(host.key_down(input), KeyRouted::Consumed);
+    // Only the clipboard reaches the PTY — never the preedit.
+    assert_eq!(outgoing(&fake), b"pasted");
+    // The composition is not silently dropped: still marked for the IME.
+    assert_eq!(
+        host.app.composition().map(|c| c.text.as_str()),
+        Some("かな")
+    );
+    assert_eq!(host.app.ime_marked_utf16_len(), Some(2));
+}
+
+use super::input::{
+    NX_DEVICELALTKEYMASK, NX_DEVICERALTKEYMASK, meta_exempt_key, option_meta_applies,
+};
+use noriba_config::OptionAsMeta;
+
+const OPT: usize = NSEventModifierFlags::Option.0;
+
+fn opt_flags(device: usize) -> NSEventModifierFlags {
+    NSEventModifierFlags(OPT | device)
+}
+
+#[test]
+fn option_meta_applies_matrix() {
+    let left = OPT | NX_DEVICELALTKEYMASK;
+    let right = OPT | NX_DEVICERALTKEYMASK;
+    let both = OPT | NX_DEVICELALTKEYMASK | NX_DEVICERALTKEYMASK;
+    for flags in [left, right, both] {
+        assert!(!option_meta_applies(flags, OptionAsMeta::Off), "{flags:#x}");
+        assert!(option_meta_applies(flags, OptionAsMeta::Both), "{flags:#x}");
+    }
+    assert!(option_meta_applies(left, OptionAsMeta::Left));
+    assert!(!option_meta_applies(right, OptionAsMeta::Left));
+    assert!(option_meta_applies(both, OptionAsMeta::Left));
+    // No Option at all, or a stale device bit without the Option flag.
+    for setting in [OptionAsMeta::Off, OptionAsMeta::Left, OptionAsMeta::Both] {
+        assert!(!option_meta_applies(0, setting));
+        assert!(!option_meta_applies(NX_DEVICELALTKEYMASK, setting));
+    }
+}
+
+#[test]
+fn only_the_jis_yen_key_is_meta_exempt() {
+    assert!(meta_exempt_key(0x5D));
+    assert!(!meta_exempt_key(0x0B)); // B
+    assert!(!meta_exempt_key(0x2A)); // ANSI backslash
+}
+
+fn seeded_host_with(setting: OptionAsMeta) -> Option<(MacHost, Arc<Mutex<noriba_pty::FakePty>>)> {
+    let settings = noriba_config::settings::SettingsState {
+        keyboard: noriba_config::KeyboardSettings {
+            option_as_meta: setting,
+        },
+        ..Default::default()
+    };
+    let app = match App::new_test_app_with_settings(settings) {
+        Ok(app) => app,
+        Err(e) => {
+            noriba_render::metal::test_support::report_missing_metal(
+                "macos::tests::seeded_host_with",
+                &format!("App::new_test_app_with_settings failed: {e:?}"),
+            );
+            return None;
+        }
+    };
+    let mut host = MacHost::new(
+        app,
+        MacInputHost::new(RedrawScheduler::with_post(local_queue().0), 1.0),
+    );
+    let (_tid, fake) = host.app.test_seed_fake_session();
+    Some((host, fake))
+}
+
+fn press(host: &mut MacHost, key_code: u16, chars: &str, flags: NSEventModifierFlags) -> KeyRouted {
+    let input = key_down_input(key_code, Some(chars), flags).expect("Option keys are routed");
+    host.key_down(input)
+}
+
+#[test]
+fn left_option_letter_is_meta_by_default() {
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Left) else {
+        return;
+    };
+    assert_eq!(
+        press(&mut host, 0x0B, "b", opt_flags(NX_DEVICELALTKEYMASK)),
+        KeyRouted::Consumed
+    );
+    assert_eq!(outgoing(&fake), b"\x1bb");
+}
+
+#[test]
+fn right_option_letter_is_left_to_appkit_under_left() {
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Left) else {
+        return;
+    };
+    assert_eq!(
+        press(&mut host, 0x0B, "b", opt_flags(NX_DEVICERALTKEYMASK)),
+        KeyRouted::NotConsumed
+    );
+    assert!(outgoing(&fake).is_empty());
+}
+
+#[test]
+fn right_option_letter_is_meta_under_both_and_nothing_is_under_off() {
+    let Some((mut both, fake_both)) = seeded_host_with(OptionAsMeta::Both) else {
+        return;
+    };
+    assert_eq!(
+        press(&mut both, 0x03, "f", opt_flags(NX_DEVICERALTKEYMASK)),
+        KeyRouted::Consumed
+    );
+    assert_eq!(outgoing(&fake_both), b"\x1bf");
+    let Some((mut off, fake_off)) = seeded_host_with(OptionAsMeta::Off) else {
+        return;
+    };
+    assert_eq!(
+        press(&mut off, 0x0B, "b", opt_flags(NX_DEVICELALTKEYMASK)),
+        KeyRouted::NotConsumed
+    );
+    assert!(outgoing(&fake_off).is_empty());
+}
+
+#[test]
+fn option_arrows_are_word_motion_whatever_the_setting() {
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Off) else {
+        return;
+    };
+    assert_eq!(
+        press(&mut host, 0x7B, "", opt_flags(NX_DEVICERALTKEYMASK)),
+        KeyRouted::Consumed
+    );
+    assert_eq!(
+        press(&mut host, 0x7C, "", opt_flags(NX_DEVICELALTKEYMASK)),
+        KeyRouted::Consumed
+    );
+    assert_eq!(outgoing(&fake), b"\x1bb\x1bf");
+}
+
+#[test]
+fn meta_backspace_sends_esc_del_and_non_meta_arrow_up_stays_plain() {
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Left) else {
+        return;
+    };
+    // readline backward-kill-word.
+    assert_eq!(
+        press(&mut host, 0x33, "\u{7f}", opt_flags(NX_DEVICELALTKEYMASK)),
+        KeyRouted::Consumed
+    );
+    // A non-Meta Option leaves special keys exactly as in mac.3.
+    assert_eq!(
+        press(&mut host, 0x7E, "", opt_flags(NX_DEVICERALTKEYMASK)),
+        KeyRouted::Consumed
+    );
+    assert_eq!(outgoing(&fake), b"\x1b\x7f\x1b[A");
+}
+
+#[test]
+fn left_option_shift_letter_sends_esc_uppercase_and_right_option_shift_stays_with_appkit() {
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Left) else {
+        return;
+    };
+    // `charactersIgnoringModifiers` keeps Shift, so ⌥⇧B reports "B".
+    // Left Option is Meta → ESC + uppercase B (readline M-B), no Shift
+    // modifier encoding on top.
+    assert_eq!(
+        press(
+            &mut host,
+            0x0B,
+            "B",
+            opt_flags(NX_DEVICELALTKEYMASK) | NSEventModifierFlags::Shift
+        ),
+        KeyRouted::Consumed
+    );
+    assert_eq!(outgoing(&fake), b"\x1bB");
+    // Right Option under `left` is not Meta even with Shift: MOD_ALT is
+    // stripped, the router leaves the letter alone, and `keyDown:` falls
+    // through to `interpretKeyEvents:` (AppKit composes e.g. "ı").
+    assert_eq!(
+        press(
+            &mut host,
+            0x0B,
+            "B",
+            opt_flags(NX_DEVICERALTKEYMASK) | NSEventModifierFlags::Shift
+        ),
+        KeyRouted::NotConsumed
+    );
+    assert_eq!(outgoing(&fake), b"\x1bB", "nothing more reached the PTY");
+}
+
+#[test]
+fn option_yen_is_never_meta() {
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Both) else {
+        return;
+    };
+    // JIS Option+¥ types "\" through interpretKeyEvents: (Q4).
+    assert_eq!(
+        press(&mut host, 0x5D, "¥", opt_flags(NX_DEVICELALTKEYMASK)),
+        KeyRouted::NotConsumed
+    );
+    assert!(outgoing(&fake).is_empty());
+}
+
+#[test]
+fn left_option_letter_is_left_to_appkit_while_a_modal_is_open() {
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Left) else {
+        return;
+    };
+    host.app
+        .push_modal(crate::state::modal::Modal::new_project());
+    // Left Option+E is the dead-key accent: `interpretKeyEvents:` must
+    // compose it in the text field instead of the router inserting "e".
+    assert_eq!(
+        press(&mut host, 0x0E, "e", opt_flags(NX_DEVICELALTKEYMASK)),
+        KeyRouted::NotConsumed
+    );
+    let typed = host.app.modal_stack()[0]
+        .text_field()
+        .map(|tf| tf.text.clone());
+    assert_eq!(typed.as_deref(), Some(""));
+    assert!(outgoing(&fake).is_empty(), "the modal traps the key");
+}
+
+// ---------------------------------------------------------------------
+// Main menu plumbing (v0.5.0-mac.4 Task 5, spec §2-2).
+// ---------------------------------------------------------------------
+
+use crate::app::MenuCommand;
+
+#[test]
+fn mac_host_menu_paste_reaches_the_pty_through_the_clipboard() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    assert!(host.app.window().write_clipboard_text("echo hi"));
+    host.apply(PendingInput::Menu(MenuCommand::Paste));
+    assert_eq!(outgoing(&fake), b"echo hi");
+}
+
+#[test]
+fn mac_host_menu_copy_without_selection_leaves_the_clipboard_alone() {
+    let Some((mut host, _fake)) = seeded_host() else {
+        return;
+    };
+    assert!(host.app.window().write_clipboard_text("keep"));
+    host.apply(PendingInput::Menu(MenuCommand::Copy));
+    assert_eq!(
+        host.app.window().read_clipboard_text().as_deref(),
+        Some("keep")
+    );
+}
+
+#[test]
+fn mac_host_menu_command_is_ignored_while_a_modal_is_open() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    assert!(host.app.window().write_clipboard_text("echo hi"));
+    host.app
+        .push_modal(crate::state::modal::Modal::new_project());
+    host.apply(PendingInput::Menu(MenuCommand::Paste));
+    assert!(outgoing(&fake).is_empty(), "the modal owns all input");
+}
+
+// ---------------------------------------------------------------------
+// Quit flow (v0.5.0-mac.4 Task 6, spec §2-3).
+// ---------------------------------------------------------------------
+
+use super::window::{
+    QUIT_CONFIRMED, TerminateReply, close_request_brings_app_forward, terminate_reply,
+};
+
+#[test]
+fn terminate_reply_lets_only_a_confirmed_quit_through() {
+    assert_eq!(terminate_reply(true), TerminateReply::Now);
+    assert_eq!(
+        terminate_reply(false),
+        TerminateReply::CancelAndRequestClose
+    );
+}
+
+#[test]
+fn close_request_brings_the_app_forward_only_for_a_visible_answer() {
+    // ExitApp (or the modal that blocked the quit) must be seen, even
+    // after Dock ▸ Quit / logout while noriba is hidden or minimized.
+    assert!(close_request_brings_app_forward(Some(true), false));
+    // A busy host still has the request queued: it may show ExitApp.
+    assert!(close_request_brings_app_forward(None, false));
+    // Nothing to show, or the quit is already on its way.
+    assert!(!close_request_brings_app_forward(Some(false), false));
+    assert!(!close_request_brings_app_forward(Some(true), true));
+    assert!(!close_request_brings_app_forward(None, true));
+}
+
+#[test]
+fn headless_post_quit_never_arms_the_terminate_gate() {
+    // No test creates an AppKit-backed `Window`, so nothing else in this
+    // binary can set the flag.
+    Window::headless().post_quit();
+    assert!(!QUIT_CONFIRMED.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn close_request_while_a_modal_is_open_does_nothing() {
+    // The ⌘Q cancel path re-enters `App::on_close_request` through
+    // `PendingInput::CloseRequest`; with a modal up it must be a no-op
+    // (Windows parity: ✕ under a modal is ignored).
+    let Some(mut host) = test_host() else { return };
+    host.app.test_seed_active_terminal();
+    host.app
+        .push_modal(crate::state::modal::Modal::new_project());
+
+    host.apply(PendingInput::CloseRequest);
+
+    assert_eq!(host.app.modal_stack().len(), 1);
+    assert_eq!(
+        host.app.modal().map(|m| m.form.kind_name()),
+        Some("NewProject")
+    );
+}
+
+#[test]
+fn second_cmd_q_while_exit_app_is_open_neither_stacks_nor_quits() {
+    // ⌘Q #1 → applicationShouldTerminate: cancels and re-asks through
+    // CloseRequest → ExitApp modal. ⌘Q #2 arrives while that modal is
+    // still open: the gate must cancel again (nothing called post_quit)
+    // and the re-asked on_close_request must be a no-op — no second
+    // ExitApp is stacked and the app does not quit.
+    let Some(mut host) = test_host() else { return };
+    host.app.test_seed_active_terminal();
+
+    // ⌘Q #1.
+    assert_eq!(
+        terminate_reply(QUIT_CONFIRMED.load(std::sync::atomic::Ordering::SeqCst)),
+        TerminateReply::CancelAndRequestClose
+    );
+    host.apply(PendingInput::CloseRequest);
+    assert_eq!(host.app.modal_stack().len(), 1);
+    assert_eq!(
+        host.app.modal().map(|m| m.form.kind_name()),
+        Some("ExitApp")
+    );
+
+    // ⌘Q #2, ExitApp still up.
+    assert_eq!(
+        terminate_reply(QUIT_CONFIRMED.load(std::sync::atomic::Ordering::SeqCst)),
+        TerminateReply::CancelAndRequestClose
+    );
+    host.apply(PendingInput::CloseRequest);
+    assert_eq!(host.app.modal_stack().len(), 1, "no second ExitApp stacked");
+    assert_eq!(
+        host.app.modal().map(|m| m.form.kind_name()),
+        Some("ExitApp")
+    );
+    assert!(
+        !QUIT_CONFIRMED.load(std::sync::atomic::Ordering::SeqCst),
+        "the repeated ⌘Q must not confirm a quit"
+    );
+}
+
+// ---------------------------------------------------------------------
+// Window geometry persistence (v0.5.0-mac.4 D2, spec §3-2 / §3-3).
+// ---------------------------------------------------------------------
+
+use noriba_config::settings::{SettingsState, WindowGeometry, WindowShowState};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+use super::geometry::{cocoa_frame, ns_rect};
+use crate::cocoa_geometry::CocoaFrame;
+
+#[test]
+fn cocoa_frame_and_ns_rect_round_trip() {
+    let rect = NSRect::new(NSPoint::new(10.5, -20.0), NSSize::new(1024.0, 640.0));
+    let frame = cocoa_frame(rect);
+    assert_eq!(frame, CocoaFrame::new(10.5, -20.0, 1024.0, 640.0));
+    assert_eq!(ns_rect(frame), rect);
+}
+
+#[test]
+fn headless_window_geometry_hooks_are_no_ops() {
+    let window = Window::headless();
+    window.note_will_zoom();
+    window.note_will_enter_full_screen();
+    window.note_did_exit_full_screen();
+    assert!(window.geometry().is_none());
+}
+
+#[test]
+fn mac_host_geometry_change_persists_settings_to_the_configured_path() {
+    let Some(backend) = noriba_render::metal::test_support::metal_backend(
+        "mac_host_geometry_change_persists_settings_to_the_configured_path",
+    ) else {
+        return;
+    };
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let paths = crate::app::boot::BootPaths {
+        workspace: dir.path().join("workspace.toml"),
+        settings: dir.path().join("settings.toml"),
+    };
+    let saved = WindowGeometry {
+        normal_x: 10,
+        normal_y: 20,
+        normal_width: 900,
+        normal_height: 600,
+        show_state: WindowShowState::Maximized,
+    };
+    let settings = SettingsState {
+        window: Some(saved.clone()),
+        ..SettingsState::default()
+    };
+    let workspace = noriba_config::workspace::WorkspaceState {
+        schema_version: noriba_config::workspace::CURRENT_WORKSPACE_SCHEMA_VERSION,
+        sidebar_width: 288.0,
+        active_project: None,
+        active_terminal: None,
+        expanded_projects: Vec::new(),
+        projects: Vec::new(),
+    };
+    let app = App::new_macos(
+        backend,
+        Window::headless(),
+        Arc::new(|| {}),
+        &noriba_config::Config::default(),
+        1.0,
+        Some(workspace),
+        None,
+        settings,
+        crate::cli::Cli::parse_from(["noriba"]),
+        Vec::new(),
+        paths.persistence(),
+    )
+    .expect("App::new_macos");
+    let mut host = MacHost::new(
+        app,
+        MacInputHost::new(RedrawScheduler::with_post(local_queue().0), 1.0),
+    );
+
+    host.apply(PendingInput::GeometryChanged);
+    host.app
+        .settings_save
+        .take()
+        .expect("persistence enabled")
+        .flush_and_join();
+
+    let written = noriba_config::settings_io::load(&paths.settings).expect("settings.toml");
+    // Headless `Window::geometry()` is `None`, so `mark_settings_dirty`
+    // carries the loaded `[window]` over unchanged.
+    assert_eq!(written.window, Some(saved));
+}
+
+// ---------------------------------------------------------------------
+// File drag-and-drop from Finder (v0.5.0-mac.4 spec §4-1).
+// ---------------------------------------------------------------------
+
+use std::path::PathBuf;
+
+use objc2::msg_send;
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2_app_kit::{NSDragOperation, NSPasteboard, NSPasteboardWriting};
+use objc2_foundation::{NSArray, NSURL};
+
+use super::dnd::{drag_operation, file_paths_from_pasteboard, file_url_to_path};
+
+#[test]
+fn drag_operation_is_copy_when_accepted_and_none_when_refused() {
+    assert_eq!(drag_operation(Some(true)), NSDragOperation::Copy);
+    assert_eq!(drag_operation(Some(false)), NSDragOperation::None);
+}
+
+#[test]
+fn drag_operation_is_optimistic_while_the_host_is_busy() {
+    // `App::on_drop_files` re-runs the gate when the queued drop applies,
+    // so an optimistic answer can never inject a refused drop.
+    assert_eq!(drag_operation(None), NSDragOperation::Copy);
+}
+
+#[test]
+fn file_url_maps_to_its_path_with_spaces_and_japanese() {
+    let path = "/tmp/noriba dnd/日本語 (1).txt";
+    let url = NSURL::from_file_path(path).expect("file URL");
+    assert_eq!(file_url_to_path(&url), Some(PathBuf::from(path)));
+}
+
+#[test]
+fn non_file_url_has_no_path() {
+    let url = NSURL::URLWithString(&NSString::from_str("https://example.com/x")).expect("URL");
+    assert_eq!(file_url_to_path(&url), None);
+}
+
+#[test]
+fn pasteboard_file_urls_read_back_in_order_and_skip_web_urls() {
+    let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+    pasteboard.clearContents();
+    let a = NSURL::from_file_path("/tmp/a b.txt").expect("file URL");
+    let web = NSURL::URLWithString(&NSString::from_str("https://example.com/x")).expect("URL");
+    let c = NSURL::from_file_path("/tmp/c.txt").expect("file URL");
+    let objects: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = vec![
+        ProtocolObject::from_retained(a),
+        ProtocolObject::from_retained(web),
+        ProtocolObject::from_retained(c),
+    ];
+    assert!(pasteboard.writeObjects(&NSArray::from_retained_slice(&objects)));
+
+    assert_eq!(
+        file_paths_from_pasteboard(&pasteboard),
+        vec![PathBuf::from("/tmp/a b.txt"), PathBuf::from("/tmp/c.txt")]
+    );
+
+    // SAFETY: `releaseGlobally` takes no arguments and returns void; it
+    // frees this test's uniquely named pasteboard in the pasteboard server.
+    let _: () = unsafe { msg_send![&*pasteboard, releaseGlobally] };
+}
+
+#[test]
+fn mac_host_drop_files_goes_through_on_drop_files() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    host.render();
+    let body = host
+        .app
+        .main_terminal_body_rect()
+        .expect("body rect after the first frame");
+    let scale = host.app.present_scale();
+    let x = ((body.x + body.width / 2.0) * scale) as i32;
+    let y = ((body.y + body.height / 2.0) * scale) as i32;
+    assert!(host.app.drop_would_accept(x, y));
+
+    host.apply(PendingInput::DropFiles {
+        paths: vec![PathBuf::from("/tmp/a b.txt")],
+        x,
+        y,
+    });
+
+    assert_eq!(outgoing(&fake), b"/tmp/a\\ b.txt");
+}
+
+#[test]
+fn mac_host_drop_files_outside_the_body_is_ignored() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    host.render();
+    host.apply(PendingInput::DropFiles {
+        paths: vec![PathBuf::from("/tmp/a.txt")],
+        x: 0,
+        y: 0,
+    });
+    assert!(outgoing(&fake).is_empty());
+}
+
+// ---------------------------------------------------------------------
+// v0.5.0-mac.4 F2: attributed preedit (NSMarkedClauseSegment / NSUnderlineStyle)
+// ---------------------------------------------------------------------
+
+use objc2_app_kit::{
+    NSMarkedClauseSegmentAttributeName, NSUnderlineStyle, NSUnderlineStyleAttributeName,
+};
+use objc2_foundation::{NSMutableAttributedString, NSNumber, NSRange};
+
+use super::ime::marked_segments;
+use crate::composition::{
+    MarkedDecoration, MarkedSegment, NS_UNDERLINE_STYLE_THICK, marked_decoration,
+};
+
+/// "変換候補" as Kotoeri sends it mid-conversion: clause 0 thick, clause 1 single.
+fn kotoeri_preedit() -> objc2::rc::Retained<NSMutableAttributedString> {
+    let s = NSMutableAttributedString::from_nsstring(&NSString::from_str("変換候補"));
+    // SAFETY: AppKit's exported attribute-name statics; NSNumber is the
+    // documented value type for both keys; every range lies inside the
+    // 4-unit string.
+    unsafe {
+        s.addAttribute_value_range(
+            NSMarkedClauseSegmentAttributeName,
+            &NSNumber::new_isize(0),
+            NSRange::new(0, 2),
+        );
+        s.addAttribute_value_range(
+            NSMarkedClauseSegmentAttributeName,
+            &NSNumber::new_isize(1),
+            NSRange::new(2, 2),
+        );
+        s.addAttribute_value_range(
+            NSUnderlineStyleAttributeName,
+            &NSNumber::new_isize(NSUnderlineStyle::Thick.0),
+            NSRange::new(0, 2),
+        );
+        s.addAttribute_value_range(
+            NSUnderlineStyleAttributeName,
+            &NSNumber::new_isize(NSUnderlineStyle::Single.0),
+            NSRange::new(2, 2),
+        );
+    }
+    s
+}
+
+#[test]
+fn thick_constant_matches_appkit() {
+    assert_eq!(NS_UNDERLINE_STYLE_THICK, NSUnderlineStyle::Thick.0);
+}
+
+#[test]
+fn marked_segments_walk_clause_and_underline_runs() {
+    let s = kotoeri_preedit();
+    assert_eq!(
+        marked_segments(&s),
+        vec![
+            MarkedSegment {
+                start: 0,
+                len: 2,
+                clause: Some(0),
+                underline: NSUnderlineStyle::Thick.0
+            },
+            MarkedSegment {
+                start: 2,
+                len: 2,
+                clause: Some(1),
+                underline: NSUnderlineStyle::Single.0
+            },
+        ]
+    );
+    let d = marked_decoration(4, &marked_segments(&s));
+    assert_eq!(d.attrs, Some(vec![1, 1, 0, 0]));
+    assert_eq!(d.clauses, vec![0, 2, 4]);
+}
+
+#[test]
+fn an_attribute_less_attributed_string_has_no_decoration() {
+    let s = NSAttributedString::from_nsstring(&NSString::from_str("にほん"));
+    assert_eq!(
+        marked_decoration(3, &marked_segments(&s)),
+        MarkedDecoration::default()
+    );
+    let empty = NSAttributedString::from_nsstring(&NSString::from_str(""));
+    assert!(marked_segments(&empty).is_empty());
+}
+
+#[test]
+fn mac_host_decorated_marked_text_reaches_the_composition_with_clauses() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    host.apply(PendingInput::ImeSetMarkedDecorated {
+        text: "変換候補".into(),
+        selected: (0, 2),
+        decoration: MarkedDecoration {
+            attrs: Some(vec![1, 1, 0, 0]),
+            clauses: vec![0, 2, 4],
+        },
+    });
+    let state = host.app.composition().expect("terminal composition");
+    assert_eq!(state.attrs, vec![1, 1, 0, 0]);
+    assert_eq!(state.clauses, vec![0, 2, 4]);
+    assert_eq!(state.cursor_wchar, 2);
+    assert!(outgoing(&fake).is_empty(), "preedit never reaches the PTY");
+
+    // No thick run → the selectedRange estimate still marks the target.
+    host.apply(PendingInput::ImeSetMarkedDecorated {
+        text: "変換候補".into(),
+        selected: (2, 2),
+        decoration: MarkedDecoration {
+            attrs: None,
+            clauses: vec![0, 2, 4],
+        },
+    });
+    let state = host.app.composition().expect("still composing");
+    assert_eq!(state.attrs, vec![0, 0, 1, 1]);
+    assert_eq!(state.clauses, vec![0, 2, 4]);
 }

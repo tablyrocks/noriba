@@ -1,0 +1,433 @@
+//! OS-neutral half of the macOS main menu (v0.5.0-mac.4 spec §2-2).
+//!
+//! A noriba menu item carries a [`MenuCommand`] in its `tag`; the AppKit
+//! builder (`platform/macos/menu.rs`) only translates. A click goes
+//! through [`App::dispatch_menu`] into the same `dispatch_shortcut` path
+//! the keyboard uses, and `validateMenuItem:` asks
+//! [`App::menu_item_enabled`]. Key equivalents are derived from the
+//! shortcut table (`shortcut::key_equivalent_for`), never typed in twice.
+
+use crate::shortcut::{
+    KeyEquivalent, ShortcutAction, ShortcutScheme, copy_key_equivalent, key_equivalent_for,
+    paste_key_equivalent,
+};
+use crate::state::project::TerminalStatus;
+
+use super::App;
+
+/// What a noriba (non-AppKit-standard) menu item does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuCommand {
+    /// Same action the keyboard shortcut runs.
+    Shortcut(ShortcutAction),
+    /// Copy the selection (the router's copy chord).
+    Copy,
+    /// Paste the clipboard (the router's paste chord).
+    Paste,
+}
+
+/// Every noriba item in the main menu, in menu order (spec §2-1).
+/// `Cmd+1..9` (`SelectTerminalByIndex`) is deliberately not in the menu.
+pub const MENU_COMMANDS: [MenuCommand; 12] = [
+    MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
+    MenuCommand::Shortcut(ShortcutAction::OpenShellPicker),
+    MenuCommand::Shortcut(ShortcutAction::CloseActiveTerminal),
+    MenuCommand::Shortcut(ShortcutAction::OpenNewProject),
+    MenuCommand::Shortcut(ShortcutAction::RenameActiveProject),
+    MenuCommand::Shortcut(ShortcutAction::DeleteActiveProject),
+    MenuCommand::Copy,
+    MenuCommand::Paste,
+    MenuCommand::Shortcut(ShortcutAction::FocusPrevTerminal),
+    MenuCommand::Shortcut(ShortcutAction::FocusNextTerminal),
+    MenuCommand::Shortcut(ShortcutAction::CycleProjectPrev),
+    MenuCommand::Shortcut(ShortcutAction::CycleProjectNext),
+];
+
+impl MenuCommand {
+    /// `NSMenuItem.tag` for this command. Never 0 (AppKit's default for
+    /// untagged items); `SelectTerminalByIndex(i)` uses `100 + i`.
+    pub fn tag(self) -> isize {
+        match self {
+            MenuCommand::Shortcut(action) => match action {
+                ShortcutAction::FocusPrevTerminal => 1,
+                ShortcutAction::FocusNextTerminal => 2,
+                ShortcutAction::OpenShellPicker => 3,
+                ShortcutAction::CloseActiveTerminal => 4,
+                ShortcutAction::CycleProjectPrev => 5,
+                ShortcutAction::CycleProjectNext => 6,
+                ShortcutAction::OpenNewProject => 7,
+                ShortcutAction::RenameActiveProject => 8,
+                ShortcutAction::DeleteActiveProject => 9,
+                ShortcutAction::OpenTerminalSettings => 10,
+                ShortcutAction::SelectTerminalByIndex(i) => 100 + isize::from(i),
+            },
+            MenuCommand::Copy => 20,
+            MenuCommand::Paste => 21,
+        }
+    }
+
+    /// Inverse of [`MenuCommand::tag`]; `None` for any other tag.
+    pub fn from_tag(tag: isize) -> Option<Self> {
+        let action = match tag {
+            1 => ShortcutAction::FocusPrevTerminal,
+            2 => ShortcutAction::FocusNextTerminal,
+            3 => ShortcutAction::OpenShellPicker,
+            4 => ShortcutAction::CloseActiveTerminal,
+            5 => ShortcutAction::CycleProjectPrev,
+            6 => ShortcutAction::CycleProjectNext,
+            7 => ShortcutAction::OpenNewProject,
+            8 => ShortcutAction::RenameActiveProject,
+            9 => ShortcutAction::DeleteActiveProject,
+            10 => ShortcutAction::OpenTerminalSettings,
+            20 => return Some(MenuCommand::Copy),
+            21 => return Some(MenuCommand::Paste),
+            101..=109 => ShortcutAction::SelectTerminalByIndex((tag - 100) as u8),
+            _ => return None,
+        };
+        Some(MenuCommand::Shortcut(action))
+    }
+
+    /// English menu label (spec §2-1).
+    pub fn title(self) -> &'static str {
+        match self {
+            MenuCommand::Shortcut(action) => match action {
+                ShortcutAction::OpenTerminalSettings => "Settings…",
+                ShortcutAction::OpenShellPicker => "New Terminal",
+                ShortcutAction::CloseActiveTerminal => "Close Terminal",
+                ShortcutAction::OpenNewProject => "New Project",
+                ShortcutAction::RenameActiveProject => "Rename Project",
+                ShortcutAction::DeleteActiveProject => "Delete Project",
+                ShortcutAction::FocusPrevTerminal => "Previous Terminal",
+                ShortcutAction::FocusNextTerminal => "Next Terminal",
+                ShortcutAction::CycleProjectPrev => "Previous Project",
+                ShortcutAction::CycleProjectNext => "Next Project",
+                ShortcutAction::SelectTerminalByIndex(_) => "Select Terminal",
+            },
+            MenuCommand::Copy => "Copy",
+            MenuCommand::Paste => "Paste",
+        }
+    }
+}
+
+/// The key a menu item displays for `cmd` under `scheme`: the shortcut
+/// table's reverse lookup, plus the router's clipboard chords.
+pub fn menu_key_equivalent(cmd: MenuCommand, scheme: ShortcutScheme) -> Option<KeyEquivalent> {
+    match cmd {
+        MenuCommand::Shortcut(action) => key_equivalent_for(action, scheme),
+        MenuCommand::Copy => Some(copy_key_equivalent(scheme)),
+        MenuCommand::Paste => Some(paste_key_equivalent(scheme)),
+    }
+}
+
+/// The `NSMenuItem.keyEquivalent` string for a Win32 VK: lowercase
+/// letters, digits, "," and the `NSEvent` function-key code points for
+/// the arrows (`NSUpArrowFunctionKey` = U+F700, Down U+F701, Left U+F702,
+/// Right U+F703). `None` for a VK the menu never displays.
+pub fn appkit_key_equivalent(vk: u32) -> Option<String> {
+    let ch = match vk {
+        0x41..=0x5A => char::from_u32(vk + 0x20)?,
+        0x30..=0x39 => char::from_u32(vk)?,
+        0xBC => ',',
+        0x26 => '\u{F700}',
+        0x28 => '\u{F701}',
+        0x25 => '\u{F702}',
+        0x27 => '\u{F703}',
+        _ => return None,
+    };
+    Some(ch.to_string())
+}
+
+/// Index one step from `current` in a `len`-long MRU list, wrapping.
+/// `None` when there is nothing to cycle to (fewer than 2 entries).
+pub fn one_step_index(current: usize, len: usize, forward: bool) -> Option<usize> {
+    if len < 2 {
+        return None;
+    }
+    Some(if forward {
+        (current + 1) % len
+    } else {
+        (current + len - 1) % len
+    })
+}
+
+impl App {
+    /// Whether the menu item for `cmd` is enabled (`validateMenuItem:`).
+    /// Every noriba item is disabled while a modal is shown (the modal
+    /// owns all input, spec §2-2), and otherwise whenever it has nothing
+    /// to act on.
+    pub fn menu_item_enabled(&self, cmd: MenuCommand) -> bool {
+        if !self.state.modal_stack.is_empty() {
+            return false;
+        }
+        let active_project = self
+            .state
+            .active_project
+            .and_then(|pid| self.state.projects.iter().find(|p| p.id == pid));
+        let active_alive = self
+            .state
+            .active_terminal
+            .and_then(|tid| self.state.find_terminal(tid))
+            .is_some_and(|t| t.status == TerminalStatus::Alive);
+        match cmd {
+            MenuCommand::Shortcut(action) => match action {
+                ShortcutAction::OpenNewProject | ShortcutAction::OpenTerminalSettings => true,
+                ShortcutAction::OpenShellPicker => active_project.is_some(),
+                ShortcutAction::CloseActiveTerminal => self.state.active_terminal.is_some(),
+                // The default project can be neither renamed nor deleted
+                // (the dispatch arms reject it too).
+                ShortcutAction::RenameActiveProject | ShortcutAction::DeleteActiveProject => {
+                    active_project.is_some_and(|p| !p.is_default)
+                }
+                ShortcutAction::FocusPrevTerminal | ShortcutAction::FocusNextTerminal => {
+                    active_project.is_some_and(|p| p.terminals.len() >= 2)
+                }
+                ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
+                    self.state.projects.len() >= 2
+                }
+                ShortcutAction::SelectTerminalByIndex(i) => active_project
+                    .is_some_and(|p| (1..=p.terminals.len()).contains(&usize::from(i))),
+            },
+            MenuCommand::Copy => self.selected_text().is_some_and(|t| !t.is_empty()),
+            MenuCommand::Paste => active_alive,
+        }
+    }
+
+    /// A menu click (spec §2-2). Re-checks `menu_item_enabled` so a stale
+    /// "enabled" answer (e.g. `validateMenuItem:` could not read the host)
+    /// can never run a disabled command. Project cycling from the menu is
+    /// one step committed immediately (spec §2-1) — there is no modifier
+    /// release to wait for.
+    pub fn dispatch_menu(&mut self, cmd: MenuCommand) {
+        if !self.menu_item_enabled(cmd) {
+            return;
+        }
+        match cmd {
+            MenuCommand::Shortcut(ShortcutAction::CycleProjectPrev) => {
+                self.cycle_project_one_step(false)
+            }
+            MenuCommand::Shortcut(ShortcutAction::CycleProjectNext) => {
+                self.cycle_project_one_step(true)
+            }
+            MenuCommand::Shortcut(action) => {
+                self.dispatch_shortcut(action);
+            }
+            MenuCommand::Copy => self.copy_selection_to_clipboard(),
+            MenuCommand::Paste => {
+                self.paste_clipboard();
+            }
+        }
+        self.invalidate();
+    }
+
+    /// Step the active project once through the MRU list and commit the
+    /// reorder right away (the keyboard cycle defers the commit to the
+    /// primary modifier's release instead).
+    fn cycle_project_one_step(&mut self, forward: bool) {
+        let snapshot = self.snapshot_project_ids();
+        let current = self
+            .state
+            .active_project
+            .and_then(|pid| snapshot.iter().position(|p| *p == pid))
+            .unwrap_or(0);
+        let Some(idx) = one_step_index(current, snapshot.len(), forward) else {
+            return;
+        };
+        self.cycle_step(snapshot[idx]);
+        self.commit_cycle_mru();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shortcut::{is_copy_chord, is_paste_chord, key_to_shortcut};
+    use noriba_gallery::primitives::KeyMods;
+
+    const VK_LEFT: u32 = 0x25;
+    const VK_UP: u32 = 0x26;
+    const VK_RIGHT: u32 = 0x27;
+    const VK_DOWN: u32 = 0x28;
+    const VK_D: u32 = 0x44;
+    const VK_N: u32 = 0x4E;
+    const VK_R: u32 = 0x52;
+    const VK_T: u32 = 0x54;
+    const VK_W: u32 = 0x57;
+    const VK_OEM_COMMA: u32 = 0xBC;
+
+    fn cmd_only(m: KeyMods) -> bool {
+        m.cmd && !m.ctrl && !m.alt && !m.shift
+    }
+
+    #[test]
+    fn tags_round_trip_and_are_unique() {
+        let mut all: Vec<MenuCommand> = MENU_COMMANDS.to_vec();
+        for i in 1..=9u8 {
+            all.push(MenuCommand::Shortcut(
+                ShortcutAction::SelectTerminalByIndex(i),
+            ));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for cmd in all {
+            let tag = cmd.tag();
+            assert_ne!(
+                tag, 0,
+                "{cmd:?}: tag 0 is AppKit's default for untagged items"
+            );
+            assert!(seen.insert(tag), "{cmd:?}: duplicate tag {tag}");
+            assert_eq!(MenuCommand::from_tag(tag), Some(cmd), "{cmd:?}");
+        }
+        assert_eq!(MenuCommand::from_tag(0), None);
+        assert_eq!(MenuCommand::from_tag(100), None);
+        assert_eq!(MenuCommand::from_tag(110), None);
+    }
+
+    #[test]
+    fn mac_menu_key_equivalents_match_the_spec_table() {
+        // Spec §2-1: every noriba item is Cmd + one key, no other modifier.
+        let expected: [(MenuCommand, u32); 12] = [
+            (
+                MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
+                VK_OEM_COMMA,
+            ),
+            (MenuCommand::Shortcut(ShortcutAction::OpenShellPicker), VK_T),
+            (
+                MenuCommand::Shortcut(ShortcutAction::CloseActiveTerminal),
+                VK_W,
+            ),
+            (MenuCommand::Shortcut(ShortcutAction::OpenNewProject), VK_N),
+            (
+                MenuCommand::Shortcut(ShortcutAction::RenameActiveProject),
+                VK_R,
+            ),
+            (
+                MenuCommand::Shortcut(ShortcutAction::DeleteActiveProject),
+                VK_D,
+            ),
+            (MenuCommand::Copy, 0x43),
+            (MenuCommand::Paste, 0x56),
+            (
+                MenuCommand::Shortcut(ShortcutAction::FocusPrevTerminal),
+                VK_LEFT,
+            ),
+            (
+                MenuCommand::Shortcut(ShortcutAction::FocusNextTerminal),
+                VK_RIGHT,
+            ),
+            (
+                MenuCommand::Shortcut(ShortcutAction::CycleProjectPrev),
+                VK_UP,
+            ),
+            (
+                MenuCommand::Shortcut(ShortcutAction::CycleProjectNext),
+                VK_DOWN,
+            ),
+        ];
+        assert_eq!(
+            expected.map(|(cmd, _)| cmd),
+            MENU_COMMANDS,
+            "MENU_COMMANDS order must follow spec §2-1"
+        );
+        for (cmd, vk) in expected {
+            let eq = menu_key_equivalent(cmd, ShortcutScheme::Mac)
+                .unwrap_or_else(|| panic!("{cmd:?} has no Mac key equivalent"));
+            assert_eq!(eq.vk, vk, "{cmd:?}");
+            assert!(cmd_only(eq.mods), "{cmd:?} must be Cmd-only");
+        }
+    }
+
+    #[test]
+    fn every_mac_menu_key_equivalent_round_trips_through_the_router_tables() {
+        // Spec §2-2: pressing the key a menu item displays must resolve to
+        // that same item's action (the router consumes it before AppKit's
+        // menu would), so the displayed key can never lie.
+        for cmd in MENU_COMMANDS {
+            let eq = menu_key_equivalent(cmd, ShortcutScheme::Mac)
+                .unwrap_or_else(|| panic!("{cmd:?} has no Mac key equivalent"));
+            let resolved = key_to_shortcut(eq.vk, eq.mods, ShortcutScheme::Mac);
+            match cmd {
+                MenuCommand::Shortcut(action) => {
+                    assert_eq!(resolved, Some(action), "{cmd:?}");
+                }
+                MenuCommand::Copy => {
+                    assert!(is_copy_chord(eq.vk, eq.mods, ShortcutScheme::Mac));
+                    assert_eq!(
+                        resolved, None,
+                        "Cmd+C is a router chord, not a ShortcutAction"
+                    );
+                }
+                MenuCommand::Paste => {
+                    assert!(is_paste_chord(eq.vk, eq.mods, ShortcutScheme::Mac));
+                    assert_eq!(
+                        resolved, None,
+                        "Cmd+V is a router chord, not a ShortcutAction"
+                    );
+                }
+            }
+            assert!(
+                appkit_key_equivalent(eq.vk).is_some(),
+                "{cmd:?}: VK {:#x} has no AppKit key string",
+                eq.vk
+            );
+        }
+    }
+
+    #[test]
+    fn windows_scheme_key_equivalents_round_trip_too() {
+        // Not displayed anywhere today, but keeps `menu_key_equivalent`
+        // honest for both schemes.
+        for cmd in MENU_COMMANDS {
+            let eq = menu_key_equivalent(cmd, ShortcutScheme::Windows)
+                .unwrap_or_else(|| panic!("{cmd:?} has no Windows key equivalent"));
+            match cmd {
+                MenuCommand::Shortcut(action) => assert_eq!(
+                    key_to_shortcut(eq.vk, eq.mods, ShortcutScheme::Windows),
+                    Some(action),
+                    "{cmd:?}"
+                ),
+                MenuCommand::Copy => {
+                    assert!(is_copy_chord(eq.vk, eq.mods, ShortcutScheme::Windows))
+                }
+                MenuCommand::Paste => {
+                    assert!(is_paste_chord(eq.vk, eq.mods, ShortcutScheme::Windows))
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn appkit_key_strings() {
+        assert_eq!(appkit_key_equivalent(0x54).as_deref(), Some("t"));
+        assert_eq!(appkit_key_equivalent(0x31).as_deref(), Some("1"));
+        assert_eq!(appkit_key_equivalent(VK_OEM_COMMA).as_deref(), Some(","));
+        assert_eq!(appkit_key_equivalent(VK_UP).as_deref(), Some("\u{F700}"));
+        assert_eq!(appkit_key_equivalent(VK_DOWN).as_deref(), Some("\u{F701}"));
+        assert_eq!(appkit_key_equivalent(VK_LEFT).as_deref(), Some("\u{F702}"));
+        assert_eq!(appkit_key_equivalent(VK_RIGHT).as_deref(), Some("\u{F703}"));
+        assert_eq!(appkit_key_equivalent(0x0D), None);
+    }
+
+    #[test]
+    fn one_step_index_wraps_and_needs_two_projects() {
+        assert_eq!(one_step_index(0, 3, true), Some(1));
+        assert_eq!(one_step_index(2, 3, true), Some(0));
+        assert_eq!(one_step_index(0, 3, false), Some(2));
+        assert_eq!(one_step_index(1, 2, false), Some(0));
+        assert_eq!(one_step_index(0, 1, true), None);
+        assert_eq!(one_step_index(0, 0, false), None);
+    }
+
+    #[test]
+    fn every_menu_command_has_a_title() {
+        for cmd in MENU_COMMANDS {
+            assert!(!cmd.title().is_empty(), "{cmd:?}");
+        }
+        assert_eq!(
+            MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings).title(),
+            "Settings…"
+        );
+        assert_eq!(
+            MenuCommand::Shortcut(ShortcutAction::OpenShellPicker).title(),
+            "New Terminal"
+        );
+    }
+}

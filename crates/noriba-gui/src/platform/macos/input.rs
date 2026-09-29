@@ -7,6 +7,7 @@
 //! `-interpretKeyEvents:` so AppKit routes it to `insertText:` /
 //! `setMarkedText:` / `doCommandBySelector:` (spec §4.2 step 4).
 
+use noriba_config::OptionAsMeta;
 use objc2_app_kit::NSEventModifierFlags;
 
 /// Win32 virtual-key code of a key-down, from its AppKit `keyCode` (kVK)
@@ -26,7 +27,7 @@ use objc2_app_kit::NSEventModifierFlags;
 ///    Shift+1 reads "!"), AZERTY's unshifted top row, non-Latin layouts
 ///    — matching the positional digit / letter VKs Win32 reports there.
 ///
-/// Only Control and Shift map to modifier bits (`ns_modifiers_to_mods`).
+/// Control, Shift, Option and Command map to modifier bits (`ns_modifiers_to_mods`).
 pub fn translate_key_down(
     key_code: u16,
     chars_ignoring_modifiers: Option<&str>,
@@ -167,10 +168,13 @@ pub use crate::dispatch::MouseButton;
 pub const MOD_CTRL: u32 = 1;
 pub const MOD_ALT: u32 = 2;
 pub const MOD_SHIFT: u32 = 4;
+/// Command (v0.5.0-mac.4, spec §1-1).
+pub const MOD_CMD: u32 = 8;
 
-/// AppKit modifier flags → `MOD_*` bits (D13). Only Control and Shift
-/// map: Option is left to AppKit's character generation (Option-as-Meta
-/// is a mac.4 setting) and Command keys never reach the router.
+/// AppKit modifier flags → `MOD_*` bits (D13, revised for mac.4 §1-1).
+/// Control, Shift, Option and Command map. Whether an Option key acts as
+/// Meta is decided per key by `option_meta_applies`; a non-Meta Option has
+/// its `MOD_ALT` stripped by `MacHost::key_down`.
 pub fn ns_modifiers_to_mods(flags: NSEventModifierFlags) -> u32 {
     let mut mods = 0;
     if flags.contains(NSEventModifierFlags::Control) {
@@ -179,7 +183,48 @@ pub fn ns_modifiers_to_mods(flags: NSEventModifierFlags) -> u32 {
     if flags.contains(NSEventModifierFlags::Shift) {
         mods |= MOD_SHIFT;
     }
+    if flags.contains(NSEventModifierFlags::Option) {
+        mods |= MOD_ALT;
+    }
+    if flags.contains(NSEventModifierFlags::Command) {
+        mods |= MOD_CMD;
+    }
     mods
+}
+
+/// `NX_DEVICELALTKEYMASK` (IOKit `IOLLEvent.h`): the left Option key's
+/// device-dependent bit in `NSEvent.modifierFlags`.
+pub const NX_DEVICELALTKEYMASK: usize = 0x20;
+/// `NX_DEVICERALTKEYMASK`: the right Option key's device-dependent bit.
+pub const NX_DEVICERALTKEYMASK: usize = 0x40;
+
+/// Whether the Option key held in `modifier_flags` (raw
+/// `NSEvent.modifierFlags`) acts as Meta under `setting` (spec §1-4).
+/// `Left` needs the left key's device bit; `Both` any Option; `Off` never.
+pub fn option_meta_applies(modifier_flags: usize, setting: OptionAsMeta) -> bool {
+    if modifier_flags & NSEventModifierFlags::Option.0 == 0 {
+        return false;
+    }
+    match setting {
+        OptionAsMeta::Off => false,
+        OptionAsMeta::Left => modifier_flags & NX_DEVICELALTKEYMASK != 0,
+        OptionAsMeta::Both => true,
+    }
+}
+
+/// Keys whose Option combination is character input on its own and is
+/// never treated as Meta: the JIS ¥ key (`kVK_JIS_Yen`), whose `Option+¥`
+/// types `\` (Q4 — JIS internal keyboards have no right Option key).
+pub fn meta_exempt_key(key_code: u16) -> bool {
+    key_code == 0x5D
+}
+
+/// `charactersIgnoringModifiers` when it is exactly one scalar: the
+/// character a Meta key sends after `ESC`.
+pub fn single_scalar(chars: Option<&str>) -> Option<char> {
+    let mut it = chars?.chars();
+    let ch = it.next()?;
+    it.next().is_none().then_some(ch)
 }
 
 pub const MB_LEFT: u32 = 1;

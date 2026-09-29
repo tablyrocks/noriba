@@ -381,6 +381,7 @@ fn alt_defaults_to_false() {
     assert!(!mods.alt, "KeyMods::default() must not have Alt set");
     assert!(!mods.ctrl);
     assert!(!mods.shift);
+    assert!(!mods.cmd, "KeyMods::default() must not have Cmd set");
 }
 
 #[test]
@@ -389,6 +390,7 @@ fn alt_is_independent_of_ctrl_and_shift() {
         shift: false,
         ctrl: false,
         alt: true,
+        cmd: false,
     };
     assert!(mods.alt);
     assert!(!mods.ctrl);

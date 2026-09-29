@@ -10,23 +10,64 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, PoisonError};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
+use objc2::MainThreadOnly;
 use objc2::rc::{Retained, Weak};
-use objc2_app_kit::{NSApplication, NSPasteboard, NSPasteboardTypeString, NSView};
+use objc2_app_kit::{NSApplication, NSPasteboard, NSPasteboardTypeString, NSView, NSWindow};
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use noriba_config::settings::WindowGeometry;
 use noriba_gallery::primitives::Rect;
 use noriba_pty::WakeFn;
 
-use super::geometry::{backing_scale_factor, physical_size};
+use crate::cocoa_geometry::GeometryTracker;
+
+use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::redraw::RedrawScheduler;
 
 /// Client size reported by [`Window::headless`]; matches the 800×600
 /// headless `MetalBackend` the test constructors build.
 const HEADLESS_CLIENT_SIZE: (u32, u32) = (800, 600);
+
+/// Set by [`Window::post_quit`] once `App` has decided to quit (workspace
+/// flushed; ExitApp confirmed or nothing live). `applicationShouldTerminate:`
+/// lets AppKit terminate only when this is set; every other termination
+/// request (⌘Q, Dock Quit, logout) is cancelled and re-asked through
+/// `App::on_close_request`, the same function as the ✕ button (spec §2-3).
+pub static QUIT_CONFIRMED: AtomicBool = AtomicBool::new(false);
+
+/// What `applicationShouldTerminate:` answers (spec §2-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerminateReply {
+    /// `NSTerminateNow`: `post_quit` already confirmed the quit.
+    Now,
+    /// `NSTerminateCancel`, then run `App::on_close_request` on a later
+    /// main-queue turn.
+    CancelAndRequestClose,
+}
+
+/// Pure decision behind `applicationShouldTerminate:`.
+pub fn terminate_reply(quit_confirmed: bool) -> TerminateReply {
+    if quit_confirmed {
+        TerminateReply::Now
+    } else {
+        TerminateReply::CancelAndRequestClose
+    }
+}
+
+/// Whether a cancelled termination's close request must bring noriba
+/// forward once `App::on_close_request` has run (final review I1): Dock ▸
+/// Quit and logout arrive while noriba is in the background, hidden or
+/// minimized, where the ExitApp modal — or the modal that blocked the
+/// quit — would go unseen. `modal_open` is `None` while the host is busy
+/// (the request is still queued and may yet show ExitApp); a confirmed
+/// quit needs nothing.
+pub fn close_request_brings_app_forward(modal_open: Option<bool>, quit_confirmed: bool) -> bool {
+    !quit_confirmed && modal_open.unwrap_or(true)
+}
 
 #[derive(Clone)]
 pub struct Window {
@@ -39,6 +80,9 @@ enum Inner {
         /// Weak so `App` (owned by the view) does not keep its own view
         /// alive. `MainThreadBound` because `Weak<NSView>` is not `Send`.
         view: MainThreadBound<Weak<NSView>>,
+        /// Zoom / full-screen bookkeeping behind [`Window::geometry`]
+        /// (spec §3-2), fed by `TerminalView`'s window-delegate callbacks.
+        tracker: Mutex<GeometryTracker>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -53,6 +97,7 @@ impl Window {
             inner: Arc::new(Inner::AppKit {
                 redraw,
                 view: MainThreadBound::new(Weak::new(view), mtm),
+                tracker: Mutex::new(GeometryTracker::default()),
             }),
         }
     }
@@ -141,12 +186,16 @@ impl Window {
     pub fn position_ime_window(&self, _anchor: (i32, i32), _exclude: (i32, i32, i32, i32)) {}
 
     /// `NSApp.terminate(nil)`, posted asynchronously so AppKit's
-    /// termination callbacks never run while `App` is borrowed. Headless
-    /// windows have no application to terminate.
+    /// termination callbacks never run while `App` is borrowed. Sets
+    /// [`QUIT_CONFIRMED`] first so `applicationShouldTerminate:` answers
+    /// `NSTerminateNow` for this request instead of re-asking `App`.
+    /// Headless windows have no application to terminate and leave the
+    /// flag alone.
     pub fn post_quit(&self) {
         if let Inner::Headless { .. } = &*self.inner {
             return;
         }
+        QUIT_CONFIRMED.store(true, Ordering::SeqCst);
         DispatchQueue::main().exec_async(|| {
             let Some(mtm) = MainThreadMarker::new() else {
                 tracing::error!("post_quit block ran off the main thread");
@@ -195,10 +244,78 @@ impl Window {
             .map(|s| s.to_string())
     }
 
-    /// Intentionally `None`: window geometry persistence is mac.4 (D9), so
-    /// there is nothing to snapshot into yet.
+    /// The `[window]` snapshot `App::mark_settings_dirty` persists (spec
+    /// §3-2): Cocoa points, top-left origin at the primary screen;
+    /// `isZoomed` → `Maximized` with the pre-zoom frame; native full
+    /// screen reports the geometry it was entered from. Only AppKit
+    /// getters run here (nothing re-enters the view), so it is safe while
+    /// `App` is borrowed. `None` headless or without a window / screen —
+    /// `mark_settings_dirty` then keeps the loaded value.
     pub fn geometry(&self) -> Option<WindowGeometry> {
-        None
+        let tracker = self.tracker()?;
+        let (window, primary_height) = self.ns_window_and_primary_height()?;
+        let frame = cocoa_frame(window.frame());
+        let zoomed = window.isZoomed();
+        let tracker = tracker.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(tracker.geometry(frame, zoomed, primary_height))
+    }
+
+    /// `windowShouldZoom:toFrame:`: record the frame a zoom starts from.
+    pub fn note_will_zoom(&self) {
+        let Some(tracker) = self.tracker() else {
+            return;
+        };
+        let Some((window, _)) = self.ns_window_and_primary_height() else {
+            return;
+        };
+        let frame = cocoa_frame(window.frame());
+        let zoomed = window.isZoomed();
+        tracker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .will_zoom(frame, zoomed);
+    }
+
+    /// `windowWillEnterFullScreen:`: freeze the pre-full-screen geometry.
+    pub fn note_will_enter_full_screen(&self) {
+        let Some(tracker) = self.tracker() else {
+            return;
+        };
+        let Some((window, primary_height)) = self.ns_window_and_primary_height() else {
+            return;
+        };
+        let frame = cocoa_frame(window.frame());
+        let zoomed = window.isZoomed();
+        tracker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .will_enter_full_screen(frame, zoomed, primary_height);
+    }
+
+    /// `windowDidExitFullScreen:` / `windowDidFailToEnterFullScreen:`.
+    pub fn note_did_exit_full_screen(&self) {
+        if let Some(tracker) = self.tracker() {
+            tracker
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .did_exit_full_screen();
+        }
+    }
+
+    fn tracker(&self) -> Option<&Mutex<GeometryTracker>> {
+        match &*self.inner {
+            Inner::AppKit { tracker, .. } => Some(tracker),
+            Inner::Headless { .. } => None,
+        }
+    }
+
+    /// The live `NSWindow` plus the primary screen height every
+    /// conversion needs.
+    fn ns_window_and_primary_height(&self) -> Option<(Retained<NSWindow>, f64)> {
+        let view = self.view()?;
+        let window = view.window()?;
+        let primary_height = primary_screen_height(view.mtm())?;
+        Some((window, primary_height))
     }
 
     /// The view's bounds in physical pixels (bounds × backing scale).

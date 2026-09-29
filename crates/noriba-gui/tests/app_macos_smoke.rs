@@ -6,15 +6,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use noriba_config::Config;
 use noriba_config::settings::SettingsState;
 use noriba_config::workspace::{CURRENT_WORKSPACE_SCHEMA_VERSION, WorkspaceState};
-use noriba_gui::app::App;
+use noriba_gui::app::{App, Persistence};
 use noriba_gui::platform::Window;
 use noriba_render::metal::test_support::metal_backend;
 
 /// A workspace with zero projects/terminals. `App::new_macos` restores
 /// this via `restore_from_workspace` instead of falling into `first_run`,
-/// which would spawn the user's real login shell — this test must stay
-/// hermetic (no process spawned, no file read or written; persistence is
-/// `Disabled` for every macOS `App` regardless of workspace, per D9).
+/// which would spawn the user's real login shell — these tests must stay
+/// hermetic (no process spawned, and nothing read from or written to the
+/// real `~/Library/Application Support/noriba/`: persistence is either
+/// `Disabled` or pointed at a `TempDir`).
 fn empty_workspace() -> WorkspaceState {
     WorkspaceState {
         schema_version: CURRENT_WORKSPACE_SCHEMA_VERSION,
@@ -53,6 +54,7 @@ fn test_app_new_macos_smoke() {
         settings,
         cli,
         Vec::new(),
+        Persistence::Disabled,
     );
 
     assert!(
@@ -70,7 +72,53 @@ fn test_app_new_macos_smoke() {
 
     assert!(app.wake_fn.is_some());
 
-    // D9: mac.3 never persists — no save handle is spawned regardless of
-    // whether a workspace was passed in.
+    // `Persistence::Disabled` spawns no save handle regardless of whether
+    // a workspace was passed in.
     assert!(app.save.is_none());
+}
+
+#[test]
+fn test_app_new_macos_persists_only_to_the_given_paths() {
+    let Some(backend) = metal_backend("test_app_new_macos_persists_only_to_the_given_paths") else {
+        return;
+    };
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let workspace_path = dir.path().join("workspace.toml");
+    let settings_path = dir.path().join("settings.toml");
+
+    let mut app = App::new_macos(
+        backend,
+        Window::headless(),
+        Arc::new(|| {}),
+        &Config::default(),
+        1.0,
+        Some(empty_workspace()),
+        None,
+        SettingsState::default(),
+        noriba_gui::cli::Cli::parse_from(["noriba"]),
+        Vec::new(),
+        Persistence::Enabled {
+            workspace: workspace_path.clone(),
+            settings: settings_path.clone(),
+        },
+    )
+    .expect("App::new_macos");
+
+    assert!(
+        app.save.is_some(),
+        "Enabled spawns the workspace save thread"
+    );
+    app.mark_settings_dirty();
+    app.settings_save
+        .take()
+        .expect("Enabled spawns the settings save thread")
+        .flush_and_join();
+
+    let written = noriba_config::settings_io::load(&settings_path).expect("settings.toml");
+    assert_eq!(written.terminal, SettingsState::default().terminal);
+    // Headless `Window::geometry()` is `None` and nothing was loaded, so
+    // no `[window]` is invented.
+    assert_eq!(written.window, None);
+    // An empty restored workspace is not dirty, so nothing else is written.
+    assert!(!workspace_path.exists());
 }

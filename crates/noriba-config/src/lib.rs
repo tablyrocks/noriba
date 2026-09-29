@@ -37,5 +37,6 @@ pub use schema::{
     SerdeCursorStyle, ShellConfig, ShellKind, ThemeConfig,
 };
 pub use settings::{
-    BellStyle, CursorSettings, FontSettings, TerminalSettings, default_font_family,
+    BellStyle, CursorSettings, FontSettings, KeyboardSettings, OptionAsMeta, TerminalSettings,
+    default_font_family,
 };

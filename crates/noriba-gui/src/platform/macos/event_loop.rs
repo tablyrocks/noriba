@@ -29,7 +29,10 @@
 //! `InputRouter::route_key` with a direct borrow (it needs the
 //! [`KeyRouted`] answer), and only a key the router did not consume
 //! reaches `-interpretKeyEvents:` — with no borrow held, since AppKit
-//! re-enters `insertText:` / `setMarkedText:` from inside it.
+//! re-enters `insertText:` / `setMarkedText:` from inside it. Command
+//! chords arrive first through `performKeyEquivalent:`, which asks the
+//! router and hands anything it does not consume to AppKit (menus); a
+//! Command chord that still reaches `keyDown:` is dropped (spec §1-3).
 //!
 //! Rendering has a single entry point, [`TerminalView::render_now`], driven
 //! by the coalesced [`RedrawScheduler`] (D11); `drawRect:` is only a
@@ -38,15 +41,21 @@
 
 use std::cell::{Cell, RefCell, RefMut};
 use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSTextInputClient, NSTrackingArea,
-    NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSApplicationTerminateReply, NSAutoresizingMaskOptions, NSBackingStoreType, NSCursor,
+    NSDragOperation, NSDraggingDestination, NSDraggingInfo, NSEvent, NSEventModifierFlags,
+    NSEventType, NSMarkedClauseSegmentAttributeName, NSTextInputClient, NSTrackingArea,
+    NSTrackingAreaOptions, NSUnderlineStyleAttributeName, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
@@ -57,24 +66,35 @@ use objc2_quartz_core::CAMetalLayer;
 
 use noriba_config::Config;
 use noriba_config::settings::SettingsState;
+use noriba_config::workspace::WorkspaceState;
 use noriba_render::RenderBackend;
 use noriba_render::metal::MetalBackend;
 
-use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
+use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted, MenuCommand, Persistence};
 use crate::cli::Cli;
+use crate::composition::{MarkedDecoration, marked_decoration};
 use crate::crash::PreviousCrash;
+use crate::shortcut::ShortcutScheme;
 use crate::state::shell_choice::ShellChoice;
 use crate::widget_id::WidgetId;
 
-use super::geometry::{backing_scale_factor, physical_size, view_point_to_px};
-use super::ime::{marked_attrs_and_cursor, ns_object_to_string};
+use super::dnd::{
+    drag_operation, dragging_point_px, file_paths_from_pasteboard, register_drag_types,
+};
+use super::geometry::{
+    backing_scale_factor, launch_restore_plan, ns_rect, physical_size, view_point_to_px,
+};
+use super::ime::{marked_attrs_and_cursor, marked_segments, ns_object_to_string};
 use super::input::{
-    MOD_CTRL, MouseButton, ctrl_control_char, ns_modifiers_to_mods, pressed_buttons_to_mask,
+    MOD_ALT, MOD_CMD, MOD_CTRL, MouseButton, ctrl_control_char, meta_exempt_key,
+    ns_modifiers_to_mods, option_meta_applies, pressed_buttons_to_mask, single_scalar,
     translate_key_down, wheel_delta_to_raw,
 };
 use super::redraw::RedrawScheduler;
 use super::timer::{arm_sync_watchdog, cancel_sync_watchdog, start_tick_threads};
-use super::window::Window;
+use super::window::{
+    QUIT_CONFIRMED, TerminateReply, Window, close_request_brings_app_forward, terminate_reply,
+};
 
 /// Initial content size (DIP) of the main window.
 const INITIAL_CONTENT_SIZE: (f64, f64) = (1024.0, 640.0);
@@ -88,8 +108,8 @@ const DOUBLE_CLICK_SLOP_DIP: f64 = 4.0;
 /// non-finite value (Windows' default `GetDoubleClickTime`).
 const FALLBACK_DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(500);
 
-/// Win32 `VK_CONTROL`: what `InputRouter::on_key_up` expects on a Control
-/// release (it commits an in-progress project cycle).
+/// Win32 `VK_CONTROL`: reported on a Control release (Windows parity; the
+/// Mac scheme commits a project cycle on Command release instead).
 const VK_CONTROL: u32 = 0x11;
 
 /// A translated `keyDown:` (spec §4.2 step 1).
@@ -102,14 +122,22 @@ pub struct KeyDownInput {
     /// The control character to send if the router leaves a `Ctrl+<char>`
     /// unconsumed (`ctrl_control_char`).
     pub ctrl_char: Option<char>,
+    /// Raw `NSEvent.modifierFlags` bits, for `option_meta_applies`.
+    pub modifier_flags: usize,
+    /// `charactersIgnoringModifiers` as one scalar: what a Meta key sends
+    /// after `ESC` (spec §1-4).
+    pub base_char: Option<char>,
+    /// `meta_exempt_key`: this key's Option combination is never Meta.
+    pub meta_exempt: bool,
 }
 
 /// `keyDown:` steps 1 + 3 input, or `None` when the key goes straight to
-/// `interpretKeyEvents:` (spec §4.2): no VK is derivable and Control is
-/// up. With Control down the key is always routed — the control
-/// character does not depend on a VK (US `Ctrl+Shift+-` reads "_" and
-/// has none, yet must send `0x1F`), and a `Ctrl+<key>` with neither is
-/// swallowed by `MacHost::key_down`.
+/// `interpretKeyEvents:` (spec §4.2): no VK is derivable and neither
+/// Control nor Option is down. With Control down the key is always routed
+/// — the control character does not depend on a VK (US `Ctrl+Shift+-`
+/// reads "_" and has none, yet must send `0x1F`), and a `Ctrl+<key>` with
+/// neither is swallowed by `MacHost::key_down`. With Option down it is
+/// routed so `MacHost::key_down` can apply Option as Meta (mac.4 §1-4).
 pub fn key_down_input(
     key_code: u16,
     chars_ignoring_modifiers: Option<&str>,
@@ -117,13 +145,16 @@ pub fn key_down_input(
 ) -> Option<KeyDownInput> {
     let mods = ns_modifiers_to_mods(flags);
     let vk = translate_key_down(key_code, chars_ignoring_modifiers, flags).map(|(vk, _)| vk);
-    if vk.is_none() && mods & MOD_CTRL == 0 {
+    if vk.is_none() && mods & (MOD_CTRL | MOD_ALT) == 0 {
         return None;
     }
     Some(KeyDownInput {
         vk,
         mods,
         ctrl_char: ctrl_control_char(chars_ignoring_modifiers, mods),
+        modifier_flags: flags.0,
+        base_char: single_scalar(chars_ignoring_modifiers),
+        meta_exempt: meta_exempt_key(key_code),
     })
 }
 
@@ -153,6 +184,9 @@ pub enum PendingInput {
     Minimized(bool),
     /// `windowShouldClose:` — the ✕ button.
     CloseRequest,
+    /// `windowDidMove:` / `windowDidResize:` / full-screen exit:
+    /// re-snapshot the `[window]` geometry (spec §3-2).
+    GeometryChanged,
     AnimTick,
     BlinkTick,
     /// `mouseDown:` (left button only; right / middle stay unwired,
@@ -189,7 +223,8 @@ pub enum PendingInput {
     /// It is routed when drained, but without the `interpretKeyEvents:`
     /// fallback: that must run inside `keyDown:` itself.
     Key(KeyDownInput),
-    /// A key release as a Win32 VK (`flagsChanged:` → `VK_CONTROL`).
+    /// A key release as a Win32 VK (`flagsChanged:` → `VK_CONTROL` / the
+    /// Command sentinel `VK_LWIN`).
     KeyUp(u32),
     /// `setMarkedText:selectedRange:replacementRange:`; `selected` is the
     /// selected range's `(location, length)` in UTF-16 units.
@@ -197,10 +232,28 @@ pub enum PendingInput {
         text: String,
         selected: (usize, usize),
     },
+    /// `setMarkedText:` with an `NSAttributedString`: `decoration` is what
+    /// its `NSMarkedClauseSegment` / `NSUnderlineStyle` runs say (v0.5.0-mac.4
+    /// F2). A plain `NSString` still arrives as `ImeSetMarked`.
+    ImeSetMarkedDecorated {
+        text: String,
+        selected: (usize, usize),
+        decoration: MarkedDecoration,
+    },
     /// `insertText:replacementRange:`.
     ImeInsert(String),
     /// `unmarkText`.
     ImeUnmark,
+    /// A main-menu click (`menu::MenuTarget`, spec §2-2).
+    Menu(MenuCommand),
+    /// `performDragOperation:` — Finder dropped `paths` at `(x, y)`
+    /// (physical px, top-left origin). Applied through
+    /// `App::on_drop_files`, which re-runs the drop gate.
+    DropFiles {
+        paths: Vec<PathBuf>,
+        x: i32,
+        y: i32,
+    },
 }
 
 /// Apply queued items one at a time. `acquire` borrows the host (or
@@ -318,6 +371,7 @@ impl MacHost {
                 self.app.on_close_request();
                 self.app.window().invalidate();
             }
+            PendingInput::GeometryChanged => self.app.mark_settings_dirty(),
             PendingInput::AnimTick => self.router.on_anim_tick(&mut self.app),
             PendingInput::BlinkTick => self.router.on_blink_tick(&mut self.app),
             PendingInput::MouseDown { x, y, mods } => self.router.on_mouse_down(
@@ -364,35 +418,99 @@ impl MacHost {
             }
             PendingInput::KeyUp(vk) => self.router.on_key_up(&mut self.app, vk),
             PendingInput::ImeSetMarked { text, selected } => self.set_marked_text(text, selected),
+            PendingInput::ImeSetMarkedDecorated {
+                text,
+                selected,
+                decoration,
+            } => self.set_marked_text_decorated(text, selected, decoration),
             PendingInput::ImeInsert(text) => self.insert_text(text),
             PendingInput::ImeUnmark => self.commit_marked_text(),
+            PendingInput::Menu(cmd) => self.app.dispatch_menu(cmd),
+            PendingInput::DropFiles { paths, x, y } => self.app.on_drop_files(paths, x, y),
         }
     }
 
-    /// Route one keydown (spec §4.2 step 3). A `Ctrl+<char>` the router
-    /// leaves unconsumed (modal `Ignore` included) becomes its control
-    /// character through `on_scalar`, standing in for the WM_CHAR Windows
-    /// would deliver; any other unconsumed `Ctrl+<key>` is swallowed, as
-    /// Windows produces no WM_CHAR for it (AppKit would insert the bare
-    /// "1" / "-"). `NotConsumed` tells `keyDown:` to fall through to
-    /// `interpretKeyEvents:`.
+    /// Route one keydown (spec §4.2 step 3, mac.4 §1-3 / §1-4).
+    ///
+    /// - Command chords (from `performKeyEquivalent:`) are the router's
+    ///   alone: no control-character or swallow fallback, so an unbound
+    ///   ⌃⌘F / ⌘H / ⌘Q stays `NotConsumed` and reaches AppKit.
+    /// - Option+←/→ (without Control) are word motion, whatever the
+    ///   Option-as-Meta setting.
+    /// - Any other Option key is Meta only when `option_meta_applies`
+    ///   and no modal is open; otherwise its `MOD_ALT` is stripped so the key behaves exactly as
+    ///   in mac.3 (AppKit composes the character).
+    /// - A `Ctrl+<char>` the router leaves unconsumed (modal `Ignore`
+    ///   included) becomes its control character through `on_scalar`
+    ///   (ESC-prefixed through `on_meta_scalar` under Meta), standing in
+    ///   for the WM_CHAR Windows would deliver; an unconsumed Meta key
+    ///   sends `ESC` + its unmodified character; any other unconsumed
+    ///   Control / Meta key is swallowed, as Windows produces no WM_CHAR
+    ///   for it (AppKit would insert the bare "1" / "-"). `NotConsumed`
+    ///   tells `keyDown:` to fall through to `interpretKeyEvents:`.
+    ///
+    /// The Meta decision lives here rather than in the router because it
+    /// is modifier translation, not shortcut logic (Q10): which physical
+    /// Option key is down is only visible in the device-dependent
+    /// `NX_DEVICE{L,R}ALTKEYMASK` bits of this platform's event, and the
+    /// outcome is just whether `MOD_ALT` reaches the router. The `ESC`
+    /// prefix itself is still produced by the router's shared encoder.
     pub fn key_down(&mut self, input: KeyDownInput) -> KeyRouted {
-        let routed = match input.vk {
+        const VK_LEFT: u32 = 0x25;
+        const VK_RIGHT: u32 = 0x27;
+        if input.mods & MOD_CMD != 0 {
+            return self.route_translated_key(input);
+        }
+        let mut mods = input.mods;
+        if mods & MOD_ALT != 0 {
+            if mods & MOD_CTRL == 0
+                && let Some(vk @ (VK_LEFT | VK_RIGHT)) = input.vk
+            {
+                return self
+                    .router
+                    .route_word_motion(&mut self.app, &mut self.host, vk, mods);
+            }
+            // A modal's text field takes composed characters (e.g. the
+            // Option+E dead key) from `interpretKeyEvents:`, so Option is
+            // never Meta while a modal is open.
+            let meta = !input.meta_exempt
+                && self.app.modal_stack().is_empty()
+                && option_meta_applies(input.modifier_flags, self.app.option_as_meta());
+            if !meta {
+                mods &= !MOD_ALT;
+            }
+        }
+        let meta = mods & MOD_ALT != 0;
+        let routed = self.route_translated_key(KeyDownInput { mods, ..input });
+        if routed == KeyRouted::Consumed {
+            return routed;
+        }
+        let fallback = input
+            .ctrl_char
+            .or(if meta { input.base_char } else { None });
+        if let Some(ch) = fallback {
+            if meta {
+                self.router.on_meta_scalar(&mut self.app, ch);
+            } else {
+                self.router.on_scalar(&mut self.app, ch);
+            }
+            return KeyRouted::Consumed;
+        }
+        if mods & MOD_CTRL != 0 || meta {
+            return KeyRouted::Consumed;
+        }
+        KeyRouted::NotConsumed
+    }
+
+    /// `InputRouter::route_key` for a translated key, with no fallback;
+    /// `NotConsumed` when no VK is derivable.
+    fn route_translated_key(&mut self, input: KeyDownInput) -> KeyRouted {
+        match input.vk {
             Some(vk) => self
                 .router
                 .route_key(&mut self.app, &mut self.host, vk, input.mods, false),
             None => KeyRouted::NotConsumed,
-        };
-        if routed == KeyRouted::NotConsumed
-            && let Some(ch) = input.ctrl_char
-        {
-            self.router.on_scalar(&mut self.app, ch);
-            return KeyRouted::Consumed;
         }
-        if routed == KeyRouted::NotConsumed && input.mods & MOD_CTRL != 0 {
-            return KeyRouted::Consumed;
-        }
-        routed
     }
 
     /// What the `NSTextInputClient` queries should answer right now.
@@ -403,10 +521,25 @@ impl MacHost {
         }
     }
 
-    /// `setMarkedText:` → `begin_composition` (first update only) +
-    /// `on_widget_ime_composition` (spec §4.3). An empty string is
-    /// AppKit's "remove the marked text" and ends the composition.
-    fn set_marked_text(&mut self, text: String, (location, length): (usize, usize)) {
+    /// `setMarkedText:` with a plain string: `set_marked_text_decorated`
+    /// with no decoration (no thick runs, no clause table), so the target
+    /// comes from `selectedRange` alone.
+    fn set_marked_text(&mut self, text: String, selected: (usize, usize)) {
+        self.set_marked_text_decorated(text, selected, MarkedDecoration::default());
+    }
+
+    /// `set_marked_text` with the attributed-string decoration: thick
+    /// runs override the `selectedRange` target estimate and the clause
+    /// table feeds the clause gaps (spec §5-3). The caret always comes
+    /// from `selectedRange`. The first update calls `begin_composition`;
+    /// an empty string is AppKit's "remove the marked text" and ends the
+    /// composition.
+    fn set_marked_text_decorated(
+        &mut self,
+        text: String,
+        (location, length): (usize, usize),
+        decoration: MarkedDecoration,
+    ) {
         if text.is_empty() {
             self.cancel_marked_text();
             return;
@@ -414,9 +547,11 @@ impl MacHost {
         if self.app.ime_marked_utf16_len().is_none() {
             self.app.begin_composition();
         }
-        let (attrs, cursor) =
+        let (estimated, cursor) =
             marked_attrs_and_cursor(text.encode_utf16().count(), location, length);
-        self.app.on_widget_ime_composition(text, attrs, cursor);
+        let attrs = decoration.attrs.unwrap_or(estimated);
+        self.app
+            .on_widget_ime_composition_with_clauses(text, attrs, decoration.clauses, cursor);
         self.app.window().invalidate();
     }
 
@@ -479,12 +614,16 @@ impl MacHost {
     }
 }
 
-/// Everything `main_macos` hands to [`run_app`] (spec §4.7).
+/// Everything `main_macos` hands to [`run_app`] (spec §4.7): the loaded
+/// config plus `app::boot`'s startup plan (v0.5.0-mac.4 D2).
 pub struct BootArgs {
     pub config: Config,
+    pub workspace: Option<WorkspaceState>,
     pub cli_shell: Option<ShellChoice>,
+    pub settings: SettingsState,
     pub cli: Cli,
     pub previous_crashes: Vec<PreviousCrash>,
+    pub persistence: Persistence,
 }
 
 /// Instance variables for `TerminalView`.
@@ -502,6 +641,13 @@ pub struct TerminalViewIvars {
     /// Whether Control was down at the last `flagsChanged:`, to detect
     /// its release.
     ctrl_down: Cell<bool>,
+    /// A clone of the `Window` handed to `App` (set by `boot`), so the
+    /// window-delegate callbacks can feed its geometry tracker without
+    /// borrowing the host.
+    services: RefCell<Option<Window>>,
+    /// Whether Command was down at the last `flagsChanged:`, to detect its
+    /// release (commits a Cmd+↑/↓ project cycle, spec §1-2).
+    cmd_down: Cell<bool>,
 }
 
 define_class!(
@@ -621,12 +767,10 @@ define_class!(
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
             let flags = event.modifierFlags();
-            // Step 0: Command shortcuts are mac.4 (D13); keep them on the
-            // responder chain and away from the PTY.
+            // Step 0: a Command chord only gets here when neither the router
+            // (`performKeyEquivalent:`) nor a menu item took it; it never
+            // reaches the PTY or `interpretKeyEvents:` (spec §1-3).
             if flags.contains(NSEventModifierFlags::Command) {
-                // SAFETY: Forwarding to NSView's keyDown: keeps Command
-                // combinations on the responder chain (D13).
-                let _: () = unsafe { msg_send![super(self), keyDown: event] };
                 return;
             }
             // Step 2: while the IME has marked text every key is its.
@@ -646,12 +790,45 @@ define_class!(
             self.interpretKeyEvents(&NSArray::from_slice(&[event]));
         }
 
+        /// Command chords, before the menu bar sees them (spec §1-3, Q10
+        /// option 1: the router is the only decision point). Consumed →
+        /// `YES`, so a menu item with the same key equivalent does not fire;
+        /// otherwise `super` (the view hierarchy, then AppKit tries the main
+        /// menu: ⌘H / ⌘M / ⌘Q …).
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            let flags = event.modifierFlags();
+            // No early `return`: `define_class!` converts only the tail
+            // expression to the selector's `Bool`.
+            let consumed = event.r#type() == NSEventType::KeyDown
+                && flags.contains(NSEventModifierFlags::Command)
+                && {
+                    let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
+                    key_down_input(event.keyCode(), chars.as_deref(), flags)
+                        .is_some_and(|input| self.route_key_equivalent(input) == KeyRouted::Consumed)
+                };
+            if consumed {
+                true
+            } else {
+                // SAFETY: forwarding to NSView's performKeyEquivalent: keeps
+                // AppKit's key-equivalent search (subviews, then the menu bar).
+                unsafe { msg_send![super(self), performKeyEquivalent: event] }
+            }
+        }
+
         #[unsafe(method(flagsChanged:))]
         fn flags_changed(&self, event: &NSEvent) {
-            let ctrl = event.modifierFlags().contains(NSEventModifierFlags::Control);
+            let flags = event.modifierFlags();
+            let ctrl = flags.contains(NSEventModifierFlags::Control);
             if self.ivars().ctrl_down.replace(ctrl) && !ctrl {
-                // Releasing Control commits a Ctrl+Shift+↑/↓ project cycle.
+                // Kept for parity with Windows' WM_KEYUP(VK_CONTROL); the Mac
+                // scheme does not commit on it.
                 self.dispatch(PendingInput::KeyUp(VK_CONTROL));
+            }
+            let cmd = flags.contains(NSEventModifierFlags::Command);
+            if self.ivars().cmd_down.replace(cmd) && !cmd {
+                // Releasing Command commits a Cmd+↑/↓ project cycle.
+                self.dispatch(PendingInput::KeyUp(ShortcutScheme::Mac.primary_release_vk()));
             }
             // SAFETY: Forwarding to NSResponder's flagsChanged: keeps the
             // event on the responder chain.
@@ -691,10 +868,23 @@ define_class!(
             selected_range: NSRange,
             _replacement_range: NSRange,
         ) {
-            self.dispatch(PendingInput::ImeSetMarked {
-                text: ns_object_to_string(string),
-                selected: (selected_range.location, selected_range.length),
-            });
+            let text = ns_object_to_string(string);
+            let selected = (selected_range.location, selected_range.length);
+            // Attributes are read here, inside the callback, because the
+            // AppKit object does not outlive it; no host borrow is held.
+            let decoration = string
+                .downcast_ref::<NSAttributedString>()
+                .map(|attributed| {
+                    marked_decoration(text.encode_utf16().count(), &marked_segments(attributed))
+                });
+            match decoration {
+                Some(decoration) => self.dispatch(PendingInput::ImeSetMarkedDecorated {
+                    text,
+                    selected,
+                    decoration,
+                }),
+                None => self.dispatch(PendingInput::ImeSetMarked { text, selected }),
+            }
         }
 
         #[unsafe(method(unmarkText))]
@@ -702,9 +892,14 @@ define_class!(
             self.dispatch(PendingInput::ImeUnmark);
         }
 
+        /// Ask the input method for clause segments and underline styles
+        /// (spec §5-3); without these AppKit may send a plain string.
         #[unsafe(method_id(validAttributesForMarkedText))]
         fn valid_attributes_for_marked_text(&self) -> Retained<NSArray<NSAttributedStringKey>> {
-            NSArray::from_slice(&[])
+            // SAFETY: AppKit's exported attribute-name statics, valid for
+            // the life of the process.
+            let keys = unsafe { [NSMarkedClauseSegmentAttributeName, NSUnderlineStyleAttributeName] };
+            NSArray::from_slice(&keys)
         }
 
         #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
@@ -788,6 +983,83 @@ define_class!(
         fn window_did_deminiaturize(&self, _notification: &NSNotification) {
             self.dispatch(PendingInput::Minimized(false));
         }
+
+        #[unsafe(method(windowDidMove:))]
+        fn window_did_move(&self, _notification: &NSNotification) {
+            self.dispatch(PendingInput::GeometryChanged);
+        }
+
+        #[unsafe(method(windowDidResize:))]
+        fn window_did_resize(&self, _notification: &NSNotification) {
+            self.dispatch(PendingInput::GeometryChanged);
+        }
+
+        #[unsafe(method(windowShouldZoom:toFrame:))]
+        fn window_should_zoom(&self, _window: &NSWindow, _new_frame: NSRect) -> bool {
+            // Title-bar double-click, Window ▸ Zoom and the launch-time
+            // `zoom:` all pass through here before the frame changes.
+            if let Some(services) = self.window_services() {
+                services.note_will_zoom();
+            }
+            true
+        }
+
+        #[unsafe(method(windowWillEnterFullScreen:))]
+        fn window_will_enter_full_screen(&self, _notification: &NSNotification) {
+            if let Some(services) = self.window_services() {
+                services.note_will_enter_full_screen();
+            }
+        }
+
+        #[unsafe(method(windowDidExitFullScreen:))]
+        fn window_did_exit_full_screen(&self, _notification: &NSNotification) {
+            if let Some(services) = self.window_services() {
+                services.note_did_exit_full_screen();
+            }
+            self.dispatch(PendingInput::GeometryChanged);
+        }
+
+        #[unsafe(method(windowDidFailToEnterFullScreen:))]
+        fn window_did_fail_to_enter_full_screen(&self, _window: &NSWindow) {
+            if let Some(services) = self.window_services() {
+                services.note_did_exit_full_screen();
+            }
+        }
+    }
+
+    // SAFETY: every method below matches the NSDraggingDestination
+    // selector's signature. The two feedback queries borrow the host
+    // immutably for one side-effect-free `App` call and release it before
+    // returning (spec §2.5 rule 1); the drop itself is queued as a
+    // `PendingInput` (rule 2) after the pasteboard read, which runs with no
+    // borrow held.
+    unsafe impl NSDraggingDestination for TerminalView {
+        #[unsafe(method(draggingEntered:))]
+        fn dragging_entered(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            self.drag_operation_for(sender)
+        }
+
+        #[unsafe(method(draggingUpdated:))]
+        fn dragging_updated(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+            self.drag_operation_for(sender)
+        }
+
+        #[unsafe(method(performDragOperation:))]
+        fn perform_drag_operation(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
+            // No early `return`: `define_class!` maps the `bool` result to
+            // `objc2::runtime::Bool` only for the body's tail expression.
+            let (x, y) = dragging_point_px(self, sender);
+            let paths = if self.drop_accepts(x, y) == Some(false) {
+                Vec::new()
+            } else {
+                file_paths_from_pasteboard(&sender.draggingPasteboard())
+            };
+            let accepted = !paths.is_empty();
+            if accepted {
+                self.dispatch(PendingInput::DropFiles { paths, x, y });
+            }
+            accepted
+        }
     }
 );
 
@@ -803,6 +1075,8 @@ impl TerminalView {
             tracking_area: RefCell::new(None),
             ime: Cell::new(ImeSnapshot::default()),
             ctrl_down: Cell::new(false),
+            services: RefCell::new(None),
+            cmd_down: Cell::new(false),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -823,6 +1097,8 @@ impl TerminalView {
         );
         // Hover must work before AppKit's first `updateTrackingAreas`.
         this.install_tracking_area();
+        // Finder file drops (spec §4-1). No host exists yet; nothing borrowed.
+        register_drag_types(&this);
         this
     }
 
@@ -879,6 +1155,12 @@ impl TerminalView {
         });
     }
 
+    /// The `Window` services clone; the `RefCell` borrow ends before the
+    /// caller makes any AppKit call.
+    fn window_services(&self) -> Option<Window> {
+        self.ivars().services.borrow().clone()
+    }
+
     /// Downcasts `self.layer()` back to `CAMetalLayer`.
     fn metal_layer(&self) -> Retained<CAMetalLayer> {
         self.layer()
@@ -905,20 +1187,20 @@ impl TerminalView {
 
         let redraw = self.ivars().redraw.clone();
         let window = Window::new(mtm, self, redraw.clone());
+        *self.ivars().services.borrow_mut() = Some(window.clone());
         let wake = window.make_wake_fn();
-        // D9: no workspace, default settings, persistence disabled inside
-        // `new_macos`.
         let app = App::new_macos(
             backend,
             window,
             wake,
             &args.config,
             scale as f32,
-            None,
+            args.workspace,
             args.cli_shell,
-            SettingsState::default(),
+            args.settings,
             args.cli,
             args.previous_crashes,
+            args.persistence,
         )?;
 
         *self.ivars().host.borrow_mut() = Some(MacHost::new(app, MacInputHost::new(redraw, scale)));
@@ -984,6 +1266,26 @@ impl TerminalView {
         self.drain_pending_inputs();
     }
 
+    /// Queue a main-menu command (borrow rule 2); `menu::MenuTarget`'s
+    /// `menuAction:` calls this.
+    pub(crate) fn dispatch_menu_command(&self, cmd: MenuCommand) {
+        self.dispatch(PendingInput::Menu(cmd));
+    }
+
+    /// `validateMenuItem:` answer, via a shared borrow. `false` before
+    /// boot. If the host is busy (validation re-entered during an `App`
+    /// call) answer `true`: `App::dispatch_menu` re-checks
+    /// `menu_item_enabled` before acting, so a stale "enabled" can never
+    /// run a disabled command.
+    pub(crate) fn menu_item_enabled(&self, cmd: MenuCommand) -> bool {
+        match self.ivars().host.try_borrow() {
+            Ok(guard) => guard
+                .as_ref()
+                .is_some_and(|host| host.app.menu_item_enabled(cmd)),
+            Err(_) => true,
+        }
+    }
+
     fn drain_pending_inputs(&self) {
         let ivars = self.ivars();
         drain_pending(
@@ -1008,11 +1310,7 @@ impl TerminalView {
     /// is borrowed for the duration of this call.
     fn route_key_down(&self, input: KeyDownInput) -> KeyRouted {
         let ivars = self.ivars();
-        let routed = match ivars.host.try_borrow_mut() {
-            Ok(mut guard) if guard.is_some() => guard.as_mut().map(|host| host.key_down(input)),
-            _ => None,
-        };
-        let routed = routed.unwrap_or_else(|| {
+        let routed = self.try_key_down(input).unwrap_or_else(|| {
             tracing::debug!(?input, "host busy on keyDown:; key queued");
             ivars
                 .pending
@@ -1022,6 +1320,40 @@ impl TerminalView {
         });
         self.drain_pending_inputs();
         routed
+    }
+
+    /// Route a `performKeyEquivalent:` Command chord without queuing it.
+    /// Unlike `route_key_down`, a busy (or not yet booted) host reports
+    /// `NotConsumed`: queuing it would answer `YES` and keep ⌘H / ⌘M / ⌘Q
+    /// from AppKit (spec §1-3). The cost is that a noriba ⌘ shortcut
+    /// pressed at that moment is lost (`keyDown:` drops Command chords);
+    /// as with `route_key_down`, the top-level run loop never delivers a
+    /// key while the host is borrowed, so only a pre-boot key can hit it.
+    fn route_key_equivalent(&self, input: KeyDownInput) -> KeyRouted {
+        let routed = self.try_key_down(input);
+        if routed.is_none() {
+            tracing::debug!(?input, "host busy on performKeyEquivalent:; left to AppKit");
+        }
+        self.drain_pending_inputs();
+        routed.unwrap_or(KeyRouted::NotConsumed)
+    }
+
+    /// `MacHost::key_down` with a direct borrow, released on return;
+    /// `None` while the host is busy or not booted yet.
+    fn try_key_down(&self, input: KeyDownInput) -> Option<KeyRouted> {
+        let mut guard = self.ivars().host.try_borrow_mut().ok()?;
+        guard.as_mut().map(|host| host.key_down(input))
+    }
+
+    /// Whether a modal is up, via a shared borrow released on return;
+    /// `None` while the host is busy, `Some(false)` before boot.
+    fn modal_open(&self) -> Option<bool> {
+        let guard = self.ivars().host.try_borrow().ok()?;
+        Some(
+            guard
+                .as_ref()
+                .is_some_and(|host| !host.app.modal_stack().is_empty()),
+        )
     }
 
     /// Re-read the `NSTextInputClient` answers from the `App` (borrow rule
@@ -1035,11 +1367,36 @@ impl TerminalView {
             ivars.ime.set(host.ime_snapshot());
         }
     }
+
+    /// The drop gate at `(x, y)` (physical px) for the drag callbacks that
+    /// must answer synchronously. Borrows the host immutably for exactly one
+    /// side-effect-free `App` call (borrow rule 1). `None` while the host is
+    /// mutably borrowed (AppKit re-entrancy); `Some(false)` before boot.
+    fn drop_accepts(&self, x: i32, y: i32) -> Option<bool> {
+        let guard = self.ivars().host.try_borrow().ok()?;
+        Some(
+            guard
+                .as_ref()
+                .is_some_and(|host| host.app.drop_would_accept(x, y)),
+        )
+    }
+
+    /// `draggingEntered:` / `draggingUpdated:` feedback: `Copy` over the
+    /// main terminal body when a drop would be accepted, `None` (the
+    /// forbidden cursor) elsewhere.
+    fn drag_operation_for(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
+        let (x, y) = dragging_point_px(self, sender);
+        drag_operation(self.drop_accepts(x, y))
+    }
 }
 
 /// Instance variables for `AppDelegate`.
 #[derive(Default)]
-struct AppDelegateIvars;
+struct AppDelegateIvars {
+    /// The view whose `App` answers termination requests; set by
+    /// `run_app` once the view exists. Weak: the window owns the view.
+    view: RefCell<Option<Weak<TerminalView>>>,
+}
 
 define_class!(
     // SAFETY:
@@ -1053,8 +1410,8 @@ define_class!(
     // SAFETY: NSObjectProtocol has no requirements beyond NSObject's own.
     unsafe impl NSObjectProtocol for AppDelegate {}
 
-    // SAFETY: the method below matches the NSApplicationDelegate selector's
-    // signature.
+    // SAFETY: the methods below match the NSApplicationDelegate
+    // selectors' signatures.
     unsafe impl NSApplicationDelegate for AppDelegate {
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
@@ -1062,14 +1419,82 @@ define_class!(
             // `Window::post_quit` only (D8, spec §4.6).
             false
         }
+
+        /// Every AppKit termination request (⌘Q / Quit menu, Dock Quit,
+        /// logout) lands here (spec §2-3). Only a quit `App` already
+        /// confirmed via `post_quit` passes; anything else is cancelled
+        /// and re-asked through `App::on_close_request` — the ✕ path —
+        /// which shows ExitApp, quits at once with nothing live, or does
+        /// nothing while a modal is open.
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn application_should_terminate(
+            &self,
+            _sender: &NSApplication,
+        ) -> NSApplicationTerminateReply {
+            let view = self.ivars().view.borrow().as_ref().and_then(Weak::load);
+            match (terminate_reply(QUIT_CONFIRMED.load(Ordering::SeqCst)), view) {
+                (TerminateReply::CancelAndRequestClose, Some(view)) => {
+                    schedule_close_request(&view);
+                    NSApplicationTerminateReply::TerminateCancel
+                }
+                // Confirmed by `post_quit`, or no view left whose `App`
+                // could ask the user: nothing left to protect.
+                _ => NSApplicationTerminateReply::TerminateNow,
+            }
+        }
     }
 );
 
 impl AppDelegate {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(AppDelegateIvars);
+        let this = Self::alloc(mtm).set_ivars(AppDelegateIvars::default());
         // SAFETY: The signature of `NSObject`'s `init` method is correct.
         unsafe { msg_send![super(this), init] }
+    }
+
+    /// Point termination requests at `view`'s `App`.
+    fn attach_view(&self, view: &TerminalView) {
+        *self.ivars().view.borrow_mut() = Some(Weak::new(view));
+    }
+}
+
+/// Run the ✕ path (`PendingInput::CloseRequest` → `App::on_close_request`)
+/// on a later main-queue turn, after `terminate:` has returned, rather
+/// than inside AppKit's termination callback (spec §2-3). If a modal is
+/// then up, noriba is brought forward so it can be answered.
+fn schedule_close_request(view: &TerminalView) {
+    let weak = MainThreadBound::new(Weak::new(view), view.mtm());
+    DispatchQueue::main().exec_async(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            tracing::error!("close-request block ran off the main thread");
+            return;
+        };
+        if let Some(view) = weak.get(mtm).load() {
+            view.dispatch(PendingInput::CloseRequest);
+            // The host borrow is released here: the AppKit calls below
+            // re-enter through `windowDidDeminiaturize:` / `windowDidBecomeKey:`.
+            if close_request_brings_app_forward(
+                view.modal_open(),
+                QUIT_CONFIRMED.load(Ordering::SeqCst),
+            ) {
+                bring_app_forward(mtm, &view);
+            }
+        }
+    });
+}
+
+/// Unhide and activate noriba, deminiaturize its window if needed and
+/// order it front (final review I1).
+fn bring_app_forward(mtm: MainThreadMarker, view: &TerminalView) {
+    let app = NSApplication::sharedApplication(mtm);
+    app.unhide(None);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    if let Some(window) = view.window() {
+        if window.isMiniaturized() {
+            window.deminiaturize(None);
+        }
+        window.makeKeyAndOrderFront(None);
     }
 }
 
@@ -1086,9 +1511,22 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
 
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    // Kept alive until the process exits: NSMenuItem holds its target
+    // weakly (spec §2-1).
+    let menu_target = super::menu::install_main_menu(mtm, &app);
 
     let delegate = AppDelegate::new(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+
+    // v0.5.0-mac.4 D2 (spec §3-3): decide the launch frame from the saved
+    // `[window]` before the NSWindow exists.
+    let saved_geometry = args.settings.window.clone();
+    let restore = launch_restore_plan(mtm, saved_geometry.as_ref());
+    if saved_geometry.is_some() && restore.frame.is_none() {
+        tracing::info!(
+            "saved window geometry is off-screen or invalid; falling back to the centered default"
+        );
+    }
 
     let frame = NSRect::new(
         NSPoint::new(0.0, 0.0),
@@ -1114,15 +1552,41 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     // without an NSWindowController.
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(ns_string!("noriba"));
+    // Apply the saved frame before the content view is installed, so the
+    // view — and the Metal backend `boot` sizes from its bounds — starts
+    // at the restored size. The delegate is not set yet, so this fires no
+    // geometry callback.
+    if let Some(saved) = restore.frame {
+        window.setFrame_display(ns_rect(saved), false);
+    }
+    // The View ▸ Enter Full Screen item and the green button enter native
+    // full screen.
+    window.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenPrimary);
 
     let view = TerminalView::new(mtm, frame, RedrawScheduler::new());
+    menu_target.attach_view(&view);
+    delegate.attach_view(&view);
     window.setContentView(Some(view.as_super()));
     window.setDelegate(Some(ProtocolObject::from_ref(&*view)));
     view.boot(mtm, args)?;
 
     window.makeFirstResponder(Some(view.as_super()));
-    window.center();
+    if restore.frame.is_none() {
+        window.center();
+    }
     window.makeKeyAndOrderFront(None);
+    // Maximized is re-applied once the window is on screen, since `zoom:`
+    // computes the standard frame for the screen the window is on;
+    // `windowShouldZoom:toFrame:` records the restored frame as the
+    // pre-zoom (normal) frame first.
+    if restore.zoom && !window.isZoomed() {
+        window.zoom(None);
+    }
+    // `boot` already snapshotted the `[window]` geometry at the initial
+    // (0, 0) origin (first resize / first terminal); re-snapshot the final
+    // on-screen frame, since `-center` is not documented to post
+    // `windowDidMove:` (final review I2).
+    view.dispatch(PendingInput::GeometryChanged);
 
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);

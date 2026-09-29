@@ -328,6 +328,29 @@ pub fn available_picker_shells() -> &'static [PickerShellEntry] {
     &[]
 }
 
+/// What a "new terminal" request (Cmd+T / Ctrl+Shift+T / the
+/// ProjectHeaderBar "+" button / the Shell ▸ New Terminal menu item)
+/// should do. Decided by how many shells the picker would offer, not by
+/// the OS (v0.5.0-mac.4 spec §4-3, Q6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewTerminalPlan {
+    /// Exactly one candidate: spawn it without asking (macOS login shell).
+    SpawnNow(NewTerminalShell),
+    /// Several candidates (Windows PS 5 / PS 7 / WSL) — or none on an
+    /// unsupported target: open the ShellPicker modal as before.
+    OpenPicker,
+}
+
+/// Pure decision behind `App::request_new_terminal`. Takes the candidate
+/// slice (normally `available_picker_shells()`) so both the one- and the
+/// three-candidate cases are testable on either OS.
+pub fn new_terminal_plan(shells: &[PickerShellEntry]) -> NewTerminalPlan {
+    match shells {
+        [only] => NewTerminalPlan::SpawnNow(only.shell),
+        _ => NewTerminalPlan::OpenPicker,
+    }
+}
+
 #[cfg(test)]
 mod wsl_init_bytes_tests {
     use super::*;
@@ -971,5 +994,71 @@ mod available_picker_shells_tests {
         for e in available_picker_shells() {
             assert!(ShellChoice::from_new_shell(e.shell).is_available(), "{e:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod new_terminal_plan_tests {
+    use super::*;
+
+    const LOGIN_ONLY: [PickerShellEntry; 1] = [PickerShellEntry {
+        shell: NewTerminalShell::LoginShell,
+        label: "Shell",
+        mnemonic_digit: 0x31,
+    }];
+
+    const WINDOWS_THREE: [PickerShellEntry; 3] = [
+        PickerShellEntry {
+            shell: NewTerminalShell::Ps5,
+            label: "PS 5",
+            mnemonic_digit: 0x31,
+        },
+        PickerShellEntry {
+            shell: NewTerminalShell::Ps7,
+            label: "PS 7",
+            mnemonic_digit: 0x32,
+        },
+        PickerShellEntry {
+            shell: NewTerminalShell::Wsl,
+            label: "WSL",
+            mnemonic_digit: 0x33,
+        },
+    ];
+
+    #[test]
+    fn single_candidate_spawns_it_immediately() {
+        assert_eq!(
+            new_terminal_plan(&LOGIN_ONLY),
+            NewTerminalPlan::SpawnNow(NewTerminalShell::LoginShell)
+        );
+    }
+
+    #[test]
+    fn three_candidates_open_the_picker() {
+        assert_eq!(
+            new_terminal_plan(&WINDOWS_THREE),
+            NewTerminalPlan::OpenPicker
+        );
+    }
+
+    #[test]
+    fn no_candidates_open_the_picker() {
+        // Unsupported targets expose no shells; keep the pre-mac.4 picker
+        // behavior rather than inventing a third plan.
+        assert_eq!(new_terminal_plan(&[]), NewTerminalPlan::OpenPicker);
+    }
+
+    #[test]
+    fn current_platform_plan_follows_its_candidate_count() {
+        let plan = new_terminal_plan(available_picker_shells());
+        #[cfg(target_os = "windows")]
+        assert_eq!(plan, NewTerminalPlan::OpenPicker);
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            plan,
+            NewTerminalPlan::SpawnNow(NewTerminalShell::LoginShell)
+        );
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        assert_eq!(plan, NewTerminalPlan::OpenPicker);
     }
 }

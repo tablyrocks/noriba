@@ -1,4 +1,5 @@
 use super::*;
+use noriba_render::grid::CompositionView;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_main_terminal_container(
@@ -96,15 +97,17 @@ fn paint_active_grid(
             .map(|(col, row)| (col, row, session.cursor_style()))
     };
     let composition_overlay = grid.composition.as_ref().and_then(|state| {
-        session.terminal().viewport_cursor().map(|(col, row)| {
-            (
-                state.text.as_str(),
-                state.attrs.as_slice(),
-                state.cursor_wchar,
+        session
+            .terminal()
+            .viewport_cursor()
+            .map(|(col, row)| CompositionView {
+                text: state.text.as_str(),
+                attrs: state.attrs.as_slice(),
+                clauses: state.clauses.as_slice(),
+                cursor_wchar: state.cursor_wchar,
                 col,
                 row,
-            )
-        })
+            })
     });
     let radius_px = MainTerminalContainer::RADIUS.px(body_rect.height);
     let (cw, ch) = grid.painter.cell_size();

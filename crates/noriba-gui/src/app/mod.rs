@@ -204,13 +204,20 @@ pub struct App {
     action_history: Arc<crate::crash::action_history::ActionHistoryRing>,
 }
 
+pub mod boot;
 mod lifecycle;
+pub use lifecycle::Persistence;
 use lifecycle::spawn_session;
 
 mod sync;
 
 mod input;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
+
+mod menu;
+pub use menu::{
+    MENU_COMMANDS, MenuCommand, appkit_key_equivalent, menu_key_equivalent, one_step_index,
+};
 
 mod modal_ops;
 
@@ -264,6 +271,7 @@ impl App {
             notification: self.settings.notification.clone(),
             power: self.settings.power.clone(),
             crash_diagnostics: self.settings.crash_diagnostics.clone(),
+            keyboard: self.settings.keyboard,
         });
     }
 

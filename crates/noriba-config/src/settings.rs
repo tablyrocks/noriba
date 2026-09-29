@@ -21,6 +21,9 @@ pub struct SettingsState {
     /// v0.4.8: crash diagnostics settings.
     #[serde(default)]
     pub crash_diagnostics: CrashDiagnosticsSettings,
+    /// v0.5.0-mac.4: keyboard settings (Option as Meta).
+    #[serde(default)]
+    pub keyboard: KeyboardSettings,
 }
 
 impl Default for SettingsState {
@@ -35,6 +38,7 @@ impl Default for SettingsState {
             notification: NotificationSettings::default(),
             power: PowerSettings::default(),
             crash_diagnostics: CrashDiagnosticsSettings::default(),
+            keyboard: KeyboardSettings::default(),
         }
     }
 }
@@ -122,6 +126,27 @@ pub enum BellStyle {
     Audible,
     Visual,
     Off,
+}
+
+/// Which Option key acts as Meta on macOS (v0.5.0-mac.4, spec §1-4 / Q4).
+/// Meta keys send `ESC` + the unmodified character instead of the
+/// Option-composed one. `Left` (default) keeps the right Option for
+/// character input. Read only on macOS; the variants are never cfg-gated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OptionAsMeta {
+    Off,
+    #[default]
+    Left,
+    Both,
+}
+
+/// Keyboard behavior settings (v0.5.0-mac.4). Persisted under
+/// `[keyboard]` in `settings.toml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyboardSettings {
+    pub option_as_meta: OptionAsMeta,
 }
 
 /// v0.4.6: shell integration hook toggle (OSC 7 + OSC 133 unified).
@@ -240,6 +265,11 @@ pub struct DragDropSettings {
     pub wsl_translate_paths: bool,
 }
 
+/// The `[window]` section. Windows: physical pixels, virtual-screen
+/// coordinates of the outer window rect (`WINDOWPLACEMENT`). macOS
+/// (v0.5.0-mac.4): points of the `NSWindow` frame, top-left origin at the
+/// primary screen's top edge (`y_top = primary_height − (y + h)`). A
+/// Maximized window records its pre-maximize (pre-zoom) rect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WindowGeometry {
     pub normal_x: i32,
@@ -300,6 +330,7 @@ mod tests {
             notification: NotificationSettings::default(),
             power: PowerSettings::default(),
             crash_diagnostics: CrashDiagnosticsSettings::default(),
+            keyboard: KeyboardSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -352,6 +383,7 @@ mod tests {
             notification: NotificationSettings::default(),
             power: PowerSettings::default(),
             crash_diagnostics: CrashDiagnosticsSettings::default(),
+            keyboard: KeyboardSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -660,6 +692,70 @@ battery_defer_background_ticks = false
         let toml_out = toml::to_string(&ss).expect("serialize");
         let ss2: SettingsState = toml::from_str(&toml_out).expect("re-parse");
         assert_eq!(ss.power, ss2.power);
+    }
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+
+    fn parse(src: &str) -> Result<SettingsState, toml::de::Error> {
+        toml::from_str(src)
+    }
+
+    #[test]
+    fn option_as_meta_defaults_to_left() {
+        assert_eq!(OptionAsMeta::default(), OptionAsMeta::Left);
+        assert_eq!(
+            SettingsState::default().keyboard.option_as_meta,
+            OptionAsMeta::Left
+        );
+    }
+
+    #[test]
+    fn option_as_meta_values_parse_kebab_case() {
+        for (text, want) in [
+            ("off", OptionAsMeta::Off),
+            ("left", OptionAsMeta::Left),
+            ("both", OptionAsMeta::Both),
+        ] {
+            let s = parse(&format!("[keyboard]\noption_as_meta = \"{text}\"\n")).expect(text);
+            assert_eq!(s.keyboard.option_as_meta, want, "{text}");
+        }
+    }
+
+    #[test]
+    fn missing_keyboard_section_or_key_yields_left() {
+        assert_eq!(
+            parse("schema_version = 1\n")
+                .unwrap()
+                .keyboard
+                .option_as_meta,
+            OptionAsMeta::Left
+        );
+        assert_eq!(
+            parse("[keyboard]\n").unwrap().keyboard.option_as_meta,
+            OptionAsMeta::Left
+        );
+    }
+
+    #[test]
+    fn unknown_option_as_meta_is_a_parse_error() {
+        assert!(parse("[keyboard]\noption_as_meta = \"right\"\n").is_err());
+    }
+
+    #[test]
+    fn keyboard_settings_round_trip_and_serialize_under_keyboard() {
+        let s = SettingsState {
+            keyboard: KeyboardSettings {
+                option_as_meta: OptionAsMeta::Both,
+            },
+            ..SettingsState::default()
+        };
+        let text = toml::to_string(&s).expect("serialize");
+        assert!(text.contains("[keyboard]"), "{text}");
+        assert!(text.contains("option_as_meta = \"both\""), "{text}");
+        assert_eq!(parse(&text).expect("re-parse"), s);
     }
 }
 

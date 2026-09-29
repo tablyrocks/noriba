@@ -18,6 +18,7 @@ mod common;
 
 use common::{offscreen, render};
 use noriba_config::{FontConfig, ThemeConfig};
+use noriba_render::grid::CompositionView;
 use noriba_render::snapshot::Image;
 use noriba_render::{GridPainter, RenderBackend};
 use noriba_terminal::{CursorStyle, Row, Terminal};
@@ -81,13 +82,14 @@ fn dump_full_grid_snapshot() {
     // four kanji below are BMP, so it's one byte per character.
     let composition_text = "変換候補";
     let composition_attrs: [u8; 4] = [0, 1, 1, 3];
-    let composition = Some((
-        composition_text,
-        composition_attrs.as_slice(),
-        2usize,
-        6u16,
-        3u16,
-    ));
+    let composition = Some(CompositionView {
+        text: composition_text,
+        attrs: composition_attrs.as_slice(),
+        clauses: &[],
+        cursor_wchar: 2,
+        col: 6,
+        row: 3,
+    });
 
     let bg = painter.background();
     let buf = render(&mut backend, 1.0, bg, |canvas| {

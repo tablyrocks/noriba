@@ -3,10 +3,11 @@
 use std::sync::Arc;
 
 use noriba_config::color_scheme::builtin_color_schemes;
-use noriba_config::settings::{CursorSettings, FontSettings, TerminalSettings};
+use noriba_config::settings::{CursorSettings, FontSettings, OptionAsMeta, TerminalSettings};
 use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{CursorDir, KeyMods, Rect, TextField};
 
+use crate::shortcut::ShortcutScheme;
 use crate::state::modal::ModalKeyAction;
 use crate::widget_id::WidgetId;
 
@@ -40,9 +41,29 @@ pub enum TerminalSettingsFocus {
     CursorBlink,
     ColorSchemeList,
     WslTranslatePaths,
+    OptionAsMeta,
     BellMode,
     Cancel,
     Save,
+}
+
+/// Which control fills the modal's bottom-left slot (spec §1-5 / Q5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BottomLeftPanel {
+    /// Windows: `[drag_drop] wsl_translate_paths` toggle.
+    WslTranslatePaths,
+    /// macOS: `[keyboard] option_as_meta` selector.
+    OptionAsMeta,
+}
+
+impl BottomLeftPanel {
+    pub fn current() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::OptionAsMeta
+        } else {
+            Self::WslTranslatePaths
+        }
+    }
 }
 
 /// State of the Terminal Settings modal dialog.
@@ -64,6 +85,8 @@ pub struct TerminalSettingsState {
     pub scheme_scrollbar_drag_offset: Option<f32>,
     pub wsl_translate_paths: bool,
     pub bell_mode: BellStyle,
+    pub option_as_meta: OptionAsMeta,
+    pub bottom_left: BottomLeftPanel,
     pub focused_control: TerminalSettingsFocus,
     pub scroll_track_rect: Rect,
     pub scrollbar_drag_offset: Option<f32>,
@@ -130,10 +153,34 @@ impl TerminalSettingsState {
             scheme_scrollbar_drag_offset: None,
             wsl_translate_paths: wsl_paths,
             bell_mode: current.bell,
+            option_as_meta: OptionAsMeta::default(),
+            bottom_left: BottomLeftPanel::WslTranslatePaths,
             focused_control: TerminalSettingsFocus::FontFilter,
             scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             scrollbar_drag_offset: None,
         }
+    }
+
+    /// Show the Option-as-Meta selector in the bottom-left slot (macOS),
+    /// starting from `setting`.
+    pub fn with_option_as_meta_panel(mut self, setting: OptionAsMeta) -> Self {
+        self.option_as_meta = setting;
+        self.bottom_left = BottomLeftPanel::OptionAsMeta;
+        self
+    }
+
+    /// The focus stop of the bottom-left slot.
+    pub fn bottom_left_focus(&self) -> TerminalSettingsFocus {
+        match self.bottom_left {
+            BottomLeftPanel::WslTranslatePaths => TerminalSettingsFocus::WslTranslatePaths,
+            BottomLeftPanel::OptionAsMeta => TerminalSettingsFocus::OptionAsMeta,
+        }
+    }
+
+    /// The Option-as-Meta value to persist on Save, or `None` when this
+    /// modal does not show the selector (Windows keeps the stored value).
+    pub fn option_as_meta_to_commit(&self) -> Option<OptionAsMeta> {
+        (self.bottom_left == BottomLeftPanel::OptionAsMeta).then_some(self.option_as_meta)
     }
 
     pub fn focused_widget_id(&self) -> WidgetId {
@@ -151,6 +198,7 @@ impl TerminalSettingsState {
                 WidgetId::TerminalSettingsColorSchemeItem(self.scheme_list_selected_row)
             }
             TerminalSettingsFocus::WslTranslatePaths => WidgetId::TerminalSettingsWslDrop,
+            TerminalSettingsFocus::OptionAsMeta => WidgetId::TerminalSettingsOptionAsMeta,
             TerminalSettingsFocus::BellMode => WidgetId::TerminalSettingsBellMode,
             TerminalSettingsFocus::Cancel => WidgetId::TerminalSettingsCancel,
             TerminalSettingsFocus::Save => WidgetId::TerminalSettingsSave,
@@ -167,6 +215,7 @@ impl TerminalSettingsState {
 
     pub fn focus_next(&mut self) {
         let cursor_idx = self.current_cursor_style_idx();
+        let bottom_left = self.bottom_left_focus();
         self.focused_control = match self.focused_control {
             TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::FontList,
             TerminalSettingsFocus::FontList => TerminalSettingsFocus::FontSizeField,
@@ -175,8 +224,10 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::FontSizePlus => TerminalSettingsFocus::CursorStyle(cursor_idx),
             TerminalSettingsFocus::CursorStyle(_) => TerminalSettingsFocus::CursorBlink,
             TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::ColorSchemeList,
-            TerminalSettingsFocus::ColorSchemeList => TerminalSettingsFocus::WslTranslatePaths,
-            TerminalSettingsFocus::WslTranslatePaths => TerminalSettingsFocus::BellMode,
+            TerminalSettingsFocus::ColorSchemeList => bottom_left,
+            TerminalSettingsFocus::WslTranslatePaths | TerminalSettingsFocus::OptionAsMeta => {
+                TerminalSettingsFocus::BellMode
+            }
             TerminalSettingsFocus::BellMode => TerminalSettingsFocus::Cancel,
             TerminalSettingsFocus::Cancel => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::FontFilter,
@@ -186,12 +237,15 @@ impl TerminalSettingsState {
 
     pub fn focus_prev(&mut self) {
         let cursor_idx = self.current_cursor_style_idx();
+        let bottom_left = self.bottom_left_focus();
         self.focused_control = match self.focused_control {
             TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::Cancel,
             TerminalSettingsFocus::Cancel => TerminalSettingsFocus::BellMode,
-            TerminalSettingsFocus::BellMode => TerminalSettingsFocus::WslTranslatePaths,
-            TerminalSettingsFocus::WslTranslatePaths => TerminalSettingsFocus::ColorSchemeList,
+            TerminalSettingsFocus::BellMode => bottom_left,
+            TerminalSettingsFocus::WslTranslatePaths | TerminalSettingsFocus::OptionAsMeta => {
+                TerminalSettingsFocus::ColorSchemeList
+            }
             TerminalSettingsFocus::ColorSchemeList => TerminalSettingsFocus::CursorBlink,
             TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::CursorStyle(cursor_idx),
             TerminalSettingsFocus::CursorStyle(_) => TerminalSettingsFocus::FontSizePlus,
@@ -540,6 +594,11 @@ impl TerminalSettingsState {
                 self.focused_control = TerminalSettingsFocus::WslTranslatePaths;
                 self.sync_focus();
             }
+            WidgetId::TerminalSettingsOptionAsMeta => {
+                self.option_as_meta = next_option_as_meta(self.option_as_meta);
+                self.focused_control = TerminalSettingsFocus::OptionAsMeta;
+                self.sync_focus();
+            }
             WidgetId::TerminalSettingsBellMode => {
                 self.bell_mode = next_bell_mode(self.bell_mode);
                 self.focused_control = TerminalSettingsFocus::BellMode;
@@ -550,6 +609,18 @@ impl TerminalSettingsState {
     }
 
     pub fn handle_key(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+        self.handle_key_with(vk, mods, ch, ShortcutScheme::current())
+    }
+
+    /// `handle_key` with an explicit scheme (font filter / size field
+    /// select-all uses the scheme's primary modifier).
+    pub fn handle_key_with(
+        &mut self,
+        vk: u32,
+        mods: KeyMods,
+        ch: Option<char>,
+        scheme: ShortcutScheme,
+    ) -> ModalKeyAction {
         match vk {
             VK_ESCAPE => ModalKeyAction::Cancel,
             VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
@@ -594,6 +665,10 @@ impl TerminalSettingsState {
                     self.wsl_translate_paths = !self.wsl_translate_paths;
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::OptionAsMeta => {
+                    self.option_as_meta = next_option_as_meta(self.option_as_meta);
+                    ModalKeyAction::Ignore
+                }
                 TerminalSettingsFocus::BellMode => {
                     self.bell_mode = next_bell_mode(self.bell_mode);
                     ModalKeyAction::Ignore
@@ -632,11 +707,15 @@ impl TerminalSettingsState {
                     self.wsl_translate_paths = !self.wsl_translate_paths;
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::OptionAsMeta => {
+                    self.option_as_meta = next_option_as_meta(self.option_as_meta);
+                    ModalKeyAction::Ignore
+                }
                 TerminalSettingsFocus::BellMode => {
                     self.bell_mode = next_bell_mode(self.bell_mode);
                     ModalKeyAction::Ignore
                 }
-                _ => self.handle_text_editing(vk, mods, ch),
+                _ => self.handle_text_editing(vk, mods, ch, scheme),
             },
             VK_UP => {
                 if matches!(
@@ -677,11 +756,15 @@ impl TerminalSettingsState {
                     };
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::OptionAsMeta => {
+                    self.option_as_meta = prev_option_as_meta(self.option_as_meta);
+                    ModalKeyAction::Ignore
+                }
                 TerminalSettingsFocus::BellMode => {
                     self.bell_mode = prev_bell_mode(self.bell_mode);
                     ModalKeyAction::Ignore
                 }
-                _ => self.handle_text_editing(vk, mods, ch),
+                _ => self.handle_text_editing(vk, mods, ch, scheme),
             },
             VK_RIGHT => match self.focused_control {
                 TerminalSettingsFocus::CursorStyle(idx) => {
@@ -694,11 +777,15 @@ impl TerminalSettingsState {
                     };
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::OptionAsMeta => {
+                    self.option_as_meta = next_option_as_meta(self.option_as_meta);
+                    ModalKeyAction::Ignore
+                }
                 TerminalSettingsFocus::BellMode => {
                     self.bell_mode = next_bell_mode(self.bell_mode);
                     ModalKeyAction::Ignore
                 }
-                _ => self.handle_text_editing(vk, mods, ch),
+                _ => self.handle_text_editing(vk, mods, ch, scheme),
             },
             VK_1 if matches!(self.focused_control, TerminalSettingsFocus::CursorStyle(_)) => {
                 self.focused_control = TerminalSettingsFocus::CursorStyle(0);
@@ -731,14 +818,33 @@ impl TerminalSettingsState {
                 self.bell_mode = BellStyle::Off;
                 ModalKeyAction::Ignore
             }
-            _ => self.handle_text_editing(vk, mods, ch),
+            VK_1 if matches!(self.focused_control, TerminalSettingsFocus::OptionAsMeta) => {
+                self.option_as_meta = OptionAsMeta::Off;
+                ModalKeyAction::Ignore
+            }
+            VK_2 if matches!(self.focused_control, TerminalSettingsFocus::OptionAsMeta) => {
+                self.option_as_meta = OptionAsMeta::Left;
+                ModalKeyAction::Ignore
+            }
+            VK_3 if matches!(self.focused_control, TerminalSettingsFocus::OptionAsMeta) => {
+                self.option_as_meta = OptionAsMeta::Both;
+                ModalKeyAction::Ignore
+            }
+            _ => self.handle_text_editing(vk, mods, ch, scheme),
         }
     }
 
-    fn handle_text_editing(&mut self, vk: u32, mods: KeyMods, ch: Option<char>) -> ModalKeyAction {
+    fn handle_text_editing(
+        &mut self,
+        vk: u32,
+        mods: KeyMods,
+        ch: Option<char>,
+        scheme: ShortcutScheme,
+    ) -> ModalKeyAction {
         match self.focused_control {
             TerminalSettingsFocus::FontFilter => {
-                let changed = self.apply_text_key(&mut self.font_filter.clone(), vk, mods, ch);
+                let changed =
+                    self.apply_text_key(&mut self.font_filter.clone(), vk, mods, ch, scheme);
                 if let Some(new_tf) = changed {
                     self.font_filter = new_tf;
                     self.on_filter_changed();
@@ -746,7 +852,8 @@ impl TerminalSettingsState {
                 ModalKeyAction::Ignore
             }
             TerminalSettingsFocus::FontSizeField => {
-                let changed = self.apply_text_key(&mut self.font_size_field.clone(), vk, mods, ch);
+                let changed =
+                    self.apply_text_key(&mut self.font_size_field.clone(), vk, mods, ch, scheme);
                 if let Some(new_tf) = changed {
                     self.font_size_field = new_tf;
                     if let Ok(parsed) = self.font_size_field.text.trim().parse::<f32>() {
@@ -765,6 +872,7 @@ impl TerminalSettingsState {
         vk: u32,
         mods: KeyMods,
         ch: Option<char>,
+        scheme: ShortcutScheme,
     ) -> Option<TextField> {
         let mut modified = false;
         match vk {
@@ -780,7 +888,7 @@ impl TerminalSettingsState {
                 tf.delete_forward();
                 modified = true;
             }
-            VK_A if mods.ctrl => tf.select_all(),
+            VK_A if scheme.primary_held(mods) => tf.select_all(),
             _ => {
                 if let Some(c) = ch
                     && !c.is_control()
@@ -813,5 +921,30 @@ fn prev_bell_mode(mode: BellStyle) -> BellStyle {
         BellStyle::Audible => BellStyle::All,
         BellStyle::Visual => BellStyle::Audible,
         BellStyle::Off => BellStyle::Visual,
+    }
+}
+
+fn next_option_as_meta(value: OptionAsMeta) -> OptionAsMeta {
+    match value {
+        OptionAsMeta::Off => OptionAsMeta::Left,
+        OptionAsMeta::Left => OptionAsMeta::Both,
+        OptionAsMeta::Both => OptionAsMeta::Off,
+    }
+}
+
+fn prev_option_as_meta(value: OptionAsMeta) -> OptionAsMeta {
+    match value {
+        OptionAsMeta::Off => OptionAsMeta::Both,
+        OptionAsMeta::Left => OptionAsMeta::Off,
+        OptionAsMeta::Both => OptionAsMeta::Left,
+    }
+}
+
+/// Selector label value (spec §1-5).
+pub fn option_as_meta_label(value: OptionAsMeta) -> &'static str {
+    match value {
+        OptionAsMeta::Off => "Off",
+        OptionAsMeta::Left => "Left",
+        OptionAsMeta::Both => "Both",
     }
 }

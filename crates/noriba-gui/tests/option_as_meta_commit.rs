@@ -1,0 +1,50 @@
+//! Saving the Terminal Settings modal commits `[keyboard] option_as_meta`
+//! only when the modal shows the Option-as-Meta panel (mac.4 §1-5).
+
+use std::sync::Arc;
+
+use noriba_config::OptionAsMeta;
+use noriba_gui::app::App;
+use noriba_gui::state::modal::terminal_settings::BottomLeftPanel;
+use noriba_gui::state::modal::{Modal, ModalForm};
+use noriba_gui::widget_id::WidgetId;
+
+fn fonts() -> Arc<Vec<String>> {
+    Arc::new(vec!["Menlo".into(), "Cascadia Mono".into()])
+}
+
+fn save_top_modal(app: &mut App, modal: Modal) {
+    let (settings, wsl) = match &modal.form {
+        ModalForm::TerminalSettings(state) => state.to_settings(),
+        _ => unreachable!("terminal settings modal"),
+    };
+    app.push_modal(modal);
+    app.confirm_terminal_settings(settings, wsl);
+}
+
+#[test]
+fn saving_the_option_panel_commits_option_as_meta() {
+    let mut app = App::new_test_app().expect("test app");
+    let terminal = app.settings().terminal.clone();
+    let mut modal = Modal::terminal_settings_for(
+        &terminal,
+        false,
+        OptionAsMeta::Left,
+        BottomLeftPanel::OptionAsMeta,
+        fonts(),
+    );
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.handle_click(WidgetId::TerminalSettingsOptionAsMeta); // Left → Both
+    }
+    save_top_modal(&mut app, modal);
+    assert_eq!(app.settings().keyboard.option_as_meta, OptionAsMeta::Both);
+}
+
+#[test]
+fn saving_the_wsl_panel_leaves_option_as_meta_untouched() {
+    let mut app = App::new_test_app().expect("test app");
+    let terminal = app.settings().terminal.clone();
+    save_top_modal(&mut app, Modal::terminal_settings(&terminal, true, fonts()));
+    assert_eq!(app.settings().keyboard.option_as_meta, OptionAsMeta::Left);
+    assert!(app.settings().drag_drop.wsl_translate_paths);
+}

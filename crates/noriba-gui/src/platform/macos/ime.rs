@@ -16,7 +16,10 @@
 //!   them `unsafe fn` (dispatch is by selector).
 
 use objc2::runtime::AnyObject;
-use objc2_foundation::{NSAttributedString, NSString};
+use objc2_app_kit::{NSMarkedClauseSegmentAttributeName, NSUnderlineStyleAttributeName};
+use objc2_foundation::{NSAttributedString, NSNumber, NSRange, NSString};
+
+use crate::composition::MarkedSegment;
 
 /// Plain text of the `string` argument `NSTextInputClient` methods receive
 /// (an `NSString` or an `NSAttributedString`). Anything else yields an
@@ -55,4 +58,53 @@ pub(crate) fn marked_attrs_and_cursor(
         .map(|i| u8::from((start..end).contains(&i)))
         .collect();
     (attrs, end)
+}
+
+/// Walk an attributed preedit run by run (UTF-16 units) and report each
+/// run's `NSMarkedClauseSegment` and `NSUnderlineStyle` values. A run
+/// ends where either attribute's effective range ends. Values that are
+/// not `NSNumber`s are treated as absent. Pure data out, so the
+/// OS-neutral `composition::marked_decoration` does the mapping.
+pub(crate) fn marked_segments(attributed: &NSAttributedString) -> Vec<MarkedSegment> {
+    let len = attributed.length();
+    let mut segments = Vec::new();
+    let mut index = 0;
+    while index < len {
+        let mut clause_range = NSRange::new(index, len - index);
+        let mut underline_range = NSRange::new(index, len - index);
+        // SAFETY: both keys are AppKit's exported attribute-name statics;
+        // `index < length`; the effective-range out-pointers point at live
+        // locals.
+        let (clause, underline) = unsafe {
+            (
+                attributed.attribute_atIndex_effectiveRange(
+                    NSMarkedClauseSegmentAttributeName,
+                    index,
+                    &mut clause_range,
+                ),
+                attributed.attribute_atIndex_effectiveRange(
+                    NSUnderlineStyleAttributeName,
+                    index,
+                    &mut underline_range,
+                ),
+            )
+        };
+        let end = clause_range.end().min(underline_range.end()).min(len);
+        // Always make progress, whatever AppKit reports as the range.
+        let end = if end <= index { index + 1 } else { end };
+        segments.push(MarkedSegment {
+            start: index,
+            len: end - index,
+            clause: clause.as_deref().and_then(number_value),
+            underline: underline.as_deref().and_then(number_value).unwrap_or(0),
+        });
+        index = end;
+    }
+    segments
+}
+
+fn number_value(object: &AnyObject) -> Option<isize> {
+    object
+        .downcast_ref::<NSNumber>()
+        .map(|number| number.integerValue())
 }

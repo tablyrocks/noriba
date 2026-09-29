@@ -9,10 +9,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use noriba_gui::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
+use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::modal::Modal;
 use noriba_gui::widget_id::WidgetId;
-use noriba_gui::window::{MB_LEFT, MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton};
+use noriba_gui::window::{MB_LEFT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 use noriba_pty::FakePty;
 
 const VK_RETURN: u32 = 0x0D;
@@ -23,6 +24,11 @@ const VK_DOWN: u32 = 0x28;
 const VK_A: u32 = 0x41;
 const VK_T: u32 = 0x54;
 const VK_V: u32 = 0x56;
+const VK_HOME: u32 = 0x24;
+const VK_C: u32 = 0x43;
+const VK_N: u32 = 0x4E;
+const VK_Q: u32 = 0x51;
+const VK_LWIN: u32 = 0x5B;
 
 /// Records what the router asked of the OS and answers its queries with
 /// fixed values, so click counting and the watchdog are deterministic.
@@ -82,7 +88,7 @@ fn fixture() -> Fixture {
     let (tid, fake) = app.test_seed_fake_session();
     Fixture {
         app,
-        router: InputRouter::new(),
+        router: InputRouter::with_scheme(ShortcutScheme::Windows),
         host: FakeInputHost::default(),
         fake,
         _tid: tid,
@@ -155,6 +161,7 @@ fn unmapped_key_without_modal_is_not_consumed() {
     assert_eq!(f.outgoing(), b"\r");
 }
 
+#[cfg(target_os = "windows")]
 #[test]
 fn ctrl_shift_t_opens_shell_picker() {
     let mut f = fixture();
@@ -331,4 +338,194 @@ fn render_frame_arms_and_cancels_sync_watchdog() {
     f.fake.lock().unwrap().push_incoming(b"\x1b[?2026l");
     f.router.render_frame(&mut f.app, &mut f.host);
     assert_eq!((f.host.armed, f.host.cancelled), (1, 1));
+}
+
+/// Same fixture with the macOS table, runnable on any host.
+fn mac_fixture() -> Fixture {
+    let mut f = fixture();
+    f.router = InputRouter::with_scheme(ShortcutScheme::Mac);
+    f
+}
+
+#[test]
+fn new_router_uses_the_build_targets_scheme() {
+    assert_eq!(InputRouter::new().scheme(), ShortcutScheme::current());
+}
+
+#[test]
+fn mac_scheme_cmd_n_opens_new_project() {
+    let mut f = mac_fixture();
+    assert_eq!(f.key(VK_N, MOD_CMD), KeyRouted::Consumed);
+    assert_eq!(f.top_modal_kind(), Some("NewProject"));
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn mac_scheme_ctrl_shift_letter_is_not_a_shortcut() {
+    let mut f = mac_fixture();
+    // Q3: the router leaves it to the adapter's control-character path.
+    assert_eq!(f.key(VK_T, MOD_CTRL | MOD_SHIFT), KeyRouted::NotConsumed);
+    assert_eq!(f.top_modal_kind(), None);
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn mac_scheme_cmd_v_pastes_and_cmd_c_copies() {
+    let mut f = mac_fixture();
+    assert_eq!(f.key(VK_V, MOD_CMD), KeyRouted::Consumed);
+    assert!(f.router.test_swallow_next_char());
+    assert_eq!(f.key(VK_C, MOD_CMD), KeyRouted::Consumed);
+    // Ctrl+Shift+V is no paste chord on the Mac.
+    let mut g = mac_fixture();
+    assert_eq!(g.key(VK_V, MOD_CTRL | MOD_SHIFT), KeyRouted::NotConsumed);
+    assert!(!g.router.test_swallow_next_char());
+}
+
+#[test]
+fn unbound_cmd_keys_never_reach_the_pty() {
+    let mut f = mac_fixture();
+    // Special keys would otherwise be encoded by `vk_to_key_event`.
+    assert_eq!(f.key(VK_HOME, MOD_CMD), KeyRouted::NotConsumed);
+    assert_eq!(f.key(VK_RETURN, MOD_CMD), KeyRouted::NotConsumed);
+    // ⌘Q is left for AppKit's Quit menu item (spec §2-3).
+    assert_eq!(f.key(VK_Q, MOD_CMD), KeyRouted::NotConsumed);
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn mac_scheme_project_cycle_commits_on_command_release() {
+    let mut f = mac_fixture();
+    f.app.test_state_mut().add_project("B".into());
+    f.app.test_state_mut().add_project("C".into());
+    let snapshot = f.app.snapshot_project_ids();
+    let start = f.app.state().active_project.expect("active project");
+    let start_idx = snapshot.iter().position(|p| *p == start).unwrap();
+    let target = snapshot[(start_idx + 2) % 3];
+
+    f.key(VK_DOWN, MOD_CMD);
+    f.key(VK_DOWN, MOD_CMD);
+    assert_eq!(f.app.state().active_project, Some(target));
+    // A Control release is not the Mac scheme's primary release.
+    f.router.on_key_up(&mut f.app, VK_CONTROL);
+    assert_eq!(f.app.snapshot_project_ids(), snapshot);
+    f.router.on_key_up(&mut f.app, VK_LWIN);
+    assert_eq!(f.app.snapshot_project_ids()[0], target);
+}
+
+#[test]
+fn windows_scheme_does_not_commit_on_command_release() {
+    let mut f = fixture();
+    f.app.test_state_mut().add_project("B".into());
+    let snapshot = f.app.snapshot_project_ids();
+    f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
+    f.router.on_key_up(&mut f.app, VK_LWIN);
+    assert_eq!(f.app.snapshot_project_ids(), snapshot);
+}
+
+#[test]
+fn mac_scheme_cmd_v_during_composition_keeps_the_preedit_out_of_the_pty() {
+    // A ⌘ chord typed while IME marked text exists (AppKit delivers it
+    // through performKeyEquivalent: before the input context sees it).
+    // Router semantics: the chord acts (paste), the preedit is neither
+    // written to the PTY nor dropped — `App.composition` is left for the
+    // IME to commit or cancel later. The clipboard payload itself is
+    // pinned on the Mac host by
+    // `mac_host_cmd_v_during_marked_text_pastes_and_keeps_the_preedit`
+    // (Task 2b); this test reads whatever the host clipboard holds.
+    let mut f = mac_fixture();
+    f.app.begin_composition();
+    f.app.update_composition("かな".into(), vec![0, 0], 2);
+    assert_eq!(f.key(VK_V, MOD_CMD), KeyRouted::Consumed);
+    let preedit = "かな".as_bytes();
+    assert!(
+        !f.outgoing().windows(preedit.len()).any(|w| w == preedit),
+        "the preedit must not reach the PTY"
+    );
+    assert_eq!(
+        f.app.composition().map(|c| c.text.as_str()),
+        Some("かな"),
+        "the composition must survive the chord"
+    );
+}
+
+#[test]
+fn mac_scheme_modal_text_field_selects_all_on_cmd_a_via_the_router() {
+    // Task 2a fix round 1 (Important): this must go through
+    // `InputRouter::route_key` with an actually-open modal, not
+    // `handle_modal_key_with` directly (that's already covered by
+    // `text_field_cmd_chords_edit_on_the_mac_scheme` in
+    // modal_input_routing.rs) — otherwise a regression back to
+    // `ShortcutScheme::current()` in `route_key`'s
+    // `dispatch_key_maybe_modal_outcome_with` call would not be caught.
+    let mut f = mac_fixture();
+    f.app.push_modal(Modal::new_project());
+    f.router.on_scalar(&mut f.app, 'a');
+    f.router.on_scalar(&mut f.app, 'b');
+    f.router.on_scalar(&mut f.app, 'c');
+    let text_field = |f: &Fixture| {
+        f.app.modal_stack()[0]
+            .text_field()
+            .and_then(|tf| tf.selection.clone())
+    };
+    assert_eq!(text_field(&f), None);
+    // Ctrl alone is not the Mac scheme's primary modifier.
+    assert_eq!(f.key(VK_A, MOD_CTRL), KeyRouted::NotConsumed);
+    assert_eq!(text_field(&f), None);
+    assert_eq!(f.key(VK_A, MOD_CMD), KeyRouted::Consumed);
+    assert_eq!(text_field(&f), Some(0..3));
+}
+
+const VK_LEFT: u32 = 0x25;
+const VK_RIGHT: u32 = 0x27;
+
+#[test]
+fn meta_scalar_sends_esc_prefixed_char() {
+    let mut f = fixture();
+    f.router.on_meta_scalar(&mut f.app, 'b');
+    f.router.on_meta_scalar(&mut f.app, '.');
+    assert_eq!(f.outgoing(), b"\x1bb\x1b.");
+}
+
+#[test]
+fn meta_scalar_in_a_modal_types_into_its_text_field() {
+    let mut f = fixture();
+    f.app.push_modal(Modal::new_project());
+    f.router.on_meta_scalar(&mut f.app, 'x');
+    let typed = f.app.modal_stack()[0]
+        .text_field()
+        .map(|tf| tf.text.clone());
+    assert_eq!(typed.as_deref(), Some("x"));
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn word_motion_sends_readline_sequences() {
+    let mut f = fixture();
+    assert_eq!(
+        f.router
+            .route_word_motion(&mut f.app, &mut f.host, VK_LEFT, MOD_ALT),
+        KeyRouted::Consumed
+    );
+    assert_eq!(
+        f.router
+            .route_word_motion(&mut f.app, &mut f.host, VK_RIGHT, MOD_ALT),
+        KeyRouted::Consumed
+    );
+    assert_eq!(f.outgoing(), b"\x1bb\x1bf");
+}
+
+#[test]
+fn word_motion_in_a_modal_moves_the_caret() {
+    let mut f = fixture();
+    f.app.push_modal(Modal::new_project());
+    f.router.on_scalar(&mut f.app, 'a');
+    f.router.on_scalar(&mut f.app, 'b');
+    assert_eq!(
+        f.router
+            .route_word_motion(&mut f.app, &mut f.host, VK_LEFT, MOD_ALT),
+        KeyRouted::Consumed
+    );
+    let caret = f.app.modal_stack()[0].text_field().map(|tf| tf.cursor_pos);
+    assert_eq!(caret, Some(1));
+    assert!(f.outgoing().is_empty());
 }
