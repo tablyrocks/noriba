@@ -56,6 +56,7 @@ fn scene_toasts(app: &mut App) {
         terminal_id: tid,
         terminal_name: "crashed".into(),
         exit_code: Some(1),
+        signal: None,
     });
     state.completion_toasts.push(CompletionToast {
         tid,

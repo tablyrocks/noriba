@@ -80,6 +80,8 @@ pub enum ToastItem {
         terminal_id: TerminalId,
         terminal_name: String,
         exit_code: Option<u32>,
+        /// v0.5.0-mac.5a: see `TerminalStatus::Dead::signal`.
+        signal: Option<String>,
     },
     StartupCrash {
         report_filename: String,
@@ -678,11 +680,13 @@ mod tests {
             terminal_id: tid,
             terminal_name: "term-1".into(),
             exit_code: Some(1),
+            signal: None,
         });
         state.push_toast(ToastItem::SessionCrash {
             terminal_id: tid,
             terminal_name: "term-1-dup".into(),
             exit_code: Some(2),
+            signal: None,
         });
         assert_eq!(state.toasts.len(), 1);
         assert_eq!(toast_exit_code(&state.toasts[0]), Some(1));
@@ -700,16 +704,19 @@ mod tests {
             terminal_id: t1,
             terminal_name: "t1".into(),
             exit_code: Some(1),
+            signal: None,
         });
         state.push_toast(ToastItem::SessionCrash {
             terminal_id: t2,
             terminal_name: "t2".into(),
             exit_code: Some(2),
+            signal: None,
         });
         state.push_toast(ToastItem::SessionCrash {
             terminal_id: t3,
             terminal_name: "t3".into(),
             exit_code: Some(3),
+            signal: None,
         });
         assert_eq!(state.toasts.len(), 3);
 
@@ -717,6 +724,7 @@ mod tests {
             terminal_id: t4,
             terminal_name: "t4".into(),
             exit_code: Some(4),
+            signal: None,
         });
         assert_eq!(state.toasts.len(), 3);
         assert_eq!(toast_terminal_id(&state.toasts[0]), t2);
@@ -734,11 +742,13 @@ mod tests {
             terminal_id: t1,
             terminal_name: "t1".into(),
             exit_code: Some(1),
+            signal: None,
         });
         state.push_toast(ToastItem::SessionCrash {
             terminal_id: t2,
             terminal_name: "t2".into(),
             exit_code: Some(2),
+            signal: None,
         });
         assert_eq!(state.toasts.len(), 2);
 

@@ -125,6 +125,7 @@ pub fn build_widget_tree(
                 terminal_id,
                 terminal_name,
                 exit_code,
+                signal,
             } => ToastNodeView {
                 tid: Some(*terminal_id),
                 kind: ToastKind::Crash,
@@ -132,6 +133,7 @@ pub fn build_widget_tree(
                 terminal_name: terminal_name.clone(),
                 data: ToastData::Crash {
                     exit_code: *exit_code,
+                    signal: signal.clone(),
                 },
                 report_filename: None,
             },

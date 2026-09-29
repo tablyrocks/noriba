@@ -91,6 +91,7 @@ fn toast_overlay_hit_test_routes_buttons_and_card() {
         terminal_id: tid,
         terminal_name: "test-term".into(),
         exit_code: Some(1),
+        signal: None,
     });
     let viewport = Rect::new(0.0, 0.0, 1280.0, 720.0);
     let tree = build_widget_tree(&mut state, viewport, (8.0, 16.0));
@@ -103,8 +104,12 @@ fn toast_overlay_hit_test_routes_buttons_and_card() {
     );
 
     let card_rect = noriba_gallery::toast_card_rect((1280.0, 720.0), 0);
-    let toast_widget =
-        noriba_gallery::widgets::ToastNotification::new_crash(card_rect, "test-term", Some(1));
+    let toast_widget = noriba_gallery::widgets::ToastNotification::new_crash(
+        card_rect,
+        "test-term",
+        Some(1),
+        None,
+    );
     let kind = noriba_gui::widget_id::ToastKind::Crash;
     hits.push(card_rect, 0.0, WidgetId::ToastCard(tid, kind));
     hits.push(

@@ -237,13 +237,20 @@ impl App {
             } else if let Some(spec) = self.state.find_terminal_mut(tid)
                 && spec.status == TerminalStatus::Alive
             {
-                let exit_code = exit_status.and_then(|st| st.code);
-                spec.status = TerminalStatus::Dead { exit_code };
+                let (exit_code, signal) = match exit_status {
+                    Some(st) => (st.code, st.signal),
+                    None => (None, None),
+                };
+                spec.status = TerminalStatus::Dead {
+                    exit_code,
+                    signal: signal.clone(),
+                };
                 let terminal_name = spec.display_name();
                 self.state.push_toast(ToastItem::SessionCrash {
                     terminal_id: tid,
                     terminal_name,
                     exit_code,
+                    signal,
                 });
                 self.mark_dirty();
             }
@@ -266,7 +273,7 @@ impl App {
 
     /// Status of terminal `tid` in `AppState`, if present.
     pub fn terminal_status(&self, tid: TerminalId) -> Option<TerminalStatus> {
-        self.state.find_terminal(tid).map(|t| t.status)
+        self.state.find_terminal(tid).map(|t| t.status.clone())
     }
 
     /// Active crash recovery toast notifications.
@@ -288,13 +295,27 @@ impl App {
     /// Simulate a shell exit for `tid` and immediately invoke `reap_exited_sessions`.
     #[doc(hidden)]
     pub fn simulate_session_exit(&mut self, tid: TerminalId, code: Option<u32>, success: bool) {
+        self.simulate_session_exit_status(
+            tid,
+            noriba_pty::ProcessExitStatus {
+                code,
+                success,
+                signal: None,
+            },
+        );
+    }
+
+    /// Like `simulate_session_exit`, with a full `ProcessExitStatus`
+    /// (v0.5.0-mac.5a: lets tests inject a signal death).
+    #[doc(hidden)]
+    pub fn simulate_session_exit_status(
+        &mut self,
+        tid: TerminalId,
+        status: noriba_pty::ProcessExitStatus,
+    ) {
         let mut fake_pty = noriba_pty::FakePty::new();
         fake_pty.kill();
-        fake_pty.set_exit_status(Some(noriba_pty::ProcessExitStatus {
-            code,
-            success,
-            signal: None,
-        }));
+        fake_pty.set_exit_status(Some(status));
         if let Some(session) = self.sessions.get_mut(&tid) {
             session.replace_pty(Box::new(fake_pty));
         } else {

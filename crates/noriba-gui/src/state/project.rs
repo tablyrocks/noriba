@@ -15,12 +15,19 @@ pub struct Project {
     pub terminals: Vec<TerminalSpec>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// Lifecycle of a terminal's shell. `Dead` keeps the scrollback and offers
+/// Reconnect (v0.4.2). Not `Copy` since v0.5.0-mac.5a (`signal` is a
+/// `String`).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum TerminalStatus {
     #[default]
     Alive,
     Dead {
         exit_code: Option<u32>,
+        /// Signal name when the shell was killed by a signal (unix
+        /// `strsignal` text, e.g. `"Segmentation fault: 11"`); always
+        /// `None` on Windows.
+        signal: Option<String>,
     },
 }
 

@@ -3,8 +3,8 @@ use noriba_gallery::widgets::{ToastData, ToastHit, ToastNotification};
 
 fn toast_notification_for(t: &ToastNodeView) -> ToastNotification {
     match &t.data {
-        ToastData::Crash { exit_code } => {
-            ToastNotification::new_crash(t.rect, &t.terminal_name, *exit_code)
+        ToastData::Crash { exit_code, signal } => {
+            ToastNotification::new_crash(t.rect, &t.terminal_name, *exit_code, signal.clone())
         }
         ToastData::Completion {
             command,

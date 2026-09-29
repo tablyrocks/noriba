@@ -50,6 +50,19 @@ pub fn toast_open_folder_button_rect(card: Rect) -> Rect {
     Rect::new(card.x + 14.0, card.bottom() - 34.0, 170.0, 24.0)
 }
 
+/// Subtitle line of a session-crash (`ToastData::Crash`) card. A signal
+/// death (unix; `signal` is the `strsignal` text, e.g. `"Segmentation
+/// fault: 11"`) wins over the exit code, because portable-pty reports
+/// code 1 for every signal death. With `signal == None` the text is
+/// byte-identical to v0.4.2..mac.4 so pixel baselines are unchanged.
+pub fn crash_toast_subtitle(exit_code: Option<u32>, signal: Option<&str>) -> String {
+    match (signal.filter(|s| !s.is_empty()), exit_code) {
+        (Some(sig), _) => format!("Terminated by signal: {sig}"),
+        (None, Some(code)) => format!("Process exited with code {code}"),
+        (None, None) => "Process exited unexpectedly".to_string(),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastHit {
     Card,
@@ -68,6 +81,9 @@ pub enum ToastHit {
 pub enum ToastData {
     Crash {
         exit_code: Option<u32>,
+        /// v0.5.0-mac.5a: the signal name when the shell was killed by a
+        /// signal (unix only; always `None` on Windows).
+        signal: Option<String>,
     },
     Completion {
         command: Option<String>,
@@ -78,9 +94,7 @@ pub enum ToastData {
     /// process detects this at startup, before any session exists — see
     /// `crash::startup_detect`). `summary` is already truncated to 60
     /// chars by the caller.
-    StartupCrash {
-        summary: String,
-    },
+    StartupCrash { summary: String },
 }
 
 #[derive(Debug, Clone)]
@@ -91,11 +105,16 @@ pub struct ToastNotification {
 }
 
 impl ToastNotification {
-    pub fn new_crash(rect: Rect, terminal_name: impl Into<String>, exit_code: Option<u32>) -> Self {
+    pub fn new_crash(
+        rect: Rect,
+        terminal_name: impl Into<String>,
+        exit_code: Option<u32>,
+        signal: Option<String>,
+    ) -> Self {
         Self {
             rect,
             terminal_name: terminal_name.into(),
-            data: ToastData::Crash { exit_code },
+            data: ToastData::Crash { exit_code, signal },
         }
     }
 
@@ -223,8 +242,8 @@ impl ToastNotification {
         .draw(canvas);
 
         match &self.data {
-            ToastData::Crash { exit_code } => {
-                self.draw_crash_body(canvas, fonts, palette, *exit_code)
+            ToastData::Crash { exit_code, signal } => {
+                self.draw_crash_body(canvas, fonts, palette, *exit_code, signal.as_deref())
             }
             ToastData::Completion {
                 command,
@@ -252,6 +271,7 @@ impl ToastNotification {
         fonts: &UiFonts,
         palette: &Palette,
         exit_code: Option<u32>,
+        signal: Option<&str>,
     ) {
         // 1) Warning icon / title text
         let title = format!("⚠ {}", self.terminal_name);
@@ -272,10 +292,7 @@ impl ToastNotification {
         .draw(canvas, fonts);
 
         // 2) Subtitle text
-        let subtitle = match exit_code {
-            Some(code) => format!("Process exited with code {code}"),
-            None => "Process exited unexpectedly".to_string(),
-        };
+        let subtitle = crash_toast_subtitle(exit_code, signal);
         let sub_lh = TextStyle::LabelXs.line_height_px();
         Text::new(
             Rect::new(
@@ -488,6 +505,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn crash_subtitle_prefers_the_signal_name() {
+        assert_eq!(
+            crash_toast_subtitle(Some(1), Some("Segmentation fault: 11")),
+            "Terminated by signal: Segmentation fault: 11"
+        );
+        assert_eq!(
+            crash_toast_subtitle(None, Some("Killed: 9")),
+            "Terminated by signal: Killed: 9"
+        );
+    }
+
+    #[test]
+    fn crash_subtitle_falls_back_to_the_exit_code() {
+        // Byte-identical to the pre-mac.5a text (pixel snapshots rely on it).
+        assert_eq!(
+            crash_toast_subtitle(Some(1), None),
+            "Process exited with code 1"
+        );
+        assert_eq!(
+            crash_toast_subtitle(Some(101), Some("")),
+            "Process exited with code 101"
+        );
+    }
+
+    #[test]
+    fn crash_subtitle_without_code_or_signal_is_unexpected_exit() {
+        assert_eq!(
+            crash_toast_subtitle(None, None),
+            "Process exited unexpectedly"
+        );
+    }
+
+    #[test]
+    fn new_crash_stores_the_signal_in_toast_data() {
+        let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
+        let toast = ToastNotification::new_crash(
+            card_rect,
+            "terminal 1",
+            Some(1),
+            Some("Killed: 9".to_string()),
+        );
+        assert_eq!(
+            toast.data,
+            ToastData::Crash {
+                exit_code: Some(1),
+                signal: Some("Killed: 9".to_string()),
+            }
+        );
+    }
+
+    #[test]
     fn toast_card_geometry_stacks_upward() {
         let bottom_right = (800.0, 600.0);
         let card0 = toast_card_rect(bottom_right, 0);
@@ -519,7 +587,7 @@ mod tests {
     #[test]
     fn toast_hit_test_identifies_buttons_and_card() {
         let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
-        let toast = ToastNotification::new_crash(card_rect, "terminal 1", Some(1));
+        let toast = ToastNotification::new_crash(card_rect, "terminal 1", Some(1), None);
 
         let rec_center = (
             toast.reconnect_button_rect().x + 5.0,
@@ -546,7 +614,7 @@ mod tests {
     #[test]
     fn crash_toast_action_buttons_include_reconnect_and_delete() {
         let card_rect = Rect::new(100.0, 100.0, TOAST_WIDTH, TOAST_HEIGHT);
-        let toast = ToastNotification::new_crash(card_rect, "terminal 1", Some(1));
+        let toast = ToastNotification::new_crash(card_rect, "terminal 1", Some(1), None);
         assert_eq!(
             toast.action_buttons(),
             &[ToastHit::Reconnect, ToastHit::Delete, ToastHit::Dismiss]
