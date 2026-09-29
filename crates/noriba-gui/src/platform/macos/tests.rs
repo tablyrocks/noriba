@@ -1176,6 +1176,26 @@ fn option_yen_is_never_meta() {
     assert!(outgoing(&fake).is_empty());
 }
 
+#[test]
+fn left_option_letter_is_left_to_appkit_while_a_modal_is_open() {
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Left) else {
+        return;
+    };
+    host.app
+        .push_modal(crate::state::modal::Modal::new_project());
+    // Left Option+E is the dead-key accent: `interpretKeyEvents:` must
+    // compose it in the text field instead of the router inserting "e".
+    assert_eq!(
+        press(&mut host, 0x0E, "e", opt_flags(NX_DEVICELALTKEYMASK)),
+        KeyRouted::NotConsumed
+    );
+    let typed = host.app.modal_stack()[0]
+        .text_field()
+        .map(|tf| tf.text.clone());
+    assert_eq!(typed.as_deref(), Some(""));
+    assert!(outgoing(&fake).is_empty(), "the modal traps the key");
+}
+
 // ---------------------------------------------------------------------
 // Main menu plumbing (v0.5.0-mac.4 Task 5, spec §2-2).
 // ---------------------------------------------------------------------

@@ -435,8 +435,8 @@ impl MacHost {
     ///   ⌃⌘F / ⌘H / ⌘Q stays `NotConsumed` and reaches AppKit.
     /// - Option+←/→ (without Control) are word motion, whatever the
     ///   Option-as-Meta setting.
-    /// - Any other Option key is Meta only when `option_meta_applies`;
-    ///   otherwise its `MOD_ALT` is stripped so the key behaves exactly as
+    /// - Any other Option key is Meta only when `option_meta_applies`
+    ///   and no modal is open; otherwise its `MOD_ALT` is stripped so the key behaves exactly as
     ///   in mac.3 (AppKit composes the character).
     /// - A `Ctrl+<char>` the router leaves unconsumed (modal `Ignore`
     ///   included) becomes its control character through `on_scalar`
@@ -468,7 +468,11 @@ impl MacHost {
                     .router
                     .route_word_motion(&mut self.app, &mut self.host, vk, mods);
             }
+            // A modal's text field takes composed characters (e.g. the
+            // Option+E dead key) from `interpretKeyEvents:`, so Option is
+            // never Meta while a modal is open.
             let meta = !input.meta_exempt
+                && self.app.modal_stack().is_empty()
                 && option_meta_applies(input.modifier_flags, self.app.option_as_meta());
             if !meta {
                 mods &= !MOD_ALT;

@@ -40,6 +40,7 @@ Legend: ⬜ not run / ✅ PASS / ❌ FAIL / ➖ N/A
 | M-10 | `M-option-jis-yen` | On a JIS keyboard with the default `left` setting, press ⌥¥. | Types `\` (never treated as Meta). | |
 | M-11 | `M-option-ime` | During Japanese composition, press ⌥ key combinations. | ⌥ keys do not break the preedit (IME priority). | |
 | M-12 | `M-settings-option-selector` | Open Settings (⌘,); observe the bottom-left panel; click it repeatedly; focus it and press ←/→, 1/2/3, Space, Enter; change the value and Save. | Bottom-left shows "Keyboard / Option as Meta: Left"; click cycles Left → Both → Off → Left; with focus on it, ←/→, 1/2/3, Space and Enter behave like the Bell selector; Save → `~/Library/Application Support/noriba/settings.toml` gets `[keyboard] option_as_meta = "..."` and the new value takes effect for the next keystroke without restart. | |
+| M-12a | (review-derived, final review M4) `M-option-modal-compose` | With the default `left` setting, open New Project (⌘N) and in its text field press left ⌥E then E; separately press left ⌥B. | The text field shows "é" for left ⌥E then E (AppKit composes the dead key) and whatever AppKit types for left ⌥B (e.g. "∫" on US), never a plain "e" / "b"; nothing reaches the shell. After closing the modal, left ⌥B in zsh moves back a word again (Meta). | |
 
 ### M · ShellPicker (Task 4)
 
