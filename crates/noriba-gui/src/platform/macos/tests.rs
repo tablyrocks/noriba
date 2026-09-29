@@ -1489,3 +1489,122 @@ fn mac_host_drop_files_outside_the_body_is_ignored() {
     });
     assert!(outgoing(&fake).is_empty());
 }
+
+// ---------------------------------------------------------------------
+// v0.5.0-mac.4 F2: attributed preedit (NSMarkedClauseSegment / NSUnderlineStyle)
+// ---------------------------------------------------------------------
+
+use objc2_app_kit::{
+    NSMarkedClauseSegmentAttributeName, NSUnderlineStyle, NSUnderlineStyleAttributeName,
+};
+use objc2_foundation::{NSMutableAttributedString, NSNumber, NSRange};
+
+use super::ime::marked_segments;
+use crate::composition::{
+    MarkedDecoration, MarkedSegment, NS_UNDERLINE_STYLE_THICK, marked_decoration,
+};
+
+/// "変換候補" as Kotoeri sends it mid-conversion: clause 0 thick, clause 1 single.
+fn kotoeri_preedit() -> objc2::rc::Retained<NSMutableAttributedString> {
+    let s = NSMutableAttributedString::from_nsstring(&NSString::from_str("変換候補"));
+    // SAFETY: AppKit's exported attribute-name statics; NSNumber is the
+    // documented value type for both keys; every range lies inside the
+    // 4-unit string.
+    unsafe {
+        s.addAttribute_value_range(
+            NSMarkedClauseSegmentAttributeName,
+            &NSNumber::new_isize(0),
+            NSRange::new(0, 2),
+        );
+        s.addAttribute_value_range(
+            NSMarkedClauseSegmentAttributeName,
+            &NSNumber::new_isize(1),
+            NSRange::new(2, 2),
+        );
+        s.addAttribute_value_range(
+            NSUnderlineStyleAttributeName,
+            &NSNumber::new_isize(NSUnderlineStyle::Thick.0),
+            NSRange::new(0, 2),
+        );
+        s.addAttribute_value_range(
+            NSUnderlineStyleAttributeName,
+            &NSNumber::new_isize(NSUnderlineStyle::Single.0),
+            NSRange::new(2, 2),
+        );
+    }
+    s
+}
+
+#[test]
+fn thick_constant_matches_appkit() {
+    assert_eq!(NS_UNDERLINE_STYLE_THICK, NSUnderlineStyle::Thick.0);
+}
+
+#[test]
+fn marked_segments_walk_clause_and_underline_runs() {
+    let s = kotoeri_preedit();
+    assert_eq!(
+        marked_segments(&s),
+        vec![
+            MarkedSegment {
+                start: 0,
+                len: 2,
+                clause: Some(0),
+                underline: NSUnderlineStyle::Thick.0
+            },
+            MarkedSegment {
+                start: 2,
+                len: 2,
+                clause: Some(1),
+                underline: NSUnderlineStyle::Single.0
+            },
+        ]
+    );
+    let d = marked_decoration(4, &marked_segments(&s));
+    assert_eq!(d.attrs, Some(vec![1, 1, 0, 0]));
+    assert_eq!(d.clauses, vec![0, 2, 4]);
+}
+
+#[test]
+fn an_attribute_less_attributed_string_has_no_decoration() {
+    let s = NSAttributedString::from_nsstring(&NSString::from_str("にほん"));
+    assert_eq!(
+        marked_decoration(3, &marked_segments(&s)),
+        MarkedDecoration::default()
+    );
+    let empty = NSAttributedString::from_nsstring(&NSString::from_str(""));
+    assert!(marked_segments(&empty).is_empty());
+}
+
+#[test]
+fn mac_host_decorated_marked_text_reaches_the_composition_with_clauses() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    host.apply(PendingInput::ImeSetMarkedDecorated {
+        text: "変換候補".into(),
+        selected: (0, 2),
+        decoration: MarkedDecoration {
+            attrs: Some(vec![1, 1, 0, 0]),
+            clauses: vec![0, 2, 4],
+        },
+    });
+    let state = host.app.composition().expect("terminal composition");
+    assert_eq!(state.attrs, vec![1, 1, 0, 0]);
+    assert_eq!(state.clauses, vec![0, 2, 4]);
+    assert_eq!(state.cursor_wchar, 2);
+    assert!(outgoing(&fake).is_empty(), "preedit never reaches the PTY");
+
+    // No thick run → the selectedRange estimate still marks the target.
+    host.apply(PendingInput::ImeSetMarkedDecorated {
+        text: "変換候補".into(),
+        selected: (2, 2),
+        decoration: MarkedDecoration {
+            attrs: None,
+            clauses: vec![0, 2, 4],
+        },
+    });
+    let state = host.app.composition().expect("still composing");
+    assert_eq!(state.attrs, vec![0, 0, 1, 1]);
+    assert_eq!(state.clauses, vec![0, 2, 4]);
+}

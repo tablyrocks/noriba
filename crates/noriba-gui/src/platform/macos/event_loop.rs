@@ -53,7 +53,8 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
     NSApplicationTerminateReply, NSAutoresizingMaskOptions, NSBackingStoreType, NSCursor,
     NSDragOperation, NSDraggingDestination, NSDraggingInfo, NSEvent, NSEventModifierFlags,
-    NSEventType, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow,
+    NSEventType, NSMarkedClauseSegmentAttributeName, NSTextInputClient, NSTrackingArea,
+    NSTrackingAreaOptions, NSUnderlineStyleAttributeName, NSView, NSWindow,
     NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
@@ -71,6 +72,7 @@ use noriba_render::metal::MetalBackend;
 
 use crate::app::{App, CursorShape, InputHost, InputRouter, KeyRouted, MenuCommand, Persistence};
 use crate::cli::Cli;
+use crate::composition::{MarkedDecoration, marked_decoration};
 use crate::crash::PreviousCrash;
 use crate::shortcut::ShortcutScheme;
 use crate::state::shell_choice::ShellChoice;
@@ -82,7 +84,7 @@ use super::dnd::{
 use super::geometry::{
     backing_scale_factor, launch_restore_plan, ns_rect, physical_size, view_point_to_px,
 };
-use super::ime::{marked_attrs_and_cursor, ns_object_to_string};
+use super::ime::{marked_attrs_and_cursor, marked_segments, ns_object_to_string};
 use super::input::{
     MOD_ALT, MOD_CMD, MOD_CTRL, MouseButton, ctrl_control_char, meta_exempt_key,
     ns_modifiers_to_mods, option_meta_applies, pressed_buttons_to_mask, single_scalar,
@@ -227,6 +229,14 @@ pub enum PendingInput {
     ImeSetMarked {
         text: String,
         selected: (usize, usize),
+    },
+    /// `setMarkedText:` with an `NSAttributedString`: `decoration` is what
+    /// its `NSMarkedClauseSegment` / `NSUnderlineStyle` runs say (v0.5.0-mac.4
+    /// F2). A plain `NSString` still arrives as `ImeSetMarked`.
+    ImeSetMarkedDecorated {
+        text: String,
+        selected: (usize, usize),
+        decoration: MarkedDecoration,
     },
     /// `insertText:replacementRange:`.
     ImeInsert(String),
@@ -406,6 +416,11 @@ impl MacHost {
             }
             PendingInput::KeyUp(vk) => self.router.on_key_up(&mut self.app, vk),
             PendingInput::ImeSetMarked { text, selected } => self.set_marked_text(text, selected),
+            PendingInput::ImeSetMarkedDecorated {
+                text,
+                selected,
+                decoration,
+            } => self.set_marked_text_decorated(text, selected, decoration),
             PendingInput::ImeInsert(text) => self.insert_text(text),
             PendingInput::ImeUnmark => self.commit_marked_text(),
             PendingInput::Menu(cmd) => self.app.dispatch_menu(cmd),
@@ -503,7 +518,20 @@ impl MacHost {
     /// `setMarkedText:` → `begin_composition` (first update only) +
     /// `on_widget_ime_composition` (spec §4.3). An empty string is
     /// AppKit's "remove the marked text" and ends the composition.
-    fn set_marked_text(&mut self, text: String, (location, length): (usize, usize)) {
+    fn set_marked_text(&mut self, text: String, selected: (usize, usize)) {
+        self.set_marked_text_decorated(text, selected, MarkedDecoration::default());
+    }
+
+    /// `set_marked_text` with the attributed-string decoration: thick
+    /// runs override the `selectedRange` target estimate and the clause
+    /// table feeds the clause gaps (spec §5-3). The caret always comes
+    /// from `selectedRange`.
+    fn set_marked_text_decorated(
+        &mut self,
+        text: String,
+        (location, length): (usize, usize),
+        decoration: MarkedDecoration,
+    ) {
         if text.is_empty() {
             self.cancel_marked_text();
             return;
@@ -511,9 +539,11 @@ impl MacHost {
         if self.app.ime_marked_utf16_len().is_none() {
             self.app.begin_composition();
         }
-        let (attrs, cursor) =
+        let (estimated, cursor) =
             marked_attrs_and_cursor(text.encode_utf16().count(), location, length);
-        self.app.on_widget_ime_composition(text, attrs, cursor);
+        let attrs = decoration.attrs.unwrap_or(estimated);
+        self.app
+            .on_widget_ime_composition_with_clauses(text, attrs, decoration.clauses, cursor);
         self.app.window().invalidate();
     }
 
@@ -830,10 +860,23 @@ define_class!(
             selected_range: NSRange,
             _replacement_range: NSRange,
         ) {
-            self.dispatch(PendingInput::ImeSetMarked {
-                text: ns_object_to_string(string),
-                selected: (selected_range.location, selected_range.length),
-            });
+            let text = ns_object_to_string(string);
+            let selected = (selected_range.location, selected_range.length);
+            // Attributes are read here, inside the callback, because the
+            // AppKit object does not outlive it; no host borrow is held.
+            let decoration = string
+                .downcast_ref::<NSAttributedString>()
+                .map(|attributed| {
+                    marked_decoration(text.encode_utf16().count(), &marked_segments(attributed))
+                });
+            match decoration {
+                Some(decoration) => self.dispatch(PendingInput::ImeSetMarkedDecorated {
+                    text,
+                    selected,
+                    decoration,
+                }),
+                None => self.dispatch(PendingInput::ImeSetMarked { text, selected }),
+            }
         }
 
         #[unsafe(method(unmarkText))]
@@ -841,9 +884,14 @@ define_class!(
             self.dispatch(PendingInput::ImeUnmark);
         }
 
+        /// Ask the input method for clause segments and underline styles
+        /// (spec §5-3); without these AppKit may send a plain string.
         #[unsafe(method_id(validAttributesForMarkedText))]
         fn valid_attributes_for_marked_text(&self) -> Retained<NSArray<NSAttributedStringKey>> {
-            NSArray::from_slice(&[])
+            // SAFETY: AppKit's exported attribute-name statics, valid for
+            // the life of the process.
+            let keys = unsafe { [NSMarkedClauseSegmentAttributeName, NSUnderlineStyleAttributeName] };
+            NSArray::from_slice(&keys)
         }
 
         #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
