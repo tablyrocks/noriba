@@ -27,6 +27,7 @@ unsafe extern "system" fn seh_filter(exception_info: *const EXCEPTION_POINTERS) 
     // Shared with the Rust panic hook: guarantees a single crash produces
     // exactly one report, even if a panic fires during SEH cleanup or
     // vice versa.
+    super::mark_crash_in_progress();
     super::panic_hook::CRASH_ONCE.call_once(|| {
         let Some(cfg) = super::panic_hook::cfg() else {
             return;

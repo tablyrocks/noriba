@@ -15,6 +15,49 @@ pub fn format_iso8601(t: SystemTime) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}.{ms:03}Z")
 }
 
+/// Byte length of the `YYYY-MM-DDTHH:MM:SS.mmmZ` timestamps written by
+/// [`format_iso8601`] and [`format_iso8601_fixed`].
+pub const ISO8601_LEN: usize = 24;
+
+/// Allocation-free twin of [`format_iso8601`] for async-signal-safe
+/// callers (the unix crash signal handler): `total_secs` / `millis` since
+/// the Unix epoch -> the same 24 ASCII bytes `format_iso8601` produces.
+/// Years are clamped to `0..=9999` to keep the width fixed.
+pub fn format_iso8601_fixed(total_secs: u64, millis: u32) -> [u8; ISO8601_LEN] {
+    let days = total_secs / SECS_PER_DAY;
+    let secs_of_day = total_secs % SECS_PER_DAY;
+    let (y, mo, d) = civil_from_days(days as i64);
+    let mut out = *b"0000-00-00T00:00:00.000Z";
+    put_digits(&mut out[0..4], y.clamp(0, 9999) as u64);
+    put_digits(&mut out[5..7], mo as u64);
+    put_digits(&mut out[8..10], d as u64);
+    put_digits(&mut out[11..13], secs_of_day / 3600);
+    put_digits(&mut out[14..16], (secs_of_day % 3600) / 60);
+    put_digits(&mut out[17..19], secs_of_day % 60);
+    put_digits(&mut out[20..23], (millis % 1000) as u64);
+    out
+}
+
+/// Allocation-free twin of [`timestamp_iso_to_filename`]: `:` and `.`
+/// become `-` (`2026-09-24T14:32:11.048Z` -> `2026-09-24T14-32-11-048Z`).
+pub fn filename_body_fixed(iso: &[u8; ISO8601_LEN]) -> [u8; ISO8601_LEN] {
+    let mut out = *iso;
+    for b in out.iter_mut() {
+        if *b == b':' || *b == b'.' {
+            *b = b'-';
+        }
+    }
+    out
+}
+
+/// Writes `v`'s lowest `dst.len()` decimal digits into `dst`, zero-padded.
+fn put_digits(dst: &mut [u8], mut v: u64) {
+    for slot in dst.iter_mut().rev() {
+        *slot = b'0' + (v % 10) as u8;
+        v /= 10;
+    }
+}
+
 pub fn parse_iso8601(s: &str) -> Option<SystemTime> {
     let body = s.strip_suffix('Z')?;
     let (date, time) = body.split_once('T')?;

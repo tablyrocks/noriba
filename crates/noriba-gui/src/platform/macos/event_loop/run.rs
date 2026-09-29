@@ -25,8 +25,9 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     let mtm = MainThreadMarker::new()
         .ok_or_else(|| anyhow::anyhow!("run_app must run on the main thread"))?;
     let panic_test = args.cli.panic_test;
+    let native_crash_test = args.cli.native_crash_test;
     if args.cli.seh_test {
-        tracing::warn!("--seh-test is Windows-only; ignored on macOS");
+        tracing::warn!("--seh-test is Windows-only; use --native-crash-test on macOS");
     }
 
     let app = NSApplication::sharedApplication(mtm);
@@ -117,6 +118,16 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     // mirroring the Windows ordering (v0.4.8 final review, I1).
     if panic_test {
         panic!("Manual QA panic test triggered by --panic-test flag");
+    }
+
+    // Same null write as Windows' `--seh-test`: SIGSEGV -> signal handler
+    // -> JSON report, then the OS default action (`.ips`). Fires after boot
+    // for the same CrashConfig reasons as `--panic-test`. `write_volatile`
+    // keeps the optimizer from deleting the store (v0.4.8 QA-2 hotfix).
+    if native_crash_test {
+        unsafe {
+            std::ptr::write_volatile(std::ptr::null_mut::<u32>(), 42u32);
+        }
     }
 
     app.run();

@@ -29,6 +29,9 @@ static LAST_REPORT_PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 pub fn install_panic_hook_early() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // 0) Tell the unix signal handler a report is already being written
+        //    (the abort a panic can end in must not add a second report).
+        super::mark_crash_in_progress();
         // 1) Log via tracing — keeps a record even if the writer below fails.
         tracing::error!(panic = %info, "noriba panicked");
 

@@ -15,6 +15,8 @@ pub mod panic_hook;
 pub mod prepared;
 #[cfg(target_os = "windows")]
 pub mod seh_handler;
+#[cfg(unix)]
+pub mod signal_handler;
 pub mod startup_detect;
 pub mod state_hook;
 #[cfg(target_os = "windows")]
@@ -77,10 +79,41 @@ pub fn default_launch_marker_path() -> std::path::PathBuf {
     noriba_config::paths::config_dir().join("last_launch.txt")
 }
 
+/// Set as soon as any crash path starts (spec §3-1, "1 crash -> 1 report").
+/// The panic hook and the Windows SEH filter only `store(true)` — their
+/// mutual exclusion stays with `panic_hook::CRASH_ONCE`, unchanged. The
+/// unix signal handler `swap`s it and writes no report when it was already
+/// set (e.g. the SIGABRT of an abort that follows a panic). `std::sync::Once`
+/// is not async-signal-safe, hence a plain lock-free atomic.
+static CRASH_IN_PROGRESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Marks a crash report as in progress (panic hook / SEH filter).
+pub fn mark_crash_in_progress() {
+    CRASH_IN_PROGRESS.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Claims the crash report for the caller: `true` only for the first
+/// caller since process start (or since `mark_crash_in_progress`, which
+/// makes every later claim fail). Async-signal-safe.
+pub fn claim_crash_in_progress() -> bool {
+    !CRASH_IN_PROGRESS.swap(true, std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(test)]
+fn reset_crash_in_progress_for_test() {
+    CRASH_IN_PROGRESS.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Rebuilds the signal handler's pre-rendered crash context (unix). See
 /// `prepared::refresh_prepared_context`.
 #[cfg(unix)]
 pub use prepared::refresh_prepared_context;
+
+/// Installs the unix fatal-signal handler (SIGSEGV / SIGBUS / SIGILL /
+/// SIGFPE / SIGABRT / SIGTRAP). Call after `apply_settings`, mirroring the
+/// Windows `install_seh_handler`. See `signal_handler` for the contract.
+#[cfg(unix)]
+pub use signal_handler::install_signal_handler;
 
 /// Second phase of the two-phase install: called once settings.toml has
 /// loaded. The panic hook / SEH filter are already installed; this swaps
@@ -134,6 +167,19 @@ pub struct PreviousCrash {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crash_in_progress_is_claimed_exactly_once() {
+        reset_crash_in_progress_for_test();
+        assert!(claim_crash_in_progress(), "first claimer wins");
+        assert!(!claim_crash_in_progress(), "second claimer loses");
+        // A panic hook / SEH filter that already started blocks the
+        // signal handler's report (e.g. panic -> abort -> SIGABRT).
+        reset_crash_in_progress_for_test();
+        mark_crash_in_progress();
+        assert!(!claim_crash_in_progress());
+        reset_crash_in_progress_for_test();
+    }
 
     #[test]
     fn early_default_has_privacy_first_defaults() {

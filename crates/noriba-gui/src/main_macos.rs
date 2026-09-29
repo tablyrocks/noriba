@@ -72,6 +72,10 @@ pub(crate) fn main() -> anyhow::Result<()> {
         }
     };
     boot.apply_crash_settings();
+    // v0.5.0-mac.5a (spec §3-1): install the fatal-signal handler after the
+    // real crash config is in place — `apply_settings` just built its
+    // PreparedCrashContext — mirroring the Windows SEH filter's position.
+    noriba_gui::crash::install_signal_handler();
 
     // v0.5.0-mac.5a: write the shell-integration hook files before any
     // session spawns (spec §1-2); `None` (integration off / write failure,

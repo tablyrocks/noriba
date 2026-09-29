@@ -381,3 +381,30 @@ fn signal_trigger_parses_from_a_hand_written_literal() {
         }
     );
 }
+
+#[test]
+fn format_iso8601_fixed_matches_format_iso8601() {
+    use std::time::{Duration, UNIX_EPOCH};
+    for (secs, ms) in [
+        (0u64, 0u32),
+        (1_790_260_331, 48),
+        (951_782_400, 999), // 2000-02-29T00:00:00.999Z (leap day)
+        (4_102_444_799, 1), // 2099-12-31T23:59:59.001Z
+        (1_234_567_890, 500),
+    ] {
+        let t = UNIX_EPOCH + Duration::from_millis(secs * 1000 + ms as u64);
+        let expected = format_iso8601(t);
+        let got = format_iso8601_fixed(secs, ms);
+        assert_eq!(std::str::from_utf8(&got).unwrap(), expected);
+        assert_eq!(got.len(), ISO8601_LEN);
+    }
+}
+
+#[test]
+fn filename_body_fixed_matches_timestamp_iso_to_filename() {
+    let iso = format_iso8601_fixed(1_790_260_331, 48);
+    let body = filename_body_fixed(&iso);
+    let expected = timestamp_iso_to_filename(std::str::from_utf8(&iso).unwrap());
+    assert_eq!(std::str::from_utf8(&body).unwrap(), expected);
+    assert_eq!(&body, b"2026-09-24T14-32-11-048Z");
+}

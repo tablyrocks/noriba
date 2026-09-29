@@ -27,6 +27,11 @@ pub struct Cli {
     /// v0.4.8: trigger a synthetic access violation right after startup
     /// to manually verify the SEH filter.
     pub seh_test: bool,
+    /// v0.5.0-mac.5a: trigger a synthetic null-pointer write right after
+    /// startup, on both OSes — an access violation caught by the SEH filter
+    /// on Windows, a SIGSEGV caught by the signal handler on macOS.
+    /// `--seh-test` stays as the Windows-only compatibility alias.
+    pub native_crash_test: bool,
 }
 
 impl Cli {
@@ -62,6 +67,7 @@ where
     let mut crash_reports_list = false;
     let mut crash_reports_detail: Option<String> = None;
     let mut seh_test = false;
+    let mut native_crash_test = false;
 
     let mut iter = args.into_iter().map(Into::into).peekable();
 
@@ -74,6 +80,7 @@ where
             "--crash-reports" => crash_reports_list = true,
             "--detail" => crash_reports_detail = iter.next(),
             "--seh-test" => seh_test = true,
+            "--native-crash-test" => native_crash_test = true,
             "--shell" => shell_raw = iter.next(),
             s if s.starts_with("--shell=") => {
                 shell_raw = Some(s["--shell=".len()..].to_string());
@@ -127,6 +134,7 @@ where
         crash_reports_list,
         crash_reports_detail,
         seh_test,
+        native_crash_test,
     }
 }
 
@@ -194,8 +202,10 @@ Options:
                                [shell_integration] enabled when set
       --crash-reports          List recent crash reports and exit
       --detail <FILE>          With --crash-reports, show one report's JSON
-      --seh-test               Trigger a synthetic access violation right after
-                               startup to manually verify the SEH filter
+      --native-crash-test      Trigger a synthetic native crash (null-pointer
+                               write) right after startup to manually verify
+                               the SEH filter (Windows) / signal handler (macOS)
+      --seh-test               Windows-only alias of --native-crash-test
 ";
 
 #[cfg(test)]
@@ -356,6 +366,20 @@ mod tests {
         let cli = Cli::parse_from(["noriba", "--crash-reports", "--detail", "crash-x"]);
         assert!(cli.crash_reports_list);
         assert_eq!(cli.crash_reports_detail.as_deref(), Some("crash-x"));
+    }
+
+    #[test]
+    fn parses_native_crash_test_flag() {
+        let cli = Cli::parse_from(["noriba", "--native-crash-test"]);
+        assert!(cli.native_crash_test);
+        assert!(!cli.seh_test);
+        assert!(cli.unknown_arg.is_none());
+    }
+
+    #[test]
+    fn native_crash_test_defaults_to_false_and_is_documented() {
+        assert!(!Cli::parse_from(["noriba"]).native_crash_test);
+        assert!(HELP_TEXT.contains("--native-crash-test"));
     }
 
     #[test]
