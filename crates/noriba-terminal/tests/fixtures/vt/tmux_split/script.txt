@@ -1,0 +1,11 @@
+# One horizontal split with the status bar off; `seq` in the top pane
+# scrolls only that pane (partial scroll region rows 0-10).
+sleep 800
+keys \x02"
+sleep 300
+keys \x02o
+sleep 200
+keys clear; seq 1 40\r
+sleep 500
+snapshot
+keys \x02:kill-server\r

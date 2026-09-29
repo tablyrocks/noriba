@@ -1,0 +1,26 @@
+# vim -u NONE -N -i NONE lines.txt, 80x24, 30 x j
+size 80 24
+cursor 0 22
+0|line 009
+1|line 010
+2|line 011
+3|line 012
+4|line 013
+5|line 014
+6|line 015
+7|line 016
+8|line 017
+9|line 018
+10|line 019
+11|line 020
+12|line 021
+13|line 022
+14|line 023
+15|line 024
+16|line 025
+17|line 026
+18|line 027
+19|line 028
+20|line 029
+21|line 030
+22|line 031

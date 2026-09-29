@@ -1,0 +1,25 @@
+# less lines.txt, 80x24, 30 x j then 10 x k
+size 80 24
+0|line 021
+1|line 022
+2|line 023
+3|line 024
+4|line 025
+5|line 026
+6|line 027
+7|line 028
+8|line 029
+9|line 030
+10|line 031
+11|line 032
+12|line 033
+13|line 034
+14|line 035
+15|line 036
+16|line 037
+17|line 038
+18|line 039
+19|line 040
+20|line 041
+21|line 042
+22|line 043

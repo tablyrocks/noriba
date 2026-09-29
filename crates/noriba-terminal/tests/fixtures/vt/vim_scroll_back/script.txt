@@ -1,0 +1,8 @@
+# 30 x `j` (top line becomes 9), then 30 x `k`: 22 moves reach the top
+# row, the remaining 8 scroll the text area down (insert-line / reverse
+# index), leaving line 1 on top again.
+sleep 800
+repeat 30 j
+repeat 30 k
+snapshot
+keys :q!\r

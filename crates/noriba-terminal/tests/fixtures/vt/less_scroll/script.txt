@@ -1,0 +1,7 @@
+# less shows 23 lines + a prompt row. 30 x `j` moves the top line to 31;
+# 10 x `k` scrolls back (reverse index) to top line 21.
+sleep 500
+repeat 30 j
+repeat 10 k
+snapshot
+keys q
