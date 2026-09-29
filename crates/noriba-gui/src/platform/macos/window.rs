@@ -14,15 +14,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, PoisonError};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
+use objc2::MainThreadOnly;
 use objc2::rc::{Retained, Weak};
-use objc2_app_kit::{NSApplication, NSPasteboard, NSPasteboardTypeString, NSView};
+use objc2_app_kit::{NSApplication, NSPasteboard, NSPasteboardTypeString, NSView, NSWindow};
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use noriba_config::settings::WindowGeometry;
 use noriba_gallery::primitives::Rect;
 use noriba_pty::WakeFn;
 
-use super::geometry::{backing_scale_factor, physical_size};
+use crate::cocoa_geometry::GeometryTracker;
+
+use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::redraw::RedrawScheduler;
 
 /// Client size reported by [`Window::headless`]; matches the 800×600
@@ -66,6 +69,9 @@ enum Inner {
         /// Weak so `App` (owned by the view) does not keep its own view
         /// alive. `MainThreadBound` because `Weak<NSView>` is not `Send`.
         view: MainThreadBound<Weak<NSView>>,
+        /// Zoom / full-screen bookkeeping behind [`Window::geometry`]
+        /// (spec §3-2), fed by `TerminalView`'s window-delegate callbacks.
+        tracker: Mutex<GeometryTracker>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -80,6 +86,7 @@ impl Window {
             inner: Arc::new(Inner::AppKit {
                 redraw,
                 view: MainThreadBound::new(Weak::new(view), mtm),
+                tracker: Mutex::new(GeometryTracker::default()),
             }),
         }
     }
@@ -226,10 +233,78 @@ impl Window {
             .map(|s| s.to_string())
     }
 
-    /// Intentionally `None`: window geometry persistence is mac.4 (D9), so
-    /// there is nothing to snapshot into yet.
+    /// The `[window]` snapshot `App::mark_settings_dirty` persists (spec
+    /// §3-2): Cocoa points, top-left origin at the primary screen;
+    /// `isZoomed` → `Maximized` with the pre-zoom frame; native full
+    /// screen reports the geometry it was entered from. Only AppKit
+    /// getters run here (nothing re-enters the view), so it is safe while
+    /// `App` is borrowed. `None` headless or without a window / screen —
+    /// `mark_settings_dirty` then keeps the loaded value.
     pub fn geometry(&self) -> Option<WindowGeometry> {
-        None
+        let tracker = self.tracker()?;
+        let (window, primary_height) = self.ns_window_and_primary_height()?;
+        let frame = cocoa_frame(window.frame());
+        let zoomed = window.isZoomed();
+        let tracker = tracker.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(tracker.geometry(frame, zoomed, primary_height))
+    }
+
+    /// `windowShouldZoom:toFrame:`: record the frame a zoom starts from.
+    pub fn note_will_zoom(&self) {
+        let Some(tracker) = self.tracker() else {
+            return;
+        };
+        let Some((window, _)) = self.ns_window_and_primary_height() else {
+            return;
+        };
+        let frame = cocoa_frame(window.frame());
+        let zoomed = window.isZoomed();
+        tracker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .will_zoom(frame, zoomed);
+    }
+
+    /// `windowWillEnterFullScreen:`: freeze the pre-full-screen geometry.
+    pub fn note_will_enter_full_screen(&self) {
+        let Some(tracker) = self.tracker() else {
+            return;
+        };
+        let Some((window, primary_height)) = self.ns_window_and_primary_height() else {
+            return;
+        };
+        let frame = cocoa_frame(window.frame());
+        let zoomed = window.isZoomed();
+        tracker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .will_enter_full_screen(frame, zoomed, primary_height);
+    }
+
+    /// `windowDidExitFullScreen:` / `windowDidFailToEnterFullScreen:`.
+    pub fn note_did_exit_full_screen(&self) {
+        if let Some(tracker) = self.tracker() {
+            tracker
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .did_exit_full_screen();
+        }
+    }
+
+    fn tracker(&self) -> Option<&Mutex<GeometryTracker>> {
+        match &*self.inner {
+            Inner::AppKit { tracker, .. } => Some(tracker),
+            Inner::Headless { .. } => None,
+        }
+    }
+
+    /// The live `NSWindow` plus the primary screen height every
+    /// conversion needs.
+    fn ns_window_and_primary_height(&self) -> Option<(Retained<NSWindow>, f64)> {
+        let view = self.view()?;
+        let window = view.window()?;
+        let primary_height = primary_screen_height(view.mtm())?;
+        Some((window, primary_height))
     }
 
     /// The view's bounds in physical pixels (bounds × backing scale).

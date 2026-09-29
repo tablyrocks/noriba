@@ -265,6 +265,11 @@ pub struct DragDropSettings {
     pub wsl_translate_paths: bool,
 }
 
+/// The `[window]` section. Windows: physical pixels, virtual-screen
+/// coordinates of the outer window rect (`WINDOWPLACEMENT`). macOS
+/// (v0.5.0-mac.4): points of the `NSWindow` frame, top-left origin at the
+/// primary screen's top edge (`y_top = primary_height − (y + h)`). A
+/// Maximized window records its pre-maximize (pre-zoom) rect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WindowGeometry {
     pub normal_x: i32,

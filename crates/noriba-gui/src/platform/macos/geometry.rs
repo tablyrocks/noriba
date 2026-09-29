@@ -7,6 +7,11 @@
 
 use objc2::MainThreadOnly;
 use objc2_app_kit::{NSScreen, NSView};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+
+use noriba_config::settings::WindowGeometry;
+
+use crate::cocoa_geometry::{CocoaFrame, RestorePlan, plan_window_restore};
 
 /// Current backing scale factor of `view`'s window (1.0, 2.0, 3.0). A view
 /// that is not in a window yet falls back to the main screen, then 1.0.
@@ -51,4 +56,51 @@ pub fn view_point_to_px(x_dip: f64, y_dip: f64, scale: f64) -> (i32, i32) {
         (x_dip * scale).floor() as i32,
         (y_dip * scale).floor() as i32,
     )
+}
+
+/// `NSRect` (Cocoa global screen space) → the pure [`CocoaFrame`].
+pub fn cocoa_frame(rect: NSRect) -> CocoaFrame {
+    CocoaFrame::new(
+        rect.origin.x,
+        rect.origin.y,
+        rect.size.width,
+        rect.size.height,
+    )
+}
+
+/// [`CocoaFrame`] → `NSRect`.
+pub fn ns_rect(frame: CocoaFrame) -> NSRect {
+    NSRect::new(
+        NSPoint::new(frame.x, frame.y),
+        NSSize::new(frame.width, frame.height),
+    )
+}
+
+/// Height of the primary screen — `NSScreen.screens[0]`, the one with the
+/// menu bar whose bottom-left corner is the global origin (not
+/// `mainScreen`, which follows the key window). `None` with no screens.
+pub fn primary_screen_height(mtm: MainThreadMarker) -> Option<f64> {
+    NSScreen::screens(mtm)
+        .firstObject()
+        .map(|screen| screen.frame().size.height)
+}
+
+/// Every screen's `visibleFrame` (menu bar and Dock excluded).
+pub fn visible_screen_frames(mtm: MainThreadMarker) -> Vec<CocoaFrame> {
+    NSScreen::screens(mtm)
+        .to_vec()
+        .iter()
+        .map(|screen| cocoa_frame(screen.visibleFrame()))
+        .collect()
+}
+
+/// The launch frame for the saved `[window]` against the screens
+/// attached right now (spec §3-3).
+pub fn launch_restore_plan(mtm: MainThreadMarker, saved: Option<&WindowGeometry>) -> RestorePlan {
+    match primary_screen_height(mtm) {
+        Some(primary_height) => {
+            plan_window_restore(saved, primary_height, &visible_screen_frames(mtm))
+        }
+        None => RestorePlan::default(),
+    }
 }

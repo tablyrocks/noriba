@@ -74,7 +74,9 @@ use crate::shortcut::ShortcutScheme;
 use crate::state::shell_choice::ShellChoice;
 use crate::widget_id::WidgetId;
 
-use super::geometry::{backing_scale_factor, physical_size, view_point_to_px};
+use super::geometry::{
+    backing_scale_factor, launch_restore_plan, ns_rect, physical_size, view_point_to_px,
+};
 use super::ime::{marked_attrs_and_cursor, ns_object_to_string};
 use super::input::{
     MOD_ALT, MOD_CMD, MOD_CTRL, MouseButton, ctrl_control_char, meta_exempt_key,
@@ -173,6 +175,9 @@ pub enum PendingInput {
     Minimized(bool),
     /// `windowShouldClose:` — the ✕ button.
     CloseRequest,
+    /// `windowDidMove:` / `windowDidResize:` / full-screen exit:
+    /// re-snapshot the `[window]` geometry (spec §3-2).
+    GeometryChanged,
     AnimTick,
     BlinkTick,
     /// `mouseDown:` (left button only; right / middle stay unwired,
@@ -341,6 +346,7 @@ impl MacHost {
                 self.app.on_close_request();
                 self.app.window().invalidate();
             }
+            PendingInput::GeometryChanged => self.app.mark_settings_dirty(),
             PendingInput::AnimTick => self.router.on_anim_tick(&mut self.app),
             PendingInput::BlinkTick => self.router.on_blink_tick(&mut self.app),
             PendingInput::MouseDown { x, y, mods } => self.router.on_mouse_down(
@@ -583,6 +589,10 @@ pub struct TerminalViewIvars {
     /// Whether Control was down at the last `flagsChanged:`, to detect
     /// its release.
     ctrl_down: Cell<bool>,
+    /// A clone of the `Window` handed to `App` (set by `boot`), so the
+    /// window-delegate callbacks can feed its geometry tracker without
+    /// borrowing the host.
+    services: RefCell<Option<Window>>,
     /// Whether Command was down at the last `flagsChanged:`, to detect its
     /// release (commits a Cmd+↑/↓ project cycle, spec §1-2).
     cmd_down: Cell<bool>,
@@ -903,6 +913,48 @@ define_class!(
         fn window_did_deminiaturize(&self, _notification: &NSNotification) {
             self.dispatch(PendingInput::Minimized(false));
         }
+
+        #[unsafe(method(windowDidMove:))]
+        fn window_did_move(&self, _notification: &NSNotification) {
+            self.dispatch(PendingInput::GeometryChanged);
+        }
+
+        #[unsafe(method(windowDidResize:))]
+        fn window_did_resize(&self, _notification: &NSNotification) {
+            self.dispatch(PendingInput::GeometryChanged);
+        }
+
+        #[unsafe(method(windowShouldZoom:toFrame:))]
+        fn window_should_zoom(&self, _window: &NSWindow, _new_frame: NSRect) -> bool {
+            // Title-bar double-click, Window ▸ Zoom and the launch-time
+            // `zoom:` all pass through here before the frame changes.
+            if let Some(services) = self.window_services() {
+                services.note_will_zoom();
+            }
+            true
+        }
+
+        #[unsafe(method(windowWillEnterFullScreen:))]
+        fn window_will_enter_full_screen(&self, _notification: &NSNotification) {
+            if let Some(services) = self.window_services() {
+                services.note_will_enter_full_screen();
+            }
+        }
+
+        #[unsafe(method(windowDidExitFullScreen:))]
+        fn window_did_exit_full_screen(&self, _notification: &NSNotification) {
+            if let Some(services) = self.window_services() {
+                services.note_did_exit_full_screen();
+            }
+            self.dispatch(PendingInput::GeometryChanged);
+        }
+
+        #[unsafe(method(windowDidFailToEnterFullScreen:))]
+        fn window_did_fail_to_enter_full_screen(&self, _window: &NSWindow) {
+            if let Some(services) = self.window_services() {
+                services.note_did_exit_full_screen();
+            }
+        }
     }
 );
 
@@ -918,6 +970,7 @@ impl TerminalView {
             tracking_area: RefCell::new(None),
             ime: Cell::new(ImeSnapshot::default()),
             ctrl_down: Cell::new(false),
+            services: RefCell::new(None),
             cmd_down: Cell::new(false),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
@@ -995,6 +1048,12 @@ impl TerminalView {
         });
     }
 
+    /// The `Window` services clone; the `RefCell` borrow ends before the
+    /// caller makes any AppKit call.
+    fn window_services(&self) -> Option<Window> {
+        self.ivars().services.borrow().clone()
+    }
+
     /// Downcasts `self.layer()` back to `CAMetalLayer`.
     fn metal_layer(&self) -> Retained<CAMetalLayer> {
         self.layer()
@@ -1021,6 +1080,7 @@ impl TerminalView {
 
         let redraw = self.ivars().redraw.clone();
         let window = Window::new(mtm, self, redraw.clone());
+        *self.ivars().services.borrow_mut() = Some(window.clone());
         let wake = window.make_wake_fn();
         let app = App::new_macos(
             backend,
@@ -1295,6 +1355,16 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     let delegate = AppDelegate::new(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
+    // v0.5.0-mac.4 D2 (spec §3-3): decide the launch frame from the saved
+    // `[window]` before the NSWindow exists.
+    let saved_geometry = args.settings.window.clone();
+    let restore = launch_restore_plan(mtm, saved_geometry.as_ref());
+    if saved_geometry.is_some() && restore.frame.is_none() {
+        tracing::info!(
+            "saved window geometry is off-screen or invalid; falling back to the centered default"
+        );
+    }
+
     let frame = NSRect::new(
         NSPoint::new(0.0, 0.0),
         NSSize::new(INITIAL_CONTENT_SIZE.0, INITIAL_CONTENT_SIZE.1),
@@ -1319,6 +1389,13 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     // without an NSWindowController.
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(ns_string!("noriba"));
+    // Apply the saved frame before the content view is installed, so the
+    // view — and the Metal backend `boot` sizes from its bounds — starts
+    // at the restored size. The delegate is not set yet, so this fires no
+    // geometry callback.
+    if let Some(saved) = restore.frame {
+        window.setFrame_display(ns_rect(saved), false);
+    }
     // The View ▸ Enter Full Screen item and the green button enter native
     // full screen.
     window.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenPrimary);
@@ -1331,8 +1408,17 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     view.boot(mtm, args)?;
 
     window.makeFirstResponder(Some(view.as_super()));
-    window.center();
+    if restore.frame.is_none() {
+        window.center();
+    }
     window.makeKeyAndOrderFront(None);
+    // Maximized is re-applied once the window is on screen, since `zoom:`
+    // computes the standard frame for the screen the window is on;
+    // `windowShouldZoom:toFrame:` records the restored frame as the
+    // pre-zoom (normal) frame first.
+    if restore.zoom && !window.isZoomed() {
+        window.zoom(None);
+    }
 
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
