@@ -276,3 +276,139 @@ fn partial_region_scroll_while_browsing_scrollback_keeps_the_view() {
     assert_eq!(before, after);
     assert!(!t.is_live());
 }
+
+// ---------- SU / SD ----------
+
+#[test]
+fn su_scrolls_the_region_up_regardless_of_the_cursor() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[1;1H\x1b[2S");
+    assert_eq!(screen(&t), ["r0", "r3", "", "", "r4"]);
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 0 });
+}
+
+#[test]
+fn sd_scrolls_the_region_down() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[T");
+    assert_eq!(screen(&t), ["r0", "", "r1", "r2", "r4"]);
+}
+
+#[test]
+fn su_on_a_full_region_feeds_scrollback_and_keeps_the_cursor_on_screen() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[3;2H\x1b[2S");
+    assert_eq!(screen(&t), ["r2", "r3", "r4", "", ""]);
+    assert_eq!(t.scrollback_len(), 2);
+    assert_eq!(t.cursor(), Cursor { col: 1, row: 2 });
+}
+
+#[test]
+fn su_and_sd_counts_are_clamped_to_the_region() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[65535S");
+    assert_eq!(screen(&t), ["r0", "", "", "", "r4"]);
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[65535T");
+    assert_eq!(screen(&t), ["r0", "", "", "", "r4"]);
+}
+
+#[test]
+fn sd_with_several_params_is_ignored() {
+    // `CSI Ps;Ps;Ps;Ps;Ps T` is xterm's old highlight-mouse-tracking start.
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[1;2;3;4;5T");
+    assert_eq!(screen(&t), ["r0", "r1", "r2", "r3", "r4"]);
+}
+
+#[test]
+fn sd_with_intermediate_is_ignored() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[>0T");
+    assert_eq!(screen(&t), ["r0", "r1", "r2", "r3", "r4"]);
+}
+
+// ---------- margin-aware vertical motion ----------
+
+#[test]
+fn cuu_inside_the_region_stops_at_the_top_margin() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[3;1H\x1b[9A");
+    assert_eq!(t.cursor().row, 1);
+}
+
+#[test]
+fn cuu_above_the_region_stops_at_the_screen_top() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[3;4r\x1b[2;1H\x1b[9A");
+    assert_eq!(t.cursor().row, 0);
+}
+
+#[test]
+fn cud_inside_the_region_stops_at_the_bottom_margin() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[2;1H\x1b[9B");
+    assert_eq!(t.cursor().row, 3);
+}
+
+#[test]
+fn cud_below_the_region_stops_at_the_screen_bottom() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[1;2r\x1b[4;1H\x1b[9B");
+    assert_eq!(t.cursor().row, 4);
+}
+
+#[test]
+fn cnl_and_cpl_honour_the_margins() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[2;5H\x1b[9E");
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 3 });
+    t.feed(b"\x1b[1;5H\x1b[3;5H\x1b[9F");
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 1 });
+}
+
+// ---------- DECOM ----------
+
+#[test]
+fn decom_makes_cup_relative_to_the_region_and_clamps_to_it() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[?6h\x1b[1;1H");
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 1 });
+    t.feed(b"\x1b[9;1H");
+    assert_eq!(t.cursor().row, 3);
+}
+
+#[test]
+fn setting_decom_homes_to_the_region_top() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[5;5H\x1b[?6h");
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 1 });
+}
+
+#[test]
+fn resetting_decom_homes_to_the_screen_top() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[?6h\x1b[3;3H\x1b[?6l");
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 0 });
+}
+
+#[test]
+fn decom_cpr_reports_region_relative_rows() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[?6h\x1b[2;3H\x1b[6n");
+    assert_eq!(t.drain_out(), b"\x1b[2;3R".to_vec());
+}
+
+#[test]
+fn decom_vpa_is_relative_to_the_region() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[2;4r\x1b[?6h\x1b[2d");
+    assert_eq!(t.cursor().row, 2);
+}
+
+#[test]
+fn decstbm_under_decom_homes_to_the_region_top() {
+    let mut t = numbered(10, 5);
+    t.feed(b"\x1b[?6h\x1b[2;4r");
+    assert_eq!(t.cursor(), Cursor { col: 0, row: 1 });
+}

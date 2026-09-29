@@ -178,6 +178,9 @@ pub struct Terminal {
     /// edge overwrites the last column instead of wrapping. Shared by both
     /// screens, like the other DEC modes.
     autowrap: bool,
+    /// DECOM (`?6h` / `?6l`). When true, CUP / VPA rows and CPR replies are
+    /// relative to the scroll region's top margin and confined to it.
+    origin_mode: bool,
     /// User-driven text selection, if any. Coordinates are absolute buffer
     /// indices so scrolling the viewport does not disturb an active
     /// selection. Scrollback eviction slides it up (or drops it once its
@@ -245,6 +248,7 @@ impl Terminal {
             cursor_visible: true,
             cursor_key_app_mode: false,
             autowrap: true,
+            origin_mode: false,
             selection: None,
             mouse_tracking: MouseTrackingMode::Off,
             mouse_encoding: MouseEncoding::Default,

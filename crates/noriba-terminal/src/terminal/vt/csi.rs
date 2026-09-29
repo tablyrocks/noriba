@@ -33,7 +33,7 @@ impl Terminal {
         // mode changes keep it, as in xterm.
         if matches!(
             final_byte,
-            b'A'..=b'H' | b'`' | b'f' | b'd' | b'J' | b'K' | b'X' | b'r'
+            b'A'..=b'H' | b'`' | b'f' | b'd' | b'J' | b'K' | b'X' | b'r' | b'S' | b'T'
         ) {
             self.active_screen_mut().pending_wrap = false;
         }
@@ -41,19 +41,38 @@ impl Terminal {
         let viewport_rows = self.viewport_rows;
         let live_top = self.live_top();
         let live_bottom = live_top + viewport_rows as usize - 1;
+        let (region_top, region_bottom) = self.region_abs();
+        // CUU / CPL stop at the top margin when the cursor starts at or
+        // below it, at the screen top otherwise; CUD / CNL mirror that at
+        // the bottom (xterm).
+        let cursor_row = self.active_screen().cursor_row;
+        let up_limit = if cursor_row >= region_top {
+            region_top
+        } else {
+            live_top
+        };
+        let down_limit = if cursor_row <= region_bottom {
+            region_bottom
+        } else {
+            live_bottom
+        };
+        // Row base / limit for absolute row addressing (CUP / VPA).
+        let (row_base, row_limit) = if self.origin_mode {
+            (region_top, region_bottom)
+        } else {
+            (live_top, live_bottom)
+        };
         let plain = intermediates.is_empty();
         match final_byte {
             b'A' => {
-                // CUU: cursor up N, bounded by the live-viewport top.
+                // CUU: cursor up N, bounded by the top margin / screen top.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                let target = self.active_screen().cursor_row.saturating_sub(n);
-                self.active_screen_mut().cursor_row = target.max(live_top);
+                self.active_screen_mut().cursor_row = cursor_row.saturating_sub(n).max(up_limit);
             }
             b'B' => {
-                // CUD: cursor down N, bounded by the live-viewport bottom.
+                // CUD: cursor down N, bounded by the bottom margin / screen bottom.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                let target = self.active_screen().cursor_row + n;
-                self.active_screen_mut().cursor_row = target.min(live_bottom);
+                self.active_screen_mut().cursor_row = (cursor_row + n).min(down_limit);
             }
             b'C' => {
                 let n = Self::param_or_default(params, 0, 1);
@@ -73,35 +92,32 @@ impl Terminal {
                 self.active_screen_mut().cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
             }
             b'H' | b'f' => {
-                // CUP: 1-based, live-viewport relative.
+                // CUP: 1-based, relative to the screen (or the region under DECOM).
                 let row_1b = Self::param_or_default(params, 0, 1) as usize;
                 let col_1b = Self::param_or_default(params, 1, 1);
                 let row_off = row_1b.saturating_sub(1);
                 let screen = self.active_screen_mut();
-                screen.cursor_row = (live_top + row_off).min(live_bottom);
+                screen.cursor_row = (row_base + row_off).min(row_limit);
                 screen.cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
             }
             b'd' => {
-                // VPA: cursor to 1-based absolute row (live-viewport
-                // relative), col unchanged. Clamps to live bottom.
+                // VPA: cursor to 1-based row (screen- or region-relative), col unchanged.
                 let row_1b = Self::param_or_default(params, 0, 1) as usize;
                 let row_off = row_1b.saturating_sub(1);
-                self.active_screen_mut().cursor_row = (live_top + row_off).min(live_bottom);
+                self.active_screen_mut().cursor_row = (row_base + row_off).min(row_limit);
             }
             b'E' => {
-                // CNL: cursor down N lines, col to 0. Clamps to live bottom.
+                // CNL: cursor down N lines, col to 0, bounded like CUD.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                let target = self.active_screen().cursor_row + n;
                 let screen = self.active_screen_mut();
-                screen.cursor_row = target.min(live_bottom);
+                screen.cursor_row = (cursor_row + n).min(down_limit);
                 screen.cursor_col = 0;
             }
             b'F' => {
-                // CPL: cursor up N lines, col to 0. Clamps to live top.
+                // CPL: cursor up N lines, col to 0, bounded like CUU.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                let target = self.active_screen().cursor_row.saturating_sub(n);
                 let screen = self.active_screen_mut();
-                screen.cursor_row = target.max(live_top);
+                screen.cursor_row = cursor_row.saturating_sub(n).max(up_limit);
                 screen.cursor_col = 0;
             }
             b'J' => {
@@ -141,6 +157,21 @@ impl Terminal {
                 }
             }
             b'r' if plain => self.set_scroll_region(params),
+            b'S' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.scroll_up(n);
+            }
+            b'T' if plain => {
+                if params.len() > 1 {
+                    tracing::debug!(
+                        ?params,
+                        "CSI T with several params (mouse tracking) ignored"
+                    );
+                } else {
+                    let n = Self::param_or_default(params, 0, 1) as usize;
+                    self.scroll_down(n);
+                }
+            }
             _ => {
                 tracing::warn!(
                     ?params,
@@ -176,8 +207,12 @@ impl Terminal {
     /// resulting string never needs escaping.
     fn write_cpr(&mut self) {
         let screen = self.active_screen();
-        let live_top = self.live_top();
-        let row_1based = screen.cursor_row.saturating_sub(live_top).saturating_add(1);
+        let base = if self.origin_mode {
+            self.region_abs().0
+        } else {
+            self.live_top()
+        };
+        let row_1based = screen.cursor_row.saturating_sub(base).saturating_add(1);
         let col_1based = (screen.cursor_col as usize).saturating_add(1);
         let bytes = format!("\x1b[{};{}R", row_1based, col_1based).into_bytes();
         self.push_response(&bytes);
@@ -222,6 +257,10 @@ impl Terminal {
         for &p in params {
             match p {
                 1 => self.cursor_key_app_mode = enable,
+                6 => {
+                    self.origin_mode = enable;
+                    self.cursor_home();
+                }
                 7 => self.autowrap = enable,
                 25 => self.cursor_visible = enable,
                 2004 => self.bracketed_paste = enable,

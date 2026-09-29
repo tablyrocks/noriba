@@ -30,11 +30,16 @@ impl Terminal {
         s.scroll_top == 0 && s.scroll_bottom == self.viewport_rows - 1
     }
 
-    /// Move the cursor to the top-left of the screen.
+    /// Move the cursor to the home position: the top-left of the screen,
+    /// or of the scroll region while DECOM is on.
     pub(in crate::terminal) fn cursor_home(&mut self) {
-        let live_top = self.live_top();
+        let row = if self.origin_mode {
+            self.region_abs().0
+        } else {
+            self.live_top()
+        };
         let screen = self.active_screen_mut();
-        screen.cursor_row = live_top;
+        screen.cursor_row = row;
         screen.cursor_col = 0;
         screen.pending_wrap = false;
     }
