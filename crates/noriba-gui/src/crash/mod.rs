@@ -67,7 +67,8 @@ pub fn default_reports_dir() -> std::path::PathBuf {
     noriba_config::paths::config_dir().join("crash-reports")
 }
 
-/// `%APPDATA%\noriba\last_launch.txt`
+/// `<config_dir>/last_launch.txt` (`%APPDATA%\noriba\last_launch.txt` on
+/// Windows, `~/Library/Application Support/noriba/last_launch.txt` on macOS)
 pub fn default_launch_marker_path() -> std::path::PathBuf {
     noriba_config::paths::config_dir().join("last_launch.txt")
 }
