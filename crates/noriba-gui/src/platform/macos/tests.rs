@@ -954,6 +954,7 @@ fn mac_host_command_release_commits_a_project_cycle() {
     let down = key_down_input(0x7D, None, NSEventModifierFlags::Command).unwrap();
     assert_eq!(host.key_down(down), KeyRouted::Consumed);
     let target = host.app.state().active_project.unwrap();
+    assert_ne!(target, snapshot[0], "Cmd+Down must preview another project");
     assert_eq!(host.app.snapshot_project_ids(), snapshot);
     host.apply(PendingInput::KeyUp(
         crate::shortcut::ShortcutScheme::Mac.primary_release_vk(),
