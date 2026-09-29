@@ -6,3 +6,4 @@ mod osc;
 mod reflow;
 mod selection;
 mod shell_integration; // v0.4.6 new
+mod wrap; // v0.4.14

@@ -1,0 +1,162 @@
+//! v0.4.14: explicit pending wrap (deferred auto-wrap) and DECAWM.
+use super::super::*;
+
+fn row_text(t: &Terminal, row: u16) -> String {
+    (0..t.cols())
+        .map(|c| t.cell(c, row).ch)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+#[test]
+fn printing_into_last_column_parks_cursor_there_with_pending_wrap() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789");
+    assert_eq!(t.cursor(), Cursor { col: 9, row: 0 });
+    assert!(t.active_screen().pending_wrap);
+    assert_eq!(row_text(&t, 1), "");
+}
+
+#[test]
+fn next_glyph_after_pending_wrap_starts_the_next_row_marked_wrapped() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789A");
+    assert_eq!(t.cell(0, 1).ch, 'A');
+    assert!(t.row_wrapped(1));
+    assert_eq!(t.cursor(), Cursor { col: 1, row: 1 });
+    assert!(!t.active_screen().pending_wrap);
+}
+
+#[test]
+fn cr_clears_pending_wrap_and_stays_on_the_row() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789\rX");
+    assert_eq!(row_text(&t, 0), "X123456789");
+    assert_eq!(t.cursor(), Cursor { col: 1, row: 0 });
+}
+
+#[test]
+fn bs_from_pending_wrap_moves_to_second_to_last_column() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789\x08");
+    assert_eq!(t.cursor(), Cursor { col: 8, row: 0 });
+    assert!(!t.active_screen().pending_wrap);
+}
+
+#[test]
+fn cup_clears_pending_wrap() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789\x1b[1;5HX");
+    assert_eq!(row_text(&t, 0), "0123X56789");
+    assert_eq!(row_text(&t, 1), "");
+    assert_eq!(t.cursor(), Cursor { col: 5, row: 0 });
+}
+
+#[test]
+fn el1_at_pending_wrap_does_not_panic_and_clears_the_whole_row() {
+    // Regression: before v0.4.14 the cursor sat at col == cols here and
+    // `ESC[1K` indexed cells[cols] → index out of bounds.
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789\x1b[1K");
+    assert_eq!(row_text(&t, 0), "");
+}
+
+#[test]
+fn ed1_at_pending_wrap_does_not_panic() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"ab\r\n0123456789\x1b[1J");
+    assert_eq!(row_text(&t, 0), "");
+    assert_eq!(row_text(&t, 1), "");
+}
+
+#[test]
+fn cpr_at_pending_wrap_reports_the_last_column() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789\x1b[6n");
+    assert_eq!(t.drain_out(), b"\x1b[1;10R".to_vec());
+}
+
+#[test]
+fn wide_char_filling_the_last_two_columns_parks_on_the_last_column() {
+    let mut t = Terminal::new(10, 3);
+    t.feed("01234567あ".as_bytes());
+    assert_eq!(t.cell(8, 0).ch, 'あ');
+    assert_eq!(t.cursor(), Cursor { col: 9, row: 0 });
+    assert!(t.active_screen().pending_wrap);
+}
+
+#[test]
+fn wide_char_that_does_not_fit_the_last_column_wraps_first() {
+    let mut t = Terminal::new(10, 3);
+    t.feed("012345678あ".as_bytes());
+    assert_eq!(t.cell(9, 0).ch, ' ');
+    assert_eq!(t.cell(0, 1).ch, 'あ');
+    assert!(t.row_wrapped(1));
+    assert_eq!(t.cursor(), Cursor { col: 2, row: 1 });
+}
+
+#[test]
+fn autowrap_off_overwrites_the_last_column() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[?7l0123456789AB");
+    assert_eq!(row_text(&t, 0), "012345678B");
+    assert_eq!(row_text(&t, 1), "");
+    assert_eq!(t.cursor(), Cursor { col: 9, row: 0 });
+}
+
+#[test]
+fn autowrap_off_drops_a_wide_char_that_does_not_fit() {
+    let mut t = Terminal::new(10, 3);
+    t.feed("\x1b[?7l012345678あ".as_bytes());
+    assert_eq!(row_text(&t, 0), "012345678");
+    assert_eq!(row_text(&t, 1), "");
+}
+
+#[test]
+fn autowrap_re_enabled_wraps_again() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"\x1b[?7l\x1b[?7h0123456789A");
+    assert_eq!(t.cell(0, 1).ch, 'A');
+}
+
+#[test]
+fn pending_wrap_on_the_bottom_row_scrolls_on_the_next_glyph() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"0123456789\r\nabcdefghij");
+    assert!(t.active_screen().pending_wrap);
+    t.feed(b"Z");
+    assert_eq!(row_text(&t, 0), "abcdefghij");
+    assert_eq!(row_text(&t, 1), "Z");
+    assert_eq!(t.scrollback_len(), 1);
+}
+
+#[test]
+fn zwj_split_across_feeds_at_right_edge_still_joins() {
+    let mut t = Terminal::new(10, 3);
+    t.feed("01234567".as_bytes());
+    t.feed("👨".as_bytes());
+    assert!(t.active_screen().pending_wrap);
+    t.feed("\u{200D}👩".as_bytes());
+    assert_eq!(t.cell(8, 0).text.as_deref(), Some("👨\u{200D}👩"));
+    assert_eq!(row_text(&t, 1), "");
+}
+
+#[test]
+fn resize_clears_pending_wrap() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789");
+    t.resize(12, 3);
+    assert!(!t.active_screen().pending_wrap);
+    assert!(t.cursor().col < t.cols());
+}
+
+#[test]
+fn leaving_the_alternate_screen_clears_primary_pending_wrap() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"0123456789\x1b[?1049h\x1b[?1049lX");
+    // The ?1049h save captured col 9; restoring must not leave a stale
+    // pending wrap that would push `X` onto the next row.
+    assert_eq!(t.cell(9, 0).ch, 'X');
+    assert_eq!(row_text(&t, 1), "");
+}

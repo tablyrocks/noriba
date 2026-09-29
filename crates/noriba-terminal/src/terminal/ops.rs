@@ -477,6 +477,7 @@ impl Terminal {
                 screen.cursor_row = live_bottom;
             }
             screen.cursor_col = screen.cursor_col.min(cols - 1);
+            screen.pending_wrap = false;
         }
 
         self.utf8_buf.clear();

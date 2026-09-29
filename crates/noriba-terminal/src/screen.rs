@@ -31,6 +31,11 @@ pub struct Screen {
     pub(crate) scrollback_capacity: usize,
     /// Cursor + SGR snapshot captured on `?1049h`, consumed on `?1049l`.
     pub(crate) saved_cursor: Option<SavedCursor>,
+    /// Set after a glyph lands in the last column: the cursor stays on that
+    /// column and the *next* glyph wraps first (xterm's deferred wrap).
+    /// Keeps `cursor_col < cols` true at all times. Cleared by any cursor
+    /// motion, erase, edit, or scroll.
+    pub(crate) pending_wrap: bool,
 }
 
 impl Screen {
@@ -52,6 +57,7 @@ impl Screen {
             follow_live: true,
             scrollback_capacity,
             saved_cursor: None,
+            pending_wrap: false,
         }
     }
 
@@ -78,6 +84,7 @@ impl Screen {
         self.cursor_col = 0;
         self.viewport_top = 0;
         self.follow_live = true;
+        self.pending_wrap = false;
     }
 }
 

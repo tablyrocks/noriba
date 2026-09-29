@@ -28,6 +28,15 @@ impl Terminal {
             self.write_xtversion();
             return;
         }
+        // Cursor motion, erase, and edit finals end a pending wrap (the
+        // cursor either moves or the row changes under it). SGR, DSR and
+        // mode changes keep it, as in xterm.
+        if matches!(
+            final_byte,
+            b'A'..=b'H' | b'`' | b'f' | b'd' | b'J' | b'K' | b'X'
+        ) {
+            self.active_screen_mut().pending_wrap = false;
+        }
         let cols = self.cols;
         let viewport_rows = self.viewport_rows;
         let live_top = self.live_top();
@@ -211,6 +220,7 @@ impl Terminal {
         for &p in params {
             match p {
                 1 => self.cursor_key_app_mode = enable,
+                7 => self.autowrap = enable,
                 25 => self.cursor_visible = enable,
                 2004 => self.bracketed_paste = enable,
                 1049 => self.set_alternate_screen(enable),
@@ -292,6 +302,7 @@ impl Terminal {
                 self.current_fg = saved.fg;
                 self.current_bg = saved.bg;
             }
+            self.primary.pending_wrap = false;
             self.active = ActiveScreen::Primary;
             // A selection made on the alternate screen holds alternate
             // buffer coords, which point at unrelated primary rows.
