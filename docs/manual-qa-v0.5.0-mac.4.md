@@ -77,7 +77,7 @@ Legend: ⬜ not run / ✅ PASS / ❌ FAIL / ➖ N/A
 |---|---|---|---|---|
 | M-27 | `M-persist-workspace` | 2 projects × 2 terminals, rename one, quit, relaunch. | Projects, terminals, names, cwd and active terminal restored; `~/Library/Application Support/noriba/workspace.toml` exists. | |
 | M-28 | `M-persist-settings` | Change font / color scheme / bell in Settings (⌘,), relaunch. | Kept; `settings.toml` updated. | |
-| M-29 | `M-persist-last-shell` | Open the picker after relaunch. | `Shell` preselected (no crash when `last_spawned_shell` was written on Windows as `power_shell7`: it is dropped with a warning). | |
+| M-29 | `M-persist-last-shell` | Press ⌘T, quit, relaunch, press ⌘T (macOS never opens the picker, see M-13); then quit, hand-edit `settings.toml` to `[last_spawned_shell] kind = "power_shell7"` (as written on Windows), relaunch with `NORIBA_TRACE_LOG` set, press ⌘T. | ⌘T after each relaunch spawns the login shell at once; with the Windows-written `power_shell7` there is no crash, the log shows `last_spawned_shell is not available on this platform; ignoring`, and ⌘T still spawns the login shell. | |
 | M-30 | `M-shell-fallback` | Hand-edit a terminal in `workspace.toml` to `kind = "power_shell5"`, relaunch. | That terminal opens the login shell (log warns "shell is not available on this platform"). | |
 | M-31 | `M-cli-shell-ignored` | `noriba --shell login` with an existing workspace. | Workspace restored, log shows `workspace restored from /Users/…/Library/Application Support/noriba/workspace.toml; --shell ignored`. | |
 | M-32 | `M-crash-settings` | `[crash_diagnostics] include_action_history = true`, `noriba --panic-test`. | The report contains action history (settings reach `apply_crash_settings` on macOS). | |
