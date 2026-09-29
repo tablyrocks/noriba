@@ -34,6 +34,9 @@ fn crash_signal_child_entry() {
     match mode.as_str() {
         "segv" => unsafe { std::ptr::write_volatile(std::ptr::null_mut::<u32>(), 42) },
         "abort" => std::process::abort(),
+        "overflow" => {
+            recurse_forever(0);
+        }
         "abort_in_progress" => {
             mark_crash_in_progress();
             std::process::abort();
@@ -43,9 +46,31 @@ fn crash_signal_child_entry() {
     unreachable!("the child must die from its signal");
 }
 
+/// Unbounded recursion the optimizer cannot turn into a loop: every frame
+/// holds a `black_box`ed stack array and the result depends on the callee.
+#[inline(never)]
+fn recurse_forever(depth: u64) -> u64 {
+    let pad = [depth as u8; 512];
+    let pad = std::hint::black_box(pad);
+    // `black_box(true)` keeps the lint (and the optimizer) from seeing an
+    // unconditional recursion that could be flattened.
+    let below = |d| {
+        if std::hint::black_box(true) {
+            recurse_forever(d)
+        } else {
+            0
+        }
+    };
+    below(depth + 1) + pad[(depth % 512) as usize] as u64
+}
+
 fn run_child(mode: &str, dir: &Path) -> std::process::ExitStatus {
+    run_child_output(mode, dir).status
+}
+
+fn run_child_output(mode: &str, dir: &Path) -> std::process::Output {
     let exe = std::env::current_exe().expect("test binary path");
-    let out = Command::new(exe)
+    Command::new(exe)
         .args([
             "--exact",
             "crash_signal_child_entry",
@@ -55,8 +80,7 @@ fn run_child(mode: &str, dir: &Path) -> std::process::ExitStatus {
         .env(CHILD_MODE_ENV, mode)
         .env(CHILD_DIR_ENV, dir)
         .output()
-        .expect("spawn child");
-    out.status
+        .expect("spawn child")
 }
 
 fn only_report(dir: &Path) -> noriba_config::crash_report::CrashReport {
@@ -140,4 +164,42 @@ fn a_crash_already_in_progress_suppresses_the_signal_report() {
     let status = run_child("abort_in_progress", dir.path());
     assert_eq!(status.signal(), Some(libc::SIGABRT), "status = {status:?}");
     assert!(list_pairs(dir.path()).unwrap().is_empty());
+}
+
+/// Spec §3-1 chaining: a stack overflow hits the guard page (SIGSEGV, or
+/// SIGBUS on some hosts), our handler writes exactly one report on the
+/// alternate stack, then chains to Rust std's overflow handler, which
+/// prints "has overflowed its stack" and `abort()`s. The abort re-enters
+/// our handler for SIGABRT (report suppressed: the crash is already
+/// claimed), which chains to the default and re-raises, so the child ends
+/// by SIGABRT. Acceptable outcome set: report trigger in {SIGSEGV, SIGBUS},
+/// stderr contains std's message, exit signal == SIGABRT.
+#[test]
+fn a_stack_overflow_is_reported_and_chains_to_the_rust_std_handler() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let out = run_child_output("overflow", dir.path());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("has overflowed its stack"),
+        "std handler not chained; stderr = {stderr}"
+    );
+    assert_eq!(
+        out.status.signal(),
+        Some(libc::SIGABRT),
+        "status = {:?}",
+        out.status
+    );
+    match only_report(dir.path()).trigger {
+        TriggerKind::Signal {
+            signal,
+            signal_name,
+            ..
+        } => {
+            assert!(
+                signal == libc::SIGSEGV || signal == libc::SIGBUS,
+                "unexpected signal {signal_name}"
+            );
+        }
+        other => panic!("unexpected trigger {other:?}"),
+    }
 }

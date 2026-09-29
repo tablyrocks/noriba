@@ -9,7 +9,7 @@
 //! signal-derived.
 //!
 //! Async-signal-safety: the handler never allocates, locks, runs serde,
-//! touches `std::io`, or logs. It reads the `PreparedCrashContext`
+//! touches `std::io` (errno is read via libc directly), or logs. It reads the `PreparedCrashContext`
 //! (pre-rendered JSON fragments behind an `AtomicPtr`), formats the JSON
 //! into a fixed stack buffer with [`SliceWriter`], and uses only
 //! `clock_gettime` / `mkdir` / `open` / `write` / `close` / `unlink` /
@@ -408,13 +408,25 @@ fn write_signal_report(
             }
             return;
         }
-        // `last_os_error` only reads errno into an inline `Repr::Os` — no
-        // allocation, so it is safe here.
-        if std::io::Error::last_os_error().raw_os_error() != Some(libc::EEXIST) {
+        if errno() != libc::EEXIST {
             return;
         }
         (secs, millis) = next_millisecond(secs, millis);
     }
+}
+
+/// The calling thread's `errno`, read straight from libc (no `std::io`).
+#[cfg(target_os = "macos")]
+fn errno() -> c_int {
+    // SAFETY: `__error` returns the thread-local errno slot.
+    unsafe { *libc::__error() }
+}
+
+/// The calling thread's `errno`, read straight from libc (no `std::io`).
+#[cfg(not(target_os = "macos"))]
+fn errno() -> c_int {
+    // SAFETY: `__errno_location` returns the thread-local errno slot.
+    unsafe { *libc::__errno_location() }
 }
 
 fn write_all(fd: c_int, mut bytes: &[u8]) -> bool {
@@ -422,7 +434,7 @@ fn write_all(fd: c_int, mut bytes: &[u8]) -> bool {
         // SAFETY: `bytes` is a valid readable slice.
         let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
         if n < 0 {
-            if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+            if errno() == libc::EINTR {
                 continue;
             }
             return false;
