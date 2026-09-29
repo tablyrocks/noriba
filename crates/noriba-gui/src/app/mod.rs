@@ -13,6 +13,7 @@
 //! `dispatch` to resolve a `WidgetAction`.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -192,6 +193,12 @@ pub struct App {
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
     /// without re-parsing `std::env::args()`.
     cli: crate::cli::Cli,
+    /// v0.5.0-mac.5a: shell-integration hook directory whose files were
+    /// written at startup (`shell_integration::install_hook_files`), or
+    /// `None` when integration is off, the write failed, or in headless
+    /// tests. Every spawn path passes it to `ShellChoice::to_pty_spec`;
+    /// `None` makes zsh / bash / WSL fall back to the plain launch.
+    hook_dir: Option<PathBuf>,
     /// v0.4.8: keeps the registered `AppSharedState` alive for the `App`'s
     /// lifetime — `crash::state_hook`'s registry only holds a `Weak`, so
     /// dropping this would make crash snapshots silently stop working.
@@ -422,6 +429,11 @@ impl App {
     /// project cycle.
     pub fn state(&self) -> &AppState {
         &self.state
+    }
+
+    /// v0.5.0-mac.5a: see the `hook_dir` field.
+    pub fn hook_dir(&self) -> Option<&Path> {
+        self.hook_dir.as_deref()
     }
 
     /// Mutable access to the UI/session-routing state.

@@ -73,6 +73,15 @@ pub(crate) fn main() -> anyhow::Result<()> {
     };
     boot.apply_crash_settings();
 
+    // v0.5.0-mac.5a: write the shell-integration hook files before any
+    // session spawns (spec §1-2); `None` (integration off / write failure,
+    // logged) makes every spawn use the plain `-l` launch.
+    let hook_dir =
+        noriba_gui::shell_integration::install_hook_files(cli::compose_integration_enabled(
+            boot.settings.shell_integration.enabled,
+            parsed.no_shell_integration,
+        ));
+
     // D21: `detect_previous_crash` writes `last_launch.txt` and feeds the
     // startup crash toast, which is mac.5 scope; skip it until then.
     let previous_crashes = Vec::new();
@@ -85,5 +94,6 @@ pub(crate) fn main() -> anyhow::Result<()> {
         cli: parsed,
         previous_crashes,
         persistence: paths.persistence(),
+        hook_dir,
     })
 }

@@ -1,5 +1,6 @@
 #![cfg(target_os = "macos")]
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -8,6 +9,12 @@ use noriba_config::settings::SettingsState;
 use noriba_config::workspace::{CURRENT_WORKSPACE_SCHEMA_VERSION, WorkspaceState};
 use noriba_gui::app::{App, Persistence};
 use noriba_gui::platform::Window;
+use noriba_gui::session::session_with_fake;
+use noriba_gui::state::ids::{ProjectId, TerminalId};
+use noriba_gui::state::project::{Project, TerminalSpec, TerminalStatus};
+use noriba_gui::state::shell_choice::{
+    LoginShellFamily, ShellChoice, login_shell_family, login_shell_pty_spec,
+};
 use noriba_render::metal::test_support::metal_backend;
 
 /// A workspace with zero projects/terminals. `App::new_macos` restores
@@ -55,6 +62,7 @@ fn test_app_new_macos_smoke() {
         cli,
         Vec::new(),
         Persistence::Disabled,
+        None,
     );
 
     assert!(
@@ -101,6 +109,7 @@ fn test_app_new_macos_persists_only_to_the_given_paths() {
             workspace: workspace_path.clone(),
             settings: settings_path.clone(),
         },
+        None,
     )
     .expect("App::new_macos");
 
@@ -121,4 +130,123 @@ fn test_app_new_macos_persists_only_to_the_given_paths() {
     assert_eq!(written.window, None);
     // An empty restored workspace is not dirty, so nothing else is written.
     assert!(!workspace_path.exists());
+}
+
+/// v0.5.0-mac.5a: the hook dir written by the boot path is what every
+/// spawn path reads back (`App::hook_dir`).
+#[test]
+fn test_app_new_macos_keeps_the_given_hook_dir() {
+    let Some(backend) = metal_backend("test_app_new_macos_keeps_the_given_hook_dir") else {
+        return;
+    };
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let app = App::new_macos(
+        backend,
+        Window::headless(),
+        Arc::new(|| {}),
+        &Config::default(),
+        1.0,
+        Some(empty_workspace()),
+        None,
+        SettingsState::default(),
+        noriba_gui::cli::Cli::parse_from(["noriba"]),
+        Vec::new(),
+        Persistence::Disabled,
+        Some(dir.path().to_path_buf()),
+    )
+    .expect("App::new_macos");
+    assert_eq!(app.hook_dir(), Some(dir.path()));
+}
+
+/// v0.5.0-mac.5a Review Focus: reconnecting a dead LoginShell session
+/// relaunches with exactly the argv + env of its first spawn (`ZDOTDIR`,
+/// `NORIBA_BASH_LOGIN`, `TERM_PROGRAM`, …): `reconnect_terminal` reads
+/// `App.hook_dir` and the integration flag through the same `launch_spec`
+/// as `spawn_terminal`. No shell is spawned: the session is a `FakePty`
+/// and only the launch that Reconnect would use is inspected.
+#[test]
+fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
+    let Some(backend) =
+        metal_backend("reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env")
+    else {
+        return;
+    };
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let hook = dir.path().join("shell-integration");
+    let mut app = App::new_macos(
+        backend,
+        Window::headless(),
+        Arc::new(|| {}),
+        &Config::default(),
+        1.0,
+        Some(empty_workspace()),
+        None,
+        SettingsState::default(),
+        noriba_gui::cli::Cli::parse_from(["noriba"]),
+        Vec::new(),
+        Persistence::Disabled,
+        Some(hook.clone()),
+    )
+    .expect("App::new_macos");
+
+    let tid = TerminalId::new();
+    app.state_mut().projects.push(Project {
+        id: ProjectId::new(),
+        name: "p".into(),
+        is_default: true,
+        terminals: vec![TerminalSpec {
+            id: tid,
+            shell: ShellChoice::LoginShell,
+            name: "zsh".into(),
+            cwd: None,
+            status: TerminalStatus::Alive,
+        }],
+    });
+    app.insert_test_session(tid, session_with_fake(80, 24).0);
+    // What `spawn_terminal` built for this terminal (no restore cwd).
+    let (spawned, _) = app.launch_spec(&ShellChoice::LoginShell, 80, 24, None);
+
+    app.simulate_session_exit(tid, Some(1), false);
+    assert!(
+        matches!(app.terminal_status(tid), Some(TerminalStatus::Dead { .. })),
+        "abnormal exit keeps the terminal as DEAD"
+    );
+
+    let (reconnect, _) = app.reconnect_launch_spec(tid).expect("tid is known");
+    assert_eq!(reconnect.exe, spawned.exe);
+    assert_eq!(reconnect.args, spawned.args);
+    assert_eq!(reconnect.env, spawned.env);
+    assert_eq!(reconnect.cwd, spawned.cwd);
+
+    // And that env really is the integrated launch, not the plain one.
+    let shell = noriba_gui::state::login_shell::current_login_shell();
+    let expected = login_shell_pty_spec(
+        &shell,
+        80,
+        24,
+        None,
+        true,
+        Some(&hook),
+        std::env::var_os("ZDOTDIR").as_deref(),
+    );
+    assert_eq!(reconnect.env, expected.env, "login shell {shell:?}");
+    assert_eq!(reconnect.args, expected.args, "login shell {shell:?}");
+    assert!(
+        reconnect
+            .env
+            .iter()
+            .any(|(k, v)| k == "TERM_PROGRAM" && v == "noriba")
+    );
+    if login_shell_family(&shell) == LoginShellFamily::Zsh && std::env::var_os("ZDOTDIR").is_none()
+    {
+        let zdotdir = hook.join("zdotdir");
+        assert!(
+            reconnect
+                .env
+                .iter()
+                .any(|(k, v)| k == "ZDOTDIR" && Path::new(v) == zdotdir),
+            "{:?}",
+            reconnect.env
+        );
+    }
 }

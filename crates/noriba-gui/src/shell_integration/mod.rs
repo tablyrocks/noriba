@@ -132,12 +132,46 @@ pub fn write_hook_files_to(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Startup entry point shared by both OSes: when integration is on,
+/// write the hook files under [`hook_dir`] and return that directory for
+/// `App.hook_dir`. `None` (integration off, no data dir, or a write
+/// failure, which is logged) makes every spawn fall back to the plain
+/// launch instead of failing startup.
+pub fn install_hook_files(integration_enabled: bool) -> Option<PathBuf> {
+    install_hook_files_at(integration_enabled, hook_dir())
+}
+
+/// [`install_hook_files`] against an explicit directory (tests).
+pub fn install_hook_files_at(integration_enabled: bool, dir: Option<PathBuf>) -> Option<PathBuf> {
+    if !integration_enabled {
+        return None;
+    }
+    let dir = dir?;
+    match write_hook_files_to(&dir) {
+        Ok(()) => Some(dir),
+        Err(e) => {
+            tracing::warn!(
+                target: "noriba",
+                dir = %dir.display(),
+                "shell integration hook file write failed; launching shells without integration: {e:?}"
+            );
+            None
+        }
+    }
+}
+
 /// Build the `sh -c` wrapper body used as the argument after
 /// `wsl.exe --exec sh -c ...`. The wrapper probes the caller's login
 /// shell and dispatches to `bash --rcfile <hook>` or `zsh` under
 /// `ZDOTDIR=<hook>`; for shells we do not integrate with (fish,
 /// nushell, dash, …) it prints a one-line warning to stderr and execs
 /// the login shell interactively.
+///
+/// The zsh arm points `ZDOTDIR` at noriba's `.zshenv` shim, forwarding any
+/// ZDOTDIR the distro environment already has as `NORIBA_USER_ZDOTDIR`.
+/// The shim restores it and sources the user's `.zshenv` (which the
+/// pre-mac.5a `.zshrc`-only hook never read), then zsh reads `.zshrc` as
+/// usual.
 ///
 /// `hook_dir` is a **Windows** path; this function converts it to the
 /// WSL `/mnt/<drive>/...` form internally via [`wsl_path_from_win`].
@@ -156,7 +190,7 @@ pub fn wsl_sh_c_wrapper(hook_dir: &Path) -> Option<String> {
         "SHELL_PATH=\"${{SHELL:-$(getent passwd \"$USER\" 2>/dev/null | cut -d: -f7)}}\"; \
          case \"$SHELL_PATH\" in \
          */bash) exec bash --rcfile '{bash_path}' -i ;; \
-         */zsh) export ZDOTDIR='{zdotdir_path}'; exec zsh -i ;; \
+         */zsh) [ -n \"${{ZDOTDIR+x}}\" ] && export NORIBA_USER_ZDOTDIR=\"$ZDOTDIR\"; export ZDOTDIR='{zdotdir_path}'; exec zsh -i ;; \
          *) printf 'noriba: shell integration not supported for %s; running plain shell\\n' \"${{SHELL_PATH##*/}}\" >&2; exec \"${{SHELL_PATH:-/bin/sh}}\" -i ;; \
          esac"
     ))
@@ -550,5 +584,57 @@ mod tests {
         write_hook_files_to(&tmp).expect("write again");
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    // --- install_hook_files_at ---
+
+    #[test]
+    fn install_hook_files_at_returns_the_dir_after_writing() {
+        let tmp = unique_tempdir("hook-install");
+        assert_eq!(
+            install_hook_files_at(true, Some(tmp.clone())),
+            Some(tmp.clone())
+        );
+        assert!(tmp.join("zdotdir").join(".zshenv").exists());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn install_hook_files_at_writes_nothing_when_integration_is_off() {
+        let tmp = unique_tempdir("hook-install-off");
+        let dir = tmp.join("hooks");
+        assert_eq!(install_hook_files_at(false, Some(dir.clone())), None);
+        assert!(!dir.exists());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn install_hook_files_at_is_none_without_a_data_dir() {
+        assert_eq!(install_hook_files_at(true, None), None);
+    }
+
+    /// A write failure degrades to "no integration" instead of failing boot.
+    #[test]
+    fn install_hook_files_at_is_none_when_the_write_fails() {
+        let tmp = unique_tempdir("hook-install-fail");
+        let file = tmp.join("not-a-dir");
+        fs::write(&file, b"x").unwrap();
+        assert_eq!(install_hook_files_at(true, Some(file.join("hooks"))), None);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// spec §1-3: WSL zsh forwards the user's ZDOTDIR to the shim.
+    #[test]
+    fn wsl_sh_c_wrapper_forwards_the_users_zdotdir_to_the_shim() {
+        let dir = Path::new(r"C:\Users\yoichiro\AppData\Local\noriba\shell-integration");
+        let w = wsl_sh_c_wrapper(dir).unwrap();
+        assert!(
+            w.contains(
+                "*/zsh) [ -n \"${ZDOTDIR+x}\" ] && export NORIBA_USER_ZDOTDIR=\"$ZDOTDIR\"; \
+                 export ZDOTDIR='/mnt/c/Users/yoichiro/AppData/Local/noriba/shell-integration/zdotdir'; \
+                 exec zsh -i ;;"
+            ),
+            "{w}"
+        );
     }
 }

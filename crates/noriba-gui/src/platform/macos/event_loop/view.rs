@@ -60,6 +60,9 @@ pub struct BootArgs {
     pub cli: Cli,
     pub previous_crashes: Vec<PreviousCrash>,
     pub persistence: Persistence,
+    /// v0.5.0-mac.5a: shell-integration hook dir written by `main` before
+    /// the run loop starts (`None` = launch shells without integration).
+    pub hook_dir: Option<std::path::PathBuf>,
 }
 
 /// Instance variables for `TerminalView`.
@@ -710,6 +713,7 @@ impl TerminalView {
             args.cli,
             args.previous_crashes,
             args.persistence,
+            args.hook_dir,
         )?;
 
         *self.ivars().host.borrow_mut() = Some(MacHost::new(app, MacInputHost::new(redraw, scale)));

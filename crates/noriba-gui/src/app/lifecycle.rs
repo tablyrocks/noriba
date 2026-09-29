@@ -8,6 +8,7 @@
 //! exists.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -211,9 +212,15 @@ fn pty_spec_for(
     cols: u16,
     rows: u16,
     integration_enabled: bool,
+    hook_dir: Option<&Path>,
 ) -> (PtySpec, ShellInit) {
-    spec.shell
-        .to_pty_spec(cols, rows, spec.cwd.as_deref(), integration_enabled)
+    spec.shell.to_pty_spec(
+        cols,
+        rows,
+        spec.cwd.as_deref(),
+        integration_enabled,
+        hook_dir,
+    )
 }
 
 /// Spawn a PTY-backed `Session` for `pty_spec`, wired to post wake notifications
@@ -254,6 +261,7 @@ pub(super) fn spawn_session(
 /// logged and dropped from `AppState` rather than aborting the whole
 /// restore — `initial_dirty` (the returned `bool`) tells `App::new`
 /// whether to persist that pruned state right away.
+#[allow(clippy::too_many_arguments)]
 fn restore_from_workspace(
     ws: WorkspaceState,
     wake: Option<noriba_pty::WakeFn>,
@@ -261,6 +269,7 @@ fn restore_from_workspace(
     rows: u16,
     defaults: TerminalDefaults,
     integration_enabled: bool,
+    hook_dir: Option<&Path>,
     include_pty_output: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let mut state = AppState::from_workspace(&ws);
@@ -271,7 +280,7 @@ fn restore_from_workspace(
     let mut failed: Vec<TerminalId> = Vec::new();
     for project in &state.projects {
         for spec in &project.terminals {
-            let (pty_spec, init) = pty_spec_for(spec, cols, rows, integration_enabled);
+            let (pty_spec, init) = pty_spec_for(spec, cols, rows, integration_enabled, hook_dir);
             match spawn_session(
                 pty_spec,
                 init,
@@ -330,11 +339,12 @@ fn first_run(
     rows: u16,
     defaults: TerminalDefaults,
     integration_enabled: bool,
+    hook_dir: Option<&Path>,
     include_pty_output: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
-    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled);
+    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled, hook_dir);
     let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
     let session = spawn_session(
         pty_spec,
@@ -412,6 +422,9 @@ pub(crate) struct AppParts {
     pub cli: crate::cli::Cli,
     pub previous_crashes: Vec<crate::crash::PreviousCrash>,
     pub persistence: Persistence,
+    /// Shell-integration hook dir already written by the caller
+    /// (`shell_integration::install_hook_files`), or `None`.
+    pub hook_dir: Option<PathBuf>,
 }
 
 impl App {
@@ -434,6 +447,7 @@ impl App {
             cli,
             previous_crashes,
             persistence,
+            hook_dir,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -489,6 +503,7 @@ impl App {
                 rows,
                 defaults,
                 integration_enabled,
+                hook_dir.as_deref(),
                 include_pty_output,
             )?,
             None => first_run(
@@ -499,6 +514,7 @@ impl App {
                 rows,
                 defaults,
                 integration_enabled,
+                hook_dir.as_deref(),
                 include_pty_output,
             )?,
         };
@@ -563,6 +579,7 @@ impl App {
             shell_integration_flash_count: std::cell::Cell::new(0),
             last_spinner_tick: Instant::now(),
             cli,
+            hook_dir,
             state_hook_keeper: None,
             action_history: Arc::new(ActionHistoryRing::new()),
         };
@@ -646,16 +663,13 @@ impl App {
             cli.no_shell_integration,
         );
 
-        // v0.4.6 (2026-09-23 revision; v0.5.0-mac.5a path): materialise the
-        // WSL rcfile / zsh hook files under
+        // v0.4.6 (2026-09-23 revision; v0.5.0-mac.5a shared helper):
+        // materialise the WSL hook files under
         // %LOCALAPPDATA%\noriba\shell-integration\ before `from_parts` can
-        // spawn any WSL session that needs them. Idempotent — repeated
-        // startups with unchanged embedded scripts are a no-op. A write
-        // failure is not fatal: WSL sessions will fall back to the
-        // no-integration launch path (see ShellChoice::Wsl::to_pty_spec).
-        if integration_enabled && let Err(e) = crate::shell_integration::write_hook_files() {
-            tracing::warn!(target: "noriba", "shell integration hook file write failed: {e:?}");
-        }
+        // spawn any WSL session that needs them. Idempotent. `None` (write
+        // failure, logged by the helper) makes WSL sessions fall back to
+        // the no-integration launch path (see ShellChoice::Wsl::to_pty_spec).
+        let hook_dir = crate::shell_integration::install_hook_files(integration_enabled);
 
         let mut app = Self::from_parts(AppParts {
             backend,
@@ -669,6 +683,7 @@ impl App {
             cli,
             previous_crashes,
             persistence: super::boot::BootPaths::user_default().persistence(),
+            hook_dir,
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -688,6 +703,10 @@ impl App {
     /// wake callback. `persistence` comes from the caller (v0.5.0-mac.4
     /// D2): `run_app` passes the user's real files, tests pass
     /// `Persistence::Disabled` or a `TempDir`.
+    /// `hook_dir` is the shell-integration directory `run_app`'s caller
+    /// wrote with `shell_integration::install_hook_files` (v0.5.0-mac.5a);
+    /// tests pass `None` so they never touch the real Application Support
+    /// directory.
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     pub fn new_macos(
@@ -702,6 +721,7 @@ impl App {
         cli: crate::cli::Cli,
         previous_crashes: Vec<crate::crash::PreviousCrash>,
         persistence: Persistence,
+        hook_dir: Option<PathBuf>,
     ) -> Result<Self, AppError> {
         Self::from_parts(AppParts {
             backend,
@@ -715,6 +735,7 @@ impl App {
             cli,
             previous_crashes,
             persistence,
+            hook_dir,
         })
     }
 
@@ -750,6 +771,7 @@ impl App {
             cli: crate::cli::Cli::parse_from(["noriba"]),
             previous_crashes: Vec::new(),
             persistence: Persistence::Disabled,
+            hook_dir: None,
         })
     }
 
@@ -775,6 +797,7 @@ impl App {
             cli: crate::cli::Cli::parse_from(["noriba"]),
             previous_crashes: Vec::new(),
             persistence: Persistence::Disabled,
+            hook_dir: None,
         })
     }
 
