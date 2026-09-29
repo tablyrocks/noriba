@@ -706,6 +706,7 @@ mod tests {
         fake.set_exit_status(Some(noriba_pty::ProcessExitStatus {
             code: Some(42),
             success: false,
+            signal: None,
         }));
         let s = Session::new(Box::new(fake), 80, 24);
         assert_eq!(
@@ -713,6 +714,7 @@ mod tests {
             Some(noriba_pty::ProcessExitStatus {
                 code: Some(42),
                 success: false,
+                signal: None,
             })
         );
     }

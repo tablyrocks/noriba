@@ -290,7 +290,11 @@ impl App {
     pub fn simulate_session_exit(&mut self, tid: TerminalId, code: Option<u32>, success: bool) {
         let mut fake_pty = noriba_pty::FakePty::new();
         fake_pty.kill();
-        fake_pty.set_exit_status(Some(noriba_pty::ProcessExitStatus { code, success }));
+        fake_pty.set_exit_status(Some(noriba_pty::ProcessExitStatus {
+            code,
+            success,
+            signal: None,
+        }));
         if let Some(session) = self.sessions.get_mut(&tid) {
             session.replace_pty(Box::new(fake_pty));
         } else {

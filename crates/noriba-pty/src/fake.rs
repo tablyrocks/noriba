@@ -83,7 +83,7 @@ impl Pty for FakePty {
     }
 
     fn exit_status(&self) -> Option<ProcessExitStatus> {
-        self.exit_status
+        self.exit_status.clone()
     }
 }
 
@@ -131,13 +131,29 @@ mod tests {
         pty.set_exit_status(Some(ProcessExitStatus {
             code: Some(1),
             success: false,
+            signal: None,
         }));
         assert_eq!(
             pty.exit_status(),
             Some(ProcessExitStatus {
                 code: Some(1),
                 success: false,
+                signal: None,
             })
+        );
+    }
+
+    #[test]
+    fn fake_pty_exit_status_carries_the_signal_name() {
+        let mut pty = FakePty::new();
+        pty.set_exit_status(Some(ProcessExitStatus {
+            code: Some(1),
+            success: false,
+            signal: Some("Killed: 9".to_string()),
+        }));
+        assert_eq!(
+            pty.exit_status().and_then(|s| s.signal),
+            Some("Killed: 9".to_string())
         );
     }
 }
