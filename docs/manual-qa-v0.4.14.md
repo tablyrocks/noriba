@@ -40,7 +40,7 @@
 | M-12 | 1 つのコマンドで最終列まで書いてそのまま EL 1 を送る: `printf '%*s\e[1K\n' $COLUMNS ''` (zsh / bash どちらでも動作確認済みの書式)。注意: 「最終列まで書く」と `printf '\e[1K'` を 2 つのコマンドに分けると、間にプロンプトが再描画されて `pending_wrap` が立たないため、panic の回帰確認にならない | noriba が落ちない (v0.4.13 以前は最終列での EL 1 で panic)。その行が消去されて空行になる | |
 | M-13 | `Ctrl+L` (zsh の clear-screen) | 画面がクリアされ、プロンプトが最上行に出る | |
 | M-14 | 選択の非回帰: `seq 1 1000` の出力の一部をドラッグで選択し、`ping localhost` 実行中も保持されるか確認 (`ping` は `Ctrl+C` で終了) | 選択が保持され、⌘C でコピーできる (v0.4.13 QA の主要項目) | |
-| M-15 | vim を開いた状態でテキストを選択し、vim 側でスクロール | 選択が文字列と一緒に動くか消える (別の文字列を指したまま残らない) | |
+| M-15 | vim を開いた状態でテキストを選択し、vim 側でスクロール (終了は `:q!`) | 選択が文字列と一緒に動くか消える (別の文字列を指したまま残らない) | |
 | M-16 | Finder から `noriba.app` (または `open` で起動) し、シェルで `echo $TERM` | `xterm-256color` | |
 | M-17 | 任意のターミナルから `TERM=dumb cargo run -p noriba-gui` で起動し、noriba 内で `echo $TERM` (起動元の TERM がすでに `xterm-256color` だと修正の効果が見えないため、`dumb` を渡す) | `xterm-256color` | |
 | M-18 | BCE の既知ギャップ確認: vim で背景色を持つ colorscheme を使う (例: `:colorscheme desert` と `:set background=dark`、または背景色のある任意の scheme)。スクロールや行削除で消去された領域を見る | 消去された領域は既定の背景色のまま (縞模様になるのは既知のギャップ、Backlog の BCE)。それ以外の表示崩れやクラッシュがない | |
