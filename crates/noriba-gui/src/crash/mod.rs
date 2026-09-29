@@ -10,6 +10,8 @@ pub mod action_history;
 pub mod cli;
 #[cfg(target_os = "windows")]
 pub mod minidump;
+#[cfg(target_os = "macos")]
+pub mod panic_dialog_macos;
 pub mod panic_hook;
 #[cfg(unix)]
 pub mod prepared;

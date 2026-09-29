@@ -71,7 +71,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
             std::process::exit(2);
         }
     };
-    boot.apply_crash_settings();
+    let crash_cfg = boot.apply_crash_settings();
     // v0.5.0-mac.5a (spec §3-1): install the fatal-signal handler after the
     // real crash config is in place — `apply_settings` just built its
     // PreparedCrashContext — mirroring the Windows SEH filter's position.
@@ -86,9 +86,14 @@ pub(crate) fn main() -> anyhow::Result<()> {
             parsed.no_shell_integration,
         ));
 
-    // D21: `detect_previous_crash` writes `last_launch.txt` and feeds the
-    // startup crash toast, which is mac.5 scope; skip it until then.
-    let previous_crashes = Vec::new();
+    // v0.5.0-mac.5a (spec §3-4): surface crashes left by a previous launch
+    // as startup toasts and advance `last_launch.txt`, exactly as Windows
+    // does. mac.4 made persistence real, so the D21 conflict (a per-launch
+    // write while persistence was disabled) no longer exists.
+    let previous_crashes = noriba_gui::crash::detect_previous_crash(
+        &crash_cfg.reports_dir,
+        &noriba_gui::crash::default_launch_marker_path(),
+    );
 
     run_app(BootArgs {
         config,

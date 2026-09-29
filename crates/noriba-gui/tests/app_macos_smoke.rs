@@ -250,3 +250,48 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
         );
     }
 }
+
+/// Spec §3-4: crashes detected at startup reach the macOS `App` as
+/// `ToastItem::StartupCrash`, the same as on Windows.
+#[test]
+fn test_app_new_macos_surfaces_previous_crashes_as_startup_toasts() {
+    use noriba_gui::crash::PreviousCrash;
+    use noriba_gui::state::app_state::ToastItem;
+
+    let Some(backend) =
+        metal_backend("test_app_new_macos_surfaces_previous_crashes_as_startup_toasts")
+    else {
+        return;
+    };
+    let wake_fn: noriba_pty::WakeFn = Arc::new(|| {});
+    let crashes = vec![PreviousCrash {
+        report_filename: "crash-2026-09-29T10-11-12-345Z.json".into(),
+        summary: "SIGSEGV".into(),
+        timestamp: "2026-09-29T10:11:12.345Z".into(),
+    }];
+
+    let app = App::new_macos(
+        backend,
+        Window::headless(),
+        wake_fn,
+        &Config::default(),
+        2.0,
+        Some(empty_workspace()),
+        None,
+        SettingsState::default(),
+        noriba_gui::cli::Cli::parse_from(["noriba"]),
+        crashes,
+        Persistence::Disabled,
+        None,
+    )
+    .expect("App::new_macos");
+
+    assert_eq!(
+        app.toasts(),
+        &[ToastItem::StartupCrash {
+            report_filename: "crash-2026-09-29T10-11-12-345Z.json".into(),
+            summary: "SIGSEGV".into(),
+            reports_dir: noriba_gui::crash::default_reports_dir(),
+        }]
+    );
+}
