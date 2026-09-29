@@ -92,7 +92,9 @@ use super::input::{
 };
 use super::redraw::RedrawScheduler;
 use super::timer::{arm_sync_watchdog, cancel_sync_watchdog, start_tick_threads};
-use super::window::{QUIT_CONFIRMED, TerminateReply, Window, terminate_reply};
+use super::window::{
+    QUIT_CONFIRMED, TerminateReply, Window, close_request_brings_app_forward, terminate_reply,
+};
 
 /// Initial content size (DIP) of the main window.
 const INITIAL_CONTENT_SIZE: (f64, f64) = (1024.0, 640.0);
@@ -1343,6 +1345,17 @@ impl TerminalView {
         guard.as_mut().map(|host| host.key_down(input))
     }
 
+    /// Whether a modal is up, via a shared borrow released on return;
+    /// `None` while the host is busy, `Some(false)` before boot.
+    fn modal_open(&self) -> Option<bool> {
+        let guard = self.ivars().host.try_borrow().ok()?;
+        Some(
+            guard
+                .as_ref()
+                .is_some_and(|host| !host.app.modal_stack().is_empty()),
+        )
+    }
+
     /// Re-read the `NSTextInputClient` answers from the `App` (borrow rule
     /// 4). Skipped while the host is borrowed; the outer frame refreshes
     /// once it releases.
@@ -1447,7 +1460,8 @@ impl AppDelegate {
 
 /// Run the ✕ path (`PendingInput::CloseRequest` → `App::on_close_request`)
 /// on a later main-queue turn, after `terminate:` has returned, rather
-/// than inside AppKit's termination callback (spec §2-3).
+/// than inside AppKit's termination callback (spec §2-3). If a modal is
+/// then up, noriba is brought forward so it can be answered.
 fn schedule_close_request(view: &TerminalView) {
     let weak = MainThreadBound::new(Weak::new(view), view.mtm());
     DispatchQueue::main().exec_async(move || {
@@ -1457,8 +1471,31 @@ fn schedule_close_request(view: &TerminalView) {
         };
         if let Some(view) = weak.get(mtm).load() {
             view.dispatch(PendingInput::CloseRequest);
+            // The host borrow is released here: the AppKit calls below
+            // re-enter through `windowDidDeminiaturize:` / `windowDidBecomeKey:`.
+            if close_request_brings_app_forward(
+                view.modal_open(),
+                QUIT_CONFIRMED.load(Ordering::SeqCst),
+            ) {
+                bring_app_forward(mtm, &view);
+            }
         }
     });
+}
+
+/// Unhide and activate noriba, deminiaturize its window if needed and
+/// order it front (final review I1).
+fn bring_app_forward(mtm: MainThreadMarker, view: &TerminalView) {
+    let app = NSApplication::sharedApplication(mtm);
+    app.unhide(None);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    if let Some(window) = view.window() {
+        if window.isMiniaturized() {
+            window.deminiaturize(None);
+        }
+        window.makeKeyAndOrderFront(None);
+    }
 }
 
 /// Build the window and the `App`, then run the AppKit event loop. Only

@@ -58,6 +58,17 @@ pub fn terminate_reply(quit_confirmed: bool) -> TerminateReply {
     }
 }
 
+/// Whether a cancelled termination's close request must bring noriba
+/// forward once `App::on_close_request` has run (final review I1): Dock ▸
+/// Quit and logout arrive while noriba is in the background, hidden or
+/// minimized, where the ExitApp modal — or the modal that blocked the
+/// quit — would go unseen. `modal_open` is `None` while the host is busy
+/// (the request is still queued and may yet show ExitApp); a confirmed
+/// quit needs nothing.
+pub fn close_request_brings_app_forward(modal_open: Option<bool>, quit_confirmed: bool) -> bool {
+    !quit_confirmed && modal_open.unwrap_or(true)
+}
+
 #[derive(Clone)]
 pub struct Window {
     inner: Arc<Inner>,

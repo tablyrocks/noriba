@@ -1242,7 +1242,9 @@ fn mac_host_menu_command_is_ignored_while_a_modal_is_open() {
 // Quit flow (v0.5.0-mac.4 Task 6, spec §2-3).
 // ---------------------------------------------------------------------
 
-use super::window::{QUIT_CONFIRMED, TerminateReply, terminate_reply};
+use super::window::{
+    QUIT_CONFIRMED, TerminateReply, close_request_brings_app_forward, terminate_reply,
+};
 
 #[test]
 fn terminate_reply_lets_only_a_confirmed_quit_through() {
@@ -1251,6 +1253,19 @@ fn terminate_reply_lets_only_a_confirmed_quit_through() {
         terminate_reply(false),
         TerminateReply::CancelAndRequestClose
     );
+}
+
+#[test]
+fn close_request_brings_the_app_forward_only_for_a_visible_answer() {
+    // ExitApp (or the modal that blocked the quit) must be seen, even
+    // after Dock ▸ Quit / logout while noriba is hidden or minimized.
+    assert!(close_request_brings_app_forward(Some(true), false));
+    // A busy host still has the request queued: it may show ExitApp.
+    assert!(close_request_brings_app_forward(None, false));
+    // Nothing to show, or the quit is already on its way.
+    assert!(!close_request_brings_app_forward(Some(false), false));
+    assert!(!close_request_brings_app_forward(Some(true), true));
+    assert!(!close_request_brings_app_forward(None, true));
 }
 
 #[test]
