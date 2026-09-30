@@ -864,8 +864,11 @@ still called exactly once per render; a forced frame counts as Full in frame sta
 rule is applied only when `Window::supports_partial_redraw()` (Windows' update-region
 clip is unchanged). `Session::pump` returns `PumpOutcome { bytes_fed, hit_budget }`;
 when a session used its whole 64 KiB budget `render` re-requests a frame so a backlog
-keeps draining — the one Windows-visible change (extra repaints while a backlog
-drains). `reap_exited_sessions` and the paste path (`send_as_paste` pumps) feed the
+keeps draining. On Windows that re-request is a no-op: `wnd_proc` calls `ValidateRect`
+after `DispatchOp::Paint`, which also clears an `InvalidateRect` made inside `render`
+(as it already did for the spinner / bell self-invalidates), so Windows behaviour is
+unchanged and a > 64 KiB backlog there still drains only on the next wake
+(pre-existing). `reap_exited_sessions` and the paste path (`send_as_paste` pumps) feed the
 policy too. Any new code that pumps a session or changes on-screen state by time alone
 must feed `FramePolicy`. M1: `RetainedFrame::size_px` is the drawn texture's own size
 and `open_frame` skips the blit (full frame) when the retained and new drawable
