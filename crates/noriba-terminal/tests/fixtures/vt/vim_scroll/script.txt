@@ -1,0 +1,6 @@
+# 30 x `j` from line 1: the cursor passes the bottom row (line 23) and vim
+# scrolls the text area up one line per keystroke.
+sleep 800
+repeat 30 j
+snapshot
+keys :q!\r

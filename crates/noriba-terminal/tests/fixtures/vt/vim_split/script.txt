@@ -1,0 +1,8 @@
+# :split, then 20 x `j` in the top window — vim scrolls only the top
+# window, i.e. a partial scroll region.
+sleep 800
+keys :split\r
+sleep 300
+repeat 20 j
+snapshot
+keys :qa!\r

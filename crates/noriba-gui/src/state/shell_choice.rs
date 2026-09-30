@@ -113,7 +113,7 @@ pub fn login_shell_family(shell: &Path) -> LoginShellFamily {
 ///   rcfile replays the login sequence).
 /// - anything else: plain `-l`.
 ///
-/// Every branch sets `TERM_PROGRAM=noriba` / `TERM_PROGRAM_VERSION`.
+/// Every branch sets `TERM=xterm-256color`, `TERM_PROGRAM=noriba` and `TERM_PROGRAM_VERSION`.
 pub fn login_shell_pty_spec(
     shell: &Path,
     cols: u16,
@@ -124,6 +124,10 @@ pub fn login_shell_pty_spec(
     user_zdotdir: Option<&OsStr>,
 ) -> PtySpec {
     let mut env = vec![
+        // Children otherwise inherit whatever TERM launched noriba (unset
+        // from Finder, `xterm-ghostty` from Ghostty, ...). Advertise the
+        // terminfo entry whose capabilities noriba-terminal implements.
+        ("TERM".to_string(), "xterm-256color".to_string()),
         ("TERM_PROGRAM".to_string(), "noriba".to_string()),
         (
             "TERM_PROGRAM_VERSION".to_string(),
@@ -993,6 +997,28 @@ mod login_shell_spec_tests {
             ShellChoice::from_kind(ShellKind::Login, None),
             ShellChoice::LoginShell
         ));
+    }
+
+    #[test]
+    fn login_shell_spec_sets_term_to_xterm_256color_on_every_branch() {
+        let hook = PathBuf::from("/tmp/noriba-hook");
+        for (shell, integration, hook_dir) in [
+            ("/bin/zsh", true, Some(hook.as_path())),
+            ("/bin/bash", true, Some(hook.as_path())),
+            ("/opt/homebrew/bin/fish", true, Some(hook.as_path())),
+            ("/bin/zsh", false, None),
+        ] {
+            let spec =
+                login_shell_pty_spec(Path::new(shell), 80, 24, None, integration, hook_dir, None);
+            assert_eq!(
+                spec.env
+                    .iter()
+                    .find(|(k, _)| k == "TERM")
+                    .map(|(_, v)| v.as_str()),
+                Some("xterm-256color"),
+                "{shell} integration={integration}"
+            );
+        }
     }
 }
 

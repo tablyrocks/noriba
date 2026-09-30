@@ -15,3 +15,6 @@ windows = { workspace = true, features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_Foundation",
 ] }
+
+[dev-dependencies]
+noriba-terminal = { path = "../noriba-terminal" }

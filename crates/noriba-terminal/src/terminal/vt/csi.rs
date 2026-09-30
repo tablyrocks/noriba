@@ -4,6 +4,7 @@ use crate::{Attributes, Cell, Color, CursorStyle, MouseEncoding, MouseTrackingMo
 use std::time::Instant;
 
 impl Terminal {
+    #[inline(never)]
     pub(in crate::terminal) fn handle_csi(
         &mut self,
         params: &[u16],
@@ -28,26 +29,68 @@ impl Terminal {
             self.write_xtversion();
             return;
         }
+        // Cursor motion, erase, and edit finals end a pending wrap (the
+        // cursor either moves or the row changes under it). SGR, DSR and
+        // mode changes keep it, as in xterm.
+        if matches!(
+            final_byte,
+            b'A'..=b'H'
+                | b'`'
+                | b'f'
+                | b'd'
+                | b'J'
+                | b'K'
+                | b'X'
+                | b'r'
+                | b'S'
+                | b'T'
+                | b'L'
+                | b'M'
+                | b'@'
+                | b'P'
+        ) {
+            self.active_screen_mut().pending_wrap = false;
+        }
         let cols = self.cols;
         let viewport_rows = self.viewport_rows;
         let live_top = self.live_top();
         let live_bottom = live_top + viewport_rows as usize - 1;
+        let (region_top, region_bottom) = self.region_abs();
+        // CUU / CPL stop at the top margin when the cursor starts at or
+        // below it, at the screen top otherwise; CUD / CNL mirror that at
+        // the bottom (xterm).
+        let cursor_row = self.active_screen().cursor_row;
+        let up_limit = if cursor_row >= region_top {
+            region_top
+        } else {
+            live_top
+        };
+        let down_limit = if cursor_row <= region_bottom {
+            region_bottom
+        } else {
+            live_bottom
+        };
+        // Row base / limit for absolute row addressing (CUP / VPA).
+        let (row_base, row_limit) = if self.origin_mode {
+            (region_top, region_bottom)
+        } else {
+            (live_top, live_bottom)
+        };
+        let plain = intermediates.is_empty();
         match final_byte {
             b'A' => {
-                // CUU: cursor up N, bounded by the live-viewport top.
+                // CUU: cursor up N, bounded by the top margin / screen top.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                let target = self.active_screen().cursor_row.saturating_sub(n);
-                self.active_screen_mut().cursor_row = target.max(live_top);
+                self.active_screen_mut().cursor_row = cursor_row.saturating_sub(n).max(up_limit);
             }
             b'B' => {
-                // CUD: cursor down N, bounded by the live-viewport bottom.
+                // CUD: cursor down N, bounded by the bottom margin / screen bottom.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                let target = self.active_screen().cursor_row + n;
-                self.active_screen_mut().cursor_row = target.min(live_bottom);
+                self.active_screen_mut().cursor_row = (cursor_row + n).min(down_limit);
             }
             b'C' => {
                 let n = Self::param_or_default(params, 0, 1);
-                let target = self.active_screen().cursor_col + n;
+                let target = self.active_screen().cursor_col.saturating_add(n);
                 self.active_screen_mut().cursor_col = target.min(cols - 1);
             }
             b'D' => {
@@ -63,35 +106,32 @@ impl Terminal {
                 self.active_screen_mut().cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
             }
             b'H' | b'f' => {
-                // CUP: 1-based, live-viewport relative.
+                // CUP: 1-based, relative to the screen (or the region under DECOM).
                 let row_1b = Self::param_or_default(params, 0, 1) as usize;
                 let col_1b = Self::param_or_default(params, 1, 1);
                 let row_off = row_1b.saturating_sub(1);
                 let screen = self.active_screen_mut();
-                screen.cursor_row = (live_top + row_off).min(live_bottom);
+                screen.cursor_row = (row_base + row_off).min(row_limit);
                 screen.cursor_col = (col_1b.saturating_sub(1)).min(cols - 1);
             }
             b'd' => {
-                // VPA: cursor to 1-based absolute row (live-viewport
-                // relative), col unchanged. Clamps to live bottom.
+                // VPA: cursor to 1-based row (screen- or region-relative), col unchanged.
                 let row_1b = Self::param_or_default(params, 0, 1) as usize;
                 let row_off = row_1b.saturating_sub(1);
-                self.active_screen_mut().cursor_row = (live_top + row_off).min(live_bottom);
+                self.active_screen_mut().cursor_row = (row_base + row_off).min(row_limit);
             }
             b'E' => {
-                // CNL: cursor down N lines, col to 0. Clamps to live bottom.
+                // CNL: cursor down N lines, col to 0, bounded like CUD.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                let target = self.active_screen().cursor_row + n;
                 let screen = self.active_screen_mut();
-                screen.cursor_row = target.min(live_bottom);
+                screen.cursor_row = (cursor_row + n).min(down_limit);
                 screen.cursor_col = 0;
             }
             b'F' => {
-                // CPL: cursor up N lines, col to 0. Clamps to live top.
+                // CPL: cursor up N lines, col to 0, bounded like CUU.
                 let n = Self::param_or_default(params, 0, 1) as usize;
-                let target = self.active_screen().cursor_row.saturating_sub(n);
                 let screen = self.active_screen_mut();
-                screen.cursor_row = target.max(live_top);
+                screen.cursor_row = cursor_row.saturating_sub(n).max(up_limit);
                 screen.cursor_col = 0;
             }
             b'J' => {
@@ -130,6 +170,49 @@ impl Terminal {
                     }
                 }
             }
+            b'r' if plain => self.set_scroll_region(params),
+            // SCOSC: always a save, since DECSLRM (which shares `CSI s`)
+            // is not implemented.
+            b's' if plain => self.save_cursor(),
+            // SCORC only without params; `CSI > 1 u` etc. (kitty keyboard)
+            // carry intermediates and never get here as `plain`.
+            b'u' if plain && params.is_empty() => self.restore_cursor(),
+            b'S' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.scroll_up(n);
+            }
+            b'T' if plain => {
+                if params.len() > 1 {
+                    tracing::debug!(
+                        ?params,
+                        "CSI T with several params (mouse tracking) ignored"
+                    );
+                } else {
+                    let n = Self::param_or_default(params, 0, 1) as usize;
+                    self.scroll_down(n);
+                }
+            }
+            b'L' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.insert_lines(n);
+            }
+            b'M' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.delete_lines(n);
+            }
+            b'@' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.insert_chars(n);
+            }
+            b'P' if plain => {
+                let n = Self::param_or_default(params, 0, 1) as usize;
+                self.delete_chars(n);
+            }
+            b'b' if plain => {
+                let cap = self.cols as usize * self.viewport_rows as usize;
+                let n = (Self::param_or_default(params, 0, 1) as usize).min(cap);
+                self.repeat_last_printed(n);
+            }
             _ => {
                 tracing::warn!(
                     ?params,
@@ -165,8 +248,12 @@ impl Terminal {
     /// resulting string never needs escaping.
     fn write_cpr(&mut self) {
         let screen = self.active_screen();
-        let live_top = self.live_top();
-        let row_1based = screen.cursor_row.saturating_sub(live_top).saturating_add(1);
+        let base = if self.origin_mode {
+            self.region_abs().0
+        } else {
+            self.live_top()
+        };
+        let row_1based = screen.cursor_row.saturating_sub(base).saturating_add(1);
         let col_1based = (screen.cursor_col as usize).saturating_add(1);
         let bytes = format!("\x1b[{};{}R", row_1based, col_1based).into_bytes();
         self.push_response(&bytes);
@@ -211,6 +298,11 @@ impl Terminal {
         for &p in params {
             match p {
                 1 => self.cursor_key_app_mode = enable,
+                6 => {
+                    self.origin_mode = enable;
+                    self.cursor_home();
+                }
+                7 => self.autowrap = enable,
                 25 => self.cursor_visible = enable,
                 2004 => self.bracketed_paste = enable,
                 1049 => self.set_alternate_screen(enable),
@@ -274,9 +366,13 @@ impl Terminal {
                 attrs: self.current_attrs,
                 fg: self.current_fg,
                 bg: self.current_bg,
+                charsets: self.charsets,
+                gl: self.gl,
+                origin_mode: self.origin_mode,
+                pending_wrap: self.primary.pending_wrap,
             };
             self.alternate.saved_cursor = Some(saved);
-            self.alternate.clear();
+            self.alternate.clear(self.viewport_rows);
             self.active = ActiveScreen::Alternate;
             // The selection holds the other screen's buffer coords; drop
             // it so stale spans do not linger across the switch.
@@ -286,12 +382,21 @@ impl Terminal {
                 return;
             }
             if let Some(saved) = self.alternate.saved_cursor.take() {
-                self.primary.cursor_row = saved.row;
-                self.primary.cursor_col = saved.col;
+                // The snapshot predates any resize done while on the
+                // alternate screen, so clamp it into the current live screen.
+                let live_top = self
+                    .primary
+                    .buffer
+                    .len()
+                    .saturating_sub(self.viewport_rows as usize);
+                let live_bottom = live_top + self.viewport_rows as usize - 1;
+                self.primary.cursor_row = saved.row.clamp(live_top, live_bottom);
+                self.primary.cursor_col = saved.col.min(self.cols - 1);
                 self.current_attrs = saved.attrs;
                 self.current_fg = saved.fg;
                 self.current_bg = saved.bg;
             }
+            self.primary.pending_wrap = false;
             self.active = ActiveScreen::Primary;
             // A selection made on the alternate screen holds alternate
             // buffer coords, which point at unrelated primary rows.
@@ -440,6 +545,25 @@ impl Terminal {
             }
             _ => {}
         }
+    }
+
+    /// DECSTBM (`CSI t;b r`). Omitted / zero params select the whole
+    /// screen. A bottom past the screen is clamped to the last row; a pair
+    /// whose top is then not above its bottom is ignored. A valid pair
+    /// homes the cursor.
+    fn set_scroll_region(&mut self, params: &[u16]) {
+        let rows = self.viewport_rows;
+        let top = Self::param_or_default(params, 0, 1);
+        // A bottom margin past the screen is clamped (xterm / VTE /
+        // alacritty); a region that is still empty after that is ignored.
+        let bottom = Self::param_or_default(params, 1, rows).min(rows);
+        if top >= bottom {
+            return;
+        }
+        let screen = self.active_screen_mut();
+        screen.scroll_top = top - 1;
+        screen.scroll_bottom = bottom - 1;
+        self.cursor_home();
     }
 
     fn param_or_default(params: &[u16], idx: usize, default: u16) -> u16 {

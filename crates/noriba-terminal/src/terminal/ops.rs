@@ -424,6 +424,8 @@ impl Terminal {
     ///   Terminal parity: the shell's cursor stays glued to its absolute
     ///   buffer row, so shrinking hides top rows and widening reveals
     ///   scrollback above without pushing the cursor around.
+    /// - Any size change resets both screens' scroll regions to the whole
+    ///   screen (xterm).
     pub fn resize(&mut self, cols: u16, viewport_rows: u16) {
         let cols = cols.max(1);
         let viewport_rows = viewport_rows.max(1);
@@ -476,7 +478,13 @@ impl Terminal {
             } else if screen.cursor_row > live_bottom {
                 screen.cursor_row = live_bottom;
             }
-            screen.cursor_col = screen.cursor_col.min(cols - 1);
+            // A cols change already re-derived `pending_wrap` in the
+            // reflow; a rows-only resize keeps it (the cursor column is
+            // unchanged, so the deferred wrap is still meaningful).
+            if screen.cursor_col >= cols {
+                screen.cursor_col = cols - 1;
+            }
+            screen.reset_scroll_region(viewport_rows);
         }
 
         self.utf8_buf.clear();
@@ -571,9 +579,12 @@ pub(super) fn extract_row_slice(row: &Row, start_col: u16, end_col_inclusive: u1
 /// reading it off `Terminal`) so callers can apply the same target
 /// dimensions to `primary` and `alternate` alike.
 fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16) {
-    // Snapshot everything we need before mutating.
+    // Snapshot everything we need before mutating. A pending wrap means
+    // the logical cursor sits *after* the last-column glyph, one column
+    // past where it is stored; reflow that logical position so the glyph
+    // stays before the cursor.
     let old_cursor_row = screen.cursor_row;
-    let old_cursor_col = screen.cursor_col;
+    let old_cursor_col = screen.cursor_col + screen.pending_wrap as u16;
 
     // Trailing rows below `content_end` are unused space in the live
     // viewport — the shell just hasn't written there yet. Reflowing
@@ -660,13 +671,18 @@ fn reflow_screen_to_cols(screen: &mut Screen, new_cols: u16, viewport_rows: u16)
     if new_cursor_row >= new_buffer.len() {
         new_cursor_row = new_buffer.len() - 1;
     }
-    if new_cursor_col >= new_cols {
+    // A cursor that lands just past the new right edge (its line ends
+    // exactly there) parks on the last column with the wrap pending, as
+    // if the glyph had just been printed at this width.
+    let pending_wrap = new_cursor_col >= new_cols;
+    if pending_wrap {
         new_cursor_col = new_cols - 1;
     }
 
     screen.buffer = new_buffer;
     screen.cursor_row = new_cursor_row;
     screen.cursor_col = new_cursor_col;
+    screen.pending_wrap = pending_wrap;
 }
 
 /// Walk the buffer top-down, joining consecutive `wrapped` rows back into
@@ -806,7 +822,13 @@ fn reflow_lines(
                 && let Some((cl, off)) = cursor_pos
             {
                 let off = off as usize;
-                if cl == line_idx && off >= chunk_start && off <= chunk_end {
+                // An offset equal to `chunk_end` belongs to the next chunk
+                // (it is that chunk's first character) unless this is the
+                // line's last chunk, where it means "after the last char".
+                if cl == line_idx
+                    && off >= chunk_start
+                    && (off < chunk_end || chunk_end == line.len())
+                {
                     let vcol: u16 = line[chunk_start..off]
                         .iter()
                         .map(|c| char_cell_width(c.ch))

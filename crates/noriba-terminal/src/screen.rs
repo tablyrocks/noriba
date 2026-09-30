@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 
 use crate::cell::{Attributes, Color};
 use crate::grid::Row;
+use crate::terminal::Charset;
 
 pub struct Screen {
     /// Circular row buffer. Front rows are the oldest scrollback; the last
@@ -31,6 +32,17 @@ pub struct Screen {
     pub(crate) scrollback_capacity: usize,
     /// Cursor + SGR snapshot captured on `?1049h`, consumed on `?1049l`.
     pub(crate) saved_cursor: Option<SavedCursor>,
+    /// Set after a glyph lands in the last column: the cursor stays on that
+    /// column and the *next* glyph wraps first (xterm's deferred wrap).
+    /// Keeps `cursor_col < cols` true at all times. Cleared by any cursor
+    /// motion, erase, edit, or scroll.
+    pub(crate) pending_wrap: bool,
+    /// DECSTBM scroll region, as *live-viewport* rows (0-based, inclusive).
+    /// Defaults to the whole screen; reset on resize and on `clear()`.
+    pub(crate) scroll_top: u16,
+    pub(crate) scroll_bottom: u16,
+    /// DECSC slot (`ESC 7` / `CSI s`), one per screen as in xterm.
+    pub(crate) decsc: Option<SavedCursor>,
 }
 
 impl Screen {
@@ -52,24 +64,42 @@ impl Screen {
             follow_live: true,
             scrollback_capacity,
             saved_cursor: None,
+            pending_wrap: false,
+            scroll_top: 0,
+            scroll_bottom: viewport_rows - 1,
+            decsc: None,
+        }
+    }
+
+    /// Make the scroll region the whole `viewport_rows`-row screen.
+    pub(crate) fn reset_scroll_region(&mut self, viewport_rows: u16) {
+        self.scroll_top = 0;
+        self.scroll_bottom = viewport_rows.max(1) - 1;
+    }
+
+    /// The rows inside a partial scroll region were just rearranged, so the
+    /// row just below the bottom margin (absolute `bottom`) no longer
+    /// continues the row above it: clear its `wrapped` flag when it is
+    /// part of the buffer.
+    pub(crate) fn unlink_row_below(&mut self, bottom: usize) {
+        if let Some(row) = self.buffer.get_mut(bottom + 1) {
+            row.wrapped = false;
         }
     }
 
     /// Discard all buffer content and reset cursor/viewport to a clean
-    /// state. Called on `?1049h` for the alternate screen so successive
-    /// entries always start from a blank slate.
-    ///
-    /// Assumes `buffer.len()` == the target viewport height, which holds
-    /// for the alternate screen (`scrollback_capacity == 0`). Passing a
-    /// target size explicitly is left for the first future caller that
-    /// needs primary-side clearing.
-    pub fn clear(&mut self) {
+    /// `viewport_rows`-row state. Called on `?1049h` for the alternate
+    /// screen so successive entries always start from a blank slate. The
+    /// buffer is rebuilt at exactly `viewport_rows` rows (the alternate
+    /// screen keeps no scrollback), so an earlier viewport shrink that left
+    /// it taller than the screen cannot leave the cursor off the live rows.
+    pub fn clear(&mut self, viewport_rows: u16) {
         let cols = self
             .buffer
             .front()
             .map(|r| r.cells.len() as u16)
             .unwrap_or(1);
-        let viewport_rows = self.buffer.len();
+        let viewport_rows = viewport_rows.max(1);
         self.buffer.clear();
         for _ in 0..viewport_rows {
             self.buffer.push_back(Row::blank(cols));
@@ -78,13 +108,25 @@ impl Screen {
         self.cursor_col = 0;
         self.viewport_top = 0;
         self.follow_live = true;
+        self.pending_wrap = false;
+        self.scroll_top = 0;
+        self.scroll_bottom = viewport_rows - 1;
+        self.decsc = None;
     }
 }
 
-/// Snapshot of cursor + SGR state captured on entering the alternate
-/// screen (`?1049h`) and restored on leaving (`?1049l`). Kept per-screen
-/// (via `Screen::saved_cursor`) rather than global so future support for
-/// legacy `?1048` and DECSC/DECRC can share the same slot naturally.
+/// Snapshot of cursor + SGR state. Two users, with different `row` bases:
+///
+/// - `?1049h` / `?1049l` (`Screen::saved_cursor`): `row` is the primary
+///   screen's *absolute* buffer row (the primary buffer does not change
+///   while the alternate screen is active).
+/// - DECSC / DECRC (`Screen::decsc`): `row` is *live-viewport relative*, so
+///   scrollback eviction between save and restore cannot shift it.
+///
+/// `charsets`, `gl`, `origin_mode` and `pending_wrap` are restored only by
+/// DECRC. The `?1049l` path restores just `row`, `col` and the SGR state
+/// (`attrs` / `fg` / `bg`); it ignores the other captured fields and
+/// clears the primary screen's pending wrap.
 #[derive(Debug, Clone, Copy)]
 pub struct SavedCursor {
     pub row: usize,
@@ -92,6 +134,10 @@ pub struct SavedCursor {
     pub attrs: Attributes,
     pub fg: Color,
     pub bg: Color,
+    pub(crate) charsets: [Charset; 2],
+    pub(crate) gl: usize,
+    pub(crate) origin_mode: bool,
+    pub(crate) pending_wrap: bool,
 }
 
 /// Which of a `Terminal`'s two screens is currently receiving parser
@@ -135,11 +181,16 @@ mod tests {
         s.cursor_col = 10;
         s.viewport_top = 3;
         s.follow_live = false;
-        s.clear();
+        s.scroll_top = 2;
+        s.scroll_bottom = 5;
+        s.pending_wrap = true;
+        s.clear(24);
         assert_eq!(s.buffer[0].cells[0].ch, ' ');
         assert_eq!(s.cursor_row, 0);
         assert_eq!(s.cursor_col, 0);
         assert_eq!(s.viewport_top, 0);
         assert!(s.follow_live);
+        assert_eq!((s.scroll_top, s.scroll_bottom), (0, 23));
+        assert!(!s.pending_wrap);
     }
 }

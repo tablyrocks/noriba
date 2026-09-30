@@ -345,6 +345,7 @@ version = "0.0.1"
 name = "noriba-pty"
 version = "0.0.1"
 dependencies = [
+ "noriba-terminal",
  "portable-pty",
  "thiserror 1.0.69",
  "windows",

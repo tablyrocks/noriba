@@ -55,7 +55,7 @@ fn decaln_and_other_unimplemented_esc_sequences_print_nothing() {
     t.feed(b"\x1b#8");
     assert_eq!(row_text(&t, 0), "");
     assert_eq!(t.cursor(), Cursor { col: 0, row: 0 });
-    t.feed(b"a\x1b7b\x1b8c\x1b=d\x1b>e\x1b%Gf\x1b*0g");
+    t.feed(b"abc\x1b=d\x1b>e\x1b%Gf\x1b*0g");
     assert_eq!(row_text(&t, 0), "abcdefg");
 }
 

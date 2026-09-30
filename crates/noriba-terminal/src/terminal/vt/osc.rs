@@ -6,6 +6,7 @@ impl Terminal {
     /// title-setting family (`0`, `2`) and stores the new title on the
     /// terminal; OSC 7 sets the current working directory; OSC 133 (v0.4.6)
     /// carries shell integration events; other OSC kinds are ignored.
+    #[inline(never)]
     pub(in crate::terminal) fn handle_osc(&mut self, params: &[Vec<u8>]) {
         let Some(kind) = params.first() else {
             return;

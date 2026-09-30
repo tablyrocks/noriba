@@ -1,0 +1,24 @@
+# vim -u NONE -N -i NONE lines.txt, 80x24, :split then 20 x j
+size 80 24
+cursor 0 10
+0|line 011
+1|line 012
+2|line 013
+3|line 014
+4|line 015
+5|line 016
+6|line 017
+7|line 018
+8|line 019
+9|line 020
+10|line 021
+12|line 001
+13|line 002
+14|line 003
+15|line 004
+16|line 005
+17|line 006
+18|line 007
+19|line 008
+20|line 009
+21|line 010

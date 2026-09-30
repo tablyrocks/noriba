@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.13** (Windows) / **v0.5.0-mac.5a** (macOS feature parity): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.14** (Windows) / **v0.5.0-mac.5a** (macOS feature parity): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -407,6 +407,45 @@ since it stores absolute buffer rows. Partial-overwrite invalidation
 (alacritty-style) is out of scope (roadmap §3.23). `cargo test
 --workspace` 1505 passed / 0 failed / 5 ignored, clippy / fmt /
 check-mac clean, 17-item manual QA all pass (`docs/manual-qa-v0.4.13.md`).
+v0.4.14 (2026-09-30): VT scroll regions. Trigger: mac.5a QA showed vim / less /
+htop / tmux do not scroll over macOS's raw PTY (Windows hid it because ConPTY
+re-renders the screen). `noriba-terminal` now implements DECSTBM (a `bottom`
+past the screen is clamped), IND / NEL / RI, VT / FF as LF, SU / SD,
+margin-aware CUU / CUD / CNL / CPL, DECOM (`?6`), IL / DL, ICH / DCH (wide-glyph
+split repair), REP, DECAWM (`?7`) and DECSC / DECRC (`ESC 7/8`, `CSI s/u`).
+Model: a whole-screen region goes through `extend_buffer_by_one` / scrollback
+as before; a partial region rotates rows inside the live screen and never
+touches scrollback. The just-wrote-the-last-column state is now the explicit
+`Screen::pending_wrap`, which fixed an EL 1 / ED 1 index panic at the last
+column; it survives a reflowing resize (cursor mapped as `cursor_col +
+pending_wrap`). DECSC stores its row live-viewport-relative per screen (plus
+charset / DECOM / pending wrap), whereas `?1049` keeps its absolute row and
+restores only row / col / SGR. New modules `terminal/{print,scroll,edit,decsc}.rs`
+(`print.rs` holds a ground-state ASCII fast path in `feed`; benchmark
+`tests/print_throughput.rs`, `#[ignore]`, 195 -> 187 ms, budget +15%);
+`terminal/mod.rs` shrank to 722 lines. A deterministic random invariant test
+(`terminal/tests/invariants.rs`, 24 seeds x 2,000 steps) also found and fixed
+3 older bugs (`Screen::clear` on an alt screen after a viewport shrink, a stale
+`?1049l` cursor after a resize, a CUF u16 overflow). The macOS login shell now
+sets `TERM=xterm-256color` (children used to inherit the launcher's TERM).
+Golden replay tests: `crates/noriba-terminal/tests/vt_golden.rs` with
+`tests/fixtures/vt/{vim_scroll,vim_scroll_back,vim_split,less_scroll,tmux_split}`
+recorded by `cargo run -p noriba-pty --example vt_record` (unix); expectations
+are hand-derived from the input file and cross-checked against tmux 3.7c, and 4
+of 5 fail on pre-fix main. Invariants to preserve: `cursor_col < cols` always
+holds (the last-column state is `Screen::pending_wrap`), and every row move
+inside the live screen goes through `scroll_up` / `scroll_down` /
+`insert_lines` / `delete_lines`, which keep `rotate_selection`, the `wrapped`
+chain (including the row just below the bottom margin) and `last_leader`
+consistent. Blank cells from the new operations are `Cell::default()`: BCE is
+deferred to roadmap Backlog §5.3 (colorscheme backgrounds show stripes after
+erases), as is RIS (the DECSC part of the old DECSC/DECRC/RIS item is done).
+`NORIBA_REQUIRE_METAL=1 cargo test --workspace` on macOS 1773 passed / 0 failed
+/ 1 ignored (baseline 1655), fmt / clippy / check-win / check-mac clean;
+whole-branch review "With fixes" (Critical 0 / Important 3 / Minor 6) -> one
+fix wave -> re-review all addressed. The Windows host `cargo test --workspace`
+and clippy `-D warnings` pass and the pixel snapshot is 0-diff; 26-item manual QA
+(macOS M-1..M-18, Windows W-1..W-8) all pass (`docs/manual-qa-v0.4.14.md`).
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
@@ -817,7 +856,9 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.4 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux.md`
 - v0.5.0-mac.5a design (feature parity at the OS boundary): `docs/superpowers/specs/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md`
 - v0.5.0-mac.5a plan: `docs/superpowers/plans/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`
+- v0.4.14 design (VT scroll region): `docs/superpowers/specs/2026-09-30-noriba-v0.4.14-vt-scroll-region-design.md`
+- v0.4.14 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.14-vt-scroll-region.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`
 
 
 ## Environment constraints

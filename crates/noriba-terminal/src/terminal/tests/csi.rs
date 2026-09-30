@@ -501,3 +501,51 @@ fn sync_output_watchdog_expires_at_deadline() {
     assert!(t.sync_output().is_active_at(one_ms_before));
     assert!(!t.sync_output().is_active_at(one_ms_after));
 }
+
+#[test]
+fn alternate_screen_entry_after_a_viewport_shrink_starts_on_the_live_screen() {
+    // A shrink keeps the alternate buffer's old height; `?1049h` must still
+    // start with the cursor on the live screen and a whole-screen region.
+    let mut t = Terminal::new(10, 6);
+    t.resize(10, 2);
+    t.feed(b"\x1b[?1049h");
+    let live_top = t.live_top();
+    let s = t.active_screen();
+    assert_eq!(s.buffer.len(), 2);
+    assert_eq!(s.cursor_row, live_top);
+    assert_eq!((s.scroll_top, s.scroll_bottom), (0, 1));
+}
+
+#[test]
+fn leaving_the_alternate_screen_after_a_resize_keeps_the_cursor_on_screen() {
+    // The `?1049h` snapshot predates the resize; restoring it verbatim
+    // would put the cursor outside the new live screen.
+    let mut t = Terminal::new(10, 6);
+    t.feed(b"\x1b[6;9H");
+    t.feed(b"\x1b[?1049h");
+    t.resize(3, 2);
+    t.feed(b"\x1b[?1049l");
+    let live_top = t.live_top();
+    let s = t.active_screen();
+    assert!(s.cursor_col < t.cols(), "col {}", s.cursor_col);
+    assert!(
+        s.cursor_row >= live_top && s.cursor_row < live_top + 2,
+        "row {} live_top {live_top}",
+        s.cursor_row
+    );
+}
+
+#[test]
+fn cursor_forward_with_a_huge_count_clamps_instead_of_overflowing() {
+    let mut t = Terminal::new(10, 3);
+    t.feed(b"abc\x1b[65535C");
+    assert_eq!(t.cursor().col, 9);
+}
+
+#[test]
+fn ech_past_the_end_of_the_line_erases_to_the_edge_without_panicking() {
+    let mut t = Terminal::new(6, 2);
+    t.feed(b"abcdef\x1b[1;4H\x1b[6X");
+    let row: String = (0..6).map(|c| t.cell(c, 0).ch).collect();
+    assert_eq!(row, "abc   ");
+}
