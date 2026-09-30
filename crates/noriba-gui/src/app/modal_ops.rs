@@ -293,7 +293,8 @@ impl App {
             self.settings.keyboard.option_as_meta,
             BottomLeftPanel::current(),
             Arc::clone(self.cached_system_fonts.as_ref().unwrap()),
-        );
+        )
+        .with_clipboard(self.settings.clipboard);
         self.push_modal(modal);
     }
 
@@ -328,6 +329,15 @@ impl App {
             _ => None,
         }) {
             self.settings.keyboard.option_as_meta = value;
+        }
+        // v0.4.15 (spec §3.2): the Clipboard toggles live in the modal too
+        // (no slot in `ModalKeyAction::TerminalSettingsConfirm`), so read
+        // them before the modal closes.
+        if let Some(clipboard) = self.state.modal_stack.last().and_then(|m| match &m.form {
+            ModalForm::TerminalSettings(state) => Some(state.clipboard_to_commit()),
+            _ => None,
+        }) {
+            self.set_clipboard_settings(clipboard);
         }
         self.settings.terminal = new_settings.clone();
         self.settings.drag_drop.wsl_translate_paths = wsl_paths;

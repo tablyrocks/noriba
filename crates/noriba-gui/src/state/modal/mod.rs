@@ -177,6 +177,16 @@ impl Modal {
         }
     }
 
+    /// Start the Terminal Settings Clipboard toggles from the stored
+    /// `[clipboard]` values (v0.4.15). No-op for other forms.
+    pub fn with_clipboard(mut self, clipboard: noriba_config::settings::ClipboardSettings) -> Self {
+        if let ModalForm::TerminalSettings(state) = &mut self.form {
+            state.copy_on_select = clipboard.copy_on_select;
+            state.right_click_paste = clipboard.right_click_paste;
+        }
+        self
+    }
+
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         match &mut self.form {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
@@ -233,7 +243,7 @@ impl Modal {
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. } => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
-            ModalForm::TerminalSettings(_) => 12,
+            ModalForm::TerminalSettings(_) => 14,
         }
     }
 

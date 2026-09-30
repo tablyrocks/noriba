@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use noriba_config::OptionAsMeta;
-use noriba_config::settings::TerminalSettings;
+use noriba_config::settings::{ClipboardSettings, TerminalSettings};
 use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{KeyMods, Rect};
 use noriba_gui::state::modal::terminal_settings::BottomLeftPanel;
@@ -127,6 +127,14 @@ fn tab_cycles_across_all_controls() {
     );
 
     state.focus_next();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
+    state.focus_next();
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::RightClickPaste
+    );
+
+    state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
     assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsCancel);
 
@@ -142,6 +150,13 @@ fn tab_cycles_across_all_controls() {
     assert_eq!(state.focused_control, TerminalSettingsFocus::Save);
     state.focus_prev();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
+    state.focus_prev();
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::RightClickPaste
+    );
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
     state.focus_prev();
     assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
 }
@@ -850,4 +865,91 @@ fn view_shows_the_selected_bottom_left_panel() {
     assert_eq!(view.bottom_left.4, WidgetId::TerminalSettingsWslDrop);
     // Same slot, same geometry: the 540×520 layout is untouched.
     assert_eq!(view.bell_mode.0, bell_rect);
+}
+
+#[test]
+fn clipboard_toggles_start_enabled_and_follow_with_clipboard() {
+    let current = TerminalSettings::default();
+    let state = TerminalSettingsState::new(&current, false, sample_fonts());
+    assert!(state.copy_on_select);
+    assert!(state.right_click_paste);
+
+    let off = ClipboardSettings {
+        copy_on_select: false,
+        right_click_paste: true,
+    };
+    let modal = Modal::terminal_settings(&current, false, sample_fonts()).with_clipboard(off);
+    let ModalForm::TerminalSettings(state) = &modal.form else {
+        panic!("terminal settings modal");
+    };
+    assert_eq!(state.clipboard_to_commit(), off);
+}
+
+#[test]
+fn tab_order_visits_the_clipboard_toggles_after_bell() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    state.focused_control = TerminalSettingsFocus::BellMode;
+    state.focus_next();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsCopyOnSelect
+    );
+    state.focus_next();
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::RightClickPaste
+    );
+    assert_eq!(
+        state.focused_widget_id(),
+        WidgetId::TerminalSettingsRightClickPaste
+    );
+    state.focus_next();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
+
+    state.focus_prev();
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::RightClickPaste
+    );
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
+}
+
+#[test]
+fn clicking_a_clipboard_toggle_flips_it_and_focuses_it() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    state.handle_click(WidgetId::TerminalSettingsCopyOnSelect);
+    assert!(!state.copy_on_select);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
+    state.handle_click(WidgetId::TerminalSettingsRightClickPaste);
+    assert!(!state.right_click_paste);
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::RightClickPaste
+    );
+    state.handle_click(WidgetId::TerminalSettingsCopyOnSelect);
+    assert!(state.copy_on_select);
+}
+
+#[test]
+fn space_and_enter_flip_the_focused_clipboard_toggle() {
+    let current = TerminalSettings::default();
+    let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
+    state.focused_control = TerminalSettingsFocus::CopyOnSelect;
+    assert!(matches!(
+        state.handle_key(VK_SPACE, KeyMods::default(), Some(' ')),
+        ModalKeyAction::Ignore
+    ));
+    assert!(!state.copy_on_select);
+    state.focused_control = TerminalSettingsFocus::RightClickPaste;
+    assert!(matches!(
+        state.handle_key(VK_RETURN, KeyMods::default(), None),
+        ModalKeyAction::Ignore
+    ));
+    assert!(!state.right_click_paste);
 }
