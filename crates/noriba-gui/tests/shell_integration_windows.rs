@@ -46,8 +46,23 @@ fn read_until(
     );
 }
 
+/// Keep the test away from the user's data: skip `$PROFILE`, and turn off
+/// PSReadLine's history file before any interactive line is typed, so the
+/// commands the test sends never reach `ConsoleHost_history.txt`. The product
+/// argv is otherwise untouched (`-Command` still ends with the hook script).
+fn hermetic(spec: &mut noriba_pty::PtySpec) {
+    spec.args.insert(0, "-NoProfile".into());
+    let command = spec.args.last_mut().expect("a -Command payload");
+    let mut patched = std::ffi::OsString::from(
+        "Set-PSReadLineOption -HistorySaveStyle SaveNothing -ErrorAction SilentlyContinue; ",
+    );
+    patched.push(&*command);
+    *command = patched;
+}
+
 fn run_integrated_session(choice: ShellChoice) {
-    let (spec, _init) = choice.to_pty_spec(120, 30, None, true, None);
+    let (mut spec, _init) = choice.to_pty_spec(120, 30, None, true, None);
+    hermetic(&mut spec);
     let mut pty = NativePty::spawn(spec).expect("spawn the integrated shell");
     let mut out = Vec::new();
 
