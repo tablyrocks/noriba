@@ -12,7 +12,7 @@ use noriba_config::settings::ClipboardSettings;
 use noriba_gui::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::ids::TerminalId;
-use noriba_gui::state::modal::Modal;
+use noriba_gui::state::modal::{Modal, ModalAnimation};
 use noriba_gui::widget_id::WidgetId;
 use noriba_gui::window::{MB_LEFT, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 use noriba_pty::FakePty;
@@ -675,13 +675,29 @@ fn right_click_outside_the_terminal_body_changes_nothing() {
 #[test]
 fn right_click_on_a_modal_scrim_keeps_the_modal_open() {
     let mut f = fixture();
-    let (x, y) = f.cell(2, 1);
     f.app.push_modal(Modal::new_project());
     let kind_before = f.top_modal_kind();
     f.router.render_frame(&mut f.app, &mut f.host);
+    // Find a scrim pixel by scanning: a terminal cell such as (2, 1) can
+    // sit under the modal's text field instead of the scrim.
+    let s = f.app.present_scale();
+    let (x, y) = (0..600)
+        .step_by(4)
+        .flat_map(|y| (0..800).step_by(4).map(move |x| (x, y)))
+        .find(|&(x, y)| f.app.hit_test_at(x as f32 / s, y as f32 / s) == Some(WidgetId::ModalScrim))
+        .expect("modal scrim hit region");
     f.right_click(x, y, 0);
     assert_eq!(f.top_modal_kind(), kind_before);
     assert_eq!(f.app.modal_stack().len(), 1);
+    // A scrim close only starts the Closing animation; the modal stays on
+    // the stack until the animation ends, so check the animation too.
+    assert!(
+        !matches!(
+            f.app.modal_stack()[0].animation,
+            ModalAnimation::Closing { .. }
+        ),
+        "a right click must not start closing the modal"
+    );
     assert!(f.outgoing().is_empty());
 }
 
