@@ -73,15 +73,13 @@ id = "KEY-006"
 title = "Left Option is Meta by default: Option+B / F / Backspace / . send ESC-prefixed bytes (cat -v shows ^[b)"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. In zsh, press left Option+B / Option+F, left Option+Backspace, left Option+.
-2. Run `cat -v` and press left Option+B
-"""
-expect = "Left Option+B / F move by word, left Option+Backspace deletes a word, left Option+. yanks the last argument; `cat -v` shows `^[b`"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::platform::macos::tests::option_meta::left_option_letter_is_meta_by_default",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::left_option_f_and_period_are_meta_by_default",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::meta_backspace_sends_esc_del_and_non_meta_arrow_up_stays_plain",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::option_meta_applies_matrix",
+]
 
 [[item]]
 id = "KEY-007"
@@ -107,15 +105,11 @@ id = "KEY-008"
 title = "Option+Left / Option+Right move by word whatever the option_as_meta setting is"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Set `option_as_meta = "off"` in settings.toml, relaunch, press Option+Left / Option+Right
-2. Repeat with `left` and `both`
-"""
-expect = "Option+Left / Option+Right still move by word, whatever the Option-as-Meta setting"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::platform::macos::tests::option_meta::option_arrows_are_word_motion_whatever_the_setting",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::option_arrows_are_word_motion_under_left_and_both_for_either_option_key",
+]
 
 [[item]]
 id = "KEY-009"
@@ -140,16 +134,15 @@ id = "KEY-010"
 title = "The Option-as-Meta selector in Terminal Settings cycles Left, Both, Off by click / keys, saves `[keyboard] option_as_meta` and applies without restart"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Open Settings (Cmd+,); observe the bottom-left panel
-2. Click it repeatedly; focus it and press left / right, 1 / 2 / 3, Space, Enter
-3. Change the value and Save
-"""
-expect = "Bottom-left shows `Keyboard / Option as Meta: Left`; click cycles Left, Both, Off, Left; with focus on it the keys behave like the Bell selector; Save writes `[keyboard] option_as_meta = \"...\"` to settings.toml and the new value takes effect for the next keystroke without restart"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:modal_terminal_settings]::click_option_as_meta_cycles_off_left_both",
+  "noriba-gui[test:modal_terminal_settings]::option_as_meta_keys_work_like_the_bell_selector",
+  "noriba-gui[test:modal_terminal_settings]::view_shows_the_selected_bottom_left_panel",
+  "noriba-gui[test:option_as_meta_commit]::saving_the_option_panel_commits_option_as_meta",
+  "noriba-gui[test:option_as_meta_commit]::saving_the_option_panel_writes_option_as_meta_to_settings_toml",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::saving_the_option_panel_applies_to_the_next_keystroke",
+]
 
 [[item]]
 id = "KEY-011"

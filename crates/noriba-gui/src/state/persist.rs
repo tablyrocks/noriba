@@ -694,4 +694,23 @@ mod tests {
         );
         assert_eq!(restore_last_spawned_shell(None), None);
     }
+
+    /// A `last_spawned_shell` written by Windows is dropped on macOS
+    /// (the picker then uses its own default focus).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn restore_last_spawned_shell_drops_windows_shells_on_macos() {
+        for windows_shell in [
+            PersistedShellChoice::PowerShell5,
+            PersistedShellChoice::PowerShell7,
+            PersistedShellChoice::Wsl { distro: None },
+        ] {
+            assert_eq!(restore_last_spawned_shell(Some(&windows_shell)), None);
+        }
+        assert_eq!(
+            restore_last_spawned_shell(Some(&PersistedShellChoice::LoginShell)),
+            Some(NewTerminalShell::LoginShell)
+        );
+        assert_eq!(restore_last_spawned_shell(None), None);
+    }
 }

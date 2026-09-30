@@ -44,25 +44,18 @@ id = "PERSIST-004"
 title = "macOS: a restored terminal whose shell does not exist here (power_shell5) opens the login shell and logs the warning"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Hand-edit workspace.toml so a terminal has `kind = "power_shell5"`, relaunch with `NORIBA_TRACE_LOG` set
-"""
-expect = "The terminal opens as the login shell (no crash) and the log holds `shell is not available on this platform`"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:restore_unavailable_shell]::a_restored_power_shell5_terminal_opens_the_login_shell_and_logs_the_warning",
+]
 
 [[item]]
 id = "PERSIST-005"
 title = "macOS: a last_spawned_shell written by Windows (power_shell7) restores as none, with no crash, and the next new terminal still spawns the login shell"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Quit, hand-edit settings.toml to `[last_spawned_shell] kind = "power_shell7"`, relaunch with `NORIBA_TRACE_LOG` set, press Cmd+T
-"""
-expect = "No crash; the log shows `last_spawned_shell is not available on this platform; ignoring`; Cmd+T spawns the login shell at once"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:restore_unavailable_shell]::a_last_spawned_power_shell7_restores_as_none_and_logs_the_warning",
+  "noriba-gui[lib]::state::persist::tests::restore_last_spawned_shell_drops_windows_shells_on_macos",
+]

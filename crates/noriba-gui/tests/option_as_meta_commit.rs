@@ -3,10 +3,14 @@
 
 use std::sync::Arc;
 
-use noriba_config::OptionAsMeta;
+use tempfile::TempDir;
+
+use noriba_config::settings::SettingsState;
+use noriba_config::{OptionAsMeta, settings_io};
 use noriba_gui::app::App;
 use noriba_gui::state::modal::terminal_settings::BottomLeftPanel;
 use noriba_gui::state::modal::{Modal, ModalForm};
+use noriba_gui::state::persist::SaveHandle;
 use noriba_gui::widget_id::WidgetId;
 
 fn fonts() -> Arc<Vec<String>> {
@@ -61,4 +65,38 @@ fn saving_commits_the_clipboard_toggles() {
     save_top_modal(&mut app, modal);
     assert!(!app.clipboard_settings().copy_on_select);
     assert!(app.clipboard_settings().right_click_paste);
+}
+
+/// QA KEY-010: Save writes `[keyboard] option_as_meta` to settings.toml
+/// (into a `TempDir`, never the real file).
+#[test]
+fn saving_the_option_panel_writes_option_as_meta_to_settings_toml() {
+    let mut app = App::new_test_app().expect("test app");
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("settings.toml");
+    app.settings_save = Some(SaveHandle::<SettingsState>::spawn(path.clone()));
+
+    let terminal = app.settings().terminal.clone();
+    let mut modal = Modal::terminal_settings_for(
+        &terminal,
+        false,
+        OptionAsMeta::Left,
+        BottomLeftPanel::OptionAsMeta,
+        fonts(),
+    );
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.handle_click(WidgetId::TerminalSettingsOptionAsMeta); // Left -> Both
+    }
+    save_top_modal(&mut app, modal);
+    app.settings_save.take().unwrap().flush_and_join();
+
+    let text = std::fs::read_to_string(&path).expect("settings.toml was written");
+    assert!(
+        text.contains("[keyboard]") && text.contains("option_as_meta = \"both\""),
+        "settings.toml was:\n{text}"
+    );
+    assert_eq!(
+        settings_io::load(&path).unwrap().keyboard.option_as_meta,
+        OptionAsMeta::Both
+    );
 }

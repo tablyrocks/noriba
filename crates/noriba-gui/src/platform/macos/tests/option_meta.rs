@@ -218,3 +218,90 @@ fn left_option_letter_is_left_to_appkit_while_a_modal_is_open() {
     assert_eq!(typed.as_deref(), Some(""));
     assert!(outgoing(&fake).is_empty(), "the modal traps the key");
 }
+
+#[test]
+fn left_option_f_and_period_are_meta_by_default() {
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Left) else {
+        return;
+    };
+    // readline forward-word.
+    assert_eq!(
+        press(&mut host, 0x03, "f", opt_flags(NX_DEVICELALTKEYMASK)),
+        KeyRouted::Consumed
+    );
+    // readline yank-last-arg: punctuation is Meta too.
+    assert_eq!(
+        press(&mut host, 0x2F, ".", opt_flags(NX_DEVICELALTKEYMASK)),
+        KeyRouted::Consumed
+    );
+    assert_eq!(outgoing(&fake), b"\x1bf\x1b.");
+}
+
+#[test]
+fn option_arrows_are_word_motion_under_left_and_both_for_either_option_key() {
+    for setting in [OptionAsMeta::Left, OptionAsMeta::Both] {
+        let Some((mut host, fake)) = seeded_host_with(setting) else {
+            return;
+        };
+        for device in [NX_DEVICELALTKEYMASK, NX_DEVICERALTKEYMASK] {
+            assert_eq!(
+                press(&mut host, 0x7B, "", opt_flags(device)),
+                KeyRouted::Consumed,
+                "{setting:?} left arrow, device {device:#x}"
+            );
+            assert_eq!(
+                press(&mut host, 0x7C, "", opt_flags(device)),
+                KeyRouted::Consumed,
+                "{setting:?} right arrow, device {device:#x}"
+            );
+        }
+        assert_eq!(
+            outgoing(&fake),
+            b"\x1bb\x1bf\x1bb\x1bf",
+            "{setting:?}: ESC b / ESC f for each Option key"
+        );
+    }
+}
+
+/// QA KEY-010: saving the Option-as-Meta panel applies to the very next
+/// keystroke, without a restart.
+#[test]
+fn saving_the_option_panel_applies_to_the_next_keystroke() {
+    use crate::state::modal::terminal_settings::BottomLeftPanel;
+    use crate::state::modal::{Modal, ModalForm};
+    use crate::widget_id::WidgetId;
+
+    let Some((mut host, fake)) = seeded_host_with(OptionAsMeta::Left) else {
+        return;
+    };
+    // Under `left` a right-Option letter is AppKit's (composed character).
+    assert_eq!(
+        press(&mut host, 0x0B, "b", opt_flags(NX_DEVICERALTKEYMASK)),
+        KeyRouted::NotConsumed
+    );
+
+    let terminal = host.app.settings().terminal.clone();
+    let mut modal = Modal::terminal_settings_for(
+        &terminal,
+        false,
+        OptionAsMeta::Left,
+        BottomLeftPanel::OptionAsMeta,
+        Arc::new(vec!["Menlo".to_string()]),
+    );
+    let ModalForm::TerminalSettings(state) = &mut modal.form else {
+        unreachable!("terminal settings modal");
+    };
+    state.handle_click(WidgetId::TerminalSettingsOptionAsMeta); // Left -> Both
+    let (settings, wsl) = state.to_settings();
+    host.app.push_modal(modal);
+    host.app.confirm_terminal_settings(settings, wsl);
+    // The modal closes as the dispatcher does after a confirm.
+    host.app.test_pop_modal();
+    assert!(host.app.modal_stack().is_empty());
+
+    assert_eq!(
+        press(&mut host, 0x0B, "b", opt_flags(NX_DEVICERALTKEYMASK)),
+        KeyRouted::Consumed
+    );
+    assert_eq!(outgoing(&fake), b"\x1bb");
+}
