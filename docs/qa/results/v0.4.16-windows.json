@@ -3,9 +3,9 @@
   "release": "v0.4.16",
   "os": "windows",
   "os_version": "10.0.26300.9457",
-  "commit": "e46d5b606ce23d12124b3b8592ec937832136753",
+  "commit": "1e26ce246854a7c4cdf5780ed5a85655ba5f984c",
   "dirty": false,
-  "started_at": "2026-09-30T21:44:59Z",
+  "started_at": "2026-09-30T22:07:10Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -563,7 +563,7 @@
       }
     },
     "QAT-004": {
-      "status": "not-applicable",
+      "status": "manual",
       "tests": {}
     },
     "QAT-005": {
@@ -671,6 +671,10 @@
       }
     },
     "RENDER-015": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "RENDER-016": {
       "status": "not-applicable",
       "tests": {}
     },
@@ -945,6 +949,10 @@
       "status": "not-applicable",
       "tests": {}
     },
+    "VT-013": {
+      "status": "manual",
+      "tests": {}
+    },
     "WIN-001": {
       "status": "not-applicable",
       "tests": {}
@@ -989,7 +997,7 @@
     }
   },
   "test_totals": {
-    "passed": 2066,
+    "passed": 2075,
     "failed": 0,
     "ignored": 6
   }
