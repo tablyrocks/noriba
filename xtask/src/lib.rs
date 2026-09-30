@@ -1,11 +1,14 @@
 //! noriba developer tasks (`cargo xtask qa ...`). See
 //! docs/superpowers/specs/2026-09-30-noriba-v0.4.16-qa-automation-design.md.
 
+pub mod artifacts;
 pub mod exec;
 pub mod glob;
 pub mod manifest;
 pub mod select;
+pub mod testlist;
 pub mod testref;
+pub mod testrun;
 
 use std::path::{Path, PathBuf};
 

@@ -1,0 +1,2 @@
+{"reason":"compiler-artifact","package_id":"path+file:///Users/u/noriba/crates/noriba-config#0.0.1","manifest_path":"/Users/u/noriba/crates/noriba-config/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"noriba_config","test":true},"profile":{"opt_level":"0","test":true},"executable":"/Users/u/noriba/target/debug/deps/noriba_config-5e6f7a8b9c0d1e2f","fresh":true}
+{"reason":"build-finished","success":true}

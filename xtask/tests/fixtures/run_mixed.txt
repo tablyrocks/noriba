@@ -1,0 +1,24 @@
+
+running 5 tests
+test a::passes ... ok
+test a::panics - should panic ... ok
+test a::skipped ... ignored, needs a GPU
+hello from a child process
+test a::slow has been running for over 60 seconds
+test a::fails ... FAILED
+test a::slow ... ok
+
+failures:
+
+---- a::fails stdout ----
+
+thread 'a::fails' panicked at src/lib.rs:10:5:
+assertion failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a::fails
+
+test result: FAILED. 3 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 61.00s
+
