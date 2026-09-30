@@ -1,0 +1,446 @@
+area = "mouse-clipboard"
+title = "Mouse-only copy / paste, selection lifetime"
+
+[[item]]
+id = "CLIP-001"
+title = "A selection made while output streams keeps its highlight and moves up with its text as the screen scrolls"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::selection::feed_preserves_an_active_selection",
+  "noriba-terminal[lib]::terminal::tests::selection::selection_follows_its_text_when_the_live_screen_scrolls",
+  "noriba-gui[lib]::session::tests::output_keeps_the_selection",
+]
+
+[[item]]
+id = "CLIP-002"
+title = "Copy (Ctrl+Shift+C / Cmd+C) of a selection made during output returns exactly the selected lines and does not interrupt the command"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:mouse_clipboard_router]::copy_chord_copies_exactly_the_selected_rows_windows_scheme",
+  "noriba-gui[test:mouse_clipboard_router]::copy_chord_copies_exactly_the_selected_rows_mac_scheme",
+]
+
+[[item]]
+id = "CLIP-003"
+title = "Output arriving during a slow drag does not stop the drag from extending"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::selection::drag_keeps_extending_after_output_arrives_mid_drag",
+]
+
+[[item]]
+id = "CLIP-004"
+title = "A selection made in scrollback survives output while the view is scrolled back"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::session::tests::a_scrollback_selection_survives_output_while_scrolled_back",
+]
+
+[[item]]
+id = "CLIP-005"
+title = "After 3,000 more rows the selection still points at the same text"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::selection::selection_shifts_with_scrollback_eviction",
+]
+
+[[item]]
+id = "CLIP-006"
+title = "When the selected rows are evicted from scrollback the selection disappears and a later copy leaves the clipboard unchanged"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::selection::selection_is_cleared_once_its_rows_are_evicted",
+  "noriba-terminal[lib]::terminal::tests::selection::selection_is_cleared_when_one_endpoint_is_evicted",
+  "noriba-gui[test:mouse_clipboard_router]::copy_chord_after_the_selected_rows_were_evicted_leaves_the_clipboard_alone",
+]
+
+[[item]]
+id = "CLIP-007"
+title = "Typing a key or committing IME text clears the selection and the text reaches the shell"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:mouse_clipboard_router]::typing_a_character_clears_the_selection_and_reaches_the_shell",
+  "noriba-gui[test:mouse_clipboard_router]::committing_ime_text_clears_the_selection_and_sends_utf8",
+]
+
+[[item]]
+id = "CLIP-008"
+title = "Modifier-only presses, repeated copy and Shift+PgUp/PgDn keep the selection"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:mouse_clipboard_router]::modifier_keys_repeated_copy_and_scroll_keys_keep_the_selection",
+]
+
+[[item]]
+id = "CLIP-009"
+title = "Paste and a file drop clear the selection and insert their text"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:mouse_clipboard_router]::paste_clears_the_selection_and_inserts_the_text",
+  "noriba-gui[test:mouse_clipboard_router]::a_file_drop_clears_the_selection_and_inserts_the_path",
+]
+
+[[item]]
+id = "CLIP-010"
+title = "Leaving the alternate screen clears a selection made there"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::selection::leaving_the_alternate_screen_clears_a_selection",
+]
+
+[[item]]
+id = "CLIP-011"
+title = "clear (ED 2/3) clears a selection on the live screen"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::selection::clear_screen_drops_a_selection_on_the_live_screen",
+]
+
+[[item]]
+id = "CLIP-012"
+title = "clear keeps a selection that lies in scrollback"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::selection::clear_screen_keeps_a_selection_in_scrollback",
+]
+
+[[item]]
+id = "CLIP-013"
+title = "A click or wheel forwarded to a mouse-tracking app (vim mouse=a) clears the selection"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:mouse_clipboard_router]::a_click_forwarded_to_a_mouse_app_clears_the_selection",
+  "noriba-gui[test:mouse_clipboard_router]::a_wheel_notch_forwarded_to_a_mouse_app_clears_the_selection",
+  "noriba-gui[test:input_router]::a_forwarded_left_click_still_sends_press_and_release",
+]
+
+[[item]]
+id = "CLIP-014"
+title = "Resizing the window or dragging the splitter clears the selection"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::selection::resize_clears_an_active_selection",
+  "noriba-gui[test:mouse_clipboard_router]::dragging_the_splitter_resizes_the_session_and_clears_the_selection",
+  "noriba-gui[test:mouse_clipboard_router]::resizing_the_window_clears_the_selection",
+]
+
+[[item]]
+id = "CLIP-015"
+title = "Drag, double-click (word) and triple-click (line) select the same ranges as before"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::selection::word_mode_widens_a_single_click_to_the_whole_word",
+  "noriba-terminal[lib]::terminal::tests::selection::line_mode_selects_the_whole_row_the_user_clicked",
+  "noriba-gui[test:mouse_clipboard_router]::drag_double_click_and_triple_click_select_the_drag_word_and_line",
+]
+
+[[item]]
+id = "CLIP-016"
+title = "A selection in terminal A survives switching to B, output in B, and switching back"
+introduced = "v0.4.13"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:mouse_clipboard_router]::a_selection_survives_switching_to_another_terminal_and_back",
+]
+
+[[item]]
+id = "CLIP-017"
+title = "Real clipboard with another app: drag-select, release, paste into Notepad / TextEdit matches; text copied in Notepad / TextEdit pastes into noriba with a right-click"
+introduced = "v0.4.15"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "always"
+steps = """
+1. Run a command that prints 30 numbered lines, drag-select a few lines with the mouse and release (no copy chord)
+2. Paste into Notepad (Windows) / TextEdit (macOS)
+3. Copy some text in Notepad / TextEdit, then right-click the noriba terminal body
+"""
+expect = "The pasted text matches the selection exactly without pressing the copy chord; the right-click pastes the text copied in the other app into the input line without running it"
+
+[[item]]
+id = "CLIP-018"
+title = "macOS: drag, double-click (word) and triple-click (line) selections are copied to the clipboard on release (Copy on Select)"
+introduced = "v0.4.15"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::a_drag_selection_is_copied_on_release",
+  "noriba-gui[test:input_router]::a_double_click_copies_the_word",
+  "noriba-gui[test:input_router]::a_triple_click_copies_the_line",
+  "noriba-gui[lib]::app::input::mouse_clipboard::tests::release_copies_only_for_an_enabled_local_selection_gesture",
+]
+
+[[item]]
+id = "CLIP-019"
+title = "macOS: a bare click (no drag) leaves the clipboard unchanged"
+introduced = "v0.4.15"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::a_bare_click_leaves_the_clipboard_alone",
+]
+
+[[item]]
+id = "CLIP-020"
+title = "macOS: right-click on the terminal body pastes the clipboard into the input line without running it (zsh and bash)"
+introduced = "v0.4.15"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::right_click_pastes_the_clipboard_when_enabled",
+  "noriba-gui[lib]::app::input::mouse_clipboard::tests::right_press_pastes_only_when_enabled",
+]
+
+[[item]]
+id = "CLIP-021"
+title = "A multi-line right-click paste arrives as one bracketed paste and is not executed until Enter"
+introduced = "v0.4.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:mouse_clipboard_router]::a_multi_line_right_click_paste_is_one_bracketed_paste_with_nothing_after",
+  "noriba-gui[test:input_router]::right_click_paste_is_bracketed_when_the_shell_asked",
+]
+
+[[item]]
+id = "CLIP-022"
+title = "macOS: in a mouse app (vim mouse=a, tmux mouse on) a right-click goes to the app as SGR button 2; Shift+right-click pastes in noriba"
+introduced = "v0.4.15"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::right_click_in_a_mouse_app_forwards_button_2_press_and_release",
+  "noriba-gui[test:input_router]::right_drag_in_a_mouse_app_reports_button_2_motion",
+  "noriba-gui[test:input_router]::shift_right_click_in_a_mouse_app_is_not_forwarded",
+  "noriba-gui[test:input_router]::shift_right_click_in_a_mouse_app_pastes",
+]
+
+[[item]]
+id = "CLIP-023"
+title = "With both toggles Disabled, releasing a selection does not copy and a right-click does not paste; the copy chord still copies"
+introduced = "v0.4.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::right_click_with_paste_off_and_no_mouse_app_sends_nothing",
+  "noriba-gui[test:input_router]::copy_on_select_off_leaves_the_clipboard_alone",
+  "noriba-gui[test:input_router]::right_click_paste_off_leaves_the_pty_untouched",
+  "noriba-gui[test:mouse_clipboard_router]::copy_chord_still_copies_with_both_clipboard_toggles_off",
+  "noriba-gui[test:mouse_clipboard_router]::right_click_does_not_paste_when_right_click_paste_is_off",
+]
+
+[[item]]
+id = "CLIP-024"
+title = "The Clipboard toggles persist to settings.toml [clipboard] and come back after a restart"
+introduced = "v0.4.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:terminal_settings_commit]::saving_the_clipboard_toggles_persists_them_to_settings_toml",
+  "noriba-config[lib]::settings::font_default_tests::clipboard_round_trips_through_toml",
+  "noriba-gui[test:modal_terminal_settings]::clipboard_toggles_start_enabled_and_follow_with_clipboard",
+  "noriba-gui[test:mouse_clipboard_router]::clipboard_toggles_written_to_settings_toml_come_back_at_start_up",
+]
+tests_macos = [
+  "noriba-config[lib]::settings::font_default_tests::clipboard_round_trips_through_toml",
+  "noriba-gui[test:modal_terminal_settings]::clipboard_toggles_start_enabled_and_follow_with_clipboard",
+  "noriba-gui[test:mouse_clipboard_router]::clipboard_toggles_written_to_settings_toml_come_back_at_start_up",
+]
+
+[[item]]
+id = "CLIP-025"
+title = "A right-click on the sidebar, a PreviewCard, the splitter, the close button and toasts does nothing"
+introduced = "v0.4.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::right_click_outside_the_terminal_body_changes_nothing",
+  "noriba-gui[test:mouse_clipboard_router]::right_clicking_toast_cards_and_buttons_changes_nothing",
+]
+
+[[item]]
+id = "CLIP-026"
+title = "With Terminal Settings open, right-clicks inside or outside the modal neither close it nor paste"
+introduced = "v0.4.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::right_click_on_a_modal_scrim_keeps_the_modal_open",
+  "noriba-gui[test:mouse_clipboard_router]::right_clicking_inside_terminal_settings_neither_closes_nor_pastes_nor_toggles",
+]
+
+[[item]]
+id = "CLIP-027"
+title = "A right press during a left splitter drag is ignored and the drag continues"
+introduced = "v0.4.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::right_click_during_a_splitter_drag_keeps_the_drag_alive",
+  "noriba-gui[test:input_router]::right_click_during_a_left_selection_drag_is_ignored",
+]
+
+[[item]]
+id = "CLIP-028"
+title = "Terminal Settings Tab order is Bell, Copy on Select, Right-Click Paste, Cancel; Space toggles the focused clipboard toggle"
+introduced = "v0.4.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_terminal_settings]::tab_order_visits_the_clipboard_toggles_after_bell",
+  "noriba-gui[test:modal_terminal_settings]::space_and_enter_flip_the_focused_clipboard_toggle",
+  "noriba-gui[test:modal_terminal_settings]::clicking_a_clipboard_toggle_flips_it_and_focuses_it",
+  "noriba-gui[test:mouse_clipboard_router]::tab_walks_bell_then_clipboard_toggles_then_cancel_and_space_flips_each_toggle",
+]
+
+[[item]]
+id = "CLIP-029"
+title = "Windows: holding left and right in a mouse app and releasing in either order releases the shared mouse capture; later clicks work"
+introduced = "v0.4.15"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.17"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/input.rs",
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+]
+steps = """
+1. In vim (:set mouse=a) or tmux (mouse on), press and hold the left button
+2. While holding left, press the right button and drag
+3. Release (a) right then left, then repeat releasing (b) left then right
+4. After each run, click and drag-select normally
+"""
+expect = "noriba does not freeze in either order and the capture is released; normal clicks and selection work afterwards and no paste happens by mistake"
+
+[[item]]
+id = "CLIP-030"
+title = "In a ~600 DIP window Terminal Settings shows every control including the Clipboard row and Save / Cancel (the ~540 DIP overlap is a known gap, roadmap 5.3)"
+introduced = "v0.4.15"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_terminal_settings]::every_control_fits_inside_the_frame_in_a_600_dip_window",
+  "noriba-gui[test:modal_terminal_settings]::clipboard_row_sits_below_the_bottom_row_and_above_the_footer",
+  "noriba-gui[test:modal_terminal_settings]::terminal_settings_modal_is_580_tall_in_a_roomy_viewport",
+]
+
+[[item]]
+id = "CLIP-031"
+title = "macOS: Ctrl+click in a mouse app is a left click (not a right click, no paste)"
+introduced = "v0.4.15"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/platform/macos/input.rs",
+]
+steps = """
+1. Open vim (:set mouse=a)
+2. Ctrl+click in the terminal body
+3. Quit with :q!
+"""
+expect = "The Ctrl+click reaches vim as a left click; it is not treated as a right click and nothing is pasted"
+
+[[item]]
+id = "CLIP-032"
+title = "macOS: a right-click on a background (non-key) noriba window - record whether it pastes and whether noriba becomes key"
+introduced = "v0.4.15"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/event_loop/view.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/view_callbacks.rs",
+]
+steps = """
+1. Make another app the key window, with Right-Click Paste Enabled
+2. Two-finger click the terminal body of the noriba window in the background
+"""
+expect = "Record the observation: whether the click pastes and whether noriba becomes the key window (the owner judges the behaviour)"
+
+[[item]]
+id = "CLIP-033"
+title = "Windows: drag, double-click and triple-click selections are copied to the clipboard on release (Copy on Select)"
+introduced = "v0.4.15"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::a_drag_selection_is_copied_on_release",
+  "noriba-gui[test:input_router]::a_double_click_copies_the_word",
+  "noriba-gui[test:input_router]::a_triple_click_copies_the_line",
+  "noriba-gui[lib]::app::input::mouse_clipboard::tests::release_copies_only_for_an_enabled_local_selection_gesture",
+]
+
+[[item]]
+id = "CLIP-034"
+title = "Windows: a bare click (no drag) leaves the clipboard unchanged"
+introduced = "v0.4.15"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::a_bare_click_leaves_the_clipboard_alone",
+]
+
+[[item]]
+id = "CLIP-035"
+title = "Windows: right-click on the terminal body pastes the clipboard into the input line without running it (PS5 / PS7 / WSL)"
+introduced = "v0.4.15"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::right_click_pastes_the_clipboard_when_enabled",
+  "noriba-gui[lib]::app::input::mouse_clipboard::tests::right_press_pastes_only_when_enabled",
+]
+
+[[item]]
+id = "CLIP-036"
+title = "Windows: in a mouse app a right-click goes to the app as SGR button 2; Shift+right-click pastes in noriba"
+introduced = "v0.4.15"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::right_click_in_a_mouse_app_forwards_button_2_press_and_release",
+  "noriba-gui[test:input_router]::right_drag_in_a_mouse_app_reports_button_2_motion",
+  "noriba-gui[test:input_router]::shift_right_click_in_a_mouse_app_is_not_forwarded",
+  "noriba-gui[test:input_router]::shift_right_click_in_a_mouse_app_pastes",
+  "noriba-gui[lib]::app::input::mouse_clipboard::tests::right_press_goes_to_a_mouse_app_whatever_the_setting",
+]

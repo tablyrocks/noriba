@@ -660,6 +660,26 @@ mod tests {
     }
 
     #[test]
+    fn a_scrollback_selection_survives_output_while_scrolled_back() {
+        let (mut s, fake) = session_with_fake(4, 3);
+        accumulate_scrollback(&mut s, &fake, 8);
+        s.scroll_by(4);
+        s.begin_selection(0, 0, noriba_terminal::SelectionMode::Character);
+        s.update_selection(1, 0);
+        let selected = s.selected_text().expect("scrollback rows selected");
+        assert_eq!(selected.lines().count(), 2, "{selected:?}");
+
+        accumulate_scrollback(&mut s, &fake, 3);
+        assert!(s.is_scrolled(), "still looking at the scrollback");
+        assert_eq!(s.selected_text().as_deref(), Some(selected.as_str()));
+
+        s.scroll_to_live();
+        assert_eq!(s.selected_text().as_deref(), Some(selected.as_str()));
+        s.scroll_by(4);
+        assert_eq!(s.selected_text().as_deref(), Some(selected.as_str()));
+    }
+
+    #[test]
     fn visible_rows_length_matches_configured_rows() {
         let (mut s, fake) = session_with_fake(4, 3);
         assert_eq!(s.visible_rows().len(), 3);
