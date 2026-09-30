@@ -8,9 +8,10 @@ use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::CGSize;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBlendFactor, MTLBlendOperation, MTLClearColor, MTLCommandBuffer, MTLCommandQueue, MTLDevice,
-    MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLRenderPassDescriptor,
-    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLStoreAction, MTLTexture,
+    MTLBlendFactor, MTLBlendOperation, MTLBlitCommandEncoder, MTLClearColor, MTLCommandBuffer,
+    MTLCommandEncoder, MTLCommandQueue, MTLDevice, MTLLibrary, MTLLoadAction, MTLPixelFormat,
+    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect,
+    MTLStoreAction, MTLTexture,
 };
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
@@ -22,6 +23,9 @@ use crate::{Rect, RenderError};
 pub mod canvas;
 pub mod frame;
 pub mod glyph_cache;
+pub mod partial;
+#[cfg(test)]
+mod partial_tests;
 pub mod shadow;
 #[doc(hidden)]
 pub mod test_support;
@@ -450,6 +454,14 @@ pub fn create_pipeline(
 pub type GlyphTexture = Retained<ProtocolObject<dyn MTLTexture>>;
 pub type GlyphCache = Rc<RefCell<GenerationalCache<GlyphTexture>>>;
 
+/// The last presented drawable's texture plus what it was drawn for
+/// (spec §1-1). A partial frame starts from a copy of it.
+pub struct RetainedFrame {
+    pub texture: Retained<ProtocolObject<dyn MTLTexture>>,
+    pub size_px: (u32, u32),
+    pub scale: f32,
+}
+
 pub struct MetalBackend {
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
     pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -465,6 +477,8 @@ pub struct MetalBackend {
     pub current_command_buffer: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
     pub dpi_scale: f32,
     pub present_count: u64,
+    pub last_presented: Option<RetainedFrame>,
+    pub partial_frame_count: u64,
 }
 
 impl MetalBackend {
@@ -523,6 +537,8 @@ impl MetalBackend {
             current_command_buffer: None,
             dpi_scale: 1.0,
             present_count: 0,
+            last_presented: None,
+            partial_frame_count: 0,
         })
     }
 
@@ -543,6 +559,106 @@ impl MetalBackend {
     pub fn present_count(&self) -> u64 {
         self.present_count
     }
+
+    /// Frames presented through the partial path (test observation).
+    pub fn partial_frame_count(&self) -> u64 {
+        self.partial_frame_count
+    }
+
+    /// Whether a partial frame could start from the last presented one.
+    pub fn has_retained_frame(&self) -> bool {
+        self.last_presented.is_some()
+    }
+
+    /// The retained texture, for test read-back.
+    pub fn retained_texture(&self) -> Option<Retained<ProtocolObject<dyn MTLTexture>>> {
+        self.last_presented.as_ref().map(|r| r.texture.clone())
+    }
+
+    /// Shared setup of `begin_frame` / `begin_partial_frame`. With
+    /// `partial`, the retained texture is blitted into the new drawable,
+    /// the pass loads instead of clearing, and the clip is installed as
+    /// the canvas's root clip.
+    fn open_frame(
+        &mut self,
+        scale: f32,
+        partial: Option<(MTLScissorRect, Retained<ProtocolObject<dyn MTLTexture>>)>,
+    ) -> Result<MetalFrame<'_>, RenderError> {
+        let drawable = self.layer.nextDrawable().ok_or_else(|| {
+            RenderError::Init("failed to acquire next drawable from CAMetalLayer".into())
+        })?;
+        let target = drawable.texture();
+        let cmd_buf = self
+            .queue
+            .commandBuffer()
+            .ok_or_else(|| RenderError::Init("failed to create command buffer".into()))?;
+
+        let is_partial = partial.is_some();
+        if let Some((_, previous)) = &partial
+            && Retained::as_ptr(previous) != Retained::as_ptr(&target)
+        {
+            let blit = cmd_buf
+                .blitCommandEncoder()
+                .ok_or_else(|| RenderError::Init("failed to create blit encoder".into()))?;
+            // SAFETY: both textures are drawable-sized BGRA8 (checked via
+            // `size_px` in `begin_partial_frame`) and stay alive until the
+            // command buffer completes (the retained one is owned by
+            // `self`, the target by the drawable).
+            unsafe { blit.copyFromTexture_toTexture(previous, &target) };
+            blit.endEncoding();
+        }
+
+        let render_pass_desc = MTLRenderPassDescriptor::renderPassDescriptor();
+        let color_attachments = render_pass_desc.colorAttachments();
+        // SAFETY: color attachment index 0 always exists on a render pass
+        // descriptor.
+        let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
+        color_att.setTexture(Some(&target));
+        color_att.setLoadAction(if is_partial {
+            MTLLoadAction::Load
+        } else {
+            MTLLoadAction::Clear
+        });
+        color_att.setStoreAction(MTLStoreAction::Store);
+        color_att.setClearColor(MTLClearColor {
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 1.0,
+        });
+        let encoder = cmd_buf
+            .renderCommandEncoderWithDescriptor(&render_pass_desc)
+            .ok_or_else(|| RenderError::Init("failed to create render command encoder".into()))?;
+
+        let drawable_size = self.layer.drawableSize();
+        self.current_drawable = Some(drawable);
+        self.current_command_buffer = Some(cmd_buf);
+
+        let mut canvas = MetalCanvas::new(
+            encoder,
+            self.solid_pipeline.clone(),
+            self.textured_pipeline.clone(),
+            self.rounded_rect_pipeline.clone(),
+            self.device.clone(),
+            self.glyph_cache.clone(),
+            self.font_loader.clone(),
+            drawable_size.width as f32,
+            drawable_size.height as f32,
+            scale,
+            self.shadow_pipeline.clone(),
+            self.shadows.clone(),
+        );
+        if let Some((clip, _)) = partial {
+            canvas.push_root_clip(clip);
+        }
+        Ok(MetalFrame {
+            backend: self,
+            canvas,
+            ended: false,
+            partial: is_partial,
+            scale,
+        })
+    }
 }
 
 impl ShadowFactory for MetalBackend {
@@ -557,72 +673,31 @@ impl RenderBackend for MetalBackend {
     type Frame<'a> = MetalFrame<'a>;
 
     fn begin_frame(&mut self, scale: f32) -> Result<Self::Frame<'_>, RenderError> {
-        let drawable = self.layer.nextDrawable().ok_or_else(|| {
-            RenderError::Init("failed to acquire next drawable from CAMetalLayer".into())
-        })?;
-
-        let render_pass_desc = MTLRenderPassDescriptor::renderPassDescriptor();
-        let color_attachments = render_pass_desc.colorAttachments();
-        // SAFETY: color attachment index 0 always exists on a render pass
-        // descriptor.
-        let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
-        color_att.setTexture(Some(&drawable.texture()));
-        color_att.setLoadAction(MTLLoadAction::Clear);
-        color_att.setStoreAction(MTLStoreAction::Store);
-        color_att.setClearColor(MTLClearColor {
-            red: 0.0,
-            green: 0.0,
-            blue: 0.0,
-            alpha: 1.0,
-        });
-
-        let cmd_buf = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| RenderError::Init("failed to create command buffer".into()))?;
-
-        let encoder = cmd_buf
-            .renderCommandEncoderWithDescriptor(&render_pass_desc)
-            .ok_or_else(|| RenderError::Init("failed to create render command encoder".into()))?;
-
-        let drawable_size = self.layer.drawableSize();
-        let drawable_width = drawable_size.width as f32;
-        let drawable_height = drawable_size.height as f32;
-
-        self.current_drawable = Some(drawable);
-        self.current_command_buffer = Some(cmd_buf);
-
-        let canvas = MetalCanvas::new(
-            encoder,
-            self.solid_pipeline.clone(),
-            self.textured_pipeline.clone(),
-            self.rounded_rect_pipeline.clone(),
-            self.device.clone(),
-            self.glyph_cache.clone(),
-            self.font_loader.clone(),
-            drawable_width,
-            drawable_height,
-            scale,
-            self.shadow_pipeline.clone(),
-            self.shadows.clone(),
-        );
-
-        Ok(MetalFrame {
-            backend: self,
-            canvas,
-            ended: false,
-        })
+        self.open_frame(scale, None)
     }
 
+    /// Spec §1-2: blit the retained frame into the new drawable, then load
+    /// it and draw only inside `dirty` (the frame clip). Falls back to a
+    /// full frame whenever the retained frame cannot be trusted.
     fn begin_partial_frame(
         &mut self,
         scale: f32,
-        _dirty: Rect,
+        dirty: Rect,
     ) -> Result<Self::Frame<'_>, RenderError> {
-        self.begin_frame(scale)
+        let size = self.size();
+        let partial = self.last_presented.as_ref().and_then(|r| {
+            if r.size_px != size || r.scale != scale {
+                return None;
+            }
+            let clip = partial::dirty_to_px(dirty, scale, size)?;
+            Some((clip, r.texture.clone()))
+        });
+        self.open_frame(scale, partial)
     }
 
     fn resize(&mut self, width_px: u32, height_px: u32) -> Result<(), RenderError> {
+        // Spec §1-3: a resized drawable cannot start from the old pixels.
+        self.last_presented = None;
         self.layer
             .setDrawableSize(CGSize::new(width_px as f64, height_px as f64));
         Ok(())

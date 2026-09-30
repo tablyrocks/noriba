@@ -113,6 +113,9 @@ impl MetalCanvas {
         self.encoder.setRenderPipelineState(&self.shadow_pipeline);
         for q in quads {
             let quad = q.quad_bounds();
+            if !self.visible(quad) {
+                continue;
+            }
             let shape = self.transform_bounds(q.rect);
             let rect = [
                 shape.left * s,

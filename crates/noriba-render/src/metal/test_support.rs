@@ -235,6 +235,56 @@ impl Offscreen {
     }
 }
 
+/// BGRA8 read-back (row 0 = top) of `backend`'s retained texture — the
+/// last presented drawable — via a blit into a CPU-readable texture, since
+/// a drawable texture may be GPU-private. `None` when nothing is retained.
+pub fn read_texture_bgra(backend: &MetalBackend) -> Option<Vec<u8>> {
+    use objc2_metal::MTLBlitCommandEncoder;
+    let src = backend.retained_texture()?;
+    let (width, height) = (src.width(), src.height());
+    // SAFETY: plain descriptor constructor with the drawable's format and
+    // non-zero dimensions.
+    let desc = unsafe {
+        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+            MTLPixelFormat::BGRA8Unorm,
+            width,
+            height,
+            false,
+        )
+    };
+    desc.setUsage(MTLTextureUsage::ShaderRead);
+    let staging = backend.device.newTextureWithDescriptor(&desc)?;
+    let cmd_buf = backend.queue.commandBuffer()?;
+    let blit = cmd_buf.blitCommandEncoder()?;
+    // SAFETY: same size and pixel format; both textures outlive the
+    // command buffer, which is waited on below.
+    unsafe { blit.copyFromTexture_toTexture(&src, &staging) };
+    blit.endEncoding();
+    cmd_buf.commit();
+    cmd_buf.waitUntilCompleted();
+
+    let mut out = vec![0u8; width * height * 4];
+    let region = MTLRegion {
+        origin: MTLOrigin { x: 0, y: 0, z: 0 },
+        size: MTLSize {
+            width,
+            height,
+            depth: 1,
+        },
+    };
+    // SAFETY: `out` holds exactly `width * height` BGRA8 pixels with a
+    // `width * 4` stride matching `region`; the blit has completed.
+    unsafe {
+        staging.getBytes_bytesPerRow_fromRegion_mipmapLevel(
+            NonNull::new(out.as_mut_ptr() as *mut c_void).expect("non-null buffer"),
+            width * 4,
+            region,
+            0,
+        );
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
