@@ -213,7 +213,8 @@ pub trait WindowHandler {
 mod timer;
 pub use timer::{
     WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
-    arm_sync_watchdog, cancel_sync_watchdog, set_anim_tick_awake, set_blink_tick_awake,
+    anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog, set_anim_tick_awake,
+    set_blink_tick_awake,
 };
 
 /// v0.4.7: pure DIP → physical RECT conversion used by
@@ -442,6 +443,7 @@ impl Window {
     /// Mark the whole client area dirty so the OS schedules a repaint.
     #[cfg(target_os = "windows")]
     pub fn invalidate(&self) {
+        test_invalidations::record(self.hwnd, false);
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
@@ -453,6 +455,7 @@ impl Window {
     /// sites read the same as every other `Window::*` action.
     #[cfg(target_os = "windows")]
     pub fn post_quit(&self) {
+        test_quits::record(self.hwnd);
         unsafe {
             PostQuitMessage(0);
         }
@@ -600,6 +603,7 @@ impl Window {
             right,
             bottom,
         };
+        test_invalidations::record(self.hwnd, true);
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), Some(&win_rect), false);
         }
@@ -640,12 +644,18 @@ impl Window {
 
     /// Read the system clipboard's `CF_UNICODETEXT` payload, if any.
     pub fn read_clipboard_text(&self) -> Option<String> {
+        if let Some(text) = test_clipboard::read(self.hwnd) {
+            return text;
+        }
         crate::clipboard::read_text(self.hwnd)
     }
 
     /// Write `text` to the system clipboard as `CF_UNICODETEXT`.
     /// Returns whether the write succeeded.
     pub fn write_clipboard_text(&self, text: &str) -> bool {
+        if test_clipboard::write(self.hwnd, text) {
+            return true;
+        }
         crate::clipboard::write_text(self.hwnd, text)
     }
 
@@ -734,7 +744,156 @@ impl Window {
             )
         }
         .map_err(|e| WindowError::Create(e.to_string()))?;
+        test_clipboard::register(hwnd);
+        test_invalidations::register(hwnd);
+        test_quits::register(hwnd);
         Ok(Self { hwnd })
+    }
+}
+
+/// In-memory clipboards for the hidden windows made by `Window::create_test`
+/// (mirrors macOS `Window::headless`): tests must never read or overwrite the
+/// real Windows clipboard. A real window is never registered, so its
+/// clipboard calls always reach the OS.
+mod test_clipboard {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static CLIPBOARDS: Mutex<Option<HashMap<isize, Option<String>>>> = Mutex::new(None);
+
+    fn key(hwnd: HWND) -> isize {
+        hwnd.0 as isize
+    }
+
+    pub(super) fn register(hwnd: HWND) {
+        CLIPBOARDS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(key(hwnd), None);
+    }
+
+    /// `None` = not a test window; `Some(text)` = the in-memory content.
+    pub(super) fn read(hwnd: HWND) -> Option<Option<String>> {
+        CLIPBOARDS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&key(hwnd)).cloned())
+    }
+
+    /// Returns whether `hwnd` is a test window (and so was written in memory).
+    pub(super) fn write(hwnd: HWND, text: &str) -> bool {
+        let mut guard = CLIPBOARDS.lock().unwrap_or_else(PoisonError::into_inner);
+        match guard.as_mut().and_then(|m| m.get_mut(&key(hwnd))) {
+            Some(slot) => {
+                *slot = Some(text.to_owned());
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Test-only record of how a test window was invalidated (whole client vs a
+/// sub-rect), so tests can observe what a hidden window's update region
+/// cannot show. Only windows made by `Window::create_test` are registered;
+/// real windows pay one relaxed atomic load per invalidate.
+mod test_invalidations {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static ANY: AtomicBool = AtomicBool::new(false);
+    /// hwnd -> (full invalidates, body-rect invalidates)
+    static COUNTS: Mutex<Option<HashMap<isize, (u32, u32)>>> = Mutex::new(None);
+
+    pub(super) fn register(hwnd: HWND) {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, (0, 0));
+        ANY.store(true, Ordering::Relaxed);
+    }
+
+    pub(super) fn record(hwnd: HWND, body_rect: bool) {
+        if !ANY.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut guard = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(c) = guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
+            if body_rect {
+                c.1 += 1;
+            } else {
+                c.0 += 1;
+            }
+        }
+    }
+
+    pub(super) fn counts(hwnd: HWND) -> (u32, u32) {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&(hwnd.0 as isize)).copied())
+            .unwrap_or((0, 0))
+    }
+}
+
+/// Test-only count of `post_quit` calls per test window, so tests can see
+/// a quit request without a message loop (`PostQuitMessage` only sets a
+/// per-thread flag). Only `Window::create_test` windows are registered.
+mod test_quits {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static COUNTS: Mutex<Option<HashMap<isize, u32>>> = Mutex::new(None);
+
+    pub(super) fn register(hwnd: HWND) {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, 0);
+    }
+
+    pub(super) fn record(hwnd: HWND) {
+        let mut guard = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(c) = guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
+            *c += 1;
+        }
+    }
+
+    pub(super) fn count(hwnd: HWND) -> u32 {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&(hwnd.0 as isize)).copied())
+            .unwrap_or(0)
+    }
+}
+
+impl Window {
+    /// Test-only: how many times `post_quit` was called on a window made by
+    /// `create_test` (zero for any other window).
+    #[doc(hidden)]
+    pub fn test_quit_requests(&self) -> u32 {
+        test_quits::count(self.hwnd)
+    }
+
+    /// Test-only: `(full invalidates, body-rect invalidates)` recorded for a
+    /// window made by `create_test` (zero for any other window).
+    #[doc(hidden)]
+    pub fn test_invalidation_counts(&self) -> (u32, u32) {
+        test_invalidations::counts(self.hwnd)
     }
 }
 

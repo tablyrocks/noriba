@@ -1,0 +1,312 @@
+area = "shell-integration"
+title = "Shell integration (OSC 133 / OSC 7 hooks, zsh / bash / PowerShell / WSL)"
+
+[[item]]
+id = "SHELL-001"
+title = "The macOS login shell runs with TERM=xterm-256color whether noriba starts from Finder or from a TERM=dumb terminal"
+introduced = "v0.4.14"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_spec_tests::login_shell_spec_sets_term_to_xterm_256color_on_every_branch",
+  "noriba-pty[test:native_smoke_unix]::native_pty_applies_spec_env_on_top_of_inherited_env",
+]
+
+[[item]]
+id = "SHELL-002"
+title = "zsh reads .zshenv / .zprofile / .zshrc / .zlogin in the normal order (Homebrew PATH present) and the shim restores the user's ZDOTDIR state"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:shell_integration_unix]::zsh_login_session_reads_every_startup_file_and_emits_osc_133_and_7",
+  "noriba-gui[test:shell_integration_unix]::zsh_shim_restores_zdotdir_and_skips_hooks_when_non_interactive",
+  "noriba-gui[lib]::shell_integration::tests::zshenv_shim_restores_zdotdir_before_sourcing_user_zshenv",
+]
+
+[[item]]
+id = "SHELL-003"
+title = "A user's own ZDOTDIR is honoured and integration stays on"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:shell_integration_unix]::zsh_login_session_honours_the_users_own_zdotdir",
+  "noriba-gui[test:shell_integration_unix]::zsh_shim_restores_the_users_own_zdotdir",
+  "noriba-gui[test:shell_integration_unix]::zsh_login_session_follows_a_zdotdir_exported_by_the_users_zshenv",
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_dispatch_tests::zsh_forwards_the_users_own_zdotdir",
+]
+
+# The spinner half of the source check (M-3); the state / badge / toast half is SHELL-004.
+[[item]]
+id = "SHELL-004"
+title = "macOS zsh: the prompt marks drive Running -> Finished, the Failed badge and the completion toast (switched-away terminal and background window)"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:shell_integration_unix]::zsh_login_session_reads_every_startup_file_and_emits_osc_133_and_7",
+  "noriba-gui[test:notification_pipeline]::osc_133_bytes_from_the_shell_take_a_session_from_running_to_finished",
+  "noriba-gui[test:notification_pipeline]::a_failed_command_leaves_a_failed_badge_with_its_exit_code",
+  "noriba-gui[test:notification_pipeline]::long_command_in_a_switched_away_terminal_leaves_a_toast_and_no_flash",
+  "noriba-gui[test:notification_pipeline]::long_command_with_the_window_in_the_background_leaves_a_toast_and_one_flash",
+]
+
+[[item]]
+id = "SHELL-005"
+title = "oh-my-zsh / powerlevel10k: every prompt, from the first one, is marked (spinner, Failed, toast), including after PS1 is reassigned"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = ["crates/noriba-gui/src/shell_integration/**"]
+steps = """
+1. In a new terminal with oh-my-zsh or powerlevel10k enabled (including the very first prompt), run `sleep 6; false` (switch to another terminal), then `sleep 6; echo done`
+2. Run `PS1='%~ %# '`, then `sleep 6; echo done` again
+3. With powerlevel10k, run several prompts in a row: `sleep 6; false`, `sleep 6; echo done`, `true`, `sleep 6; false`
+"""
+expect = "Every prompt, from the first one, is marked: spinner while running, a Failed badge per failed command, a completion toast per long command; no prompt is skipped or double-marked, also after PS1 is reassigned"
+
+[[item]]
+id = "SHELL-006"
+title = "macOS zsh: the history (fc -l, ~/.zsh_history) holds no noriba hook lines and nothing is echoed at the first prompt"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:shell_integration_unix]::zsh_history_holds_no_hook_lines_and_nothing_is_echoed_before_the_first_prompt",
+  "noriba-gui[test:shell_integration_unix]::zsh_login_session_reads_every_startup_file_and_emits_osc_133_and_7",
+]
+
+[[item]]
+id = "SHELL-007"
+title = "macOS bash 3.2 login emulation: .bash_profile is read, spinner -> Failed -> toast, and an empty Enter starts no command"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:shell_integration_unix]::bash_login_emulation_reads_bash_profile_only_and_emits_osc_133_and_7",
+  "noriba-gui[test:shell_integration_unix]::bash_emits_one_c_and_d_per_command_and_none_for_empty_enter",
+  "noriba-gui[test:shell_integration_unix]::bash_debug_trap_never_skips_commands_under_extdebug",
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_dispatch_tests::bash_with_integration_uses_rcfile_login_emulation",
+]
+
+[[item]]
+id = "SHELL-008"
+title = "fish (any non-zsh/bash login shell) starts plainly with TERM_PROGRAM=noriba and no integration"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/state/shell_choice/**",
+  "crates/noriba-gui/src/state/login_shell.rs",
+]
+steps = """
+1. Add fish to `/etc/shells`, run `chsh -s "$(command -v fish)"`, restart noriba and open a terminal
+2. Run `echo $TERM_PROGRAM` and `sleep 6`
+3. Afterwards `chsh -s /bin/zsh` and restart
+"""
+expect = "fish starts as the login shell without errors; `noriba` is printed; no spinner (noriba has no fish integration)"
+
+[[item]]
+id = "SHELL-009"
+title = "macOS: OSC 7 paths with spaces, % and Japanese are percent-encoded by the hooks, decoded by noriba (terminal name follows), and restored as the cwd after a restart"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:shell_integration_unix]::encoded_osc7_round_trips_through_the_terminal_parser",
+  "noriba-gui[test:shell_integration_unix]::bash_urlencode_escapes_space_percent_and_utf8_bytes",
+  "noriba-gui[test:shell_integration_unix]::zsh_urlencode_escapes_space_percent_and_utf8_bytes",
+  "noriba-terminal[lib]::terminal::tests::osc::osc_7_decodes_hook_encoded_space_percent_semicolon_and_japanese",
+  "noriba-gui[lib]::cwd_sync::tests::sync_updates_display_name_when_cwd_changes_to_new_directory",
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_dispatch_tests::restore_cwd_is_carried_for_every_family",
+  "noriba-gui[lib]::state::persist::tests::two_projects_with_terminals_survive_a_workspace_file_round_trip",
+  "noriba-gui[lib]::app::lifecycle::boot_spawn::tests::restored_login_shell_launch_starts_in_the_persisted_cwd",
+  "noriba-gui[test:shell_integration_unix]::zsh_launched_with_a_restored_cwd_starts_there_and_reports_it_encoded",
+]
+
+[[item]]
+id = "SHELL-010"
+title = "--no-shell-integration or [shell_integration] enabled = false launches a plain -l shell (no ZDOTDIR, no spinner)"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:app_macos_smoke]::shell_integration_disabled_in_settings_launches_the_plain_login_shell",
+  "noriba-gui[test:app_macos_smoke]::no_shell_integration_flag_launches_the_plain_login_shell",
+  "noriba-gui[test:shell_integration_unix]::integration_disabled_launches_a_plain_login_zsh",
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_dispatch_tests::integration_disabled_or_missing_hook_dir_launches_plainly",
+  "noriba-gui[lib]::cli::v0_4_6_tests::no_shell_integration_composes_with_settings_enabled_via_and",
+  "noriba-gui[lib]::shell_integration::tests::install_hook_files_at_writes_nothing_when_integration_is_off",
+]
+
+[[item]]
+id = "SHELL-011"
+title = "TERM_PROGRAM / TERM_PROGRAM_VERSION are noriba and the crate version"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_dispatch_tests::zsh_with_integration_gets_the_zdotdir_shim",
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_spec_tests::login_shell_spawns_resolved_shell_with_dash_l_and_restore_cwd",
+  "noriba-gui[test:shell_integration_unix]::zsh_login_session_reads_every_startup_file_and_emits_osc_133_and_7",
+]
+
+[[item]]
+id = "SHELL-012"
+title = "The hook directory holds bash-rcfile.sh, noriba-integration.zsh, zdotdir/.zshenv (LF), no zdotdir/.zshrc; the old wsl-hook dir is left alone"
+introduced = "v0.5.0-mac.5a"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[lib]::shell_integration::tests::write_hook_files_writes_all_three_scripts",
+  "noriba-gui[lib]::shell_integration::tests::write_hook_files_deletes_stale_zdotdir_zshrc",
+  "noriba-gui[lib]::shell_integration::tests::write_hook_files_normalises_crlf",
+  "noriba-gui[lib]::shell_integration::tests::install_hook_files_at_leaves_a_legacy_wsl_hook_dir_alone",
+  "noriba-gui[lib]::shell_integration::tests::hook_dir_from_matches_the_localappdata_layout",
+]
+tests_macos = [
+  "noriba-gui[lib]::shell_integration::tests::write_hook_files_writes_all_three_scripts",
+  "noriba-gui[lib]::shell_integration::tests::write_hook_files_deletes_stale_zdotdir_zshrc",
+  "noriba-gui[lib]::shell_integration::tests::write_hook_files_normalises_crlf",
+  "noriba-gui[lib]::shell_integration::tests::install_hook_files_at_leaves_a_legacy_wsl_hook_dir_alone",
+  "noriba-gui[lib]::shell_integration::tests::hook_dir_is_under_application_support_on_macos",
+]
+
+[[item]]
+id = "SHELL-013"
+title = "Deleting the hook directory while noriba runs makes new terminals plain login shells (user config intact); a restart rewrites the files"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:app_macos_smoke]::launch_spec_without_hook_files_is_the_plain_login_launch",
+  "noriba-gui[lib]::shell_integration::tests::hook_dir_if_complete_requires_the_written_files",
+  "noriba-gui[lib]::shell_integration::tests::install_hook_files_at_returns_the_dir_after_writing",
+]
+
+[[item]]
+id = "SHELL-014"
+title = "WSL zsh now reads ~/.zshenv and runs with ZDOTDIR unset"
+introduced = "v0.5.0-mac.5a"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/shell_integration/**",
+  "crates/noriba-gui/src/state/shell_choice/**",
+]
+steps = """
+1. In WSL add `export NORIBA_QA_ZSHENV=1` to `~/.zshenv` and `export NORIBA_QA_ZSHRC=1` to `~/.zshrc`
+2. Open a new WSL zsh terminal in noriba
+3. Run `env | grep NORIBA_QA_` and `echo "${ZDOTDIR-unset}"`
+"""
+expect = "Both NORIBA_QA_ variables are listed and `unset` is printed for ZDOTDIR"
+
+[[item]]
+id = "SHELL-015"
+title = "PowerShell 5 / 7 still start with integration (OSC 133 A/B/C/D, OSC 7 cwd) and UTF-8 output such as 日本語 round-trips through a real ConPTY"
+introduced = "v0.5.0-mac.5a"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:shell_integration_windows]::powershell5_with_integration_emits_osc_133_and_7_and_round_trips_utf8",
+  "noriba-gui[test:shell_integration_windows]::powershell7_with_integration_emits_osc_133_and_7_and_round_trips_utf8",
+]
+
+[[item]]
+id = "SHELL-016"
+title = "WSL zsh: spinner, Failed badge and completion toast; cd /tmp renames the terminal tmp"
+introduced = "v0.5.0-mac.5a"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/shell_integration/**",
+  "crates/noriba-gui/src/state/shell_choice/**",
+]
+steps = """
+1. In a WSL zsh terminal run `sleep 6; false` and switch to another terminal
+2. Run `cd /tmp`
+"""
+expect = "Spinner, then Failed badge, then completion toast; the terminal is named `tmp`"
+
+[[item]]
+id = "SHELL-017"
+title = "WSL zsh fc -l / bash history hold no noriba hook lines"
+introduced = "v0.5.0-mac.5a"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/shell_integration/**",
+  "crates/noriba-gui/src/state/shell_choice/**",
+]
+steps = """
+1. In WSL zsh run `fc -l -15`
+2. In WSL bash run `history 15`
+"""
+expect = "Neither shows a noriba hook / installer line"
+
+[[item]]
+id = "SHELL-018"
+title = "WSL bash: ~/.bashrc is read, spinner -> Failed -> toast, and an empty Enter starts no command"
+introduced = "v0.5.0-mac.5a"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/shell_integration/**",
+  "crates/noriba-gui/src/state/shell_choice/**",
+]
+steps = """
+1. Add `export NORIBA_QA_BASHRC=1` to WSL `~/.bashrc`, open a WSL bash terminal and run `echo $NORIBA_QA_BASHRC`
+2. Run `sleep 6; false` and switch to another terminal
+3. Press Enter three times at an empty prompt
+"""
+expect = "`1` is printed; spinner, then Failed badge, then completion toast; an empty Enter shows no spinner, toast or Failed badge"
+
+[[item]]
+id = "SHELL-019"
+title = "WSL (zsh and bash): an OSC 7 path with spaces, % and Japanese names the terminal 100% and is restored decoded after a restart"
+introduced = "v0.5.0-mac.5a"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/shell_integration/**",
+  "crates/noriba-gui/src/state/shell_choice/**",
+]
+steps = """
+1. In WSL (zsh and bash) run `mkdir -p ~/"qa dir/日本語/100%"; cd ~/"qa dir/日本語/100%"`
+2. Quit and restart noriba, run `pwd` in that terminal
+"""
+expect = "The terminal is named `100%`; after the restart `pwd` prints the decoded path"
+
+# The spinner half of the macOS source check (mac.5a M-3); SHELL-004 covers the state, badge and toast.
+[[item]]
+id = "SHELL-020"
+title = "macOS zsh: the spinner is drawn on the sidebar row while a long command runs"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gallery/src/primitives/spinner.rs",
+  "crates/noriba-gallery/src/widgets/terminal_list_item.rs",
+]
+steps = """
+1. In a zsh terminal run `sleep 6; echo done`
+2. Watch the terminal's sidebar row while it runs
+"""
+expect = "A spinner is shown on the row while the command runs and gives way to the finished state afterwards"

@@ -1,0 +1,177 @@
+area = "keyboard-shortcuts"
+title = "Keyboard shortcuts, Option-as-Meta, modal edit chords"
+
+[[item]]
+id = "KEY-001"
+title = "Every shortcut (Windows Ctrl+Shift+1..9 / left-right / up-down / T W N R D, Ctrl+, ; Mac Cmd equivalents) runs its action once and sends nothing to the shell; project cycle commits on modifier release"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:shortcut_router]::every_shortcut_chord_runs_its_action_once_and_sends_nothing_to_the_shell",
+  "noriba-gui[test:input_router]::project_cycle_commits_on_ctrl_release",
+  "noriba-gui[test:input_router]::mac_scheme_project_cycle_commits_on_command_release",
+]
+
+[[item]]
+id = "KEY-002"
+title = "Copy / paste chords (Ctrl+Shift+C/V, Cmd+C/V) work on selections, and Cmd+A/C/X/V (Ctrl+A/C/X/V on Windows) edit modal text fields"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:mouse_clipboard_router]::copy_chord_copies_exactly_the_selected_rows_windows_scheme",
+  "noriba-gui[test:mouse_clipboard_router]::copy_chord_copies_exactly_the_selected_rows_mac_scheme",
+  "noriba-gui[test:shortcut_router]::the_paste_chord_sends_the_clipboard_text_to_the_shell",
+  "noriba-gui[test:shortcut_router]::modal_text_field_chords_move_text_between_the_field_and_the_clipboard",
+]
+
+[[item]]
+id = "KEY-003"
+title = "Holding Cmd, pressing down twice and releasing Cmd makes the previewed project MRU-first"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:input_router]::mac_scheme_project_cycle_commits_on_command_release",
+  "noriba-gui[lib]::platform::macos::tests::keyboard::mac_host_command_release_commits_a_project_cycle",
+]
+
+[[item]]
+id = "KEY-004"
+title = "Unbound Cmd chords (Cmd+K, Cmd+Home, Cmd+Return) insert nothing; Ctrl+Cmd+F / Cmd+H / Cmd+M / Cmd+Q fall through to AppKit"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/platform/macos/menu.rs",
+  "crates/noriba-gui/src/shortcut.rs",
+]
+steps = """
+1. Run `cat -v`, press Cmd+K / Cmd+Home / Cmd+Return
+2. Separately press Ctrl+Cmd+F, Cmd+H, Cmd+M, Cmd+Q
+"""
+expect = "Cmd+K / Cmd+Home / Cmd+Return insert nothing in `cat -v`; Ctrl+Cmd+F, Cmd+H, Cmd+M and Cmd+Q all work through the menu"
+
+[[item]]
+id = "KEY-005"
+title = "Ctrl+Shift+T on the Mac reaches the shell as ^T and opens no modal"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:input_router]::mac_scheme_ctrl_shift_letter_is_not_a_shortcut",
+  "noriba-gui[lib]::platform::macos::tests::keyboard::mac_host_ctrl_shift_letter_reaches_the_pty",
+]
+
+[[item]]
+id = "KEY-006"
+title = "Left Option is Meta by default: Option+B / F / Backspace / . send ESC-prefixed bytes (cat -v shows ^[b)"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::platform::macos::tests::option_meta::left_option_letter_is_meta_by_default",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::left_option_f_and_period_are_meta_by_default",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::meta_backspace_sends_esc_del_and_non_meta_arrow_up_stays_plain",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::option_meta_applies_matrix",
+]
+
+[[item]]
+id = "KEY-007"
+title = "Right Option keeps composing characters (e-acute, trademark sign) under the default `left` setting"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/platform/macos/input.rs",
+]
+steps = """
+1. On a US keyboard, press right Option+E then E
+2. Press right Option+2
+"""
+expect = "Right Option+E then E types an e with an acute accent; right Option+2 types the trademark sign"
+
+[[item]]
+id = "KEY-008"
+title = "Option+Left / Option+Right move by word whatever the option_as_meta setting is"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::platform::macos::tests::option_meta::option_arrows_are_word_motion_whatever_the_setting",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::option_arrows_are_word_motion_under_left_and_both_for_either_option_key",
+]
+
+[[item]]
+id = "KEY-009"
+title = "On a JIS keyboard Option+Yen types a backslash and is never Meta"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/platform/macos/input.rs",
+]
+steps = """
+1. On a JIS keyboard with the default `left` setting, press Option+Yen
+"""
+expect = "Types `\\` (never treated as Meta)"
+
+[[item]]
+id = "KEY-010"
+title = "The Option-as-Meta selector in Terminal Settings cycles Left, Both, Off by click / keys, saves `[keyboard] option_as_meta` and applies without restart"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:modal_terminal_settings]::click_option_as_meta_cycles_off_left_both",
+  "noriba-gui[test:modal_terminal_settings]::option_as_meta_keys_work_like_the_bell_selector",
+  "noriba-gui[test:modal_terminal_settings]::view_shows_the_selected_bottom_left_panel",
+  "noriba-gui[test:option_as_meta_commit]::saving_the_option_panel_commits_option_as_meta",
+  "noriba-gui[test:option_as_meta_commit]::saving_the_option_panel_writes_option_as_meta_to_settings_toml",
+  "noriba-gui[lib]::platform::macos::tests::option_meta::saving_the_option_panel_applies_to_the_next_keystroke",
+]
+
+[[item]]
+id = "KEY-011"
+title = "With a modal open, left Option letters go to AppKit (dead keys compose in the text field, nothing reaches the shell); Meta works again after closing"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/platform/macos/input.rs",
+]
+steps = """
+1. With the default `left` setting, open New Project (Cmd+N) and in its text field press left Option+E then E
+2. Separately press left Option+B
+3. Close the modal and press left Option+B in zsh
+"""
+expect = "The text field shows an e with an acute accent for left Option+E then E and whatever AppKit types for left Option+B, never a plain `e` / `b`; nothing reaches the shell; after closing the modal left Option+B in zsh moves back a word again"
+
+[[item]]
+id = "KEY-012"
+title = "Windows Terminal Settings still shows Drag & Drop / WSL Path Translation and saving leaves `[keyboard]` untouched"
+introduced = "v0.5.0-mac.4"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_terminal_settings]::bottom_left_panel_follows_the_build_target",
+  "noriba-gui[test:modal_terminal_settings]::view_shows_the_selected_bottom_left_panel",
+  "noriba-gui[test:option_as_meta_commit]::saving_the_wsl_panel_leaves_option_as_meta_untouched",
+]

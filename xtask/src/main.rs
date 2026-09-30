@@ -1,0 +1,94 @@
+use std::path::Path;
+use std::process::ExitCode;
+use xtask::{manifest, merge, pixel, repo_root, run};
+
+const USAGE: &str = "usage: cargo xtask qa lint
+       cargo xtask qa run [--record <ver>] [--timeout-test <min>] [--timeout-build <min>] [--gates <a,b,...>]
+       cargo xtask qa bless
+       cargo xtask qa merge <ver> [--since <ref>] [--allow-mixed]
+       cargo xtask qa status <ver> [--allow-mixed]";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("qa") => qa(&args[1..]),
+        _ => Err(USAGE.to_string()),
+    };
+    match result {
+        Ok(code) => ExitCode::from(code),
+        Err(msg) => {
+            eprintln!("{msg}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn qa(args: &[String]) -> Result<u8, String> {
+    let root = repo_root();
+    match args.first().map(String::as_str) {
+        Some("lint") => Ok(lint(&root)),
+        Some("run") => run::run(&root, &run::parse_run_options(&args[1..])?),
+        Some("bless") => {
+            let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+            pixel::bless(
+                &root,
+                manifest::Os::current(),
+                &cargo,
+                std::time::Duration::from_secs(40 * 60),
+            )
+            .map(|()| 0)
+        }
+        Some("merge") => {
+            let ver = version_arg(&args[1..])?;
+            let mut since = None;
+            let mut allow_mixed = false;
+            let mut it = args[2..].iter();
+            while let Some(a) = it.next() {
+                match a.as_str() {
+                    "--since" => since = Some(it.next().ok_or("--since needs a ref")?.clone()),
+                    "--allow-mixed" => allow_mixed = true,
+                    other => return Err(format!("unknown option `{other}`\n{USAGE}")),
+                }
+            }
+            merge::merge(&root, ver, since.as_deref(), allow_mixed)
+        }
+        Some("status") => {
+            let ver = version_arg(&args[1..])?;
+            let allow_mixed = match &args[2..] {
+                [] => false,
+                [flag] if flag == "--allow-mixed" => true,
+                _ => return Err(USAGE.to_string()),
+            };
+            merge::status(&root, ver, allow_mixed)
+        }
+        _ => Err(USAGE.to_string()),
+    }
+}
+
+fn lint(root: &Path) -> u8 {
+    let errors = match manifest::load_dir(&root.join("docs").join("qa")) {
+        Ok(m) => {
+            let errors = manifest::lint(&m);
+            if errors.is_empty() {
+                println!(
+                    "qa lint: {} items in {} files, ok",
+                    m.items().count(),
+                    m.files.len()
+                );
+            }
+            errors
+        }
+        Err(errors) => errors,
+    };
+    for e in &errors {
+        eprintln!("{e}");
+    }
+    if errors.is_empty() { 0 } else { 2 }
+}
+
+fn version_arg(args: &[String]) -> Result<&str, String> {
+    match args.first() {
+        Some(v) if manifest::is_version(v) => Ok(v),
+        _ => Err(format!("expected a version like v0.4.16\n{USAGE}")),
+    }
+}

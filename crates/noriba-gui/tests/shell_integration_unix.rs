@@ -312,6 +312,15 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
+/// Start of the `n`-th (1-based) occurrence of `needle`.
+fn find_nth(hay: &[u8], needle: &[u8], n: usize) -> Option<usize> {
+    hay.windows(needle.len())
+        .enumerate()
+        .filter(|(_, w)| *w == needle)
+        .nth(n - 1)
+        .map(|(i, _)| i)
+}
+
 /// `$HOME/work/dir with space/日本/100%`, the `cd` target of every session.
 fn tricky_work_dir(h: &Hooks) -> PathBuf {
     let work = h
@@ -360,12 +369,19 @@ impl ShellSession {
         }
         args.push(spec.exe.into_os_string());
         args.extend(spec.args);
+        // Without an explicit cwd portable-pty would start the shell in the
+        // developer's real home, so default to the session's temp HOME.
+        let cwd = spec.cwd.or_else(|| {
+            base.iter()
+                .find(|(k, _)| *k == "HOME")
+                .map(|(_, v)| PathBuf::from(v))
+        });
         let pty = NativePty::spawn(PtySpec {
             exe: "/usr/bin/env".into(),
             args,
             cols: 120,
             rows: 40,
-            cwd: spec.cwd,
+            cwd,
             env: Vec::new(),
         })
         .expect("spawn shell under env -i");
@@ -541,7 +557,8 @@ echo "ZD=[${ZDOTDIR-unset}] NU=[${NORIBA_USER_ZDOTDIR-unset}] TP=[$TERM_PROGRAM]
 }
 
 /// With a ZDOTDIR in noriba's own environment, zsh reads the user's files
-/// from there (not from $HOME) and sees that same ZDOTDIR.
+/// from there (not from $HOME) and sees that same ZDOTDIR, and the
+/// integration stays on (QA SHELL-003): OSC 133 A-E + encoded OSC 7 flow.
 #[test]
 fn zsh_login_session_honours_the_users_own_zdotdir() {
     let h = hooks();
@@ -571,8 +588,7 @@ echo "ZD=[${ZDOTDIR-unset}] NU=[${NORIBA_USER_ZDOTDIR-unset}]"
         Some(zdot.as_os_str()),
     );
     let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
-    s.wait_for(PROMPT_END, 1, "first prompt");
-    s.send_line("exit");
+    drive_standard_session(&mut s);
     let out = s.finish();
 
     assert_in_order(
@@ -589,6 +605,117 @@ echo "ZD=[${ZDOTDIR-unset}] NU=[${NORIBA_USER_ZDOTDIR-unset}]"
     assert!(
         text.contains(&format!("ZD=[{}] NU=[unset]", zdot.display())),
         "{text}"
+    );
+    assert_standard_osc(&out);
+}
+
+/// QA SHELL-006: nothing noriba does is typed at the prompt, so zsh's
+/// history (`fc -l` and the history file) never sees a hook line, and no
+/// hook text is echoed before the first prompt. The temp `.zshrc` turns
+/// the history file on explicitly (under the temp HOME), so the check
+/// always runs instead of only when zsh happened to write a file.
+#[test]
+fn zsh_history_holds_no_hook_lines_and_nothing_is_echoed_before_the_first_prompt() {
+    let h = hooks();
+    let work = tricky_work_dir(&h);
+    let histfile = h.home.join(".zsh_history");
+    fs::write(
+        h.home.join(".zshrc"),
+        "HISTFILE=\"$HOME/.zsh_history\"\nHISTSIZE=100\nSAVEHIST=100\nsetopt INC_APPEND_HISTORY\n",
+    )
+    .unwrap();
+
+    let spec = login_shell_pty_spec(
+        Path::new("/bin/zsh"),
+        120,
+        40,
+        None,
+        true,
+        Some(&h.hook),
+        None,
+    );
+    let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
+    s.wait_for(PROMPT_END, 1, "first prompt");
+    s.send_line("echo qa-history-marker");
+    s.wait_for(PROMPT_END, 2, "prompt after echo");
+    s.send_line("fc -l 1");
+    s.wait_for(PROMPT_END, 3, "prompt after fc -l");
+    s.send_line("exit");
+    let out = s.finish();
+    let text = String::from_utf8_lossy(&out);
+
+    const HOOK_TEXT: [&str; 5] = [
+        "_noriba",
+        "noriba-integration",
+        "ZDOTDIR",
+        "precmd",
+        "source",
+    ];
+    let first_prompt = find(&out, PROMPT_START).expect("133;A printed");
+    let before = String::from_utf8_lossy(&out[..first_prompt]);
+    for needle in HOOK_TEXT {
+        assert!(
+            !before.contains(needle),
+            "{needle:?} echoed before the first prompt:\n{before}"
+        );
+    }
+    // `fc -l` lists the typed command and nothing of noriba's. Its output
+    // is what the shell printed between the second 133;C and the next 133;D.
+    let fc_start = find_nth(&out, CMD_EXEC, 2).expect("133;C of fc -l") + CMD_EXEC.len();
+    let fc_end = fc_start + find(&out[fc_start..], b"\x1b]133;D;").expect("133;D of fc -l");
+    let fc_listing = String::from_utf8_lossy(&out[fc_start..fc_end]);
+    assert!(
+        fc_listing.contains("echo qa-history-marker"),
+        "fc -l did not list the command:\n{fc_listing}"
+    );
+    for needle in ["_noriba", "noriba-integration", "ZDOTDIR"] {
+        assert!(
+            !fc_listing.contains(needle),
+            "{needle:?} in fc -l:\n{fc_listing}"
+        );
+        assert!(!text.contains(needle), "{needle:?} in the session:\n{text}");
+    }
+
+    let hist = fs::read_to_string(&histfile).expect("zsh wrote the temp HISTFILE");
+    assert!(hist.contains("echo qa-history-marker"), "{hist}");
+    for needle in ["_noriba", "noriba-integration", "ZDOTDIR"] {
+        assert!(!hist.contains(needle), "{needle:?} in history:\n{hist}");
+    }
+}
+
+/// QA SHELL-009 (restart half, real shell): a zsh launched with a
+/// restored cwd holding a space, '%' and Japanese starts there — `pwd`
+/// prints the decoded path and the very first prompt's OSC 7 already
+/// carries it percent-encoded.
+#[test]
+fn zsh_launched_with_a_restored_cwd_starts_there_and_reports_it_encoded() {
+    let h = hooks();
+    let work = tricky_work_dir(&h);
+    let spec = login_shell_pty_spec(
+        Path::new("/bin/zsh"),
+        120,
+        40,
+        Some(&work),
+        true,
+        Some(&h.hook),
+        None,
+    );
+    let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
+    s.wait_for(PROMPT_END, 1, "first prompt");
+    let first_prompt = s.out.len();
+    s.send_line("pwd");
+    s.wait_for(PROMPT_END, 2, "prompt after pwd");
+    s.send_line("exit");
+    let out = s.finish();
+    let text = String::from_utf8_lossy(&out);
+
+    assert!(
+        find(&out[..first_prompt], OSC_7_ENCODED_WORK_DIR).is_some(),
+        "the first prompt must report the restored cwd, encoded:\n{text}"
+    );
+    assert!(
+        text.contains(&format!("{}\r\n", work.display())),
+        "pwd must print the decoded restored cwd {work:?}:\n{text}"
     );
 }
 

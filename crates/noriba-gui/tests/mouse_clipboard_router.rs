@@ -1,0 +1,580 @@
+//! v0.4.16 QA automation: the mouse-and-clipboard checks that used to be
+//! manual QA (v0.4.13 selection lifetime, v0.4.15 copy-on-select and
+//! right-click paste), driven through the shared `InputRouter` against a
+//! headless test `App` with a `FakePty` session. Runs on both OSes; the
+//! clipboard is each test window's in-memory one (Windows:
+//! `Window::create_test`, macOS: `Window::headless`), never the real one.
+//!
+//! Ordering note: every test lays out a frame (`Fixture::cell`) *before* it
+//! feeds text, because the first frame resizes the session to the layout.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use noriba_config::settings::{ClipboardSettings, SettingsState};
+use noriba_config::settings_io;
+use noriba_gui::app::boot::{BootPaths, load_boot};
+use noriba_gui::app::{App, CursorShape, InputHost, InputRouter};
+use noriba_gui::cli::Cli;
+use noriba_gui::shortcut::ShortcutScheme;
+use noriba_gui::state::app_state::ToastItem;
+use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::modal::{Modal, ModalForm};
+use noriba_gui::state::session_status::{CommandRecord, CompletionToast};
+use noriba_gui::widget_id::WidgetId;
+use noriba_gui::window::{MB_LEFT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
+use noriba_pty::FakePty;
+
+const VK_TAB: u32 = 0x09;
+const VK_SHIFT: u32 = 0x10;
+const VK_CONTROL: u32 = 0x11;
+const VK_MENU: u32 = 0x12;
+const VK_SPACE: u32 = 0x20;
+const VK_PRIOR: u32 = 0x21;
+const VK_NEXT: u32 = 0x22;
+const VK_LEFT: u32 = 0x25;
+const VK_RIGHT: u32 = 0x27;
+const VK_C: u32 = 0x43;
+
+struct QuietHost;
+
+impl InputHost for QuietHost {
+    fn set_cursor(&mut self, _shape: CursorShape) {}
+    fn double_click_interval(&self) -> Duration {
+        Duration::from_secs(10)
+    }
+    fn double_click_slop(&self) -> (i32, i32) {
+        (4, 4)
+    }
+    fn live_modifiers(&self) -> u32 {
+        0
+    }
+    fn arm_sync_watchdog(&mut self) {}
+    fn cancel_sync_watchdog(&mut self) {}
+}
+
+struct Fixture {
+    app: App,
+    router: InputRouter,
+    host: QuietHost,
+    fake: Arc<Mutex<FakePty>>,
+    tid: TerminalId,
+}
+
+fn fixture_with(scheme: ShortcutScheme) -> Fixture {
+    let mut app = App::new_test_app().expect("test app");
+    let (tid, fake) = app.test_seed_fake_session();
+    Fixture {
+        app,
+        router: InputRouter::with_scheme(scheme),
+        host: QuietHost,
+        fake,
+        tid,
+    }
+}
+
+fn fixture() -> Fixture {
+    fixture_with(ShortcutScheme::Windows)
+}
+
+impl Fixture {
+    fn outgoing(&self) -> Vec<u8> {
+        self.fake.lock().unwrap().outgoing().to_vec()
+    }
+    fn feed(&mut self, bytes: &[u8]) {
+        self.fake.lock().unwrap().push_incoming(bytes);
+        self.app.test_pump_all_sessions();
+    }
+    /// Lay out a frame and return the pixel centre of grid cell `(col, row)`.
+    fn cell(&mut self, col: u16, row: u16) -> (i32, i32) {
+        self.router.render_frame(&mut self.app, &mut self.host);
+        self.app
+            .test_cell_center_px(col, row)
+            .expect("main terminal laid out")
+    }
+    fn key(&mut self, vk: u32, mods: u32) {
+        self.router
+            .route_key(&mut self.app, &mut self.host, vk, mods, false);
+    }
+    fn down(&mut self, button: MouseButton, (x, y): (i32, i32), mods: u32) {
+        self.router
+            .on_mouse_down(&mut self.app, &mut self.host, button, x, y, mods);
+    }
+    fn up(&mut self, button: MouseButton, (x, y): (i32, i32)) {
+        self.router
+            .on_mouse_up(&mut self.app, &mut self.host, button, x, y);
+    }
+    fn click(&mut self, button: MouseButton, at: (i32, i32), mods: u32) {
+        self.down(button, at, mods);
+        self.up(button, at);
+    }
+    /// A left-button drag from `from` to `to`, released at `to`.
+    fn drag(&mut self, from: (i32, i32), to: (i32, i32), mods: u32) {
+        self.down(MouseButton::Left, from, mods);
+        self.router
+            .on_mouse_move(&mut self.app, &mut self.host, to.0, to.1, MB_LEFT, mods);
+        self.up(MouseButton::Left, to);
+    }
+    fn selection(&self) -> Option<String> {
+        self.app.selected_text()
+    }
+    fn clipboard(&self) -> Option<String> {
+        self.app.window().read_clipboard_text()
+    }
+    fn set_clipboard(&self, text: &str) {
+        assert!(self.app.window().write_clipboard_text(text));
+    }
+    fn set_features(&mut self, copy_on_select: bool, right_click_paste: bool) {
+        self.app.set_clipboard_settings(ClipboardSettings {
+            copy_on_select,
+            right_click_paste,
+        });
+    }
+    /// Select "alpha\nbeta" (two rows) and return its text.
+    fn select_two_rows(&mut self) -> String {
+        let from = self.cell(0, 0);
+        let to = self.cell(10, 1);
+        self.feed(b"alpha\r\nbeta\r\ngamma");
+        self.drag(from, to, 0);
+        let text = self.selection().expect("two rows selected");
+        assert_eq!(text, "alpha\nbeta");
+        text
+    }
+}
+
+fn copy_chord(scheme: ShortcutScheme) -> (u32, u32) {
+    match scheme {
+        ShortcutScheme::Windows => (VK_C, MOD_CTRL | MOD_SHIFT),
+        ShortcutScheme::Mac => (VK_C, MOD_CMD),
+    }
+}
+
+// ---- CLIP-002 / CLIP-006 / CLIP-023: the copy chord --------------------
+
+fn copy_chord_copies_exactly_the_selection(scheme: ShortcutScheme) {
+    let mut f = fixture_with(scheme);
+    let expected = f.select_two_rows();
+    f.set_clipboard("keep");
+    let (vk, mods) = copy_chord(scheme);
+    f.key(vk, mods);
+    assert_eq!(f.clipboard().as_deref(), Some(expected.as_str()));
+    assert!(f.outgoing().is_empty(), "copy must not reach the shell");
+}
+
+#[test]
+fn copy_chord_copies_exactly_the_selected_rows_windows_scheme() {
+    copy_chord_copies_exactly_the_selection(ShortcutScheme::Windows);
+}
+
+#[test]
+fn copy_chord_copies_exactly_the_selected_rows_mac_scheme() {
+    copy_chord_copies_exactly_the_selection(ShortcutScheme::Mac);
+}
+
+#[test]
+fn copy_chord_after_the_selected_rows_were_evicted_leaves_the_clipboard_alone() {
+    let mut f = fixture();
+    f.select_two_rows();
+    f.set_clipboard("keep");
+    // Push the selected rows out of the 10,000-line scrollback.
+    for _ in 0..6 {
+        let chunk = "x\r\n".repeat(2_000);
+        f.feed(chunk.as_bytes());
+    }
+    assert_eq!(f.selection(), None, "evicted rows drop the selection");
+    let (vk, mods) = copy_chord(ShortcutScheme::Windows);
+    f.key(vk, mods);
+    assert_eq!(f.clipboard().as_deref(), Some("keep"));
+}
+
+#[test]
+fn copy_chord_still_copies_with_both_clipboard_toggles_off() {
+    let mut f = fixture();
+    f.set_features(false, false);
+    let from = f.cell(0, 0);
+    let to = f.cell(10, 1);
+    f.feed(b"alpha\r\nbeta");
+    f.set_clipboard("keep");
+    f.drag(from, to, 0);
+    assert_eq!(
+        f.clipboard().as_deref(),
+        Some("keep"),
+        "Copy on Select is off: releasing the drag must not copy"
+    );
+    let (vk, mods) = copy_chord(ShortcutScheme::Windows);
+    f.key(vk, mods);
+    assert_eq!(f.clipboard().as_deref(), Some("alpha\nbeta"));
+}
+
+#[test]
+fn right_click_does_not_paste_when_right_click_paste_is_off() {
+    let mut f = fixture();
+    f.set_features(false, false);
+    f.set_clipboard("echo hi");
+    let at = f.cell(2, 1);
+    f.click(MouseButton::Right, at, 0);
+    assert!(f.outgoing().is_empty());
+}
+
+// ---- CLIP-007 / CLIP-008 / CLIP-009: what dismisses the selection -------
+
+#[test]
+fn typing_a_character_clears_the_selection_and_reaches_the_shell() {
+    let mut f = fixture();
+    f.select_two_rows();
+    f.router.on_scalar(&mut f.app, 'a');
+    assert_eq!(f.selection(), None);
+    assert_eq!(f.outgoing(), b"a");
+}
+
+#[test]
+fn committing_ime_text_clears_the_selection_and_sends_utf8() {
+    let mut f = fixture();
+    f.select_two_rows();
+    f.app.commit_composition("あ".to_string());
+    assert_eq!(f.selection(), None);
+    assert_eq!(f.outgoing(), "あ".as_bytes());
+}
+
+#[test]
+fn modifier_keys_repeated_copy_and_scroll_keys_keep_the_selection() {
+    let mut f = fixture();
+    // Give Shift+PgUp / PgDn some scrollback to move through.
+    let from = f.cell(0, 0);
+    let to = f.cell(10, 1);
+    f.feed("line\r\n".repeat(60).as_bytes());
+    f.feed(b"\x1b[H\x1b[2Jalpha\r\nbeta");
+    f.drag(from, to, 0);
+    let before = f.selection().expect("selection");
+    assert_eq!(before, "alpha\nbeta");
+
+    for vk in [VK_SHIFT, VK_CONTROL] {
+        f.key(vk, 0);
+        f.router.on_key_up(&mut f.app, vk);
+    }
+    f.router
+        .route_key(&mut f.app, &mut f.host, VK_MENU, 0, true);
+    f.router.on_key_up(&mut f.app, VK_MENU);
+    let (vk, mods) = copy_chord(ShortcutScheme::Windows);
+    f.key(vk, mods);
+    f.key(vk, mods);
+    f.key(VK_PRIOR, MOD_SHIFT);
+    assert_eq!(f.selection().as_deref(), Some(before.as_str()));
+    f.key(VK_NEXT, MOD_SHIFT);
+    assert_eq!(f.selection().as_deref(), Some(before.as_str()));
+    assert!(f.outgoing().is_empty(), "none of these reach the shell");
+}
+
+#[test]
+fn paste_clears_the_selection_and_inserts_the_text() {
+    let mut f = fixture();
+    f.select_two_rows();
+    f.app.paste("echo pasted");
+    assert_eq!(f.selection(), None);
+    assert_eq!(f.outgoing(), b"echo pasted");
+}
+
+#[test]
+fn a_file_drop_clears_the_selection_and_inserts_the_path() {
+    let mut f = fixture();
+    f.select_two_rows();
+    let (x, y) = f.cell(3, 2);
+    f.app
+        .on_drop_files(vec![PathBuf::from("/tmp/plain.txt")], x, y);
+    assert_eq!(f.selection(), None);
+    assert_eq!(f.outgoing(), b"/tmp/plain.txt");
+}
+
+// ---- CLIP-013: a mouse-tracking app --------------------------------------
+
+fn select_in_a_mouse_app(f: &mut Fixture) -> (i32, i32) {
+    let from = f.cell(0, 0);
+    let to = f.cell(4, 0);
+    f.feed(b"hello world");
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
+    // Shift keeps the drag local even inside a mouse app.
+    f.drag(from, to, MOD_SHIFT);
+    assert_eq!(f.selection().as_deref(), Some("hello"));
+    assert!(f.outgoing().is_empty());
+    to
+}
+
+#[test]
+fn a_click_forwarded_to_a_mouse_app_clears_the_selection() {
+    let mut f = fixture();
+    let at = select_in_a_mouse_app(&mut f);
+    f.click(MouseButton::Left, at, 0);
+    assert_eq!(f.selection(), None);
+    let sent = f.outgoing();
+    assert!(sent.starts_with(b"\x1b[<0;"), "SGR press: {sent:?}");
+}
+
+#[test]
+fn a_wheel_notch_forwarded_to_a_mouse_app_clears_the_selection() {
+    let mut f = fixture();
+    let (x, y) = select_in_a_mouse_app(&mut f);
+    f.router.on_wheel(&mut f.app, 120, x, y, 0);
+    assert_eq!(f.selection(), None);
+    let sent = f.outgoing();
+    assert!(sent.starts_with(b"\x1b[<64;"), "SGR wheel up: {sent:?}");
+}
+
+// ---- CLIP-014: resizing -----------------------------------------------------
+
+#[test]
+fn dragging_the_splitter_resizes_the_session_and_clears_the_selection() {
+    let mut f = fixture();
+    f.select_two_rows();
+    let y = 300;
+    let x = (0..800)
+        .find(|&x| f.app.hit_test_at(x as f32, y as f32) == Some(WidgetId::Splitter))
+        .expect("splitter hit region");
+    f.down(MouseButton::Left, (x, y), 0);
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x + 40, y, MB_LEFT, 0);
+    f.up(MouseButton::Left, (x + 40, y));
+    // The next frame re-lays out the terminal body and resizes the session.
+    f.router.render_frame(&mut f.app, &mut f.host);
+    assert_eq!(f.selection(), None);
+}
+
+#[test]
+fn resizing_the_window_clears_the_selection() {
+    let mut f = fixture();
+    f.select_two_rows();
+    f.app.resize(700, 500);
+    f.router.render_frame(&mut f.app, &mut f.host);
+    assert_eq!(f.selection(), None);
+}
+
+// ---- CLIP-015: drag / word / line ------------------------------------------
+
+#[test]
+fn drag_double_click_and_triple_click_select_the_drag_word_and_line() {
+    let mut f = fixture();
+    let start = f.cell(0, 0);
+    let p = f.cell(1, 0);
+    let to = f.cell(6, 0);
+    f.feed(b"hello world");
+
+    f.drag(start, to, 0);
+    assert_eq!(f.selection().as_deref(), Some("hello w"));
+
+    // Double-click on "hello" (a new run: the interval is long, but the
+    // click moves away from the drag's release point beyond the slop).
+    f.click(MouseButton::Left, p, 0);
+    f.click(MouseButton::Left, p, 0);
+    assert_eq!(f.selection().as_deref(), Some("hello"));
+
+    f.click(MouseButton::Left, p, 0);
+    assert_eq!(f.selection().as_deref(), Some("hello world"));
+}
+
+// ---- CLIP-016: switching terminals -------------------------------------------
+
+#[test]
+fn a_selection_survives_switching_to_another_terminal_and_back() {
+    let mut f = fixture();
+    let (tid_b, fake_b) = f.app.test_seed_fake_session_inactive();
+    let expected = f.select_two_rows();
+    let tid_a = f.tid;
+
+    f.key(VK_RIGHT, MOD_CTRL | MOD_SHIFT);
+    assert_eq!(f.app.state().active_terminal, Some(tid_b));
+    fake_b.lock().unwrap().push_incoming(b"output in B\r\n");
+    f.app.test_pump_all_sessions();
+    f.router.render_frame(&mut f.app, &mut f.host);
+
+    f.key(VK_LEFT, MOD_CTRL | MOD_SHIFT);
+    assert_eq!(f.app.state().active_terminal, Some(tid_a));
+    f.router.render_frame(&mut f.app, &mut f.host);
+    assert_eq!(f.selection().as_deref(), Some(expected.as_str()));
+}
+
+// ---- CLIP-021: multi-line right-click paste -----------------------------------
+
+#[test]
+fn a_multi_line_right_click_paste_is_one_bracketed_paste_with_nothing_after() {
+    let mut f = fixture();
+    f.set_features(false, true);
+    let at = f.cell(2, 1);
+    f.feed(b"\x1b[?2004h");
+    f.set_clipboard("echo a\necho b\necho c\n");
+    f.click(MouseButton::Right, at, 0);
+    assert_eq!(
+        f.outgoing(),
+        b"\x1b[200~echo a\necho b\necho c\n\x1b[201~",
+        "one bracketed paste; nothing (no Enter) after ESC[201~"
+    );
+}
+
+// ---- CLIP-024: start-up reads [clipboard] -------------------------------------
+
+#[test]
+fn clipboard_toggles_written_to_settings_toml_come_back_at_start_up() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let paths = BootPaths {
+        workspace: dir.path().join("workspace.toml"),
+        settings: dir.path().join("settings.toml"),
+    };
+    let saved = SettingsState {
+        clipboard: ClipboardSettings {
+            copy_on_select: false,
+            right_click_paste: true,
+        },
+        ..SettingsState::default()
+    };
+    settings_io::save_atomic(&paths.settings, &saved).expect("write settings.toml");
+
+    let plan = load_boot(&paths, &Cli::parse_from(["noriba"])).expect("boot plan");
+    let mut app = App::new_test_app_with_settings(plan.settings).expect("test app");
+    assert_eq!(
+        app.clipboard_settings(),
+        ClipboardSettings {
+            copy_on_select: false,
+            right_click_paste: true,
+        }
+    );
+
+    app.open_terminal_settings_modal();
+    let ModalForm::TerminalSettings(state) = &app.modal_stack()[0].form else {
+        panic!("Terminal Settings modal expected");
+    };
+    assert!(!state.copy_on_select, "Copy on Select shows Disabled");
+    assert!(state.right_click_paste, "Right-Click Paste shows Enabled");
+}
+
+// ---- CLIP-025 / CLIP-026: right-clicks that must do nothing ---------------------
+
+#[test]
+fn right_clicking_toast_cards_and_buttons_changes_nothing() {
+    let mut f = fixture();
+    f.set_features(false, true);
+    f.set_clipboard("echo hi");
+    let (tid_b, _fake_b) = f.app.test_seed_fake_session_inactive();
+    let active = f.app.state().active_terminal;
+    {
+        let state = f.app.test_state_mut();
+        state.toasts.push(ToastItem::SessionCrash {
+            terminal_id: tid_b,
+            terminal_name: "crashed".into(),
+            exit_code: Some(1),
+            signal: None,
+        });
+        state.completion_toasts.push(CompletionToast {
+            tid: tid_b,
+            record: CommandRecord {
+                command: Some("make".into()),
+                start: std::time::Instant::now(),
+                duration: Duration::from_secs(9),
+                exit_code: Some(2),
+                finished_at: std::time::SystemTime::now(),
+            },
+        });
+    }
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
+    f.cell(0, 0);
+
+    let mut seen: Vec<WidgetId> = Vec::new();
+    for y in (0..600).step_by(3) {
+        for x in (0..800).step_by(3) {
+            let Some(hit) = f.app.hit_test_at(x as f32, y as f32) else {
+                continue;
+            };
+            if matches!(hit, WidgetId::ToastCard(..) | WidgetId::ToastAction(..))
+                && !seen.contains(&hit)
+            {
+                seen.push(hit);
+                f.click(MouseButton::Right, (x, y), 0);
+            }
+        }
+    }
+    assert!(
+        seen.iter().any(|w| matches!(w, WidgetId::ToastCard(..))),
+        "a toast card must be on screen: {seen:?}"
+    );
+    assert!(
+        seen.iter().any(|w| matches!(w, WidgetId::ToastAction(..))),
+        "a toast button must be on screen: {seen:?}"
+    );
+    assert_eq!(f.app.state().toasts.len(), 1, "crash toast stays");
+    assert_eq!(
+        f.app.state().completion_toasts.len(),
+        1,
+        "completion toast stays"
+    );
+    assert_eq!(
+        f.app.state().active_terminal,
+        active,
+        "no terminal activated"
+    );
+    assert!(f.app.modal_stack().is_empty());
+    assert!(f.outgoing().is_empty(), "nothing pasted or forwarded");
+}
+
+#[test]
+fn right_clicking_inside_terminal_settings_neither_closes_nor_pastes_nor_toggles() {
+    let mut f = fixture();
+    f.set_features(true, true);
+    f.set_clipboard("echo hi");
+    f.cell(0, 0);
+    f.app.open_terminal_settings_modal();
+    f.router.render_frame(&mut f.app, &mut f.host);
+
+    let find = |f: &Fixture, want: &WidgetId| {
+        (0..600)
+            .step_by(2)
+            .flat_map(|y| (0..800).step_by(2).map(move |x| (x, y)))
+            .find(|&(x, y)| f.app.hit_test_at(x as f32, y as f32).as_ref() == Some(want))
+            .unwrap_or_else(|| panic!("no hit region for {want:?}"))
+    };
+    let frame_pt = find(&f, &WidgetId::ModalFrame);
+    let toggle_pt = find(&f, &WidgetId::TerminalSettingsCopyOnSelect);
+    f.click(MouseButton::Right, frame_pt, 0);
+    f.click(MouseButton::Right, toggle_pt, 0);
+
+    assert_eq!(f.app.modal_stack().len(), 1, "modal stays open");
+    let ModalForm::TerminalSettings(state) = &f.app.modal_stack()[0].form else {
+        panic!("Terminal Settings modal expected");
+    };
+    assert!(
+        state.copy_on_select,
+        "a right-click must not flip the toggle"
+    );
+    assert!(state.right_click_paste);
+    assert!(f.outgoing().is_empty(), "no paste reached the shell");
+}
+
+// ---- CLIP-028: Tab order and Space via the router -------------------------------
+
+#[test]
+fn tab_walks_bell_then_clipboard_toggles_then_cancel_and_space_flips_each_toggle() {
+    let mut f = fixture();
+    f.app.push_modal(Modal::terminal_settings(
+        &noriba_config::settings::TerminalSettings::default(),
+        false,
+        Arc::new(vec!["Cascadia Mono".to_string()]),
+    ));
+    let focused = |f: &Fixture| f.app.modal_stack().last().unwrap().focused_widget_id();
+    let mut guard = 0;
+    while focused(&f) != WidgetId::TerminalSettingsBellMode {
+        f.key(VK_TAB, 0);
+        guard += 1;
+        assert!(guard < 40, "Tab never reached the Bell control");
+    }
+    f.key(VK_TAB, 0);
+    assert_eq!(focused(&f), WidgetId::TerminalSettingsCopyOnSelect);
+    f.key(VK_SPACE, 0);
+    f.key(VK_TAB, 0);
+    assert_eq!(focused(&f), WidgetId::TerminalSettingsRightClickPaste);
+    f.key(VK_SPACE, 0);
+    f.key(VK_TAB, 0);
+    assert_eq!(focused(&f), WidgetId::TerminalSettingsCancel);
+
+    let ModalForm::TerminalSettings(state) = &f.app.modal_stack().last().unwrap().form else {
+        panic!("Terminal Settings modal expected");
+    };
+    assert!(!state.copy_on_select, "Space flipped Copy on Select");
+    assert!(!state.right_click_paste, "Space flipped Right-Click Paste");
+}

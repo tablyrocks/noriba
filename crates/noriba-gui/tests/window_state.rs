@@ -1,5 +1,3 @@
-#![cfg(target_os = "windows")]
-
 //! v0.4.7 — AppState-level tests for the WindowState / power / blink
 //! composite predicate matrix. Follows MEMORY
 //! `feedback_apptest_appstate_pattern`: App::new_test_app + direct
@@ -166,6 +164,7 @@ fn opening_modal_parks_blink() {
     assert!(app.should_blink_tick(), "modal closed → wake");
 }
 
+#[cfg(target_os = "windows")]
 #[test]
 fn windows_never_takes_the_partial_redraw_path() {
     let app = App::new_test_app().unwrap();

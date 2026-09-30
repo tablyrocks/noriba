@@ -335,3 +335,112 @@ fn test_app_new_macos_surfaces_previous_crashes_as_startup_toasts() {
         }]
     );
 }
+
+/// An `App` whose hook dir holds real hook files, built with `settings`
+/// and the parsed `argv`, so `launch_spec` would integrate unless the
+/// setting or the flag turns integration off. No shell is spawned.
+fn app_with_hook_files(
+    what: &str,
+    settings: SettingsState,
+    argv: &[&str],
+    hook: &Path,
+) -> Option<App> {
+    let backend = metal_backend(what)?;
+    noriba_gui::shell_integration::write_hook_files_to(hook).expect("write hook files");
+    Some(
+        App::new_macos(
+            backend,
+            Window::headless(),
+            Arc::new(|| {}),
+            &Config::default(),
+            1.0,
+            Some(empty_workspace()),
+            None,
+            settings,
+            noriba_gui::cli::Cli::parse_from(argv.iter().copied()),
+            Vec::new(),
+            Persistence::Disabled,
+            Some(hook.to_path_buf()),
+        )
+        .expect("App::new_macos"),
+    )
+}
+
+/// The plain `-l` login launch: no `ZDOTDIR` / `--rcfile` shim env.
+fn assert_plain_login_launch(app: &App, hook: &Path, what: &str) {
+    let shell = noriba_gui::state::login_shell::current_login_shell();
+    let plain = login_shell_pty_spec(
+        &shell,
+        80,
+        24,
+        None,
+        false,
+        Some(hook),
+        std::env::var_os("ZDOTDIR").as_deref(),
+    );
+    let (spec, _) = app.launch_spec(&ShellChoice::LoginShell, 80, 24, None);
+    assert_eq!(spec.args, plain.args, "{what}: login shell {shell:?}");
+    assert_eq!(spec.env, plain.env, "{what}: login shell {shell:?}");
+    for key in ["ZDOTDIR", "NORIBA_USER_ZDOTDIR", "NORIBA_BASH_LOGIN"] {
+        assert!(
+            !spec.env.iter().any(|(k, _)| k == key),
+            "{what}: {key} in {:?}",
+            spec.env
+        );
+    }
+    assert!(
+        spec.args.iter().all(|a| a != "--rcfile"),
+        "{what}: {:?}",
+        spec.args
+    );
+}
+
+/// QA SHELL-010 (settings half): `[shell_integration] enabled = false`
+/// makes the App launch the plain `-l` login shell even though the hook
+/// files are on disk; the same App with the default setting integrates.
+#[test]
+fn shell_integration_disabled_in_settings_launches_the_plain_login_shell() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let hook = dir.path().join("shell-integration");
+    let what = "shell_integration_disabled_in_settings_launches_the_plain_login_shell";
+
+    let Some(on) = app_with_hook_files(what, SettingsState::default(), &["noriba"], &hook) else {
+        return;
+    };
+    let (integrated, _) = on.launch_spec(&ShellChoice::LoginShell, 80, 24, None);
+    drop(on);
+
+    let mut settings = SettingsState::default();
+    settings.shell_integration.enabled = false;
+    let Some(off) = app_with_hook_files(what, settings, &["noriba"], &hook) else {
+        return;
+    };
+    assert_plain_login_launch(&off, &hook, "enabled = false");
+    let shell = noriba_gui::state::login_shell::current_login_shell();
+    if login_shell_family(&shell) != LoginShellFamily::Other {
+        let (plain, _) = off.launch_spec(&ShellChoice::LoginShell, 80, 24, None);
+        assert_ne!(
+            (integrated.args, integrated.env),
+            (plain.args, plain.env),
+            "the default setting must integrate {shell:?}"
+        );
+    }
+}
+
+/// QA SHELL-010 (CLI half): the parsed `--no-shell-integration` flag
+/// turns integration off through the App even with the setting on.
+#[test]
+fn no_shell_integration_flag_launches_the_plain_login_shell() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let hook = dir.path().join("shell-integration");
+    let Some(app) = app_with_hook_files(
+        "no_shell_integration_flag_launches_the_plain_login_shell",
+        SettingsState::default(),
+        &["noriba", "--no-shell-integration"],
+        &hook,
+    ) else {
+        return;
+    };
+    assert!(app.settings().shell_integration.enabled);
+    assert_plain_login_launch(&app, &hook, "--no-shell-integration");
+}

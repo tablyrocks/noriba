@@ -24,8 +24,8 @@ pub use geometry::dip_to_px;
 pub use input::{MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 pub use redraw::RedrawScheduler;
 pub use timer::{
-    arm_sync_watchdog, cancel_sync_watchdog, clear_tick_callbacks, set_anim_tick_awake,
-    set_blink_tick_awake, start_tick_threads,
+    anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog, clear_tick_callbacks,
+    set_anim_tick_awake, set_blink_tick_awake, start_tick_threads,
 };
 pub use window::Window;
 

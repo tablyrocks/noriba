@@ -408,6 +408,70 @@ mod tests {
         assert!(round.hover_widget.is_none());
     }
 
+    /// QA PERSIST-001: two projects with two terminals each (names, cwds
+    /// incl. a space / `%` / Japanese, a non-first active terminal) survive
+    /// a real workspace file round trip (`save_atomic` -> `load` ->
+    /// `from_workspace`).
+    #[test]
+    fn two_projects_with_terminals_survive_a_workspace_file_round_trip() {
+        let shell = ShellChoice::platform_default();
+        let cwds = [
+            "/work/alpha",
+            "/work/my project 100%/日本語 dir",
+            "/work/beta",
+            "/work/gamma",
+        ];
+        let names = ["alpha", "renamed terminal", "beta", "gamma"];
+        let (mut state, general) = AppState::seeded();
+        let second = state.add_project("Second".into());
+        let mut ids = Vec::new();
+        for (i, (name, cwd)) in names.iter().zip(cwds).enumerate() {
+            let id = TerminalId::new();
+            ids.push(id);
+            let pid = if i < 2 { general } else { second };
+            state
+                .projects
+                .iter_mut()
+                .find(|p| p.id == pid)
+                .unwrap()
+                .terminals
+                .push(TerminalSpec {
+                    id,
+                    shell: shell.clone(),
+                    name: (*name).to_string(),
+                    cwd: Some(std::path::PathBuf::from(cwd)),
+                    status: TerminalStatus::Alive,
+                });
+        }
+        // A non-first terminal of the non-first project is active.
+        state.active_project = Some(second);
+        state.active_terminal = Some(ids[3]);
+
+        let dir = TempDir::new().unwrap();
+        let path = noriba_config::workspace_io::WorkspacePath {
+            file: dir.path().join("workspace.toml"),
+        };
+        noriba_config::workspace_io::save_atomic(&path, &snapshot(&state)).unwrap();
+        let loaded = noriba_config::workspace_io::load(&path).expect("the saved workspace loads");
+        let restored = AppState::from_workspace(&loaded);
+
+        assert_eq!(restored.projects.len(), 2);
+        assert_eq!(restored.active_project, Some(second));
+        assert_eq!(restored.active_terminal, Some(ids[3]));
+        for (orig, back) in state.projects.iter().zip(&restored.projects) {
+            assert_eq!(orig.id, back.id);
+            assert_eq!(orig.name, back.name);
+            assert_eq!(orig.terminals.len(), 2);
+            assert_eq!(back.terminals.len(), 2);
+            for (a, b) in orig.terminals.iter().zip(&back.terminals) {
+                assert_eq!(a.id, b.id);
+                assert_eq!(a.name, b.name);
+                assert_eq!(a.cwd, b.cwd);
+                assert_eq!(persisted_shell(&a.shell), persisted_shell(&b.shell));
+            }
+        }
+    }
+
     #[test]
     fn save_thread_writes_after_debounce() {
         let dir = TempDir::new().unwrap();
@@ -627,6 +691,25 @@ mod tests {
         assert_eq!(
             restore_last_spawned_shell(Some(&PersistedShellChoice::PowerShell7)),
             Some(NewTerminalShell::Ps7)
+        );
+        assert_eq!(restore_last_spawned_shell(None), None);
+    }
+
+    /// A `last_spawned_shell` written by Windows is dropped on macOS
+    /// (the picker then uses its own default focus).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn restore_last_spawned_shell_drops_windows_shells_on_macos() {
+        for windows_shell in [
+            PersistedShellChoice::PowerShell5,
+            PersistedShellChoice::PowerShell7,
+            PersistedShellChoice::Wsl { distro: None },
+        ] {
+            assert_eq!(restore_last_spawned_shell(Some(&windows_shell)), None);
+        }
+        assert_eq!(
+            restore_last_spawned_shell(Some(&PersistedShellChoice::LoginShell)),
+            Some(NewTerminalShell::LoginShell)
         );
         assert_eq!(restore_last_spawned_shell(None), None);
     }

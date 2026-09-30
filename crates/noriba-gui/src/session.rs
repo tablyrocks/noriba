@@ -660,6 +660,26 @@ mod tests {
     }
 
     #[test]
+    fn a_scrollback_selection_survives_output_while_scrolled_back() {
+        let (mut s, fake) = session_with_fake(4, 3);
+        accumulate_scrollback(&mut s, &fake, 8);
+        s.scroll_by(4);
+        s.begin_selection(0, 0, noriba_terminal::SelectionMode::Character);
+        s.update_selection(1, 0);
+        let selected = s.selected_text().expect("scrollback rows selected");
+        assert_eq!(selected.lines().count(), 2, "{selected:?}");
+
+        accumulate_scrollback(&mut s, &fake, 3);
+        assert!(s.is_scrolled(), "still looking at the scrollback");
+        assert_eq!(s.selected_text().as_deref(), Some(selected.as_str()));
+
+        s.scroll_to_live();
+        assert_eq!(s.selected_text().as_deref(), Some(selected.as_str()));
+        s.scroll_by(4);
+        assert_eq!(s.selected_text().as_deref(), Some(selected.as_str()));
+    }
+
+    #[test]
     fn visible_rows_length_matches_configured_rows() {
         let (mut s, fake) = session_with_fake(4, 3);
         assert_eq!(s.visible_rows().len(), 3);
@@ -749,6 +769,51 @@ mod tests {
             rows.iter().any(|r| r.contains("Session Reconnected")),
             "terminal buffer should contain reconnection banner"
         );
+    }
+
+    /// QA SESS-005: a reconnect keeps what the dead shell had printed, in
+    /// the visible screen and in scrollback, and puts the banner below it.
+    #[test]
+    fn session_reconnect_keeps_earlier_output_and_scrollback_above_the_banner() {
+        let (mut s, fake) = session_with_fake(80, 5);
+        let mut output = Vec::new();
+        for i in 1..=12 {
+            output.extend_from_slice(format!("line-{i:02}\r\n").as_bytes());
+        }
+        fake.lock().unwrap().push_incoming(&output);
+        s.pump();
+        fake.lock().unwrap().kill();
+        assert!(!s.is_alive());
+        let scrollback_before = s.terminal().scrollback_len();
+        assert!(scrollback_before > 0, "the dead shell left scrollback");
+
+        s.reconnect(Box::new(FakePty::new()));
+
+        assert!(s.is_alive());
+        let rows: Vec<String> = s
+            .visible_rows()
+            .iter()
+            .map(|r| r.cells.iter().map(|c| c.ch).collect())
+            .collect();
+        let last_line = rows
+            .iter()
+            .position(|r| r.contains("line-12"))
+            .expect("the last printed line is still on screen");
+        let banner = rows
+            .iter()
+            .position(|r| r.contains("Session Reconnected"))
+            .expect("the banner is on screen");
+        assert!(last_line < banner, "banner goes below earlier output");
+        assert!(
+            s.terminal().scrollback_len() >= scrollback_before,
+            "scrollback is not discarded by a reconnect"
+        );
+        let oldest = s
+            .terminal()
+            .scrollback_row(s.terminal().scrollback_len() - 1)
+            .expect("oldest scrollback row");
+        let text: String = oldest.cells.iter().map(|c| c.ch).collect();
+        assert!(text.contains("line-01"), "oldest row is {text:?}");
     }
 
     #[test]

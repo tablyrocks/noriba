@@ -57,6 +57,13 @@ pub fn set_anim_tick_awake(awake: bool) {
     }
 }
 
+/// Test-only: whether the animation tick thread is currently woken
+/// (the last `set_anim_tick_awake` value).
+#[doc(hidden)]
+pub fn anim_tick_is_awake() -> bool {
+    *ANIM_TICK_WAKE.0.lock().unwrap()
+}
+
 /// Body of the dedicated animation-tick thread spawned by
 /// `run_event_loop`. Sleeps on `ANIM_TICK_WAKE` until woken, then posts
 /// `WM_NORIBA_ANIM_TICK` every 16ms until put back to sleep.

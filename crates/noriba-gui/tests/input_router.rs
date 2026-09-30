@@ -877,7 +877,6 @@ fn a_left_press_outside_the_terminal_sends_no_motion_over_a_mouse_app() {
     assert!(f.outgoing().is_empty());
 }
 
-#[cfg(target_os = "macos")]
 fn paste_on(f: &mut Fixture) {
     f.app.set_clipboard_settings(ClipboardSettings {
         copy_on_select: false,
@@ -885,7 +884,6 @@ fn paste_on(f: &mut Fixture) {
     });
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn right_click_pastes_the_clipboard_when_enabled() {
     let mut f = fixture();
@@ -896,7 +894,6 @@ fn right_click_pastes_the_clipboard_when_enabled() {
     assert_eq!(f.outgoing(), b"echo hi");
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn right_click_paste_is_bracketed_when_the_shell_asked() {
     let mut f = fixture();
@@ -908,7 +905,6 @@ fn right_click_paste_is_bracketed_when_the_shell_asked() {
     assert_eq!(f.outgoing(), b"\x1b[200~echo hi\x1b[201~");
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn shift_right_click_in_a_mouse_app_pastes() {
     let mut f = fixture();
@@ -920,7 +916,6 @@ fn shift_right_click_in_a_mouse_app_pastes() {
     assert_eq!(f.outgoing(), b"echo hi");
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn right_click_paste_off_leaves_the_pty_untouched() {
     let mut f = fixture();
@@ -930,7 +925,6 @@ fn right_click_paste_off_leaves_the_pty_untouched() {
     assert!(f.outgoing().is_empty());
 }
 
-#[cfg(target_os = "macos")]
 fn copy_on(f: &mut Fixture) {
     f.app.set_clipboard_settings(ClipboardSettings {
         copy_on_select: true,
@@ -938,12 +932,10 @@ fn copy_on(f: &mut Fixture) {
     });
 }
 
-#[cfg(target_os = "macos")]
 fn clipboard(f: &Fixture) -> Option<String> {
     f.app.window().read_clipboard_text()
 }
 
-#[cfg(target_os = "macos")]
 fn left_click(f: &mut Fixture, (x, y): (i32, i32), mods: u32) {
     f.router
         .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, mods);
@@ -951,15 +943,15 @@ fn left_click(f: &mut Fixture, (x, y): (i32, i32), mods: u32) {
         .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x, y);
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_drag_selection_is_copied_on_release() {
     let mut f = fixture();
     copy_on(&mut f);
-    f.feed(b"hello\r\nworld");
-    assert!(f.app.window().write_clipboard_text("keep"));
+    // Lay out first: the first frame resizes the session to the layout.
     let (x0, y0) = f.cell(0, 0);
     let (x1, y1) = f.cell(10, 1);
+    f.feed(b"hello\r\nworld");
+    assert!(f.app.window().write_clipboard_text("keep"));
     f.router
         .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x0, y0, 0);
     f.router
@@ -974,71 +966,65 @@ fn a_drag_selection_is_copied_on_release() {
     assert_eq!(clipboard(&f).as_deref(), Some("hello\nworld"));
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_double_click_copies_the_word() {
     let mut f = fixture();
     copy_on(&mut f);
-    f.feed(b"hello world");
     let p = f.cell(1, 0);
+    f.feed(b"hello world");
     left_click(&mut f, p, 0);
     left_click(&mut f, p, 0);
     assert_eq!(clipboard(&f).as_deref(), Some("hello"));
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_triple_click_copies_the_line() {
     let mut f = fixture();
     copy_on(&mut f);
-    f.feed(b"hello world");
     let p = f.cell(1, 0);
+    f.feed(b"hello world");
     left_click(&mut f, p, 0);
     left_click(&mut f, p, 0);
     left_click(&mut f, p, 0);
     assert_eq!(clipboard(&f).as_deref(), Some("hello world"));
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_bare_click_leaves_the_clipboard_alone() {
     // Review Focus 5.
     let mut f = fixture();
     copy_on(&mut f);
+    let p = f.cell(1, 0);
     f.feed(b"hello world");
     assert!(f.app.window().write_clipboard_text("keep"));
-    let p = f.cell(1, 0);
     left_click(&mut f, p, 0);
     assert_eq!(clipboard(&f).as_deref(), Some("keep"));
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn copy_on_select_off_leaves_the_clipboard_alone() {
     let mut f = fixture();
+    let p = f.cell(1, 0);
     f.feed(b"hello world");
     assert!(f.app.window().write_clipboard_text("keep"));
-    let p = f.cell(1, 0);
     left_click(&mut f, p, 0);
     left_click(&mut f, p, 0);
     assert_eq!(clipboard(&f).as_deref(), Some("keep"));
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_shift_selection_inside_a_mouse_app_is_copied() {
     let mut f = fixture();
     copy_on(&mut f);
+    let p = f.cell(1, 0);
     f.feed(b"hello world");
     f.feed(b"\x1b[?1000h\x1b[?1006h");
-    let p = f.cell(1, 0);
     left_click(&mut f, p, MOD_SHIFT);
     left_click(&mut f, p, MOD_SHIFT);
     assert_eq!(clipboard(&f).as_deref(), Some("hello"));
     assert!(f.outgoing().is_empty(), "Shift kept the clicks local");
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_forwarded_left_click_in_a_mouse_app_does_not_copy() {
     let mut f = fixture();

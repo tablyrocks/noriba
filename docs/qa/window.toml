@@ -1,0 +1,182 @@
+area = "window"
+title = "Window geometry, zoom / full screen / displays, power-saving state"
+
+[[item]]
+id = "WIN-001"
+title = "macOS: window position / size restore on relaunch; an unreachable saved frame (normal_x = 99999, normal_width = 0) falls back to the centered default"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/cocoa_geometry.rs",
+  "crates/noriba-gui/src/platform/macos/window.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/main_macos.rs",
+]
+steps = """
+1. Move and resize the window, quit, relaunch
+2. Quit, set `normal_x = 99999` in settings.toml, relaunch; repeat with `normal_width = 0`
+"""
+expect = "The first relaunch restores the same position and size (within 1 pt); the hand-edited frames open centered at the default 1024x640 on the main screen and the trace log shows the fallback line"
+
+[[item]]
+id = "WIN-002"
+title = "A zoomed window reopens zoomed and un-zooms to the pre-zoom frame"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/cocoa_geometry.rs",
+  "crates/noriba-gui/src/platform/macos/window.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/main_macos.rs",
+]
+steps = """
+1. Zoom via a title-bar double-click and via Window > Zoom, then quit and relaunch
+2. Un-zoom the reopened window
+"""
+expect = "The window opens zoomed; un-zooming returns to the frame from before the zoom, across the relaunch"
+
+[[item]]
+id = "WIN-003"
+title = "Quitting in native full screen reopens at the pre-full-screen frame, not full screen"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/cocoa_geometry.rs",
+  "crates/noriba-gui/src/platform/macos/window.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/main_macos.rs",
+]
+steps = """
+1. Enter native full screen (Ctrl+Cmd+F), quit while in full screen, relaunch
+"""
+expect = "noriba opens at the pre-full-screen frame, not in full screen"
+
+[[item]]
+id = "WIN-004"
+title = "First launch / off-screen fallback, quit without touching the window, relaunch: still centred at the default size"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/window.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/cocoa_geometry.rs",
+]
+steps = """
+1. Trigger the off-screen fallback (or a first launch), quit without touching the window, relaunch
+"""
+expect = "The window is still centred at the default size (the pre-centre frame was not persisted)"
+
+[[item]]
+id = "WIN-005"
+title = "External displays: restore on a display above / left, move between 1x and 2x (sharp text, grid refit, clean blink), unplug (rescue to the primary), resolution change rescue, full screen during a display change"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/cocoa_geometry.rs",
+  "crates/noriba-gui/src/platform/macos/window.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/view_callbacks.rs",
+]
+steps = """
+1. With an external display above / left of the built-in one, leave the window there and relaunch; disconnect the display and relaunch
+2. Drag the window between a Retina and a 1x display and back, watching text sharpness, the grid fit and the cursor blink
+3. Drag the window so only a sliver stays on screen and change the resolution; enter native full screen and unplug / change the display, then leave full screen
+"""
+expect = "The window restores on that display (negative normal_y / normal_x in the file) and falls back to a centered default when it is gone; text stays sharp, the grid refits and blink leaves no trails; an unreachable window is moved to the centre of the primary screen at its current size; full screen is left to AppKit"
+
+[[item]]
+id = "WIN-006"
+title = "AC / battery, Low Power Mode on / off, and starting on battery slow the unfocused spinner to about 2 Hz and restore it"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "power"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/power.rs",
+  "crates/noriba-gui/src/state/window_state.rs",
+]
+steps = """
+1. Run `sleep 30` so the sidebar row shows the Running spinner, then focus another app so noriba is visible but unfocused
+2. Unplug the charger for about 10 seconds and plug it back; separately turn Low Power Mode on and off; separately start noriba already on battery / in Low Power Mode
+"""
+expect = "While on battery or in Low Power Mode the unfocused spinner updates about twice a second, from the first unfocused frame even at start-up, and is smooth again on AC; a focused noriba is never slowed"
+
+[[item]]
+id = "WIN-007"
+title = "[power] battery_defer_background_ticks = false keeps the spinner at full rate"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:low_power_mode]::low_power_mode_respects_the_opt_out",
+  "noriba-gui[test:window_state]::spinner_tick_interval_matrix",
+  "noriba-config[lib]::settings::v0_4_7_tests::settings_toml_with_explicit_power_false_loads_verbatim",
+]
+
+[[item]]
+id = "WIN-008"
+title = "View callbacks: click focuses without typing, trackpad scroll, Cmd+H hide, Cmd release commits the cycle, zoom / full screen / corner resize refit the grid and their frames are restored"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = ["crates/noriba-gui/src/platform/macos/event_loop/**"]
+steps = """
+1. Click the terminal and scroll with the trackpad; press Cmd+H and show noriba again
+2. Press Cmd+Down and release Cmd
+3. Double-click the title bar twice (zoom), use the green button into full screen and out, drag a corner to resize, then relaunch
+"""
+expect = "The click focuses without typing anything, scrolling moves the scrollback smoothly, Cmd+H hides, releasing Cmd commits the project switch, zoom / full screen / resize refit the grid and each frame is restored on relaunch"
+
+[[item]]
+id = "WIN-009"
+title = "After minimize -> restore (or occlude -> expose) the animation tick wakes again, so hover fades and the modal animation still run"
+introduced = "v0.5.0-mac.5b"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:anim_tick_wake]::minimize_parks_the_anim_tick_and_restore_wakes_it_again",
+]
+
+[[item]]
+id = "WIN-010"
+title = "Windows: position / size / maximized restore on relaunch; a hand-edited normal_x = 99999 falls back to the primary-monitor centred default"
+introduced = "v0.5.0-mac.4"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.17"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/geometry.rs",
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+  "crates/noriba-gui/src/main_windows.rs",
+  "crates/noriba-gui/src/state/window_snapshot.rs",
+]
+steps = """
+1. Move / resize and maximize the window, quit and relaunch
+2. Quit, hand-edit `normal_x = 99999` in settings.toml, relaunch
+"""
+expect = "Position, size and maximized state are restored; the off-screen value falls back to the primary-monitor centred default"

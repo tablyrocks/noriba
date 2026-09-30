@@ -122,3 +122,18 @@ fn capture_is_released_only_once_no_button_is_held() {
     assert!(!should_release_capture(MK_RBUTTON.0));
     assert!(!should_release_capture(MK_LBUTTON.0 | MK_RBUTTON.0));
 }
+
+#[test]
+fn a_test_window_has_its_own_in_memory_clipboard() {
+    // `Window::create_test` windows must never touch the real clipboard
+    // (v0.4.16): each one owns an in-memory slot.
+    let a = Window::create_test().expect("test window");
+    let b = Window::create_test().expect("test window");
+    assert_eq!(a.read_clipboard_text(), None);
+    assert!(a.write_clipboard_text("こんにちは"));
+    assert_eq!(a.read_clipboard_text().as_deref(), Some("こんにちは"));
+    assert_eq!(b.read_clipboard_text(), None, "windows do not share a slot");
+    // `Window` is `Copy`: a copy sees the same slot.
+    let a2 = a;
+    assert_eq!(a2.read_clipboard_text().as_deref(), Some("こんにちは"));
+}

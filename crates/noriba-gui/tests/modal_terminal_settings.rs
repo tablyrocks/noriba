@@ -1006,3 +1006,46 @@ fn space_and_enter_flip_the_focused_clipboard_toggle() {
     ));
     assert!(!state.right_click_paste);
 }
+
+#[test]
+fn every_control_fits_inside_the_frame_in_a_600_dip_window() {
+    // v0.4.15 W-18: in a ~600 DIP tall window the modal keeps its 580 DIP
+    // height, so the Clipboard row and Save / Cancel must all be on screen
+    // and must not overlap each other. (The ~540 DIP overlap is a known gap
+    // tracked in roadmap §5.3 and deliberately not asserted.)
+    let viewport = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1280.0,
+        height: 600.0,
+    };
+    let current = TerminalSettings::default();
+    let mut modal = Modal::terminal_settings(&current, false, sample_fonts());
+    let frame = modal.frame_rect(viewport);
+    assert_eq!((frame.width, frame.height), (540.0, 580.0));
+    assert!(Rect::contains_rect(&viewport, &frame), "frame on screen");
+    let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], viewport) else {
+        panic!("TerminalSettings view expected");
+    };
+    let rows = [
+        ("bottom_left", view.bottom_left.0),
+        ("bell_mode", view.bell_mode.0),
+        ("copy_on_select", view.copy_on_select.0),
+        ("right_click_paste", view.right_click_paste.0),
+        ("cancel", view.cancel_button.rect),
+        ("save", view.save_button.rect),
+    ];
+    for (name, rect) in &rows {
+        assert!(
+            frame.contains_rect(rect),
+            "{name} {rect:?} lies outside the frame {frame:?}"
+        );
+    }
+    for (i, (name_a, a)) in rows.iter().enumerate() {
+        for (name_b, b) in &rows[i + 1..] {
+            let overlap =
+                a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom();
+            assert!(!overlap, "{name_a} {a:?} overlaps {name_b} {b:?}");
+        }
+    }
+}

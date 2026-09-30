@@ -1,0 +1,62 @@
+area = "persistence"
+title = "Workspace and settings survive a relaunch"
+
+[[item]]
+id = "PERSIST-001"
+title = "Quit with 2 projects x 2 terminals (one renamed) and relaunch: projects, terminals, names, cwd and active terminal are restored"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::persist::tests::two_projects_with_terminals_survive_a_workspace_file_round_trip",
+  "noriba-gui[lib]::state::persist::tests::snapshot_then_from_workspace_round_trips",
+]
+
+[[item]]
+id = "PERSIST-002"
+title = "Font, font size, colour scheme and bell changes survive a relaunch"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:settings_persistence]::a_non_default_bell_and_colour_scheme_survive_save_and_reload",
+  "noriba-gui[test:terminal_settings_commit]::confirm_terminal_settings_persists_via_settings_save",
+  "noriba-gui[test:terminal_settings_commit]::app_startup_with_custom_terminal_settings_restores_appearance",
+]
+tests_macos = [
+  "noriba-gui[test:settings_persistence]::a_non_default_bell_and_colour_scheme_survive_save_and_reload",
+]
+
+[[item]]
+id = "PERSIST-003"
+title = "Windows: the last spawned shell persists (PS7 preselected in the picker); a shell written by the other OS (login_shell) is ignored with a log line"
+introduced = "v0.5.0-mac.4"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::persist::tests::restore_last_spawned_shell_drops_unavailable_shell",
+  "noriba-gui[lib]::state::modal::shell_picker::tests::shell_picker_initial_focus_follows_last_spawned_ps5",
+  "noriba-config[lib]::settings::last_spawned_shell_tests::last_spawned_shell_round_trips_ps7",
+]
+
+[[item]]
+id = "PERSIST-004"
+title = "macOS: a restored terminal whose shell does not exist here (power_shell5) opens the login shell and logs the warning"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:restore_unavailable_shell]::a_restored_power_shell5_terminal_opens_the_login_shell_and_logs_the_warning",
+]
+
+[[item]]
+id = "PERSIST-005"
+title = "macOS: a last_spawned_shell written by Windows (power_shell7) restores as none, with no crash, and the next new terminal still spawns the login shell"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:restore_unavailable_shell]::a_last_spawned_power_shell7_restores_as_none_and_logs_the_warning",
+  "noriba-gui[lib]::state::persist::tests::restore_last_spawned_shell_drops_windows_shells_on_macos",
+  "noriba-gui[test:new_terminal_spawn_macos]::cmd_t_plus_button_and_single_candidate_request_spawn_the_login_shell_at_once",
+]

@@ -151,6 +151,12 @@ pub fn set_anim_tick_awake(awake: bool) {
     ANIM_TICK_WAKE.set_awake(awake);
 }
 
+/// Test-only: whether the animation tick thread is currently woken.
+#[doc(hidden)]
+pub fn anim_tick_is_awake() -> bool {
+    ANIM_TICK_WAKE.is_awake()
+}
+
 /// Wake or park the cursor-blink tick thread. Called by
 /// `App::refresh_blink_tick_awake`.
 pub fn set_blink_tick_awake(awake: bool) {

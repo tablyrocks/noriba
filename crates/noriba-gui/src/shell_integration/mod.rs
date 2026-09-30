@@ -534,6 +534,42 @@ mod tests {
     }
 
     #[test]
+    fn install_hook_files_at_leaves_a_legacy_wsl_hook_dir_alone() {
+        let base = unique_tempdir("hook-legacy");
+        // The pre-mac.5a location sits next to the new one under `noriba/`.
+        let legacy = base.join("noriba").join("wsl-hook");
+        fs::create_dir_all(legacy.join("zdotdir")).unwrap();
+        fs::write(
+            legacy.join("bash-rcfile.sh"),
+            b"old bash
+",
+        )
+        .unwrap();
+        fs::write(
+            legacy.join("zdotdir").join(".zshrc"),
+            b"old zsh
+",
+        )
+        .unwrap();
+
+        let dir = install_hook_files_at(true, hook_dir_from(Some(base.clone())))
+            .expect("hook files are written");
+        assert!(dir.join("zdotdir").join(".zshenv").is_file());
+
+        assert_eq!(
+            fs::read(legacy.join("bash-rcfile.sh")).unwrap(),
+            b"old bash
+"
+        );
+        assert_eq!(
+            fs::read(legacy.join("zdotdir").join(".zshrc")).unwrap(),
+            b"old zsh
+"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn write_hook_files_is_idempotent() {
         let tmp = unique_tempdir("hook-idempotent");
         write_hook_files_to(&tmp).expect("first write");

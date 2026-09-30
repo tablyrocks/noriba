@@ -175,6 +175,27 @@ impl App {
         tid
     }
 
+    /// Test-only: whether the process-wide animation tick thread is awake
+    /// (the last value `refresh_anim_tick_awake` wrote).
+    #[doc(hidden)]
+    pub fn test_anim_tick_awake(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            crate::platform::macos::timer::anim_tick_is_awake()
+        }
+        #[cfg(target_os = "windows")]
+        {
+            crate::window::anim_tick_is_awake()
+        }
+    }
+
+    /// Test-only: how many quit requests the test window received
+    /// (`Window::post_quit`).
+    #[doc(hidden)]
+    pub fn test_quit_requests(&self) -> u32 {
+        self.window().test_quit_requests()
+    }
+
     /// Test-only: flip `cursor_blinking` without touching a `Session`.
     #[doc(hidden)]
     pub fn test_set_cursor_blinking(&mut self, blinking: bool) {
@@ -224,6 +245,18 @@ impl App {
     #[doc(hidden)]
     pub fn test_metal_layer(&self) -> objc2::rc::Retained<objc2_quartz_core::CAMetalLayer> {
         self.backend.layer.clone()
+    }
+
+    /// Test-only: BGRA8 read-back (row 0 = top) of the last presented
+    /// frame as `(pixels, width_px, height_px)`, or `None` before the
+    /// first presented frame. Reads the backend's retained drawable
+    /// texture through `noriba_render::metal::test_support`.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub fn test_read_last_frame_bgra(&self) -> Option<(Vec<u8>, u32, u32)> {
+        let (w, h) = self.backend.last_presented.as_ref()?.size_px;
+        let bgra = noriba_render::metal::test_support::read_texture_bgra(&self.backend)?;
+        Some((bgra, w, h))
     }
 
     /// Test-only: whether `tid` is waiting for its exit status (a grace

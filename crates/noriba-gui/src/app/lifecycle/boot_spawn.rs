@@ -196,3 +196,56 @@ pub(super) fn seeded_test_workspace() -> WorkspaceState {
     let (state, _pid) = AppState::seeded();
     crate::state::persist::snapshot(&state)
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use noriba_config::workspace_io::{self, WorkspacePath};
+
+    use super::pty_spec_for;
+    use crate::state::app_state::AppState;
+    use crate::state::ids::TerminalId;
+    use crate::state::persist::snapshot;
+    use crate::state::project::{TerminalSpec, TerminalStatus};
+    use crate::state::shell_choice::ShellChoice;
+
+    /// QA SHELL-009 (restart half): a login-shell cwd with a space, '%'
+    /// and Japanese survives the workspace file and is the cwd of the
+    /// launch `restore_from_workspace` builds for it — decoded, as a plain
+    /// path (never `%20` / `%E6...`), with and without integration.
+    #[test]
+    fn restored_login_shell_launch_starts_in_the_persisted_cwd() {
+        let cwd = PathBuf::from("/Users/me/qa dir/日本語/100%");
+        let (mut state, pid) = AppState::seeded();
+        let tid = TerminalId::new();
+        state
+            .projects
+            .iter_mut()
+            .find(|p| p.id == pid)
+            .unwrap()
+            .terminals
+            .push(TerminalSpec {
+                id: tid,
+                shell: ShellChoice::LoginShell,
+                name: "100%".into(),
+                cwd: Some(cwd.clone()),
+                status: TerminalStatus::Alive,
+            });
+        state.active_terminal = Some(tid);
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = WorkspacePath {
+            file: dir.path().join("workspace.toml"),
+        };
+        workspace_io::save_atomic(&path, &snapshot(&state)).unwrap();
+        let restored = AppState::from_workspace(&workspace_io::load(&path).expect("loads"));
+        let spec = restored.find_terminal(tid).expect("terminal restored");
+        assert!(matches!(spec.shell, ShellChoice::LoginShell));
+
+        for (integration, hook) in [(true, Some(Path::new("/hook"))), (false, None)] {
+            let (pty, _) = pty_spec_for(spec, 80, 24, integration, hook);
+            assert_eq!(pty.cwd.as_deref(), Some(cwd.as_path()), "{integration}");
+        }
+    }
+}
