@@ -3,13 +3,18 @@
 
 pub mod artifacts;
 pub mod exec;
+pub mod gitinfo;
 pub mod glob;
 pub mod link;
 pub mod manifest;
+pub mod report;
+pub mod results;
+pub mod run;
 pub mod select;
 pub mod testlist;
 pub mod testref;
 pub mod testrun;
+pub mod timefmt;
 
 use std::path::{Path, PathBuf};
 

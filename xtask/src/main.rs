@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::process::ExitCode;
-use xtask::{manifest, repo_root};
+use xtask::{manifest, repo_root, run};
 
 const USAGE: &str = "usage: cargo xtask qa lint
        cargo xtask qa run [--record <ver>] [--timeout-test <min>] [--timeout-build <min>] [--gates <a,b,...>]
@@ -27,6 +27,7 @@ fn qa(args: &[String]) -> Result<u8, String> {
     let root = repo_root();
     match args.first().map(String::as_str) {
         Some("lint") => Ok(lint(&root)),
+        Some("run") => run::run(&root, &run::parse_run_options(&args[1..])?),
         _ => Err(USAGE.to_string()),
     }
 }
