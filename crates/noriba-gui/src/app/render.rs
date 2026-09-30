@@ -313,7 +313,7 @@ impl App {
     fn note_frame(&mut self, kind: super::frame_stats::FrameKind, now: Instant) {
         self.frame_stats.record(kind);
         if let Some(c) = self.frame_stats.take_if_due(now) {
-            tracing::debug!(
+            tracing::info!(
                 target: "noriba_gui::render",
                 full = c.full,
                 partial = c.partial,

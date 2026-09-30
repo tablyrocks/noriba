@@ -6,7 +6,7 @@
 ## 測定 (記録のみ、合否には使わない)
 
 手順 (各シナリオ共通):
-1. `RUST_LOG=noriba_gui::render=debug cargo run -p noriba-gui --release 2>&1 | tee /tmp/noriba-5b.log` で起動する。
+1. `NORIBA_FRAME_STATS=1 cargo run -p noriba-gui --release 2>&1 | tee /tmp/noriba-5b.log` で起動する。
 2. シナリオの状態にして 60 秒待つ。
 3. 別ターミナルで `sudo powermetrics --samplers cpu_power,gpu_power,tasks --show-process-energy -i 1000 -n 30 >| /tmp/pm-<ID>-<before|after>.txt` を実行する。
 4. 同時にアクティビティモニタ「エネルギー」タブで noriba の「エネルギー影響」を読む。
