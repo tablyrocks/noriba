@@ -21,8 +21,9 @@ pub mod cocoa_geometry;
 pub mod composition;
 pub mod crash;
 pub mod cwd_sync;
-pub mod dispatch;
 #[allow(dead_code)]
+pub mod dirty_region;
+pub mod dispatch;
 pub mod drop;
 pub mod hit_test;
 pub mod input;

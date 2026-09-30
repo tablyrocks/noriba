@@ -630,6 +630,14 @@ impl Window {
         ))
     }
 
+    /// v0.5.0-mac.5b: Windows keeps full-area blink repaints (v0.4.7 §9.1:
+    /// `FLIP_SEQUENTIAL` without `Present1` dirty rects cannot preserve the
+    /// rest of the back buffer).
+    #[cfg(target_os = "windows")]
+    pub fn supports_partial_redraw(&self) -> bool {
+        false
+    }
+
     /// Read the system clipboard's `CF_UNICODETEXT` payload, if any.
     pub fn read_clipboard_text(&self) -> Option<String> {
         crate::clipboard::read_text(self.hwnd)
