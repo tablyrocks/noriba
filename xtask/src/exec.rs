@@ -207,15 +207,25 @@ mod platform {
                 dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
                 ..Default::default()
             };
+            let mut resumed = 0u32;
             let mut more = Thread32First(snap, &mut entry).is_ok();
             while more {
                 if entry.th32OwnerProcessID == pid
                     && let Ok(thread) = OpenThread(THREAD_SUSPEND_RESUME, false, entry.th32ThreadID)
                 {
-                    let _ = ResumeThread(thread);
+                    // u32::MAX means the resume itself failed.
+                    if ResumeThread(thread) != u32::MAX {
+                        resumed += 1;
+                    }
                     let _ = CloseHandle(thread);
                 }
                 more = Thread32Next(snap, &mut entry).is_ok();
+            }
+            if resumed == 0 {
+                let _ = CloseHandle(snap);
+                return Err(std::io::Error::other(
+                    "could not resume the suspended child process",
+                ));
             }
             let _ = CloseHandle(snap);
         }
