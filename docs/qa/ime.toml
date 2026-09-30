@@ -1,0 +1,117 @@
+area = "ime"
+title = "Japanese IME composition display and commit"
+
+[[item]]
+id = "IME-001"
+title = "Real Japanese IME (the daily one: Kotoeri / MS-IME): type, convert (clause underlines with gaps, focused-clause highlight, left/right and Shift+left/right), Enter commits once, Esc cancels with nothing sent, Rename modal keeps its single-underline preedit"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "real-ime"
+recheck = "always"
+steps = """
+1. Type `きょうはいいてんきです` and press Space to convert
+2. Press right / left (or Shift+left / Shift+right) to move and resize the focused clause
+3. Press Enter to commit; separately press Esc (twice if needed) to cancel
+4. Open the Rename Project modal and compose / commit in its text field
+"""
+expect = "Several clauses show thin underlines with visible gaps at every boundary; the focused clause has the highlight background and the same thin underline; arrows move and resize the focus; Enter commits the converted text exactly once and the overlay disappears; Esc cancels with nothing sent to the PTY; the modal text field shows a single-run preedit and commits correctly"
+
+[[item]]
+id = "IME-002"
+title = "The same checks with every Windows IME (ATOK and Google Japanese Input besides MS-IME)"
+introduced = "v0.5.0-mac.4"
+os = ["windows"]
+kind = "manual"
+reason = "real-ime"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/composition.rs",
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+  "crates/noriba-gui/src/app/input/keyboard.rs",
+  "crates/noriba-render/src/grid/composition.rs",
+]
+steps = """
+1. With ATOK, then Google Japanese Input: compose and convert text in the terminal
+2. Press Enter to commit; separately press Esc to cancel (twice where needed)
+3. Compose / commit in the Rename Project modal text field
+"""
+expect = "Clause gaps and focused-clause highlight; Shift+left/right resize and left/right move the focus; Enter commits exactly once with no leftover overlay; Esc cancels cleanly and nothing reaches the PTY; the modal keeps its single-run look — with each IME"
+
+[[item]]
+id = "IME-003"
+title = "The same checks with Google Japanese Input for macOS"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "real-ime"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/composition.rs",
+  "crates/noriba-gui/src/platform/macos/ime.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-render/src/grid/composition.rs",
+]
+steps = """
+1. With Google Japanese Input for macOS, type `きょうはいいてんきです` and press Space
+2. Press right / left (or Shift+arrows); press Enter to commit; separately press Esc
+"""
+expect = "Several clauses show thin underlines with visible gaps, the focused clause is highlighted with the same thin underline; arrows move and resize the focus; Enter commits once; Esc cancels with nothing sent"
+
+[[item]]
+id = "IME-004"
+title = "ATOK's inline hint renders dimmed without underline, target highlighted"
+introduced = "v0.5.0-mac.4"
+os = ["windows"]
+kind = "manual"
+reason = "real-ime"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/composition.rs",
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+  "crates/noriba-render/src/grid/composition.rs",
+]
+steps = """
+1. With ATOK, trigger the inline hint (`I《私》`)
+"""
+expect = "The hint is dimmed with no underline and the target is highlighted"
+
+[[item]]
+id = "IME-005"
+title = "Before conversion the preedit is one continuous thin underline with no gaps and no highlight"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::grid::composition::tests::without_clauses_only_input_and_unknown_are_underlined_and_nothing_gaps",
+  "noriba-render[lib]::grid::recording_tests::f_ime_overlay_without_clauses_keeps_the_legacy_fill_stream",
+  "noriba-gui[lib]::composition::marked_decoration_tests::typing_without_a_thick_run_falls_back_to_the_selection_estimate",
+]
+
+[[item]]
+id = "IME-006"
+title = "A Cmd chord (Cmd+V) while marked text exists acts, keeps the preedit out of the shell and keeps the composition"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:input_router]::mac_scheme_cmd_v_during_composition_keeps_the_preedit_out_of_the_pty",
+  "noriba-gui[lib]::platform::macos::tests::keyboard::mac_host_cmd_v_during_marked_text_pastes_and_keeps_the_preedit",
+]
+
+[[item]]
+id = "IME-007"
+title = "Option key combinations during a Japanese composition do not break the preedit"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "real-ime"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+  "crates/noriba-gui/src/platform/macos/ime.rs",
+]
+steps = """
+1. During Japanese composition, press Option key combinations
+"""
+expect = "Option keys do not break the preedit (IME priority)"

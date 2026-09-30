@@ -1,0 +1,155 @@
+area = "terminal-vt"
+title = "VT scroll regions and full-screen apps"
+
+[[item]]
+id = "VT-001"
+title = "vim scrolls one line at a time past the bottom / top (j / k), :split and o / dd keep the screen intact"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::lf_at_region_bottom_scrolls_only_the_region",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::ri_at_region_top_scrolls_the_region_down",
+  "noriba-terminal[lib]::terminal::tests::line_edit::il_inserts_blank_lines_and_pushes_rows_down_within_the_region",
+  "noriba-terminal[lib]::terminal::tests::line_edit::dl_deletes_lines_and_pulls_rows_up_within_the_region",
+]
+
+[[item]]
+id = "VT-002"
+title = "vim Ctrl-D / Ctrl-U / Ctrl-F / Ctrl-B scroll without corruption"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+automate_in = "v0.4.16"
+recheck = "never"
+steps = """
+1. In vim on a long file, press Ctrl-D, Ctrl-U, Ctrl-F, Ctrl-B
+"""
+expect = "Half-screen / full-screen scrolling does not corrupt the screen"
+
+[[item]]
+id = "VT-003"
+title = "After :split / :vsplit each window scrolls without disturbing the others or the status line"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+automate_in = "v0.4.16"
+recheck = "never"
+steps = """
+1. In vim run :split and :vsplit
+2. Scroll in each window
+"""
+expect = "Other windows and the status line stay intact"
+
+[[item]]
+id = "VT-004"
+title = "o / O / dd / p mid-screen shift the rows below correctly"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::line_edit::il_inserts_blank_lines_and_pushes_rows_down_within_the_region",
+  "noriba-terminal[lib]::terminal::tests::line_edit::dl_deletes_lines_and_pulls_rows_up_within_the_region",
+]
+
+[[item]]
+id = "VT-005"
+title = "less (j / k / Space / b / G / g) and man scroll and return cleanly"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::ri_inside_the_region_just_moves_up",
+  "noriba-terminal[lib]::terminal::tests::csi::dec_1049_restores_cursor_and_sgr_on_leave",
+]
+
+[[item]]
+id = "VT-006"
+title = "htop and tmux split panes: only the pane scrolls, resize keeps the layout"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+automate_in = "v0.4.16"
+recheck = "never"
+steps = """
+1. Run htop (quit with q); resize the window
+2. Run tmux, split horizontally and vertically, run `seq 1 200` in each pane
+"""
+expect = "htop draws cleanly and survives a resize; only the pane being written to scrolls"
+
+[[item]]
+id = "VT-007"
+title = "Resizing (splitter drag) with vim open neither corrupts nor panics"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::scroll_region::resize_resets_the_scroll_region",
+  "noriba-terminal[lib]::terminal::tests::wrap::widening_resize_on_the_alternate_screen_keeps_the_last_glyph",
+  "noriba-terminal[lib]::terminal::tests::invariants::random_input_never_breaks_terminal_invariants",
+]
+
+[[item]]
+id = "VT-008"
+title = "A line exactly as wide as the terminal adds no blank line; one more character wraps exactly one character"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::wrap::printing_into_last_column_parks_cursor_there_with_pending_wrap",
+  "noriba-terminal[lib]::terminal::tests::wrap::next_glyph_after_pending_wrap_starts_the_next_row_marked_wrapped",
+  "noriba-terminal[lib]::terminal::tests::wrap::cr_clears_pending_wrap_and_stays_on_the_row",
+]
+
+[[item]]
+id = "VT-009"
+title = "EL 1 right after writing the last column does not panic and blanks the row"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::wrap::el1_at_pending_wrap_does_not_panic_and_clears_the_whole_row",
+  "noriba-terminal[lib]::terminal::tests::wrap::ed1_at_pending_wrap_does_not_panic",
+]
+
+[[item]]
+id = "VT-010"
+title = "zsh Ctrl+L clears the screen and puts the prompt on the top row"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::csi::csi_ed_2_erases_entire_screen",
+  "noriba-terminal[lib]::terminal::tests::csi::csi_cup_no_params_moves_to_origin",
+]
+
+[[item]]
+id = "VT-011"
+title = "A selection inside vim moves with its text or disappears when vim scrolls (never points at other text)"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::scroll_region::selection_inside_the_region_moves_with_its_text",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::selection_pushed_out_of_the_region_is_dropped",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::selection_straddling_the_region_is_dropped",
+]
+
+[[item]]
+id = "VT-012"
+title = "BCE known gap: with a background-coloured vim scheme, erased areas keep the default background (stripes are the Backlog BCE item); nothing else breaks"
+introduced = "v0.4.14"
+os = ["macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "never"
+steps = """
+1. In vim use a colorscheme with a background colour (for example `:colorscheme desert` and `:set background=dark`)
+2. Scroll and delete lines; look at the erased areas
+"""
+expect = "Erased areas keep the default background (stripes are the known BCE gap in the Backlog); nothing else is corrupted and nothing crashes"
