@@ -4,6 +4,7 @@
 pub mod artifacts;
 pub mod exec;
 pub mod glob;
+pub mod link;
 pub mod manifest;
 pub mod select;
 pub mod testlist;
