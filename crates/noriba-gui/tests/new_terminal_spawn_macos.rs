@@ -12,7 +12,9 @@
 //! written under `~/Library/Application Support/noriba` either.
 #![cfg(target_os = "macos")]
 
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use noriba_gui::app::{App, MenuCommand};
 use noriba_gui::dispatch::WidgetAction;
@@ -126,13 +128,40 @@ fn cmd_t_plus_button_and_single_candidate_request_spawn_the_login_shell_at_once(
             cmd.env(key, v);
         }
     }
-    let out = cmd.output().expect("spawn child");
-    let stdout = String::from_utf8_lossy(&out.stdout);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().expect("spawn child");
+    // Drain both pipes on threads so a full pipe can never stall the child.
+    let mut child_out = child.stdout.take().unwrap();
+    let mut child_err = child.stderr.take().unwrap();
+    let t_out = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        child_out.read_to_end(&mut v).ok();
+        v
+    });
+    let t_err = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        child_err.read_to_end(&mut v).ok();
+        v
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            break status;
+        }
+        if Instant::now() > deadline {
+            child.kill().ok();
+            child.wait().ok();
+            panic!("the new-terminal spawn child did not finish within 60s (killed)");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let stdout = String::from_utf8_lossy(&t_out.join().unwrap()).into_owned();
+    let stderr = String::from_utf8_lossy(&t_err.join().unwrap()).into_owned();
     assert!(
-        out.status.success(),
-        "child failed: {:?}\nstdout:\n{stdout}\nstderr:\n{}",
-        out.status,
-        String::from_utf8_lossy(&out.stderr)
+        status.success(),
+        "child failed: {status:?}\nstdout:\n{stdout}\nstderr:\n{stderr}"
     );
     // The child really ran the App part (not the no-op early return).
     assert!(

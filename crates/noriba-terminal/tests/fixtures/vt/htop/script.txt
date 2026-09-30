@@ -1,6 +1,7 @@
 # htop limited to one `sleep 60` process (`-p`), with the fixture htoprc
 # (a Blank header meter, the STATE and Command columns, 0.5 s refresh):
-# about six refresh cycles, then a snapshot, then `q`.
+# the golden is the initial draw (later refreshes send no bytes because
+# nothing changes), then a snapshot, then `q`.
 sleep 3000
 snapshot
 keys q

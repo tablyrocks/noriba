@@ -369,12 +369,19 @@ impl ShellSession {
         }
         args.push(spec.exe.into_os_string());
         args.extend(spec.args);
+        // Without an explicit cwd portable-pty would start the shell in the
+        // developer's real home, so default to the session's temp HOME.
+        let cwd = spec.cwd.or_else(|| {
+            base.iter()
+                .find(|(k, _)| *k == "HOME")
+                .map(|(_, v)| PathBuf::from(v))
+        });
         let pty = NativePty::spawn(PtySpec {
             exe: "/usr/bin/env".into(),
             args,
             cols: 120,
             rows: 40,
-            cwd: spec.cwd,
+            cwd,
             env: Vec::new(),
         })
         .expect("spawn shell under env -i");

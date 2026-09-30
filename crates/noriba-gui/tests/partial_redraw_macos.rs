@@ -415,6 +415,13 @@ fn blink_goes_partial_again_after_the_fade(app: &mut App) {
 /// mouse move) while the cursor blinks makes every frame full until the
 /// hover fade ends, both fading in and fading out, so the wash never
 /// leaves a half-drawn row behind a cursor-cell-only frame.
+///
+/// Real-time assumption: `App::render` reads `Instant::now()` and there is
+/// no injected clock, so the 100 ms hover fade runs in wall-clock time.
+/// The test needs at least one blink frame to start while the fade is
+/// still active (the `> 0` asserts); that holds because a blink render
+/// takes a few milliseconds, but a host stalled for over 100 ms between
+/// the mouse move and the first blink frame would make it fail.
 #[test]
 fn hovering_a_sidebar_row_during_blink_keeps_frames_full_until_the_fade_ends() {
     let Some(mut app) = app_with_session() else {
@@ -493,7 +500,11 @@ fn full_frame(app: &mut App) -> (Vec<u8>, u32) {
 /// blink frame is partial, it is pixel-identical to a full frame of the
 /// same state (no trail / ghost), and every pixel the painter changed for
 /// the cursor lies inside the blink dirty rect. Scale 1.0, so DIP = px.
-fn blink_toggles_match_full_frames(app: &mut App, label: &str) {
+/// Returns the drawn cursor bbox and the blink dirty rect.
+fn blink_toggles_match_full_frames(
+    app: &mut App,
+    label: &str,
+) -> ((u32, u32, u32, u32), noriba_gallery::primitives::Rect) {
     let mut previous = full_frame(app);
     let rect = app.test_blink_dirty_rect().expect("cursor rect");
     let mut cursor_bbox = None;
@@ -528,6 +539,7 @@ fn blink_toggles_match_full_frames(app: &mut App, label: &str) {
         cursor_bbox = Some(bbox);
         previous = full;
     }
+    (cursor_bbox.expect("two toggles ran"), rect)
 }
 
 /// RENDER-003: a live resize while the cursor blinks keeps the blink
@@ -563,6 +575,10 @@ fn blink_continues_after_a_resize_with_the_new_cursor_rect() {
     assert!(app.should_blink_tick(), "still blinking after the resize");
 }
 
+/// `BLINK_DIRTY_MARGIN_DIP` of `app/blink_rect.rs`, used to recover the
+/// cursor cell from the blink dirty rect.
+const BLINK_MARGIN: f32 = 2.0;
+
 /// RENDER-006: with the Bar / Underscore cursor chosen in Terminal
 /// Settings, each blink frame is partial, the dirty rect contains every
 /// pixel the painter drew for the cursor, and the partial frame is
@@ -576,7 +592,24 @@ fn edge_cursor_blinks_without_trails(style: noriba_config::SerdeCursorStyle) {
     terminal.cursor.blinking = true;
     app.confirm_terminal_settings(terminal, false);
     app.render().expect("settings render");
-    blink_toggles_match_full_frames(&mut app, &format!("{style:?}"));
+    let (bbox, rect) = blink_toggles_match_full_frames(&mut app, &format!("{style:?}"));
+    let (w, h) = (bbox.2 - bbox.0 + 1, bbox.3 - bbox.1 + 1);
+    // The dirty rect is the cursor cell plus a 2 DIP margin on each side.
+    let cell_w = rect.width - 2.0 * BLINK_MARGIN;
+    let cell_h = rect.height - 2.0 * BLINK_MARGIN;
+    match style {
+        // A Bar is a thin vertical line: far narrower than the cell, as tall as it.
+        noriba_config::SerdeCursorStyle::Bar => assert!(
+            (w as f32) <= 2.0 && (w as f32) * 3.0 <= cell_w && (h as f32) >= cell_h * 0.5,
+            "Bar cursor must be a narrow vertical line, got {w}x{h} px in a {cell_w}x{cell_h} cell"
+        ),
+        // An Underscore is a thin horizontal line: far shorter than the cell, as wide as it.
+        noriba_config::SerdeCursorStyle::Underscore => assert!(
+            (h as f32) <= 3.0 && (h as f32) * 3.0 <= cell_h && (w as f32) >= cell_w * 0.5,
+            "Underscore cursor must be a short horizontal line, got {w}x{h} px in a {cell_w}x{cell_h} cell"
+        ),
+        other => panic!("unexpected style {other:?}"),
+    }
 }
 
 #[test]

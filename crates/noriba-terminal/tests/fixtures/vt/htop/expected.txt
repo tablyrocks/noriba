@@ -1,4 +1,4 @@
-# htop -p <pid of `sleep 60`> with htop/htoprc, 80x24, after ~3 s (0.5 s refresh)
+# htop -p <pid of `sleep 60`> with htop/htoprc, 80x24, initial draw (later 0.5 s refreshes send no bytes; snapshot taken after ~3 s)
 # row 0 = the Blank header meter (header_margin=0, no screen tabs), row 1 = column header
 # (STATE `S`, the ascending sort mark, `Command`), row 2 = the one process, rows 3-22 empty,
 # row 23 = the function bar; the last glyph of the bar is at column 79 (cursor stays there)
