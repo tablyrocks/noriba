@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.15** (Windows) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.16** (Windows) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -543,9 +543,17 @@ v0.4.16 incident polluted the user's real PowerShell history): any test that
 starts a real shell must use PowerShell `-NoProfile` with `Set-PSReadLineOption
 -HistorySaveStyle SaveNothing`, a temp `HOME` / `ZDOTDIR` for zsh / bash, and
 never read or write the real `%APPDATA%` / `%LOCALAPPDATA%` / `~/Library`
-paths (QAT-004 checks the macOS mtimes by hand). Windows host: `cargo test
---workspace` 2,066 passed / 0 failed / 6 ignored (v0.4.15 baseline 1,886), and
-the runner's totals match it (QAT-009).
+paths (QAT-004 checks the mtimes, including the Windows PSReadLine history, by
+hand). Whole-branch review "With fixes" (Critical 0 / Important 4: over-claimed
+VT-006 / RENDER-002 / PERSIST-005 narrowed with new manual rows VT-013 /
+RENDER-016; `qa run` now snapshots HEAD + dirty at start and refuses a dirty
+`--record`; QAT-004 covers Windows and test files; the PowerShell guard asserts
+the `-Command` payload) → one fix wave → re-review clean. Final records at
+`1e26ce2` / `7d0fd9d` (results-only diff): Windows 11/11 gates, `cargo test
+--workspace` 2,075 passed / 0 failed / 6 ignored (v0.4.15 baseline 1,886, equal
+to the runner's totals, QAT-009); macOS 2,052 / 0 / 1 (pixel gates skipped by
+design until v0.4.18); `qa status v0.4.16` exit 0 with every manual line (11
+Windows, the macOS set) ticked OK.
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
