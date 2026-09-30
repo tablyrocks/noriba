@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.14** (Windows; implementation complete, manual QA pending) / **v0.5.0-mac.5a** (macOS feature parity): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.14** (Windows) / **v0.5.0-mac.5a** (macOS feature parity): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -407,8 +407,7 @@ since it stores absolute buffer rows. Partial-overwrite invalidation
 (alacritty-style) is out of scope (roadmap §3.23). `cargo test
 --workspace` 1505 passed / 0 failed / 5 ignored, clippy / fmt /
 check-mac clean, 17-item manual QA all pass (`docs/manual-qa-v0.4.13.md`).
-v0.4.14 (2026-09-30, implementation complete, manual QA pending — no
-`v0.4.14` tag yet): VT scroll regions. Trigger: mac.5a QA showed vim / less /
+v0.4.14 (2026-09-30): VT scroll regions. Trigger: mac.5a QA showed vim / less /
 htop / tmux do not scroll over macOS's raw PTY (Windows hid it because ConPTY
 re-renders the screen). `noriba-terminal` now implements DECSTBM (a `bottom`
 past the screen is clamped), IND / NEL / RI, VT / FF as LF, SU / SD,
@@ -444,8 +443,9 @@ erases), as is RIS (the DECSC part of the old DECSC/DECRC/RIS item is done).
 `NORIBA_REQUIRE_METAL=1 cargo test --workspace` on macOS 1773 passed / 0 failed
 / 1 ignored (baseline 1655), fmt / clippy / check-win / check-mac clean;
 whole-branch review "With fixes" (Critical 0 / Important 3 / Minor 6) -> one
-fix wave -> re-review all addressed. Not yet done: Windows-host test run,
-Windows pixel-snapshot 0-diff, and the manual QA (`docs/manual-qa-v0.4.14.md`).
+fix wave -> re-review all addressed. The Windows host `cargo test --workspace`
+and clippy `-D warnings` pass and the pixel snapshot is 0-diff; 26-item manual QA
+(macOS M-1..M-18, Windows W-1..W-8) all pass (`docs/manual-qa-v0.4.14.md`).
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
