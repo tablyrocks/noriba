@@ -33,6 +33,7 @@ use crate::window::{
 use super::super::{
     App, AppError, ClickRoute, WheelOutcome, mode_for_click_count, pty_pressed_buttons,
 };
+use super::mouse_clipboard::should_copy_on_release;
 
 /// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown.
 const VK_PRIOR: u32 = 0x21;
@@ -690,6 +691,17 @@ impl InputRouter {
         let route = app.handle_mouse_release(button, x, y, mods, forced_route);
         if route == ClickRoute::Pty {
             return;
+        }
+        // v0.4.15 (spec §3.3.4): a drag / word / line selection is copied the
+        // moment the button is released. A bare click has no effective
+        // selection, so `copy_selection_to_clipboard` leaves the clipboard
+        // alone.
+        if should_copy_on_release(
+            app.clipboard_settings().copy_on_select,
+            route,
+            self.dragging,
+        ) {
+            app.copy_selection_to_clipboard();
         }
         self.dragging = false;
         // The selection itself stays put — it only clears on input sent

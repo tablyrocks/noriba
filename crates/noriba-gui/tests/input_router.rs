@@ -894,3 +894,143 @@ fn right_click_paste_off_leaves_the_pty_untouched() {
     f.right_click(x, y, 0);
     assert!(f.outgoing().is_empty());
 }
+
+#[cfg(target_os = "macos")]
+fn copy_on(f: &mut Fixture) {
+    f.app.set_clipboard_settings(ClipboardSettings {
+        copy_on_select: true,
+        right_click_paste: false,
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn clipboard(f: &Fixture) -> Option<String> {
+    f.app.window().read_clipboard_text()
+}
+
+#[cfg(target_os = "macos")]
+fn left_click(f: &mut Fixture, (x, y): (i32, i32), mods: u32) {
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, mods);
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x, y);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_drag_selection_is_copied_on_release() {
+    let mut f = fixture();
+    copy_on(&mut f);
+    f.feed(b"hello\r\nworld");
+    assert!(f.app.window().write_clipboard_text("keep"));
+    let (x0, y0) = f.cell(0, 0);
+    let (x1, y1) = f.cell(10, 1);
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x0, y0, 0);
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x1, y1, MB_LEFT, 0);
+    assert_eq!(
+        clipboard(&f).as_deref(),
+        Some("keep"),
+        "copied on release, not while dragging"
+    );
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x1, y1);
+    assert_eq!(clipboard(&f).as_deref(), Some("hello\nworld"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_double_click_copies_the_word() {
+    let mut f = fixture();
+    copy_on(&mut f);
+    f.feed(b"hello world");
+    let p = f.cell(1, 0);
+    left_click(&mut f, p, 0);
+    left_click(&mut f, p, 0);
+    assert_eq!(clipboard(&f).as_deref(), Some("hello"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_triple_click_copies_the_line() {
+    let mut f = fixture();
+    copy_on(&mut f);
+    f.feed(b"hello world");
+    let p = f.cell(1, 0);
+    left_click(&mut f, p, 0);
+    left_click(&mut f, p, 0);
+    left_click(&mut f, p, 0);
+    assert_eq!(clipboard(&f).as_deref(), Some("hello world"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_bare_click_leaves_the_clipboard_alone() {
+    // Review Focus 5.
+    let mut f = fixture();
+    copy_on(&mut f);
+    f.feed(b"hello world");
+    assert!(f.app.window().write_clipboard_text("keep"));
+    let p = f.cell(1, 0);
+    left_click(&mut f, p, 0);
+    assert_eq!(clipboard(&f).as_deref(), Some("keep"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn copy_on_select_off_leaves_the_clipboard_alone() {
+    let mut f = fixture();
+    f.feed(b"hello world");
+    assert!(f.app.window().write_clipboard_text("keep"));
+    let p = f.cell(1, 0);
+    left_click(&mut f, p, 0);
+    left_click(&mut f, p, 0);
+    assert_eq!(clipboard(&f).as_deref(), Some("keep"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shift_selection_inside_a_mouse_app_is_copied() {
+    let mut f = fixture();
+    copy_on(&mut f);
+    f.feed(b"hello world");
+    f.feed(b"[?1000h[?1006h");
+    let p = f.cell(1, 0);
+    left_click(&mut f, p, MOD_SHIFT);
+    left_click(&mut f, p, MOD_SHIFT);
+    assert_eq!(clipboard(&f).as_deref(), Some("hello"));
+    assert!(f.outgoing().is_empty(), "Shift kept the clicks local");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_forwarded_left_click_in_a_mouse_app_does_not_copy() {
+    let mut f = fixture();
+    copy_on(&mut f);
+    f.feed(b"hello world");
+    f.feed(b"[?1000h[?1006h");
+    assert!(f.app.window().write_clipboard_text("keep"));
+    let p = f.cell(1, 0);
+    left_click(&mut f, p, 0);
+    left_click(&mut f, p, 0);
+    assert_eq!(clipboard(&f).as_deref(), Some("keep"));
+}
+
+#[test]
+fn a_forwarded_left_click_still_sends_press_and_release() {
+    // The copy hook sits after the Pty early return in `on_mouse_up`, so a
+    // left click handed to a mouse app is unchanged.
+    let mut f = fixture();
+    f.feed(b"[?1000h[?1006h");
+    let (x, y) = f.cell(1, 0);
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x, y);
+    let sent = f.outgoing();
+    assert!(
+        sent.starts_with(b"[<0;") && sent.ends_with(b"m"),
+        "{sent:?}"
+    );
+}

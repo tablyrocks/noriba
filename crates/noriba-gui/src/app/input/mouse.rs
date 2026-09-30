@@ -200,8 +200,10 @@ impl App {
     pub fn copy_selection_to_clipboard(&self) {
         if let Some(text) = self.selected_text()
             && !text.is_empty()
+            && !self.window().write_clipboard_text(&text)
         {
-            let _ = self.window().write_clipboard_text(&text);
+            // Copy on select is easy to miss, so leave a trace.
+            tracing::debug!(len = text.len(), "clipboard write failed");
         }
     }
 

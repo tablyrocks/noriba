@@ -26,6 +26,18 @@ pub(crate) fn right_press_action(route: ClickRoute, right_click_paste: bool) -> 
     }
 }
 
+/// Releasing the left button copies when copy on select is on and the
+/// press started a local selection gesture (drag / word / line). At the
+/// router's call site `route` is always `Selection` (the `Pty` release
+/// returns first); it stays a parameter so the rule reads in one place.
+pub(crate) fn should_copy_on_release(
+    copy_on_select: bool,
+    route: ClickRoute,
+    was_selecting: bool,
+) -> bool {
+    copy_on_select && route == ClickRoute::Selection && was_selecting
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,5 +64,13 @@ mod tests {
             right_press_action(ClickRoute::Selection, false),
             RightPressAction::Ignore
         );
+    }
+
+    #[test]
+    fn release_copies_only_for_an_enabled_local_selection_gesture() {
+        assert!(should_copy_on_release(true, ClickRoute::Selection, true));
+        assert!(!should_copy_on_release(false, ClickRoute::Selection, true));
+        assert!(!should_copy_on_release(true, ClickRoute::Pty, true));
+        assert!(!should_copy_on_release(true, ClickRoute::Selection, false));
     }
 }
