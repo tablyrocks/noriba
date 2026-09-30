@@ -179,6 +179,18 @@ impl App {
         self.active_session().and_then(|s| s.selected_text())
     }
 
+    /// The `[clipboard]` settings (v0.4.15): copy on select and right-click
+    /// paste.
+    pub fn clipboard_settings(&self) -> noriba_config::settings::ClipboardSettings {
+        self.settings.clipboard
+    }
+
+    /// Replace the `[clipboard]` settings. The Terminal Settings Save path
+    /// persists them with `mark_settings_dirty`; tests use this to opt in.
+    pub fn set_clipboard_settings(&mut self, value: noriba_config::settings::ClipboardSettings) {
+        self.settings.clipboard = value;
+    }
+
     /// Write the non-empty selection to the system clipboard (the
     /// router's copy chord and the Edit ▸ Copy menu item). No selection
     /// leaves the clipboard untouched.

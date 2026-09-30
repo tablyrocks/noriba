@@ -556,6 +556,18 @@ impl App {
         Some((area.x + hpad, area.y + vpad))
     }
 
+    /// Test-only: the physical client pixel at the centre of main-terminal
+    /// grid cell `(col, row)`. `None` until a frame has been laid out.
+    #[doc(hidden)]
+    pub fn test_cell_center_px(&self, col: u16, row: u16) -> Option<(i32, i32)> {
+        let (ox, oy) = self.main_terminal_grid_origin_dip()?;
+        let (cw, ch) = self.cell_size_dip();
+        let s = self.present_scale();
+        let x = (ox + (f32::from(col) + 0.5) * cw) * s;
+        let y = (oy + (f32::from(row) + 0.5) * ch) * s;
+        Some((x as i32, y as i32))
+    }
+
     /// Called from the WM_SIZE path. Resizes only the swapchain
     /// backbuffer so Direct2D can paint into the new physical client
     /// extent; the widget-tree layout picks up the new viewport rect on

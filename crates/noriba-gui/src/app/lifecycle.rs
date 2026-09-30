@@ -748,7 +748,15 @@ impl App {
     /// or headless MetalBackend on macOS, and no child processes, for integration testing shortcut and modal dispatch.
     #[doc(hidden)]
     pub fn new_test_app() -> Result<Self, AppError> {
-        Self::new_test_app_with_settings(SettingsState::default())
+        // v0.4.15: the mouse clipboard features stay off in the default test
+        // app so mouse tests never read or overwrite the real Windows
+        // clipboard; a test opts in with `set_clipboard_settings`.
+        let mut settings = SettingsState::default();
+        settings.clipboard = noriba_config::settings::ClipboardSettings {
+            copy_on_select: false,
+            right_click_paste: false,
+        };
+        Self::new_test_app_with_settings(settings)
     }
 
     /// Test helper: construct an `App` with pre-populated settings state on

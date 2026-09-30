@@ -8,6 +8,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use noriba_config::settings::ClipboardSettings;
 use noriba_gui::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::ids::TerminalId;
@@ -528,4 +529,44 @@ fn word_motion_in_a_modal_moves_the_caret() {
     let caret = f.app.modal_stack()[0].text_field().map(|tf| tf.cursor_pos);
     assert_eq!(caret, Some(1));
     assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn test_app_starts_with_mouse_clipboard_features_off() {
+    // v0.4.15: router tests must never touch the real Windows clipboard.
+    let app = App::new_test_app().expect("test app");
+    assert_eq!(
+        app.clipboard_settings(),
+        ClipboardSettings {
+            copy_on_select: false,
+            right_click_paste: false,
+        }
+    );
+}
+
+#[test]
+fn set_clipboard_settings_is_read_back() {
+    let mut app = App::new_test_app().expect("test app");
+    let on = ClipboardSettings {
+        copy_on_select: true,
+        right_click_paste: false,
+    };
+    app.set_clipboard_settings(on);
+    assert_eq!(app.clipboard_settings(), on);
+}
+
+#[test]
+fn cell_center_hits_the_main_terminal_after_a_frame() {
+    let mut f = fixture();
+    assert_eq!(f.app.test_cell_center_px(0, 0), None, "no layout yet");
+    f.router.render_frame(&mut f.app, &mut f.host);
+    let (x, y) = f
+        .app
+        .test_cell_center_px(0, 0)
+        .expect("layout after a frame");
+    let s = f.app.present_scale();
+    assert_eq!(
+        f.app.hit_test_at(x as f32 / s, y as f32 / s),
+        Some(WidgetId::MainTerminal)
+    );
 }
