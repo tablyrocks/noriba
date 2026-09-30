@@ -453,8 +453,17 @@ impl App {
         // `rescale`'s `set_dpi` failed (its early return), keep drawing at
         // the stale DPI like the old infallible `begin_frame` did.
         let scale = self.backend.dpi_scale();
+        let partial = clip_dip.is_some();
         let (backend, inputs) = self.split_for_draw();
-        let mut frame = backend.begin_frame(scale)?;
+        // v0.5.0-mac.5b: a partial update region (macOS blink-only frames)
+        // goes through the backend's partial path; D2D treats both alike.
+        let mut frame = match clip_dip {
+            Some(b) => backend.begin_partial_frame(
+                scale,
+                Rect::new(b.left, b.top, b.right - b.left, b.bottom - b.top),
+            )?,
+            None => backend.begin_frame(scale)?,
+        };
         let hits = draw_scene(
             frame.canvas(),
             &tree,
@@ -464,10 +473,9 @@ impl App {
             bell_flash_alpha,
         );
         frame.end_frame()?;
-        // Task 7 passes the real partial-redraw decision here.
-        self.note_frame(super::frame_stats::FrameKind::presented(false), now);
         self.last_tree = Some(tree);
         self.hits = hits;
+        self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
         Ok(())
     }
 
@@ -531,8 +539,25 @@ impl App {
     /// that migrates to `Present1 + pDirtyRects`; until then, fall
     /// back to a full-area invalidate so every blink frame refreshes
     /// the whole backbuffer.
+    ///
+    /// v0.5.0-mac.5b: a backend with real partial frames (macOS Metal,
+    /// `Window::supports_partial_redraw`) repaints only the cursor cell,
+    /// widening to the MainTerminal body and then to a full invalidate
+    /// when the cursor rect is unknown (spec §3-2). Windows keeps the
+    /// full-area invalidate above.
     pub fn invalidate_for_blink(&self) {
-        self.invalidate();
+        let window = self.window();
+        if !window.supports_partial_redraw() {
+            self.invalidate();
+            return;
+        }
+        match self
+            .blink_dirty_rect()
+            .or_else(|| self.main_terminal_body_rect())
+        {
+            Some(rect) => window.invalidate_body_rect(rect, self.present_scale()),
+            None => self.invalidate(),
+        }
     }
 
     /// `body_rect` shrunk by `MainTerminalContainer::BODY_PADDING_PX`

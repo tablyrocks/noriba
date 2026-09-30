@@ -200,6 +200,19 @@ impl App {
         self.backend.present_count()
     }
 
+    /// Test-only: frames the backend presented through the partial path.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub fn test_partial_frame_count(&self) -> u64 {
+        self.backend.partial_frame_count()
+    }
+
+    /// Test-only: the blink dirty rect `invalidate_for_blink` would use.
+    #[doc(hidden)]
+    pub fn test_blink_dirty_rect(&self) -> Option<noriba_gallery::primitives::Rect> {
+        self.blink_dirty_rect()
+    }
+
     /// Test-only: expose the render backend's own DPI (as opposed to
     /// `present_scale()`, which reads `App`'s cached copy) — verifies
     /// `from_parts` actually retargeted the backend via `set_dpi` rather

@@ -232,6 +232,7 @@ mod modal_ops;
 
 mod terminal_ops;
 
+mod blink_rect;
 mod frame_stats;
 mod render;
 

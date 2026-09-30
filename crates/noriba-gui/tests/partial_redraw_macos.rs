@@ -1,0 +1,113 @@
+#![cfg(target_os = "macos")]
+
+//! v0.5.0-mac.5b — App-level partial-redraw guarantees (spec §5-2 G1 / G2).
+//! `App::new_test_app` uses a headless `Window` (which records dirt) and a
+//! `MetalBackend` on a detached `CAMetalLayer`; tests skip without Metal
+//! unless `NORIBA_REQUIRE_METAL=1`.
+
+use noriba_gui::app::App;
+
+fn app_with_session() -> Option<App> {
+    let mut app = match App::new_test_app() {
+        Ok(app) => app,
+        Err(e) => {
+            noriba_render::metal::test_support::report_missing_metal(
+                "partial_redraw_macos",
+                &format!("{e:?}"),
+            );
+            return None;
+        }
+    };
+    app.test_seed_fake_session_with_pending_bytes(b"hello");
+    // First frame: full, establishes `last_tree` and the retained texture.
+    app.render().expect("first render");
+    Some(app)
+}
+
+#[test]
+fn blink_only_render_is_partial_with_the_cursor_rect() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    let rect = app
+        .test_blink_dirty_rect()
+        .expect("cursor rect known after a frame");
+    assert!(
+        rect.width > 0.0 && rect.width < 40.0,
+        "one cell + margin: {rect:?}"
+    );
+    let before = app.test_partial_frame_count();
+    app.toggle_blink();
+    app.invalidate_for_blink();
+    app.render().expect("blink render");
+    assert_eq!(app.test_partial_frame_count(), before + 1);
+}
+
+#[test]
+fn blink_then_full_request_renders_full_frame() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    let before = app.test_partial_frame_count();
+    app.toggle_blink();
+    app.invalidate_for_blink();
+    app.window().invalidate(); // e.g. PTY output in the same coalesce window
+    app.render().expect("render");
+    assert_eq!(app.test_partial_frame_count(), before, "must be full");
+}
+
+#[test]
+fn unrequested_render_is_full() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    let before = app.test_partial_frame_count();
+    app.render()
+        .expect("render_now-style render with no recorded dirt");
+    assert_eq!(app.test_partial_frame_count(), before);
+}
+
+#[test]
+fn modal_widens_blink_to_the_body_rect() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    app.test_push_dummy_modal();
+    assert_eq!(app.test_blink_dirty_rect(), None);
+    app.test_pop_modal();
+    assert!(app.test_blink_dirty_rect().is_some());
+}
+
+#[test]
+fn cursor_cell_rect_covers_wide_glyph_from_continuation_cell() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    // Clear, print a wide glyph, then move the cursor back onto its
+    // continuation cell (column 2, 1-based CUP col 2 = 0-based col 1).
+    let (_tid, fake) = app.test_seed_fake_session();
+    // Let the first frame resize the seeded 80x24 session to the layout
+    // first: a reflowing resize would move a cursor parked on a
+    // continuation cell and blur what this test pins.
+    app.render().expect("resize render");
+    fake.lock()
+        .unwrap()
+        .push_incoming("\x1b[2J\x1b[H日\x1b[1;2H".as_bytes());
+    app.render().expect("render");
+    let rect = app.test_blink_dirty_rect().expect("rect");
+    let single = {
+        fake.lock().unwrap().push_incoming(b"\x1b[5;5H");
+        app.render().expect("render");
+        app.test_blink_dirty_rect().expect("rect")
+    };
+    // Both rects carry the 2-DIP margin on each side (BLINK_DIRTY_MARGIN_DIP).
+    let cell_w = single.width - 4.0;
+    assert!(
+        (rect.width - (2.0 * cell_w + 4.0)).abs() < 0.01,
+        "wide cursor rect {rect:?} should span two cells (single {single:?})"
+    );
+    assert!(
+        rect.x < single.x,
+        "rect snaps to the leader cell at column 0"
+    );
+}
