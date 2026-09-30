@@ -442,6 +442,7 @@ impl Window {
     /// Mark the whole client area dirty so the OS schedules a repaint.
     #[cfg(target_os = "windows")]
     pub fn invalidate(&self) {
+        test_invalidations::record(self.hwnd, false);
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
@@ -600,6 +601,7 @@ impl Window {
             right,
             bottom,
         };
+        test_invalidations::record(self.hwnd, true);
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), Some(&win_rect), false);
         }
@@ -741,6 +743,7 @@ impl Window {
         }
         .map_err(|e| WindowError::Create(e.to_string()))?;
         test_clipboard::register(hwnd);
+        test_invalidations::register(hwnd);
         Ok(Self { hwnd })
     }
 }
@@ -788,6 +791,63 @@ mod test_clipboard {
             }
             None => false,
         }
+    }
+}
+
+/// Test-only record of how a test window was invalidated (whole client vs a
+/// sub-rect), so tests can observe what a hidden window's update region
+/// cannot show. Only windows made by `Window::create_test` are registered;
+/// real windows pay one relaxed atomic load per invalidate.
+mod test_invalidations {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static ANY: AtomicBool = AtomicBool::new(false);
+    /// hwnd -> (full invalidates, body-rect invalidates)
+    static COUNTS: Mutex<Option<HashMap<isize, (u32, u32)>>> = Mutex::new(None);
+
+    pub(super) fn register(hwnd: HWND) {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, (0, 0));
+        ANY.store(true, Ordering::Relaxed);
+    }
+
+    pub(super) fn record(hwnd: HWND, body_rect: bool) {
+        if !ANY.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut guard = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(c) = guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
+            if body_rect {
+                c.1 += 1;
+            } else {
+                c.0 += 1;
+            }
+        }
+    }
+
+    pub(super) fn counts(hwnd: HWND) -> (u32, u32) {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&(hwnd.0 as isize)).copied())
+            .unwrap_or((0, 0))
+    }
+}
+
+impl Window {
+    /// Test-only: `(full invalidates, body-rect invalidates)` recorded for a
+    /// window made by `create_test` (zero for any other window).
+    #[doc(hidden)]
+    pub fn test_invalidation_counts(&self) -> (u32, u32) {
+        test_invalidations::counts(self.hwnd)
     }
 }
 

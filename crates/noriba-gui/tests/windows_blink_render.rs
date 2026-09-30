@@ -101,8 +101,22 @@ const SIDEBAR_CLIP: Rect = Rect {
 fn windows_does_not_use_the_partial_redraw_model() {
     let app = App::new_test_app().expect("test app");
     assert!(!app.window().supports_partial_redraw());
-    // The blink invalidate must stay a no-panic whole-area request.
+}
+
+#[test]
+fn a_windows_blink_tick_invalidates_the_whole_client_never_a_sub_rect() {
+    let mut app = app_with_output();
+    let _ = app.render(); // lays out a tree so a blink rect would exist
+    let before = app.window().test_invalidation_counts();
     app.invalidate_for_blink();
+    app.invalidate_for_blink();
+    let after = app.window().test_invalidation_counts();
+    assert_eq!(
+        after.0 - before.0,
+        2,
+        "each blink tick is a full invalidate"
+    );
+    assert_eq!(after.1, before.1, "no body-rect invalidate on Windows");
 }
 
 #[test]

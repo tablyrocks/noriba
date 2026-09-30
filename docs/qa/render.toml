@@ -195,6 +195,7 @@ kind = "auto"
 tests = [
   "noriba-gui[test:window_state]::windows_never_takes_the_partial_redraw_path",
   "noriba-gui[test:windows_blink_render]::windows_does_not_use_the_partial_redraw_model",
+  "noriba-gui[test:windows_blink_render]::a_windows_blink_tick_invalidates_the_whole_client_never_a_sub_rect",
   "noriba-gui[test:windows_blink_render]::a_clipped_blink_frame_matches_the_full_frame_inside_the_clip",
   "noriba-gui[test:windows_blink_render]::a_clipped_frame_with_a_hovered_sidebar_row_matches_the_full_frame",
 ]
