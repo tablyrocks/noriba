@@ -233,7 +233,7 @@ pub const MB_RIGHT: u32 = 4;
 
 /// `NSEvent.pressedMouseButtons` (bit 0 = left, 1 = right, 2 = middle,
 /// higher bits = extra buttons) → `MB_*` bits. Extra buttons are dropped
-/// (only the left button is wired, Windows parity).
+/// (left and right are wired, v0.4.15).
 pub fn pressed_buttons_to_mask(pressed: usize) -> u32 {
     let mut mask = 0;
     if pressed & (1 << 0) != 0 {
