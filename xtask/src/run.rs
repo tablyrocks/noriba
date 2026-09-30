@@ -272,15 +272,18 @@ fn log_name(t: &TargetId) -> String {
 }
 
 fn run_exe(cx: &Ctx, exe: &TestExe, extra: &[&str], log_suffix: &str) -> BinaryRun {
-    match exec::run(&test_cmd(cx, exe, extra)) {
+    let dir = cx.out_dir.join("logs").join("test");
+    let base = format!("{}{log_suffix}", log_name(&exe.target));
+    let libtest_log = dir.join(format!("{base}.libtest.log"));
+    let _ = fs::remove_file(&libtest_log);
+    let logfile = libtest_log.display().to_string();
+    let mut args: Vec<&str> = extra.to_vec();
+    args.extend(["--logfile", logfile.as_str()]);
+    match exec::run(&test_cmd(cx, exe, &args)) {
         Ok(out) => {
-            let path = cx
-                .out_dir
-                .join("logs")
-                .join("test")
-                .join(format!("{}{log_suffix}.log", log_name(&exe.target)));
-            let _ = fs::write(path, &out.text);
-            testrun::parse_run(&out.text, &out.exit)
+            let _ = fs::write(dir.join(format!("{base}.log")), &out.text);
+            let log = fs::read_to_string(&libtest_log).ok();
+            testrun::parse_run_with_log(&out.text, log.as_deref(), &out.exit)
         }
         Err(e) => BinaryRun {
             results: BTreeMap::new(),
