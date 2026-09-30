@@ -111,3 +111,50 @@ fn cursor_cell_rect_covers_wide_glyph_from_continuation_cell() {
         "rect snaps to the leader cell at column 0"
     );
 }
+
+#[test]
+fn occluded_renders_present_nothing_but_phase_a_runs() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    app.set_window_occluded(true);
+    assert!(app.is_window_hidden());
+    assert!(!app.should_blink_tick(), "blink parks while occluded");
+    let (tid, fake) = app.test_seed_fake_session();
+    let presents = app.test_present_count();
+    fake.lock().unwrap().push_incoming(b"while hidden");
+    for _ in 0..3 {
+        app.render().expect("hidden render");
+    }
+    assert_eq!(
+        app.test_present_count(),
+        presents,
+        "no present while occluded"
+    );
+    assert!(
+        app.test_session_visible_text(tid).contains("while hidden"),
+        "Phase A still pumps PTY output"
+    );
+}
+
+#[test]
+fn unocclude_forces_full_frame_with_new_output() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    app.set_window_occluded(true);
+    // A blink-only request recorded while hidden must not survive as a
+    // partial frame after the window becomes visible.
+    app.invalidate_for_blink();
+    app.render().expect("hidden render");
+    let partial = app.test_partial_frame_count();
+    let presents = app.test_present_count();
+    app.set_window_occluded(false);
+    app.render().expect("visible render");
+    assert_eq!(app.test_present_count(), presents + 1);
+    assert_eq!(
+        app.test_partial_frame_count(),
+        partial,
+        "first visible frame is full"
+    );
+}

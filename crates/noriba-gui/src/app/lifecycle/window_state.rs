@@ -14,7 +14,7 @@ impl App {
     pub fn should_blink_tick(&self) -> bool {
         self.cursor_blinking
             && self.state.window_state.focused
-            && !self.state.window_state.minimized
+            && !self.state.window_state.is_hidden()
             && self.state.modal_stack.is_empty()
             && self.state.active_terminal.is_some()
     }
@@ -52,9 +52,30 @@ impl App {
         }
         self.state.window_state.minimized = minimized;
         self.refresh_blink_tick_awake();
+        self.refresh_anim_tick_awake();
         if !minimized {
             self.invalidate();
         }
+    }
+
+    /// v0.5.0-mac.5b: apply an occlusion change (`windowDidChangeOcclusionState:`).
+    /// Idempotent. Becoming visible invalidates fully so output that
+    /// arrived while hidden is painted (spec 3-5).
+    pub fn set_window_occluded(&mut self, occluded: bool) {
+        if self.state.window_state.occluded == occluded {
+            return;
+        }
+        self.state.window_state.occluded = occluded;
+        self.refresh_blink_tick_awake();
+        self.refresh_anim_tick_awake();
+        if !occluded {
+            self.invalidate();
+        }
+    }
+
+    /// Whether nothing drawn could be seen (minimized or occluded).
+    pub fn is_window_hidden(&self) -> bool {
+        self.state.window_state.is_hidden()
     }
 
     /// v0.4.7: apply a power-source change from WM_POWERBROADCAST (Windows),

@@ -14,6 +14,19 @@ use crate::platform::macos::geometry::{
 use super::{PendingInput, TerminalView};
 
 impl TerminalView {
+    /// `windowDidChangeOcclusionState:` (v0.5.0-mac.5b spec 3-5): queue
+    /// whether the window is fully hidden. No host borrow is held across
+    /// the AppKit getter.
+    pub(super) fn occlusion_changed(&self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let visible = window
+            .occlusionState()
+            .contains(objc2_app_kit::NSWindowOcclusionState::Visible);
+        self.dispatch(PendingInput::Occluded(!visible));
+    }
+
     /// `windowDidChangeScreen:` (v0.5.0-mac.5a spec §2-5): re-snapshot the
     /// geometry on the new screen and, as a safety net for a missed
     /// `viewDidChangeBackingProperties`, re-apply the backing scale if the

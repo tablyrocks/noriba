@@ -371,13 +371,13 @@ impl App {
         self.sync_shell_integration_events();
         self.sync_bell_events();
 
-        // === Gate 1: minimized bypass ===
+        // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion
         // toasts, crash notifications, bell taskbar flashes, and dead-session
         // detection all keep firing while the window is iconified.
-        // Phase B (widget tree + GPU) is skipped — a minimized window can't
-        // display anything anyway.
-        if self.state.window_state.minimized {
+        // Phase B (widget tree + GPU) is skipped — a minimized or occluded
+        // window can't display anything anyway.
+        if self.state.window_state.is_hidden() {
             self.note_frame(super::frame_stats::FrameKind::SkippedHidden, Instant::now());
             return Ok(());
         }

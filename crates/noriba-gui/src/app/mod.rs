@@ -415,7 +415,10 @@ impl App {
     /// recompute.
     fn refresh_anim_tick_awake(&self) {
         set_anim_tick_awake(
-            self.animations.is_active() || self.is_modal_animating() || self.bell_flash.is_some(),
+            !self.state.window_state.is_hidden()
+                && (self.animations.is_active()
+                    || self.is_modal_animating()
+                    || self.bell_flash.is_some()),
         );
     }
 
