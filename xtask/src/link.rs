@@ -78,6 +78,8 @@ pub struct Evidence<'a> {
     /// Keyed by the reference string, from the `ignored` gate.
     pub ignored_runs: &'a BTreeMap<String, Outcome>,
     pub gates: &'a BTreeMap<String, GateStatus>,
+    /// Targets that were built but whose test listing failed (a runner problem, not a broken link).
+    pub failed_lists: &'a BTreeSet<TargetId>,
 }
 
 pub fn evaluate(item: &Item, ev: &Evidence) -> ItemResult {
@@ -122,6 +124,9 @@ fn test_status(
     r: &str,
     ev: &Evidence,
 ) -> (ItemStatus, String) {
+    if ev.failed_lists.contains(target) {
+        return (ItemStatus::Skipped, "listing failed".into());
+    }
     let Some(list) = ev.lists.get(target) else {
         return if ev.lists.is_empty() {
             (ItemStatus::Skipped, "not built".into())
@@ -191,6 +196,7 @@ mod tests {
         runs: BTreeMap<TargetId, BinaryRun>,
         ignored_runs: BTreeMap<String, Outcome>,
         gates: BTreeMap<String, GateStatus>,
+        failed_lists: BTreeSet<TargetId>,
     }
 
     impl World {
@@ -218,6 +224,7 @@ mod tests {
                 )]),
                 ignored_runs: BTreeMap::from([("p[test:t]::slow_test".to_string(), Outcome::Ok)]),
                 gates: BTreeMap::from([("pixel-gui".to_string(), GateStatus::NotBlessed)]),
+                failed_lists: BTreeSet::new(),
             }
         }
 
@@ -228,9 +235,28 @@ mod tests {
                 runs: &self.runs,
                 ignored_runs: &self.ignored_runs,
                 gates: &self.gates,
+                failed_lists: &self.failed_lists,
             };
             evaluate(it, &ev).status
         }
+    }
+
+    #[test]
+    fn failed_listing_is_skipped_not_broken() {
+        let mut w = World::new();
+        w.lists.remove(&target());
+        w.failed_lists.insert(target());
+        let it = item("tests = [\"p[test:t]::ok_test\"]");
+        assert_eq!(w.eval(&it), ItemStatus::Skipped);
+        w.failed_lists.clear();
+        w.lists.insert(
+            TargetId {
+                package: "q".into(),
+                kind: TargetKind::Lib,
+            },
+            TargetList::default(),
+        );
+        assert_eq!(w.eval(&it), ItemStatus::BrokenLink);
     }
 
     #[test]

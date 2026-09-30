@@ -115,6 +115,41 @@ pub fn gate_from_exit(exit: &Exit) -> GateStatus {
     }
 }
 
+/// Gates that `--gates` did not select (all of them are recorded, as skipped).
+fn unselected_gates(selected: Option<&BTreeSet<String>>) -> Vec<&'static str> {
+    GATES
+        .iter()
+        .copied()
+        .filter(|g| selected.is_some_and(|s| !s.contains(*g)))
+        .collect()
+}
+
+/// `link` before item evaluation: `gate:link` references resolve against this.
+fn link_provisional(built: bool, any_listing_failed: bool) -> GateStatus {
+    if !built {
+        GateStatus::Skipped
+    } else if any_listing_failed {
+        GateStatus::Fail
+    } else {
+        GateStatus::Pass
+    }
+}
+
+/// `link` after evaluation: broken links downgrade a provisional pass.
+fn link_final(provisional: GateStatus, items: &BTreeMap<String, ItemResult>) -> GateStatus {
+    let broken = items.values().any(|r| {
+        matches!(
+            r.status,
+            ItemStatus::BrokenLink | ItemStatus::IgnoredMismatch
+        )
+    });
+    if provisional == GateStatus::Pass && broken {
+        GateStatus::Fail
+    } else {
+        provisional
+    }
+}
+
 pub fn exit_code(r: &RunResults, lint_failed: bool) -> u8 {
     let manifest_error = lint_failed
         || r.items.values().any(|i| {
@@ -487,13 +522,17 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
 
     // 8. link: collect test lists
     let mut lists: BTreeMap<TargetId, TargetList> = BTreeMap::new();
+    let mut failed_lists: BTreeSet<TargetId> = BTreeSet::new();
     if cx.want("link") && built {
         for exe in &exes {
             match list_exe(&cx, exe) {
                 Ok(l) => {
                     lists.insert(exe.target.clone(), l);
                 }
-                Err(e) => cx.notes.push(format!("link: {}: {e}", exe.target)),
+                Err(e) => {
+                    cx.notes.push(format!("link: {}: {e}", exe.target));
+                    failed_lists.insert(exe.target.clone());
+                }
             }
         }
     }
@@ -509,11 +548,13 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         gates.insert("ignored".into(), status);
     }
 
-    // 10. pixel (wired in Task 8)
-    for name in ["pixel-gui", "pixel-gallery"] {
-        if cx.want(name) {
-            gates.insert(name.into(), GateStatus::Skipped);
-        }
+    // 10. gates `--gates` did not select are recorded as skipped (pixel gates arrive in Task 8)
+    for name in unselected_gates(opts.gates.as_ref()) {
+        gates.insert(name.into(), GateStatus::Skipped);
+    }
+    let provisional = link_provisional(built, !failed_lists.is_empty());
+    if cx.want("link") {
+        gates.insert("link".into(), provisional);
     }
 
     // Evaluate every item against the evidence.
@@ -523,6 +564,7 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         runs: &runs,
         ignored_runs: &ignored_runs,
         gates: &gates,
+        failed_lists: &failed_lists,
     };
     let items: BTreeMap<String, ItemResult> = manifest
         .as_ref()
@@ -533,20 +575,7 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         })
         .unwrap_or_default();
     if cx.want("link") {
-        let broken = items.values().any(|r| {
-            matches!(
-                r.status,
-                ItemStatus::BrokenLink | ItemStatus::IgnoredMismatch
-            )
-        });
-        let status = if !built {
-            GateStatus::Skipped
-        } else if broken {
-            GateStatus::Fail
-        } else {
-            GateStatus::Pass
-        };
-        gates.insert("link".into(), status);
+        gates.insert("link".into(), link_final(provisional, &items));
     }
 
     let results = RunResults {
@@ -610,6 +639,42 @@ mod tests {
         assert!(parse_run_options(&args(&["--gates", "lint,nope"])).is_err());
         assert!(parse_run_options(&args(&["--record", "0.4.16"])).is_err());
         assert!(parse_run_options(&args(&["--bogus"])).is_err());
+    }
+
+    #[test]
+    fn unselected_gates_are_recorded_as_skipped() {
+        let sel: BTreeSet<String> = ["lint".to_string()].into();
+        let skipped = unselected_gates(Some(&sel));
+        assert_eq!(skipped.len(), GATES.len() - 1);
+        assert!(
+            skipped.contains(&"pixel-gui")
+                && skipped.contains(&"link")
+                && !skipped.contains(&"lint")
+        );
+        assert!(unselected_gates(None).is_empty());
+    }
+
+    #[test]
+    fn link_gate_provisional_and_final_status() {
+        assert_eq!(link_provisional(false, false), GateStatus::Skipped);
+        assert_eq!(link_provisional(true, true), GateStatus::Fail);
+        assert_eq!(link_provisional(true, false), GateStatus::Pass);
+        let broken = BTreeMap::from([(
+            "A".to_string(),
+            ItemResult {
+                status: ItemStatus::BrokenLink,
+                tests: BTreeMap::new(),
+            },
+        )]);
+        assert_eq!(link_final(GateStatus::Pass, &broken), GateStatus::Fail);
+        assert_eq!(
+            link_final(GateStatus::Pass, &BTreeMap::new()),
+            GateStatus::Pass
+        );
+        assert_eq!(
+            link_final(GateStatus::Skipped, &broken),
+            GateStatus::Skipped
+        );
     }
 
     #[test]
