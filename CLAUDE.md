@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.14** (Windows) / **v0.5.0-mac.5b** (macOS render polish; measurements and manual QA pending): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.14** (Windows) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -812,8 +812,8 @@ zsh `~/.zshenv`, OSC 7 percent-encoding and pixel-snapshot 0-diff) all pass
 (`docs/manual-qa-v0.5.0-mac.5a.md`). Next: v0.4.14-equivalent VT scroll-region
 fix (separate branch), then v0.5.0-mac.5b.
 
-v0.5.0-mac.5b (2026-09-30 implemented, branch `feature/mac-5b-render-polish`;
-measurements and manual QA are pending, to be run by 洋一郎さん before merge / tag):
+v0.5.0-mac.5b (2026-09-30 completed, branch `feature/mac-5b-render-polish`; manual QA
+passed, power measurements deferred):
 macOS render polish and power saving. Task 1 / 2 split `state/shell_choice.rs` and
 `app/lifecycle.rs` into `state/shell_choice/` and `app/lifecycle/` (behaviour-neutral,
 public paths unchanged; `337ef63` is the "before" build for the measurements). **Frame
@@ -884,9 +884,9 @@ never classify an exit from `is_alive()` alone — wait for `exit_status()`.
 test --workspace` on macOS 1833 passed / 0 failed / 1 ignored (baseline 1773), fmt /
 clippy / `cargo check-win` / `cargo check-mac` clean at every task; new test files
 `crates/noriba-gui/tests/partial_redraw_macos.rs` and `tests/session_exit_race.rs`.
-macOS manual QA was run by 洋一郎さん (2026-09-30), which found the exit-toast bug above
-(re-check item M-19); the power measurements (S1..S5) were deferred and the Windows
-W-1..W-5 results are tracked in `docs/manual-qa-v0.5.0-mac.5b.md`.
+Manual QA by 洋一郎さん (2026-09-30): macOS M-1..M-14 / M-16..M-19 and Windows
+W-1..W-5 all pass (the QA found the exit-toast bug above, re-checked as M-19); M-15 and
+the power measurements (S1..S5) were deferred (`docs/manual-qa-v0.5.0-mac.5b.md`).
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
