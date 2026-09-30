@@ -307,7 +307,8 @@ At most 5 per OS (spec §3.10, lint-enforced). Proposed: 4 per OS, leaving one s
 **Ledger rows:** 162, covering all 242 source items (each appears exactly once in a Source
 cell) plus 2 new core items (START-001, which also carries v0.4.14 W-1, and MENU-011).
 Fix round 1 split 10 two-OS rows into a Windows row and a macOS row (new IDs CLIP-033..036,
-SHELL-016..019, WIN-010, CRASH-012).
+SHELL-016..019, WIN-010, CRASH-012). Task 14M-c then split the live monitors / DPI half of
+CRASH-008 (mac.5a M-29) into CRASH-013 (`c`, v0.4.18), because NSScreen is main-thread-only.
 
 | Class | Rows |
 |---|---|
