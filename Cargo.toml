@@ -8,6 +8,7 @@ members = [
     "crates/noriba-config",
     "crates/noriba-gui",
     "crates/noriba-gallery",
+    "xtask",
 ]
 
 [workspace.package]

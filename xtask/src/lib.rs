@@ -1,0 +1,14 @@
+//! noriba developer tasks (`cargo xtask qa ...`). See
+//! docs/superpowers/specs/2026-09-30-noriba-v0.4.16-qa-automation-design.md.
+
+pub mod testref;
+
+use std::path::{Path, PathBuf};
+
+/// The workspace root (the parent of this crate's manifest directory).
+pub fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives one level below the workspace root")
+        .to_path_buf()
+}
