@@ -119,6 +119,7 @@ mod tests {
             power: crate::settings::PowerSettings::default(),
             crash_diagnostics: crate::settings::CrashDiagnosticsSettings::default(),
             keyboard: crate::settings::KeyboardSettings::default(),
+            clipboard: crate::settings::ClipboardSettings::default(),
         }
     }
 

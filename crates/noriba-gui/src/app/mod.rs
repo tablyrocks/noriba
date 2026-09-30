@@ -279,6 +279,7 @@ impl App {
             power: self.settings.power.clone(),
             crash_diagnostics: self.settings.crash_diagnostics.clone(),
             keyboard: self.settings.keyboard,
+            clipboard: self.settings.clipboard,
         });
     }
 
