@@ -528,6 +528,7 @@ impl InputRouter {
                 || app.is_font_scrollbar_dragging()
                 || app.is_scheme_scrollbar_dragging())
         {
+            self.pressed_route[button_idx(button)] = None;
             return;
         }
 
@@ -547,6 +548,7 @@ impl InputRouter {
                 // v0.4.15 (spec §4.1): widget actions ignore the button, so
                 // only the terminal body may see a non-left press.
                 if button != MouseButton::Left && !is_main_terminal_body {
+                    self.pressed_route[button_idx(button)] = None;
                     return;
                 }
                 let route = app.dispatch(action);
@@ -571,6 +573,7 @@ impl InputRouter {
         // has rendered) falls back to the pre-widget-tree click routing.
         // v0.4.15 (spec §4.1): the pre-widget-tree fallback is left-only.
         if button != MouseButton::Left {
+            self.pressed_route[button_idx(button)] = None;
             return;
         }
         let route = app.handle_mouse_click(button, x, y, mods);
@@ -624,6 +627,12 @@ impl InputRouter {
         if hit != prev_hover {
             app.on_hover_change(prev_hover, hit);
             app.invalidate();
+        }
+        // Self-heal: a left release that never arrived (capture stolen by
+        // UAC / Win+L) must not leave `dragging` stuck, or every later
+        // right press would be dropped by the drag gate.
+        if self.dragging && (buttons & MB_LEFT) == 0 {
+            self.dragging = false;
         }
         // v0.4.15 (spec §3.3.3): report motion only for buttons whose press
         // the mouse-tracking app actually received.

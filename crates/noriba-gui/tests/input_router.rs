@@ -752,6 +752,60 @@ fn right_click_during_a_left_selection_drag_is_ignored() {
 }
 
 #[test]
+fn releasing_shift_mid_drag_keeps_extending_the_local_selection() {
+    // Spec §3.3.3 left-button change case 1: a Shift-started selection in a
+    // mouse app is pinned to the local route; the Shift state at motion
+    // time must not hand the drag over to the app.
+    let mut f = fixture();
+    f.feed(b"hello world");
+    f.feed(b"\x1b[?1002h\x1b[?1006h");
+    let (x0, y0) = f.cell(1, 0);
+    let (x1, y1) = f.cell(3, 0);
+    let (x2, y2) = f.cell(6, 0);
+    f.router.on_mouse_down(
+        &mut f.app,
+        &mut f.host,
+        MouseButton::Left,
+        x0,
+        y0,
+        MOD_SHIFT,
+    );
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x1, y1, MB_LEFT, MOD_SHIFT);
+    let short = f.app.selected_text().expect("selection while Shift held");
+    // Shift released mid-drag.
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x2, y2, MB_LEFT, 0);
+    let long = f
+        .app
+        .selected_text()
+        .expect("selection after Shift release");
+    assert!(long.len() > short.len(), "{short:?} -> {long:?}");
+    assert!(f.outgoing().is_empty(), "nothing reached the PTY");
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x2, y2);
+}
+
+#[test]
+fn a_lost_left_release_does_not_block_later_right_clicks() {
+    // A left release can be lost (capture stolen by UAC / Win+L). The next
+    // move with no button held must clear the stale drag flag, otherwise
+    // the §4.1 gate drops every right press until the next left press.
+    let mut f = fixture();
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
+    let (x, y) = f.cell(2, 1);
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, MOD_SHIFT);
+    // No left release. A bare move reports no buttons held.
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x + 4, y, 0, 0);
+    // Mouse app active, so the right press is forwarded (never reads the
+    // real clipboard).
+    f.right_click(x, y, 0);
+    let sent = f.outgoing();
+    assert!(sent.starts_with(b"\x1b[<2;"), "{sent:?}");
+}
+#[test]
 fn a_right_click_does_not_break_a_double_click_run() {
     // Spec §3.3.3: right clicks are not counted and do not reset the run.
     let mut f = fixture();
@@ -995,7 +1049,7 @@ fn a_shift_selection_inside_a_mouse_app_is_copied() {
     let mut f = fixture();
     copy_on(&mut f);
     f.feed(b"hello world");
-    f.feed(b"[?1000h[?1006h");
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
     let p = f.cell(1, 0);
     left_click(&mut f, p, MOD_SHIFT);
     left_click(&mut f, p, MOD_SHIFT);
@@ -1009,7 +1063,7 @@ fn a_forwarded_left_click_in_a_mouse_app_does_not_copy() {
     let mut f = fixture();
     copy_on(&mut f);
     f.feed(b"hello world");
-    f.feed(b"[?1000h[?1006h");
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
     assert!(f.app.window().write_clipboard_text("keep"));
     let p = f.cell(1, 0);
     left_click(&mut f, p, 0);
@@ -1022,7 +1076,7 @@ fn a_forwarded_left_click_still_sends_press_and_release() {
     // The copy hook sits after the Pty early return in `on_mouse_up`, so a
     // left click handed to a mouse app is unchanged.
     let mut f = fixture();
-    f.feed(b"[?1000h[?1006h");
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
     let (x, y) = f.cell(1, 0);
     f.router
         .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
@@ -1030,7 +1084,7 @@ fn a_forwarded_left_click_still_sends_press_and_release() {
         .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x, y);
     let sent = f.outgoing();
     assert!(
-        sent.starts_with(b"[<0;") && sent.ends_with(b"m"),
+        sent.starts_with(b"\x1b[<0;") && sent.ends_with(b"m"),
         "{sent:?}"
     );
 }
