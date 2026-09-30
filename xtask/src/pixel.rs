@@ -193,6 +193,16 @@ fn compare_with_base(
     gates
 }
 
+/// Removes the stamp so a bless that fails half-way leaves the baseline
+/// not-blessed rather than looking valid over partial data.
+fn invalidate_baseline(base: &Path) -> Result<(), String> {
+    match fs::remove_file(base.join("baseline.json")) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{}: {e}", base.join("baseline.json").display())),
+    }
+}
+
 pub fn bless(root: &Path, os: Os, cargo: &str, timeout: Duration) -> Result<(), String> {
     if !supported(os) {
         return Err(format!(
@@ -206,6 +216,7 @@ pub fn bless(root: &Path, os: Os, cargo: &str, timeout: Duration) -> Result<(), 
         );
     }
     let base = baseline_root(os)?;
+    invalidate_baseline(&base)?;
     for (name, sub) in GATES {
         let dir = base.join(sub);
         let _ = fs::remove_dir_all(&dir);
@@ -268,6 +279,15 @@ mod tests {
         );
         assert!(gates.iter().all(|g| g.status == GateStatus::NotBlessed));
         assert!(gates[0].notes[0].contains("cargo xtask qa bless"));
+    }
+
+    #[test]
+    fn invalidate_removes_stamp_and_tolerates_absence() {
+        let dir = tempfile::tempdir().unwrap();
+        invalidate_baseline(dir.path()).unwrap();
+        std::fs::write(dir.path().join("baseline.json"), b"{}").unwrap();
+        invalidate_baseline(dir.path()).unwrap();
+        assert!(!dir.path().join("baseline.json").exists());
     }
 
     #[test]
