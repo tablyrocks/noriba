@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::process::ExitCode;
-use xtask::{manifest, pixel, repo_root, run};
+use xtask::{manifest, merge, pixel, repo_root, run};
 
 const USAGE: &str = "usage: cargo xtask qa lint
        cargo xtask qa run [--record <ver>] [--timeout-test <min>] [--timeout-build <min>] [--gates <a,b,...>]
@@ -38,6 +38,29 @@ fn qa(args: &[String]) -> Result<u8, String> {
             )
             .map(|()| 0)
         }
+        Some("merge") => {
+            let ver = version_arg(&args[1..])?;
+            let mut since = None;
+            let mut allow_mixed = false;
+            let mut it = args[2..].iter();
+            while let Some(a) = it.next() {
+                match a.as_str() {
+                    "--since" => since = Some(it.next().ok_or("--since needs a ref")?.clone()),
+                    "--allow-mixed" => allow_mixed = true,
+                    other => return Err(format!("unknown option `{other}`\n{USAGE}")),
+                }
+            }
+            merge::merge(&root, ver, since.as_deref(), allow_mixed)
+        }
+        Some("status") => {
+            let ver = version_arg(&args[1..])?;
+            let allow_mixed = match &args[2..] {
+                [] => false,
+                [flag] if flag == "--allow-mixed" => true,
+                _ => return Err(USAGE.to_string()),
+            };
+            merge::status(&root, ver, allow_mixed)
+        }
         _ => Err(USAGE.to_string()),
     }
 }
@@ -61,4 +84,11 @@ fn lint(root: &Path) -> u8 {
         eprintln!("{e}");
     }
     if errors.is_empty() { 0 } else { 2 }
+}
+
+fn version_arg(args: &[String]) -> Result<&str, String> {
+    match args.first() {
+        Some(v) if manifest::is_version(v) => Ok(v),
+        _ => Err(format!("expected a version like v0.4.16\n{USAGE}")),
+    }
 }

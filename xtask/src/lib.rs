@@ -2,11 +2,13 @@
 //! docs/superpowers/specs/2026-09-30-noriba-v0.4.16-qa-automation-design.md.
 
 pub mod artifacts;
+pub mod checklist;
 pub mod exec;
 pub mod gitinfo;
 pub mod glob;
 pub mod link;
 pub mod manifest;
+pub mod merge;
 pub mod pixel;
 pub mod report;
 pub mod results;
