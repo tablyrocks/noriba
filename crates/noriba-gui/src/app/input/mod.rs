@@ -4,4 +4,5 @@
 pub(in crate::app) mod dnd;
 mod keyboard;
 pub(in crate::app) mod mouse;
+pub(in crate::app) mod mouse_clipboard;
 pub(in crate::app) mod router;

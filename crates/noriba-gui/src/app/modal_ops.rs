@@ -754,6 +754,11 @@ impl App {
                 let x = ((x_in_body + body.x) * scale) as i32;
                 let y = ((y_in_body + body.y) * scale) as i32;
                 let gui_button = dispatch_button_to_gui(button);
+                // v0.4.15: the right button pastes / forwards / does nothing
+                // (spec §3.3.3); it never starts a selection.
+                if matches!(button, dispatch::MouseButton::Right) {
+                    return Some(self.handle_right_press(x, y, mods));
+                }
                 let route = self.handle_mouse_click(gui_button, x, y, mods);
                 if route == ClickRoute::Selection && matches!(button, dispatch::MouseButton::Left) {
                     self.begin_selection(x, y, mode_for_click_count(click_count));

@@ -62,7 +62,9 @@ pub use types::{
     AppError, BellDispatchActions, BellFlashAnim, ClickRoute, WheelOutcome, evaluate_bell_dispatch,
     mode_for_click_count,
 };
-pub(crate) use types::{drag_should_route_to_pty, route_mouse_pure};
+pub(crate) use types::{
+    drag_button, drag_should_route_to_pty, pty_pressed_buttons, route_mouse_pure,
+};
 
 pub struct App {
     /// Every live shell session, keyed by its `TerminalId`. Exactly one

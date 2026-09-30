@@ -14,7 +14,7 @@ use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::modal::Modal;
 use noriba_gui::widget_id::WidgetId;
-use noriba_gui::window::{MB_LEFT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
+use noriba_gui::window::{MB_LEFT, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 use noriba_pty::FakePty;
 
 const VK_RETURN: u32 = 0x0D;
@@ -114,6 +114,26 @@ impl Fixture {
     }
     fn top_modal_kind(&self) -> Option<&'static str> {
         self.app.modal_stack().last().map(|m| m.form.kind_name())
+    }
+    /// Lay out a frame and return the physical pixel of grid cell
+    /// `(col, row)` in the main terminal body.
+    fn cell(&mut self, col: u16, row: u16) -> (i32, i32) {
+        self.router.render_frame(&mut self.app, &mut self.host);
+        self.app
+            .test_cell_center_px(col, row)
+            .expect("main terminal laid out")
+    }
+    fn right_click(&mut self, x: i32, y: i32, mods: u32) {
+        self.router.on_mouse_down(
+            &mut self.app,
+            &mut self.host,
+            MouseButton::Right,
+            x,
+            y,
+            mods,
+        );
+        self.router
+            .on_mouse_up(&mut self.app, &mut self.host, MouseButton::Right, x, y);
     }
 }
 
@@ -569,4 +589,292 @@ fn cell_center_hits_the_main_terminal_after_a_frame() {
         f.app.hit_test_at(x as f32 / s, y as f32 / s),
         Some(WidgetId::MainTerminal)
     );
+}
+
+#[test]
+fn right_click_in_a_mouse_app_forwards_button_2_press_and_release() {
+    let mut f = fixture();
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
+    let (x, y) = f.cell(2, 1);
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Right, x, y, 0);
+    let press = f.outgoing();
+    assert!(
+        press.starts_with(b"\x1b[<2;"),
+        "SGR button 2 press: {press:?}"
+    );
+    assert!(press.ends_with(b"M"), "{press:?}");
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Right, x, y);
+    let all = f.outgoing();
+    assert!(all.len() > press.len());
+    assert!(all.ends_with(b"m"), "SGR button 2 release: {all:?}");
+}
+
+#[test]
+fn shift_right_click_in_a_mouse_app_is_not_forwarded() {
+    let mut f = fixture();
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
+    let (x, y) = f.cell(2, 1);
+    f.right_click(x, y, MOD_SHIFT);
+    assert!(f.outgoing().is_empty(), "Shift keeps the click for noriba");
+}
+
+#[test]
+fn right_click_with_paste_off_and_no_mouse_app_sends_nothing() {
+    let mut f = fixture();
+    let (x, y) = f.cell(2, 1);
+    f.right_click(x, y, 0);
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn right_click_outside_the_terminal_body_changes_nothing() {
+    // Review Focus 1: widget actions ignore the button, so the router
+    // must drop a right press on anything but the terminal body.
+    let mut f = fixture();
+    f.app.test_state_mut().add_project("B".into());
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
+    f.router.render_frame(&mut f.app, &mut f.host);
+    let project_before = f.app.state().active_project;
+    let terminal_before = f.app.state().active_terminal;
+    let width_before = f.app.state().sidebar_width;
+    let mut seen = Vec::new();
+    for y in (0..600).step_by(6) {
+        for x in (0..800).step_by(6) {
+            let Some(hit) = f.app.hit_test_at(x as f32, y as f32) else {
+                continue;
+            };
+            if hit == WidgetId::MainTerminal || seen.contains(&hit) {
+                continue;
+            }
+            seen.push(hit);
+            f.right_click(x, y, 0);
+        }
+    }
+    assert!(
+        seen.iter()
+            .any(|w| matches!(w, WidgetId::SidebarProject(_))),
+        "the scan must reach a sidebar project row: {seen:?}"
+    );
+    assert!(seen.contains(&WidgetId::Splitter), "{seen:?}");
+    assert_eq!(f.app.state().active_project, project_before);
+    assert_eq!(f.app.state().active_terminal, terminal_before);
+    assert_eq!(f.app.state().sidebar_width, width_before);
+    assert!(!f.app.is_splitter_dragging());
+    assert!(
+        f.app.modal_stack().is_empty(),
+        "no modal opened by a right click"
+    );
+    assert!(
+        f.outgoing().is_empty(),
+        "nothing forwarded to the mouse app"
+    );
+}
+
+#[test]
+fn right_click_on_a_modal_scrim_keeps_the_modal_open() {
+    let mut f = fixture();
+    let (x, y) = f.cell(2, 1);
+    f.app.push_modal(Modal::new_project());
+    let kind_before = f.top_modal_kind();
+    f.router.render_frame(&mut f.app, &mut f.host);
+    f.right_click(x, y, 0);
+    assert_eq!(f.top_modal_kind(), kind_before);
+    assert_eq!(f.app.modal_stack().len(), 1);
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn right_click_during_a_splitter_drag_keeps_the_drag_alive() {
+    // Review Focus 2.
+    let mut f = fixture();
+    let (tx, ty) = f.cell(2, 1);
+    let y = 300;
+    let x = (0..800)
+        .find(|&x| f.app.hit_test_at(x as f32, y as f32) == Some(WidgetId::Splitter))
+        .expect("splitter hit region");
+    let width_before = f.app.state().sidebar_width;
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
+    assert!(f.app.is_splitter_dragging());
+    f.right_click(tx, ty, 0);
+    assert!(
+        f.app.is_splitter_dragging(),
+        "a right click must not end the drag"
+    );
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x + 30, y, MB_LEFT, 0);
+    assert!((f.app.state().sidebar_width - (width_before + 30.0)).abs() < 0.5);
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x + 30, y);
+    assert!(!f.app.is_splitter_dragging());
+}
+
+#[test]
+fn right_click_during_a_left_selection_drag_is_ignored() {
+    let mut f = fixture();
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
+    let (x0, y0) = f.cell(1, 1);
+    let (x1, y1) = f.cell(5, 1);
+    // Shift+left drag selects locally even inside a mouse app.
+    f.router.on_mouse_down(
+        &mut f.app,
+        &mut f.host,
+        MouseButton::Left,
+        x0,
+        y0,
+        MOD_SHIFT,
+    );
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x1, y1, MB_LEFT, MOD_SHIFT);
+    // Without the gate this plain right press would be forwarded.
+    f.right_click(x1, y1, 0);
+    assert!(f.outgoing().is_empty());
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x1, y1);
+}
+
+#[test]
+fn a_right_click_does_not_break_a_double_click_run() {
+    // Spec §3.3.3: right clicks are not counted and do not reset the run.
+    let mut f = fixture();
+    let (x, y) = f.cell(2, 1);
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x, y);
+    f.right_click(x, y, 0);
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
+    assert_eq!(f.router.test_click_count(), 2);
+}
+
+#[test]
+fn right_drag_in_a_mouse_app_reports_button_2_motion() {
+    let mut f = fixture();
+    f.feed(b"\x1b[?1002h\x1b[?1006h");
+    let (x0, y0) = f.cell(1, 1);
+    let (x1, y1) = f.cell(4, 1);
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Right, x0, y0, 0);
+    let press_len = f.outgoing().len();
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x1, y1, MB_RIGHT, 0);
+    let motion = f.outgoing()[press_len..].to_vec();
+    // 2 (right) + 32 (motion) = 34.
+    assert!(
+        motion.starts_with(b"\x1b[<34;"),
+        "right-drag motion: {motion:?}"
+    );
+}
+
+#[test]
+fn a_right_press_kept_by_noriba_sends_no_motion() {
+    let mut f = fixture();
+    f.feed(b"\x1b[?1002h\x1b[?1006h");
+    let (x0, y0) = f.cell(1, 1);
+    let (x1, y1) = f.cell(4, 1);
+    f.router.on_mouse_down(
+        &mut f.app,
+        &mut f.host,
+        MouseButton::Right,
+        x0,
+        y0,
+        MOD_SHIFT,
+    );
+    // Shift released mid-drag: the app never saw the press.
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x1, y1, MB_RIGHT, 0);
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Right, x1, y1);
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn a_left_press_outside_the_terminal_sends_no_motion_over_a_mouse_app() {
+    // Spec §3.3.3 behaviour change 2.
+    //
+    // The brief pressed `WidgetId::SidebarHeader`, but that widget has no
+    // `WidgetAction`, so a left press on it takes the pre-existing
+    // structural-widget fallback (`handle_mouse_click`), which forwards
+    // the press to a mouse app and pins `Pty` — the app did see that
+    // press, so its motion is legitimately reported. Press the active
+    // terminal's preview card / sidebar row instead: its action
+    // (`SelectTerminal` of the already-active terminal) changes nothing and
+    // leaves `pressed_route` unset, which is the case the spec describes.
+    let mut f = fixture();
+    f.feed(b"\x1b[?1002h\x1b[?1006h");
+    let (tx, ty) = f.cell(3, 1);
+    let active = f.app.state().active_terminal.expect("active terminal");
+    let (sx, sy) = (0..600)
+        .step_by(4)
+        .flat_map(|y| (0..800).step_by(4).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            matches!(
+                f.app.hit_test_at(x as f32, y as f32),
+                Some(WidgetId::PreviewCard(t) | WidgetId::TerminalListItem(t)) if t == active
+            )
+        })
+        .expect("active terminal's preview card or sidebar row");
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, sx, sy, 0);
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, tx, ty, MB_LEFT, 0);
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, tx, ty);
+    assert!(f.outgoing().is_empty());
+}
+
+#[cfg(target_os = "macos")]
+fn paste_on(f: &mut Fixture) {
+    f.app.set_clipboard_settings(ClipboardSettings {
+        copy_on_select: false,
+        right_click_paste: true,
+    });
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn right_click_pastes_the_clipboard_when_enabled() {
+    let mut f = fixture();
+    paste_on(&mut f);
+    assert!(f.app.window().write_clipboard_text("echo hi"));
+    let (x, y) = f.cell(2, 1);
+    f.right_click(x, y, 0);
+    assert_eq!(f.outgoing(), b"echo hi");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn right_click_paste_is_bracketed_when_the_shell_asked() {
+    let mut f = fixture();
+    paste_on(&mut f);
+    f.feed(b"\x1b[?2004h");
+    assert!(f.app.window().write_clipboard_text("echo hi"));
+    let (x, y) = f.cell(2, 1);
+    f.right_click(x, y, 0);
+    assert_eq!(f.outgoing(), b"\x1b[200~echo hi\x1b[201~");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn shift_right_click_in_a_mouse_app_pastes() {
+    let mut f = fixture();
+    paste_on(&mut f);
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
+    assert!(f.app.window().write_clipboard_text("echo hi"));
+    let (x, y) = f.cell(2, 1);
+    f.right_click(x, y, MOD_SHIFT);
+    assert_eq!(f.outgoing(), b"echo hi");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn right_click_paste_off_leaves_the_pty_untouched() {
+    let mut f = fixture();
+    assert!(f.app.window().write_clipboard_text("echo hi"));
+    let (x, y) = f.cell(2, 1);
+    f.right_click(x, y, 0);
+    assert!(f.outgoing().is_empty());
 }

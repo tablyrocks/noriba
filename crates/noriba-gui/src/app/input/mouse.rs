@@ -16,7 +16,10 @@ use crate::state::modal::ModalForm;
 use crate::widget_id::WidgetId;
 use crate::window::{MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton};
 
-use super::super::{App, ClickRoute, WheelOutcome, drag_should_route_to_pty, route_mouse_pure};
+use super::super::{
+    App, ClickRoute, WheelOutcome, drag_button, drag_should_route_to_pty, route_mouse_pure,
+};
+use super::mouse_clipboard::{RightPressAction, right_press_action};
 
 /// The sidebar width implied by the splitter pointer being at `x`,
 /// given the drag's starting snapshot — `drag_start_width` shifted by
@@ -254,6 +257,22 @@ impl App {
         }
     }
 
+    /// A right-button press in the terminal body (v0.4.15, spec §3.3.3):
+    /// forward it to a mouse-tracking app as SGR button 2, paste the
+    /// clipboard, or do nothing. Returns the route the router pins for the
+    /// matching release (`Pty` only when forwarded).
+    pub fn handle_right_press(&mut self, x: i32, y: i32, mods: u32) -> ClickRoute {
+        let route = self.route_mouse(mods);
+        match right_press_action(route, self.settings.clipboard.right_click_paste) {
+            RightPressAction::Forward => self.handle_mouse_click(GuiMouseButton::Right, x, y, mods),
+            RightPressAction::Paste => {
+                self.paste_clipboard();
+                ClickRoute::Selection
+            }
+            RightPressAction::Ignore => ClickRoute::Selection,
+        }
+    }
+
     /// Handle a mouse move while a button is held. Drag events only
     /// reach the PTY when the child has requested ButtonEvent tracking
     /// (?1002) — Normal tracking (?1000) reports press/release but not
@@ -268,7 +287,7 @@ impl App {
             ClickRoute::Pty => {
                 let (col, row) = self.pixel_to_cell(x, y);
                 let bytes = encode_mouse_event(
-                    InputMouseButton::Left, // Windows only wires left today
+                    gui_button_to_input(drag_button(buttons)),
                     InputMouseAction::Move,
                     col + 1,
                     row + 1,

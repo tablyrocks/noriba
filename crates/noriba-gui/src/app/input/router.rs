@@ -30,7 +30,9 @@ use crate::window::{
     MB_LEFT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton, set_anim_tick_awake,
 };
 
-use super::super::{App, AppError, ClickRoute, WheelOutcome, mode_for_click_count};
+use super::super::{
+    App, AppError, ClickRoute, WheelOutcome, mode_for_click_count, pty_pressed_buttons,
+};
 
 /// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown.
 const VK_PRIOR: u32 = 0x21;
@@ -55,7 +57,7 @@ fn is_scroll_page_down_shortcut(vk: u32, mods: u32) -> bool {
 }
 
 /// Index into `InputRouter::pressed_route`. `MouseButton` carries no
-/// explicit discriminants (and Windows only wires WM_LBUTTONDOWN/UP today —
+/// explicit discriminants (and only the left and right buttons are wired —
 /// see `pressed_route`'s doc), so map explicitly rather than relying on
 /// `as usize`.
 fn button_idx(b: MouseButton) -> usize {
@@ -161,11 +163,11 @@ pub struct InputRouter {
     dragging: bool,
     /// Route decided at button-press time, so the release routes to the
     /// same destination even if the user toggled Shift mid-click (final
-    /// review finding I2). Indexed by `button_idx` — since only the left
-    /// button is wired today, index 0 (Left) is the only slot that gets
-    /// written; the other two are there for forward-compat with the
-    /// middle / right button wires that Feature 3's Minor M2 flags as
-    /// follow-up work.
+    /// review finding I2). Indexed by `button_idx`. The left (0) and, since
+    /// v0.4.15, the right (2) slots are written — the right one only for a
+    /// press in the terminal body; the middle slot (1) stays `None` until
+    /// the middle button is wired. `on_mouse_move` also reads it to report
+    /// motion only for buttons whose press reached the PTY.
     pressed_route: [Option<ClickRoute>; 3],
     /// Set while a Ctrl+Shift+↑/↓ project cycle is in progress; `None`
     /// otherwise. See `ProjectCycle` and `InputRouter::step_project_cycle`.
@@ -517,6 +519,17 @@ impl InputRouter {
             self.last_click_xy = (x, y);
         }
 
+        // v0.4.15 (spec §4.1): a non-left button never acts while a
+        // left-button gesture (selection, splitter, scrollbar) is in flight.
+        if button != MouseButton::Left
+            && (self.dragging
+                || app.is_splitter_dragging()
+                || app.is_font_scrollbar_dragging()
+                || app.is_scheme_scrollbar_dragging())
+        {
+            return;
+        }
+
         let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
         if let Some(widget) = app.hit_test_at(dip_x, dip_y) {
             let ctx = dispatch::ClickCtx {
@@ -530,6 +543,11 @@ impl InputRouter {
             {
                 let is_main_terminal_body =
                     matches!(action, dispatch::WidgetAction::MainTerminalBody { .. });
+                // v0.4.15 (spec §4.1): widget actions ignore the button, so
+                // only the terminal body may see a non-left press.
+                if button != MouseButton::Left && !is_main_terminal_body {
+                    return;
+                }
                 let route = app.dispatch(action);
                 app.invalidate();
                 if is_main_terminal_body {
@@ -550,14 +568,15 @@ impl InputRouter {
         // Structural widget hit (no `WidgetAction` of its own, e.g. bare
         // Sidebar background) or a hit-test miss (before the first frame
         // has rendered) falls back to the pre-widget-tree click routing.
+        // v0.4.15 (spec §4.1): the pre-widget-tree fallback is left-only.
+        if button != MouseButton::Left {
+            return;
+        }
         let route = app.handle_mouse_click(button, x, y, mods);
         self.pressed_route[button_idx(button)] = Some(route);
         if route == ClickRoute::Pty {
             // Bytes sent to PTY; child will drive repaint. No selection
             // state change and no local invalidate.
-            return;
-        }
-        if button != MouseButton::Left {
             return;
         }
         self.dragging = true;
@@ -605,7 +624,10 @@ impl InputRouter {
             app.on_hover_change(prev_hover, hit);
             app.invalidate();
         }
-        let route = app.handle_mouse_drag(x, y, buttons, mods);
+        // v0.4.15 (spec §3.3.3): report motion only for buttons whose press
+        // the mouse-tracking app actually received.
+        let forwarded = pty_pressed_buttons(buttons, &self.pressed_route);
+        let route = app.handle_mouse_drag(x, y, forwarded, mods);
         if route == ClickRoute::Pty {
             return;
         }
@@ -627,6 +649,16 @@ impl InputRouter {
         x: i32,
         y: i32,
     ) {
+        // v0.4.15 (spec §4.1): route a non-left release before the
+        // left-button drag state machines below, so it can never end a
+        // splitter / scrollbar drag or touch the selection.
+        if button != MouseButton::Left {
+            if self.pressed_route[button_idx(button)].take() == Some(ClickRoute::Pty) {
+                let mods = host.live_modifiers();
+                app.handle_mouse_release(button, x, y, mods, ClickRoute::Pty);
+            }
+            return;
+        }
         if app.is_splitter_dragging() {
             app.end_splitter_drag();
             app.invalidate();
@@ -648,18 +680,15 @@ impl InputRouter {
         // re-derived from it. It's pinned to whatever `on_mouse_down`
         // decided for this button, so a press/release pair can't split
         // across Selection/Pty when Shift gets toggled mid-click (final
-        // review finding I2). A release with no matching press (should
-        // not happen given only one button is wired today) falls back to
-        // Selection, the pre-Feature-3 default.
+        // review finding I2). A left release with no matching press (e.g.
+        // the press landed on a widget other than the terminal body) falls
+        // back to Selection, the pre-Feature-3 default.
         let mods = host.live_modifiers();
         let forced_route = self.pressed_route[button_idx(button)]
             .take()
             .unwrap_or(ClickRoute::Selection);
         let route = app.handle_mouse_release(button, x, y, mods, forced_route);
         if route == ClickRoute::Pty {
-            return;
-        }
-        if button != MouseButton::Left {
             return;
         }
         self.dragging = false;
