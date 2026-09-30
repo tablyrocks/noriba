@@ -544,6 +544,7 @@ mod tests {
             power: Default::default(),
             crash_diagnostics: Default::default(),
             keyboard: Default::default(),
+            clipboard: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -592,6 +593,7 @@ mod tests {
             power: Default::default(),
             crash_diagnostics: Default::default(),
             keyboard: Default::default(),
+            clipboard: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 

@@ -48,3 +48,17 @@ fn saving_the_wsl_panel_leaves_option_as_meta_untouched() {
     assert_eq!(app.settings().keyboard.option_as_meta, OptionAsMeta::Left);
     assert!(app.settings().drag_drop.wsl_translate_paths);
 }
+
+#[test]
+fn saving_commits_the_clipboard_toggles() {
+    let mut app = App::new_test_app().expect("test app");
+    let terminal = app.settings().terminal.clone();
+    let mut modal = Modal::terminal_settings(&terminal, false, fonts())
+        .with_clipboard(app.clipboard_settings());
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.handle_click(WidgetId::TerminalSettingsRightClickPaste); // off -> on
+    }
+    save_top_modal(&mut app, modal);
+    assert!(!app.clipboard_settings().copy_on_select);
+    assert!(app.clipboard_settings().right_click_paste);
+}

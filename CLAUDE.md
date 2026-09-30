@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.14** (Windows) / **v0.5.0-mac.5a** (macOS feature parity): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.15** (Windows) / **v0.5.0-mac.5a** (macOS feature parity): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -446,6 +446,52 @@ whole-branch review "With fixes" (Critical 0 / Important 3 / Minor 6) -> one
 fix wave -> re-review all addressed. The Windows host `cargo test --workspace`
 and clippy `-D warnings` pass and the pixel snapshot is 0-diff; 26-item manual QA
 (macOS M-1..M-18, Windows W-1..W-8) all pass (`docs/manual-qa-v0.4.14.md`).
+v0.4.15 (2026-09-30): mouse-only copy / paste, OS-neutral. New `[clipboard]`
+settings section (`noriba_config::settings::ClipboardSettings { copy_on_select,
+right_click_paste }`, both default true, `#[serde(default)]`, no schema bump;
+`App::clipboard_settings` / `set_clipboard_settings`, carried through
+`mark_settings_dirty`). Copy on select: releasing the left button after a
+local drag / double-click (word) / triple-click (line) selection calls
+`App::copy_selection_to_clipboard` (`mouse_clipboard::should_copy_on_release`,
+hooked in `InputRouter::on_mouse_up` after the `Pty` early return, keyed on the
+router's `dragging`); a bare click has no effective selection and leaves the
+clipboard alone; a failed write is logged at debug. Right-click paste: a right
+press on `MainTerminalBody` pastes via `App::paste_clipboard`, is forwarded to a
+mouse-tracking app as SGR button 2 (press / motion / release), and Shift+right
+pastes locally even in a mouse app (`mouse_clipboard::right_press_action`,
+`App::handle_right_press`). Platform wiring only translates: Windows
+`WM_RBUTTONDOWN/UP` (left and right share one mouse capture, released by
+`should_release_capture` only when no button is still held; no
+`WM_CONTEXTMENU`), macOS `rightMouseDown:` / `rightMouseDragged:` /
+`rightMouseUp:` (no context menu) through `PendingInput::MouseDown/MouseUp {
+button, .. }`. Terminal Settings modal grew to 540×580 DIP with a Clipboard row
+(heading `rect.y + 446`, toggles `Copy on Select` / `Right-Click Paste` at
+`rect.y + 466`, tab order Bell → CopyOnSelect → RightClickPaste → Cancel;
+`Modal::with_clipboard` seeds it from the stored values, `confirm_terminal_settings`
+reads `clipboard_to_commit()` before the modal closes; toggles drawn by
+`draw_setting_button`). Invariants to preserve: a non-left button is handled
+only on `MainTerminalBody` and only while no left gesture (selection /
+splitter / scrollbar drag) is active — otherwise it is dropped and its
+`pressed_route` slot reset — and a non-left release is routed before the
+splitter / scrollbar end-drag code so it never ends a left drag; motion is
+reported to the PTY only for buttons whose `pressed_route` is `Pty`
+(`pty_pressed_buttons`); `App::new_test_app()` has both clipboard features OFF
+and Windows tests never touch the real clipboard (clipboard-content tests are
+`cfg(target_os = "macos")`, whose `Window::headless` keeps an in-memory
+clipboard). Mouse button state is not equally reliable across OSes: Windows
+gives event-time button bits in the message `wParam`, whereas macOS
+`dispatch_mouse_move` reads the live `NSEvent::pressedMouseButtons()`, so a late
+`mouseDragged:` can report the left button already up — never clear drag state
+on a mouse move (a self-heal that did so was dropped in the final fix wave
+because it skipped copy on select). Known gaps in roadmap §5.3: a left click on
+an action-less structural widget still reaches a mouse app via the router
+fallback (v0.3), the Clipboard row overlaps the footer in windows shorter than
+~562 DIP, and a lost left release blocks right clicks until the next left
+press. Windows host `cargo test --workspace` 1,886 passed / 0 failed / 6
+ignored, fmt / clippy / check-mac clean, Mac automated gate pass; task reviews
+all approved, whole-branch review "With fixes" (Critical 0 / Important 0 /
+Minor 9) -> one fix wave -> re-review; 35-item manual QA (macOS M-1..M-17,
+Windows W-1..W-18) all pass (`docs/manual-qa-v0.4.15.md`).
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
@@ -858,7 +904,9 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.5a plan: `docs/superpowers/plans/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity.md`
 - v0.4.14 design (VT scroll region): `docs/superpowers/specs/2026-09-30-noriba-v0.4.14-vt-scroll-region-design.md`
 - v0.4.14 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.14-vt-scroll-region.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`
+- v0.4.15 design (mouse-only copy / paste): `docs/superpowers/specs/2026-09-30-noriba-v0.4.15-mouse-clipboard-design.md`
+- v0.4.15 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.15-mouse-clipboard.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`
 
 
 ## Environment constraints

@@ -5,7 +5,7 @@ use crate::app::{App, InputRouter, KeyRouted};
 use crate::composition::MarkedDecoration;
 use crate::platform::macos::ime::marked_attrs_and_cursor;
 use crate::platform::macos::input::{
-    MOD_ALT, MOD_CMD, MOD_CTRL, MouseButton, option_meta_applies, wheel_delta_to_raw,
+    MOD_ALT, MOD_CMD, MOD_CTRL, option_meta_applies, wheel_delta_to_raw,
 };
 use crate::widget_id::WidgetId;
 
@@ -68,14 +68,10 @@ impl MacHost {
             }
             PendingInput::AnimTick => self.router.on_anim_tick(&mut self.app),
             PendingInput::BlinkTick => self.router.on_blink_tick(&mut self.app),
-            PendingInput::MouseDown { x, y, mods } => self.router.on_mouse_down(
-                &mut self.app,
-                &mut self.host,
-                MouseButton::Left,
-                x,
-                y,
-                mods,
-            ),
+            PendingInput::MouseDown { button, x, y, mods } => {
+                self.router
+                    .on_mouse_down(&mut self.app, &mut self.host, button, x, y, mods)
+            }
             PendingInput::MouseMove {
                 x,
                 y,
@@ -84,9 +80,9 @@ impl MacHost {
             } => self
                 .router
                 .on_mouse_move(&mut self.app, &mut self.host, x, y, buttons, mods),
-            PendingInput::MouseUp { x, y } => {
+            PendingInput::MouseUp { button, x, y } => {
                 self.router
-                    .on_mouse_up(&mut self.app, &mut self.host, MouseButton::Left, x, y)
+                    .on_mouse_up(&mut self.app, &mut self.host, button, x, y)
             }
             PendingInput::MouseLeave => self.router.on_mouse_leave(&mut self.app),
             PendingInput::Wheel {

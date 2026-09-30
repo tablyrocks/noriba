@@ -26,13 +26,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION,
     WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT,
-    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
+    WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOMMAND,
+    WM_SYSKEYDOWN, WM_TIMER,
 };
 
 use crate::dispatch::WidgetHitReport;
 
 use super::WindowHandler;
-use super::input::{MOD_ALT, MouseButton, buttons_from_mk, client_xy, modifiers, mods_from_mk};
+use super::input::{
+    MOD_ALT, MouseButton, buttons_from_mk, client_xy, modifiers, mods_from_mk,
+    should_release_capture,
+};
 use super::timer::{
     WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
     anim_tick_thread_body,
@@ -631,11 +635,26 @@ pub(super) unsafe extern "system" fn wnd_proc(
             }
             WM_LBUTTONUP => {
                 let (x, y) = client_xy(lparam);
-                // Release the capture we took on WM_LBUTTONDOWN. If we never
-                // captured (spurious up), Windows returns FALSE and we don't
-                // care.
-                let _ = ReleaseCapture();
+                if should_release_capture(wparam.0 as u32) {
+                    let _ = ReleaseCapture();
+                }
                 call_handler(DispatchOp::MouseUp(MouseButton::Left, x, y));
+                LRESULT(0)
+            }
+            WM_RBUTTONDOWN => {
+                let (x, y) = client_xy(lparam);
+                // v0.4.15: the right button shares the drag capture with the
+                // left one (right-drag motion to mouse apps).
+                let _ = SetCapture(hwnd);
+                call_handler(DispatchOp::MouseDown(MouseButton::Right, x, y, modifiers()));
+                LRESULT(0)
+            }
+            WM_RBUTTONUP => {
+                let (x, y) = client_xy(lparam);
+                if should_release_capture(wparam.0 as u32) {
+                    let _ = ReleaseCapture();
+                }
+                call_handler(DispatchOp::MouseUp(MouseButton::Right, x, y));
                 LRESULT(0)
             }
             WM_DROPFILES => {

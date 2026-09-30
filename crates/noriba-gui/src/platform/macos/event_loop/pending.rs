@@ -14,6 +14,7 @@ use crate::platform::macos::input::{
     translate_key_down,
 };
 use crate::state::window_state::PowerSource;
+use crate::window::MouseButton;
 
 /// A translated `keyDown:` (spec §4.2 step 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,9 +110,11 @@ pub enum PendingInput {
     ScreenParametersChanged,
     AnimTick,
     BlinkTick,
-    /// `mouseDown:` (left button only; right / middle stay unwired,
-    /// Windows parity). Coordinates are physical px, top-left origin.
+    /// `mouseDown:` / `rightMouseDown:` (v0.4.15: left and right; middle
+    /// stays unwired, Windows parity). Coordinates are physical px,
+    /// top-left origin.
     MouseDown {
+        button: MouseButton,
         x: i32,
         y: i32,
         mods: u32,
@@ -123,8 +126,9 @@ pub enum PendingInput {
         buttons: u32,
         mods: u32,
     },
-    /// `mouseUp:` (left button).
+    /// `mouseUp:` / `rightMouseUp:`.
     MouseUp {
+        button: MouseButton,
         x: i32,
         y: i32,
     },

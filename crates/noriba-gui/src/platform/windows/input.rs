@@ -73,6 +73,14 @@ pub(super) fn buttons_from_mk(mk: u32) -> u32 {
     out
 }
 
+/// Whether a button-up should release the mouse capture (v0.4.15): the
+/// left and right buttons share one capture, so keep it while any button
+/// is still held. `mk` is the `WM_*BUTTONUP` wParam, which lists the
+/// buttons still down after this release.
+pub(super) fn should_release_capture(mk: u32) -> bool {
+    buttons_from_mk(mk) == 0
+}
+
 /// Extract our `MOD_*` bitfield from an MK_ wParam. `WM_MOUSEMOVE` and
 /// `WM_MOUSEWHEEL` both encode Shift and Control in the low word of the
 /// wParam alongside the button flags, so this + `buttons_from_mk` share

@@ -4,7 +4,8 @@ use tempfile::TempDir;
 
 use noriba_config::SerdeCursorStyle;
 use noriba_config::settings::{
-    CursorSettings, DragDropSettings, FontSettings, SettingsState, TerminalSettings,
+    ClipboardSettings, CursorSettings, DragDropSettings, FontSettings, SettingsState,
+    TerminalSettings,
 };
 use noriba_config::settings_io;
 use noriba_gallery::primitives::KeyMods;
@@ -181,4 +182,78 @@ fn save_button_click_confirms_terminal_settings() {
         app.modal_stack()[0].animation,
         ModalAnimation::Closing { .. }
     ));
+}
+
+#[test]
+fn saving_the_clipboard_toggles_commits_them() {
+    let mut app = App::new_test_app().expect("App::new_test_app should succeed");
+    app.open_terminal_settings_modal();
+    if let ModalForm::TerminalSettings(state) = &mut app.modal_stack_mut()[0].form {
+        // The test app starts with both off; turn both on.
+        state.handle_click(WidgetId::TerminalSettingsCopyOnSelect);
+        state.handle_click(WidgetId::TerminalSettingsRightClickPaste);
+    }
+    const VK_RETURN: u32 = 0x0D;
+    if let ModalForm::TerminalSettings(state) = &mut app.modal_stack_mut()[0].form {
+        state.focused_control =
+            noriba_gui::state::modal::terminal_settings::TerminalSettingsFocus::Save;
+    }
+    assert!(app.dispatch_key_maybe_modal(VK_RETURN, KeyMods::default(), None));
+    assert_eq!(
+        app.clipboard_settings(),
+        ClipboardSettings {
+            copy_on_select: true,
+            right_click_paste: true,
+        }
+    );
+}
+
+#[test]
+fn saving_an_untouched_modal_keeps_the_stored_clipboard_settings() {
+    // Review Focus 3: the modal must start from the stored values, not
+    // from `ClipboardSettings::default()`.
+    let mut app = App::new_test_app().expect("App::new_test_app should succeed");
+    let stored = ClipboardSettings {
+        copy_on_select: false,
+        right_click_paste: true,
+    };
+    app.set_clipboard_settings(stored);
+    app.open_terminal_settings_modal();
+    const VK_RETURN: u32 = 0x0D;
+    if let ModalForm::TerminalSettings(state) = &mut app.modal_stack_mut()[0].form {
+        state.focused_control =
+            noriba_gui::state::modal::terminal_settings::TerminalSettingsFocus::Save;
+    }
+    assert!(app.dispatch_key_maybe_modal(VK_RETURN, KeyMods::default(), None));
+    assert_eq!(app.clipboard_settings(), stored);
+}
+
+#[test]
+fn saving_the_clipboard_toggles_persists_them_to_settings_toml() {
+    // Review Focus 4: `mark_settings_dirty` rebuilds `SettingsState` field
+    // by field, so `clipboard` must be carried over.
+    let mut app = App::new_test_app().expect("App::new_test_app should succeed");
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("settings.toml");
+    app.settings_save = Some(SaveHandle::<SettingsState>::spawn(path.clone()));
+
+    app.open_terminal_settings_modal();
+    if let ModalForm::TerminalSettings(state) = &mut app.modal_stack_mut()[0].form {
+        state.handle_click(WidgetId::TerminalSettingsCopyOnSelect); // off -> on
+    }
+    let (settings, wsl) = match &app.modal_stack()[0].form {
+        ModalForm::TerminalSettings(state) => state.to_settings(),
+        _ => unreachable!("terminal settings modal"),
+    };
+    app.confirm_terminal_settings(settings, wsl);
+
+    app.settings_save.take().unwrap().flush_and_join();
+    let loaded = settings_io::load(&path).expect("settings saved");
+    assert_eq!(
+        loaded.clipboard,
+        ClipboardSettings {
+            copy_on_select: true,
+            right_click_paste: false,
+        }
+    );
 }

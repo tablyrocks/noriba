@@ -254,6 +254,10 @@ pub struct TerminalSettingsView {
     /// Option-as-Meta selector (macOS).
     pub bottom_left: (Rect, String, bool, bool, WidgetId),
     pub bell_mode: (Rect, String, bool, bool, WidgetId),
+    /// v0.4.15: Clipboard row, left: copy on select toggle.
+    pub copy_on_select: (Rect, String, bool, bool, WidgetId),
+    /// v0.4.15: Clipboard row, right: right-click paste toggle.
+    pub right_click_paste: (Rect, String, bool, bool, WidgetId),
     pub cancel_button: ButtonView,
     pub save_button: ButtonView,
 }

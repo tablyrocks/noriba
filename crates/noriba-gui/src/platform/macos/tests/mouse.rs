@@ -1,11 +1,12 @@
 //! Mouse / hover / wheel adapter (spec §4.1).
 
-use super::test_host;
+use super::{outgoing, seeded_host, test_host};
 use crate::platform::macos::event_loop::PendingInput;
 use crate::platform::macos::geometry::view_point_to_px;
 use crate::platform::macos::input::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, pressed_buttons_to_mask, wheel_delta_to_raw,
 };
+use crate::window::MouseButton;
 
 /// Feed `deltas` through the converter and return the summed raw delta.
 fn raw_sum(deltas: &[f64], precise: bool, cell_h: f32, lines: u32, carry: &mut f64) -> i32 {
@@ -82,18 +83,28 @@ fn mac_host_mouse_down_counts_double_clicks() {
     let Some(mut host) = test_host() else { return };
 
     host.apply(PendingInput::MouseDown {
+        button: MouseButton::Left,
         x: 100,
         y: 100,
         mods: 0,
     });
-    host.apply(PendingInput::MouseUp { x: 100, y: 100 });
+    host.apply(PendingInput::MouseUp {
+        button: MouseButton::Left,
+        x: 100,
+        y: 100,
+    });
     assert_eq!(host.router.test_click_count(), 1);
     host.apply(PendingInput::MouseDown {
+        button: MouseButton::Left,
         x: 102,
         y: 101,
         mods: 0,
     });
-    host.apply(PendingInput::MouseUp { x: 102, y: 101 });
+    host.apply(PendingInput::MouseUp {
+        button: MouseButton::Left,
+        x: 102,
+        y: 101,
+    });
     assert_eq!(host.router.test_click_count(), 2);
 }
 
@@ -119,4 +130,31 @@ fn mac_host_wheel_carries_the_precise_remainder() {
     });
     assert_eq!(host.wheel_carry, 0.0);
     host.apply(PendingInput::MouseLeave);
+}
+
+#[test]
+fn mac_host_right_mouse_reaches_the_router_as_button_2() {
+    let Some((mut host, fake)) = seeded_host() else {
+        return;
+    };
+    host.router.render_frame(&mut host.app, &mut host.host);
+    let (x, y) = host.app.test_cell_center_px(2, 1).expect("layout");
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b[?1000h\x1b[?1006h");
+    host.app.test_pump_all_sessions();
+    host.apply(PendingInput::MouseDown {
+        button: MouseButton::Right,
+        x,
+        y,
+        mods: 0,
+    });
+    host.apply(PendingInput::MouseUp {
+        button: MouseButton::Right,
+        x,
+        y,
+    });
+    let sent = outgoing(&fake);
+    assert!(sent.starts_with(b"\x1b[<2;"), "{sent:?}");
+    assert!(sent.ends_with(b"m"), "{sent:?}");
 }

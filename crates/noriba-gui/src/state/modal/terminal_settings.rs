@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use noriba_config::color_scheme::builtin_color_schemes;
-use noriba_config::settings::{CursorSettings, FontSettings, OptionAsMeta, TerminalSettings};
+use noriba_config::settings::{
+    ClipboardSettings, CursorSettings, FontSettings, OptionAsMeta, TerminalSettings,
+};
 use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{CursorDir, KeyMods, Rect, TextField};
 
@@ -43,6 +45,8 @@ pub enum TerminalSettingsFocus {
     WslTranslatePaths,
     OptionAsMeta,
     BellMode,
+    CopyOnSelect,
+    RightClickPaste,
     Cancel,
     Save,
 }
@@ -85,6 +89,10 @@ pub struct TerminalSettingsState {
     pub scheme_scrollbar_drag_offset: Option<f32>,
     pub wsl_translate_paths: bool,
     pub bell_mode: BellStyle,
+    /// v0.4.15: `[clipboard] copy_on_select` toggle.
+    pub copy_on_select: bool,
+    /// v0.4.15: `[clipboard] right_click_paste` toggle.
+    pub right_click_paste: bool,
     pub option_as_meta: OptionAsMeta,
     pub bottom_left: BottomLeftPanel,
     pub focused_control: TerminalSettingsFocus,
@@ -153,6 +161,8 @@ impl TerminalSettingsState {
             scheme_scrollbar_drag_offset: None,
             wsl_translate_paths: wsl_paths,
             bell_mode: current.bell,
+            copy_on_select: ClipboardSettings::default().copy_on_select,
+            right_click_paste: ClipboardSettings::default().right_click_paste,
             option_as_meta: OptionAsMeta::default(),
             bottom_left: BottomLeftPanel::WslTranslatePaths,
             focused_control: TerminalSettingsFocus::FontFilter,
@@ -183,6 +193,15 @@ impl TerminalSettingsState {
         (self.bottom_left == BottomLeftPanel::OptionAsMeta).then_some(self.option_as_meta)
     }
 
+    /// The `[clipboard]` values to persist on Save (v0.4.15). Both OSes
+    /// show the Clipboard toggles, so this always has a value.
+    pub fn clipboard_to_commit(&self) -> ClipboardSettings {
+        ClipboardSettings {
+            copy_on_select: self.copy_on_select,
+            right_click_paste: self.right_click_paste,
+        }
+    }
+
     pub fn focused_widget_id(&self) -> WidgetId {
         match self.focused_control {
             TerminalSettingsFocus::FontFilter => WidgetId::TerminalSettingsFontFilter,
@@ -200,6 +219,8 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::WslTranslatePaths => WidgetId::TerminalSettingsWslDrop,
             TerminalSettingsFocus::OptionAsMeta => WidgetId::TerminalSettingsOptionAsMeta,
             TerminalSettingsFocus::BellMode => WidgetId::TerminalSettingsBellMode,
+            TerminalSettingsFocus::CopyOnSelect => WidgetId::TerminalSettingsCopyOnSelect,
+            TerminalSettingsFocus::RightClickPaste => WidgetId::TerminalSettingsRightClickPaste,
             TerminalSettingsFocus::Cancel => WidgetId::TerminalSettingsCancel,
             TerminalSettingsFocus::Save => WidgetId::TerminalSettingsSave,
         }
@@ -228,7 +249,9 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::WslTranslatePaths | TerminalSettingsFocus::OptionAsMeta => {
                 TerminalSettingsFocus::BellMode
             }
-            TerminalSettingsFocus::BellMode => TerminalSettingsFocus::Cancel,
+            TerminalSettingsFocus::BellMode => TerminalSettingsFocus::CopyOnSelect,
+            TerminalSettingsFocus::CopyOnSelect => TerminalSettingsFocus::RightClickPaste,
+            TerminalSettingsFocus::RightClickPaste => TerminalSettingsFocus::Cancel,
             TerminalSettingsFocus::Cancel => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::FontFilter,
         };
@@ -241,7 +264,9 @@ impl TerminalSettingsState {
         self.focused_control = match self.focused_control {
             TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::Cancel,
-            TerminalSettingsFocus::Cancel => TerminalSettingsFocus::BellMode,
+            TerminalSettingsFocus::Cancel => TerminalSettingsFocus::RightClickPaste,
+            TerminalSettingsFocus::RightClickPaste => TerminalSettingsFocus::CopyOnSelect,
+            TerminalSettingsFocus::CopyOnSelect => TerminalSettingsFocus::BellMode,
             TerminalSettingsFocus::BellMode => bottom_left,
             TerminalSettingsFocus::WslTranslatePaths | TerminalSettingsFocus::OptionAsMeta => {
                 TerminalSettingsFocus::ColorSchemeList
@@ -604,6 +629,16 @@ impl TerminalSettingsState {
                 self.focused_control = TerminalSettingsFocus::BellMode;
                 self.sync_focus();
             }
+            WidgetId::TerminalSettingsCopyOnSelect => {
+                self.copy_on_select = !self.copy_on_select;
+                self.focused_control = TerminalSettingsFocus::CopyOnSelect;
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsRightClickPaste => {
+                self.right_click_paste = !self.right_click_paste;
+                self.focused_control = TerminalSettingsFocus::RightClickPaste;
+                self.sync_focus();
+            }
             _ => {}
         }
     }
@@ -673,6 +708,14 @@ impl TerminalSettingsState {
                     self.bell_mode = next_bell_mode(self.bell_mode);
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::CopyOnSelect => {
+                    self.copy_on_select = !self.copy_on_select;
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::RightClickPaste => {
+                    self.right_click_paste = !self.right_click_paste;
+                    ModalKeyAction::Ignore
+                }
             },
             VK_SPACE => match self.focused_control {
                 TerminalSettingsFocus::FontList => {
@@ -713,6 +756,14 @@ impl TerminalSettingsState {
                 }
                 TerminalSettingsFocus::BellMode => {
                     self.bell_mode = next_bell_mode(self.bell_mode);
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::CopyOnSelect => {
+                    self.copy_on_select = !self.copy_on_select;
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::RightClickPaste => {
+                    self.right_click_paste = !self.right_click_paste;
                     ModalKeyAction::Ignore
                 }
                 _ => self.handle_text_editing(vk, mods, ch, scheme),

@@ -24,6 +24,9 @@ pub struct SettingsState {
     /// v0.5.0-mac.4: keyboard settings (Option as Meta).
     #[serde(default)]
     pub keyboard: KeyboardSettings,
+    /// v0.4.15: mouse clipboard settings (copy on select, right-click paste).
+    #[serde(default)]
+    pub clipboard: ClipboardSettings,
 }
 
 impl Default for SettingsState {
@@ -39,6 +42,7 @@ impl Default for SettingsState {
             power: PowerSettings::default(),
             crash_diagnostics: CrashDiagnosticsSettings::default(),
             keyboard: KeyboardSettings::default(),
+            clipboard: ClipboardSettings::default(),
         }
     }
 }
@@ -267,6 +271,27 @@ pub struct DragDropSettings {
     pub wsl_translate_paths: bool,
 }
 
+/// Mouse clipboard settings (v0.4.15). Persisted under `[clipboard]` in
+/// `settings.toml`; both default to enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipboardSettings {
+    /// Copy the selection to the clipboard when a mouse selection ends
+    /// (drag, double-click word, triple-click line).
+    pub copy_on_select: bool,
+    /// Paste the clipboard on a right click in the terminal body.
+    pub right_click_paste: bool,
+}
+
+impl Default for ClipboardSettings {
+    fn default() -> Self {
+        Self {
+            copy_on_select: true,
+            right_click_paste: true,
+        }
+    }
+}
+
 /// The `[window]` section. Windows: physical pixels, virtual-screen
 /// coordinates of the outer window rect (`WINDOWPLACEMENT`). macOS
 /// (v0.5.0-mac.4): points of the `NSWindow` frame, top-left origin at the
@@ -333,6 +358,7 @@ mod tests {
             power: PowerSettings::default(),
             crash_diagnostics: CrashDiagnosticsSettings::default(),
             keyboard: KeyboardSettings::default(),
+            clipboard: ClipboardSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -386,6 +412,7 @@ mod tests {
             power: PowerSettings::default(),
             crash_diagnostics: CrashDiagnosticsSettings::default(),
             keyboard: KeyboardSettings::default(),
+            clipboard: ClipboardSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -781,5 +808,48 @@ mod font_default_tests {
     fn font_settings_and_font_config_share_the_platform_default() {
         assert_eq!(FontSettings::default().family, default_font_family());
         assert_eq!(crate::FontConfig::default().family, default_font_family());
+    }
+
+    #[test]
+    fn clipboard_section_missing_defaults_to_both_enabled() {
+        let parsed: SettingsState = toml::from_str(
+            "schema_version = 1
+",
+        )
+        .expect("parse schema-only");
+        assert_eq!(
+            parsed.clipboard,
+            ClipboardSettings {
+                copy_on_select: true,
+                right_click_paste: true,
+            }
+        );
+    }
+
+    #[test]
+    fn clipboard_partial_section_keeps_the_other_default() {
+        let parsed: SettingsState = toml::from_str(
+            "[clipboard]
+copy_on_select = false
+",
+        )
+        .expect("parse partial");
+        assert!(!parsed.clipboard.copy_on_select);
+        assert!(parsed.clipboard.right_click_paste);
+    }
+
+    #[test]
+    fn clipboard_round_trips_through_toml() {
+        let s = SettingsState {
+            clipboard: ClipboardSettings {
+                copy_on_select: false,
+                right_click_paste: false,
+            },
+            ..SettingsState::default()
+        };
+        let text = toml::to_string(&s).expect("serialize");
+        assert!(text.contains("[clipboard]"), "{text}");
+        let parsed: SettingsState = toml::from_str(&text).expect("parse");
+        assert_eq!(parsed.clipboard, s.clipboard);
     }
 }

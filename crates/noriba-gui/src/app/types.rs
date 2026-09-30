@@ -56,6 +56,33 @@ pub(crate) fn drag_should_route_to_pty(
     route_mouse_pure(tracking, mods)
 }
 
+/// The button a ?1002 motion report names (v0.4.15): the lowest held one,
+/// left before middle before right, as xterm does. Callers only report
+/// motion while a button is held; `Left` is the fallback for an empty mask.
+pub(crate) fn drag_button(buttons: u32) -> GuiMouseButton {
+    if buttons & MB_LEFT != 0 {
+        GuiMouseButton::Left
+    } else if buttons & MB_MIDDLE != 0 {
+        GuiMouseButton::Middle
+    } else if buttons & MB_RIGHT != 0 {
+        GuiMouseButton::Right
+    } else {
+        GuiMouseButton::Left
+    }
+}
+
+/// Keep only the held buttons whose press was forwarded to the PTY
+/// (v0.4.15, spec §3.3.3): a mouse-tracking app must never see motion for
+/// a button it never saw pressed. `pressed` is indexed like
+/// `InputRouter::pressed_route` (0 = left, 1 = middle, 2 = right).
+pub(crate) fn pty_pressed_buttons(buttons: u32, pressed: &[Option<ClickRoute>; 3]) -> u32 {
+    [MB_LEFT, MB_MIDDLE, MB_RIGHT]
+        .into_iter()
+        .zip(pressed)
+        .filter(|(_, route)| **route == Some(ClickRoute::Pty))
+        .fold(0, |mask, (bit, _)| mask | (buttons & bit))
+}
+
 /// Turn a click count into the selection mode a user expects: single =
 /// character, double = word, triple (or more) = line. Used by
 /// `App::dispatch`'s `MainTerminalBody` arm; moved here from `main.rs`

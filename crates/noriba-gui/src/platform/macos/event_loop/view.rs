@@ -44,6 +44,7 @@ use crate::platform::macos::timer::start_tick_threads;
 use crate::platform::macos::window::Window;
 use crate::shortcut::ShortcutScheme;
 use crate::state::shell_choice::ShellChoice;
+use crate::window::MouseButton;
 
 use super::{
     ImeSnapshot, KeyDownInput, MacHost, MacInputHost, PendingInput, drain_pending, key_down_input,
@@ -127,7 +128,7 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            self.handle_mouse_down(event);
+            self.handle_mouse_down(event, MouseButton::Left);
         }
 
         #[unsafe(method(mouseDragged:))]
@@ -142,7 +143,22 @@ define_class!(
 
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
-            self.handle_mouse_up(event);
+            self.handle_mouse_up(event, MouseButton::Left);
+        }
+
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            self.handle_mouse_down(event, MouseButton::Right);
+        }
+
+        #[unsafe(method(rightMouseDragged:))]
+        fn right_mouse_dragged(&self, event: &NSEvent) {
+            self.dispatch_mouse_move(event);
+        }
+
+        #[unsafe(method(rightMouseUp:))]
+        fn right_mouse_up(&self, event: &NSEvent) {
+            self.handle_mouse_up(event, MouseButton::Right);
         }
 
         #[unsafe(method(mouseExited:))]
@@ -402,19 +418,19 @@ define_class!(
 /// The macro keeps only selector plumbing — `super` forwards and the
 /// `bool` tail expressions it converts — and delegates here.
 impl TerminalView {
-    fn handle_mouse_down(&self, event: &NSEvent) {
+    fn handle_mouse_down(&self, event: &NSEvent, button: MouseButton) {
         // AppKit call first, with no host borrow held (borrow rule 1).
         if let Some(window) = self.window() {
             window.makeFirstResponder(Some(self.as_super()));
         }
         let (x, y) = self.event_px(event);
         let mods = ns_modifiers_to_mods(event.modifierFlags());
-        self.dispatch(PendingInput::MouseDown { x, y, mods });
+        self.dispatch(PendingInput::MouseDown { button, x, y, mods });
     }
 
-    fn handle_mouse_up(&self, event: &NSEvent) {
+    fn handle_mouse_up(&self, event: &NSEvent, button: MouseButton) {
         let (x, y) = self.event_px(event);
-        self.dispatch(PendingInput::MouseUp { x, y });
+        self.dispatch(PendingInput::MouseUp { button, x, y });
     }
 
     fn handle_scroll_wheel(&self, event: &NSEvent) {

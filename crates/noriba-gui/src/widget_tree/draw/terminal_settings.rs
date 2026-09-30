@@ -479,8 +479,37 @@ pub(super) fn draw_terminal_settings(
     .with_alpha(alpha)
     .draw(canvas, fonts);
 
-    let (wsl_rect, wsl_label, is_enabled, wsl_focused, _) = &view.bottom_left;
-    let (fill, stroke, text_color) = if *is_enabled {
+    draw_setting_button(canvas, fonts, palette, alpha, &view.bottom_left);
+    draw_setting_button(canvas, fonts, palette, alpha, &view.bell_mode);
+
+    // ── 4b. Clipboard Section (v0.4.15) ──
+    Text::new(
+        Rect::new(x0, view.copy_on_select.0.y - 20.0, 230.0, 16.0),
+        "Clipboard",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .with_alpha(alpha)
+    .draw(canvas, fonts);
+    draw_setting_button(canvas, fonts, palette, alpha, &view.copy_on_select);
+    draw_setting_button(canvas, fonts, palette, alpha, &view.right_click_paste);
+
+    // ── 5. Footer Buttons ──
+    draw_modal_button(canvas, fonts, palette, &view.cancel_button);
+    draw_modal_button(canvas, fonts, palette, &view.save_button);
+}
+
+/// One toggle / selector button of the Terminal Settings modal: teal when
+/// active, outlined when not, with a focus ring when focused.
+fn draw_setting_button(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    alpha: f32,
+    button: &(Rect, String, bool, bool, WidgetId),
+) {
+    let (rect, label, active, focused, _) = button;
+    let (fill, stroke, text_color) = if *active {
         (
             Some((palette.surface_mint_subtle, 1.0)),
             Some(StrokeSpec {
@@ -502,7 +531,7 @@ pub(super) fn draw_terminal_settings(
         )
     };
     RoundedRect {
-        rect: *wsl_rect,
+        rect: *rect,
         radius: Radius::Sm,
         fill,
         stroke,
@@ -510,70 +539,19 @@ pub(super) fn draw_terminal_settings(
     .draw(canvas);
     Text::new(
         Rect::new(
-            wsl_rect.x,
-            wsl_rect.y + (wsl_rect.height - 16.0) / 2.0,
-            wsl_rect.width,
+            rect.x,
+            rect.y + (rect.height - 16.0) / 2.0,
+            rect.width,
             16.0,
         ),
-        wsl_label.clone(),
+        label.clone(),
         TextStyle::LabelMd,
         text_color,
     )
     .with_align(TextAlign::Center)
     .with_alpha(alpha)
     .draw(canvas, fonts);
-    if *wsl_focused {
-        FocusRing::new(*wsl_rect, Radius::Sm).draw(canvas, palette);
+    if *focused {
+        FocusRing::new(*rect, Radius::Sm).draw(canvas, palette);
     }
-
-    let (bell_rect, bell_label, is_bell_active, bell_focused, _) = &view.bell_mode;
-    let (bell_fill, bell_stroke, bell_text_color) = if *is_bell_active {
-        (
-            Some((palette.surface_mint_subtle, 1.0)),
-            Some(StrokeSpec {
-                color: palette.primary_teal,
-                alpha: 1.0,
-                width_px: 1.5,
-            }),
-            palette.primary_teal,
-        )
-    } else {
-        (
-            Some((palette.surface_card, 1.0)),
-            Some(StrokeSpec {
-                color: palette.outline_variant,
-                alpha: 1.0,
-                width_px: 1.0,
-            }),
-            palette.on_surface_variant,
-        )
-    };
-    RoundedRect {
-        rect: *bell_rect,
-        radius: Radius::Sm,
-        fill: bell_fill,
-        stroke: bell_stroke,
-    }
-    .draw(canvas);
-    Text::new(
-        Rect::new(
-            bell_rect.x,
-            bell_rect.y + (bell_rect.height - 16.0) / 2.0,
-            bell_rect.width,
-            16.0,
-        ),
-        bell_label.clone(),
-        TextStyle::LabelMd,
-        bell_text_color,
-    )
-    .with_align(TextAlign::Center)
-    .with_alpha(alpha)
-    .draw(canvas, fonts);
-    if *bell_focused {
-        FocusRing::new(*bell_rect, Radius::Sm).draw(canvas, palette);
-    }
-
-    // ── 5. Footer Buttons ──
-    draw_modal_button(canvas, fonts, palette, &view.cancel_button);
-    draw_modal_button(canvas, fonts, palette, &view.save_button);
 }

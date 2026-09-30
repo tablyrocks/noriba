@@ -391,6 +391,13 @@ pub fn walk_and_draw(
                                 Radius::Sm.px(view.bell_mode.0.height),
                                 view.bell_mode.4.clone(),
                             );
+                            for toggle in [&view.copy_on_select, &view.right_click_paste] {
+                                hits.push(
+                                    toggle.0,
+                                    Radius::Sm.px(toggle.0.height),
+                                    toggle.4.clone(),
+                                );
+                            }
                             hits.push(
                                 view.cancel_button.rect,
                                 Radius::Default.px(view.cancel_button.rect.height),
