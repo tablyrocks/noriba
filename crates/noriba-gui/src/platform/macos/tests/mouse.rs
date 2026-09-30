@@ -139,7 +139,9 @@ fn mac_host_right_mouse_reaches_the_router_as_button_2() {
     };
     host.router.render_frame(&mut host.app, &mut host.host);
     let (x, y) = host.app.test_cell_center_px(2, 1).expect("layout");
-    fake.lock().unwrap().push_incoming(b"[?1000h[?1006h");
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b[?1000h\x1b[?1006h");
     host.app.test_pump_all_sessions();
     host.apply(PendingInput::MouseDown {
         button: MouseButton::Right,
@@ -153,6 +155,6 @@ fn mac_host_right_mouse_reaches_the_router_as_button_2() {
         y,
     });
     let sent = outgoing(&fake);
-    assert!(sent.starts_with(b"[<2;"), "{sent:?}");
+    assert!(sent.starts_with(b"\x1b[<2;"), "{sent:?}");
     assert!(sent.ends_with(b"m"), "{sent:?}");
 }
