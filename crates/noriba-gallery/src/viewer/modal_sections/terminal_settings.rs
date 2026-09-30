@@ -3,7 +3,7 @@
 use super::showcase::{ShowcaseButton, draw_showcase_button};
 use super::*;
 
-/// Draws a visual showcase of the Terminal Settings modal (v0.4.0, 540×500 DIP).
+/// Draws a visual showcase of the Terminal Settings modal (v0.4.0, 540×580 DIP).
 pub(super) fn draw_terminal_settings_mockup(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -619,6 +619,45 @@ pub(super) fn draw_terminal_settings_mockup(
     )
     .with_align(TextAlign::Center)
     .draw(canvas, fonts);
+
+    // ── 4b. Clipboard Section (v0.4.15) ──
+    Text::new(
+        Rect::new(x0, rect.y + 446.0, 230.0, 16.0),
+        "Clipboard",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .draw(canvas, fonts);
+    for (col, label) in [
+        (0.0, "Copy on Select: Enabled"),
+        (250.0, "Right-Click Paste: Enabled"),
+    ] {
+        let toggle_rect = Rect::new(x0 + col, rect.y + 466.0, 230.0, 28.0);
+        RoundedRect {
+            rect: toggle_rect,
+            radius: Radius::Sm,
+            fill: Some((palette.surface_mint_subtle, 1.0)),
+            stroke: Some(StrokeSpec {
+                color: palette.primary_teal,
+                alpha: 1.0,
+                width_px: 1.5,
+            }),
+        }
+        .draw(canvas);
+        Text::new(
+            Rect::new(
+                toggle_rect.x,
+                toggle_rect.y + (toggle_rect.height - 16.0) / 2.0,
+                toggle_rect.width,
+                16.0,
+            ),
+            label,
+            TextStyle::LabelMd,
+            palette.primary_teal,
+        )
+        .with_align(TextAlign::Center)
+        .draw(canvas, fonts);
+    }
 
     // ── 5. Footer Buttons ──
     let footer_y = rect.y + rect.height - ModalFrame::FOOTER_HEIGHT_DIP

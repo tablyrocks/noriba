@@ -44,7 +44,7 @@ pub fn calculate_total_height() -> f32 {
     let header = 20.0 + 60.0;
     let row = |h: f32| LABEL_HEIGHT + h + ROW_GAP;
     // NameEntry row, Delete row, Close/Exit row, two animation rows, Terminal Settings mockup row.
-    header + row(180.0) + row(220.0) + row(200.0) + row(200.0) + row(200.0) + row(520.0) + 40.0
+    header + row(180.0) + row(220.0) + row(200.0) + row(200.0) + row(200.0) + row(580.0) + 40.0
 }
 
 pub fn draw_modals_page(
@@ -283,7 +283,7 @@ pub fn draw_modals_page(
         fonts,
         palette,
         shadow,
-        Rect::new(col0, y, 540.0, 520.0),
+        Rect::new(col0, y, 540.0, 580.0),
         "Terminal Settings Modal (v0.4.0)",
     );
 }

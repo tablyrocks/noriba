@@ -839,6 +839,59 @@ const VIEWPORT: Rect = Rect {
 };
 
 #[test]
+fn clipboard_row_sits_below_the_bottom_row_and_above_the_footer() {
+    let current = TerminalSettings::default();
+    let mut modal = Modal::terminal_settings(&current, false, sample_fonts());
+    let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], VIEWPORT) else {
+        panic!("TerminalSettings view expected");
+    };
+    let (copy_rect, copy_label, copy_on, _, copy_id) = &view.copy_on_select;
+    let (paste_rect, paste_label, paste_on, _, paste_id) = &view.right_click_paste;
+    assert_eq!(copy_label, "Copy on Select: Enabled");
+    assert_eq!(paste_label, "Right-Click Paste: Enabled");
+    assert!(*copy_on && *paste_on);
+    assert_eq!(copy_id, &WidgetId::TerminalSettingsCopyOnSelect);
+    assert_eq!(paste_id, &WidgetId::TerminalSettingsRightClickPaste);
+    // Same columns as the bottom row, 60 DIP below it.
+    assert_eq!(copy_rect.x, view.bottom_left.0.x);
+    assert_eq!(paste_rect.x, view.bell_mode.0.x);
+    assert_eq!(copy_rect.y, view.bell_mode.0.y + 60.0);
+    assert_eq!((copy_rect.width, copy_rect.height), (230.0, 28.0));
+    assert_eq!(paste_rect.y, copy_rect.y);
+    // Clear of the footer buttons.
+    assert!(copy_rect.bottom() < view.save_button.rect.y);
+}
+
+#[test]
+fn terminal_settings_modal_is_580_tall_in_a_roomy_viewport() {
+    let current = TerminalSettings::default();
+    let modal = Modal::terminal_settings(&current, false, sample_fonts());
+    let frame = modal.frame_rect(VIEWPORT);
+    assert_eq!((frame.width, frame.height), (540.0, 580.0));
+}
+
+#[test]
+fn clipboard_labels_follow_the_toggles_and_focus() {
+    let current = TerminalSettings::default();
+    let mut modal = Modal::terminal_settings(&current, false, sample_fonts()).with_clipboard(
+        ClipboardSettings {
+            copy_on_select: false,
+            right_click_paste: true,
+        },
+    );
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.focused_control = TerminalSettingsFocus::RightClickPaste;
+    }
+    let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], VIEWPORT) else {
+        panic!("TerminalSettings view expected");
+    };
+    assert_eq!(view.copy_on_select.1, "Copy on Select: Disabled");
+    assert!(!view.copy_on_select.2);
+    assert!(!view.copy_on_select.3);
+    assert!(view.right_click_paste.3, "focused toggle");
+}
+
+#[test]
 fn view_shows_the_selected_bottom_left_panel() {
     let current = TerminalSettings::default();
     let mut mac = Modal::terminal_settings_for(
@@ -863,7 +916,7 @@ fn view_shows_the_selected_bottom_left_panel() {
     assert_eq!(view.bottom_left_heading, "Drag & Drop");
     assert_eq!(view.bottom_left.1, "WSL Path Translation: Disabled");
     assert_eq!(view.bottom_left.4, WidgetId::TerminalSettingsWslDrop);
-    // Same slot, same geometry: the 540×520 layout is untouched.
+    // the bottom row geometry is the same on both panels
     assert_eq!(view.bell_mode.0, bell_rect);
 }
 

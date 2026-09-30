@@ -688,6 +688,28 @@ impl Modal {
                     WidgetId::TerminalSettingsBellMode,
                 );
 
+                // 4b. Clipboard row (v0.4.15): two toggles on both OSes,
+                // 60 DIP below the bottom row.
+                let clipboard_y = cur_y + 60.0;
+                let toggle_label = |name: &str, on: bool| {
+                    format!("{name}: {}", if on { "Enabled" } else { "Disabled" })
+                };
+                let copy_on_select = (
+                    Rect::new(x0, clipboard_y, 230.0, 28.0),
+                    toggle_label("Copy on Select", state.copy_on_select),
+                    state.copy_on_select,
+                    state.focused_control == terminal_settings::TerminalSettingsFocus::CopyOnSelect,
+                    WidgetId::TerminalSettingsCopyOnSelect,
+                );
+                let right_click_paste = (
+                    Rect::new(x0 + 250.0, clipboard_y, 230.0, 28.0),
+                    toggle_label("Right-Click Paste", state.right_click_paste),
+                    state.right_click_paste,
+                    state.focused_control
+                        == terminal_settings::TerminalSettingsFocus::RightClickPaste,
+                    WidgetId::TerminalSettingsRightClickPaste,
+                );
+
                 // 5. Footer buttons
                 let footer_y = rect.y + rect.height - ModalFrame::FOOTER_HEIGHT_DIP
                     + (ModalFrame::FOOTER_HEIGHT_DIP - 32.0) / 2.0;
@@ -764,6 +786,8 @@ impl Modal {
                     bottom_left_heading,
                     bottom_left,
                     bell_mode,
+                    copy_on_select,
+                    right_click_paste,
                     cancel_button,
                     save_button,
                 }))
@@ -805,7 +829,7 @@ impl Modal {
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ShellPicker { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
-            ModalForm::TerminalSettings(_) => (540.0, 520.0),
+            ModalForm::TerminalSettings(_) => (540.0, 580.0),
         }
     }
 
