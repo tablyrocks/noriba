@@ -147,3 +147,50 @@ fn signal_crash_is_summarized_by_signal_name() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].summary, "SIGSEGV");
 }
+
+/// CRASH-006: the launch that surfaces a crash also advances `last_launch.txt`,
+/// so the following launch reports nothing (the macOS start-up calls exactly
+/// this function with the real reports dir and marker).
+#[test]
+fn a_crash_is_reported_by_one_start_and_not_by_the_following_one() {
+    let dir = TempDir::new().unwrap();
+    let reports = dir.path().join("reports");
+    let marker = dir.path().join("last_launch.txt");
+    std::fs::create_dir_all(&reports).unwrap();
+    let report = CrashReport {
+        schema_version: 1,
+        timestamp: "2026-09-29T10:11:12.345Z".into(),
+        noriba_version: "0.4.16".into(),
+        rust_toolchain: "rustc 1.98.1".into(),
+        trigger: TriggerKind::Signal {
+            signal: 11,
+            signal_name: "SIGSEGV".into(),
+            fault_address: Some(0),
+            instruction_pointer: Some(0x1000),
+            backtrace: Vec::new(),
+        },
+        system_env: SystemEnv {
+            os_version: "macOS 26.3 (25D125)".into(),
+            os_build: 25,
+            gpu_adapter: "Apple M1 Pro".into(),
+            physical_memory_bytes: 1024,
+            process_memory_bytes: 512,
+            monitors: Vec::new(),
+            primary_dpi: 192,
+        },
+        state_snapshot: None,
+        minidump_filename: None,
+    };
+    write_report(&reports, &report).unwrap();
+
+    let first = startup_detect::detect_and_advance(&reports, &marker);
+    assert_eq!(first.len(), 1, "the first start reports the crash");
+    assert_eq!(first[0].summary, "SIGSEGV");
+    assert!(marker.exists(), "the first start writes the marker");
+
+    let second = startup_detect::detect_and_advance(&reports, &marker);
+    assert!(
+        second.is_empty(),
+        "the following start shows no toast: {second:?}"
+    );
+}

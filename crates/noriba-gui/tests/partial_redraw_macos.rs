@@ -6,6 +6,9 @@
 //! unless `NORIBA_REQUIRE_METAL=1`.
 
 use noriba_gui::app::App;
+use noriba_gui::state::session_status::SessionStatus;
+use noriba_terminal::ShellIntegrationEvent;
+use std::time::{Duration, Instant};
 
 fn app_with_session() -> Option<App> {
     let mut app = match App::new_test_app() {
@@ -269,4 +272,71 @@ fn failed_frame_forces_the_next_frame_full() {
     // The successful full frame clears the sticky flag.
     blink_render(&mut app);
     assert_eq!(app.test_partial_frame_count(), partial + 1);
+}
+
+// --- NOTIF-006: a hidden window still raises the completion toast + one Dock bounce ---
+
+/// Queues a successful `sleep 6; echo done` finish (OSC 133 D after 6 s)
+/// on a fresh fake session and returns nothing until the caller renders.
+fn queue_long_command_finish(app: &mut App) {
+    let tid = app.test_seed_fake_session_with_pending_bytes(b"");
+    app.set_session_status_for_test(
+        tid,
+        SessionStatus::Running {
+            command: Some("sleep 6; echo done".into()),
+            start: Instant::now() - Duration::from_secs(6),
+        },
+    );
+    app.push_shell_event_for_test(
+        tid,
+        ShellIntegrationEvent::CommandFinish { exit_code: Some(0) },
+    );
+}
+
+/// Cmd+M: the window is minimized and the OS reports it not active.
+#[test]
+fn notif_minimized_window_raises_the_completion_toast_and_one_dock_bounce() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    app.set_window_minimized(true);
+    app.set_window_active_for_test(false);
+    assert!(app.is_window_hidden());
+    queue_long_command_finish(&mut app);
+    let presents = app.test_present_count();
+    let flashes = app.flash_taskbar_call_count();
+    for _ in 0..3 {
+        app.render().expect("minimized render");
+    }
+    assert_eq!(app.test_present_count(), presents, "Phase B stays skipped");
+    assert_eq!(app.state().completion_toasts.len(), 1, "one toast");
+    assert_eq!(
+        app.flash_taskbar_call_count(),
+        flashes + 1,
+        "exactly one Dock bounce request, not one per frame"
+    );
+}
+
+/// Fully covered by another app: occluded, not the active window.
+#[test]
+fn notif_occluded_window_raises_the_completion_toast_and_one_dock_bounce() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    app.set_window_occluded(true);
+    app.set_window_active_for_test(false);
+    assert!(app.is_window_hidden());
+    queue_long_command_finish(&mut app);
+    let presents = app.test_present_count();
+    let flashes = app.flash_taskbar_call_count();
+    for _ in 0..3 {
+        app.render().expect("occluded render");
+    }
+    assert_eq!(app.test_present_count(), presents, "Phase B stays skipped");
+    assert_eq!(app.state().completion_toasts.len(), 1, "one toast");
+    assert_eq!(
+        app.flash_taskbar_call_count(),
+        flashes + 1,
+        "exactly one Dock bounce request, not one per frame"
+    );
 }

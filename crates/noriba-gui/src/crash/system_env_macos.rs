@@ -262,4 +262,57 @@ mod tests {
         assert!(env.process_memory_bytes > 0);
         assert!(env.primary_dpi >= 96);
     }
+
+    /// Runs a system tool with a 10 s deadline and returns its trimmed stdout.
+    fn tool_stdout(program: &str, args: &[&str]) -> String {
+        use std::io::Read as _;
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+        let mut child = Command::new(program)
+            .args(args)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn {program}: {e}"));
+        let mut out = child.stdout.take().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut s = String::new();
+            out.read_to_string(&mut s).ok();
+            s
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() > deadline {
+                child.kill().ok();
+                child.wait().ok();
+                panic!("{program} did not exit within 10s");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        reader.join().unwrap().trim().to_string()
+    }
+
+    /// CRASH-008: the report's values agree with what the system tools say
+    /// (`sw_vers`, `sysctl hw.memsize`, `uname -r`), not merely non-empty.
+    /// The monitor list and DPI need the main thread (`NSScreen`), which a
+    /// test thread never is, so they are covered by `monitor_info_*` /
+    /// `primary_dpi_*` above and by the manual display check (CRASH-011).
+    #[test]
+    fn collect_system_env_agrees_with_the_system_tools() {
+        let env = collect_system_env();
+        let version = tool_stdout("/usr/bin/sw_vers", &["-productVersion"]);
+        let build = tool_stdout("/usr/bin/sw_vers", &["-buildVersion"]);
+        assert_eq!(env.os_version, format!("macOS {version} ({build})"));
+        let release = tool_stdout("/usr/bin/uname", &["-r"]);
+        assert_eq!(env.os_build, darwin_major(&release));
+        assert!(env.os_build >= 20, "{}", env.os_build);
+        let memsize: u64 = tool_stdout("/usr/sbin/sysctl", &["-n", "hw.memsize"])
+            .parse()
+            .expect("hw.memsize is a number");
+        assert_eq!(env.physical_memory_bytes, memsize);
+        assert!(env.process_memory_bytes > 0);
+    }
 }

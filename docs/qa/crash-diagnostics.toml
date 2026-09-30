@@ -75,51 +75,46 @@ tests = [
   "noriba-gui[lib]::cli::tests::native_crash_test_defaults_to_false_and_is_documented",
 ]
 
-# Reading the report directory and the start-up marker on the Mac: converted by Task 14M.
 [[item]]
 id = "CRASH-006"
 title = "macOS: after a crash the next start shows the StartupCrash toast (signal name for signal reports); Open reports folder opens Finder and dismisses; the following start shows none"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. After a `--panic-test` and a `--native-crash-test`, start noriba normally
-2. Click `[Open reports folder]` on the toast, then restart again
-"""
-expect = "A StartupCrash toast is shown (`SIGSEGV` for the signal report); the button opens `~/Library/Application Support/noriba/crash-reports/` in Finder and dismisses the toast; the next restart shows no toast"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:startup_detect]::signal_crash_is_summarized_by_signal_name",
+  "noriba-gui[test:startup_detect]::a_crash_is_reported_by_one_start_and_not_by_the_following_one",
+  "noriba-gui[test:app_macos_smoke]::test_app_new_macos_surfaces_previous_crashes_as_startup_toasts",
+  "noriba-gui[lib]::app::modal_ops::v0_4_8_startup_crash_toast_dispatch_tests::startup_crash_open_folder_removes_matching_toast_and_leaves_others",
+  "noriba-gui[lib]::platform::macos::tests::notify::reports_folder_url_is_a_directory_file_url_for_spaces_and_japanese",
+]
 
 [[item]]
 id = "CRASH-007"
 title = "--crash-reports lists signal (Signal / SIGSEGV) and panic reports; --detail <name> pretty-prints; no window opens"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Run `target/release/noriba --crash-reports`
-2. Run `target/release/noriba --crash-reports --detail <name of the signal report>`
-"""
-expect = "The list includes the signal report (`Signal` / `SIGSEGV`) and the panic report; `--detail` prints pretty JSON; no GUI window opens"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:crash_cli]::crash_reports_cli_lists_signal_and_panic_reports_and_prints_detail",
+  "noriba-gui[lib]::cli::tests::parses_crash_reports_with_detail",
+]
 
+# Narrowed: the live monitor list and the Retina DPI need the main thread (NSScreen), which no
+# test thread is; the scale -> DPI math is proven and the display layout is CRASH-011.
 [[item]]
 id = "CRASH-008"
-title = "A macOS report's system_env has real values (sw_vers OS version, Darwin major, Apple GPU, hw.memsize, RSS > 0, every monitor, DPI 192 on Retina)"
+title = "A macOS report's system_env has real values (OS version and Darwin major agree with sw_vers / uname, Apple GPU, hw.memsize, RSS > 0)"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Open the `system_env` of a `--native-crash-test` report
-2. Compare with `sw_vers` and `sysctl -n hw.memsize`
-"""
-expect = "`os_version` matches `sw_vers` (e.g. `macOS 26.3 (25D125)`), `os_build` is the Darwin major, `gpu_adapter` is the Apple GPU name, `physical_memory_bytes` equals `hw.memsize`, `process_memory_bytes` > 0, `monitors` lists every connected display, `primary_dpi` is 192 on a Retina main display; no placeholder or empty value"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:crash_writer_macos]::panic_report_carries_a_real_macos_system_env",
+  "noriba-gui[lib]::crash::system_env_macos::tests::collect_system_env_fills_every_field_on_this_mac",
+  "noriba-gui[lib]::crash::system_env_macos::tests::collect_system_env_agrees_with_the_system_tools",
+  "noriba-gui[lib]::crash::system_env_macos::tests::monitor_info_scales_size_and_dpi",
+  "noriba-gui[lib]::crash::system_env_macos::tests::primary_dpi_prefers_the_primary_monitor",
+]
 
 [[item]]
 id = "CRASH-009"

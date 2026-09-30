@@ -67,20 +67,16 @@ tests = [
   "noriba-gui[test:bell_app_dispatch]::a_background_terminals_bell_badges_its_row_and_card_until_it_is_activated",
 ]
 
-# Needs the macOS occluded-window test (PRM) next to the Windows minimized one: converted by Task 14M.
 [[item]]
 id = "NOTIF-006"
 title = "macOS: minimized (Cmd+M) or fully covered, a finishing command still produces its completion toast and one Dock bounce"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Run `sleep 6; echo done` and minimize with Cmd+M (repeat with the window fully covered by another app), wait, then restore
-"""
-expect = "The completion toast was raised while hidden (visible on return) and the Dock bounced once"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:partial_redraw_macos]::notif_minimized_window_raises_the_completion_toast_and_one_dock_bounce",
+  "noriba-gui[test:partial_redraw_macos]::notif_occluded_window_raises_the_completion_toast_and_one_dock_bounce",
+]
 
 [[item]]
 id = "NOTIF-007"
