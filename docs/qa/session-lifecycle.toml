@@ -88,18 +88,15 @@ tests = [
 ]
 
 # The macOS half of the source check (mac.4 M-13); the Windows half is SESS-001.
-# Spawning the login shell needs macOS-only test code: converted by Task 14M on the Mac.
+# The spawn runs a real login shell in a child process with a temp HOME / ZDOTDIR / HISTFILE.
 [[item]]
 id = "SESS-007"
 title = "macOS: Cmd+T and the + button each spawn a new login-shell terminal at once, with no picker modal"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Press Cmd+T
-2. Separately click the ProjectHeaderBar "+" button
-"""
-expect = "Each opens a new login-shell terminal immediately and no modal appears"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:new_terminal_spawn_macos]::cmd_t_plus_button_and_single_candidate_request_spawn_the_login_shell_at_once",
+  "noriba-gui[test:new_terminal_request]::single_candidate_is_refused_while_a_modal_is_open",
+  "noriba-gui[lib]::state::shell_choice::tests::new_terminal_plan_tests::single_candidate_spawns_it_immediately",
+]

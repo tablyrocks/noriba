@@ -3,8 +3,8 @@
 //! `request_new_terminal_from` with an injected candidate list so both
 //! plans run on either OS without spawning a real shell. The macOS
 //! "single candidate spawns immediately" happy path spawns the user's
-//! login shell, so it is covered by manual QA (M: ShellPicker single
-//! candidate), not here.
+//! login shell, so it runs hermetically in a child process in
+//! `tests/new_terminal_spawn_macos.rs` (QA SESS-007), not here.
 
 use noriba_gui::app::App;
 use noriba_gui::state::modal::Modal;

@@ -24,22 +24,18 @@ tests_macos = [
   "noriba-gui[lib]::shell_integration::tests::zshenv_shim_restores_zdotdir_before_sourcing_user_zshenv",
 ]
 
-# Real zsh needs macOS-only test code: converted by Task 14M on the Mac.
 [[item]]
 id = "SHELL-003"
 title = "A user's own ZDOTDIR is honoured and integration stays on"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. `mkdir -p ~/.config/qa-zdotdir && echo 'export NORIBA_QA_ZD=1' > ~/.config/qa-zdotdir/.zshrc`
-2. Start noriba from Terminal.app with `ZDOTDIR=$HOME/.config/qa-zdotdir target/release/noriba`, open a terminal
-3. Run `echo $ZDOTDIR $NORIBA_QA_ZD`, then `sleep 6; echo done`
-"""
-expect = "`/Users/.../.config/qa-zdotdir 1` is printed (the user's ZDOTDIR is respected); the spinner shows during `sleep 6` (integration stays on)"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:shell_integration_unix]::zsh_login_session_honours_the_users_own_zdotdir",
+  "noriba-gui[test:shell_integration_unix]::zsh_shim_restores_the_users_own_zdotdir",
+  "noriba-gui[test:shell_integration_unix]::zsh_login_session_follows_a_zdotdir_exported_by_the_users_zshenv",
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_dispatch_tests::zsh_forwards_the_users_own_zdotdir",
+]
 
 # The spinner half of the source check (M-3); the state / badge / toast half is SHELL-004.
 [[item]]
@@ -77,15 +73,11 @@ id = "SHELL-006"
 title = "macOS zsh: the history (fc -l, ~/.zsh_history) holds no noriba hook lines and nothing is echoed at the first prompt"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Open a new terminal
-2. Run `fc -l -15` and `tail -n 15 ~/.zsh_history`
-"""
-expect = "Neither shows a noriba hook / installer line; no setup text was echoed at the first prompt"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:shell_integration_unix]::zsh_history_holds_no_hook_lines_and_nothing_is_echoed_before_the_first_prompt",
+  "noriba-gui[test:shell_integration_unix]::zsh_login_session_reads_every_startup_file_and_emits_osc_133_and_7",
+]
 
 [[item]]
 id = "SHELL-007"
@@ -124,31 +116,33 @@ id = "SHELL-009"
 title = "macOS: OSC 7 paths with spaces, % and Japanese are percent-encoded by the hooks, decoded by noriba (terminal name follows), and restored as the cwd after a restart"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. `mkdir -p "$HOME/qa dir/日本語/100%"`, `cd "$HOME/qa dir/日本語/100%"`, then `cd ..`
-2. Leave the terminal in `.../100%`, quit (Cmd+Q, Confirm), restart and run `pwd`
-"""
-expect = "The terminal name follows the cwd (`100%` then `日本語`); after the restart `pwd` prints `/Users/.../qa dir/日本語/100%`, decoded (not `%20` / `%E6...`)"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:shell_integration_unix]::encoded_osc7_round_trips_through_the_terminal_parser",
+  "noriba-gui[test:shell_integration_unix]::bash_urlencode_escapes_space_percent_and_utf8_bytes",
+  "noriba-gui[test:shell_integration_unix]::zsh_urlencode_escapes_space_percent_and_utf8_bytes",
+  "noriba-terminal[lib]::terminal::tests::osc::osc_7_decodes_hook_encoded_space_percent_semicolon_and_japanese",
+  "noriba-gui[lib]::cwd_sync::tests::sync_updates_display_name_when_cwd_changes_to_new_directory",
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_dispatch_tests::restore_cwd_is_carried_for_every_family",
+  "noriba-gui[lib]::state::persist::tests::two_projects_with_terminals_survive_a_workspace_file_round_trip",
+  "noriba-gui[lib]::app::lifecycle::boot_spawn::tests::restored_login_shell_launch_starts_in_the_persisted_cwd",
+  "noriba-gui[test:shell_integration_unix]::zsh_launched_with_a_restored_cwd_starts_there_and_reports_it_encoded",
+]
 
 [[item]]
 id = "SHELL-010"
 title = "--no-shell-integration or [shell_integration] enabled = false launches a plain -l shell (no ZDOTDIR, no spinner)"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Quit and restart with `target/release/noriba --no-shell-integration`
-2. Open a terminal, run `echo "${ZDOTDIR-unset}"`, `env | grep NORIBA_QA_`, `sleep 6`
-3. Repeat with no flag but `[shell_integration] enabled = false` in settings.toml, then restore the setting
-"""
-expect = "ZDOTDIR is unset, the user's own environment is intact, and there is no spinner, in both cases"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:app_macos_smoke]::shell_integration_disabled_in_settings_launches_the_plain_login_shell",
+  "noriba-gui[test:app_macos_smoke]::no_shell_integration_flag_launches_the_plain_login_shell",
+  "noriba-gui[test:shell_integration_unix]::integration_disabled_launches_a_plain_login_zsh",
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_dispatch_tests::integration_disabled_or_missing_hook_dir_launches_plainly",
+  "noriba-gui[lib]::cli::v0_4_6_tests::no_shell_integration_composes_with_settings_enabled_via_and",
+  "noriba-gui[lib]::shell_integration::tests::install_hook_files_at_writes_nothing_when_integration_is_off",
+]
 
 [[item]]
 id = "SHELL-011"
