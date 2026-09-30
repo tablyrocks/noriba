@@ -158,3 +158,115 @@ fn unocclude_forces_full_frame_with_new_output() {
         "first visible frame is full"
     );
 }
+
+// --- Final-review fix wave: frames that must be full (force_full) ---
+
+fn blink_render(app: &mut App) {
+    app.toggle_blink();
+    app.invalidate_for_blink();
+    app.render().expect("blink render");
+}
+
+/// C1(a): a burst larger than one frame's pump budget must reach the
+/// screen even when only blink ticks follow.
+#[test]
+fn pump_backlog_drains_through_full_frames() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    let (tid, fake) = app.test_seed_fake_session();
+    app.render().expect("resize render");
+    let mut burst = b"y\r\n".repeat(116 * 1024 / 3);
+    burst.extend_from_slice(b"PROMPT$ ");
+    fake.lock().unwrap().push_incoming(&burst);
+    app.window().invalidate();
+    app.render().expect("full render");
+    assert!(
+        !app.test_session_visible_text(tid).contains("PROMPT$ "),
+        "the budget leaves a backlog after one frame"
+    );
+    let partial = app.test_partial_frame_count();
+    blink_render(&mut app);
+    assert!(app.test_session_visible_text(tid).contains("PROMPT$ "));
+    assert_eq!(
+        app.test_partial_frame_count(),
+        partial,
+        "a frame that fed PTY bytes is full"
+    );
+    for _ in 0..2 {
+        blink_render(&mut app);
+    }
+}
+
+/// C1(b): bytes pumped by a frame whose only dirt is a blink Partial.
+#[test]
+fn bytes_pumped_under_a_blink_request_force_a_full_frame() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    let (_tid, fake) = app.test_seed_fake_session();
+    app.render().expect("resize render");
+    let partial = app.test_partial_frame_count();
+    app.toggle_blink();
+    app.invalidate_for_blink();
+    fake.lock().unwrap().push_incoming(b"late chunk");
+    app.render().expect("render");
+    assert_eq!(app.test_partial_frame_count(), partial, "must be full");
+}
+
+/// I1: the residual "exit 0 in Ns" label fades by time alone, so the
+/// frame after one that drew it must repaint the header too.
+#[test]
+fn frame_after_a_status_label_is_full() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    let (_tid, fake) = app.test_seed_fake_session();
+    app.render().expect("resize render");
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b]133;C\x1b\\\x1b]133;D;0\x1b\\");
+    app.render().expect("render with the label");
+    let partial = app.test_partial_frame_count();
+    blink_render(&mut app);
+    assert_eq!(app.test_partial_frame_count(), partial, "must be full");
+}
+
+/// I2: the frame that ends the bell flash must clear the whole overlay.
+#[test]
+fn frame_that_ends_the_bell_flash_is_full() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    app.bell_flash = Some(noriba_gui::app::BellFlashAnim {
+        start_time: std::time::Instant::now(),
+        duration_ms: 50,
+    });
+    app.render().expect("flash render");
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    let partial = app.test_partial_frame_count();
+    blink_render(&mut app);
+    assert!(app.bell_flash.is_none(), "flash ended");
+    assert_eq!(app.test_partial_frame_count(), partial, "must be full");
+}
+
+/// I3: a frame that fails after taking a Full request must not let the
+/// next blink frame go partial over the stale screen.
+#[test]
+fn failed_frame_forces_the_next_frame_full() {
+    let Some(mut app) = app_with_session() else {
+        return;
+    };
+    let layer = app.test_metal_layer();
+    let device = layer.device().expect("layer device");
+    layer.setDevice(None);
+    app.window().invalidate();
+    assert!(app.render().is_err(), "no drawable without a device");
+    layer.setDevice(Some(&device));
+    let partial = app.test_partial_frame_count();
+    blink_render(&mut app);
+    assert_eq!(app.test_partial_frame_count(), partial, "must be full");
+    // The successful full frame clears the sticky flag.
+    blink_render(&mut app);
+    assert_eq!(app.test_partial_frame_count(), partial + 1);
+}

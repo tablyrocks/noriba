@@ -123,8 +123,10 @@ impl Window {
     /// **Test only — the explicit D17 exception (spec §2.6).** `cargo test`
     /// runs on worker threads where the GCD main queue never drains and no
     /// `MainThreadMarker` exists, so this window makes no AppKit call at
-    /// all: it is always active, `invalidate` / `make_wake_fn` are no-ops,
-    /// and the clipboard is process memory shared by clones.
+    /// all: it is always active, `invalidate` / `invalidate_body_rect` only
+    /// record the dirt (taken by `get_update_rect`, so App-level tests see
+    /// the same full / partial decisions as AppKit), `make_wake_fn` is a
+    /// no-op, and the clipboard is process memory shared by clones.
     pub fn headless() -> Self {
         Self {
             inner: Arc::new(Inner::Headless {

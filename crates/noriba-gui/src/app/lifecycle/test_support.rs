@@ -104,7 +104,8 @@ impl App {
     #[doc(hidden)]
     pub fn test_pump_all_sessions(&mut self) {
         for session in self.sessions.values_mut() {
-            session.pump();
+            let fed = session.pump().bytes_fed > 0;
+            self.frame_policy.note_changes(fed, false);
         }
     }
 
@@ -205,6 +206,16 @@ impl App {
     #[doc(hidden)]
     pub fn test_partial_frame_count(&self) -> u64 {
         self.backend.partial_frame_count()
+    }
+
+    /// Test-only: the backend's `CAMetalLayer`. Detaching its device
+    /// (`setDevice(None)`) makes `nextDrawable` return nil, which is how
+    /// the partial-redraw tests make one frame fail without a
+    /// production-code fault-injection hook.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub fn test_metal_layer(&self) -> objc2::rc::Retained<objc2_quartz_core::CAMetalLayer> {
+        self.backend.layer.clone()
     }
 
     /// Test-only: the blink dirty rect `invalidate_for_blink` would use.

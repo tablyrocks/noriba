@@ -190,6 +190,9 @@ pub struct App {
     last_spinner_tick: Instant,
     /// v0.5.0-mac.5b: per-kind frame counters for the render debug log.
     frame_stats: frame_stats::FrameStats,
+    /// v0.5.0-mac.5b final review: state `render` changes without a
+    /// matching redraw request forces full frames (see `frame_policy`).
+    frame_policy: frame_policy::FramePolicy,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
@@ -233,6 +236,7 @@ mod modal_ops;
 mod terminal_ops;
 
 mod blink_rect;
+mod frame_policy;
 mod frame_stats;
 mod render;
 

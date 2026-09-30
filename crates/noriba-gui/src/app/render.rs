@@ -104,6 +104,22 @@ pub(super) fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<Ter
     }
 }
 
+/// Whether `tree` shows a MainTerminal header status label. The residual
+/// "exit N in Ns" label disappears by time alone (`RESIDUAL_FADE_AFTER`
+/// in `main_terminal_status_label`), so a frame that drew one forces the
+/// next frame full (v0.5.0-mac.5b final review I1).
+fn tree_has_status_label(tree: &WidgetTree) -> bool {
+    tree.nodes.iter().any(|node| {
+        matches!(
+            node,
+            WidgetNode::MainTerminalContainer {
+                status_label: Some(_),
+                ..
+            }
+        )
+    })
+}
+
 /// Viewport rect for the widget-tree layout, in DIPs, for a surface of
 /// `size_px` physical pixels at DPI `scale`. See `App::viewport_rect_dip`
 /// for the rationale behind the division and the `WINDOW_PADDING_DIP`
@@ -345,14 +361,30 @@ impl App {
         // (e.g. zsh's PROMPT_SP emitting `ESC[6n` every prompt) never
         // stalls waiting for a reply just because it's inactive, the
         // window is minimized, or the active session is mid-ESU (D19).
+        //
+        // v0.5.0-mac.5b final review C1: bytes fed here were announced by
+        // a wake whose Full request an earlier frame may already have
+        // taken, so feeding any forces this frame full (`FramePolicy`).
+        // A session that used its whole pump budget may have more queued
+        // with no wake left to announce it: re-request a frame so the
+        // backlog keeps draining (on Windows this only adds repaints
+        // while a backlog drains).
+        let mut fed = false;
+        let mut backlog = false;
         for (tid, session) in self.sessions.iter_mut() {
-            session.pump();
+            let pumped = session.pump();
+            fed |= pumped.bytes_fed > 0;
+            backlog |= pumped.hit_budget;
             let response = session.drain_terminal_out();
             if !response.is_empty()
                 && let Err(err) = session.send(&response)
             {
                 tracing::warn!(?err, ?tid, "failed to forward terminal response to pty");
             }
+        }
+        self.frame_policy.note_changes(fed, false);
+        if backlog {
+            self.invalidate();
         }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).
@@ -453,10 +485,46 @@ impl App {
         // `rescale`'s `set_dpi` failed (its early return), keep drawing at
         // the stale DPI like the old infallible `begin_frame` did.
         let scale = self.backend.dpi_scale();
+        // v0.5.0-mac.5b final review: the dirt above is still taken (so it
+        // cannot leak into a later frame), but a frame whose Phase A or
+        // predecessor changed something no request covered is full. Only
+        // a backend with real partial frames (macOS) applies it; Windows'
+        // update-region clip (v0.4.7) stays exactly as it was.
+        let force_full =
+            self.window().supports_partial_redraw() && self.frame_policy.must_be_full();
+        let clip_dip = clip_dip.filter(|_| !force_full);
         let partial = clip_dip.is_some();
+        let drew_time_driven = bell_flash_alpha.is_some()
+            || self.animations.is_active_at(now)
+            || self.is_modal_animating()
+            || tree_has_status_label(&tree);
+        match self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha) {
+            Ok(hits) => {
+                self.frame_policy.frame_presented(partial, drew_time_driven);
+                self.last_tree = Some(tree);
+                self.hits = hits;
+                self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
+                Ok(())
+            }
+            Err(err) => {
+                // The dirt is gone and nothing reached the screen.
+                self.frame_policy.frame_failed();
+                Err(err)
+            }
+        }
+    }
+
+    /// Open, draw and present one frame: partial when `clip_dip` is set
+    /// (macOS blink-only frames; D2D treats both alike), full otherwise.
+    fn draw_frame(
+        &mut self,
+        tree: &WidgetTree,
+        now: Instant,
+        scale: f32,
+        clip_dip: Option<Bounds>,
+        bell_flash_alpha: Option<f32>,
+    ) -> Result<HitTestMap, AppError> {
         let (backend, inputs) = self.split_for_draw();
-        // v0.5.0-mac.5b: a partial update region (macOS blink-only frames)
-        // goes through the backend's partial path; D2D treats both alike.
         let mut frame = match clip_dip {
             Some(b) => backend.begin_partial_frame(
                 scale,
@@ -466,17 +534,14 @@ impl App {
         };
         let hits = draw_scene(
             frame.canvas(),
-            &tree,
+            tree,
             inputs,
             now,
             clip_dip,
             bell_flash_alpha,
         );
         frame.end_frame()?;
-        self.last_tree = Some(tree);
-        self.hits = hits;
-        self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
-        Ok(())
+        Ok(hits)
     }
 
     /// Which widget, if any, covers client-area point `(x, y)`.

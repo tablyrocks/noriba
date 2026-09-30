@@ -222,7 +222,13 @@ impl App {
     /// Clean exits (exit_status.success == true) immediately close the terminal.
     /// Abnormal exits transition the terminal to `TerminalStatus::Dead` and push
     /// a crash recovery toast notification.
+    ///
+    /// A session that closed or turned Dead this call forces the next
+    /// frame full (`FramePolicy`, v0.5.0-mac.5b). A Dead session stays in
+    /// `sessions` (not alive) but is skipped on later calls, so it does
+    /// not force every later frame.
     pub fn reap_exited_sessions(&mut self) {
+        let mut changed = false;
         let exited: Vec<(TerminalId, Option<noriba_pty::ProcessExitStatus>)> = self
             .sessions
             .iter()
@@ -234,6 +240,7 @@ impl App {
             let is_clean = exit_status.as_ref().is_some_and(|st| st.success);
             if is_clean {
                 self.close_terminal(tid);
+                changed = true;
             } else if let Some(spec) = self.state.find_terminal_mut(tid)
                 && spec.status == TerminalStatus::Alive
             {
@@ -253,8 +260,10 @@ impl App {
                     signal,
                 });
                 self.mark_dirty();
+                changed = true;
             }
         }
+        self.frame_policy.note_changes(false, changed);
     }
 
     /// Routed from `App::render`'s per-frame reap of exited sessions.

@@ -239,6 +239,7 @@ impl App {
             shell_integration_flash_count: std::cell::Cell::new(0),
             last_spinner_tick: Instant::now(),
             frame_stats: super::frame_stats::FrameStats::new(Instant::now()),
+            frame_policy: super::frame_policy::FramePolicy::default(),
             cli,
             hook_dir,
             state_hook_keeper: None,
