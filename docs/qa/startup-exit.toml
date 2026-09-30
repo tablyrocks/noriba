@@ -111,12 +111,11 @@ tests = [
 
 [[item]]
 id = "START-008"
-title = "noriba --shell login on Windows prints `noriba: --shell login is not available on this platform` and exits with code 2"
+title = "`--shell login` is rejected on Windows with the documented `noriba: --shell login is not available on this platform` error before the app starts (the exit code 2 of the real process is not covered)"
 introduced = "v0.5.0-mac.4"
 os = ["windows"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:cli_exit]::shell_login_is_refused_on_windows_with_exit_code_2",
   "noriba-gui[lib]::cli::tests::validate_cli_shell_rejects_login_on_windows",
   "noriba-gui[lib]::app::boot::tests::load_boot_rejects_an_unavailable_cli_shell",
 ]

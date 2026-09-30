@@ -19,6 +19,7 @@ steps = """
 """
 expect = "The menus match the spec with English labels and key equivalents (Cmd+, T W N R D C V, Cmd+arrows, Hide Cmd+H, Hide Others Opt+Cmd+H, Quit Cmd+Q, Minimize Cmd+M, Enter Full Screen Ctrl+Cmd+F); no Show Tab Bar item and no Help menu; AppKit-injected items in Edit / Window are expected"
 
+# macOS "New Terminal spawns the login shell at once" (no picker) is not in this item: it is SESS-007 (Task 14M).
 [[item]]
 id = "MENU-002"
 title = "Clicking each noriba menu item does what its shortcut does (New Terminal, Settings, Close Terminal, Rename / Delete Project, Copy, Paste, Next / Previous Project commit immediately)"

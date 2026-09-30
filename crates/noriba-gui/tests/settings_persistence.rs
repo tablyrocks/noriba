@@ -1,10 +1,10 @@
-//! QA PERSIST-002: a bell style and a colour scheme chosen in Terminal
+//! QA PERSIST-002: a bell style, colour scheme and font chosen in Terminal
 //! Settings survive save -> reload -> the next start. Runs on both OSes; it
 //! only ever writes into a `TempDir`, never the real settings file.
 
 use tempfile::TempDir;
 
-use noriba_config::settings::{SettingsState, TerminalSettings};
+use noriba_config::settings::{FontSettings, SettingsState, TerminalSettings};
 use noriba_config::{BellStyle, settings_io};
 use noriba_gui::app::App;
 use noriba_gui::state::persist::SaveHandle;
@@ -21,6 +21,10 @@ fn a_non_default_bell_and_colour_scheme_survive_save_and_reload() {
     let chosen = TerminalSettings {
         bell: BellStyle::Visual,
         color_scheme: "nord".into(),
+        font: FontSettings {
+            family: "Consolas".into(),
+            size: 17.0,
+        },
         ..app.settings.terminal.clone()
     };
     assert_ne!(BellStyle::default(), BellStyle::Visual);
@@ -31,11 +35,15 @@ fn a_non_default_bell_and_colour_scheme_survive_save_and_reload() {
     let loaded = settings_io::load(&path).expect("settings were saved");
     assert_eq!(loaded.terminal.bell, BellStyle::Visual);
     assert_eq!(loaded.terminal.color_scheme, "nord");
+    assert_eq!(loaded.terminal.font.family, "Consolas");
+    assert_eq!(loaded.terminal.font.size, 17.0);
 
     // The next start: the reloaded settings drive the bell and the palette.
     let restarted = App::new_test_app_with_settings(loaded).expect("restarted app");
     assert_eq!(restarted.settings.terminal.bell, BellStyle::Visual);
     assert_eq!(restarted.settings.terminal.color_scheme, "nord");
+    assert_eq!(restarted.settings.terminal.font.family, "Consolas");
+    assert_eq!(restarted.settings.terminal.font.size, 17.0);
     assert_ne!(
         restarted.painter.background(),
         default_bg,
