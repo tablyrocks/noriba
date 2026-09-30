@@ -181,8 +181,11 @@ pub struct App {
     /// `GetForegroundWindow`. Always `None` outside tests.
     shell_integration_window_override: std::cell::Cell<Option<bool>>,
     /// Test-only count of `flash_taskbar` calls made by the
-    /// shell-integration notification pipeline.
+    /// shell-integration and bell notification pipelines.
     shell_integration_flash_count: std::cell::Cell<u32>,
+    /// Test-only count of `play_bell_sound` calls made by the bell
+    /// pipeline (`sync_bell_events`).
+    bell_sound_count: std::cell::Cell<u32>,
     /// v0.4.6: last time `App::render` invalidated for the Running
     /// elapsed-second tick (~66ms cadence while any session is Running;
     /// no invalidation while idle) — see `render`'s tick check. The

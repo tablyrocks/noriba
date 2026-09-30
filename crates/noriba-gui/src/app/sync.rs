@@ -143,7 +143,7 @@ impl App {
 
         let actions = evaluate_bell_dispatch(
             bell_style,
-            self.window().is_window_active(),
+            self.window_active_for_notify(),
             self.state.active_terminal,
             &session_bells,
         );
@@ -156,6 +156,7 @@ impl App {
         }
 
         if actions.play_sound {
+            self.bell_sound_count.set(self.bell_sound_count.get() + 1);
             self.window().play_bell_sound();
         }
 
@@ -169,7 +170,7 @@ impl App {
         }
 
         if actions.flash_taskbar {
-            self.window().flash_taskbar();
+            self.flash_taskbar_for_notify();
         }
 
         if invalidated {
@@ -328,8 +329,15 @@ impl App {
         self.shell_integration_window_override.set(Some(active));
     }
 
+    /// Test-only: how many times `play_bell_sound` was invoked by
+    /// `sync_bell_events`.
+    #[doc(hidden)]
+    pub fn bell_sound_call_count(&self) -> u32 {
+        self.bell_sound_count.get()
+    }
+
     /// Test-only: how many times `flash_taskbar` was invoked by the
-    /// shell-integration notification pipeline.
+    /// shell-integration and bell notification pipelines.
     #[doc(hidden)]
     pub fn flash_taskbar_call_count(&self) -> u32 {
         self.shell_integration_flash_count.get()

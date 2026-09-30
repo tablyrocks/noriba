@@ -1,0 +1,122 @@
+area = "notifications"
+title = "Bell, Dock / taskbar attention, completion toasts"
+
+[[item]]
+id = "NOTIF-001"
+title = "Bell style All / Visual / Audible / Off drives the system sound and the screen flash; a background window also gets the taskbar / Dock request"
+introduced = "v0.5.0-mac.5a"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:bell_app_dispatch]::bell_sound_plays_for_all_and_audible_but_not_for_visual_or_off",
+  "noriba-gui[test:bell_app_dispatch]::background_window_bell_requests_one_attention_flash_and_marks_the_badge",
+  "noriba-gui[test:bell_sync_pipeline]::bell_style_audible_on_active_terminal_triggers_sound_only",
+  "noriba-gui[test:bell_sync_pipeline]::bell_style_visual_on_active_terminal_triggers_flash_only",
+  "noriba-gui[test:bell_flash_render]::bell_flash_render_lifecycle_clears_expired_flash",
+]
+tests_macos = [
+  "noriba-gui[test:bell_app_dispatch]::bell_sound_plays_for_all_and_audible_but_not_for_visual_or_off",
+  "noriba-gui[test:bell_app_dispatch]::background_window_bell_requests_one_attention_flash_and_marks_the_badge",
+]
+
+# Narrowed: the App-level request (one flash_taskbar call) and the informational request type are
+# proven; that the Dock icon visibly bounces once is NOTIF-008.
+[[item]]
+id = "NOTIF-002"
+title = "A background bell asks for one Dock attention request (informational, a single bounce type) and shows the bell badge"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:bell_app_dispatch]::background_window_bell_requests_one_attention_flash_and_marks_the_badge",
+  "noriba-gui[lib]::platform::macos::tests::notify::dock_attention_is_a_single_informational_bounce",
+]
+
+# Narrowed like NOTIF-002: the visible bounce is NOTIF-008.
+[[item]]
+id = "NOTIF-003"
+title = "A long command finishing while noriba is in the background leaves a completion toast and asks for one Dock attention request"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:notification_pipeline]::long_command_with_the_window_in_the_background_leaves_a_toast_and_one_flash",
+  "noriba-gui[lib]::platform::macos::tests::notify::dock_attention_is_a_single_informational_bounce",
+]
+
+[[item]]
+id = "NOTIF-004"
+title = "With noriba frontmost neither a bell nor a long command asks for Dock attention"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:bell_app_dispatch]::frontmost_window_bell_never_requests_attention",
+  "noriba-gui[test:notification_pipeline]::long_command_in_the_frontmost_active_terminal_leaves_no_toast_and_no_flash",
+  "noriba-gui[test:notification_pipeline]::long_command_in_a_switched_away_terminal_leaves_a_toast_and_no_flash",
+]
+
+[[item]]
+id = "NOTIF-005"
+title = "A bell in a background terminal shows the bell badge on its sidebar row and PreviewCard, cleared on activation; no Dock / taskbar flash while noriba is frontmost"
+introduced = "v0.5.0-mac.5a"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:bell_app_dispatch]::frontmost_window_bell_in_another_terminal_badges_it_without_a_flash",
+  "noriba-gui[test:bell_app_dispatch]::a_background_terminals_bell_badges_its_row_and_card_until_it_is_activated",
+]
+
+# Needs the macOS occluded-window test (PRM) next to the Windows minimized one: converted by Task 14M.
+[[item]]
+id = "NOTIF-006"
+title = "macOS: minimized (Cmd+M) or fully covered, a finishing command still produces its completion toast and one Dock bounce"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+automate_in = "v0.4.16"
+recheck = "never"
+steps = """
+1. Run `sleep 6; echo done` and minimize with Cmd+M (repeat with the window fully covered by another app), wait, then restore
+"""
+expect = "The completion toast was raised while hidden (visible on return) and the Dock bounced once"
+
+[[item]]
+id = "NOTIF-007"
+title = "Windows: minimized, a finishing command flashes the taskbar and leaves the toast"
+introduced = "v0.5.0-mac.5b"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.17"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+  "crates/noriba-gui/src/app/render.rs",
+]
+steps = """
+1. Run `Start-Sleep 6; echo done` and minimize the window
+2. Wait for the command to finish, then look at the taskbar and restore the window
+"""
+expect = "The taskbar button flashed and the completion toast is shown after restoring"
+
+# The visible half of NOTIF-002 / NOTIF-003 (mac.5a M-17 / M-18).
+[[item]]
+id = "NOTIF-008"
+title = "macOS: a bell or a long command finishing while noriba is in the background bounces the Dock icon exactly once and then stops"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/window.rs",
+  "crates/noriba-gui/src/app/sync.rs",
+]
+steps = """
+1. With Bell = All run `sleep 3; printf '\\a'` and switch to another app within 3 seconds
+2. Run `sleep 6 && echo done` and switch to another app
+"""
+expect = "The Dock icon bounces exactly once each time and stops by itself (an informational request, it does not keep bouncing)"

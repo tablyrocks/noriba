@@ -237,6 +237,7 @@ impl App {
             bell_flash: None,
             shell_integration_window_override: std::cell::Cell::new(None),
             shell_integration_flash_count: std::cell::Cell::new(0),
+            bell_sound_count: std::cell::Cell::new(0),
             last_spinner_tick: Instant::now(),
             frame_stats: super::frame_stats::FrameStats::new(Instant::now()),
             frame_policy: super::frame_policy::FramePolicy::default(),

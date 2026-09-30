@@ -1,0 +1,190 @@
+area = "crash-diagnostics"
+title = "Crash reports, minidumps, signal handler, startup crash toast"
+
+[[item]]
+id = "CRASH-001"
+title = "With include_action_history = true, a panic report contains state_snapshot.action_history (settings reach the crash config on both OSes)"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:crash_action_history_report]::panic_report_contains_the_action_history_when_settings_opt_in",
+]
+
+[[item]]
+id = "CRASH-002"
+title = "Windows --panic-test: the MessageBox keeps the v0.4.13 wording with the report path; exactly one JSON is written"
+introduced = "v0.5.0-mac.5a"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.17"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/crash/panic_hook.rs",
+  "crates/noriba-gui/src/crash/writer.rs",
+  "crates/noriba-gui/src/main_windows.rs",
+]
+steps = """
+1. Run `noriba --panic-test`
+2. List `%APPDATA%\\noriba\\crash-reports\\`
+"""
+expect = "The dialog still shows the v0.4.13 wording with the report path; exactly one new report is written"
+
+[[item]]
+id = "CRASH-003"
+title = "macOS --panic-test: the `noriba - fatal error` alert with the Windows wording; OK exits; one rust_panic report"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/crash/panic_dialog_macos.rs",
+  "crates/noriba-gui/src/crash/panic_hook.rs",
+  "crates/noriba-gui/src/main_macos.rs",
+]
+steps = """
+1. Run `target/release/noriba --panic-test`
+"""
+expect = "A `noriba - fatal error` alert appears with the same wording as the Windows MessageBox (Location / Details / `A crash report has been saved to: ...`); OK ends the process; that path's `crash-*.json` is in `crash-reports/` with `\"kind\": \"rust_panic\"`"
+
+[[item]]
+id = "CRASH-004"
+title = "--native-crash-test on macOS: no dialog, exit 139, exactly one signal report (SIGSEGV, fault 0, pc set, empty backtrace, null snapshot / minidump)"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:crash_signal_unix]::sigsegv_writes_one_report_and_dies_by_the_signal",
+  "noriba-gui[test:crash_signal_unix]::a_crash_already_in_progress_suppresses_the_signal_report",
+  "noriba-gui[lib]::crash::signal_handler::tests::render_signal_report_round_trips_as_crash_report",
+  "noriba-gui[lib]::cli::tests::parses_native_crash_test_flag",
+]
+
+[[item]]
+id = "CRASH-005"
+title = "Windows native crash (access violation): exactly one seh_exception JSON + .dmp pair, the process exits with the exception code; --help documents --native-crash-test"
+introduced = "v0.5.0-mac.5a"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:crash_seh_windows]::an_access_violation_writes_one_seh_json_and_dmp_pair",
+  "noriba-gui[lib]::crash::seh_handler::tests::exception_code_name_maps_known_codes",
+  "noriba-gui[lib]::cli::tests::native_crash_test_defaults_to_false_and_is_documented",
+]
+
+# Reading the report directory and the start-up marker on the Mac: converted by Task 14M.
+[[item]]
+id = "CRASH-006"
+title = "macOS: after a crash the next start shows the StartupCrash toast (signal name for signal reports); Open reports folder opens Finder and dismisses; the following start shows none"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+automate_in = "v0.4.16"
+recheck = "never"
+steps = """
+1. After a `--panic-test` and a `--native-crash-test`, start noriba normally
+2. Click `[Open reports folder]` on the toast, then restart again
+"""
+expect = "A StartupCrash toast is shown (`SIGSEGV` for the signal report); the button opens `~/Library/Application Support/noriba/crash-reports/` in Finder and dismisses the toast; the next restart shows no toast"
+
+[[item]]
+id = "CRASH-007"
+title = "--crash-reports lists signal (Signal / SIGSEGV) and panic reports; --detail <name> pretty-prints; no window opens"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+automate_in = "v0.4.16"
+recheck = "never"
+steps = """
+1. Run `target/release/noriba --crash-reports`
+2. Run `target/release/noriba --crash-reports --detail <name of the signal report>`
+"""
+expect = "The list includes the signal report (`Signal` / `SIGSEGV`) and the panic report; `--detail` prints pretty JSON; no GUI window opens"
+
+[[item]]
+id = "CRASH-008"
+title = "A macOS report's system_env has real values (sw_vers OS version, Darwin major, Apple GPU, hw.memsize, RSS > 0, every monitor, DPI 192 on Retina)"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+automate_in = "v0.4.16"
+recheck = "never"
+steps = """
+1. Open the `system_env` of a `--native-crash-test` report
+2. Compare with `sw_vers` and `sysctl -n hw.memsize`
+"""
+expect = "`os_version` matches `sw_vers` (e.g. `macOS 26.3 (25D125)`), `os_build` is the Darwin major, `gpu_adapter` is the Apple GPU name, `physical_memory_bytes` equals `hw.memsize`, `process_memory_bytes` > 0, `monitors` lists every connected display, `primary_dpi` is 192 on a Retina main display; no placeholder or empty value"
+
+[[item]]
+id = "CRASH-009"
+title = "--seh-test on macOS only warns (points at --native-crash-test) and starts normally; --help lists --native-crash-test"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/main_macos.rs",
+  "crates/noriba-gui/src/cli.rs",
+]
+steps = """
+1. Run `target/release/noriba --seh-test`
+2. Separately run `target/release/noriba --help`
+"""
+expect = "`--seh-test` prints / logs a warning pointing at `--native-crash-test` and noriba starts normally (no crash); `--help` lists `--native-crash-test`"
+
+[[item]]
+id = "CRASH-010"
+title = "With more than 20 reports, a macOS start keeps only the newest 20"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::crash::tests::startup_rotation_keeps_only_the_newest_retention_count_reports",
+  "noriba-config[lib]::crash_report::tests::rotation_keeps_newest_when_over_cap",
+]
+
+[[item]]
+id = "CRASH-011"
+title = "After plugging / unplugging a display, a signal report's system_env.monitors lists the new layout"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/crash/prepared.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
+]
+steps = """
+1. Start noriba with one display, connect (or disconnect) an external display and wait a few seconds
+2. From Terminal.app run `kill -SEGV $(pgrep -x noriba)`, restart and open the new report with `--crash-reports --detail`
+"""
+expect = "Exactly one new `SIGSEGV` report; its `system_env.monitors` lists the displays as they are after the change"
+
+[[item]]
+id = "CRASH-012"
+title = "Windows: after a native crash the next start shows the StartupCrash toast and Open reports folder opens Explorer"
+introduced = "v0.5.0-mac.5a"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.17"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/crash/startup_detect.rs",
+  "crates/noriba-gui/src/app/lifecycle/**",
+  "crates/noriba-gui/src/main_windows.rs",
+]
+steps = """
+1. Run `noriba --native-crash-test`, then start noriba normally
+2. Click `[Open reports folder]` on the toast
+"""
+expect = "A StartupCrash toast is shown on the next start and the button opens `%APPDATA%\\noriba\\crash-reports\\` in Explorer"

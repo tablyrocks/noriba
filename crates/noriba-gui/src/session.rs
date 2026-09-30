@@ -771,6 +771,51 @@ mod tests {
         );
     }
 
+    /// QA SESS-005: a reconnect keeps what the dead shell had printed, in
+    /// the visible screen and in scrollback, and puts the banner below it.
+    #[test]
+    fn session_reconnect_keeps_earlier_output_and_scrollback_above_the_banner() {
+        let (mut s, fake) = session_with_fake(80, 5);
+        let mut output = Vec::new();
+        for i in 1..=12 {
+            output.extend_from_slice(format!("line-{i:02}\r\n").as_bytes());
+        }
+        fake.lock().unwrap().push_incoming(&output);
+        s.pump();
+        fake.lock().unwrap().kill();
+        assert!(!s.is_alive());
+        let scrollback_before = s.terminal().scrollback_len();
+        assert!(scrollback_before > 0, "the dead shell left scrollback");
+
+        s.reconnect(Box::new(FakePty::new()));
+
+        assert!(s.is_alive());
+        let rows: Vec<String> = s
+            .visible_rows()
+            .iter()
+            .map(|r| r.cells.iter().map(|c| c.ch).collect())
+            .collect();
+        let last_line = rows
+            .iter()
+            .position(|r| r.contains("line-12"))
+            .expect("the last printed line is still on screen");
+        let banner = rows
+            .iter()
+            .position(|r| r.contains("Session Reconnected"))
+            .expect("the banner is on screen");
+        assert!(last_line < banner, "banner goes below earlier output");
+        assert!(
+            s.terminal().scrollback_len() >= scrollback_before,
+            "scrollback is not discarded by a reconnect"
+        );
+        let oldest = s
+            .terminal()
+            .scrollback_row(s.terminal().scrollback_len() - 1)
+            .expect("oldest scrollback row");
+        let text: String = oldest.cells.iter().map(|c| c.ch).collect();
+        assert!(text.contains("line-01"), "oldest row is {text:?}");
+    }
+
     #[test]
     fn session_exit_status_delegates_to_pty() {
         let mut fake = FakePty::new();

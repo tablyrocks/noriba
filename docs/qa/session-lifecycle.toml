@@ -1,0 +1,105 @@
+area = "session-lifecycle"
+title = "New terminal, shell exit, DEAD toast, Reconnect"
+
+[[item]]
+id = "SESS-001"
+title = "Windows: Ctrl+Shift+T and the + button open the 3-entry shell picker with the last-spawned shell preselected"
+introduced = "v0.5.0-mac.4"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:new_terminal_request]::three_candidates_open_the_shell_picker",
+  "noriba-gui[test:new_terminal_request]::windows_unchanged::new_terminal_shortcut_opens_the_picker",
+  "noriba-gui[test:new_terminal_request]::windows_unchanged::plus_button_action_opens_the_picker",
+  "noriba-gui[test:new_terminal_request]::windows_unchanged::picker_opens_with_the_last_spawned_shell_focused_through_the_app",
+]
+
+[[item]]
+id = "SESS-002"
+title = "kill -SEGV $$: DEAD badge, and the long `Terminated by signal: Segmentation fault: 11` subtitle fits or ellipsizes cleanly inside the toast"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = ["crates/noriba-gallery/src/widgets/toast.rs"]
+steps = """
+1. In a zsh terminal run `kill -SEGV $$`
+"""
+expect = "A DEAD badge appears; the toast subtitle `Terminated by signal: Segmentation fault: 11` fits inside the toast or is ellipsized cleanly (no overflow or drawing glitch)"
+
+[[item]]
+id = "SESS-003"
+title = "kill -9 $$ shows `Terminated by signal: Killed: 9`"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-pty[test:native_signal_unix]::sigkill_death_reports_the_signal_name",
+  "noriba-pty[lib]::native::tests::signal_from_display_extracts_the_strsignal_text",
+  "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_prefers_the_signal_name",
+  "noriba-gui[test:dead_signal]::signal_death_is_recorded_on_dead_status_and_crash_toast",
+]
+
+[[item]]
+id = "SESS-004"
+title = "exit 3 / exit 1 gives a DEAD toast `Process exited with code N` (Reconnect works); a plain exit closes the terminal with no toast"
+introduced = "v0.5.0-mac.5a"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_falls_back_to_the_exit_code",
+  "noriba-gui[test:state_semantics]::abnormal_exit_transitions_to_dead_and_pushes_toast",
+  "noriba-gui[test:state_semantics]::clean_exit_closes_terminal_immediately",
+  "noriba-gui[test:state_semantics]::toast_reconnect_clears_toast_and_restores_alive",
+  "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead",
+  "noriba-gui[test:dead_signal]::plain_abnormal_exit_keeps_signal_none",
+]
+tests_macos = [
+  "noriba-gallery[lib]::widgets::toast::tests::crash_subtitle_falls_back_to_the_exit_code",
+  "noriba-gui[lib]::app::exit_reap::tests::success_closes_and_failure_is_dead",
+  "noriba-gui[test:dead_signal]::plain_abnormal_exit_keeps_signal_none",
+  "noriba-gui[test:session_exit_race]::eof_before_exit_status_waits_instead_of_reporting_a_crash",
+  "noriba-gui[test:app_macos_smoke]::reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env",
+]
+
+[[item]]
+id = "SESS-005"
+title = "Reconnect shows the `--- [Session Reconnected] ---` banner below the old output, keeps scrollback and relaunches with the first spawn's env (TERM_PROGRAM=noriba)"
+introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::session::tests::session_reconnect_replaces_pty_and_appends_banner",
+  "noriba-gui[lib]::session::tests::session_reconnect_keeps_earlier_output_and_scrollback_above_the_banner",
+  "noriba-gui[test:app_macos_smoke]::reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env",
+]
+
+[[item]]
+id = "SESS-006"
+title = "sleep 6; exit (code 0) closes the terminal with no Reconnect / Delete toast and no leftover toast of that terminal"
+introduced = "v0.5.0-mac.5b"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:session_exit_race]::eof_before_exit_status_waits_instead_of_reporting_a_crash",
+  "noriba-gui[test:session_exit_race]::closing_a_terminal_drops_its_crash_and_completion_toasts",
+  "noriba-gui[lib]::app::exit_reap::tests::missing_status_waits_within_the_grace_period",
+]
+
+# The macOS half of the source check (mac.4 M-13); the Windows half is SESS-001.
+# Spawning the login shell needs macOS-only test code: converted by Task 14M on the Mac.
+[[item]]
+id = "SESS-007"
+title = "macOS: Cmd+T and the + button each spawn a new login-shell terminal at once, with no picker modal"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+automate_in = "v0.4.16"
+recheck = "never"
+steps = """
+1. Press Cmd+T
+2. Separately click the ProjectHeaderBar "+" button
+"""
+expect = "Each opens a new login-shell terminal immediately and no modal appears"

@@ -68,6 +68,7 @@ mod windows_unchanged {
     use super::*;
     use noriba_gui::dispatch::WidgetAction;
     use noriba_gui::shortcut::ShortcutAction;
+    use noriba_gui::widget_id::WidgetId;
 
     #[test]
     fn request_new_terminal_opens_the_picker() {
@@ -81,6 +82,29 @@ mod windows_unchanged {
         let mut app = App::new_test_app().expect("test app");
         app.dispatch(WidgetAction::OpenShellPicker);
         assert_eq!(top_modal_kind(&app), Some("ShellPicker"));
+    }
+
+    fn focused_picker_button(app: &App) -> WidgetId {
+        app.modal_stack()
+            .last()
+            .expect("a modal is open")
+            .focused_widget_id()
+    }
+
+    /// QA SESS-001 (Windows half): the picker opens with the shell that was
+    /// spawned last already focused, through both "new terminal" entry points.
+    #[test]
+    fn picker_opens_with_the_last_spawned_shell_focused_through_the_app() {
+        // WSL is neither the PS7 default nor the first button.
+        let mut app = App::new_test_app().expect("test app");
+        app.state_mut().last_spawned_shell = Some(NewTerminalShell::Wsl);
+        assert!(app.dispatch_shortcut(ShortcutAction::OpenShellPicker));
+        assert_eq!(focused_picker_button(&app), WidgetId::ShellPickerButton(2));
+
+        let mut app = App::new_test_app().expect("test app");
+        app.state_mut().last_spawned_shell = Some(NewTerminalShell::Ps5);
+        app.dispatch(WidgetAction::OpenShellPicker);
+        assert_eq!(focused_picker_button(&app), WidgetId::ShellPickerButton(0));
     }
 
     #[test]
