@@ -548,7 +548,15 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         gates.insert("ignored".into(), status);
     }
 
-    // 10. gates `--gates` did not select are recorded as skipped (pixel gates arrive in Task 8)
+    // 10. pixel gates; gates `--gates` did not select are recorded as skipped
+    let pixel_gates = {
+        let want = |g: &str| cx.want(g);
+        crate::pixel::run_gates(root, os, &cx.cargo, &cx.out_dir, opts.timeout_build, &want)
+    };
+    for g in pixel_gates {
+        gates.insert(g.name.into(), g.status);
+        cx.notes.extend(g.notes);
+    }
     for name in unselected_gates(opts.gates.as_ref()) {
         gates.insert(name.into(), GateStatus::Skipped);
     }

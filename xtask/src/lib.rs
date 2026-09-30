@@ -7,6 +7,7 @@ pub mod gitinfo;
 pub mod glob;
 pub mod link;
 pub mod manifest;
+pub mod pixel;
 pub mod report;
 pub mod results;
 pub mod run;
