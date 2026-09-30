@@ -71,6 +71,12 @@ fn confirming_the_exit_modal_saves_the_workspace_and_quits() {
     assert_eq!(top_modal_kind(&app), Some("ExitApp"));
     // The destructive button sits at ordinal 1 (Cancel is the default focus).
     app.modal_stack_mut()[0].focused_ordinal = 1;
+    // The 500 ms debounce has not fired yet, so only Confirm's synchronous
+    // flush can create the file below.
+    assert!(
+        !path.file.exists(),
+        "the workspace must not be on disk before Confirm (the debounce would mask a missing flush)"
+    );
     app.confirm_top_modal();
     finish_modal_animation(&mut app);
 

@@ -527,9 +527,9 @@ baseline is `NOT BLESSED`, a warning). The 3-gate definition changes: Gate 1
 (automated) = `qa run --record` exits 0 on both OSes, Gate 2 = review as
 before, Gate 3 (QA) = `qa status <ver>` exits 0. The migration (Tasks 10-14M)
 classified all 242 manual items of v0.4.13 - mac.5b in
-`docs/qa/migration-ledger.md` and turned them into 176 manifest items: 123
-`auto`, 52 `manual`, 1 `measure`; manual item count Before 242 -> After 53
-(21.9 %, target <= 50 %); checklist lines per OS After: Windows 19, macOS 40
+`docs/qa/migration-ledger.md` and turned them into 178 manifest items: 123
+`auto`, 54 `manual`, 1 `measure`; manual item count Before 242 -> After 55
+(22.7 %, target <= 50 %); checklist lines per OS After: Windows 21, macOS 42
 (5 / 21 of them scheduled for v0.4.17 / v0.4.18). Product-code changes are
 limited to `#[doc(hidden)]` test seams: the Windows test window
 (`Window::create_test`) now has an in-memory clipboard and records its

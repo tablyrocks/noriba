@@ -51,13 +51,47 @@ fn read_until(
 /// commands the test sends never reach `ConsoleHost_history.txt`. The product
 /// argv is otherwise untouched (`-Command` still ends with the hook script).
 fn hermetic(spec: &mut noriba_pty::PtySpec) {
-    spec.args.insert(0, "-NoProfile".into());
-    let command = spec.args.last_mut().expect("a -Command payload");
+    make_hermetic(&mut spec.args);
+}
+
+/// Panics unless the last argument is the payload of a `-Command` switch: if
+/// the product argv ever changes shape, patching the wrong element would
+/// silently stop protecting the user's history.
+fn make_hermetic(args: &mut Vec<std::ffi::OsString>) {
+    let n = args.len();
+    assert!(
+        n >= 2
+            && args[n - 2]
+                .to_string_lossy()
+                .eq_ignore_ascii_case("-Command"),
+        "hermetic(): expected `-Command <payload>` at the end of the PowerShell argv, got {args:?}; \
+         refusing to run a shell that could write the user's PSReadLine history"
+    );
+    args.insert(0, "-NoProfile".into());
+    let command = args.last_mut().expect("a -Command payload");
     let mut patched = std::ffi::OsString::from(
         "Set-PSReadLineOption -HistorySaveStyle SaveNothing -ErrorAction SilentlyContinue; ",
     );
     patched.push(&*command);
     *command = patched;
+}
+
+#[test]
+fn hermetic_patches_only_a_command_payload() {
+    let mut args: Vec<std::ffi::OsString> =
+        vec!["-NoLogo".into(), "-Command".into(), "hook".into()];
+    make_hermetic(&mut args);
+    assert_eq!(args[0], "-NoProfile");
+    assert_eq!(args[2], "-Command");
+    assert!(args[3].to_string_lossy().ends_with("; hook"));
+}
+
+#[test]
+#[should_panic(expected = "expected `-Command <payload>`")]
+fn hermetic_refuses_an_argv_that_does_not_end_in_a_command_payload() {
+    let mut args: Vec<std::ffi::OsString> =
+        vec!["-Command".into(), "hook".into(), "-NoExit".into()];
+    make_hermetic(&mut args);
 }
 
 fn run_integrated_session(choice: ShellChoice) {

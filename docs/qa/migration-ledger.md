@@ -294,7 +294,7 @@ At most 5 per OS (spec §3.10, lint-enforced). Proposed: 4 per OS, leaving one s
 
 Rows that exist in the manifests but were not in the Task 10 table above (found in Task 15 by
 comparing every `docs/qa/*.toml` id with this ledger). The table keeps 162 rows as reviewed;
-the manifests hold 176 items.
+the manifests hold 178 items.
 
 | ID | OS | Kind | Origin |
 |---|---|---|---|
@@ -302,6 +302,8 @@ the manifests hold 176 items.
 | PERSIST-005 | macos | auto | Task 14M: a `last_spawned_shell` written by Windows restores as none on macOS (mac.4) |
 | SESS-007 | macos | auto | Task 14M: Cmd+T and the + button spawn the login shell at once, no picker (mac.4) |
 | SHELL-020 | macos | manual (`automate_in` none) | Task 14M: macOS zsh spinner on the sidebar row while a long command runs (mac.5a), split from the completion-toast half |
+| VT-013 | windows, macos | manual | Final review: split from VT-006 (htop / tmux keep their layout after a window resize); the htop fixture is an initial draw only and the random invariant test checks invariants, not layout |
+| RENDER-016 | macos | manual | Final review: split from RENDER-002 (visible toast / modal during blink); the auto row proves rect geometry only |
 | NOTIF-008 | macos | manual (v0.4.18) | Task 14M: Dock bounce for a background bell / long command (mac.5a), needs a real Dock |
 | CRASH-013 | macos | manual (v0.4.18) | Task 14M-c: live monitors / DPI in a macOS crash report (mac.5a M-29), split from CRASH-008 because NSScreen is main-thread-only |
 | QAT-001, QAT-002 | both | auto | Existed before the ledger (Task 2 / lint tests) |
@@ -353,19 +355,19 @@ a 112 / b 11 / c 12 / d 17 over 152 rows; fix round 1 took `a` to 82 and fix rou
 (multi-property items asserted one property at a time, default values, predicate-only OS
 halves) to 51.
 
-**Final (Task 15, recomputed from the manifests, 176 items):**
+**Final (Task 15, recomputed from the manifests; 176 items then, 178 after the final-review fix wave added VT-013 and RENDER-016 and gave QAT-004 a Windows half):**
 
 | | Items | windows | macos |
 |---|---|---|---|
 | auto | 123 | 71 | 109 |
-| manual | 52 | 19 | 39 |
+| manual | 54 | 21 | 41 |
 | measure | 1 | 0 | 1 |
-| **Total** | **176** | **90** | **149** |
+| **Total** | **178** | **92** | **151** |
 
-Manual + measure rows: 53 (Before 242 -> After 53, 21.9 % of Before; target <= 50 % met).
-Checklist lines (manual + measure, a two-OS row is one line per OS): windows 19, macos 40.
+Manual + measure rows: 55 (Before 242 -> After 55, 22.7 % of Before; target <= 50 % met).
+Checklist lines (manual + measure, a two-OS row is one line per OS): windows 21, macos 42.
 Of those, 5 Windows lines are due to be automated in v0.4.17 and 21 macOS lines in v0.4.18
-(`automate_in`); the remaining 14 Windows / 19 macOS lines have no planned automation.
+(`automate_in`); the remaining 16 Windows / 21 macOS lines have no planned automation.
 `always` rows: 4 per OS. The +6 over the planned 47 comes from the three manual runner self-checks QAT-008..010 and the Task 14M splits (e.g. SHELL-020, NOTIF-008).
 
 ## Notes (ambiguous source items and decisions to review)

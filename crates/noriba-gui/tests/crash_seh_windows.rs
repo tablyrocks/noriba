@@ -10,11 +10,13 @@
 //! isolation rule (no self-dump next to unrelated concurrent tests) is kept
 //! in intent: the parent never dumps itself.
 
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use noriba_config::crash_report::{TriggerKind, list_pairs, read_report};
 use noriba_gui::crash::{CrashConfig, apply_settings, seh_handler};
 
+const CHILD_DEADLINE: Duration = Duration::from_secs(60);
 const CHILD_ENV: &str = "NORIBA_CRASH_SEH_CHILD";
 const CHILD_DIR_ENV: &str = "NORIBA_CRASH_SEH_DIR";
 const EXCEPTION_ACCESS_VIOLATION: i32 = 0xC000_0005_u32 as i32;
@@ -40,7 +42,7 @@ fn crash_seh_child_entry() {
 fn an_access_violation_writes_one_seh_json_and_dmp_pair() {
     let dir = tempfile::TempDir::new().unwrap();
     let exe = std::env::current_exe().expect("test binary path");
-    let out = Command::new(exe)
+    let mut child = Command::new(exe)
         .args([
             "--exact",
             "crash_seh_child_entry",
@@ -49,13 +51,28 @@ fn an_access_violation_writes_one_seh_json_and_dmp_pair() {
         ])
         .env(CHILD_ENV, "1")
         .env(CHILD_DIR_ENV, dir.path())
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
         .expect("spawn child");
+    // Bound the child: a hung crash filter or dump must fail the test, not stall the suite.
+    let deadline = Instant::now() + CHILD_DEADLINE;
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("poll child") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the crashing child did not exit within {CHILD_DEADLINE:?}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
     assert_eq!(
-        out.status.code(),
+        status.code(),
         Some(EXCEPTION_ACCESS_VIOLATION),
-        "the filter returns EXECUTE_HANDLER, so the exit code is the exception code; status = {:?}",
-        out.status
+        "the filter returns EXECUTE_HANDLER, so the exit code is the exception code; status = {status:?}"
     );
 
     let pairs = list_pairs(dir.path()).expect("list reports");
