@@ -1,0 +1,87 @@
+//! `App`'s cached OS window state setters and the blink-tick predicate
+//! (v0.4.7 / v0.5.0-mac.5a), split out of `lifecycle.rs` in v0.5.0-mac.5b.
+
+use crate::state::window_state::PowerSource;
+
+use super::super::App;
+
+impl App {
+    /// v0.4.7: composite predicate deciding whether the blink thread
+    /// should be awake. All five conditions AND-composed; any false = park.
+    /// Exposed as `#[doc(hidden)] pub` for test access; internal callers use
+    /// this via `refresh_blink_tick_awake`.
+    #[doc(hidden)]
+    pub fn should_blink_tick(&self) -> bool {
+        self.cursor_blinking
+            && self.state.window_state.focused
+            && !self.state.window_state.minimized
+            && self.state.modal_stack.is_empty()
+            && self.state.active_terminal.is_some()
+    }
+
+    /// v0.4.7: compute `should_blink_tick` and drive the blink thread.
+    /// Called from every AppState mutation that could flip the predicate.
+    pub fn refresh_blink_tick_awake(&self) {
+        #[cfg(target_os = "windows")]
+        crate::platform::windows::set_blink_tick_awake(self.should_blink_tick());
+        #[cfg(target_os = "macos")]
+        crate::platform::macos::timer::set_blink_tick_awake(self.should_blink_tick());
+    }
+
+    /// v0.4.7: apply a focus change from WM_ACTIVATE. Idempotent — a
+    /// repeated call with the same value is a no-op (no condvar touch,
+    /// no invalidate). Non-Windows builds behave identically for tests.
+    pub fn set_window_focus(&mut self, focused: bool) {
+        if self.state.window_state.focused == focused {
+            return;
+        }
+        self.state.window_state.focused = focused;
+        self.refresh_blink_tick_awake();
+        // Cursor visual (filled ↔ hollow) changes with focus, so redraw.
+        self.invalidate();
+    }
+
+    /// v0.4.7: apply a minimize / restore change from WM_SIZE. Idempotent
+    /// on both edges — SIZE_RESTORED fires on any resize, so the "already
+    /// restored" case MUST be a no-op (Review Focus #2). Restore path
+    /// calls `invalidate()` so the first visible frame paints promptly;
+    /// minimize path does not (a paint would be wasted work).
+    pub fn set_window_minimized(&mut self, minimized: bool) {
+        if self.state.window_state.minimized == minimized {
+            return;
+        }
+        self.state.window_state.minimized = minimized;
+        self.refresh_blink_tick_awake();
+        if !minimized {
+            self.invalidate();
+        }
+    }
+
+    /// v0.4.7: apply a power-source change from WM_POWERBROADCAST (Windows),
+    /// the IOKit power-source notification (macOS, v0.5.0-mac.5a) or the
+    /// startup probe. No `refresh_blink_tick_awake` — blink rate is
+    /// power-independent (spec §1.2). `spinner_tick_interval_ms` reads
+    /// this fresh at each render, no cache invalidation needed.
+    pub fn set_power_source(&mut self, src: PowerSource) {
+        self.state.window_state.power_source = src;
+    }
+
+    /// v0.5.0-mac.5a: apply a macOS Low Power Mode change
+    /// (`NSProcessInfoPowerStateDidChangeNotification` or the startup
+    /// probe). Idempotent; like `set_power_source` it touches neither the
+    /// blink thread nor the view — only the spinner cadence reads it.
+    /// Never called on Windows, where the flag stays `false`.
+    pub fn set_window_low_power_mode(&mut self, on: bool) {
+        self.state.window_state.low_power_mode = on;
+    }
+
+    /// v0.4.7: spinner tick interval for the v0.4.6 Running-elapsed
+    /// counter. Foreground OR not power-saving OR opt-out -> 66 ms;
+    /// background AND (battery OR Low Power Mode) AND opt-in -> 500 ms
+    /// (decision in `WindowState::spinner_tick_interval_ms`).
+    pub fn spinner_tick_interval_ms(&self) -> u64 {
+        self.state
+            .window_state
+            .spinner_tick_interval_ms(self.settings.power.battery_defer_background_ticks)
+    }
+}
