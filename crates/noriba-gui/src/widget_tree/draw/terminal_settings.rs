@@ -484,7 +484,7 @@ pub(super) fn draw_terminal_settings(
 
     // ── 4b. Clipboard Section (v0.4.15) ──
     Text::new(
-        Rect::new(x0, rect.y + 446.0, 230.0, 16.0),
+        Rect::new(x0, view.copy_on_select.0.y - 20.0, 230.0, 16.0),
         "Clipboard",
         TextStyle::LabelMd,
         palette.on_surface_variant,
