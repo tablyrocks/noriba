@@ -52,7 +52,7 @@ expect = "A `noriba - fatal error` alert appears with the same wording as the Wi
 
 [[item]]
 id = "CRASH-004"
-title = "--native-crash-test on macOS: no dialog, exit 139, exactly one signal report (SIGSEGV, fault 0, pc set, empty backtrace, null snapshot / minidump)"
+title = "macOS SIGSEGV: exactly one signal report (SIGSEGV, fault 0, pc set, empty backtrace, null snapshot / minidump) and death by the signal, proven through a re-executed test binary (the real --native-crash-test flag wiring and dialog are not covered; the flag parser is)"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
 kind = "auto"

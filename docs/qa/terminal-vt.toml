@@ -68,10 +68,10 @@ tests = [
 
 [[item]]
 id = "VT-006"
-title = "htop and tmux split panes: only the pane scrolls, resize keeps the layout"
+title = "tmux split panes: only the pane scrolls; htop initial draw renders correctly (resize layout is the manual VT-013)"
 introduced = "v0.4.14"
 os = ["windows", "macos"]
-# vt_golden fixtures htop and tmux_split; resizes: the random invariant test
+# vt_golden fixtures htop (initial draw only) and tmux_split; the random invariant test checks invariants, not layout
 kind = "auto"
 tests = [
   "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected",
@@ -151,3 +151,21 @@ steps = """
 2. Scroll and delete lines; look at the erased areas
 """
 expect = "Erased areas keep the default background (stripes are the known BCE gap in the Backlog); nothing else is corrupted and nothing crashes"
+
+[[item]]
+id = "VT-013"
+title = "htop / tmux keep their layout after a window resize"
+introduced = "v0.4.14"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-terminal/src/terminal/**",
+  "crates/noriba-pty/src/**",
+]
+steps = """
+1. Run `htop` (skip if not installed; quit with `q`), then drag the splitter or the window edge to resize
+2. Run `tmux`, split horizontally and vertically, then resize the window again
+"""
+expect = "htop and the tmux panes redraw without corruption and keep their layout after each resize (split from the former VT-006 because only the initial draw is recorded)"

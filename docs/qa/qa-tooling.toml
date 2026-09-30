@@ -27,9 +27,9 @@ tests = ["gate:test", "gate:clippy", "gate:fmt", "gate:check-cross"]
 
 [[item]]
 id = "QAT-004"
-title = "macOS: running the test suite leaves the user's workspace.toml / settings.toml / crash-reports / shell-integration untouched (mtimes unchanged)"
+title = "Running the test suite leaves the user's workspace.toml / settings.toml / crash-reports / shell-integration (and, on Windows, the PSReadLine history) untouched (mtimes unchanged)"
 introduced = "v0.5.0-mac.4"
-os = ["macos"]
+os = ["windows", "macos"]
 kind = "manual"
 reason = "other"
 recheck = "when-touched"
@@ -38,13 +38,16 @@ paths = [
   "crates/noriba-gui/src/app/boot.rs",
   "crates/noriba-gui/src/shell_integration/**",
   "crates/noriba-gui/src/crash/**",
+  "crates/*/tests/**",
+  "crates/*/src/**/tests/**",
+  "xtask/**",
 ]
 steps = """
-1. Note the modification times of workspace.toml, settings.toml, crash-reports/ and shell-integration/ under `~/Library/Application Support/noriba/`
-2. Run `cargo test --workspace`
-3. Compare the modification times
+1. macOS: note the modification times of workspace.toml, settings.toml, crash-reports/ and shell-integration/ under `~/Library/Application Support/noriba/`. Windows: note the modification times and sizes of `%APPDATA%\\noriba\\*`, `%LOCALAPPDATA%\\noriba\\shell-integration\\*` and `%APPDATA%\\Microsoft\\Windows\\PowerShell\\PSReadLine\\ConsoleHost_history.txt`
+2. Run `cargo test --workspace` (or `cargo xtask qa run`)
+3. Compare the modification times (and sizes on Windows)
 """
-expect = "None of the four paths changed"
+expect = "None of the listed paths changed (on Windows, including the PowerShell history file)"
 
 [[item]]
 id = "QAT-005"

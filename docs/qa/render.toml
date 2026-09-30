@@ -14,7 +14,7 @@ tests = [
 
 [[item]]
 id = "RENDER-002"
-title = "During cursor blink, sidebar hover, a toast and opening / closing Terminal Settings draw without blink trails or missing pieces"
+title = "During cursor blink, sidebar hover and modal / toast dirty rects (rect geometry only; the visible toast / modal check is RENDER-016) draw without blink trails"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
 kind = "auto"
@@ -209,3 +209,22 @@ tests_macos = [
   "noriba-render[lib]::grid::recording_tests::c_unfocused_block_cursor_strokes_the_hollow_inset_rect",
   "noriba-gui[test:window_state]::predicate_falls_when_unfocused",
 ]
+
+[[item]]
+id = "RENDER-016"
+title = "During cursor blink, a completion toast and opening / closing Terminal Settings show no missing pieces or trails"
+introduced = "v0.5.0-mac.5b"
+os = ["macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/frame_policy.rs",
+  "crates/noriba-gui/src/app/blink_rect.rs",
+  "crates/noriba-render/src/metal/partial.rs",
+]
+steps = """
+1. With the cursor blinking, run `sleep 6 && echo done` and switch to another terminal so a completion toast appears
+2. With the cursor blinking, open Terminal Settings with Cmd+, and close it again
+"""
+expect = "The toast and MainTerminal are both intact, and the modal is intact while open and after closing"

@@ -58,4 +58,5 @@ kind = "auto"
 tests_macos = [
   "noriba-gui[test:restore_unavailable_shell]::a_last_spawned_power_shell7_restores_as_none_and_logs_the_warning",
   "noriba-gui[lib]::state::persist::tests::restore_last_spawned_shell_drops_windows_shells_on_macos",
+  "noriba-gui[test:new_terminal_spawn_macos]::cmd_t_plus_button_and_single_candidate_request_spawn_the_login_shell_at_once",
 ]
