@@ -20,7 +20,9 @@
 
 **既知のギャップ (本 QA の対象外):** 選択が部分的に上書きされたときの無効化 (alacritty 方式) は roadmap §3.23 のスコープ外。
 
-**実施状況:** 未実施。Windows ホストの自動ゲートは実行済み (`cargo test --workspace` 1886 passed / 0 failed / 6 ignored、`cargo fmt --all --check` clean、`cargo clippy --workspace --all-targets -- -D warnings` clean、`cargo check-mac` clean)。Mac 実機の自動ゲートと手動 QA (M-1〜M-16 / W-1〜W-18) は未実施。
+**既知のギャップ (短いウィンドウ):** `center_in_viewport` はモーダルの高さだけを縮め、各行の位置は上端から固定のため、モーダルが約 538 DIP (クライアント高さ約 562 DIP) より低くなると Clipboard トグル (下端 y+494) がフッター (y+h−44) と重なる。フォローアップは最小ウィンドウ高さ、またはスクロール可能なモーダル本体で、QA 後に roadmap Backlog へ追加する。
+
+**実施状況:** 未実施。Windows ホストの自動ゲートは実行済み (`cargo test --workspace` 1886 passed / 0 failed / 6 ignored、`cargo fmt --all --check` clean、`cargo clippy --workspace --all-targets -- -D warnings` clean、`cargo check-mac` clean)。Mac 実機の自動ゲートと手動 QA (M-1〜M-17 / W-1〜W-18) は未実施。
 
 ---
 
@@ -40,16 +42,16 @@
 | W-8 | WSL で `tmux`、`Ctrl-b` `:` に続けて `set -g mouse on` を実行し、ペイン上で右クリックする (終了は `exit`) | tmux の右クリックメニューが表示され、noriba の貼り付けは起きない | ⬜ 未実施 |
 | W-9 | Terminal Settings (`Ctrl+,`) の Clipboard 行で `Copy on Select` と `Right-Click Paste` を両方 Disabled にして Save。ドラッグ選択して離す → メモ帳へ `Ctrl+V`、右クリックする | 選択してもクリップボードは変わらない (`Ctrl+Shift+C` でコピーは可能)。右クリックしても貼り付かない。v0.4.14 と同じ挙動 | ⬜ 未実施 |
 | W-10 | W-9 の設定で Save 後に noriba を終了して再起動し、Terminal Settings を開く。`%APPDATA%\noriba\settings.toml` を開く | 設定が保持されている。`settings.toml` に `[clipboard]` があり `copy_on_select = false` / `right_click_paste = false`。両方 Enabled に戻して Save すると `true` / `true` になる | ⬜ 未実施 |
-| W-11 | サイドバーの行、PreviewCard、splitter、PreviewCard の ✕ 位置 (右クリックのみ。左クリックはしない)、toast の各所を右クリックする | どれも何も起きない (貼り付け・選択・アクティブ切替・閉じる、いずれも発生しない) | ⬜ 未実施 |
+| W-11 | サイドバーの行、PreviewCard、splitter、PreviewCard の ✕ 位置 (右クリックのみ。左クリックはしない)、toast の各所を右クリックする。toast は次のどちらかで出す。(1) ターミナルで `Start-Sleep 6; echo done` (WSL / macOS は `sleep 6 && echo done`) を実行し、終わる前に別のターミナルへ切り替える (完了 toast)。(2) 背景のターミナルで `exit 1` を実行する (クラッシュ toast) | どれも何も起きない (貼り付け・選択・アクティブ切替・閉じる、いずれも発生しない) | ⬜ 未実施 |
 | W-12 | Terminal Settings モーダルを開いたまま、モーダル内外を右クリックする | モーダルは閉じず、背後のターミナルへ貼り付けも起きない | ⬜ 未実施 |
 | W-13 | splitter を左ボタンでドラッグし、ドラッグ中に右ボタンを押して離す | 右クリックは無視され、ドラッグが途切れずに続く。左ボタンを離すと確定する | ⬜ 未実施 |
 | W-14 | Terminal Settings で `Tab` を押し続けてフォーカスを移す。フォーカス上で `Space` | Bell → Copy on Select → Right-Click Paste → Cancel の順に移る。Copy on Select / Right-Click Paste にフォーカスがあるとき `Space` で Enabled/Disabled が切り替わる | ⬜ 未実施 |
 | W-15 | 回帰: (a) 選択して `Ctrl+Shift+C`、`Ctrl+Shift+V`。(b) Explorer からファイルをターミナルへドラッグ & ドロップ。(c) `1..100000 \| % { $_ }` の出力中に選択を作る | (a) 従来どおりコピー / 貼り付けできる。(b) パスが入力される。(c) 出力中も選択が残る (v0.4.13) | ⬜ 未実施 |
 | W-16 | pixel snapshot: 実装中に実行済み (gui は `terminal-settings@1.0/1.5` のみ差分、gallery は `modals-t1@1.0/1.5` のみ差分、他のシーンは 0 差分)。レビュー担当が画像を目視で確認する。`cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery` と `$env:NORIBA_SNAPSHOT_BASELINE = "target/pixel-baseline/gui"; cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture; Remove-Item Env:NORIBA_SNAPSHOT_BASELINE` (baseline は `main` で取得) | 差分は上記の Terminal Settings モーダル (Clipboard 行の追加) だけで、画像が意図どおり。他は 0 差分 | ⬜ 未実施 |
-| W-17 | vim (`:set mouse=a`) または tmux (`mouse on`) で、左ボタンを押したまま右ボタンを押してドラッグし、(a) 右 → 左の順、(b) 左 → 右の順に離す (Windows ではマウスキャプチャが両ボタンで共有される) | どちらの順でも noriba が固まらず、キャプチャが解放される。離した後に通常のクリック / 選択が効く。誤った貼り付けが起きない | ⬜ 未実施 |
-| W-18 | ウィンドウの高さを 600 DIP 未満まで縮めて Terminal Settings を開く | モーダルが枠内にクランプされて収まり、Clipboard 行を含む全項目と Save / Cancel が操作できる | ⬜ 未実施 |
+| W-17 | vim (`:set mouse=a`) または tmux (`mouse on`) で、先に左ボタンを押し、左を押したまま右ボタンを押してドラッグし、(a) 右 → 左の順、(b) 左 → 右の順に離す (Windows ではマウスキャプチャが両ボタンで共有される) | どちらの順でも noriba が固まらず、キャプチャが解放される。離した後に通常のクリック / 選択が効く。誤った貼り付けが起きない | ⬜ 未実施 |
+| W-18 | (1) ウィンドウのクライアント高さを約 600 DIP にして Terminal Settings を開く。(2) 約 540 DIP まで縮めて開き直す。サイズの測り方: DIP = ピクセル ÷ 表示倍率 (例: 150% なら 540 DIP ≈ 810 px)。ウィンドウのクライアント領域の高さで測る | (1) Clipboard 行を含む全項目と Save / Cancel が操作できる。(2) Clipboard 行と Save / Cancel が重なる場合がある (既知のギャップ)。観察結果を記録する | ⬜ 未実施 |
 
-## 2. macOS (M-1 〜 M-16)
+## 2. macOS (M-1 〜 M-17)
 
 準備: テキストエディットを開いておく (プレーンテキスト: `⌘⇧T`)。右クリックはトラックパッドの 2 本指クリック。シェルはログインシェル (zsh / bash) を使う。
 
@@ -65,12 +67,13 @@
 | M-8 | `tmux`、`Ctrl-b` `:` に続けて `set -g mouse on` を実行し、ペイン上で 2 本指クリックする (未インストールなら N/A。終了は `exit`) | tmux の右クリックメニューが表示され、noriba の貼り付けは起きない | ⬜ 未実施 |
 | M-9 | Terminal Settings (`⌘,`) の Clipboard 行で両方 Disabled にして Save。ドラッグ選択して離す → テキストエディットへ `⌘V`、2 本指クリックする | 選択してもクリップボードは変わらない (`⌘C` でコピーは可能)。2 本指クリックしても貼り付かない | ⬜ 未実施 |
 | M-10 | M-9 の設定で Save 後、`⌘Q` で終了して再起動し、Terminal Settings を開く。`~/Library/Application Support/noriba/settings.toml` を開く | 設定が保持されている。`[clipboard]` があり `copy_on_select = false` / `right_click_paste = false`。Enabled に戻して Save すると `true` / `true` | ⬜ 未実施 |
-| M-11 | サイドバーの行、PreviewCard、splitter、PreviewCard の ✕ 位置、toast の各所を 2 本指クリックする | どれも何も起きない | ⬜ 未実施 |
+| M-11 | サイドバーの行、PreviewCard、splitter、PreviewCard の ✕ 位置、toast の各所を 2 本指クリックする。toast は次のどちらかで出す。(1) ターミナルで `Start-Sleep 6; echo done` (WSL / macOS は `sleep 6 && echo done`) を実行し、終わる前に別のターミナルへ切り替える (完了 toast)。(2) 背景のターミナルで `exit 1` を実行する (クラッシュ toast) | どれも何も起きない | ⬜ 未実施 |
 | M-12 | Terminal Settings モーダルを開いたまま、モーダル内外を 2 本指クリックする | モーダルは閉じず、背後のターミナルへ貼り付けも起きない | ⬜ 未実施 |
 | M-13 | splitter を左ボタンでドラッグし、ドラッグ中に 2 本指クリック (右ボタン) を行う | 右クリックは無視され、ドラッグが途切れずに続く | ⬜ 未実施 |
 | M-14 | Terminal Settings で `Tab` を押してフォーカスを移し、`Space` を押す | Bell → Copy on Select → Right-Click Paste → Cancel の順に移り、Copy on Select / Right-Click Paste で `Space` により Enabled/Disabled が切り替わる | ⬜ 未実施 |
 | M-15 | vim (`:set mouse=a`) を開いて `Ctrl` を押しながらクリックする (終了は `:q!`) | Ctrl+クリックは左クリックのまま扱われ、vim に左クリックとして届く (右クリック扱いにならず、貼り付けも起きない) | ⬜ 未実施 |
-| M-16 | 回帰: (a) 選択して `⌘C`、`⌘V`。(b) Edit メニューの Copy / Paste。(c) Finder からファイルをターミナルへドラッグ & ドロップ。(d) `seq 1 100000` の出力中に選択を作る。(e) 短いウィンドウ (高さ 600 DIP 未満) で Terminal Settings を開く | (a)(b) 従来どおり。(c) パスが入力される。(d) 出力中も選択が残る。(e) モーダルが枠内に収まり操作できる | ⬜ 未実施 |
+| M-16 | 回帰: (a) 選択して `⌘C`、`⌘V`。(b) Edit メニューの Copy / Paste。(c) Finder からファイルをターミナルへドラッグ & ドロップ。(d) `seq 1 100000` の出力中に選択を作る。(e) (1) ウィンドウ高さ約 600 DIP で Terminal Settings を開き、(2) 約 540 DIP まで縮めて開き直す。サイズの測り方: DIP = ピクセル ÷ 表示倍率 (例: 150% なら 540 DIP ≈ 810 px)。ウィンドウのクライアント領域の高さで測る | (a)(b) 従来どおり。(c) パスが入力される。(d) 出力中も選択が残る。(e) (1) 全項目が操作できる。(2) Clipboard 行と Save / Cancel が重なる場合がある (既知のギャップ)。観察結果を記録する | ⬜ 未実施 |
+| M-17 | 別のアプリを前面 (key) にした状態で、背景にある noriba ウィンドウのターミナル本体を 2 本指クリックする (`right_click_paste` は Enabled) | 観察を記録する: 貼り付けが起きるか、noriba が key window になるか。(Windows では先にウィンドウがアクティブ化される。)洋一郎さんが挙動の是非を判断する | ⬜ 未実施 |
 
 ---
 
@@ -80,5 +83,5 @@
 
 | 項目 | 結果 | 備考 |
 |---|---|---|
-| M-1 〜 M-16 | ⬜ 未実施 | |
+| M-1 〜 M-17 | ⬜ 未実施 | |
 | W-1 〜 W-18 | ⬜ 未実施 | |
