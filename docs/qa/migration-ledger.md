@@ -290,6 +290,23 @@ At most 5 per OS (spec §3.10, lint-enforced). Proposed: 4 per OS, leaving one s
 | A4 | MENU-011 — real drag from Explorer / Finder | windows, macos | OLE / NSDraggingInfo from another process; spec §1.4 keeps it manual after v0.4.18 |
 | (free) | — | — | Suggested use if wanted: a real full-screen TUI pass (vim / less / tmux) — today covered by VT golden replays (VT-001..006) |
 
+## Post-migration splits
+
+Rows that exist in the manifests but were not in the Task 10 table above (found in Task 15 by
+comparing every `docs/qa/*.toml` id with this ledger). The table keeps 162 rows as reviewed;
+the manifests hold 176 items.
+
+| ID | OS | Kind | Origin |
+|---|---|---|---|
+| RENDER-015 | macos | auto | Task 14M: macOS half of the unfocused hollow-cursor check (mac.5b), split from the Windows row so each OS has its own test |
+| PERSIST-005 | macos | auto | Task 14M: a `last_spawned_shell` written by Windows restores as none on macOS (mac.4) |
+| SESS-007 | macos | auto | Task 14M: Cmd+T and the + button spawn the login shell at once, no picker (mac.4) |
+| SHELL-020 | macos | manual (`automate_in` none) | Task 14M: macOS zsh spinner on the sidebar row while a long command runs (mac.5a), split from the completion-toast half |
+| NOTIF-008 | macos | manual (v0.4.18) | Task 14M: Dock bounce for a background bell / long command (mac.5a), needs a real Dock |
+| CRASH-013 | macos | manual (v0.4.18) | Task 14M-c: live monitors / DPI in a macOS crash report (mac.5a M-29), split from CRASH-008 because NSScreen is main-thread-only |
+| QAT-001, QAT-002 | both | auto | Existed before the ledger (Task 2 / lint tests) |
+| QAT-005..QAT-010 | both (QAT-010 Windows only) | auto x3, manual x3 | Task 15: runner self-checks (grandchild kill, checklist merge, results-only diffs; broken-test exit code, test totals vs cargo, pixel diff images) |
+
 ## Counts
 
 **Before** (manual source items per doc; every numbered check, incl. lettered ones and S-n):
@@ -335,6 +352,21 @@ v0.4.17 (Windows: 5) and v0.4.18 (macOS: 19) land. Before fix round 1 the ledger
 a 112 / b 11 / c 12 / d 17 over 152 rows; fix round 1 took `a` to 82 and fix round 2
 (multi-property items asserted one property at a time, default values, predicate-only OS
 halves) to 51.
+
+**Final (Task 15, recomputed from the manifests, 176 items):**
+
+| | Items | windows | macos |
+|---|---|---|---|
+| auto | 123 | 71 | 109 |
+| manual | 52 | 19 | 39 |
+| measure | 1 | 0 | 1 |
+| **Total** | **176** | **90** | **149** |
+
+Manual + measure rows: 53 (Before 242 -> After 53, 21.9 % of Before; target <= 50 % met).
+Checklist lines (manual + measure, a two-OS row is one line per OS): windows 19, macos 40.
+Of those, 5 Windows lines are due to be automated in v0.4.17 and 21 macOS lines in v0.4.18
+(`automate_in`); the remaining 14 Windows / 19 macOS lines have no planned automation.
+`always` rows: 4 per OS. The +6 over the planned 47 comes from the three manual runner self-checks QAT-008..010 and the Task 14M splits (e.g. SHELL-020, NOTIF-008).
 
 ## Notes (ambiguous source items and decisions to review)
 

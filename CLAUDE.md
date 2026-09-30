@@ -492,6 +492,57 @@ ignored, fmt / clippy / check-mac clean, Mac automated gate pass; task reviews
 all approved, whole-branch review "With fixes" (Critical 0 / Important 0 /
 Minor 9) -> one fix wave -> re-review; 35-item manual QA (macOS M-1..M-17,
 Windows W-1..W-18) all pass (`docs/manual-qa-v0.4.15.md`).
+v0.4.16 (2026-10-01): QA automation foundation - the hand-written
+`docs/manual-qa-*.md` checklists are replaced by per-area manifests
+(`docs/qa/<area>.toml`: `[[item]]` with `id`, `introduced`, `os`, `kind` =
+`auto` / `manual` / `measure`; an `auto` item links to tests by reference such
+as `noriba-gui[test:drop_accept]::name` or `xtask[lib]::mod::tests::name`,
+with `tests_windows` / `tests_macos` overrides and `gate:<name>` references; a
+`manual` item needs a `reason`, a `recheck` policy of `always` (at most 5 per
+OS) / `when-touched` (shown only when the diff matches its `paths`) / `never`,
+and optionally `automate_in = "v0.4.17"` / `"v0.4.18"`), and by the dev-only
+`xtask` crate (`cargo xtask qa ...`, alias in `.cargo/config.toml` with its
+own `--target-dir target/xtask` so `cargo test --workspace` can rebuild
+target/debug while the runner is alive). `qa lint` validates the manifests
+(unknown fields, duplicate ids, `always` cap). `qa run` executes the gates
+(lint, build, test, doctest, link, clippy, fmt, check-cross, pixel-gui,
+pixel-gallery) on the host OS: test binaries are run directly and a whole
+child process tree is killed on timeout (Windows job object / unix process
+group, so a leftover grandchild cannot hang the run), per-test results are
+collected from libtest's `--logfile` (`ok` / `failed` / `ignored` per test
+name, Task 11b) so interleaved output cannot lose a result, and the link gate
+fails on a BROKEN LINK (a referenced test that does not exist) or an IGNORED
+MISMATCH. It writes `target/qa/<run>/{report.md,results.json}`; `--record <ver>`
+(clean tree only, `dirty: false`) stores `docs/qa/results/<ver>-<os>.json`.
+`qa merge <ver>` combines the two OS records (results-only commits between
+them count as the same code) into `docs/qa/results/<ver>-manual.md`, a
+checklist that keeps ticks and NG memos across re-merges, and `qa status <ver>`
+exits 0 only when every selected manual line is ticked. Pixel baselines live
+OUT of the repo at `<data_local_dir>/noriba-qa/baselines/<os>/{gui,gallery}/`
+(`qa bless` rewrites them and records the commit in `baseline.json`; a missing
+baseline is `NOT BLESSED`, a warning). The 3-gate definition changes: Gate 1
+(automated) = `qa run --record` exits 0 on both OSes, Gate 2 = review as
+before, Gate 3 (QA) = `qa status <ver>` exits 0. The migration (Tasks 10-14M)
+classified all 242 manual items of v0.4.13 - mac.5b in
+`docs/qa/migration-ledger.md` and turned them into 176 manifest items: 123
+`auto`, 52 `manual`, 1 `measure`; manual item count Before 242 -> After 53
+(21.9 %, target <= 50 %); checklist lines per OS After: Windows 19, macOS 40
+(5 / 21 of them scheduled for v0.4.17 / v0.4.18). Product-code changes are
+limited to `#[doc(hidden)]` test seams: the Windows test window
+(`Window::create_test`) now has an in-memory clipboard and records its
+invalidations (`test_invalidation_counts`, `test_quit_requests`),
+`anim_tick_is_awake`, and un-gated OS-neutral tests (`window_state.rs`,
+`bell_flash_render.rs`) now run on both OSes. Task 14M added the macOS side
+(new macOS tests, recorded VT golden fixtures for vim page / vsplit and htop,
+a Metal cursor geometry twin, `RENDER-015` / `PERSIST-005` / `SESS-007` and the
+manual `SHELL-020` / `NOTIF-008` / `CRASH-013` splits). Hermetic-test rule (a
+v0.4.16 incident polluted the user's real PowerShell history): any test that
+starts a real shell must use PowerShell `-NoProfile` with `Set-PSReadLineOption
+-HistorySaveStyle SaveNothing`, a temp `HOME` / `ZDOTDIR` for zsh / bash, and
+never read or write the real `%APPDATA%` / `%LOCALAPPDATA%` / `~/Library`
+paths (QAT-004 checks the macOS mtimes by hand). Windows host: `cargo test
+--workspace` 2,066 passed / 0 failed / 6 ignored (v0.4.15 baseline 1,886), and
+the runner's totals match it (QAT-009).
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
@@ -987,6 +1038,9 @@ Authoritative documents (read these before touching architecture):
 - v0.4.14 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.14-vt-scroll-region.md`
 - v0.4.15 design (mouse-only copy / paste): `docs/superpowers/specs/2026-09-30-noriba-v0.4.15-mouse-clipboard-design.md`
 - v0.4.15 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.15-mouse-clipboard.md`
+- v0.4.16 design (QA automation: manifests + `cargo xtask qa`): `docs/superpowers/specs/2026-09-30-noriba-v0.4.16-qa-automation-design.md`
+- v0.4.16 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.16-qa-automation.md`
+- QA migration ledger: `docs/qa/migration-ledger.md`
 - Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
 
 
@@ -1048,6 +1102,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo check-mac                               # type-check the workspace for aarch64-apple-darwin (no macOS host needed)
 cargo check-win                               # type-check the workspace for x86_64-pc-windows-msvc (no Windows host needed)
 
+cargo xtask qa lint                           # validate docs/qa/*.toml
+cargo xtask qa run [--record <ver>]           # all QA gates on this OS (--record needs a clean tree)
+cargo xtask qa bless                          # rewrite this OS's pixel baselines (out of repo)
+cargo xtask qa merge <ver>                    # merge the two OS records into <ver>-manual.md
+cargo xtask qa status <ver>                   # exit 0 when every selected manual line is ticked
+
 cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery
 $env:NORIBA_SNAPSHOT_BASELINE = "target/pixel-baseline/gui"; cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture; Remove-Item Env:NORIBA_SNAPSHOT_BASELINE
 ```
@@ -1056,7 +1116,9 @@ Close the GUI window with ✕ to terminate the shell and exit.
 
 ## Workspace layout and dependency direction
 
-Seven crates. Dependency arrows point downward; a crate never depends on a
+Seven product crates (plus the dev-only `xtask` workspace member, the QA runner,
+which sits outside the product dependency graph and is never depended on).
+Dependency arrows point downward; a crate never depends on a
 crate above it.
 
 ```
@@ -1210,6 +1272,14 @@ Key patterns that are easy to break:
 
 ## Testing conventions
 
+- **QA items live in manifests, not markdown** (v0.4.16). A new feature adds
+  its QA items to `docs/qa/<area>.toml` - `auto` first, linked to real tests;
+  a `manual` item needs a `reason` and a recheck policy. `docs/manual-qa-*.md`
+  is no longer written from v0.4.16 (the old files stay as history). Run
+  `cargo xtask qa lint` before committing manifest changes.
+- **Hermetic tests**: a test that starts a real shell uses PowerShell
+  `-NoProfile` + `HistorySaveStyle SaveNothing` or a temp `HOME` / `ZDOTDIR`
+  and never touches the real `%APPDATA%` / `~/Library` paths.
 - **`Pty` is a trait** with `NativePty` (real PTY via portable-pty: ConPTY on
   Windows, openpty on unix) and `FakePty`
   (in-memory) implementations. Prefer `FakePty` for unit tests that need

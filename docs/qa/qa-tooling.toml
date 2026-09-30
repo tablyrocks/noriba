@@ -45,3 +45,74 @@ steps = """
 3. Compare the modification times
 """
 expect = "None of the four paths changed"
+
+[[item]]
+id = "QAT-005"
+title = "A test binary that leaves a grandchild behind does not hang the runner"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = ["xtask[test:exec_tree]::grandchild_is_killed_after_timeout", "xtask[test:exec_tree]::leftover_grandchild_does_not_block_a_normal_exit"]
+
+[[item]]
+id = "QAT-006"
+title = "Manual checklist keeps ticks and NG memos across merges"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = ["xtask[lib]::checklist::tests::uppercase_x_and_ng_memo_are_kept", "xtask[lib]::checklist::tests::crlf_checklist_keeps_marks", "xtask[lib]::checklist::tests::unselected_rows_move_to_archive"]
+
+[[item]]
+id = "QAT-007"
+title = "Results-only commits between the two OS runs count as the same code"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = ["xtask[lib]::results::tests::results_only_diffs_count_as_the_same_code", "xtask[lib]::results::tests::verdict_rules"]
+
+[[item]]
+id = "QAT-008"
+title = "A deliberately broken test makes qa run exit 1 and shows in report.md"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = ["xtask/**"]
+steps = """
+1. In a scratch commit, change one assertion of a test linked from a manifest so it fails
+2. cargo xtask qa run --gates lint,build,test,link
+3. Revert the scratch change
+"""
+expect = "Exit code 1; report.md lists that item as fail with the test marked FAILED"
+
+[[item]]
+id = "QAT-009"
+title = "Runner test totals equal cargo test --workspace on the same commit"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = ["xtask/src/run.rs", "xtask/src/testrun.rs", "xtask/src/artifacts.rs"]
+steps = """
+1. cargo test --workspace 2>&1 | grep -E "^test result:" and add up passed / failed / ignored
+2. Compare with test_totals in the results.json of a full qa run on the same commit
+"""
+expect = "The three numbers are identical (direct execution reproduces cargo's environment)"
+
+[[item]]
+id = "QAT-010"
+title = "A pixel difference is reported with diff images"
+introduced = "v0.4.16"
+os = ["windows"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = ["xtask/src/pixel.rs"]
+steps = """
+1. Temporarily change one colour token in noriba-gallery (scratch change)
+2. cargo xtask qa run --gates pixel-gui,pixel-gallery
+3. Revert
+"""
+expect = "pixel gate fail; report.md points to target/qa/<run>/pixel-diff/ which contains the diff images"
