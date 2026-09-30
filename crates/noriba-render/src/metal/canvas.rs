@@ -44,6 +44,10 @@ pub struct MetalCanvas {
     /// inherits its parent's). The top entry is what fragment buffer 0
     /// holds; with an empty stack it holds [`ClipUniform::DISABLED`].
     rounded_clip_stack: Vec<ClipUniform>,
+    pub shadow_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadows: super::shadow::ShadowStoreRef,
+    /// First deferred op error of the frame, surfaced by `end_frame` (D18).
+    pub error: Option<crate::RenderError>,
 }
 
 impl MetalCanvas {
@@ -59,6 +63,8 @@ impl MetalCanvas {
         drawable_width: f32,
         drawable_height: f32,
         dpi_scale: f32,
+        shadow_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+        shadows: super::shadow::ShadowStoreRef,
     ) -> Self {
         let canvas = Self {
             encoder,
@@ -75,6 +81,9 @@ impl MetalCanvas {
             scissor_stack: Vec::new(),
             clip_empty_stack: Vec::new(),
             rounded_clip_stack: Vec::new(),
+            shadow_pipeline,
+            shadows,
+            error: None,
         };
         // Every fragment shader reads buffer 0, and encoder bindings
         // persist across pipeline switches, so it is bound once here and
@@ -129,7 +138,7 @@ impl MetalCanvas {
     }
 
     /// Whether a draw call can produce any pixels.
-    fn can_draw(&self) -> bool {
+    pub(super) fn can_draw(&self) -> bool {
         self.drawable_width > 0.0 && self.drawable_height > 0.0 && !self.clip_empty()
     }
 
@@ -140,7 +149,7 @@ impl MetalCanvas {
 
     /// Axis-aligned bounding box of `bounds` under the current transform
     /// (matching Direct2D, which also clips to the transformed AABB).
-    fn transform_bounds(&self, bounds: Bounds) -> Bounds {
+    pub(super) fn transform_bounds(&self, bounds: Bounds) -> Bounds {
         let corners = [
             self.apply_transform(bounds.left, bounds.top),
             self.apply_transform(bounds.right, bounds.top),
@@ -162,7 +171,7 @@ impl MetalCanvas {
         intersect_scissor_rect(a, b)
     }
 
-    fn dip_to_ndc(&self, x: f32, y: f32) -> (f32, f32) {
+    pub(super) fn dip_to_ndc(&self, x: f32, y: f32) -> (f32, f32) {
         let (tx, ty) = self.apply_transform(x, y);
 
         let px_x = tx * self.dpi_scale;
@@ -704,7 +713,9 @@ impl Canvas for MetalCanvas {
         }
     }
 
-    fn draw_shadow(&mut self, _shadow: ShadowId, _bounds: Bounds) {}
+    fn draw_shadow(&mut self, shadow: ShadowId, bounds: Bounds) {
+        self.draw_shadow_impl(shadow, bounds);
+    }
 
     fn push_clip(&mut self, clip: ClipShape) {
         // Rounded part: the innermost `BottomRounded` wins. Nesting two

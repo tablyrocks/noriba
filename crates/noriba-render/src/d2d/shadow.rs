@@ -43,27 +43,6 @@ pub(crate) struct ShadowStore {
     index: HashMap<Vec<u32>, ShadowId>,
 }
 
-/// Dedupe key: the bit pattern of every `f32` in the spec, in a fixed
-/// order. Each layer contributes the same number of words, so specs with
-/// different layer counts never collide.
-fn spec_key(spec: &ShadowSpec) -> Vec<u32> {
-    let mut key = Vec::with_capacity(1 + spec.layers.len() * 8);
-    key.push(spec.corner_radius.to_bits());
-    for l in &spec.layers {
-        key.extend_from_slice(&[
-            l.color.r.to_bits(),
-            l.color.g.to_bits(),
-            l.color.b.to_bits(),
-            l.color.a.to_bits(),
-            l.offset.x.to_bits(),
-            l.offset.y.to_bits(),
-            l.blur_radius.to_bits(),
-            l.spread.to_bits(),
-        ]);
-    }
-    key
-}
-
 impl ShadowStore {
     /// Must not be called between `BeginDraw` and `EndDraw` on `device`'s
     /// context — the bake retargets it (guaranteed by `RenderBackend`'s
@@ -73,7 +52,7 @@ impl ShadowStore {
         device: &GraphicsDevice,
         spec: &ShadowSpec,
     ) -> Result<ShadowId, RenderError> {
-        let key = spec_key(spec);
+        let key = crate::backend::shadow_spec_key(spec);
         if let Some(id) = self.index.get(&key) {
             return Ok(*id);
         }

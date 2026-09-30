@@ -22,6 +22,7 @@ use crate::{Rect, RenderError};
 pub mod canvas;
 pub mod frame;
 pub mod glyph_cache;
+pub mod shadow;
 #[doc(hidden)]
 pub mod test_support;
 
@@ -246,6 +247,92 @@ fragment float4 rounded_rect_fragment(
 
     return float4(col.rgb, col.a * coverage);
 }
+
+// Elevation shadow (v0.5.0-mac.5b): one quad per layer. `rect` is the
+// shadow shape (left, top, right, bottom) in physical px, `params` is
+// (corner radius px, sigma px, _, _), `color` is straight (not
+// premultiplied) RGBA; the solid-pipeline blend applies alpha.
+struct ShadowVertexIn {
+    float2 position;
+    float2 _pad;
+    float4 rect;
+    float4 params;
+    float4 color;
+};
+
+struct ShadowVertexOut {
+    float4 position [[position]];
+    float4 rect;
+    float4 params;
+    float4 color;
+};
+
+vertex ShadowVertexOut shadow_vertex(
+    uint vertexID [[vertex_id]],
+    constant ShadowVertexIn* vertices [[buffer(0)]]
+) {
+    ShadowVertexOut out;
+    out.position = float4(vertices[vertexID].position, 0.0, 1.0);
+    out.rect = vertices[vertexID].rect;
+    out.params = vertices[vertexID].params;
+    out.color = vertices[vertexID].color;
+    return out;
+}
+
+// erf approximation (Abramowitz & Stegun 7.1.26 style, as in Wallace).
+static float2 shadow_erf(float2 x) {
+    float2 s = sign(x);
+    float2 a = abs(x);
+    x = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    x *= x;
+    return s - s / (x * x);
+}
+
+static float shadow_gaussian(float x, float sigma) {
+    const float pi = 3.141592653589793;
+    return exp(-(x * x) / (2.0 * sigma * sigma)) / (sqrt(2.0 * pi) * sigma);
+}
+
+// Blurred box along x for one horizontal slice at height `y`, with the
+// rounded corners narrowing the box near the top / bottom edges.
+static float shadow_x(float x, float y, float sigma, float corner, float2 half_size) {
+    float delta = min(half_size.y - corner - abs(y), 0.0);
+    float curved = half_size.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
+    float2 integral = 0.5 + 0.5 * shadow_erf((x + float2(-curved, curved)) * (sqrt(0.5) / sigma));
+    return integral.y - integral.x;
+}
+
+static float shadow_coverage(float2 p, float2 half_size, float corner, float sigma) {
+    // Integrate vertically over +-3 sigma with a few samples.
+    float low = p.y - half_size.y;
+    float high = p.y + half_size.y;
+    float start = clamp(-3.0 * sigma, low, high);
+    float end = clamp(3.0 * sigma, low, high);
+    float step = (end - start) / 4.0;
+    float y = start + step * 0.5;
+    float value = 0.0;
+    for (int i = 0; i < 4; i++) {
+        value += shadow_x(p.x, p.y - y, sigma, corner, half_size) * shadow_gaussian(y, sigma) * step;
+        y += step;
+    }
+    return value;
+}
+
+fragment float4 shadow_fragment(
+    ShadowVertexOut in [[stage_in]],
+    constant ClipUniform& clip [[buffer(0)]]
+) {
+    float2 center = (in.rect.xy + in.rect.zw) * 0.5;
+    float2 half_size = (in.rect.zw - in.rect.xy) * 0.5;
+    float corner = min(in.params.x, min(half_size.x, half_size.y));
+    float sigma = max(in.params.y, 0.5);
+    float coverage = shadow_coverage(in.position.xy - center, half_size, corner, sigma);
+    coverage *= clip_coverage(clip, in.position.xy);
+    if (coverage <= 0.0001) {
+        discard_fragment();
+    }
+    return float4(in.color.rgb, in.color.a * coverage);
+}
 "#;
 
 #[repr(C)]
@@ -278,6 +365,18 @@ pub struct RoundedRectVertex {
     pub grad_points: [f32; 4],
     pub abs_pos: [f32; 2],
     pub _pad: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowVertex {
+    pub position: [f32; 2],
+    pub _pad: [f32; 2],
+    /// Shadow shape (left, top, right, bottom), physical px.
+    pub rect: [f32; 4],
+    /// (corner radius px, sigma px, 0, 0).
+    pub params: [f32; 4],
+    pub color: [f32; 4],
 }
 
 /// Mirror of the shaders' `ClipUniform` (fragment buffer 0): the active
@@ -358,6 +457,8 @@ pub struct MetalBackend {
     pub solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub rounded_rect_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadow_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadows: shadow::ShadowStoreRef,
     pub glyph_cache: GlyphCache,
     pub font_loader: Rc<CoreTextFontLoader>,
     pub current_drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
@@ -401,6 +502,8 @@ impl MetalBackend {
             "rounded_rect_fragment",
             false,
         );
+        let shadow_pipeline =
+            create_pipeline(&device, &library, "shadow_vertex", "shadow_fragment", false);
 
         let glyph_cache = GlyphCache::default();
         let font_loader = Rc::new(CoreTextFontLoader::new());
@@ -412,6 +515,8 @@ impl MetalBackend {
             solid_pipeline,
             textured_pipeline,
             rounded_rect_pipeline,
+            shadow_pipeline,
+            shadows: shadow::ShadowStoreRef::default(),
             glyph_cache,
             font_loader,
             current_drawable: None,
@@ -441,8 +546,10 @@ impl MetalBackend {
 }
 
 impl ShadowFactory for MetalBackend {
-    fn create_shadow(&mut self, _spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
-        Ok(ShadowId(0))
+    /// Registers `spec` (nothing is baked, so this cannot fail); identical
+    /// specs share one id, like the Direct2D store.
+    fn create_shadow(&mut self, spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
+        Ok(self.shadows.borrow_mut().register(spec))
     }
 }
 
@@ -496,6 +603,8 @@ impl RenderBackend for MetalBackend {
             drawable_width,
             drawable_height,
             scale,
+            self.shadow_pipeline.clone(),
+            self.shadows.clone(),
         );
 
         Ok(MetalFrame {
@@ -581,7 +690,14 @@ mod tests {
             layers: vec![],
             corner_radius: 0.0,
         });
-        assert_eq!(shadow.unwrap(), ShadowId(0));
+        let first = shadow.unwrap();
+        let again = backend
+            .create_shadow(&ShadowSpec {
+                layers: vec![],
+                corner_radius: 0.0,
+            })
+            .unwrap();
+        assert_eq!(first, again, "identical specs share one id");
 
         let loader = backend.font_loader();
         let handle = loader.terminal_font("Menlo", 16.0).expect("resolve font");

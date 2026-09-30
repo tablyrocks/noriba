@@ -20,6 +20,12 @@ impl<'a> RenderFrame for MetalFrame<'a> {
     fn end_frame(mut self) -> Result<(), RenderError> {
         self.ended = true;
         self.canvas.encoder.endEncoding();
+        if let Some(err) = self.canvas.error.take() {
+            // D18: a deferred op error means the frame is not presented.
+            self.backend.current_drawable = None;
+            self.backend.current_command_buffer = None;
+            return Err(err);
+        }
         if let (Some(drawable), Some(cmd_buf)) = (
             self.backend.current_drawable.take(),
             self.backend.current_command_buffer.take(),

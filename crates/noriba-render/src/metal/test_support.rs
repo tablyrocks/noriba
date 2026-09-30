@@ -78,6 +78,8 @@ pub struct Offscreen {
     pub solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub rounded_rect_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadow_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadows: super::shadow::ShadowStoreRef,
     pub font_loader: Rc<CoreTextFontLoader>,
     pub glyph_cache: GlyphCache,
     pub width: usize,
@@ -125,6 +127,8 @@ impl Offscreen {
             "rounded_rect_fragment",
             false,
         );
+        let shadow_pipeline =
+            create_pipeline(&device, &library, "shadow_vertex", "shadow_fragment", false);
 
         Some(Self {
             device,
@@ -133,6 +137,8 @@ impl Offscreen {
             solid_pipeline,
             textured_pipeline,
             rounded_rect_pipeline,
+            shadow_pipeline,
+            shadows: Default::default(),
             font_loader: Rc::new(CoreTextFontLoader::new()),
             glyph_cache: GlyphCache::default(),
             width,
@@ -172,6 +178,8 @@ impl Offscreen {
             self.width as f32,
             self.height as f32,
             dpi_scale,
+            self.shadow_pipeline.clone(),
+            self.shadows.clone(),
         );
         // Metal aborts the process when an encoder is dropped without
         // `endEncoding`, which would hide a failing assertion inside `f`.
