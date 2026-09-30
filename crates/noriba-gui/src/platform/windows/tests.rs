@@ -109,3 +109,16 @@ fn wm_activate_wparam_low_to_focused_predicate() {
     // Any other value defensively treated as focused (rare / never fired in practice)
     assert!(wm_activate_lowparam_is_active(99));
 }
+
+#[test]
+fn capture_is_released_only_once_no_button_is_held() {
+    use super::input::should_release_capture;
+    use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MK_SHIFT};
+    // v0.4.15: left and right share one capture; a button-up's wParam
+    // lists the buttons still down.
+    assert!(should_release_capture(0));
+    assert!(should_release_capture(MK_SHIFT.0));
+    assert!(!should_release_capture(MK_LBUTTON.0));
+    assert!(!should_release_capture(MK_RBUTTON.0));
+    assert!(!should_release_capture(MK_LBUTTON.0 | MK_RBUTTON.0));
+}
