@@ -636,13 +636,7 @@ mod tests {
 
     #[test]
     fn parses_options() {
-            "v0.4.16",
-            "--timeout-test",
-            "3",
-            "--gates",
-            "lint,link",
-        ]))
-        .unwrap();
+        let o = parse_run_options(&args(&["--timeout-test", "3", "--gates", "lint,link"])).unwrap();
         assert_eq!(o.record, None);
         assert_eq!(o.timeout_test, Duration::from_secs(180));
         assert_eq!(o.timeout_build, Duration::from_secs(40 * 60));
