@@ -1,4 +1,6 @@
+use std::path::Path;
 use std::process::ExitCode;
+use xtask::{manifest, repo_root};
 
 const USAGE: &str = "usage: cargo xtask qa lint
        cargo xtask qa run [--record <ver>] [--timeout-test <min>] [--timeout-build <min>] [--gates <a,b,...>]
@@ -22,6 +24,30 @@ fn main() -> ExitCode {
 }
 
 fn qa(args: &[String]) -> Result<u8, String> {
-    let _ = args;
-    Err(USAGE.to_string())
+    let root = repo_root();
+    match args.first().map(String::as_str) {
+        Some("lint") => Ok(lint(&root)),
+        _ => Err(USAGE.to_string()),
+    }
+}
+
+fn lint(root: &Path) -> u8 {
+    let errors = match manifest::load_dir(&root.join("docs").join("qa")) {
+        Ok(m) => {
+            let errors = manifest::lint(&m);
+            if errors.is_empty() {
+                println!(
+                    "qa lint: {} items in {} files, ok",
+                    m.items().count(),
+                    m.files.len()
+                );
+            }
+            errors
+        }
+        Err(errors) => errors,
+    };
+    for e in &errors {
+        eprintln!("{e}");
+    }
+    if errors.is_empty() { 0 } else { 2 }
 }

@@ -1,0 +1,18 @@
+area = "qa-tooling"
+title = "The QA runner itself (cargo xtask qa)"
+
+[[item]]
+id = "QAT-001"
+title = "qa lint rejects a manifest with an unknown field"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = ["xtask[lib]::manifest::tests::unknown_field_is_a_parse_error"]
+
+[[item]]
+id = "QAT-002"
+title = "qa lint rejects duplicate ids across files"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = ["xtask[lib]::manifest::tests::duplicate_ids_across_files_are_rejected"]
