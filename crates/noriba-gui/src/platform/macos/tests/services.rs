@@ -7,10 +7,12 @@ use std::thread;
 use std::time::Duration;
 
 use super::{Block, local_queue};
+use crate::dirty_region::DirtyRegion;
 use crate::platform::macos::geometry::{physical_size, resolve_backing_scale};
 use crate::platform::macos::redraw::RedrawScheduler;
 use crate::platform::macos::timer::{SyncWatchdog, TickWake, tick_thread_body};
 use crate::platform::macos::window::Window;
+use noriba_render::Rect;
 
 fn drain(queue: &Mutex<Vec<Block>>) -> usize {
     let blocks: Vec<Block> = std::mem::take(&mut *queue.lock().unwrap());
@@ -213,4 +215,49 @@ fn physical_size_scales_rounds_and_clamps_to_one() {
     assert_eq!(physical_size(1024.0, 640.0, 2.0), (2048, 1280));
     assert_eq!(physical_size(100.4, 50.6, 1.0), (100, 51));
     assert_eq!(physical_size(0.0, 0.0, 2.0), (1, 1));
+}
+
+#[test]
+fn partial_then_take_yields_the_rect_and_resets() {
+    let (post, queue) = local_queue();
+    let s = RedrawScheduler::with_post(post);
+    let r = Rect::new(1.0, 2.0, 3.0, 4.0);
+    s.request_partial(r);
+    assert_eq!(queue.lock().unwrap().len(), 1, "one block queued");
+    assert_eq!(s.take_dirty(), DirtyRegion::Partial(r));
+    assert_eq!(s.take_dirty(), DirtyRegion::Clean);
+}
+
+#[test]
+fn request_after_partial_escalates_to_full() {
+    let (post, queue) = local_queue();
+    let s = RedrawScheduler::with_post(post);
+    s.request_partial(Rect::new(1.0, 2.0, 3.0, 4.0));
+    s.requester().request(); // e.g. the PTY wake fn
+    assert_eq!(queue.lock().unwrap().len(), 1, "still one coalesced block");
+    assert_eq!(s.take_dirty(), DirtyRegion::Full);
+}
+
+#[test]
+fn headless_window_takes_partial_dirt_once() {
+    let window = Window::headless();
+    assert!(window.supports_partial_redraw());
+    let r = Rect::new(4.0, 8.0, 10.0, 20.0);
+    window.invalidate_body_rect(r, 2.0);
+    assert_eq!(window.get_update_rect(2.0), Some(r));
+    assert_eq!(window.get_update_rect(2.0), None, "taken");
+}
+
+#[test]
+fn headless_full_invalidate_wins_over_partial() {
+    let window = Window::headless();
+    window.invalidate_body_rect(Rect::new(4.0, 8.0, 10.0, 20.0), 2.0);
+    window.invalidate();
+    assert_eq!(window.get_update_rect(2.0), None);
+    // …and the full record was consumed too.
+    window.invalidate_body_rect(Rect::new(0.0, 0.0, 1.0, 1.0), 2.0);
+    assert_eq!(
+        window.get_update_rect(2.0),
+        Some(Rect::new(0.0, 0.0, 1.0, 1.0))
+    );
 }

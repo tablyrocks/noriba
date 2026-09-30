@@ -8,9 +8,10 @@ use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::CGSize;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBlendFactor, MTLBlendOperation, MTLClearColor, MTLCommandBuffer, MTLCommandQueue, MTLDevice,
-    MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLRenderPassDescriptor,
-    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLStoreAction, MTLTexture,
+    MTLBlendFactor, MTLBlendOperation, MTLBlitCommandEncoder, MTLClearColor, MTLCommandBuffer,
+    MTLCommandEncoder, MTLCommandQueue, MTLDevice, MTLLibrary, MTLLoadAction, MTLPixelFormat,
+    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect,
+    MTLStoreAction, MTLTexture,
 };
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
@@ -22,6 +23,10 @@ use crate::{Rect, RenderError};
 pub mod canvas;
 pub mod frame;
 pub mod glyph_cache;
+pub mod partial;
+#[cfg(test)]
+mod partial_tests;
+pub mod shadow;
 #[doc(hidden)]
 pub mod test_support;
 
@@ -246,6 +251,92 @@ fragment float4 rounded_rect_fragment(
 
     return float4(col.rgb, col.a * coverage);
 }
+
+// Elevation shadow (v0.5.0-mac.5b): one quad per layer. `rect` is the
+// shadow shape (left, top, right, bottom) in physical px, `params` is
+// (corner radius px, sigma px, _, _), `color` is straight (not
+// premultiplied) RGBA; the solid-pipeline blend applies alpha.
+struct ShadowVertexIn {
+    float2 position;
+    float2 _pad;
+    float4 rect;
+    float4 params;
+    float4 color;
+};
+
+struct ShadowVertexOut {
+    float4 position [[position]];
+    float4 rect;
+    float4 params;
+    float4 color;
+};
+
+vertex ShadowVertexOut shadow_vertex(
+    uint vertexID [[vertex_id]],
+    constant ShadowVertexIn* vertices [[buffer(0)]]
+) {
+    ShadowVertexOut out;
+    out.position = float4(vertices[vertexID].position, 0.0, 1.0);
+    out.rect = vertices[vertexID].rect;
+    out.params = vertices[vertexID].params;
+    out.color = vertices[vertexID].color;
+    return out;
+}
+
+// erf approximation (Abramowitz & Stegun 7.1.26 style, as in Wallace).
+static float2 shadow_erf(float2 x) {
+    float2 s = sign(x);
+    float2 a = abs(x);
+    x = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    x *= x;
+    return s - s / (x * x);
+}
+
+static float shadow_gaussian(float x, float sigma) {
+    const float pi = 3.141592653589793;
+    return exp(-(x * x) / (2.0 * sigma * sigma)) / (sqrt(2.0 * pi) * sigma);
+}
+
+// Blurred box along x for one horizontal slice at height `y`, with the
+// rounded corners narrowing the box near the top / bottom edges.
+static float shadow_x(float x, float y, float sigma, float corner, float2 half_size) {
+    float delta = min(half_size.y - corner - abs(y), 0.0);
+    float curved = half_size.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
+    float2 integral = 0.5 + 0.5 * shadow_erf((x + float2(-curved, curved)) * (sqrt(0.5) / sigma));
+    return integral.y - integral.x;
+}
+
+static float shadow_coverage(float2 p, float2 half_size, float corner, float sigma) {
+    // Integrate vertically over +-3 sigma with a few samples.
+    float low = p.y - half_size.y;
+    float high = p.y + half_size.y;
+    float start = clamp(-3.0 * sigma, low, high);
+    float end = clamp(3.0 * sigma, low, high);
+    float step = (end - start) / 4.0;
+    float y = start + step * 0.5;
+    float value = 0.0;
+    for (int i = 0; i < 4; i++) {
+        value += shadow_x(p.x, p.y - y, sigma, corner, half_size) * shadow_gaussian(y, sigma) * step;
+        y += step;
+    }
+    return value;
+}
+
+fragment float4 shadow_fragment(
+    ShadowVertexOut in [[stage_in]],
+    constant ClipUniform& clip [[buffer(0)]]
+) {
+    float2 center = (in.rect.xy + in.rect.zw) * 0.5;
+    float2 half_size = (in.rect.zw - in.rect.xy) * 0.5;
+    float corner = min(in.params.x, min(half_size.x, half_size.y));
+    float sigma = max(in.params.y, 0.5);
+    float coverage = shadow_coverage(in.position.xy - center, half_size, corner, sigma);
+    coverage *= clip_coverage(clip, in.position.xy);
+    if (coverage <= 0.0001) {
+        discard_fragment();
+    }
+    return float4(in.color.rgb, in.color.a * coverage);
+}
 "#;
 
 #[repr(C)]
@@ -278,6 +369,18 @@ pub struct RoundedRectVertex {
     pub grad_points: [f32; 4],
     pub abs_pos: [f32; 2],
     pub _pad: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ShadowVertex {
+    pub position: [f32; 2],
+    pub _pad: [f32; 2],
+    /// Shadow shape (left, top, right, bottom), physical px.
+    pub rect: [f32; 4],
+    /// (corner radius px, sigma px, 0, 0).
+    pub params: [f32; 4],
+    pub color: [f32; 4],
 }
 
 /// Mirror of the shaders' `ClipUniform` (fragment buffer 0): the active
@@ -351,6 +454,14 @@ pub fn create_pipeline(
 pub type GlyphTexture = Retained<ProtocolObject<dyn MTLTexture>>;
 pub type GlyphCache = Rc<RefCell<GenerationalCache<GlyphTexture>>>;
 
+/// The last presented drawable's texture plus what it was drawn for
+/// (spec §1-1). A partial frame starts from a copy of it.
+pub struct RetainedFrame {
+    pub texture: Retained<ProtocolObject<dyn MTLTexture>>,
+    pub size_px: (u32, u32),
+    pub scale: f32,
+}
+
 pub struct MetalBackend {
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
     pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -358,12 +469,16 @@ pub struct MetalBackend {
     pub solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub rounded_rect_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadow_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadows: shadow::ShadowStoreRef,
     pub glyph_cache: GlyphCache,
     pub font_loader: Rc<CoreTextFontLoader>,
     pub current_drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
     pub current_command_buffer: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
     pub dpi_scale: f32,
     pub present_count: u64,
+    pub last_presented: Option<RetainedFrame>,
+    pub partial_frame_count: u64,
 }
 
 impl MetalBackend {
@@ -401,6 +516,8 @@ impl MetalBackend {
             "rounded_rect_fragment",
             false,
         );
+        let shadow_pipeline =
+            create_pipeline(&device, &library, "shadow_vertex", "shadow_fragment", false);
 
         let glyph_cache = GlyphCache::default();
         let font_loader = Rc::new(CoreTextFontLoader::new());
@@ -412,12 +529,16 @@ impl MetalBackend {
             solid_pipeline,
             textured_pipeline,
             rounded_rect_pipeline,
+            shadow_pipeline,
+            shadows: shadow::ShadowStoreRef::default(),
             glyph_cache,
             font_loader,
             current_drawable: None,
             current_command_buffer: None,
             dpi_scale: 1.0,
             present_count: 0,
+            last_presented: None,
+            partial_frame_count: 0,
         })
     }
 
@@ -438,29 +559,72 @@ impl MetalBackend {
     pub fn present_count(&self) -> u64 {
         self.present_count
     }
-}
 
-impl ShadowFactory for MetalBackend {
-    fn create_shadow(&mut self, _spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
-        Ok(ShadowId(0))
+    /// Frames presented through the partial path (test observation).
+    pub fn partial_frame_count(&self) -> u64 {
+        self.partial_frame_count
     }
-}
 
-impl RenderBackend for MetalBackend {
-    type Frame<'a> = MetalFrame<'a>;
+    /// Whether a partial frame could start from the last presented one.
+    pub fn has_retained_frame(&self) -> bool {
+        self.last_presented.is_some()
+    }
 
-    fn begin_frame(&mut self, scale: f32) -> Result<Self::Frame<'_>, RenderError> {
+    /// The retained texture, for test read-back.
+    pub fn retained_texture(&self) -> Option<Retained<ProtocolObject<dyn MTLTexture>>> {
+        self.last_presented.as_ref().map(|r| r.texture.clone())
+    }
+
+    /// Shared setup of `begin_frame` / `begin_partial_frame`. With
+    /// `partial`, the retained texture is blitted into the new drawable,
+    /// the pass loads instead of clearing, and the clip is installed as
+    /// the canvas's root clip.
+    fn open_frame(
+        &mut self,
+        scale: f32,
+        partial: Option<(MTLScissorRect, Retained<ProtocolObject<dyn MTLTexture>>)>,
+    ) -> Result<MetalFrame<'_>, RenderError> {
         let drawable = self.layer.nextDrawable().ok_or_else(|| {
             RenderError::Init("failed to acquire next drawable from CAMetalLayer".into())
         })?;
+        let target = drawable.texture();
+        let cmd_buf = self
+            .queue
+            .commandBuffer()
+            .ok_or_else(|| RenderError::Init("failed to create command buffer".into()))?;
+
+        // A retained texture whose dims differ from the new drawable's can
+        // neither be blitted (Metal asserts on a size mismatch) nor trusted
+        // as the frame's base: draw a full frame instead.
+        let partial = partial.filter(|(_, previous)| {
+            previous.width() == target.width() && previous.height() == target.height()
+        });
+        let is_partial = partial.is_some();
+        if let Some((_, previous)) = &partial
+            && Retained::as_ptr(previous) != Retained::as_ptr(&target)
+        {
+            let blit = cmd_buf
+                .blitCommandEncoder()
+                .ok_or_else(|| RenderError::Init("failed to create blit encoder".into()))?;
+            // SAFETY: both textures are BGRA8 of equal dims (the filter
+            // above) and stay alive until the command buffer completes
+            // (the retained one is owned by `self`, the target by the
+            // drawable).
+            unsafe { blit.copyFromTexture_toTexture(previous, &target) };
+            blit.endEncoding();
+        }
 
         let render_pass_desc = MTLRenderPassDescriptor::renderPassDescriptor();
         let color_attachments = render_pass_desc.colorAttachments();
         // SAFETY: color attachment index 0 always exists on a render pass
         // descriptor.
         let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
-        color_att.setTexture(Some(&drawable.texture()));
-        color_att.setLoadAction(MTLLoadAction::Clear);
+        color_att.setTexture(Some(&target));
+        color_att.setLoadAction(if is_partial {
+            MTLLoadAction::Load
+        } else {
+            MTLLoadAction::Clear
+        });
         color_att.setStoreAction(MTLStoreAction::Store);
         color_att.setClearColor(MTLClearColor {
             red: 0.0,
@@ -468,24 +632,15 @@ impl RenderBackend for MetalBackend {
             blue: 0.0,
             alpha: 1.0,
         });
-
-        let cmd_buf = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| RenderError::Init("failed to create command buffer".into()))?;
-
         let encoder = cmd_buf
             .renderCommandEncoderWithDescriptor(&render_pass_desc)
             .ok_or_else(|| RenderError::Init("failed to create render command encoder".into()))?;
 
         let drawable_size = self.layer.drawableSize();
-        let drawable_width = drawable_size.width as f32;
-        let drawable_height = drawable_size.height as f32;
-
         self.current_drawable = Some(drawable);
         self.current_command_buffer = Some(cmd_buf);
 
-        let canvas = MetalCanvas::new(
+        let mut canvas = MetalCanvas::new(
             encoder,
             self.solid_pipeline.clone(),
             self.textured_pipeline.clone(),
@@ -493,27 +648,62 @@ impl RenderBackend for MetalBackend {
             self.device.clone(),
             self.glyph_cache.clone(),
             self.font_loader.clone(),
-            drawable_width,
-            drawable_height,
+            drawable_size.width as f32,
+            drawable_size.height as f32,
             scale,
+            self.shadow_pipeline.clone(),
+            self.shadows.clone(),
         );
-
+        if let Some((clip, _)) = partial {
+            canvas.push_root_clip(clip);
+        }
         Ok(MetalFrame {
             backend: self,
             canvas,
             ended: false,
+            partial: is_partial,
+            scale,
         })
     }
+}
 
+impl ShadowFactory for MetalBackend {
+    /// Registers `spec` (nothing is baked, so this cannot fail); identical
+    /// specs share one id, like the Direct2D store.
+    fn create_shadow(&mut self, spec: &ShadowSpec) -> Result<ShadowId, RenderError> {
+        Ok(self.shadows.borrow_mut().register(spec))
+    }
+}
+
+impl RenderBackend for MetalBackend {
+    type Frame<'a> = MetalFrame<'a>;
+
+    fn begin_frame(&mut self, scale: f32) -> Result<Self::Frame<'_>, RenderError> {
+        self.open_frame(scale, None)
+    }
+
+    /// Spec §1-2: blit the retained frame into the new drawable, then load
+    /// it and draw only inside `dirty` (the frame clip). Falls back to a
+    /// full frame whenever the retained frame cannot be trusted.
     fn begin_partial_frame(
         &mut self,
         scale: f32,
-        _dirty: Rect,
+        dirty: Rect,
     ) -> Result<Self::Frame<'_>, RenderError> {
-        self.begin_frame(scale)
+        let size = self.size();
+        let partial = self.last_presented.as_ref().and_then(|r| {
+            if r.size_px != size || r.scale != scale {
+                return None;
+            }
+            let clip = partial::dirty_to_px(dirty, scale, size)?;
+            Some((clip, r.texture.clone()))
+        });
+        self.open_frame(scale, partial)
     }
 
     fn resize(&mut self, width_px: u32, height_px: u32) -> Result<(), RenderError> {
+        // Spec §1-3: a resized drawable cannot start from the old pixels.
+        self.last_presented = None;
         self.layer
             .setDrawableSize(CGSize::new(width_px as f64, height_px as f64));
         Ok(())
@@ -581,7 +771,14 @@ mod tests {
             layers: vec![],
             corner_radius: 0.0,
         });
-        assert_eq!(shadow.unwrap(), ShadowId(0));
+        let first = shadow.unwrap();
+        let again = backend
+            .create_shadow(&ShadowSpec {
+                layers: vec![],
+                corner_radius: 0.0,
+            })
+            .unwrap();
+        assert_eq!(first, again, "identical specs share one id");
 
         let loader = backend.font_loader();
         let handle = loader.terminal_font("Menlo", 16.0).expect("resolve font");

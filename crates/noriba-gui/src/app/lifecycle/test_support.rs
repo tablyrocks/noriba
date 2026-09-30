@@ -1,0 +1,333 @@
+//! Headless test constructors and `test_*` helpers for `App`, split out of
+//! `lifecycle.rs` in v0.5.0-mac.5b.
+
+#[cfg(target_os = "windows")]
+use std::time::{Duration, Instant};
+
+use noriba_config::Config;
+use noriba_config::settings::SettingsState;
+#[cfg(target_os = "windows")]
+use noriba_gallery::primitives::Rect;
+#[cfg(target_os = "windows")]
+use noriba_render::Bounds;
+#[cfg(target_os = "macos")]
+use noriba_render::RenderBackend;
+#[cfg(target_os = "windows")]
+use noriba_render::d2d::D2dBackend;
+
+use crate::platform::Window;
+use crate::state::app_state::AppState;
+use crate::state::ids::TerminalId;
+use crate::state::project::TerminalSpec;
+use crate::state::shell_choice::ShellChoice;
+#[cfg(target_os = "windows")]
+use crate::widget_tree::build::build_widget_tree;
+
+#[cfg(target_os = "windows")]
+use super::super::render::{apply_running_badges, draw_scene, viewport_rect_for};
+use super::super::{App, AppError};
+use super::boot_spawn::seeded_test_workspace;
+use super::{AppParts, Persistence};
+
+impl App {
+    /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
+    /// or headless MetalBackend on macOS, and no child processes, for integration testing shortcut and modal dispatch.
+    #[doc(hidden)]
+    pub fn new_test_app() -> Result<Self, AppError> {
+        // v0.4.15: the mouse clipboard features stay off in the default test
+        // app so mouse tests never read or overwrite the real Windows
+        // clipboard; a test opts in with `set_clipboard_settings`.
+        let mut settings = SettingsState::default();
+        settings.clipboard = noriba_config::settings::ClipboardSettings {
+            copy_on_select: false,
+            right_click_paste: false,
+        };
+        Self::new_test_app_with_settings(settings)
+    }
+
+    /// Test helper: construct an `App` with pre-populated settings state on
+    /// Windows. Goes through `from_parts` via the `restore_from_workspace`
+    /// path (`seeded_test_workspace()`) rather than `first_run`, so it
+    /// never spawns a real shell process.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn new_test_app_with_settings(settings: SettingsState) -> Result<Self, AppError> {
+        let window = Window::create_test()
+            .map_err(|e| AppError::Render(noriba_render::RenderError::Hr(e.to_string())))?;
+        let hwnd = window.hwnd();
+        let dpi_scale = 1.0;
+        let backend = D2dBackend::new(hwnd, 800, 600, dpi_scale)?;
+
+        Self::from_parts(AppParts {
+            backend,
+            window,
+            wake_fn: None,
+            config: Config::default(),
+            dpi_scale,
+            workspace: Some(seeded_test_workspace()),
+            cli_shell: None,
+            settings,
+            cli: crate::cli::Cli::parse_from(["noriba"]),
+            previous_crashes: Vec::new(),
+            persistence: Persistence::Disabled,
+            hook_dir: None,
+        })
+    }
+
+    /// Test helper: construct an `App` with pre-populated settings state on
+    /// macOS. Same `seeded_test_workspace()` / `Persistence::Disabled`
+    /// shape as the Windows variant above.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub fn new_test_app_with_settings(settings: SettingsState) -> Result<Self, AppError> {
+        let layer = objc2_quartz_core::CAMetalLayer::new();
+        let mut backend = noriba_render::metal::MetalBackend::new(layer)?;
+        backend.resize(800, 600)?;
+
+        Self::from_parts(AppParts {
+            backend,
+            window: Window::headless(),
+            wake_fn: None,
+            config: Config::default(),
+            dpi_scale: 1.0,
+            workspace: Some(seeded_test_workspace()),
+            cli_shell: None,
+            settings,
+            cli: crate::cli::Cli::parse_from(["noriba"]),
+            previous_crashes: Vec::new(),
+            persistence: Persistence::Disabled,
+            hook_dir: None,
+        })
+    }
+
+    /// Test-only: mutable access to the app state for snapshot scenes.
+    #[doc(hidden)]
+    pub fn test_state_mut(&mut self) -> &mut AppState {
+        &mut self.state
+    }
+
+    /// Test-only: drain every session's pending PTY bytes into its
+    /// `Terminal` (the `session.pump()` step of `render`'s Phase A)
+    /// without running any of Phase A's other side effects.
+    #[doc(hidden)]
+    pub fn test_pump_all_sessions(&mut self) {
+        for session in self.sessions.values_mut() {
+            let fed = session.pump().bytes_fed > 0;
+            self.frame_policy.note_changes(fed, false);
+        }
+    }
+
+    /// Test-only: build the widget tree for a `width_px × height_px`
+    /// surface at `scale` and draw it offscreen through `draw_scene`,
+    /// returning BGRA pixels and the median BeginDraw..EndDraw time of 20
+    /// runs. The painter's snapping DPI is switched to `scale` for the
+    /// duration and restored afterwards; the device context's target and
+    /// DPI are restored to the swap chain's by `D2dBackend::render_offscreen`.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn test_render_offscreen(
+        &mut self,
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        now: Instant,
+        update_clip: Option<Rect>,
+    ) -> Result<(Vec<u8>, Duration), AppError> {
+        let prior_dpi = self.dpi_scale;
+        self.painter.set_dpi(scale);
+        let viewport = viewport_rect_for((width_px, height_px), scale);
+        let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
+        apply_running_badges(&mut tree, &self.sessions);
+        self.resize_all_project_sessions_to_layout(&tree);
+
+        let clip = update_clip.map(|r| Bounds {
+            left: r.x,
+            top: r.y,
+            right: r.x + r.width,
+            bottom: r.y + r.height,
+        });
+        let (backend, mut inputs) = self.split_for_draw();
+        let result = backend.render_offscreen(width_px, height_px, scale, |canvas| {
+            draw_scene(canvas, &tree, inputs.reborrow(), now, clip, None);
+        });
+        self.painter.set_dpi(prior_dpi);
+        Ok(result?)
+    }
+
+    /// Test-only: fabricate a `TerminalId`, insert into the seeded General
+    /// project, and mark it active. Does NOT spawn a real session.
+    #[doc(hidden)]
+    pub fn test_seed_active_terminal(&mut self) -> TerminalId {
+        let tid = TerminalId::new();
+        let pid = self
+            .state
+            .active_project
+            .expect("test_seed: seeded project");
+        if let Some(project) = self.state.projects.iter_mut().find(|p| p.id == pid) {
+            project.terminals.push(TerminalSpec::plant(
+                ShellChoice::from_config(&Config::default()),
+                None,
+            ));
+            let last = project.terminals.last_mut().unwrap();
+            last.id = tid;
+        }
+        self.state.active_terminal = Some(tid);
+        tid
+    }
+
+    /// Test-only: flip `cursor_blinking` without touching a `Session`.
+    #[doc(hidden)]
+    pub fn test_set_cursor_blinking(&mut self, blinking: bool) {
+        self.cursor_blinking = blinking;
+    }
+
+    /// Test-only: close the given terminal at AppState level (does not
+    /// touch `self.sessions` — for predicate testing only).
+    #[doc(hidden)]
+    pub fn test_close_terminal(&mut self, tid: TerminalId) {
+        self.state.close_terminal(tid);
+    }
+
+    /// Test-only: push a dummy modal for predicate testing (does not go
+    /// through `App::push_modal`'s focus bookkeeping).
+    #[doc(hidden)]
+    pub fn test_push_dummy_modal(&mut self) {
+        self.state
+            .modal_stack
+            .push(crate::state::modal::Modal::exit_app(0));
+    }
+
+    /// Test-only: pop the top modal.
+    #[doc(hidden)]
+    pub fn test_pop_modal(&mut self) {
+        self.state.modal_stack.pop();
+    }
+
+    /// Test-only: expose the backend's Present counter.
+    #[doc(hidden)]
+    pub fn test_present_count(&self) -> u64 {
+        self.backend.present_count()
+    }
+
+    /// Test-only: frames the backend presented through the partial path.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub fn test_partial_frame_count(&self) -> u64 {
+        self.backend.partial_frame_count()
+    }
+
+    /// Test-only: the backend's `CAMetalLayer`. Detaching its device
+    /// (`setDevice(None)`) makes `nextDrawable` return nil, which is how
+    /// the partial-redraw tests make one frame fail without a
+    /// production-code fault-injection hook.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub fn test_metal_layer(&self) -> objc2::rc::Retained<objc2_quartz_core::CAMetalLayer> {
+        self.backend.layer.clone()
+    }
+
+    /// Test-only: whether `tid` is waiting for its exit status (a grace
+    /// period started by `reap_exited_sessions`, see `exit_reap`).
+    #[doc(hidden)]
+    pub fn test_exit_pending(&self, tid: TerminalId) -> bool {
+        self.exit_pending_since.contains_key(&tid)
+    }
+
+    /// Test-only: the blink dirty rect `invalidate_for_blink` would use.
+    #[doc(hidden)]
+    pub fn test_blink_dirty_rect(&self) -> Option<noriba_gallery::primitives::Rect> {
+        self.blink_dirty_rect()
+    }
+
+    /// Test-only: expose the render backend's own DPI (as opposed to
+    /// `present_scale()`, which reads `App`'s cached copy) — verifies
+    /// `from_parts` actually retargeted the backend via `set_dpi` rather
+    /// than just recording the requested scale (Rev.2 C4).
+    #[doc(hidden)]
+    pub fn test_backend_dpi_scale(&self) -> f32 {
+        self.backend.dpi_scale()
+    }
+
+    /// Test-only: seed a Session backed by a `FakePty` pre-loaded with
+    /// `pending`, insert it, and mark it active. `session.pump()` (Phase A
+    /// of `App::render`) will drain `pending` into the session's `Terminal`.
+    #[doc(hidden)]
+    pub fn test_seed_fake_session_with_pending_bytes(
+        &mut self,
+        pending: &[u8],
+    ) -> crate::state::ids::TerminalId {
+        let (tid, fake) = self.test_seed_fake_session();
+        fake.lock().expect("fake pty lock").push_incoming(pending);
+        tid
+    }
+
+    /// Test-only: seed an active Session backed by a fresh `FakePty` and
+    /// hand back the shared `FakePty` so the test can feed it bytes and
+    /// inspect what the app wrote to it (`FakePty::outgoing`).
+    #[doc(hidden)]
+    pub fn test_seed_fake_session(
+        &mut self,
+    ) -> (
+        crate::state::ids::TerminalId,
+        std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
+    ) {
+        let tid = self.test_seed_active_terminal();
+        let (session, fake) = crate::session::session_with_fake(80, 24);
+        self.sessions.insert(tid, session);
+        (tid, fake)
+    }
+
+    /// Test-only: seed an INACTIVE Session backed by a fresh `FakePty` —
+    /// added to the currently active project's terminal list, like
+    /// `test_seed_active_terminal`, but WITHOUT touching
+    /// `state.active_terminal` — and hand back the shared `FakePty` so
+    /// the test can feed it bytes and inspect what the app wrote to it.
+    /// Used by D19 regression tests (`tests/host_response_drain.rs`) to
+    /// exercise the host-response write-back path for a background
+    /// session that never becomes the active terminal.
+    #[doc(hidden)]
+    pub fn test_seed_fake_session_inactive(
+        &mut self,
+    ) -> (
+        crate::state::ids::TerminalId,
+        std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
+    ) {
+        let tid = TerminalId::new();
+        let pid = self
+            .state
+            .active_project
+            .expect("test_seed: seeded project");
+        if let Some(project) = self.state.projects.iter_mut().find(|p| p.id == pid) {
+            project.terminals.push(TerminalSpec::plant(
+                ShellChoice::from_config(&Config::default()),
+                None,
+            ));
+            let last = project.terminals.last_mut().unwrap();
+            last.id = tid;
+        }
+        let (session, fake) = crate::session::session_with_fake(80, 24);
+        self.sessions.insert(tid, session);
+        (tid, fake)
+    }
+
+    /// Test-only: capture the active terminal's visible screen text as a
+    /// String, one row per line.
+    #[doc(hidden)]
+    pub fn test_session_visible_text(&self, tid: crate::state::ids::TerminalId) -> String {
+        let session = self
+            .sessions
+            .get(&tid)
+            .expect("test_session_visible_text: tid");
+        let terminal = session.terminal();
+        let cols = terminal.cols();
+        let rows = terminal.viewport_rows();
+        let mut out = String::new();
+        for row in 0..rows {
+            for col in 0..cols {
+                out.push(terminal.cell_at(row, col).ch);
+            }
+            out.push('\n');
+        }
+        out
+    }
+}

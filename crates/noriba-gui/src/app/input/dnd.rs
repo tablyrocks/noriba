@@ -80,7 +80,8 @@ impl App {
         // reflects the latest `ESC[?2004h/l` the shell sent. Without
         // this, sending shortly after the prompt appears would still
         // see the default `false` and send raw text.
-        session.pump();
+        let fed = session.pump().bytes_fed > 0;
+        self.frame_policy.note_changes(fed, false);
         let bracketed = session.bracketed_paste_active();
         tracing::info!(
             bracketed_paste_active = bracketed,

@@ -35,6 +35,19 @@ const COMMAND_HISTORY_CAPACITY: usize = 100;
 /// output tail, `settings.crash_diagnostics.include_pty_output`).
 const OUTPUT_TAIL_CAPACITY: usize = 50;
 
+/// Reads of up to 8 KiB each that one [`Session::pump`] call makes, so a
+/// chatty shell cannot starve the event loop (64 KiB per frame).
+const PUMP_READS_PER_CALL: usize = 8;
+
+/// What one [`Session::pump`] drained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PumpOutcome {
+    /// Bytes fed into the terminal.
+    pub bytes_fed: usize,
+    /// Every read of the budget returned data, so more may be queued.
+    pub hit_budget: bool,
+}
+
 pub struct Session {
     pty: Box<dyn Pty>,
     terminal: Terminal,
@@ -231,18 +244,30 @@ impl Session {
     /// `viewport_top` pinned when the user is scrolled back — new output
     /// simply extends the buffer without dragging the viewport forward —
     /// so this loop is just about draining bytes into the parser.
-    pub fn pump(&mut self) {
+    ///
+    /// Returns what was drained: `App::render` forces a full frame when
+    /// bytes were fed, and re-requests a frame when the budget ran out
+    /// with more possibly queued (v0.5.0-mac.5b final review C1).
+    pub fn pump(&mut self) -> PumpOutcome {
         let mut buf = [0u8; 8192];
-        for _ in 0..8 {
+        let mut outcome = PumpOutcome {
+            bytes_fed: 0,
+            hit_budget: true,
+        };
+        for _ in 0..PUMP_READS_PER_CALL {
             match self.pty.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
+                Ok(n) if n > 0 => {
                     self.terminal.feed(&buf[..n]);
                     self.push_output_tail(&buf[..n]);
+                    outcome.bytes_fed += n;
                 }
-                Err(_) => break,
+                _ => {
+                    outcome.hit_budget = false;
+                    break;
+                }
             }
         }
+        outcome
     }
 
     /// Append `chunk` to `output_tail` split on newlines, capping at
@@ -494,6 +519,32 @@ mod tests {
         let (mut s, fake) = session_with_fake(80, 24);
         s.send(b"hello").unwrap();
         assert_eq!(fake.lock().unwrap().outgoing(), b"hello");
+    }
+
+    #[test]
+    fn pump_reports_bytes_fed_and_the_budget() {
+        let (mut s, fake) = session_with_fake(80, 24);
+        assert_eq!(
+            s.pump(),
+            PumpOutcome {
+                bytes_fed: 0,
+                hit_budget: false
+            }
+        );
+        fake.lock().unwrap().push_incoming(b"hi");
+        assert_eq!(
+            s.pump(),
+            PumpOutcome {
+                bytes_fed: 2,
+                hit_budget: false
+            }
+        );
+        let budget = PUMP_READS_PER_CALL * 8192;
+        fake.lock().unwrap().push_incoming(&vec![b'y'; budget + 10]);
+        let first = s.pump();
+        assert_eq!(first.bytes_fed, budget);
+        assert!(first.hit_budget, "more may be queued");
+        assert_eq!(s.pump().bytes_fed, 10);
     }
 
     #[test]

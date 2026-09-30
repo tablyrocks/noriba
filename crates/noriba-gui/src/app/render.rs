@@ -104,6 +104,22 @@ pub(super) fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<Ter
     }
 }
 
+/// Whether `tree` shows a MainTerminal header status label. The residual
+/// "exit N in Ns" label disappears by time alone (`RESIDUAL_FADE_AFTER`
+/// in `main_terminal_status_label`), so a frame that drew one forces the
+/// next frame full (v0.5.0-mac.5b final review I1).
+fn tree_has_status_label(tree: &WidgetTree) -> bool {
+    tree.nodes.iter().any(|node| {
+        matches!(
+            node,
+            WidgetNode::MainTerminalContainer {
+                status_label: Some(_),
+                ..
+            }
+        )
+    })
+}
+
 /// Viewport rect for the widget-tree layout, in DIPs, for a surface of
 /// `size_px` physical pixels at DPI `scale`. See `App::viewport_rect_dip`
 /// for the rationale behind the division and the `WINDOW_PADDING_DIP`
@@ -309,6 +325,20 @@ impl App {
         }
     }
 
+    /// Record one frame of `kind` and emit the periodic debug line.
+    fn note_frame(&mut self, kind: super::frame_stats::FrameKind, now: Instant) {
+        self.frame_stats.record(kind);
+        if let Some(c) = self.frame_stats.take_if_due(now) {
+            tracing::info!(
+                target: "noriba_gui::render",
+                full = c.full,
+                partial = c.partial,
+                skipped_hidden = c.skipped_hidden,
+                "frame stats (last 10 s)"
+            );
+        }
+    }
+
     pub fn render(&mut self) -> Result<(), AppError> {
         // === Phase A: state updates (always runs, even while minimized) ===
         // Advance the top modal's open/close animation before anything
@@ -331,14 +361,30 @@ impl App {
         // (e.g. zsh's PROMPT_SP emitting `ESC[6n` every prompt) never
         // stalls waiting for a reply just because it's inactive, the
         // window is minimized, or the active session is mid-ESU (D19).
+        //
+        // v0.5.0-mac.5b final review C1: bytes fed here were announced by
+        // a wake whose Full request an earlier frame may already have
+        // taken, so feeding any forces this frame full (`FramePolicy`).
+        // A session that used its whole pump budget may have more queued
+        // with no wake left to announce it: re-request a frame so the
+        // backlog keeps draining (on Windows this only adds repaints
+        // while a backlog drains).
+        let mut fed = false;
+        let mut backlog = false;
         for (tid, session) in self.sessions.iter_mut() {
-            session.pump();
+            let pumped = session.pump();
+            fed |= pumped.bytes_fed > 0;
+            backlog |= pumped.hit_budget;
             let response = session.drain_terminal_out();
             if !response.is_empty()
                 && let Err(err) = session.send(&response)
             {
                 tracing::warn!(?err, ?tid, "failed to forward terminal response to pty");
             }
+        }
+        self.frame_policy.note_changes(fed, false);
+        if backlog {
+            self.invalidate();
         }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).
@@ -357,13 +403,14 @@ impl App {
         self.sync_shell_integration_events();
         self.sync_bell_events();
 
-        // === Gate 1: minimized bypass ===
+        // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion
         // toasts, crash notifications, bell taskbar flashes, and dead-session
         // detection all keep firing while the window is iconified.
-        // Phase B (widget tree + GPU) is skipped — a minimized window can't
-        // display anything anyway.
-        if self.state.window_state.minimized {
+        // Phase B (widget tree + GPU) is skipped — a minimized or occluded
+        // window can't display anything anyway.
+        if self.state.window_state.is_hidden() {
+            self.note_frame(super::frame_stats::FrameKind::SkippedHidden, Instant::now());
             return Ok(());
         }
 
@@ -438,20 +485,63 @@ impl App {
         // `rescale`'s `set_dpi` failed (its early return), keep drawing at
         // the stale DPI like the old infallible `begin_frame` did.
         let scale = self.backend.dpi_scale();
+        // v0.5.0-mac.5b final review: the dirt above is still taken (so it
+        // cannot leak into a later frame), but a frame whose Phase A or
+        // predecessor changed something no request covered is full. Only
+        // a backend with real partial frames (macOS) applies it; Windows'
+        // update-region clip (v0.4.7) stays exactly as it was.
+        let force_full =
+            self.window().supports_partial_redraw() && self.frame_policy.must_be_full();
+        let clip_dip = clip_dip.filter(|_| !force_full);
+        let partial = clip_dip.is_some();
+        let drew_time_driven = bell_flash_alpha.is_some()
+            || self.animations.is_active_at(now)
+            || self.is_modal_animating()
+            || tree_has_status_label(&tree);
+        match self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha) {
+            Ok(hits) => {
+                self.frame_policy.frame_presented(partial, drew_time_driven);
+                self.last_tree = Some(tree);
+                self.hits = hits;
+                self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
+                Ok(())
+            }
+            Err(err) => {
+                // The dirt is gone and nothing reached the screen.
+                self.frame_policy.frame_failed();
+                Err(err)
+            }
+        }
+    }
+
+    /// Open, draw and present one frame: partial when `clip_dip` is set
+    /// (macOS blink-only frames; D2D treats both alike), full otherwise.
+    fn draw_frame(
+        &mut self,
+        tree: &WidgetTree,
+        now: Instant,
+        scale: f32,
+        clip_dip: Option<Bounds>,
+        bell_flash_alpha: Option<f32>,
+    ) -> Result<HitTestMap, AppError> {
         let (backend, inputs) = self.split_for_draw();
-        let mut frame = backend.begin_frame(scale)?;
+        let mut frame = match clip_dip {
+            Some(b) => backend.begin_partial_frame(
+                scale,
+                Rect::new(b.left, b.top, b.right - b.left, b.bottom - b.top),
+            )?,
+            None => backend.begin_frame(scale)?,
+        };
         let hits = draw_scene(
             frame.canvas(),
-            &tree,
+            tree,
             inputs,
             now,
             clip_dip,
             bell_flash_alpha,
         );
         frame.end_frame()?;
-        self.last_tree = Some(tree);
-        self.hits = hits;
-        Ok(())
+        Ok(hits)
     }
 
     /// Which widget, if any, covers client-area point `(x, y)`.
@@ -514,8 +604,25 @@ impl App {
     /// that migrates to `Present1 + pDirtyRects`; until then, fall
     /// back to a full-area invalidate so every blink frame refreshes
     /// the whole backbuffer.
+    ///
+    /// v0.5.0-mac.5b: a backend with real partial frames (macOS Metal,
+    /// `Window::supports_partial_redraw`) repaints only the cursor cell,
+    /// widening to the MainTerminal body and then to a full invalidate
+    /// when the cursor rect is unknown (spec §3-2). Windows keeps the
+    /// full-area invalidate above.
     pub fn invalidate_for_blink(&self) {
-        self.invalidate();
+        let window = self.window();
+        if !window.supports_partial_redraw() {
+            self.invalidate();
+            return;
+        }
+        match self
+            .blink_dirty_rect()
+            .or_else(|| self.main_terminal_body_rect())
+        {
+            Some(rect) => window.invalidate_body_rect(rect, self.present_scale()),
+            None => self.invalidate(),
+        }
     }
 
     /// `body_rect` shrunk by `MainTerminalContainer::BODY_PADDING_PX`

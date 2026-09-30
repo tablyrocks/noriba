@@ -78,6 +78,8 @@ pub struct Offscreen {
     pub solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub rounded_rect_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadow_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadows: super::shadow::ShadowStoreRef,
     pub font_loader: Rc<CoreTextFontLoader>,
     pub glyph_cache: GlyphCache,
     pub width: usize,
@@ -125,6 +127,8 @@ impl Offscreen {
             "rounded_rect_fragment",
             false,
         );
+        let shadow_pipeline =
+            create_pipeline(&device, &library, "shadow_vertex", "shadow_fragment", false);
 
         Some(Self {
             device,
@@ -133,6 +137,8 @@ impl Offscreen {
             solid_pipeline,
             textured_pipeline,
             rounded_rect_pipeline,
+            shadow_pipeline,
+            shadows: Default::default(),
             font_loader: Rc::new(CoreTextFontLoader::new()),
             glyph_cache: GlyphCache::default(),
             width,
@@ -172,6 +178,8 @@ impl Offscreen {
             self.width as f32,
             self.height as f32,
             dpi_scale,
+            self.shadow_pipeline.clone(),
+            self.shadows.clone(),
         );
         // Metal aborts the process when an encoder is dropped without
         // `endEncoding`, which would hide a failing assertion inside `f`.
@@ -225,6 +233,56 @@ impl Offscreen {
             .filter(|&(x, y)| self.rgb(buf, x, y).0 > threshold)
             .count()
     }
+}
+
+/// BGRA8 read-back (row 0 = top) of `backend`'s retained texture — the
+/// last presented drawable — via a blit into a CPU-readable texture, since
+/// a drawable texture may be GPU-private. `None` when nothing is retained.
+pub fn read_texture_bgra(backend: &MetalBackend) -> Option<Vec<u8>> {
+    use objc2_metal::MTLBlitCommandEncoder;
+    let src = backend.retained_texture()?;
+    let (width, height) = (src.width(), src.height());
+    // SAFETY: plain descriptor constructor with the drawable's format and
+    // non-zero dimensions.
+    let desc = unsafe {
+        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+            MTLPixelFormat::BGRA8Unorm,
+            width,
+            height,
+            false,
+        )
+    };
+    desc.setUsage(MTLTextureUsage::ShaderRead);
+    let staging = backend.device.newTextureWithDescriptor(&desc)?;
+    let cmd_buf = backend.queue.commandBuffer()?;
+    let blit = cmd_buf.blitCommandEncoder()?;
+    // SAFETY: same size and pixel format; both textures outlive the
+    // command buffer, which is waited on below.
+    unsafe { blit.copyFromTexture_toTexture(&src, &staging) };
+    blit.endEncoding();
+    cmd_buf.commit();
+    cmd_buf.waitUntilCompleted();
+
+    let mut out = vec![0u8; width * height * 4];
+    let region = MTLRegion {
+        origin: MTLOrigin { x: 0, y: 0, z: 0 },
+        size: MTLSize {
+            width,
+            height,
+            depth: 1,
+        },
+    };
+    // SAFETY: `out` holds exactly `width * height` BGRA8 pixels with a
+    // `width * 4` stride matching `region`; the blit has completed.
+    unsafe {
+        staging.getBytes_bytesPerRow_fromRegion_mipmapLevel(
+            NonNull::new(out.as_mut_ptr() as *mut c_void).expect("non-null buffer"),
+            width * 4,
+            region,
+            0,
+        );
+    }
+    Some(out)
 }
 
 #[cfg(test)]

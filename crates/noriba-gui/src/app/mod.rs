@@ -190,6 +190,15 @@ pub struct App {
     /// revision, but the tick still drives the MainTerminal header's
     /// elapsed counter.
     last_spinner_tick: Instant,
+    /// v0.5.0-mac.5b: per-kind frame counters for the render debug log.
+    frame_stats: frame_stats::FrameStats,
+    /// v0.5.0-mac.5b final review: state `render` changes without a
+    /// matching redraw request forces full frames (see `frame_policy`).
+    frame_policy: frame_policy::FramePolicy,
+    /// v0.5.0-mac.5b QA: when each not-alive session with no exit status
+    /// yet was first seen, so the reap waits for the child waiter instead
+    /// of reporting a crash (see `exit_reap`).
+    exit_pending_since: HashMap<TerminalId, Instant>,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
@@ -232,6 +241,10 @@ mod modal_ops;
 
 mod terminal_ops;
 
+mod blink_rect;
+mod exit_reap;
+mod frame_policy;
+mod frame_stats;
 mod render;
 
 impl App {
@@ -414,7 +427,10 @@ impl App {
     /// recompute.
     fn refresh_anim_tick_awake(&self) {
         set_anim_tick_awake(
-            self.animations.is_active() || self.is_modal_animating() || self.bell_flash.is_some(),
+            !self.state.window_state.is_hidden()
+                && (self.animations.is_active()
+                    || self.is_modal_animating()
+                    || self.bell_flash.is_some()),
         );
     }
 

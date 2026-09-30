@@ -315,6 +315,7 @@ Phase 4: OS 統合 & 配布基盤 (.app, 署名, 公証, CI)
    - Windows 版 v0.4.7 で `DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL` の backbuffer preserve semantics 誤認により partial invalidate を撤回 (v0.4.7 design §9.1 参照)。
    - Metal drawable は default で各フレーム independent (前フレーム内容は保証されない) だが、`CAMetalLayer.framebufferOnly = false` + 明示 blit で似た挙動を実現可能。
    - macOS 側で cursor blink 部分描画を実装する場合の設計判断 (Phase 3 で検証必要) を Open Question として保持。
+   - *2026-09-30 解決 (v0.5.0-mac.5b):* 前フレーム texture 保持 + blit + `LoadAction::Load` で cursor blink の部分描画を実装。Windows は全面のまま。
 6. **VoiceOver / NSAccessibility 対応:**
    - ターミナル emulator におけるアクセシビリティは特に重要 (視覚障害ユーザーのシェル操作)。
    - `NSAccessibilityProtocol` の完全実装は工数が大きい (行単位のテキスト取得、カーソル位置追跡、選択範囲通知など)。
