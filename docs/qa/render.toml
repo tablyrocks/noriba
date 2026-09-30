@@ -70,8 +70,8 @@ kind = "auto"
 tests_macos = [
   "noriba-gui[test:partial_redraw_macos]::cursor_cell_rect_covers_wide_glyph_from_continuation_cell",
   "noriba-gui[lib]::app::blink_rect::tests::wide_span_covers_two_cells",
-  "noriba-render[test:cursor_geometry]::block_cursor_on_wide_char_spans_two_cells",
-  "noriba-render[test:cursor_geometry]::block_cursor_on_continuation_cell_spans_two_cells",
+  "noriba-render[test:metal_cursor_geometry]::block_cursor_on_wide_char_spans_two_cells",
+  "noriba-render[test:metal_cursor_geometry]::block_cursor_on_continuation_cell_spans_two_cells",
 ]
 
 [[item]]

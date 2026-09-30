@@ -1,5 +1,3 @@
-#![cfg(target_os = "windows")]
-
 use noriba_gui::app::{App, BellFlashAnim};
 use std::time::{Duration, Instant};
 
