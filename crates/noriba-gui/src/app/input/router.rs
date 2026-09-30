@@ -628,12 +628,6 @@ impl InputRouter {
             app.on_hover_change(prev_hover, hit);
             app.invalidate();
         }
-        // Self-heal: a left release that never arrived (capture stolen by
-        // UAC / Win+L) must not leave `dragging` stuck, or every later
-        // right press would be dropped by the drag gate.
-        if self.dragging && (buttons & MB_LEFT) == 0 {
-            self.dragging = false;
-        }
         // v0.4.15 (spec §3.3.3): report motion only for buttons whose press
         // the mouse-tracking app actually received.
         let forwarded = pty_pressed_buttons(buttons, &self.pressed_route);

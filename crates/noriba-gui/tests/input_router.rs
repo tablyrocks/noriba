@@ -787,25 +787,6 @@ fn releasing_shift_mid_drag_keeps_extending_the_local_selection() {
 }
 
 #[test]
-fn a_lost_left_release_does_not_block_later_right_clicks() {
-    // A left release can be lost (capture stolen by UAC / Win+L). The next
-    // move with no button held must clear the stale drag flag, otherwise
-    // the §4.1 gate drops every right press until the next left press.
-    let mut f = fixture();
-    f.feed(b"\x1b[?1000h\x1b[?1006h");
-    let (x, y) = f.cell(2, 1);
-    f.router
-        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, MOD_SHIFT);
-    // No left release. A bare move reports no buttons held.
-    f.router
-        .on_mouse_move(&mut f.app, &mut f.host, x + 4, y, 0, 0);
-    // Mouse app active, so the right press is forwarded (never reads the
-    // real clipboard).
-    f.right_click(x, y, 0);
-    let sent = f.outgoing();
-    assert!(sent.starts_with(b"\x1b[<2;"), "{sent:?}");
-}
-#[test]
 fn a_right_click_does_not_break_a_double_click_run() {
     // Spec §3.3.3: right clicks are not counted and do not reset the run.
     let mut f = fixture();
