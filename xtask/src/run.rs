@@ -85,9 +85,71 @@ pub fn parse_run_options(args: &[String]) -> Result<RunOptions, String> {
 }
 
 fn minutes(v: &str) -> Result<Duration, String> {
-    v.parse::<u64>()
-        .map(|m| Duration::from_secs(m * 60))
-        .map_err(|_| format!("`{v}` is not a number of minutes"))
+    let m: u64 = v
+        .parse()
+        .map_err(|_| format!("`{v}` is not a number of minutes"))?;
+    if m == 0 {
+        return Err("a timeout of 0 minutes would kill every child at once".into());
+    }
+    m.checked_mul(60)
+        .map(Duration::from_secs)
+        .ok_or_else(|| format!("`{v}` minutes is too large"))
+}
+
+/// HEAD and the dirty flag of the working tree at one moment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GitState {
+    pub head: String,
+    pub dirty: bool,
+}
+
+fn git_state(root: &Path) -> Result<GitState, String> {
+    Ok(GitState {
+        head: gitinfo::head(root)?,
+        dirty: gitinfo::dirty(root)?,
+    })
+}
+
+/// `--record` needs a clean tree: refuse before any gate runs.
+pub fn check_record_start(record: Option<&str>, start: &GitState) -> Result<(), String> {
+    match record {
+        Some(release) if start.dirty => Err(format!(
+            "--record {release}: the working tree has changes outside docs/qa/results/; \
+             commit or stash them first (release evidence must describe a committed state)"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The commit and dirty flag to record. The start snapshot is the tested
+/// state; anything that moved during the (long) run makes the result dirty,
+/// and a git failure at the end never discards the run.
+pub fn recorded_git_state(
+    start: &GitState,
+    end: Result<GitState, String>,
+) -> (GitState, Option<String>) {
+    let mut state = start.clone();
+    let note = match end {
+        Err(e) => Some(format!(
+            "git state could not be re-read after the run ({e}); recorded the state from the start"
+        )),
+        Ok(end) if end.head != start.head => {
+            state.dirty = true;
+            Some(format!(
+                "HEAD changed during the run ({} -> {}); the evidence may describe untested code",
+                start.head, end.head
+            ))
+        }
+        Ok(end) if end.dirty && !start.dirty => {
+            state.dirty = true;
+            Some(
+                "files were modified during the run; the evidence may describe untested code"
+                    .into(),
+            )
+        }
+        Ok(_) => None,
+    };
+    (state, note)
 }
 
 pub fn parse_os_version(text: &str) -> String {
@@ -391,6 +453,8 @@ fn run_ignored(
 }
 
 pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
+    let start_git = git_state(root)?;
+    check_record_start(opts.record.as_deref(), &start_git)?;
     let os = Os::current();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -594,13 +658,15 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
         gates.insert("link".into(), link_final(provisional, &items));
     }
 
+    let (recorded, git_note) = recorded_git_state(&start_git, git_state(root));
+    cx.notes.extend(git_note);
     let results = RunResults {
         schema: results::SCHEMA,
         release: opts.record.clone(),
         os,
         os_version: os_version(),
-        commit: gitinfo::head(root)?,
-        dirty: gitinfo::dirty(root)?,
+        commit: recorded.head,
+        dirty: recorded.dirty,
         started_at: timefmt::iso_utc(now),
         gates,
         items,
@@ -635,6 +701,65 @@ mod tests {
 
     fn args(s: &[&str]) -> Vec<String> {
         s.iter().map(|a| a.to_string()).collect()
+    }
+
+    fn gs(head: &str, dirty: bool) -> GitState {
+        GitState {
+            head: head.into(),
+            dirty,
+        }
+    }
+
+    #[test]
+    fn record_refuses_a_dirty_tree_before_running() {
+        assert!(check_record_start(Some("v0.4.16"), &gs("a", true)).is_err());
+        assert!(check_record_start(Some("v0.4.16"), &gs("a", false)).is_ok());
+        // Without --record a dirty tree is only noted in the result.
+        assert!(check_record_start(None, &gs("a", true)).is_ok());
+    }
+
+    #[test]
+    fn recorded_state_is_the_start_snapshot_when_nothing_moved() {
+        let (g, note) = recorded_git_state(&gs("a", false), Ok(gs("a", false)));
+        assert_eq!((g.head.as_str(), g.dirty, note), ("a", false, None));
+    }
+
+    #[test]
+    fn a_commit_during_the_run_marks_the_result_dirty_but_keeps_the_tested_commit() {
+        let (g, note) = recorded_git_state(&gs("a", false), Ok(gs("b", false)));
+        assert_eq!((g.head.as_str(), g.dirty), ("a", true));
+        assert!(note.unwrap().contains("HEAD changed"));
+    }
+
+    #[test]
+    fn an_edit_during_the_run_marks_the_result_dirty() {
+        let (g, note) = recorded_git_state(&gs("a", false), Ok(gs("a", true)));
+        assert_eq!((g.head.as_str(), g.dirty), ("a", true));
+        assert!(note.unwrap().contains("modified"));
+    }
+
+    #[test]
+    fn a_git_failure_at_the_end_keeps_the_start_snapshot_and_adds_a_note() {
+        let (g, note) = recorded_git_state(&gs("a", false), Err("boom".into()));
+        assert_eq!((g.head.as_str(), g.dirty), ("a", false));
+        assert!(note.unwrap().contains("boom"));
+        let (g, _) = recorded_git_state(&gs("a", true), Err("boom".into()));
+        assert!(g.dirty);
+    }
+
+    #[test]
+    fn a_dirty_start_stays_dirty() {
+        let (g, _) = recorded_git_state(&gs("a", true), Ok(gs("a", false)));
+        assert!(g.dirty);
+    }
+
+    #[test]
+    fn timeouts_reject_zero_and_overflow() {
+        assert!(parse_run_options(&args(&["--timeout-test", "0"])).is_err());
+        assert!(parse_run_options(&args(&["--timeout-build", "0"])).is_err());
+        let huge = u64::MAX.to_string();
+        assert!(parse_run_options(&args(&["--timeout-test", &huge])).is_err());
+        assert!(parse_run_options(&args(&["--timeout-test", "1"])).is_ok());
     }
 
     #[test]

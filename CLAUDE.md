@@ -513,7 +513,10 @@ collected from libtest's `--logfile` (`ok` / `failed` / `ignored` per test
 name, Task 11b) so interleaved output cannot lose a result, and the link gate
 fails on a BROKEN LINK (a referenced test that does not exist) or an IGNORED
 MISMATCH. It writes `target/qa/<run>/{report.md,results.json}`; `--record <ver>`
-(clean tree only, `dirty: false`) stores `docs/qa/results/<ver>-<os>.json`.
+refuses to start on a dirty tree (exit 2, before any gate) and stores
+`docs/qa/results/<ver>-<os>.json` with the commit and dirty flag snapshotted at
+the START of the run (a HEAD change or an edit during the run sets `dirty: true`
+with a report note; a git failure at the end keeps the start snapshot).
 `qa merge <ver>` combines the two OS records (results-only commits between
 them count as the same code) into `docs/qa/results/<ver>-manual.md`, a
 checklist that keeps ticks and NG memos across re-merges, and `qa status <ver>`

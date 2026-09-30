@@ -6,3 +6,6 @@ crates/noriba-gui/src/shell_integration/zdotdir/.zshenv text eol=lf
 
 # Recorded PTY output used by the VT golden replay tests.
 crates/noriba-terminal/tests/fixtures/vt/**/output.bin binary
+
+# xtask fixtures include CRLF cases whose meaning must survive core.autocrlf=true clones.
+xtask/tests/fixtures/** text eol=lf

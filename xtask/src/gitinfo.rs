@@ -39,9 +39,11 @@ pub fn porcelain_is_dirty(out: &str) -> bool {
         // porcelain v1 entries are "XY path"; merged-in warnings are not.
         .filter(|l| l.len() > 3 && l.as_bytes()[2] == b' ')
         .any(|l| {
-            let path = &l[3..];
-            let path = path.rsplit_once(" -> ").map_or(path, |(_, to)| to);
-            !path.trim_matches('"').starts_with("docs/qa/results/")
+            // A rename touches both sides: moving a tracked file INTO results/ still
+            // deletes the source, so both paths must be inside results/.
+            l[3..]
+                .split(" -> ")
+                .any(|p| !p.trim_matches('"').starts_with("docs/qa/results/"))
         })
 }
 
@@ -96,8 +98,10 @@ mod tests {
         assert!(porcelain_is_dirty(
             "R  old.rs -> \"new \\346\\227\\245.rs\"\n"
         ));
+        // The source of this rename is a tracked file outside results/.
+        assert!(porcelain_is_dirty("R  docs/a.md -> docs/qa/results/a.md\n"));
         assert!(!porcelain_is_dirty(
-            "R  docs/a.md -> docs/qa/results/a.md\n"
+            "R  docs/qa/results/a.json -> docs/qa/results/b.json\n"
         ));
     }
 }

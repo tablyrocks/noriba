@@ -2,6 +2,11 @@
 //! process-tree container (a Job Object on Windows, a process group on unix),
 //! so a timeout, or leftovers after a normal exit, kill only what this runner
 //! started, never an unrelated process such as a running noriba.exe.
+//!
+//! Unix caveat: portable-pty children call `setsid()`, so the shells a timed-out
+//! test binary spawned through a PTY leave the process group and escape
+//! `kill(-pgid)`; they may stay orphaned. This cannot hang the runner, because
+//! those shells do not hold the output pipe.
 
 use std::io::Read;
 use std::path::PathBuf;
