@@ -76,6 +76,11 @@ pub fn parse_run_options(args: &[String]) -> Result<RunOptions, String> {
             other => return Err(format!("unknown option `{other}`")),
         }
     }
+    if o.record.is_some() && o.gates.is_some() {
+        return Err(
+            "--record cannot be combined with --gates: release evidence requires a full run".into(),
+        );
+    }
     Ok(o)
 }
 
@@ -631,8 +636,6 @@ mod tests {
 
     #[test]
     fn parses_options() {
-        let o = parse_run_options(&args(&[
-            "--record",
             "v0.4.16",
             "--timeout-test",
             "3",
@@ -640,13 +643,15 @@ mod tests {
             "lint,link",
         ]))
         .unwrap();
-        assert_eq!(o.record.as_deref(), Some("v0.4.16"));
+        assert_eq!(o.record, None);
         assert_eq!(o.timeout_test, Duration::from_secs(180));
         assert_eq!(o.timeout_build, Duration::from_secs(40 * 60));
         assert_eq!(o.gates.unwrap().len(), 2);
         assert!(parse_run_options(&args(&["--gates", "lint,nope"])).is_err());
         assert!(parse_run_options(&args(&["--record", "0.4.16"])).is_err());
         assert!(parse_run_options(&args(&["--bogus"])).is_err());
+        let e = parse_run_options(&args(&["--record", "v0.4.16", "--gates", "lint"])).unwrap_err();
+        assert!(e.contains("full run"));
     }
 
     #[test]

@@ -84,6 +84,8 @@ pub fn verdict(
         for (g, s) in &r.gates {
             if matches!(s, GateStatus::Fail | GateStatus::Timeout) {
                 v.errors.push(format!("{os}: gate {g} {}", s.as_str()));
+            } else if matches!(s, GateStatus::Skipped | GateStatus::NotBlessed) {
+                v.warnings.push(format!("{os}: gate {g} {}", s.as_str()));
             }
         }
         for (id, i) in &r.items {
@@ -92,6 +94,8 @@ pub fn verdict(
                 ItemStatus::Fail | ItemStatus::BrokenLink | ItemStatus::IgnoredMismatch
             ) {
                 v.errors.push(format!("{os}: {id} {}", i.status.as_str()));
+            } else if i.status == ItemStatus::Skipped {
+                v.warnings.push(format!("{os}: {id} skipped"));
             }
         }
     }
@@ -180,5 +184,33 @@ mod tests {
                 .iter()
                 .any(|e| e.contains("results are for"))
         );
+        let mut partial = m.clone();
+        partial
+            .gates
+            .insert("pixel-gui".into(), GateStatus::Skipped);
+        partial
+            .gates
+            .insert("pixel-gallery".into(), GateStatus::NotBlessed);
+        partial.items.insert(
+            "A-002".into(),
+            ItemResult {
+                status: ItemStatus::Skipped,
+                tests: BTreeMap::new(),
+            },
+        );
+        let pv = verdict("v0.4.16", Some(&w), Some(&partial), true, false);
+        assert!(pv.errors.is_empty());
+        assert_eq!(pv.warnings.len(), 3);
+        assert!(
+            pv.warnings
+                .iter()
+                .any(|x| x == "macos: gate pixel-gui skipped")
+        );
+        assert!(
+            pv.warnings
+                .iter()
+                .any(|x| x == "macos: gate pixel-gallery not-blessed")
+        );
+        assert!(pv.warnings.iter().any(|x| x == "macos: A-002 skipped"));
     }
 }

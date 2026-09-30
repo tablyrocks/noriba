@@ -42,6 +42,17 @@ fn compare_commits(
     }
 }
 
+fn read_previous(path: &Path) -> Result<String, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!(
+            "{}: cannot read existing checklist ({e}); refusing to overwrite it",
+            path.display()
+        )),
+    }
+}
+
 fn checklist_path(root: &Path, release: &str) -> PathBuf {
     root.join("docs")
         .join("qa")
@@ -90,7 +101,7 @@ pub fn merge(
         &v,
     );
     let path = checklist_path(root, release);
-    let previous = fs::read_to_string(&path).unwrap_or_default();
+    let previous = read_previous(&path)?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -111,12 +122,16 @@ pub fn status(root: &Path, release: &str, allow_mixed: bool) -> Result<u8, Strin
     let (same, _) = compare_commits(root, win.as_ref(), mac.as_ref())?;
     let v = results::verdict(release, win.as_ref(), mac.as_ref(), same, allow_mixed);
     let path = checklist_path(root, release);
-    let md = fs::read_to_string(&path).map_err(|_| {
-        format!(
-            "{} not found; run `cargo xtask qa merge {release}`",
-            path.display()
-        )
-    })?;
+    let md = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!(
+                "{} not found; run `cargo xtask qa merge {release}`",
+                path.display()
+            ));
+        }
+        Err(e) => return Err(format!("{}: cannot read checklist ({e})", path.display())),
+    };
     let (open, ng) = checklist::count_open(&md);
     print(&v);
     println!(
@@ -128,4 +143,21 @@ pub fn status(root: &Path, release: &str, allow_mixed: bool) -> Result<u8, Strin
     } else {
         1
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_checklist_is_empty_but_other_errors_are_not() {
+        let dir = std::env::temp_dir().join(format!("xtask-merge-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_previous(&dir.join("nope.md")).unwrap(), "");
+        let bad = dir.join("bad.md");
+        fs::write(&bad, [0xff, 0xfe, 0x00, 0x81]).unwrap();
+        assert!(read_previous(&bad).is_err());
+        assert!(read_previous(&dir).is_err());
+        fs::remove_dir_all(&dir).ok();
+    }
 }

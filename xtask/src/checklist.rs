@@ -51,9 +51,10 @@ pub fn parse_line(line: &str) -> Option<(String, Os, Mark)> {
         _ => return None,
     };
     let ng = rest
-        .rsplit_once(" NG: ")
-        .map(|(_, n)| n.trim().to_string())
-        .filter(|n| !n.is_empty());
+        .trim_end()
+        .rsplit_once(" NG:")
+        .filter(|(_, n)| n.is_empty() || n.starts_with(' '))
+        .map(|(_, n)| n.trim().to_string());
     Some((id.to_string(), os, Mark { checked, ng }))
 }
 
@@ -177,7 +178,15 @@ fn render_rows(s: &mut String, rows: &[Row], marks: &BTreeMap<(String, Os), Mark
             .get(&(r.id.clone(), r.os))
             .cloned()
             .unwrap_or_default();
-        let ng = m.ng.map(|n| format!(" NG: {n}")).unwrap_or_default();
+        let ng =
+            m.ng.map(|n| {
+                if n.is_empty() {
+                    " NG:".to_string()
+                } else {
+                    format!(" NG: {n}")
+                }
+            })
+            .unwrap_or_default();
         let _ = writeln!(
             s,
             "- [{}] **{}** ({}) {}{ng}",
@@ -376,5 +385,22 @@ tests = ["a[lib]::b"]
             (id.as_str(), os, m.checked, m.ng),
             ("A-001", Os::Macos, true, None)
         );
+    }
+
+    #[test]
+    fn bare_ng_marker_survives_and_counts() {
+        let c = cl();
+        for tail in [" NG:", " NG: "] {
+            let edited = render(&c, "").replace(
+                "- [ ] **X-002** (windows) Old always check",
+                &format!("- [ ] **X-002** (windows) Old always check{tail}"),
+            );
+            let (_, _, m) =
+                parse_line(edited.lines().find(|l| l.contains("X-002")).unwrap()).unwrap();
+            assert_eq!(m.ng, Some(String::new()));
+            let again = render(&c, &edited);
+            assert!(again.contains("- [ ] **X-002** (windows) Old always check NG:\n"));
+            assert_eq!(count_open(&again), (3, 1));
+        }
     }
 }
