@@ -65,6 +65,9 @@ before のビルドはコミット `337ef63` (git checkout 337ef63 で再現)。
 | M-13 | `cargo run -p noriba-gallery` で Elevation / PreviewCard を Windows のスクリーンショットと見比べる | 影が自然 (角が歪まない、端で切れない) | |
 | M-14 | 起動直後の画面 (PreviewCard / MainTerminal) の影 | カード下に淡い影、MainTerminal に glow | |
 | M-15 | `NORIBA_FRAME_STATS=1` で起動して 25 秒カーソル点滅を放置 | `partial` が 10 秒あたり約 25、`full` は少数 | |
+| M-16 | `yes` を数秒 → Ctrl+C → キーを押さずに 3 秒待つ | プロンプトが表示される (最終レビュー C1: 出力の積み残しが部分描画で隠れない) | |
+| M-17 | `sleep 6; echo done` → 何も入力しない | ヘッダの完了ラベルが約 3 秒後に消える (最終レビュー I1) | |
+| M-18 | カーソル点滅中に `printf '\a'` (ベル: Visual) | フラッシュが画面全体から完全に消える (薄い色が残らない、最終レビュー I2) | |
 
 ## Windows 非回帰
 

@@ -852,11 +852,29 @@ through `RedrawScheduler::request` (full) unless it is provably limited to a rec
 never call `request_partial` for content that PTY output can change. Files over the
 1,000-line guideline: `metal/canvas.rs` (1,107 lines) is now tracked in roadmap §5.3.
 Newly found pre-existing bug (roadmap §5.3): after a reflowing resize a cursor on the
-continuation cell of a wide glyph shifts one column right. `NORIBA_REQUIRE_METAL=1 cargo
-test --workspace` on macOS 1810 passed / 0 failed / 1 ignored (baseline 1773), fmt /
+continuation cell of a wide glyph shifts one column right. **Final-review fix wave
+(force-full rule)**: `app/frame_policy.rs` (`FramePolicy`) is the one decision point for
+state `App::render` changes without a matching request. Invariant to preserve: a frame is
+partial only if nothing but the blink requested it AND the frame fed no PTY bytes, reaped
+no session, is not following a frame that drew a time-driven visual (bell overlay, a
+MainTerminal status label incl. the 3 s residual one, hover / gradient / modal
+animation), and no earlier frame failed after taking dirt (sticky, cleared by the next
+successful full present; a hidden / `SyncPending` render keeps it). `get_update_rect` is
+still called exactly once per render; a forced frame counts as Full in frame stats; the
+rule is applied only when `Window::supports_partial_redraw()` (Windows' update-region
+clip is unchanged). `Session::pump` returns `PumpOutcome { bytes_fed, hit_budget }`;
+when a session used its whole 64 KiB budget `render` re-requests a frame so a backlog
+keeps draining — the one Windows-visible change (extra repaints while a backlog
+drains). `reap_exited_sessions` and the paste path (`send_as_paste` pumps) feed the
+policy too. Any new code that pumps a session or changes on-screen state by time alone
+must feed `FramePolicy`. M1: `RetainedFrame::size_px` is the drawn texture's own size
+and `open_frame` skips the blit (full frame) when the retained and new drawable
+textures differ in size (Metal aborts on a mismatched `copyFromTexture`).
+`NORIBA_REQUIRE_METAL=1 cargo
+test --workspace` on macOS 1825 passed / 0 failed / 1 ignored (baseline 1773), fmt /
 clippy / `cargo check-win` / `cargo check-mac` clean at every task; new test file
 `crates/noriba-gui/tests/partial_redraw_macos.rs`. Before/after measurements (S1..S5)
-and the macOS M-1..M-15 / Windows W-1..W-5 QA are pending
+and the macOS M-1..M-18 / Windows W-1..W-5 QA are pending
 (`docs/manual-qa-v0.5.0-mac.5b.md`).
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
