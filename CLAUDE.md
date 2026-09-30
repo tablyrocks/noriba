@@ -870,12 +870,23 @@ policy too. Any new code that pumps a session or changes on-screen state by time
 must feed `FramePolicy`. M1: `RetainedFrame::size_px` is the drawn texture's own size
 and `open_frame` skips the blit (full frame) when the retained and new drawable
 textures differ in size (Metal aborts on a mismatched `copyFromTexture`).
+QA fix (pre-existing since v0.4.2, surfaced on macOS): `NativePty`'s reader thread
+flips `alive = false` on EOF, usually before the child waiter has stored the exit
+status, so a clean `exit` was reaped as a crash (Reconnect / Delete toast) and closed
+on the next frame with the toast left behind. `reap_exited_sessions` now waits for the
+status through the pure `app/exit_reap.rs::exit_decision` (`EXIT_STATUS_GRACE` = 2 s,
+then Dead with an unknown code; the start instant lives in `App.exit_pending_since`,
+cleared on Reconnect), and `AppState::forget_terminal_notifications` drops a
+terminal's SessionCrash toasts, completion toasts and unread badges whenever it is
+closed or its project is deleted (StartupCrash toasts stay). Invariant to preserve:
+never classify an exit from `is_alive()` alone — wait for `exit_status()`.
 `NORIBA_REQUIRE_METAL=1 cargo
-test --workspace` on macOS 1825 passed / 0 failed / 1 ignored (baseline 1773), fmt /
-clippy / `cargo check-win` / `cargo check-mac` clean at every task; new test file
-`crates/noriba-gui/tests/partial_redraw_macos.rs`. Before/after measurements (S1..S5)
-and the macOS M-1..M-18 / Windows W-1..W-5 QA are pending
-(`docs/manual-qa-v0.5.0-mac.5b.md`).
+test --workspace` on macOS 1833 passed / 0 failed / 1 ignored (baseline 1773), fmt /
+clippy / `cargo check-win` / `cargo check-mac` clean at every task; new test files
+`crates/noriba-gui/tests/partial_redraw_macos.rs` and `tests/session_exit_race.rs`.
+macOS manual QA was run by 洋一郎さん (2026-09-30), which found the exit-toast bug above
+(re-check item M-19); the power measurements (S1..S5) were deferred and the Windows
+W-1..W-5 results are tracked in `docs/manual-qa-v0.5.0-mac.5b.md`.
 
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).

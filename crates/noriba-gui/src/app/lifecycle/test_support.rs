@@ -218,6 +218,13 @@ impl App {
         self.backend.layer.clone()
     }
 
+    /// Test-only: whether `tid` is waiting for its exit status (a grace
+    /// period started by `reap_exited_sessions`, see `exit_reap`).
+    #[doc(hidden)]
+    pub fn test_exit_pending(&self, tid: TerminalId) -> bool {
+        self.exit_pending_since.contains_key(&tid)
+    }
+
     /// Test-only: the blink dirty rect `invalidate_for_blink` would use.
     #[doc(hidden)]
     pub fn test_blink_dirty_rect(&self) -> Option<noriba_gallery::primitives::Rect> {

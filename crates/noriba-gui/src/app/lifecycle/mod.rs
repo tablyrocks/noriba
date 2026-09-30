@@ -240,6 +240,7 @@ impl App {
             last_spinner_tick: Instant::now(),
             frame_stats: super::frame_stats::FrameStats::new(Instant::now()),
             frame_policy: super::frame_policy::FramePolicy::default(),
+            exit_pending_since: std::collections::HashMap::new(),
             cli,
             hook_dir,
             state_hook_keeper: None,

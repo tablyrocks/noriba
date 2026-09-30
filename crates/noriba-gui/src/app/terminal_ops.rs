@@ -155,6 +155,8 @@ impl App {
         if let Some(session) = self.sessions.get_mut(&tid) {
             session.reconnect(new_pty);
         }
+        // The new shell's exit, if any, starts its own grace period.
+        self.exit_pending_since.remove(&tid);
         if let Some(spec) = self.state.find_terminal_mut(tid) {
             spec.status = TerminalStatus::Alive;
         }
@@ -236,12 +238,25 @@ impl App {
             .map(|(tid, session)| (*tid, session.exit_status()))
             .collect();
 
+        let now = std::time::Instant::now();
+        // Forget sessions that are alive again (Reconnect) or gone, so a
+        // later exit starts its own grace period.
+        self.exit_pending_since
+            .retain(|tid, _| exited.iter().any(|(t, _)| t == tid));
         for (tid, exit_status) in exited {
-            let is_clean = exit_status.as_ref().is_some_and(|st| st.success);
-            if is_clean {
-                self.close_terminal(tid);
-                changed = true;
-            } else if let Some(spec) = self.state.find_terminal_mut(tid)
+            // v0.5.0-mac.5b QA: the reader can report EOF before the child
+            // waiter has recorded the status; wait for it (see `exit_reap`).
+            let dead_since = *self.exit_pending_since.entry(tid).or_insert(now);
+            let exit_status = match super::exit_reap::exit_decision(exit_status, dead_since, now) {
+                super::exit_reap::ExitDecision::Wait => continue,
+                super::exit_reap::ExitDecision::Close => {
+                    self.close_terminal(tid);
+                    changed = true;
+                    continue;
+                }
+                super::exit_reap::ExitDecision::Dead(status) => status,
+            };
+            if let Some(spec) = self.state.find_terminal_mut(tid)
                 && spec.status == TerminalStatus::Alive
             {
                 let (exit_code, signal) = match exit_status {
