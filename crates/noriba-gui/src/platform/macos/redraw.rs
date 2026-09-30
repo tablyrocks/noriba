@@ -18,10 +18,13 @@ use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
+use noriba_render::Rect;
 use objc2_foundation::MainThreadMarker;
+
+use crate::dirty_region::DirtyRegion;
 
 /// Enqueues a block to run later. Production: the GCD main queue
 /// ([`main_queue_post`]); tests inject a local queue.
@@ -50,6 +53,7 @@ impl CoalescedMainCall {
         Self {
             requester: CoalescedRequester {
                 pending: Arc::new(AtomicBool::new(false)),
+                dirty: Arc::default(),
                 post,
                 slot: Arc::downgrade(&slot),
             },
@@ -92,15 +96,39 @@ impl CoalescedMainCall {
 pub struct CoalescedRequester {
     /// True while a block is queued and has not started running yet.
     pending: Arc<AtomicBool>,
+    /// What the next render has to repaint (spec §2-2).
+    dirty: Arc<Mutex<DirtyRegion>>,
     post: Arc<PostFn>,
     slot: Weak<CallbackSlot>,
 }
 
 impl CoalescedRequester {
-    /// Queue one block unless one is already queued. The block clears the
-    /// pending flag BEFORE running the callback, so a request made during
-    /// or after the callback schedules one more pass instead of being lost.
+    /// Queue one block unless one is already queued, recording a full
+    /// repaint. Every existing caller (PTY wake, `Window::invalidate`,
+    /// tick threads, the sync watchdog) means "repaint everything".
     pub fn request(&self) {
+        self.record(DirtyRegion::Full);
+        self.post_once();
+    }
+
+    /// Like [`request`](Self::request), but only `rect` (DIP) changed.
+    pub fn request_partial(&self, rect: Rect) {
+        self.record(DirtyRegion::Partial(rect));
+        self.post_once();
+    }
+
+    /// The dirt recorded since the last take, resetting it to `Clean`.
+    pub fn take_dirty(&self) -> DirtyRegion {
+        std::mem::take(&mut *self.dirty.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn record(&self, region: DirtyRegion) {
+        let mut dirty = self.dirty.lock().unwrap_or_else(PoisonError::into_inner);
+        *dirty = dirty.merge(region);
+    }
+
+    /// The previous body of `request`: queue one block unless one is queued.
+    fn post_once(&self) {
         if self.pending.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -167,6 +195,16 @@ impl RedrawScheduler {
     /// Thread-safe. Queues at most one render block on the main queue.
     pub fn request(&self) {
         self.0.request();
+    }
+
+    /// Thread-safe. Queue a render that only needs `rect` (DIP).
+    pub fn request_partial(&self, rect: Rect) {
+        self.0.requester.request_partial(rect);
+    }
+
+    /// Main thread: the dirt for the render about to run (spec §2-4).
+    pub fn take_dirty(&self) -> DirtyRegion {
+        self.0.requester.take_dirty()
     }
 
     /// A `Send + Sync` handle for background threads (the PTY `WakeFn`,

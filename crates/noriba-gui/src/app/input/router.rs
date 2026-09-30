@@ -708,7 +708,7 @@ impl InputRouter {
         // modal open.
         let hover_animating = app.animations_mut().is_active();
         let modal_animating = app.is_modal_animating();
-        set_anim_tick_awake(hover_animating || modal_animating);
+        set_anim_tick_awake(!app.is_window_hidden() && (hover_animating || modal_animating));
         app.invalidate();
     }
 

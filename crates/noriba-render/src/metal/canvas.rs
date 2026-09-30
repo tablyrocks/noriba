@@ -44,6 +44,13 @@ pub struct MetalCanvas {
     /// inherits its parent's). The top entry is what fragment buffer 0
     /// holds; with an empty stack it holds [`ClipUniform::DISABLED`].
     rounded_clip_stack: Vec<ClipUniform>,
+    /// Bottom entries of the clip stacks installed by [`Self::push_root_clip`],
+    /// which `pop_clip` never removes.
+    root_clips: usize,
+    pub shadow_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub shadows: super::shadow::ShadowStoreRef,
+    /// First deferred op error of the frame, surfaced by `end_frame` (D18).
+    pub error: Option<crate::RenderError>,
 }
 
 impl MetalCanvas {
@@ -59,6 +66,8 @@ impl MetalCanvas {
         drawable_width: f32,
         drawable_height: f32,
         dpi_scale: f32,
+        shadow_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+        shadows: super::shadow::ShadowStoreRef,
     ) -> Self {
         let canvas = Self {
             encoder,
@@ -75,6 +84,10 @@ impl MetalCanvas {
             scissor_stack: Vec::new(),
             clip_empty_stack: Vec::new(),
             rounded_clip_stack: Vec::new(),
+            root_clips: 0,
+            shadow_pipeline,
+            shadows,
+            error: None,
         };
         // Every fragment shader reads buffer 0, and encoder bindings
         // persist across pipeline switches, so it is bound once here and
@@ -123,13 +136,40 @@ impl MetalCanvas {
         }
     }
 
+    /// Install the partial frame's clip (spec §1-2) as the bottom of the
+    /// scissor stack. `pop_clip` never removes it, so every later draw —
+    /// `clear` included — stays inside the dirty rect.
+    pub fn push_root_clip(&mut self, rect: MTLScissorRect) {
+        self.encoder.setScissorRect(rect);
+        self.scissor_stack.push(rect);
+        self.clip_empty_stack.push(false);
+        self.rounded_clip_stack.push(self.active_rounded_clip());
+        self.root_clips += 1;
+    }
+
+    /// Whether `bounds` (DIP, pre-transform) can touch the current
+    /// scissor. A draw entirely outside it is skipped on the CPU so its
+    /// vertices are never encoded (spec §1-4).
+    pub(super) fn visible(&self, bounds: Bounds) -> bool {
+        let Some(scissor) = self.scissor_stack.last() else {
+            return true;
+        };
+        let b = self.transform_bounds(bounds);
+        let s = self.dpi_scale;
+        let (l, t, r, btm) = (b.left * s, b.top * s, b.right * s, b.bottom * s);
+        r > scissor.x as f32
+            && btm > scissor.y as f32
+            && l < (scissor.x + scissor.width) as f32
+            && t < (scissor.y + scissor.height) as f32
+    }
+
     /// Whether the innermost pushed clip is empty.
     pub fn clip_empty(&self) -> bool {
         self.clip_empty_stack.last().copied().unwrap_or(false)
     }
 
     /// Whether a draw call can produce any pixels.
-    fn can_draw(&self) -> bool {
+    pub(super) fn can_draw(&self) -> bool {
         self.drawable_width > 0.0 && self.drawable_height > 0.0 && !self.clip_empty()
     }
 
@@ -140,7 +180,7 @@ impl MetalCanvas {
 
     /// Axis-aligned bounding box of `bounds` under the current transform
     /// (matching Direct2D, which also clips to the transformed AABB).
-    fn transform_bounds(&self, bounds: Bounds) -> Bounds {
+    pub(super) fn transform_bounds(&self, bounds: Bounds) -> Bounds {
         let corners = [
             self.apply_transform(bounds.left, bounds.top),
             self.apply_transform(bounds.right, bounds.top),
@@ -162,7 +202,7 @@ impl MetalCanvas {
         intersect_scissor_rect(a, b)
     }
 
-    fn dip_to_ndc(&self, x: f32, y: f32) -> (f32, f32) {
+    pub(super) fn dip_to_ndc(&self, x: f32, y: f32) -> (f32, f32) {
         let (tx, ty) = self.apply_transform(x, y);
 
         let px_x = tx * self.dpi_scale;
@@ -446,7 +486,7 @@ impl Canvas for MetalCanvas {
     }
 
     fn fill_rect(&mut self, bounds: Bounds, color: Color) {
-        if !self.can_draw() {
+        if !self.can_draw() || !self.visible(bounds) {
             return;
         }
 
@@ -537,14 +577,14 @@ impl Canvas for MetalCanvas {
     }
 
     fn fill_rounded_rect(&mut self, bounds: Bounds, radius: f32, paint: &Paint) {
-        if !self.can_draw() {
+        if !self.can_draw() || !self.visible(aa_padded(bounds, 0.0)) {
             return;
         }
         self.draw_rounded_rect_impl(bounds, radius, 0.0, paint, Color::TRANSPARENT);
     }
 
     fn stroke_rounded_rect(&mut self, bounds: Bounds, radius: f32, color: Color, width: f32) {
-        if !self.can_draw() {
+        if !self.can_draw() || !self.visible(aa_padded(bounds, width.max(1.0) * 0.5)) {
             return;
         }
         self.draw_rounded_rect_impl(bounds, radius, width.max(1.0), &Paint::Solid(color), color);
@@ -560,6 +600,16 @@ impl Canvas for MetalCanvas {
         width: f32,
     ) {
         if !self.can_draw() || radius <= 0.0 {
+            return;
+        }
+        let reach = radius + width.max(1.0);
+        let aabb = Bounds::new(
+            center.x - reach,
+            center.y - reach,
+            center.x + reach,
+            center.y + reach,
+        );
+        if !self.visible(aabb) {
             return;
         }
 
@@ -613,7 +663,7 @@ impl Canvas for MetalCanvas {
     }
 
     fn draw_text(&mut self, run: &TextRun<'_>) {
-        if run.text.is_empty() || !self.can_draw() {
+        if run.text.is_empty() || !self.can_draw() || !self.visible(run.bounds) {
             return;
         }
 
@@ -704,7 +754,9 @@ impl Canvas for MetalCanvas {
         }
     }
 
-    fn draw_shadow(&mut self, _shadow: ShadowId, _bounds: Bounds) {}
+    fn draw_shadow(&mut self, shadow: ShadowId, bounds: Bounds) {
+        self.draw_shadow_impl(shadow, bounds);
+    }
 
     fn push_clip(&mut self, clip: ClipShape) {
         // Rounded part: the innermost `BottomRounded` wins. Nesting two
@@ -766,6 +818,10 @@ impl Canvas for MetalCanvas {
     }
 
     fn pop_clip(&mut self) {
+        if self.scissor_stack.len() <= self.root_clips {
+            // Unbalanced pop: keep the frame clip (spec §1-2).
+            return;
+        }
         self.scissor_stack.pop();
         self.clip_empty_stack.pop();
         if let Some(popped) = self.rounded_clip_stack.pop() {
@@ -800,6 +856,14 @@ impl Canvas for MetalCanvas {
     fn dpi_scale(&self) -> f32 {
         self.dpi_scale
     }
+}
+
+/// `b` grown by the rounded-rect shader's quad pad (`extra` = half the
+/// stroke width, plus the 1.5 DIP anti-aliasing pad rounded up), so
+/// culling never drops an edge's soft fringe.
+fn aa_padded(b: Bounds, extra: f32) -> Bounds {
+    let p = extra + 2.0;
+    Bounds::new(b.left - p, b.top - p, b.right + p, b.bottom + p)
 }
 
 /// Intersection of two scissor rects, or `None` when they do not overlap.

@@ -165,3 +165,9 @@ fn opening_modal_parks_blink() {
     app.refresh_blink_tick_awake();
     assert!(app.should_blink_tick(), "modal closed → wake");
 }
+
+#[test]
+fn windows_never_takes_the_partial_redraw_path() {
+    let app = App::new_test_app().unwrap();
+    assert!(!app.window().supports_partial_redraw());
+}

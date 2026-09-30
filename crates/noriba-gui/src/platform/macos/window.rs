@@ -27,6 +27,7 @@ use noriba_gallery::primitives::Rect;
 use noriba_pty::WakeFn;
 
 use crate::cocoa_geometry::GeometryTracker;
+use crate::dirty_region::DirtyRegion;
 
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::redraw::RedrawScheduler;
@@ -102,6 +103,7 @@ enum Inner {
     },
     Headless {
         clipboard: Mutex<Option<String>>,
+        dirty: Mutex<DirtyRegion>,
     },
 }
 
@@ -121,12 +123,15 @@ impl Window {
     /// **Test only — the explicit D17 exception (spec §2.6).** `cargo test`
     /// runs on worker threads where the GCD main queue never drains and no
     /// `MainThreadMarker` exists, so this window makes no AppKit call at
-    /// all: it is always active, `invalidate` / `make_wake_fn` are no-ops,
-    /// and the clipboard is process memory shared by clones.
+    /// all: it is always active, `invalidate` / `invalidate_body_rect` only
+    /// record the dirt (taken by `get_update_rect`, so App-level tests see
+    /// the same full / partial decisions as AppKit), `make_wake_fn` is a
+    /// no-op, and the clipboard is process memory shared by clones.
     pub fn headless() -> Self {
         Self {
             inner: Arc::new(Inner::Headless {
                 clipboard: Mutex::new(None),
+                dirty: Mutex::new(DirtyRegion::Clean),
             }),
         }
     }
@@ -183,23 +188,42 @@ impl Window {
         }
     }
 
-    /// Queue one coalesced render on the main queue (D11). No-op headless.
+    /// Queue one coalesced full render on the main queue (D11). Headless
+    /// windows only record the dirt.
     pub fn invalidate(&self) {
-        if let Inner::AppKit { redraw, .. } = &*self.inner {
-            redraw.request();
+        match &*self.inner {
+            Inner::AppKit { redraw, .. } => redraw.request(),
+            Inner::Headless { dirty, .. } => record(dirty, DirtyRegion::Full),
         }
     }
 
-    /// Partial redraw is mac.5; this repaints the whole view. Kept for
-    /// signature parity with Windows even though nothing calls it today.
-    pub fn invalidate_body_rect(&self, _rect_dip: Rect, _dpi: f32) {
-        self.invalidate();
+    /// Queue a render that only needs `rect_dip` (v0.5.0-mac.5b spec §2-4).
+    pub fn invalidate_body_rect(&self, rect_dip: Rect, _dpi: f32) {
+        match &*self.inner {
+            Inner::AppKit { redraw, .. } => redraw.request_partial(rect_dip),
+            Inner::Headless { dirty, .. } => record(dirty, DirtyRegion::Partial(rect_dip)),
+        }
     }
 
-    /// Intentionally always `None`: without partial redraw (mac.5) every
-    /// frame is a full frame, which is what `None` tells `App::render`.
+    /// The partial rect the render about to run may limit itself to, or
+    /// `None` for a full frame. **Takes** the recorded dirt, so call it
+    /// exactly once per render (`App::render` does). A render nobody
+    /// requested (e.g. `render_now` from a resize) finds `Clean` and is
+    /// full.
     pub fn get_update_rect(&self, _dpi: f32) -> Option<Rect> {
-        None
+        let taken = match &*self.inner {
+            Inner::AppKit { redraw, .. } => redraw.take_dirty(),
+            Inner::Headless { dirty, .. } => {
+                std::mem::take(&mut *dirty.lock().unwrap_or_else(PoisonError::into_inner))
+            }
+        };
+        taken.partial_rect()
+    }
+
+    /// Whether `invalidate_body_rect` can produce a partial frame: true on
+    /// macOS (Metal partial frames, spec §1), false on Windows.
+    pub fn supports_partial_redraw(&self) -> bool {
+        true
     }
 
     /// Discard the in-flight marked text. Runs synchronously while `App`
@@ -255,7 +279,7 @@ impl Window {
     /// Write `text` to the general pasteboard as `NSPasteboardTypeString`.
     /// Returns whether the write succeeded.
     pub fn write_clipboard_text(&self, text: &str) -> bool {
-        if let Inner::Headless { clipboard } = &*self.inner {
+        if let Inner::Headless { clipboard, .. } = &*self.inner {
             *clipboard.lock().unwrap_or_else(PoisonError::into_inner) = Some(text.to_owned());
             return true;
         }
@@ -269,7 +293,7 @@ impl Window {
 
     /// Read the general pasteboard's `NSPasteboardTypeString`, if any.
     pub fn read_clipboard_text(&self) -> Option<String> {
-        if let Inner::Headless { clipboard } = &*self.inner {
+        if let Inner::Headless { clipboard, .. } = &*self.inner {
             return clipboard
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -394,4 +418,9 @@ impl fmt::Debug for Window {
         };
         f.debug_struct("Window").field("kind", &kind).finish()
     }
+}
+
+fn record(dirty: &Mutex<DirtyRegion>, region: DirtyRegion) {
+    let mut d = dirty.lock().unwrap_or_else(PoisonError::into_inner);
+    *d = d.merge(region);
 }

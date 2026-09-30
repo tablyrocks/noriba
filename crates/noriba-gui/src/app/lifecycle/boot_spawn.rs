@@ -1,0 +1,198 @@
+//! Free functions that seed the very first frame's sessions (restore a
+//! persisted workspace or seed a fresh "General" project) and spawn a
+//! session, split out of `lifecycle.rs` in v0.5.0-mac.5b.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use noriba_config::Config;
+use noriba_config::workspace::WorkspaceState;
+use noriba_pty::{NativePty, Pty, PtySpec};
+use noriba_terminal::TerminalDefaults;
+
+use crate::session::Session;
+use crate::state::app_state::AppState;
+use crate::state::ids::TerminalId;
+use crate::state::project::TerminalSpec;
+use crate::state::shell_choice::{ShellChoice, ShellInit};
+
+use super::super::AppError;
+
+/// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
+/// `cols` x `rows` — the same `ShellChoice::to_pty_spec` call `App::new`
+/// (pre-Task-5) and `App::spawn_terminal` already used, extracted so
+/// `restore_from_workspace` and `first_run` share it too.
+fn pty_spec_for(
+    spec: &TerminalSpec,
+    cols: u16,
+    rows: u16,
+    integration_enabled: bool,
+    hook_dir: Option<&Path>,
+) -> (PtySpec, ShellInit) {
+    spec.shell.to_pty_spec(
+        cols,
+        rows,
+        spec.cwd.as_deref(),
+        integration_enabled,
+        hook_dir,
+    )
+}
+
+/// Spawn a PTY-backed `Session` for `pty_spec`, wired to post wake notifications
+/// to the caller-supplied `wake` function on every output chunk / exit.
+pub(in crate::app) fn spawn_session(
+    pty_spec: PtySpec,
+    init: ShellInit,
+    wake: Option<noriba_pty::WakeFn>,
+    cols: u16,
+    rows: u16,
+    defaults: TerminalDefaults,
+    include_pty_output: bool,
+) -> Result<Session, AppError> {
+    let mut pty = NativePty::spawn_with_wake(pty_spec, wake)?;
+    if let ShellInit::SendBytes(bytes) = init {
+        // Best-effort: shell may not be ready to read for a few ms after
+        // spawn; portable-pty buffers writes so the bytes reach stdin once
+        // the master pipe drains. A write failure here isn't fatal — the
+        // shell still works, cwd tracking just doesn't fire for it.
+        if let Err(e) = pty.write(&bytes) {
+            tracing::warn!(target: "noriba", "cwd hook install failed: {e:?}");
+        }
+    }
+    let mut session = Session::with_defaults(Box::new(pty), cols, rows, defaults);
+    // v0.4.8: checked once at spawn time — settings.crash_diagnostics
+    // .include_pty_output toggled at runtime does NOT retroactively enable
+    // the tail for sessions already spawned (documented limitation).
+    if include_pty_output {
+        session.enable_output_tail();
+    }
+    Ok(session)
+}
+
+/// Rebuild every persisted project/terminal from a loaded workspace,
+/// spawning a PTY session for each `TerminalSpec` in
+/// `project.terminals[]` order (spec §6.2). A terminal whose shell fails
+/// to spawn (e.g. a WSL distro that was uninstalled since last run) is
+/// logged and dropped from `AppState` rather than aborting the whole
+/// restore — `initial_dirty` (the returned `bool`) tells `App::new`
+/// whether to persist that pruned state right away.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn restore_from_workspace(
+    ws: WorkspaceState,
+    wake: Option<noriba_pty::WakeFn>,
+    cols: u16,
+    rows: u16,
+    defaults: TerminalDefaults,
+    integration_enabled: bool,
+    hook_dir: Option<&Path>,
+    include_pty_output: bool,
+) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
+    let mut state = AppState::from_workspace(&ws);
+    let mut sessions = HashMap::new();
+
+    // Collect failed spec ids and remove them after the walk — mutating
+    // `state.projects` while iterating it above is awkward.
+    let mut failed: Vec<TerminalId> = Vec::new();
+    for project in &state.projects {
+        for spec in &project.terminals {
+            let (pty_spec, init) = pty_spec_for(spec, cols, rows, integration_enabled, hook_dir);
+            match spawn_session(
+                pty_spec,
+                init,
+                wake.clone(),
+                cols,
+                rows,
+                defaults,
+                include_pty_output,
+            ) {
+                Ok(session) => {
+                    sessions.insert(spec.id, session);
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        terminal_id = %spec.id.into_uuid(),
+                        shell = ?spec.shell,
+                        error = %e,
+                        "restore: failed to spawn shell for persisted terminal; skipping"
+                    );
+                    failed.push(spec.id);
+                }
+            }
+        }
+    }
+    let partial_failure = !failed.is_empty();
+    for tid in failed {
+        state.close_terminal(tid);
+    }
+
+    if let Some(tid) = state.active_terminal {
+        state.ensure_preview_visible(tid);
+    }
+
+    let session_count: usize = state.projects.iter().map(|p| p.terminals.len()).sum();
+    tracing::info!(
+        projects = state.projects.len(),
+        sessions = session_count,
+        "workspace restored"
+    );
+
+    Ok((state, sessions, partial_failure))
+}
+
+/// No persisted workspace: seed the single default ("General") project
+/// and spawn one terminal for it, using `cli_shell` (the `--shell` flag)
+/// when given, else the config file's `[shell]` default. Always reports
+/// `initial_dirty = true` so `App::new` persists this freshly-seeded
+/// state on the very first save tick rather than waiting for the user to
+/// mutate something.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn first_run(
+    cli_shell: Option<ShellChoice>,
+    config: &Config,
+    wake: Option<noriba_pty::WakeFn>,
+    cols: u16,
+    rows: u16,
+    defaults: TerminalDefaults,
+    integration_enabled: bool,
+    hook_dir: Option<&Path>,
+    include_pty_output: bool,
+) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
+    let (mut state, pid) = AppState::seeded();
+    let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
+    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled, hook_dir);
+    let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
+    let session = spawn_session(
+        pty_spec,
+        init,
+        wake,
+        cols,
+        rows,
+        defaults,
+        include_pty_output,
+    )?;
+    let tid = spec.id;
+    state
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .expect("seeded() always returns the id of its own project")
+        .terminals
+        .push(spec);
+    state.active_terminal = Some(tid);
+    let mut sessions = HashMap::new();
+    sessions.insert(tid, session);
+    Ok((state, sessions, true))
+}
+
+/// A workspace shaped exactly like `AppState::seeded()` (one default
+/// "General" project, zero terminals, no active terminal) but expressed
+/// as a `WorkspaceState` so headless test constructors can drive
+/// `from_parts` through the `restore_from_workspace` path instead of
+/// `first_run`, which would spawn a real shell process. Built via the
+/// real `AppState -> WorkspaceState` snapshot conversion rather than a
+/// hand-rolled literal, so it can never drift from what `seeded()`
+/// actually produces.
+pub(super) fn seeded_test_workspace() -> WorkspaceState {
+    let (state, _pid) = AppState::seeded();
+    crate::state::persist::snapshot(&state)
+}

@@ -292,9 +292,22 @@ impl AppState {
     /// `active_terminal` when `tid` *was* the active terminal (spec
     /// §5.5) — closing a background terminal must not steal focus away
     /// from whatever the user is currently looking at.
-    pub fn close_terminal(&mut self, tid: TerminalId) -> Option<TerminalId> {
+    /// Drop the unread badges and toasts of a terminal that is going away.
+    /// Its toasts would point at nothing (v0.5.0-mac.5b QA: Reconnect /
+    /// Delete / click-to-activate did nothing); startup-crash toasts belong
+    /// to no terminal and stay.
+    fn forget_terminal_notifications(&mut self, tid: TerminalId) {
         self.unread_bells.remove(&tid);
         self.unread_failures.remove(&tid);
+        self.toasts.retain(|t| match t {
+            ToastItem::SessionCrash { terminal_id, .. } => *terminal_id != tid,
+            ToastItem::StartupCrash { .. } => true,
+        });
+        self.completion_toasts.retain(|t| t.tid != tid);
+    }
+
+    pub fn close_terminal(&mut self, tid: TerminalId) -> Option<TerminalId> {
+        self.forget_terminal_notifications(tid);
         let pid = self.find_project_of(tid)?;
         let project = self.projects.iter_mut().find(|p| p.id == pid)?;
         let idx = project.terminals.iter().position(|t| t.id == tid)?;
@@ -355,6 +368,9 @@ impl AppState {
         if let Some(idx) = self.projects.iter().position(|p| p.id == pid) {
             for t in &self.projects[idx].terminals {
                 removed_terminals.push(t.id);
+            }
+            for tid in &removed_terminals {
+                self.forget_terminal_notifications(*tid);
             }
             self.projects.remove(idx);
             if self.active_project == Some(pid) {

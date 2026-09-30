@@ -70,7 +70,7 @@ impl AnimationState {
     /// `is_active`, but against an explicit instant rather than
     /// `Instant::now()` — lets tests check "still active" / "done"
     /// without sleeping.
-    fn is_active_at(&self, now: Instant) -> bool {
+    pub(crate) fn is_active_at(&self, now: Instant) -> bool {
         self.splitter_drag.is_some()
             || self.hovers.values().any(|h| h.is_active(now))
             || self.gradient_bars.values().any(|h| h.is_active(now))

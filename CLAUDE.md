@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.14** (Windows) / **v0.5.0-mac.5a** (macOS feature parity): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.14** (Windows) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -812,6 +812,82 @@ zsh `~/.zshenv`, OSC 7 percent-encoding and pixel-snapshot 0-diff) all pass
 (`docs/manual-qa-v0.5.0-mac.5a.md`). Next: v0.4.14-equivalent VT scroll-region
 fix (separate branch), then v0.5.0-mac.5b.
 
+v0.5.0-mac.5b (2026-09-30 completed, branch `feature/mac-5b-render-polish`; manual QA
+passed, power measurements deferred):
+macOS render polish and power saving. Task 1 / 2 split `state/shell_choice.rs` and
+`app/lifecycle.rs` into `state/shell_choice/` and `app/lifecycle/` (behaviour-neutral,
+public paths unchanged; `337ef63` is the "before" build for the measurements). **Frame
+stats**: `app/frame_stats.rs` logs `full / partial / skipped_hidden` every 10 s at INFO
+(target `noriba_gui::render`) only when `NORIBA_FRAME_STATS=1` (not `RUST_LOG`: the
+noriba-gui tracing-subscriber has no env-filter feature and enabling it would add
+transitive crates; no line in a 10 s window means 0 frames). **Metal partial frames**:
+`MetalBackend::begin_partial_frame` / `open_frame` keep the last presented texture
+(`RetainedFrame`), blit it into the new drawable and draw with `LoadAction::Load`, so
+only the dirty rect is redrawn; `metal/partial.rs::dirty_to_px` converts the DIP rect to
+physical px, `MetalCanvas::push_root_clip` installs an unpoppable root scissor so no
+draw escapes the dirty rect, and `MetalCanvas::visible` culls draws outside the scissor;
+when there is no retained texture or the size / scale changed the frame falls back to a
+full frame (`partial_frame_count` observes the partial ones). **Dirty regions**:
+`crates/noriba-gui/src/dirty_region.rs` defines `DirtyRegion {Clean, Partial, Full}`;
+`RedrawScheduler::{request_partial, take_dirty}` accumulate it and the macOS
+`Window::get_update_rect` takes the dirt (Clean / Full → `None` = full frame, so "Clean"
+means full and any unknown redraw trigger is safe by default);
+`Window::supports_partial_redraw` is true on macOS and false on Windows (Windows keeps
+the v0.4.7 `invalidate_body_rect` path untouched). **Blink**: `app/blink_rect.rs`
+(`cursor_cell_rect`, `BLINK_DIRTY_MARGIN_DIP = 2.0`, `App::blink_dirty_rect`) limits a
+cursor-blink frame to the cursor cell (2 cells for a wide glyph). **Occlusion**:
+`WindowState::{occluded, is_hidden}` (hidden = minimized or occluded),
+`App::set_window_occluded`, fed by `windowDidChangeOcclusionState:` →
+`PendingInput::Occluded`; Gate 1 (skip Phase B / GPU), the blink park predicate and the
+anim tick predicate all use `is_hidden()`, while Phase A keeps running so completion
+toasts / Dock bounce / crash reaps survive being hidden. Intended Windows change: the
+anim-tick thread now parks while minimized and resumes on restore (QA W-5). **Metal
+shadows**: `metal/shadow.rs` (`ShadowStore`, `shadow_quads`, analytic erf shader
+`shadow_fragment`) implements `create_shadow` / `draw_shadow`, with
+`backend.rs::shadow_spec_key` shared with the D2D backend. **Decisions**: SF Mono stays
+off (Menlo kept: SF Mono is not in the `NSFontManager` family list, only the hidden
+`.AppleSystemUIFontMonospaced`); `CAMetalDisplayLink` and Apple Silicon specific tuning
+went to roadmap §5.3. Invariant to preserve: any new redraw trigger on macOS goes
+through `RedrawScheduler::request` (full) unless it is provably limited to a rect —
+never call `request_partial` for content that PTY output can change. Files over the
+1,000-line guideline: `metal/canvas.rs` (1,107 lines) is now tracked in roadmap §5.3.
+Newly found pre-existing bug (roadmap §5.3): after a reflowing resize a cursor on the
+continuation cell of a wide glyph shifts one column right. **Final-review fix wave
+(force-full rule)**: `app/frame_policy.rs` (`FramePolicy`) is the one decision point for
+state `App::render` changes without a matching request. Invariant to preserve: a frame is
+partial only if nothing but the blink requested it AND the frame fed no PTY bytes, reaped
+no session, is not following a frame that drew a time-driven visual (bell overlay, a
+MainTerminal status label incl. the 3 s residual one, hover / gradient / modal
+animation), and no earlier frame failed after taking dirt (sticky, cleared by the next
+successful full present; a hidden / `SyncPending` render keeps it). `get_update_rect` is
+still called exactly once per render; a forced frame counts as Full in frame stats; the
+rule is applied only when `Window::supports_partial_redraw()` (Windows' update-region
+clip is unchanged). `Session::pump` returns `PumpOutcome { bytes_fed, hit_budget }`;
+when a session used its whole 64 KiB budget `render` re-requests a frame so a backlog
+keeps draining — the one Windows-visible change (extra repaints while a backlog
+drains). `reap_exited_sessions` and the paste path (`send_as_paste` pumps) feed the
+policy too. Any new code that pumps a session or changes on-screen state by time alone
+must feed `FramePolicy`. M1: `RetainedFrame::size_px` is the drawn texture's own size
+and `open_frame` skips the blit (full frame) when the retained and new drawable
+textures differ in size (Metal aborts on a mismatched `copyFromTexture`).
+QA fix (pre-existing since v0.4.2, surfaced on macOS): `NativePty`'s reader thread
+flips `alive = false` on EOF, usually before the child waiter has stored the exit
+status, so a clean `exit` was reaped as a crash (Reconnect / Delete toast) and closed
+on the next frame with the toast left behind. `reap_exited_sessions` now waits for the
+status through the pure `app/exit_reap.rs::exit_decision` (`EXIT_STATUS_GRACE` = 2 s,
+then Dead with an unknown code; the start instant lives in `App.exit_pending_since`,
+cleared on Reconnect), and `AppState::forget_terminal_notifications` drops a
+terminal's SessionCrash toasts, completion toasts and unread badges whenever it is
+closed or its project is deleted (StartupCrash toasts stay). Invariant to preserve:
+never classify an exit from `is_alive()` alone — wait for `exit_status()`.
+`NORIBA_REQUIRE_METAL=1 cargo
+test --workspace` on macOS 1833 passed / 0 failed / 1 ignored (baseline 1773), fmt /
+clippy / `cargo check-win` / `cargo check-mac` clean at every task; new test files
+`crates/noriba-gui/tests/partial_redraw_macos.rs` and `tests/session_exit_race.rs`.
+Manual QA by 洋一郎さん (2026-09-30): macOS M-1..M-14 / M-16..M-19 and Windows
+W-1..W-5 all pass (the QA found the exit-toast bug above, re-checked as M-19); M-15 and
+the power measurements (S1..S5) were deferred (`docs/manual-qa-v0.5.0-mac.5b.md`).
+
 Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
 (2026-09-25 revision).
 
@@ -856,9 +932,11 @@ Authoritative documents (read these before touching architecture):
 - v0.5.0-mac.4 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux.md`
 - v0.5.0-mac.5a design (feature parity at the OS boundary): `docs/superpowers/specs/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md`
 - v0.5.0-mac.5a plan: `docs/superpowers/plans/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity.md`
+- v0.5.0-mac.5b design (render polish): `docs/superpowers/specs/2026-09-30-noriba-v0.5.0-mac.5b-render-polish-design.md`
+- v0.5.0-mac.5b plan: `docs/superpowers/plans/2026-09-30-noriba-v0.5.0-mac.5b-render-polish.md`
 - v0.4.14 design (VT scroll region): `docs/superpowers/specs/2026-09-30-noriba-v0.4.14-vt-scroll-region-design.md`
 - v0.4.14 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.14-vt-scroll-region.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`
+- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
 
 
 ## Environment constraints

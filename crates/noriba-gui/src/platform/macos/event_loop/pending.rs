@@ -85,6 +85,9 @@ pub enum PendingInput {
     Focus(bool),
     /// `windowDidMiniaturize:` (`true`) / `windowDidDeminiaturize:`.
     Minimized(bool),
+    /// `windowDidChangeOcclusionState:` — `true` when the window is not
+    /// visible at all (v0.5.0-mac.5b spec 3-5).
+    Occluded(bool),
     /// The IOKit power-source notification fired; carries the re-probed
     /// `power::query_power_source()` (v0.5.0-mac.5a spec §2-1).
     PowerSource(PowerSource),

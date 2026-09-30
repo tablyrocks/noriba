@@ -332,6 +332,11 @@ define_class!(
             self.dispatch(PendingInput::Minimized(false));
         }
 
+        #[unsafe(method(windowDidChangeOcclusionState:))]
+        fn window_did_change_occlusion_state(&self, _notification: &NSNotification) {
+            self.occlusion_changed();
+        }
+
         #[unsafe(method(windowDidMove:))]
         fn window_did_move(&self, _notification: &NSNotification) {
             self.dispatch(PendingInput::GeometryChanged);

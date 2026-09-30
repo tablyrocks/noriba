@@ -68,3 +68,25 @@ pub struct ShadowSpec {
 /// same spec (e.g. on every DPI change) returns the existing id (spec §5.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ShadowId(pub u32);
+
+/// Dedupe key for a `ShadowSpec`: the bit pattern of every `f32`, in a
+/// fixed order. Each layer contributes the same number of words, so specs
+/// with different layer counts never collide. Shared by every backend's
+/// `create_shadow` (D2D bakes, Metal registers).
+pub(crate) fn shadow_spec_key(spec: &ShadowSpec) -> Vec<u32> {
+    let mut key = Vec::with_capacity(1 + spec.layers.len() * 8);
+    key.push(spec.corner_radius.to_bits());
+    for l in &spec.layers {
+        key.extend_from_slice(&[
+            l.color.r.to_bits(),
+            l.color.g.to_bits(),
+            l.color.b.to_bits(),
+            l.color.a.to_bits(),
+            l.offset.x.to_bits(),
+            l.offset.y.to_bits(),
+            l.blur_radius.to_bits(),
+            l.spread.to_bits(),
+        ]);
+    }
+    key
+}

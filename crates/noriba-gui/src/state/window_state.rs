@@ -28,6 +28,10 @@ pub struct WindowState {
     /// an axis independent of `power_source` (v0.5.0-mac.5a spec §2-2).
     /// Always `false` on Windows.
     pub low_power_mode: bool,
+    /// Fully covered / on another Space / screen locked (macOS
+    /// `NSWindowOcclusionState` without `Visible`, v0.5.0-mac.5b). `false`
+    /// at boot so the first frame renders; always `false` on Windows.
+    pub occluded: bool,
 }
 
 impl WindowState {
@@ -39,7 +43,14 @@ impl WindowState {
             minimized: false,
             power_source: PowerSource::Unknown,
             low_power_mode: false,
+            occluded: false,
         }
+    }
+
+    /// Nothing drawn could be seen: minimized or occluded. Gates Phase B
+    /// of `App::render` and parks the blink / anim tick threads.
+    pub fn is_hidden(&self) -> bool {
+        self.minimized || self.occluded
     }
 
     /// Spinner tick interval for the v0.4.6 Running-elapsed counter.
@@ -78,6 +89,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hidden_when_minimized_or_occluded() {
+        let mut s = WindowState::boot();
+        assert!(!s.is_hidden());
+        s.occluded = true;
+        assert!(s.is_hidden());
+        s.occluded = false;
+        s.minimized = true;
+        assert!(s.is_hidden());
+    }
+
+    #[test]
     fn boot_defaults_are_focused_active_no_minimize_unknown_power() {
         let ws = WindowState::boot();
         assert!(
@@ -105,6 +127,7 @@ mod tests {
             minimized: false,
             power_source,
             low_power_mode,
+            occluded: false,
         }
     }
 
