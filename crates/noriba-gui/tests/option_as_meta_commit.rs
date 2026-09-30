@@ -100,3 +100,31 @@ fn saving_the_option_panel_writes_option_as_meta_to_settings_toml() {
         OptionAsMeta::Both
     );
 }
+
+/// QA CLIP-024 (macOS): Save writes `[clipboard]` to settings.toml (into a
+/// `TempDir`, never the real file), so the toggles come back after a restart.
+#[test]
+fn saving_the_clipboard_toggles_writes_them_to_settings_toml() {
+    let mut app = App::new_test_app().expect("test app");
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("settings.toml");
+    app.settings_save = Some(SaveHandle::<SettingsState>::spawn(path.clone()));
+
+    let terminal = app.settings().terminal.clone();
+    let mut modal = Modal::terminal_settings(&terminal, false, fonts())
+        .with_clipboard(app.clipboard_settings());
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.handle_click(WidgetId::TerminalSettingsCopyOnSelect); // off -> on
+    }
+    save_top_modal(&mut app, modal);
+
+    app.settings_save.take().unwrap().flush_and_join();
+    let loaded = settings_io::load(&path).expect("settings saved");
+    assert_eq!(
+        loaded.clipboard,
+        noriba_config::settings::ClipboardSettings {
+            copy_on_select: true,
+            right_click_paste: false,
+        }
+    );
+}

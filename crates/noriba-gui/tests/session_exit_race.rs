@@ -173,3 +173,34 @@ fn reconnect_forgets_the_previous_exit_grace_start() {
 
     assert!(!app.test_exit_pending(tid));
 }
+
+/// QA SESS-004 (macOS twin of the `state_semantics` tests, which are
+/// Windows-only): `exit 3` leaves a DEAD terminal with a crash toast, a
+/// Reconnect revives it and clears the toast, and a plain `exit` closes the
+/// terminal with no toast. Uses `FakePty` only (no real shell).
+#[test]
+fn exit_code_gives_a_dead_toast_reconnect_revives_and_clean_exit_closes() {
+    let Some(mut app) = test_app() else {
+        return;
+    };
+    let (tid, _fake) = app.test_seed_fake_session();
+    app.simulate_session_exit(tid, Some(3), false);
+    assert_eq!(
+        app.terminal_status(tid),
+        Some(TerminalStatus::Dead {
+            exit_code: Some(3),
+            signal: None,
+        })
+    );
+    assert!(matches!(
+        app.toasts(),
+        [ToastItem::SessionCrash { terminal_id, exit_code: Some(3), .. }] if *terminal_id == tid
+    ));
+
+    app.reconnect_terminal_with_pty(tid, Box::new(noriba_pty::FakePty::new()));
+    assert_eq!(app.terminal_status(tid), Some(TerminalStatus::Alive));
+
+    app.simulate_session_exit(tid, Some(0), true);
+    assert!(!app.has_terminal(tid));
+    assert!(app.toasts().is_empty(), "a plain exit shows no toast");
+}

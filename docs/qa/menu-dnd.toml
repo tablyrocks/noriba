@@ -35,6 +35,7 @@ tests_macos = [
   "noriba-gui[test:menu_commands]::menu_project_cycle_steps_once_and_commits_immediately",
   "noriba-gui[lib]::platform::macos::tests::menu::mac_host_menu_paste_reaches_the_pty_through_the_clipboard",
   "noriba-gui[lib]::platform::macos::tests::menu::mac_host_menu_copy_without_selection_leaves_the_clipboard_alone",
+  "noriba-gui[test:new_terminal_spawn_macos]::cmd_t_plus_button_and_single_candidate_request_spawn_the_login_shell_at_once",
 ]
 
 [[item]]

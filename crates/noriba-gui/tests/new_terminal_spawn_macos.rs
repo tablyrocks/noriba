@@ -14,7 +14,7 @@
 
 use std::process::Command;
 
-use noriba_gui::app::App;
+use noriba_gui::app::{App, MenuCommand};
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::shortcut::ShortcutAction;
 use noriba_gui::state::shell_choice::{NewTerminalPlan, PickerShellEntry, ShellChoice};
@@ -81,6 +81,11 @@ fn new_terminal_spawn_child_entry() {
     let before = app.state().live_terminal_count();
     app.dispatch(WidgetAction::OpenShellPicker);
     assert_spawned_one_at_once(&app, before, "+ button");
+
+    // The Shell > New Terminal menu item (QA MENU-002).
+    let before = app.state().live_terminal_count();
+    app.dispatch_menu(MenuCommand::Shortcut(ShortcutAction::OpenShellPicker));
+    assert_spawned_one_at_once(&app, before, "New Terminal menu item");
 
     // Close every spawned shell (dropping the PTY hangs it up).
     let tids: Vec<_> = app
