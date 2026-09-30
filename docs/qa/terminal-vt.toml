@@ -20,29 +20,28 @@ id = "VT-002"
 title = "vim Ctrl-D / Ctrl-U / Ctrl-F / Ctrl-B scroll without corruption"
 introduced = "v0.4.14"
 os = ["windows", "macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. In vim on a long file, press Ctrl-D, Ctrl-U, Ctrl-F, Ctrl-B
-"""
-expect = "Half-screen / full-screen scrolling does not corrupt the screen"
+# vt_golden fixture vim_page
+kind = "auto"
+tests = [
+  "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::su_scrolls_the_region_up_regardless_of_the_cursor",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::sd_scrolls_the_region_down",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::su_and_sd_counts_are_clamped_to_the_region",
+  "noriba-terminal[lib]::terminal::tests::invariants::random_input_never_breaks_terminal_invariants",
+]
 
 [[item]]
 id = "VT-003"
 title = "After :split / :vsplit each window scrolls without disturbing the others or the status line"
 introduced = "v0.4.14"
 os = ["windows", "macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. In vim run :split and :vsplit
-2. Scroll in each window
-"""
-expect = "Other windows and the status line stay intact"
+# vt_golden fixtures vim_split (:split) and vim_vsplit (:vsplit)
+kind = "auto"
+tests = [
+  "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::partial_region_scrolling_never_feeds_scrollback",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::lf_below_the_region_moves_down_then_stays_on_the_bottom_row",
+]
 
 [[item]]
 id = "VT-004"
@@ -72,15 +71,14 @@ id = "VT-006"
 title = "htop and tmux split panes: only the pane scrolls, resize keeps the layout"
 introduced = "v0.4.14"
 os = ["windows", "macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Run htop (quit with q); resize the window
-2. Run tmux, split horizontally and vertically, run `seq 1 200` in each pane
-"""
-expect = "htop draws cleanly and survives a resize; only the pane being written to scrolls"
+# vt_golden fixtures htop and tmux_split; resizes: the random invariant test
+kind = "auto"
+tests = [
+  "noriba-terminal[test:vt_golden]::recorded_full_screen_apps_render_as_expected",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::each_screen_keeps_its_own_region",
+  "noriba-terminal[lib]::terminal::tests::scroll_region::resize_resets_the_scroll_region",
+  "noriba-terminal[lib]::terminal::tests::invariants::random_input_never_breaks_terminal_invariants",
+]
 
 [[item]]
 id = "VT-007"

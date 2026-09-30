@@ -1,0 +1,30 @@
+# vim -u NONE -N -i NONE lines.txt, 80x24, :vsplit then 30 x j (left), Ctrl-W l, 40 x j (right)
+# left window cols 0-39, separator `|` col 40, right window cols 41-79; text rows 0-21 (22 lines),
+# status lines row 22 ("lines.txt" at col 0 and col 41), command line row 23.
+# left: cursor to line 31 -> top line 10; right: cursor to line 41 -> top line 20 (cursor col 41, row 21)
+size 80 24
+cursor 41 21
+0|line 010                                |line 020
+1|line 011                                |line 021
+2|line 012                                |line 022
+3|line 013                                |line 023
+4|line 014                                |line 024
+5|line 015                                |line 025
+6|line 016                                |line 026
+7|line 017                                |line 027
+8|line 018                                |line 028
+9|line 019                                |line 029
+10|line 020                                |line 030
+11|line 021                                |line 031
+12|line 022                                |line 032
+13|line 023                                |line 033
+14|line 024                                |line 034
+15|line 025                                |line 035
+16|line 026                                |line 036
+17|line 027                                |line 037
+18|line 028                                |line 038
+19|line 029                                |line 039
+20|line 030                                |line 040
+21|line 031                                |line 041
+22|lines.txt                                lines.txt
+23|

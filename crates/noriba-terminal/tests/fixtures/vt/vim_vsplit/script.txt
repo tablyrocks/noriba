@@ -1,0 +1,13 @@
+# :vsplit, 30 x `j` in the left (new, current) window, Ctrl-W l, then
+# 40 x `j` in the right window — each window scrolls on its own while the
+# other window, the vertical separator and the status lines stay put.
+sleep 800
+keys :vsplit\r
+sleep 300
+repeat 30 j
+sleep 200
+keys \x17l
+sleep 200
+repeat 40 j
+snapshot
+keys :qa!\r

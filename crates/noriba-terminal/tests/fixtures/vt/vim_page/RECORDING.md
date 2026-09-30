@@ -1,0 +1,10 @@
+# vim_page
+
+- Recorded: 2026-10-01 on macOS 26.3.1, vim 9.1 (2024 Jan 02, compiled Jan 16 2026, patches 1-1752)
+- Command: `cargo run -p noriba-pty --example vt_record -- vim_page/script.txt vim_page/output.bin -- /usr/bin/vim -u NONE -N -i NONE lines.txt`
+- Size: 80x24, `TERM=xterm-256color`, `LANG=en_US.UTF-8`, fresh `$HOME` / cwd holding `lines.txt` ("line 001".."line 200"); `-u NONE` reads no vimrc and `-i NONE` reads / writes no viminfo, so the user's `~/.vimrc` / `~/.viminfo` are never touched
+- Recorded bytes: 1906 (7 DECSTBM, 1 IL `CSI 11 L`, 2 DL `CSI 11 M`, 0 RI). Re-recording gives byte-identical output.
+- Key order: Ctrl-F / Ctrl-F / Ctrl-B first, Ctrl-D / Ctrl-D / Ctrl-U last. vim redraws the whole text area (ED 2) for Ctrl-F and rewrites only the changed digits for Ctrl-B, while Ctrl-D / Ctrl-U scroll the text area with DECSTBM 1;23 + DL / IL of 11 lines. The half-page keys come last so the final screen depends on the partial-region scrolls (with Ctrl-F last, its ED 2 would erase their effect).
+- Expected screen: derived by hand from `lines.txt` and the key script (see the comments in `expected.txt`), not copied from noriba's output: 23-line text area, `'scroll'` = 11, Ctrl-F / Ctrl-B keep a two-line overlap, `scrolloff` = 0.
+- Reference: tmux 3.7c served as the independent reference emulator. The same command and keys were run in `tmux -L noriba-ref -f /dev/null new-session -d -x 80 -y 24` (status off, `env -i` with a fresh `HOME` holding the same `lines.txt`) with `send-keys` and read back with `capture-pane -p` and `display -p '#{cursor_x} #{cursor_y}'`; every row listed in `expected.txt` matched the tmux screen (0 mismatches).
+- Correction to the hand derivation: the first draft (with the half-page keys first) assumed Ctrl-B leaves the cursor on line 54 because that line stays visible; the reference showed vim 9.1 puts it on the bottom line of the new window. The final key order accounts for that (Ctrl-B leaves the cursor on line 44, so Ctrl-D / Ctrl-D / Ctrl-U end on line 55, row 22).

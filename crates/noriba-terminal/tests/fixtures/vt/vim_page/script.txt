@@ -1,0 +1,20 @@
+# Ctrl-F, Ctrl-F, Ctrl-B (full page with a two-line overlap), then
+# Ctrl-D, Ctrl-D, Ctrl-U (half page, 'scroll' = 11) in a 23-line text area.
+# vim redraws the whole text area for Ctrl-F, rewrites only the changed
+# digits for Ctrl-B, and scrolls with DECSTBM + DL / IL for Ctrl-D / Ctrl-U,
+# so the final screen depends on the partial-region scrolls.
+sleep 800
+keys \x06
+sleep 200
+keys \x06
+sleep 200
+keys \x02
+sleep 200
+keys \x04
+sleep 200
+keys \x04
+sleep 200
+keys \x15
+sleep 200
+snapshot
+keys :q!\r
