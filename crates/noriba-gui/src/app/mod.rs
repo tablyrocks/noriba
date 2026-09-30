@@ -188,6 +188,8 @@ pub struct App {
     /// revision, but the tick still drives the MainTerminal header's
     /// elapsed counter.
     last_spinner_tick: Instant,
+    /// v0.5.0-mac.5b: per-kind frame counters for the render debug log.
+    frame_stats: frame_stats::FrameStats,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
@@ -230,6 +232,7 @@ mod modal_ops;
 
 mod terminal_ops;
 
+mod frame_stats;
 mod render;
 
 impl App {

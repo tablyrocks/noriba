@@ -309,6 +309,20 @@ impl App {
         }
     }
 
+    /// Record one frame of `kind` and emit the periodic debug line.
+    fn note_frame(&mut self, kind: super::frame_stats::FrameKind, now: Instant) {
+        self.frame_stats.record(kind);
+        if let Some(c) = self.frame_stats.take_if_due(now) {
+            tracing::debug!(
+                target: "noriba_gui::render",
+                full = c.full,
+                partial = c.partial,
+                skipped_hidden = c.skipped_hidden,
+                "frame stats (last 10 s)"
+            );
+        }
+    }
+
     pub fn render(&mut self) -> Result<(), AppError> {
         // === Phase A: state updates (always runs, even while minimized) ===
         // Advance the top modal's open/close animation before anything
@@ -364,6 +378,7 @@ impl App {
         // Phase B (widget tree + GPU) is skipped — a minimized window can't
         // display anything anyway.
         if self.state.window_state.minimized {
+            self.note_frame(super::frame_stats::FrameKind::SkippedHidden, Instant::now());
             return Ok(());
         }
 
@@ -449,6 +464,8 @@ impl App {
             bell_flash_alpha,
         );
         frame.end_frame()?;
+        // Task 7 passes the real partial-redraw decision here.
+        self.note_frame(super::frame_stats::FrameKind::presented(false), now);
         self.last_tree = Some(tree);
         self.hits = hits;
         Ok(())
