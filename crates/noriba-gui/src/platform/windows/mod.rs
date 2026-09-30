@@ -640,12 +640,18 @@ impl Window {
 
     /// Read the system clipboard's `CF_UNICODETEXT` payload, if any.
     pub fn read_clipboard_text(&self) -> Option<String> {
+        if let Some(text) = test_clipboard::read(self.hwnd) {
+            return text;
+        }
         crate::clipboard::read_text(self.hwnd)
     }
 
     /// Write `text` to the system clipboard as `CF_UNICODETEXT`.
     /// Returns whether the write succeeded.
     pub fn write_clipboard_text(&self, text: &str) -> bool {
+        if test_clipboard::write(self.hwnd, text) {
+            return true;
+        }
         crate::clipboard::write_text(self.hwnd, text)
     }
 
@@ -734,7 +740,54 @@ impl Window {
             )
         }
         .map_err(|e| WindowError::Create(e.to_string()))?;
+        test_clipboard::register(hwnd);
         Ok(Self { hwnd })
+    }
+}
+
+/// In-memory clipboards for the hidden windows made by `Window::create_test`
+/// (mirrors macOS `Window::headless`): tests must never read or overwrite the
+/// real Windows clipboard. A real window is never registered, so its
+/// clipboard calls always reach the OS.
+mod test_clipboard {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static CLIPBOARDS: Mutex<Option<HashMap<isize, Option<String>>>> = Mutex::new(None);
+
+    fn key(hwnd: HWND) -> isize {
+        hwnd.0 as isize
+    }
+
+    pub(super) fn register(hwnd: HWND) {
+        CLIPBOARDS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(key(hwnd), None);
+    }
+
+    /// `None` = not a test window; `Some(text)` = the in-memory content.
+    pub(super) fn read(hwnd: HWND) -> Option<Option<String>> {
+        CLIPBOARDS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&key(hwnd)).cloned())
+    }
+
+    /// Returns whether `hwnd` is a test window (and so was written in memory).
+    pub(super) fn write(hwnd: HWND, text: &str) -> bool {
+        let mut guard = CLIPBOARDS.lock().unwrap_or_else(PoisonError::into_inner);
+        match guard.as_mut().and_then(|m| m.get_mut(&key(hwnd))) {
+            Some(slot) => {
+                *slot = Some(text.to_owned());
+                true
+            }
+            None => false,
+        }
     }
 }
 
