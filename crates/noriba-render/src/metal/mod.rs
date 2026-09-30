@@ -593,6 +593,12 @@ impl MetalBackend {
             .commandBuffer()
             .ok_or_else(|| RenderError::Init("failed to create command buffer".into()))?;
 
+        // A retained texture whose dims differ from the new drawable's can
+        // neither be blitted (Metal asserts on a size mismatch) nor trusted
+        // as the frame's base: draw a full frame instead.
+        let partial = partial.filter(|(_, previous)| {
+            previous.width() == target.width() && previous.height() == target.height()
+        });
         let is_partial = partial.is_some();
         if let Some((_, previous)) = &partial
             && Retained::as_ptr(previous) != Retained::as_ptr(&target)
@@ -600,10 +606,10 @@ impl MetalBackend {
             let blit = cmd_buf
                 .blitCommandEncoder()
                 .ok_or_else(|| RenderError::Init("failed to create blit encoder".into()))?;
-            // SAFETY: both textures are drawable-sized BGRA8 (checked via
-            // `size_px` in `begin_partial_frame`) and stay alive until the
-            // command buffer completes (the retained one is owned by
-            // `self`, the target by the drawable).
+            // SAFETY: both textures are BGRA8 of equal dims (the filter
+            // above) and stay alive until the command buffer completes
+            // (the retained one is owned by `self`, the target by the
+            // drawable).
             unsafe { blit.copyFromTexture_toTexture(previous, &target) };
             blit.endEncoding();
         }

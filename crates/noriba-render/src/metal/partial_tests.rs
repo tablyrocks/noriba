@@ -157,3 +157,46 @@ fn draw_outside_root_clip_is_culled_and_inside_is_kept() {
     assert_eq!(off.rgb(&buf, 5, 5).0, 0);
     assert_eq!(off.rgb(&buf, 30, 30).0, 0);
 }
+
+#[test]
+fn retained_size_is_the_drawn_textures_not_the_layers() {
+    let Some(mut b) = metal_backend("retained_size_is_the_drawn_textures_not_the_layers") else {
+        return;
+    };
+    b.resize(64, 64).unwrap();
+    let layer = b.layer.clone();
+    {
+        // The layer is resized behind the backend while a 64x64 drawable
+        // is in flight (e.g. AppKit adjusting `drawableSize`).
+        let mut f = b.begin_frame(1.0).unwrap();
+        f.canvas().clear(RED);
+        layer.setDrawableSize(objc2_core_foundation::CGSize::new(80.0, 64.0));
+        f.end_frame().unwrap();
+    }
+    assert_eq!(b.last_presented.as_ref().unwrap().size_px, (64, 64));
+    let f = b
+        .begin_partial_frame(1.0, Rect::new(0.0, 0.0, 8.0, 8.0))
+        .unwrap();
+    f.end_frame().unwrap();
+    assert_eq!(b.partial_frame_count(), 0, "size mismatch -> full");
+}
+
+#[test]
+fn drawable_size_mismatch_skips_the_blit_and_draws_full() {
+    let Some(mut b) = metal_backend("drawable_size_mismatch_skips_the_blit_and_draws_full") else {
+        return;
+    };
+    b.resize(64, 64).unwrap();
+    full_red(&mut b);
+    // Defence in depth: even if the recorded size agrees with the layer,
+    // a retained texture whose own dims differ from the new drawable's
+    // must never be blitted into it.
+    b.layer
+        .setDrawableSize(objc2_core_foundation::CGSize::new(80.0, 64.0));
+    b.last_presented.as_mut().unwrap().size_px = (80, 64);
+    let f = b
+        .begin_partial_frame(1.0, Rect::new(0.0, 0.0, 8.0, 8.0))
+        .unwrap();
+    f.end_frame().unwrap();
+    assert_eq!(b.partial_frame_count(), 0, "texture dims differ -> full");
+}

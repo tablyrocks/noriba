@@ -1,4 +1,4 @@
-use objc2_metal::{MTLCommandBuffer, MTLCommandEncoder};
+use objc2_metal::{MTLCommandBuffer, MTLCommandEncoder, MTLTexture};
 use objc2_quartz_core::CAMetalDrawable;
 
 use super::MetalBackend;
@@ -45,7 +45,9 @@ impl<'a> RenderFrame for MetalFrame<'a> {
             if self.partial {
                 self.backend.partial_frame_count += 1;
             }
-            let size_px = self.backend.size();
+            // The texture's own dims, not the layer's `drawableSize`: the
+            // layer may have been resized while this drawable was in flight.
+            let size_px = (texture.width() as u32, texture.height() as u32);
             self.backend.last_presented = Some(super::RetainedFrame {
                 texture,
                 size_px,
