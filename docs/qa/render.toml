@@ -17,30 +17,30 @@ id = "RENDER-002"
 title = "During cursor blink, sidebar hover, a toast and opening / closing Terminal Settings draw without blink trails or missing pieces"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. With the cursor blinking, hover a sidebar row
-2. With the cursor blinking, raise a toast (`sleep 6 && echo done`, then switch to another terminal)
-3. With the cursor blinking, open and close Terminal Settings (Cmd+,)
-"""
-expect = "Hover, toast and MainTerminal draw correctly; no blink trails or missing pieces remain, while the modal is open and after it closes"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:partial_redraw_macos]::hovering_a_sidebar_row_during_blink_keeps_frames_full_until_the_fade_ends",
+  "noriba-gui[test:partial_redraw_macos]::blink_only_render_is_partial_with_the_cursor_rect",
+  "noriba-gui[test:partial_redraw_macos]::blink_then_full_request_renders_full_frame",
+  "noriba-gui[test:partial_redraw_macos]::unrequested_render_is_full",
+  "noriba-gui[test:partial_redraw_macos]::bytes_pumped_under_a_blink_request_force_a_full_frame",
+  "noriba-gui[test:partial_redraw_macos]::modal_widens_blink_to_the_body_rect",
+  "noriba-gui[lib]::app::frame_policy::tests::time_driven_visual_forces_exactly_the_next_frame",
+  "noriba-render[lib]::metal::partial_tests::partial_frame_never_touches_pixels_outside_dirty",
+]
 
 [[item]]
 id = "RENDER-003"
 title = "Live resize while blinking leaves no ghost and blinking continues"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. With the cursor blinking, live-resize the window
-"""
-expect = "No ghost image; the cursor keeps blinking after the resize"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:partial_redraw_macos]::blink_continues_after_a_resize_with_the_new_cursor_rect",
+  "noriba-render[lib]::metal::partial_tests::resize_drops_retained_frame",
+  "noriba-render[lib]::metal::partial_tests::drawable_size_mismatch_skips_the_blit_and_draws_full",
+  "noriba-render[lib]::metal::partial_tests::retained_size_is_the_drawn_textures_not_the_layers",
+]
 
 [[item]]
 id = "RENDER-004"
@@ -79,15 +79,13 @@ id = "RENDER-006"
 title = "Bar and Underscore cursors blink without trails"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. In Terminal Settings switch the cursor to Bar, then Underscore
-2. Watch the blink
-"""
-expect = "No trails are left behind"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:partial_redraw_macos]::bar_cursor_blink_frames_are_partial_and_leave_no_trail",
+  "noriba-gui[test:partial_redraw_macos]::underscore_cursor_blink_frames_are_partial_and_leave_no_trail",
+  "noriba-gui[lib]::app::blink_rect::tests::single_cell_with_margin",
+  "noriba-gui[lib]::app::blink_rect::tests::zero_span_is_treated_as_one",
+]
 
 [[item]]
 id = "RENDER-007"
@@ -205,12 +203,9 @@ id = "RENDER-015"
 title = "macOS: the app passes its focus state to the painter, so an unfocused window shows the hollow block cursor (macOS half of RENDER-007)"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
-kind = "manual"
-reason = "other"
-automate_in = "v0.4.16"
-recheck = "never"
-steps = """
-1. Click another app so noriba is unfocused
-2. Look at the cursor
-"""
-expect = "The cursor is a hollow block outline (it stops blinking while unfocused); focusing noriba again fills it"
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:cursor_focus_render_macos]::the_app_draws_a_filled_block_cursor_when_focused_and_a_hollow_one_when_not",
+  "noriba-render[lib]::grid::recording_tests::c_unfocused_block_cursor_strokes_the_hollow_inset_rect",
+  "noriba-gui[test:window_state]::predicate_falls_when_unfocused",
+]

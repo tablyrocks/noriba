@@ -247,6 +247,18 @@ impl App {
         self.backend.layer.clone()
     }
 
+    /// Test-only: BGRA8 read-back (row 0 = top) of the last presented
+    /// frame as `(pixels, width_px, height_px)`, or `None` before the
+    /// first presented frame. Reads the backend's retained drawable
+    /// texture through `noriba_render::metal::test_support`.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub fn test_read_last_frame_bgra(&self) -> Option<(Vec<u8>, u32, u32)> {
+        let (w, h) = self.backend.last_presented.as_ref()?.size_px;
+        let bgra = noriba_render::metal::test_support::read_texture_bgra(&self.backend)?;
+        Some((bgra, w, h))
+    }
+
     /// Test-only: whether `tid` is waiting for its exit status (a grace
     /// period started by `reap_exited_sessions`, see `exit_reap`).
     #[doc(hidden)]
