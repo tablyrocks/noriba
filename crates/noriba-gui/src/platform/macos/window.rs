@@ -10,7 +10,7 @@
 
 use std::fmt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dispatch2::{DispatchQueue, MainThreadBound};
@@ -104,6 +104,8 @@ enum Inner {
     Headless {
         clipboard: Mutex<Option<String>>,
         dirty: Mutex<DirtyRegion>,
+        /// Test-only: how many times `post_quit` was called.
+        quit_requests: AtomicU32,
     },
 }
 
@@ -132,6 +134,7 @@ impl Window {
             inner: Arc::new(Inner::Headless {
                 clipboard: Mutex::new(None),
                 dirty: Mutex::new(DirtyRegion::Clean),
+                quit_requests: AtomicU32::new(0),
             }),
         }
     }
@@ -246,7 +249,8 @@ impl Window {
     /// Headless windows have no application to terminate and leave the
     /// flag alone.
     pub fn post_quit(&self) {
-        if let Inner::Headless { .. } = &*self.inner {
+        if let Inner::Headless { quit_requests, .. } = &*self.inner {
+            quit_requests.fetch_add(1, Ordering::SeqCst);
             return;
         }
         QUIT_CONFIRMED.store(true, Ordering::SeqCst);
@@ -257,6 +261,16 @@ impl Window {
             };
             NSApplication::sharedApplication(mtm).terminate(None);
         });
+    }
+
+    /// Test-only: how many times `post_quit` was called on this headless
+    /// window (zero for a real window).
+    #[doc(hidden)]
+    pub fn test_quit_requests(&self) -> u32 {
+        match &*self.inner {
+            Inner::Headless { quit_requests, .. } => quit_requests.load(Ordering::SeqCst),
+            Inner::AppKit { .. } => 0,
+        }
     }
 
     /// Open the crash-reports folder in Finder (`NSWorkspace openURL:`

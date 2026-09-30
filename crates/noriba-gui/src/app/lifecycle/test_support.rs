@@ -175,6 +175,27 @@ impl App {
         tid
     }
 
+    /// Test-only: whether the process-wide animation tick thread is awake
+    /// (the last value `refresh_anim_tick_awake` wrote).
+    #[doc(hidden)]
+    pub fn test_anim_tick_awake(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            crate::platform::macos::timer::anim_tick_is_awake()
+        }
+        #[cfg(target_os = "windows")]
+        {
+            crate::window::anim_tick_is_awake()
+        }
+    }
+
+    /// Test-only: how many quit requests the test window received
+    /// (`Window::post_quit`).
+    #[doc(hidden)]
+    pub fn test_quit_requests(&self) -> u32 {
+        self.window().test_quit_requests()
+    }
+
     /// Test-only: flip `cursor_blinking` without touching a `Session`.
     #[doc(hidden)]
     pub fn test_set_cursor_blinking(&mut self, blinking: bool) {

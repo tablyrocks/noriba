@@ -16,3 +16,32 @@ introduced = "v0.4.16"
 os = ["windows", "macos"]
 kind = "auto"
 tests = ["xtask[lib]::manifest::tests::duplicate_ids_across_files_are_rejected"]
+
+[[item]]
+id = "QAT-003"
+title = "cargo test --workspace, clippy -D warnings, fmt and the cross-target check are green on the host"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "auto"
+tests = ["gate:test", "gate:clippy", "gate:fmt", "gate:check-cross"]
+
+[[item]]
+id = "QAT-004"
+title = "macOS: running the test suite leaves the user's workspace.toml / settings.toml / crash-reports / shell-integration untouched (mtimes unchanged)"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "other"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/lifecycle/test_support.rs",
+  "crates/noriba-gui/src/app/boot.rs",
+  "crates/noriba-gui/src/shell_integration/**",
+  "crates/noriba-gui/src/crash/**",
+]
+steps = """
+1. Note the modification times of workspace.toml, settings.toml, crash-reports/ and shell-integration/ under `~/Library/Application Support/noriba/`
+2. Run `cargo test --workspace`
+3. Compare the modification times
+"""
+expect = "None of the four paths changed"

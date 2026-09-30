@@ -1,0 +1,189 @@
+area = "menu-dnd"
+title = "macOS menu bar and file drag-and-drop"
+
+[[item]]
+id = "MENU-001"
+title = "The menu bar has noriba / Shell / Edit / View / Window with the spec's English labels and key equivalents, no Show Tab Bar, no Help menu"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/menu.rs",
+  "crates/noriba-gui/src/app/menu.rs",
+]
+steps = """
+1. Open the menu bar and inspect the noriba / Shell / Edit / View / Window menus
+"""
+expect = "The menus match the spec with English labels and key equivalents (Cmd+, T W N R D C V, Cmd+arrows, Hide Cmd+H, Hide Others Opt+Cmd+H, Quit Cmd+Q, Minimize Cmd+M, Enter Full Screen Ctrl+Cmd+F); no Show Tab Bar item and no Help menu; AppKit-injected items in Edit / Window are expected"
+
+[[item]]
+id = "MENU-002"
+title = "Clicking each noriba menu item does what its shortcut does (New Terminal, Settings, Close Terminal, Rename / Delete Project, Copy, Paste, Next / Previous Project commit immediately)"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:menu_commands]::menu_items_do_what_their_shortcuts_do",
+  "noriba-gui[test:menu_commands]::menu_items_open_the_modal_their_title_promises",
+  "noriba-gui[test:menu_commands]::menu_paste_sends_the_clipboard_to_the_active_terminal",
+  "noriba-gui[test:menu_commands]::menu_copy_with_a_selection_writes_exactly_the_selection",
+  "noriba-gui[test:menu_commands]::menu_new_project_opens_its_modal",
+  "noriba-gui[test:menu_commands]::menu_project_cycle_steps_once_and_commits_immediately",
+  "noriba-gui[lib]::platform::macos::tests::menu::mac_host_menu_paste_reaches_the_pty_through_the_clipboard",
+  "noriba-gui[lib]::platform::macos::tests::menu::mac_host_menu_copy_without_selection_leaves_the_clipboard_alone",
+]
+
+[[item]]
+id = "MENU-003"
+title = "Menu items grey out correctly (any modal; no terminal; General project; Copy without a selection)"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:menu_commands]::every_menu_item_is_disabled_while_a_modal_is_shown",
+  "noriba-gui[test:menu_commands]::seeded_app_without_terminals_enables_only_what_has_a_target",
+  "noriba-gui[test:menu_commands]::active_terminal_enables_close_and_paste_but_not_copy_without_selection",
+  "noriba-gui[test:menu_commands]::non_default_active_project_enables_rename_delete_and_cycling",
+]
+
+[[item]]
+id = "MENU-004"
+title = "Standard items work: About, Hide / Hide Others / Show All, Minimize / Zoom, Enter / Exit Full Screen, Bring All to Front; the Window menu lists the window"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = ["crates/noriba-gui/src/platform/macos/menu.rs"]
+steps = """
+1. Use About, Hide, Hide Others, Show All, Minimize, Zoom, Enter / Exit Full Screen and Bring All to Front from the menus
+2. Open the Window menu
+"""
+expect = "Every standard item behaves as in any Mac app and the Window menu lists the noriba window"
+
+[[item]]
+id = "MENU-005"
+title = "A menu key equivalent (Cmd+T, Cmd+W ...) runs its command exactly once"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/event_loop/view.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/view_callbacks.rs",
+  "crates/noriba-gui/src/platform/macos/menu.rs",
+]
+steps = """
+1. Press Cmd+T and Cmd+W (and the other bound chords) once each and count the effect
+"""
+expect = "Each chord runs its command exactly once (no double spawn / double close through the menu)"
+
+[[item]]
+id = "MENU-006"
+title = "Dropping a Finder file on the terminal body inserts its escaped POSIX path as one paste (bracketed when the shell asked for it), no Enter; the sidebar refuses the drop"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:drop_accept]::on_drop_files_uses_backslash_quoting_on_macos",
+  "noriba-gui[test:drop_accept]::drop_into_a_bracketed_paste_app_is_one_wrapped_paste_without_enter",
+  "noriba-gui[lib]::drop::tests::posix_escapes_space",
+  "noriba-gui[lib]::platform::macos::tests::dnd::mac_host_drop_files_goes_through_on_drop_files",
+  "noriba-gui[lib]::platform::macos::tests::dnd::mac_host_drop_files_outside_the_body_is_ignored",
+  "noriba-gui[test:drop_accept]::on_drop_files_outside_body_sends_nothing",
+]
+
+[[item]]
+id = "MENU-007"
+title = "Several files dropped at once arrive space-joined, escaped, in Finder's selection order"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::drop::tests::payload_posix_multiple_paths_join_with_space",
+  "noriba-gui[lib]::platform::macos::tests::dnd::pasteboard_file_urls_read_back_in_order_and_skip_web_urls",
+]
+
+[[item]]
+id = "MENU-008"
+title = "Names with quote, dollar, parentheses, ampersand, brackets, braces, spaces and Japanese round-trip through ls"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::drop::tests::posix_escapes_every_spec_metacharacter",
+  "noriba-gui[lib]::drop::tests::posix_escapes_ascii_space_inside_japanese_name",
+  "noriba-gui[lib]::drop::tests::payload_posix_round_trips_through_sh_zsh_and_bash",
+]
+
+[[item]]
+id = "MENU-009"
+title = "A dropped folder inserts its escaped path; `cd ` + drop + Enter enters it"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::platform::macos::tests::dnd::file_url_maps_to_its_path_with_spaces_and_japanese",
+  "noriba-gui[lib]::drop::tests::posix_escapes_space",
+]
+
+[[item]]
+id = "MENU-010"
+title = "Outside the body (Sidebar, PreviewCarousel, ProjectHeaderBar), with a modal open, or with no terminal, a drag is refused (no Copy badge) and a drop sends nothing"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[test:drop_accept]::drops_over_the_sidebar_carousel_and_header_are_refused_and_send_nothing",
+  "noriba-gui[test:drop_accept]::drop_would_accept_rejects_outside_main_terminal_body",
+  "noriba-gui[test:drop_accept]::drop_would_accept_rejects_while_a_modal_is_open",
+  "noriba-gui[test:drop_accept]::drop_would_accept_rejects_without_an_active_terminal",
+  "noriba-gui[test:drop_accept]::drop_would_accept_inside_main_terminal_body",
+  "noriba-gui[lib]::platform::macos::tests::dnd::drag_operation_is_copy_when_accepted_and_none_when_refused",
+  "noriba-gui[lib]::platform::macos::tests::dnd::drag_operation_is_optimistic_while_the_host_is_busy",
+]
+
+[[item]]
+id = "MENU-011"
+title = "Real drag from Explorer / Finder: drop a file with a space in its name on the terminal body and on the sidebar"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "external-app"
+recheck = "always"
+steps = """
+1. Drag a file whose name contains a space from Explorer / Finder onto the terminal body
+2. Drag the same file onto the sidebar
+"""
+expect = "The body inserts the quoted / escaped path as one paste with no Enter; the sidebar refuses the drop (forbidden cursor) and inserts nothing"
+
+[[item]]
+id = "MENU-012"
+title = "With no bracketed-paste app (cat), a drop echoes the raw path with no ESC[200~ markers and no Enter"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:drop_accept]::on_drop_files_sends_plain_path_verbatim",
+  "noriba-gui[test:drop_accept]::drop_would_accept_has_no_side_effects",
+]
+
+[[item]]
+id = "MENU-013"
+title = "Windows D&D is unchanged: PowerShell gets \"C:\\...\\my file.txt\"; WSL with wsl_translate_paths = true gets the quoted /mnt/c/... path"
+introduced = "v0.5.0-mac.4"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:drop_accept]::on_drop_files_keeps_double_quote_form_on_windows",
+  "noriba-gui[test:drop_accept]::on_drop_files_translates_to_a_quoted_mnt_path_for_wsl_when_enabled",
+  "noriba-gui[lib]::drop::tests::decide_sends_with_translation_for_wsl_when_setting_on",
+  "noriba-gui[lib]::drop::tests::payload_translate_wsl_true_maps_all_windows_paths",
+  "noriba-gui[lib]::drop::tests::quote_wraps_path_with_space",
+]

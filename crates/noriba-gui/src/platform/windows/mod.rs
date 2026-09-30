@@ -213,7 +213,8 @@ pub trait WindowHandler {
 mod timer;
 pub use timer::{
     WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
-    arm_sync_watchdog, cancel_sync_watchdog, set_anim_tick_awake, set_blink_tick_awake,
+    anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog, set_anim_tick_awake,
+    set_blink_tick_awake,
 };
 
 /// v0.4.7: pure DIP → physical RECT conversion used by
@@ -454,6 +455,7 @@ impl Window {
     /// sites read the same as every other `Window::*` action.
     #[cfg(target_os = "windows")]
     pub fn post_quit(&self) {
+        test_quits::record(self.hwnd);
         unsafe {
             PostQuitMessage(0);
         }
@@ -744,6 +746,7 @@ impl Window {
         .map_err(|e| WindowError::Create(e.to_string()))?;
         test_clipboard::register(hwnd);
         test_invalidations::register(hwnd);
+        test_quits::register(hwnd);
         Ok(Self { hwnd })
     }
 }
@@ -842,7 +845,50 @@ mod test_invalidations {
     }
 }
 
+/// Test-only count of `post_quit` calls per test window, so tests can see
+/// a quit request without a message loop (`PostQuitMessage` only sets a
+/// per-thread flag). Only `Window::create_test` windows are registered.
+mod test_quits {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static COUNTS: Mutex<Option<HashMap<isize, u32>>> = Mutex::new(None);
+
+    pub(super) fn register(hwnd: HWND) {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, 0);
+    }
+
+    pub(super) fn record(hwnd: HWND) {
+        let mut guard = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(c) = guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
+            *c += 1;
+        }
+    }
+
+    pub(super) fn count(hwnd: HWND) -> u32 {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&(hwnd.0 as isize)).copied())
+            .unwrap_or(0)
+    }
+}
+
 impl Window {
+    /// Test-only: how many times `post_quit` was called on a window made by
+    /// `create_test` (zero for any other window).
+    #[doc(hidden)]
+    pub fn test_quit_requests(&self) -> u32 {
+        test_quits::count(self.hwnd)
+    }
+
     /// Test-only: `(full invalidates, body-rect invalidates)` recorded for a
     /// window made by `create_test` (zero for any other window).
     #[doc(hidden)]

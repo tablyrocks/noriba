@@ -1,0 +1,122 @@
+area = "startup-exit"
+title = "Launch, quit confirmation, CLI start-up errors"
+
+[[item]]
+id = "START-001"
+title = "Launch the release build, the default shell prompt appears (PS7 / PS5 with PSReadLine history, Ctrl+R and multi-line paste; macOS login zsh), run a command with Japanese output, then quit with the close button / Cmd+Q, ExitApp, Confirm, relaunch: the workspace is restored"
+introduced = "v0.4.16"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "other"
+recheck = "always"
+steps = """
+1. Launch the release build and wait for the default shell prompt (Windows: PS7 / PS5 with PSReadLine history, Ctrl+R and a multi-line paste; macOS: login zsh)
+2. Run a command that prints Japanese text (for example `echo 日本語`)
+3. Quit with the close button (Windows) / Cmd+Q (macOS), confirm in the ExitApp modal, then launch again
+"""
+expect = "The real shell starts and behaves normally, Japanese output is intact, the ExitApp modal appears and Confirm quits, and the relaunch restores the workspace (projects, terminals, active terminal)"
+
+[[item]]
+id = "START-002"
+title = "With live terminals the close button / Cmd+Q / the noriba > Quit item show ExitApp; Cancel keeps them running; Confirm saves the workspace and quits"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:exit_request]::close_request_with_live_terminals_asks_for_confirmation",
+  "noriba-gui[test:exit_request]::cancelling_the_exit_modal_keeps_the_terminals_running",
+  "noriba-gui[test:exit_request]::confirming_the_exit_modal_saves_the_workspace_and_quits",
+]
+tests_macos = [
+  "noriba-gui[test:exit_request]::close_request_with_live_terminals_asks_for_confirmation",
+  "noriba-gui[test:exit_request]::cancelling_the_exit_modal_keeps_the_terminals_running",
+  "noriba-gui[test:exit_request]::confirming_the_exit_modal_saves_the_workspace_and_quits",
+  "noriba-gui[lib]::platform::macos::tests::hosting::mac_host_close_request_opens_exit_confirmation",
+  "noriba-gui[lib]::platform::macos::tests::quit::second_cmd_q_while_exit_app_is_open_neither_stacks_nor_quits",
+  "noriba-gui[lib]::platform::macos::tests::quit::terminate_reply_lets_only_a_confirmed_quit_through",
+]
+
+[[item]]
+id = "START-003"
+title = "With no terminal left, a close request / Cmd+Q quits at once with no modal"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:exit_request]::close_request_with_no_terminals_quits_at_once_without_a_modal",
+]
+tests_macos = [
+  "noriba-gui[test:exit_request]::close_request_with_no_terminals_quits_at_once_without_a_modal",
+  "noriba-gui[lib]::platform::macos::tests::quit::terminate_reply_lets_only_a_confirmed_quit_through",
+  "noriba-gui[lib]::platform::macos::tests::quit::headless_post_quit_never_arms_the_terminate_gate",
+]
+
+[[item]]
+id = "START-004"
+title = "Cmd+Q / Dock > Quit while a modal is open does nothing (no second modal, no quit)"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "auto"
+tests_macos = [
+  "noriba-gui[lib]::platform::macos::tests::quit::close_request_while_a_modal_is_open_does_nothing",
+  "noriba-gui[lib]::platform::macos::tests::quit::second_cmd_q_while_exit_app_is_open_neither_stacks_nor_quits",
+]
+
+[[item]]
+id = "START-005"
+title = "Dock > Quit behaves like Cmd+Q, and brings noriba forward (visible ExitApp) when it is backgrounded or minimized"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+automate_in = "v0.4.18"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/window.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
+]
+steps = """
+1. With live terminals use Dock > Quit
+2. Repeat with noriba in the background and with its window minimized
+"""
+expect = "The same ExitApp modal as Cmd+Q appears, and noriba is brought forward (unhidden, activated, deminiaturized) so the modal is visible"
+
+[[item]]
+id = "START-006"
+title = "Logout / restart with live terminals: macOS reports that noriba interrupted logout and ExitApp is shown"
+introduced = "v0.5.0-mac.4"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
+  "crates/noriba-gui/src/platform/macos/window.rs",
+]
+steps = """
+1. With live terminals open, start a macOS logout or restart
+"""
+expect = "macOS reports that noriba interrupted the logout and the ExitApp modal is shown; confirming it quits"
+
+[[item]]
+id = "START-007"
+title = "--shell login / --shell wsl with an existing workspace restores the workspace and logs `--shell ignored`"
+introduced = "v0.5.0-mac.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::boot::tests::restored_workspace_ignores_cli_shell_with_a_warning",
+  "noriba-gui[lib]::app::boot::tests::first_run_keeps_cli_shell_without_warnings",
+]
+
+[[item]]
+id = "START-008"
+title = "noriba --shell login on Windows prints `noriba: --shell login is not available on this platform` and exits with code 2"
+introduced = "v0.5.0-mac.4"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:cli_exit]::shell_login_is_refused_on_windows_with_exit_code_2",
+  "noriba-gui[lib]::cli::tests::validate_cli_shell_rejects_login_on_windows",
+  "noriba-gui[lib]::app::boot::tests::load_boot_rejects_an_unavailable_cli_shell",
+]

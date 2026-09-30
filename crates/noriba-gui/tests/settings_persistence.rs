@@ -1,0 +1,45 @@
+//! QA PERSIST-002: a bell style and a colour scheme chosen in Terminal
+//! Settings survive save -> reload -> the next start. Runs on both OSes; it
+//! only ever writes into a `TempDir`, never the real settings file.
+
+use tempfile::TempDir;
+
+use noriba_config::settings::{SettingsState, TerminalSettings};
+use noriba_config::{BellStyle, settings_io};
+use noriba_gui::app::App;
+use noriba_gui::state::persist::SaveHandle;
+
+#[test]
+fn a_non_default_bell_and_colour_scheme_survive_save_and_reload() {
+    let mut app = App::new_test_app().expect("test app");
+    let default_bg = app.painter.background();
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("settings.toml");
+    app.settings_save = Some(SaveHandle::<SettingsState>::spawn(path.clone()));
+
+    let chosen = TerminalSettings {
+        bell: BellStyle::Visual,
+        color_scheme: "nord".into(),
+        ..app.settings.terminal.clone()
+    };
+    assert_ne!(BellStyle::default(), BellStyle::Visual);
+    app.confirm_terminal_settings(chosen.clone(), false);
+    let handle = app.settings_save.take().unwrap();
+    handle.flush_and_join();
+
+    let loaded = settings_io::load(&path).expect("settings were saved");
+    assert_eq!(loaded.terminal.bell, BellStyle::Visual);
+    assert_eq!(loaded.terminal.color_scheme, "nord");
+
+    // The next start: the reloaded settings drive the bell and the palette.
+    let restarted = App::new_test_app_with_settings(loaded).expect("restarted app");
+    assert_eq!(restarted.settings.terminal.bell, BellStyle::Visual);
+    assert_eq!(restarted.settings.terminal.color_scheme, "nord");
+    assert_ne!(
+        restarted.painter.background(),
+        default_bg,
+        "the restarted painter uses the nord background"
+    );
+    assert_eq!(restarted.painter.background(), app.painter.background());
+}
