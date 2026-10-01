@@ -3,84 +3,45 @@ title = "Window geometry, zoom / full screen / displays, power-saving state"
 
 [[item]]
 id = "WIN-001"
-title = "macOS: window position / size restore on relaunch; an unreachable saved frame (normal_x = 99999, normal_width = 0) falls back to the centered default"
+title = "macOS: a moved / resized frame is saved to settings.toml and a window rebuilt in-process from it opens at that frame (within 1 pt, not zoomed); an unreachable saved frame (normal_x = 99999, normal_width = 0) logs the fallback and opens at the default 1024x640 content size, horizontally centred on the primary screen (no real relaunch)"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/cocoa_geometry.rs",
-  "crates/noriba-gui/src/platform/macos/window.rs",
-  "crates/noriba-gui/src/platform/macos/event_loop/**",
-  "crates/noriba-gui/src/main_macos.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::win001_frame_round_trips_through_settings_toml",
+  "noriba-gui[test:macos_events]::window::win001_unreachable_saved_frames_fall_back_to_the_centred_default",
 ]
-steps = """
-1. Move and resize the window, quit, relaunch
-2. Quit, set `normal_x = 99999` in settings.toml, relaunch; repeat with `normal_width = 0`
-"""
-expect = "The first relaunch restores the same position and size (within 1 pt); the hand-edited frames open centered at the default 1024x640 on the main screen and the trace log shows the fallback line"
 
 [[item]]
 id = "WIN-002"
-title = "A zoomed window reopens zoomed and un-zooms to the pre-zoom frame"
+title = "A real zoom: on a never-shown window is saved as Maximized; a window rebuilt in-process from that settings.toml opens zoomed and un-zooms to the pre-zoom frame"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/cocoa_geometry.rs",
-  "crates/noriba-gui/src/platform/macos/window.rs",
-  "crates/noriba-gui/src/platform/macos/event_loop/**",
-  "crates/noriba-gui/src/main_macos.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::win002_zoomed_window_reopens_zoomed_and_unzooms_to_the_pre_zoom_frame",
 ]
-steps = """
-1. Zoom via a title-bar double-click and via Window > Zoom, then quit and relaunch
-2. Un-zoom the reopened window
-"""
-expect = "The window opens zoomed; un-zooming returns to the frame from before the zoom, across the relaunch"
 
 [[item]]
 id = "WIN-003"
-title = "Quitting in native full screen reopens at the pre-full-screen frame, not full screen"
+title = "windowWillEnterFullScreen: freezes the pre-full-screen frame: a later resize is not saved, and a window rebuilt in-process from settings.toml opens at the frozen frame, not in full screen and not zoomed; windowDidExitFullScreen: / windowDidFailToEnterFullScreen: release the freeze (a real full-screen quit is WIN-012)"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/cocoa_geometry.rs",
-  "crates/noriba-gui/src/platform/macos/window.rs",
-  "crates/noriba-gui/src/platform/macos/event_loop/**",
-  "crates/noriba-gui/src/main_macos.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::win003_full_screen_freezes_and_saves_the_pre_full_screen_frame",
+  "noriba-gui[test:macos_events]::window::mev016_full_screen_delegates_freeze_and_release_the_tracker",
 ]
-steps = """
-1. Enter native full screen (Ctrl+Cmd+F), quit while in full screen, relaunch
-"""
-expect = "noriba opens at the pre-full-screen frame, not in full screen"
 
 [[item]]
 id = "WIN-004"
-title = "First launch / off-screen fallback, quit without touching the window, relaunch: still centred at the default size"
+title = "A first launch (no saved frame) or an off-screen saved frame opens at the default content size, horizontally centred; noriba's own debounced save then holds that centred frame (not the pre-centre one) and a window rebuilt in-process from it reopens there"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/platform/macos/window.rs",
-  "crates/noriba-gui/src/platform/macos/event_loop/**",
-  "crates/noriba-gui/src/cocoa_geometry.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::win004_untouched_first_launch_saves_the_centred_default",
 ]
-steps = """
-1. Trigger the off-screen fallback (or a first launch), quit without touching the window, relaunch
-"""
-expect = "The window is still centred at the default size (the pre-centre frame was not persisted)"
 
 [[item]]
 id = "WIN-005"
@@ -135,20 +96,17 @@ tests_macos = [
 
 [[item]]
 id = "WIN-008"
-title = "View callbacks: click focuses without typing, trackpad scroll, Cmd+H hide, Cmd release commits the cycle, zoom / full screen / corner resize refit the grid and their frames are restored"
+title = "View callbacks: a left click through the window makes the view first responder and types nothing, a precise or line-unit scroll moves the scrollback, releasing Cmd after Cmd+Down commits the project MRU reorder, and a frame change refits the grid (Cmd+H, zoom and full screen are KEY-004 / MENU-004 / WIN-002 / WIN-003)"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = ["crates/noriba-gui/src/platform/macos/event_loop/**"]
-steps = """
-1. Click the terminal and scroll with the trackpad; press Cmd+H and show noriba again
-2. Press Cmd+Down and release Cmd
-3. Double-click the title bar twice (zoom), use the green button into full screen and out, drag a corner to resize, then relaunch
-"""
-expect = "The click focuses without typing anything, scrolling moves the scrollback smoothly, Cmd+H hides, releasing Cmd commits the project switch, zoom / full screen / resize refit the grid and each frame is restored on relaunch"
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::mouse::win008_click_focuses_without_typing",
+  "noriba-gui[test:macos_events]::mouse::mev007_scroll_wheel_moves_the_scrollback",
+  "noriba-gui[test:macos_events]::mouse::mev007_line_scroll_moves_the_scrollback",
+  "noriba-gui[test:macos_events]::keys::mev002_cmd_release_commits_the_project_cycle",
+  "noriba-gui[test:macos_events]::mouse::win008_resize_refits_the_grid",
+]
 
 [[item]]
 id = "WIN-009"
@@ -198,3 +156,21 @@ steps = """
 1. Move / resize and maximize the window, quit and relaunch
 """
 expect = "Position, size and maximized state are restored"
+
+[[item]]
+id = "WIN-012"
+title = "Quitting while in native full screen (Ctrl+Cmd+F) reopens at the pre-full-screen frame, not in full screen"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/cocoa_geometry.rs",
+  "crates/noriba-gui/src/platform/macos/window.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/**",
+]
+steps = """
+1. Enter native full screen (Ctrl+Cmd+F), quit while in full screen, relaunch
+"""
+expect = "noriba opens at the pre-full-screen frame, not in full screen"

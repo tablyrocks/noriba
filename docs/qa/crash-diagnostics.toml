@@ -24,22 +24,13 @@ tests = [
 
 [[item]]
 id = "CRASH-003"
-title = "macOS --panic-test: the `noriba - fatal error` alert with the Windows wording; OK exits; one rust_panic report"
+title = "macOS panic (hook installed in a re-executed child of the test binary): the fatal-error alert is presented exactly once with the title `noriba - fatal error`, the shared fatal-error sentence, the panic message and the saved report's path; the process exits 1 and exactly one rust_panic report is written (the real CFUserNotification alert is CRASH-016)"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/crash/panic_dialog_macos.rs",
-  "crates/noriba-gui/src/crash/panic_hook.rs",
-  "crates/noriba-gui/src/main_macos.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:crash_panic_dialog_macos]::macos_panic_shows_the_fatal_error_alert_once_and_writes_one_report",
 ]
-steps = """
-1. Run `target/release/noriba --panic-test`
-"""
-expect = "A `noriba - fatal error` alert appears with the same wording as the Windows MessageBox (Location / Details / `A crash report has been saved to: ...`); OK ends the process; that path's `crash-*.json` is in `crash-reports/` with `\"kind\": \"rust_panic\"`"
 
 [[item]]
 id = "CRASH-004"
@@ -109,22 +100,14 @@ tests_macos = [
 
 [[item]]
 id = "CRASH-009"
-title = "--seh-test on macOS only warns (points at --native-crash-test) and starts normally; --help lists --native-crash-test"
+title = "--seh-test on macOS: the unsupported-flag check logs a WARN pointing at --native-crash-test (no crash) and the real window stack still builds and presents a frame; --help lists --native-crash-test"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/main_macos.rs",
-  "crates/noriba-gui/src/cli.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::crash::crash009_seh_test_only_warns_and_the_window_still_builds",
+  "noriba-gui[lib]::platform::macos::tests::boot::seh_test_flag_warns_and_points_at_native_crash_test",
 ]
-steps = """
-1. Run `target/release/noriba --seh-test`
-2. Separately run `target/release/noriba --help`
-"""
-expect = "`--seh-test` prints / logs a warning pointing at `--native-crash-test` and noriba starts normally (no crash); `--help` lists `--native-crash-test`"
 
 [[item]]
 id = "CRASH-010"
@@ -169,21 +152,13 @@ tests = [
 # Split from CRASH-008 (mac.5a M-29): NSScreen is main-thread-only, so the live collection cannot run in a test.
 [[item]]
 id = "CRASH-013"
-title = "A macOS crash report's system_env lists every connected monitor and primary_dpi = backingScaleFactor x 96 (192 on Retina)"
+title = "macOS system_env as collected on the main thread lists one monitor per NSScreen (px size, origin, primary flag, dpi = backingScaleFactor x 96) and primary_dpi = the primary screen's backingScaleFactor x 96 (a report written at crash time is not read)"
 introduced = "v0.5.0-mac.5a"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/crash/system_env_macos.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::crash::crash013_system_env_lists_every_screen_with_the_backing_scale_dpi",
 ]
-steps = """
-1. Run `noriba --native-crash-test`, then start noriba again and quit it
-2. Open the newest report with `noriba --crash-reports --detail <name>`
-"""
-expect = "`system_env.monitors` has one entry per connected display; `system_env.primary_dpi` is 192 on a Retina display"
 
 [[item]]
 id = "CRASH-014"
@@ -219,3 +194,21 @@ steps = """
 2. Press OK on the dialog
 """
 expect = "A `noriba - fatal error` MessageBox appears; OK closes it and noriba exits"
+
+[[item]]
+id = "CRASH-016"
+title = "macOS --panic-test shows the real `noriba - fatal error` alert and OK ends the process"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/crash/panic_dialog_macos.rs",
+  "crates/noriba-gui/src/crash/panic_hook.rs",
+]
+steps = """
+1. Run `target/release/noriba --panic-test`
+2. Press OK
+"""
+expect = "A stop-level alert titled `noriba - fatal error` shows the panic text and the report path; OK ends the process"

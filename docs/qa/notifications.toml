@@ -93,16 +93,25 @@ tests = [
 # The visible half of NOTIF-002 / NOTIF-003 (mac.5a M-17 / M-18).
 [[item]]
 id = "NOTIF-008"
-title = "macOS: a bell or a long command finishing while noriba is in the background bounces the Dock icon exactly once and then stops"
+title = "macOS: in the background (not key, unfocused) a bell, and separately a command finishing past the long-command threshold (OSC 133 D), each record exactly one informational Dock attention request; none while the command runs and none repeated (the real bounce is NOTIF-009)"
 introduced = "v0.5.0-mac.5a"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::notif008_background_bell_and_long_command_bounce_the_dock_once_each",
+]
+
+[[item]]
+id = "NOTIF-009"
+title = "With noriba in the background, `sleep 3; printf '\\a'` and `sleep 6 && echo done` each bounce the Dock icon once and it stops by itself"
+introduced = "v0.4.18"
 os = ["macos"]
 kind = "manual"
 reason = "os-event"
-automate_in = "v0.4.18"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/platform/macos/window.rs",
-  "crates/noriba-gui/src/app/sync.rs",
+  "crates/noriba-gui/src/platform/macos/side_effects.rs",
 ]
 steps = """
 1. With Bell = All run `sleep 3; printf '\\a'` and switch to another app within 3 seconds
