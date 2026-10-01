@@ -108,6 +108,20 @@ impl App {
         }
     }
 
+    /// Test-only (v0.4.18 final review I1): flush and join both save
+    /// threads, so no debounced save can land after the test's temp dir
+    /// is removed (or in a dir the next test boots from). The handles are
+    /// taken, so later `mark_dirty` calls are no-ops, as after a close.
+    #[doc(hidden)]
+    pub fn test_shutdown_saves(&mut self) {
+        if let Some(save) = self.save.take() {
+            save.flush_and_join();
+        }
+        if let Some(save) = self.settings_save.take() {
+            save.flush_and_join();
+        }
+    }
+
     /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
     /// or headless MetalBackend on macOS, and no child processes, for integration testing shortcut and modal dispatch.
     #[doc(hidden)]

@@ -131,7 +131,18 @@ pub fn harness_drop_restores_process_state() {
             ..Overrides::default()
         });
         assert!(side_effects::recording());
+        let dir = h.own_dir_path().expect("new() owns its dir").to_path_buf();
+        assert!(dir.exists());
         drop(h);
+        // Final review I1: the save handles are flushed and joined in
+        // `Drop`, so no debounced save (500 ms) can recreate the removed
+        // dir after the harness is gone.
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        assert!(
+            !dir.exists(),
+            "a late save recreated the dropped harness's dir {}",
+            dir.display()
+        );
     }
     assert!(
         !QUIT_CONFIRMED.load(Ordering::SeqCst),

@@ -275,6 +275,12 @@ impl MacHarness {
         unsafe { msg_send![&*delegate, applicationShouldTerminate: &*self.main.app] }
     }
 
+    /// The temp dir [`MacHarness::new`] created (removed on drop); `None`
+    /// for a harness booted into a caller's dir.
+    pub fn own_dir_path(&self) -> Option<&Path> {
+        self._own_dir.as_ref().map(HarnessDir::path)
+    }
+
     /// The view as a plain object, for `msg_send!` to selectors.
     pub fn view_object(&self) -> &AnyObject {
         let view: &NSView = self.main.view.as_super();
@@ -449,6 +455,13 @@ impl Drop for MacHarness {
         self.main.app.setWindowsMenu(None);
         self.main.app.setDelegate(None);
         self.pump();
+        // Final review I1: the App can outlive this harness inside the
+        // test's autorelease pool; join its save threads now, while the
+        // temp dir still exists, so no late debounced save recreates it.
+        let _ = self
+            .main
+            .view
+            .test_with_host(|host| host.app.test_shutdown_saves());
         self.main.view.record_dispatch_for_test(false);
         side_effects::record_for_test(false);
         os_state::clear_overrides_for_test();
