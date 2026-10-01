@@ -313,6 +313,16 @@ fn finish_launching_in_background(app: &NSApplication) {
     pump_main_queue(app);
 }
 
+/// Pays AppKit's one-time cold start (window-server connection, ~4 s on an
+/// idle machine, far more under CPU load) before any test's watchdog is
+/// armed. Creates nothing a test would not create anyway.
+pub fn warm_up_appkit() {
+    let mtm = MainThreadMarker::new().expect("main thread");
+    let app = NSApplication::sharedApplication(mtm);
+    let _ = NSWorkspace::sharedWorkspace().frontmostApplication();
+    pump_main_queue(&app);
+}
+
 /// Pump the main queue for `settle`, then panic unless noriba is still in
 /// the background: not active, no key window, not the frontmost app.
 /// `macos_events/main.rs` runs it after every test that returned normally

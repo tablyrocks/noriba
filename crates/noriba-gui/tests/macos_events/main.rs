@@ -243,6 +243,11 @@ const TESTS: &[MainThreadTest] = &[];
 
 #[cfg(target_os = "macos")]
 fn main() {
+    // The first `NSApplication::sharedApplication` connects to the window
+    // server and costs ~4 s on an idle machine (more than the 10 s per-test
+    // watchdog under heavy CPU load, which aborted the first test). Pay it
+    // here, before any test's watchdog is armed.
+    noriba_gui::platform::macos::test_synth::warm_up_appkit();
     // Each test in its own autorelease pool: the previous harness's
     // AppKit objects are released before the next one is built.
     // After a test returns normally, check it left noriba in the
