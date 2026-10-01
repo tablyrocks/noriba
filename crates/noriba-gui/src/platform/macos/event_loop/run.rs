@@ -229,19 +229,17 @@ pub fn build_main_window(
     view.boot_with(mtm, boot)?;
 
     window.makeFirstResponder(Some(view.as_super()));
+    // Centre a window that has no restored frame (the first-run default
+    // and the off-screen fallback), before it is ordered. One call for
+    // the product and the hidden test window, so the geometry tests
+    // exercise the product's centring; the off-screen test window is
+    // moved to its origin below instead.
+    if restore.frame.is_none() && !matches!(opts.show, ShowMode::OffscreenBack { .. }) {
+        window.center();
+    }
     match opts.show {
-        ShowMode::KeyAndFront => {
-            if restore.frame.is_none() {
-                window.center();
-            }
-            window.makeKeyAndOrderFront(None);
-        }
-        ShowMode::Hidden => {
-            if restore.frame.is_none() {
-                window.center();
-            }
-            window.makeKeyWindow();
-        }
+        ShowMode::KeyAndFront => window.makeKeyAndOrderFront(None),
+        ShowMode::Hidden => window.makeKeyWindow(),
         ShowMode::OffscreenBack { origin } => {
             // Init would have constrained the frame onto a screen, so move
             // it only now (the subclass keeps it there). Never above another

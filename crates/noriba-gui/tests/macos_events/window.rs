@@ -575,6 +575,12 @@ pub fn win004_untouched_first_launch_saves_the_centred_default() {
                 is_frame_reachable(cocoa_frame(frame), &visible_screen_frames(h.mtm)),
                 "{saved:?}: centred on a screen"
             );
+            let screen = primary_visible_frame(&h);
+            let mid_x = frame.origin.x + frame.size.width / 2.0;
+            assert!(
+                (mid_x - (screen.origin.x + screen.size.width / 2.0)).abs() <= 1.0,
+                "{saved:?}: horizontally centred: {frame:?} on {screen:?}"
+            );
             // What the product saves by itself, not a test re-snapshot.
             wait_for_saved_current_frame(&h, &dir)
         };
