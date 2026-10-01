@@ -21,6 +21,7 @@ mod option_meta;
 mod power;
 mod quit;
 mod screen;
+mod seams;
 mod services;
 
 type Block = Box<dyn FnOnce() + Send>;

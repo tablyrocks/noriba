@@ -28,6 +28,8 @@ use noriba_pty::WakeFn;
 
 use crate::cocoa_geometry::GeometryTracker;
 use crate::dirty_region::DirtyRegion;
+use crate::platform::macos::os_state;
+use crate::platform::macos::side_effects::{self, SideEffect};
 
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::redraw::RedrawScheduler;
@@ -158,6 +160,9 @@ impl Window {
         if let Inner::Headless { .. } = &*self.inner {
             return;
         }
+        if side_effects::note(SideEffect::Beep) {
+            return;
+        }
         NSBeep();
     }
 
@@ -167,6 +172,9 @@ impl Window {
     /// the request while the app is active. No-op headless.
     pub fn flash_taskbar(&self) {
         if let Inner::Headless { .. } = &*self.inner {
+            return;
+        }
+        if side_effects::note(SideEffect::RequestAttention(DOCK_ATTENTION_REQUEST)) {
             return;
         }
         let Some(mtm) = MainThreadMarker::new() else {
@@ -187,7 +195,7 @@ impl Window {
             Inner::AppKit { .. } => self
                 .view()
                 .and_then(|v| v.window())
-                .is_some_and(|w| w.isKeyWindow()),
+                .is_some_and(|w| os_state::is_key_window(&w)),
         }
     }
 
@@ -254,6 +262,9 @@ impl Window {
             return;
         }
         QUIT_CONFIRMED.store(true, Ordering::SeqCst);
+        if side_effects::note(SideEffect::Terminate) {
+            return;
+        }
         DispatchQueue::main().exec_async(|| {
             let Some(mtm) = MainThreadMarker::new() else {
                 tracing::error!("post_quit block ran off the main thread");
@@ -261,6 +272,13 @@ impl Window {
             };
             NSApplication::sharedApplication(mtm).terminate(None);
         });
+    }
+
+    /// Test-only: undo `post_quit`'s [`QUIT_CONFIRMED`] so the next
+    /// `applicationShouldTerminate:` test starts from a fresh process state.
+    #[doc(hidden)]
+    pub fn reset_quit_confirmed_for_test() {
+        QUIT_CONFIRMED.store(false, Ordering::SeqCst);
     }
 
     /// Test-only: how many times `post_quit` was called on this headless
@@ -281,6 +299,9 @@ impl Window {
         if let Inner::Headless { .. } = &*self.inner {
             return;
         }
+        if side_effects::note(SideEffect::OpenFolder(dir.to_path_buf())) {
+            return;
+        }
         let Some(url) = reports_folder_url(dir) else {
             tracing::warn!(path = %dir.display(), "crash reports folder is not a valid file URL");
             return;
@@ -295,6 +316,10 @@ impl Window {
     pub fn write_clipboard_text(&self, text: &str) -> bool {
         if let Inner::Headless { clipboard, .. } = &*self.inner {
             *clipboard.lock().unwrap_or_else(PoisonError::into_inner) = Some(text.to_owned());
+            return true;
+        }
+        if side_effects::recording() {
+            side_effects::memory_clipboard_write(text);
             return true;
         }
         let pasteboard = NSPasteboard::generalPasteboard();
@@ -312,6 +337,9 @@ impl Window {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
+        }
+        if side_effects::recording() {
+            return side_effects::memory_clipboard_read();
         }
         // SAFETY: see `write_clipboard_text`.
         let ty = unsafe { NSPasteboardTypeString };

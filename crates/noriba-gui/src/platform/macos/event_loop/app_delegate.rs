@@ -10,6 +10,8 @@ use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSApplicationTerminateReply};
 use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol};
 
+use crate::platform::macos::os_state;
+use crate::platform::macos::side_effects::{self, SideEffect};
 use crate::platform::macos::window::{
     QUIT_CONFIRMED, TerminateReply, close_request_brings_app_forward, terminate_reply,
 };
@@ -125,6 +127,13 @@ fn schedule_close_request(view: &TerminalView) {
 /// Unhide and activate noriba, deminiaturize its window if needed and
 /// order it front (final review I1).
 fn bring_app_forward(mtm: MainThreadMarker, view: &TerminalView) {
+    if side_effects::recording() {
+        let deminiaturize = view
+            .window()
+            .is_some_and(|window| os_state::is_miniaturized(&window));
+        side_effects::note(SideEffect::BringForward { deminiaturize });
+        return;
+    }
     let app = NSApplication::sharedApplication(mtm);
     app.unhide(None);
     #[allow(deprecated)]

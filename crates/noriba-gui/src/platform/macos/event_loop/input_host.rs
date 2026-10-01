@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
-use objc2_app_kit::{NSCursor, NSEvent};
+use objc2_app_kit::NSCursor;
 
 use crate::app::{CursorShape, InputHost};
 use crate::platform::macos::input::ns_modifiers_to_mods;
+use crate::platform::macos::os_state;
 use crate::platform::macos::redraw::RedrawScheduler;
 use crate::platform::macos::timer::{arm_sync_watchdog, cancel_sync_watchdog};
 
@@ -44,7 +45,7 @@ impl InputHost for MacInputHost {
     }
 
     fn double_click_interval(&self) -> Duration {
-        let secs = NSEvent::doubleClickInterval();
+        let secs = os_state::double_click_interval();
         if secs.is_finite() && secs > 0.0 {
             Duration::from_secs_f64(secs)
         } else {
@@ -58,7 +59,7 @@ impl InputHost for MacInputHost {
     }
 
     fn live_modifiers(&self) -> u32 {
-        ns_modifiers_to_mods(NSEvent::modifierFlags_class())
+        ns_modifiers_to_mods(os_state::modifier_flags())
     }
 
     fn arm_sync_watchdog(&mut self) {

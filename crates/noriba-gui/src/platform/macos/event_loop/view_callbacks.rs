@@ -21,9 +21,7 @@ impl TerminalView {
         let Some(window) = self.window() else {
             return;
         };
-        let visible = window
-            .occlusionState()
-            .contains(objc2_app_kit::NSWindowOcclusionState::Visible);
+        let visible = crate::platform::macos::os_state::occlusion_visible(&window);
         self.dispatch(PendingInput::Occluded(!visible));
     }
 

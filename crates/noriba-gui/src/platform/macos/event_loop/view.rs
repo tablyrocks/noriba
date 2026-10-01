@@ -36,9 +36,8 @@ use crate::platform::macos::dnd::{
 use crate::platform::macos::geometry::{backing_scale_factor, physical_size, view_point_to_px};
 use crate::platform::macos::ime::{marked_segments, ns_object_to_string};
 use crate::platform::macos::input::{ns_modifiers_to_mods, pressed_buttons_to_mask};
-use crate::platform::macos::power::{
-    install_power_observers, query_low_power_mode, query_power_source,
-};
+use crate::platform::macos::os_state;
+use crate::platform::macos::power::install_power_observers;
 use crate::platform::macos::redraw::RedrawScheduler;
 use crate::platform::macos::timer::start_tick_threads;
 use crate::platform::macos::window::Window;
@@ -686,7 +685,7 @@ impl TerminalView {
 
     fn dispatch_mouse_move(&self, event: &NSEvent) {
         let (x, y) = self.event_px(event);
-        let buttons = pressed_buttons_to_mask(NSEvent::pressedMouseButtons());
+        let buttons = pressed_buttons_to_mask(os_state::pressed_mouse_buttons());
         let mods = ns_modifiers_to_mods(event.modifierFlags());
         self.dispatch(PendingInput::MouseMove {
             x,
@@ -789,12 +788,12 @@ impl TerminalView {
             mtm,
             Box::new(move || {
                 if let Some(view) = power_view.load() {
-                    view.dispatch(PendingInput::PowerSource(query_power_source()));
+                    view.dispatch(PendingInput::PowerSource(os_state::power_source()));
                 }
             }),
             Box::new(move || {
                 if let Some(view) = low_power_view.load() {
-                    view.dispatch(PendingInput::LowPowerMode(query_low_power_mode()));
+                    view.dispatch(PendingInput::LowPowerMode(os_state::low_power_mode()));
                 }
             }),
         );
