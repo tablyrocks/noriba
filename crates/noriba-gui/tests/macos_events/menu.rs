@@ -1,0 +1,288 @@
+//! The installed main menu, walked as `NSMenuItem`s (v0.4.18 Task 9).
+//!
+//! Nothing here clicks or performs an item: Hide / Minimize / Full Screen /
+//! Quit are proven by their title, key equivalent and action alone (spec
+//! §9.1, global constraints).
+
+use objc2::rc::Retained;
+use objc2::runtime::Sel;
+use objc2::sel;
+use objc2_app_kit::{NSEventModifierFlags as F, NSMenu, NSMenuItem, NSWindow};
+
+use noriba_gallery::primitives::KeyMods;
+use noriba_gui::app::{MenuCommand, appkit_key_equivalent, menu_key_equivalent};
+use noriba_gui::platform::macos::test_synth::MacHarness;
+use noriba_gui::shortcut::{ShortcutAction, ShortcutScheme};
+
+type Listing = Vec<(String, String, F)>;
+
+fn items(menu: &NSMenu) -> Vec<Retained<NSMenuItem>> {
+    menu.itemArray().to_vec()
+}
+
+fn top_level(h: &MacHarness) -> Vec<(String, Retained<NSMenu>)> {
+    let main = h.main.app.mainMenu().expect("main menu");
+    items(&main)
+        .into_iter()
+        .map(|i| (i.title().to_string(), i.submenu().expect("submenu")))
+        .collect()
+}
+
+fn menu_named(h: &MacHarness, name: &str) -> Retained<NSMenu> {
+    top_level(h)
+        .into_iter()
+        .find(|(t, _)| t == name)
+        .unwrap_or_else(|| panic!("no {name} menu"))
+        .1
+}
+
+/// (title, key equivalent, modifier mask) of every non-separator item.
+fn listing(menu: &NSMenu) -> Listing {
+    items(menu)
+        .into_iter()
+        .filter(|i| !i.isSeparatorItem())
+        .map(|i| {
+            (
+                i.title().to_string(),
+                i.keyEquivalent().to_string(),
+                i.keyEquivalentModifierMask(),
+            )
+        })
+        .collect()
+}
+
+/// Asserts `expected` appears in `installed` in order (AppKit injects its
+/// own Edit / Window items after `finishLaunching`, e.g. AutoFill, Start
+/// Dictation, Emoji & Symbols, the window list, tiling).
+fn assert_in_order(installed: &Listing, expected: &Listing) {
+    let mut it = installed.iter();
+    for want in expected {
+        assert!(
+            it.any(|got| got == want),
+            "missing or out of order: {want:?} in {installed:?}"
+        );
+    }
+}
+
+fn row(title: &str, key: &str, mask: F) -> (String, String, F) {
+    (title.to_string(), key.to_string(), mask)
+}
+
+fn mods_to_flags(m: KeyMods) -> F {
+    let mut f = F::empty();
+    if m.cmd {
+        f |= F::Command;
+    }
+    if m.shift {
+        f |= F::Shift;
+    }
+    if m.alt {
+        f |= F::Option;
+    }
+    if m.ctrl {
+        f |= F::Control;
+    }
+    f
+}
+
+/// What the menu builder is expected to install for a noriba command: its
+/// title plus the Mac shortcut table's key and modifiers, translated
+/// independently of `platform::macos::menu`.
+fn noriba_row(cmd: MenuCommand) -> (String, String, F) {
+    let eq = menu_key_equivalent(cmd, ShortcutScheme::Mac)
+        .unwrap_or_else(|| panic!("{cmd:?} has a Mac key equivalent"));
+    let key = appkit_key_equivalent(eq.vk).unwrap_or_else(|| panic!("{cmd:?} key is displayable"));
+    (cmd.title().to_string(), key, mods_to_flags(eq.mods))
+}
+
+fn shortcut(a: ShortcutAction) -> MenuCommand {
+    MenuCommand::Shortcut(a)
+}
+
+fn find_action(h: &MacHarness, key: &str, mask: F) -> Option<Sel> {
+    top_level(h)
+        .iter()
+        .flat_map(|(_, m)| items(m))
+        .find(|i| i.keyEquivalent().to_string() == key && i.keyEquivalentModifierMask() == mask)
+        .and_then(|i| i.action())
+}
+
+pub fn menu001_menu_bar_matches_the_spec() {
+    let h = MacHarness::new();
+    let names: Vec<String> = top_level(&h).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(
+        names,
+        ["noriba", "Shell", "Edit", "View", "Window"],
+        "no Help menu"
+    );
+    let cmd = F::Command;
+    let left = "\u{F702}";
+    let right = "\u{F703}";
+    let up = "\u{F700}";
+    let down = "\u{F701}";
+
+    // The Mac table's keys, spelled out so a wrong table entry is caught
+    // here as well as by the builder-derived rows below.
+    let new_terminal = noriba_row(shortcut(ShortcutAction::OpenShellPicker));
+    assert_eq!(new_terminal, row("New Terminal", "t", cmd));
+
+    // noriba: AppKit adds nothing, so it must match exactly.
+    let app_menu = listing(&menu_named(&h, "noriba"));
+    let settings = noriba_row(shortcut(ShortcutAction::OpenTerminalSettings));
+    assert_eq!(settings, row("Settings…", ",", cmd));
+    assert_eq!(
+        app_menu,
+        vec![
+            row("About noriba", "", F::empty()),
+            settings,
+            row("Hide noriba", "h", cmd),
+            row("Hide Others", "h", cmd | F::Option),
+            row("Show All", "", F::empty()),
+            row("Quit noriba", "q", cmd),
+        ]
+    );
+
+    // Shell: exact (AppKit adds nothing).
+    assert_eq!(
+        listing(&menu_named(&h, "Shell")),
+        vec![
+            noriba_row(shortcut(ShortcutAction::OpenShellPicker)),
+            noriba_row(shortcut(ShortcutAction::CloseActiveTerminal)),
+            noriba_row(shortcut(ShortcutAction::OpenNewProject)),
+            noriba_row(shortcut(ShortcutAction::RenameActiveProject)),
+            noriba_row(shortcut(ShortcutAction::DeleteActiveProject)),
+        ]
+    );
+    assert_eq!(
+        listing(&menu_named(&h, "Shell")),
+        vec![
+            row("New Terminal", "t", cmd),
+            row("Close Terminal", "w", cmd),
+            row("New Project", "n", cmd),
+            row("Rename Project", "r", cmd),
+            row("Delete Project", "d", cmd),
+        ],
+        "the Mac table's literal keys"
+    );
+
+    // Edit: Copy / Paste first; AppKit may append its own items.
+    let edit = listing(&menu_named(&h, "Edit"));
+    assert_in_order(
+        &edit,
+        &vec![
+            noriba_row(MenuCommand::Copy),
+            noriba_row(MenuCommand::Paste),
+        ],
+    );
+    assert_in_order(&edit, &vec![row("Copy", "c", cmd), row("Paste", "v", cmd)]);
+    assert_eq!(
+        &edit[..2],
+        &[row("Copy", "c", cmd), row("Paste", "v", cmd)],
+        "Copy and Paste lead the Edit menu"
+    );
+
+    // View: AppKit adds its own fn-F "Enter Full Screen" after ours, so the
+    // list is checked in order, and the four noriba items must lead.
+    let view = listing(&menu_named(&h, "View"));
+    let expected_view = vec![
+        noriba_row(shortcut(ShortcutAction::FocusPrevTerminal)),
+        noriba_row(shortcut(ShortcutAction::FocusNextTerminal)),
+        noriba_row(shortcut(ShortcutAction::CycleProjectPrev)),
+        noriba_row(shortcut(ShortcutAction::CycleProjectNext)),
+        row("Enter Full Screen", "f", cmd | F::Control),
+    ];
+    assert_in_order(&view, &expected_view);
+    assert_eq!(&view[..4], &expected_view[..4], "noriba items lead View");
+    assert_in_order(
+        &view,
+        &vec![
+            row("Previous Terminal", left, cmd),
+            row("Next Terminal", right, cmd),
+            row("Previous Project", up, cmd),
+            row("Next Project", down, cmd),
+            row("Enter Full Screen", "f", cmd | F::Control),
+        ],
+    );
+    assert_eq!(
+        view[..4].iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+        [
+            "Previous Terminal",
+            "Next Terminal",
+            "Previous Project",
+            "Next Project"
+        ]
+    );
+
+    // Window: AppKit appends the window list etc.
+    assert_in_order(
+        &listing(&menu_named(&h, "Window")),
+        &vec![
+            row("Minimize", "m", cmd),
+            row("Zoom", "", F::empty()),
+            row("Bring All to Front", "", F::empty()),
+        ],
+    );
+
+    assert!(
+        !NSWindow::allowsAutomaticWindowTabbing(h.mtm),
+        "no Show Tab Bar / Merge All Windows"
+    );
+    for (name, menu) in top_level(&h) {
+        for t in listing(&menu).iter().map(|r| r.0.as_str()) {
+            assert!(
+                !matches!(t, "Show Tab Bar" | "Merge All Windows"),
+                "{name} ▸ {t}"
+            );
+        }
+    }
+}
+
+pub fn menu004_standard_items_are_wired_to_appkit_actions() {
+    let h = MacHarness::new();
+    let menus = top_level(&h);
+    let want: [(&str, &str, Sel); 8] = [
+        (
+            "noriba",
+            "About noriba",
+            sel!(orderFrontStandardAboutPanel:),
+        ),
+        ("noriba", "Hide noriba", sel!(hide:)),
+        ("noriba", "Hide Others", sel!(hideOtherApplications:)),
+        ("noriba", "Show All", sel!(unhideAllApplications:)),
+        ("Window", "Minimize", sel!(performMiniaturize:)),
+        ("Window", "Zoom", sel!(performZoom:)),
+        ("View", "Enter Full Screen", sel!(toggleFullScreen:)),
+        ("Window", "Bring All to Front", sel!(arrangeInFront:)),
+    ];
+    for (menu, title, action) in want {
+        let m = &menus.iter().find(|(t, _)| t == menu).unwrap().1;
+        let item = items(m)
+            .into_iter()
+            .find(|i| i.title().to_string() == title)
+            .unwrap_or_else(|| panic!("{menu} ▸ {title}"));
+        assert_eq!(item.action(), Some(action), "{title}");
+        assert!(
+            item.target().is_none(),
+            "{title} goes up the responder chain"
+        );
+    }
+    let windows_menu = h.main.app.windowsMenu().expect("windows menu");
+    assert!(std::ptr::eq(
+        &*windows_menu,
+        &*menus.iter().find(|(t, _)| t == "Window").unwrap().1
+    ));
+}
+
+pub fn key004_appkit_chords_resolve_to_their_menu_actions() {
+    let h = MacHarness::new();
+    assert_eq!(
+        find_action(&h, "f", F::Command | F::Control),
+        Some(sel!(toggleFullScreen:))
+    );
+    assert_eq!(find_action(&h, "h", F::Command), Some(sel!(hide:)));
+    assert_eq!(
+        find_action(&h, "m", F::Command),
+        Some(sel!(performMiniaturize:))
+    );
+    assert_eq!(find_action(&h, "q", F::Command), Some(sel!(terminate:)));
+}

@@ -4,7 +4,11 @@
 //! On every OS but macOS the table is empty.
 
 #[cfg(target_os = "macos")]
+mod crash;
+#[cfg(target_os = "macos")]
 mod keys;
+#[cfg(target_os = "macos")]
+mod menu;
 #[cfg(target_os = "macos")]
 mod mouse;
 #[cfg(target_os = "macos")]
@@ -211,6 +215,26 @@ const TESTS: &[MainThreadTest] = &[
     test_runner::test(
         "window::notif008_background_bell_and_long_command_bounce_the_dock_once_each",
         window::notif008_background_bell_and_long_command_bounce_the_dock_once_each,
+    ),
+    test_runner::test(
+        "menu::menu001_menu_bar_matches_the_spec",
+        menu::menu001_menu_bar_matches_the_spec,
+    ),
+    test_runner::test(
+        "menu::menu004_standard_items_are_wired_to_appkit_actions",
+        menu::menu004_standard_items_are_wired_to_appkit_actions,
+    ),
+    test_runner::test(
+        "menu::key004_appkit_chords_resolve_to_their_menu_actions",
+        menu::key004_appkit_chords_resolve_to_their_menu_actions,
+    ),
+    test_runner::test(
+        "crash::crash009_seh_test_only_warns_and_the_window_still_builds",
+        crash::crash009_seh_test_only_warns_and_the_window_still_builds,
+    ),
+    test_runner::test(
+        "crash::crash013_system_env_lists_every_screen_with_the_backing_scale_dpi",
+        crash::crash013_system_env_lists_every_screen_with_the_backing_scale_dpi,
     ),
 ];
 
