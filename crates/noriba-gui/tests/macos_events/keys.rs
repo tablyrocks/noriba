@@ -159,7 +159,37 @@ pub fn mev008_ime_marked_text_unmark_and_candidate_rect() {
     let rect: NSRect = unsafe {
         msg_send![h.view_object(), firstRectForCharacterRange: NSRange::new(0, 0), actualRange: std::ptr::null_mut::<NSRange>()]
     };
-    assert!(rect.size.height > 0.0, "the candidate anchor has a height");
+    // The anchor is in screen coordinates, inside the window, on the
+    // cursor row, one cell tall.
+    let win_frame = h.main.window.frame();
+    let to_screen = |p| h.main.window.convertPointToScreen(p);
+    let c00 = to_screen(h.cell_point(0, 0));
+    let c01 = to_screen(h.cell_point(0, 1));
+    let cell_h = (c01.y - c00.y).abs();
+    let cell_w = (to_screen(h.cell_point(1, 0)).x - c00.x).abs();
+    assert!(cell_h > 1.0 && cell_w > 1.0);
+    assert!(
+        (rect.size.height - cell_h).abs() < 1.0,
+        "anchor height {} is one cell ({cell_h})",
+        rect.size.height
+    );
+    assert!(
+        rect.origin.x >= win_frame.origin.x
+            && rect.origin.x + rect.size.width <= win_frame.origin.x + win_frame.size.width
+            && rect.origin.y >= win_frame.origin.y
+            && rect.origin.y + rect.size.height <= win_frame.origin.y + win_frame.size.height,
+        "anchor {rect:?} lies inside the window {win_frame:?}"
+    );
+    let mid_y = rect.origin.y + rect.size.height / 2.0;
+    assert!(
+        (mid_y - c00.y).abs() < cell_h / 2.0,
+        "anchor is on the cursor row (row 0 centre y {}, anchor centre y {mid_y})",
+        c00.y
+    );
+    assert!(
+        rect.origin.x >= c00.x - cell_w && rect.origin.x <= c00.x + 8.0 * cell_w,
+        "anchor is at the cursor column (within the 6-cell preedit)"
+    );
     unsafe {
         let _: () = msg_send![h.view_object(), unmarkText];
     }
@@ -181,18 +211,20 @@ pub fn key004_unbound_cmd_chords_insert_nothing() {
     let h = MacHarness::new();
     let (_tid, fake) = h.seed_fake_session();
     // Each chord must really reach the view's router (and be refused).
-    assert_eq!(
-        send_key(&h, F::Command, "k", "k", kc::K),
-        vec![KeyRouted::NotConsumed]
-    );
-    assert_eq!(
-        send_key(&h, F::Command, "\u{F729}", "\u{F729}", kc::HOME),
-        vec![KeyRouted::NotConsumed]
-    );
-    assert_eq!(
-        send_key(&h, F::Command, "\r", "\r", kc::RETURN),
-        vec![KeyRouted::NotConsumed]
-    );
+    // AppKit then sends an unhandled chord to the first responder as
+    // `keyDown:`: step 0 must drop it before routing (nothing logged) and
+    // before `interpretKeyEvents:`.
+    for (chars, code) in [("k", kc::K), ("\u{F729}", kc::HOME), ("\r", kc::RETURN)] {
+        assert_eq!(
+            send_key(&h, F::Command, chars, chars, code),
+            vec![KeyRouted::NotConsumed]
+        );
+        key_down(&h, F::Command, chars, chars, code);
+        assert!(
+            h.take_key_routed().is_empty(),
+            "keyDown: of Cmd chord {chars:?} is dropped before routing"
+        );
+    }
     h.pump();
     assert!(
         outgoing(&fake).is_empty(),
