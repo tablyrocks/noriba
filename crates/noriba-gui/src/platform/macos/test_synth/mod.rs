@@ -41,7 +41,7 @@ use noriba_config::settings::SettingsState;
 
 use crate::app::{App, KeyRouted, TestBoot};
 use crate::platform::macos::event_loop::{
-    AppBoot, MacHost, MainWindow, PendingInput, WindowOpts, build_main_window,
+    AppBoot, MacHost, MainWindow, PendingInput, ShowMode, WindowOpts, build_main_window,
 };
 use crate::platform::macos::window::reset_quit_confirmed_for_test;
 use crate::platform::macos::{os_state, side_effects, timer};
@@ -93,7 +93,7 @@ impl MacHarness {
     /// fresh temp dir.
     pub fn new() -> Self {
         let dir = HarnessDir::new();
-        let mut h = Self::boot_with(TestBoot::in_dir(dir.path()));
+        let mut h = Self::boot_with(WindowOpts::test(), TestBoot::in_dir(dir.path()));
         h._own_dir = Some(dir);
         h
     }
@@ -103,10 +103,32 @@ impl MacHarness {
     /// The settings are used verbatim (unlike `new()`, the clipboard
     /// features stay as given; record mode keeps the clipboard in memory).
     pub fn boot(dir: &HarnessDir, settings: SettingsState) -> Self {
-        Self::boot_with(TestBoot::with_settings(dir.path(), settings))
+        Self::boot_with(
+            WindowOpts::test(),
+            TestBoot::with_settings(dir.path(), settings),
+        )
     }
 
-    fn boot_with(boot: TestBoot) -> Self {
+    /// `boot`, but the window is never ordered on screen
+    /// (`ShowMode::Hidden`), so its frame may sit on a real screen without
+    /// ever being shown: the launch restore and centring run as in the
+    /// product, and `zoom:` computes a real standard frame (spike Q4b; an
+    /// off-screen window zooms to a degenerate 1×32 frame). Mouse and
+    /// scroll events do not reach a never-ordered window (spike Q8h).
+    pub fn boot_hidden(dir: &HarnessDir, settings: SettingsState) -> Self {
+        let opts = WindowOpts {
+            show: ShowMode::Hidden,
+            ..WindowOpts::test()
+        };
+        let h = Self::boot_with(opts, TestBoot::with_settings(dir.path(), settings));
+        assert!(
+            !h.main.window.isVisible(),
+            "a hidden harness is never shown"
+        );
+        h
+    }
+
+    fn boot_with(opts: WindowOpts, boot: TestBoot) -> Self {
         let mtm = MainThreadMarker::new().expect("MacHarness needs the main thread");
         let saved = boot.settings.window.clone();
         // Before the window exists, so nothing the boot does reaches the OS.
@@ -120,7 +142,7 @@ impl MacHarness {
         let app = NSApplication::sharedApplication(mtm);
         // Task 0 Q6: once per process, like the real `-[NSApplication run]`.
         FINISHED_LAUNCHING.call_once(|| finish_launching_in_background(&app));
-        let main = build_main_window(mtm, WindowOpts::test(), saved.as_ref(), AppBoot::Test(boot))
+        let main = build_main_window(mtm, opts, saved.as_ref(), AppBoot::Test(boot))
             .expect("build_main_window");
         main.view.record_dispatch_for_test(true);
         main.view.test_dispatch(PendingInput::Occluded(false));

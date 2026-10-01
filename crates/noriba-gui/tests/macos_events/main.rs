@@ -9,6 +9,8 @@ mod keys;
 mod mouse;
 #[cfg(target_os = "macos")]
 mod smoke;
+#[cfg(target_os = "macos")]
+mod window;
 
 use noriba_gui::test_runner::{self, MainThreadTest};
 
@@ -141,6 +143,70 @@ const TESTS: &[MainThreadTest] = &[
     test_runner::test(
         "mouse::win008_resize_refits_the_grid",
         mouse::win008_resize_refits_the_grid,
+    ),
+    test_runner::test(
+        "window::mev010_resize_and_move_resnapshot_geometry",
+        window::mev010_resize_and_move_resnapshot_geometry,
+    ),
+    test_runner::test(
+        "window::mev011_key_miniaturize_and_occlusion_delegates",
+        window::mev011_key_miniaturize_and_occlusion_delegates,
+    ),
+    test_runner::test(
+        "window::mev012_backing_and_screen_changes_apply_the_scale",
+        window::mev012_backing_and_screen_changes_apply_the_scale,
+    ),
+    test_runner::test(
+        "window::mev013_window_should_close_requests_close",
+        window::mev013_window_should_close_requests_close,
+    ),
+    test_runner::test(
+        "window::mev014_terminate_and_screen_parameters",
+        window::mev014_terminate_and_screen_parameters,
+    ),
+    test_runner::test(
+        "window::mev015_power_observers_apply_the_reprobed_values",
+        window::mev015_power_observers_apply_the_reprobed_values,
+    ),
+    test_runner::test(
+        "window::mev016_full_screen_delegates_freeze_and_release_the_tracker",
+        window::mev016_full_screen_delegates_freeze_and_release_the_tracker,
+    ),
+    test_runner::test(
+        "window::mev016_should_zoom_records_the_pre_zoom_frame",
+        window::mev016_should_zoom_records_the_pre_zoom_frame,
+    ),
+    test_runner::test(
+        "window::win001_frame_round_trips_through_settings_toml",
+        window::win001_frame_round_trips_through_settings_toml,
+    ),
+    test_runner::test(
+        "window::win001_unreachable_saved_frames_fall_back_to_the_centred_default",
+        window::win001_unreachable_saved_frames_fall_back_to_the_centred_default,
+    ),
+    test_runner::test(
+        "window::win002_zoomed_window_reopens_zoomed_and_unzooms_to_the_pre_zoom_frame",
+        window::win002_zoomed_window_reopens_zoomed_and_unzooms_to_the_pre_zoom_frame,
+    ),
+    test_runner::test(
+        "window::win003_full_screen_freezes_and_saves_the_pre_full_screen_frame",
+        window::win003_full_screen_freezes_and_saves_the_pre_full_screen_frame,
+    ),
+    test_runner::test(
+        "window::win004_untouched_first_launch_saves_the_centred_default",
+        window::win004_untouched_first_launch_saves_the_centred_default,
+    ),
+    test_runner::test(
+        "window::start005_terminate_cancels_shows_exit_app_and_brings_noriba_forward_once",
+        window::start005_terminate_cancels_shows_exit_app_and_brings_noriba_forward_once,
+    ),
+    test_runner::test(
+        "window::render004_returning_from_occlusion_draws_a_full_frame_with_the_latest_output",
+        window::render004_returning_from_occlusion_draws_a_full_frame_with_the_latest_output,
+    ),
+    test_runner::test(
+        "window::notif008_background_bell_and_long_command_bounce_the_dock_once_each",
+        window::notif008_background_bell_and_long_command_bounce_the_dock_once_each,
     ),
 ];
 
