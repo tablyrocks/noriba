@@ -223,11 +223,27 @@ pub struct App {
     /// Always constructed; `set_enabled` gates whether `push` actually
     /// records anything (default disabled).
     action_history: Arc<crate::crash::action_history::ActionHistoryRing>,
+    /// Test-only (v0.4.18 C2b): when `Some`, `spawn_terminal` / Reconnect
+    /// build FakePty sessions and record each launch here instead of
+    /// spawning a process. Never set by the product.
+    pub(crate) fake_spawns: Option<Vec<FakeSpawn>>,
+}
+
+/// One launch the fake spawn seam intercepted (v0.4.18 C2b).
+#[doc(hidden)]
+pub struct FakeSpawn {
+    pub exe: PathBuf,
+    pub args: Vec<std::ffi::OsString>,
+    pub cwd: Option<PathBuf>,
+    pub pty: Arc<std::sync::Mutex<noriba_pty::FakePty>>,
 }
 
 pub mod boot;
 mod lifecycle;
 pub use lifecycle::Persistence;
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use lifecycle::TestBoot;
 use lifecycle::spawn_session;
 
 mod sync;

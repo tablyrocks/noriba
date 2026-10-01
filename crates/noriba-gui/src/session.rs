@@ -465,6 +465,12 @@ impl Pty for SharedFake {
     }
 }
 
+/// Test-only (v0.4.18): a `Box<dyn Pty>` over a shared `FakePty`.
+#[doc(hidden)]
+pub fn fake_pty_box(fake: std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>) -> Box<dyn Pty> {
+    Box::new(SharedFake(fake))
+}
+
 /// Build a `Session` backed by a `FakePty`, returning a shared handle the
 /// caller can use to push bytes as if a shell had written them.
 ///

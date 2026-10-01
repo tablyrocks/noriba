@@ -29,7 +29,86 @@ use super::super::{App, AppError};
 use super::boot_spawn::seeded_test_workspace;
 use super::{AppParts, Persistence};
 
+/// What a test boot of the real window stack hands `App` (v0.4.18 C2):
+/// never the user's paths, never a saved workspace, never a shell.
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub struct TestBoot {
+    pub settings: SettingsState,
+    pub persistence: Persistence,
+    pub previous_crashes: Vec<crate::crash::PreviousCrash>,
+}
+
+#[cfg(target_os = "macos")]
+impl TestBoot {
+    /// Default settings with both mouse-clipboard features off (as
+    /// `new_test_app`), saving into `dir`.
+    pub fn in_dir(dir: &std::path::Path) -> Self {
+        let mut settings = SettingsState::default();
+        settings.clipboard = noriba_config::settings::ClipboardSettings {
+            copy_on_select: false,
+            right_click_paste: false,
+        };
+        Self::with_settings(dir, settings)
+    }
+
+    pub fn with_settings(dir: &std::path::Path, settings: SettingsState) -> Self {
+        Self {
+            settings,
+            persistence: Persistence::Enabled {
+                workspace: dir.join("workspace.toml"),
+                settings: dir.join("settings.toml"),
+            },
+            previous_crashes: Vec::new(),
+        }
+    }
+}
+
 impl App {
+    /// Test helper (v0.4.18): `App` on a real `TerminalView`'s `Window` and
+    /// Metal layer, booted the hermetic way: `seeded_test_workspace()` (the
+    /// saved workspace is never read, so nothing restores a shell),
+    /// FakePty spawns, `hook_dir = None`, saves into `boot.persistence`.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub fn new_test_app_on_macos(
+        backend: noriba_render::metal::MetalBackend,
+        window: Window,
+        dpi_scale: f32,
+        boot: TestBoot,
+    ) -> Result<Self, AppError> {
+        let mut app = Self::from_parts(AppParts {
+            backend,
+            window,
+            wake_fn: None,
+            config: Config::default(),
+            dpi_scale,
+            workspace: Some(seeded_test_workspace()),
+            cli_shell: None,
+            settings: boot.settings,
+            cli: crate::cli::Cli::parse_from(["noriba"]),
+            previous_crashes: boot.previous_crashes,
+            persistence: boot.persistence,
+            hook_dir: None,
+        })?;
+        app.enable_fake_spawn_for_test();
+        Ok(app)
+    }
+
+    /// Test-only: push the current workspace and settings snapshots and
+    /// write both files now instead of after the 500 ms debounce.
+    #[doc(hidden)]
+    pub fn test_flush_saves(&self) {
+        self.mark_dirty();
+        self.mark_settings_dirty();
+        if let Some(save) = self.save.as_ref() {
+            save.flush_sync();
+        }
+        if let Some(save) = self.settings_save.as_ref() {
+            save.flush_sync();
+        }
+    }
+
     /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
     /// or headless MetalBackend on macOS, and no child processes, for integration testing shortcut and modal dispatch.
     #[doc(hidden)]

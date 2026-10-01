@@ -21,7 +21,7 @@ use crate::cli::Cli;
 
 use super::app_delegate::AppDelegate;
 use super::offscreen_window::OffscreenWindow;
-use super::{BootArgs, PendingInput, TerminalView};
+use super::{AppBoot, BootArgs, PendingInput, TerminalView};
 
 /// Initial content size (DIP) of the main window.
 const INITIAL_CONTENT_SIZE: (f64, f64) = (1024.0, 640.0);
@@ -114,7 +114,12 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     warn_unsupported_flags(&args.cli);
     let saved_geometry = args.settings.window.clone();
 
-    let main = build_main_window(mtm, WindowOpts::product(), saved_geometry.as_ref(), args)?;
+    let main = build_main_window(
+        mtm,
+        WindowOpts::product(),
+        saved_geometry.as_ref(),
+        AppBoot::Production(Box::new(args)),
+    )?;
 
     #[allow(deprecated)]
     main.app.activateIgnoringOtherApps(true);
@@ -149,7 +154,7 @@ pub fn build_main_window(
     mtm: MainThreadMarker,
     opts: WindowOpts,
     saved_geometry: Option<&WindowGeometry>,
-    args: BootArgs,
+    boot: AppBoot,
 ) -> anyhow::Result<MainWindow> {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(opts.activation);
@@ -216,7 +221,7 @@ pub fn build_main_window(
     delegate.attach_view(&view);
     window.setContentView(Some(view.as_super()));
     window.setDelegate(Some(ProtocolObject::from_ref(&*view)));
-    view.boot(mtm, args)?;
+    view.boot_with(mtm, boot)?;
 
     window.makeFirstResponder(Some(view.as_super()));
     match opts.show {

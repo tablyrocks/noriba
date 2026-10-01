@@ -48,6 +48,7 @@
 //! [`RedrawScheduler`]: super::redraw::RedrawScheduler
 
 mod app_delegate;
+mod boot;
 mod host;
 mod input_host;
 pub mod offscreen_window;
@@ -56,6 +57,7 @@ mod run;
 mod view;
 mod view_callbacks;
 
+pub use boot::AppBoot;
 pub use host::MacHost;
 pub use input_host::MacInputHost;
 pub use offscreen_window::OffscreenWindow;
