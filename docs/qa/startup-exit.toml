@@ -65,7 +65,7 @@ tests_macos = [
 
 [[item]]
 id = "START-005"
-title = "applicationShouldTerminate: with live terminals answers TerminateCancel, then opens the ExitApp modal and records exactly one bring-forward request (deminiaturize only when minimized); until the quit is confirmed a second request is cancelled again (the real Dock > Quit is START-009)"
+title = "applicationShouldTerminate: with live terminals answers TerminateCancel, then opens the ExitApp modal and records exactly one bring-forward request that carries the window's (overridden) miniaturized state; until the quit is confirmed a second request is cancelled again (the real deminiaturize and Dock > Quit are START-009)"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
 kind = "auto"

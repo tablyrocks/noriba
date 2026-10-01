@@ -11,6 +11,7 @@ use noriba_gui::app::KeyRouted;
 use noriba_gui::platform::macos::event_loop::PendingInput;
 use noriba_gui::platform::macos::test_synth::events::{self, kc, left_option, right_option};
 use noriba_gui::platform::macos::test_synth::{HarnessDir, MacHarness};
+use noriba_gui::state::shell_choice::ShellChoice;
 
 fn outgoing(fake: &std::sync::Mutex<noriba_pty::FakePty>) -> Vec<u8> {
     fake.lock().unwrap().outgoing().to_vec()
@@ -336,6 +337,19 @@ pub fn menu005_bound_chords_run_exactly_once() {
         1,
         "Cmd+T spawned once (the menu did not fire too)"
     );
+    // Final review I3a: the one spawn is the login-shell launch (`-l`;
+    // `hook_dir = None`, so the plain launch), not some other shell.
+    let (spawned, expected) = h.with_app(|app| {
+        let s = &app.test_fake_spawns()[0];
+        let (spec, _) = app.launch_spec(&ShellChoice::LoginShell, 80, 24, None);
+        ((s.exe.clone(), s.args.clone()), (spec.exe, spec.args))
+    });
+    assert_eq!(spawned, expected, "Cmd+T launched the login shell");
+    assert!(
+        spawned.1.iter().any(|a| a == "-l"),
+        "a login shell is started with -l: {:?}",
+        spawned.1
+    );
     assert!(
         h.with_app(|app| app.modal_stack().is_empty()),
         "one login shell: no picker modal (SESS-007)"
@@ -346,8 +360,12 @@ pub fn menu005_bound_chords_run_exactly_once() {
     );
     h.pump();
     assert_eq!(
-        h.with_app(|app| app.modal_stack().len()),
-        1,
+        h.with_app(|app| app
+            .modal_stack()
+            .iter()
+            .map(|m| m.form.kind_name())
+            .collect::<Vec<_>>()),
+        vec!["CloseTerminal"],
         "Cmd+W opened one CloseTerminal modal"
     );
 }
