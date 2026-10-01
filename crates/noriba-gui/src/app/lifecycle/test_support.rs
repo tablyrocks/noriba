@@ -74,6 +74,40 @@ impl App {
         })
     }
 
+    /// Test helper (v0.4.17): an `App` on a window the caller made (e.g.
+    /// `Window::create_test_with_real_proc`, whose `wnd_proc` then drives a
+    /// `Runner` around this App), with `previous_crashes` fed to the
+    /// StartupCrash toast path. The backend matches the window's client size.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn new_test_app_on(
+        window: Window,
+        settings: SettingsState,
+        previous_crashes: Vec<crate::crash::PreviousCrash>,
+    ) -> Result<Self, AppError> {
+        let hwnd = window.hwnd();
+        let (w, h) = match window.client_size() {
+            (0, _) | (_, 0) => (800, 600),
+            size => size,
+        };
+        let dpi_scale = 1.0;
+        let backend = D2dBackend::new(hwnd, w, h, dpi_scale)?;
+        Self::from_parts(AppParts {
+            backend,
+            window,
+            wake_fn: None,
+            config: Config::default(),
+            dpi_scale,
+            workspace: Some(seeded_test_workspace()),
+            cli_shell: None,
+            settings,
+            cli: crate::cli::Cli::parse_from(["noriba"]),
+            previous_crashes,
+            persistence: Persistence::Disabled,
+            hook_dir: None,
+        })
+    }
+
     /// Test helper: construct an `App` with pre-populated settings state on
     /// macOS. Same `seeded_test_workspace()` / `Persistence::Disabled`
     /// shape as the Windows variant above.

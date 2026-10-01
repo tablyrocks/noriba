@@ -675,6 +675,21 @@ impl App {
         Some((x as i32, y as i32))
     }
 
+    /// Test-only: `id`'s hit rect from the last frame as physical client px
+    /// `(left, top, right, bottom)`, so tests click real widgets instead of
+    /// hard-coded coordinates. `None` before a frame or when `id` is absent.
+    #[doc(hidden)]
+    pub fn test_widget_rect_px(&self, id: &WidgetId) -> Option<(i32, i32, i32, i32)> {
+        let r = self.hits.rect_of(id)?;
+        let s = self.present_scale();
+        Some((
+            (r.x * s) as i32,
+            (r.y * s) as i32,
+            ((r.x + r.width) * s) as i32,
+            ((r.y + r.height) * s) as i32,
+        ))
+    }
+
     /// Called from the WM_SIZE path. Resizes only the swapchain
     /// backbuffer so Direct2D can paint into the new physical client
     /// extent; the widget-tree layout picks up the new viewport rect on
