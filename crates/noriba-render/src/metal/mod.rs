@@ -23,6 +23,7 @@ use crate::{Rect, RenderError};
 pub mod canvas;
 pub mod frame;
 pub mod glyph_cache;
+mod offscreen;
 pub mod partial;
 #[cfg(test)]
 mod partial_tests;
@@ -575,6 +576,55 @@ impl MetalBackend {
         self.last_presented.as_ref().map(|r| r.texture.clone())
     }
 
+    /// Opens a render pass on `target` in `cmd_buf` — `load` (clear to
+    /// opaque black, or keep the texture's pixels), store — and returns a
+    /// `MetalCanvas` encoding into it with the backend's pipelines, caches
+    /// and fonts, for a `width_px × height_px` target at `scale`. The one
+    /// place a canvas is set up: the product frame (`open_frame`) and the
+    /// offscreen draws (`draw_into_texture`) both go through it. The caller
+    /// ends the encoder (`endEncoding`) before committing `cmd_buf`.
+    fn open_canvas(
+        &self,
+        cmd_buf: &ProtocolObject<dyn MTLCommandBuffer>,
+        target: &ProtocolObject<dyn MTLTexture>,
+        load: MTLLoadAction,
+        width_px: f32,
+        height_px: f32,
+        scale: f32,
+    ) -> Result<MetalCanvas, RenderError> {
+        let render_pass_desc = MTLRenderPassDescriptor::renderPassDescriptor();
+        let color_attachments = render_pass_desc.colorAttachments();
+        // SAFETY: color attachment index 0 always exists on a render pass
+        // descriptor.
+        let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
+        color_att.setTexture(Some(target));
+        color_att.setLoadAction(load);
+        color_att.setStoreAction(MTLStoreAction::Store);
+        color_att.setClearColor(MTLClearColor {
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 1.0,
+        });
+        let encoder = cmd_buf
+            .renderCommandEncoderWithDescriptor(&render_pass_desc)
+            .ok_or_else(|| RenderError::Init("failed to create render command encoder".into()))?;
+        Ok(MetalCanvas::new(
+            encoder,
+            self.solid_pipeline.clone(),
+            self.textured_pipeline.clone(),
+            self.rounded_rect_pipeline.clone(),
+            self.device.clone(),
+            self.glyph_cache.clone(),
+            self.font_loader.clone(),
+            width_px,
+            height_px,
+            scale,
+            self.shadow_pipeline.clone(),
+            self.shadows.clone(),
+        ))
+    }
+
     /// Shared setup of `begin_frame` / `begin_partial_frame`. With
     /// `partial`, the retained texture is blitted into the new drawable,
     /// the pass loads instead of clearing, and the clip is installed as
@@ -614,46 +664,23 @@ impl MetalBackend {
             blit.endEncoding();
         }
 
-        let render_pass_desc = MTLRenderPassDescriptor::renderPassDescriptor();
-        let color_attachments = render_pass_desc.colorAttachments();
-        // SAFETY: color attachment index 0 always exists on a render pass
-        // descriptor.
-        let color_att = unsafe { color_attachments.objectAtIndexedSubscript(0) };
-        color_att.setTexture(Some(&target));
-        color_att.setLoadAction(if is_partial {
+        let drawable_size = self.layer.drawableSize();
+        let load = if is_partial {
             MTLLoadAction::Load
         } else {
             MTLLoadAction::Clear
-        });
-        color_att.setStoreAction(MTLStoreAction::Store);
-        color_att.setClearColor(MTLClearColor {
-            red: 0.0,
-            green: 0.0,
-            blue: 0.0,
-            alpha: 1.0,
-        });
-        let encoder = cmd_buf
-            .renderCommandEncoderWithDescriptor(&render_pass_desc)
-            .ok_or_else(|| RenderError::Init("failed to create render command encoder".into()))?;
-
-        let drawable_size = self.layer.drawableSize();
-        self.current_drawable = Some(drawable);
-        self.current_command_buffer = Some(cmd_buf);
-
-        let mut canvas = MetalCanvas::new(
-            encoder,
-            self.solid_pipeline.clone(),
-            self.textured_pipeline.clone(),
-            self.rounded_rect_pipeline.clone(),
-            self.device.clone(),
-            self.glyph_cache.clone(),
-            self.font_loader.clone(),
+        };
+        let mut canvas = self.open_canvas(
+            &cmd_buf,
+            &target,
+            load,
             drawable_size.width as f32,
             drawable_size.height as f32,
             scale,
-            self.shadow_pipeline.clone(),
-            self.shadows.clone(),
-        );
+        )?;
+        self.current_drawable = Some(drawable);
+        self.current_command_buffer = Some(cmd_buf);
+
         if let Some((clip, _)) = partial {
             canvas.push_root_clip(clip);
         }

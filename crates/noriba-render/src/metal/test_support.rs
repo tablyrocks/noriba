@@ -13,15 +13,14 @@ use std::rc::Rc;
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLDevice, MTLLoadAction,
-    MTLOrigin, MTLPixelFormat, MTLRegion, MTLRenderPassDescriptor, MTLRenderPipelineState, MTLSize,
-    MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLDevice, MTLOrigin, MTLPixelFormat,
+    MTLRegion, MTLSize, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 use objc2_quartz_core::CAMetalLayer;
 
-use super::{GlyphCache, MetalBackend, MetalCanvas, create_pipeline};
+use super::offscreen::read_bgra;
+use super::{GlyphCache, MetalBackend, MetalCanvas};
 use crate::coretext::CoreTextFontLoader;
 
 /// Environment variable that turns a missing Metal device into a failure.
@@ -69,16 +68,15 @@ pub fn metal_backend(test: &str) -> Option<MetalBackend> {
     }
 }
 
-/// An offscreen BGRA8 render target with the backend's pipelines, used for
-/// pixel read-back tests of `MetalCanvas`.
+/// An offscreen BGRA8 render target drawn through a real `MetalBackend`
+/// (the same `MetalBackend::draw_into_texture` / `open_canvas` set-up as
+/// `render_offscreen` and the product frame), used for pixel read-back
+/// tests of `MetalCanvas`.
 pub struct Offscreen {
-    pub device: Retained<ProtocolObject<dyn MTLDevice>>,
-    pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+    pub backend: MetalBackend,
     pub target: Retained<ProtocolObject<dyn MTLTexture>>,
-    pub solid_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
-    pub textured_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
-    pub rounded_rect_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
-    pub shadow_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    /// The backend's shadow store, font loader and glyph cache (shared
+    /// handles, so tests can register shadows or inspect the cache).
     pub shadows: super::shadow::ShadowStoreRef,
     pub font_loader: Rc<CoreTextFontLoader>,
     pub glyph_cache: GlyphCache,
@@ -90,128 +88,30 @@ impl Offscreen {
     /// `width × height` physical pixels, or `None` (after applying the
     /// policy) when there is no Metal device.
     pub fn new(test: &str, width: usize, height: usize) -> Option<Self> {
-        let device = metal_device(test)?;
-        let queue = device.newCommandQueue().expect("newCommandQueue");
-        // SAFETY: plain descriptor constructor; the pixel format and the
-        // non-zero dimensions are valid for a 2D texture.
-        let desc = unsafe {
-            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
-                MTLPixelFormat::BGRA8Unorm,
-                width,
-                height,
-                false,
-            )
-        };
-        desc.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
-        let target = device
-            .newTextureWithDescriptor(&desc)
+        let backend = metal_backend(test)?;
+        let target = backend
+            .new_bgra_target(width, height)
             .expect("offscreen target texture");
-
-        let src = NSString::from_str(super::SHADER_SOURCE);
-        let library = device
-            .newLibraryWithSource_options_error(&src, None)
-            .expect("compile MSL shader");
-        let solid_pipeline =
-            create_pipeline(&device, &library, "solid_vertex", "solid_fragment", false);
-        let textured_pipeline = create_pipeline(
-            &device,
-            &library,
-            "textured_vertex",
-            "textured_fragment",
-            true,
-        );
-        let rounded_rect_pipeline = create_pipeline(
-            &device,
-            &library,
-            "rounded_rect_vertex",
-            "rounded_rect_fragment",
-            false,
-        );
-        let shadow_pipeline =
-            create_pipeline(&device, &library, "shadow_vertex", "shadow_fragment", false);
-
         Some(Self {
-            device,
-            queue,
+            shadows: backend.shadows.clone(),
+            font_loader: backend.font_loader.clone(),
+            glyph_cache: backend.glyph_cache.clone(),
+            backend,
             target,
-            solid_pipeline,
-            textured_pipeline,
-            rounded_rect_pipeline,
-            shadow_pipeline,
-            shadows: Default::default(),
-            font_loader: Rc::new(CoreTextFontLoader::new()),
-            glyph_cache: GlyphCache::default(),
             width,
             height,
         })
     }
 
     /// Clears the target to opaque black, runs `f` on a `MetalCanvas` at
-    /// `dpi_scale`, and returns the BGRA read-back (row 0 = top).
+    /// `dpi_scale`, and returns the BGRA read-back (row 0 = top). A
+    /// deferred canvas error is ignored, as before (tests read pixels).
     pub fn render(&self, dpi_scale: f32, f: impl FnOnce(&mut MetalCanvas)) -> Vec<u8> {
-        let pass = MTLRenderPassDescriptor::renderPassDescriptor();
-        // SAFETY: color attachment index 0 always exists on a render pass
-        // descriptor.
-        let att = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
-        att.setTexture(Some(&self.target));
-        att.setLoadAction(MTLLoadAction::Clear);
-        att.setStoreAction(MTLStoreAction::Store);
-        att.setClearColor(MTLClearColor {
-            red: 0.0,
-            green: 0.0,
-            blue: 0.0,
-            alpha: 1.0,
-        });
-
-        let cmd_buf = self.queue.commandBuffer().expect("commandBuffer");
-        let encoder = cmd_buf
-            .renderCommandEncoderWithDescriptor(&pass)
-            .expect("render encoder");
-        let mut canvas = MetalCanvas::new(
-            encoder,
-            self.solid_pipeline.clone(),
-            self.textured_pipeline.clone(),
-            self.rounded_rect_pipeline.clone(),
-            self.device.clone(),
-            self.glyph_cache.clone(),
-            self.font_loader.clone(),
-            self.width as f32,
-            self.height as f32,
-            dpi_scale,
-            self.shadow_pipeline.clone(),
-            self.shadows.clone(),
-        );
-        // Metal aborts the process when an encoder is dropped without
-        // `endEncoding`, which would hide a failing assertion inside `f`.
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut canvas)));
-        canvas.encoder.endEncoding();
-        if let Err(panic) = outcome {
-            std::panic::resume_unwind(panic);
-        }
-        cmd_buf.commit();
-        cmd_buf.waitUntilCompleted();
-
-        let mut out = vec![0u8; self.width * self.height * 4];
-        let region = MTLRegion {
-            origin: MTLOrigin { x: 0, y: 0, z: 0 },
-            size: MTLSize {
-                width: self.width,
-                height: self.height,
-                depth: 1,
-            },
-        };
-        // SAFETY: `out` holds exactly `width * height` BGRA8 pixels with a
-        // row stride of `width * 4`, matching `region`; the command buffer
-        // has completed, so the texture contents are final.
-        unsafe {
-            self.target.getBytes_bytesPerRow_fromRegion_mipmapLevel(
-                NonNull::new(out.as_mut_ptr() as *mut c_void).expect("non-null buffer"),
-                self.width * 4,
-                region,
-                0,
-            );
-        }
-        out
+        let _deferred = self
+            .backend
+            .draw_into_texture(&self.target, dpi_scale, f)
+            .expect("offscreen draw");
+        read_bgra(&self.target)
     }
 
     /// `(r, g, b)` of the read-back pixel at `(x, y)`.
