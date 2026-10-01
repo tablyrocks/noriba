@@ -466,6 +466,32 @@ impl App {
         (tid, fake)
     }
 
+    /// Test-only: the text the user is looking at (honours the scrolled
+    /// viewport, unlike `test_session_visible_text`), one row per line.
+    #[doc(hidden)]
+    pub fn test_session_displayed_text(&self, tid: crate::state::ids::TerminalId) -> String {
+        let session = self
+            .sessions
+            .get(&tid)
+            .expect("test_session_displayed_text: tid");
+        let terminal = session.terminal();
+        let mut out = String::new();
+        for row in 0..terminal.viewport_rows() {
+            if let Some(r) = terminal.visible_row(row) {
+                out.extend(r.cells.iter().map(|c| c.ch));
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Test-only: the session's grid size as `(cols, rows)`.
+    #[doc(hidden)]
+    pub fn test_session_dims(&self, tid: crate::state::ids::TerminalId) -> (u16, u16) {
+        let session = self.sessions.get(&tid).expect("test_session_dims: tid");
+        (session.cols(), session.rows())
+    }
+
     /// Test-only: capture the active terminal's visible screen text as a
     /// String, one row per line.
     #[doc(hidden)]

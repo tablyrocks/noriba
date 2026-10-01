@@ -6,6 +6,8 @@
 #[cfg(target_os = "macos")]
 mod keys;
 #[cfg(target_os = "macos")]
+mod mouse;
+#[cfg(target_os = "macos")]
 mod smoke;
 
 use noriba_gui::test_runner::{self, MainThreadTest};
@@ -99,6 +101,46 @@ const TESTS: &[MainThreadTest] = &[
     test_runner::test(
         "keys::menu005_bound_chords_run_exactly_once",
         keys::menu005_bound_chords_run_exactly_once,
+    ),
+    test_runner::test(
+        "mouse::mev004_left_click_takes_first_responder_and_reports_physical_px",
+        mouse::mev004_left_click_takes_first_responder_and_reports_physical_px,
+    ),
+    test_runner::test(
+        "mouse::mev004_drag_reports_the_pressed_buttons",
+        mouse::mev004_drag_reports_the_pressed_buttons,
+    ),
+    test_runner::test(
+        "mouse::mev005_right_click_on_the_body_pastes",
+        mouse::mev005_right_click_on_the_body_pastes,
+    ),
+    test_runner::test(
+        "mouse::mev006_mouse_exited_clears_the_hover",
+        mouse::mev006_mouse_exited_clears_the_hover,
+    ),
+    test_runner::test(
+        "mouse::mev007_scroll_wheel_moves_the_scrollback",
+        mouse::mev007_scroll_wheel_moves_the_scrollback,
+    ),
+    test_runner::test(
+        "mouse::mev009_drag_and_drop_accepts_the_body_and_refuses_the_sidebar",
+        mouse::mev009_drag_and_drop_accepts_the_body_and_refuses_the_sidebar,
+    ),
+    test_runner::test(
+        "mouse::clip031_ctrl_click_in_a_mouse_app_is_a_left_click",
+        mouse::clip031_ctrl_click_in_a_mouse_app_is_a_left_click,
+    ),
+    test_runner::test(
+        "mouse::clip032_right_click_on_a_non_key_window_pastes",
+        mouse::clip032_right_click_on_a_non_key_window_pastes,
+    ),
+    test_runner::test(
+        "mouse::win008_click_focuses_without_typing",
+        mouse::win008_click_focuses_without_typing,
+    ),
+    test_runner::test(
+        "mouse::win008_resize_refits_the_grid",
+        mouse::win008_resize_refits_the_grid,
     ),
 ];
 

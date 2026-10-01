@@ -31,9 +31,11 @@ define_class!(
     // SAFETY: NSObjectProtocol has no requirements beyond NSObject's own.
     unsafe impl NSObjectProtocol for FakeDraggingInfo {}
 
-    // SAFETY: only the methods noriba calls are implemented, with the
-    // protocol's signatures; the drag callbacks never send the others.
-    unsafe impl NSDraggingInfo for FakeDraggingInfo {
+    // Not declared as conforming to `NSDraggingInfo`: objc2 would then
+    // demand all ~20 required protocol methods at class registration. The
+    // drag callbacks only message `draggingLocation` / `draggingPasteboard`,
+    // and Objective-C dispatch does not check protocol conformance.
+    impl FakeDraggingInfo {
         #[unsafe(method(draggingLocation))]
         fn dragging_location(&self) -> NSPoint {
             self.ivars().location
@@ -73,9 +75,14 @@ impl FakeDraggingInfo {
         this
     }
 
-    /// The object as the protocol type the drag callbacks take.
+    /// The object as the `id` the drag callbacks take (they declare their
+    /// argument as `id<NSDraggingInfo>`; conformance is not checked at
+    /// dispatch).
     pub fn as_info(&self) -> &ProtocolObject<dyn NSDraggingInfo> {
-        ProtocolObject::from_ref(self)
+        // SAFETY: `ProtocolObject` is a transparent wrapper over an
+        // Objective-C object; the callbacks only send the two selectors
+        // this class implements.
+        unsafe { &*(self as *const Self as *const ProtocolObject<dyn NSDraggingInfo>) }
     }
 
     /// Release the uniquely named pasteboard (call when done).
