@@ -18,7 +18,7 @@ use super::{PendingInput, TerminalView};
 
 /// Instance variables for `AppDelegate`.
 #[derive(Default)]
-pub(super) struct AppDelegateIvars {
+pub struct AppDelegateIvars {
     /// The view whose `App` answers termination requests; set by
     /// `run_app` once the view exists. Weak: the window owns the view.
     view: RefCell<Option<Weak<TerminalView>>>,
@@ -31,7 +31,7 @@ define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[ivars = AppDelegateIvars]
-    pub(super) struct AppDelegate;
+    pub struct AppDelegate;
 
     // SAFETY: NSObjectProtocol has no requirements beyond NSObject's own.
     unsafe impl NSObjectProtocol for AppDelegate {}
@@ -85,14 +85,14 @@ define_class!(
 );
 
 impl AppDelegate {
-    pub(super) fn new(mtm: MainThreadMarker) -> Retained<Self> {
+    pub(crate) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(AppDelegateIvars::default());
         // SAFETY: The signature of `NSObject`'s `init` method is correct.
         unsafe { msg_send![super(this), init] }
     }
 
     /// Point termination requests at `view`'s `App`.
-    pub(super) fn attach_view(&self, view: &TerminalView) {
+    pub(crate) fn attach_view(&self, view: &TerminalView) {
         *self.ivars().view.borrow_mut() = Some(Weak::new(view));
     }
 }

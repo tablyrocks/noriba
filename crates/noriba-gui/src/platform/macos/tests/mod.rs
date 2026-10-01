@@ -8,6 +8,7 @@ use crate::app::App;
 use crate::platform::macos::event_loop::{MacHost, MacInputHost};
 use crate::platform::macos::redraw::{PostFn, RedrawScheduler};
 
+mod boot;
 mod dnd;
 mod geometry;
 mod hosting;

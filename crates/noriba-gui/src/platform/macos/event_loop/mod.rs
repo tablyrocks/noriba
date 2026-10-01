@@ -50,6 +50,7 @@
 mod app_delegate;
 mod host;
 mod input_host;
+pub mod offscreen_window;
 mod pending;
 mod run;
 mod view;
@@ -57,7 +58,11 @@ mod view_callbacks;
 
 pub use host::MacHost;
 pub use input_host::MacInputHost;
+pub use offscreen_window::OffscreenWindow;
 pub(crate) use pending::drain_pending;
 pub use pending::{ImeSnapshot, KeyDownInput, PendingInput, key_down_input};
-pub use run::run_app;
+pub use run::{
+    MainWindow, SEH_TEST_WARNING, ShowMode, WindowClass, WindowOpts, build_main_window, run_app,
+    warn_unsupported_flags,
+};
 pub use view::{BootArgs, TerminalView, TerminalViewIvars};

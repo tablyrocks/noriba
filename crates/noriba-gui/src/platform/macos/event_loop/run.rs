@@ -1,5 +1,6 @@
 //! `run_app`: builds the window, boots the `App` and runs the AppKit loop.
 
+use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{ClassType, MainThreadOnly};
 use objc2_app_kit::{
@@ -8,15 +9,99 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, ns_string};
 
+use crate::platform::macos::menu::MenuTarget;
+
 use crate::platform::macos::geometry::{launch_restore_plan, ns_rect};
 use crate::platform::macos::menu::install_main_menu;
 use crate::platform::macos::redraw::RedrawScheduler;
 
+use noriba_config::settings::WindowGeometry;
+
+use crate::cli::Cli;
+
 use super::app_delegate::AppDelegate;
+use super::offscreen_window::OffscreenWindow;
 use super::{BootArgs, PendingInput, TerminalView};
 
 /// Initial content size (DIP) of the main window.
 const INITIAL_CONTENT_SIZE: (f64, f64) = (1024.0, 640.0);
+
+/// The warning `run_app` logs for `--seh-test` on macOS (CRASH-009).
+pub const SEH_TEST_WARNING: &str = "--seh-test is Windows-only; use --native-crash-test on macOS";
+
+/// Log (and return) the warning for a flag this OS ignores.
+pub fn warn_unsupported_flags(cli: &Cli) -> Option<&'static str> {
+    if cli.seh_test {
+        tracing::warn!("{SEH_TEST_WARNING}");
+        return Some(SEH_TEST_WARNING);
+    }
+    None
+}
+
+/// How [`build_main_window`] shows the window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ShowMode {
+    /// The product: `makeKeyAndOrderFront:` (centred when not restored).
+    KeyAndFront,
+    /// Test only: never ordered on screen.
+    Hidden,
+    /// Test only: moved to `origin` (a point no screen shows) after init,
+    /// then `orderFrontRegardless`; `center()` is skipped.
+    OffscreenFront { origin: NSPoint },
+}
+
+/// Which `NSWindow` class [`build_main_window`] instantiates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowClass {
+    /// Plain `NSWindow` (the product).
+    Plain,
+    /// Test only: [`OffscreenWindow`], which AppKit does not pull back on
+    /// screen.
+    Offscreen,
+}
+
+/// Activation policy, show mode and window class.
+#[derive(Debug, Clone, Copy)]
+pub struct WindowOpts {
+    pub activation: NSApplicationActivationPolicy,
+    pub show: ShowMode,
+    pub window_class: WindowClass,
+}
+
+impl WindowOpts {
+    /// What `run_app` uses.
+    pub fn product() -> Self {
+        Self {
+            activation: NSApplicationActivationPolicy::Regular,
+            show: ShowMode::KeyAndFront,
+            window_class: WindowClass::Plain,
+        }
+    }
+
+    /// What `test_synth::MacHarness` uses: an accessory app whose window
+    /// sits at (-20000, -20000), ordered front but on no screen (spec §9.1).
+    #[doc(hidden)]
+    pub fn test() -> Self {
+        Self {
+            activation: NSApplicationActivationPolicy::Accessory,
+            show: ShowMode::OffscreenFront {
+                origin: NSPoint::new(-20000.0, -20000.0),
+            },
+            window_class: WindowClass::Offscreen,
+        }
+    }
+}
+
+/// Everything `build_main_window` assembled. The product keeps it alive
+/// until the process exits (`NSMenuItem` holds its target weakly).
+pub struct MainWindow {
+    pub app: Retained<NSApplication>,
+    pub window: Retained<NSWindow>,
+    pub view: Retained<TerminalView>,
+    pub menu_target: Retained<MenuTarget>,
+    #[doc(hidden)]
+    pub delegate: Retained<AppDelegate>,
+}
 
 /// Build the window and the `App`, then run the AppKit event loop. Only
 /// returns on a boot failure: quitting terminates the process from
@@ -26,14 +111,50 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("run_app must run on the main thread"))?;
     let panic_test = args.cli.panic_test;
     let native_crash_test = args.cli.native_crash_test;
-    if args.cli.seh_test {
-        tracing::warn!("--seh-test is Windows-only; use --native-crash-test on macOS");
+    warn_unsupported_flags(&args.cli);
+    let saved_geometry = args.settings.window.clone();
+
+    let main = build_main_window(mtm, WindowOpts::product(), saved_geometry.as_ref(), args)?;
+
+    #[allow(deprecated)]
+    main.app.activateIgnoringOtherApps(true);
+
+    main.view.render_now();
+
+    // Fires after boot so the crash writer sees the real `App` state hook,
+    // mirroring the Windows ordering (v0.4.8 final review, I1).
+    if panic_test {
+        panic!("Manual QA panic test triggered by --panic-test flag");
     }
 
+    // Same null write as Windows' `--seh-test`: SIGSEGV -> signal handler
+    // -> JSON report, then the OS default action (`.ips`). Fires after boot
+    // for the same CrashConfig reasons as `--panic-test`. `write_volatile`
+    // keeps the optimizer from deleting the store (v0.4.8 QA-2 hotfix).
+    if native_crash_test {
+        unsafe {
+            std::ptr::write_volatile(std::ptr::null_mut::<u32>(), 42u32);
+        }
+    }
+
+    main.app.run();
+    Ok(())
+}
+
+/// The window assembly shared by `run_app` and the test harness (v0.4.18
+/// spec §3.2 C1): application setup, main menu, delegate, restore plan,
+/// window, view, boot, first responder, show, zoom re-apply, geometry
+/// re-snapshot — in exactly the order `run_app` always used.
+pub fn build_main_window(
+    mtm: MainThreadMarker,
+    opts: WindowOpts,
+    saved_geometry: Option<&WindowGeometry>,
+    args: BootArgs,
+) -> anyhow::Result<MainWindow> {
     let app = NSApplication::sharedApplication(mtm);
-    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-    // Kept alive until the process exits: NSMenuItem holds its target
-    // weakly (spec §2-1).
+    app.setActivationPolicy(opts.activation);
+    // Kept alive by the caller: NSMenuItem holds its target weakly
+    // (spec §2-1).
     let menu_target = install_main_menu(mtm, &app);
 
     let delegate = AppDelegate::new(mtm);
@@ -41,8 +162,7 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
 
     // v0.5.0-mac.4 D2 (spec §3-3): decide the launch frame from the saved
     // `[window]` before the NSWindow exists.
-    let saved_geometry = args.settings.window.clone();
-    let restore = launch_restore_plan(mtm, saved_geometry.as_ref());
+    let restore = launch_restore_plan(mtm, saved_geometry);
     if saved_geometry.is_some() && restore.frame.is_none() {
         tracing::info!(
             "saved window geometry is off-screen or invalid; falling back to the centered default"
@@ -60,14 +180,21 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
 
     // SAFETY: `initWithContentRect_styleMask_backing_defer` requires a freshly
     // allocated NSWindow and a valid style mask, both of which hold here.
-    let window = unsafe {
-        NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(mtm),
-            frame,
-            style,
-            NSBackingStoreType::Buffered,
-            false,
-        )
+    let window: Retained<NSWindow> = match opts.window_class {
+        WindowClass::Plain => unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                frame,
+                style,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        },
+        WindowClass::Offscreen => {
+            // SAFETY: same contract as above, for the NSWindow subclass.
+            unsafe { OffscreenWindow::new_with(mtm, frame, style, NSBackingStoreType::Buffered) }
+                .into_super()
+        }
     };
     // SAFETY: disable auto-release-on-close since window lifetime is managed
     // without an NSWindowController.
@@ -92,10 +219,27 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     view.boot(mtm, args)?;
 
     window.makeFirstResponder(Some(view.as_super()));
-    if restore.frame.is_none() {
-        window.center();
+    match opts.show {
+        ShowMode::KeyAndFront => {
+            if restore.frame.is_none() {
+                window.center();
+            }
+            window.makeKeyAndOrderFront(None);
+        }
+        ShowMode::Hidden => {
+            if restore.frame.is_none() {
+                window.center();
+            }
+            window.makeKeyWindow();
+        }
+        ShowMode::OffscreenFront { origin } => {
+            // Init would have constrained the frame onto a screen, so move
+            // it only now (the subclass keeps it there).
+            window.setFrameOrigin(origin);
+            window.orderFrontRegardless();
+            window.makeKeyWindow();
+        }
     }
-    window.makeKeyAndOrderFront(None);
     // Maximized is re-applied once the window is on screen, since `zoom:`
     // computes the standard frame for the screen the window is on;
     // `windowShouldZoom:toFrame:` records the restored frame as the
@@ -109,27 +253,11 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
     // `windowDidMove:` (final review I2).
     view.dispatch(PendingInput::GeometryChanged);
 
-    #[allow(deprecated)]
-    app.activateIgnoringOtherApps(true);
-
-    view.render_now();
-
-    // Fires after boot so the crash writer sees the real `App` state hook,
-    // mirroring the Windows ordering (v0.4.8 final review, I1).
-    if panic_test {
-        panic!("Manual QA panic test triggered by --panic-test flag");
-    }
-
-    // Same null write as Windows' `--seh-test`: SIGSEGV -> signal handler
-    // -> JSON report, then the OS default action (`.ips`). Fires after boot
-    // for the same CrashConfig reasons as `--panic-test`. `write_volatile`
-    // keeps the optimizer from deleting the store (v0.4.8 QA-2 hotfix).
-    if native_crash_test {
-        unsafe {
-            std::ptr::write_volatile(std::ptr::null_mut::<u32>(), 42u32);
-        }
-    }
-
-    app.run();
-    Ok(())
+    Ok(MainWindow {
+        app,
+        window,
+        view,
+        menu_target,
+        delegate,
+    })
 }
