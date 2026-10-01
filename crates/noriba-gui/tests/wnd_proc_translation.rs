@@ -503,3 +503,212 @@ fn key_state_guard_resets_the_thread_keyboard_state() {
         RecordedOp::MouseDown { mods: 0, .. }
     ));
 }
+
+// ---- WEV-008: window state ------------------------------------------------------
+
+use noriba_gui::window::test_synth::make_lparam;
+use noriba_gui::window::{
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
+};
+use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::Gdi::{GetUpdateRect, InvalidateRect};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowRect, IsIconic, PBT_APMPOWERSTATUSCHANGE, PBT_APMSUSPEND, SC_KEYMENU, SIZE_MAXIMIZED,
+    SIZE_MINIMIZED, SIZE_RESTORED, WA_CLICKACTIVE, WA_INACTIVE, WM_ACTIVATE, WM_DPICHANGED,
+    WM_MOVE, WM_PAINT, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER,
+};
+
+fn has_update_region(h: &HandlerHarness<RecordingHandler>) -> bool {
+    unsafe { GetUpdateRect(h.hwnd(), None, false) }.as_bool()
+}
+
+#[test]
+fn size_minimized_reports_minimize_then_resize() {
+    let mut h = harness();
+    h.send(WM_SIZE, SIZE_MINIMIZED as usize, 0);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::Minimize, RecordedOp::Resize { w: 0, h: 0 }]
+    );
+}
+
+#[test]
+fn size_restored_and_maximized_report_restore_then_resize() {
+    let mut h = harness();
+    h.send(WM_SIZE, SIZE_RESTORED as usize, make_lparam(640, 480));
+    h.send(WM_SIZE, SIZE_MAXIMIZED as usize, make_lparam(1920, 1000));
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![
+            RecordedOp::Restore,
+            RecordedOp::Resize { w: 640, h: 480 },
+            RecordedOp::Restore,
+            RecordedOp::Resize { w: 1920, h: 1000 },
+        ]
+    );
+}
+
+#[test]
+fn activate_click_active_counts_as_active() {
+    let mut h = harness();
+    h.send(WM_ACTIVATE, WA_CLICKACTIVE as usize, 0);
+    h.send(WM_ACTIVATE, WA_INACTIVE as usize, 0);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::Activate(true), RecordedOp::Activate(false)]
+    );
+}
+
+#[test]
+fn move_carries_signed_coordinates() {
+    let mut h = harness();
+    h.send(WM_MOVE, 0, make_lparam(-1920, 40));
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::Move { x: -1920, y: 40 }]
+    );
+}
+
+#[test]
+fn sc_keymenu_is_swallowed() {
+    let mut h = harness();
+    assert_eq!(h.send(WM_SYSCOMMAND, SC_KEYMENU as usize, 0), 0);
+    h.pump();
+    assert_eq!(h.handler_mut().take(), vec![]);
+}
+
+// ---- WEV-009: DPI, settings, power, timer ----------------------------------------
+
+#[test]
+fn dpi_changed_applies_the_suggested_rect() {
+    let mut h = harness();
+    let rect = RECT {
+        left: 10,
+        top: 20,
+        right: 810,
+        bottom: 620,
+    };
+    h.send(
+        WM_DPICHANGED,
+        144 | (144 << 16),
+        &rect as *const RECT as isize,
+    );
+    let mut now = RECT::default();
+    unsafe { GetWindowRect(h.hwnd(), &mut now) }.expect("GetWindowRect");
+    assert_eq!(
+        (now.left, now.top, now.right, now.bottom),
+        (10, 20, 810, 620)
+    );
+    let ops = h.handler_mut().take();
+    assert_eq!(
+        ops.last(),
+        Some(&RecordedOp::DpiChanged {
+            scale: 1.5,
+            rect: (10, 20, 810, 620)
+        }),
+        "{ops:?}"
+    );
+}
+
+#[test]
+fn setting_change_reacts_only_to_wheel_scroll_lines() {
+    let mut h = harness();
+    const SPI_SETWHEELSCROLLLINES: usize = 0x0069;
+    const SPI_SETDESKWALLPAPER: usize = 0x0014;
+    h.send(WM_SETTINGCHANGE, SPI_SETDESKWALLPAPER, 0);
+    h.send(WM_SETTINGCHANGE, SPI_SETWHEELSCROLLLINES, 0);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::SettingsWheelChanged]
+    );
+}
+
+#[test]
+fn power_broadcast_reports_status_change_and_returns_true() {
+    let mut h = harness();
+    assert_eq!(h.send(WM_POWERBROADCAST, PBT_APMSUSPEND as usize, 0), 1);
+    assert_eq!(
+        h.send(WM_POWERBROADCAST, PBT_APMPOWERSTATUSCHANGE as usize, 0),
+        1
+    );
+    assert_eq!(h.handler_mut().take(), vec![RecordedOp::PowerChange]);
+}
+
+#[test]
+fn sync_timer_invalidates_the_window() {
+    let mut h = shown_harness();
+    h.send(WM_PAINT, 0, 0); // validate whatever ShowWindow left
+    h.handler_mut().take();
+    assert!(!has_update_region(&h));
+    h.send(WM_TIMER, WM_NORIBA_SYNC_TIMER_ID, 0);
+    assert!(
+        has_update_region(&h),
+        "the sync watchdog asks for a repaint"
+    );
+}
+
+// ---- WEV-010: noriba messages and paint ------------------------------------------
+
+#[test]
+fn wake_on_an_iconic_window_paints_synchronously() {
+    let mut h = harness();
+    h.minimize_no_activate();
+    assert!(unsafe { IsIconic(h.hwnd()) }.as_bool());
+    h.handler_mut().take();
+    h.send(WM_NORIBA_WAKE, 0, 0);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::Paint],
+        "a 0x0 iconic client area never gets WM_PAINT, so wake paints directly (v0.4.7 QA-6)"
+    );
+}
+
+#[test]
+fn wake_on_a_normal_window_invalidates_instead_of_painting() {
+    let mut h = shown_harness();
+    h.send(WM_PAINT, 0, 0);
+    h.handler_mut().take();
+    h.send(WM_NORIBA_WAKE, 0, 0);
+    assert_eq!(h.handler_mut().take(), vec![], "no synchronous paint");
+    assert!(
+        has_update_region(&h),
+        "the paint is scheduled through the update region"
+    );
+}
+
+#[test]
+fn blink_and_anim_ticks_are_forwarded() {
+    let mut h = harness();
+    h.send(WM_NORIBA_BLINK, 0, 0);
+    h.send(WM_NORIBA_ANIM_TICK, 0, 0);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::BlinkTick, RecordedOp::AnimTick]
+    );
+}
+
+#[test]
+fn paint_validates_the_update_region() {
+    let mut h = shown_harness();
+    unsafe {
+        let _ = InvalidateRect(Some(h.hwnd()), None, false);
+    }
+    assert!(has_update_region(&h));
+    h.send(WM_PAINT, 0, 0);
+    assert_eq!(h.handler_mut().take(), vec![RecordedOp::Paint]);
+    assert!(!has_update_region(&h), "ValidateRect stops a WM_PAINT spin");
+}
+
+#[test]
+fn minimize_and_restore_do_not_take_the_foreground() {
+    let before = unsafe { GetForegroundWindow() };
+    let mut h = harness();
+    h.minimize_no_activate();
+    h.restore_no_activate();
+    assert_eq!(unsafe { GetForegroundWindow() }, before);
+    let ops = h.handler_mut().take();
+    assert!(
+        ops.contains(&RecordedOp::Minimize) && ops.contains(&RecordedOp::Restore),
+        "{ops:?}"
+    );
+}

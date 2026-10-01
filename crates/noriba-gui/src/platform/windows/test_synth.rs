@@ -17,8 +17,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::DROPFILES;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SendMessageW, TranslateMessage,
-    WM_CHAR, WM_DROPFILES, WM_KEYDOWN, WM_KEYUP, WM_MOUSEWHEEL, WM_SYSKEYDOWN,
+    DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SW_SHOWMINNOACTIVE,
+    SW_SHOWNOACTIVATE, SendMessageW, ShowWindow, TranslateMessage, WM_CHAR, WM_DROPFILES,
+    WM_KEYDOWN, WM_KEYUP, WM_MOUSEWHEEL, WM_SYSKEYDOWN,
 };
 
 use super::ime_reader::{ImeReader, ImeStringKind};
@@ -166,6 +167,21 @@ pub fn make_lparam(x: i32, y: i32) -> isize {
 }
 
 impl<H: WindowHandler> HandlerHarness<H> {
+    /// Minimize without activating (the OS sends `WM_SIZE(SIZE_MINIMIZED)`
+    /// synchronously). Makes the window visible, minimized.
+    pub fn minimize_no_activate(&mut self) {
+        unsafe {
+            let _ = ShowWindow(self.hwnd(), SW_SHOWMINNOACTIVE);
+        }
+    }
+
+    /// Restore to a normal shown window without activating it.
+    pub fn restore_no_activate(&mut self) {
+        unsafe {
+            let _ = ShowWindow(self.hwnd(), SW_SHOWNOACTIVATE);
+        }
+    }
+
     /// A mouse button / move message at client `(x, y)`; `mk` = `MK_*` bits.
     pub fn mouse(&mut self, msg: u32, x: i32, y: i32, mk: u32) {
         self.send(msg, mk as usize, make_lparam(x, y));
