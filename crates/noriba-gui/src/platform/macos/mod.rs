@@ -19,6 +19,8 @@ pub mod os_state;
 pub mod power;
 pub mod redraw;
 pub mod side_effects;
+#[doc(hidden)]
+pub mod test_synth;
 pub mod timer;
 pub mod window;
 

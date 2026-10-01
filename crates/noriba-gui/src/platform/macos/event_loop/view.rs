@@ -788,6 +788,7 @@ impl TerminalView {
 
     /// Queue `input` and apply everything queued if the host is free.
     pub(super) fn dispatch(&self, input: PendingInput) {
+        super::view_callbacks::log_dispatch(&input);
         self.ivars().pending.borrow_mut().push_back(input);
         self.drain_pending_inputs();
     }
@@ -844,6 +845,7 @@ impl TerminalView {
                 .push_back(PendingInput::Key(input));
             KeyRouted::Consumed
         });
+        super::view_callbacks::log_routed(routed);
         self.drain_pending_inputs();
         routed
     }
@@ -860,8 +862,10 @@ impl TerminalView {
         if routed.is_none() {
             tracing::debug!(?input, "host busy on performKeyEquivalent:; left to AppKit");
         }
+        let routed = routed.unwrap_or(KeyRouted::NotConsumed);
+        super::view_callbacks::log_routed(routed);
         self.drain_pending_inputs();
-        routed.unwrap_or(KeyRouted::NotConsumed)
+        routed
     }
 
     /// `MacHost::key_down` with a direct borrow, released on return;

@@ -1,17 +1,103 @@
 //! `TerminalView` callback bodies kept outside `view.rs` so that file stays
 //! under the 1,000-line budget (v0.5.0-mac.5a spec §0): following
-//! screen-configuration changes (spec §2-5). The `define_class!` selectors
-//! stay in `view.rs` and delegate here.
+//! screen-configuration changes (spec §2-5), and the v0.4.18 C6 test
+//! recording hooks. The `define_class!` selectors stay in `view.rs` and
+//! delegate here.
 
-use objc2::MainThreadOnly;
+use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::NSWindowStyleMask;
 
+use crate::app::KeyRouted;
 use crate::cocoa_geometry::rescue_frame;
 use crate::platform::macos::geometry::{
     backing_scale_changed, backing_scale_factor, cocoa_frame, ns_rect, visible_screen_frames,
 };
 
-use super::{PendingInput, TerminalView};
+use super::{MacHost, PendingInput, TerminalView};
+
+/// v0.4.18 C6: copies of what the view dispatched / routed, kept only
+/// while a test records. Thread-local because the view is main-thread only.
+#[derive(Default)]
+struct DispatchLog {
+    inputs: Vec<PendingInput>,
+    routed: Vec<KeyRouted>,
+}
+
+thread_local! {
+    static DISPATCH_LOG: std::cell::RefCell<Option<DispatchLog>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Called first thing in `TerminalView::dispatch`; a no-op unless a test
+/// records.
+pub(super) fn log_dispatch(input: &PendingInput) {
+    DISPATCH_LOG.with(|l| {
+        if let Some(log) = l.borrow_mut().as_mut() {
+            log.inputs.push(input.clone());
+        }
+    });
+}
+
+/// Called with the final `KeyRouted` of `keyDown:` / `performKeyEquivalent:`
+/// routing; a no-op unless a test records.
+pub(super) fn log_routed(routed: KeyRouted) {
+    DISPATCH_LOG.with(|l| {
+        if let Some(log) = l.borrow_mut().as_mut() {
+            log.routed.push(routed);
+        }
+    });
+}
+
+impl TerminalView {
+    /// Test-only: start (`true`, with an empty log) or stop recording.
+    #[doc(hidden)]
+    pub fn record_dispatch_for_test(&self, on: bool) {
+        DISPATCH_LOG.with(|l| *l.borrow_mut() = on.then(DispatchLog::default));
+    }
+
+    /// Test-only: the inputs dispatched since the last take.
+    #[doc(hidden)]
+    pub fn test_take_dispatched(&self) -> Vec<PendingInput> {
+        DISPATCH_LOG.with(|l| {
+            l.borrow_mut()
+                .as_mut()
+                .map(|log| std::mem::take(&mut log.inputs))
+                .unwrap_or_default()
+        })
+    }
+
+    /// Test-only: the key routing answers since the last take.
+    #[doc(hidden)]
+    pub fn test_take_key_routed(&self) -> Vec<KeyRouted> {
+        DISPATCH_LOG.with(|l| {
+            l.borrow_mut()
+                .as_mut()
+                .map(|log| std::mem::take(&mut log.routed))
+                .unwrap_or_default()
+        })
+    }
+
+    /// Test-only: run `f` with the host borrowed (released before
+    /// returning). `None` while the host is busy or not booted.
+    #[doc(hidden)]
+    pub fn test_with_host<R>(&self, f: impl FnOnce(&mut MacHost) -> R) -> Option<R> {
+        let mut guard = self.ivars().host.try_borrow_mut().ok()?;
+        guard.as_mut().map(f)
+    }
+
+    /// Test-only: `dispatch` (queue + drain) from outside the module.
+    #[doc(hidden)]
+    pub fn test_dispatch(&self, input: PendingInput) {
+        self.dispatch(input);
+    }
+
+    /// Test-only: detach the redraw scheduler's render callback (harness
+    /// teardown); already queued redraw blocks become no-ops.
+    #[doc(hidden)]
+    pub fn test_clear_render_callback(&self) {
+        self.redraw_scheduler().clear_render_callback(self.mtm());
+    }
+}
 
 impl TerminalView {
     /// `windowDidChangeOcclusionState:` (v0.5.0-mac.5b spec 3-5): queue

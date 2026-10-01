@@ -9,10 +9,48 @@ mod smoke;
 use noriba_gui::test_runner::{self, MainThreadTest};
 
 #[cfg(target_os = "macos")]
-const TESTS: &[MainThreadTest] = &[test_runner::test(
-    "smoke::runner_runs_on_the_main_thread",
-    smoke::runner_runs_on_the_main_thread,
-)];
+const TESTS: &[MainThreadTest] = &[
+    test_runner::test(
+        "smoke::runner_runs_on_the_main_thread",
+        smoke::runner_runs_on_the_main_thread,
+    ),
+    test_runner::test(
+        "smoke::harness_builds_the_real_window_stack",
+        smoke::harness_builds_the_real_window_stack,
+    ),
+    test_runner::test(
+        "smoke::harness_window_does_not_take_the_foreground",
+        smoke::harness_window_does_not_take_the_foreground,
+    ),
+    test_runner::test(
+        "smoke::harness_window_stays_off_screen",
+        smoke::harness_window_stays_off_screen,
+    ),
+    test_runner::test(
+        "smoke::harness_drop_restores_process_state",
+        smoke::harness_drop_restores_process_state,
+    ),
+    test_runner::test(
+        "smoke::harness_records_os_side_effects_instead_of_performing_them",
+        smoke::harness_records_os_side_effects_instead_of_performing_them,
+    ),
+    test_runner::test(
+        "smoke::record_mode_clipboard_never_touches_the_general_pasteboard",
+        smoke::record_mode_clipboard_never_touches_the_general_pasteboard,
+    ),
+    test_runner::test(
+        "smoke::test_boot_never_spawns_a_native_pty",
+        smoke::test_boot_never_spawns_a_native_pty,
+    ),
+    test_runner::test(
+        "smoke::dispatch_recording_captures_inputs_and_key_routes",
+        smoke::dispatch_recording_captures_inputs_and_key_routes,
+    ),
+    test_runner::test(
+        "smoke::scroll_reaches_the_view_at_the_requested_point",
+        smoke::scroll_reaches_the_view_at_the_requested_point,
+    ),
+];
 
 #[cfg(not(target_os = "macos"))]
 const TESTS: &[MainThreadTest] = &[];

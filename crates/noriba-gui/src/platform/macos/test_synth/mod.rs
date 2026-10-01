@@ -1,0 +1,317 @@
+//! Main-thread test harness (v0.4.18 spec §3.3): the real NSApplication /
+//! NSWindow / TerminalView assembled by `build_main_window`, booted with a
+//! hermetic test `App`. One harness at a time; `Drop` restores every piece
+//! of process state a test may have changed (Review Focus 1).
+//!
+//! What the harness guarantees (spec §9.1):
+//! - The app is an `Accessory` and is never activated; the window is an
+//!   [`OffscreenWindow`](crate::platform::macos::event_loop::OffscreenWindow)
+//!   ordered front at (-20000, -20000), where no screen shows it (mouse and
+//!   scroll events only reach an ordered window). It never becomes key, so
+//!   focus is always decided by the `os_state` `key_window` override.
+//! - `os_state` overrides `occlusion_visible = Some(true)` for the whole
+//!   test (AppKit never reports the off-screen window `Visible`), merged
+//!   into any override the test set before boot.
+//! - `side_effects` record mode is on: the bell, Dock bounce, Finder,
+//!   bring-forward and `terminate:` are recorded, never performed, and the
+//!   clipboard lives in process memory.
+//! - The `App` is a `TestBoot`: temp-dir saves, `hook_dir = None`, every
+//!   spawn a `FakePty`.
+
+pub mod dragging;
+pub mod events;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use objc2::runtime::AnyObject;
+use objc2::{ClassType, msg_send};
+use objc2_app_kit::{NSApplication, NSApplicationTerminateReply, NSEventMask, NSScreen, NSView};
+use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
+use objc2_foundation::{
+    MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSNotificationCenter, NSNotificationName,
+    NSPoint,
+};
+
+use noriba_config::settings::SettingsState;
+
+use crate::app::{App, KeyRouted, TestBoot};
+use crate::platform::macos::event_loop::{
+    AppBoot, MacHost, MainWindow, PendingInput, WindowOpts, build_main_window,
+};
+use crate::platform::macos::window::reset_quit_confirmed_for_test;
+use crate::platform::macos::{os_state, side_effects, timer};
+use crate::state::ids::TerminalId;
+use crate::widget_id::WidgetId;
+
+/// A temp directory for one test's saves; removed on drop. (No `tempfile`:
+/// this module ships in the lib, where only normal deps are available.)
+pub struct HarnessDir(PathBuf);
+
+impl HarnessDir {
+    pub fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir =
+            std::env::temp_dir().join(format!("noriba-macos-events-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create harness dir");
+        Self(dir)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Default for HarnessDir {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for HarnessDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub struct MacHarness {
+    pub mtm: MainThreadMarker,
+    pub main: MainWindow,
+    _own_dir: Option<HarnessDir>,
+}
+
+static FINISHED_LAUNCHING: std::sync::Once = std::sync::Once::new();
+
+impl MacHarness {
+    /// Default settings (both mouse-clipboard features off), saving into a
+    /// fresh temp dir.
+    pub fn new() -> Self {
+        let dir = HarnessDir::new();
+        let mut h = Self::boot_with(TestBoot::in_dir(dir.path()));
+        h._own_dir = Some(dir);
+        h
+    }
+
+    /// `settings` (as loaded from `dir`'s settings.toml by a previous
+    /// harness, say), saving into `dir`, which the caller keeps alive.
+    /// The settings are used verbatim (unlike `new()`, the clipboard
+    /// features stay as given; record mode keeps the clipboard in memory).
+    pub fn boot(dir: &HarnessDir, settings: SettingsState) -> Self {
+        Self::boot_with(TestBoot::with_settings(dir.path(), settings))
+    }
+
+    fn boot_with(boot: TestBoot) -> Self {
+        let mtm = MainThreadMarker::new().expect("MacHarness needs the main thread");
+        let saved = boot.settings.window.clone();
+        // Before the window exists, so nothing the boot does reaches the OS.
+        side_effects::record_for_test(true);
+        // An off-screen window is never `Visible` and AppKit posts no
+        // occlusion notification for it (Task 0 Q10); without this base
+        // override noriba would skip every GPU frame. Merged into what a
+        // test set before boot (power state, say), so those apply to the
+        // boot probes too; `update_overrides_for_test` keeps it later.
+        os_state::update_overrides_for_test(|o| o.occlusion_visible = Some(true));
+        let app = NSApplication::sharedApplication(mtm);
+        // Task 0 Q6: once per process, like the real `-[NSApplication run]`.
+        // Measured in Task 5: when the first window is ordered front in the
+        // same run-loop turn as the switch to `Accessory`, AppKit receives
+        // an `NSApplicationActivatedEventType` on the next turn and noriba
+        // takes the foreground. One run-loop turn between the launch and
+        // the first window avoids it (`build_main_window` sets the policy
+        // again, a no-op).
+        FINISHED_LAUNCHING.call_once(|| {
+            app.setActivationPolicy(WindowOpts::test().activation);
+            app.finishLaunching();
+            pump_main_queue(&app);
+        });
+        let main = build_main_window(mtm, WindowOpts::test(), saved.as_ref(), AppBoot::Test(boot))
+            .expect("build_main_window");
+        main.view.record_dispatch_for_test(true);
+        main.view.test_dispatch(PendingInput::Occluded(false));
+        let h = Self {
+            mtm,
+            main,
+            _own_dir: None,
+        };
+        h.pump();
+        h.take_dispatched();
+        h.take_key_routed();
+        h
+    }
+
+    /// Run `f` with the host borrowed. Panics if the host is busy (a test
+    /// calling this from inside an AppKit callback) or not booted.
+    pub fn with_host<R>(&self, f: impl FnOnce(&mut MacHost) -> R) -> R {
+        self.main
+            .view
+            .test_with_host(f)
+            .expect("host free and booted")
+    }
+
+    pub fn with_app<R>(&self, f: impl FnOnce(&mut App) -> R) -> R {
+        self.with_host(|host| f(&mut host.app))
+    }
+
+    /// An active `FakePty` session, laid out by one frame so `cell_point`
+    /// works.
+    pub fn seed_fake_session(&self) -> (TerminalId, Arc<Mutex<noriba_pty::FakePty>>) {
+        let seeded = self.with_app(|app| app.test_seed_fake_session());
+        self.render();
+        seeded
+    }
+
+    pub fn render(&self) {
+        self.main.view.render_now();
+    }
+
+    /// One short turn (Task 0 Q5): run the default run-loop mode for
+    /// 20 ms (GCD main-queue blocks: redraws, scheduled close requests,
+    /// tick and power callbacks), then hand every queued `NSEvent` to
+    /// `sendEvent:` until the queue is empty, as `-[NSApplication run]`
+    /// would.
+    pub fn pump(&self) {
+        pump_main_queue(&self.main.app);
+    }
+
+    /// Pump until `f` holds; panics with `what` after 3 s.
+    pub fn pump_until(&self, what: &str, mut f: impl FnMut(&MacHarness) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !f(self) {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            self.pump();
+        }
+    }
+
+    /// The `PendingInput`s the view dispatched since the last take.
+    pub fn take_dispatched(&self) -> Vec<PendingInput> {
+        self.main.view.test_take_dispatched()
+    }
+
+    /// The `keyDown:` / `performKeyEquivalent:` routing answers since the
+    /// last take.
+    pub fn take_key_routed(&self) -> Vec<KeyRouted> {
+        self.main.view.test_take_key_routed()
+    }
+
+    pub fn window_number(&self) -> isize {
+        self.main.window.windowNumber()
+    }
+
+    /// The primary screen's height (points), for [`events::scroll`].
+    pub fn primary_screen_height(&self) -> f64 {
+        NSScreen::screens(self.mtm)
+            .firstObject()
+            .expect("a screen")
+            .frame()
+            .size
+            .height
+    }
+
+    /// The view point for physical px `(x, y)` (top-left origin), in window
+    /// coordinates (bottom-left origin) — what `locationInWindow` carries.
+    pub fn px_to_window_point(&self, x: i32, y: i32) -> NSPoint {
+        let scale = self.main.window.backingScaleFactor();
+        let view_point = NSPoint::new(f64::from(x) / scale, f64::from(y) / scale);
+        let view: &NSView = self.main.view.as_super();
+        view.convertPoint_toView(view_point, None)
+    }
+
+    /// The centre of grid cell `(col, row)` of the active terminal, in
+    /// window coordinates.
+    pub fn cell_point(&self, col: u16, row: u16) -> NSPoint {
+        let (x, y) = self
+            .with_app(|app| app.test_cell_center_px(col, row))
+            .expect("a laid-out frame");
+        self.px_to_window_point(x, y)
+    }
+
+    /// The centre of `id`'s hit rect in the last frame, in window
+    /// coordinates.
+    pub fn widget_point(&self, id: &WidgetId) -> NSPoint {
+        let (l, t, r, b) = self
+            .with_app(|app| app.test_widget_rect_px(id))
+            .expect("widget in the last frame");
+        self.px_to_window_point((l + r) / 2, (t + b) / 2)
+    }
+
+    /// Deliver an `NSWindow` notification to the window's delegate by
+    /// posting it through the default notification center (Task 0: a
+    /// hand-posted notification reaches the delegate).
+    pub fn notify_window(&self, name: &NSNotificationName) {
+        let object: &AnyObject = &self.main.window;
+        // SAFETY: a valid notification name, and the window as its object
+        // (what AppKit itself posts).
+        unsafe {
+            NSNotificationCenter::defaultCenter().postNotificationName_object(name, Some(object))
+        };
+    }
+
+    /// `applicationShouldTerminate:` asked of `NSApp.delegate()` (never
+    /// `terminate:` itself).
+    pub fn app_should_terminate(&self) -> NSApplicationTerminateReply {
+        let delegate = self.main.app.delegate().expect("delegate");
+        // SAFETY: AppDelegate implements `applicationShouldTerminate:` with
+        // this signature.
+        unsafe { msg_send![&*delegate, applicationShouldTerminate: &*self.main.app] }
+    }
+
+    /// The view as a plain object, for `msg_send!` to selectors.
+    pub fn view_object(&self) -> &AnyObject {
+        let view: &NSView = self.main.view.as_super();
+        view
+    }
+}
+
+/// [`MacHarness::pump`]'s body, also run once before the first window.
+fn pump_main_queue(app: &NSApplication) {
+    // SAFETY: called on the main thread; the default mode is valid.
+    unsafe { CFRunLoop::run_in_mode(kCFRunLoopDefaultMode, 0.02, false) };
+    let past = NSDate::distantPast();
+    loop {
+        // SAFETY: main thread; `NSDefaultRunLoopMode` is a valid mode.
+        let event = unsafe {
+            app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                NSEventMask::Any,
+                Some(&past),
+                NSDefaultRunLoopMode,
+                true,
+            )
+        };
+        match event {
+            Some(event) => app.sendEvent(&event),
+            None => break,
+        }
+    }
+}
+
+impl Default for MacHarness {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for MacHarness {
+    fn drop(&mut self) {
+        // Order matters (Review Focus 1, ruling P13): disconnect everything
+        // that can queue work, drain the main queue while record mode is
+        // still on (a queued `terminate:` / bring-forward / bell must be
+        // recorded, never performed), and only then restore the process
+        // state.
+        self.main.view.test_clear_render_callback();
+        timer::clear_tick_callbacks(self.mtm);
+        self.main.window.setDelegate(None);
+        self.main.window.orderOut(None);
+        self.main.window.close();
+        self.main.app.setMainMenu(None);
+        self.main.app.setWindowsMenu(None);
+        self.main.app.setDelegate(None);
+        self.pump();
+        self.main.view.record_dispatch_for_test(false);
+        side_effects::record_for_test(false);
+        os_state::clear_overrides_for_test();
+        reset_quit_confirmed_for_test();
+    }
+}
