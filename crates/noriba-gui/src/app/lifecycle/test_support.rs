@@ -1,14 +1,11 @@
 //! Headless test constructors and `test_*` helpers for `App`, split out of
 //! `lifecycle.rs` in v0.5.0-mac.5b.
 
-#[cfg(target_os = "windows")]
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
 use noriba_config::settings::SettingsState;
-#[cfg(target_os = "windows")]
 use noriba_gallery::primitives::Rect;
-#[cfg(target_os = "windows")]
 use noriba_render::Bounds;
 #[cfg(target_os = "macos")]
 use noriba_render::RenderBackend;
@@ -20,10 +17,8 @@ use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::ShellChoice;
-#[cfg(target_os = "windows")]
 use crate::widget_tree::build::build_widget_tree;
 
-#[cfg(target_os = "windows")]
 use super::super::render::{apply_running_badges, draw_scene, viewport_rect_for};
 use super::super::{App, AppError};
 use super::boot_spawn::seeded_test_workspace;
@@ -245,8 +240,9 @@ impl App {
     /// returning BGRA pixels and the median BeginDraw..EndDraw time of 20
     /// runs. The painter's snapping DPI is switched to `scale` for the
     /// duration and restored afterwards; the device context's target and
-    /// DPI are restored to the swap chain's by `D2dBackend::render_offscreen`.
-    #[cfg(target_os = "windows")]
+    /// DPI are restored to the swap chain's by `D2dBackend::render_offscreen`
+    /// (Windows); `MetalBackend::render_offscreen` (macOS) never touches the
+    /// layer, the retained frame or the DPI.
     #[doc(hidden)]
     pub fn test_render_offscreen(
         &mut self,
