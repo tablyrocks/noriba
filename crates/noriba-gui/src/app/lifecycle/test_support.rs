@@ -91,6 +91,10 @@ impl App {
             persistence: boot.persistence,
             hook_dir: None,
         })?;
+        // The same boot-time probes as `App::new_macos`, so a test's
+        // `os_state` overrides apply before the first frame.
+        app.set_power_source(crate::platform::macos::os_state::power_source());
+        app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());
         app.enable_fake_spawn_for_test();
         Ok(app)
     }
@@ -211,6 +215,12 @@ impl App {
             persistence: Persistence::Disabled,
             hook_dir: None,
         })
+    }
+
+    /// Test-only: how many sessions (live or dead) the app holds.
+    #[doc(hidden)]
+    pub fn test_session_count(&self) -> usize {
+        self.sessions.len()
     }
 
     /// Test-only: mutable access to the app state for snapshot scenes.
