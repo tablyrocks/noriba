@@ -557,8 +557,9 @@ Windows, the macOS set) ticked OK.
 v0.4.17 (2026-10-01): Windows OS event synthesis (QA-2) - the Windows
 `os-event` manual QA is turned into in-process tests that drive the REAL
 `wnd_proc` with `SendMessageW` / `PostMessageW`. `Window::create_test_with_real_proc`
-(hidden) and `create_test_with_real_proc_shown` (a no-activate tool window, used
-where an update region is needed) register the production window class and
+(hidden) and `create_test_with_real_proc_shown` (shown without activation, used
+where an update region is needed; every real-proc test window is a no-activate
+tool window, so a minimized one never gets a taskbar button) register the production window class and
 proc; `test_synth::install_handler_for_test` returns a `HandlerHarness`
 (drop order: unregister the handler, drop it, then `DestroyWindow`; the handler
 slot is thread-local so one harness per thread is asserted), with
@@ -583,8 +584,8 @@ reaches `WM_CLOSE` in-process, so the automated close tests send
 Alt+F4 keystroke stays manual (WEV-012). QA manifests: CLIP-029 / NOTIF-007 /
 WIN-010 / CRASH-002 / CRASH-012 promoted to `auto`; new manual CRASH-014 (real
 Explorer) and CRASH-015 (real MessageBox); new `docs/qa/windows-events.toml`
-with WEV-001..011 `auto` and WEV-012 `manual`; Windows os-event manual rows 5 ->
-0 (plus 3 `when-touched`). Product behaviour is unchanged and the Windows pixel
+with WEV-001..011 `auto` and WEV-012 `manual`; WIN-011 `manual` (real relaunch restore); Windows os-event manual rows 5 ->
+0 (plus 4 `when-touched`: CRASH-014 / CRASH-015 / WEV-012 / WIN-011). Product behaviour is unchanged and the Windows pixel
 snapshot stays 0-diff. `cargo test --workspace` on Windows 2,142 passed / 0
 failed / 6 ignored (v0.4.16 baseline 2,075), fmt / clippy / check-mac clean.
 Status: implementation complete; whole-branch review, the recorded run and QA

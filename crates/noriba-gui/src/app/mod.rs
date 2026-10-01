@@ -8,7 +8,7 @@
 //! that tree's `MainTerminalContainer` body rect
 //! (`resize_all_project_sessions_to_layout`), then walks the tree to
 //! draw it and rebuild the hit-test map (`walk_and_draw`). Input from
-//! `Runner` in `main.rs` either calls an `App` method directly (keys,
+//! `Runner` (`platform/windows/runner.rs`) either calls an `App` method directly (keys,
 //! wheel, IME) or queries `hit_test_at` and routes the result through
 //! `dispatch` to resolve a `WidgetAction`.
 
@@ -266,11 +266,11 @@ impl App {
     /// `last_spawned_shell`), and push the combined `SettingsState` to the
     /// background settings-save thread, if one has been spawned. Called
     /// from every code path that responds to `WM_SIZE` / `WM_MOVE`
-    /// (`App::resize`, `Runner::on_window_move` in `main.rs`) and, since
+    /// (`App::resize`, `Runner::on_window_move` in `platform/windows/runner.rs`) and, since
     /// Task 18, from `spawn_terminal` after recording `last_spawned_shell`.
-    /// `pub` because `Runner` — the `WindowHandler` impl — lives in the
-    /// `noriba-gui` bin crate, a separate crate from this lib, so it cannot
-    /// reach a private method here.
+    /// `pub` because `Runner` — the `WindowHandler` impl in
+    /// `platform/windows/runner.rs` — is a separate module from this one and
+    /// cannot reach a private method here.
     ///
     /// A `GetWindowPlacement` failure is logged and swallowed rather than
     /// propagated — losing one geometry snapshot is harmless, and this is
@@ -438,7 +438,7 @@ impl App {
     }
 
     /// Mark the client area dirty so Windows schedules a repaint.
-    /// Mirrors `Runner::invalidate` in `main.rs`; kept as a private
+    /// Mirrors `Runner::invalidate` in `platform/windows/runner.rs`; kept as a private
     /// helper here too so modal lifecycle methods (`push_modal`,
     /// `drive_modal_animation`) can request one without routing back
     /// through the Runner.

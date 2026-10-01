@@ -13,7 +13,7 @@ tests = [
 
 [[item]]
 id = "CRASH-002"
-title = "Windows --panic-test: the fatal-error dialog keeps the v0.4.8 wording with the report path; exactly one JSON is written"
+title = "Windows: a panic shows the fatal-error dialog with the v0.4.8 wording and the report path; exactly one JSON is written"
 introduced = "v0.5.0-mac.5a"
 os = ["windows"]
 kind = "auto"
@@ -157,7 +157,7 @@ expect = "Exactly one new `SIGSEGV` report; its `system_env.monitors` lists the 
 
 [[item]]
 id = "CRASH-012"
-title = "Windows: after a native crash the next start shows the StartupCrash toast and Open reports folder asks to open the reports folder"
+title = "Windows: a crash report newer than the last-launch marker is detected, the StartupCrash toast for a previous crash is shown, and its Open reports folder button asks to open the reports folder and closes the toast"
 introduced = "v0.5.0-mac.5a"
 os = ["windows"]
 kind = "auto"

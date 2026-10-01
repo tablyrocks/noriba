@@ -16,7 +16,7 @@ tests = [
 
 [[item]]
 id = "WEV-002"
-title = "WM_SYSKEYDOWN takes Alt from the context bit and never closes; WM_SYSCOMMAND(SC_CLOSE) reaches the close request through DefWindowProc; WM_CLOSE only requests; SC_KEYMENU answers 0 without reaching the handler"
+title = "WM_SYSKEYDOWN takes Alt from the context bit; a non-F4 Alt+key (Alt+F5) reaches the handler as SysKeyDown only, with no close request; WM_SYSCOMMAND(SC_CLOSE) reaches the close request through DefWindowProc; WM_CLOSE only requests; SC_KEYMENU answers 0 without reaching the handler"
 introduced = "v0.4.17"
 os = ["windows"]
 kind = "auto"
@@ -24,7 +24,7 @@ tests = [
   "noriba-gui[test:wnd_proc_translation]::sys_key_down_sets_alt_from_the_context_bit",
   "noriba-gui[test:wnd_proc_translation]::sys_command_close_reaches_close_request_through_def_window_proc",
   "noriba-gui[test:wnd_proc_translation]::other_sys_keys_do_not_close",
-  "noriba-gui[test:wnd_proc_translation]::sc_keymenu_is_swallowed",
+  "noriba-gui[test:wnd_proc_translation]::sc_keymenu_answers_zero_without_reaching_the_handler",
   "noriba-gui[test:wnd_proc_translation]::close_only_requests_close",
 ]
 
@@ -143,7 +143,7 @@ tests = [
   "noriba-gui[test:win_runner_e2e]::ctrl_shift_shortcuts_from_wm_keydown_open_their_modal_once",
   "noriba-gui[test:win_runner_e2e]::wm_char_and_an_ime_commit_clear_the_selection_and_reach_the_shell",
   "noriba-gui[test:win_runner_e2e]::a_wm_mouse_drag_selection_is_copied_on_release",
-  "noriba-gui[test:win_runner_e2e]::an_hdrop_reaches_powershell_as_a_double_quoted_path",
+  "noriba-gui[test:win_runner_e2e]::an_hdrop_reaches_the_pty_as_a_double_quoted_path",
   "noriba-gui[test:win_runner_e2e]::wm_close_and_sc_close_open_the_exit_modal_with_live_terminals",
 ]
 

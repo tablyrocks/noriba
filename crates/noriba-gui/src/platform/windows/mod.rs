@@ -776,17 +776,16 @@ impl Window {
                 lpfnWndProc: Some(wnd_proc::wnd_proc),
                 hInstance: hinstance,
                 lpszClassName: class_name,
+                style: CS_HREDRAW | CS_VREDRAW,
                 hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
                 ..Default::default()
             };
             // A failure surfaces as CreateWindowExW's error below.
             let _ = RegisterClassW(&wc);
         });
-        let ex_style = if shown {
-            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
-        } else {
-            WINDOW_EX_STYLE(0)
-        };
+        // Every real-proc test window is a no-activate tool window, so even a
+        // minimized one never puts a button on the user's taskbar.
+        let ex_style = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         let hwnd = unsafe {
             CreateWindowExW(
                 ex_style,

@@ -642,7 +642,7 @@ impl App {
 
     /// Whether the top-of-stack modal has an `Opening`/`Closing`
     /// animation in flight. `false` when idle or when there is no modal
-    /// at all. `Runner::on_anim_tick` (`main.rs`) reads this alongside
+    /// at all. `Runner::on_anim_tick` (`platform/windows/runner.rs`) reads this alongside
     /// `AnimationState::is_active` to decide whether the anim-tick
     /// thread should keep posting `WM_NORIBA_ANIM_TICK`.
     pub fn is_modal_animating(&self) -> bool {

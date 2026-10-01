@@ -570,7 +570,7 @@ fn move_carries_signed_coordinates() {
 }
 
 #[test]
-fn sc_keymenu_is_swallowed() {
+fn sc_keymenu_answers_zero_without_reaching_the_handler() {
     let mut h = harness();
     assert_eq!(h.send(WM_SYSCOMMAND, SC_KEYMENU as usize, 0), 0);
     h.pump();

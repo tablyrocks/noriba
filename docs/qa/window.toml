@@ -166,7 +166,7 @@ tests_windows = [
 
 [[item]]
 id = "WIN-010"
-title = "Windows: position / size / maximized restore on relaunch; a hand-edited normal_x = 99999 falls back to the primary-monitor centred default"
+title = "Windows: a saved position / size / maximized state is applied with SetWindowPlacement and GetWindowPlacement reads it back unchanged; a hand-edited normal_x = 99999 or a zero / negative size falls back to the primary-monitor centred default"
 introduced = "v0.5.0-mac.4"
 os = ["windows"]
 kind = "auto"
@@ -179,3 +179,22 @@ tests = [
   "noriba-gui[test:win_window_placement]::maximized_placement_round_trips_through_a_real_window",
   "noriba-config[lib]::settings::tests::window_full_round_trip",
 ]
+
+[[item]]
+id = "WIN-011"
+title = "Windows: move / resize / maximize, quit and relaunch restores position, size and maximized state"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/main_windows.rs",
+  "crates/noriba-gui/src/app/mod.rs",
+  "crates/noriba-gui/src/platform/windows/geometry.rs",
+  "crates/noriba-gui/src/state/window_snapshot.rs",
+]
+steps = """
+1. Move / resize and maximize the window, quit and relaunch
+"""
+expect = "Position, size and maximized state are restored"

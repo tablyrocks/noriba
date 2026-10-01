@@ -394,7 +394,7 @@ fn a_wm_right_click_in_a_mouse_app_is_button_2_and_shift_right_pastes() {
 // ---- MENU-013 ---------------------------------------------------------------------
 
 #[test]
-fn an_hdrop_reaches_powershell_as_a_double_quoted_path() {
+fn an_hdrop_reaches_the_pty_as_a_double_quoted_path() {
     let mut e = e2e();
     e.paint();
     let r = e.app().main_terminal_body_rect().expect("body rect");
@@ -422,4 +422,5 @@ fn wm_close_and_sc_close_open_the_exit_modal_with_live_terminals() {
     let mut e = e2e();
     e.h.send(WM_SYSCOMMAND, SC_CLOSE as usize, 0);
     assert_eq!(e.top_modal_kind(), Some("ExitApp"));
+    assert_eq!(e.app().window().test_quit_requests(), 0);
 }

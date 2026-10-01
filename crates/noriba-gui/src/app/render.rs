@@ -549,7 +549,7 @@ impl App {
     /// The widget tree's rects (and therefore the hit-test map built from
     /// them) are in DIPs, so callers must convert Win32's physical client
     /// pixels via `present_scale()` before querying (see
-    /// `Runner::physical_to_dip` in `main.rs`). Queries the hit-test map
+    /// `Runner::physical_to_dip` in `platform/windows/runner.rs`). Queries the hit-test map
     /// built during the most recent successful `render`; `None` before
     /// the first frame or when the point misses every widget.
     pub fn hit_test_at(&self, x: f32, y: f32) -> Option<WidgetId> {
