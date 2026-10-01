@@ -13,18 +13,32 @@ use noriba_gui::state::app_state::ToastItem;
 use noriba_gui::state::ids::TerminalId;
 use noriba_gui::state::session_status::SessionStatus;
 use noriba_gui::widget_id::WidgetId;
+use noriba_gui::window::test_synth::{FakeImeReader, KeyState};
 use noriba_gui::window::test_synth::{HandlerHarness, install_handler_for_test};
-use noriba_gui::window::{Runner, WM_NORIBA_WAKE, Window};
+use noriba_gui::window::{
+    MOD_CTRL, MOD_SHIFT, Runner, WM_NORIBA_WAKE, Window, override_ime_reader_for_test,
+};
 use noriba_pty::FakePty;
 use noriba_terminal::ShellIntegrationEvent;
-use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON};
+use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON, MK_SHIFT};
+use windows::Win32::UI::Input::Ime::GCS_RESULTSTR;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    IsIconic, SC_CLOSE, WM_CLOSE, WM_IME_COMPOSITION, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND,
 };
 
 const LBTN: u32 = MK_LBUTTON.0;
 const RBTN: u32 = MK_RBUTTON.0;
+
+const VK_CONTROL: u32 = 0x11;
+const VK_RIGHT: u32 = 0x27;
+const VK_DOWN: u32 = 0x28;
+const VK_2: u32 = 0x32;
+const VK_N: u32 = 0x4E;
+const VK_T: u32 = 0x54;
+const VK_W: u32 = 0x57;
+const VK_OEM_COMMA: u32 = 0xBC;
 
 struct E2e {
     h: HandlerHarness<Runner>,
@@ -195,4 +209,217 @@ fn startup_crash_toast_open_folder_click_opens_the_reports_dir_and_closes_the_to
             .any(|t| matches!(t, ToastItem::StartupCrash { .. })),
         "the toast closes"
     );
+}
+
+impl E2e {
+    fn top_modal_kind(&self) -> Option<&'static str> {
+        self.app().modal_stack().last().map(|m| m.form.kind_name())
+    }
+    fn chord(&mut self, mods: u32, vk: u32) {
+        let _keys = KeyState::set(mods);
+        self.h.key_down(vk);
+    }
+    fn drag(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.h.mouse(WM_LBUTTONDOWN, from.0, from.1, LBTN);
+        self.h.mouse(WM_MOUSEMOVE, to.0, to.1, LBTN);
+        self.h.mouse(WM_LBUTTONUP, to.0, to.1, 0);
+    }
+}
+
+// ---- KEY-001 (Windows wiring) --------------------------------------------------
+
+#[test]
+fn ctrl_shift_shortcuts_from_wm_keydown_open_their_modal_once() {
+    for (mods, vk, kind) in [
+        (MOD_CTRL | MOD_SHIFT, VK_T, "ShellPicker"),
+        (MOD_CTRL | MOD_SHIFT, VK_W, "CloseTerminal"),
+        (MOD_CTRL | MOD_SHIFT, VK_N, "NewProject"),
+        (MOD_CTRL, VK_OEM_COMMA, "TerminalSettings"),
+    ] {
+        let mut e = e2e();
+        e.chord(mods, vk);
+        assert_eq!(e.top_modal_kind(), Some(kind), "vk {vk:#x}");
+        assert_eq!(e.app().modal_stack().len(), 1, "opened exactly once");
+        assert!(e.outgoing().is_empty(), "nothing reaches the shell");
+    }
+}
+
+#[test]
+fn ctrl_shift_digit_and_arrow_switch_terminals_from_wm_keydown() {
+    let mut e = e2e();
+    let first = e.tid;
+    let (second, _) = e.app_mut().test_seed_fake_session_inactive();
+    e.app_mut().test_state_mut().active_terminal = Some(first);
+    e.chord(MOD_CTRL | MOD_SHIFT, VK_2);
+    assert_eq!(e.app().state().active_terminal, Some(second));
+    e.chord(MOD_CTRL | MOD_SHIFT, VK_RIGHT);
+    assert_eq!(e.app().state().active_terminal, Some(first), "wraps");
+    assert!(e.outgoing().is_empty());
+}
+
+#[test]
+fn ctrl_shift_down_previews_and_ctrl_key_up_commits_the_project_cycle() {
+    let mut e = e2e();
+    e.app_mut().test_state_mut().add_project("B".into());
+    let start = e.app().state().active_project;
+    e.chord(MOD_CTRL | MOD_SHIFT, VK_DOWN);
+    let target = e.app().state().active_project;
+    assert_ne!(target, start, "previewed");
+    let committed_before = e.app().snapshot_project_ids()[0];
+    e.h.key_up(VK_CONTROL);
+    assert_eq!(
+        Some(e.app().snapshot_project_ids()[0]),
+        target,
+        "committed MRU-first on Ctrl up"
+    );
+    assert_ne!(Some(committed_before), target);
+}
+
+// ---- CLIP-007 (Windows wiring) ----------------------------------------------------
+
+#[test]
+fn wm_char_and_an_ime_commit_clear_the_selection_and_reach_the_shell() {
+    let mut e = e2e();
+    let from = e.cell(0, 0);
+    let to = e.cell(10, 1);
+    e.feed(b"alpha\r\nbeta");
+    e.drag(from, to);
+    assert_eq!(e.app().selected_text().as_deref(), Some("alpha\nbeta"));
+    e.h.text("x");
+    assert_eq!(e.app().selected_text(), None);
+    assert_eq!(e.outgoing(), b"x");
+
+    e.drag(from, to);
+    assert!(e.app().selected_text().is_some());
+    let _ime = override_ime_reader_for_test(Box::new(FakeImeReader {
+        result: Some("あ".into()),
+        ..Default::default()
+    }));
+    e.h.send(WM_IME_COMPOSITION, 0, GCS_RESULTSTR.0 as isize);
+    assert_eq!(e.app().selected_text(), None);
+    assert_eq!(e.outgoing(), "xあ".as_bytes());
+}
+
+// ---- CLIP-033 / CLIP-034 -----------------------------------------------------------
+
+#[test]
+fn a_wm_mouse_drag_selection_is_copied_on_release() {
+    let mut e = e2e_with(settings(true, false), Vec::new());
+    let from = e.cell(0, 0);
+    let to = e.cell(10, 1);
+    e.feed(b"hello\r\nworld");
+    assert!(e.app().window().write_clipboard_text("keep"));
+    e.h.mouse(WM_LBUTTONDOWN, from.0, from.1, LBTN);
+    e.h.mouse(WM_MOUSEMOVE, to.0, to.1, LBTN);
+    assert_eq!(
+        e.app().window().read_clipboard_text().as_deref(),
+        Some("keep"),
+        "not while dragging"
+    );
+    e.h.mouse(WM_LBUTTONUP, to.0, to.1, 0);
+    assert_eq!(
+        e.app().window().read_clipboard_text().as_deref(),
+        Some("hello\nworld")
+    );
+}
+
+#[test]
+fn wm_double_and_triple_clicks_copy_the_word_and_the_line() {
+    let mut e = e2e_with(settings(true, false), Vec::new());
+    let p = e.cell(1, 0);
+    e.feed(b"hello world");
+    e.click(p);
+    e.click(p);
+    assert_eq!(
+        e.app().window().read_clipboard_text().as_deref(),
+        Some("hello")
+    );
+    e.click(p);
+    assert_eq!(
+        e.app().window().read_clipboard_text().as_deref(),
+        Some("hello world")
+    );
+}
+
+#[test]
+fn a_bare_wm_click_leaves_the_clipboard_alone() {
+    let mut e = e2e_with(settings(true, false), Vec::new());
+    let p = e.cell(1, 0);
+    e.feed(b"hello world");
+    assert!(e.app().window().write_clipboard_text("keep"));
+    e.click(p);
+    assert_eq!(
+        e.app().window().read_clipboard_text().as_deref(),
+        Some("keep")
+    );
+}
+
+// ---- CLIP-035 / CLIP-036 -----------------------------------------------------------
+
+fn right_click(e: &mut E2e, (x, y): (i32, i32), mk_extra: u32) {
+    e.h.mouse(WM_RBUTTONDOWN, x, y, RBTN | mk_extra);
+    e.h.mouse(WM_RBUTTONUP, x, y, mk_extra);
+}
+
+#[test]
+fn a_wm_right_click_pastes_the_clipboard() {
+    let mut e = e2e_with(settings(false, true), Vec::new());
+    assert!(e.app().window().write_clipboard_text("echo hi"));
+    let p = e.cell(2, 1);
+    right_click(&mut e, p, 0);
+    assert_eq!(e.outgoing(), b"echo hi");
+}
+
+#[test]
+fn a_wm_right_click_in_a_mouse_app_is_button_2_and_shift_right_pastes() {
+    let mut e = e2e_with(settings(false, true), Vec::new());
+    e.feed(b"\x1b[?1000h\x1b[?1006h");
+    let p = e.cell(2, 1);
+    right_click(&mut e, p, 0);
+    let sent = e.outgoing();
+    assert!(
+        sent.starts_with(b"\x1b[<2;") && sent.ends_with(b"m"),
+        "{sent:?}"
+    );
+
+    assert!(e.app().window().write_clipboard_text("pasted"));
+    let before = e.outgoing().len();
+    {
+        let _keys = KeyState::set(MOD_SHIFT); // WM_RBUTTONDOWN reads modifiers() (GetKeyState)
+        right_click(&mut e, p, MK_SHIFT.0);
+    }
+    assert_eq!(&e.outgoing()[before..], b"pasted");
+}
+
+// ---- MENU-013 ---------------------------------------------------------------------
+
+#[test]
+fn an_hdrop_reaches_powershell_as_a_double_quoted_path() {
+    let mut e = e2e();
+    e.paint();
+    let r = e.app().main_terminal_body_rect().expect("body rect");
+    let s = e.app().present_scale();
+    let pt = (
+        ((r.x + r.width / 2.0) * s) as i32,
+        ((r.y + r.height / 2.0) * s) as i32,
+    );
+    e.h.drop_files(&[r"C:\a b.txt"], pt);
+    assert_eq!(e.outgoing(), b"\"C:\\a b.txt\"");
+}
+
+// ---- START-002 (Windows wiring) ------------------------------------------------------
+
+#[test]
+fn wm_close_and_sc_close_open_the_exit_modal_with_live_terminals() {
+    let mut e = e2e();
+    e.h.send(WM_CLOSE, 0, 0);
+    assert_eq!(e.top_modal_kind(), Some("ExitApp"));
+    assert_eq!(e.app().window().test_quit_requests(), 0);
+    drop(e); // only one HandlerHarness may live on a thread
+
+    // The title-bar X / system-menu Close path: our WM_SYSCOMMAND arm falls
+    // through to DefWindowProcW, which sends WM_CLOSE synchronously.
+    let mut e = e2e();
+    e.h.send(WM_SYSCOMMAND, SC_CLOSE as usize, 0);
+    assert_eq!(e.top_modal_kind(), Some("ExitApp"));
 }
