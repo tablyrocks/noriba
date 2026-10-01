@@ -259,21 +259,25 @@ const TESTS: &[MainThreadTest] = &[];
 
 #[cfg(target_os = "macos")]
 fn main() {
-    // The first `NSApplication::sharedApplication` connects to the window
-    // server and costs ~4 s on an idle machine (more than the 10 s per-test
-    // watchdog under heavy CPU load, which aborted the first test). Pay it
-    // here, before any test's watchdog is armed.
-    noriba_gui::platform::macos::test_synth::warm_up_appkit();
     // Each test in its own autorelease pool: the previous harness's
     // AppKit objects are released before the next one is built.
     // After a test returns normally, check it left noriba in the
     // background (focus theft fails the test that caused it).
-    test_runner::run_wrapped(TESTS, |f| {
-        objc2::rc::autoreleasepool(|_| f());
-        noriba_gui::platform::macos::test_synth::assert_still_in_background(
-            std::time::Duration::from_millis(100),
-        );
-    });
+    // The first `NSApplication::sharedApplication` connects to the window
+    // server and costs ~4 s on an idle machine (more than the 10 s per-test
+    // watchdog under heavy CPU load, which aborted the first test): the
+    // runner pays it once, before the first test's watchdog is armed, and
+    // never for `--list` or a run that selects nothing.
+    test_runner::run_wrapped(
+        TESTS,
+        |f| {
+            objc2::rc::autoreleasepool(|_| f());
+            noriba_gui::platform::macos::test_synth::assert_still_in_background(
+                std::time::Duration::from_millis(100),
+            );
+        },
+        noriba_gui::platform::macos::test_synth::warm_up_appkit,
+    );
 }
 
 #[cfg(not(target_os = "macos"))]

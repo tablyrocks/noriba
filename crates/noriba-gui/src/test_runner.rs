@@ -2,9 +2,11 @@
 //! tests must run on the process main thread (AppKit; v0.4.18 spec §3.5).
 //! It speaks exactly the subset of libtest the xtask QA runner parses:
 //! `--list` (`<name>: test` + `N tests, 0 benchmarks`), `--ignored`,
-//! `--include-ignored`, `--exact`, name filters, `--logfile` (`ok|failed|
+//! `--include-ignored`, `--exact`, name filters, `--skip` (so
+//! `cargo test --workspace -- --skip X` works), `--logfile` (`ok|failed|
 //! ignored <name>`) and the final `test result:` line. Output is never
-//! captured (stable Rust cannot capture it), so `--nocapture` is a no-op.
+//! captured (stable Rust cannot capture it), so `--nocapture` is a no-op;
+//! `--format` accepts only `pretty`, the one format it prints.
 //! OS-neutral so the binary links (and prints 0 tests) on every target.
 
 use std::io::Write;
@@ -51,6 +53,9 @@ pub struct Args {
     pub include_ignored: bool,
     pub exact: bool,
     pub filters: Vec<String>,
+    /// `--skip <s>` (repeatable): drop tests whose names contain `s`
+    /// (equal `s` with `--exact`), counted as filtered out, like libtest.
+    pub skip: Vec<String>,
     pub logfile: Option<PathBuf>,
 }
 
@@ -65,17 +70,32 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
             "--exact" => out.exact = true,
             "--nocapture" | "-q" | "--quiet" | "--show-output" => {}
             "--logfile" => out.logfile = Some(it.next().ok_or("--logfile needs a path")?.into()),
-            "--test-threads" | "--color" | "--format" => {
+            "--skip" => out.skip.push(it.next().ok_or("--skip needs a value")?),
+            "--format" => check_format(&it.next().ok_or("--format needs a value")?)?,
+            "--test-threads" | "--color" => {
                 it.next().ok_or(format!("{a} needs a value"))?;
             }
-            s if s.starts_with("--test-threads=")
-                || s.starts_with("--color=")
-                || s.starts_with("--format=") => {}
+            s if s.starts_with("--skip=") => out.skip.push(s["--skip=".len()..].to_string()),
+            s if s.starts_with("--format=") => check_format(&s["--format=".len()..])?,
+            s if s.starts_with("--test-threads=") || s.starts_with("--color=") => {}
             s if s.starts_with('-') => return Err(format!("unknown argument `{s}`")),
             _ => out.filters.push(a),
         }
     }
+    if out.ignored && out.include_ignored {
+        // libtest refuses the pair too.
+        return Err("the options --include-ignored and --ignored are mutually exclusive".into());
+    }
     Ok(out)
+}
+
+/// Only libtest's default `pretty` output is implemented.
+fn check_format(value: &str) -> Result<(), String> {
+    if value == "pretty" {
+        Ok(())
+    } else {
+        Err(format!("unsupported --format `{value}` (only `pretty`)"))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -88,17 +108,17 @@ pub struct Outcome {
 }
 
 fn name_matches(t: &MainThreadTest, args: &Args) -> bool {
-    args.filters.is_empty()
-        || args.filters.iter().any(|f| {
-            if args.exact {
-                t.name == f
-            } else {
-                t.name.contains(f.as_str())
-            }
-        })
+    let hit = |f: &String| {
+        if args.exact {
+            t.name == f
+        } else {
+            t.name.contains(f.as_str())
+        }
+    };
+    (args.filters.is_empty() || args.filters.iter().any(hit)) && !args.skip.iter().any(hit)
 }
 
-/// The tests selected by name and by `--ignored`, plus how many were
+/// The tests selected by name, `--skip` and `--ignored`, plus how many were
 /// filtered out (libtest counts `--ignored`'s removals as filtered).
 fn select<'a>(tests: &'a [MainThreadTest], args: &Args) -> (Vec<&'a MainThreadTest>, usize) {
     let selected: Vec<_> = tests
@@ -123,14 +143,19 @@ pub fn list(tests: &[MainThreadTest], args: &Args, out: &mut dyn Write) {
 }
 
 pub fn run_with(tests: &[MainThreadTest], args: &Args, out: &mut dyn Write) -> Outcome {
-    run_with_wrap(tests, args, out, |f| f())
+    run_with_wrap(tests, args, out, |f| f(), || {})
 }
 
+/// [`run_with`], with every test body called through `wrap`, and
+/// `before_first` called once, just before the watchdog is armed for the
+/// first test that will actually run (never for `--list`, an empty
+/// selection or a run of only skipped-as-ignored tests).
 pub fn run_with_wrap(
     tests: &[MainThreadTest],
     args: &Args,
     out: &mut dyn Write,
     wrap: fn(fn()),
+    before_first: fn(),
 ) -> Outcome {
     let (selected, filtered_out) = select(tests, args);
     let mut o = Outcome {
@@ -146,6 +171,7 @@ pub fn run_with_wrap(
     let started = Instant::now();
     let watchdog = Watchdog::spawn();
     let mut failures: Vec<(&str, String)> = Vec::new();
+    let mut warmed_up = false;
     for t in selected {
         let run_it = !t.ignored || args.ignored || args.include_ignored;
         if !run_it {
@@ -153,6 +179,10 @@ pub fn run_with_wrap(
             o.ignored += 1;
             o.log.push_str(&format!("ignored {}\n", t.name));
             continue;
+        }
+        if !warmed_up {
+            before_first();
+            warmed_up = true;
         }
         watchdog.arm(t.name, t.timeout);
         let run = t.run;
@@ -202,13 +232,16 @@ pub fn run_with_wrap(
 
 /// Entry point for a `harness = false` binary's `main`.
 pub fn run(tests: &[MainThreadTest]) -> ! {
-    run_wrapped(tests, |f| f())
+    run_wrapped(tests, |f| f(), || {})
 }
 
 /// Like [`run`], with every test body called through `wrap` (the macOS
 /// binary passes an autorelease pool, so AppKit objects a test created
-/// are released before the next test builds its own).
-pub fn run_wrapped(tests: &[MainThreadTest], wrap: fn(fn())) -> ! {
+/// are released before the next test builds its own) and `before_first`
+/// run once before the first test that will run (the macOS binary's
+/// AppKit warm-up, so `--list` and empty runs never connect to the
+/// window server).
+pub fn run_wrapped(tests: &[MainThreadTest], wrap: fn(fn()), before_first: fn()) -> ! {
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
@@ -221,7 +254,7 @@ pub fn run_wrapped(tests: &[MainThreadTest], wrap: fn(fn())) -> ! {
         list(tests, &args, &mut stdout);
         std::process::exit(0);
     }
-    let o = run_with_wrap(tests, &args, &mut stdout, wrap);
+    let o = run_with_wrap(tests, &args, &mut stdout, wrap, before_first);
     if let Some(path) = &args.logfile
         && let Err(e) = std::fs::write(path, &o.log)
     {
@@ -395,6 +428,85 @@ mod tests {
             Some(std::path::Path::new("/tmp/x.log"))
         );
         assert!(a.include_ignored);
+    }
+
+    #[test]
+    fn skip_is_a_repeatable_substring_filter_counted_as_filtered_out() {
+        let a = args(&["--skip", "beta", "--skip", "slow"]);
+        assert_eq!(a.skip, vec!["beta".to_string(), "slow".to_string()]);
+        let (o, text) = run_text(&a);
+        assert_eq!(
+            (o.passed, o.failed, o.ignored, o.filtered_out),
+            (1, 0, 0, 2)
+        );
+        assert!(text.contains("running 1 test\n"));
+        assert!(!text.contains("smoke::beta"));
+        // `--skip smoke` skips every test (substring).
+        let (o, _) = run_text(&args(&["--skip", "smoke"]));
+        assert_eq!((o.passed + o.failed + o.ignored, o.filtered_out), (0, 3));
+        // With `--exact` the skip must match the whole name.
+        let (o, _) = run_text(&args(&["--exact", "--skip", "smoke::bet"]));
+        assert_eq!(
+            (o.passed, o.failed, o.ignored, o.filtered_out),
+            (1, 1, 1, 0)
+        );
+        let (o, _) = run_text(&args(&["--exact", "--skip", "smoke::beta"]));
+        assert_eq!(
+            (o.passed, o.failed, o.ignored, o.filtered_out),
+            (1, 0, 1, 1)
+        );
+        // Combined with a name filter, and listed the same way.
+        let (o, _) = run_text(&args(&["smoke", "--skip=beta"]));
+        assert_eq!(
+            (o.passed, o.failed, o.ignored, o.filtered_out),
+            (1, 0, 1, 1)
+        );
+        let mut out = Vec::new();
+        list(TESTS, &args(&["--list", "--skip", "a"]), &mut out);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "smoke::slow: test\n\n1 test, 0 benchmarks\n"
+        );
+        assert!(parse_args(["--skip"].iter().map(|s| s.to_string())).is_err());
+    }
+
+    static BEFORE_FIRST_CALLS: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+    fn count_before_first() {
+        BEFORE_FIRST_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The calls `run_with_wrap` made to `before_first` for `a`.
+    fn before_first_calls(a: &Args) -> usize {
+        BEFORE_FIRST_CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
+        let mut out = Vec::new();
+        run_with_wrap(TESTS, a, &mut out, |f| f(), count_before_first);
+        BEFORE_FIRST_CALLS.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[test]
+    fn before_first_runs_once_and_only_when_a_test_will_run() {
+        // One test function at a time touches the static counter.
+        assert_eq!(before_first_calls(&args(&[])), 1, "three tests, one call");
+        assert_eq!(before_first_calls(&args(&["alpha"])), 1);
+        assert_eq!(before_first_calls(&args(&["nothing-matches"])), 0);
+        // Only an ignored test selected, and not run: no warm-up.
+        assert_eq!(before_first_calls(&args(&["slow"])), 0);
+        assert_eq!(before_first_calls(&args(&["--ignored", "slow"])), 1);
+        assert_eq!(before_first_calls(&args(&["--skip", "smoke"])), 0);
+    }
+
+    #[test]
+    fn format_other_than_pretty_and_ignored_with_include_ignored_are_rejected() {
+        let parse = |v: &[&str]| parse_args(v.iter().map(|s| s.to_string()));
+        assert!(parse(&["--format", "pretty"]).is_ok());
+        assert!(parse(&["--format=pretty"]).is_ok());
+        assert!(parse(&["--format", "json"]).is_err());
+        assert!(parse(&["--format=terse"]).is_err());
+        assert!(parse(&["--format"]).is_err());
+        assert!(parse(&["--ignored"]).is_ok());
+        assert!(parse(&["--include-ignored"]).is_ok());
+        assert!(parse(&["--ignored", "--include-ignored"]).is_err());
     }
 
     #[test]
