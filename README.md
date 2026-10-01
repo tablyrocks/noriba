@@ -4,7 +4,7 @@ A Windows-native terminal application focused on high-quality session and projec
 
 ## Status
 
-Currently at **v0.4.14** on Windows (through Milestone v0.4.14) and **v0.5.0-mac.5a** on macOS (in development — the full multi-terminal GUI core, Cocoa UX and OS-level feature parity now run on Apple Silicon: Cmd shortcuts, the native menu bar, safe Cmd+Q, Finder drag-and-drop, persistence, zsh/bash shell integration, power-aware ticks, bell/Dock, and crash reports; rendering polish arrives in v0.5.0-mac.5b).
+Currently at **v0.4.18** on Windows and **v0.5.0-mac.5b** on macOS (in development — the full multi-terminal GUI core, Cocoa UX, OS-level feature parity and rendering polish now run on Apple Silicon: Cmd shortcuts, the native menu bar, safe Cmd+Q, Finder drag-and-drop, persistence, zsh/bash shell integration, power-aware ticks, bell/Dock, crash reports, Metal partial redraw and occlusion-aware rendering; `.app` distribution arrives in v0.5.0-mac.6).
 
 noriba is an active personal project being developed towards an open-source release. It has evolved beyond a single-session proof-of-concept into a multi-project, multi-terminal workspace with hardware-accelerated rendering, rich modal interactions, layout persistence, and desktop integration.
 
@@ -13,18 +13,27 @@ Authoritative roadmap & design docs:
 - Core Design: [`docs/superpowers/specs/2026-09-05-noriba-design.md`](docs/superpowers/specs/2026-09-05-noriba-design.md)
 - UI Architecture (P0–P5): [`docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`](docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md)
 - Developer Guide: [`CLAUDE.md`](CLAUDE.md)
-- Manual QA Logs: [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md), [`docs/manual-qa-v0.4.4.md`](docs/manual-qa-v0.4.4.md), [`docs/manual-qa-v0.4.5.md`](docs/manual-qa-v0.4.5.md), [`docs/manual-qa-v0.4.6.md`](docs/manual-qa-v0.4.6.md), [`docs/manual-qa-v0.4.7.md`](docs/manual-qa-v0.4.7.md), [`docs/manual-qa-v0.4.8.md`](docs/manual-qa-v0.4.8.md), [`docs/manual-qa-v0.4.9.md`](docs/manual-qa-v0.4.9.md), [`docs/manual-qa-v0.4.10.md`](docs/manual-qa-v0.4.10.md), [`docs/manual-qa-v0.4.11.md`](docs/manual-qa-v0.4.11.md), [`docs/manual-qa-v0.4.14.md`](docs/manual-qa-v0.4.14.md), [`docs/manual-qa-v0.5.0-mac.1a.md`](docs/manual-qa-v0.5.0-mac.1a.md), [`docs/manual-qa-v0.5.0-mac.1b.md`](docs/manual-qa-v0.5.0-mac.1b.md), [`docs/manual-qa-v0.5.0-mac.2.md`](docs/manual-qa-v0.5.0-mac.2.md), [`docs/manual-qa-v0.5.0-mac.3.md`](docs/manual-qa-v0.5.0-mac.3.md)
+- QA manifests (since v0.4.16): [`docs/qa/`](docs/qa/) — per-area `*.toml` items run by `cargo xtask qa`, with recorded results in [`docs/qa/results/`](docs/qa/results/)
+- Manual QA Logs (through v0.5.0-mac.5b; kept as history): [`docs/manual-qa-v0.3.0.md`](docs/manual-qa-v0.3.0.md), [`docs/manual-qa-v0.3.3.md`](docs/manual-qa-v0.3.3.md), [`docs/manual-qa-v0.3.4.md`](docs/manual-qa-v0.3.4.md), [`docs/manual-qa-v0.3.5.md`](docs/manual-qa-v0.3.5.md), [`docs/manual-qa-v0.3.6.md`](docs/manual-qa-v0.3.6.md), [`docs/manual-qa-v0.3.7.md`](docs/manual-qa-v0.3.7.md), [`docs/manual-qa-v0.4.0.md`](docs/manual-qa-v0.4.0.md), [`docs/manual-qa-v0.4.1.md`](docs/manual-qa-v0.4.1.md), [`docs/manual-qa-v0.4.2.md`](docs/manual-qa-v0.4.2.md), [`docs/manual-qa-v0.4.3.md`](docs/manual-qa-v0.4.3.md), [`docs/manual-qa-v0.4.4.md`](docs/manual-qa-v0.4.4.md), [`docs/manual-qa-v0.4.5.md`](docs/manual-qa-v0.4.5.md), [`docs/manual-qa-v0.4.6.md`](docs/manual-qa-v0.4.6.md), [`docs/manual-qa-v0.4.7.md`](docs/manual-qa-v0.4.7.md), [`docs/manual-qa-v0.4.8.md`](docs/manual-qa-v0.4.8.md), [`docs/manual-qa-v0.4.9.md`](docs/manual-qa-v0.4.9.md), [`docs/manual-qa-v0.4.10.md`](docs/manual-qa-v0.4.10.md), [`docs/manual-qa-v0.4.11.md`](docs/manual-qa-v0.4.11.md), [`docs/manual-qa-v0.4.13.md`](docs/manual-qa-v0.4.13.md), [`docs/manual-qa-v0.4.14.md`](docs/manual-qa-v0.4.14.md), [`docs/manual-qa-v0.4.15.md`](docs/manual-qa-v0.4.15.md), [`docs/manual-qa-v0.5.0-mac.1a.md`](docs/manual-qa-v0.5.0-mac.1a.md), [`docs/manual-qa-v0.5.0-mac.1b.md`](docs/manual-qa-v0.5.0-mac.1b.md), [`docs/manual-qa-v0.5.0-mac.2.md`](docs/manual-qa-v0.5.0-mac.2.md), [`docs/manual-qa-v0.5.0-mac.3.md`](docs/manual-qa-v0.5.0-mac.3.md), [`docs/manual-qa-v0.5.0-mac.4.md`](docs/manual-qa-v0.5.0-mac.4.md), [`docs/manual-qa-v0.5.0-mac.5a.md`](docs/manual-qa-v0.5.0-mac.5a.md), [`docs/manual-qa-v0.5.0-mac.5b.md`](docs/manual-qa-v0.5.0-mac.5b.md)
 
 ## Key Features
 
-- **macOS Support — in development (v0.5.0-mac.0 → mac.5a)**:
+- **macOS Support — in development (v0.5.0-mac.0 → mac.5b)**:
   - Apple Silicon build with AppKit (`NSWindow` / layer-hosted `CAMetalLayer`), a Metal renderer and CoreText text shaping behind the same OS-neutral `Canvas` / `FontLoader` / `RenderBackend` traits used by Direct2D.
   - The full multi-terminal, multi-project UI (Sidebar, PreviewCarousel, MainTerminal, ProjectHeaderBar, modals) with mouse, splitter drag, hover, wheel, Retina / multi-display scaling and Japanese IME (`NSTextInputClient`, now with clause-segmented composition display), driven through the same shared `InputRouter` as Windows.
   - Login-shell sessions via `openpty`, with bounded output backpressure so floods like `yes` stay responsive to Ctrl+C.
   - Cocoa UX (v0.5.0-mac.4): Cmd-based shortcuts (⌘1..9, ⌘←/→/↑/↓, ⌘T/W/N/R/D, ⌘,, ⌘C/⌘V) mirroring Windows' `Ctrl+Shift+X` 1:1 through a shared `ShortcutScheme`, Left-Option-as-Meta for shell readline bindings, a native `NSMenu` menu bar, safe `Cmd+Q` (`applicationShouldTerminate:` answers `NSTerminateCancel` and re-asks `App::on_close_request` → the ExitApp modal), Finder drag-and-drop with POSIX quoting, single-shell instant spawn (no ShellPicker needed on macOS), and settings/workspace/window-geometry persistence under `~/Library/Application Support/noriba/`.
   - Feature parity (v0.5.0-mac.5a): OSC 133 / OSC 7 shell integration for the zsh and bash login shells without disturbing your dotfiles' startup order (a `.zshenv` shim for zsh, login emulation for bash; WSL zsh now reads `~/.zshenv` too), AC / battery and Low Power Mode aware background ticks, `NSBeep` + a single Dock bounce, following display changes, and crash reports for panics and fatal signals (with the OS `.ips` kept) plus signal names on the DEAD session toast.
   - Full-screen apps (vim / less / htop / tmux) scroll correctly with the v0.4.14 VT scroll region support.
-  - Not yet: Metal partial redraw / occlusion-aware rendering (mac.5b), ad-hoc signed `.app` distribution (mac.6; Developer ID signing + notarization in v1.0.0).
+  - Render polish (v0.5.0-mac.5b): Metal partial redraw (a cursor blink redraws only the cursor cell; anything else falls back to a full frame), rendering skipped while the window is minimized or fully covered (notifications and session reaping keep running), and Metal elevation shadows. A clean `exit` is no longer mistaken for a crash.
+  - Not yet: ad-hoc signed `.app` distribution (mac.6; Developer ID signing + notarization in v1.0.0).
+- **QA Automation (v0.4.16 – v0.4.18)** (developer-facing):
+  - QA items live in per-area manifests (`docs/qa/*.toml`) linked to real tests, and `cargo xtask qa run` runs every gate (lint, build, test, doctest, link, clippy, fmt, cross-target check, pixel snapshots) on the host OS and records the results; `qa merge` / `qa status` track the remaining manual checklist.
+  - OS events are synthesized in-process against the real window procedure on Windows (`wnd_proc` driven with `SendMessageW`) and the real `NSApplication` / `NSWindow` / `TerminalView` on macOS, and pixel snapshots run on both Direct2D and Metal. The 242 manual items of v0.4.13 – mac.5b became 178 manifest items, and the v0.4.18 release needed 31 manual checklist lines (Windows 10, macOS 21).
+- **Mouse-Only Copy / Paste (v0.4.15)**:
+  - Copy on select: releasing the left button after a drag, double-click (word) or triple-click (line) selection copies it to the clipboard.
+  - Right-click paste on the terminal body; inside mouse-tracking apps (vim `mouse=a`, tmux `mouse on`) the right click is forwarded to the app, and `Shift`+right-click pastes locally.
+  - Both are on by default and can be toggled in the Terminal Settings modal (`[clipboard]` in `settings.toml`).
 - **VT Scroll Regions (v0.4.14)**:
   - The terminal core now implements scroll regions (DECSTBM), IND / NEL / RI, SU / SD, IL / DL, ICH / DCH, REP, DECOM, DECAWM and DECSC / DECRC, so vim / less / htop / tmux scroll and split correctly on macOS's raw PTY. Erased areas are not yet painted with the current background colour (BCE is on the backlog).
 - **Selection Persistence (v0.4.13)**:
@@ -56,7 +65,7 @@ Authoritative roadmap & design docs:
   - Smooth visual bell overlay: renders a 120ms semi-transparent white flash overlay (`#FFFFFF` with 0.20 alpha fading smoothly to 0.0) over the active terminal container without screen tearing.
   - Windows taskbar flashing (`FlashWindowEx`): flashes the application taskbar button (`FLASHW_ALL | FLASHW_TIMERNOFG`) when a bell occurs while the noriba window is unfocused or minimized, automatically canceling as soon as the window is activated.
   - Background session unread indicators: when a background terminal fires a bell, an amber `#F59E0B` notification bell icon (`IconName::Bell`, Material Symbols `\u{e7f4}`) appears on its Sidebar list item and PreviewCard header. Sidebar item automatically reserves 20px in its middle-elision text layout to prevent overlapping the bell icon.
-  - Automatic unread state clearing: activating the terminal (via mouse click on Sidebar / PreviewCard or keyboard shortcuts `Alt+1..9` / `Alt+←/→`) or closing the session immediately clears the unread bell icon.
+  - Automatic unread state clearing: activating the terminal (via mouse click on Sidebar / PreviewCard or keyboard shortcuts `Ctrl+Shift+1..9` / `Ctrl+Shift+←/→`) or closing the session immediately clears the unread bell icon.
   - Terminal Settings modal integration: preserved compact 540×520 DIP layout featuring a 2-column bottom section (Drag & Drop on the left, Bell Notification selector on the right) with cyclic mouse click toggling and keyboard arrow (`←`/`→`) / numeric (`1..4`) shortcuts.
 - **Terminal Auto-Naming & Directory Synchronization (v0.4.3)**:
   - Dynamic folder-to-name synchronization (`display_dir_name`): navigating directories (`cd`) in PowerShell or WSL automatically syncs the terminal's display name to the directory basename across all UI surfaces (Sidebar, PreviewCard, main terminal header pill, ToastNotification, and CloseTerminal modal). Handles Windows drive roots (`C:\`), POSIX roots (`/`), UNC shares (`\\server\share` → `share`), and multibyte UTF-8 directory names.
@@ -76,7 +85,7 @@ Authoritative roadmap & design docs:
   - Clean bottom-to-top stacking for multiple crash toasts (up to 3 cards).
   - Dead terminal keyboard input protection prevents errant typing into exited shells while preserving global shortcut navigation.
 - **Sidebar Auto-Expansion & Chevron Target Separation (v0.4.1)**:
-  - Switching active projects (via Sidebar click or `Ctrl+Shift+←/→` cycling) automatically moves the project to the top of the tree and expands its terminals (`expanded_projects`).
+  - Switching active projects (via Sidebar click or `Ctrl+Shift+↑/↓` cycling) automatically moves the project to the top of the tree and expands its terminals (`expanded_projects`).
   - Preserves manual collapse state for the currently active project and preserves other expanded projects across switches.
   - Distinct hit targets for project rows (select & auto-expand) vs. Chevron buttons (toggle expansion without activating).
 - **Terminal Settings Modal (v0.4.0)**:
@@ -111,7 +120,7 @@ Authoritative roadmap & design docs:
 - **External File Drag & Drop (v0.3.5)**:
   - Drag files or folders from Windows Explorer directly onto the terminal grid.
   - Automatic whitespace quotation and optional WSL path translation (`wsl_translate_paths` in `settings.toml`).
-- **Keyboard Shortcut Inventory & ShellPickerModal (v0.3.6)**:
+- **Keyboard Shortcut Inventory & ShellPickerModal (v0.3.6)** (bindings superseded by v0.4.10; see [Keyboard shortcuts](#keyboard-shortcuts) for the current set):
   - `Alt+1..9` / `Alt+←/→` for terminal navigation; `Ctrl+Shift+←/→` for Alt+Tab-style MRU project cycling.
   - `Ctrl+Shift+T` opens a shell picker modal (PS5 / PS7 / WSL), with `last_spawned_shell` persisted via `settings.toml`.
   - `Ctrl+Shift+W/N/R/Delete` for terminal close and project CRUD; `SC_KEYMENU` beep suppression on bare Alt press.
@@ -141,9 +150,11 @@ noriba-gui       (main executable: `noriba`, Win32 / AppKit window & event loop,
   └── noriba-config   (pure Rust, OS-independent: TOML schema & CLI arguments)
 ```
 
+A dev-only `xtask` workspace member (the QA runner behind `cargo xtask qa`) sits outside this graph; no product crate depends on it.
+
 ## Prerequisites
 
-- **OS**: Windows 10 (version 22H2 or later) or Windows 11 (MSVC x64). macOS on Apple Silicon (`aarch64-apple-darwin`) is supported for development builds (`cargo run -p noriba-gui`); a signed `.app` is planned for v0.5.0-mac.6.
+- **OS**: Windows 10 (version 22H2 or later) or Windows 11 (MSVC x64). macOS on Apple Silicon (`aarch64-apple-darwin`) is supported for development builds (`cargo run -p noriba-gui`); an ad-hoc signed `.app` is planned for v0.5.0-mac.6.
 - **Rust**: Version **1.98.1** (pinned via [`rust-toolchain.toml`](rust-toolchain.toml); Rust edition 2024 with `resolver = "3"`).
 - **C++ Build Tools** (Windows): Visual Studio 2022 or Build Tools for Visual Studio with the "Desktop development with C++" workload.
 - **Xcode Command Line Tools** (macOS): required for linking against the Apple frameworks.
@@ -169,31 +180,38 @@ cargo run -p noriba-gui -- --shell wsl -d Ubuntu
 cargo run -p noriba-gallery
 ```
 
-## Keyboard shortcuts (v0.3.6)
+## Keyboard shortcuts
 
-### Terminal (Alt-modified)
-| Shortcut | Action |
-|---|---|
-| `Alt+1` … `Alt+9` | Activate N-th terminal in the current project (no-op if N > terminal count) |
-| `Alt+←` / `Alt+→` | Previous / next terminal (wraps around) |
-| `Ctrl+Shift+T` | Open shell picker → spawn a new terminal (PS5 / PS7 / WSL) |
-| `Ctrl+Shift+W` | Close the active terminal (with confirmation) |
+Since v0.4.10 every app shortcut uses `Ctrl+Shift` on Windows; macOS (v0.5.0-mac.4) maps each one 1:1 to `Cmd`. Arrows follow a spatial mnemonic: left / right moves between terminals, up / down moves between projects.
 
-### Project (Ctrl+Shift-modified)
-| Shortcut | Action |
-|---|---|
-| `Ctrl+Shift+←` / `Ctrl+Shift+→` | Cycle to previous / next project (Alt+Tab style; releases MRU-reorder on Ctrl release) |
-| `Ctrl+Shift+N` | New project modal |
-| `Ctrl+Shift+R` | Rename active project |
-| `Ctrl+Shift+Delete` | Delete active project (with confirmation) |
+### Terminal
+| Windows | macOS | Action |
+|---|---|---|
+| `Ctrl+Shift+1` … `Ctrl+Shift+9` | `⌘1` … `⌘9` | Activate the N-th terminal in the current project (no-op if N > terminal count) |
+| `Ctrl+Shift+←` / `Ctrl+Shift+→` | `⌘←` / `⌘→` | Previous / next terminal (wraps around) |
+| `Ctrl+Shift+T` | `⌘T` | New terminal (Windows: shell picker PS5 / PS7 / WSL; macOS: spawns the login shell directly) |
+| `Ctrl+Shift+W` | `⌘W` | Close the active terminal (with confirmation) |
 
-### Clipboard / History (existing)
-| Shortcut | Action |
-|---|---|
-| `Ctrl+Shift+V` / `Ctrl+Shift+C` | Paste / copy selection |
-| `Shift+PageUp` / `Shift+PageDown` | Scroll one screen through scrollback |
+### Project
+| Windows | macOS | Action |
+|---|---|---|
+| `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | `⌘↑` / `⌘↓` | Cycle to previous / next project (Alt+Tab style MRU; the order is committed when the modifier is released) |
+| `Ctrl+Shift+N` | `⌘N` | New project modal |
+| `Ctrl+Shift+R` | `⌘R` | Rename active project |
+| `Ctrl+Shift+D` | `⌘D` | Delete active project (with confirmation) |
 
-Note: bare `Ctrl+T`, `Ctrl+W`, `Ctrl+R`, `Ctrl+←/→` are intentionally NOT bound at the app level — those keys reach the running shell (PSReadLine / bash / zsh) so `transpose-chars`, `kill-word`, `history-search-backward`, and word navigation keep working.
+### Settings / Clipboard / Scrollback
+| Windows | macOS | Action |
+|---|---|---|
+| `Ctrl+,` | `⌘,` | Open Terminal Settings |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | `⌘C` / `⌘V` | Copy selection / paste |
+| `Shift+PageUp` / `Shift+PageDown` | `Shift+PageUp` / `Shift+PageDown` | Scroll one screen through scrollback |
+
+With the mouse (v0.4.15): selecting text copies it, and a right click on the terminal pastes.
+
+Notes:
+- `Alt` (Windows) is never used by noriba, so shell readline bindings such as `Alt+B` / `Alt+F` / `Alt+D` / `Alt+.` reach the shell. On macOS the left `Option` key acts as Meta for the same bindings (configurable: Left / Both / Off).
+- Bare `Ctrl+T`, `Ctrl+W`, `Ctrl+R`, `Ctrl+←/→` are intentionally NOT bound at the app level — those keys reach the running shell (PSReadLine / bash / zsh) so `transpose-chars`, `kill-word`, `history-search-backward`, and word navigation keep working.
 
 ## Development & Testing
 
@@ -210,17 +228,30 @@ cargo clippy --workspace --all-targets -- -D warnings
 # Cross-target type checks (no second host needed)
 cargo check-mac   # aarch64-apple-darwin, from Windows
 cargo check-win   # x86_64-pc-windows-msvc, from macOS
+
+# QA runner (v0.4.16+)
+cargo xtask qa lint                  # validate the docs/qa/*.toml manifests
+cargo xtask qa run                   # run every QA gate on this OS; report in target/qa/<run>/report.md
+cargo xtask qa run --record <ver>    # same, and store docs/qa/results/<ver>-<os>.json (needs a clean tree)
+cargo xtask qa merge <ver>           # merge the Windows + macOS records into the manual checklist
+cargo xtask qa status <ver>          # exit 0 once every manual checklist line is ticked
+cargo xtask qa bless                 # rewrite this OS's pixel baselines (stored outside the repo)
 ```
+
+A release is complete when `qa run --record` passes on both OSes, the code review is done, and `qa status` exits 0.
 
 ## Roadmap Highlights
 
 Development follows the [noriba roadmap v2](docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md):
-- **v0.3.x – v0.4.13** ✅: session/project CRUD, persistence, shortcuts, terminal settings, crash recovery, shell integration (OSC 133), bell, power optimization, crash diagnostics, selection that survives shell output (Windows).
+- **v0.3.x – v0.4.13** ✅: session/project CRUD, persistence, shortcuts, terminal settings, crash recovery, shell integration (OSC 133), bell, power optimization, crash diagnostics, selection that survives shell output.
 - **v0.5.0-mac.0 – mac.3** ✅: macOS technology PoC, foundation, render abstraction, initial integration and full GUI core on Apple Silicon.
 - **v0.5.0-mac.4** ✅: Cocoa UX — Cmd shortcuts, Option as Meta, `NSMenu`, safe Cmd+Q, Finder drag-and-drop, settings/workspace persistence, and IME clause segmentation on both OSes.
 - **v0.5.0-mac.5a** ✅: macOS feature parity — shell integration, power / Low Power Mode, bell / Dock, display changes, signal crash reports, DEAD-toast signal names.
 - **v0.4.14** ✅: VT scroll region / line insert-delete (fixes full-screen apps such as vim / less / htop / tmux not scrolling on macOS).
-- **v0.5.0-mac.5b** **/ mac.6**: macOS rendering polish (partial redraw, occlusion, display link), then `.app` distribution (ad-hoc signed).
+- **v0.4.15** ✅: mouse-only copy / paste (copy on select, right-click paste).
+- **v0.5.0-mac.5b** ✅: macOS rendering polish — Metal partial redraw, occlusion-aware rendering, Metal shadows.
+- **v0.4.16 – v0.4.18** ✅: QA automation — manifests + `cargo xtask qa`, OS event synthesis on Windows and macOS, Metal pixel snapshots.
+- **v0.5.0-mac.6** (next): `.app` bundle, `Info.plist`, app icon, ad-hoc signing and macOS CI build. Windows fixes and improvements continue as v0.4.19+ patch releases in parallel.
 - **v0.5.0**: first cross-platform (Windows + macOS) release.
 - **v1.0.0**: cross-platform stable release, including Developer ID signing and Apple notarization for macOS.
 
