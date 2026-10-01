@@ -18,8 +18,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetClientRect, GetForegroundWindow, GetSystemMetrics,
     GetWindowPlacement, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, IMAGE_ICON, IsIconic,
     LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MB_OK, PostMessageW, PostQuitMessage, RegisterClassW,
-    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNORMAL, SendMessageW, ShowWindow,
-    WINDOW_EX_STYLE, WINDOWPLACEMENT, WM_SETICON, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW,
+    ShowWindow, WINDOW_EX_STYLE, WINDOWPLACEMENT, WM_SETICON, WNDCLASSW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{PCWSTR, w};
 
@@ -29,8 +30,9 @@ pub use crate::widget_id::WidgetId;
 
 mod geometry;
 pub use geometry::{
-    FIXED_WINDOW_STYLE, INITIAL_CLIENT_SIZE, PersistedWindow, adjust_client_to_outer, dip_to_px,
-    normalize_placement, wheel_scroll_lines,
+    FIXED_WINDOW_STYLE, INITIAL_CLIENT_SIZE, PersistedWindow, adjust_client_to_outer,
+    compute_primary_center_default, dip_to_px, is_geometry_on_screen, normalize_placement,
+    persisted_window_from_geometry, resolve_restore, restore_placement, wheel_scroll_lines,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -346,48 +348,39 @@ impl Window {
             // doesn't include it), so it isn't on screen yet. Apply the
             // restored placement before ShowWindow to avoid a
             // "default rect -> jump to saved rect" flicker.
-            let show_cmd = if let Some(pw) = restore {
-                use std::mem::size_of;
-                use windows::Win32::UI::WindowsAndMessaging::{
-                    SW_SHOWMAXIMIZED, SetWindowPlacement, WINDOWPLACEMENT, WINDOWPLACEMENT_FLAGS,
-                };
-
-                let wp = WINDOWPLACEMENT {
-                    length: size_of::<WINDOWPLACEMENT>() as u32,
-                    flags: WINDOWPLACEMENT_FLAGS(0),
-                    showCmd: if pw.maximized {
-                        SW_SHOWMAXIMIZED.0 as u32
-                    } else {
-                        SW_SHOWNORMAL.0 as u32
-                    },
-                    ptMinPosition: POINT { x: -1, y: -1 },
-                    ptMaxPosition: POINT { x: -1, y: -1 },
-                    rcNormalPosition: RECT {
-                        left: pw.normal_x,
-                        top: pw.normal_y,
-                        right: pw.normal_x + pw.normal_width,
-                        bottom: pw.normal_y + pw.normal_height,
-                    },
-                };
-                if let Err(e) = SetWindowPlacement(hwnd, &wp) {
-                    tracing::warn!(
-                        ?e,
-                        "SetWindowPlacement failed, falling back to SW_SHOWNORMAL"
-                    );
-                    SW_SHOWNORMAL
-                } else if pw.maximized {
-                    SW_SHOWMAXIMIZED
-                } else {
-                    SW_SHOWNORMAL
-                }
-            } else {
-                SW_SHOWNORMAL
+            let show_cmd = match restore {
+                Some(pw) => Self { hwnd }.apply_restore_placement(&pw),
+                None => SW_SHOWNORMAL,
             };
             // Enable OS file drops for the whole client area. Per-widget
             // rejection happens later in App::on_drop_files (Task 8).
             DragAcceptFiles(hwnd, true);
             let _ = ShowWindow(hwnd, show_cmd);
             Ok(Self { hwnd })
+        }
+    }
+
+    /// Apply a restored placement (`restore_placement`) and return the
+    /// `ShowWindow` command to show the window with; falls back to
+    /// `SW_SHOWNORMAL` when `SetWindowPlacement` fails (v0.3.4). Public for
+    /// the WIN-010 round-trip test.
+    #[doc(hidden)]
+    pub fn apply_restore_placement(
+        &self,
+        pw: &PersistedWindow,
+    ) -> windows::Win32::UI::WindowsAndMessaging::SHOW_WINDOW_CMD {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWMAXIMIZED, SetWindowPlacement};
+        let wp = restore_placement(pw);
+        if let Err(e) = unsafe { SetWindowPlacement(self.hwnd, &wp) } {
+            tracing::warn!(
+                ?e,
+                "SetWindowPlacement failed, falling back to SW_SHOWNORMAL"
+            );
+            SW_SHOWNORMAL
+        } else if pw.maximized {
+            SW_SHOWMAXIMIZED
+        } else {
+            SW_SHOWNORMAL
         }
     }
 
@@ -669,6 +662,10 @@ impl Window {
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::core::PCWSTR;
 
+        if test_folders::record(self.hwnd, path) {
+            return;
+        }
+
         let path_wide: Vec<u16> = path
             .as_os_str()
             .encode_wide()
@@ -747,6 +744,75 @@ impl Window {
         test_clipboard::register(hwnd);
         test_invalidations::register(hwnd);
         test_quits::register(hwnd);
+        test_folders::register(hwnd);
+        Ok(Self { hwnd })
+    }
+
+    /// A hidden test window whose class uses the real `wnd_proc`, so tests can
+    /// send OS messages through noriba's translation layer (v0.4.17). Install a
+    /// handler with `test_synth::install_handler_for_test`. Registered with the
+    /// same in-memory clipboard / invalidation / quit records as `create_test`.
+    #[doc(hidden)]
+    pub fn create_test_with_real_proc() -> Result<Self, WindowError> {
+        Self::create_real_proc_test_window(false)
+    }
+
+    /// Like `create_test_with_real_proc`, but shown without activation as a
+    /// no-activate tool window (no taskbar button), for checks that need a
+    /// visible window: update regions, minimize / restore, placement.
+    #[doc(hidden)]
+    pub fn create_test_with_real_proc_shown() -> Result<Self, WindowError> {
+        Self::create_real_proc_test_window(true)
+    }
+
+    fn create_real_proc_test_window(shown: bool) -> Result<Self, WindowError> {
+        static REGISTER: std::sync::Once = std::sync::Once::new();
+        let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }
+            .map_err(|e| WindowError::Class(e.to_string()))?
+            .into();
+        let class_name = w!("noribaTestRealProcClass");
+        REGISTER.call_once(|| unsafe {
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wnd_proc::wnd_proc),
+                hInstance: hinstance,
+                lpszClassName: class_name,
+                style: CS_HREDRAW | CS_VREDRAW,
+                hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+                ..Default::default()
+            };
+            // A failure surfaces as CreateWindowExW's error below.
+            let _ = RegisterClassW(&wc);
+        });
+        // Every real-proc test window is a no-activate tool window, so even a
+        // minimized one never puts a button on the user's taskbar.
+        let ex_style = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        let hwnd = unsafe {
+            CreateWindowExW(
+                ex_style,
+                class_name,
+                w!("NoribaRealProcTest"),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                800,
+                600,
+                None,
+                None,
+                Some(hinstance),
+                None,
+            )
+        }
+        .map_err(|e| WindowError::Create(e.to_string()))?;
+        unsafe {
+            DragAcceptFiles(hwnd, true);
+            if shown {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+        test_clipboard::register(hwnd);
+        test_invalidations::register(hwnd);
+        test_quits::register(hwnd);
+        test_folders::register(hwnd);
         Ok(Self { hwnd })
     }
 }
@@ -881,12 +947,70 @@ mod test_quits {
     }
 }
 
+/// Test-only record of `open_reports_folder` calls on test windows, which
+/// must never start a real Explorer. Only `Window::create_test*` windows are
+/// registered; a real window always reaches `ShellExecuteW`.
+mod test_folders {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static OPENED: Mutex<Option<HashMap<isize, Vec<PathBuf>>>> = Mutex::new(None);
+
+    pub(super) fn register(hwnd: HWND) {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, Vec::new());
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_registered(hwnd: HWND) -> bool {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|m| m.contains_key(&(hwnd.0 as isize)))
+    }
+
+    /// Records `path` and returns true when `hwnd` is a test window.
+    pub(super) fn record(hwnd: HWND, path: &Path) -> bool {
+        let mut guard = OPENED.lock().unwrap_or_else(PoisonError::into_inner);
+        match guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
+            Some(list) => {
+                list.push(path.to_path_buf());
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn opened(hwnd: HWND) -> Vec<PathBuf> {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&(hwnd.0 as isize)).cloned())
+            .unwrap_or_default()
+    }
+}
+
 impl Window {
     /// Test-only: how many times `post_quit` was called on a window made by
     /// `create_test` (zero for any other window).
     #[doc(hidden)]
     pub fn test_quit_requests(&self) -> u32 {
         test_quits::count(self.hwnd)
+    }
+
+    /// Test-only: the folders `open_reports_folder` was asked to open on a
+    /// window made by `create_test*` (empty for any other window).
+    #[doc(hidden)]
+    pub fn test_opened_folders(&self) -> Vec<std::path::PathBuf> {
+        test_folders::opened(self.hwnd)
     }
 
     /// Test-only: `(full invalidates, body-rect invalidates)` recorded for a
@@ -897,8 +1021,15 @@ impl Window {
     }
 }
 
+mod ime_reader;
+pub use ime_reader::{ImeReader, ImeReaderGuard, ImeStringKind, override_ime_reader_for_test};
 mod wnd_proc;
 pub use wnd_proc::run_event_loop;
+#[doc(hidden)]
+pub mod test_synth;
+
+mod runner;
+pub use runner::Runner;
 
 mod input;
 pub use input::{

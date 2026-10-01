@@ -1,0 +1,166 @@
+area = "windows-events"
+title = "Windows OS message translation (wnd_proc) and Runner wiring"
+
+[[item]]
+id = "WEV-001"
+title = "WM_KEYDOWN / WM_CHAR / WM_KEYUP reach the handler with the thread keyboard-state modifiers; a surrogate pair arrives as two units"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::key_down_carries_the_thread_keyboard_state_modifiers",
+  "noriba-gui[test:wnd_proc_translation]::key_down_without_modifiers_reports_none",
+  "noriba-gui[test:wnd_proc_translation]::char_messages_arrive_one_utf16_unit_at_a_time",
+  "noriba-gui[test:wnd_proc_translation]::key_up_is_forwarded",
+]
+
+[[item]]
+id = "WEV-002"
+title = "WM_SYSKEYDOWN takes Alt from the context bit; a non-F4 Alt+key (Alt+F5) reaches the handler as SysKeyDown only, with no close request; WM_SYSCOMMAND(SC_CLOSE) reaches the close request through DefWindowProc; WM_CLOSE only requests; SC_KEYMENU answers 0 without reaching the handler"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::sys_key_down_sets_alt_from_the_context_bit",
+  "noriba-gui[test:wnd_proc_translation]::sys_command_close_reaches_close_request_through_def_window_proc",
+  "noriba-gui[test:wnd_proc_translation]::other_sys_keys_do_not_close",
+  "noriba-gui[test:wnd_proc_translation]::sc_keymenu_answers_zero_without_reaching_the_handler",
+  "noriba-gui[test:wnd_proc_translation]::close_only_requests_close",
+]
+
+[[item]]
+id = "WEV-003"
+title = "Mouse buttons and motion carry signed client coordinates, MK_* buttons and modifiers; left and right share one capture released by the last button"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::mouse_buttons_carry_signed_client_coordinates_and_modifiers",
+  "noriba-gui[test:wnd_proc_translation]::mouse_move_maps_mk_bits_to_buttons_and_mods",
+  "noriba-gui[test:wnd_proc_translation]::left_then_right_capture_is_released_only_after_the_last_button",
+  "noriba-gui[test:wnd_proc_translation]::right_then_left_capture_is_released_only_after_the_last_button",
+  "noriba-gui[test:wnd_proc_translation]::key_state_guard_resets_the_thread_keyboard_state",
+]
+
+[[item]]
+id = "WEV-004"
+title = "WM_MOUSEWHEEL converts screen to client coordinates, keeps small touchpad deltas and drops a zero delta"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::wheel_converts_screen_to_client_and_keeps_small_deltas",
+  "noriba-gui[test:wnd_proc_translation]::zero_wheel_delta_sends_nothing",
+]
+
+[[item]]
+id = "WEV-005"
+title = "WM_DROPFILES delivers every path (non-ASCII, spaces, several files) with the drop point; an empty drop sends nothing"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::dropped_files_arrive_with_their_paths_and_point",
+  "noriba-gui[test:wnd_proc_translation]::an_empty_drop_sends_nothing",
+]
+
+[[item]]
+id = "WEV-006"
+title = "IME composition messages forward the preedit (attrs, clauses, cursor), the result (before the preedit when both arrive) and start / end"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::composition_string_attrs_clauses_and_cursor_reach_the_handler",
+  "noriba-gui[test:wnd_proc_translation]::result_string_reaches_the_handler",
+  "noriba-gui[test:wnd_proc_translation]::result_and_composition_in_one_message_arrive_result_first",
+  "noriba-gui[test:wnd_proc_translation]::an_empty_result_is_not_forwarded",
+  "noriba-gui[test:wnd_proc_translation]::start_and_end_composition_are_forwarded",
+]
+
+[[item]]
+id = "WEV-007"
+title = "WM_IME_REQUEST answers IMR_QUERYCHARPOSITION in screen coordinates with the line height and IMR_DOCUMENTFEED in two phases"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::query_char_position_returns_screen_coordinates_and_line_height",
+  "noriba-gui[test:wnd_proc_translation]::query_char_position_without_an_answer_falls_back_to_def_window_proc",
+  "noriba-gui[test:wnd_proc_translation]::document_feed_answers_the_size_query_and_fills_the_buffer",
+]
+
+[[item]]
+id = "WEV-008"
+title = "WM_SIZE / WM_ACTIVATE / WM_MOVE report minimize, restore, resize, focus (click-activate = active) and signed positions; minimize / restore never take the foreground"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::size_minimized_reports_minimize_then_resize",
+  "noriba-gui[test:wnd_proc_translation]::size_restored_and_maximized_report_restore_then_resize",
+  "noriba-gui[test:wnd_proc_translation]::activate_click_active_counts_as_active",
+  "noriba-gui[test:wnd_proc_translation]::move_carries_signed_coordinates",
+  "noriba-gui[test:wnd_proc_translation]::minimize_and_restore_do_not_take_the_foreground",
+]
+
+[[item]]
+id = "WEV-009"
+title = "WM_DPICHANGED applies the suggested rect; WM_SETTINGCHANGE reacts only to the wheel setting; WM_POWERBROADCAST reports status changes; the sync timer repaints"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::dpi_changed_applies_the_suggested_rect",
+  "noriba-gui[test:wnd_proc_translation]::setting_change_reacts_only_to_wheel_scroll_lines",
+  "noriba-gui[test:wnd_proc_translation]::power_broadcast_reports_status_change_and_returns_true",
+  "noriba-gui[test:wnd_proc_translation]::sync_timer_invalidates_the_window",
+]
+
+[[item]]
+id = "WEV-010"
+title = "WM_NORIBA_WAKE paints synchronously when iconic and invalidates otherwise; blink / anim ticks are forwarded; WM_PAINT validates the update region"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::wake_on_an_iconic_window_paints_synchronously",
+  "noriba-gui[test:wnd_proc_translation]::wake_on_a_normal_window_invalidates_instead_of_painting",
+  "noriba-gui[test:wnd_proc_translation]::blink_and_anim_ticks_are_forwarded",
+  "noriba-gui[test:wnd_proc_translation]::paint_validates_the_update_region",
+]
+
+[[item]]
+id = "WEV-011"
+title = "The test harness isolates handlers and windows per test, and real messages drive the Runner end to end (shortcuts, selection, clipboard, drop, exit)"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::harness_drop_unregisters_and_a_second_harness_works_on_the_same_thread",
+  "noriba-gui[test:wnd_proc_translation]::a_message_sent_with_no_harness_reaches_no_handler",
+  "noriba-gui[test:wnd_proc_translation]::shown_test_window_does_not_take_the_foreground",
+  "noriba-gui[test:win_runner_e2e]::ctrl_shift_shortcuts_from_wm_keydown_open_their_modal_once",
+  "noriba-gui[test:win_runner_e2e]::wm_char_and_an_ime_commit_clear_the_selection_and_reach_the_shell",
+  "noriba-gui[test:win_runner_e2e]::a_wm_mouse_drag_selection_is_copied_on_release",
+  "noriba-gui[test:win_runner_e2e]::an_hdrop_reaches_the_pty_as_a_double_quoted_path",
+  "noriba-gui[test:win_runner_e2e]::wm_close_and_sc_close_open_the_exit_modal_with_live_terminals",
+]
+
+# In-process, a synthesized WM_SYSKEYDOWN(VK_F4) never reaches WM_CLOSE (spec 9.1), so the real Alt+F4 stays manual.
+[[item]]
+id = "WEV-012"
+title = "Windows: pressing Alt+F4 on a real noriba window opens ExitApp with live terminals and quits at once with none"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+]
+steps = """
+1. With one or more terminals open, press Alt+F4
+2. Cancel, close every terminal, press Alt+F4 again
+"""
+expect = "The first Alt+F4 shows the ExitApp confirmation; with no terminal left Alt+F4 quits at once"

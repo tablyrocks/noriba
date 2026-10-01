@@ -188,4 +188,5 @@ tests = [
   "noriba-gui[lib]::drop::tests::decide_sends_with_translation_for_wsl_when_setting_on",
   "noriba-gui[lib]::drop::tests::payload_translate_wsl_true_maps_all_windows_paths",
   "noriba-gui[lib]::drop::tests::quote_wraps_path_with_space",
+  "noriba-gui[test:win_runner_e2e]::an_hdrop_reaches_the_pty_as_a_double_quoted_path",
 ]

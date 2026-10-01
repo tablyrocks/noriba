@@ -50,6 +50,16 @@ impl HitTestMap {
             .map(|entry| entry.widget.clone())
     }
 
+    /// The rect of the topmost entry registered for `id`. Another widget may
+    /// cover it, so this is not necessarily the rect a `query` would hit.
+    pub fn rect_of(&self, id: &WidgetId) -> Option<Rect> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|e| &e.widget == id)
+            .map(|e| e.rect)
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

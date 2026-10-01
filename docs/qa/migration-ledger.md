@@ -497,3 +497,19 @@ CLIP-001, 003, 005, 010, 011, 012, 018 (macOS), 019 (macOS), 020 (macOS), 022 (m
 KEY-003, 005, 012; IME-005, 006; VT-001, 004, 005, 007, 008, 009, 010, 011; SHELL-001, 002,
 004 (macOS), 007 (macOS), 011, 013; SESS-003, 004, 006; NOTIF-003; RENDER-001, 005, 008, 011,
 012, 013; WIN-007; START-004, 007; CRASH-004, 010; MENU-003, 007, 008, 009, 012; QAT-003.
+
+## v0.4.17 (QA-2: Windows OS event synthesis)
+
+| ID | Change | Proof |
+|---|---|---|
+| CLIP-029 | manual (c) → auto | `wnd_proc_translation` capture tests (real `SetCapture` / `GetCapture`) + `win_runner_e2e` |
+| NOTIF-007 | manual (c) → auto | the `IsIconic` branch of `WM_NORIBA_WAKE` on a really minimized window + Runner flash / toast |
+| WIN-010 | manual (c) → auto, relaunch split to WIN-011 | `resolve_restore` / `restore_placement` + the `SetWindowPlacement` / `GetWindowPlacement` round trip on a real window (title narrowed: no relaunch is exercised) |
+| WIN-011 | new manual (relaunch restore) | move / resize / maximize, quit, relaunch |
+| CRASH-002 | manual (c) → auto, real dialog split to CRASH-015 | child-process panic with the dialog presenter seam |
+| CRASH-012 | manual (c) → auto, real Explorer split to CRASH-014 | Runner click on the toast CTA, recorded open (title narrowed: no native crash is produced) |
+| KEY-001, CLIP-007, CLIP-033..036, MENU-013, START-002, WIN-009 | auto, Windows refs added | real messages through `wnd_proc` + `Runner` |
+| WEV-001..011 | new auto (WEV-002 narrowed: only Alt+F5 is tested as a non-closing Alt+key) | `windows-events.toml`, one row per `wnd_proc` message family |
+| WEV-012 | new manual (real Alt+F4) | a synthesized `WM_SYSKEYDOWN(VK_F4)` never reaches `WM_CLOSE` in-process (spec §9.1); `WM_SYSCOMMAND(SC_CLOSE)` is covered by WEV-002 / START-002 |
+
+Windows `os-event` manual rows: 5 → 0 (+ CRASH-014 / CRASH-015 + WEV-012 + WIN-011 when-touched).

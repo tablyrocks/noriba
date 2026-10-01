@@ -642,7 +642,7 @@ impl App {
 
     /// Whether the top-of-stack modal has an `Opening`/`Closing`
     /// animation in flight. `false` when idle or when there is no modal
-    /// at all. `Runner::on_anim_tick` (`main.rs`) reads this alongside
+    /// at all. `Runner::on_anim_tick` (`platform/windows/runner.rs`) reads this alongside
     /// `AnimationState::is_active` to decide whether the anim-tick
     /// thread should keep posting `WM_NORIBA_ANIM_TICK`.
     pub fn is_modal_animating(&self) -> bool {
@@ -1087,9 +1087,7 @@ mod v0_4_8_startup_crash_toast_dispatch_tests {
     #[test]
     fn startup_crash_open_folder_removes_matching_toast_and_leaves_others() {
         let mut app = App::new_test_app().expect("new_test_app");
-        // A nonexistent directory so `ShellExecuteW` fails fast without
-        // actually opening an Explorer window during the test run —
-        // Task 24's manual QA covers the real folder-open behavior.
+        // Test windows record the request instead of opening Explorer (v0.4.17).
         push_startup_crash_toast(
             &mut app,
             "crash-a.json",
