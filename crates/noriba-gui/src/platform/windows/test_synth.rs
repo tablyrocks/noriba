@@ -3,16 +3,22 @@
 //! calls into this module. Kept in the lib (not a shared `tests/` module) so
 //! helpers a test binary does not use raise no `dead_code` warnings.
 
+use std::mem::size_of;
 use std::path::PathBuf;
 use std::ptr::NonNull;
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::System::Memory::{
+    GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalUnlock,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SetKeyboardState, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_SHIFT,
 };
+use windows::Win32::UI::Shell::DROPFILES;
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SendMessageW, TranslateMessage,
-    WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+    WM_CHAR, WM_DROPFILES, WM_KEYDOWN, WM_KEYUP, WM_MOUSEWHEEL, WM_SYSKEYDOWN,
 };
 
 use super::ime_reader::{ImeReader, ImeStringKind};
@@ -150,6 +156,58 @@ impl Drop for KeyState {
     fn drop(&mut self) {
         unsafe {
             let _ = SetKeyboardState(&[0u8; 256]);
+        }
+    }
+}
+
+/// `MAKELPARAM(x, y)` with each coordinate as a signed 16-bit word.
+pub fn make_lparam(x: i32, y: i32) -> isize {
+    (((y as i16 as u16 as u32) << 16) | (x as i16 as u16 as u32)) as i32 as isize
+}
+
+impl<H: WindowHandler> HandlerHarness<H> {
+    /// A mouse button / move message at client `(x, y)`; `mk` = `MK_*` bits.
+    pub fn mouse(&mut self, msg: u32, x: i32, y: i32, mk: u32) {
+        self.send(msg, mk as usize, make_lparam(x, y));
+    }
+
+    /// `WM_MOUSEWHEEL` at client `(x, y)`: lParam carries screen coordinates.
+    pub fn wheel(&mut self, delta: i16, client_x: i32, client_y: i32, mk: u32) {
+        let mut pt = POINT {
+            x: client_x,
+            y: client_y,
+        };
+        unsafe {
+            let _ = ClientToScreen(self.hwnd(), &mut pt);
+        }
+        let wparam = ((delta as u16 as usize) << 16) | (mk as usize & 0xFFFF);
+        self.send(WM_MOUSEWHEEL, wparam, make_lparam(pt.x, pt.y));
+    }
+
+    /// Build an HDROP (`DROPFILES` + NUL-separated UTF-16 paths) and send
+    /// `WM_DROPFILES`. Ownership passes to `wnd_proc`, whose `DragFinish`
+    /// frees it, so the handle is never returned.
+    pub fn drop_files(&mut self, paths: &[&str], pt: (i32, i32)) {
+        let mut wide: Vec<u16> = Vec::new();
+        for p in paths {
+            wide.extend(p.encode_utf16());
+            wide.push(0);
+        }
+        wide.push(0);
+        let header = size_of::<DROPFILES>();
+        unsafe {
+            let hglobal = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, header + wide.len() * 2)
+                .expect("GlobalAlloc for DROPFILES");
+            let base = GlobalLock(hglobal) as *mut u8;
+            assert!(!base.is_null(), "GlobalLock");
+            let df = base as *mut DROPFILES;
+            (*df).pFiles = header as u32;
+            (*df).pt = POINT { x: pt.0, y: pt.1 };
+            (*df).fNC = false.into();
+            (*df).fWide = true.into();
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), base.add(header) as *mut u16, wide.len());
+            let _ = GlobalUnlock(hglobal);
+            self.send(WM_DROPFILES, hglobal.0 as usize, 0);
         }
     }
 }

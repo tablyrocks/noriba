@@ -337,3 +337,169 @@ fn document_feed_answers_the_size_query_and_fills_the_buffer() {
         vec![RecordedOp::ImeDocumentFeed, RecordedOp::ImeDocumentFeed]
     );
 }
+
+// ---- WEV-003: mouse buttons, motion and the shared capture -------------------
+
+use noriba_gui::window::{MB_LEFT, MB_RIGHT, MouseButton};
+use windows::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_RBUTTON, MK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetCapture;
+use windows::Win32::UI::WindowsAndMessaging::{
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+};
+
+const LBTN: u32 = MK_LBUTTON.0;
+const RBTN: u32 = MK_RBUTTON.0;
+
+fn captured(h: &HandlerHarness<RecordingHandler>) -> bool {
+    (unsafe { GetCapture() }) == h.hwnd()
+}
+
+#[test]
+fn mouse_buttons_carry_signed_client_coordinates_and_modifiers() {
+    let mut h = harness();
+    let _keys = KeyState::set(MOD_SHIFT);
+    h.mouse(WM_LBUTTONDOWN, -5, 12, LBTN);
+    h.mouse(WM_LBUTTONUP, 30, -2, 0);
+    h.mouse(WM_RBUTTONDOWN, 7, 8, RBTN);
+    h.mouse(WM_RBUTTONUP, 7, 8, 0);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![
+            RecordedOp::MouseDown {
+                button: MouseButton::Left,
+                x: -5,
+                y: 12,
+                mods: MOD_SHIFT
+            },
+            RecordedOp::MouseUp {
+                button: MouseButton::Left,
+                x: 30,
+                y: -2
+            },
+            RecordedOp::MouseDown {
+                button: MouseButton::Right,
+                x: 7,
+                y: 8,
+                mods: MOD_SHIFT
+            },
+            RecordedOp::MouseUp {
+                button: MouseButton::Right,
+                x: 7,
+                y: 8
+            },
+        ]
+    );
+}
+
+#[test]
+fn mouse_move_maps_mk_bits_to_buttons_and_mods() {
+    let mut h = harness();
+    h.mouse(
+        WM_MOUSEMOVE,
+        40,
+        50,
+        LBTN | RBTN | MK_SHIFT.0 | MK_CONTROL.0,
+    );
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::MouseMove {
+            x: 40,
+            y: 50,
+            buttons: MB_LEFT | MB_RIGHT,
+            mods: MOD_SHIFT | MOD_CTRL,
+        }]
+    );
+}
+
+#[test]
+fn left_then_right_capture_is_released_only_after_the_last_button() {
+    let mut h = harness();
+    h.mouse(WM_LBUTTONDOWN, 10, 10, LBTN);
+    assert!(captured(&h), "a left press captures the mouse");
+    h.mouse(WM_RBUTTONDOWN, 10, 10, LBTN | RBTN);
+    h.mouse(WM_LBUTTONUP, 10, 10, RBTN);
+    assert!(captured(&h), "right is still held: keep the capture");
+    h.mouse(WM_RBUTTONUP, 10, 10, 0);
+    assert!(!captured(&h), "the last release frees the capture");
+}
+
+#[test]
+fn right_then_left_capture_is_released_only_after_the_last_button() {
+    let mut h = harness();
+    h.mouse(WM_LBUTTONDOWN, 10, 10, LBTN);
+    h.mouse(WM_RBUTTONDOWN, 10, 10, LBTN | RBTN);
+    h.mouse(WM_RBUTTONUP, 10, 10, LBTN);
+    assert!(captured(&h), "left is still held: keep the capture");
+    h.mouse(WM_LBUTTONUP, 10, 10, 0);
+    assert!(!captured(&h), "the last release frees the capture");
+}
+
+// ---- WEV-004: wheel -----------------------------------------------------------
+
+#[test]
+fn wheel_converts_screen_to_client_and_keeps_small_deltas() {
+    let mut h = harness();
+    h.wheel(15, 100, 60, MK_CONTROL.0);
+    h.wheel(-120, 3, 4, 0);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![
+            RecordedOp::Wheel {
+                delta_raw: 15,
+                x: 100,
+                y: 60,
+                mods: MOD_CTRL
+            },
+            RecordedOp::Wheel {
+                delta_raw: -120,
+                x: 3,
+                y: 4,
+                mods: 0
+            },
+        ]
+    );
+}
+
+#[test]
+fn zero_wheel_delta_sends_nothing() {
+    let mut h = harness();
+    h.wheel(0, 1, 1, 0);
+    assert_eq!(h.handler_mut().take(), vec![]);
+}
+
+// ---- WEV-005: file drop -------------------------------------------------------
+
+#[test]
+fn dropped_files_arrive_with_their_paths_and_point() {
+    let mut h = harness();
+    h.drop_files(&[r"C:\作業\my file.txt", r"D:\b.txt"], (33, 44));
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::DropFiles {
+            paths: vec![r"C:\作業\my file.txt".into(), r"D:\b.txt".into()],
+            x: 33,
+            y: 44,
+        }]
+    );
+}
+
+#[test]
+fn an_empty_drop_sends_nothing() {
+    let mut h = harness();
+    h.drop_files(&[], (1, 1));
+    assert_eq!(h.handler_mut().take(), vec![]);
+}
+
+#[test]
+fn key_state_guard_resets_the_thread_keyboard_state() {
+    let mut h = harness();
+    {
+        let _keys = KeyState::set(MOD_CTRL | MOD_ALT | MOD_SHIFT);
+    }
+    h.mouse(WM_LBUTTONDOWN, 1, 1, LBTN);
+    h.mouse(WM_LBUTTONUP, 1, 1, 0);
+    assert!(matches!(
+        h.handler_mut().take()[0],
+        RecordedOp::MouseDown { mods: 0, .. }
+    ));
+}
