@@ -21,9 +21,47 @@ pub struct PixelGate {
 /// (gate name, baseline sub-directory)
 const GATES: [(&str, &str); 2] = [("pixel-gui", "gui"), ("pixel-gallery", "gallery")];
 
-/// macOS pixel snapshots arrive in v0.4.18 (QA-3).
-pub fn supported(os: Os) -> bool {
-    os == Os::Windows
+/// A report note when the render environment (`env.json` written by the
+/// gui snapshot) differs from the one the baseline was blessed on: an OS
+/// update can change font rasterization everywhere, which reads as a diff
+/// in every scene (v0.4.18 spec §3.6). Informational only.
+pub fn env_mismatch_note(
+    gate: &str,
+    baseline: &serde_json::Value,
+    current: &serde_json::Value,
+) -> Option<String> {
+    let blessed = baseline.get("env")?;
+    (blessed != current).then(|| {
+        format!(
+            "{gate}: render environment changed since the bless ({blessed} -> {current}); \
+             if every scene differs, review the diffs and re-run `cargo xtask qa bless`"
+        )
+    })
+}
+
+fn read_json(path: &Path) -> Option<serde_json::Value> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+/// `<base>/gui-env/` is scratch the gui compare run writes inside the
+/// baseline store; it is never a blessed artifact.
+fn clear_env_scratch(base: &Path) {
+    let _ = fs::remove_dir_all(base.join("gui-env"));
+}
+
+/// The env note for the gui gate, read from the scratch `gui-env/env.json`
+/// of the compare run against `baseline.json`.
+fn gui_env_note(gate: &str, base: &Path) -> Option<String> {
+    let baseline = read_json(&base.join("baseline.json"))?;
+    let current = read_json(&base.join("gui-env").join("env.json"))?;
+    env_mismatch_note(gate, &baseline, &current)
+}
+
+/// The `baseline.json` content: commit, time and the render environment the
+/// bless run recorded in `<base>/gui/env.json` (`null` when absent).
+fn baseline_meta(base: &Path, commit: &str, blessed_at: &str) -> serde_json::Value {
+    let env = read_json(&base.join("gui").join("env.json")).unwrap_or(serde_json::Value::Null);
+    serde_json::json!({ "commit": commit, "blessed_at": blessed_at, "env": env })
 }
 
 pub fn baseline_root(os: Os) -> Result<PathBuf, String> {
@@ -113,19 +151,6 @@ pub fn run_gates(
     timeout: Duration,
     want: &dyn Fn(&str) -> bool,
 ) -> Vec<PixelGate> {
-    if !supported(os) {
-        return GATES
-            .iter()
-            .filter(|(name, _)| want(name))
-            .map(|(name, _)| PixelGate {
-                name,
-                status: GateStatus::Skipped,
-                notes: vec![format!(
-                    "{name}: pixel gates run on Windows only until v0.4.18"
-                )],
-            })
-            .collect();
-    }
     match baseline_root(os) {
         Ok(base) => compare_with_base(root, &base, cargo, out_dir, timeout, want),
         Err(e) => GATES
@@ -166,6 +191,9 @@ fn compare_with_base(
         }
         let diff = base.join(format!("{sub}-diff"));
         let _ = fs::remove_dir_all(&diff);
+        if sub == "gui" {
+            clear_env_scratch(base);
+        }
         let mut notes = Vec::new();
         let status = match exec::run(&compare_cmd(sub, cargo, root, base).timeout(timeout)) {
             Ok(out) => {
@@ -177,6 +205,10 @@ fn compare_with_base(
                 GateStatus::Fail
             }
         };
+        if sub == "gui" {
+            notes.extend(gui_env_note(name, base));
+            clear_env_scratch(base);
+        }
         if diff.is_dir() {
             let to = out_dir.join("pixel-diff").join(sub);
             match copy_dir(&diff, &to) {
@@ -204,11 +236,6 @@ fn invalidate_baseline(base: &Path) -> Result<(), String> {
 }
 
 pub fn bless(root: &Path, os: Os, cargo: &str, timeout: Duration) -> Result<(), String> {
-    if !supported(os) {
-        return Err(format!(
-            "pixel gates are not available on {os} until v0.4.18"
-        ));
-    }
     if gitinfo::dirty(root)? {
         return Err(
             "refusing to bless from a dirty working tree (the baseline would not match any commit)"
@@ -217,6 +244,7 @@ pub fn bless(root: &Path, os: Os, cargo: &str, timeout: Duration) -> Result<(), 
     }
     let base = baseline_root(os)?;
     invalidate_baseline(&base)?;
+    clear_env_scratch(&base);
     for (name, sub) in GATES {
         let dir = base.join(sub);
         let _ = fs::remove_dir_all(&dir);
@@ -234,8 +262,7 @@ pub fn bless(root: &Path, os: Os, cargo: &str, timeout: Duration) -> Result<(), 
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_secs();
-    let meta =
-        serde_json::json!({ "commit": gitinfo::head(root)?, "blessed_at": timefmt::iso_utc(now) });
+    let meta = baseline_meta(&base, &gitinfo::head(root)?, &timefmt::iso_utc(now));
     fs::write(base.join("baseline.json"), meta.to_string()).map_err(|e| e.to_string())?;
     println!("blessed pixel baselines in {}", base.display());
     Ok(())
@@ -246,24 +273,80 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_windows_until_v0_4_18() {
-        assert!(supported(Os::Windows));
-        assert!(!supported(Os::Macos));
-    }
-
-    #[test]
-    fn unsupported_os_skips_both_gates_without_running_anything() {
+    fn run_gates_never_skips_on_macos() {
         let dir = tempfile::tempdir().unwrap();
-        let gates = run_gates(
+        let gates = compare_with_base(
             dir.path(),
-            Os::Macos,
+            dir.path(),
             "cargo-that-does-not-exist",
             dir.path(),
             Duration::from_secs(1),
             &|_| true,
         );
         assert_eq!(gates.len(), 2);
-        assert!(gates.iter().all(|g| g.status == GateStatus::Skipped));
+        assert!(gates.iter().all(|g| g.status == GateStatus::NotBlessed));
+    }
+
+    #[test]
+    fn env_note_only_when_the_render_environment_changed() {
+        let blessed = serde_json::json!({ "commit": "abc", "env": { "os": "macOS 26.3 (25D125)", "gpu": "Apple M3" } });
+        let same = serde_json::json!({ "os": "macOS 26.3 (25D125)", "gpu": "Apple M3" });
+        let newer = serde_json::json!({ "os": "macOS 26.4 (25E50)", "gpu": "Apple M3" });
+        assert_eq!(env_mismatch_note("pixel-gui", &blessed, &same), None);
+        let note = env_mismatch_note("pixel-gui", &blessed, &newer).expect("note");
+        assert!(note.contains("macOS 26.4") && note.contains("cargo xtask qa bless"));
+        // An old baseline without "env" never warns.
+        assert_eq!(
+            env_mismatch_note("pixel-gui", &serde_json::json!({ "commit": "abc" }), &newer),
+            None
+        );
+    }
+
+    #[test]
+    fn baseline_meta_records_the_bless_env_and_never_gui_env() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("gui")).unwrap();
+        std::fs::write(
+            dir.path().join("gui").join("env.json"),
+            br#"{"os":"macOS 26.3","gpu":"Apple M3"}"#,
+        )
+        .unwrap();
+        // A stale compare scratch must not leak into the record.
+        std::fs::create_dir_all(dir.path().join("gui-env")).unwrap();
+        std::fs::write(
+            dir.path().join("gui-env").join("env.json"),
+            br#"{"os":"stale"}"#,
+        )
+        .unwrap();
+        let meta = baseline_meta(dir.path(), "abc", "2026-10-01T00:00:00Z");
+        assert_eq!(meta["env"]["gpu"], "Apple M3");
+        assert_eq!(meta["commit"], "abc");
+        // No env.json at all (gallery-only / old tool) records null.
+        let empty = tempfile::tempdir().unwrap();
+        assert!(baseline_meta(empty.path(), "abc", "t")["env"].is_null());
+    }
+
+    #[test]
+    fn gui_env_scratch_is_compared_then_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        std::fs::write(
+            base.join("baseline.json"),
+            br#"{"commit":"abc","env":{"os":"macOS 26.3"}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(base.join("gui-env")).unwrap();
+        std::fs::write(
+            base.join("gui-env").join("env.json"),
+            br#"{"os":"macOS 26.4"}"#,
+        )
+        .unwrap();
+        let note = gui_env_note("pixel-gui", base).expect("note");
+        assert!(note.contains("macOS 26.4"));
+        clear_env_scratch(base);
+        assert!(!base.join("gui-env").exists());
+        assert_eq!(gui_env_note("pixel-gui", base), None);
+        clear_env_scratch(base); // absent is fine
     }
 
     #[test]

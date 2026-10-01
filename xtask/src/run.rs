@@ -577,7 +577,10 @@ pub fn run(root: &Path, opts: &RunOptions) -> Result<u8, String> {
 
     // 7. doctest
     if cx.want("doctest") {
-        let cmd = cx.cargo_cmd(&["test", "--workspace", "--doc"]);
+        let mut cmd = cx.cargo_cmd(&["test", "--workspace", "--doc"]);
+        if Os::current() == Os::Macos {
+            cmd = cmd.env("NORIBA_REQUIRE_METAL", "1");
+        }
         let status = match exec::run(&cmd) {
             Ok(out) => {
                 cx.log("doctest", &out.text);
