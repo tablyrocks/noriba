@@ -1115,6 +1115,7 @@ cargo check-win                               # type-check the workspace for x86
 
 cargo xtask qa lint                           # validate docs/qa/*.toml
 cargo xtask qa run [--record <ver>]           # all QA gates on this OS (--record needs a clean tree)
+cargo xtask qa run --gates lint,build,test,link  # quick link/test check while editing manifests (not allowed with --record); report: target/qa/<UTC stamp>-<os>/report.md
 cargo xtask qa bless                          # rewrite this OS's pixel baselines (out of repo)
 cargo xtask qa merge <ver>                    # merge the two OS records into <ver>-manual.md
 cargo xtask qa status <ver>                   # exit 0 when every selected manual line is ticked
@@ -1288,9 +1289,21 @@ Key patterns that are easy to break:
   a `manual` item needs a `reason` and a recheck policy. `docs/manual-qa-*.md`
   is no longer written from v0.4.16 (the old files stay as history). Run
   `cargo xtask qa lint` before committing manifest changes.
+- **An `auto` row must prove every property its title claims, on every OS it
+  lists** - a predicate/flag check, a default-valued round trip or a string
+  `contains` on a script is not proof; narrow the title or split the unproven
+  half into a `manual` row.
+- `tests` / `tests_macos` references must not point into a test file gated
+  `#![cfg(target_os = "windows")]` as a whole (e.g. `state_semantics.rs`,
+  `layout_tree.rs`, `terminal_settings_commit.rs`) - check the file's top-level cfg.
 - **Hermetic tests**: a test that starts a real shell uses PowerShell
   `-NoProfile` + `HistorySaveStyle SaveNothing` or a temp `HOME` / `ZDOTDIR`
   and never touches the real `%APPDATA%` / `~/Library` paths.
+  Never run the real `noriba` binary from a test on Windows (`dirs` ignores env
+  overrides there, so it reads/renames the real workspace.toml) - test the logic in-process.
+- Windows test windows (`Window::create_test`, used by `App::new_test_app`) have an
+  in-memory clipboard plus `#[doc(hidden)]` invalidation / `post_quit` counters,
+  so clipboard-content tests run on both OSes; real windows never use these seams.
 - **`Pty` is a trait** with `NativePty` (real PTY via portable-pty: ConPTY on
   Windows, openpty on unix) and `FakePty`
   (in-memory) implementations. Prefer `FakePty` for unit tests that need
