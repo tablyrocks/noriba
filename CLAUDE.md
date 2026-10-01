@@ -650,7 +650,7 @@ runner `--skip`, three over-claiming titles) -> one fix wave -> re-review clean.
 Final records: Windows `e472a5a` 11/11 gates, `cargo test --workspace` 2,157
 passed / 0 failed / 6 ignored, pixel 0-diff; macOS `472b7e5` (results-only diff)
 11/11 gates incl. both pixel gates, 148 items pass, 2,141 / 0 / 2 (v0.4.17
-baseline 2,052 / 0 / 1). Manual QA: see `docs/qa/results/v0.4.18-manual.md`.
+baseline 2,052 / 0 / 1). `qa status v0.4.18` exit 0 with all 31 manual lines (Windows 10, macOS 21, incl. RENDER-017) ticked OK (`docs/qa/results/v0.4.18-manual.md`).
 
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
