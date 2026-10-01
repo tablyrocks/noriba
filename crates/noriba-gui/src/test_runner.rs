@@ -24,8 +24,10 @@ pub struct MainThreadTest {
     pub run: fn(),
 }
 
-/// Per-test ceiling. xtask runs a whole test binary under a 10 minute
-/// timeout, so this times the test count must fit; a slow test sets its own.
+/// Per-test ceiling; a slow test sets its own. A hung test aborts the
+/// binary within its own timeout, so xtask's 10 minute limit per test
+/// binary bounds the sum of the tests' actual durations (about 20 s for
+/// `macos_events` today), not the sum of their timeouts.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub const fn test(name: &'static str, run: fn()) -> MainThreadTest {

@@ -263,23 +263,25 @@ pub fn mev006_mouse_exited_clears_the_hover() {
 
 pub fn mev006_tracking_area_reports_moves_and_exits_over_the_visible_rect() {
     let h = MacHarness::new();
+    let wants = NSTrackingAreaOptions::MouseMoved
+        | NSTrackingAreaOptions::MouseEnteredAndExited
+        | NSTrackingAreaOptions::InVisibleRect;
     let areas = h.main.view.trackingAreas();
-    assert_eq!(areas.len(), 1, "one hover tracking area");
-    let options = areas.firstObject().unwrap().options();
-    for want in [
-        NSTrackingAreaOptions::MouseMoved,
-        NSTrackingAreaOptions::MouseEnteredAndExited,
-        NSTrackingAreaOptions::InVisibleRect,
-    ] {
-        assert!(options.contains(want), "{want:?} in {options:?}");
-    }
-    let owner = areas.firstObject().unwrap().owner();
+    // AppKit may add tracking areas of its own; at least one must be the
+    // view's hover area with these options.
+    let hover = areas.iter().any(|a| {
+        a.options().contains(wants)
+            && a.owner().is_some_and(|o| {
+                std::ptr::eq(
+                    &*o as *const _ as *const (),
+                    h.view_object() as *const _ as *const (),
+                )
+            })
+    });
     assert!(
-        owner.is_some_and(|o| std::ptr::eq(
-            &*o as *const _ as *const (),
-            h.view_object() as *const _ as *const ()
-        )),
-        "the view owns the tracking area"
+        hover,
+        "at least one tracking area with {wants:?} owned by the view ({} areas)",
+        areas.len()
     );
 }
 

@@ -19,6 +19,8 @@ use super::{App, AppError, FakeSpawn, spawn_session};
 
 impl App {
     /// Test-only (v0.4.18 C2b): route every later spawn / Reconnect through FakePty.
+    /// Turned on after `from_parts`, so it is safe only because the test
+    /// boots seed a workspace with no terminals (nothing spawned before it).
     #[doc(hidden)]
     pub fn enable_fake_spawn_for_test(&mut self) {
         self.fake_spawns.get_or_insert_with(Vec::new);
@@ -30,8 +32,12 @@ impl App {
         self.fake_spawns.as_deref().unwrap_or(&[])
     }
 
-    /// The fake session for `pty_spec`, when the seam is on.
-    fn fake_session(&mut self, pty_spec: &PtySpec, cols: u16, rows: u16) -> Option<Session> {
+    /// Record `pty_spec` as an intercepted launch and return its new
+    /// `FakePty`; `None` when the seam is off.
+    fn push_fake_spawn(
+        &mut self,
+        pty_spec: &PtySpec,
+    ) -> Option<std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>> {
         let spawns = self.fake_spawns.as_mut()?;
         let fake = std::sync::Arc::new(std::sync::Mutex::new(noriba_pty::FakePty::new()));
         spawns.push(FakeSpawn {
@@ -40,6 +46,12 @@ impl App {
             cwd: pty_spec.cwd.clone(),
             pty: fake.clone(),
         });
+        Some(fake)
+    }
+
+    /// The fake session for `pty_spec`, when the seam is on.
+    fn fake_session(&mut self, pty_spec: &PtySpec, cols: u16, rows: u16) -> Option<Session> {
+        let fake = self.push_fake_spawn(pty_spec)?;
         Some(Session::with_defaults(
             crate::session::fake_pty_box(fake),
             cols,
@@ -168,14 +180,7 @@ impl App {
         let Some((pty_spec, init)) = self.reconnect_launch_spec(tid) else {
             return Ok(());
         };
-        if let Some(spawns) = self.fake_spawns.as_mut() {
-            let fake = std::sync::Arc::new(std::sync::Mutex::new(noriba_pty::FakePty::new()));
-            spawns.push(FakeSpawn {
-                exe: pty_spec.exe.clone(),
-                args: pty_spec.args.clone(),
-                cwd: pty_spec.cwd.clone(),
-                pty: fake.clone(),
-            });
+        if let Some(fake) = self.push_fake_spawn(&pty_spec) {
             self.reconnect_terminal_with_pty(tid, crate::session::fake_pty_box(fake));
             return Ok(());
         }

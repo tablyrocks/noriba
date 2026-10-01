@@ -174,6 +174,9 @@ pub fn harness_records_os_side_effects_instead_of_performing_them() {
     assert!(matches!(effects[1], SideEffect::RequestAttention(_)));
 }
 
+/// Compares the general pasteboard's `changeCount` before and after, so a
+/// developer copying anything while this test runs (about 1 s) makes it
+/// fail falsely; re-run it.
 pub fn record_mode_clipboard_never_touches_the_general_pasteboard() {
     let before = NSPasteboard::generalPasteboard().changeCount();
     let h = MacHarness::new();

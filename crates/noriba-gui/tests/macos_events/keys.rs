@@ -59,7 +59,7 @@ pub fn mev001_special_keys_are_routed_and_consumed() {
     assert_eq!(outgoing(&fake), b"\x1b[A\r");
 }
 
-pub fn mev001_plain_letters_reach_interpret_key_events() {
+pub fn mev001_plain_letters_are_not_consumed_by_the_router() {
     let h = MacHarness::new();
     let (_tid, _fake) = h.seed_fake_session();
     key_down(&h, F::empty(), "a", "a", kc::A);

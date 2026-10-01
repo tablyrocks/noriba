@@ -30,7 +30,9 @@ pub fn env_mismatch_note(
     baseline: &serde_json::Value,
     current: &serde_json::Value,
 ) -> Option<String> {
-    let blessed = baseline.get("env")?;
+    // A missing key and `"env": null` (blessed without an env.json) both
+    // mean "unknown", which never warns.
+    let blessed = baseline.get("env").filter(|v| !v.is_null())?;
     (blessed != current).then(|| {
         format!(
             "{gate}: render environment changed since the bless ({blessed} -> {current}); \
@@ -298,6 +300,16 @@ mod tests {
         // An old baseline without "env" never warns.
         assert_eq!(
             env_mismatch_note("pixel-gui", &serde_json::json!({ "commit": "abc" }), &newer),
+            None
+        );
+        // Nor does one blessed without an env.json (`baseline_meta` writes
+        // `"env": null`).
+        assert_eq!(
+            env_mismatch_note(
+                "pixel-gui",
+                &serde_json::json!({ "commit": "abc", "env": null }),
+                &newer
+            ),
             None
         );
     }

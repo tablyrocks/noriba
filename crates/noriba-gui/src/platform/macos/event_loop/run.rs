@@ -1,5 +1,6 @@
 //! `run_app`: builds the window, boots the `App` and runs the AppKit loop.
 
+use noriba_config::settings::WindowGeometry;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{ClassType, MainThreadOnly};
@@ -9,15 +10,10 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, ns_string};
 
-use crate::platform::macos::menu::MenuTarget;
-
-use crate::platform::macos::geometry::{launch_restore_plan, ns_rect};
-use crate::platform::macos::menu::install_main_menu;
-use crate::platform::macos::redraw::RedrawScheduler;
-
-use noriba_config::settings::WindowGeometry;
-
 use crate::cli::Cli;
+use crate::platform::macos::geometry::{launch_restore_plan, ns_rect};
+use crate::platform::macos::menu::{MenuTarget, install_main_menu};
+use crate::platform::macos::redraw::RedrawScheduler;
 
 use super::app_delegate::AppDelegate;
 use super::offscreen_window::OffscreenWindow;
@@ -104,6 +100,7 @@ pub struct MainWindow {
     pub window: Retained<NSWindow>,
     pub view: Retained<TerminalView>,
     pub menu_target: Retained<MenuTarget>,
+    /// `NSApp` holds its delegate weakly; this keeps it alive.
     #[doc(hidden)]
     pub delegate: Retained<AppDelegate>,
 }

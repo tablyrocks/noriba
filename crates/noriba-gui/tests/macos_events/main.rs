@@ -69,8 +69,8 @@ const TESTS: &[MainThreadTest] = &[
         keys::mev001_special_keys_are_routed_and_consumed,
     ),
     test_runner::test(
-        "keys::mev001_plain_letters_reach_interpret_key_events",
-        keys::mev001_plain_letters_reach_interpret_key_events,
+        "keys::mev001_plain_letters_are_not_consumed_by_the_router",
+        keys::mev001_plain_letters_are_not_consumed_by_the_router,
     ),
     test_runner::test(
         "keys::insert_text_reaches_the_pty_verbatim",

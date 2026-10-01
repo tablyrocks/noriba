@@ -90,6 +90,8 @@ impl App {
         // `os_state` overrides apply before the first frame.
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());
+        // Safe after `from_parts` only because `seeded_test_workspace()`
+        // has no terminals, so the boot spawned nothing before the seam.
         app.enable_fake_spawn_for_test();
         Ok(app)
     }

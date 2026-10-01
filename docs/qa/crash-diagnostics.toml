@@ -206,6 +206,7 @@ recheck = "when-touched"
 paths = [
   "crates/noriba-gui/src/crash/panic_dialog_macos.rs",
   "crates/noriba-gui/src/crash/panic_hook.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/run.rs",
 ]
 steps = """
 1. Run `target/release/noriba --panic-test`
