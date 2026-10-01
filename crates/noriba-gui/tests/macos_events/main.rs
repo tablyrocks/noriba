@@ -4,6 +4,8 @@
 //! On every OS but macOS the table is empty.
 
 #[cfg(target_os = "macos")]
+mod keys;
+#[cfg(target_os = "macos")]
 mod smoke;
 
 use noriba_gui::test_runner::{self, MainThreadTest};
@@ -49,6 +51,54 @@ const TESTS: &[MainThreadTest] = &[
     test_runner::test(
         "smoke::scroll_reaches_the_view_at_the_requested_point",
         smoke::scroll_reaches_the_view_at_the_requested_point,
+    ),
+    test_runner::test(
+        "keys::mev001_special_keys_are_routed_and_consumed",
+        keys::mev001_special_keys_are_routed_and_consumed,
+    ),
+    test_runner::test(
+        "keys::mev001_plain_letters_reach_interpret_key_events",
+        keys::mev001_plain_letters_reach_interpret_key_events,
+    ),
+    test_runner::test(
+        "keys::insert_text_reaches_the_pty_verbatim",
+        keys::insert_text_reaches_the_pty_verbatim,
+    ),
+    test_runner::test(
+        "keys::mev002_cmd_release_commits_the_project_cycle",
+        keys::mev002_cmd_release_commits_the_project_cycle,
+    ),
+    test_runner::test(
+        "keys::mev003_bound_chords_are_consumed_and_unbound_are_returned",
+        keys::mev003_bound_chords_are_consumed_and_unbound_are_returned,
+    ),
+    test_runner::test(
+        "keys::mev008_ime_marked_text_unmark_and_candidate_rect",
+        keys::mev008_ime_marked_text_unmark_and_candidate_rect,
+    ),
+    test_runner::test(
+        "keys::key004_unbound_cmd_chords_insert_nothing",
+        keys::key004_unbound_cmd_chords_insert_nothing,
+    ),
+    test_runner::test(
+        "keys::key007_right_option_is_not_meta",
+        keys::key007_right_option_is_not_meta,
+    ),
+    test_runner::test(
+        "keys::key009_jis_yen_with_option_is_never_meta",
+        keys::key009_jis_yen_with_option_is_never_meta,
+    ),
+    test_runner::test(
+        "keys::key011_modal_open_left_option_goes_to_appkit_and_meta_returns_after_close",
+        keys::key011_modal_open_left_option_goes_to_appkit_and_meta_returns_after_close,
+    ),
+    test_runner::test(
+        "keys::key008_option_arrows_are_word_motion_through_the_view",
+        keys::key008_option_arrows_are_word_motion_through_the_view,
+    ),
+    test_runner::test(
+        "keys::menu005_bound_chords_run_exactly_once",
+        keys::menu005_bound_chords_run_exactly_once,
     ),
 ];
 
