@@ -1,0 +1,363 @@
+//! v0.4.17 test seams for synthesizing OS messages through the real
+//! `wnd_proc` (spec §3.2 C3 / C9, §3.3). Test-only: nothing in the product
+//! calls into this module. Kept in the lib (not a shared `tests/` module) so
+//! helpers a test binary does not use raise no `dead_code` warnings.
+
+use std::path::PathBuf;
+use std::ptr::NonNull;
+
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SetKeyboardState, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_SHIFT,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SendMessageW, TranslateMessage,
+    WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+};
+
+use super::input::{MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton};
+use super::wnd_proc::{handler_installed, register_handler, unregister_handler};
+use super::{Window, WindowHandler};
+
+/// Owns a test window and the handler registered for it on this thread.
+/// Messages go through `send` / `pump` (`&mut self`) and state through
+/// `handler` / `handler_mut`, so a handler borrow can never overlap the
+/// `&mut H` that `wnd_proc` creates while a message is dispatched.
+pub struct HandlerHarness<H: WindowHandler> {
+    window: Window,
+    handler: NonNull<H>,
+}
+
+/// Register `handler` for `window` on this thread without a message loop or
+/// tick threads. Panics if this thread already has a handler.
+pub fn install_handler_for_test<H: WindowHandler>(window: Window, handler: H) -> HandlerHarness<H> {
+    assert!(
+        !handler_installed(),
+        "one HandlerHarness per thread: the handler slot is thread-local"
+    );
+    let handler = NonNull::from(Box::leak(Box::new(handler)));
+    register_handler::<H>(window.hwnd(), handler.as_ptr());
+    HandlerHarness { window, handler }
+}
+
+impl<H: WindowHandler> HandlerHarness<H> {
+    pub fn hwnd(&self) -> HWND {
+        self.window.hwnd()
+    }
+
+    pub fn window(&self) -> Window {
+        self.window
+    }
+
+    pub fn handler(&self) -> &H {
+        // SAFETY: the box is alive until Drop, and `&self` excludes `send`.
+        unsafe { self.handler.as_ref() }
+    }
+
+    pub fn handler_mut(&mut self) -> &mut H {
+        // SAFETY: as `handler`; `&mut self` excludes any other borrow.
+        unsafe { self.handler.as_mut() }
+    }
+
+    /// Synchronous same-thread `SendMessageW`; returns the `LRESULT`.
+    pub fn send(&mut self, msg: u32, wparam: usize, lparam: isize) -> isize {
+        unsafe { SendMessageW(self.hwnd(), msg, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
+    }
+
+    /// Dispatch every message queued for this window. Filtered by hwnd, so a
+    /// thread `WM_QUIT` left by an earlier `DestroyWindow` (`WM_DESTROY` ->
+    /// `PostQuitMessage`) is never taken.
+    pub fn pump(&mut self) {
+        let mut msg = MSG::default();
+        unsafe {
+            while PeekMessageW(&mut msg, Some(self.hwnd()), 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    /// `WM_KEYDOWN` (repeat count 1). Modifiers come from `KeyState`.
+    pub fn key_down(&mut self, vk: u32) {
+        self.send(WM_KEYDOWN, vk as usize, 1);
+    }
+
+    /// `WM_SYSKEYDOWN`; `alt` sets the lParam context bit (bit 29).
+    pub fn sys_key_down(&mut self, vk: u32, alt: bool) {
+        let lparam = 1isize | if alt { 1 << 29 } else { 0 };
+        self.send(WM_SYSKEYDOWN, vk as usize, lparam);
+    }
+
+    pub fn key_up(&mut self, vk: u32) {
+        self.send(WM_KEYUP, vk as usize, (1 << 30) | (1 << 31) | 1);
+    }
+
+    pub fn char(&mut self, unit: u16) {
+        self.send(WM_CHAR, unit as usize, 1);
+    }
+
+    /// One `WM_CHAR` per UTF-16 unit, as `TranslateMessage` would deliver.
+    pub fn text(&mut self, s: &str) {
+        for unit in s.encode_utf16() {
+            self.char(unit);
+        }
+    }
+}
+
+impl<H: WindowHandler> Drop for HandlerHarness<H> {
+    fn drop(&mut self) {
+        let hwnd = self.hwnd();
+        unregister_handler(hwnd);
+        // SAFETY: allocated by Box::leak in install_handler_for_test, and no
+        // longer reachable from wnd_proc after unregister_handler.
+        drop(unsafe { Box::from_raw(self.handler.as_ptr()) });
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+}
+
+/// Sets this thread's keyboard state so `GetKeyState` (read by
+/// `modifiers()`) reports `mods`; resets every key on drop.
+pub struct KeyState(());
+
+impl KeyState {
+    pub fn set(mods: u32) -> Self {
+        let mut keys = [0u8; 256];
+        let down = |keys: &mut [u8; 256], vks: &[u16]| {
+            for vk in vks {
+                keys[*vk as usize] = 0x80;
+            }
+        };
+        if mods & MOD_CTRL != 0 {
+            down(&mut keys, &[VK_CONTROL.0, VK_LCONTROL.0]);
+        }
+        if mods & MOD_SHIFT != 0 {
+            down(&mut keys, &[VK_SHIFT.0, VK_LSHIFT.0]);
+        }
+        if mods & MOD_ALT != 0 {
+            down(&mut keys, &[VK_MENU.0, VK_LMENU.0]);
+        }
+        unsafe {
+            let _ = SetKeyboardState(&keys);
+        }
+        KeyState(())
+    }
+}
+
+impl Drop for KeyState {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = SetKeyboardState(&[0u8; 256]);
+        }
+    }
+}
+
+/// One `WindowHandler` call, as recorded by `RecordingHandler`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RecordedOp {
+    Paint,
+    KeyDown {
+        vk: u32,
+        mods: u32,
+    },
+    Char(u16),
+    Resize {
+        w: u32,
+        h: u32,
+    },
+    CloseRequest,
+    BlinkTick,
+    AnimTick,
+    Wheel {
+        delta_raw: i32,
+        x: i32,
+        y: i32,
+        mods: u32,
+    },
+    MouseDown {
+        button: MouseButton,
+        x: i32,
+        y: i32,
+        mods: u32,
+    },
+    MouseMove {
+        x: i32,
+        y: i32,
+        buttons: u32,
+        mods: u32,
+    },
+    MouseUp {
+        button: MouseButton,
+        x: i32,
+        y: i32,
+    },
+    DropFiles {
+        paths: Vec<PathBuf>,
+        x: i32,
+        y: i32,
+    },
+    DpiChanged {
+        scale: f32,
+        rect: (i32, i32, i32, i32),
+    },
+    SettingsWheelChanged,
+    ImeStart,
+    ImeComposition {
+        text: String,
+        attrs: Vec<u8>,
+        clauses: Vec<u32>,
+        cursor_wchar: usize,
+    },
+    ImeResult(String),
+    ImeEnd,
+    ImeQueryPos,
+    ImeQueryCharPos(u32),
+    ImeDocumentFeed,
+    Move {
+        x: i32,
+        y: i32,
+    },
+    SysKeyDown {
+        vk: u32,
+        mods: u32,
+    },
+    KeyUp(u32),
+    Activate(bool),
+    Minimize,
+    Restore,
+    PowerChange,
+}
+
+/// Records every call; query answers come from the public fields.
+#[derive(Default)]
+pub struct RecordingHandler {
+    pub ops: Vec<RecordedOp>,
+    pub ime_pos: Option<(i32, i32)>,
+    pub char_pos: Option<(i32, i32, i32, i32)>,
+    pub doc_feed: Option<String>,
+}
+
+impl RecordingHandler {
+    pub fn take(&mut self) -> Vec<RecordedOp> {
+        std::mem::take(&mut self.ops)
+    }
+
+    /// `take` without the `ImeQueryPos` that every IME message triggers.
+    pub fn take_without_queries(&mut self) -> Vec<RecordedOp> {
+        let mut ops = self.take();
+        ops.retain(|op| *op != RecordedOp::ImeQueryPos);
+        ops
+    }
+}
+
+impl WindowHandler for RecordingHandler {
+    fn on_paint(&mut self) {
+        self.ops.push(RecordedOp::Paint);
+    }
+    fn on_key_down(&mut self, vk: u32, mods: u32) {
+        self.ops.push(RecordedOp::KeyDown { vk, mods });
+    }
+    fn on_char(&mut self, ch: u16) {
+        self.ops.push(RecordedOp::Char(ch));
+    }
+    fn on_resize(&mut self, w: u32, h: u32) {
+        self.ops.push(RecordedOp::Resize { w, h });
+    }
+    fn on_close_request(&mut self) {
+        self.ops.push(RecordedOp::CloseRequest);
+    }
+    fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
+        self.ops.push(RecordedOp::ImeQueryPos);
+        self.ime_pos
+    }
+    fn on_blink_tick(&mut self) {
+        self.ops.push(RecordedOp::BlinkTick);
+    }
+    fn on_anim_tick(&mut self) {
+        self.ops.push(RecordedOp::AnimTick);
+    }
+    fn on_window_move(&mut self, x: i32, y: i32) {
+        self.ops.push(RecordedOp::Move { x, y });
+    }
+    fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
+        self.ops.push(RecordedOp::Wheel {
+            delta_raw,
+            x,
+            y,
+            mods,
+        });
+    }
+    fn on_mouse_down(&mut self, button: MouseButton, x: i32, y: i32, mods: u32) {
+        self.ops.push(RecordedOp::MouseDown { button, x, y, mods });
+    }
+    fn on_mouse_move(&mut self, x: i32, y: i32, buttons: u32, mods: u32) {
+        self.ops.push(RecordedOp::MouseMove {
+            x,
+            y,
+            buttons,
+            mods,
+        });
+    }
+    fn on_mouse_up(&mut self, button: MouseButton, x: i32, y: i32) {
+        self.ops.push(RecordedOp::MouseUp { button, x, y });
+    }
+    fn on_drop_files(&mut self, paths: Vec<PathBuf>, x: i32, y: i32) {
+        self.ops.push(RecordedOp::DropFiles { paths, x, y });
+    }
+    fn on_dpi_changed(&mut self, scale: f32, rect: (i32, i32, i32, i32)) {
+        self.ops.push(RecordedOp::DpiChanged { scale, rect });
+    }
+    fn on_settings_wheel_changed(&mut self) {
+        self.ops.push(RecordedOp::SettingsWheelChanged);
+    }
+    fn on_ime_start(&mut self) {
+        self.ops.push(RecordedOp::ImeStart);
+    }
+    fn on_widget_ime_composition(
+        &mut self,
+        text: String,
+        attrs: Vec<u8>,
+        clauses: Vec<u32>,
+        cursor_wchar: usize,
+    ) {
+        self.ops.push(RecordedOp::ImeComposition {
+            text,
+            attrs,
+            clauses,
+            cursor_wchar,
+        });
+    }
+    fn on_ime_result(&mut self, text: String) {
+        self.ops.push(RecordedOp::ImeResult(text));
+    }
+    fn on_ime_end(&mut self) {
+        self.ops.push(RecordedOp::ImeEnd);
+    }
+    fn on_ime_query_char_pos(&mut self, char_pos: u32) -> Option<(i32, i32, i32, i32)> {
+        self.ops.push(RecordedOp::ImeQueryCharPos(char_pos));
+        self.char_pos
+    }
+    fn on_ime_document_feed(&mut self) -> Option<String> {
+        self.ops.push(RecordedOp::ImeDocumentFeed);
+        self.doc_feed.clone()
+    }
+    fn on_sys_key_down(&mut self, vk: u32, mods: u32) {
+        self.ops.push(RecordedOp::SysKeyDown { vk, mods });
+    }
+    fn on_key_up(&mut self, vk: u32) {
+        self.ops.push(RecordedOp::KeyUp(vk));
+    }
+    fn on_activate(&mut self, active: bool) {
+        self.ops.push(RecordedOp::Activate(active));
+    }
+    fn on_minimize(&mut self) {
+        self.ops.push(RecordedOp::Minimize);
+    }
+    fn on_restore(&mut self) {
+        self.ops.push(RecordedOp::Restore);
+    }
+    fn on_power_change(&mut self) {
+        self.ops.push(RecordedOp::PowerChange);
+    }
+}

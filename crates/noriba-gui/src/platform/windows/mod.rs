@@ -18,8 +18,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetClientRect, GetForegroundWindow, GetSystemMetrics,
     GetWindowPlacement, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, IMAGE_ICON, IsIconic,
     LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MB_OK, PostMessageW, PostQuitMessage, RegisterClassW,
-    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNORMAL, SendMessageW, ShowWindow,
-    WINDOW_EX_STYLE, WINDOWPLACEMENT, WM_SETICON, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW,
+    ShowWindow, WINDOW_EX_STYLE, WINDOWPLACEMENT, WM_SETICON, WNDCLASSW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{PCWSTR, w};
 
@@ -749,6 +750,74 @@ impl Window {
         test_quits::register(hwnd);
         Ok(Self { hwnd })
     }
+
+    /// A hidden test window whose class uses the real `wnd_proc`, so tests can
+    /// send OS messages through noriba's translation layer (v0.4.17). Install a
+    /// handler with `test_synth::install_handler_for_test`. Registered with the
+    /// same in-memory clipboard / invalidation / quit records as `create_test`.
+    #[doc(hidden)]
+    pub fn create_test_with_real_proc() -> Result<Self, WindowError> {
+        Self::create_real_proc_test_window(false)
+    }
+
+    /// Like `create_test_with_real_proc`, but shown without activation as a
+    /// no-activate tool window (no taskbar button), for checks that need a
+    /// visible window: update regions, minimize / restore, placement.
+    #[doc(hidden)]
+    pub fn create_test_with_real_proc_shown() -> Result<Self, WindowError> {
+        Self::create_real_proc_test_window(true)
+    }
+
+    fn create_real_proc_test_window(shown: bool) -> Result<Self, WindowError> {
+        static REGISTER: std::sync::Once = std::sync::Once::new();
+        let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }
+            .map_err(|e| WindowError::Class(e.to_string()))?
+            .into();
+        let class_name = w!("noribaTestRealProcClass");
+        REGISTER.call_once(|| unsafe {
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wnd_proc::wnd_proc),
+                hInstance: hinstance,
+                lpszClassName: class_name,
+                hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+                ..Default::default()
+            };
+            // A failure surfaces as CreateWindowExW's error below.
+            let _ = RegisterClassW(&wc);
+        });
+        let ex_style = if shown {
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+        } else {
+            WINDOW_EX_STYLE(0)
+        };
+        let hwnd = unsafe {
+            CreateWindowExW(
+                ex_style,
+                class_name,
+                w!("NoribaRealProcTest"),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                800,
+                600,
+                None,
+                None,
+                Some(hinstance),
+                None,
+            )
+        }
+        .map_err(|e| WindowError::Create(e.to_string()))?;
+        unsafe {
+            DragAcceptFiles(hwnd, true);
+            if shown {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+        test_clipboard::register(hwnd);
+        test_invalidations::register(hwnd);
+        test_quits::register(hwnd);
+        Ok(Self { hwnd })
+    }
 }
 
 /// In-memory clipboards for the hidden windows made by `Window::create_test`
@@ -899,6 +968,8 @@ impl Window {
 
 mod wnd_proc;
 pub use wnd_proc::run_event_loop;
+#[doc(hidden)]
+pub mod test_synth;
 
 mod input;
 pub use input::{

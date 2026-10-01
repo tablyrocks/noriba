@@ -46,15 +46,36 @@ thread_local! {
     static CURRENT_HANDLER: RefCell<Option<AtomicPtr<()>>> = const { RefCell::new(None) };
 }
 
+/// Point `call_handler` (this thread) and `GWLP_USERDATA` at `ptr`.
+pub(super) fn register_handler<H: WindowHandler>(hwnd: HWND, ptr: *mut H) {
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
+    }
+    CURRENT_HANDLER.with(|c| {
+        *c.borrow_mut() = Some(AtomicPtr::new(ptr as *mut ()));
+    });
+    // Store a fat pointer-based dispatcher via a per-H shim.
+    set_dispatcher::<H>();
+}
+
+/// Undo `register_handler` (test harness teardown).
+pub(super) fn unregister_handler(hwnd: HWND) {
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+    }
+    CURRENT_HANDLER.with(|c| *c.borrow_mut() = None);
+    DISPATCHER.with(|d| *d.borrow_mut() = None);
+}
+
+/// Whether this thread already has a registered handler.
+pub(super) fn handler_installed() -> bool {
+    CURRENT_HANDLER.with(|c| c.borrow().is_some())
+}
+
 pub fn run_event_loop<H: WindowHandler>(hwnd: HWND, handler: &mut H) -> i32 {
     unsafe {
         let ptr: *mut H = handler;
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
-        CURRENT_HANDLER.with(|c| {
-            *c.borrow_mut() = Some(AtomicPtr::new(ptr as *mut ()));
-        });
-        // Store a fat pointer-based dispatcher via a per-H shim.
-        set_dispatcher::<H>();
+        register_handler::<H>(hwnd, ptr);
         // Blink-tick thread: sleeps on BLINK_TICK_WAKE until App decides to
         // wake it (via refresh_blink_tick_awake). Boot default is awake so
         // the first frame retains v0.4.6 behavior until App::new decides.
@@ -187,8 +208,9 @@ thread_local! {
 
 fn set_dispatcher<H: WindowHandler>() {
     fn dispatch<H: WindowHandler>(ptr: *mut (), op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
-        // SAFETY: `ptr` originated from `&mut H` provided to `run_event_loop`
-        // and lives for the duration of that call.
+        // SAFETY: `ptr` came from `register_handler` (run_event_loop's `&mut H`,
+        // or a test harness's boxed handler) and stays valid until it is
+        // unregistered.
         let h = unsafe { &mut *(ptr as *mut H) };
         match op {
             DispatchOp::Paint => {
