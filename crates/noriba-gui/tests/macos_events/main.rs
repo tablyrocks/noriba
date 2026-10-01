@@ -121,16 +121,32 @@ const TESTS: &[MainThreadTest] = &[
         mouse::mev004_drag_reports_the_pressed_buttons,
     ),
     test_runner::test(
+        "mouse::mev004_shift_press_reports_the_shift_modifier",
+        mouse::mev004_shift_press_reports_the_shift_modifier,
+    ),
+    test_runner::test(
         "mouse::mev005_right_click_on_the_body_pastes",
         mouse::mev005_right_click_on_the_body_pastes,
+    ),
+    test_runner::test(
+        "mouse::mev005_right_drag_in_a_mouse_app_reports_sgr_motion_button_2",
+        mouse::mev005_right_drag_in_a_mouse_app_reports_sgr_motion_button_2,
     ),
     test_runner::test(
         "mouse::mev006_mouse_exited_clears_the_hover",
         mouse::mev006_mouse_exited_clears_the_hover,
     ),
     test_runner::test(
+        "mouse::mev006_tracking_area_reports_moves_and_exits_over_the_visible_rect",
+        mouse::mev006_tracking_area_reports_moves_and_exits_over_the_visible_rect,
+    ),
+    test_runner::test(
         "mouse::mev007_scroll_wheel_moves_the_scrollback",
         mouse::mev007_scroll_wheel_moves_the_scrollback,
+    ),
+    test_runner::test(
+        "mouse::mev007_line_scroll_moves_the_scrollback",
+        mouse::mev007_line_scroll_moves_the_scrollback,
     ),
     test_runner::test(
         "mouse::mev009_drag_and_drop_accepts_the_body_and_refuses_the_sidebar",

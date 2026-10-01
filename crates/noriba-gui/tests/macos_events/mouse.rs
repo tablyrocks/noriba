@@ -6,12 +6,15 @@
 use objc2::msg_send;
 use objc2_app_kit::{
     NSApplication, NSDragOperation, NSEvent, NSEventModifierFlags as F, NSEventType as T,
+    NSTrackingAreaOptions,
 };
+use objc2_core_foundation::CGPoint;
+use objc2_core_graphics::{CGEvent, CGScrollEventUnit};
 use objc2_foundation::NSPoint;
 
 use noriba_config::settings::ClipboardSettings;
 use noriba_gui::platform::macos::event_loop::PendingInput;
-use noriba_gui::platform::macos::input::pressed_buttons_to_mask;
+use noriba_gui::platform::macos::input::{MOD_SHIFT, pressed_buttons_to_mask};
 use noriba_gui::platform::macos::os_state;
 use noriba_gui::platform::macos::test_synth::MacHarness;
 use noriba_gui::platform::macos::test_synth::dragging::FakeDraggingInfo;
@@ -127,6 +130,33 @@ pub fn mev004_drag_reports_the_pressed_buttons() {
     assert_eq!(buttons, Some(want));
 }
 
+pub fn mev004_shift_press_reports_the_shift_modifier() {
+    let h = MacHarness::new();
+    let (_tid, _fake) = h.seed_fake_session();
+    h.take_dispatched();
+    let win = h.window_number();
+    let at = h.cell_point(3, 2);
+    h.main
+        .view
+        .mouseDown(&events::mouse(T::LeftMouseDown, win, at, F::Shift, 1));
+    h.main
+        .view
+        .mouseUp(&events::mouse(T::LeftMouseUp, win, at, F::Shift, 1));
+    let mods = h.take_dispatched().into_iter().find_map(|i| match i {
+        PendingInput::MouseDown {
+            button: MouseButton::Left,
+            mods,
+            ..
+        } => Some(mods),
+        _ => None,
+    });
+    assert_eq!(
+        mods,
+        Some(MOD_SHIFT),
+        "Shift reaches the press as MOD_SHIFT"
+    );
+}
+
 pub fn mev005_right_click_on_the_body_pastes() {
     let h = MacHarness::new();
     let (_tid, fake) = h.seed_fake_session();
@@ -139,6 +169,57 @@ pub fn mev005_right_click_on_the_body_pastes() {
         F::empty(),
     );
     assert!(String::from_utf8_lossy(&outgoing(&fake)).contains("pasted"));
+}
+
+pub fn mev005_right_drag_in_a_mouse_app_reports_sgr_motion_button_2() {
+    let h = MacHarness::new();
+    let (_tid, fake) = h.seed_fake_session();
+    clipboard_on(&h, "must-not-paste");
+    // Button-event tracking (?1002) reports motion while a button is held.
+    fake.lock()
+        .unwrap()
+        .push_incoming(b"\x1b[?1002h\x1b[?1006h");
+    h.render();
+    let win = h.window_number();
+    h.main.window.sendEvent(&events::mouse(
+        T::RightMouseDown,
+        win,
+        h.cell_point(2, 2),
+        F::empty(),
+        1,
+    ));
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0b10));
+    h.main.window.sendEvent(&events::mouse(
+        T::RightMouseDragged,
+        win,
+        h.cell_point(6, 2),
+        F::empty(),
+        1,
+    ));
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0));
+    h.main.window.sendEvent(&events::mouse(
+        T::RightMouseUp,
+        win,
+        h.cell_point(6, 2),
+        F::empty(),
+        1,
+    ));
+    let out = String::from_utf8_lossy(&outgoing(&fake)).into_owned();
+    let reports: Vec<&str> = out.split("\x1b[<").skip(1).collect();
+    let codes: Vec<u32> = reports
+        .iter()
+        .map(|r| r.split(';').next().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(
+        codes,
+        vec![2, 32 + 2, 2],
+        "right press, right-button motion, right release: {out:?}"
+    );
+    assert!(
+        reports[0].ends_with('M') && reports[2].ends_with('m'),
+        "{out:?}"
+    );
+    assert!(!out.contains("must-not-paste"), "a mouse app gets no paste");
 }
 
 pub fn mev006_mouse_exited_clears_the_hover() {
@@ -180,6 +261,28 @@ pub fn mev006_mouse_exited_clears_the_hover() {
     assert_eq!(h.with_app(|app| app.hover_widget()), None);
 }
 
+pub fn mev006_tracking_area_reports_moves_and_exits_over_the_visible_rect() {
+    let h = MacHarness::new();
+    let areas = h.main.view.trackingAreas();
+    assert_eq!(areas.len(), 1, "one hover tracking area");
+    let options = areas.firstObject().unwrap().options();
+    for want in [
+        NSTrackingAreaOptions::MouseMoved,
+        NSTrackingAreaOptions::MouseEnteredAndExited,
+        NSTrackingAreaOptions::InVisibleRect,
+    ] {
+        assert!(options.contains(want), "{want:?} in {options:?}");
+    }
+    let owner = areas.firstObject().unwrap().owner();
+    assert!(
+        owner.is_some_and(|o| std::ptr::eq(
+            &*o as *const _ as *const (),
+            h.view_object() as *const _ as *const ()
+        )),
+        "the view owns the tracking area"
+    );
+}
+
 pub fn mev007_scroll_wheel_moves_the_scrollback() {
     let h = MacHarness::new();
     let (tid, fake) = h.seed_fake_session();
@@ -205,6 +308,41 @@ pub fn mev007_scroll_wheel_moves_the_scrollback() {
     assert_ne!(live, scrolled, "the viewport moved into the scrollback");
 }
 
+/// A line-unit (mouse wheel notch) scroll at `at`, located like
+/// `events::scroll`.
+fn line_scroll(lines: i32, at: NSPoint, primary_height: f64) -> objc2::rc::Retained<NSEvent> {
+    let cg = CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Line, 1, lines, 0, 0)
+        .expect("CGEventCreateScrollWheelEvent2");
+    CGEvent::set_location(Some(&cg), CGPoint::new(at.x, primary_height - at.y));
+    NSEvent::eventWithCGEvent(&cg).expect("eventWithCGEvent")
+}
+
+pub fn mev007_line_scroll_moves_the_scrollback() {
+    let h = MacHarness::new();
+    let (tid, fake) = h.seed_fake_session();
+    let lines: String = (0..300).map(|i| format!("line {i}\r\n")).collect();
+    fake.lock().unwrap().push_incoming(lines.as_bytes());
+    h.render();
+    let live = h.with_app(|app| app.test_session_displayed_text(tid));
+    h.take_dispatched();
+    let ev = line_scroll(5, h.cell_point(5, 5), h.primary_screen_height());
+    assert!(
+        !ev.hasPreciseScrollingDeltas(),
+        "a line scroll is not precise"
+    );
+    h.main.window.sendEvent(&ev);
+    h.render();
+    let scrolled = h.with_app(|app| app.test_session_displayed_text(tid));
+    assert!(
+        h.take_dispatched().iter().any(|i| matches!(
+            i,
+            PendingInput::Wheel { precise: false, delta_y, .. } if *delta_y > 0.0
+        )),
+        "a line-unit, upward wheel reached the view"
+    );
+    assert_ne!(live, scrolled, "the viewport moved into the scrollback");
+}
+
 pub fn mev009_drag_and_drop_accepts_the_body_and_refuses_the_sidebar() {
     let h = MacHarness::new();
     let (_tid, fake) = h.seed_fake_session();
@@ -219,6 +357,18 @@ pub fn mev009_drag_and_drop_accepts_the_body_and_refuses_the_sidebar() {
     let op_side: NSDragOperation = unsafe { msg_send![view, draggingEntered: sidebar.as_info()] };
     assert_eq!(op_body, NSDragOperation::Copy);
     assert_eq!(op_side, NSDragOperation::None);
+    let upd_body: NSDragOperation = unsafe { msg_send![view, draggingUpdated: body.as_info()] };
+    let upd_side: NSDragOperation = unsafe { msg_send![view, draggingUpdated: sidebar.as_info()] };
+    assert_eq!(
+        upd_body,
+        NSDragOperation::Copy,
+        "draggingUpdated: over the body"
+    );
+    assert_eq!(
+        upd_side,
+        NSDragOperation::None,
+        "draggingUpdated: over the sidebar"
+    );
     let refused: bool = unsafe { msg_send![view, performDragOperation: sidebar.as_info()] };
     assert!(!refused);
     h.pump();
