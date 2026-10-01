@@ -26,6 +26,7 @@ tests_windows = [
   "noriba-gui[test:exit_request]::close_request_with_live_terminals_asks_for_confirmation",
   "noriba-gui[test:exit_request]::cancelling_the_exit_modal_keeps_the_terminals_running",
   "noriba-gui[test:exit_request]::confirming_the_exit_modal_saves_the_workspace_and_quits",
+  "noriba-gui[test:win_runner_e2e]::wm_close_and_sc_close_open_the_exit_modal_with_live_terminals",
 ]
 tests_macos = [
   "noriba-gui[test:exit_request]::close_request_with_live_terminals_asks_for_confirmation",

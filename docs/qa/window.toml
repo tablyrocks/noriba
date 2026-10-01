@@ -159,24 +159,23 @@ kind = "auto"
 tests = [
   "noriba-gui[test:anim_tick_wake]::minimize_parks_the_anim_tick_and_restore_wakes_it_again",
 ]
+tests_windows = [
+  "noriba-gui[test:anim_tick_wake]::minimize_parks_the_anim_tick_and_restore_wakes_it_again",
+  "noriba-gui[test:win_runner_anim_tick]::os_minimize_parks_the_anim_tick_and_os_restore_wakes_it_through_the_runner",
+]
 
 [[item]]
 id = "WIN-010"
 title = "Windows: position / size / maximized restore on relaunch; a hand-edited normal_x = 99999 falls back to the primary-monitor centred default"
 introduced = "v0.5.0-mac.4"
 os = ["windows"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.17"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/platform/windows/geometry.rs",
-  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
-  "crates/noriba-gui/src/main_windows.rs",
-  "crates/noriba-gui/src/state/window_snapshot.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:win_window_placement]::on_screen_geometry_is_kept",
+  "noriba-gui[test:win_window_placement]::offscreen_and_degenerate_geometry_fall_back_to_the_primary_centre",
+  "noriba-gui[test:win_window_placement]::primary_centre_default_is_centred_in_the_work_area",
+  "noriba-gui[test:win_window_placement]::restore_placement_builds_the_v0_3_4_windowplacement",
+  "noriba-gui[test:win_window_placement]::normal_placement_round_trips_through_a_real_window",
+  "noriba-gui[test:win_window_placement]::maximized_placement_round_trips_through_a_real_window",
+  "noriba-config[lib]::settings::tests::window_full_round_trip",
 ]
-steps = """
-1. Move / resize and maximize the window, quit and relaunch
-2. Quit, hand-edit `normal_x = 99999` in settings.toml, relaunch
-"""
-expect = "Position, size and maximized state are restored; the off-screen value falls back to the primary-monitor centred default"

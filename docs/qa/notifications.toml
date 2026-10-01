@@ -83,19 +83,12 @@ id = "NOTIF-007"
 title = "Windows: minimized, a finishing command flashes the taskbar and leaves the toast"
 introduced = "v0.5.0-mac.5b"
 os = ["windows"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.17"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
-  "crates/noriba-gui/src/app/render.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::wake_on_an_iconic_window_paints_synchronously",
+  "noriba-gui[test:wnd_proc_translation]::wake_on_a_normal_window_invalidates_instead_of_painting",
+  "noriba-gui[test:win_runner_e2e]::minimized_window_flashes_and_keeps_the_toast_when_a_command_finishes",
 ]
-steps = """
-1. Run `Start-Sleep 6; echo done` and minimize the window
-2. Wait for the command to finish, then look at the taskbar and restore the window
-"""
-expect = "The taskbar button flashed and the completion toast is shown after restoring"
 
 # The visible half of NOTIF-002 / NOTIF-003 (mac.5a M-17 / M-18).
 [[item]]

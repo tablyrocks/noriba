@@ -13,23 +13,14 @@ tests = [
 
 [[item]]
 id = "CRASH-002"
-title = "Windows --panic-test: the MessageBox keeps the v0.4.13 wording with the report path; exactly one JSON is written"
+title = "Windows --panic-test: the fatal-error dialog keeps the v0.4.8 wording with the report path; exactly one JSON is written"
 introduced = "v0.5.0-mac.5a"
 os = ["windows"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.17"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/crash/panic_hook.rs",
-  "crates/noriba-gui/src/crash/writer.rs",
-  "crates/noriba-gui/src/main_windows.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:crash_panic_dialog_windows]::a_panic_shows_the_fatal_error_dialog_with_the_report_path_and_writes_one_json",
+  "noriba-gui[lib]::crash::panic_hook::tests::fatal_error_message_keeps_the_v0_4_8_wording",
 ]
-steps = """
-1. Run `noriba --panic-test`
-2. List `%APPDATA%\\noriba\\crash-reports\\`
-"""
-expect = "The dialog still shows the v0.4.13 wording with the report path; exactly one new report is written"
 
 [[item]]
 id = "CRASH-003"
@@ -166,23 +157,14 @@ expect = "Exactly one new `SIGSEGV` report; its `system_env.monitors` lists the 
 
 [[item]]
 id = "CRASH-012"
-title = "Windows: after a native crash the next start shows the StartupCrash toast and Open reports folder opens Explorer"
+title = "Windows: after a native crash the next start shows the StartupCrash toast and Open reports folder asks to open the reports folder"
 introduced = "v0.5.0-mac.5a"
 os = ["windows"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.17"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/crash/startup_detect.rs",
-  "crates/noriba-gui/src/app/lifecycle/**",
-  "crates/noriba-gui/src/main_windows.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:win_runner_e2e]::startup_crash_toast_open_folder_click_opens_the_reports_dir_and_closes_the_toast",
+  "noriba-gui[test:startup_detect]::marker_before_crash_finds_it",
 ]
-steps = """
-1. Run `noriba --native-crash-test`, then start noriba normally
-2. Click `[Open reports folder]` on the toast
-"""
-expect = "A StartupCrash toast is shown on the next start and the button opens `%APPDATA%\\noriba\\crash-reports\\` in Explorer"
 
 # Split from CRASH-008 (mac.5a M-29): NSScreen is main-thread-only, so the live collection cannot run in a test.
 [[item]]
@@ -202,3 +184,38 @@ steps = """
 2. Open the newest report with `noriba --crash-reports --detail <name>`
 """
 expect = "`system_env.monitors` has one entry per connected display; `system_env.primary_dpi` is 192 on a Retina display"
+
+[[item]]
+id = "CRASH-014"
+title = "Windows: Open reports folder on the StartupCrash toast opens %APPDATA%\\noriba\\crash-reports in a real Explorer window"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/mod.rs",
+  "crates/noriba-gui/src/app/modal_ops.rs",
+]
+steps = """
+1. Run `noriba --native-crash-test`, then start noriba normally
+2. Click `[Open reports folder]` on the toast
+"""
+expect = "Explorer opens `%APPDATA%\\noriba\\crash-reports\\`"
+
+[[item]]
+id = "CRASH-015"
+title = "Windows: --panic-test shows a real MessageBox and pressing OK exits"
+introduced = "v0.4.17"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/crash/panic_hook.rs",
+]
+steps = """
+1. Run `noriba --panic-test`
+2. Press OK on the dialog
+"""
+expect = "A `noriba - fatal error` MessageBox appears; OK closes it and noriba exits"

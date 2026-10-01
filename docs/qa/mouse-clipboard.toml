@@ -76,6 +76,11 @@ tests = [
   "noriba-gui[test:mouse_clipboard_router]::typing_a_character_clears_the_selection_and_reaches_the_shell",
   "noriba-gui[test:mouse_clipboard_router]::committing_ime_text_clears_the_selection_and_sends_utf8",
 ]
+tests_windows = [
+  "noriba-gui[test:mouse_clipboard_router]::typing_a_character_clears_the_selection_and_reaches_the_shell",
+  "noriba-gui[test:mouse_clipboard_router]::committing_ime_text_clears_the_selection_and_sends_utf8",
+  "noriba-gui[test:win_runner_e2e]::wm_char_and_an_ime_commit_clear_the_selection_and_reach_the_shell",
+]
 
 [[item]]
 id = "CLIP-008"
@@ -331,21 +336,12 @@ id = "CLIP-029"
 title = "Windows: holding left and right in a mouse app and releasing in either order releases the shared mouse capture; later clicks work"
 introduced = "v0.4.15"
 os = ["windows"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.17"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/platform/windows/input.rs",
-  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:wnd_proc_translation]::left_then_right_capture_is_released_only_after_the_last_button",
+  "noriba-gui[test:wnd_proc_translation]::right_then_left_capture_is_released_only_after_the_last_button",
+  "noriba-gui[test:win_runner_e2e]::after_both_buttons_are_released_a_left_click_reaches_the_mouse_app",
 ]
-steps = """
-1. In vim (:set mouse=a) or tmux (mouse on), press and hold the left button
-2. While holding left, press the right button and drag
-3. Release (a) right then left, then repeat releasing (b) left then right
-4. After each run, click and drag-select normally
-"""
-expect = "noriba does not freeze in either order and the capture is released; normal clicks and selection work afterwards and no paste happens by mistake"
 
 [[item]]
 id = "CLIP-030"
@@ -409,6 +405,8 @@ tests = [
   "noriba-gui[test:input_router]::a_double_click_copies_the_word",
   "noriba-gui[test:input_router]::a_triple_click_copies_the_line",
   "noriba-gui[lib]::app::input::mouse_clipboard::tests::release_copies_only_for_an_enabled_local_selection_gesture",
+  "noriba-gui[test:win_runner_e2e]::a_wm_mouse_drag_selection_is_copied_on_release",
+  "noriba-gui[test:win_runner_e2e]::wm_double_and_triple_clicks_copy_the_word_and_the_line",
 ]
 
 [[item]]
@@ -419,6 +417,7 @@ os = ["windows"]
 kind = "auto"
 tests = [
   "noriba-gui[test:input_router]::a_bare_click_leaves_the_clipboard_alone",
+  "noriba-gui[test:win_runner_e2e]::a_bare_wm_click_leaves_the_clipboard_alone",
 ]
 
 [[item]]
@@ -430,6 +429,7 @@ kind = "auto"
 tests = [
   "noriba-gui[test:input_router]::right_click_pastes_the_clipboard_when_enabled",
   "noriba-gui[lib]::app::input::mouse_clipboard::tests::right_press_pastes_only_when_enabled",
+  "noriba-gui[test:win_runner_e2e]::a_wm_right_click_pastes_the_clipboard",
 ]
 
 [[item]]
@@ -444,4 +444,5 @@ tests = [
   "noriba-gui[test:input_router]::shift_right_click_in_a_mouse_app_is_not_forwarded",
   "noriba-gui[test:input_router]::shift_right_click_in_a_mouse_app_pastes",
   "noriba-gui[lib]::app::input::mouse_clipboard::tests::right_press_goes_to_a_mouse_app_whatever_the_setting",
+  "noriba-gui[test:win_runner_e2e]::a_wm_right_click_in_a_mouse_app_is_button_2_and_shift_right_pastes",
 ]
