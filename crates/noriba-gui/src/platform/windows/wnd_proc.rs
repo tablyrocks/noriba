@@ -12,10 +12,9 @@ use std::thread;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ScreenToClient, ValidateRect};
 use windows::Win32::UI::Input::Ime::{
-    CFS_POINT, COMPOSITIONFORM, GCS_COMPATTR, GCS_COMPCLAUSE, GCS_COMPSTR, GCS_CURSORPOS,
-    GCS_RESULTSTR, IME_COMPOSITION_STRING, IMECHARPOSITION, IMR_DOCUMENTFEED,
-    IMR_QUERYCHARPOSITION, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext,
-    ImmSetCompositionWindow, RECONVERTSTRING,
+    CFS_POINT, COMPOSITIONFORM, GCS_COMPSTR, GCS_RESULTSTR, IMECHARPOSITION, IMR_DOCUMENTFEED,
+    IMR_QUERYCHARPOSITION, ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow,
+    RECONVERTSTRING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
@@ -369,116 +368,6 @@ fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
     })
 }
 
-/// Fetch the `GCS_COMPSTR` or `GCS_RESULTSTR` buffer from the active IME
-/// context as a UTF-16 vector. `None` when the composition is empty or
-/// the IME context is unavailable. `kind` must be `GCS_COMPSTR` or
-/// `GCS_RESULTSTR` (any other value returns None conservatively).
-unsafe fn read_ime_composition_string(
-    hwnd: HWND,
-    kind: IME_COMPOSITION_STRING,
-) -> Option<Vec<u16>> {
-    unsafe {
-        if kind != GCS_COMPSTR && kind != GCS_RESULTSTR {
-            return None;
-        }
-        let himc = ImmGetContext(hwnd);
-        if himc.is_invalid() {
-            return None;
-        }
-        let bytes = ImmGetCompositionStringW(himc, kind, None, 0);
-        if bytes <= 0 {
-            let _ = ImmReleaseContext(hwnd, himc);
-            return None;
-        }
-        let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
-        let copied =
-            ImmGetCompositionStringW(himc, kind, Some(buf.as_mut_ptr() as *mut _), bytes as u32);
-        let _ = ImmReleaseContext(hwnd, himc);
-        if copied <= 0 {
-            return None;
-        }
-        let wchars = (copied as usize / 2).min(buf.len());
-        buf.truncate(wchars);
-        Some(buf)
-    }
-}
-
-/// Fetch `GCS_COMPATTR` (per-wchar attribute bytes). Returns an empty
-/// Vec when the composition is empty or the IME context is unavailable.
-unsafe fn read_ime_composition_attrs(hwnd: HWND) -> Vec<u8> {
-    unsafe {
-        let himc = ImmGetContext(hwnd);
-        if himc.is_invalid() {
-            return Vec::new();
-        }
-        let bytes = ImmGetCompositionStringW(himc, GCS_COMPATTR, None, 0);
-        if bytes <= 0 {
-            let _ = ImmReleaseContext(hwnd, himc);
-            return Vec::new();
-        }
-        let mut buf = vec![0u8; bytes as usize];
-        let copied = ImmGetCompositionStringW(
-            himc,
-            GCS_COMPATTR,
-            Some(buf.as_mut_ptr() as *mut _),
-            bytes as u32,
-        );
-        let _ = ImmReleaseContext(hwnd, himc);
-        if copied <= 0 {
-            return Vec::new();
-        }
-        buf.truncate((copied as usize).min(buf.len()));
-        buf
-    }
-}
-
-/// Fetch `GCS_COMPCLAUSE` (clause start offsets in wchars, then the total
-/// length, as a DWORD array whose size the IME reports in bytes). Returns
-/// an empty Vec when the IME context is unavailable or the IME reports no
-/// clause table (`IMM_ERROR_NODATA` / `IMM_ERROR_GENERAL` are negative) —
-/// the renderer then draws exactly the pre-clause overlay.
-unsafe fn read_ime_composition_clauses(hwnd: HWND) -> Vec<u32> {
-    unsafe {
-        let himc = ImmGetContext(hwnd);
-        if himc.is_invalid() {
-            return Vec::new();
-        }
-        let bytes = ImmGetCompositionStringW(himc, GCS_COMPCLAUSE, None, 0);
-        if bytes <= 0 {
-            let _ = ImmReleaseContext(hwnd, himc);
-            return Vec::new();
-        }
-        let mut buf = vec![0u8; bytes as usize];
-        let copied = ImmGetCompositionStringW(
-            himc,
-            GCS_COMPCLAUSE,
-            Some(buf.as_mut_ptr() as *mut _),
-            bytes as u32,
-        );
-        let _ = ImmReleaseContext(hwnd, himc);
-        if copied <= 0 {
-            return Vec::new();
-        }
-        buf.truncate((copied as usize).min(buf.len()));
-        crate::composition::clause_bytes_to_offsets(&buf)
-    }
-}
-
-/// Fetch the low word of `GCS_CURSORPOS` (the wchar-unit caret position
-/// within the composition). Zero when the IME context is unavailable —
-/// safe default since the caller will still render at cursor start.
-unsafe fn read_ime_cursor_wchar(hwnd: HWND) -> usize {
-    unsafe {
-        let himc = ImmGetContext(hwnd);
-        if himc.is_invalid() {
-            return 0;
-        }
-        let raw = ImmGetCompositionStringW(himc, GCS_CURSORPOS, None, 0);
-        let _ = ImmReleaseContext(hwnd, himc);
-        if raw < 0 { 0 } else { (raw & 0xFFFF) as usize }
-    }
-}
-
 /// Ask the handler for the current caret position and pin the IME
 /// composition window there. Safe to call from any IME message; a no-op
 /// when the handler declines to supply a position or the IME context is
@@ -777,7 +666,9 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // (Enter or by clicking a candidate). Forward the string to
                 // the shell and let the handler clear its state.
                 if flags & GCS_RESULTSTR.0 != 0
-                    && let Some(buf) = read_ime_composition_string(hwnd, GCS_RESULTSTR)
+                    && let Some(buf) = super::ime_reader::with_reader(|r| {
+                        r.composition_string(hwnd, super::ime_reader::ImeStringKind::Result)
+                    })
                 {
                     let text = String::from_utf16_lossy(&buf);
                     call_handler(DispatchOp::ImeResult { text });
@@ -787,12 +678,20 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // cursor and hand them to the handler; renderer overlays on
                 // top of the grid at the cursor cell.
                 if flags & GCS_COMPSTR.0 != 0 {
-                    let text = read_ime_composition_string(hwnd, GCS_COMPSTR)
-                        .map(|buf| String::from_utf16_lossy(&buf))
-                        .unwrap_or_default();
-                    let attrs = read_ime_composition_attrs(hwnd);
-                    let clauses = read_ime_composition_clauses(hwnd);
-                    let cursor_wchar = read_ime_cursor_wchar(hwnd);
+                    let (text, attrs, clauses, cursor_wchar) =
+                        super::ime_reader::with_reader(|r| {
+                            (
+                                r.composition_string(
+                                    hwnd,
+                                    super::ime_reader::ImeStringKind::Composition,
+                                )
+                                .map(|buf| String::from_utf16_lossy(&buf))
+                                .unwrap_or_default(),
+                                r.composition_attrs(hwnd),
+                                r.composition_clauses(hwnd),
+                                r.cursor_wchar(hwnd),
+                            )
+                        });
                     // Focus resolution happens on the handler side (see
                     // `WindowHandler::on_widget_ime_composition`) via
                     // `AppState::focused_widget` — the wnd_proc itself has

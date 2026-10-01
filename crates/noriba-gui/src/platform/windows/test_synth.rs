@@ -15,6 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
 };
 
+use super::ime_reader::{ImeReader, ImeStringKind};
 use super::input::{MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton};
 use super::wnd_proc::{handler_installed, register_handler, unregister_handler};
 use super::{Window, WindowHandler};
@@ -359,5 +360,35 @@ impl WindowHandler for RecordingHandler {
     }
     fn on_power_change(&mut self) {
         self.ops.push(RecordedOp::PowerChange);
+    }
+}
+
+/// An `ImeReader` that answers from its fields (an empty string reads as
+/// `None`, like IMM32 reporting zero bytes).
+#[derive(Debug, Default, Clone)]
+pub struct FakeImeReader {
+    pub comp: Option<String>,
+    pub result: Option<String>,
+    pub attrs: Vec<u8>,
+    pub clauses: Vec<u32>,
+    pub cursor: usize,
+}
+
+impl ImeReader for FakeImeReader {
+    fn composition_string(&self, _hwnd: HWND, kind: ImeStringKind) -> Option<Vec<u16>> {
+        let s = match kind {
+            ImeStringKind::Composition => self.comp.as_deref(),
+            ImeStringKind::Result => self.result.as_deref(),
+        }?;
+        (!s.is_empty()).then(|| s.encode_utf16().collect())
+    }
+    fn composition_attrs(&self, _hwnd: HWND) -> Vec<u8> {
+        self.attrs.clone()
+    }
+    fn composition_clauses(&self, _hwnd: HWND) -> Vec<u32> {
+        self.clauses.clone()
+    }
+    fn cursor_wchar(&self, _hwnd: HWND) -> usize {
+        self.cursor
     }
 }

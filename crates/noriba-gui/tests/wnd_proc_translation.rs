@@ -170,3 +170,170 @@ fn shown_test_window_does_not_take_the_foreground() {
     assert_eq!(unsafe { GetForegroundWindow() }, before);
     assert_ne!(unsafe { GetForegroundWindow() }, h.hwnd());
 }
+
+// ---- WEV-006 / WEV-007: IME ---------------------------------------------------
+
+use noriba_gui::window::override_ime_reader_for_test;
+use noriba_gui::window::test_synth::FakeImeReader;
+use windows::Win32::Foundation::POINT;
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::UI::Input::Ime::{
+    GCS_COMPSTR, GCS_RESULTSTR, IMECHARPOSITION, IMR_DOCUMENTFEED, IMR_QUERYCHARPOSITION,
+    RECONVERTSTRING,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION,
+};
+
+fn fake_ime(reader: FakeImeReader) -> noriba_gui::window::ImeReaderGuard {
+    override_ime_reader_for_test(Box::new(reader))
+}
+
+#[test]
+fn composition_string_attrs_clauses_and_cursor_reach_the_handler() {
+    let mut h = harness();
+    let _ime = fake_ime(FakeImeReader {
+        comp: Some("にほんご".into()),
+        attrs: vec![1, 1, 0, 0],
+        clauses: vec![0, 2, 4],
+        cursor: 2,
+        ..Default::default()
+    });
+    h.send(WM_IME_COMPOSITION, 0, GCS_COMPSTR.0 as isize);
+    assert_eq!(
+        h.handler_mut().take_without_queries(),
+        vec![RecordedOp::ImeComposition {
+            text: "にほんご".into(),
+            attrs: vec![1, 1, 0, 0],
+            clauses: vec![0, 2, 4],
+            cursor_wchar: 2,
+        }]
+    );
+}
+
+#[test]
+fn result_string_reaches_the_handler() {
+    let mut h = harness();
+    let _ime = fake_ime(FakeImeReader {
+        result: Some("日本語".into()),
+        ..Default::default()
+    });
+    h.send(WM_IME_COMPOSITION, 0, GCS_RESULTSTR.0 as isize);
+    assert_eq!(
+        h.handler_mut().take_without_queries(),
+        vec![RecordedOp::ImeResult("日本語".into())]
+    );
+}
+
+#[test]
+fn result_and_composition_in_one_message_arrive_result_first() {
+    let mut h = harness();
+    let _ime = fake_ime(FakeImeReader {
+        result: Some("確定".into()),
+        comp: Some("み".into()),
+        ..Default::default()
+    });
+    h.send(
+        WM_IME_COMPOSITION,
+        0,
+        (GCS_RESULTSTR.0 | GCS_COMPSTR.0) as isize,
+    );
+    let ops = h.handler_mut().take_without_queries();
+    assert_eq!(ops.len(), 2, "{ops:?}");
+    assert_eq!(ops[0], RecordedOp::ImeResult("確定".into()));
+    assert!(matches!(&ops[1], RecordedOp::ImeComposition { text, .. } if text == "み"));
+}
+
+#[test]
+fn an_empty_result_is_not_forwarded() {
+    let mut h = harness();
+    let _ime = fake_ime(FakeImeReader::default());
+    h.send(WM_IME_COMPOSITION, 0, GCS_RESULTSTR.0 as isize);
+    assert_eq!(h.handler_mut().take_without_queries(), vec![]);
+}
+
+#[test]
+fn start_and_end_composition_are_forwarded() {
+    let mut h = harness();
+    h.handler_mut().ime_pos = Some((5, 6));
+    h.send(WM_IME_STARTCOMPOSITION, 0, 0);
+    h.send(WM_IME_ENDCOMPOSITION, 0, 0);
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![
+            RecordedOp::ImeStart,
+            RecordedOp::ImeQueryPos,
+            RecordedOp::ImeEnd
+        ],
+        "start also re-anchors the composition window"
+    );
+}
+
+#[test]
+fn query_char_position_returns_screen_coordinates_and_line_height() {
+    let mut h = harness();
+    h.handler_mut().char_pos = Some((10, 20, 8, 16));
+    let mut icp = IMECHARPOSITION {
+        dwSize: std::mem::size_of::<IMECHARPOSITION>() as u32,
+        dwCharPos: 2,
+        ..Default::default()
+    };
+    let r = h.send(
+        WM_IME_REQUEST,
+        IMR_QUERYCHARPOSITION as usize,
+        &mut icp as *mut _ as isize,
+    );
+    assert_eq!(r, 1);
+    let mut expected = POINT { x: 10, y: 20 };
+    let _ = unsafe { ClientToScreen(h.hwnd(), &mut expected) };
+    assert_eq!((icp.pt.x, icp.pt.y), (expected.x, expected.y));
+    assert_eq!(icp.cLineHeight, 16);
+    assert_eq!(h.handler_mut().take(), vec![RecordedOp::ImeQueryCharPos(2)]);
+}
+
+#[test]
+fn query_char_position_without_an_answer_falls_back_to_def_window_proc() {
+    let mut h = harness();
+    let mut icp = IMECHARPOSITION {
+        dwSize: std::mem::size_of::<IMECHARPOSITION>() as u32,
+        ..Default::default()
+    };
+    let r = h.send(
+        WM_IME_REQUEST,
+        IMR_QUERYCHARPOSITION as usize,
+        &mut icp as *mut _ as isize,
+    );
+    assert_eq!(
+        r, 0,
+        "DefWindowProcW answers 0 for an unhandled IME request"
+    );
+    assert_eq!((icp.pt.x, icp.pt.y, icp.cLineHeight), (0, 0, 0));
+}
+
+#[test]
+fn document_feed_answers_the_size_query_and_fills_the_buffer() {
+    let mut h = harness();
+    h.handler_mut().doc_feed = Some("ls -la".into());
+    let header = std::mem::size_of::<RECONVERTSTRING>();
+    let total = h.send(WM_IME_REQUEST, IMR_DOCUMENTFEED as usize, 0);
+    assert_eq!(total as usize, header + 6 * 2);
+    // u64 storage keeps the RECONVERTSTRING header aligned.
+    let mut buf = vec![0u64; (total as usize).div_ceil(8)];
+    let r = h.send(
+        WM_IME_REQUEST,
+        IMR_DOCUMENTFEED as usize,
+        buf.as_mut_ptr() as isize,
+    );
+    assert_eq!(r, total);
+    let rc = unsafe { &*(buf.as_ptr() as *const RECONVERTSTRING) };
+    assert_eq!(rc.dwStrLen, 6);
+    assert_eq!(rc.dwStrOffset as usize, header);
+    let text = unsafe {
+        std::slice::from_raw_parts((buf.as_ptr() as *const u8).add(header) as *const u16, 6)
+    };
+    assert_eq!(String::from_utf16(text).unwrap(), "ls -la");
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::ImeDocumentFeed, RecordedOp::ImeDocumentFeed]
+    );
+}

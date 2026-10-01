@@ -966,6 +966,8 @@ impl Window {
     }
 }
 
+mod ime_reader;
+pub use ime_reader::{ImeReader, ImeReaderGuard, ImeStringKind, override_ime_reader_for_test};
 mod wnd_proc;
 pub use wnd_proc::run_event_loop;
 #[doc(hidden)]
