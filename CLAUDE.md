@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.16** (Windows) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.17** (Windows) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -554,7 +554,40 @@ the `-Command` payload) → one fix wave → re-review clean. Final records at
 to the runner's totals, QAT-009); macOS 2,052 / 0 / 1 (pixel gates skipped by
 design until v0.4.18); `qa status v0.4.16` exit 0 with every manual line (11
 Windows, the macOS set) ticked OK.
-The v0.5.0 slot remains unassigned (its former scope — command palette / history
+v0.4.17 (2026-10-01): Windows OS event synthesis (QA-2) - the Windows
+`os-event` manual QA is turned into in-process tests that drive the REAL
+`wnd_proc` with `SendMessageW` / `PostMessageW`. `Window::create_test_with_real_proc`
+(hidden) and `create_test_with_real_proc_shown` (a no-activate tool window, used
+where an update region is needed) register the production window class and
+proc; `test_synth::install_handler_for_test` returns a `HandlerHarness`
+(drop order: unregister the handler, drop it, then `DestroyWindow`; the handler
+slot is thread-local so one harness per thread is asserted), with
+`RecordingHandler` / `RecordedOp` to observe what `wnd_proc` dispatches,
+`KeyState` to fake `GetKeyState`, `make_lparam`, `pump()` for messages
+DefWindowProc posts, and `FakeImeReader`. IMM32 is now read through the
+`ImeReader` trait (`override_ime_reader_for_test`), the only edit inside the
+`wnd_proc` arms. `Runner` and the restore geometry (`resolve_restore` /
+`restore_placement` / `apply_restore_placement`) moved from `main_windows.rs`
+into the lib so tests drive the real Runner; further seams, all `#[doc(hidden)]`
+and inert unless a test turns them on: `Window::test_opened_folders` (Explorer
+opens are recorded, not executed), `crash::panic_hook::set_panic_dialog_presenter_for_test`
+(the panic dialog is pinned in a child process that is the test binary itself),
+`App::new_test_app_on`, `App::test_widget_rect_px`, `HitTestMap::rect_of`.
+Spike results (spec §9): `SetCapture` works on hidden windows;
+`SW_SHOWMINNOACTIVE` / `SW_SHOWNOACTIVATE` / `SetWindowPlacement` keep the
+foreground; hidden windows also kept an update region, but update-region tests
+use the shown no-activate window. A synthesized `WM_SYSKEYDOWN(VK_F4)` never
+reaches `WM_CLOSE` in-process, so the automated close tests send
+`WM_SYSCOMMAND(SC_CLOSE)` (the title-bar X / system menu path) and the real
+Alt+F4 keystroke stays manual (WEV-012). QA manifests: CLIP-029 / NOTIF-007 /
+WIN-010 / CRASH-002 / CRASH-012 promoted to `auto`; new manual CRASH-014 (real
+Explorer) and CRASH-015 (real MessageBox); new `docs/qa/windows-events.toml`
+with WEV-001..011 `auto` and WEV-012 `manual`; Windows os-event manual rows 5 ->
+0 (plus 3 `when-touched`). Product behaviour is unchanged and the Windows pixel
+snapshot stays 0-diff. `cargo test --workspace` on Windows 2,142 passed / 0
+failed / 6 ignored (v0.4.16 baseline 2,075), fmt / clippy / check-mac clean.
+Status: implementation complete; whole-branch review, the recorded run and QA
+are pending.The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
 v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
@@ -1051,6 +1084,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.15 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.15-mouse-clipboard.md`
 - v0.4.16 design (QA automation: manifests + `cargo xtask qa`): `docs/superpowers/specs/2026-09-30-noriba-v0.4.16-qa-automation-design.md`
 - v0.4.16 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.16-qa-automation.md`
+- v0.4.17 design (Windows OS event synthesis): `docs/superpowers/specs/2026-10-01-noriba-v0.4.17-windows-event-synthesis-design.md`
+- v0.4.17 plan: `docs/superpowers/plans/2026-10-01-noriba-v0.4.17-windows-event-synthesis.md`
 - QA migration ledger: `docs/qa/migration-ledger.md`
 - Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
 
@@ -1304,6 +1339,10 @@ Key patterns that are easy to break:
 - Windows test windows (`Window::create_test`, used by `App::new_test_app`) have an
   in-memory clipboard plus `#[doc(hidden)]` invalidation / `post_quit` counters,
   so clipboard-content tests run on both OSes; real windows never use these seams.
+- Windows OS-message tests go through `Window::create_test_with_real_proc` +
+  `test_synth::install_handler_for_test` (one harness per thread; shown windows are
+  no-activate tool windows that must not take the foreground; call `pump()` for
+  messages DefWindowProc posts).
 - **`Pty` is a trait** with `NativePty` (real PTY via portable-pty: ConPTY on
   Windows, openpty on unix) and `FakePty`
   (in-memory) implementations. Prefer `FakePty` for unit tests that need
