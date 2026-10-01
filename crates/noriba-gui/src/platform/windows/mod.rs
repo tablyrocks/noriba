@@ -30,8 +30,9 @@ pub use crate::widget_id::WidgetId;
 
 mod geometry;
 pub use geometry::{
-    FIXED_WINDOW_STYLE, INITIAL_CLIENT_SIZE, PersistedWindow, adjust_client_to_outer, dip_to_px,
-    normalize_placement, wheel_scroll_lines,
+    FIXED_WINDOW_STYLE, INITIAL_CLIENT_SIZE, PersistedWindow, adjust_client_to_outer,
+    compute_primary_center_default, dip_to_px, is_geometry_on_screen, normalize_placement,
+    persisted_window_from_geometry, resolve_restore, restore_placement, wheel_scroll_lines,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -347,48 +348,39 @@ impl Window {
             // doesn't include it), so it isn't on screen yet. Apply the
             // restored placement before ShowWindow to avoid a
             // "default rect -> jump to saved rect" flicker.
-            let show_cmd = if let Some(pw) = restore {
-                use std::mem::size_of;
-                use windows::Win32::UI::WindowsAndMessaging::{
-                    SW_SHOWMAXIMIZED, SetWindowPlacement, WINDOWPLACEMENT, WINDOWPLACEMENT_FLAGS,
-                };
-
-                let wp = WINDOWPLACEMENT {
-                    length: size_of::<WINDOWPLACEMENT>() as u32,
-                    flags: WINDOWPLACEMENT_FLAGS(0),
-                    showCmd: if pw.maximized {
-                        SW_SHOWMAXIMIZED.0 as u32
-                    } else {
-                        SW_SHOWNORMAL.0 as u32
-                    },
-                    ptMinPosition: POINT { x: -1, y: -1 },
-                    ptMaxPosition: POINT { x: -1, y: -1 },
-                    rcNormalPosition: RECT {
-                        left: pw.normal_x,
-                        top: pw.normal_y,
-                        right: pw.normal_x + pw.normal_width,
-                        bottom: pw.normal_y + pw.normal_height,
-                    },
-                };
-                if let Err(e) = SetWindowPlacement(hwnd, &wp) {
-                    tracing::warn!(
-                        ?e,
-                        "SetWindowPlacement failed, falling back to SW_SHOWNORMAL"
-                    );
-                    SW_SHOWNORMAL
-                } else if pw.maximized {
-                    SW_SHOWMAXIMIZED
-                } else {
-                    SW_SHOWNORMAL
-                }
-            } else {
-                SW_SHOWNORMAL
+            let show_cmd = match restore {
+                Some(pw) => Self { hwnd }.apply_restore_placement(&pw),
+                None => SW_SHOWNORMAL,
             };
             // Enable OS file drops for the whole client area. Per-widget
             // rejection happens later in App::on_drop_files (Task 8).
             DragAcceptFiles(hwnd, true);
             let _ = ShowWindow(hwnd, show_cmd);
             Ok(Self { hwnd })
+        }
+    }
+
+    /// Apply a restored placement (`restore_placement`) and return the
+    /// `ShowWindow` command to show the window with; falls back to
+    /// `SW_SHOWNORMAL` when `SetWindowPlacement` fails (v0.3.4). Public for
+    /// the WIN-010 round-trip test.
+    #[doc(hidden)]
+    pub fn apply_restore_placement(
+        &self,
+        pw: &PersistedWindow,
+    ) -> windows::Win32::UI::WindowsAndMessaging::SHOW_WINDOW_CMD {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWMAXIMIZED, SetWindowPlacement};
+        let wp = restore_placement(pw);
+        if let Err(e) = unsafe { SetWindowPlacement(self.hwnd, &wp) } {
+            tracing::warn!(
+                ?e,
+                "SetWindowPlacement failed, falling back to SW_SHOWNORMAL"
+            );
+            SW_SHOWNORMAL
+        } else if pw.maximized {
+            SW_SHOWMAXIMIZED
+        } else {
+            SW_SHOWNORMAL
         }
     }
 
@@ -1036,6 +1028,9 @@ mod wnd_proc;
 pub use wnd_proc::run_event_loop;
 #[doc(hidden)]
 pub mod test_synth;
+
+mod runner;
+pub use runner::Runner;
 
 mod input;
 pub use input::{
