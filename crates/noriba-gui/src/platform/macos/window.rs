@@ -55,6 +55,13 @@ pub enum TerminateReply {
     CancelAndRequestClose,
 }
 
+/// Test-only: undo `post_quit`'s [`QUIT_CONFIRMED`] so the next
+/// `applicationShouldTerminate:` test starts from a fresh process state.
+#[doc(hidden)]
+pub fn reset_quit_confirmed_for_test() {
+    QUIT_CONFIRMED.store(false, Ordering::SeqCst);
+}
+
 /// Pure decision behind `applicationShouldTerminate:`.
 pub fn terminate_reply(quit_confirmed: bool) -> TerminateReply {
     if quit_confirmed {
@@ -272,13 +279,6 @@ impl Window {
             };
             NSApplication::sharedApplication(mtm).terminate(None);
         });
-    }
-
-    /// Test-only: undo `post_quit`'s [`QUIT_CONFIRMED`] so the next
-    /// `applicationShouldTerminate:` test starts from a fresh process state.
-    #[doc(hidden)]
-    pub fn reset_quit_confirmed_for_test() {
-        QUIT_CONFIRMED.store(false, Ordering::SeqCst);
     }
 
     /// Test-only: how many times `post_quit` was called on this headless
