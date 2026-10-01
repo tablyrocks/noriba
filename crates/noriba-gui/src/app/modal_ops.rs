@@ -1087,9 +1087,7 @@ mod v0_4_8_startup_crash_toast_dispatch_tests {
     #[test]
     fn startup_crash_open_folder_removes_matching_toast_and_leaves_others() {
         let mut app = App::new_test_app().expect("new_test_app");
-        // A nonexistent directory so `ShellExecuteW` fails fast without
-        // actually opening an Explorer window during the test run —
-        // Task 24's manual QA covers the real folder-open behavior.
+        // Test windows record the request instead of opening Explorer (v0.4.17).
         push_startup_crash_toast(
             &mut app,
             "crash-a.json",

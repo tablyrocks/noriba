@@ -190,6 +190,19 @@ fn panic_location(info: &std::panic::PanicHookInfo) -> String {
         .unwrap_or_else(|| "<unknown location>".to_string())
 }
 
+/// Test-only replacement for the fatal-error `MessageBoxW` (v0.4.17 CRASH-002).
+/// Never set by the product.
+#[cfg(target_os = "windows")]
+static DIALOG_PRESENTER: std::sync::OnceLock<fn(&str, &str)> = std::sync::OnceLock::new();
+
+/// Test-only: show the fatal-error dialog through `f(title, body)` instead of
+/// `MessageBoxW`. The first call wins (the hook ends the process anyway).
+#[cfg(target_os = "windows")]
+#[doc(hidden)]
+pub fn set_panic_dialog_presenter_for_test(f: fn(&str, &str)) {
+    let _ = DIALOG_PRESENTER.set(f);
+}
+
 /// Enhanced `MessageBoxW` (formerly `main.rs::install_panic_hook`,
 /// crates/noriba-gui/src/main.rs:663-717) that appends the crash report path
 /// when the writer succeeded, falling back to the v0.3.3 message otherwise.
@@ -206,6 +219,11 @@ fn show_message_box_with_report_path(
         &extract_payload(info),
         report_path.as_deref(),
     );
+
+    if let Some(present) = DIALOG_PRESENTER.get() {
+        present(FATAL_ERROR_TITLE, &full_msg);
+        return;
+    }
 
     let msg_utf16: Vec<u16> = full_msg.encode_utf16().chain(std::iter::once(0)).collect();
     let title_utf16: Vec<u16> = FATAL_ERROR_TITLE

@@ -137,3 +137,21 @@ fn a_test_window_has_its_own_in_memory_clipboard() {
     let a2 = a;
     assert_eq!(a2.read_clipboard_text().as_deref(), Some("こんにちは"));
 }
+
+#[test]
+fn a_window_that_was_not_made_by_create_test_is_not_a_seam_window() {
+    // A window from another class (the desktop) is never registered, so
+    // open_reports_folder on it would reach ShellExecuteW, and nothing is recorded.
+    let desktop =
+        Window::from_hwnd(unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() });
+    assert!(!test_folders::is_registered(desktop.hwnd()));
+    assert!(desktop.test_opened_folders().is_empty());
+}
+
+#[test]
+fn open_reports_folder_on_a_test_window_is_recorded_not_opened() {
+    let w = Window::create_test().expect("test window");
+    let dir = std::path::Path::new(r"C:\definitely-does-not-exist-noriba-test\reports");
+    w.open_reports_folder(dir);
+    assert_eq!(w.test_opened_folders(), vec![dir.to_path_buf()]);
+}

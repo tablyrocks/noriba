@@ -670,6 +670,10 @@ impl Window {
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::core::PCWSTR;
 
+        if test_folders::record(self.hwnd, path) {
+            return;
+        }
+
         let path_wide: Vec<u16> = path
             .as_os_str()
             .encode_wide()
@@ -748,6 +752,7 @@ impl Window {
         test_clipboard::register(hwnd);
         test_invalidations::register(hwnd);
         test_quits::register(hwnd);
+        test_folders::register(hwnd);
         Ok(Self { hwnd })
     }
 
@@ -816,6 +821,7 @@ impl Window {
         test_clipboard::register(hwnd);
         test_invalidations::register(hwnd);
         test_quits::register(hwnd);
+        test_folders::register(hwnd);
         Ok(Self { hwnd })
     }
 }
@@ -950,12 +956,70 @@ mod test_quits {
     }
 }
 
+/// Test-only record of `open_reports_folder` calls on test windows, which
+/// must never start a real Explorer. Only `Window::create_test*` windows are
+/// registered; a real window always reaches `ShellExecuteW`.
+mod test_folders {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static OPENED: Mutex<Option<HashMap<isize, Vec<PathBuf>>>> = Mutex::new(None);
+
+    pub(super) fn register(hwnd: HWND) {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, Vec::new());
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_registered(hwnd: HWND) -> bool {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|m| m.contains_key(&(hwnd.0 as isize)))
+    }
+
+    /// Records `path` and returns true when `hwnd` is a test window.
+    pub(super) fn record(hwnd: HWND, path: &Path) -> bool {
+        let mut guard = OPENED.lock().unwrap_or_else(PoisonError::into_inner);
+        match guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
+            Some(list) => {
+                list.push(path.to_path_buf());
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn opened(hwnd: HWND) -> Vec<PathBuf> {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&(hwnd.0 as isize)).cloned())
+            .unwrap_or_default()
+    }
+}
+
 impl Window {
     /// Test-only: how many times `post_quit` was called on a window made by
     /// `create_test` (zero for any other window).
     #[doc(hidden)]
     pub fn test_quit_requests(&self) -> u32 {
         test_quits::count(self.hwnd)
+    }
+
+    /// Test-only: the folders `open_reports_folder` was asked to open on a
+    /// window made by `create_test*` (empty for any other window).
+    #[doc(hidden)]
+    pub fn test_opened_folders(&self) -> Vec<std::path::PathBuf> {
+        test_folders::opened(self.hwnd)
     }
 
     /// Test-only: `(full invalidates, body-rect invalidates)` recorded for a
