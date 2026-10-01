@@ -572,7 +572,8 @@ into the lib so tests drive the real Runner; further seams, all `#[doc(hidden)]`
 and inert unless a test turns them on: `Window::test_opened_folders` (Explorer
 opens are recorded, not executed), `crash::panic_hook::set_panic_dialog_presenter_for_test`
 (the panic dialog is pinned in a child process that is the test binary itself),
-`App::new_test_app_on`, `App::test_widget_rect_px`, `HitTestMap::rect_of`.
+`App::new_test_app_on`, `App::test_widget_rect_px` (plus the plain `pub`,
+not hidden, read-only helper `HitTestMap::rect_of`).
 Spike results (spec §9): `SetCapture` works on hidden windows;
 `SW_SHOWMINNOACTIVE` / `SW_SHOWNOACTIVATE` / `SetWindowPlacement` keep the
 foreground; hidden windows also kept an update region, but update-region tests
@@ -587,7 +588,9 @@ with WEV-001..011 `auto` and WEV-012 `manual`; Windows os-event manual rows 5 ->
 snapshot stays 0-diff. `cargo test --workspace` on Windows 2,142 passed / 0
 failed / 6 ignored (v0.4.16 baseline 2,075), fmt / clippy / check-mac clean.
 Status: implementation complete; whole-branch review, the recorded run and QA
-are pending.The v0.5.0 slot remains unassigned (its former scope — command palette / history
+are pending.
+
+The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
 v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
