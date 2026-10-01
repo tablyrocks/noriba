@@ -1,0 +1,1 @@
+ok smoke::runner_runs_on_the_main_thread

@@ -75,6 +75,13 @@ block2 = "0.6.2"
 [dev-dependencies]
 tempfile = "3"
 
+# v0.4.18: AppKit tests must run on the process main thread, which libtest
+# never gives a test; this binary runs them through `noriba_gui::test_runner`.
+[[test]]
+name = "macos_events"
+path = "tests/macos_events/main.rs"
+harness = false
+
 [build-dependencies]
 winres = "0.1"
 

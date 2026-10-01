@@ -1,0 +1,3 @@
+smoke::runner_runs_on_the_main_thread: test
+
+1 test, 0 benchmarks

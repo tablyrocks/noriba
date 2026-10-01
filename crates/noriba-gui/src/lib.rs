@@ -34,6 +34,8 @@ pub mod shadows;
 pub mod shell_integration; // v0.4.6
 pub mod shortcut;
 pub mod state;
+#[doc(hidden)]
+pub mod test_runner; // v0.4.18
 pub mod wheel;
 pub mod widget_id;
 pub mod widget_tree;

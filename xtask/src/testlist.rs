@@ -61,4 +61,13 @@ mod tests {
         assert!(parse_list("a: test\n\n2 tests, 0 benchmarks\n").is_err());
         assert!(parse_list("a: test\n").is_err());
     }
+
+    #[test]
+    fn main_thread_runner_list_parses() {
+        let names = parse_list(include_str!("../tests/fixtures/macos_events_list.txt")).unwrap();
+        assert_eq!(
+            names,
+            vec!["smoke::runner_runs_on_the_main_thread".to_string()]
+        );
+    }
 }
