@@ -46,8 +46,12 @@ pub enum ShowMode {
     /// Test only: never ordered on screen.
     Hidden,
     /// Test only: moved to `origin` (a point no screen shows) after init,
-    /// then `orderFrontRegardless`; `center()` is skipped.
-    OffscreenFront { origin: NSPoint },
+    /// then ordered in behind every other window of its level
+    /// (`orderBack:`); `center()` is skipped. Ordered in, because mouse and
+    /// scroll events only reach an ordered window; at the back, because
+    /// leaving Mission Control activates the topmost window's owner
+    /// (v0.4.18 spec §9.2 (y)).
+    OffscreenBack { origin: NSPoint },
 }
 
 /// Which `NSWindow` class [`build_main_window`] instantiates.
@@ -79,12 +83,13 @@ impl WindowOpts {
     }
 
     /// What `test_synth::MacHarness` uses: an accessory app whose window
-    /// sits at (-20000, -20000), ordered front but on no screen (spec §9.1).
+    /// sits at (-20000, -20000), ordered in at the back but on no screen
+    /// (spec §9.1, §9.2 (y)).
     #[doc(hidden)]
     pub fn test() -> Self {
         Self {
             activation: NSApplicationActivationPolicy::Accessory,
-            show: ShowMode::OffscreenFront {
+            show: ShowMode::OffscreenBack {
                 origin: NSPoint::new(-20000.0, -20000.0),
             },
             window_class: WindowClass::Offscreen,
@@ -237,11 +242,13 @@ pub fn build_main_window(
             }
             window.makeKeyWindow();
         }
-        ShowMode::OffscreenFront { origin } => {
+        ShowMode::OffscreenBack { origin } => {
             // Init would have constrained the frame onto a screen, so move
-            // it only now (the subclass keeps it there).
+            // it only now (the subclass keeps it there). Never above another
+            // app's window: the Dock activates the topmost window's owner
+            // when Mission Control closes without a pick (spec §9.2 (y)).
             window.setFrameOrigin(origin);
-            window.orderFrontRegardless();
+            window.orderBack(None);
             window.makeKeyWindow();
         }
     }

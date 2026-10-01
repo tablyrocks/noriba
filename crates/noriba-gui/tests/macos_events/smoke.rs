@@ -91,7 +91,7 @@ pub fn harness_window_stays_off_screen() {
     );
     assert!(
         h.main.window.isVisible(),
-        "ordered front (mouse / scroll events need it)"
+        "ordered in (mouse / scroll events need it)"
     );
     let screens = objc2_app_kit::NSScreen::screens(h.mtm);
     for screen in screens.iter() {
@@ -102,6 +102,23 @@ pub fn harness_window_stays_off_screen() {
             && s.origin.y < frame.origin.y + frame.size.height;
         assert!(!overlaps, "the window {frame:?} overlaps screen {s:?}");
     }
+}
+
+/// Spec §9.2 (y): the ordered test window is behind every other app's
+/// window. Leaving Mission Control without picking a window makes the Dock
+/// activate the owner of the topmost window; a test window ordered above
+/// the developer's windows made noriba the active app mid-run. (On a
+/// machine with no other windows this holds trivially.)
+pub fn harness_window_is_behind_every_other_app_window() {
+    let h = MacHarness::new();
+    h.render();
+    h.pump();
+    assert!(h.main.window.isVisible(), "the test window is ordered in");
+    let below = noriba_gui::platform::macos::test_synth::other_app_windows_below(h.window_number());
+    assert!(
+        below.is_empty(),
+        "the test window is above other apps' windows: {below:?}"
+    );
 }
 
 pub fn harness_drop_restores_process_state() {

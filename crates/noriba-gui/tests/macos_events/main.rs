@@ -33,6 +33,10 @@ const TESTS: &[MainThreadTest] = &[
         smoke::harness_window_stays_off_screen,
     ),
     test_runner::test(
+        "smoke::harness_window_is_behind_every_other_app_window",
+        smoke::harness_window_is_behind_every_other_app_window,
+    ),
+    test_runner::test(
         "smoke::harness_drop_restores_process_state",
         smoke::harness_drop_restores_process_state,
     ),

@@ -6,8 +6,10 @@
 //! What the harness guarantees (spec §9.1):
 //! - The app is an `Accessory` and is never activated; the window is an
 //!   [`OffscreenWindow`](crate::platform::macos::event_loop::OffscreenWindow)
-//!   ordered front at (-20000, -20000), where no screen shows it (mouse and
-//!   scroll events only reach an ordered window). It never becomes key, so
+//!   ordered in at (-20000, -20000), where no screen shows it (mouse and
+//!   scroll events only reach an ordered window), behind every other app's
+//!   window (Mission Control hands the foreground to the topmost window's
+//!   owner, spec §9.2 (y)). It never becomes key, so
 //!   focus is always decided by the `os_state` `key_window` override.
 //! - `os_state` overrides `occlusion_visible = Some(true)` for the whole
 //!   test (AppKit never reports the off-screen window `Visible`), merged
@@ -340,6 +342,57 @@ pub fn assert_still_in_background(settle: Duration) {
         Some(me),
         "focus theft: the test process is the frontmost app"
     );
+}
+
+/// The other apps' normal-level (layer 0) on-screen windows that lie
+/// below window `window_number` in the window server's front-to-back
+/// order, as `(owner pid, owner name)`. The harness window must have none
+/// (spec §9.2 (y)): leaving Mission Control without picking a window makes
+/// the Dock activate the owner of the topmost window, so a test window
+/// above the developer's windows hands noriba the foreground.
+pub fn other_app_windows_below(window_number: isize) -> Vec<(i32, String)> {
+    use objc2_core_graphics::{
+        CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowLayer, kCGWindowOwnerName,
+        kCGWindowOwnerPID,
+    };
+    use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
+    let me = i32::try_from(std::process::id()).expect("pid fits pid_t");
+    let id = u32::try_from(window_number).expect("an on-screen window number");
+    let Some(list) = CGWindowListCopyWindowInfo(
+        CGWindowListOption::OptionOnScreenBelowWindow | CGWindowListOption::ExcludeDesktopElements,
+        id,
+    ) else {
+        return Vec::new();
+    };
+    // SAFETY: CFArray / CFDictionary / CFString / CFNumber are toll-free
+    // bridged to their Foundation counterparts; the list holds window-info
+    // dictionaries keyed by CFString.
+    let list: &NSArray<NSDictionary<NSString, objc2::runtime::AnyObject>> =
+        unsafe { &*(&*list as *const _ as *const NSArray<_>) };
+    let key = |k: &objc2_core_foundation::CFString| -> &NSString {
+        // SAFETY: as above (CFString <-> NSString).
+        unsafe { &*(k as *const _ as *const NSString) }
+    };
+    let number = |d: &NSDictionary<NSString, objc2::runtime::AnyObject>, k| {
+        d.objectForKey(key(k))
+            .and_then(|v| v.downcast::<NSNumber>().ok())
+            .map(|n| n.intValue())
+    };
+    // SAFETY: the keys are valid CFString constants from CoreGraphics.
+    let (layer_key, pid_key, name_key) =
+        unsafe { (kCGWindowLayer, kCGWindowOwnerPID, kCGWindowOwnerName) };
+    list.iter()
+        .filter(|d| number(d, layer_key) == Some(0))
+        .filter_map(|d| {
+            let pid = number(&d, pid_key)?;
+            let name = d
+                .objectForKey(key(name_key))
+                .and_then(|v| v.downcast::<NSString>().ok())
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            (pid != me).then_some((pid, name))
+        })
+        .collect()
 }
 
 /// [`MacHarness::pump`]'s body, also used by the launch wait.

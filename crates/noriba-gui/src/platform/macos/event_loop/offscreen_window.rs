@@ -1,9 +1,9 @@
 //! Test-only `NSWindow` subclass that AppKit does not pull back on screen
 //! (v0.4.18 spec §9.1). A plain `NSWindow` constrains its frame to a visible
 //! screen at init and at `orderFront`, and a window that is never ordered
-//! front receives no mouse / scroll events from `sendEvent:`; the harness
+//! in receives no mouse / scroll events from `sendEvent:`; the harness
 //! therefore needs a window that can sit at e.g. (-20000, -20000) while still
-//! being ordered front.
+//! being ordered in.
 
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
