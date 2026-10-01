@@ -588,8 +588,13 @@ with WEV-001..011 `auto` and WEV-012 `manual`; WIN-011 `manual` (real relaunch r
 0 (plus 4 `when-touched`: CRASH-014 / CRASH-015 / WEV-012 / WIN-011). Product behaviour is unchanged and the Windows pixel
 snapshot stays 0-diff. `cargo test --workspace` on Windows 2,142 passed / 0
 failed / 6 ignored (v0.4.16 baseline 2,075), fmt / clippy / check-mac clean.
-Status: implementation complete; whole-branch review, the recorded run and QA
-are pending.
+Whole-branch review "With fixes" (Critical 0 / Important 4: three over-claiming
+QA titles narrowed - WEV-002 / WIN-010 (+ manual WIN-011) / CRASH-012 - and the
+real-proc test windows made tool windows so minimize tests never put a button on
+the real taskbar) -> one fix wave -> re-review clean. Final records: Windows
+`87f69c7` 11/11 gates, 2,142 / 0 / 6; macOS `156c01c` (results-only diff) 9/9
+gates with pixel skipped by design, 2,052 / 0 / 1; `qa status v0.4.17` exit 0
+with all 17 manual lines (11 Windows, 6 macOS) OK.
 
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
