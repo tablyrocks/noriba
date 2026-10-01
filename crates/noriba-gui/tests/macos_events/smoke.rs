@@ -53,7 +53,11 @@ pub fn harness_window_does_not_take_the_foreground() {
     let before = front();
     let h = MacHarness::new();
     h.render();
-    h.pump();
+    // A bounded settle, so a slow asynchronous activation still lands.
+    let settle = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    while std::time::Instant::now() < settle {
+        h.pump();
+    }
     assert_eq!(
         front(),
         before,
@@ -65,6 +69,12 @@ pub fn harness_window_does_not_take_the_foreground() {
         "the harness app stays an accessory (no Dock icon, no menu bar)"
     );
     assert!(!h.main.app.isActive(), "the harness never activates noriba");
+    assert!(!h.main.window.isKeyWindow(), "the test window is never key");
+    assert!(h.main.app.keyWindow().is_none(), "noriba has no key window");
+    drop(h);
+    noriba_gui::platform::macos::test_synth::assert_still_in_background(
+        std::time::Duration::from_millis(300),
+    );
 }
 
 /// Spec §9.1: the ordered test window sits at (-20000, -20000), where no

@@ -59,7 +59,14 @@ const TESTS: &[MainThreadTest] = &[];
 fn main() {
     // Each test in its own autorelease pool: the previous harness's
     // AppKit objects are released before the next one is built.
-    test_runner::run_wrapped(TESTS, |f| objc2::rc::autoreleasepool(|_| f()));
+    // After a test returns normally, check it left noriba in the
+    // background (focus theft fails the test that caused it).
+    test_runner::run_wrapped(TESTS, |f| {
+        objc2::rc::autoreleasepool(|_| f());
+        noriba_gui::platform::macos::test_synth::assert_still_in_background(
+            std::time::Duration::from_millis(100),
+        );
+    });
 }
 
 #[cfg(not(target_os = "macos"))]

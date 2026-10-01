@@ -27,7 +27,10 @@ use std::time::{Duration, Instant};
 
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, msg_send};
-use objc2_app_kit::{NSApplication, NSApplicationTerminateReply, NSEventMask, NSScreen, NSView};
+use objc2_app_kit::{
+    NSApplication, NSApplicationTerminateReply, NSEventMask, NSRunningApplication, NSScreen,
+    NSView, NSWorkspace,
+};
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
 use objc2_foundation::{
     MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSNotificationCenter, NSNotificationName,
@@ -116,17 +119,7 @@ impl MacHarness {
         os_state::update_overrides_for_test(|o| o.occlusion_visible = Some(true));
         let app = NSApplication::sharedApplication(mtm);
         // Task 0 Q6: once per process, like the real `-[NSApplication run]`.
-        // Measured in Task 5: when the first window is ordered front in the
-        // same run-loop turn as the switch to `Accessory`, AppKit receives
-        // an `NSApplicationActivatedEventType` on the next turn and noriba
-        // takes the foreground. One run-loop turn between the launch and
-        // the first window avoids it (`build_main_window` sets the policy
-        // again, a no-op).
-        FINISHED_LAUNCHING.call_once(|| {
-            app.setActivationPolicy(WindowOpts::test().activation);
-            app.finishLaunching();
-            pump_main_queue(&app);
-        });
+        FINISHED_LAUNCHING.call_once(|| finish_launching_in_background(&app));
         let main = build_main_window(mtm, WindowOpts::test(), saved.as_ref(), AppBoot::Test(boot))
             .expect("build_main_window");
         main.view.record_dispatch_for_test(true);
@@ -265,7 +258,69 @@ impl MacHarness {
     }
 }
 
-/// [`MacHarness::pump`]'s body, also run once before the first window.
+/// How long the launch may take to reach LaunchServices.
+const LAUNCH_DEADLINE: Duration = Duration::from_secs(5);
+
+/// Switch to `Accessory`, finish launching, and wait until LaunchServices
+/// itself reports the launch finished as an accessory app, before any
+/// window exists (spec §9.2 (l)). Measured in Task 5: the app's own
+/// `activationPolicy` changes at once, but `NSRunningApplication::
+/// currentApplication()` still reports `Prohibited` and not finished
+/// launching until the next run-loop turn; a window ordered front before
+/// that turn made AppKit receive an `NSApplicationActivatedEventType` and
+/// noriba took the foreground. Panics if the condition is not reached in
+/// [`LAUNCH_DEADLINE`] rather than risk taking the foreground.
+fn finish_launching_in_background(app: &NSApplication) {
+    let policy = WindowOpts::test().activation;
+    app.setActivationPolicy(policy);
+    app.finishLaunching();
+    let me = NSRunningApplication::currentApplication();
+    let deadline = Instant::now() + LAUNCH_DEADLINE;
+    while !(me.isFinishedLaunching() && me.activationPolicy() == policy) {
+        assert!(
+            Instant::now() < deadline,
+            "LaunchServices never reported the accessory launch finished; \
+             building a window now could take the foreground"
+        );
+        pump_main_queue(app);
+    }
+    // A couple more turns for anything the check-in queued behind it.
+    pump_main_queue(app);
+    pump_main_queue(app);
+}
+
+/// Pump the main queue for `settle`, then panic unless noriba is still in
+/// the background: not active, no key window, not the frontmost app.
+/// `macos_events/main.rs` runs it after every test that returned normally
+/// (a panicking test is already a failure and skips it, so it never
+/// double-panics); the foreground smoke test runs it with a longer settle.
+pub fn assert_still_in_background(settle: Duration) {
+    let mtm = MainThreadMarker::new().expect("main thread");
+    let app = NSApplication::sharedApplication(mtm);
+    let deadline = Instant::now() + settle;
+    while Instant::now() < deadline {
+        pump_main_queue(&app);
+    }
+    let me = i32::try_from(std::process::id()).expect("pid fits pid_t");
+    let front = NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .map(|a| a.processIdentifier());
+    assert!(
+        !app.isActive(),
+        "focus theft: the test left noriba the active app"
+    );
+    assert!(
+        app.keyWindow().is_none(),
+        "focus theft: the test left a key window"
+    );
+    assert_ne!(
+        front,
+        Some(me),
+        "focus theft: the test process is the frontmost app"
+    );
+}
+
+/// [`MacHarness::pump`]'s body, also used by the launch wait.
 fn pump_main_queue(app: &NSApplication) {
     // SAFETY: called on the main thread; the default mode is valid.
     unsafe { CFRunLoop::run_in_mode(kCFRunLoopDefaultMode, 0.02, false) };
