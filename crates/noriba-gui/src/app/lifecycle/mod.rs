@@ -41,6 +41,8 @@ mod window_state;
 pub(super) use boot_spawn::spawn_session;
 use boot_spawn::{first_run, restore_from_workspace};
 pub(crate) use shared_state::AppSharedState;
+#[cfg(target_os = "macos")]
+pub use test_support::TestBoot;
 
 /// Where `App::from_parts` persists the workspace/settings snapshots.
 /// `Enabled` spawns both background save threads; `Disabled` spawns
@@ -246,6 +248,7 @@ impl App {
             hook_dir,
             state_hook_keeper: None,
             action_history: Arc::new(ActionHistoryRing::new()),
+            fake_spawns: None,
         };
         if initial_dirty {
             app.mark_dirty();
@@ -403,8 +406,8 @@ impl App {
             persistence,
             hook_dir,
         })?;
-        app.set_power_source(crate::platform::macos::power::query_power_source());
-        app.set_window_low_power_mode(crate::platform::macos::power::query_low_power_mode());
+        app.set_power_source(crate::platform::macos::os_state::power_source());
+        app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());
         Ok(app)
     }
 

@@ -513,3 +513,50 @@ KEY-003, 005, 012; IME-005, 006; VT-001, 004, 005, 007, 008, 009, 010, 011; SHEL
 | WEV-012 | new manual (real Alt+F4) | a synthesized `WM_SYSKEYDOWN(VK_F4)` never reaches `WM_CLOSE` in-process (spec §9.1); `WM_SYSCOMMAND(SC_CLOSE)` is covered by WEV-002 / START-002 |
 
 Windows `os-event` manual rows: 5 → 0 (+ CRASH-014 / CRASH-015 + WEV-012 + WIN-011 when-touched).
+
+## v0.4.18 (QA-3: macOS OS event synthesis)
+
+Every promoted row is proven through the real window stack on the main thread
+(`noriba-gui[test:macos_events]`, `MacHarness`) unless noted. No window is ever key and
+no Command chord goes through `NSApp.sendEvent:` (spec §9.1), so focus comes from
+`os_state` overrides and chords go through the window's key-equivalent search, then the
+main menu's. Titles were narrowed to what the tests prove (spec §9.2 (dd)).
+
+| ID | Change | Proof |
+|---|---|---|
+| CRASH-003 | manual → auto, real alert split to CRASH-016 | `crash_panic_dialog_macos`: child-process panic with the dialog presenter seam (one alert, exit 1, one rust_panic report) |
+| CRASH-009 | manual → auto | `crash::crash009_*` (window still builds) + lib `boot::seh_test_flag_warns_and_points_at_native_crash_test` (WARN logged) |
+| CRASH-013 | manual → auto (narrowed: main-thread `collect_system_env`, no "192") | `crash::crash013_*` against `NSScreen::screens` |
+| KEY-004 | manual → auto | `keys::key004_*`, `keys::mev003_*`, `menu::key004_*` (menu tree only) + lib `keyboard::mac_host_unbound_cmd_chords_are_left_to_appkit` (Cmd+M / Cmd+Q added) |
+| KEY-007 | manual → auto, dead keys split to KEY-013 | `keys::key007_*` (routing, no ESC) + `keys::insert_text_reaches_the_pty_verbatim` |
+| KEY-009 | manual → auto (narrowed: no claim on what the key itself types) | `keys::key009_*` + `insert_text_*` |
+| KEY-011 | manual → auto (narrowed: Option+B only), dead keys in the field split to KEY-013 | `keys::key011_*` |
+| MENU-001 | manual → auto (narrowed: automatic window tabbing disabled, noriba's own Edit / View / Window items in order) | `menu::menu001_*` |
+| MENU-004 | manual → auto (narrowed: "wired"), behaviour split to MENU-014 | `menu::menu004_*` |
+| MENU-005 | manual → auto (narrowed: key-equivalent search, Cmd+W "one modal") | `keys::menu005_*` |
+| CLIP-031 | manual → auto | `mouse::clip031_*` |
+| CLIP-032 | manual observation → auto expectation (no `acceptsFirstMouse:` / "becomes key" claim) | `mouse::clip032_*` |
+| NOTIF-008 | manual → auto (recorded attention request), real bounce split to NOTIF-009 | `window::notif008_*` |
+| RENDER-004 | manual → auto (occlusion override, no pixels) | `window::render004_*` |
+| RENDER-009 | manual → auto (gate refs), the baseline judgement split to RENDER-017 | `gate:pixel-gallery`, `gate:pixel-gui` (NOT BLESSED = skipped, not pass) |
+| START-005 | manual → auto (narrowed: `applicationShouldTerminate:` + one bring-forward request), real Dock > Quit split to START-009 | `window::start005_*` |
+| WIN-001 | manual → auto (narrowed: rebuilt in-process, horizontal centring) | `window::win001_*` (2 tests) |
+| WIN-002 | manual → auto (real `zoom:` on a never-shown window, rebuilt in-process) | `window::win002_*` |
+| WIN-003 | manual → auto (narrowed: the freeze on `windowWillEnterFullScreen:`), real full-screen quit split to WIN-012 | `window::win003_*` + `window::mev016_full_screen_*` |
+| WIN-004 | manual → auto (rebuilt in-process, product's own debounced save) | `window::win004_*` |
+| WIN-008 | manual → auto (narrowed: Cmd+H / zoom / full screen left to KEY-004 / MENU-004 / WIN-002 / WIN-003) | `mouse::win008_*` (2), `mouse::mev007_*` (2), `keys::mev002_*` |
+| CRASH-016, KEY-013, MENU-014, NOTIF-009, RENDER-017, START-009, WIN-012 | new manual, `when-touched` (RENDER-017 `visual-judgement`, the rest `os-event`) | the real alert / dead keys / standard menu behaviour / Dock bounce / pre-bless look / Dock > Quit / full-screen quit |
+| MEV-001..016 | new auto (`macos-events.toml`), one row per selector family of spec §3.7 | `noriba-gui[test:macos_events]` (MEV-004 also links lib `mouse::mac_host_mouse_down_counts_double_clicks`) |
+| QAT-011 | new auto (both OSes; spec / plan called it QAT-010, which was taken) | the six `test_runner::tests::*` + xtask `main_thread_runner_*` parsers |
+| QAT-012 | new auto (macOS; plan's QAT-011) | the four `smoke::` hermeticity tests |
+| KEY-001, KEY-008, SESS-007, MENU-006, CLIP-020 | auto, macOS real-view refs added | `keys::menu005_*` / `keys::mev002_*`, `keys::key008_*`, `keys::menu005_*`, `mouse::mev009_*`, `mouse::mev005_right_click_*` |
+
+Tests added in this task to close title gaps: `mouse::mev004_shift_press_reports_the_shift_modifier`,
+`mouse::mev005_right_drag_in_a_mouse_app_reports_sgr_motion_button_2`,
+`mouse::mev006_tracking_area_reports_moves_and_exits_over_the_visible_rect`,
+`mouse::mev007_line_scroll_moves_the_scrollback`, `draggingUpdated:` in `mouse::mev009_*`,
+and Cmd+M / Cmd+Q in lib `keyboard::mac_host_unbound_cmd_chords_are_left_to_appkit`.
+
+Counts (macOS): `automate_in = "v0.4.18"` rows 21 → 0; manual rows 41 → 27; `os-event`
+manual rows 23 → 9 (all `when-touched`; `os-event` rows that are not `when-touched`: 0 → 0);
+auto rows 109 → 148. Windows: auto 87 → 88 (QAT-011), manual 20 → 20.

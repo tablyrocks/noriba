@@ -226,6 +226,7 @@ kind = "auto"
 tests = [
   "noriba-gui[test:input_router]::right_click_pastes_the_clipboard_when_enabled",
   "noriba-gui[lib]::app::input::mouse_clipboard::tests::right_press_pastes_only_when_enabled",
+  "noriba-gui[test:macos_events]::mouse::mev005_right_click_on_the_body_pastes",
 ]
 
 [[item]]
@@ -357,42 +358,23 @@ tests = [
 
 [[item]]
 id = "CLIP-031"
-title = "macOS: Ctrl+click in a mouse app is a left click (not a right click, no paste)"
+title = "macOS: a Ctrl+left click sent through the window to a mouse app (?1000 / ?1006) reaches it as an SGR left-button press (button bits 0, not right) and nothing is pasted"
 introduced = "v0.4.15"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/platform/macos/event_loop/**",
-  "crates/noriba-gui/src/platform/macos/input.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::mouse::clip031_ctrl_click_in_a_mouse_app_is_a_left_click",
 ]
-steps = """
-1. Open vim (:set mouse=a)
-2. Ctrl+click in the terminal body
-3. Quit with :q!
-"""
-expect = "The Ctrl+click reaches vim as a left click; it is not treated as a right click and nothing is pasted"
 
 [[item]]
 id = "CLIP-032"
-title = "macOS: a right-click on a background (non-key) noriba window - record whether it pastes and whether noriba becomes key"
+title = "macOS: with Right-Click Paste on, a right-click sent through NSWindow to the body of a window that is not key (in AppKit's view and noriba's) pastes the clipboard"
 introduced = "v0.4.15"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/platform/macos/event_loop/view.rs",
-  "crates/noriba-gui/src/platform/macos/event_loop/view_callbacks.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::mouse::clip032_right_click_on_a_non_key_window_pastes",
 ]
-steps = """
-1. Make another app the key window, with Right-Click Paste Enabled
-2. Two-finger click the terminal body of the noriba window in the background
-"""
-expect = "Record the observation: whether the click pastes and whether noriba becomes the key window (the owner judges the behaviour)"
 
 [[item]]
 id = "CLIP-033"

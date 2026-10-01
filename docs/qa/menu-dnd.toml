@@ -3,21 +3,13 @@ title = "macOS menu bar and file drag-and-drop"
 
 [[item]]
 id = "MENU-001"
-title = "The menu bar has noriba / Shell / Edit / View / Window with the spec's English labels and key equivalents, no Show Tab Bar, no Help menu"
+title = "The installed menu bar is noriba / Shell / Edit / View / Window (no Help menu): noriba and Shell match the spec's English labels, key equivalents and modifier masks exactly, and noriba's own Edit / View / Window items appear in order and lead Edit / View (AppKit-injected items allowed); automatic window tabbing is disabled and no menu lists Show Tab Bar / Merge All Windows"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/platform/macos/menu.rs",
-  "crates/noriba-gui/src/app/menu.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::menu::menu001_menu_bar_matches_the_spec",
 ]
-steps = """
-1. Open the menu bar and inspect the noriba / Shell / Edit / View / Window menus
-"""
-expect = "The menus match the spec with English labels and key equivalents (Cmd+, T W N R D C V, Cmd+arrows, Hide Cmd+H, Hide Others Opt+Cmd+H, Quit Cmd+Q, Minimize Cmd+M, Enter Full Screen Ctrl+Cmd+F); no Show Tab Bar item and no Help menu; AppKit-injected items in Edit / Window are expected"
 
 # macOS "New Terminal spawns the login shell at once" (no picker) is not in this item: it is SESS-007 (Task 14M).
 [[item]]
@@ -53,38 +45,23 @@ tests_macos = [
 
 [[item]]
 id = "MENU-004"
-title = "Standard items work: About, Hide / Hide Others / Show All, Minimize / Zoom, Enter / Exit Full Screen, Bring All to Front; the Window menu lists the window"
+title = "Standard menu items are wired to AppKit's own actions with a nil target (About, Hide / Hide Others / Show All, Minimize / Zoom, Enter Full Screen, Bring All to Front) and the Window menu is NSApp.windowsMenu; no item is performed (their behaviour is MENU-014)"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = ["crates/noriba-gui/src/platform/macos/menu.rs"]
-steps = """
-1. Use About, Hide, Hide Others, Show All, Minimize, Zoom, Enter / Exit Full Screen and Bring All to Front from the menus
-2. Open the Window menu
-"""
-expect = "Every standard item behaves as in any Mac app and the Window menu lists the noriba window"
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::menu::menu004_standard_items_are_wired_to_appkit_actions",
+]
 
 [[item]]
 id = "MENU-005"
-title = "A menu key equivalent (Cmd+T, Cmd+W ...) runs its command exactly once"
+title = "A noriba key equivalent sent through the window's key-equivalent search, then the main menu's, is consumed by the view and runs its command exactly once: Cmd+T spawns one login shell (the login-shell launch with `-l`; no picker, the menu does not fire too) and Cmd+W opens one CloseTerminal modal"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/platform/macos/event_loop/view.rs",
-  "crates/noriba-gui/src/platform/macos/event_loop/view_callbacks.rs",
-  "crates/noriba-gui/src/platform/macos/menu.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::keys::menu005_bound_chords_run_exactly_once",
 ]
-steps = """
-1. Press Cmd+T and Cmd+W (and the other bound chords) once each and count the effect
-"""
-expect = "Each chord runs its command exactly once (no double spawn / double close through the menu)"
 
 [[item]]
 id = "MENU-006"
@@ -99,6 +76,7 @@ tests_macos = [
   "noriba-gui[lib]::platform::macos::tests::dnd::mac_host_drop_files_goes_through_on_drop_files",
   "noriba-gui[lib]::platform::macos::tests::dnd::mac_host_drop_files_outside_the_body_is_ignored",
   "noriba-gui[test:drop_accept]::on_drop_files_outside_body_sends_nothing",
+  "noriba-gui[test:macos_events]::mouse::mev009_drag_and_drop_accepts_the_body_and_refuses_the_sidebar",
 ]
 
 [[item]]
@@ -190,3 +168,18 @@ tests = [
   "noriba-gui[lib]::drop::tests::quote_wraps_path_with_space",
   "noriba-gui[test:win_runner_e2e]::an_hdrop_reaches_the_pty_as_a_double_quoted_path",
 ]
+
+[[item]]
+id = "MENU-014"
+title = "The standard menu items behave as in any Mac app: About, Hide / Hide Others / Show All, Minimize / Zoom, Enter / Exit Full Screen, Bring All to Front; the Window menu lists the noriba window"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = ["crates/noriba-gui/src/platform/macos/menu.rs"]
+steps = """
+1. Use About, Hide, Hide Others, Show All, Minimize, Zoom, Enter / Exit Full Screen and Bring All to Front from the menus
+2. Open the Window menu
+"""
+expect = "Every standard item behaves as in any Mac app and the Window menu lists the noriba window"

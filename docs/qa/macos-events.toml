@@ -1,0 +1,178 @@
+area = "macos-events"
+title = "macOS translation layer: AppKit selectors through the real window stack"
+
+# v0.4.18 (QA-3): the macOS translation layer - every AppKit selector the
+# TerminalView / AppDelegate implement, driven through the real window
+# stack on the main thread (tests/macos_events, spec §3.7).
+
+[[item]]
+id = "MEV-001"
+title = "keyDown: on the view routes Up / Return through the router (consumed; ESC [A and CR reach the PTY) and a plain letter is not consumed by the router (the interpretKeyEvents: forward itself is not observed); insertText: puts text (accents, Yen, backslash, CJK, emoji) on the PTY verbatim"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::keys::mev001_special_keys_are_routed_and_consumed",
+  "noriba-gui[test:macos_events]::keys::mev001_plain_letters_are_not_consumed_by_the_router",
+  "noriba-gui[test:macos_events]::keys::insert_text_reaches_the_pty_verbatim",
+]
+
+[[item]]
+id = "MEV-002"
+title = "flagsChanged: releasing Command dispatches one KeyUp that commits the Cmd+Down project cycle's MRU reorder (the cycle activates the next project at once; the reorder waits for the release)"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::keys::mev002_cmd_release_commits_the_project_cycle",
+]
+
+[[item]]
+id = "MEV-003"
+title = "performKeyEquivalent: on the view consumes a bound chord (Cmd+T) and returns NO for an unbound one (Cmd+K) and for AppKit's Cmd+H"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::keys::mev003_bound_chords_are_consumed_and_unbound_are_returned",
+]
+
+[[item]]
+id = "MEV-004"
+title = "mouseDown: / mouseUp: on the view make it first responder and report the left press / release at the cell's physical px (within 1 px) with no modifiers; a Shift press reports MOD_SHIFT; mouseDragged: reports the pressed buttons; two presses in a row count as a double click in MacHost's router"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::mouse::mev004_left_click_takes_first_responder_and_reports_physical_px",
+  "noriba-gui[test:macos_events]::mouse::mev004_shift_press_reports_the_shift_modifier",
+  "noriba-gui[test:macos_events]::mouse::mev004_drag_reports_the_pressed_buttons",
+  "noriba-gui[lib]::platform::macos::tests::mouse::mac_host_mouse_down_counts_double_clicks",
+]
+
+[[item]]
+id = "MEV-005"
+title = "rightMouseDown: / rightMouseUp: through the window paste on the terminal body (also when the window is not key); in a mouse app (?1002 / ?1006) a right press, rightMouseDragged: and the release reach it as SGR button 2, motion 34 and release 2, with no paste"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::mouse::mev005_right_click_on_the_body_pastes",
+  "noriba-gui[test:macos_events]::mouse::mev005_right_drag_in_a_mouse_app_reports_sgr_motion_button_2",
+  "noriba-gui[test:macos_events]::mouse::clip032_right_click_on_a_non_key_window_pastes",
+]
+
+[[item]]
+id = "MEV-006"
+title = "mouseMoved: hovers the sidebar row under the pointer and mouseExited: dispatches MouseLeave and clears the hover; the view owns one tracking area for mouse moves and enter / exit over its visible rect"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::mouse::mev006_mouse_exited_clears_the_hover",
+  "noriba-gui[test:macos_events]::mouse::mev006_tracking_area_reports_moves_and_exits_over_the_visible_rect",
+]
+
+[[item]]
+id = "MEV-007"
+title = "scrollWheel: through the window: a precise (pixel) scroll arrives at the requested cell's physical px with precise = true, and both a precise and a line-unit (not precise) upward scroll move the viewport into the scrollback"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::smoke::scroll_reaches_the_view_at_the_requested_point",
+  "noriba-gui[test:macos_events]::mouse::mev007_scroll_wheel_moves_the_scrollback",
+  "noriba-gui[test:macos_events]::mouse::mev007_line_scroll_moves_the_scrollback",
+]
+
+[[item]]
+id = "MEV-008"
+title = "setMarkedText: is dispatched and reported back by hasMarkedText; firstRectForCharacterRange: returns a one-cell-tall screen rect inside the window, on the cursor row, near the cursor column; unmarkText commits the preedit to the PTY; insertText: reaches the PTY verbatim"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::keys::mev008_ime_marked_text_unmark_and_candidate_rect",
+  "noriba-gui[test:macos_events]::keys::insert_text_reaches_the_pty_verbatim",
+]
+
+[[item]]
+id = "MEV-009"
+title = "draggingEntered: and draggingUpdated: answer Copy over the terminal body and None over the sidebar (synthesized dragging info); performDragOperation: refuses a sidebar drop (nothing typed) and pastes a body drop's escaped path (directory and file name, no Enter)"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::mouse::mev009_drag_and_drop_accepts_the_body_and_refuses_the_sidebar",
+]
+
+[[item]]
+id = "MEV-010"
+title = "A setFrame: resize dispatches Resize and GeometryChanged (setFrameSize: / windowDidResize:), a move dispatches GeometryChanged only (windowDidMove:), and the live geometry follows both"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::mev010_resize_and_move_resnapshot_geometry",
+]
+
+[[item]]
+id = "MEV-011"
+title = "Window delegate notifications: resign / become key set focus false / true, did miniaturize / deminiaturize set minimized true / false, and an occlusion change (overridden visibility) sets occluded true / false"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::mev011_key_miniaturize_and_occlusion_delegates",
+]
+
+[[item]]
+id = "MEV-012"
+title = "viewDidChangeBackingProperties replaces a stale backing scale with the window's real one (backend DPI and layer contentsScale); windowDidChangeScreen: re-applies the real scale when the layer carries another one, and otherwise only re-snapshots the geometry (ScreenChanged)"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::mev012_backing_and_screen_changes_apply_the_scale",
+]
+
+[[item]]
+id = "MEV-013"
+title = "windowShouldClose: returns NO and dispatches CloseRequest, which opens the ExitApp modal for a live terminal and quits nothing"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::mev013_window_should_close_requests_close",
+]
+
+[[item]]
+id = "MEV-014"
+title = "applicationShouldTerminate: with no live terminal cancels, then on a later turn records one Terminate (never performed) and the next request answers TerminateNow; applicationDidChangeScreenParameters: moves an unreachable, ordered-out window to rescue_frame's frame without showing it and leaves a reachable window alone"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::mev014_terminate_and_screen_parameters",
+]
+
+[[item]]
+id = "MEV-015"
+title = "The power-source and Low Power Mode observer callbacks, triggered with overridden values, re-probe and apply Battery / Low Power Mode on and then AC / off"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::mev015_power_observers_apply_the_reprobed_values",
+]
+
+[[item]]
+id = "MEV-016"
+title = "windowWillEnterFullScreen: freezes the geometry tracker, windowDidExitFullScreen: (GeometryChanged) and windowDidFailToEnterFullScreen: release it; a real zoom: through windowShouldZoom:toFrame: on a never-shown window makes the geometry Maximized with the pre-zoom normal frame"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::mev016_full_screen_delegates_freeze_and_release_the_tracker",
+  "noriba-gui[test:macos_events]::window::mev016_should_zoom_records_the_pre_zoom_frame",
+]

@@ -119,3 +119,33 @@ steps = """
 3. Revert
 """
 expect = "pixel gate fail; report.md points to target/qa/<run>/pixel-diff/ which contains the diff images"
+
+[[item]]
+id = "QAT-011"
+title = "The main-thread test runner speaks the libtest subset xtask parses (--list, --list --ignored, --ignored --exact, substring / exact filters, --logfile lines, the per-test and result lines) and xtask parses its list and run output"
+introduced = "v0.4.18"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::test_runner::tests::default_run_reports_ok_failed_and_ignored_like_libtest",
+  "noriba-gui[lib]::test_runner::tests::list_and_list_ignored_match_libtest",
+  "noriba-gui[lib]::test_runner::tests::ignored_exact_runs_only_that_ignored_test",
+  "noriba-gui[lib]::test_runner::tests::substring_filter_and_exact_filter",
+  "noriba-gui[lib]::test_runner::tests::accepted_and_rejected_flags",
+  "noriba-gui[lib]::test_runner::tests::empty_table_prints_a_zero_summary",
+  "xtask[lib]::testrun::tests::main_thread_runner_output_parses_like_libtest",
+  "xtask[lib]::testlist::tests::main_thread_runner_list_parses",
+]
+
+[[item]]
+id = "QAT-012"
+title = "The macOS harness leaves no process state behind (QUIT_CONFIRMED, os_state overrides, record mode, delegate, main menu), does not change the frontmost app or activate noriba, never writes the general pasteboard and never spawns or restores a native PTY"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::smoke::harness_drop_restores_process_state",
+  "noriba-gui[test:macos_events]::smoke::harness_window_does_not_take_the_foreground",
+  "noriba-gui[test:macos_events]::smoke::record_mode_clipboard_never_touches_the_general_pasteboard",
+  "noriba-gui[test:macos_events]::smoke::test_boot_never_spawns_a_native_pty",
+]

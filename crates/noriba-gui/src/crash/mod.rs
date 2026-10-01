@@ -159,6 +159,22 @@ pub fn install_seh_handler() {
 /// See `startup_detect::detect_and_advance` for details.
 pub use startup_detect::detect_and_advance as detect_previous_crash;
 
+/// Test seam (v0.4.18 spec §3.6): this OS's `SystemEnv` collector, so the
+/// pixel snapshot harness can record the render environment (OS version /
+/// GPU) next to its images without naming the per-OS module.
+#[cfg(target_os = "windows")]
+#[doc(hidden)]
+pub fn collect_system_env_for_snapshot() -> noriba_config::crash_report::SystemEnv {
+    system_env::collect()
+}
+
+/// macOS twin of the Windows `collect_system_env_for_snapshot`.
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub fn collect_system_env_for_snapshot() -> noriba_config::crash_report::SystemEnv {
+    system_env_macos::collect_system_env()
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WriterError {
     #[error("crash diagnostics disabled by settings")]

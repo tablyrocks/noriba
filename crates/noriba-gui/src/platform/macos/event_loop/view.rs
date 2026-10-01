@@ -23,22 +23,19 @@ use objc2_quartz_core::CAMetalLayer;
 use noriba_config::Config;
 use noriba_config::settings::SettingsState;
 use noriba_config::workspace::WorkspaceState;
-use noriba_render::RenderBackend;
-use noriba_render::metal::MetalBackend;
 
-use crate::app::{App, KeyRouted, MenuCommand, Persistence};
+use crate::app::{KeyRouted, MenuCommand, Persistence};
 use crate::cli::Cli;
 use crate::composition::marked_decoration;
 use crate::crash::PreviousCrash;
 use crate::platform::macos::dnd::{
     drag_operation, dragging_point_px, file_paths_from_pasteboard, register_drag_types,
 };
-use crate::platform::macos::geometry::{backing_scale_factor, physical_size, view_point_to_px};
+use crate::platform::macos::geometry::{backing_scale_factor, view_point_to_px};
 use crate::platform::macos::ime::{marked_segments, ns_object_to_string};
 use crate::platform::macos::input::{ns_modifiers_to_mods, pressed_buttons_to_mask};
-use crate::platform::macos::power::{
-    install_power_observers, query_low_power_mode, query_power_source,
-};
+use crate::platform::macos::os_state;
+use crate::platform::macos::power::install_power_observers;
 use crate::platform::macos::redraw::RedrawScheduler;
 use crate::platform::macos::timer::start_tick_threads;
 use crate::platform::macos::window::Window;
@@ -46,9 +43,7 @@ use crate::shortcut::ShortcutScheme;
 use crate::state::shell_choice::ShellChoice;
 use crate::window::MouseButton;
 
-use super::{
-    ImeSnapshot, KeyDownInput, MacHost, MacInputHost, PendingInput, drain_pending, key_down_input,
-};
+use super::{ImeSnapshot, KeyDownInput, MacHost, PendingInput, drain_pending, key_down_input};
 
 /// Win32 `VK_CONTROL`: reported on a Control release (Windows parity; the
 /// Mac scheme commits a project cycle on Command release instead).
@@ -71,7 +66,7 @@ pub struct BootArgs {
 
 /// Instance variables for `TerminalView`.
 pub struct TerminalViewIvars {
-    /// `None` until [`TerminalView::boot`] has built the `App`.
+    /// `None` until [`TerminalView::boot_with`] has built the `App`.
     pub(crate) host: RefCell<Option<MacHost>>,
     pub(crate) pending: RefCell<VecDeque<PendingInput>>,
     /// Strong owner of the view's redraw scheduler. Lives on the main
@@ -602,7 +597,7 @@ fn marked_text_attribute_keys() -> Retained<NSArray<NSAttributedStringKey>> {
 
 impl TerminalView {
     /// Creates a `TerminalView` hosted by a `CAMetalLayer`. The `App` is
-    /// built later by [`TerminalView::boot`], once the view is in its
+    /// built later by [`TerminalView::boot_with`], once the view is in its
     /// window (so the real backing scale factor is known).
     pub(super) fn new(
         mtm: MainThreadMarker,
@@ -686,7 +681,7 @@ impl TerminalView {
 
     fn dispatch_mouse_move(&self, event: &NSEvent) {
         let (x, y) = self.event_px(event);
-        let buttons = pressed_buttons_to_mask(NSEvent::pressedMouseButtons());
+        let buttons = pressed_buttons_to_mask(os_state::pressed_mouse_buttons());
         let mods = ns_modifiers_to_mods(event.modifierFlags());
         self.dispatch(PendingInput::MouseMove {
             x,
@@ -710,53 +705,25 @@ impl TerminalView {
             .expect("TerminalView's installed layer must remain a CAMetalLayer")
     }
 
-    /// Build the Metal backend, `Window` and `App`, install the host, then
-    /// wire the render callback and tick timers (spec §4.7). Call after
-    /// the view is its window's content view.
-    pub(super) fn boot(&self, mtm: MainThreadMarker, args: BootArgs) -> anyhow::Result<()> {
-        let scale = backing_scale_factor(self);
-        let layer = self.metal_layer();
-        layer.setContentsScale(scale);
-        let size = self.bounds().size;
-        let (w_px, h_px) = physical_size(size.width, size.height, scale);
+    /// The view's redraw scheduler (owned clone), for `boot_with`.
+    pub(super) fn redraw_scheduler(&self) -> RedrawScheduler {
+        self.ivars().redraw.clone()
+    }
 
-        let mut backend = MetalBackend::new(layer)
-            .map_err(|e| anyhow::anyhow!("failed to create MetalBackend: {e:?}"))?;
-        backend
-            .resize(w_px, h_px)
-            .map_err(|e| anyhow::anyhow!("failed to size MetalBackend: {e:?}"))?;
+    /// Keep a `Window` clone for the window-delegate callbacks.
+    pub(super) fn set_window_services(&self, window: Window) {
+        *self.ivars().services.borrow_mut() = Some(window);
+    }
 
-        let redraw = self.ivars().redraw.clone();
-        let window = Window::new(mtm, self, redraw.clone());
-        *self.ivars().services.borrow_mut() = Some(window.clone());
-        let wake = window.make_wake_fn();
-        let app = App::new_macos(
-            backend,
-            window,
-            wake,
-            &args.config,
-            scale as f32,
-            args.workspace,
-            args.cli_shell,
-            args.settings,
-            args.cli,
-            args.previous_crashes,
-            args.persistence,
-            args.hook_dir,
-        )?;
-
-        *self.ivars().host.borrow_mut() = Some(MacHost::new(app, MacInputHost::new(redraw, scale)));
-        self.install_callbacks(mtm);
-        // Apply anything AppKit delivered while the host did not exist yet
-        // (the `setContentView:` resize, early focus).
-        self.drain_pending_inputs();
-        Ok(())
+    /// Install the booted host.
+    pub(super) fn install_host(&self, host: MacHost) {
+        *self.ivars().host.borrow_mut() = Some(host);
     }
 
     /// Point the redraw scheduler and the tick threads at this view. The
     /// closures hold a weak reference so the view's own scheduler does not
     /// keep it alive.
-    fn install_callbacks(&self, mtm: MainThreadMarker) {
+    pub(super) fn install_callbacks(&self, mtm: MainThreadMarker) {
         let view = Weak::new(self);
         self.ivars().redraw.set_render_callback(
             mtm,
@@ -789,12 +756,12 @@ impl TerminalView {
             mtm,
             Box::new(move || {
                 if let Some(view) = power_view.load() {
-                    view.dispatch(PendingInput::PowerSource(query_power_source()));
+                    view.dispatch(PendingInput::PowerSource(os_state::power_source()));
                 }
             }),
             Box::new(move || {
                 if let Some(view) = low_power_view.load() {
-                    view.dispatch(PendingInput::LowPowerMode(query_low_power_mode()));
+                    view.dispatch(PendingInput::LowPowerMode(os_state::low_power_mode()));
                 }
             }),
         );
@@ -821,6 +788,7 @@ impl TerminalView {
 
     /// Queue `input` and apply everything queued if the host is free.
     pub(super) fn dispatch(&self, input: PendingInput) {
+        super::view_callbacks::log_dispatch(&input);
         self.ivars().pending.borrow_mut().push_back(input);
         self.drain_pending_inputs();
     }
@@ -845,7 +813,7 @@ impl TerminalView {
         }
     }
 
-    fn drain_pending_inputs(&self) {
+    pub(super) fn drain_pending_inputs(&self) {
         let ivars = self.ivars();
         drain_pending(
             &ivars.pending,
@@ -877,6 +845,7 @@ impl TerminalView {
                 .push_back(PendingInput::Key(input));
             KeyRouted::Consumed
         });
+        super::view_callbacks::log_routed(routed);
         self.drain_pending_inputs();
         routed
     }
@@ -893,8 +862,10 @@ impl TerminalView {
         if routed.is_none() {
             tracing::debug!(?input, "host busy on performKeyEquivalent:; left to AppKit");
         }
+        let routed = routed.unwrap_or(KeyRouted::NotConsumed);
+        super::view_callbacks::log_routed(routed);
         self.drain_pending_inputs();
-        routed.unwrap_or(KeyRouted::NotConsumed)
+        routed
     }
 
     /// `MacHost::key_down` with a direct borrow, released on return;

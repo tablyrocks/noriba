@@ -8,6 +8,7 @@ use crate::app::App;
 use crate::platform::macos::event_loop::{MacHost, MacInputHost};
 use crate::platform::macos::redraw::{PostFn, RedrawScheduler};
 
+mod boot;
 mod dnd;
 mod geometry;
 mod hosting;
@@ -20,6 +21,7 @@ mod option_meta;
 mod power;
 mod quit;
 mod screen;
+mod seams;
 mod services;
 
 type Block = Box<dyn FnOnce() + Send>;

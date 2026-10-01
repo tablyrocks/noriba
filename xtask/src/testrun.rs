@@ -324,4 +324,17 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn main_thread_runner_output_parses_like_libtest() {
+        let out = include_str!("../tests/fixtures/macos_events_run.txt");
+        let log = include_str!("../tests/fixtures/macos_events_log.txt");
+        let run = parse_run_with_log(out, Some(log), &Exit::Code(0));
+        assert_eq!(
+            run.results.get("smoke::runner_runs_on_the_main_thread"),
+            Some(&Outcome::Ok)
+        );
+        let s = run.summary.expect("summary");
+        assert_eq!((s.passed, s.failed, s.ignored), (1, 0, 0));
+    }
 }

@@ -100,4 +100,5 @@ tests_macos = [
   "noriba-gui[test:new_terminal_spawn_macos]::cmd_t_plus_button_and_single_candidate_request_spawn_the_login_shell_at_once",
   "noriba-gui[test:new_terminal_request]::single_candidate_is_refused_while_a_modal_is_open",
   "noriba-gui[lib]::state::shell_choice::tests::new_terminal_plan_tests::single_candidate_spawns_it_immediately",
+  "noriba-gui[test:macos_events]::keys::menu005_bound_chords_run_exactly_once",
 ]

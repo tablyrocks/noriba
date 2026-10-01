@@ -44,22 +44,13 @@ tests_macos = [
 
 [[item]]
 id = "RENDER-004"
-title = "After another Space for 30 s, or a screen lock, the latest screen shows at once on return"
+title = "With the occlusion state overridden: while hidden no GPU frame is presented but PTY output is still fed to the terminal; returning to visible schedules a frame by itself and that frame is full, with cursor blink off and on (pixels are not read)"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
-kind = "manual"
-reason = "os-event"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-gui/src/platform/macos/event_loop/**",
-  "crates/noriba-gui/src/app/frame_policy.rs",
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::render004_returning_from_occlusion_draws_a_full_frame_with_the_latest_output",
 ]
-steps = """
-1. Move to another Space, wait 30 s and come back
-2. Lock the screen (Ctrl+Cmd+Q) and unlock
-"""
-expect = "The latest screen shows the moment the window is visible again"
 
 [[item]]
 id = "RENDER-005"
@@ -113,23 +104,14 @@ tests_macos = [
 
 [[item]]
 id = "RENDER-009"
-title = "Metal elevation shadows (gallery Elevation / PreviewCard, the startup screen) look like the Windows ones: soft, uncut corners, MainTerminal glow"
+title = "Metal elevation shadows (gallery Elevation / PreviewCard scenes) and the gui snapshot scenes (startup screen, toasts, modals) match the blessed macOS baselines pixel for pixel (the baseline itself is judged by RENDER-017)"
 introduced = "v0.5.0-mac.5b"
 os = ["macos"]
-kind = "manual"
-reason = "visual-judgement"
-automate_in = "v0.4.18"
-recheck = "when-touched"
-paths = [
-  "crates/noriba-render/src/metal/shadow.rs",
-  "crates/noriba-render/src/metal/canvas.rs",
-  "crates/noriba-gallery/src/primitives/elevation_shadow.rs",
+kind = "auto"
+tests = [
+  "gate:pixel-gallery",
+  "gate:pixel-gui",
 ]
-steps = """
-1. Run `cargo run -p noriba-gallery` and compare Elevation / PreviewCard with the Windows screenshots
-2. Look at the shadows on the startup screen (PreviewCard / MainTerminal)
-"""
-expect = "Shadows look natural (corners not distorted, not cut at the edges); a soft shadow under the card and a glow on MainTerminal"
 
 [[item]]
 id = "RENDER-010"
@@ -228,3 +210,23 @@ steps = """
 2. With the cursor blinking, open Terminal Settings with Cmd+, and close it again
 """
 expect = "The toast and MainTerminal are both intact, and the modal is intact while open and after closing"
+
+[[item]]
+id = "RENDER-017"
+title = "Before the first macOS `qa bless`, the `--snapshot` BMPs (gallery Elevation / PreviewCard tiles, gui base / toasts / modal scenes) look like the Windows screenshots: soft shadows, uncut corners, MainTerminal glow, readable text"
+introduced = "v0.4.18"
+os = ["macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-render/src/metal/**",
+  "crates/noriba-gallery/src/viewer/snapshot.rs",
+]
+steps = """
+1. Run `cargo run -p noriba-gallery --release -- --snapshot target/pixel-check/gallery`
+2. Run `NORIBA_SNAPSHOT_DIR=target/pixel-check/gui cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored`
+3. Open the BMPs under `target/pixel-check/` and compare them with the Windows screenshots
+4. If they look right, run `cargo xtask qa bless` on a clean tree
+"""
+expect = "Shadows are soft with uncut corners, the MainTerminal glow is there and the text is readable, as on Windows; only then are the baselines blessed"

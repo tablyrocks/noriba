@@ -1,14 +1,11 @@
 //! Headless test constructors and `test_*` helpers for `App`, split out of
 //! `lifecycle.rs` in v0.5.0-mac.5b.
 
-#[cfg(target_os = "windows")]
 use std::time::{Duration, Instant};
 
 use noriba_config::Config;
 use noriba_config::settings::SettingsState;
-#[cfg(target_os = "windows")]
 use noriba_gallery::primitives::Rect;
-#[cfg(target_os = "windows")]
 use noriba_render::Bounds;
 #[cfg(target_os = "macos")]
 use noriba_render::RenderBackend;
@@ -20,16 +17,113 @@ use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::ShellChoice;
-#[cfg(target_os = "windows")]
 use crate::widget_tree::build::build_widget_tree;
 
-#[cfg(target_os = "windows")]
 use super::super::render::{apply_running_badges, draw_scene, viewport_rect_for};
 use super::super::{App, AppError};
 use super::boot_spawn::seeded_test_workspace;
 use super::{AppParts, Persistence};
 
+/// What a test boot of the real window stack hands `App` (v0.4.18 C2):
+/// never the user's paths, never a saved workspace, never a shell.
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub struct TestBoot {
+    pub settings: SettingsState,
+    pub persistence: Persistence,
+    pub previous_crashes: Vec<crate::crash::PreviousCrash>,
+}
+
+#[cfg(target_os = "macos")]
+impl TestBoot {
+    /// Default settings with both mouse-clipboard features off (as
+    /// `new_test_app`), saving into `dir`.
+    pub fn in_dir(dir: &std::path::Path) -> Self {
+        let mut settings = SettingsState::default();
+        settings.clipboard = noriba_config::settings::ClipboardSettings {
+            copy_on_select: false,
+            right_click_paste: false,
+        };
+        Self::with_settings(dir, settings)
+    }
+
+    pub fn with_settings(dir: &std::path::Path, settings: SettingsState) -> Self {
+        Self {
+            settings,
+            persistence: Persistence::Enabled {
+                workspace: dir.join("workspace.toml"),
+                settings: dir.join("settings.toml"),
+            },
+            previous_crashes: Vec::new(),
+        }
+    }
+}
+
 impl App {
+    /// Test helper (v0.4.18): `App` on a real `TerminalView`'s `Window` and
+    /// Metal layer, booted the hermetic way: `seeded_test_workspace()` (the
+    /// saved workspace is never read, so nothing restores a shell),
+    /// FakePty spawns, `hook_dir = None`, saves into `boot.persistence`.
+    #[cfg(target_os = "macos")]
+    #[doc(hidden)]
+    pub fn new_test_app_on_macos(
+        backend: noriba_render::metal::MetalBackend,
+        window: Window,
+        dpi_scale: f32,
+        boot: TestBoot,
+    ) -> Result<Self, AppError> {
+        let mut app = Self::from_parts(AppParts {
+            backend,
+            window,
+            wake_fn: None,
+            config: Config::default(),
+            dpi_scale,
+            workspace: Some(seeded_test_workspace()),
+            cli_shell: None,
+            settings: boot.settings,
+            cli: crate::cli::Cli::parse_from(["noriba"]),
+            previous_crashes: boot.previous_crashes,
+            persistence: boot.persistence,
+            hook_dir: None,
+        })?;
+        // The same boot-time probes as `App::new_macos`, so a test's
+        // `os_state` overrides apply before the first frame.
+        app.set_power_source(crate::platform::macos::os_state::power_source());
+        app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());
+        // Safe after `from_parts` only because `seeded_test_workspace()`
+        // has no terminals, so the boot spawned nothing before the seam.
+        app.enable_fake_spawn_for_test();
+        Ok(app)
+    }
+
+    /// Test-only: push the current workspace and settings snapshots and
+    /// write both files now instead of after the 500 ms debounce.
+    #[doc(hidden)]
+    pub fn test_flush_saves(&self) {
+        self.mark_dirty();
+        self.mark_settings_dirty();
+        if let Some(save) = self.save.as_ref() {
+            save.flush_sync();
+        }
+        if let Some(save) = self.settings_save.as_ref() {
+            save.flush_sync();
+        }
+    }
+
+    /// Test-only (v0.4.18 final review I1): flush and join both save
+    /// threads, so no debounced save can land after the test's temp dir
+    /// is removed (or in a dir the next test boots from). The handles are
+    /// taken, so later `mark_dirty` calls are no-ops, as after a close.
+    #[doc(hidden)]
+    pub fn test_shutdown_saves(&mut self) {
+        if let Some(save) = self.save.take() {
+            save.flush_and_join();
+        }
+        if let Some(save) = self.settings_save.take() {
+            save.flush_and_join();
+        }
+    }
+
     /// Test helper: construct an `App` with a hidden window, headless Direct2D/DirectWrite on Windows,
     /// or headless MetalBackend on macOS, and no child processes, for integration testing shortcut and modal dispatch.
     #[doc(hidden)]
@@ -134,6 +228,12 @@ impl App {
         })
     }
 
+    /// Test-only: how many sessions (live or dead) the app holds.
+    #[doc(hidden)]
+    pub fn test_session_count(&self) -> usize {
+        self.sessions.len()
+    }
+
     /// Test-only: mutable access to the app state for snapshot scenes.
     #[doc(hidden)]
     pub fn test_state_mut(&mut self) -> &mut AppState {
@@ -156,8 +256,9 @@ impl App {
     /// returning BGRA pixels and the median BeginDraw..EndDraw time of 20
     /// runs. The painter's snapping DPI is switched to `scale` for the
     /// duration and restored afterwards; the device context's target and
-    /// DPI are restored to the swap chain's by `D2dBackend::render_offscreen`.
-    #[cfg(target_os = "windows")]
+    /// DPI are restored to the swap chain's by `D2dBackend::render_offscreen`
+    /// (Windows); `MetalBackend::render_offscreen` (macOS) never touches the
+    /// layer, the retained frame or the DPI.
     #[doc(hidden)]
     pub fn test_render_offscreen(
         &mut self,
@@ -375,6 +476,32 @@ impl App {
         let (session, fake) = crate::session::session_with_fake(80, 24);
         self.sessions.insert(tid, session);
         (tid, fake)
+    }
+
+    /// Test-only: the text the user is looking at (honours the scrolled
+    /// viewport, unlike `test_session_visible_text`), one row per line.
+    #[doc(hidden)]
+    pub fn test_session_displayed_text(&self, tid: crate::state::ids::TerminalId) -> String {
+        let session = self
+            .sessions
+            .get(&tid)
+            .expect("test_session_displayed_text: tid");
+        let terminal = session.terminal();
+        let mut out = String::new();
+        for row in 0..terminal.viewport_rows() {
+            if let Some(r) = terminal.visible_row(row) {
+                out.extend(r.cells.iter().map(|c| c.ch));
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Test-only: the session's grid size as `(cols, rows)`.
+    #[doc(hidden)]
+    pub fn test_session_dims(&self, tid: crate::state::ids::TerminalId) -> (u16, u16) {
+        let session = self.sessions.get(&tid).expect("test_session_dims: tid");
+        (session.cols(), session.rows())
     }
 
     /// Test-only: capture the active terminal's visible screen text as a

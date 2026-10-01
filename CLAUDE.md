@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.17** (Windows) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.18** (Windows) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -596,6 +596,62 @@ the real taskbar) -> one fix wave -> re-review clean. Final records: Windows
 gates with pixel skipped by design, 2,052 / 0 / 1; `qa status v0.4.17` exit 0
 with all 17 manual lines (11 Windows, 6 macOS) OK.
 
+v0.4.18 (2026-10-02): macOS OS event synthesis (QA-3) - the macOS `os-event`
+manual QA is turned into in-process tests that drive the REAL `NSApplication` /
+`NSWindow` / `TerminalView` selectors. The tests are one `harness = false` binary,
+`crates/noriba-gui/tests/macos_events/` (main thread, one `MacHarness` at a time,
+tests registered in `main.rs`'s table), run by the OS-neutral hidden
+`noriba_gui::test_runner` (libtest-style CLI incl. `--list` / `--skip` /
+`--include-ignored`, 10 s default per-test timeout, lazy AppKit warm-up before
+the first run test because the cold `NSApplication::sharedApplication` takes
+~4 s). `MacHarness` (hidden `platform/macos/test_synth`) builds the production
+window through `build_main_window` with `WindowOpts::test()`: a never-key
+`OffscreenWindow` (NSWindow subclass with a pass-through
+`constrainFrameRect:toScreen:`, injected via `WindowClass::Offscreen`; product =
+plain `NSWindow`) shown with `ShowMode::OffscreenBack` (`orderBack:` at x =
+-20000, behind every other app's window). `AppBoot::Test` / `App::new_test_app_on`
+boot a real `App` without touching the real Application Support. Two seams carry
+the invariants: live OS reads go through `platform/macos/os_state` (key window,
+occlusion, power, Low Power Mode, ... overridable per test; the harness always
+sets `occlusion_visible = Some(true)`) and OS side effects go through
+`platform/macos/side_effects` (record mode: `Terminate`, bring-forward, bell,
+Dock bounce, Finder open are logged, not executed). `Drop` order: drain the main
+queue while record mode is still on, then restore overrides and
+`QUIT_CONFIRMED`, and join the save threads (no leaked temp dirs).
+Spike findings (spec §9.1) that shaped the design: no window is ever key
+without activating the app (focus-dependent rows go through the `os_state`
+override); `NSApp.sendEvent:` sends key equivalents straight to the main menu,
+so chords go `window.performKeyEquivalent` then `mainMenu.performKeyEquivalent`
+(MENU-005 / KEY-004 titles say so); never-ordered windows get no mouse or scroll
+(scroll uses the CG location `(wx, primaryH - wy)` + `window.sendEvent:`);
+synthesized keys bypass the input method, so dead-key composition stays manual
+(KEY-013); the AppKit-performed chords Cmd+H / Cmd+M / Cmd+Q / Ctrl+Cmd+F are
+never sent as events. Window-class injection (OffscreenWindow) was 洋一郎さん's
+decision after the spike. Two harness flakes were fixed: Mission Control closed
+without a pick made the Dock front the owner of the topmost window, so the test
+process became the active app (`OffscreenFront` -> `OffscreenBack`, plus
+`smoke::harness_window_is_behind_every_other_app_window` and a per-test
+`assert_still_in_background`); and the 4 s AppKit cold start tripped the 10 s
+watchdog under load (lazy warm-up). Metal snapshots:
+`MetalBackend::render_offscreen` (`open_canvas` / `draw_into_texture` shared
+with `open_frame` and `test_support::Offscreen`), `App::test_render_offscreen`
+on macOS, gallery snapshots on Metal, and `pixel_snapshots.rs` now runs on
+both OSes (scales Windows 1.0/1.5, macOS 1.0/2.0, `env.json` with
+`SystemEnv` OS + GPU); `qa run`'s `pixel-gui` / `pixel-gallery` gates are real
+on macOS (first `qa bless`: `macOS 26.3.1 (25D2128)` / `Apple M1 Pro`;
+baselines stay out of the repo). Known gallery leftover: the `widgets-t3` tile
+is an empty padding tile on both OSes (roadmap §5.3, needs a re-bless on both).
+QA manifests: the 21 `automate_in = "v0.4.18"` rows are `auto`, new
+`docs/qa/macos-events.toml` MEV-001..016, QAT-011 (runner) / QAT-012 (hermetic
+harness), 7 `when-touched` manual splits, macOS manual rows 41 -> 27,
+`os-event` manual rows 23 -> 9. Product behaviour is unchanged. Whole-branch
+review "With fixes" (Critical 0 / Important 3 / Minor 8: harness temp-dir leak,
+runner `--skip`, three over-claiming titles) -> one fix wave -> re-review clean.
+Final records: Windows `e472a5a` 11/11 gates, `cargo test --workspace` 2,157
+passed / 0 failed / 6 ignored, pixel 0-diff; macOS `472b7e5` (results-only diff)
+11/11 gates incl. both pixel gates, 148 items pass, 2,141 / 0 / 2 (v0.4.17
+baseline 2,052 / 0 / 1). `qa status v0.4.18` exit 0 with all 31 manual lines (Windows 10, macOS 21, incl. RENDER-017) ticked OK (`docs/qa/results/v0.4.18-manual.md`).
+
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
@@ -1095,6 +1151,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.16 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.16-qa-automation.md`
 - v0.4.17 design (Windows OS event synthesis): `docs/superpowers/specs/2026-10-01-noriba-v0.4.17-windows-event-synthesis-design.md`
 - v0.4.17 plan: `docs/superpowers/plans/2026-10-01-noriba-v0.4.17-windows-event-synthesis.md`
+- v0.4.18 design (macOS OS event synthesis + Metal snapshot): `docs/superpowers/specs/2026-10-01-noriba-v0.4.18-macos-event-synthesis-design.md`
+- v0.4.18 plan: `docs/superpowers/plans/2026-10-01-noriba-v0.4.18-macos-event-synthesis.md`
 - QA migration ledger: `docs/qa/migration-ledger.md`
 - Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
 
@@ -1352,6 +1410,7 @@ Key patterns that are easy to break:
   `test_synth::install_handler_for_test` (one harness per thread; shown windows are
   no-activate tool windows that must not take the foreground; call `pump()` for
   messages DefWindowProc posts).
+- **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new live OS read on macOS goes through `platform/macos/os_state`, a new OS side effect through `platform/macos/side_effects`; a new AppKit selector gets a MEV-* row and a `macos_events` test.
 - **`Pty` is a trait** with `NativePty` (real PTY via portable-pty: ConPTY on
   Windows, openpty on unix) and `FakePty`
   (in-memory) implementations. Prefer `FakePty` for unit tests that need

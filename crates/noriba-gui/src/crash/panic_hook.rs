@@ -63,11 +63,17 @@ pub fn install_panic_hook_early() {
         #[cfg(target_os = "windows")]
         show_message_box_with_report_path(info, get_last_report_path());
         #[cfg(target_os = "macos")]
-        super::panic_dialog_macos::show_panic_dialog(&fatal_error_message(
-            &panic_location(info),
-            &extract_payload(info),
-            get_last_report_path().as_deref(),
-        ));
+        {
+            let message = fatal_error_message(
+                &panic_location(info),
+                &extract_payload(info),
+                get_last_report_path().as_deref(),
+            );
+            match DIALOG_PRESENTER.get() {
+                Some(present) => present(FATAL_ERROR_TITLE, &message),
+                None => super::panic_dialog_macos::show_panic_dialog(&message),
+            }
+        }
 
         // 5) Force exit — unwinding back into the message loop would leave
         //    the window in a broken state.
@@ -192,12 +198,12 @@ fn panic_location(info: &std::panic::PanicHookInfo) -> String {
 
 /// Test-only replacement for the fatal-error `MessageBoxW` (v0.4.17 CRASH-002).
 /// Never set by the product.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 static DIALOG_PRESENTER: std::sync::OnceLock<fn(&str, &str)> = std::sync::OnceLock::new();
 
 /// Test-only: show the fatal-error dialog through `f(title, body)` instead of
 /// `MessageBoxW`. The first call wins (the hook ends the process anyway).
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 #[doc(hidden)]
 pub fn set_panic_dialog_presenter_for_test(f: fn(&str, &str)) {
     let _ = DIALOG_PRESENTER.set(f);

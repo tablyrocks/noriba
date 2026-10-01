@@ -1,8 +1,12 @@
-//! mac.1b pixel gate for the composed gui (spec §7). Ignored by default:
+//! mac.1b pixel gate for the composed gui (spec §7), on macOS too since
+//! v0.4.18 (Metal `render_offscreen`, spec §3.6). Ignored by default:
 //!   write:   $env:NORIBA_SNAPSHOT_DIR="target/pixel-baseline/gui"
 //!   compare: $env:NORIBA_SNAPSHOT_BASELINE="target/pixel-baseline/gui"
 //! cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture
-#![cfg(target_os = "windows")]
+//! Each run also writes the render environment (`{"os", "gpu"}`) as
+//! `env.json`: next to the BMPs when writing, and into a sibling `gui-env/`
+//! of the baseline when comparing (read by `cargo xtask qa`).
+#![cfg(any(target_os = "windows", target_os = "macos"))]
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
@@ -20,6 +24,19 @@ const SAMPLE: &[u8] = b"\x1b[32m$ cargo test\x1b[0m\r\n\x1b[38;2;120;200;255mok\
 \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x8e\x89\r\n";
 
 type Setup = fn(&mut App);
+
+/// Scales each OS's displays really use (v0.4.18 spec §1.3); the
+/// baselines are per OS, so they need not match.
+#[cfg(target_os = "windows")]
+const SCALES: [f32; 2] = [1.0, 1.5];
+#[cfg(target_os = "macos")]
+const SCALES: [f32; 2] = [1.0, 2.0];
+
+/// Two installed monospace families for the Terminal Settings font list.
+#[cfg(target_os = "windows")]
+const SETTINGS_FONTS: [&str; 2] = ["Cascadia Mono", "Consolas"];
+#[cfg(target_os = "macos")]
+const SETTINGS_FONTS: [&str; 2] = ["Menlo", "Monaco"];
 
 fn settle_modal(app: &mut App) {
     if let Some(top) = app.test_state_mut().modal_stack.last_mut() {
@@ -42,7 +59,7 @@ fn scene_modal_confirm(app: &mut App) {
 fn scene_terminal_settings(app: &mut App) {
     scene_base(app);
     let terminal = app.settings().terminal.clone();
-    let fonts = std::sync::Arc::new(vec!["Cascadia Mono".to_string(), "Consolas".to_string()]);
+    let fonts = std::sync::Arc::new(SETTINGS_FONTS.map(String::from).to_vec());
     app.test_state_mut()
         .modal_stack
         .push(Modal::terminal_settings(&terminal, false, fonts));
@@ -118,7 +135,7 @@ fn gui_pixel_snapshots() {
     let mut timings = String::new();
     let mut differing = 0;
     let mut total = 0;
-    for scale in [1.0f32, 1.5] {
+    for scale in SCALES {
         for (name, setup, clip) in SCENES {
             let mut app = App::new_test_app().expect("test app");
             setup(&mut app);
@@ -161,6 +178,17 @@ fn gui_pixel_snapshots() {
     }
     if let Some(dir) = &write_dir {
         std::fs::write(dir.join("timings.txt"), timings).expect("timings");
+    }
+    let env_dir = write_dir.clone().or_else(|| {
+        baseline
+            .as_ref()
+            .and_then(|b| b.parent().map(|p| p.join("gui-env")))
+    });
+    if let Some(dir) = env_dir {
+        let env = noriba_gui::crash::collect_system_env_for_snapshot();
+        let json = serde_json::json!({ "os": env.os_version, "gpu": env.gpu_adapter });
+        std::fs::create_dir_all(&dir).expect("env dir");
+        std::fs::write(dir.join("env.json"), json.to_string()).expect("env.json");
     }
     println!("snapshot compare: {total} scenes, {differing} differing");
     assert_eq!(differing, 0);

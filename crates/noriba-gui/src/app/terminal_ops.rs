@@ -15,9 +15,51 @@ use crate::state::project::{TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::{ShellChoice, ShellInit};
 use crate::widget_id::NewTerminalShell;
 
-use super::{App, AppError, spawn_session};
+use super::{App, AppError, FakeSpawn, spawn_session};
 
 impl App {
+    /// Test-only (v0.4.18 C2b): route every later spawn / Reconnect through FakePty.
+    /// Turned on after `from_parts`, so it is safe only because the test
+    /// boots seed a workspace with no terminals (nothing spawned before it).
+    #[doc(hidden)]
+    pub fn enable_fake_spawn_for_test(&mut self) {
+        self.fake_spawns.get_or_insert_with(Vec::new);
+    }
+
+    /// Test-only: the launches the fake spawn seam intercepted.
+    #[doc(hidden)]
+    pub fn test_fake_spawns(&self) -> &[FakeSpawn] {
+        self.fake_spawns.as_deref().unwrap_or(&[])
+    }
+
+    /// Record `pty_spec` as an intercepted launch and return its new
+    /// `FakePty`; `None` when the seam is off.
+    fn push_fake_spawn(
+        &mut self,
+        pty_spec: &PtySpec,
+    ) -> Option<std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>> {
+        let spawns = self.fake_spawns.as_mut()?;
+        let fake = std::sync::Arc::new(std::sync::Mutex::new(noriba_pty::FakePty::new()));
+        spawns.push(FakeSpawn {
+            exe: pty_spec.exe.clone(),
+            args: pty_spec.args.clone(),
+            cwd: pty_spec.cwd.clone(),
+            pty: fake.clone(),
+        });
+        Some(fake)
+    }
+
+    /// The fake session for `pty_spec`, when the seam is on.
+    fn fake_session(&mut self, pty_spec: &PtySpec, cols: u16, rows: u16) -> Option<Session> {
+        let fake = self.push_fake_spawn(pty_spec)?;
+        Some(Session::with_defaults(
+            crate::session::fake_pty_box(fake),
+            cols,
+            rows,
+            self.terminal_defaults,
+        ))
+    }
+
     /// v0.5.0-mac.5a: the launch a running `App` builds for `shell`. Both
     /// `spawn_terminal` and `reconnect_terminal` go through here, so a
     /// reconnected session gets exactly the argv + env (`ZDOTDIR`,
@@ -93,15 +135,18 @@ impl App {
             .wake_fn
             .clone()
             .unwrap_or_else(|| self.window().make_wake_fn());
-        let session = spawn_session(
-            pty_spec,
-            init,
-            Some(wake),
-            cols,
-            rows,
-            self.terminal_defaults,
-            self.settings.crash_diagnostics.include_pty_output,
-        )?;
+        let session = match self.fake_session(&pty_spec, cols, rows) {
+            Some(session) => session,
+            None => spawn_session(
+                pty_spec,
+                init,
+                Some(wake),
+                cols,
+                rows,
+                self.terminal_defaults,
+                self.settings.crash_diagnostics.include_pty_output,
+            )?,
+        };
 
         let active_pid = self.state.active_project;
         if let Some(project) = self
@@ -135,6 +180,10 @@ impl App {
         let Some((pty_spec, init)) = self.reconnect_launch_spec(tid) else {
             return Ok(());
         };
+        if let Some(fake) = self.push_fake_spawn(&pty_spec) {
+            self.reconnect_terminal_with_pty(tid, crate::session::fake_pty_box(fake));
+            return Ok(());
+        }
         let wake = self
             .wake_fn
             .clone()

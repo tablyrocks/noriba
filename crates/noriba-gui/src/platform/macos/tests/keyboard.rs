@@ -282,7 +282,8 @@ fn mac_host_unbound_cmd_chords_are_left_to_appkit() {
     let Some((mut host, fake)) = seeded_host() else {
         return;
     };
-    // ⌘H (Hide), ⌃⌘F (Enter Full Screen: must not become ACK), ⌘Home.
+    // ⌘H (Hide), ⌃⌘F (Enter Full Screen: must not become ACK), ⌘Home,
+    // ⌘M (Minimize) and ⌘Q (Quit).
     for (key_code, chars, flags) in [
         (0x04, "h", NSEventModifierFlags::Command),
         (
@@ -291,6 +292,8 @@ fn mac_host_unbound_cmd_chords_are_left_to_appkit() {
             NSEventModifierFlags::Command | NSEventModifierFlags::Control,
         ),
         (0x73, "", NSEventModifierFlags::Command),
+        (0x2E, "m", NSEventModifierFlags::Command),
+        (0x0C, "q", NSEventModifierFlags::Command),
     ] {
         let input = key_down_input(key_code, Some(chars), flags).expect("routed");
         assert_eq!(host.key_down(input), KeyRouted::NotConsumed, "{chars:?}");

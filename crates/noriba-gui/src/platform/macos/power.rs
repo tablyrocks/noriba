@@ -97,6 +97,14 @@ static POWER_SOURCE_CALL: LazyLock<CoalescedMainCall> =
 static LOW_POWER_CALL: LazyLock<CoalescedMainCall> =
     LazyLock::new(|| CoalescedMainCall::new(main_queue_post()));
 
+/// Test-only: run both observer handlers as if the OS had posted a
+/// power-source and a Low Power Mode change (MEV-015).
+#[doc(hidden)]
+pub fn trigger_power_observers_for_test() {
+    POWER_SOURCE_CALL.request();
+    LOW_POWER_CALL.request();
+}
+
 static OBSERVERS: Once = Once::new();
 
 /// Register the main-thread handlers run after a power-source / Low Power
