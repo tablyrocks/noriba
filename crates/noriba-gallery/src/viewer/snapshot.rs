@@ -3,14 +3,11 @@
 //! The scene list is data: later tasks change how a scene is drawn, never
 //! which scenes exist (spec §7.2).
 
-#![cfg(target_os = "windows")]
-
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use noriba_config::{FontConfig, ThemeConfig};
-use noriba_render::d2d::D2dBackend;
 use noriba_render::grid::CompositionView;
 use noriba_render::snapshot::{self, Image};
 use noriba_render::{Canvas, Color, GridPainter, RenderBackend};
@@ -20,7 +17,64 @@ use crate::primitives::{ElevationShadow, Spinner};
 use crate::tokens::{Elevation, Palette};
 use crate::ui_fonts::UiFonts;
 
+/// The offscreen entry both backends provide (v0.4.18 spec §3.6).
+pub trait OffscreenBackend: RenderBackend {
+    fn render_offscreen_dyn(
+        &mut self,
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        f: &mut dyn FnMut(&mut dyn Canvas),
+    ) -> Result<(Vec<u8>, Duration), noriba_render::RenderError>;
+}
+
+#[cfg(target_os = "windows")]
+impl OffscreenBackend for noriba_render::d2d::D2dBackend {
+    fn render_offscreen_dyn(
+        &mut self,
+        w: u32,
+        h: u32,
+        scale: f32,
+        f: &mut dyn FnMut(&mut dyn Canvas),
+    ) -> Result<(Vec<u8>, Duration), noriba_render::RenderError> {
+        self.render_offscreen(w, h, scale, |c| f(c))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl OffscreenBackend for noriba_render::metal::MetalBackend {
+    fn render_offscreen_dyn(
+        &mut self,
+        w: u32,
+        h: u32,
+        scale: f32,
+        f: &mut dyn FnMut(&mut dyn Canvas),
+    ) -> Result<(Vec<u8>, Duration), noriba_render::RenderError> {
+        self.render_offscreen(w, h, scale, |c| f(c))
+    }
+}
+
+/// One backend per scale, built the way each OS's gallery viewer builds it.
+#[cfg(target_os = "windows")]
+fn new_backend(scale: f32) -> Result<noriba_render::d2d::D2dBackend> {
+    noriba_render::d2d::D2dBackend::new_offscreen(1, 1, scale).context("D2dBackend::new_offscreen")
+}
+
+#[cfg(target_os = "macos")]
+fn new_backend(scale: f32) -> Result<noriba_render::metal::MetalBackend> {
+    let mut backend =
+        noriba_render::metal::MetalBackend::new(objc2_quartz_core::CAMetalLayer::new())
+            .map_err(|e| anyhow::anyhow!("MetalBackend::new: {e:?}"))?;
+    backend
+        .set_dpi(scale)
+        .map_err(|e| anyhow::anyhow!("set_dpi: {e:?}"))?;
+    Ok(backend)
+}
+
+#[cfg(target_os = "windows")]
 pub const SCALES: [f32; 2] = [1.0, 1.5];
+#[cfg(target_os = "macos")]
+pub const SCALES: [f32; 2] = [1.0, 2.0];
 const TILE_DIP: f32 = 1024.0;
 const PAGE_WIDTH_DIP: f32 = 1280.0;
 
@@ -124,7 +178,7 @@ pub struct Shot {
 /// BeginDraw..EndDraw runs, median; the Task 3 baseline's methodology),
 /// clearing to `bg` first on every run.
 fn shot(
-    backend: &mut D2dBackend,
+    backend: &mut impl OffscreenBackend,
     name: String,
     width_dip: f32,
     height_dip: f32,
@@ -134,7 +188,7 @@ fn shot(
 ) -> Result<Shot> {
     let (width, height) = (physical(width_dip, scale), physical(height_dip, scale));
     let (bgra, median) = backend
-        .render_offscreen(width, height, scale, |canvas| {
+        .render_offscreen_dyn(width, height, scale, &mut |canvas| {
             canvas.clear(bg);
             draw(canvas);
         })
@@ -158,8 +212,7 @@ fn render_all() -> Result<Vec<Shot>> {
         // fonts / shadows / painter per scale, like the Task 3 baseline;
         // each scene then draws into its own temporary offscreen target.
         // The backend's own 1x1 target is never drawn into.
-        let mut backend =
-            D2dBackend::new_offscreen(1, 1, scale).context("D2dBackend::new_offscreen")?;
+        let mut backend = new_backend(scale)?;
         let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
         let palette = Palette::mint_and_sky_studio_light();
         // Built in the same order `Viewer::new` uses (see its doc

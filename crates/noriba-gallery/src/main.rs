@@ -34,6 +34,25 @@ fn main() -> Result<()> {
 fn main() -> Result<()> {
     tracing_subscriber::fmt().init();
 
+    // Same offscreen snapshot modes as Windows (v0.4.18); neither opens a window.
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("--snapshot") => {
+            let dir = args
+                .get(2)
+                .ok_or_else(|| anyhow::anyhow!("--snapshot <out_dir>"))?;
+            return noriba_gallery::viewer::snapshot::run_snapshot(std::path::Path::new(dir));
+        }
+        Some("--compare") => {
+            let dir = args
+                .get(2)
+                .ok_or_else(|| anyhow::anyhow!("--compare <baseline_dir>"))?;
+            let ok = noriba_gallery::viewer::snapshot::run_compare(std::path::Path::new(dir))?;
+            std::process::exit(if ok { 0 } else { 1 });
+        }
+        _ => {}
+    }
+
     tracing::info!(
         "noriba-gallery v{} starting (macOS)",
         noriba_gallery::VERSION

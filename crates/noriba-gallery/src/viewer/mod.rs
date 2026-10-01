@@ -7,7 +7,7 @@
 
 pub mod modal_sections;
 pub mod sections;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub mod snapshot;
 pub mod widget_sections;
 
