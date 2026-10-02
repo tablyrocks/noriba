@@ -10,6 +10,7 @@ use noriba_gallery::widgets::{
 
 use crate::layout::{LayoutEngine, LayoutSlot};
 use crate::state::app_state::AppState;
+use crate::state::modal::ModalPresentation;
 use crate::state::project::{Project, TerminalStatus};
 use crate::widget_id::ToastKind;
 use crate::widget_tree::WidgetTree;
@@ -97,7 +98,13 @@ pub fn build_widget_tree(
     // `Modal::scrim_opacity`) is pushed first, then its `WidgetNode::Modal`
     // (built via `Modal::build_form_view`), so it draws on top of the
     // scrim and above every background node pushed so far.
-    if let Some(top) = state.modal_stack.last_mut() {
+    //
+    // A modal shown in its own native window (v0.4.19, Windows) adds no
+    // node: building its form view here would lay it out against the main
+    // viewport and overwrite the geometry its own window drew with.
+    if state.modal_presentation == ModalPresentation::Inline
+        && let Some(top) = state.modal_stack.last_mut()
+    {
         nodes.push(WidgetNode::Scrim {
             rect: viewport,
             opacity: top.scrim_opacity(),

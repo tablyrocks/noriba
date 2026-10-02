@@ -227,8 +227,20 @@ pub struct App {
     /// build FakePty sessions and record each launch here instead of
     /// spawning a process. Never set by the product.
     pub(crate) fake_spawns: Option<Vec<FakeSpawn>>,
+    /// v0.4.19: one id per `modal_stack` entry pushed by `push_modal`,
+    /// naming its native modal window (`ModalSurfaceSpec::id`).
     #[cfg(target_os = "windows")]
-    modal_windows: Vec<crate::platform::windows::modal::ModalWindow>,
+    modal_surface_ids: Vec<u64>,
+    #[cfg(target_os = "windows")]
+    next_modal_surface_id: u64,
+    /// Hit map of the top native modal window, in its client DIPs, from
+    /// its last paint (`render_modal_surface`).
+    #[cfg(target_os = "windows")]
+    modal_hits: HitTestMap,
+    /// Test-only: draw modals inline even on Windows
+    /// (`test_force_inline_modals`).
+    #[cfg(target_os = "windows")]
+    force_inline_modals: bool,
 }
 
 /// One launch the fake spawn seam intercepted (v0.4.18 C2b).
@@ -259,6 +271,8 @@ pub use menu::{
 };
 
 mod modal_ops;
+#[cfg(target_os = "windows")]
+mod native_modal;
 
 mod terminal_ops;
 
@@ -417,6 +431,47 @@ impl App {
         self.dpi_scale
     }
 
+    /// Whether the open modal is shown in its own native window (v0.4.19,
+    /// Windows) rather than over the main window. While it is, mouse and
+    /// IME coordinates are relative to that window (`input_scale`,
+    /// `hit_test_at`). Always false on macOS.
+    pub fn modal_is_native(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            !self.force_inline_modals
+                && !self.state.modal_stack.is_empty()
+                && self.window().modal_surface_is_native()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            false
+        }
+    }
+
+    /// Scale converting the physical coordinates input arrives in to DIPs:
+    /// the native modal window's own DPI while one is up (it can sit on
+    /// another monitor than the main window), else `present_scale`.
+    pub fn input_scale(&self) -> f32 {
+        #[cfg(target_os = "windows")]
+        if self.modal_is_native() {
+            return self
+                .window()
+                .modal_surface_scale()
+                .unwrap_or(self.dpi_scale);
+        }
+        self.dpi_scale
+    }
+
+    /// Mirror `modal_is_native` into `AppState::modal_presentation`, which
+    /// `build_widget_tree` reads.
+    pub(crate) fn refresh_modal_presentation(&mut self) {
+        self.state.modal_presentation = if self.modal_is_native() {
+            crate::state::modal::ModalPresentation::NativeWindow
+        } else {
+            crate::state::modal::ModalPresentation::Inline
+        };
+    }
+
     /// Terminal cell metrics `(width, height)` in DIPs.
     pub fn cell_size_dip(&self) -> (f32, f32) {
         self.painter.cell_size()
@@ -462,12 +517,10 @@ impl App {
     /// through the Runner.
     fn invalidate(&self) {
         self.window().invalidate();
+        // v0.4.19: input and animation that call this while a native
+        // modal is up change what the modal window shows.
         #[cfg(target_os = "windows")]
-        {
-            if let Some(win) = self.modal_windows.last() {
-                win.invalidate();
-            }
-        }
+        self.window().invalidate_modal_surfaces();
     }
 
     /// Read-only access to the UI/session-routing state. Task 16 uses
@@ -490,12 +543,6 @@ impl App {
     /// The topmost modal dialog, if any.
     pub fn modal(&self) -> Option<&Modal> {
         self.state.modal_stack.last()
-    }
-
-    /// The topmost native modal window HWND, if any (Windows only).
-    #[cfg(target_os = "windows")]
-    pub fn modal_window_hwnd(&self) -> Option<windows::Win32::Foundation::HWND> {
-        self.modal_windows.last().map(|w| w.hwnd())
     }
 }
 

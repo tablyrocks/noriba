@@ -86,6 +86,17 @@ impl ModalForm {
     }
 }
 
+/// Where `AppState::modal_stack` is shown (v0.4.19).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModalPresentation {
+    /// Over the main window, behind a scrim (macOS; the Windows fallback
+    /// when a native window cannot be created).
+    #[default]
+    Inline,
+    /// Each modal in its own owned native window (Windows).
+    NativeWindow,
+}
+
 pub enum ModalAnimation {
     Opening {
         started_at: Instant,

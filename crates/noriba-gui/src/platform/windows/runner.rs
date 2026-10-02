@@ -118,7 +118,7 @@ impl WindowHandler for Runner {
         self.invalidate();
     }
     fn on_ime_query_pos(&mut self) -> Option<(i32, i32)> {
-        Some(self.app.cursor_pixel_pos())
+        Some(self.app.ime_anchor_px())
     }
     fn on_ime_start(&mut self) {
         self.app.begin_composition();
@@ -215,6 +215,15 @@ impl WindowHandler for Runner {
     }
     fn on_power_change(&mut self) {
         self.app.set_power_source(Window::query_power_source());
+    }
+    fn on_modal_paint(&mut self, index: usize) {
+        self.app.render_modal_surface(index);
+    }
+    fn on_modal_close_request(&mut self, index: usize) {
+        self.app.on_modal_close_request(index);
+    }
+    fn on_modal_surfaces_changed(&mut self) {
+        self.app.on_modal_surfaces_changed();
     }
 }
 

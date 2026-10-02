@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::state::ids::{ProjectId, TerminalId};
-use crate::state::modal::Modal;
+use crate::state::modal::{Modal, ModalPresentation};
 use crate::state::project::{Project, TerminalSpec};
 use crate::state::session_status::{CompletionToast, ExitInfo};
 use crate::state::window_state::WindowState;
@@ -39,6 +39,12 @@ pub struct AppState {
     /// Stack of open modals (spec §3.5) — the top entry gates all
     /// foreground input; empty means no modal is showing.
     pub modal_stack: Vec<Modal>,
+    /// Where the modals are drawn (v0.4.19): over the main window (macOS,
+    /// and the Windows fallback) or in their own native windows (Windows).
+    /// `App::render` refreshes it before every widget-tree build; with
+    /// `NativeWindow` the tree carries no scrim or modal node, so the main
+    /// window's layout pass never rewrites the modal's geometry.
+    pub modal_presentation: ModalPresentation,
     /// Focus saved on each `modal_stack` push, restored (in LIFO order)
     /// on pop, so closing a modal returns focus to whatever widget had
     /// it beforehand rather than resetting to a fixed default.
@@ -119,6 +125,7 @@ impl AppState {
             hover_widget: None,
             focused_widget: WidgetId::MainTerminal,
             modal_stack: Vec::new(),
+            modal_presentation: ModalPresentation::Inline,
             focus_before_modal: Vec::new(),
             last_spawned_shell: None,
             toasts: Vec::new(),
@@ -151,6 +158,7 @@ impl AppState {
             hover_widget: None,
             focused_widget: WidgetId::MainTerminal,
             modal_stack: Vec::new(),
+            modal_presentation: ModalPresentation::Inline,
             focus_before_modal: Vec::new(),
             last_spawned_shell: None,
             toasts: Vec::new(),

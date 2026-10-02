@@ -250,7 +250,13 @@ impl App {
             action_history: Arc::new(ActionHistoryRing::new()),
             fake_spawns: None,
             #[cfg(target_os = "windows")]
-            modal_windows: Vec::new(),
+            modal_surface_ids: Vec::new(),
+            #[cfg(target_os = "windows")]
+            next_modal_surface_id: 1,
+            #[cfg(target_os = "windows")]
+            modal_hits: HitTestMap::new(),
+            #[cfg(target_os = "windows")]
+            force_inline_modals: false,
         };
         if initial_dirty {
             app.mark_dirty();

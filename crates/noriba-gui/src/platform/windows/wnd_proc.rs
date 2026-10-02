@@ -2,7 +2,7 @@
 //! of `platform/windows/mod.rs` verbatim during the v0.4.5 platform split —
 //! see that module for `Window` / `WindowHandler`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -107,7 +107,7 @@ type DispatchFn = fn(*mut (), DispatchOp) -> Option<(i32, i32, i32, i32)>;
 
 #[derive(Clone)]
 #[allow(dead_code)]
-enum DispatchOp {
+pub(super) enum DispatchOp {
     Paint,
     KeyDown(u32, u32),
     Char(u16),
@@ -188,6 +188,13 @@ enum DispatchOp {
     Minimize,
     Restore,
     PowerChange,
+    // v0.4.19: native modal windows (`modal.rs`).
+    /// `WM_PAINT` on the modal window at this stack index.
+    ModalPaint(usize),
+    /// `WM_CLOSE` on the modal window at this stack index.
+    ModalClose(usize),
+    /// Native modal windows were created / destroyed, or one changed DPI.
+    ModalSurfacesChanged,
 }
 
 thread_local! {
@@ -346,6 +353,18 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_power_change();
                 None
             }
+            DispatchOp::ModalPaint(index) => {
+                h.on_modal_paint(index);
+                None
+            }
+            DispatchOp::ModalClose(index) => {
+                h.on_modal_close_request(index);
+                None
+            }
+            DispatchOp::ModalSurfacesChanged => {
+                h.on_modal_surfaces_changed();
+                None
+            }
         }
     }
     DISPATCHER.with(|d| {
@@ -353,8 +372,36 @@ fn set_dispatcher<H: WindowHandler>() {
     });
 }
 
-fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
-    CURRENT_HANDLER.with(|slot| {
+thread_local! {
+    /// How many `call_handler` calls are on this thread's stack.
+    static DISPATCH_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Nesting depth of `call_handler` on this thread: 0 means no handler
+/// borrow is alive.
+pub(super) fn dispatch_depth() -> usize {
+    DISPATCH_DEPTH.get()
+}
+
+/// Counts one `call_handler` on the stack; the decrement survives a panic.
+struct DepthGuard;
+
+impl DepthGuard {
+    fn enter() -> Self {
+        DISPATCH_DEPTH.set(DISPATCH_DEPTH.get() + 1);
+        Self
+    }
+}
+
+impl Drop for DepthGuard {
+    fn drop(&mut self) {
+        DISPATCH_DEPTH.set(DISPATCH_DEPTH.get() - 1);
+    }
+}
+
+pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
+    let depth = DepthGuard::enter();
+    let result = CURRENT_HANDLER.with(|slot| {
         if let Some(ap) = slot.borrow().as_ref() {
             let raw = ap.load(Ordering::Acquire);
             if !raw.is_null() {
@@ -365,7 +412,14 @@ fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
             }
         }
         None
-    })
+    });
+    drop(depth);
+    // v0.4.19: apply the native modal windows the handler asked for, now
+    // that its `&mut` is gone (see `modal.rs`).
+    if DISPATCH_DEPTH.get() == 0 {
+        super::modal::flush_all(true);
+    }
+    result
 }
 
 /// Ask the handler for the current caret position and pin the IME
@@ -441,6 +495,13 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // WA_CLICKACTIVE MUST map to focused=true (spec Review Focus #1).
                 let low = (wparam.0 as u32) & 0xFFFF;
                 let active = super::wm_activate_lowparam_is_active(low);
+                // v0.4.19: losing activation to noriba's own modal window
+                // keeps the app focused; the modal reports when focus
+                // really leaves (`modal.rs`).
+                let other = HWND(lparam.0 as *mut core::ffi::c_void);
+                if !active && super::modal::is_own_window(hwnd, other) {
+                    return LRESULT(0);
+                }
                 call_handler(DispatchOp::Activate(active));
                 LRESULT(0)
             }
