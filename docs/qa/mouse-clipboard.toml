@@ -299,7 +299,7 @@ tests = [
 
 [[item]]
 id = "CLIP-026"
-title = "With Terminal Settings open, right-clicks inside or outside the modal neither close it nor paste"
+title = "With Terminal Settings open, right-clicks inside the modal (its own window on Windows, v0.4.19) neither close it, paste nor toggle, and a right-click on the inline modal's scrim (macOS; the Windows fallback) keeps it open"
 introduced = "v0.4.15"
 os = ["windows", "macos"]
 kind = "auto"
@@ -346,7 +346,7 @@ tests = [
 
 [[item]]
 id = "CLIP-030"
-title = "In a ~600 DIP window Terminal Settings shows every control including the Clipboard row and Save / Cancel (the ~540 DIP overlap is a known gap, roadmap 5.3)"
+title = "Inline Terminal Settings (macOS; the Windows fallback) in a ~600 DIP window shows every control including the Clipboard row and Save / Cancel (the ~540 DIP overlap is a known gap, roadmap 5.3; the Windows modal window is always 540 x 580 DIP)"
 introduced = "v0.4.15"
 os = ["windows", "macos"]
 kind = "auto"
