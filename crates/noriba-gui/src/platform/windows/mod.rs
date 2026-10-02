@@ -1028,6 +1028,8 @@ pub use wnd_proc::run_event_loop;
 #[doc(hidden)]
 pub mod test_synth;
 
+pub mod modal;
+
 mod runner;
 pub use runner::Runner;
 
