@@ -394,16 +394,16 @@ impl App {
                 .map(|w| w.hwnd())
                 .unwrap_or_else(|| self.window().hwnd());
             let title = format!("noriba v{}", env!("CARGO_PKG_VERSION"));
-            match crate::platform::windows::modal::ModalWindow::create(
+            let ptr = self as *mut dyn crate::platform::windows::modal::ModalHandler;
+            match crate::platform::windows::modal::ModalWindow::create_with_handler(
                 parent,
                 &title,
                 w_dip,
                 h_dip,
                 self.present_scale(),
+                ptr,
             ) {
-                Ok(mut modal_win) => {
-                    let ptr = self as *mut dyn crate::platform::windows::modal::ModalHandler;
-                    modal_win.set_handler(ptr);
+                Ok(modal_win) => {
                     self.modal_windows.push(modal_win);
                     for win in &mut self.modal_windows {
                         win.set_handler(ptr);
@@ -983,22 +983,19 @@ impl crate::platform::windows::modal::ModalHandler for App {
             let (w_dip, h_dip) = top_modal.desired_size();
             let viewport = noriba_gallery::primitives::Rect::new(0.0, 0.0, w_dip, h_dip);
             let form_view = top_modal.build_form_view(&self.state.projects, viewport);
+            let fonts = &self.fonts;
+            let palette = &self.palette;
             if let Some(rt) = self
                 .modal_windows
                 .last_mut()
                 .and_then(|window| window.render_target_mut())
             {
-                let _ = rt.draw(|_target| {});
+                let _ = rt.draw(|canvas| {
+                    crate::widget_tree::draw::draw_modal_window(
+                        canvas, fonts, palette, &form_view, w_dip, h_dip,
+                    );
+                });
             }
-            let mut canvas = noriba_render::RecordingCanvas::new(self.present_scale());
-            crate::widget_tree::draw::draw_modal_window(
-                &mut canvas,
-                &self.fonts,
-                &self.palette,
-                &form_view,
-                w_dip,
-                h_dip,
-            );
         }
     }
 
@@ -1166,6 +1163,52 @@ impl crate::platform::windows::modal::ModalHandler for App {
             {
                 self.dispatch(action);
             }
+        }
+    }
+
+    fn on_mouse_move(&mut self, _x: i32, y: i32) {
+        let scale = self.present_scale().max(0.1);
+        let y_dip = y as f32 / scale;
+        if self.is_font_scrollbar_dragging() {
+            self.drag_font_scrollbar_to(y_dip);
+            if let Some(win) = self.modal_windows.last() {
+                win.invalidate();
+            }
+        } else if self.is_scheme_scrollbar_dragging() {
+            self.drag_scheme_scrollbar_to(y_dip);
+            if let Some(win) = self.modal_windows.last() {
+                win.invalidate();
+            }
+        }
+    }
+
+    fn on_mouse_up(&mut self, _x: i32, _y: i32) {
+        if self.is_font_scrollbar_dragging() {
+            self.end_font_scrollbar_drag();
+            if let Some(win) = self.modal_windows.last() {
+                win.invalidate();
+            }
+        }
+        if self.is_scheme_scrollbar_dragging() {
+            self.end_scheme_scrollbar_drag();
+            if let Some(win) = self.modal_windows.last() {
+                win.invalidate();
+            }
+        }
+    }
+
+    fn on_wheel(&mut self, delta: i32, _x: i32, _y: i32) {
+        let notches = crate::wheel::accumulate_wheel(&mut self.wheel_accumulator, delta);
+        if notches == 0 {
+            return;
+        }
+        if let Some(modal) = self.state.modal_stack.last_mut()
+            && let crate::state::modal::ModalForm::TerminalSettings(state) = &mut modal.form
+        {
+            state.scroll_font_list(-notches);
+        }
+        if let Some(win) = self.modal_windows.last() {
+            win.invalidate();
         }
     }
 }

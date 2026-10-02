@@ -112,6 +112,7 @@ fn modal_title(form_view: &ModalFormView) -> &str {
 /// applied to the frame background and to every piece of drawn text;
 /// see the call site in `walk_and_draw` for why the animation's ~4%
 /// scale is not also applied here.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(super) fn draw_modal(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,

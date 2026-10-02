@@ -3,14 +3,9 @@ use std::mem::size_of;
 use std::sync::Once;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_FACTORY_OPTIONS, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_HWND_RENDER_TARGET_PROPERTIES,
-    D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES, D2D1CreateFactory, ID2D1Factory,
-    ID2D1HwndRenderTarget,
-};
+use windows::Win32::Graphics::Direct2D::ID2D1Factory;
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{ScreenToClient, ValidateRect};
+use windows::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
@@ -26,11 +21,15 @@ use windows::core::{BOOL, PCWSTR, w};
 use crate::platform::windows::WindowError;
 use crate::platform::windows::input::{MOD_ALT, client_xy, modifiers};
 
-/// Dedicated Direct2D HWND render target for the native modal window (spec §5.1).
+use noriba_render::d2d::D2dBackend;
+use noriba_render::{Canvas, RenderBackend, RenderFrame};
+
+/// Dedicated Direct2D render target for the native modal window (spec §5.1).
 pub struct ModalRenderTarget {
-    render_target: ID2D1HwndRenderTarget,
+    backend: D2dBackend,
     width: u32,
     height: u32,
+    dpi_scale: f32,
 }
 
 impl std::fmt::Debug for ModalRenderTarget {
@@ -38,6 +37,7 @@ impl std::fmt::Debug for ModalRenderTarget {
         f.debug_struct("ModalRenderTarget")
             .field("width", &self.width)
             .field("height", &self.height)
+            .field("dpi_scale", &self.dpi_scale)
             .finish()
     }
 }
@@ -45,41 +45,35 @@ impl std::fmt::Debug for ModalRenderTarget {
 impl ModalRenderTarget {
     /// Create a dedicated Direct2D render target on `hwnd` with physical pixel size `width` x `height`.
     pub fn create(hwnd: HWND, width: u32, height: u32) -> Result<Self, WindowError> {
-        let options = D2D1_FACTORY_OPTIONS::default();
-        let factory: ID2D1Factory =
-            unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, Some(&options)) }
-                .map_err(|e| WindowError::Create(format!("D2D1CreateFactory: {e}")))?;
-
-        Self::create_with_factory(&factory, hwnd, width, height)
+        Self::create_with_scale(hwnd, width, height, 1.0)
     }
 
-    /// Create a dedicated Direct2D render target on `hwnd` using a shared `ID2D1Factory`.
+    /// Create a dedicated Direct2D render target on `hwnd` using a shared `ID2D1Factory` (backward compatibility).
     pub fn create_with_factory(
-        factory: &ID2D1Factory,
+        _factory: &ID2D1Factory,
         hwnd: HWND,
         width: u32,
         height: u32,
     ) -> Result<Self, WindowError> {
-        let rt_props = D2D1_RENDER_TARGET_PROPERTIES::default();
-        let hwnd_props = D2D1_HWND_RENDER_TARGET_PROPERTIES {
-            hwnd,
-            pixelSize: D2D_SIZE_U { width, height },
-            presentOptions: D2D1_PRESENT_OPTIONS_NONE,
-        };
-
-        let render_target = unsafe { factory.CreateHwndRenderTarget(&rt_props, &hwnd_props) }
-            .map_err(|e| WindowError::Create(format!("CreateHwndRenderTarget: {e}")))?;
-
-        Ok(Self {
-            render_target,
-            width,
-            height,
-        })
+        Self::create(hwnd, width, height)
     }
 
-    /// Returns a reference to the underlying `ID2D1HwndRenderTarget`.
-    pub fn raw(&self) -> &ID2D1HwndRenderTarget {
-        &self.render_target
+    /// Create a dedicated Direct2D render target on `hwnd` with physical pixel size `width` x `height` and DPI scale.
+    pub fn create_with_scale(
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+        dpi_scale: f32,
+    ) -> Result<Self, WindowError> {
+        let backend = D2dBackend::new(hwnd, width.max(1), height.max(1), dpi_scale.max(0.1))
+            .map_err(|e| WindowError::Create(format!("D2dBackend::new: {e}")))?;
+
+        Ok(Self {
+            backend,
+            width,
+            height,
+            dpi_scale,
+        })
     }
 
     /// Physical dimensions (width, height) of this render target.
@@ -91,29 +85,37 @@ impl ModalRenderTarget {
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), WindowError> {
         self.width = width;
         self.height = height;
-        let size = D2D_SIZE_U { width, height };
-        unsafe { self.render_target.Resize(&size) }
-            .map_err(|e| WindowError::Create(format!("Resize: {e}")))
+        self.backend
+            .resize(width.max(1), height.max(1))
+            .map_err(|e| WindowError::Create(format!("D2dBackend::resize: {e}")))
     }
 
-    /// Initiate drawing on this render target.
-    pub fn begin_draw(&self) {
-        unsafe {
-            self.render_target.BeginDraw();
-        }
+    /// Adopt a new DPI scale.
+    pub fn set_dpi(&mut self, scale: f32) -> Result<(), WindowError> {
+        self.dpi_scale = scale.max(0.1);
+        self.backend
+            .set_dpi(self.dpi_scale)
+            .map_err(|e| WindowError::Create(format!("D2dBackend::set_dpi: {e}")))
     }
 
-    /// End drawing and commit contents.
+    /// Initiate drawing on this render target (no-op for swap chain compatibility).
+    pub fn begin_draw(&self) {}
+
+    /// End drawing and commit contents (no-op for swap chain compatibility).
     pub fn end_draw(&self) -> Result<(), WindowError> {
-        unsafe { self.render_target.EndDraw(None, None) }
-            .map_err(|e| WindowError::Create(format!("EndDraw: {e}")))
+        Ok(())
     }
 
-    /// Execute drawing closure between `begin_draw` and `end_draw`.
-    pub fn draw<F: FnOnce(&ID2D1HwndRenderTarget)>(&self, f: F) -> Result<(), WindowError> {
-        self.begin_draw();
-        f(&self.render_target);
-        self.end_draw()
+    /// Execute drawing closure providing a real `Canvas` backed by Direct2D swap chain.
+    pub fn draw<F: FnOnce(&mut dyn Canvas)>(&mut self, f: F) -> Result<(), WindowError> {
+        let mut frame = self
+            .backend
+            .begin_frame(self.dpi_scale)
+            .map_err(|e| WindowError::Create(format!("begin_frame: {e}")))?;
+        f(frame.canvas());
+        frame
+            .end_frame()
+            .map_err(|e| WindowError::Create(format!("end_frame: {e}")))
     }
 }
 
@@ -349,7 +351,8 @@ impl ModalWindow {
         .map_err(|e| WindowError::Create(e.to_string()))?;
 
         let render_target = if target_w > 0 && target_h > 0 {
-            ModalRenderTarget::create(hwnd, target_w as u32, target_h as u32).ok()
+            ModalRenderTarget::create_with_scale(hwnd, target_w as u32, target_h as u32, dpi_scale)
+                .ok()
         } else {
             None
         };
@@ -386,6 +389,13 @@ impl ModalWindow {
             _guard: guard,
             _user_data: user_data,
         })
+    }
+
+    /// Invalidate the modal window client area to request a repaint.
+    pub fn invalidate(&self) {
+        unsafe {
+            let _ = InvalidateRect(Some(self.hwnd), None, false);
+        }
     }
 }
 

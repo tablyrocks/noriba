@@ -5,7 +5,7 @@ mod tests {
     use noriba_gallery::ui_fonts::UiFonts;
     use noriba_gui::animation::AnimationState;
     use noriba_gui::hit_test::HitTestMap;
-    use noriba_gui::platform::windows::modal::{ModalRenderTarget, ModalWindow};
+    use noriba_gui::platform::windows::modal::ModalWindow;
     use noriba_gui::shadows::bake_all;
     use noriba_gui::state::modal::Modal;
     use noriba_gui::widget_tree::draw::{
@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn test_modal_window_render_target_lifecycle() {
         use windows::Win32::Foundation::HWND;
-        let modal = ModalWindow::create(HWND::default(), "Test Modal", 400.0, 300.0, 1.0)
+        let mut modal = ModalWindow::create(HWND::default(), "Test Modal", 400.0, 300.0, 1.0)
             .expect("ModalWindow::create should succeed");
 
         assert!(!modal.hwnd().0.is_null());
@@ -84,8 +84,9 @@ mod tests {
             assert_eq!(rt.size(), (400, 300));
         }
 
-        let rt = ModalRenderTarget::create(modal.hwnd(), 400, 300)
-            .expect("ModalRenderTarget::create should succeed");
+        let rt = modal
+            .render_target_mut()
+            .expect("modal should have a render target");
         assert_eq!(rt.size(), (400, 300));
 
         rt.begin_draw();
