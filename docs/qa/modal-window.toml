@@ -1,0 +1,114 @@
+area = "modal-window"
+title = "Native OS modal window lifecycle, modality, input and rendering"
+
+[[item]]
+id = "MODAL-001"
+title = "All modal dialogs open as native OS windows"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_app_integration]::tests::test_push_modal_spawns_native_modal_window",
+  "noriba-gui[test:modal_app_integration]::tests::test_stacked_modals_lifecycle",
+]
+
+[[item]]
+id = "MODAL-002"
+title = "Title bar and DWM dark mode"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/modal.rs",
+]
+steps = """
+1. Launch noriba and open any modal dialog (e.g. New Project Ctrl+Shift+N or Exit Dialog).
+2. Inspect the native title bar and window frame.
+"""
+expect = "Title bar shows 'noriba v<version>', system close button (✕) is visible, and DWM immersive dark mode is applied to the frame."
+
+[[item]]
+id = "MODAL-003"
+title = "Modality and input blocking"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_window_lifecycle]::tests::test_modal_disable_guard_restores_window",
+  "noriba-gui[test:modal_window_lifecycle]::tests::test_modal_window_lifecycle",
+]
+
+[[item]]
+id = "MODAL-004"
+title = "Window close button (✕) cancels top modal"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_input_routing]::win32_routing::test_modal_routes_close_and_key_messages",
+  "noriba-gui[test:modal_app_integration]::tests::test_modal_window_routes_close_via_handler",
+]
+
+[[item]]
+id = "MODAL-005"
+title = "Modal keyboard and mouse input routing"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_input_routing]::win32_routing::test_modal_routes_all_input_messages",
+  "noriba-gui[test:modal_app_integration]::tests::test_modal_window_routes_key_and_char_via_handler",
+]
+
+[[item]]
+id = "MODAL-006"
+title = "Modal Direct2D rendering at client origin (0, 0) without main-window scrim"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_render_test]::tests::test_modal_draw_bounds_origin_is_zero",
+  "noriba-gui[test:modal_render_test]::tests::test_modal_title_for_window",
+  "noriba-gui[test:modal_render_test]::tests::test_modal_window_render_target_lifecycle",
+  "noriba-gui[test:modal_render_test]::tests::test_draw_modal_window_origin_and_no_elevation_shadow",
+  "noriba-gui[test:modal_render_test]::tests::test_walk_and_draw_removes_main_window_scrim",
+  "noriba-gui[test:modal_app_integration]::tests::test_modal_paint_via_handler",
+]
+
+[[item]]
+id = "MODAL-007"
+title = "Minimize and restore sync"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/modal.rs",
+]
+steps = """
+1. Open a modal dialog.
+2. Minimize the main application window.
+3. Restore the main application window from the taskbar.
+"""
+expect = "Minimizing the main window hides the owned modal window; restoring the main window restores both with the modal window placed on top."
+
+[[item]]
+id = "MODAL-008"
+title = "Background processing remains alive while modal is open"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/runner.rs",
+]
+steps = """
+1. Start a terminal command that finishes after several seconds (e.g. `sleep 3; echo done`).
+2. Immediately open any modal dialog (e.g. Terminal Settings Ctrl+,).
+3. Wait for the command to finish.
+"""
+expect = "The shared event loop continues processing PTY output, bell/completion notifications, and timers without blocking."
