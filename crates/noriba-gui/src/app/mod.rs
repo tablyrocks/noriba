@@ -462,6 +462,12 @@ impl App {
     /// through the Runner.
     fn invalidate(&self) {
         self.window().invalidate();
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(win) = self.modal_windows.last() {
+                win.invalidate();
+            }
+        }
     }
 
     /// Read-only access to the UI/session-routing state. Task 16 uses

@@ -1,5 +1,6 @@
 use std::ffi::c_void;
 use std::mem::size_of;
+use std::rc::Rc;
 use std::sync::Once;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -21,7 +22,7 @@ use windows::core::{BOOL, PCWSTR, w};
 use crate::platform::windows::WindowError;
 use crate::platform::windows::input::{MOD_ALT, client_xy, modifiers};
 
-use noriba_render::d2d::D2dBackend;
+use noriba_render::d2d::{D2dBackend, DWriteFontLoader};
 use noriba_render::{Canvas, RenderBackend, RenderFrame};
 
 /// Dedicated Direct2D render target for the native modal window (spec §5.1).
@@ -65,8 +66,24 @@ impl ModalRenderTarget {
         height: u32,
         dpi_scale: f32,
     ) -> Result<Self, WindowError> {
-        let backend = D2dBackend::new(hwnd, width.max(1), height.max(1), dpi_scale.max(0.1))
-            .map_err(|e| WindowError::Create(format!("D2dBackend::new: {e}")))?;
+        Self::create_with_scale_and_fonts(hwnd, width, height, dpi_scale, None)
+    }
+
+    /// Create a dedicated Direct2D render target on `hwnd` with physical pixel size `width` x `height`, DPI scale, and optional shared font loader.
+    pub fn create_with_scale_and_fonts(
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+        dpi_scale: f32,
+        fonts: Option<Rc<DWriteFontLoader>>,
+    ) -> Result<Self, WindowError> {
+        let backend = if let Some(fonts) = fonts {
+            D2dBackend::new_with_fonts(hwnd, width.max(1), height.max(1), dpi_scale.max(0.1), fonts)
+                .map_err(|e| WindowError::Create(format!("D2dBackend::new_with_fonts: {e}")))?
+        } else {
+            D2dBackend::new(hwnd, width.max(1), height.max(1), dpi_scale.max(0.1))
+                .map_err(|e| WindowError::Create(format!("D2dBackend::new: {e}")))?
+        };
 
         Ok(Self {
             backend,
@@ -223,7 +240,15 @@ impl ModalWindow {
         client_h_dip: f32,
         dpi_scale: f32,
     ) -> Result<Self, WindowError> {
-        Self::create_internal(parent, title, client_w_dip, client_h_dip, dpi_scale, None)
+        Self::create_internal(
+            parent,
+            title,
+            client_w_dip,
+            client_h_dip,
+            dpi_scale,
+            None,
+            None,
+        )
     }
 
     /// Create an owned modal popup window centered over `parent` with a dedicated Direct2D render target from `factory`.
@@ -255,6 +280,27 @@ impl ModalWindow {
         dpi_scale: f32,
         handler: *mut dyn ModalHandler,
     ) -> Result<Self, WindowError> {
+        Self::create_with_handler_and_fonts(
+            parent,
+            title,
+            client_w_dip,
+            client_h_dip,
+            dpi_scale,
+            handler,
+            None,
+        )
+    }
+
+    /// Create an owned modal popup window centered over `parent` with an attached handler and shared font loader.
+    pub fn create_with_handler_and_fonts(
+        parent: HWND,
+        title: &str,
+        client_w_dip: f32,
+        client_h_dip: f32,
+        dpi_scale: f32,
+        handler: *mut dyn ModalHandler,
+        fonts: Option<Rc<DWriteFontLoader>>,
+    ) -> Result<Self, WindowError> {
         Self::create_internal(
             parent,
             title,
@@ -262,6 +308,7 @@ impl ModalWindow {
             client_h_dip,
             dpi_scale,
             Some(handler),
+            fonts,
         )
     }
 
@@ -272,6 +319,7 @@ impl ModalWindow {
         client_h_dip: f32,
         dpi_scale: f32,
         handler: Option<*mut dyn ModalHandler>,
+        fonts: Option<Rc<DWriteFontLoader>>,
     ) -> Result<Self, WindowError> {
         static REGISTER: Once = Once::new();
 
@@ -351,8 +399,14 @@ impl ModalWindow {
         .map_err(|e| WindowError::Create(e.to_string()))?;
 
         let render_target = if target_w > 0 && target_h > 0 {
-            ModalRenderTarget::create_with_scale(hwnd, target_w as u32, target_h as u32, dpi_scale)
-                .ok()
+            ModalRenderTarget::create_with_scale_and_fonts(
+                hwnd,
+                target_w as u32,
+                target_h as u32,
+                dpi_scale,
+                fonts,
+            )
+            .ok()
         } else {
             None
         };

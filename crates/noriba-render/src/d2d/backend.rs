@@ -109,6 +109,20 @@ impl D2dBackend {
         Self::finish(device, Target::Surface(surface))
     }
 
+    /// Swap-chain backend presenting to `hwnd` through DirectComposition,
+    /// sharing an existing DirectWrite font loader.
+    pub fn new_with_fonts(
+        hwnd: HWND,
+        width_px: u32,
+        height_px: u32,
+        dpi_scale: f32,
+        fonts: Rc<DWriteFontLoader>,
+    ) -> Result<Self, RenderError> {
+        let device = GraphicsDevice::new()?;
+        let surface = RenderSurface::new(&device, hwnd, width_px, height_px, dpi_scale)?;
+        Self::finish_with_fonts(device, Target::Surface(surface), fonts)
+    }
+
     /// Offscreen backend drawing into a CPU-readable bitmap (tests and
     /// pixel snapshots). Never presents; read pixels with `read_back`.
     pub fn new_offscreen(
@@ -122,17 +136,30 @@ impl D2dBackend {
     }
 
     fn finish(device: GraphicsDevice, target: Target) -> Result<Self, RenderError> {
-        apply_text_rendering_params(device.context(), device.dwrite_factory())?;
         let fonts = DWriteFontLoader::new(device.dwrite_factory())
             .map_err(|e| RenderError::Init(format!("DWriteFontLoader: {e}")))?;
+        Self::finish_with_fonts(device, target, Rc::new(fonts))
+    }
+
+    fn finish_with_fonts(
+        device: GraphicsDevice,
+        target: Target,
+        fonts: Rc<DWriteFontLoader>,
+    ) -> Result<Self, RenderError> {
+        apply_text_rendering_params(device.context(), device.dwrite_factory())?;
         Ok(Self {
             brushes: BrushCache::default(),
             shadows: ShadowStore::default(),
             target,
-            fonts: Rc::new(fonts),
+            fonts,
             present_count: AtomicU64::new(0),
             device,
         })
+    }
+
+    /// Return a clone of the DirectWrite font loader `Rc`.
+    pub fn dwrite_font_loader(&self) -> Rc<DWriteFontLoader> {
+        self.fonts.clone()
     }
 
     /// Target size in physical pixels.

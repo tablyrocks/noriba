@@ -395,13 +395,15 @@ impl App {
                 .unwrap_or_else(|| self.window().hwnd());
             let title = format!("noriba v{}", env!("CARGO_PKG_VERSION"));
             let ptr = self as *mut dyn crate::platform::windows::modal::ModalHandler;
-            match crate::platform::windows::modal::ModalWindow::create_with_handler(
+            let fonts = Some(self.backend.dwrite_font_loader());
+            match crate::platform::windows::modal::ModalWindow::create_with_handler_and_fonts(
                 parent,
                 &title,
                 w_dip,
                 h_dip,
                 self.present_scale(),
                 ptr,
+                fonts,
             ) {
                 Ok(modal_win) => {
                     self.modal_windows.push(modal_win);
@@ -416,6 +418,12 @@ impl App {
         }
 
         self.state.modal_stack.push(modal);
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(win) = self.modal_windows.last() {
+                win.invalidate();
+            }
+        }
         self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         self.set_focused_widget(initial_focus);
         // Rename modals arrive with `cursor_pos` at the end of a
@@ -989,12 +997,13 @@ impl crate::platform::windows::modal::ModalHandler for App {
                 .modal_windows
                 .last_mut()
                 .and_then(|window| window.render_target_mut())
-            {
-                let _ = rt.draw(|canvas| {
+                && let Err(err) = rt.draw(|canvas| {
                     crate::widget_tree::draw::draw_modal_window(
                         canvas, fonts, palette, &form_view, w_dip, h_dip,
                     );
-                });
+                })
+            {
+                tracing::warn!(?err, "modal draw failed");
             }
         }
     }
@@ -1006,6 +1015,9 @@ impl crate::platform::windows::modal::ModalHandler for App {
     fn on_key_down(&mut self, vk: u32, mods: u32) {
         let key_mods = crate::app::input::router::key_mods_from_bits(mods);
         self.dispatch_key_maybe_modal_outcome(vk, key_mods, None);
+        if let Some(win) = self.modal_windows.last() {
+            win.invalidate();
+        }
     }
 
     fn on_char(&mut self, ch: u16) {
@@ -1015,6 +1027,9 @@ impl crate::platform::windows::modal::ModalHandler for App {
                 noriba_gallery::primitives::KeyMods::default(),
                 Some(c),
             );
+            if let Some(win) = self.modal_windows.last() {
+                win.invalidate();
+            }
         }
     }
 
@@ -1163,6 +1178,9 @@ impl crate::platform::windows::modal::ModalHandler for App {
             {
                 self.dispatch(action);
             }
+        }
+        if let Some(win) = self.modal_windows.last() {
+            win.invalidate();
         }
     }
 

@@ -515,35 +515,54 @@ fn right_clicking_toast_cards_and_buttons_changes_nothing() {
 
 #[test]
 fn right_clicking_inside_terminal_settings_neither_closes_nor_pastes_nor_toggles() {
-    let mut f = fixture();
-    f.set_features(true, true);
-    f.set_clipboard("echo hi");
-    f.cell(0, 0);
-    f.app.open_terminal_settings_modal();
-    f.router.render_frame(&mut f.app, &mut f.host);
+    #[cfg(target_os = "windows")]
+    {
+        // On Windows, modal dialogs are native OS-owned popup windows.
+        // Modal hit-testing and input handling are delegated to `modal_wnd_proc`,
+        // not the main window's HitTestMap.
+        let mut f = fixture();
+        f.set_features(true, true);
+        f.set_clipboard("echo hi");
+        f.cell(0, 0);
+        f.app.open_terminal_settings_modal();
+        assert_eq!(f.app.modal_stack().len(), 1, "modal opens");
+        // Right click on main window router does nothing while modal is open
+        f.click(MouseButton::Right, (100, 100), 0);
+        assert_eq!(f.app.modal_stack().len(), 1, "modal stays open");
+        assert!(f.outgoing().is_empty(), "no paste reached the shell");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut f = fixture();
+        f.set_features(true, true);
+        f.set_clipboard("echo hi");
+        f.cell(0, 0);
+        f.app.open_terminal_settings_modal();
+        f.router.render_frame(&mut f.app, &mut f.host);
 
-    let find = |f: &Fixture, want: &WidgetId| {
-        (0..600)
-            .step_by(2)
-            .flat_map(|y| (0..800).step_by(2).map(move |x| (x, y)))
-            .find(|&(x, y)| f.app.hit_test_at(x as f32, y as f32).as_ref() == Some(want))
-            .unwrap_or_else(|| panic!("no hit region for {want:?}"))
-    };
-    let frame_pt = find(&f, &WidgetId::ModalFrame);
-    let toggle_pt = find(&f, &WidgetId::TerminalSettingsCopyOnSelect);
-    f.click(MouseButton::Right, frame_pt, 0);
-    f.click(MouseButton::Right, toggle_pt, 0);
+        let find = |f: &Fixture, want: &WidgetId| {
+            (0..600)
+                .step_by(2)
+                .flat_map(|y| (0..800).step_by(2).map(move |x| (x, y)))
+                .find(|&(x, y)| f.app.hit_test_at(x as f32, y as f32).as_ref() == Some(want))
+                .unwrap_or_else(|| panic!("no hit region for {want:?}"))
+        };
+        let frame_pt = find(&f, &WidgetId::ModalFrame);
+        let toggle_pt = find(&f, &WidgetId::TerminalSettingsCopyOnSelect);
+        f.click(MouseButton::Right, frame_pt, 0);
+        f.click(MouseButton::Right, toggle_pt, 0);
 
-    assert_eq!(f.app.modal_stack().len(), 1, "modal stays open");
-    let ModalForm::TerminalSettings(state) = &f.app.modal_stack()[0].form else {
-        panic!("Terminal Settings modal expected");
-    };
-    assert!(
-        state.copy_on_select,
-        "a right-click must not flip the toggle"
-    );
-    assert!(state.right_click_paste);
-    assert!(f.outgoing().is_empty(), "no paste reached the shell");
+        assert_eq!(f.app.modal_stack().len(), 1, "modal stays open");
+        let ModalForm::TerminalSettings(state) = &f.app.modal_stack()[0].form else {
+            panic!("Terminal Settings modal expected");
+        };
+        assert!(
+            state.copy_on_select,
+            "a right-click must not flip the toggle"
+        );
+        assert!(state.right_click_paste);
+        assert!(f.outgoing().is_empty(), "no paste reached the shell");
+    }
 }
 
 // ---- CLIP-028: Tab order and Space via the router -------------------------------
