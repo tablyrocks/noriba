@@ -394,6 +394,8 @@ impl Drop for ModalWindow {
         unsafe {
             let _ = SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
             let _ = DestroyWindow(self.hwnd);
+            let _ = EnableWindow(self._guard.target, true);
+            let _ = SetFocus(Some(self._guard.target));
         }
     }
 }

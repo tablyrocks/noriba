@@ -227,6 +227,8 @@ pub struct App {
     /// build FakePty sessions and record each launch here instead of
     /// spawning a process. Never set by the product.
     pub(crate) fake_spawns: Option<Vec<FakeSpawn>>,
+    #[cfg(target_os = "windows")]
+    modal_windows: Vec<crate::platform::windows::modal::ModalWindow>,
 }
 
 /// One launch the fake spawn seam intercepted (v0.4.18 C2b).
@@ -482,6 +484,12 @@ impl App {
     /// The topmost modal dialog, if any.
     pub fn modal(&self) -> Option<&Modal> {
         self.state.modal_stack.last()
+    }
+
+    /// The topmost native modal window HWND, if any (Windows only).
+    #[cfg(target_os = "windows")]
+    pub fn modal_window_hwnd(&self) -> Option<windows::Win32::Foundation::HWND> {
+        self.modal_windows.last().map(|w| w.hwnd())
     }
 }
 

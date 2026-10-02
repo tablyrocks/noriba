@@ -10,6 +10,8 @@ use noriba_config::FontConfig;
 use noriba_config::crash_report::ActionKind;
 use noriba_config::settings::TerminalSettings;
 use noriba_gallery::primitives::{BodyMdCaretMetrics, CompositionSnapshot, KeyMods};
+#[cfg(target_os = "windows")]
+use noriba_gallery::tokens::Radius;
 use noriba_render::RenderBackend;
 
 use crate::composition::CompositionState;
@@ -382,6 +384,37 @@ impl App {
             .focus_before_modal
             .push(self.state.focused_widget.clone());
         let initial_focus = modal.initial_focus();
+
+        #[cfg(target_os = "windows")]
+        {
+            let (w_dip, h_dip) = modal.desired_size();
+            let parent = self
+                .modal_windows
+                .last()
+                .map(|w| w.hwnd())
+                .unwrap_or_else(|| self.window().hwnd());
+            let title = format!("noriba v{}", env!("CARGO_PKG_VERSION"));
+            match crate::platform::windows::modal::ModalWindow::create(
+                parent,
+                &title,
+                w_dip,
+                h_dip,
+                self.present_scale(),
+            ) {
+                Ok(mut modal_win) => {
+                    let ptr = self as *mut dyn crate::platform::windows::modal::ModalHandler;
+                    modal_win.set_handler(ptr);
+                    self.modal_windows.push(modal_win);
+                    for win in &mut self.modal_windows {
+                        win.set_handler(ptr);
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(?err, "failed to create native modal window");
+                }
+            }
+        }
+
         self.state.modal_stack.push(modal);
         self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         self.set_focused_widget(initial_focus);
@@ -404,6 +437,14 @@ impl App {
     /// `should_blink_tick` back to true. Returns the popped modal, or
     /// `None` if the stack was already empty.
     pub fn pop_modal(&mut self) -> Option<Modal> {
+        #[cfg(target_os = "windows")]
+        {
+            let _ = self.modal_windows.pop();
+            let ptr = self as *mut dyn crate::platform::windows::modal::ModalHandler;
+            for win in &mut self.modal_windows {
+                win.set_handler(ptr);
+            }
+        }
         let popped = self.state.modal_stack.pop();
         if popped.is_some() {
             self.action_history.push(ActionKind::ModalClose);
@@ -930,6 +971,200 @@ impl App {
                 });
                 self.mark_dirty();
                 None
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl crate::platform::windows::modal::ModalHandler for App {
+    fn on_paint(&mut self) {
+        if let Some(top_modal) = self.state.modal_stack.last_mut() {
+            let (w_dip, h_dip) = top_modal.desired_size();
+            let viewport = noriba_gallery::primitives::Rect::new(0.0, 0.0, w_dip, h_dip);
+            let form_view = top_modal.build_form_view(&self.state.projects, viewport);
+            if let Some(rt) = self
+                .modal_windows
+                .last_mut()
+                .and_then(|window| window.render_target_mut())
+            {
+                let _ = rt.draw(|_target| {});
+            }
+            let mut canvas = noriba_render::RecordingCanvas::new(self.present_scale());
+            crate::widget_tree::draw::draw_modal_window(
+                &mut canvas,
+                &self.fonts,
+                &self.palette,
+                &form_view,
+                w_dip,
+                h_dip,
+            );
+        }
+    }
+
+    fn on_close_request(&mut self) {
+        self.close_top_modal_cancel();
+    }
+
+    fn on_key_down(&mut self, vk: u32, mods: u32) {
+        let key_mods = crate::app::input::router::key_mods_from_bits(mods);
+        self.dispatch_key_maybe_modal_outcome(vk, key_mods, None);
+    }
+
+    fn on_char(&mut self, ch: u16) {
+        if let Some(c) = char::from_u32(ch as u32) {
+            self.dispatch_key_maybe_modal_outcome(
+                0,
+                noriba_gallery::primitives::KeyMods::default(),
+                Some(c),
+            );
+        }
+    }
+
+    fn on_mouse_down(&mut self, x: i32, y: i32) {
+        let scale = self.present_scale().max(0.1);
+        let x_dip = x as f32 / scale;
+        let y_dip = y as f32 / scale;
+
+        let Some(modal) = self.state.modal_stack.last_mut() else {
+            return;
+        };
+        let (w_dip, h_dip) = modal.desired_size();
+        let viewport = noriba_gallery::primitives::Rect::new(0.0, 0.0, w_dip, h_dip);
+        let form_view = modal.build_form_view(&self.state.projects, viewport);
+
+        let mut hits = crate::hit_test::HitTestMap::new();
+        hits.push(
+            noriba_gallery::primitives::Rect::new(0.0, 0.0, w_dip, h_dip),
+            noriba_gallery::widgets::ModalFrame::CORNER_RADIUS_DIP,
+            WidgetId::ModalFrame,
+        );
+        match &form_view {
+            crate::widget_tree::node::ModalFormView::NameEntry {
+                text_field_view,
+                buttons,
+                ..
+            } => {
+                hits.push(text_field_view.rect, 0.0, text_field_view.widget_id.clone());
+                for button in buttons {
+                    hits.push(
+                        button.rect,
+                        Radius::Default.px(button.rect.height),
+                        button.widget_id.clone(),
+                    );
+                }
+            }
+            crate::widget_tree::node::ModalFormView::Confirm { buttons, .. } => {
+                for button in buttons {
+                    hits.push(
+                        button.rect,
+                        Radius::Default.px(button.rect.height),
+                        button.widget_id.clone(),
+                    );
+                }
+            }
+            crate::widget_tree::node::ModalFormView::ShellPicker {
+                shell_buttons,
+                cancel_button,
+                ..
+            } => {
+                for button in shell_buttons {
+                    hits.push(
+                        button.rect,
+                        Radius::Default.px(button.rect.height),
+                        button.widget_id.clone(),
+                    );
+                }
+                hits.push(
+                    cancel_button.rect,
+                    Radius::Default.px(cancel_button.rect.height),
+                    cancel_button.widget_id.clone(),
+                );
+            }
+            crate::widget_tree::node::ModalFormView::TerminalSettings(view) => {
+                hits.push(
+                    view.font_filter.rect,
+                    0.0,
+                    view.font_filter.widget_id.clone(),
+                );
+                hits.push(view.font_size.rect, 0.0, view.font_size.widget_id.clone());
+                hits.push(
+                    view.size_minus_rect,
+                    Radius::Sm.px(view.size_minus_rect.height),
+                    WidgetId::TerminalSettingsFontSizeMinus,
+                );
+                hits.push(
+                    view.size_plus_rect,
+                    Radius::Sm.px(view.size_plus_rect.height),
+                    WidgetId::TerminalSettingsFontSizePlus,
+                );
+                hits.push(
+                    view.candidate_list_rect,
+                    Radius::Sm.px(view.candidate_list_rect.height),
+                    WidgetId::TerminalSettingsFontList,
+                );
+                for (rect, _, _, wid) in &view.candidate_rows {
+                    hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                }
+                for (rect, _, _, _, wid) in &view.cursor_styles {
+                    hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                }
+                hits.push(
+                    view.cursor_blink.0,
+                    Radius::Sm.px(view.cursor_blink.0.height),
+                    view.cursor_blink.4.clone(),
+                );
+                hits.push(
+                    view.scheme_list_rect,
+                    Radius::Sm.px(view.scheme_list_rect.height),
+                    WidgetId::TerminalSettingsColorSchemeList,
+                );
+                for (rect, _, _, _, wid) in &view.scheme_rows {
+                    hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                }
+                hits.push(
+                    view.bottom_left.0,
+                    Radius::Sm.px(view.bottom_left.0.height),
+                    view.bottom_left.4.clone(),
+                );
+                hits.push(
+                    view.bell_mode.0,
+                    Radius::Sm.px(view.bell_mode.0.height),
+                    view.bell_mode.4.clone(),
+                );
+                hits.push(
+                    view.copy_on_select.0,
+                    Radius::Sm.px(view.copy_on_select.0.height),
+                    view.copy_on_select.4.clone(),
+                );
+                hits.push(
+                    view.right_click_paste.0,
+                    Radius::Sm.px(view.right_click_paste.0.height),
+                    view.right_click_paste.4.clone(),
+                );
+                hits.push(
+                    view.cancel_button.rect,
+                    Radius::Default.px(view.cancel_button.rect.height),
+                    view.cancel_button.widget_id.clone(),
+                );
+                hits.push(
+                    view.save_button.rect,
+                    Radius::Default.px(view.save_button.rect.height),
+                    view.save_button.widget_id.clone(),
+                );
+            }
+        }
+
+        if let Some(widget_id) = hits.query(x_dip, y_dip) {
+            let ctx = crate::dispatch::ClickCtx {
+                button: crate::dispatch::MouseButton::Left,
+                click_count: 1,
+                mods: 0,
+            };
+            if let Some(action) =
+                crate::dispatch::widget_id_to_action(widget_id, x_dip, y_dip, None, &ctx)
+            {
+                self.dispatch(action);
             }
         }
     }

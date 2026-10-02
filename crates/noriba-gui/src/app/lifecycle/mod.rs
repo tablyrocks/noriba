@@ -249,6 +249,8 @@ impl App {
             state_hook_keeper: None,
             action_history: Arc::new(ActionHistoryRing::new()),
             fake_spawns: None,
+            #[cfg(target_os = "windows")]
+            modal_windows: Vec::new(),
         };
         if initial_dirty {
             app.mark_dirty();
