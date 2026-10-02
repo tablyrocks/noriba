@@ -3,6 +3,12 @@ use std::mem::size_of;
 use std::sync::Once;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
+use windows::Win32::Graphics::Direct2D::{
+    D2D1_FACTORY_OPTIONS, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_HWND_RENDER_TARGET_PROPERTIES,
+    D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES, D2D1CreateFactory, ID2D1Factory,
+    ID2D1HwndRenderTarget,
+};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{ScreenToClient, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -20,6 +26,97 @@ use windows::core::{BOOL, PCWSTR, w};
 use crate::platform::windows::WindowError;
 use crate::platform::windows::input::{MOD_ALT, client_xy, modifiers};
 
+/// Dedicated Direct2D HWND render target for the native modal window (spec §5.1).
+pub struct ModalRenderTarget {
+    render_target: ID2D1HwndRenderTarget,
+    width: u32,
+    height: u32,
+}
+
+impl std::fmt::Debug for ModalRenderTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModalRenderTarget")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish()
+    }
+}
+
+impl ModalRenderTarget {
+    /// Create a dedicated Direct2D render target on `hwnd` with physical pixel size `width` x `height`.
+    pub fn create(hwnd: HWND, width: u32, height: u32) -> Result<Self, WindowError> {
+        let options = D2D1_FACTORY_OPTIONS::default();
+        let factory: ID2D1Factory =
+            unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, Some(&options)) }
+                .map_err(|e| WindowError::Create(format!("D2D1CreateFactory: {e}")))?;
+
+        Self::create_with_factory(&factory, hwnd, width, height)
+    }
+
+    /// Create a dedicated Direct2D render target on `hwnd` using a shared `ID2D1Factory`.
+    pub fn create_with_factory(
+        factory: &ID2D1Factory,
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, WindowError> {
+        let rt_props = D2D1_RENDER_TARGET_PROPERTIES::default();
+        let hwnd_props = D2D1_HWND_RENDER_TARGET_PROPERTIES {
+            hwnd,
+            pixelSize: D2D_SIZE_U { width, height },
+            presentOptions: D2D1_PRESENT_OPTIONS_NONE,
+        };
+
+        let render_target = unsafe { factory.CreateHwndRenderTarget(&rt_props, &hwnd_props) }
+            .map_err(|e| WindowError::Create(format!("CreateHwndRenderTarget: {e}")))?;
+
+        Ok(Self {
+            render_target,
+            width,
+            height,
+        })
+    }
+
+    /// Returns a reference to the underlying `ID2D1HwndRenderTarget`.
+    pub fn raw(&self) -> &ID2D1HwndRenderTarget {
+        &self.render_target
+    }
+
+    /// Physical dimensions (width, height) of this render target.
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Resize render target to `width` and `height` in physical pixels.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), WindowError> {
+        self.width = width;
+        self.height = height;
+        let size = D2D_SIZE_U { width, height };
+        unsafe { self.render_target.Resize(&size) }
+            .map_err(|e| WindowError::Create(format!("Resize: {e}")))
+    }
+
+    /// Initiate drawing on this render target.
+    pub fn begin_draw(&self) {
+        unsafe {
+            self.render_target.BeginDraw();
+        }
+    }
+
+    /// End drawing and commit contents.
+    pub fn end_draw(&self) -> Result<(), WindowError> {
+        unsafe { self.render_target.EndDraw(None, None) }
+            .map_err(|e| WindowError::Create(format!("EndDraw: {e}")))
+    }
+
+    /// Execute drawing closure between `begin_draw` and `end_draw`.
+    pub fn draw<F: FnOnce(&ID2D1HwndRenderTarget)>(&self, f: F) -> Result<(), WindowError> {
+        self.begin_draw();
+        f(&self.render_target);
+        self.end_draw()
+    }
+}
+
 /// Handler trait for events routed to a modal window.
 pub trait ModalHandler {
     fn on_paint(&mut self) {}
@@ -32,14 +129,21 @@ pub trait ModalHandler {
     fn on_wheel(&mut self, _delta: i32, _x: i32, _y: i32) {}
 }
 
+/// Direct render callback invoked on `WM_PAINT`.
+pub type ModalPaintCallback = Box<dyn FnMut(&HWND)>;
+
 struct ModalUserData {
     handler: Option<*mut dyn ModalHandler>,
+    render_target: Option<ModalRenderTarget>,
+    paint_callback: Option<ModalPaintCallback>,
 }
 
 impl std::fmt::Debug for ModalUserData {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ModalUserData")
             .field("has_handler", &self.handler.is_some())
+            .field("has_render_target", &self.render_target.is_some())
+            .field("has_paint_callback", &self.paint_callback.is_some())
             .finish()
     }
 }
@@ -84,9 +188,29 @@ impl ModalWindow {
         self.hwnd
     }
 
+    /// Return a reference to the modal's Direct2D render target, if initialized.
+    pub fn render_target(&self) -> Option<&ModalRenderTarget> {
+        self._user_data.render_target.as_ref()
+    }
+
+    /// Return a mutable reference to the modal's Direct2D render target, if initialized.
+    pub fn render_target_mut(&mut self) -> Option<&mut ModalRenderTarget> {
+        self._user_data.render_target.as_mut()
+    }
+
+    /// Set or replace the Direct2D render target.
+    pub fn set_render_target(&mut self, rt: ModalRenderTarget) {
+        self._user_data.render_target = Some(rt);
+    }
+
     /// Set or update the active modal handler.
     pub fn set_handler(&mut self, handler: *mut dyn ModalHandler) {
         self._user_data.handler = Some(handler);
+    }
+
+    /// Expose a direct render callback so the application's renderer can paint to `modal_hwnd` during `WM_PAINT`.
+    pub fn set_paint_callback<F: FnMut(&HWND) + 'static>(&mut self, cb: F) {
+        self._user_data.paint_callback = Some(Box::new(cb));
     }
 
     /// Create an owned modal popup window centered over `parent`.
@@ -98,6 +222,26 @@ impl ModalWindow {
         dpi_scale: f32,
     ) -> Result<Self, WindowError> {
         Self::create_internal(parent, title, client_w_dip, client_h_dip, dpi_scale, None)
+    }
+
+    /// Create an owned modal popup window centered over `parent` with a dedicated Direct2D render target from `factory`.
+    pub fn create_with_factory(
+        parent: HWND,
+        title: &str,
+        client_w_dip: f32,
+        client_h_dip: f32,
+        dpi_scale: f32,
+        factory: &ID2D1Factory,
+    ) -> Result<Self, WindowError> {
+        let mut window = Self::create(parent, title, client_w_dip, client_h_dip, dpi_scale)?;
+        let target_w = (client_w_dip * dpi_scale).round() as u32;
+        let target_h = (client_h_dip * dpi_scale).round() as u32;
+        if target_w > 0 && target_h > 0 {
+            let rt =
+                ModalRenderTarget::create_with_factory(factory, window.hwnd, target_w, target_h)?;
+            window.set_render_target(rt);
+        }
+        Ok(window)
     }
 
     /// Create an owned modal popup window centered over `parent` with an attached handler.
@@ -204,7 +348,17 @@ impl ModalWindow {
         }
         .map_err(|e| WindowError::Create(e.to_string()))?;
 
-        let mut user_data = Box::new(ModalUserData { handler });
+        let render_target = if target_w > 0 && target_h > 0 {
+            ModalRenderTarget::create(hwnd, target_w as u32, target_h as u32).ok()
+        } else {
+            None
+        };
+
+        let mut user_data = Box::new(ModalUserData {
+            handler,
+            render_target,
+            paint_callback: None,
+        });
         unsafe {
             SetWindowLongPtrW(
                 hwnd,
@@ -260,6 +414,11 @@ unsafe extern "system" fn modal_wnd_proc(
     if let Some(handler) = handler {
         match msg {
             WM_PAINT => {
+                if let Some(cb) =
+                    unsafe { user_data_ptr.as_mut() }.and_then(|u| u.paint_callback.as_mut())
+                {
+                    cb(&hwnd);
+                }
                 handler.on_paint();
                 unsafe {
                     let _ = ValidateRect(Some(hwnd), None);
@@ -321,6 +480,17 @@ unsafe extern "system" fn modal_wnd_proc(
         }
     } else {
         match msg {
+            WM_PAINT => {
+                if let Some(cb) =
+                    unsafe { user_data_ptr.as_mut() }.and_then(|u| u.paint_callback.as_mut())
+                {
+                    cb(&hwnd);
+                }
+                unsafe {
+                    let _ = ValidateRect(Some(hwnd), None);
+                }
+                LRESULT(0)
+            }
             WM_NCDESTROY => unsafe {
                 let _ = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 DefWindowProcW(hwnd, msg, wparam, lparam)

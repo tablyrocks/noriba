@@ -59,7 +59,8 @@ mod toast;
 use toast::{draw_hover_overlay, draw_toast_overlay};
 
 mod modal;
-use modal::{draw_modal, draw_scrim};
+use modal::draw_modal;
+pub use modal::{draw_modal_window, modal_title_for_window, modal_window_origin};
 
 mod terminal_settings;
 use terminal_settings::draw_terminal_settings;
@@ -235,10 +236,11 @@ pub fn walk_and_draw(
             WidgetNode::Empty { rect } => draw_empty_state(canvas, palette, *rect),
             WidgetNode::Scrim {
                 rect,
-                opacity,
+                opacity: _,
                 close_on_click: _,
             } => {
-                draw_scrim(canvas, *rect, *opacity);
+                // v0.4.19: Native modal window replaces the full-viewport scrim overlay.
+                // Main window continues drawing background normally without dimming.
                 if modal_active {
                     hits.push(*rect, 0.0, WidgetId::ModalScrim);
                 }

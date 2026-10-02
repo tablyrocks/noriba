@@ -820,7 +820,7 @@ impl Modal {
         }
     }
 
-    fn desired_size(&self) -> (f32, f32) {
+    pub fn desired_size(&self) -> (f32, f32) {
         match &self.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
                 (ModalFrame::DEFAULT_WIDTH_DIP, 180.0)

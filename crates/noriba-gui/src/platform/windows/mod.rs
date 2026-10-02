@@ -1029,6 +1029,7 @@ pub use wnd_proc::run_event_loop;
 pub mod test_synth;
 
 pub mod modal;
+pub use modal::ModalRenderTarget;
 
 mod runner;
 pub use runner::Runner;

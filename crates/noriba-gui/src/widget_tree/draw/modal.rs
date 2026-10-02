@@ -1,12 +1,100 @@
 use super::*;
 
-/// Full-viewport dim behind an open modal (spec §9.2): a flat black
-/// fill at `0.4 * opacity`, `opacity` being `Modal::scrim_opacity`'s
-/// wall-clock fade so the scrim and the modal above it fade in/out
-/// together.
-pub(super) fn draw_scrim(canvas: &mut dyn Canvas, rect: Rect, opacity: f32) {
-    let alpha = (0.4 * opacity).clamp(0.0, 1.0);
-    canvas.fill_rect(Bounds::from(rect), to_color(Rgb::new(0, 0, 0), alpha));
+/// Top-left origin for drawing inside a dedicated native modal window (spec §5.3).
+pub fn modal_window_origin() -> (f32, f32) {
+    (0.0, 0.0)
+}
+
+/// Retrieve the modal title for a given form view snapshot.
+pub fn modal_title_for_window(form_view: &ModalFormView) -> &str {
+    modal_title(form_view)
+}
+
+/// Draws the modal dialog content for a dedicated native modal window (spec §5.3).
+/// Origin is always (0.0, 0.0) at the top-left of the modal client window.
+/// Background is filled with `palette.surface_card` across `Rect::new(0.0, 0.0, width, height)`.
+/// Native DWM draws the window borders and drop shadow, so external `ElevationShadow`
+/// is skipped.
+pub fn draw_modal_window(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    form_view: &ModalFormView,
+    width: f32,
+    height: f32,
+) {
+    let (origin_x, origin_y) = modal_window_origin();
+    let rect = Rect::new(origin_x, origin_y, width, height);
+
+    // Full modal window background fill with palette.surface_card (DWM provides drop shadow and frame).
+    canvas.fill_rect(Bounds::from(rect), to_color(palette.surface_card, 1.0));
+
+    let frame = ModalFrame {
+        rect,
+        title: modal_title(form_view).to_string(),
+    };
+    let title_rect = frame.title_rect();
+    Text::new(
+        Rect::new(
+            title_rect.x + ModalFrame::BODY_PADDING_DIP,
+            title_rect.y + ModalFrame::TITLE_TOP_PADDING_DIP,
+            (title_rect.width - ModalFrame::BODY_PADDING_DIP * 2.0).max(0.0),
+            (title_rect.height - ModalFrame::TITLE_TOP_PADDING_DIP).max(0.0),
+        ),
+        frame.title.clone(),
+        TextStyle::HeadlineSm,
+        palette.on_surface,
+    )
+    .draw(canvas, fonts);
+
+    match form_view {
+        ModalFormView::NameEntry {
+            text_field_view,
+            buttons,
+            error_text,
+            ..
+        } => {
+            draw_modal_text_field(canvas, fonts, palette, text_field_view);
+            if let Some(msg) = error_text {
+                draw_modal_field_error(canvas, fonts, palette, text_field_view, msg);
+            }
+            for button in buttons {
+                draw_modal_button(canvas, fonts, palette, button);
+            }
+        }
+        ModalFormView::Confirm {
+            body_lines,
+            buttons,
+            ..
+        } => {
+            draw_modal_body_lines(canvas, fonts, palette, &frame, body_lines, 1.0);
+            for button in buttons {
+                draw_modal_button(canvas, fonts, palette, button);
+            }
+        }
+        ModalFormView::ShellPicker {
+            prompt,
+            shell_buttons,
+            cancel_button,
+            ..
+        } => {
+            draw_modal_body_lines(
+                canvas,
+                fonts,
+                palette,
+                &frame,
+                std::slice::from_ref(prompt),
+                1.0,
+            );
+            for button in shell_buttons {
+                draw_modal_button(canvas, fonts, palette, button);
+            }
+            draw_modal_button(canvas, fonts, palette, cancel_button);
+        }
+        ModalFormView::TerminalSettings(view) => {
+            draw_terminal_settings(canvas, fonts, palette, &frame, view, 1.0);
+        }
+    }
 }
 
 fn modal_title(form_view: &ModalFormView) -> &str {
