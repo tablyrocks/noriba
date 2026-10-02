@@ -5,7 +5,9 @@ use std::sync::Once;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::ID2D1Factory;
-use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient, ValidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
@@ -13,9 +15,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
     GetWindowLongPtrW, GetWindowRect, IDC_ARROW, LoadCursorW, RegisterClassW, SW_SHOW,
-    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WM_CHAR, WM_CLOSE, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT,
-    WM_SYSKEYDOWN, WNDCLASSW, WS_CAPTION, WS_EX_DLGMODALFRAME, WS_OVERLAPPED, WS_SYSMENU,
+    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE, WM_CHAR, WM_CLOSE,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT,
+    WM_SYSKEYDOWN, WNDCLASSW, WS_CAPTION, WS_OVERLAPPED, WS_SYSMENU,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -193,7 +195,7 @@ impl Drop for ModalDisableGuard {
     }
 }
 
-/// Win32 owned popup modal window with DWM dark mode, centered on its parent window.
+/// Win32 owned popup modal window matching its parent frame appearance, centered on its parent window.
 #[derive(Debug)]
 pub struct ModalWindow {
     hwnd: HWND,
@@ -344,7 +346,7 @@ impl ModalWindow {
         let target_h = (client_h_dip * dpi_scale).round() as i32;
 
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-        let ex_style = WS_EX_DLGMODALFRAME;
+        let ex_style = WINDOW_EX_STYLE::default();
 
         let mut rect = RECT {
             left: 0,
@@ -424,15 +426,32 @@ impl ModalWindow {
             );
         }
 
-        let dark = BOOL(1);
-        unsafe {
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                &dark as *const _ as *const c_void,
-                size_of::<BOOL>() as u32,
-            );
+        // Inherit DWM immersive dark mode attribute from parent window to match the frame appearance.
+        if !parent.0.is_null() {
+            let mut dark = BOOL(0);
+            if unsafe {
+                DwmGetWindowAttribute(
+                    parent,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE,
+                    &mut dark as *mut _ as *mut c_void,
+                    size_of::<BOOL>() as u32,
+                )
+            }
+            .is_ok()
+                && dark.as_bool()
+            {
+                unsafe {
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_USE_IMMERSIVE_DARK_MODE,
+                        &dark as *const _ as *const c_void,
+                        size_of::<BOOL>() as u32,
+                    );
+                }
+            }
+        }
 
+        unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);
             let _ = SetFocus(Some(hwnd));

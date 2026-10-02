@@ -14,7 +14,7 @@ tests = [
 
 [[item]]
 id = "MODAL-002"
-title = "Title bar and DWM dark mode"
+title = "Title bar and frame appearance matching main window"
 introduced = "v0.4.19"
 os = ["windows"]
 kind = "manual"
@@ -27,7 +27,7 @@ steps = """
 1. Launch noriba and open any modal dialog (e.g. New Project Ctrl+Shift+N or Exit Dialog).
 2. Inspect the native title bar and window frame.
 """
-expect = "Title bar shows 'noriba v<version>', system close button (✕) is visible, and DWM immersive dark mode is applied to the frame."
+expect = "Title bar shows modal title, system close button (✕) is visible, and the frame appearance matches the main window (not forced black)."
 
 [[item]]
 id = "MODAL-003"

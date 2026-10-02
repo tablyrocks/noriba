@@ -44,4 +44,22 @@ mod tests {
         // Parent must be re-enabled after modal is dropped
         assert!(unsafe { IsWindowEnabled(parent_hwnd).as_bool() });
     }
+
+    #[test]
+    fn test_modal_window_matches_parent_frame_style() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_DLGMODALFRAME,
+        };
+
+        let parent = Window::create_test().expect("parent window");
+        let modal = ModalWindow::create(parent.hwnd(), "Frame Test Modal", 400.0, 300.0, 1.0)
+            .expect("modal window creation failed");
+
+        let ex_style = unsafe { GetWindowLongPtrW(modal.hwnd(), GWL_EXSTYLE) as u32 };
+        assert_eq!(
+            ex_style & WS_EX_DLGMODALFRAME.0,
+            0,
+            "modal window must not have WS_EX_DLGMODALFRAME so it matches main window border"
+        );
+    }
 }
