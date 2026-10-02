@@ -487,6 +487,7 @@ impl App {
             on_complete: Box::new(on_complete),
         };
         self.refresh_anim_tick_awake();
+        self.invalidate();
     }
 
     /// Confirm the top modal (Enter, or the primary/destructive button).
@@ -670,7 +671,12 @@ impl App {
             }
             ModalAnimation::Idle => {}
             ModalAnimation::Closing { .. } => {
-                if top.animation.is_done() {
+                let done = if cfg!(target_os = "windows") {
+                    true
+                } else {
+                    top.animation.is_done()
+                };
+                if done {
                     let closed = self.pop_modal().expect("checked non-empty above");
                     let restored_focus = self
                         .state

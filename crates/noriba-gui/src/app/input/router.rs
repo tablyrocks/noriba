@@ -745,6 +745,7 @@ impl InputRouter {
         // Advance any active animations, then invalidate so the next
         // paint re-renders their new state.
         app.animations_mut().tick(Instant::now());
+        app.drive_modal_animation();
         // Put the tick source back to sleep once every hover fade,
         // gradient-bar transition, and modal open/close animation has
         // finished — otherwise it would keep ticking (and this handler

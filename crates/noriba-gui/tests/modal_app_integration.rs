@@ -106,4 +106,36 @@ mod tests {
             SendMessageW(hwnd, WM_PAINT, Some(WPARAM(0)), Some(LPARAM(0)));
         }
     }
+
+    #[test]
+    fn test_modal_close_drives_instantly_on_windows() {
+        let mut app = App::new_test_app().expect("new_test_app");
+        let (seed_pid, _) = {
+            let p = app.state().projects.first().expect("project");
+            (p.id, p.name.clone())
+        };
+        app.push_modal(Modal::rename_project(seed_pid, "OldName"));
+        assert!(app.modal().is_some());
+
+        let confirmed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let confirmed_clone = confirmed.clone();
+        app.close_top_modal_confirm_with(move |_app| {
+            confirmed_clone.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+
+        // Driving animation on Windows immediately pops the modal and runs on_complete
+        app.drive_modal_animation();
+        assert!(
+            confirmed.load(std::sync::atomic::Ordering::SeqCst),
+            "on_complete should run immediately on Windows"
+        );
+        assert!(
+            app.modal().is_none(),
+            "modal should be popped immediately on Windows"
+        );
+        assert!(
+            app.modal_window_hwnd().is_none(),
+            "modal window should be destroyed"
+        );
+    }
 }
