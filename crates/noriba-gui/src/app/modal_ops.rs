@@ -383,7 +383,6 @@ impl App {
             .push(self.state.focused_widget.clone());
         let initial_focus = modal.initial_focus();
         self.state.modal_stack.push(modal);
-        #[cfg(target_os = "windows")]
         self.push_modal_surface();
         self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         self.set_focused_widget(initial_focus);
@@ -407,7 +406,6 @@ impl App {
     /// `None` if the stack was already empty.
     pub fn pop_modal(&mut self) -> Option<Modal> {
         let popped = self.state.modal_stack.pop();
-        #[cfg(target_os = "windows")]
         self.pop_modal_surface();
         if popped.is_some() {
             self.action_history.push(ActionKind::ModalClose);

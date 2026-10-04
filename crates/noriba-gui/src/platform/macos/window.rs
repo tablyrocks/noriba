@@ -32,6 +32,7 @@ use crate::platform::macos::os_state;
 use crate::platform::macos::side_effects::{self, SideEffect};
 
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
+use super::modal::HeadlessModals;
 use super::redraw::RedrawScheduler;
 
 /// Client size reported by [`Window::headless`]; matches the 800×600
@@ -100,7 +101,7 @@ pub struct Window {
     inner: Arc<Inner>,
 }
 
-enum Inner {
+pub(super) enum Inner {
     AppKit {
         redraw: RedrawScheduler,
         /// Weak so `App` (owned by the view) does not keep its own view
@@ -115,6 +116,8 @@ enum Inner {
         dirty: Mutex<DirtyRegion>,
         /// Test-only: how many times `post_quit` was called.
         quit_requests: AtomicU32,
+        /// v0.4.20: the declared modal surfaces (`platform/macos/modal.rs`).
+        modals: Mutex<HeadlessModals>,
     },
 }
 
@@ -144,8 +147,15 @@ impl Window {
                 clipboard: Mutex::new(None),
                 dirty: Mutex::new(DirtyRegion::Clean),
                 quit_requests: AtomicU32::new(0),
+                modals: Mutex::new(HeadlessModals::default()),
             }),
         }
+    }
+
+    /// The window's backing (AppKit view or headless test state), for the
+    /// sibling modules that extend `Window` (`modal.rs`).
+    pub(super) fn inner(&self) -> &Inner {
+        &self.inner
     }
 
     /// The live view, or `None` for a headless window, a torn-down view,
