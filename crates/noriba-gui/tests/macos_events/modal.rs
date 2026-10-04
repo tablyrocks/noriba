@@ -730,3 +730,206 @@ pub fn mev023_the_attached_sheet_read_goes_through_os_state() {
     h.notify_window(unsafe { objc2_app_kit::NSWindowDidResignKeyNotification });
     assert!(!focused(&h), "no sheet: resigning key is a focus loss");
 }
+
+// ---- v0.4.20 Task 7: close / quit with a sheet, sheet open time ----
+
+use noriba_gui::platform::macos::side_effects::{self, SideEffect};
+use objc2_app_kit::NSApplicationTerminateReply;
+
+fn top_modal_kind(h: &MacHarness) -> Option<&'static str> {
+    h.with_app(|a| a.modal_stack().last().map(|m| m.form.kind_name()))
+}
+
+fn window_should_close(h: &MacHarness) -> bool {
+    let window: &NSWindow = &h.main.window;
+    // SAFETY: TerminalView implements `windowShouldClose:` with this signature.
+    unsafe { msg_send![h.view_object(), windowShouldClose: window] }
+}
+
+/// The ✕ (`windowShouldClose:`) with a live terminal opens ExitApp as a
+/// sheet on the main window, which AppKit never closes itself.
+pub fn mev025_window_should_close_opens_exit_app_as_a_sheet() {
+    let h = MacHarness::new();
+    h.seed_fake_session();
+    assert!(!window_should_close(&h), "AppKit never closes the window");
+    h.wait_for_sheets(1);
+    assert_eq!(top_modal_kind(&h), Some("ExitApp"));
+    let sheet = h.sheet(0).expect("sheet");
+    assert!(
+        sheet
+            .sheetParent()
+            .is_some_and(|p| std::ptr::eq(&*p, &*h.main.window)),
+        "ExitApp is a sheet on the main window"
+    );
+    assert!(h.with_app(|a| a.modal_is_native()));
+}
+
+/// ⌘Q / Dock Quit while a sheet is up: cancelled, and the re-asked close
+/// request adds no second modal (it brings noriba forward instead, so the
+/// open sheet can be answered).
+pub fn mev025_terminate_while_a_sheet_is_up_is_ignored() {
+    let h = MacHarness::new();
+    h.seed_fake_session();
+    open_new_project(&h);
+    side_effects::take_for_test();
+    assert_eq!(
+        h.app_should_terminate(),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    h.pump_until("the close request ran", |h| {
+        h.take_dispatched().contains(&PendingInput::CloseRequest)
+    });
+    h.pump();
+    assert_eq!(h.with_app(|a| a.modal_stack().len()), 1, "no second modal");
+    assert_eq!(top_modal_kind(&h), Some("NewProject"));
+    assert!(h.sheet(1).is_none(), "no second sheet");
+    let effects = side_effects::take_for_test();
+    assert!(
+        !effects.contains(&SideEffect::Terminate),
+        "no quit: {effects:?}"
+    );
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, SideEffect::BringForward { .. })),
+        "brought forward to answer the sheet: {effects:?}"
+    );
+}
+
+/// ExitApp's Enter is Cancel (focus starts on Cancel), so the quit is
+/// confirmed by clicking its destructive button through the sheet: the
+/// sheet ends and `terminate:` is asked for exactly once.
+pub fn exit_app_sheet_confirm_quits_once() {
+    let h = MacHarness::new();
+    h.seed_fake_session();
+    assert!(!window_should_close(&h));
+    h.wait_for_sheets(1);
+    assert_eq!(top_modal_kind(&h), Some("ExitApp"));
+    let p = sheet_widget_point(&h, &WidgetId::ModalDestructiveButton);
+    side_effects::take_for_test();
+    let sheet = h.sheet(0).expect("sheet");
+    for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+        sheet.sendEvent(&events::mouse(kind, sheet.windowNumber(), p, F::empty(), 1));
+    }
+    h.pump_until("sheet ended", |h| {
+        h.render();
+        h.with_app(|a| a.modal_stack().is_empty()) && h.main.window.attachedSheet().is_none()
+    });
+    h.pump();
+    h.render();
+    let effects = side_effects::take_for_test();
+    assert_eq!(
+        effects
+            .iter()
+            .filter(|e| matches!(e, SideEffect::Terminate))
+            .count(),
+        1,
+        "{effects:?}"
+    );
+    assert_eq!(
+        h.with_app(|a| a.test_session_count()),
+        0,
+        "sessions dropped"
+    );
+    // `post_quit` confirmed the quit: AppKit's own request now passes.
+    assert_eq!(
+        h.app_should_terminate(),
+        NSApplicationTerminateReply::TerminateNow
+    );
+}
+
+/// Dock Quit while minimized: the close request brings noriba forward
+/// (deminiaturize) and ExitApp's sheet attaches to the minimized window,
+/// then paints once the window is restored (ruling R6). The order is by
+/// construction: `schedule_close_request` brings noriba forward in the
+/// turn that declares ExitApp, and the sheet's apply is queued from that
+/// turn. One `pump` can run both turns, so this test checks that the
+/// bring-forward was recorded by the time the sheet is seen attached, not
+/// the order inside one pump.
+pub fn dock_quit_while_minimized_brings_forward_then_attaches_the_sheet() {
+    let h = MacHarness::new();
+    h.seed_fake_session();
+    os_state::update_overrides_for_test(|o| o.miniaturized = Some(true));
+    h.notify_window(unsafe { objc2_app_kit::NSWindowDidMiniaturizeNotification });
+    h.pump();
+    assert!(
+        h.with_app(|a| a.state().window_state.minimized),
+        "precondition"
+    );
+    side_effects::take_for_test();
+    assert_eq!(
+        h.app_should_terminate(),
+        NSApplicationTerminateReply::TerminateCancel
+    );
+    let mut effects = Vec::new();
+    let mut forward_before_sheet = None;
+    h.pump_until("ExitApp sheet attached", |h| {
+        effects.extend(side_effects::take_for_test());
+        let attached = h.sheet(0).is_some_and(|s| s.sheetParent().is_some());
+        if attached && forward_before_sheet.is_none() {
+            forward_before_sheet = Some(effects.iter().any(|e| {
+                *e == SideEffect::BringForward {
+                    deminiaturize: true,
+                }
+            }));
+        }
+        attached
+    });
+    assert_eq!(
+        forward_before_sheet,
+        Some(true),
+        "brought forward (deminiaturized) by the time the sheet attached: {effects:?}"
+    );
+    assert_eq!(top_modal_kind(&h), Some("ExitApp"));
+    // AppKit's `windowDidDeminiaturize:` after the bring-forward: the
+    // sheet, skipped while minimized, paints.
+    os_state::update_overrides_for_test(|o| o.miniaturized = Some(false));
+    h.notify_window(unsafe { objc2_app_kit::NSWindowDidDeminiaturizeNotification });
+    h.pump_until("the sheet painted after the restore", |h| {
+        sheet_frames(h, 0) > 0
+    });
+}
+
+/// Spec §5.5 measurement (opt-in: `--include-ignored`): time from the
+/// declaration (⌘N / ⌘, through the real main window) to the sheet's first
+/// successful frame, 5 opens + closes each of New Project and Terminal
+/// Settings in one harness. Prints the samples and medians.
+pub fn sheet_open_time_measurement() {
+    let h = MacHarness::new();
+    h.seed_fake_session();
+    let mut report = String::new();
+    for (name, chars, code) in [
+        ("NewProject", "n", kc::N),
+        ("TerminalSettings", ",", kc::COMMA),
+    ] {
+        let mut samples = Vec::new();
+        for _ in 0..5 {
+            h.with_app(|a| a.window().test_take_last_sheet_open_time());
+            let ev = events::key_down(h.window_number(), F::Command, chars, chars, code);
+            assert!(h.main.window.performKeyEquivalent(&ev), "{name} chord");
+            let mut taken = None;
+            h.pump_until("the sheet's first frame", |h| {
+                taken = h.with_app(|a| a.window().test_take_last_sheet_open_time());
+                taken.is_some()
+            });
+            let (_, elapsed) = taken.expect("measured");
+            samples.push(elapsed.as_secs_f64() * 1000.0);
+            assert_eq!(top_modal_kind(&h), Some(name));
+            sheet_key(&h, F::empty(), "\u{1b}", "\u{1b}", kc::ESCAPE);
+            h.pump_until("closed", |h| {
+                h.render();
+                h.with_app(|a| a.modal_stack().is_empty())
+                    && h.main.window.attachedSheet().is_none()
+            });
+        }
+        let mut sorted = samples.clone();
+        sorted.sort_by(f64::total_cmp);
+        let fmt: Vec<String> = samples.iter().map(|s| format!("{s:.1}")).collect();
+        report.push_str(&format!(
+            "sheet open time {name}: samples ms [{}] median {:.1} ms\n",
+            fmt.join(", "),
+            sorted[2]
+        ));
+    }
+    eprint!("{report}");
+}

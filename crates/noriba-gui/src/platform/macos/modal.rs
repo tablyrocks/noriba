@@ -12,6 +12,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::PoisonError;
+use std::time::{Duration, Instant};
 
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
@@ -97,6 +98,11 @@ pub(crate) struct SheetHost {
     apply_queued: bool,
     /// `test_fail_next_modal_surface`: fail the next creation.
     fail_next: bool,
+    /// When each declared but not yet drawn sheet was declared (spec
+    /// §5.5 open-time measurement; read only by tests).
+    open_started: Vec<(u64, Instant)>,
+    /// The last sheet's id and its declaration-to-first-frame time.
+    last_open: Option<(u64, Duration)>,
 }
 
 /// One attached sheet.
@@ -303,10 +309,14 @@ impl Window {
         let Some(sheet) = host.live.get_mut(index) else {
             return Ok(false);
         };
-        let (size_dip, scale) = (sheet.size_dip, sheet.scale);
+        let (id, size_dip, scale) = (sheet.id, sheet.size_dip, sheet.scale);
         let mut frame = sheet.backend.begin_frame(scale)?;
         f(frame.canvas(), size_dip);
         frame.end_frame()?;
+        if let Some(pos) = host.open_started.iter().position(|(i, _)| *i == id) {
+            let (_, declared) = host.open_started.swap_remove(pos);
+            host.last_open = Some((id, declared.elapsed()));
+        }
         Ok(true)
     }
 
@@ -401,6 +411,16 @@ impl Window {
             if specs.is_empty() {
                 host.fallback = false;
             }
+            let now = Instant::now();
+            let new_ids: Vec<u64> = specs
+                .iter()
+                .map(|s| s.id)
+                .filter(|id| !host.desired.iter().any(|d| d.id == *id))
+                .collect();
+            host.open_started
+                .retain(|(id, _)| specs.iter().any(|s| s.id == *id));
+            host.open_started
+                .extend(new_ids.into_iter().map(|id| (id, now)));
             host.desired = specs;
             if fonts.is_some() {
                 host.fonts = fonts;
@@ -506,6 +526,19 @@ impl Window {
     #[doc(hidden)]
     pub fn test_end_all_sheets(&self) {
         self.end_all_sheets();
+    }
+
+    /// Test-only: the last sheet that drew its first frame, with the time
+    /// from its declaration (`set_modal_surfaces`) to that first
+    /// successful `draw_modal_surface` (spec §5.5). Taken: a second call
+    /// answers `None` until another sheet opens.
+    #[doc(hidden)]
+    pub fn test_take_last_sheet_open_time(&self) -> Option<(u64, Duration)> {
+        let Inner::AppKit { sheets, .. } = self.inner() else {
+            return None;
+        };
+        let mtm = MainThreadMarker::new()?;
+        sheets.get(mtm).try_borrow_mut().ok()?.last_open.take()
     }
 
     /// Test-only: frames presented by the sheet at `index`, if attached.

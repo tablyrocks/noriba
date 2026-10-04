@@ -358,6 +358,26 @@ const TESTS: &[MainThreadTest] = &[
         "modal::mev023_the_attached_sheet_read_goes_through_os_state",
         modal::mev023_the_attached_sheet_read_goes_through_os_state,
     ),
+    test_runner::test(
+        "modal::mev025_window_should_close_opens_exit_app_as_a_sheet",
+        modal::mev025_window_should_close_opens_exit_app_as_a_sheet,
+    ),
+    test_runner::test(
+        "modal::mev025_terminate_while_a_sheet_is_up_is_ignored",
+        modal::mev025_terminate_while_a_sheet_is_up_is_ignored,
+    ),
+    test_runner::test(
+        "modal::exit_app_sheet_confirm_quits_once",
+        modal::exit_app_sheet_confirm_quits_once,
+    ),
+    test_runner::test(
+        "modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet",
+        modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet,
+    ),
+    test_runner::ignored_test(
+        "modal::sheet_open_time_measurement",
+        modal::sheet_open_time_measurement,
+    ),
 ];
 
 #[cfg(not(target_os = "macos"))]
