@@ -28,11 +28,35 @@ fn test_duplicate_instance_exits_cleanly() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("failed to spawn primary noriba");
-    let primary_guard = ChildGuard(Some(primary));
+    let primary_pid = primary.id();
+    let mut primary_guard = ChildGuard(Some(primary));
 
-    // Wait until primary process starts and acquires single-instance guard
-    // (wait up to 3 seconds or sleep 800ms)
-    std::thread::sleep(Duration::from_millis(800));
+    // Poll until primary process acquires the single-instance lock and writes its PID.
+    let key = noriba_gui::platform::exe_hash_key(std::path::Path::new(exe));
+    let win_pid_file = std::env::temp_dir().join(format!("noriba-instance-{key}.pid"));
+    let mac_lock_file = std::env::temp_dir().join(format!("noriba-instance-{key}.lock"));
+
+    let poll_start = Instant::now();
+    let mut ready = false;
+    while poll_start.elapsed() < Duration::from_secs(5) {
+        if let Some(Ok(Some(exit_status))) = primary_guard.0.as_mut().map(|c| c.try_wait()) {
+            panic!("primary process exited prematurely with status: {exit_status:?}");
+        }
+
+        let pid_matches = std::fs::read_to_string(&win_pid_file)
+            .or_else(|_| std::fs::read_to_string(&mac_lock_file))
+            .map(|content| content.trim() == primary_pid.to_string())
+            .unwrap_or(false);
+        if pid_matches {
+            ready = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        ready,
+        "primary process failed to acquire single instance lock within 5 seconds"
+    );
 
     // Spawn secondary process pointing to the exact same binary
     let secondary_start = Instant::now();

@@ -1,7 +1,6 @@
 use std::fs::OpenOptions;
 use std::io::{Seek, SeekFrom, Write};
 use std::os::unix::io::AsRawFd;
-use std::path::PathBuf;
 
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
 
@@ -9,7 +8,6 @@ use crate::platform::{SingleInstanceGuard, SingleInstanceStatus};
 
 pub struct SingleInstanceGuardImpl {
     file: std::fs::File,
-    lock_path: PathBuf,
 }
 
 impl Drop for SingleInstanceGuardImpl {
@@ -18,7 +16,6 @@ impl Drop for SingleInstanceGuardImpl {
         unsafe {
             let _ = libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
         }
-        let _ = std::fs::remove_file(&self.lock_path);
     }
 }
 
@@ -59,7 +56,7 @@ pub fn acquire_single_instance_impl(key: &str) -> anyhow::Result<SingleInstanceS
         }
 
         Ok(SingleInstanceStatus::Acquired(SingleInstanceGuard {
-            _inner: SingleInstanceGuardImpl { file, lock_path },
+            _inner: SingleInstanceGuardImpl { file },
         }))
     } else {
         let err = std::io::Error::last_os_error();
@@ -108,14 +105,21 @@ mod tests {
         }
 
         drop(guard);
-        assert!(!lock_path.exists(), "Lockfile should be deleted on drop");
+        assert!(
+            lock_path.exists(),
+            "Lockfile should remain on disk after drop"
+        );
 
         let res3 = acquire_single_instance_impl(&test_key).expect("third acquire succeeds");
-        match res3 {
-            SingleInstanceStatus::Acquired(_g) => {}
+        let guard3 = match res3 {
+            SingleInstanceStatus::Acquired(g) => g,
             SingleInstanceStatus::AlreadyRunning => {
                 panic!("third acquire after drop should succeed")
             }
-        }
+        };
+
+        // Clean up test file after test completes
+        drop(guard3);
+        let _ = std::fs::remove_file(&lock_path);
     }
 }
