@@ -326,6 +326,18 @@ const TESTS: &[MainThreadTest] = &[
         "modal::mev022_terminal_settings_wheel_and_right_click_in_the_sheet",
         modal::mev022_terminal_settings_wheel_and_right_click_in_the_sheet,
     ),
+    test_runner::test(
+        "modal::mev019_dragging_the_font_scrollbar_in_the_sheet_scrolls_the_list",
+        modal::mev019_dragging_the_font_scrollbar_in_the_sheet_scrolls_the_list,
+    ),
+    test_runner::test(
+        "modal::mev019_hover_in_the_sheet_follows_moves_and_exits",
+        modal::mev019_hover_in_the_sheet_follows_moves_and_exits,
+    ),
+    test_runner::test(
+        "modal::mev019_the_sheet_view_has_a_hover_tracking_area",
+        modal::mev019_the_sheet_view_has_a_hover_tracking_area,
+    ),
 ];
 
 #[cfg(not(target_os = "macos"))]

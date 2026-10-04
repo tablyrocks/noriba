@@ -2,10 +2,14 @@
 
 use objc2::msg_send;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSEventModifierFlags as F, NSEventType, NSScreen, NSView, NSWindow};
+use objc2_app_kit::{
+    NSEvent, NSEventModifierFlags as F, NSEventType, NSScreen, NSTrackingAreaOptions, NSView,
+    NSWindow,
+};
 use objc2_foundation::{NSPoint, NSRange, NSRect, NSString};
 
 use noriba_config::settings::ClipboardSettings;
+use noriba_gui::platform::macos::os_state;
 
 use noriba_gui::platform::macos::event_loop::PendingInput;
 use noriba_gui::platform::macos::test_synth::{
@@ -475,4 +479,138 @@ fn scheme_scroll_top(h: &MacHarness) -> usize {
         ModalForm::TerminalSettings(state) => state.scheme_list_scroll_top,
         _ => panic!("Terminal Settings expected"),
     })
+}
+
+fn open_terminal_settings(h: &MacHarness) {
+    let ev = events::key_down(h.window_number(), F::Command, ",", ",", kc::COMMA);
+    assert!(h.main.window.performKeyEquivalent(&ev), "Cmd+, consumed");
+    h.wait_for_sheets(1);
+}
+
+/// The font list's scroll position of the open Terminal Settings.
+fn font_scroll_top(h: &MacHarness) -> usize {
+    h.with_app(|app| match &app.modal_stack().last().expect("modal").form {
+        ModalForm::TerminalSettings(state) => state.font_list_scroll_top,
+        _ => panic!("Terminal Settings expected"),
+    })
+}
+
+/// `mouseDown:` / `mouseDragged:` / `mouseUp:` through the sheet's
+/// `sendEvent:`: dragging the font-list scrollbar thumb scrolls the list.
+pub fn mev019_dragging_the_font_scrollbar_in_the_sheet_scrolls_the_list() {
+    let h = MacHarness::new();
+    open_terminal_settings(&h);
+    let p = sheet_widget_point(&h, &WidgetId::TerminalSettingsFontScrollbar);
+    let top = font_scroll_top(&h);
+    let sheet = h.sheet(0).expect("sheet");
+    let win = sheet.windowNumber();
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0b1));
+    sheet.sendEvent(&events::mouse(
+        NSEventType::LeftMouseDown,
+        win,
+        p,
+        F::empty(),
+        1,
+    ));
+    h.pump();
+    assert!(
+        h.with_app(|app| app.is_font_scrollbar_dragging()),
+        "the press grabbed the thumb"
+    );
+    // Window coordinates have a bottom-left origin: 60 points lower.
+    let below = NSPoint::new(p.x, p.y - 60.0);
+    sheet.sendEvent(&events::mouse(
+        NSEventType::LeftMouseDragged,
+        win,
+        below,
+        F::empty(),
+        1,
+    ));
+    h.pump();
+    assert!(
+        font_scroll_top(&h) > top,
+        "dragging the thumb down scrolled the font list"
+    );
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0));
+    sheet.sendEvent(&events::mouse(
+        NSEventType::LeftMouseUp,
+        win,
+        below,
+        F::empty(),
+        1,
+    ));
+    h.pump();
+    assert!(
+        !h.with_app(|app| app.is_font_scrollbar_dragging()),
+        "the release ended the drag"
+    );
+}
+
+/// `mouseMoved:` over a sheet button hovers it; `mouseExited:` clears it.
+pub fn mev019_hover_in_the_sheet_follows_moves_and_exits() {
+    let h = MacHarness::new();
+    open_new_project(&h);
+    let p = sheet_widget_point(&h, &WidgetId::ModalPrimaryButton);
+    let sheet = h.sheet(0).expect("sheet");
+    let view = sheet_view(&h);
+    let on = events::mouse(
+        NSEventType::MouseMoved,
+        sheet.windowNumber(),
+        p,
+        F::empty(),
+        0,
+    );
+    view.mouseMoved(&on);
+    h.pump();
+    assert_eq!(
+        h.with_app(|app| app.hover_widget()),
+        Some(WidgetId::ModalPrimaryButton),
+        "the pointer hovers the sheet's primary button"
+    );
+    // SAFETY: a null user-data pointer is allowed; the view never reads it.
+    let exit = unsafe {
+        NSEvent::enterExitEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_trackingNumber_userData(
+            NSEventType::MouseExited,
+            NSPoint::new(1.0, 1.0),
+            F::empty(),
+            0.0,
+            sheet.windowNumber(),
+            None,
+            0,
+            0,
+            std::ptr::null_mut(),
+        )
+    }
+    .expect("enterExitEvent");
+    view.mouseExited(&exit);
+    h.pump();
+    assert_eq!(
+        h.with_app(|app| app.hover_widget()),
+        None,
+        "the exit cleared the hover"
+    );
+}
+
+/// The sheet's view owns a hover tracking area (moves + enter / exit over
+/// its visible rect), so AppKit delivers `mouseMoved:` / `mouseExited:`.
+pub fn mev019_the_sheet_view_has_a_hover_tracking_area() {
+    let h = MacHarness::new();
+    open_new_project(&h);
+    let view = sheet_view(&h);
+    let wants = NSTrackingAreaOptions::MouseMoved
+        | NSTrackingAreaOptions::MouseEnteredAndExited
+        | NSTrackingAreaOptions::InVisibleRect;
+    let hover = view.trackingAreas().iter().any(|a| {
+        a.options().contains(wants)
+            && a.owner().is_some_and(|o| {
+                std::ptr::eq(
+                    &*o as *const _ as *const (),
+                    &*view as *const _ as *const (),
+                )
+            })
+    });
+    assert!(
+        hover,
+        "a tracking area with {wants:?} owned by the sheet's view"
+    );
 }
