@@ -78,9 +78,9 @@ impl App {
     /// list scrollbar tracks) is in that window's coordinates; for the top
     /// modal the hit map drawn alongside becomes `hit_test_at`'s source.
     pub fn render_modal_surface(&mut self, index: usize) {
-        // No modal frames while the main window is minimized or occluded
-        // (v0.4.20 spec §5.2; Windows never paints a minimized owner's
-        // modal anyway).
+        // macOS: no sheet frames while the main window is minimized or
+        // occluded (v0.4.20 spec §5.2).
+        #[cfg(target_os = "macos")]
         if self.state.window_state.is_hidden() {
             return;
         }
