@@ -13,7 +13,9 @@ pub enum SingleInstanceStatus {
 pub struct SingleInstanceGuard {
     #[cfg(target_os = "windows")]
     pub(crate) _inner: super::windows::single_instance::SingleInstanceGuardImpl,
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    pub(crate) _inner: super::macos::single_instance::SingleInstanceGuardImpl,
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     pub(crate) _inner: (),
 }
 
@@ -45,7 +47,13 @@ pub fn acquire_single_instance() -> anyhow::Result<SingleInstanceStatus> {
         let key = exe_hash_key(&exe);
         super::windows::single_instance::acquire_single_instance_impl(&key)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        let exe = std::env::current_exe()?;
+        let key = exe_hash_key(&exe);
+        super::macos::single_instance::acquire_single_instance_impl(&key)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         Ok(SingleInstanceStatus::Acquired(SingleInstanceGuard {
             _inner: (),

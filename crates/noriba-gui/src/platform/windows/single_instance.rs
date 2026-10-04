@@ -79,6 +79,8 @@ fn activate_instance_window(target_pid: u32) {
             }
             let _ = SetForegroundWindow(hwnd);
         }
+    } else {
+        tracing::debug!(target_pid, "Single-instance target window not found");
     }
 }
 
