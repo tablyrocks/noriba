@@ -129,3 +129,18 @@ steps = """
 2. Cancel, minimize the noriba window and use Dock > Quit again
 """
 expect = "Both times noriba comes forward (unhidden, activated, deminiaturized) and the same ExitApp modal as Cmd+Q is visible"
+
+[[item]]
+id = "START-010"
+title = "Second launch of the same executable exits with code 0 and restores/activates the existing window"
+introduced = "v0.4.21"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:single_instance]::test_duplicate_instance_exits_cleanly",
+  "noriba-gui[lib]::platform::windows::single_instance::tests::test_windows_single_instance_lifecycle",
+]
+tests_macos = [
+  "noriba-gui[test:single_instance]::test_duplicate_instance_exits_cleanly",
+  "noriba-gui[lib]::platform::macos::single_instance::tests::test_macos_single_instance_lifecycle",
+]
