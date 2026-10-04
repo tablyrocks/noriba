@@ -58,6 +58,28 @@ pub(crate) fn main() -> anyhow::Result<()> {
         std::process::exit(2);
     }
 
+    let bypass = std::env::var("NORIBA_NO_SINGLE_INSTANCE")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    let _single_instance_guard = if !bypass {
+        match noriba_gui::platform::acquire_single_instance() {
+            Ok(noriba_gui::platform::SingleInstanceStatus::Acquired(guard)) => Some(guard),
+            Ok(noriba_gui::platform::SingleInstanceStatus::AlreadyRunning) => {
+                tracing::info!(
+                    "Another instance of noriba is already running; activated existing window and exiting."
+                );
+                return Ok(());
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to acquire single instance lock; proceeding anyway");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let mut config = Config::load_or_default();
     config.apply_cli(&parsed.overrides);
 

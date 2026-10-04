@@ -125,6 +125,28 @@ pub(crate) fn main() -> anyhow::Result<()> {
     let seh_test = parsed.seh_test;
     let native_crash_test = parsed.native_crash_test;
 
+    let bypass = std::env::var("NORIBA_NO_SINGLE_INSTANCE")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    let _single_instance_guard = if !bypass {
+        match noriba_gui::platform::acquire_single_instance() {
+            Ok(noriba_gui::platform::SingleInstanceStatus::Acquired(guard)) => Some(guard),
+            Ok(noriba_gui::platform::SingleInstanceStatus::AlreadyRunning) => {
+                tracing::info!(
+                    "Another instance of noriba is already running; activated existing window and exiting."
+                );
+                return Ok(());
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to acquire single instance lock; proceeding anyway");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     // Load user config, then let the CLI flags override any values the user
     // wanted to change for this run only. A missing file is silent; a
     // corrupt or wrong-schema file logs a warning and falls back to
