@@ -67,6 +67,7 @@ impl MacHost {
                 // view or its delegates.
                 crate::crash::refresh_prepared_context();
             }
+            PendingInput::ModalSurfacesChanged => self.app.on_modal_surfaces_changed(),
             PendingInput::AnimTick => self.router.on_anim_tick(&mut self.app),
             PendingInput::BlinkTick => self.router.on_blink_tick(&mut self.app),
             PendingInput::MouseDown { button, x, y, mods } => {

@@ -8,6 +8,7 @@
 //! spec §2.5 rule 3) so AppKit never re-enters the view while `App` is
 //! borrowed — `cancel_ime_composition` is the one synchronous exception.
 
+use std::cell::RefCell;
 use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -31,8 +32,9 @@ use crate::dirty_region::DirtyRegion;
 use crate::platform::macos::os_state;
 use crate::platform::macos::side_effects::{self, SideEffect};
 
+use super::event_loop::TerminalView;
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
-use super::modal::HeadlessModals;
+use super::modal::{HeadlessModals, SheetHost};
 use super::redraw::RedrawScheduler;
 
 /// Client size reported by [`Window::headless`]; matches the 800×600
@@ -110,6 +112,9 @@ pub(super) enum Inner {
         /// Zoom / full-screen bookkeeping behind [`Window::geometry`]
         /// (spec §3-2), fed by `TerminalView`'s window-delegate callbacks.
         tracker: Mutex<GeometryTracker>,
+        /// v0.4.20: the modal sheets attached to this window
+        /// (`platform/macos/modal.rs`). Never borrowed across an AppKit call.
+        sheets: MainThreadBound<RefCell<SheetHost>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -130,6 +135,7 @@ impl Window {
                 redraw,
                 view: MainThreadBound::new(Weak::new(view), mtm),
                 tracker: Mutex::new(GeometryTracker::default()),
+                sheets: MainThreadBound::new(RefCell::new(SheetHost::default()), mtm),
             }),
         }
     }
@@ -169,6 +175,11 @@ impl Window {
             return None;
         };
         view.get(mtm).load()
+    }
+
+    /// The `TerminalView` hosting `App` (the stored view, downcast).
+    pub(crate) fn terminal_view(&self) -> Option<Retained<TerminalView>> {
+        self.view()?.downcast::<TerminalView>().ok()
     }
 
     /// The system alert sound (`NSBeep`, the Windows `MessageBeep(MB_OK)`

@@ -693,7 +693,7 @@ impl TerminalView {
 
     /// The `Window` services clone; the `RefCell` borrow ends before the
     /// caller makes any AppKit call.
-    fn window_services(&self) -> Option<Window> {
+    pub(super) fn window_services(&self) -> Option<Window> {
         self.ivars().services.borrow().clone()
     }
 
@@ -787,7 +787,7 @@ impl TerminalView {
     }
 
     /// Queue `input` and apply everything queued if the host is free.
-    pub(super) fn dispatch(&self, input: PendingInput) {
+    pub(crate) fn dispatch(&self, input: PendingInput) {
         super::view_callbacks::log_dispatch(&input);
         self.ivars().pending.borrow_mut().push_back(input);
         self.drain_pending_inputs();

@@ -10,6 +10,8 @@ mod keys;
 #[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
+mod modal;
+#[cfg(target_os = "macos")]
 mod mouse;
 #[cfg(target_os = "macos")]
 mod smoke;
@@ -251,6 +253,34 @@ const TESTS: &[MainThreadTest] = &[
     test_runner::test(
         "crash::crash013_system_env_lists_every_screen_with_the_backing_scale_dpi",
         crash::crash013_system_env_lists_every_screen_with_the_backing_scale_dpi,
+    ),
+    test_runner::test(
+        "modal::mev017_cmd_n_attaches_a_sheet_and_the_main_tree_has_no_modal",
+        modal::mev017_cmd_n_attaches_a_sheet_and_the_main_tree_has_no_modal,
+    ),
+    test_runner::test(
+        "modal::mev017_popping_the_modal_detaches_the_sheet",
+        modal::mev017_popping_the_modal_detaches_the_sheet,
+    ),
+    test_runner::test(
+        "modal::mev017_the_sheet_paints_and_feeds_the_hit_map",
+        modal::mev017_the_sheet_paints_and_feeds_the_hit_map,
+    ),
+    test_runner::test(
+        "modal::modal011_a_failed_sheet_falls_back_to_inline",
+        modal::modal011_a_failed_sheet_falls_back_to_inline,
+    ),
+    test_runner::test(
+        "modal::modal010_a_stacked_modal_is_a_sheet_on_the_sheet_below",
+        modal::modal010_a_stacked_modal_is_a_sheet_on_the_sheet_below,
+    ),
+    test_runner::test(
+        "modal::modal013_dropping_the_app_ends_the_sheet",
+        modal::modal013_dropping_the_app_ends_the_sheet,
+    ),
+    test_runner::test(
+        "modal::modal_sheets_repaint_when_the_main_window_is_restored",
+        modal::modal_sheets_repaint_when_the_main_window_is_restored,
     ),
 ];
 

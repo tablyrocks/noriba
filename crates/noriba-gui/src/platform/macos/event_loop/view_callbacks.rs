@@ -1,8 +1,8 @@
 //! `TerminalView` callback bodies kept outside `view.rs` so that file stays
 //! under the 1,000-line budget (v0.5.0-mac.5a spec §0): following
-//! screen-configuration changes (spec §2-5), and the v0.4.18 C6 test
-//! recording hooks. The `define_class!` selectors stay in `view.rs` and
-//! delegate here.
+//! screen-configuration changes (spec §2-5), the v0.4.18 C6 test
+//! recording hooks, and the v0.4.20 modal-sheet entry points. The
+//! `define_class!` selectors stay in `view.rs` and delegate here.
 
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::NSWindowStyleMask;
@@ -12,6 +12,8 @@ use crate::cocoa_geometry::rescue_frame;
 use crate::platform::macos::geometry::{
     backing_scale_changed, backing_scale_factor, cocoa_frame, ns_rect, visible_screen_frames,
 };
+use crate::platform::macos::redraw::RedrawScheduler;
+use crate::platform::macos::window::Window;
 
 use super::{MacHost, PendingInput, TerminalView};
 
@@ -83,6 +85,13 @@ impl TerminalView {
     pub fn test_with_host<R>(&self, f: impl FnOnce(&mut MacHost) -> R) -> Option<R> {
         let mut guard = self.ivars().host.try_borrow_mut().ok()?;
         guard.as_mut().map(f)
+    }
+
+    /// Test-only: take the host out of the view, so a test can drop `App`
+    /// while the window is alive. `None` while busy or not booted.
+    #[doc(hidden)]
+    pub fn test_take_host(&self) -> Option<MacHost> {
+        self.ivars().host.try_borrow_mut().ok()?.take()
     }
 
     /// Test-only: `dispatch` (queue + drain) from outside the module.
@@ -159,5 +168,35 @@ impl TerminalView {
             );
             window.setFrame_display(ns_rect(target), true);
         }
+    }
+}
+
+/// v0.4.20 modal sheets: the main view's entry points for `ModalView` and
+/// the sheet host (`platform/macos/modal.rs`).
+impl TerminalView {
+    /// Render the modal sheet at stack `index` (v0.4.20 spec §5.2): one
+    /// `App` call under the host borrow, then the same aftercare as any
+    /// host call (queued inputs, `ImeSnapshot`: the sheet's layout moves
+    /// the text field caret). A busy host retries on `redraw`.
+    pub(crate) fn render_modal_now(&self, index: usize, redraw: &RedrawScheduler) {
+        match self.ivars().host.try_borrow_mut() {
+            Ok(mut guard) => {
+                if let Some(host) = guard.as_mut() {
+                    host.app.render_modal_surface(index);
+                }
+            }
+            Err(_) => {
+                redraw.request();
+                return;
+            }
+        }
+        self.drain_pending_inputs();
+    }
+
+    /// The `Window` services clone handed to `App` (`None` before boot).
+    /// Public for the `test_synth` harness; `ModalView` reaches the sheet
+    /// host through it.
+    pub fn window_services_handle(&self) -> Option<Window> {
+        self.window_services()
     }
 }

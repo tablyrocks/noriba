@@ -1,19 +1,34 @@
 //! v0.4.20 native modal sheets (macOS, spec §3). `App` declares the modal
 //! surfaces it wants through `Window::set_modal_surfaces`; this module
 //! keeps them. Headless windows (tests) only record the declaration and
-//! answer "not native" unless a test opted in; the AppKit side attaches
-//! one sheet per modal on a later main-queue turn (until it does, an
-//! AppKit window answers "not native" and `App` draws modals inline).
+//! answer "not native" unless a test opted in. An AppKit window answers
+//! "native" from the declaration on and attaches one sheet per modal on a
+//! later main-queue turn ([`Window::apply_sheets`]), each with its own
+//! `NSWindow`, [`ModalView`], `MetalBackend` and `RedrawScheduler`; a
+//! sheet on top of another modal is attached to the sheet below. Nothing
+//! native happens while `App` is borrowed, except [`Window::end_all_sheets`]
+//! from `App`'s drop (spec §3.4).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::PoisonError;
 
-use noriba_render::Canvas;
-use noriba_render::RenderError;
+use dispatch2::DispatchQueue;
+use objc2::rc::Retained;
+use objc2::runtime::{NSObjectProtocol, ProtocolObject};
+use objc2::{ClassType, MainThreadOnly, Message};
+use objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
+
 use noriba_render::coretext::CoreTextFontLoader;
+use noriba_render::metal::MetalBackend;
+use noriba_render::{Canvas, RenderBackend, RenderError, RenderFrame};
 
-use crate::modal_surface::ModalSurfaceSpec;
+use crate::modal_surface::{ModalSurfaceSpec, SurfaceStep, next_surface_step};
 
+use super::event_loop::{ModalView, OffscreenWindow, PendingInput, TerminalView};
+use super::geometry::physical_size;
+use super::redraw::RedrawScheduler;
 use super::window::{Inner, Window};
 
 /// What a headless window remembers about the declared modals.
@@ -31,13 +46,147 @@ pub(crate) struct HeadlessModals {
     pub(crate) fail_next: bool,
 }
 
+/// The sheets of one AppKit main window (spec §3). Main thread only;
+/// never borrowed across an AppKit call.
+#[derive(Default)]
+pub(crate) struct SheetHost {
+    /// The last declaration (bottom to top).
+    desired: Vec<ModalSurfaceSpec>,
+    /// The attached sheets (bottom to top), a prefix of `desired` by id.
+    live: Vec<Sheet>,
+    /// A sheet could not be created: the stack is drawn inline until the
+    /// declaration empties (spec §6.1).
+    fallback: bool,
+    /// The main backend's font loader, declared with the surfaces.
+    fonts: Option<Rc<CoreTextFontLoader>>,
+    /// An apply is already queued on the main queue.
+    apply_queued: bool,
+    /// `test_fail_next_modal_surface`: fail the next creation.
+    fail_next: bool,
+}
+
+/// One attached sheet.
+struct Sheet {
+    id: u64,
+    window: Retained<NSWindow>,
+    view: Retained<ModalView>,
+    backend: MetalBackend,
+    size_dip: (f32, f32),
+    scale: f32,
+}
+
+/// The window at the bottom of `window`'s sheet chain (the main window).
+fn root_window(window: &NSWindow) -> Retained<NSWindow> {
+    let mut root = window.retain();
+    while let Some(parent) = root.sheetParent() {
+        root = parent;
+    }
+    root
+}
+
+impl Sheet {
+    /// Build the sheet window, its view and Metal backend, then attach it
+    /// to `parent`. Runs with no host or sheet-host borrow alive:
+    /// `beginSheet:` can call delegates synchronously.
+    fn open(
+        mtm: MainThreadMarker,
+        main: &TerminalView,
+        parent: &NSWindow,
+        index: usize,
+        spec: &ModalSurfaceSpec,
+        fonts: Rc<CoreTextFontLoader>,
+    ) -> Result<Sheet, String> {
+        let size = NSSize::new(f64::from(spec.width_dip), f64::from(spec.height_dip));
+        // Titled: a window without a title bar cannot become key (no keys,
+        // no IME). AppKit hides the title bar of a sheet (spec §3.3).
+        let style = NSWindowStyleMask::Titled;
+        let rect = NSRect::new(NSPoint::new(0.0, 0.0), size);
+        // The window class follows the parent's (`WindowClass`): tests get
+        // `OffscreenWindow`, whose frame AppKit does not pull back on screen.
+        let offscreen = parent.isKindOfClass(OffscreenWindow::class());
+        let window: Retained<NSWindow> = if offscreen {
+            // SAFETY: freshly allocated subclass, valid style mask.
+            unsafe { OffscreenWindow::new_with(mtm, rect, style, NSBackingStoreType::Buffered) }
+                .into_super()
+        } else {
+            // SAFETY: freshly allocated NSWindow, valid style mask.
+            unsafe {
+                NSWindow::initWithContentRect_styleMask_backing_defer(
+                    NSWindow::alloc(mtm),
+                    rect,
+                    style,
+                    NSBackingStoreType::Buffered,
+                    false,
+                )
+            }
+        };
+        // SAFETY: the window's lifetime is managed by `Sheet`, not by
+        // release-on-close.
+        unsafe { window.setReleasedWhenClosed(false) };
+        let redraw = RedrawScheduler::new();
+        let view = ModalView::new(mtm, rect, main, index, redraw);
+        window.setContentView(Some(&view));
+        window.setDelegate(Some(ProtocolObject::from_ref(&*view)));
+        let scale = parent.backingScaleFactor();
+        let layer = view.metal_layer();
+        layer.setContentsScale(scale);
+        let mut backend = MetalBackend::new_with_fonts(layer, fonts)
+            .map_err(|e| format!("sheet MetalBackend: {e:?}"))?;
+        let (w, h) = physical_size(size.width, size.height, scale);
+        backend
+            .resize(w, h)
+            .map_err(|e| format!("sheet resize: {e:?}"))?;
+        backend
+            .set_dpi(scale as f32)
+            .map_err(|e| format!("sheet dpi: {e:?}"))?;
+        view.install_render_callback(mtm);
+        window.makeFirstResponder(Some(&view));
+        // `beginSheet:` moves an off-screen parent window chain onto a
+        // screen and places the sheet under its title bar; a sheet's own
+        // `setFrameOrigin:` is ignored, but it follows its parent.
+        let root = root_window(parent);
+        let root_origin = root.frame().origin;
+        parent.beginSheet_completionHandler(&window, None);
+        if offscreen {
+            // Ruling R4 (as measured): put the harness window back where no
+            // screen shows it, taking the sheet along, so a test never puts
+            // a window on the user's screens.
+            root.setFrameOrigin(root_origin);
+        }
+        view.request_redraw();
+        Ok(Sheet {
+            id: spec.id,
+            window,
+            view,
+            backend,
+            size_dip: (spec.width_dip, spec.height_dip),
+            scale: scale as f32,
+        })
+    }
+
+    /// End the sheet (`endSheet:` also orders it out; spec §3.4).
+    fn close(self, mtm: MainThreadMarker) {
+        self.view.clear_render_callback(mtm);
+        match self.window.sheetParent() {
+            Some(parent) => parent.endSheet(&self.window),
+            None => self.window.orderOut(None),
+        }
+    }
+}
+
 impl Window {
     /// Declare the native modal surfaces `App` wants, bottom to top. Never
     /// calls AppKit synchronously: `App` is borrowed here (spec §3.2).
+    ///
+    /// `App`'s drop is the only caller that passes no font loader, always
+    /// with an empty list; no main-queue turn may follow it (tests drop the
+    /// harness), so its sheets end at once. A delegate callback that
+    /// triggers reaches `TerminalView::dispatch`, which only queues while
+    /// the host is borrowed, so nothing re-enters `App`.
     pub fn set_modal_surfaces(
         &self,
         specs: Vec<ModalSurfaceSpec>,
-        _fonts: Option<Rc<CoreTextFontLoader>>,
+        fonts: Option<Rc<CoreTextFontLoader>>,
     ) {
         match self.inner() {
             Inner::Headless { modals, .. } => {
@@ -53,7 +202,13 @@ impl Window {
                 }
                 m.desired = specs;
             }
-            Inner::AppKit { .. } => {}
+            Inner::AppKit { .. } => {
+                let app_dropping = specs.is_empty() && fonts.is_none();
+                self.set_sheets(specs, fonts);
+                if app_dropping {
+                    self.end_all_sheets();
+                }
+            }
         }
     }
 
@@ -66,31 +221,212 @@ impl Window {
                 let m = modals.lock().unwrap_or_else(PoisonError::into_inner);
                 m.native && !m.desired.is_empty() && !m.fallback
             }
-            Inner::AppKit { .. } => false,
+            Inner::AppKit { .. } => self
+                .with_sheets(|host| !host.desired.is_empty() && !host.fallback)
+                .unwrap_or(false),
         }
     }
 
     /// Live native surfaces (always 0 headless: nothing is ever created).
     pub fn modal_surface_count(&self) -> usize {
-        0
+        self.with_sheets(|host| host.live.len()).unwrap_or(0)
     }
 
     /// Backing scale of the top sheet (`None` headless / no sheet).
     pub fn modal_surface_scale(&self) -> Option<f32> {
-        None
+        self.with_sheets(|host| host.live.last().map(|s| s.scale))
+            .flatten()
     }
 
-    /// Request a redraw of every sheet (no-op headless).
-    pub fn invalidate_modal_surfaces(&self) {}
+    /// Request a redraw of every sheet (no-op headless). Each request is
+    /// a coalesced main-queue block, never a synchronous AppKit call.
+    pub fn invalidate_modal_surfaces(&self) {
+        let views = self
+            .with_sheets(|host| host.live.iter().map(|s| s.view.clone()).collect::<Vec<_>>())
+            .unwrap_or_default();
+        for view in views {
+            view.request_redraw();
+        }
+    }
 
     /// Draw one frame into the sheet at `index`; `Ok(false)` when it does
-    /// not exist (always headless).
+    /// not exist (always headless). The sheet host stays borrowed while
+    /// drawing: Metal never re-enters AppKit.
     pub fn draw_modal_surface(
         &self,
-        _index: usize,
-        _f: impl FnOnce(&mut dyn Canvas, (f32, f32)),
+        index: usize,
+        f: impl FnOnce(&mut dyn Canvas, (f32, f32)),
     ) -> Result<bool, RenderError> {
-        Ok(false)
+        let Some(mtm) = MainThreadMarker::new() else {
+            return Ok(false);
+        };
+        let Inner::AppKit { sheets, .. } = self.inner() else {
+            return Ok(false);
+        };
+        let Ok(mut host) = sheets.get(mtm).try_borrow_mut() else {
+            return Ok(false);
+        };
+        let Some(sheet) = host.live.get_mut(index) else {
+            return Ok(false);
+        };
+        let (size_dip, scale) = (sheet.size_dip, sheet.scale);
+        let mut frame = sheet.backend.begin_frame(scale)?;
+        f(frame.canvas(), size_dip);
+        frame.end_frame()?;
+        Ok(true)
+    }
+
+    /// The attached sheet windows, bottom to top (empty headless).
+    pub fn sheet_windows(&self) -> Vec<Retained<NSWindow>> {
+        self.with_sheets(|host| host.live.iter().map(|s| s.window.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// The top sheet's content view, if a sheet is attached.
+    pub fn top_sheet_view(&self) -> Option<Retained<ModalView>> {
+        self.with_sheets(|host| host.live.last().map(|s| s.view.clone()))
+            .flatten()
+    }
+
+    /// Run `f` with the AppKit sheet host borrowed (released on return;
+    /// `f` must not call AppKit). `None` headless, off the main thread or
+    /// while the host is borrowed.
+    fn with_sheets<R>(&self, f: impl FnOnce(&SheetHost) -> R) -> Option<R> {
+        let Inner::AppKit { sheets, .. } = self.inner() else {
+            return None;
+        };
+        let mtm = MainThreadMarker::new()?;
+        let host = sheets.get(mtm).try_borrow().ok()?;
+        Some(f(&host))
+    }
+
+    /// AppKit: store the declaration and queue one apply on the main
+    /// queue; nothing native happens while `App` is borrowed (spec §3.2).
+    fn set_sheets(&self, specs: Vec<ModalSurfaceSpec>, fonts: Option<Rc<CoreTextFontLoader>>) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            tracing::error!("set_modal_surfaces called off the main thread");
+            return;
+        };
+        let Inner::AppKit { sheets, .. } = self.inner() else {
+            return;
+        };
+        let queue_apply = {
+            let mut host = sheets.get(mtm).borrow_mut();
+            if specs.is_empty() {
+                host.fallback = false;
+            }
+            host.desired = specs;
+            if fonts.is_some() {
+                host.fonts = fonts;
+            }
+            !std::mem::replace(&mut host.apply_queued, true)
+        };
+        if queue_apply {
+            let window = self.clone();
+            DispatchQueue::main().exec_async(move || window.apply_sheets());
+        }
+    }
+
+    /// Bring the attached sheets in line with the declaration, one step at
+    /// a time, with no sheet-host borrow held across an AppKit call. Runs
+    /// on its own main-queue turn, outside any host borrow; tells `App`
+    /// through `PendingInput::ModalSurfacesChanged` when anything changed.
+    pub(crate) fn apply_sheets(&self) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Inner::AppKit { sheets, .. } = self.inner() else {
+            return;
+        };
+        let sheets: &RefCell<SheetHost> = sheets.get(mtm);
+        sheets.borrow_mut().apply_queued = false;
+        let Some(main) = self.terminal_view() else {
+            return;
+        };
+        let Some(main_window) = main.window() else {
+            return;
+        };
+        let mut changed = false;
+        loop {
+            let step = {
+                let host = sheets.borrow();
+                let live: Vec<u64> = host.live.iter().map(|s| s.id).collect();
+                next_surface_step(&live, &host.desired, host.fallback)
+            };
+            let Some(step) = step else {
+                break;
+            };
+            changed = true;
+            match step {
+                SurfaceStep::DestroyTop => {
+                    let sheet = sheets.borrow_mut().live.pop();
+                    if let Some(sheet) = sheet {
+                        sheet.close(mtm);
+                    }
+                }
+                SurfaceStep::Create { index, spec } => {
+                    let (parent, fonts, fail) = {
+                        let mut host = sheets.borrow_mut();
+                        let parent = host
+                            .live
+                            .last()
+                            .map_or_else(|| main_window.clone(), |s| s.window.clone());
+                        (
+                            parent,
+                            host.fonts.clone(),
+                            std::mem::take(&mut host.fail_next),
+                        )
+                    };
+                    let result = match (fail, fonts) {
+                        (true, _) => Err("test: forced failure".to_string()),
+                        (false, None) => Err("no font loader declared".to_string()),
+                        (false, Some(fonts)) => {
+                            Sheet::open(mtm, &main, &parent, index, &spec, fonts)
+                        }
+                    };
+                    let mut host = sheets.borrow_mut();
+                    match result {
+                        Ok(sheet) => host.live.push(sheet),
+                        Err(err) => {
+                            tracing::error!(%err, "native modal sheet failed; drawing modals inline");
+                            host.fallback = true;
+                        }
+                    }
+                }
+            }
+        }
+        if changed {
+            main.dispatch(PendingInput::ModalSurfacesChanged);
+        }
+    }
+
+    /// End every sheet at once, top first (`App`'s drop and the test
+    /// harness teardown; spec §3.4 / §6.4). Safe while `App` is borrowed:
+    /// it calls no `App` code, and a callback it triggers only queues.
+    fn end_all_sheets(&self) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Inner::AppKit { sheets, .. } = self.inner() else {
+            return;
+        };
+        let live: Vec<Sheet> = std::mem::take(&mut sheets.get(mtm).borrow_mut().live);
+        for sheet in live.into_iter().rev() {
+            sheet.close(mtm);
+        }
+    }
+
+    /// Test-only: end every attached sheet now (harness teardown).
+    #[doc(hidden)]
+    pub fn test_end_all_sheets(&self) {
+        self.end_all_sheets();
+    }
+
+    /// Test-only: frames presented by the sheet at `index`, if attached.
+    #[doc(hidden)]
+    pub fn test_modal_present_count(&self, index: usize) -> Option<u64> {
+        self.with_sheets(|host| host.live.get(index).map(|s| s.backend.present_count()))
+            .flatten()
     }
 
     /// Test-only: make a headless window answer "native" for a non-empty
@@ -106,11 +442,18 @@ impl Window {
     /// exercise the inline fallback.
     #[doc(hidden)]
     pub fn test_fail_next_modal_surface(&self) {
-        if let Inner::Headless { modals, .. } = self.inner() {
-            modals
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .fail_next = true;
+        match self.inner() {
+            Inner::Headless { modals, .. } => {
+                modals
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .fail_next = true;
+            }
+            Inner::AppKit { sheets, .. } => {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    sheets.get(mtm).borrow_mut().fail_next = true;
+                }
+            }
         }
     }
 }
