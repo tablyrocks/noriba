@@ -269,7 +269,14 @@ impl Window {
     /// is borrowed (spec §2.5 rule 3 exception); AppKit may re-enter the
     /// view's `unmarkText` / query methods, which must not borrow the host.
     pub fn cancel_ime_composition(&self) {
-        if let Some(context) = self.view().and_then(|v| v.inputContext()) {
+        // v0.4.20 spec §4.2: while a sheet is attached the IME composes in
+        // the top sheet's `ModalView`. The view is cloned out first, so no
+        // sheet-host borrow is held across `discardMarkedText`.
+        let view: Option<Retained<NSView>> = match self.top_sheet_view() {
+            Some(sheet) => Some(Retained::into_super(sheet)),
+            None => self.view(),
+        };
+        if let Some(context) = view.and_then(|v| v.inputContext()) {
             context.discardMarkedText();
         }
     }

@@ -282,6 +282,50 @@ const TESTS: &[MainThreadTest] = &[
         "modal::modal_sheets_repaint_when_the_main_window_is_restored",
         modal::modal_sheets_repaint_when_the_main_window_is_restored,
     ),
+    test_runner::test(
+        "modal::mev018_typing_in_the_sheet_fills_the_field_and_reaches_no_shell",
+        modal::mev018_typing_in_the_sheet_fills_the_field_and_reaches_no_shell,
+    ),
+    test_runner::test(
+        "modal::typing_before_the_sheet_attaches_fills_the_text_field",
+        modal::typing_before_the_sheet_attaches_fills_the_text_field,
+    ),
+    test_runner::test(
+        "modal::a_pre_sheet_composition_is_dropped_when_the_sheet_takes_the_keys",
+        modal::a_pre_sheet_composition_is_dropped_when_the_sheet_takes_the_keys,
+    ),
+    test_runner::test(
+        "modal::mev018_escape_in_the_sheet_closes_it",
+        modal::mev018_escape_in_the_sheet_closes_it,
+    ),
+    test_runner::test(
+        "modal::double_escape_closes_one_modal_and_sends_nothing",
+        modal::double_escape_closes_one_modal_and_sends_nothing,
+    ),
+    test_runner::test(
+        "modal::mev019_clicking_create_in_the_sheet_creates_the_project",
+        modal::mev019_clicking_create_in_the_sheet_creates_the_project,
+    ),
+    test_runner::test(
+        "modal::mev020_ime_preedit_commit_and_candidate_rect_in_the_sheet",
+        modal::mev020_ime_preedit_commit_and_candidate_rect_in_the_sheet,
+    ),
+    test_runner::test(
+        "modal::escape_with_marked_text_ends_composition_then_closes",
+        modal::escape_with_marked_text_ends_composition_then_closes,
+    ),
+    test_runner::test(
+        "modal::mev021_cmd_v_pastes_into_the_sheet_field",
+        modal::mev021_cmd_v_pastes_into_the_sheet_field,
+    ),
+    test_runner::test(
+        "modal::mev021_an_unbound_chord_reaches_the_router_once",
+        modal::mev021_an_unbound_chord_reaches_the_router_once,
+    ),
+    test_runner::test(
+        "modal::mev022_terminal_settings_wheel_and_right_click_in_the_sheet",
+        modal::mev022_terminal_settings_wheel_and_right_click_in_the_sheet,
+    ),
 ];
 
 #[cfg(not(target_os = "macos"))]

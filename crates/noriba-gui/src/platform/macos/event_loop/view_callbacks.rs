@@ -5,7 +5,8 @@
 //! `define_class!` selectors stay in `view.rs` and delegate here.
 
 use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::NSWindowStyleMask;
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSView, NSWindowStyleMask};
+use objc2_foundation::NSArray;
 
 use crate::app::KeyRouted;
 use crate::cocoa_geometry::rescue_frame;
@@ -15,7 +16,7 @@ use crate::platform::macos::geometry::{
 use crate::platform::macos::redraw::RedrawScheduler;
 use crate::platform::macos::window::Window;
 
-use super::{MacHost, PendingInput, TerminalView};
+use super::{MacHost, PendingInput, TerminalView, key_down_input};
 
 /// v0.4.18 C6: copies of what the view dispatched / routed, kept only
 /// while a test records. Thread-local because the view is main-thread only.
@@ -191,6 +192,35 @@ impl TerminalView {
             }
         }
         self.drain_pending_inputs();
+    }
+
+    /// `keyDown:` (spec §4.2 steps 0-4) for `client`, the view whose input
+    /// context gets `interpretKeyEvents:`: this view, or a modal sheet's
+    /// `ModalView` (v0.4.20 spec §4.1). The router decision always runs
+    /// here, on the view that hosts `App`.
+    pub(crate) fn key_down_for(&self, event: &NSEvent, client: &NSView) {
+        let flags = event.modifierFlags();
+        // Step 0: a Command chord only gets here when neither the router
+        // (`performKeyEquivalent:`) nor a menu item took it; it never
+        // reaches the PTY or `interpretKeyEvents:` (spec §1-3).
+        if flags.contains(NSEventModifierFlags::Command) {
+            return;
+        }
+        // Step 2: while the IME has marked text every key is its.
+        if self.ime_snapshot().marked_len_utf16.is_none() {
+            let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
+            // Steps 1 + 3.
+            if let Some(input) = key_down_input(event.keyCode(), chars.as_deref(), flags)
+                && self.route_key_down(input) == KeyRouted::Consumed
+            {
+                return;
+            }
+        }
+        // Step 4, with no borrow held: AppKit re-enters `insertText:` /
+        // `setMarkedText:` / `doCommandBySelector:` from in here
+        // (mac.0 spike-05: without this forward no NSTextInputClient
+        // callback fires). The input context is the first responder's.
+        client.interpretKeyEvents(&NSArray::from_slice(&[event]));
     }
 
     /// The `Window` services clone handed to `App` (`None` before boot).

@@ -1,13 +1,18 @@
 //! v0.4.20: modal sheets through the real main window and run loop.
 
-use objc2_app_kit::{NSEventModifierFlags as F, NSScreen, NSWindow};
+use objc2::msg_send;
+use objc2::rc::Retained;
+use objc2_app_kit::{NSEventModifierFlags as F, NSEventType, NSScreen, NSView, NSWindow};
+use objc2_foundation::{NSPoint, NSRange, NSRect, NSString};
+
+use noriba_config::settings::ClipboardSettings;
 
 use noriba_gui::platform::macos::event_loop::PendingInput;
 use noriba_gui::platform::macos::test_synth::{
     MacHarness,
     events::{self, kc},
 };
-use noriba_gui::state::modal::{Modal, ModalPresentation};
+use noriba_gui::state::modal::{Modal, ModalForm, ModalPresentation};
 use noriba_gui::widget_id::WidgetId;
 
 fn open_new_project(h: &MacHarness) {
@@ -183,4 +188,291 @@ pub fn modal_sheets_repaint_when_the_main_window_is_restored() {
             sheet_frames(h, 0) > hidden
         });
     }
+}
+
+// ---- v0.4.20 Task 5: input through `ModalView` ----
+
+/// The top sheet's content view (`ModalView`).
+fn sheet_view(h: &MacHarness) -> Retained<NSView> {
+    h.sheet(0).expect("sheet").contentView().expect("ModalView")
+}
+
+/// `keyDown:` straight on the sheet's view (the path AppKit takes for a
+/// non-Command key in the key sheet).
+fn sheet_key(h: &MacHarness, flags: F, chars: &str, ignoring: &str, code: u16) {
+    let sheet = h.sheet(0).expect("sheet");
+    let ev = events::key_down(sheet.windowNumber(), flags, chars, ignoring, code);
+    sheet_view(h).keyDown(&ev);
+}
+
+fn sheet_insert(h: &MacHarness, s: &str) {
+    let text = NSString::from_str(s);
+    let none = NSRange::new(usize::MAX >> 1, 0);
+    let view = sheet_view(h);
+    // SAFETY: ModalView implements insertText:replacementRange:.
+    let _: () = unsafe { msg_send![&*view, insertText: &*text, replacementRange: none] };
+}
+
+fn sheet_set_marked(h: &MacHarness, s: &str, selected: NSRange) {
+    let text = NSString::from_str(s);
+    let none = NSRange::new(usize::MAX >> 1, 0);
+    let view = sheet_view(h);
+    // SAFETY: ModalView implements setMarkedText:selectedRange:replacementRange:.
+    let _: () = unsafe {
+        msg_send![&*view, setMarkedText: &*text, selectedRange: selected, replacementRange: none]
+    };
+}
+
+/// The top modal's text field contents ("" when it has none).
+fn field_text(h: &MacHarness) -> String {
+    h.with_app(|app| {
+        app.modal_stack()
+            .last()
+            .and_then(|m| m.text_field())
+            .map(|t| t.text.clone())
+            .unwrap_or_default()
+    })
+}
+
+fn outgoing(fake: &std::sync::Mutex<noriba_pty::FakePty>) -> Vec<u8> {
+    fake.lock().unwrap().outgoing().to_vec()
+}
+
+/// Pump until the top sheet has painted `id` into the modal hit map; its
+/// centre, in the sheet view's window coordinates (bottom-left origin).
+fn sheet_widget_point(h: &MacHarness, id: &WidgetId) -> NSPoint {
+    h.pump_until("the sheet painted the widget", |h| {
+        h.with_app(|app| app.test_modal_widget_center_px(id).is_some())
+    });
+    let (x, y) = h
+        .with_app(|app| app.test_modal_widget_center_px(id))
+        .expect("painted");
+    let scale = h.sheet(0).expect("sheet").backingScaleFactor();
+    sheet_view(h).convertPoint_toView(
+        NSPoint::new(f64::from(x) / scale, f64::from(y) / scale),
+        None,
+    )
+}
+
+pub fn mev018_typing_in_the_sheet_fills_the_field_and_reaches_no_shell() {
+    let h = MacHarness::new();
+    let (_tid, fake) = h.seed_fake_session();
+    open_new_project(&h);
+    sheet_insert(&h, "日本語");
+    sheet_key(&h, F::empty(), "a", "a", kc::A);
+    h.pump();
+    assert_eq!(field_text(&h), "日本語a");
+    assert!(outgoing(&fake).is_empty(), "nothing reached the shell");
+}
+
+/// Spec §3.2: between the declaration and the sheet, keys still arrive at
+/// the main view and the router's focus trap hands them to the modal.
+pub fn typing_before_the_sheet_attaches_fills_the_text_field() {
+    let h = MacHarness::new();
+    let (_tid, fake) = h.seed_fake_session();
+    let ev = events::key_down(h.window_number(), F::Command, "n", "n", kc::N);
+    assert!(h.main.window.performKeyEquivalent(&ev));
+    assert!(h.sheet(0).is_none(), "precondition: no pump, no sheet yet");
+    let text = NSString::from_str("x");
+    let none = NSRange::new(usize::MAX >> 1, 0);
+    // SAFETY: TerminalView implements insertText:replacementRange:.
+    let _: () = unsafe { msg_send![h.view_object(), insertText: &*text, replacementRange: none] };
+    h.wait_for_sheets(1);
+    assert_eq!(field_text(&h), "x");
+    assert!(outgoing(&fake).is_empty(), "nothing reached the shell");
+}
+
+/// Spec §3.2 / §7: a composition started in the main view before the
+/// sheet existed is dropped (not committed) once the sheet's view becomes
+/// first responder.
+pub fn a_pre_sheet_composition_is_dropped_when_the_sheet_takes_the_keys() {
+    let h = MacHarness::new();
+    let ev = events::key_down(h.window_number(), F::Command, "n", "n", kc::N);
+    assert!(h.main.window.performKeyEquivalent(&ev));
+    let marked = NSString::from_str("か");
+    let none = NSRange::new(usize::MAX >> 1, 0);
+    // SAFETY: TerminalView implements setMarkedText:selectedRange:replacementRange:.
+    let _: () = unsafe {
+        msg_send![h.view_object(), setMarkedText: &*marked, selectedRange: NSRange::new(1, 0), replacementRange: none]
+    };
+    assert_eq!(
+        h.with_app(|a| a.ime_marked_utf16_len()),
+        Some(1),
+        "precondition: the main view composes into the modal's field"
+    );
+    h.wait_for_sheets(1);
+    h.pump();
+    assert!(h.with_app(|a| a.ime_marked_utf16_len()).is_none());
+    assert_eq!(field_text(&h), "", "the preedit was dropped, not committed");
+}
+
+pub fn mev018_escape_in_the_sheet_closes_it() {
+    let h = MacHarness::new();
+    open_new_project(&h);
+    sheet_key(&h, F::empty(), "\u{1b}", "\u{1b}", kc::ESCAPE);
+    h.pump_until("closed", |h| {
+        h.render();
+        h.main.window.attachedSheet().is_none()
+    });
+    assert!(h.with_app(|app| app.modal_stack().is_empty()));
+}
+
+pub fn double_escape_closes_one_modal_and_sends_nothing() {
+    let h = MacHarness::new();
+    let (_tid, fake) = h.seed_fake_session();
+    open_new_project(&h);
+    sheet_key(&h, F::empty(), "\u{1b}", "\u{1b}", kc::ESCAPE);
+    sheet_key(&h, F::empty(), "\u{1b}", "\u{1b}", kc::ESCAPE);
+    h.pump_until("closed", |h| {
+        h.render();
+        h.with_app(|app| app.modal_stack().is_empty()) && h.main.window.attachedSheet().is_none()
+    });
+    h.pump();
+    assert!(outgoing(&fake).is_empty(), "no ESC reached the shell");
+}
+
+pub fn mev019_clicking_create_in_the_sheet_creates_the_project() {
+    let h = MacHarness::new();
+    open_new_project(&h);
+    sheet_insert(&h, "sheet-proj");
+    let p = sheet_widget_point(&h, &WidgetId::ModalPrimaryButton);
+    let sheet = h.sheet(0).expect("sheet");
+    for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+        sheet.sendEvent(&events::mouse(kind, sheet.windowNumber(), p, F::empty(), 1));
+    }
+    h.pump_until("project created", |h| {
+        h.render();
+        h.with_app(|a| a.state().projects.iter().any(|p| p.name == "sheet-proj"))
+    });
+}
+
+pub fn mev020_ime_preedit_commit_and_candidate_rect_in_the_sheet() {
+    let h = MacHarness::new();
+    open_new_project(&h);
+    // The field's caret rect comes from the sheet's first frame.
+    sheet_widget_point(&h, &WidgetId::ModalTextField);
+    sheet_set_marked(&h, "にほん", NSRange::new(3, 0));
+    h.pump();
+    let view = sheet_view(&h);
+    // SAFETY: ModalView implements the NSTextInputClient queries.
+    let has: bool = unsafe { msg_send![&*view, hasMarkedText] };
+    assert!(has, "the sheet's view reports the preedit");
+    let marked: NSRange = unsafe { msg_send![&*view, markedRange] };
+    assert_eq!((marked.location, marked.length), (0, 3));
+    let rect: NSRect = unsafe {
+        msg_send![&*view, firstRectForCharacterRange: NSRange::new(0, 0), actualRange: std::ptr::null_mut::<NSRange>()]
+    };
+    let sheet_frame = h.sheet(0).expect("sheet").frame();
+    assert!(
+        rect.origin.x >= sheet_frame.origin.x
+            && rect.origin.x + rect.size.width <= sheet_frame.origin.x + sheet_frame.size.width
+            && rect.origin.y >= sheet_frame.origin.y
+            && rect.origin.y + rect.size.height <= sheet_frame.origin.y + sheet_frame.size.height,
+        "candidate anchor {rect:?} lies inside the sheet {sheet_frame:?}"
+    );
+    sheet_insert(&h, "日本");
+    h.pump();
+    assert_eq!(field_text(&h), "日本");
+    assert!(h.with_app(|a| a.ime_marked_utf16_len()).is_none());
+    let has: bool = unsafe { msg_send![&*view, hasMarkedText] };
+    assert!(!has, "the commit ended the preedit");
+}
+
+/// With marked text the first Escape belongs to the IME (`key_down_for`
+/// skips the router), the second closes the modal.
+pub fn escape_with_marked_text_ends_composition_then_closes() {
+    let h = MacHarness::new();
+    open_new_project(&h);
+    sheet_set_marked(&h, "か", NSRange::new(1, 0));
+    h.pump();
+    sheet_key(&h, F::empty(), "\u{1b}", "\u{1b}", kc::ESCAPE);
+    h.pump();
+    assert_eq!(
+        h.with_app(|a| a.modal_stack().len()),
+        1,
+        "the first Escape belongs to the IME"
+    );
+    // The IME answers Escape by removing the marked text.
+    sheet_set_marked(&h, "", NSRange::new(0, 0));
+    h.pump();
+    assert!(h.with_app(|a| a.ime_marked_utf16_len()).is_none());
+    sheet_key(&h, F::empty(), "\u{1b}", "\u{1b}", kc::ESCAPE);
+    h.pump_until("closed", |h| {
+        h.render();
+        h.with_app(|a| a.modal_stack().is_empty())
+    });
+}
+
+pub fn mev021_cmd_v_pastes_into_the_sheet_field() {
+    let h = MacHarness::new();
+    h.with_app(|a| assert!(a.window().write_clipboard_text("pasted")));
+    open_new_project(&h);
+    let sheet = h.sheet(0).expect("sheet");
+    let ev = events::key_down(sheet.windowNumber(), F::Command, "v", "v", kc::V);
+    assert!(
+        sheet.performKeyEquivalent(&ev),
+        "the sheet's view routed Cmd+V"
+    );
+    h.pump();
+    assert_eq!(field_text(&h), "pasted");
+}
+
+/// Spec §4.1 / spike Q5: one router decision per chord even when AppKit
+/// also offers the chord to the main window.
+pub fn mev021_an_unbound_chord_reaches_the_router_once() {
+    let h = MacHarness::new();
+    open_new_project(&h);
+    h.take_key_routed();
+    let sheet = h.sheet(0).expect("sheet");
+    let ev = events::key_down(sheet.windowNumber(), F::Command, "j", "j", kc::J);
+    if !sheet.performKeyEquivalent(&ev) {
+        let _ = h.main.window.performKeyEquivalent(&ev);
+    }
+    assert_eq!(
+        h.take_key_routed().len(),
+        1,
+        "one router decision for one chord"
+    );
+}
+
+pub fn mev022_terminal_settings_wheel_and_right_click_in_the_sheet() {
+    let h = MacHarness::new();
+    let (_tid, fake) = h.seed_fake_session();
+    h.with_app(|app| {
+        app.set_clipboard_settings(ClipboardSettings {
+            copy_on_select: false,
+            right_click_paste: true,
+        });
+        assert!(app.window().write_clipboard_text("must-not-paste"));
+    });
+    let ev = events::key_down(h.window_number(), F::Command, ",", ",", kc::COMMA);
+    assert!(h.main.window.performKeyEquivalent(&ev));
+    h.wait_for_sheets(1);
+    let p = sheet_widget_point(&h, &WidgetId::TerminalSettingsColorSchemeList);
+    let before = scheme_scroll_top(&h);
+    let sheet = h.sheet(0).expect("sheet");
+    // Downwards, several rows: a precise delta under one row is carried.
+    sheet.sendEvent(&events::scroll(-400, p, h.primary_screen_height()));
+    for kind in [NSEventType::RightMouseDown, NSEventType::RightMouseUp] {
+        sheet.sendEvent(&events::mouse(kind, sheet.windowNumber(), p, F::empty(), 1));
+    }
+    h.pump();
+    assert!(
+        scheme_scroll_top(&h) > before,
+        "the wheel scrolled the list under the pointer"
+    );
+    assert_eq!(
+        h.with_app(|a| a.modal_stack().len()),
+        1,
+        "a right click neither closes the modal"
+    );
+    assert!(outgoing(&fake).is_empty(), "nor pastes into the shell");
+}
+
+/// The color-scheme list's scroll position of the open Terminal Settings.
+fn scheme_scroll_top(h: &MacHarness) -> usize {
+    h.with_app(|app| match &app.modal_stack().last().expect("modal").form {
+        ModalForm::TerminalSettings(state) => state.scheme_list_scroll_top,
+        _ => panic!("Terminal Settings expected"),
+    })
 }

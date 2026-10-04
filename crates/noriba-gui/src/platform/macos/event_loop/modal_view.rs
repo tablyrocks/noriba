@@ -1,20 +1,36 @@
 //! `ModalView` (v0.4.20 spec §4): the content view of one modal sheet. It
 //! owns the sheet's `CAMetalLayer` and redraw scheduler and interprets no
-//! input: everything is handed to the main `TerminalView`, whose `MacHost`
-//! owns `App` (borrow rules: module doc of `event_loop`). Input selectors
-//! are added in Task 5, window-delegate ones in Task 6.
+//! input: keys, key equivalents, IME callbacks and mouse events are handed
+//! to the main `TerminalView`, whose `MacHost` owns `App` (borrow rules:
+//! module doc of `event_loop`), so the router decides exactly as for the
+//! main view. Only `interpretKeyEvents:` runs on this view, since the
+//! input context is the first responder's. Window-delegate selectors are
+//! added in Task 6. No drag types are registered (spec §4.3).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use objc2::rc::{Retained, Weak};
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSWindowDelegate};
-use objc2_foundation::{MainThreadMarker, NSObjectProtocol, NSRect};
+use objc2::runtime::{AnyObject, Sel};
+use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{
+    NSAutoresizingMaskOptions, NSEvent, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions,
+    NSView, NSWindowDelegate,
+};
+use objc2_foundation::{
+    MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
+    NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSUInteger,
+};
 use objc2_quartz_core::CAMetalLayer;
 
+use crate::platform::macos::geometry::{backing_scale_factor, view_point_to_px};
+use crate::platform::macos::ime::ns_object_to_string;
+use crate::platform::macos::input::{ns_modifiers_to_mods, pressed_buttons_to_mask};
+use crate::platform::macos::os_state;
 use crate::platform::macos::redraw::RedrawScheduler;
+use crate::window::MouseButton;
 
-use super::TerminalView;
+use super::view::marked_text_attribute_keys;
+use super::{ImeSnapshot, PendingInput, TerminalView};
 
 /// Instance variables for `ModalView`.
 pub struct ModalViewIvars {
@@ -24,6 +40,8 @@ pub struct ModalViewIvars {
     pub(crate) index: Cell<usize>,
     /// Strong owner of this sheet's scheduler (main thread only).
     pub(crate) redraw: RedrawScheduler,
+    /// The hover tracking area installed by `install_tracking_area`.
+    tracking_area: RefCell<Option<Retained<NSTrackingArea>>>,
 }
 
 define_class!(
@@ -54,6 +72,190 @@ define_class!(
         fn accepts_first_responder(&self) -> bool {
             true
         }
+
+        /// Spec §3.2: a composition the main view started before this
+        /// sheet existed is dropped once the sheet takes the keys.
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            self.drop_main_view_composition();
+            true
+        }
+
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            if let Some(main) = self.main_view() {
+                main.key_down_for(event, self.as_super());
+            }
+        }
+
+        /// Command chords: the main view's router decides (the main view
+        /// itself does not ask while this sheet is attached); otherwise
+        /// `super` (AppKit's key-equivalent search, then the menu bar).
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            // No early `return`: `define_class!` converts only the tail
+            // expression to the selector's `Bool`.
+            if self
+                .main_view()
+                .is_some_and(|main| main.key_equivalent_consumed(event))
+            {
+                true
+            } else {
+                // SAFETY: forwarding to NSView's performKeyEquivalent:.
+                unsafe { msg_send![super(self), performKeyEquivalent: event] }
+            }
+        }
+
+        #[unsafe(method(flagsChanged:))]
+        fn flags_changed(&self, event: &NSEvent) {
+            if let Some(main) = self.main_view() {
+                main.handle_flags_changed(event);
+            }
+            // SAFETY: forwarding to NSResponder's flagsChanged: keeps the
+            // event on the responder chain.
+            let _: () = unsafe { msg_send![super(self), flagsChanged: event] };
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            self.forward_mouse_down(event, MouseButton::Left);
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            self.forward_mouse_move(event);
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.forward_mouse_move(event);
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            self.forward_mouse_up(event, MouseButton::Left);
+        }
+
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            self.forward_mouse_down(event, MouseButton::Right);
+        }
+
+        #[unsafe(method(rightMouseDragged:))]
+        fn right_mouse_dragged(&self, event: &NSEvent) {
+            self.forward_mouse_move(event);
+        }
+
+        #[unsafe(method(rightMouseUp:))]
+        fn right_mouse_up(&self, event: &NSEvent) {
+            self.forward_mouse_up(event, MouseButton::Right);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.forward(PendingInput::MouseLeave);
+        }
+
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            self.forward_scroll(event);
+        }
+
+        #[unsafe(method(updateTrackingAreas))]
+        fn update_tracking_areas(&self) {
+            self.install_tracking_area();
+            // SAFETY: Forwarding to the NSView hook.
+            let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
+        }
+    }
+
+    // SAFETY: every method below matches the NSTextInputClient selector's
+    // signature. The mutating callbacks only queue `PendingInput`s on the
+    // main view; the queries read the main view's `ImeSnapshot` copy and
+    // never borrow the host (borrow rules 2 and 4). Pointer arguments
+    // (`actualRange`) are never written.
+    unsafe impl NSTextInputClient for ModalView {
+        #[unsafe(method(hasMarkedText))]
+        fn has_marked_text(&self) -> bool {
+            self.ime().marked_len_utf16.is_some()
+        }
+
+        #[unsafe(method(markedRange))]
+        fn marked_range(&self) -> NSRange {
+            match self.ime().marked_len_utf16 {
+                Some(len) => NSRange::new(0, len),
+                None => NSRange::new(NSNotFound as NSUInteger, 0),
+            }
+        }
+
+        /// No document selection is exposed to the IME (as the main view).
+        #[unsafe(method(selectedRange))]
+        fn selected_range(&self) -> NSRange {
+            NSRange::new(NSNotFound as NSUInteger, 0)
+        }
+
+        #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
+        fn set_marked_text(
+            &self,
+            string: &AnyObject,
+            selected_range: NSRange,
+            _replacement_range: NSRange,
+        ) {
+            if let Some(main) = self.main_view() {
+                main.handle_set_marked_text(string, selected_range);
+            }
+        }
+
+        #[unsafe(method(unmarkText))]
+        fn unmark_text(&self) {
+            self.forward(PendingInput::ImeUnmark);
+        }
+
+        #[unsafe(method_id(validAttributesForMarkedText))]
+        fn valid_attributes_for_marked_text(&self) -> Retained<NSArray<NSAttributedStringKey>> {
+            marked_text_attribute_keys()
+        }
+
+        #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
+        fn attributed_substring_for_proposed_range(
+            &self,
+            _range: NSRange,
+            _actual_range: *mut NSRange,
+        ) -> Option<Retained<NSAttributedString>> {
+            None
+        }
+
+        #[unsafe(method(insertText:replacementRange:))]
+        fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
+            self.forward(PendingInput::ImeInsert(ns_object_to_string(string)));
+        }
+
+        #[unsafe(method(characterIndexForPoint:))]
+        fn character_index_for_point(&self, _point: NSPoint) -> NSUInteger {
+            NSNotFound as NSUInteger
+        }
+
+        /// The candidate-window anchor: the text field caret
+        /// (`ImeSnapshot::caret_rect_px`, physical px in this sheet) →
+        /// this view's DIP → its window → screen.
+        #[unsafe(method(firstRectForCharacterRange:actualRange:))]
+        fn first_rect_for_character_range(
+            &self,
+            _range: NSRange,
+            _actual_range: *mut NSRange,
+        ) -> NSRect {
+            self.ime_first_rect()
+        }
+
+        /// Intentional no-op: special keys were already routed by
+        /// `keyDown:`, and an unhandled selector must not `NSBeep`.
+        #[unsafe(method(doCommandBySelector:))]
+        fn do_command_by_selector(&self, _command: Sel) {}
     }
 );
 
@@ -71,6 +273,7 @@ impl ModalView {
             main: Weak::new(main),
             index: Cell::new(index),
             redraw,
+            tracking_area: RefCell::new(None),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -84,6 +287,8 @@ impl ModalView {
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
+        // Hover must work before AppKit's first `updateTrackingAreas`.
+        this.install_tracking_area();
         this
     }
 
@@ -125,5 +330,141 @@ impl ModalView {
     /// Queue one coalesced frame of this sheet.
     pub(crate) fn request_redraw(&self) {
         self.ivars().redraw.request();
+    }
+}
+
+/// Input forwarding (spec §4.1): coordinates are converted with this view
+/// and its sheet's backing scale, then queued on the main view.
+impl ModalView {
+    /// The main view's `NSTextInputClient` answers (a copy; default while
+    /// the main view is gone).
+    fn ime(&self) -> ImeSnapshot {
+        self.main_view()
+            .map(|main| main.ime_snapshot())
+            .unwrap_or_default()
+    }
+
+    /// Queue `input` on the main view (and apply it if the host is free).
+    fn forward(&self, input: PendingInput) {
+        if let Some(main) = self.main_view() {
+            main.dispatch(input);
+        }
+    }
+
+    /// End a composition the main view's input context still holds. App's
+    /// composition is cancelled first (an empty marked string), so a
+    /// re-entrant `unmarkText` from `discardMarkedText` has nothing left to
+    /// commit into the text field.
+    fn drop_main_view_composition(&self) {
+        let Some(main) = self.main_view() else {
+            return;
+        };
+        if main.ime_snapshot().marked_len_utf16.is_none() {
+            return;
+        }
+        // An empty marked string is AppKit's "remove the marked text".
+        main.dispatch(PendingInput::ImeSetMarked {
+            text: String::new(),
+            selected: (0, 0),
+        });
+        if let Some(context) = main.inputContext() {
+            context.discardMarkedText();
+        }
+    }
+
+    /// `firstRectForCharacterRange:actualRange:`'s screen rect.
+    fn ime_first_rect(&self) -> NSRect {
+        let (x, y, w, h) = self.ime().caret_rect_px;
+        let scale = backing_scale_factor(self);
+        let view_rect = NSRect::new(
+            NSPoint::new(f64::from(x) / scale, f64::from(y) / scale),
+            NSSize::new(f64::from(w) / scale, f64::from(h) / scale),
+        );
+        let window_rect = self.convertRect_toView(view_rect, None);
+        match self.window() {
+            Some(window) => window.convertRectToScreen(window_rect),
+            None => window_rect,
+        }
+    }
+
+    /// The event's location in this view as physical px, top-left origin
+    /// (the view is flipped).
+    fn event_px(&self, event: &NSEvent) -> (i32, i32) {
+        let p = self.convertPoint_fromView(event.locationInWindow(), None);
+        view_point_to_px(p.x, p.y, backing_scale_factor(self))
+    }
+
+    fn forward_mouse_down(&self, event: &NSEvent, button: MouseButton) {
+        // AppKit call first, with no host borrow held (borrow rule 1).
+        if let Some(window) = self.window() {
+            window.makeFirstResponder(Some(self.as_super()));
+        }
+        let (x, y) = self.event_px(event);
+        let mods = ns_modifiers_to_mods(event.modifierFlags());
+        self.forward(PendingInput::MouseDown { button, x, y, mods });
+    }
+
+    fn forward_mouse_up(&self, event: &NSEvent, button: MouseButton) {
+        let (x, y) = self.event_px(event);
+        self.forward(PendingInput::MouseUp { button, x, y });
+    }
+
+    fn forward_mouse_move(&self, event: &NSEvent) {
+        let (x, y) = self.event_px(event);
+        let buttons = pressed_buttons_to_mask(os_state::pressed_mouse_buttons());
+        let mods = ns_modifiers_to_mods(event.modifierFlags());
+        self.forward(PendingInput::MouseMove {
+            x,
+            y,
+            buttons,
+            mods,
+        });
+    }
+
+    fn forward_scroll(&self, event: &NSEvent) {
+        let (x, y) = self.event_px(event);
+        let precise = event.hasPreciseScrollingDeltas();
+        let delta_y = if precise {
+            event.scrollingDeltaY()
+        } else {
+            event.deltaY()
+        };
+        let mods = ns_modifiers_to_mods(event.modifierFlags());
+        self.forward(PendingInput::Wheel {
+            delta_y,
+            precise,
+            x,
+            y,
+            mods,
+        });
+    }
+
+    /// Replace this view's hover tracking area (as `TerminalView`'s; with
+    /// `InVisibleRect` AppKit keeps the rect in sync). No `RefCell` borrow
+    /// is held across the AppKit calls.
+    fn install_tracking_area(&self) {
+        let old = self.ivars().tracking_area.borrow_mut().take();
+        if let Some(old) = old {
+            self.removeTrackingArea(&old);
+        }
+        let options = NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::MouseEnteredAndExited
+            | NSTrackingAreaOptions::ActiveInKeyWindow
+            | NSTrackingAreaOptions::InVisibleRect;
+        // SAFETY: the owner is this view, which implements the
+        // `mouseMoved:` / `mouseExited:` messages the options request; the
+        // tracking area does not retain its owner, and the view removes the
+        // area before replacing it. No user info is passed.
+        let area = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                NSTrackingArea::alloc(),
+                NSRect::ZERO,
+                options,
+                Some(self),
+                None,
+            )
+        };
+        self.addTrackingArea(&area);
+        *self.ivars().tracking_area.borrow_mut() = Some(area);
     }
 }
