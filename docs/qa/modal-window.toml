@@ -1,5 +1,5 @@
 area = "modal-window"
-title = "Native modal windows (Windows): lifecycle, modality, input routing, focus, DPI, fallback and drawing"
+title = "Native modal windows (Windows owned windows, macOS sheets): lifecycle, modality, input routing, focus, DPI / backing scale, fallback and drawing"
 
 [[item]]
 id = "MODAL-001"
@@ -192,9 +192,9 @@ tests = [
 
 [[item]]
 id = "MODAL-016"
-title = "macOS keeps the inline modal: a full-viewport scrim is drawn and hit-tested over the window behind the modal, and a right click on it keeps the modal open"
+title = "A modal drawn inline (a failed native surface, or a test forcing inline) dims the window behind it with a full-viewport scrim, and a right click on the scrim keeps the modal open"
 introduced = "v0.4.19"
-os = ["macos"]
+os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:modal_render_test]::an_inline_modal_still_dims_the_window_behind_a_scrim",
@@ -272,3 +272,405 @@ steps = """
 3. Click a cursor style and a color scheme row, scroll the font list
 """
 expect = "The modal re-renders crisply at the new scale with the same layout; clicks land on the control under the pointer"
+
+# ---- v0.4.20: macOS modal sheets ----
+
+[[item]]
+id = "MODAL-021"
+title = "macOS: opening a modal (Cmd+N through the real main window) attaches a titled sheet to the main window that can become key, the modal is native and the main window's widget tree no longer lays it out; popping the modal ends the sheet; the harness main window and sheet never overlap a real screen"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev017_cmd_n_attaches_a_sheet_and_the_main_tree_has_no_modal",
+  "noriba-gui[test:macos_events]::modal::mev017_popping_the_modal_detaches_the_sheet",
+]
+
+[[item]]
+id = "MODAL-022"
+title = "macOS: the sheet presents frames from its own Metal backend and its paint registers the modal's hit regions in the modal hit map"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev017_the_sheet_paints_and_feeds_the_hit_map",
+]
+
+[[item]]
+id = "MODAL-023"
+title = "macOS headless App: modals stay inline by default; after `App::test_headless_native_modals()` a modal is native from its declaration on, a click before any surface is painted lands on ModalFrame, and once the surface is painted a click at the primary button's centre hits it"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:native_modal_headless]::headless_modals_stay_inline_by_default",
+  "noriba-gui[test:native_modal_headless]::opted_in_headless_modal_is_native_from_the_declaration_on",
+]
+
+[[item]]
+id = "MODAL-024"
+title = "macOS: a sheet that cannot be created leaves the modal open, inline (no sheet attached, presentation Inline) and laid out in the main window; once the stack empties the next modal is native again"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::modal011_a_failed_sheet_falls_back_to_inline",
+  "noriba-gui[test:native_modal_headless]::a_failed_surface_falls_back_to_inline_until_the_stack_empties",
+]
+
+[[item]]
+id = "MODAL-025"
+title = "macOS: a stacked modal is a sheet attached to the sheet below; popping it ends only the upper sheet and keeps the lower one"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::modal010_a_stacked_modal_is_a_sheet_on_the_sheet_below",
+]
+
+[[item]]
+id = "MODAL-026"
+title = "macOS: dropping the App ends its sheet at once (detached from the main window and ordered out)"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::modal013_dropping_the_app_ends_the_sheet",
+]
+
+[[item]]
+id = "MODAL-027"
+title = "macOS: no sheet frame is presented while the main window is minimized or occluded, and the sheet paints again once the main window is shown"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::modal_sheets_repaint_when_the_main_window_is_restored",
+]
+
+[[item]]
+id = "MODAL-028"
+title = "macOS: keys in the sheet go through the router: inserted text (including Japanese) and a typed key fill the text field and nothing reaches the shell, text typed between the declaration and the attach also reaches the field, Escape closes the modal and its sheet, and a second Escape sends nothing to the shell"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev018_typing_in_the_sheet_fills_the_field_and_reaches_no_shell",
+  "noriba-gui[test:macos_events]::modal::typing_before_the_sheet_attaches_fills_the_text_field",
+  "noriba-gui[test:macos_events]::modal::mev018_escape_in_the_sheet_closes_it",
+  "noriba-gui[test:macos_events]::modal::double_escape_closes_one_modal_and_sends_nothing",
+]
+
+[[item]]
+id = "MODAL-029"
+title = "macOS: mouse input in the sheet goes through the router: clicking Create creates the project, dragging the font-list scrollbar thumb scrolls the list and the release ends the drag, mouseMoved: hovers a button and mouseExited: clears it, and the sheet's view owns a hover tracking area"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev019_clicking_create_in_the_sheet_creates_the_project",
+  "noriba-gui[test:macos_events]::modal::mev019_dragging_the_font_scrollbar_in_the_sheet_scrolls_the_list",
+  "noriba-gui[test:macos_events]::modal::mev019_hover_in_the_sheet_follows_moves_and_exits",
+  "noriba-gui[test:macos_events]::modal::mev019_the_sheet_view_has_a_hover_tracking_area",
+]
+
+[[item]]
+id = "MODAL-030"
+title = "macOS: simulated IME callbacks on the sheet's view: a preedit shows as marked text, the candidate anchor lies inside the sheet, a commit fills the field; with marked text the first Escape is left to the IME and the next one closes; a composition started in the main view before the sheet attached is dropped, not committed (real Kotoeri: MODAL-040)"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev020_ime_preedit_commit_and_candidate_rect_in_the_sheet",
+  "noriba-gui[test:macos_events]::modal::escape_with_marked_text_ends_composition_then_closes",
+  "noriba-gui[test:macos_events]::modal::a_pre_sheet_composition_is_dropped_when_the_sheet_takes_the_keys",
+]
+
+[[item]]
+id = "MODAL-031"
+title = "macOS: Cmd+V sent to the sheet pastes into its text field, and an unbound chord sent to the sheet (then to the main window when the sheet does not consume it) reaches the router exactly once"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev021_cmd_v_pastes_into_the_sheet_field",
+  "noriba-gui[test:macos_events]::modal::mev021_an_unbound_chord_reaches_the_router_once",
+]
+
+[[item]]
+id = "MODAL-032"
+title = "macOS: in the Terminal Settings sheet the wheel scrolls the color-scheme list under the pointer, and a right click (right-click paste on) neither closes the modal nor pastes into the shell"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev022_terminal_settings_wheel_and_right_click_in_the_sheet",
+]
+
+[[item]]
+id = "MODAL-033"
+title = "macOS: key moving between the main window and its sheet is not a focus change: the main window resigning key with a sheet attached or only declared keeps focus (the attached-sheet read goes through os_state), the sheet becoming key is focus, and a sheet resigning loses focus only when the key window found a turn later is not noriba's"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev023_focus_survives_the_sheet_taking_key",
+  "noriba-gui[test:macos_events]::modal::mev023_a_sheet_resigning_to_our_own_window_keeps_focus",
+  "noriba-gui[test:macos_events]::modal::mev023_main_resigning_while_a_sheet_is_only_declared_keeps_focus",
+  "noriba-gui[test:macos_events]::modal::mev023_the_attached_sheet_read_goes_through_os_state",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::main_becoming_key_is_focus",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::main_resigning_to_its_own_sheet_is_not_a_focus_change",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::main_resigning_without_a_sheet_is_a_focus_loss",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::a_sheet_becoming_key_is_focus",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::a_sheet_resigning_is_decided_by_the_later_key_window",
+]
+
+[[item]]
+id = "MODAL-034"
+title = "macOS: viewDidChangeBackingProperties on the sheet's view replaces a stale scale with the sheet's backing scale (input scale and layer contentsScale), tells App (ModalSurfacesChanged) and repaints the sheet"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev024_a_backing_change_updates_the_sheet_scale",
+]
+
+[[item]]
+id = "MODAL-035"
+title = "macOS close / quit with sheets: windowShouldClose: with a live terminal opens ExitApp as a sheet on the main window; applicationShouldTerminate: while a sheet is up cancels, adds no second modal or sheet, never terminates and brings noriba forward; confirming ExitApp in its sheet ends the sheet and records exactly one Terminate; Dock Quit while minimized records the deminiaturizing bring-forward before the ExitApp sheet attaches, and the sheet paints after the restore"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev025_window_should_close_opens_exit_app_as_a_sheet",
+  "noriba-gui[test:macos_events]::modal::mev025_terminate_while_a_sheet_is_up_is_ignored",
+  "noriba-gui[test:macos_events]::modal::exit_app_sheet_confirm_quits_once",
+  "noriba-gui[test:macos_events]::modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet",
+]
+
+[[item]]
+id = "MODAL-036"
+title = "The native surface reconciliation step (OS-neutral, shared by Windows and macOS): nothing to do when the live surfaces match the declaration, the lowest missing surface is created first, surfaces above the first mismatch are destroyed top first, an emptied declaration destroys everything top first, and the fallback destroys everything and creates nothing"
+introduced = "v0.4.20"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::modal_surface::tests::nothing_to_do_when_live_matches_desired",
+  "noriba-gui[lib]::modal_surface::tests::creates_the_lowest_missing_surface_first",
+  "noriba-gui[lib]::modal_surface::tests::destroys_from_the_top_above_the_first_mismatch",
+  "noriba-gui[lib]::modal_surface::tests::an_emptied_declaration_destroys_everything_top_first",
+  "noriba-gui[lib]::modal_surface::tests::fallback_destroys_everything_and_creates_nothing",
+]
+
+[[item]]
+id = "MODAL-037"
+title = "macOS: a sheet's Metal backend built with `MetalBackend::new_with_fonts` shares the main backend's CoreText font loader, so a font handle from the main loader resolves to the same metrics in the sheet"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-render[lib]::metal::tests::new_with_fonts_shares_the_given_loader_so_handles_resolve_alike",
+]
+
+[[item]]
+id = "MODAL-038"
+title = "macOS: the `modal-window-confirm` and `modal-window-terminal-settings` scenes (the modal surface alone at its own size) match the blessed macOS pixel baselines (the real sheet look is judged by MODAL-039)"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "gate:pixel-gui",
+]
+
+[[item]]
+id = "MODAL-039"
+title = "macOS: every modal (New / Rename / Delete Project, Close Terminal, Exit App, Terminal Settings) looks right as a real sheet in both light and dark appearance: attached under the main window's title bar, nothing clipped, text in the main font, no scrim over the main window"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
+  "crates/noriba-gui/src/widget_tree/draw/modal.rs",
+  "crates/noriba-gui/src/widget_tree/draw/terminal_settings.rs",
+]
+steps = """
+1. In System Settings > Appearance choose Light
+2. Open each modal and close it with Esc: Cmd+N, Cmd+R, Cmd+D (on a non-default project), Cmd+W (on a live terminal), the window's red close button with a live terminal (Exit App), Cmd+,
+3. Repeat step 2 with Appearance set to Dark
+"""
+expect = "Each modal slides out from under the main window's title bar as a sheet, its whole card is visible and unclipped, its text is drawn in the same font as the main window, and the main window behind it is not dimmed by a scrim"
+
+[[item]]
+id = "MODAL-040"
+title = "macOS: real Kotoeri in the Rename Project sheet: clause underlines, the candidate window under the field caret, Enter commits once into the field, Esc cancels the composition; moving focus off the field (Tab) during a composition cancels it (`Window::cancel_ime_composition` targets the sheet)"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "manual"
+reason = "real-ime"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
+  "crates/noriba-gui/src/platform/macos/window.rs",
+]
+steps = """
+1. Switch the input source to Japanese (Kotoeri), open Rename Project (Cmd+R)
+2. Type `nihongonyuuryoku`, press Space to convert, move between clauses with the arrow keys
+3. Press Enter, check the field; type `kana`, press Esc
+4. Type `kana` again (do not convert) and press Tab
+"""
+expect = "The preedit shows clause underlines with the focused clause highlighted, the candidate window opens under the field caret inside the sheet, Enter commits the converted text into the field exactly once (the sheet stays open), Esc drops the preedit, and Tab ends the composition without leaving a preedit or a candidate window behind; nothing reaches the shell"
+
+[[item]]
+id = "MODAL-041"
+title = "macOS: clicking the main window while a sheet is up beeps and does nothing; the sheet keeps the keys"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
+]
+steps = """
+1. Open New Project (Cmd+N)
+2. Click the terminal, the sidebar and a preview card of the main window
+3. Type `abc`
+"""
+expect = "Every click on the main window plays the alert sound and changes nothing in it; `abc` appears in the sheet's text field"
+
+[[item]]
+id = "MODAL-042"
+title = "macOS: full screen and Spaces: a sheet opened in full screen is attached to the full-screen window; switching to another Space and back keeps it attached and usable"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
+]
+steps = """
+1. Enter full screen (Ctrl+Cmd+F), open Terminal Settings (Cmd+,)
+2. Swipe (or Ctrl+→) to another Space, then come back
+3. Change the cursor style, press Esc; exit full screen
+"""
+expect = "The sheet is shown attached to the full-screen window, is still there after the Space round trip, reacts to clicks, and closes with Esc; no stray window is left behind"
+
+[[item]]
+id = "MODAL-043"
+title = "macOS: moving the window with a sheet up to an external display at another backing scale keeps the sheet sharp and clickable where it is drawn"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
+]
+steps = """
+1. With an external display at another scale (e.g. a non-Retina monitor next to the Retina panel), open Terminal Settings (Cmd+,)
+2. Drag the main window (the sheet follows) to the other display
+3. Click a cursor style and a color scheme row, scroll the font list, hover the buttons
+"""
+expect = "The sheet re-renders crisply at the new scale with the same layout; clicks and hover land on the control under the pointer"
+
+[[item]]
+id = "MODAL-044"
+title = "macOS: Cmd+Q and Dock > Quit while a sheet is up quit nothing and bring noriba forward with the sheet still open"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/view.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
+]
+steps = """
+1. Open New Project (Cmd+N), press Cmd+Q
+2. Switch to another app, then choose Quit from noriba's Dock menu
+"""
+expect = "noriba keeps running each time with the New Project sheet open (no Exit App on top of it); after the Dock Quit noriba comes to the front with the sheet visible"
+
+[[item]]
+id = "MODAL-045"
+title = "macOS: minimizing with a sheet up (Cmd+M, the yellow button, Dock) and restoring: record what AppKit allows; after the restore the sheet is attached, painted and usable"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
+]
+steps = """
+1. Open Terminal Settings (Cmd+,), press Cmd+M (AppKit may block it while a sheet is attached; note what happens)
+2. If the window did not minimize, use the yellow button or Window > Minimize; note what happens
+3. If it minimized, restore it from the Dock
+"""
+expect = "Whatever AppKit allows is recorded in the NG/notes column; if the window minimized, the restored window shows the sheet attached with its content drawn (not blank) and it reacts to clicks and Esc"
+
+[[item]]
+id = "MODAL-046"
+title = "macOS: opening each modal shows the sheet sliding in WITH its content (no blank sheet that fills in afterwards)"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
+]
+steps = """
+1. Background: in the macos_events harness `beginSheet:` blocked for about 280 ms and the sheet's first frame is drawn only after it returns, so the risk is a sheet that slides in blank and gets its content at the end of the animation (ruling R16, not fixed in v0.4.20)
+2. Open and close (Esc) each modal several times: Cmd+N, Cmd+R, Cmd+D, Cmd+W, the red close button with a live terminal, Cmd+,
+3. If it is hard to see, record the screen (Cmd+Shift+5) and step through the frames
+"""
+expect = "The sheet's card content (title, field, buttons) is visible while the sheet slides in; if it slides in blank, mark NG and note which modals"
+
+[[item]]
+id = "MODAL-047"
+title = "macOS: sheet selectors without a harness test: pressing and releasing Control / Command alone in a sheet (flagsChanged:) changes nothing, a right-button drag across the sheet (rightMouseDragged:) neither closes, pastes nor selects, and hover still follows the pointer after the sheet moved to another display (updateTrackingAreas)"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
+]
+steps = """
+1. Open New Project (Cmd+N), type `abc`; press and release Control alone, then Command alone
+2. Hold the right button and drag across the field and the buttons, release
+3. If an external display is available, move the window there and hover the Cancel / Create buttons
+"""
+expect = "After step 1 the field still holds `abc` and the sheet is open; step 2 changes nothing (the sheet stays open, nothing is pasted or selected, nothing reaches the shell); in step 3 the buttons highlight under the pointer"
+
+[[item]]
+id = "MODAL-048"
+title = "macOS sheet open time: the harness measurement (declaration to the sheet's first frame, median of 5 opens of New Project and Terminal Settings; v0.4.20 M1 Pro release: about 310 ms, almost all in `beginSheet:`) and the open time felt on the product"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "measure"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/modal.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
+  "crates/noriba-render/src/metal/mod.rs",
+]
+steps = """
+1. Run `NORIBA_REQUIRE_METAL=1 cargo test --release -p noriba-gui --test macos_events -- --ignored --exact modal::sheet_open_time_measurement` and copy the two `sheet open time` lines (samples and median)
+2. In the product, open New Project (Cmd+N) and Terminal Settings (Cmd+,) several times and judge the delay from the key press to a usable sheet (a screen recording gives a number)
+"""
+expect = "Both harness medians recorded and compared with v0.4.20 (New Project 309.4 ms, Terminal Settings 314.0 ms); the product open time recorded, and noted as NG if the delay feels sluggish"

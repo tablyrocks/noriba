@@ -176,3 +176,123 @@ tests = [
   "noriba-gui[test:macos_events]::window::mev016_full_screen_delegates_freeze_and_release_the_tracker",
   "noriba-gui[test:macos_events]::window::mev016_should_zoom_records_the_pre_zoom_frame",
 ]
+
+# v0.4.20: the modal sheet's selectors (`ModalView` in
+# platform/macos/event_loop/modal_view.rs, the sheet host in
+# platform/macos/modal.rs) and the main view's changed delegates, driven
+# through the real window stack (tests/macos_events/modal.rs).
+
+[[item]]
+id = "MEV-017"
+title = "Sheet lifecycle: Cmd+N through the main window's performKeyEquivalent: attaches a titled sheet (beginSheet:) to the main window that can become key; popping the modal ends it (endSheet:); a stacked modal's sheet attaches to the sheet below and is ended alone; dropping the App ends the sheet at once; the sheet presents from its own Metal backend and feeds the modal hit map"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev017_cmd_n_attaches_a_sheet_and_the_main_tree_has_no_modal",
+  "noriba-gui[test:macos_events]::modal::mev017_popping_the_modal_detaches_the_sheet",
+  "noriba-gui[test:macos_events]::modal::mev017_the_sheet_paints_and_feeds_the_hit_map",
+  "noriba-gui[test:macos_events]::modal::modal010_a_stacked_modal_is_a_sheet_on_the_sheet_below",
+  "noriba-gui[test:macos_events]::modal::modal013_dropping_the_app_ends_the_sheet",
+]
+
+[[item]]
+id = "MEV-018"
+title = "keyDown: on the sheet's view goes through the router: a typed letter fills the modal's text field and nothing reaches the shell, Escape closes the modal and ends its sheet, and two Escapes close one modal and send nothing to the shell"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev018_typing_in_the_sheet_fills_the_field_and_reaches_no_shell",
+  "noriba-gui[test:macos_events]::modal::mev018_escape_in_the_sheet_closes_it",
+  "noriba-gui[test:macos_events]::modal::double_escape_closes_one_modal_and_sends_nothing",
+]
+
+[[item]]
+id = "MEV-019"
+title = "Mouse selectors on the sheet's view: mouseDown: / mouseUp: through the sheet's sendEvent: click Create (the project is created), mouseDragged: drags the font-list scrollbar thumb, mouseMoved: hovers a button and mouseExited: clears it, and the view owns a moves + enter/exit tracking area over its visible rect"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev019_clicking_create_in_the_sheet_creates_the_project",
+  "noriba-gui[test:macos_events]::modal::mev019_dragging_the_font_scrollbar_in_the_sheet_scrolls_the_list",
+  "noriba-gui[test:macos_events]::modal::mev019_hover_in_the_sheet_follows_moves_and_exits",
+  "noriba-gui[test:macos_events]::modal::mev019_the_sheet_view_has_a_hover_tracking_area",
+]
+
+[[item]]
+id = "MEV-020"
+title = "NSTextInputClient on the sheet's view: setMarkedText: shows a preedit that hasMarkedText / markedRange report, firstRectForCharacterRange: answers a rect inside the sheet, insertText: (also Japanese) commits into the field; with marked text keyDown: Escape is left to the IME; becoming first responder drops a composition the main view started before the sheet attached; insertText: on the main view between the declaration and the attach reaches the field"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev020_ime_preedit_commit_and_candidate_rect_in_the_sheet",
+  "noriba-gui[test:macos_events]::modal::escape_with_marked_text_ends_composition_then_closes",
+  "noriba-gui[test:macos_events]::modal::a_pre_sheet_composition_is_dropped_when_the_sheet_takes_the_keys",
+  "noriba-gui[test:macos_events]::modal::mev018_typing_in_the_sheet_fills_the_field_and_reaches_no_shell",
+  "noriba-gui[test:macos_events]::modal::typing_before_the_sheet_attaches_fills_the_text_field",
+]
+
+[[item]]
+id = "MEV-021"
+title = "performKeyEquivalent: with a sheet attached: Cmd+V on the sheet is consumed and pastes into the field; an unbound chord offered to the sheet and then to the main window reaches the router exactly once (the main view skips the router while a sheet is attached)"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev021_cmd_v_pastes_into_the_sheet_field",
+  "noriba-gui[test:macos_events]::modal::mev021_an_unbound_chord_reaches_the_router_once",
+]
+
+[[item]]
+id = "MEV-022"
+title = "scrollWheel: and rightMouseDown: / rightMouseUp: through the Terminal Settings sheet's sendEvent: scroll the color-scheme list under the pointer, and the right click neither closes the modal nor pastes into the shell"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev022_terminal_settings_wheel_and_right_click_in_the_sheet",
+]
+
+[[item]]
+id = "MEV-023"
+title = "Key notifications with sheets: the main window's windowDidResignKey: keeps focus while a sheet is attached (read through os_state) or only declared, and is a focus loss without one; the sheet's windowDidBecomeKey: is focus; its windowDidResignKey: loses focus only when the key window found a turn later is not noriba's (otherwise no Focus is dispatched at all)"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev023_focus_survives_the_sheet_taking_key",
+  "noriba-gui[test:macos_events]::modal::mev023_a_sheet_resigning_to_our_own_window_keeps_focus",
+  "noriba-gui[test:macos_events]::modal::mev023_main_resigning_while_a_sheet_is_only_declared_keeps_focus",
+  "noriba-gui[test:macos_events]::modal::mev023_the_attached_sheet_read_goes_through_os_state",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::main_becoming_key_is_focus",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::main_resigning_to_its_own_sheet_is_not_a_focus_change",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::main_resigning_without_a_sheet_is_a_focus_loss",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::a_sheet_becoming_key_is_focus",
+  "noriba-gui[lib]::platform::macos::modal::focus_tests::a_sheet_resigning_is_decided_by_the_later_key_window",
+]
+
+[[item]]
+id = "MEV-024"
+title = "viewDidChangeBackingProperties on the sheet's view applies the sheet's real backing scale to the stored surface scale (App::input_scale) and the layer's contentsScale, dispatches ModalSurfacesChanged and repaints the sheet"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev024_a_backing_change_updates_the_sheet_scale",
+]
+
+[[item]]
+id = "MEV-025"
+title = "Close / quit with sheets: windowShouldClose: returns NO and opens ExitApp as a sheet on the main window; applicationShouldTerminate: with a sheet up cancels, opens no second modal and records a bring-forward but no Terminate; a click on ExitApp's destructive button in its sheet ends the sheet and records exactly one Terminate, after which applicationShouldTerminate: answers TerminateNow; Dock Quit while minimized records the deminiaturizing BringForward before SheetAttached"
+introduced = "v0.4.20"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::modal::mev025_window_should_close_opens_exit_app_as_a_sheet",
+  "noriba-gui[test:macos_events]::modal::mev025_terminate_while_a_sheet_is_up_is_ignored",
+  "noriba-gui[test:macos_events]::modal::exit_app_sheet_confirm_quits_once",
+  "noriba-gui[test:macos_events]::modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet",
+]
