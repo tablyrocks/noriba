@@ -31,6 +31,7 @@ use super::event_loop::{ModalView, OffscreenWindow, PendingInput, TerminalView};
 use super::geometry::physical_size;
 use super::os_state;
 use super::redraw::RedrawScheduler;
+use super::side_effects::{self, SideEffect};
 use super::window::{Inner, Window};
 
 /// Which key-window notification arrived (v0.4.20 spec §3.4).
@@ -187,6 +188,8 @@ impl Sheet {
         let root = root_window(parent);
         let root_origin = root.frame().origin;
         parent.beginSheet_completionHandler(&window, None);
+        // Recorded for ordering in tests; never suppresses the attach.
+        let _ = side_effects::note(SideEffect::SheetAttached { id: spec.id });
         if offscreen {
             // Ruling R4 (as measured): put the harness window back where no
             // screen shows it, taking the sheet along, so a test never puts

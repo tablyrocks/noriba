@@ -839,13 +839,9 @@ pub fn exit_app_sheet_confirm_quits_once() {
 }
 
 /// Dock Quit while minimized: the close request brings noriba forward
-/// (deminiaturize) and ExitApp's sheet attaches to the minimized window,
-/// then paints once the window is restored (ruling R6). The order is by
-/// construction: `schedule_close_request` brings noriba forward in the
-/// turn that declares ExitApp, and the sheet's apply is queued from that
-/// turn. One `pump` can run both turns, so this test checks that the
-/// bring-forward was recorded by the time the sheet is seen attached, not
-/// the order inside one pump.
+/// (deminiaturize) before ExitApp's sheet is attached (both are in the
+/// one ordered side-effect log: `BringForward` before `SheetAttached`),
+/// and the sheet paints once the window is restored (ruling R6).
 pub fn dock_quit_while_minimized_brings_forward_then_attaches_the_sheet() {
     let h = MacHarness::new();
     h.seed_fake_session();
@@ -861,26 +857,23 @@ pub fn dock_quit_while_minimized_brings_forward_then_attaches_the_sheet() {
         h.app_should_terminate(),
         NSApplicationTerminateReply::TerminateCancel
     );
-    let mut effects = Vec::new();
-    let mut forward_before_sheet = None;
     h.pump_until("ExitApp sheet attached", |h| {
-        effects.extend(side_effects::take_for_test());
-        let attached = h.sheet(0).is_some_and(|s| s.sheetParent().is_some());
-        if attached && forward_before_sheet.is_none() {
-            forward_before_sheet = Some(effects.iter().any(|e| {
-                *e == SideEffect::BringForward {
-                    deminiaturize: true,
-                }
-            }));
-        }
-        attached
+        h.sheet(0).is_some_and(|s| s.sheetParent().is_some())
     });
-    assert_eq!(
-        forward_before_sheet,
-        Some(true),
-        "brought forward (deminiaturized) by the time the sheet attached: {effects:?}"
-    );
     assert_eq!(top_modal_kind(&h), Some("ExitApp"));
+    let effects = side_effects::take_for_test();
+    let forward = effects.iter().position(|e| {
+        *e == SideEffect::BringForward {
+            deminiaturize: true,
+        }
+    });
+    let attached = effects
+        .iter()
+        .position(|e| matches!(e, SideEffect::SheetAttached { .. }));
+    assert!(
+        matches!((forward, attached), (Some(f), Some(a)) if f < a),
+        "brought forward (deminiaturized) before the sheet attached: {effects:?}"
+    );
     // AppKit's `windowDidDeminiaturize:` after the bring-forward: the
     // sheet, skipped while minimized, paints.
     os_state::update_overrides_for_test(|o| o.miniaturized = Some(false));
