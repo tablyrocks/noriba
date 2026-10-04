@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.19** (Windows, native modal windows; implemented, QA pending) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.19** (Windows, native modal windows; completed 2026-10-04, merge pending) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -652,7 +652,7 @@ passed / 0 failed / 6 ignored, pixel 0-diff; macOS `472b7e5` (results-only diff)
 11/11 gates incl. both pixel gates, 148 items pass, 2,141 / 0 / 2 (v0.4.17
 baseline 2,052 / 0 / 1). `qa status v0.4.18` exit 0 with all 31 manual lines (Windows 10, macOS 21, incl. RENDER-017) ticked OK (`docs/qa/results/v0.4.18-manual.md`).
 
-v0.4.19 (2026-10-03, implemented; Gate 1 / Gate 3 pending): native modal windows
+v0.4.19 (2026-10-04 completed, all 3 gates pass; merge pending): native modal windows
 (Windows) - every modal (New / Rename / Delete Project, CloseTerminal, ExitApp,
 ShellPicker, Terminal Settings) is shown in its own window owned by the main window
 (`WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU`, class `noriba_modal`, title `noriba
@@ -702,7 +702,11 @@ push modals directly and stay inline. QA: `docs/qa/modal-window.toml` MODAL-001.
 The first implementation (2026-10-02) was reworked after a whole-branch review
 (spec Rev.2 §8: close order, input bypassing the router, IME, re-entrancy, fallback,
 DPI, macOS scrim, foreground-taking tests). `cargo test --workspace` on Windows 2,191
-passed / 0 failed / 6 ignored, clippy / fmt / check-mac clean.
+passed / 0 failed / 6 ignored, clippy / fmt / check-mac clean. Final records: Windows
+`a35ddea` 11/11 gates; macOS `8f93cc8` 11/11 gates, 149 items pass, 2,146 / 0 / 2. The
+two commits differ only in a 2-line roadmap edit, so `qa merge` / `qa status` ran with
+`--allow-mixed` (洋一郎さん's decision); `qa status v0.4.19 --allow-mixed` exit 0 with all
+21 manual lines (Windows 16, macOS 5) ticked OK (`docs/qa/results/v0.4.19-manual.md`).
 
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
