@@ -484,6 +484,17 @@ pub struct MetalBackend {
 
 impl MetalBackend {
     pub fn new(layer: Retained<CAMetalLayer>) -> Result<Self, RenderError> {
+        Self::new_with_fonts(layer, Rc::new(CoreTextFontLoader::new()))
+    }
+
+    /// `new`, drawing text through `fonts` instead of a fresh loader
+    /// (v0.4.20): a `FontHandle` is an index into one loader's table, so a
+    /// modal sheet must share the main backend's loader to draw `App`'s
+    /// fonts. Mirrors `D2dBackend::new_with_fonts`.
+    pub fn new_with_fonts(
+        layer: Retained<CAMetalLayer>,
+        fonts: Rc<CoreTextFontLoader>,
+    ) -> Result<Self, RenderError> {
         let device = layer
             .device()
             .or_else(|| objc2_metal::MTLCreateSystemDefaultDevice())
@@ -521,7 +532,7 @@ impl MetalBackend {
             create_pipeline(&device, &library, "shadow_vertex", "shadow_fragment", false);
 
         let glyph_cache = GlyphCache::default();
-        let font_loader = Rc::new(CoreTextFontLoader::new());
+        let font_loader = fonts;
 
         Ok(Self {
             device,
@@ -541,6 +552,12 @@ impl MetalBackend {
             last_presented: None,
             partial_frame_count: 0,
         })
+    }
+
+    /// The loader this backend draws text with, to share with another
+    /// backend (`new_with_fonts`).
+    pub fn coretext_font_loader(&self) -> Rc<CoreTextFontLoader> {
+        self.font_loader.clone()
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -744,6 +761,24 @@ impl RenderBackend for MetalBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_with_fonts_shares_the_given_loader_so_handles_resolve_alike() {
+        let name = "new_with_fonts_shares_the_given_loader_so_handles_resolve_alike";
+        let Some(main) = test_support::metal_backend(name) else {
+            return;
+        };
+        let loader = main.coretext_font_loader();
+        let handle = loader.terminal_font("Menlo", 13.0).expect("font");
+        let sheet = MetalBackend::new_with_fonts(CAMetalLayer::new(), loader.clone())
+            .expect("sheet backend");
+        assert!(Rc::ptr_eq(&sheet.coretext_font_loader(), &loader));
+        assert_eq!(
+            sheet.coretext_font_loader().metrics(handle),
+            main.coretext_font_loader().metrics(handle),
+            "a handle from the main loader means the same font in the sheet"
+        );
+    }
 
     #[test]
     fn test_metal_shader_compilation_and_pipeline_creation() {
