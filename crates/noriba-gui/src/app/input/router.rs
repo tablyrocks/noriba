@@ -229,7 +229,9 @@ impl InputRouter {
     /// physical pixels to cells internally via `pixel_to_cell_math` and
     /// must keep receiving physical pixels.
     fn physical_to_dip(app: &App, x: i32, y: i32) -> (f32, f32) {
-        let s = app.present_scale();
+        // v0.4.19: a native modal window may sit on a monitor with its own
+        // DPI; `input_scale` is that window's while one is up.
+        let s = app.input_scale();
         (x as f32 / s, y as f32 / s)
     }
 
@@ -572,7 +574,10 @@ impl InputRouter {
         // Sidebar background) or a hit-test miss (before the first frame
         // has rendered) falls back to the pre-widget-tree click routing.
         // v0.4.15 (spec §4.1): the pre-widget-tree fallback is left-only.
-        if button != MouseButton::Left {
+        // v0.4.19: and never runs under a modal, which owns every click
+        // (a miss before the modal's first frame must not reach the
+        // terminal behind it).
+        if button != MouseButton::Left || !app.modal_stack().is_empty() {
             self.pressed_route[button_idx(button)] = None;
             return;
         }
@@ -745,6 +750,7 @@ impl InputRouter {
         // Advance any active animations, then invalidate so the next
         // paint re-renders their new state.
         app.animations_mut().tick(Instant::now());
+        app.drive_modal_animation();
         // Put the tick source back to sleep once every hover fade,
         // gradient-bar transition, and modal open/close animation has
         // finished — otherwise it would keep ticking (and this handler

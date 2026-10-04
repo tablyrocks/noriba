@@ -521,6 +521,9 @@ fn right_clicking_inside_terminal_settings_neither_closes_nor_pastes_nor_toggles
     f.cell(0, 0);
     f.app.open_terminal_settings_modal();
     f.router.render_frame(&mut f.app, &mut f.host);
+    // v0.4.19: on Windows the modal has its own window, whose paint builds
+    // the hit map input is tested against (its client coordinates).
+    f.app.test_render_modal_surfaces();
 
     let find = |f: &Fixture, want: &WidgetId| {
         (0..600)

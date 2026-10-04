@@ -381,8 +381,10 @@ impl App {
             }
         }
         self.frame_policy.note_changes(fed, false);
+        // The re-requests below concern the main window only, so they do
+        // not repaint a native modal window (v0.4.19).
         if backlog {
-            self.invalidate();
+            self.window().invalidate();
         }
 
         // Reap any session whose shell has exited since the last frame (v0.4.2).
@@ -426,7 +428,7 @@ impl App {
             && self.last_spinner_tick.elapsed() >= std::time::Duration::from_millis(interval_ms)
         {
             self.last_spinner_tick = Instant::now();
-            self.invalidate();
+            self.window().invalidate();
         }
 
         // Sync watchdog (existing behavior).
@@ -446,6 +448,7 @@ impl App {
 
         let viewport = self.viewport_rect_dip();
         let cell_metrics = self.painter.cell_size();
+        self.refresh_modal_presentation();
         let mut tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
         apply_running_badges(&mut tree, &self.sessions);
         self.resize_all_project_sessions_to_layout(&tree);
@@ -454,7 +457,7 @@ impl App {
             let alpha = anim.alpha_at(now);
             if alpha.is_some() {
                 self.refresh_anim_tick_awake();
-                self.invalidate();
+                self.window().invalidate();
             } else {
                 self.bell_flash = None;
                 self.refresh_anim_tick_awake();
@@ -551,6 +554,15 @@ impl App {
     /// built during the most recent successful `render`; `None` before
     /// the first frame or when the point misses every widget.
     pub fn hit_test_at(&self, x: f32, y: f32) -> Option<WidgetId> {
+        // v0.4.19: while a native modal window is up, every pointer event
+        // comes from it (its owner is disabled), in its client DIPs.
+        // A miss (a corner outside the frame's rounded hit rect, or a click
+        // before the window's first paint) still lands on the modal, never
+        // on the terminal behind it: there is no scrim to catch it.
+        #[cfg(target_os = "windows")]
+        if self.modal_is_native() {
+            return self.modal_hits.query(x, y).or(Some(WidgetId::ModalFrame));
+        }
         self.hits.query(x, y)
     }
 

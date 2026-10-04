@@ -69,7 +69,13 @@ impl<H: WindowHandler> HandlerHarness<H> {
 
     /// Synchronous same-thread `SendMessageW`; returns the `LRESULT`.
     pub fn send(&mut self, msg: u32, wparam: usize, lparam: isize) -> isize {
-        unsafe { SendMessageW(self.hwnd(), msg, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
+        self.send_to(self.hwnd(), msg, wparam, lparam)
+    }
+
+    /// `send` to another window of this thread, e.g. a native modal window
+    /// (v0.4.19), whose input reaches the same handler.
+    pub fn send_to(&mut self, hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> isize {
+        unsafe { SendMessageW(hwnd, msg, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
     }
 
     /// Dispatch every message queued for this window. Filtered by hwnd, so a
@@ -184,20 +190,30 @@ impl<H: WindowHandler> HandlerHarness<H> {
 
     /// A mouse button / move message at client `(x, y)`; `mk` = `MK_*` bits.
     pub fn mouse(&mut self, msg: u32, x: i32, y: i32, mk: u32) {
-        self.send(msg, mk as usize, make_lparam(x, y));
+        self.mouse_to(self.hwnd(), msg, x, y, mk);
+    }
+
+    /// `mouse` at client `(x, y)` of `hwnd`.
+    pub fn mouse_to(&mut self, hwnd: HWND, msg: u32, x: i32, y: i32, mk: u32) {
+        self.send_to(hwnd, msg, mk as usize, make_lparam(x, y));
     }
 
     /// `WM_MOUSEWHEEL` at client `(x, y)`: lParam carries screen coordinates.
     pub fn wheel(&mut self, delta: i16, client_x: i32, client_y: i32, mk: u32) {
+        self.wheel_to(self.hwnd(), delta, client_x, client_y, mk);
+    }
+
+    /// `wheel` at client `(x, y)` of `hwnd`.
+    pub fn wheel_to(&mut self, hwnd: HWND, delta: i16, client_x: i32, client_y: i32, mk: u32) {
         let mut pt = POINT {
             x: client_x,
             y: client_y,
         };
         unsafe {
-            let _ = ClientToScreen(self.hwnd(), &mut pt);
+            let _ = ClientToScreen(hwnd, &mut pt);
         }
         let wparam = ((delta as u16 as usize) << 16) | (mk as usize & 0xFFFF);
-        self.send(WM_MOUSEWHEEL, wparam, make_lparam(pt.x, pt.y));
+        self.send_to(hwnd, WM_MOUSEWHEEL, wparam, make_lparam(pt.x, pt.y));
     }
 
     /// Build an HDROP (`DROPFILES` + NUL-separated UTF-16 paths) and send

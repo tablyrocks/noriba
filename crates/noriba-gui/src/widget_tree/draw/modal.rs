@@ -1,9 +1,10 @@
 use super::*;
 
-/// Full-viewport dim behind an open modal (spec §9.2): a flat black
+/// Full-viewport dim behind an open inline modal (spec §9.2): a flat black
 /// fill at `0.4 * opacity`, `opacity` being `Modal::scrim_opacity`'s
 /// wall-clock fade so the scrim and the modal above it fade in/out
-/// together.
+/// together. Not used for a native modal window (v0.4.19), whose owner is
+/// disabled instead.
 pub(super) fn draw_scrim(canvas: &mut dyn Canvas, rect: Rect, opacity: f32) {
     let alpha = (0.4 * opacity).clamp(0.0, 1.0);
     canvas.fill_rect(Bounds::from(rect), to_color(Rgb::new(0, 0, 0), alpha));
@@ -18,12 +19,11 @@ fn modal_title(form_view: &ModalFormView) -> &str {
     }
 }
 
-/// The topmost modal dialog (spec §9.2): background + shadow, title,
-/// then either a name-entry text field or a confirm body, plus the
-/// footer buttons either form carries. `alpha` is `Modal::scrim_opacity`
-/// applied to the frame background and to every piece of drawn text;
-/// see the call site in `walk_and_draw` for why the animation's ~4%
-/// scale is not also applied here.
+/// The topmost inline modal dialog (spec §9.2): shadow + rounded
+/// background, then `draw_modal_contents`. `alpha` is
+/// `Modal::scrim_opacity` applied to the frame background and to every
+/// piece of drawn text; see the call site in `walk_and_draw` for why the
+/// animation's ~4% scale is not also applied here.
 pub(super) fn draw_modal(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -43,7 +43,39 @@ pub(super) fn draw_modal(
         ModalFrame::CORNER_RADIUS_DIP,
         &Paint::Solid(to_color(palette.surface_card, alpha)),
     );
+    draw_modal_contents(canvas, fonts, palette, rect, form_view, alpha);
+}
 
+/// A modal drawn into its own native window (v0.4.19, Windows): the whole
+/// `size_dip` client area is the frame, so the background is a plain fill
+/// (DWM draws the border and the drop shadow) and the contents are the
+/// inline modal's. Every hit region is pushed into `hits` in the window's
+/// client coordinates, through the same `push_modal_hits` the inline modal
+/// uses.
+pub fn draw_modal_window(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    form_view: &ModalFormView,
+    size_dip: (f32, f32),
+    hits: &mut HitTestMap,
+) {
+    let rect = Rect::new(0.0, 0.0, size_dip.0, size_dip.1);
+    canvas.fill_rect(Bounds::from(rect), to_color(palette.surface_card, 1.0));
+    draw_modal_contents(canvas, fonts, palette, rect, form_view, 1.0);
+    push_modal_hits(hits, rect, form_view);
+}
+
+/// Title, then the form's text field / body / buttons, inside the frame
+/// `rect` (inline: centred in the viewport; native: the client area).
+fn draw_modal_contents(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    rect: Rect,
+    form_view: &ModalFormView,
+    alpha: f32,
+) {
     let frame = ModalFrame {
         rect,
         title: modal_title(form_view).to_string(),
@@ -109,6 +141,129 @@ pub(super) fn draw_modal(
         }
         ModalFormView::TerminalSettings(view) => {
             draw_terminal_settings(canvas, fonts, palette, &frame, view, alpha);
+        }
+    }
+}
+
+/// Every hit region of a modal whose frame is `rect`, shared by the inline
+/// and the native modal so the two can never disagree. The panel itself is
+/// pushed first, so clicks that miss every control still land on
+/// `WidgetId::ModalFrame` (a no-op action) rather than falling through to
+/// the scrim and closing the modal. Individual controls are pushed after it
+/// and win on overlap via reverse-Z resolution.
+pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &ModalFormView) {
+    hits.push(rect, ModalFrame::CORNER_RADIUS_DIP, WidgetId::ModalFrame);
+    let button = |hits: &mut HitTestMap, b: &ButtonView| {
+        hits.push(
+            b.rect,
+            Radius::Default.px(b.rect.height),
+            b.widget_id.clone(),
+        );
+    };
+    match form_view {
+        ModalFormView::NameEntry {
+            text_field_view,
+            buttons,
+            ..
+        } => {
+            hits.push(text_field_view.rect, 0.0, text_field_view.widget_id.clone());
+            for b in buttons {
+                button(hits, b);
+            }
+        }
+        ModalFormView::Confirm { buttons, .. } => {
+            for b in buttons {
+                button(hits, b);
+            }
+        }
+        ModalFormView::ShellPicker {
+            shell_buttons,
+            cancel_button,
+            ..
+        } => {
+            for b in shell_buttons {
+                button(hits, b);
+            }
+            button(hits, cancel_button);
+        }
+        ModalFormView::TerminalSettings(view) => {
+            hits.push(
+                view.font_filter.rect,
+                0.0,
+                view.font_filter.widget_id.clone(),
+            );
+            hits.push(view.font_size.rect, 0.0, view.font_size.widget_id.clone());
+            hits.push(
+                view.size_minus_rect,
+                Radius::Sm.px(view.size_minus_rect.height),
+                WidgetId::TerminalSettingsFontSizeMinus,
+            );
+            hits.push(
+                view.size_plus_rect,
+                Radius::Sm.px(view.size_plus_rect.height),
+                WidgetId::TerminalSettingsFontSizePlus,
+            );
+            hits.push(
+                view.candidate_list_rect,
+                Radius::Sm.px(view.candidate_list_rect.height),
+                WidgetId::TerminalSettingsFontList,
+            );
+            for (rect, _, _, wid) in &view.candidate_rows {
+                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+            }
+            let scrollbar_hit_rect = Rect::new(
+                view.candidate_list_rect.right() - 16.0,
+                view.candidate_list_rect.y,
+                16.0,
+                view.candidate_list_rect.height,
+            );
+            hits.push(
+                scrollbar_hit_rect,
+                0.0,
+                WidgetId::TerminalSettingsFontScrollbar,
+            );
+            for (rect, _, _, _, wid) in &view.cursor_styles {
+                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+            }
+            hits.push(
+                view.cursor_blink.0,
+                Radius::Sm.px(view.cursor_blink.0.height),
+                view.cursor_blink.4.clone(),
+            );
+            hits.push(
+                view.scheme_list_rect,
+                Radius::Sm.px(view.scheme_list_rect.height),
+                WidgetId::TerminalSettingsColorSchemeList,
+            );
+            for (rect, _, _, _, wid) in &view.scheme_rows {
+                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+            }
+            let scheme_scrollbar_hit_rect = Rect::new(
+                view.scheme_list_rect.right() - 16.0,
+                view.scheme_list_rect.y,
+                16.0,
+                view.scheme_list_rect.height,
+            );
+            hits.push(
+                scheme_scrollbar_hit_rect,
+                0.0,
+                WidgetId::TerminalSettingsColorSchemeScrollbar,
+            );
+            hits.push(
+                view.bottom_left.0,
+                Radius::Sm.px(view.bottom_left.0.height),
+                view.bottom_left.4.clone(),
+            );
+            hits.push(
+                view.bell_mode.0,
+                Radius::Sm.px(view.bell_mode.0.height),
+                view.bell_mode.4.clone(),
+            );
+            for toggle in [&view.copy_on_select, &view.right_click_paste] {
+                hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
+            }
+            button(hits, &view.cancel_button);
+            button(hits, &view.save_button);
         }
     }
 }

@@ -210,6 +210,16 @@ pub trait WindowHandler {
     /// Handler queries `Window::query_power_source()` itself — the
     /// wnd_proc does not, keeping OS calls out of the message pump.
     fn on_power_change(&mut self) {}
+    /// v0.4.19: the native modal window at stack `index` needs painting
+    /// (`Window::draw_modal_surface`).
+    fn on_modal_paint(&mut self, _index: usize) {}
+    /// v0.4.19: the native modal window at stack `index` was asked to close
+    /// (✕, Alt+F4, system menu Close).
+    fn on_modal_close_request(&mut self, _index: usize) {}
+    /// v0.4.19: native modal windows were created or destroyed (or one
+    /// changed DPI) after the handler last ran; re-anchor IME windows and
+    /// repaint.
+    fn on_modal_surfaces_changed(&mut self) {}
 }
 
 mod timer;
@@ -423,12 +433,13 @@ impl Window {
         }
     }
 
-    /// Check whether this window is currently in the foreground and not minimized.
+    /// Check whether this window (or one of its native modal windows,
+    /// v0.4.19) is currently in the foreground and not minimized.
     #[cfg(target_os = "windows")]
     pub fn is_window_active(&self) -> bool {
         unsafe {
             !self.hwnd.0.is_null()
-                && GetForegroundWindow() == self.hwnd
+                && modal::is_own_window(self.hwnd, GetForegroundWindow())
                 && !IsIconic(self.hwnd).as_bool()
         }
     }
@@ -516,17 +527,25 @@ impl Window {
     /// into a context that isn't expecting one.
     #[cfg(target_os = "windows")]
     pub fn cancel_ime_composition(&self) {
+        let hwnd = self.ime_hwnd();
         unsafe {
-            let himc = ImmGetContext(self.hwnd);
+            let himc = ImmGetContext(hwnd);
             if !himc.is_invalid() {
                 let _ = ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-                let _ = ImmReleaseContext(self.hwnd, himc);
+                let _ = ImmReleaseContext(hwnd, himc);
             }
         }
     }
 
-    /// Reposition the IMM32 composition/candidate windows: `anchor` is
-    /// the physical client-area point the composition string starts
+    /// The window whose IME context receives the user's typing: the top
+    /// native modal window while one is up (v0.4.19), else this window.
+    fn ime_hwnd(&self) -> HWND {
+        modal::top_hwnd(self.hwnd).unwrap_or(self.hwnd)
+    }
+
+    /// Reposition the IMM32 composition/candidate windows of the window
+    /// the user types into (`ime_hwnd`): `anchor` is the physical
+    /// client-area point (of that window) the composition string starts
     /// at, `exclude` is the `(left, top, right, bottom)` physical rect
     /// the candidate popup should avoid overlapping (the caret cell).
     #[cfg(target_os = "windows")]
@@ -541,8 +560,9 @@ impl Window {
             right: exclude.2,
             bottom: exclude.3,
         };
+        let hwnd = self.ime_hwnd();
         unsafe {
-            let himc = ImmGetContext(self.hwnd);
+            let himc = ImmGetContext(hwnd);
             if himc.is_invalid() {
                 return;
             }
@@ -559,7 +579,7 @@ impl Window {
                 rcArea: excl,
             };
             let _ = ImmSetCandidateWindow(himc, &candf);
-            let _ = ImmReleaseContext(self.hwnd, himc);
+            let _ = ImmReleaseContext(hwnd, himc);
         }
     }
 
@@ -967,7 +987,6 @@ mod test_folders {
             .insert(hwnd.0 as isize, Vec::new());
     }
 
-    #[cfg(test)]
     pub(super) fn is_registered(hwnd: HWND) -> bool {
         OPENED
             .lock()
@@ -996,6 +1015,73 @@ mod test_folders {
             .and_then(|m| m.get(&(hwnd.0 as isize)).cloned())
             .unwrap_or_default()
     }
+}
+
+/// v0.4.19 native modal windows (`modal.rs`). `App` declares the modal
+/// stack it wants and draws into the windows; everything native lives in
+/// `modal`.
+impl Window {
+    /// Ask for one native modal window per entry of `specs` (bottom to top),
+    /// owned by this window. Applied once the current message dispatch
+    /// returns (immediately when none is running). `fonts` is shared with
+    /// each modal's render target so text shapes like the main window's.
+    pub fn set_modal_surfaces(
+        &self,
+        specs: Vec<modal::ModalSurfaceSpec>,
+        fonts: Option<std::rc::Rc<noriba_render::d2d::DWriteFontLoader>>,
+    ) {
+        modal::set_surfaces(self.hwnd, specs, fonts);
+    }
+
+    /// Whether the top modal is shown in a native window (asked for and
+    /// not fallen back to inline after a creation failure).
+    pub fn modal_surface_is_native(&self) -> bool {
+        modal::is_native(self.hwnd)
+    }
+
+    /// How many native modal windows currently exist.
+    pub fn modal_surface_count(&self) -> usize {
+        modal::surface_count(self.hwnd)
+    }
+
+    /// HWND of the native modal window at stack `index`.
+    pub fn modal_surface_hwnd(&self, index: usize) -> Option<HWND> {
+        modal::surface_hwnd(self.hwnd, index)
+    }
+
+    /// DPI scale of the top native modal window (its own monitor's).
+    pub fn modal_surface_scale(&self) -> Option<f32> {
+        modal::top_scale(self.hwnd)
+    }
+
+    /// Mark every native modal window dirty.
+    pub fn invalidate_modal_surfaces(&self) {
+        modal::invalidate_all(self.hwnd);
+    }
+
+    /// Draw one frame into the native modal window at `index`; `f` gets
+    /// the canvas and the client size in DIPs. `Ok(false)` when that
+    /// window does not exist (yet).
+    pub fn draw_modal_surface(
+        &self,
+        index: usize,
+        f: impl FnOnce(&mut dyn noriba_render::Canvas, (f32, f32)),
+    ) -> Result<bool, WindowError> {
+        modal::draw(self.hwnd, index, f)
+    }
+
+    /// Test-only: make the next native modal window creation on this
+    /// thread fail, to exercise the inline fallback.
+    #[doc(hidden)]
+    pub fn test_fail_next_modal_surface() {
+        modal::test_seams::fail_next_creation();
+    }
+}
+
+/// Whether `hwnd` was made by `Window::create_test*` (v0.4.19: native modal
+/// windows owned by a test window never activate or show a taskbar button).
+pub(crate) fn is_test_window(hwnd: HWND) -> bool {
+    test_folders::is_registered(hwnd)
 }
 
 impl Window {
@@ -1027,6 +1113,10 @@ mod wnd_proc;
 pub use wnd_proc::run_event_loop;
 #[doc(hidden)]
 pub mod test_synth;
+
+#[doc(hidden)]
+pub mod modal;
+pub use modal::ModalSurfaceSpec;
 
 mod runner;
 pub use runner::Runner;

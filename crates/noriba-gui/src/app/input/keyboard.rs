@@ -378,7 +378,9 @@ impl App {
         };
         let font_metrics = BodyMdCaretMetrics(&self.fonts);
         let caret_rect = text_field.cursor_pixel_rect(&font_metrics);
-        let scale = self.dpi_scale;
+        // v0.4.19: in a native modal window the caret is in that window's
+        // client coordinates, at that window's DPI.
+        let scale = self.input_scale();
 
         let anchor = (
             dip_to_px(caret_rect.x, scale),
@@ -391,6 +393,25 @@ impl App {
             dip_to_px(caret_rect.y + caret_rect.height, scale),
         );
         self.window().position_ime_window(anchor, exclude);
+    }
+
+    /// Where the IMM32 composition window anchors when a composition
+    /// starts or updates (`WM_IME_STARTCOMPOSITION` / `WM_IME_COMPOSITION`):
+    /// just below the focused modal `TextField`'s caret, else the terminal
+    /// cursor cell. Physical pixels in the client area of the window being
+    /// typed into (a native modal window's own, v0.4.19).
+    pub fn ime_anchor_px(&self) -> (i32, i32) {
+        if self.state.focused_widget == WidgetId::ModalTextField
+            && let Some(tf) = self.state.modal_stack.last().and_then(|m| m.text_field())
+        {
+            let caret = tf.cursor_pixel_rect(&BodyMdCaretMetrics(&self.fonts));
+            let scale = self.input_scale();
+            return (
+                dip_to_px(caret.x, scale),
+                dip_to_px(caret.y + caret.height, scale),
+            );
+        }
+        self.cursor_pixel_pos()
     }
 
     /// Refresh IME composition/candidate window positions if a modal
@@ -458,7 +479,7 @@ impl App {
             && let Some(tf) = self.state.modal_stack.last().and_then(|m| m.text_field())
         {
             let caret = tf.cursor_pixel_rect(&BodyMdCaretMetrics(&self.fonts));
-            let scale = self.dpi_scale;
+            let scale = self.input_scale();
             let x = dip_to_px(caret.x, scale);
             let y = dip_to_px(caret.y, scale);
             return (

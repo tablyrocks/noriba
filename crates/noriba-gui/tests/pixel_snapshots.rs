@@ -110,6 +110,14 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ),
 ];
 
+/// v0.4.19 native modal windows (Windows): the modal alone, at its own
+/// client size.
+#[cfg(target_os = "windows")]
+const MODAL_WINDOW_SCENES: &[(&str, Setup)] = &[
+    ("modal-window-confirm", scene_modal_confirm),
+    ("modal-window-terminal-settings", scene_terminal_settings),
+];
+
 /// Resolve a snapshot directory from the environment. Relative paths are
 /// taken from the workspace root, not from this crate's directory (cargo
 /// runs integration tests with the package root as cwd), so the gui
@@ -135,6 +143,7 @@ fn gui_pixel_snapshots() {
     let mut timings = String::new();
     let mut differing = 0;
     let mut total = 0;
+    let mut renders: Vec<(String, Image, Duration)> = Vec::new();
     for scale in SCALES {
         for (name, setup, clip) in SCENES {
             let mut app = App::new_test_app().expect("test app");
@@ -149,30 +158,49 @@ fn gui_pixel_snapshots() {
                 height: h,
                 bgra,
             };
-            let file = format!("{name}@{scale:.1}.bmp");
-            total += 1;
-            timings.push_str(&format!("{file} {}\n", median.as_micros()));
-            if let Some(dir) = &write_dir {
-                snapshot::write_bmp(&dir.join(&file), &image).expect("write");
-            }
-            if let Some(dir) = &baseline {
-                let expected = snapshot::read_bmp(&dir.join(&file)).expect("baseline");
-                let report = snapshot::compare(&expected, &image).expect("compare");
-                println!(
-                    "{file:<28} differing={} bbox={:?} time={}us",
-                    report.differing_pixels,
-                    report.bbox,
-                    median.as_micros()
-                );
-                if report.differing_pixels > 0 {
-                    differing += 1;
-                    snapshot::write_diff_bmp(
-                        &dir.with_file_name("gui-diff").join(&file),
-                        &expected,
-                        &image,
-                    )
-                    .expect("diff");
-                }
+            renders.push((format!("{name}@{scale:.1}.bmp"), image, median));
+        }
+        // v0.4.19: a Windows modal is drawn in its own window; render that
+        // window's client area on its own (the main-window scenes above
+        // push the modal directly, so they keep drawing it inline).
+        #[cfg(target_os = "windows")]
+        for (name, setup) in MODAL_WINDOW_SCENES {
+            let mut app = App::new_test_app().expect("test app");
+            setup(&mut app);
+            let (bgra, (w, h), median) = app
+                .test_render_modal_window_offscreen(scale)
+                .expect("render modal window");
+            let image = Image {
+                width: w,
+                height: h,
+                bgra,
+            };
+            renders.push((format!("{name}@{scale:.1}.bmp"), image, median));
+        }
+    }
+    for (file, image, median) in renders {
+        total += 1;
+        timings.push_str(&format!("{file} {}\n", median.as_micros()));
+        if let Some(dir) = &write_dir {
+            snapshot::write_bmp(&dir.join(&file), &image).expect("write");
+        }
+        if let Some(dir) = &baseline {
+            let expected = snapshot::read_bmp(&dir.join(&file)).expect("baseline");
+            let report = snapshot::compare(&expected, &image).expect("compare");
+            println!(
+                "{file:<28} differing={} bbox={:?} time={}us",
+                report.differing_pixels,
+                report.bbox,
+                median.as_micros()
+            );
+            if report.differing_pixels > 0 {
+                differing += 1;
+                snapshot::write_diff_bmp(
+                    &dir.with_file_name("gui-diff").join(&file),
+                    &expected,
+                    &image,
+                )
+                .expect("diff");
             }
         }
     }

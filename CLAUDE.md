@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.18** (Windows) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.19** (Windows, native modal windows; completed 2026-10-04) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -652,6 +652,62 @@ passed / 0 failed / 6 ignored, pixel 0-diff; macOS `472b7e5` (results-only diff)
 11/11 gates incl. both pixel gates, 148 items pass, 2,141 / 0 / 2 (v0.4.17
 baseline 2,052 / 0 / 1). `qa status v0.4.18` exit 0 with all 31 manual lines (Windows 10, macOS 21, incl. RENDER-017) ticked OK (`docs/qa/results/v0.4.18-manual.md`).
 
+v0.4.19 (2026-10-04 completed, tag `v0.4.19`): native modal windows
+(Windows) - every modal (New / Rename / Delete Project, CloseTerminal, ExitApp,
+ShellPicker, Terminal Settings) is shown in its own window owned by the main window
+(`WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU`, class `noriba_modal`, title `noriba
+v{version}`, no extended style, dark title bar copied from the owner, client size =
+`Modal::desired_size` at the owner's DPI, centred on the owner and kept inside its
+monitor's work area) instead of being drawn over a scrim, so a future WebView2 child
+cannot cover it (Airspace). macOS is unchanged (inline modal + scrim). Split: `App`
+keeps all modal state and declares the windows it wants (`app/native_modal.rs`:
+one `ModalSurfaceSpec { id, width_dip, height_dip }` per `modal_stack` entry pushed by
+`push_modal`, sent through `Window::set_modal_surfaces`); `platform/windows/modal.rs`
+owns the HWNDs, their `D2dBackend`s (one DirectComposition swap chain + device per
+modal, sharing the main `DWriteFontLoader`) and `modal_wnd_proc`. Windows are created
+/ destroyed by `modal::flush_all`, which `wnd_proc::call_handler` runs after the
+OUTERMOST handler call returns (`dispatch_depth() == 0`; immediately when no message
+is being dispatched, e.g. tests), because `CreateWindowExW` / `ShowWindow` /
+`DestroyWindow` send messages synchronously and would otherwise re-enter the handler
+while `&mut App` is live. `modal_wnd_proc` passes keyboard / char / IME / mouse /
+`WM_SYSCOMMAND` messages to the main `wnd_proc` with the modal's own HWND, so they
+take the main window's `call_handler` -> `Runner` -> `InputRouter` path (focus trap,
+`CharDecoder`, IMM32, capture, click counting); it handles `WM_PAINT`
+(`DispatchOp::ModalPaint(index)` -> `App::render_modal_surface`), `WM_CLOSE`
+(`ModalClose(index)` -> cancel, the ✕ / Alt+F4 / system menu), `WM_ACTIVATE`,
+`WM_SIZE` and `WM_DPICHANGED` itself. `GWLP_USERDATA` holds the stack index + 1 (0
+while creating / destroying). While a native modal is up (`App::modal_is_native`),
+`AppState::modal_presentation` is `NativeWindow` and `build_widget_tree` adds no scrim
+/ modal node (building the form there would overwrite the modal's own geometry),
+`App::hit_test_at` reads the modal window's hit map (a miss answers `ModalFrame`, and the router's terminal fallback never runs under a modal, so a click can never fall through to the terminal), `App::input_scale` is the modal
+window's DPI, and the IME calls target the modal HWND (`Window::ime_hwnd`,
+`App::ime_anchor_px`). Inline and native drawing share `draw_modal_contents` and
+`push_modal_hits` (`widget_tree/draw/modal.rs`); `draw_modal_window` fills the client
+area with no shadow. Closing re-enables the owner BEFORE `DestroyWindow` and calls
+`SetActiveWindow(owner)` only if the modal was active (`close_sequence`); the closing
+fade is skipped for native modals. A stacked modal is owned by (and disables) the one
+below. A failed creation (window or render target) switches the stack to inline until
+it empties. `impl Drop for App` (Windows) destroys the App's modal windows at once. Activation moving between noriba's own windows is not a focus change
+(`modal::is_own_window` walks `GW_OWNER`; `GetAncestor(GA_ROOTOWNER)` does not follow
+the owner of a `WS_OVERLAPPED` window). Main-window-only repaints in `App::render`
+(spinner, PTY backlog, bell flash) use `window().invalidate()`; `App::invalidate`
+also repaints the modal windows. Test seams (`#[doc(hidden)]`):
+`App::test_force_inline_modals` / `test_render_modal_surfaces` /
+`test_modal_widget_center_px` / `test_render_modal_window_offscreen`,
+`Window::test_fail_next_modal_surface`, `HandlerHarness::{send_to, mouse_to,
+wheel_to}`; a modal owned by a `Window::create_test*` window is a no-activate tool window
+that is never activated (shown with `SW_SHOWNOACTIVATE` only when its owner is visible). New pixel scenes `modal-window-confirm` /
+`modal-window-terminal-settings` (Windows) need a `qa bless`; the main-window scenes
+push modals directly and stay inline. QA: `docs/qa/modal-window.toml` MODAL-001..020.
+The first implementation (2026-10-02) was reworked after a whole-branch review
+(spec Rev.2 §8: close order, input bypassing the router, IME, re-entrancy, fallback,
+DPI, macOS scrim, foreground-taking tests). `cargo test --workspace` on Windows 2,191
+passed / 0 failed / 6 ignored, clippy / fmt / check-mac clean. Final records: Windows
+`a35ddea` 11/11 gates; macOS `8f93cc8` 11/11 gates, 149 items pass, 2,146 / 0 / 2. The
+two commits differ only in a 2-line roadmap edit, so `qa merge` / `qa status` ran with
+`--allow-mixed` (洋一郎さん's decision); `qa status v0.4.19 --allow-mixed` exit 0 with all
+21 manual lines (Windows 16, macOS 5) ticked OK (`docs/qa/results/v0.4.19-manual.md`).
+
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
@@ -1153,6 +1209,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.17 plan: `docs/superpowers/plans/2026-10-01-noriba-v0.4.17-windows-event-synthesis.md`
 - v0.4.18 design (macOS OS event synthesis + Metal snapshot): `docs/superpowers/specs/2026-10-01-noriba-v0.4.18-macos-event-synthesis-design.md`
 - v0.4.18 plan: `docs/superpowers/plans/2026-10-01-noriba-v0.4.18-macos-event-synthesis.md`
+- v0.4.19 design (native modal windows, Rev.2): `docs/superpowers/specs/2026-10-02-noriba-v0.4.19-native-modal-window-design.md`
+- v0.4.19 plan: `docs/superpowers/plans/2026-10-02-noriba-v0.4.19-native-modal-window.md`
 - QA migration ledger: `docs/qa/migration-ledger.md`
 - Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
 
@@ -1374,7 +1432,11 @@ Key patterns that are easy to break:
   franca — VK code + `MOD_*` bitflags + physical pixel coordinates — and
   must never re-implement routing, modal focus-trap, or shortcut logic
   themselves; that logic lives once in the router and is shared by both
-  OSes. On macOS, `performKeyEquivalent:` asks the router before AppKit
+  OSes. The same holds for a Windows native modal window (v0.4.19): its
+  input messages are handed to the main `wnd_proc`, never interpreted in
+  `modal_wnd_proc`, and native windows are only created / destroyed by
+  `modal::flush_all` outside any handler borrow - never call Win32 window
+  creation / destruction from inside `App`. On macOS, `performKeyEquivalent:` asks the router before AppKit
   (v0.5.0-mac.4), and `NSMenu` key equivalents are rendered from the same
   table via `shortcut::key_equivalent_for` — never hand-write a menu
   shortcut string. On macOS every redraw request goes through the coalesced
@@ -1406,6 +1468,11 @@ Key patterns that are easy to break:
 - Windows test windows (`Window::create_test`, used by `App::new_test_app`) have an
   in-memory clipboard plus `#[doc(hidden)]` invalidation / `post_quit` counters,
   so clipboard-content tests run on both OSes; real windows never use these seams.
+- On Windows `push_modal` asks for a native modal window: an App-level test that
+  hit-tests a modal calls `App::test_render_modal_surfaces()` first (the hit map comes
+  from the modal window's paint, in its client coordinates), a test of the inline
+  modal / scrim calls `App::test_force_inline_modals()`, and messages for the modal go
+  to its HWND (`app.window().modal_surface_hwnd(i)`, `HandlerHarness::send_to`).
 - Windows OS-message tests go through `Window::create_test_with_real_proc` +
   `test_synth::install_handler_for_test` (one harness per thread; shown windows are
   no-activate tool windows that must not take the foreground; call `pump()` for

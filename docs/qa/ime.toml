@@ -13,7 +13,7 @@ steps = """
 1. Type `きょうはいいてんきです` and press Space to convert
 2. Press right / left (or Shift+left / Shift+right) to move and resize the focused clause
 3. Press Enter to commit; separately press Esc (twice if needed) to cancel
-4. Open the Rename Project modal and compose / commit in its text field
+4. Open the Rename Project modal (on Windows it opens in its own window, v0.4.19) and compose / commit in its text field; the candidate window sits under the field's caret
 """
 expect = "Several clauses show thin underlines with visible gaps at every boundary; the focused clause has the highlight background and the same thin underline; arrows move and resize the focus; Enter commits the converted text exactly once and the overlay disappears; Esc cancels with nothing sent to the PTY; the modal text field shows a single-run preedit and commits correctly"
 
@@ -30,6 +30,7 @@ paths = [
   "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
   "crates/noriba-gui/src/app/input/keyboard.rs",
   "crates/noriba-render/src/grid/composition.rs",
+  "crates/noriba-gui/src/platform/windows/modal.rs",
 ]
 steps = """
 1. With ATOK, then Google Japanese Input: compose and convert text in the terminal

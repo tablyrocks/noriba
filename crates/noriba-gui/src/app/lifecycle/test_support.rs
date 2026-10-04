@@ -24,6 +24,10 @@ use super::super::{App, AppError};
 use super::boot_spawn::seeded_test_workspace;
 use super::{AppParts, Persistence};
 
+/// BGRA pixels, physical size and median draw time of one offscreen modal
+/// window render (`App::test_render_modal_window_offscreen`).
+pub type ModalWindowSnapshot = (Vec<u8>, (u32, u32), Duration);
+
 /// What a test boot of the real window stack hands `App` (v0.4.18 C2):
 /// never the user's paths, never a saved workspace, never a shell.
 #[cfg(target_os = "macos")]
@@ -271,6 +275,7 @@ impl App {
         let prior_dpi = self.dpi_scale;
         self.painter.set_dpi(scale);
         let viewport = viewport_rect_for((width_px, height_px), scale);
+        self.refresh_modal_presentation();
         let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
         apply_running_badges(&mut tree, &self.sessions);
         self.resize_all_project_sessions_to_layout(&tree);
@@ -287,6 +292,43 @@ impl App {
         });
         self.painter.set_dpi(prior_dpi);
         Ok(result?)
+    }
+
+    /// Test-only: draw the top modal offscreen as its native modal window
+    /// shows it (v0.4.19; `draw_modal_window` over the modal's own client
+    /// area at `scale`), for the pixel gate. Returns the BGRA pixels, the
+    /// physical size, and the median draw time.
+    #[doc(hidden)]
+    pub fn test_render_modal_window_offscreen(
+        &mut self,
+        scale: f32,
+    ) -> Result<ModalWindowSnapshot, AppError> {
+        let modal = self
+            .state
+            .modal_stack
+            .last_mut()
+            .expect("test_render_modal_window_offscreen: no modal");
+        let (w, h) = modal.desired_size();
+        let form_view = modal.build_form_view(&self.state.projects, Rect::new(0.0, 0.0, w, h));
+        let size_px = (
+            ((w * scale).round() as u32).max(1),
+            ((h * scale).round() as u32).max(1),
+        );
+        let (fonts, palette) = (&self.fonts, &self.palette);
+        let (bgra, median) =
+            self.backend
+                .render_offscreen(size_px.0, size_px.1, scale, |canvas| {
+                    let mut hits = crate::hit_test::HitTestMap::new();
+                    crate::widget_tree::draw::draw_modal_window(
+                        canvas,
+                        fonts,
+                        palette,
+                        &form_view,
+                        (w, h),
+                        &mut hits,
+                    );
+                })?;
+        Ok((bgra, size_px, median))
     }
 
     /// Test-only: fabricate a `TerminalId`, insert into the seeded General
@@ -357,6 +399,32 @@ impl App {
     #[doc(hidden)]
     pub fn test_pop_modal(&mut self) {
         self.state.modal_stack.pop();
+        #[cfg(target_os = "windows")]
+        self.pop_modal_surface();
+    }
+
+    /// Test-only: draw modals over the main window on Windows too, as the
+    /// v0.4.19 fallback does, so OS-neutral tests of the inline modal
+    /// (scrim included) run on both OSes. A no-op on macOS, which always
+    /// draws inline.
+    #[doc(hidden)]
+    pub fn test_force_inline_modals(&mut self) {
+        #[cfg(target_os = "windows")]
+        {
+            self.force_inline_modals = true;
+            self.sync_modal_surfaces();
+        }
+    }
+
+    /// Test-only: paint every native modal window now, as their `WM_PAINT`
+    /// would (tests have no message loop), so `hit_test_at` answers from
+    /// the modal window. A no-op where modals are inline.
+    #[doc(hidden)]
+    pub fn test_render_modal_surfaces(&mut self) {
+        #[cfg(target_os = "windows")]
+        for index in 0..self.state.modal_stack.len() {
+            self.render_modal_surface(index);
+        }
     }
 
     /// Test-only: expose the backend's Present counter.

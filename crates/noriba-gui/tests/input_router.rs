@@ -675,6 +675,8 @@ fn right_click_outside_the_terminal_body_changes_nothing() {
 #[test]
 fn right_click_on_a_modal_scrim_keeps_the_modal_open() {
     let mut f = fixture();
+    // The scrim belongs to the inline modal (macOS; the Windows fallback).
+    f.app.test_force_inline_modals();
     f.app.push_modal(Modal::new_project());
     let kind_before = f.top_modal_kind();
     f.router.render_frame(&mut f.app, &mut f.host);

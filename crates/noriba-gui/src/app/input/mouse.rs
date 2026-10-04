@@ -350,10 +350,10 @@ impl App {
             return WheelOutcome::NoOp;
         }
         if !self.state.modal_stack.is_empty() {
-            let s = self.present_scale();
+            let s = self.input_scale();
             let dip_x = x as f32 / s;
             let dip_y = y as f32 / s;
-            let hit = self.hits.query(dip_x, dip_y);
+            let hit = self.hit_test_at(dip_x, dip_y);
             if let Some(modal) = self.state.modal_stack.last_mut()
                 && let ModalForm::TerminalSettings(state) = &mut modal.form
                 && let Some(hit) = hit

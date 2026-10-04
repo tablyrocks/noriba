@@ -1,0 +1,274 @@
+area = "modal-window"
+title = "Native modal windows (Windows): lifecycle, modality, input routing, focus, DPI, fallback and drawing"
+
+[[item]]
+id = "MODAL-001"
+title = "Opening a modal (the New Project shortcut through the real wnd_proc, or push_modal) creates an owned native window and disables the main window, whose widget tree no longer lays the modal out"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_app_integration]::a_shortcut_opens_the_modal_in_its_own_window_and_disables_the_main_one",
+  "noriba-gui[test:modal_window_lifecycle]::a_requested_surface_is_an_owned_window_that_disables_its_owner",
+  "noriba-gui[test:modal_render_test]::a_modal_in_a_native_window_adds_no_node_to_the_main_widget_tree",
+]
+
+[[item]]
+id = "MODAL-002"
+title = "The modal window has a caption and a close box but no sizing border and no dialog-modal frame, its title is `noriba v{version}`, and its client area is the modal's DIP size at the window's DPI"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_window_lifecycle]::the_modal_frame_has_a_caption_and_close_box_but_no_sizing_border",
+  "noriba-gui[test:modal_window_lifecycle]::a_requested_surface_is_an_owned_window_that_disables_its_owner",
+]
+
+[[item]]
+id = "MODAL-003"
+title = "Every modal (New / Rename / Delete Project, Close Terminal, Exit App, Shell Picker, Terminal Settings) looks right in its own window: the frame matches the main window (dark title bar only when the main window has one), the window sits centred on the main window, nothing is clipped"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/modal.rs",
+  "crates/noriba-gui/src/widget_tree/draw/modal.rs",
+  "crates/noriba-gui/src/widget_tree/draw/terminal_settings.rs",
+]
+steps = """
+1. Open each modal: Ctrl+Shift+N, Ctrl+Shift+R, Ctrl+Shift+D (on a non-default project), Ctrl+Shift+W, the window's X with a live terminal, Ctrl+Shift+T, Ctrl+,
+2. Compare each window's frame and title bar with the main window's
+3. Repeat Ctrl+, with the Windows "dark" app mode on and off
+"""
+expect = "Each modal is its own window titled `noriba v<version>` with a close box, centred on the main window, its frame and title bar look like the main window's, its contents are fully visible and none is drawn inside the main window"
+
+[[item]]
+id = "MODAL-004"
+title = "Escape and the close box (SC_CLOSE through DefWindowProc) cancel the modal, destroy its window and re-enable the main window; closing re-enables the owner before destroying the window and re-activates the owner only when the modal was active"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_app_integration]::escape_in_the_modal_window_closes_it_and_re_enables_the_main_window",
+  "noriba-gui[test:modal_app_integration]::the_close_box_cancels_the_modal",
+  "noriba-gui[lib]::platform::windows::modal::tests::closing_an_active_modal_enables_the_owner_before_destroying_it",
+  "noriba-gui[lib]::platform::windows::modal::tests::closing_an_inactive_modal_never_activates_the_owner",
+]
+
+[[item]]
+id = "MODAL-005"
+title = "Real modality and focus: clicking or typing in the main window while a modal is open beeps and flashes the modal and does nothing; after the modal closes noriba keeps the foreground and typing reaches the terminal"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/modal.rs",
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+]
+steps = """
+1. Open the New Project modal (Ctrl+Shift+N)
+2. Click the main window's terminal, sidebar and title bar; press keys while the main window is under the pointer
+3. Press Escape in the modal, then type `echo ok` and Enter
+4. Open Ctrl+Shift+N again and close it with the close box; type again
+"""
+expect = "Every click on the main window beeps and flashes the modal; nothing in the main window reacts; after each close the main window is active (not another application) and the typed text reaches the shell"
+
+[[item]]
+id = "MODAL-006"
+title = "Input in the modal window goes through the InputRouter: characters (including a surrogate pair) fill the text field, a click on Create creates the project, the wheel scrolls the Terminal Settings list under the pointer only, the font list scrollbar drags, right clicks neither close, paste nor toggle, and a left click on no control (a corner, or before the first paint) never reaches the terminal behind"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_app_integration]::typing_in_the_modal_window_reaches_its_text_field_including_surrogate_pairs",
+  "noriba-gui[test:modal_app_integration]::clicking_the_create_button_in_the_modal_window_creates_the_project",
+  "noriba-gui[test:modal_app_integration]::the_wheel_scrolls_the_list_under_the_pointer_in_terminal_settings",
+  "noriba-gui[test:modal_app_integration]::the_font_list_scrollbar_can_be_dragged_in_the_modal_window",
+  "noriba-gui[test:modal_app_integration]::right_clicks_inside_the_modal_window_neither_close_paste_nor_toggle",
+  "noriba-gui[test:modal_app_integration]::a_left_click_on_no_control_of_the_modal_window_never_reaches_the_terminal",
+]
+
+[[item]]
+id = "MODAL-007"
+title = "A simulated IMM32 composition sent to the modal window shows as the text field's preedit and its result commits into the field, nothing reaching the shell (real IMEs: IME-001 / IME-002)"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_app_integration]::ime_composition_in_the_modal_window_is_shown_in_its_text_field",
+]
+
+[[item]]
+id = "MODAL-008"
+title = "Activation moving from the main window to its modal keeps the app focused; the modal losing activation to another window clears the focus and regaining it restores it"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_app_integration]::focus_moving_to_the_modal_window_keeps_the_app_focused",
+]
+
+[[item]]
+id = "MODAL-009"
+title = "A WM_DPICHANGED on the modal window rescales its input (a click at the 150% position hits the Cancel button)"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_app_integration]::a_dpi_change_of_the_modal_window_rescales_its_input",
+]
+
+[[item]]
+id = "MODAL-010"
+title = "A stacked modal is owned by the one below, which it disables until it closes; a different modal at the same depth gets a new window"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_window_lifecycle]::a_stacked_modal_is_owned_by_the_one_below_which_it_disables",
+  "noriba-gui[test:modal_window_lifecycle]::a_different_modal_at_the_same_depth_gets_a_new_window",
+]
+
+[[item]]
+id = "MODAL-011"
+title = "A modal window that cannot be created switches the stack to inline drawing until it empties: no native window, the main window enabled, the modal laid out and operable in the main window"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_window_lifecycle]::a_failed_creation_falls_back_to_inline_until_the_stack_empties",
+  "noriba-gui[test:modal_window_lifecycle]::a_failure_above_a_native_modal_tears_the_whole_stack_down",
+  "noriba-gui[test:modal_app_integration]::a_failed_modal_window_falls_back_to_drawing_inline",
+]
+
+[[item]]
+id = "MODAL-012"
+title = "A close request on the main window is ignored while a modal is open (no quit, no second modal)"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_app_integration]::a_main_window_close_request_is_ignored_while_the_modal_is_open",
+]
+
+[[item]]
+id = "MODAL-013"
+title = "A modal owned by a hidden test window is a no-activate tool window that stays hidden and never takes the foreground (a visible test owner gets SW_SHOWNOACTIVATE); dropping the App destroys its modal windows and re-enables the owner"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_window_lifecycle]::a_modal_of_a_test_window_never_shows_or_takes_the_foreground",
+  "noriba-gui[test:modal_app_integration]::dropping_the_app_destroys_its_modal_windows",
+]
+
+[[item]]
+id = "MODAL-014"
+title = "A modal window is centred on its owner and moved inside the work area of the owner's monitor; one larger than the work area keeps its caption on screen"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::windows::modal::tests::a_modal_is_centred_on_its_owner",
+  "noriba-gui[lib]::platform::windows::modal::tests::a_modal_over_an_owner_partly_off_screen_stays_inside_the_work_area",
+  "noriba-gui[lib]::platform::windows::modal::tests::a_modal_larger_than_the_work_area_keeps_its_caption_visible",
+]
+
+[[item]]
+id = "MODAL-015"
+title = "The modal window draw fills its whole client area without a shadow and registers the inline modal's hit regions, including both Terminal Settings list scrollbars"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_render_test]::a_native_modal_window_fills_its_client_area_and_draws_no_shadow",
+  "noriba-gui[test:modal_render_test]::a_native_name_entry_modal_registers_its_field_and_buttons_in_client_coordinates",
+  "noriba-gui[test:modal_render_test]::a_native_terminal_settings_modal_registers_both_list_scrollbars",
+]
+
+[[item]]
+id = "MODAL-016"
+title = "macOS keeps the inline modal: a full-viewport scrim is drawn and hit-tested over the window behind the modal, and a right click on it keeps the modal open"
+introduced = "v0.4.19"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_render_test]::an_inline_modal_still_dims_the_window_behind_a_scrim",
+  "noriba-gui[test:input_router]::right_click_on_a_modal_scrim_keeps_the_modal_open",
+]
+
+[[item]]
+id = "MODAL-017"
+title = "Minimizing the main window (Win+Down, Win+M, Show Desktop) hides the modal with it; restoring brings both back with the modal on top and focused"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/modal.rs",
+]
+steps = """
+1. Open a modal (Ctrl+,)
+2. Minimize the main window with Win+M (or Show Desktop)
+3. Restore noriba from the taskbar
+"""
+expect = "The modal disappears with the main window and comes back above it, active, with no extra taskbar button"
+
+[[item]]
+id = "MODAL-018"
+title = "Background processing keeps running while a modal is open: PTY output, the completion toast and the bell"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/modal.rs",
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+  "crates/noriba-gui/src/app/native_modal.rs",
+]
+steps = """
+1. Open a second terminal (Ctrl+Shift+T) and in it run `Start-Sleep 6; echo done; [char]7`
+2. Immediately switch to the first terminal (Ctrl+Shift+1) and open Terminal Settings (Ctrl+,); keep it open for 8 seconds
+"""
+expect = "While the modal stays open and responsive, the second terminal's completion toast and its bell badge appear behind it and the bell plays; after closing the modal, its preview shows `done`"
+
+[[item]]
+id = "MODAL-019"
+title = "A real Alt+F4 and the system menu's Close on the modal window cancel the modal (a synthesized Alt+F4 never reaches WM_CLOSE in-process, v0.4.17)"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/modal.rs",
+]
+steps = """
+1. Open the New Project modal, press Alt+F4
+2. Open it again, click the icon area at the left of its title bar and choose Close
+"""
+expect = "Each time only the modal closes (as with Escape); noriba keeps running and stays in front"
+
+[[item]]
+id = "MODAL-020"
+title = "Dragging a modal window onto a monitor with another scale keeps it the same size in DIPs, sharp, and clickable where it is drawn"
+introduced = "v0.4.19"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/modal.rs",
+]
+steps = """
+1. With two monitors at different scales (e.g. 100% and 150%), open Terminal Settings
+2. Drag the modal by its title bar to the other monitor
+3. Click a cursor style and a color scheme row, scroll the font list
+"""
+expect = "The modal re-renders crisply at the new scale with the same layout; clicks land on the control under the pointer"

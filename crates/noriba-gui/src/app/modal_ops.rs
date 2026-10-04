@@ -383,6 +383,8 @@ impl App {
             .push(self.state.focused_widget.clone());
         let initial_focus = modal.initial_focus();
         self.state.modal_stack.push(modal);
+        #[cfg(target_os = "windows")]
+        self.push_modal_surface();
         self.refresh_blink_tick_awake(); // NEW (v0.4.7)
         self.set_focused_widget(initial_focus);
         // Rename modals arrive with `cursor_pos` at the end of a
@@ -405,6 +407,8 @@ impl App {
     /// `None` if the stack was already empty.
     pub fn pop_modal(&mut self) -> Option<Modal> {
         let popped = self.state.modal_stack.pop();
+        #[cfg(target_os = "windows")]
+        self.pop_modal_surface();
         if popped.is_some() {
             self.action_history.push(ActionKind::ModalClose);
             self.refresh_blink_tick_awake(); // NEW (v0.4.7)
@@ -438,6 +442,7 @@ impl App {
             on_complete: Box::new(on_complete),
         };
         self.refresh_anim_tick_awake();
+        self.invalidate();
     }
 
     /// Confirm the top modal (Enter, or the primary/destructive button).
@@ -609,6 +614,9 @@ impl App {
     /// thread (`refresh_anim_tick_awake` keeps it awake for exactly that
     /// window).
     pub fn drive_modal_animation(&mut self) {
+        // A native modal window (v0.4.19) disappears at once, so its
+        // closing fade would only delay `on_complete`.
+        let instant_close = self.modal_is_native();
         let Some(top) = self.state.modal_stack.last_mut() else {
             return;
         };
@@ -621,7 +629,7 @@ impl App {
             }
             ModalAnimation::Idle => {}
             ModalAnimation::Closing { .. } => {
-                if top.animation.is_done() {
+                if instant_close || top.animation.is_done() {
                     let closed = self.pop_modal().expect("checked non-empty above");
                     let restored_focus = self
                         .state
