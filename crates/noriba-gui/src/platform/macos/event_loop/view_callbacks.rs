@@ -1,7 +1,8 @@
 //! `TerminalView` callback bodies kept outside `view.rs` so that file stays
 //! under the 1,000-line budget (v0.5.0-mac.5a spec §0): following
 //! screen-configuration changes (spec §2-5), the v0.4.18 C6 test
-//! recording hooks, and the v0.4.20 modal-sheet entry points. The
+//! recording hooks, and the v0.4.20 modal-sheet entry points (incl. the
+//! main window's key-resign decision). The
 //! `define_class!` selectors stay in `view.rs` and delegate here.
 
 use objc2::{DefinedClass, MainThreadOnly};
@@ -13,6 +14,8 @@ use crate::cocoa_geometry::rescue_frame;
 use crate::platform::macos::geometry::{
     backing_scale_changed, backing_scale_factor, cocoa_frame, ns_rect, visible_screen_frames,
 };
+use crate::platform::macos::modal::{KeyNotice, focus_report};
+use crate::platform::macos::os_state;
 use crate::platform::macos::redraw::RedrawScheduler;
 use crate::platform::macos::window::Window;
 
@@ -221,6 +224,22 @@ impl TerminalView {
         // (mac.0 spike-05: without this forward no NSTextInputClient
         // callback fires). The input context is the first responder's.
         client.interpretKeyEvents(&NSArray::from_slice(&[event]));
+    }
+
+    /// `windowDidBecomeKey:` / `windowDidResignKey:` of the main window:
+    /// key moving to this window's own sheet (attached or declared) is not
+    /// a focus loss (v0.4.20 spec §3.4).
+    pub(super) fn handle_main_key_change(&self, notice: KeyNotice) {
+        let sheet = notice == KeyNotice::MainResignedKey
+            && (self
+                .window()
+                .is_some_and(|w| os_state::has_attached_sheet(&w))
+                || self
+                    .window_services()
+                    .is_some_and(|w| w.modal_surface_is_native()));
+        if let Some(focused) = focus_report(notice, sheet, false) {
+            self.dispatch(PendingInput::Focus(focused));
+        }
     }
 
     /// The `Window` services clone handed to `App` (`None` before boot).

@@ -29,7 +29,6 @@ use noriba_pty::WakeFn;
 
 use crate::cocoa_geometry::GeometryTracker;
 use crate::dirty_region::DirtyRegion;
-use crate::platform::macos::os_state;
 use crate::platform::macos::side_effects::{self, SideEffect};
 
 use super::event_loop::TerminalView;
@@ -215,15 +214,13 @@ impl Window {
             NSApplication::sharedApplication(mtm).requestUserAttention(DOCK_ATTENTION_REQUEST);
     }
 
-    /// Whether the window is the key window (D10: key, not main, matches
-    /// keyboard-focus semantics).
+    /// Whether the window or one of its modal sheets is the key window
+    /// (D10: key, not main, matches keyboard-focus semantics; v0.4.20 spec
+    /// §3.4).
     pub fn is_window_active(&self) -> bool {
         match &*self.inner {
             Inner::Headless { .. } => true,
-            Inner::AppKit { .. } => self
-                .view()
-                .and_then(|v| v.window())
-                .is_some_and(|w| os_state::is_key_window(&w)),
+            Inner::AppKit { .. } => self.key_window_is_ours(),
         }
     }
 

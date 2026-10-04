@@ -338,6 +338,26 @@ const TESTS: &[MainThreadTest] = &[
         "modal::mev019_the_sheet_view_has_a_hover_tracking_area",
         modal::mev019_the_sheet_view_has_a_hover_tracking_area,
     ),
+    test_runner::test(
+        "modal::mev023_focus_survives_the_sheet_taking_key",
+        modal::mev023_focus_survives_the_sheet_taking_key,
+    ),
+    test_runner::test(
+        "modal::mev023_a_sheet_resigning_to_our_own_window_keeps_focus",
+        modal::mev023_a_sheet_resigning_to_our_own_window_keeps_focus,
+    ),
+    test_runner::test(
+        "modal::mev024_a_backing_change_updates_the_sheet_scale",
+        modal::mev024_a_backing_change_updates_the_sheet_scale,
+    ),
+    test_runner::test(
+        "modal::mev023_main_resigning_while_a_sheet_is_only_declared_keeps_focus",
+        modal::mev023_main_resigning_while_a_sheet_is_only_declared_keeps_focus,
+    ),
+    test_runner::test(
+        "modal::mev023_the_attached_sheet_read_goes_through_os_state",
+        modal::mev023_the_attached_sheet_read_goes_through_os_state,
+    ),
 ];
 
 #[cfg(not(target_os = "macos"))]

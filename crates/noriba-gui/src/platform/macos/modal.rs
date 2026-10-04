@@ -28,8 +28,42 @@ use crate::modal_surface::{ModalSurfaceSpec, SurfaceStep, next_surface_step};
 
 use super::event_loop::{ModalView, OffscreenWindow, PendingInput, TerminalView};
 use super::geometry::physical_size;
+use super::os_state;
 use super::redraw::RedrawScheduler;
 use super::window::{Inner, Window};
+
+/// Which key-window notification arrived (v0.4.20 spec §3.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each name reads as the AppKit notification it stands for"
+)]
+pub enum KeyNotice {
+    MainBecameKey,
+    MainResignedKey,
+    SheetBecameKey,
+    SheetResignedKey,
+}
+
+/// What to report to `App` (`Some(focused)`) or `None` to report nothing.
+/// Key moving between the main window and its own sheets is not a focus
+/// change. `sheet_declared_or_attached`: the main window has a sheet, or
+/// one is declared and about to attach. `key_window_is_ours`: read on a
+/// later main-queue turn for a sheet's resign (at notification time the
+/// new key window is not set yet).
+pub fn focus_report(
+    notice: KeyNotice,
+    sheet_declared_or_attached: bool,
+    key_window_is_ours: bool,
+) -> Option<bool> {
+    match notice {
+        KeyNotice::MainBecameKey | KeyNotice::SheetBecameKey => Some(true),
+        KeyNotice::MainResignedKey if sheet_declared_or_attached => None,
+        KeyNotice::MainResignedKey => Some(false),
+        KeyNotice::SheetResignedKey if key_window_is_ours => None,
+        KeyNotice::SheetResignedKey => Some(false),
+    }
+}
 
 /// What a headless window remembers about the declared modals.
 #[derive(Debug, Default)]
@@ -276,6 +310,58 @@ impl Window {
         Ok(true)
     }
 
+    /// `viewDidChangeBackingProperties` of the sheet at `index` (spec §5.4):
+    /// follow its window's backing scale with the layer, the stored scale
+    /// and the Metal drawable. The AppKit reads happen before the sheet
+    /// host is borrowed; Metal never re-enters AppKit.
+    pub(crate) fn on_sheet_backing_changed(&self, index: usize) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Inner::AppKit { sheets, .. } = self.inner() else {
+            return;
+        };
+        let Some((window, view)) = self
+            .with_sheets(|host| {
+                host.live
+                    .get(index)
+                    .map(|s| (s.window.clone(), s.view.clone()))
+            })
+            .flatten()
+        else {
+            return;
+        };
+        let scale = window.backingScaleFactor();
+        view.metal_layer().setContentsScale(scale);
+        let Ok(mut host) = sheets.get(mtm).try_borrow_mut() else {
+            return;
+        };
+        let Some(sheet) = host.live.get_mut(index) else {
+            return;
+        };
+        let (w, h) = physical_size(
+            f64::from(sheet.size_dip.0),
+            f64::from(sheet.size_dip.1),
+            scale,
+        );
+        if let Err(err) = sheet.backend.resize(w, h) {
+            tracing::error!(?err, "sheet resize after a backing change");
+        }
+        if let Err(err) = sheet.backend.set_dpi(scale as f32) {
+            tracing::error!(?err, "sheet set_dpi after a backing change");
+        }
+        sheet.scale = scale as f32;
+    }
+
+    /// Whether NSApp's key window is the main window or one of its sheets
+    /// (through `os_state`, so tests can override).
+    pub(crate) fn key_window_is_ours(&self) -> bool {
+        let main = self.terminal_view().and_then(|v| v.window());
+        main.into_iter()
+            .chain(self.sheet_windows())
+            .any(|w| os_state::is_key_window(&w))
+    }
+
     /// The attached sheet windows, bottom to top (empty headless).
     pub fn sheet_windows(&self) -> Vec<Retained<NSWindow>> {
         self.with_sheets(|host| host.live.iter().map(|s| s.window.clone()).collect())
@@ -429,6 +515,20 @@ impl Window {
             .flatten()
     }
 
+    /// Test-only: overwrite the stored backing scale of the sheet at
+    /// `index` (a stale scale, as after a move to another screen).
+    #[doc(hidden)]
+    pub fn test_set_modal_surface_scale(&self, index: usize, scale: f32) {
+        let Inner::AppKit { sheets, .. } = self.inner() else {
+            return;
+        };
+        if let Some(mtm) = MainThreadMarker::new()
+            && let Some(sheet) = sheets.get(mtm).borrow_mut().live.get_mut(index)
+        {
+            sheet.scale = scale;
+        }
+    }
+
     /// Test-only: make a headless window answer "native" for a non-empty
     /// declaration.
     #[doc(hidden)]
@@ -455,5 +555,36 @@ impl Window {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::{KeyNotice::*, focus_report};
+
+    #[test]
+    fn main_becoming_key_is_focus() {
+        assert_eq!(focus_report(MainBecameKey, false, true), Some(true));
+    }
+
+    #[test]
+    fn main_resigning_to_its_own_sheet_is_not_a_focus_change() {
+        assert_eq!(focus_report(MainResignedKey, true, false), None);
+    }
+
+    #[test]
+    fn main_resigning_without_a_sheet_is_a_focus_loss() {
+        assert_eq!(focus_report(MainResignedKey, false, false), Some(false));
+    }
+
+    #[test]
+    fn a_sheet_becoming_key_is_focus() {
+        assert_eq!(focus_report(SheetBecameKey, true, true), Some(true));
+    }
+
+    #[test]
+    fn a_sheet_resigning_is_decided_by_the_later_key_window() {
+        assert_eq!(focus_report(SheetResignedKey, true, true), None);
+        assert_eq!(focus_report(SheetResignedKey, true, false), Some(false));
     }
 }

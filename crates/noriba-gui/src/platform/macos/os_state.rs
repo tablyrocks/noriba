@@ -19,6 +19,8 @@ pub struct Overrides {
     pub double_click_interval: Option<f64>,
     pub occlusion_visible: Option<bool>,
     pub key_window: Option<bool>,
+    /// v0.4.20: whether a window has a sheet attached.
+    pub attached_sheet: Option<bool>,
     pub miniaturized: Option<bool>,
     pub power_source: Option<PowerSource>,
     pub low_power_mode: Option<bool>,
@@ -84,6 +86,13 @@ pub fn occlusion_visible(window: &NSWindow) -> bool {
 
 pub fn is_key_window(window: &NSWindow) -> bool {
     get().key_window.unwrap_or_else(|| window.isKeyWindow())
+}
+
+/// Whether `window` has a sheet attached (`attachedSheet` non-nil).
+pub fn has_attached_sheet(window: &NSWindow) -> bool {
+    get()
+        .attached_sheet
+        .unwrap_or_else(|| window.attachedSheet().is_some())
 }
 
 pub fn is_miniaturized(window: &NSWindow) -> bool {

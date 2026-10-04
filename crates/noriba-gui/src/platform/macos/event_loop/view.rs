@@ -34,6 +34,7 @@ use crate::platform::macos::dnd::{
 use crate::platform::macos::geometry::{backing_scale_factor, view_point_to_px};
 use crate::platform::macos::ime::{marked_segments, ns_object_to_string};
 use crate::platform::macos::input::{ns_modifiers_to_mods, pressed_buttons_to_mask};
+use crate::platform::macos::modal::KeyNotice;
 use crate::platform::macos::os_state;
 use crate::platform::macos::power::install_power_observers;
 use crate::platform::macos::redraw::RedrawScheduler;
@@ -208,7 +209,7 @@ define_class!(
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             // No early `return`: `define_class!` converts only the tail
             // expression to the selector's `Bool`.
-            let sheet_up = self.window().is_some_and(|w| w.attachedSheet().is_some());
+            let sheet_up = self.window().is_some_and(|w| os_state::has_attached_sheet(&w));
             if !sheet_up && self.key_equivalent_consumed(event) {
                 true
             } else {
@@ -328,12 +329,14 @@ define_class!(
 
         #[unsafe(method(windowDidBecomeKey:))]
         fn window_did_become_key(&self, _notification: &NSNotification) {
-            self.dispatch(PendingInput::Focus(true));
+            self.handle_main_key_change(KeyNotice::MainBecameKey);
         }
 
+        /// Key moving to this window's own sheet is not a focus loss
+        /// (v0.4.20 spec §3.4).
         #[unsafe(method(windowDidResignKey:))]
         fn window_did_resign_key(&self, _notification: &NSNotification) {
-            self.dispatch(PendingInput::Focus(false));
+            self.handle_main_key_change(KeyNotice::MainResignedKey);
         }
 
         #[unsafe(method(windowDidMiniaturize:))]

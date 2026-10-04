@@ -614,3 +614,119 @@ pub fn mev019_the_sheet_view_has_a_hover_tracking_area() {
         "a tracking area with {wants:?} owned by the sheet's view"
     );
 }
+
+// ---- v0.4.20 Task 6: focus and backing scale with a sheet ----
+
+/// Post an `NSWindow` notification for `window` (reaches its delegate).
+fn post(window: &NSWindow, name: &objc2_foundation::NSNotificationName) {
+    let object: &objc2::runtime::AnyObject = window;
+    // SAFETY: a valid notification name, and the window as its object
+    // (what AppKit itself posts).
+    unsafe {
+        objc2_foundation::NSNotificationCenter::defaultCenter()
+            .postNotificationName_object(name, Some(object))
+    };
+}
+
+fn focused(h: &MacHarness) -> bool {
+    h.with_app(|app| app.state().window_state.focused)
+}
+
+pub fn mev023_focus_survives_the_sheet_taking_key() {
+    let h = MacHarness::new();
+    h.with_app(|app| app.set_window_focus(true));
+    open_new_project(&h);
+    h.notify_window(unsafe { objc2_app_kit::NSWindowDidResignKeyNotification });
+    h.pump();
+    assert!(focused(&h), "main resigning to its sheet keeps focus");
+    let sheet = h.sheet(0).expect("sheet");
+    post(&sheet, unsafe {
+        objc2_app_kit::NSWindowDidResignKeyNotification
+    });
+    // Tests never have a key window, so the deferred check finds "not ours".
+    h.pump_until("focus lost after the sheet resigned", |h| !focused(h));
+    post(&sheet, unsafe {
+        objc2_app_kit::NSWindowDidBecomeKeyNotification
+    });
+    h.pump();
+    assert!(focused(&h), "the sheet becoming key is focus");
+}
+
+pub fn mev023_a_sheet_resigning_to_our_own_window_keeps_focus() {
+    let h = MacHarness::new();
+    h.with_app(|app| app.set_window_focus(true));
+    open_new_project(&h);
+    // The key window found on the deferred turn is ours (main or sheet).
+    os_state::update_overrides_for_test(|o| o.key_window = Some(true));
+    let sheet = h.sheet(0).expect("sheet");
+    h.take_dispatched();
+    post(&sheet, unsafe {
+        objc2_app_kit::NSWindowDidResignKeyNotification
+    });
+    h.pump();
+    h.pump();
+    assert!(focused(&h), "key stayed inside noriba");
+    assert!(
+        !h.take_dispatched()
+            .iter()
+            .any(|i| matches!(i, PendingInput::Focus(_))),
+        "no focus report at all"
+    );
+}
+
+pub fn mev024_a_backing_change_updates_the_sheet_scale() {
+    let h = MacHarness::new();
+    open_new_project(&h);
+    let sheet = h.sheet(0).expect("sheet");
+    let real = sheet.backingScaleFactor();
+    let stale = real + 1.0;
+    // Make the stored scale and the layer stale, as after a move to a
+    // screen with another backing scale.
+    h.with_app(|app| app.window().test_set_modal_surface_scale(0, stale as f32));
+    let view = sheet_view(&h);
+    let layer = view.layer().expect("layer");
+    layer.setContentsScale(stale);
+    assert_eq!(
+        h.with_app(|app| app.input_scale()),
+        stale as f32,
+        "precondition"
+    );
+    h.pump_until("the sheet painted once", |h| sheet_frames(h, 0) > 0);
+    let frames = sheet_frames(&h, 0);
+    h.take_dispatched();
+    // SAFETY: NSView implements viewDidChangeBackingProperties.
+    let _: () = unsafe { msg_send![&*view, viewDidChangeBackingProperties] };
+    h.pump();
+    assert_eq!(h.with_app(|app| app.input_scale()), real as f32);
+    assert_eq!(layer.contentsScale(), real, "layer follows the backing");
+    assert!(
+        h.take_dispatched()
+            .contains(&PendingInput::ModalSurfacesChanged),
+        "App is told"
+    );
+    h.pump_until("the sheet repainted", |h| sheet_frames(h, 0) > frames);
+}
+
+pub fn mev023_main_resigning_while_a_sheet_is_only_declared_keeps_focus() {
+    let h = MacHarness::new();
+    h.with_app(|app| app.set_window_focus(true));
+    let ev = events::key_down(h.window_number(), F::Command, "n", "n", kc::N);
+    assert!(h.main.window.performKeyEquivalent(&ev), "Cmd+N consumed");
+    // No pump: the sheet is declared but its apply has not run yet.
+    assert!(h.sheet(0).is_none(), "not attached yet");
+    assert!(h.with_app(|app| app.modal_is_native()), "declared native");
+    h.notify_window(unsafe { objc2_app_kit::NSWindowDidResignKeyNotification });
+    assert!(focused(&h), "a declared sheet keeps focus");
+    h.wait_for_sheets(1);
+}
+
+pub fn mev023_the_attached_sheet_read_goes_through_os_state() {
+    let h = MacHarness::new();
+    h.with_app(|app| app.set_window_focus(true));
+    os_state::update_overrides_for_test(|o| o.attached_sheet = Some(true));
+    h.notify_window(unsafe { objc2_app_kit::NSWindowDidResignKeyNotification });
+    assert!(focused(&h), "an (overridden) attached sheet keeps focus");
+    os_state::update_overrides_for_test(|o| o.attached_sheet = Some(false));
+    h.notify_window(unsafe { objc2_app_kit::NSWindowDidResignKeyNotification });
+    assert!(!focused(&h), "no sheet: resigning key is a focus loss");
+}

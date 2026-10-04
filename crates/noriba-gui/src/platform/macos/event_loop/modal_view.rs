@@ -4,11 +4,13 @@
 //! to the main `TerminalView`, whose `MacHost` owns `App` (borrow rules:
 //! module doc of `event_loop`), so the router decides exactly as for the
 //! main view. Only `interpretKeyEvents:` runs on this view, since the
-//! input context is the first responder's. Window-delegate selectors are
-//! added in Task 6. No drag types are registered (spec §4.3).
+//! input context is the first responder's. As the sheet window's delegate
+//! it reports key changes (spec §3.4); it follows backing-scale changes
+//! (spec §5.4). No drag types are registered (spec §4.3).
 
 use std::cell::{Cell, RefCell};
 
+use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AnyThread, ClassType, DefinedClass, MainThreadOnly, define_class, msg_send};
@@ -18,13 +20,14 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound,
-    NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSUInteger,
+    NSNotification, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSUInteger,
 };
 use objc2_quartz_core::CAMetalLayer;
 
 use crate::platform::macos::geometry::{backing_scale_factor, view_point_to_px};
 use crate::platform::macos::ime::ns_object_to_string;
 use crate::platform::macos::input::{ns_modifiers_to_mods, pressed_buttons_to_mask};
+use crate::platform::macos::modal::{KeyNotice, focus_report};
 use crate::platform::macos::os_state;
 use crate::platform::macos::redraw::RedrawScheduler;
 use crate::window::MouseButton;
@@ -58,9 +61,25 @@ define_class!(
     // SAFETY: NSObjectProtocol has no requirements beyond NSObject's own.
     unsafe impl NSObjectProtocol for ModalView {}
 
-    // SAFETY: the delegate methods are added in Task 6; adopting the
-    // protocol has no requirement by itself (every method is optional).
-    unsafe impl NSWindowDelegate for ModalView {}
+    // SAFETY: the sheet window's delegate. Both methods match the
+    // `NSWindowDelegate` selectors and only queue `PendingInput`s on the
+    // main view (borrow rules: module doc of `event_loop`).
+    unsafe impl NSWindowDelegate for ModalView {
+        /// Spec §3.4: the sheet taking key is focus.
+        #[unsafe(method(windowDidBecomeKey:))]
+        fn window_did_become_key(&self, _notification: &NSNotification) {
+            if let Some(focused) = focus_report(KeyNotice::SheetBecameKey, true, true) {
+                self.forward(PendingInput::Focus(focused));
+            }
+        }
+
+        /// Spec §3.4: decided on the next main-queue turn, once AppKit has
+        /// set the new key window.
+        #[unsafe(method(windowDidResignKey:))]
+        fn window_did_resign_key(&self, _notification: &NSNotification) {
+            self.defer_resign_key_decision();
+        }
+    }
 
     impl ModalView {
         #[unsafe(method(isFlipped))]
@@ -164,6 +183,14 @@ define_class!(
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
             self.forward_scroll(event);
+        }
+
+        /// Spec §5.4: follow a backing-scale change (another screen).
+        #[unsafe(method(viewDidChangeBackingProperties))]
+        fn view_did_change_backing_properties(&self) {
+            // SAFETY: Forwarding to the NSView hook first.
+            let _: () = unsafe { msg_send![super(self), viewDidChangeBackingProperties] };
+            self.handle_backing_changed();
         }
 
         #[unsafe(method(updateTrackingAreas))]
@@ -342,6 +369,43 @@ impl ModalView {
         self.main_view()
             .map(|main| main.ime_snapshot())
             .unwrap_or_default()
+    }
+
+    /// The sheet's `windowDidResignKey:`: on the next main-queue turn, a
+    /// key window outside noriba (not the main window, not a sheet) is a
+    /// focus loss. Holds the main view weakly, so the decision still runs
+    /// when this sheet was closed in the meantime.
+    fn defer_resign_key_decision(&self) {
+        let Some(main) = self.main_view() else {
+            return;
+        };
+        let mtm = MainThreadMarker::from(self);
+        let main = MainThreadBound::new(Weak::new(&*main), mtm);
+        DispatchQueue::main().exec_async(move || {
+            let Some(mtm) = MainThreadMarker::new() else {
+                return;
+            };
+            let Some(main) = main.get(mtm).load() else {
+                return;
+            };
+            let ours = main
+                .window_services_handle()
+                .is_some_and(|w| w.key_window_is_ours());
+            if let Some(focused) = focus_report(KeyNotice::SheetResignedKey, true, ours) {
+                main.dispatch(PendingInput::Focus(focused));
+            }
+        });
+    }
+
+    /// `viewDidChangeBackingProperties` after the `super` forward: update
+    /// the sheet's scale and drawable, tell `App` (input scale, IME
+    /// anchor) and repaint through this sheet's scheduler.
+    fn handle_backing_changed(&self) {
+        if let Some(window) = self.main_view().and_then(|m| m.window_services_handle()) {
+            window.on_sheet_backing_changed(self.ivars().index.get());
+        }
+        self.forward(PendingInput::ModalSurfacesChanged);
+        self.request_redraw();
     }
 
     /// Queue `input` on the main view (and apply it if the host is free).
