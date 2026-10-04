@@ -11,10 +11,10 @@
 use noriba_gallery::primitives::Rect;
 
 use crate::hit_test::HitTestMap;
+use crate::modal_surface::ModalSurfaceSpec;
 use crate::state::modal::ModalAnimation;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::draw::draw_modal_window;
-use crate::window::ModalSurfaceSpec;
 
 use super::App;
 

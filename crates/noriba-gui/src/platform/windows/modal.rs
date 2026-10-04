@@ -64,17 +64,12 @@ use windows::core::{BOOL, PCWSTR, w};
 use noriba_render::d2d::{D2dBackend, DWriteFontLoader};
 use noriba_render::{Canvas, RenderBackend, RenderFrame};
 
+use crate::modal_surface::{SurfaceStep, next_surface_step};
+
 use super::WindowError;
 use super::wnd_proc::{DispatchOp, call_handler, dispatch_depth};
 
-/// One modal `App` wants on screen: its id (stable for the modal's
-/// lifetime, assigned by `App::push_modal`) and its client size in DIPs.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ModalSurfaceSpec {
-    pub id: u64,
-    pub width_dip: f32,
-    pub height_dip: f32,
-}
+pub use crate::modal_surface::ModalSurfaceSpec;
 
 /// The modal window's frame: a captioned, non-resizable window with a
 /// system menu (✕), like the main window's title bar.
@@ -436,29 +431,21 @@ enum Step {
 
 fn next_step(hosts: &mut Vec<Host>) -> Option<Step> {
     for host in hosts.iter_mut() {
-        // `live` must stay a prefix of `desired` (matched by id); anything
-        // above the first mismatch is torn down top-first.
-        let keep = if host.fallback {
-            0
-        } else {
-            host.live
-                .iter()
-                .zip(&host.desired)
-                .take_while(|(win, spec)| win.id == spec.id)
-                .count()
-        };
-        if host.live.len() > keep {
-            return host.live.pop().map(|w| Step::Destroy(Box::new(w)));
-        }
-        if !host.fallback && host.live.len() < host.desired.len() {
-            let index = host.live.len();
-            return Some(Step::Create {
-                main: host.main,
-                index,
-                spec: host.desired[index],
-                owner: host.live.last().map_or(host.main, |w| w.hwnd),
-                fonts: host.fonts.clone(),
-            });
+        let live: Vec<u64> = host.live.iter().map(|w| w.id).collect();
+        match next_surface_step(&live, &host.desired, host.fallback) {
+            Some(SurfaceStep::DestroyTop) => {
+                return host.live.pop().map(|w| Step::Destroy(Box::new(w)));
+            }
+            Some(SurfaceStep::Create { index, spec }) => {
+                return Some(Step::Create {
+                    main: host.main,
+                    index,
+                    spec,
+                    owner: host.live.last().map_or(host.main, |w| w.hwnd),
+                    fonts: host.fonts.clone(),
+                });
+            }
+            None => {}
         }
     }
     hosts.retain(|h| !h.desired.is_empty() || !h.live.is_empty());
