@@ -1,0 +1,94 @@
+use std::hash::{DefaultHasher, Hasher};
+use std::path::Path;
+
+/// Result status when attempting to acquire single instance ownership.
+pub enum SingleInstanceStatus {
+    /// This process is the primary instance. Keep the guard alive until application exit.
+    Acquired(SingleInstanceGuard),
+    /// Another instance is already running; its window was activated. This process should exit 0.
+    AlreadyRunning,
+}
+
+/// RAII guard representing single instance ownership.
+pub struct SingleInstanceGuard {
+    pub(crate) _inner: (),
+}
+
+/// Generates a deterministic 16-hex-character hash key from an executable path.
+///
+/// On Windows, paths are normalized to lowercase, UNC prefix `\\?\` is stripped,
+/// and forward slashes are converted to backslashes to ensure consistent hashing
+/// regardless of casing or formatting differences.
+pub fn exe_hash_key(exe_path: &Path) -> String {
+    let mut normalized = exe_path.to_string_lossy().to_string();
+    if cfg!(target_os = "windows") {
+        normalized = normalized.to_lowercase();
+        if let Some(stripped) = normalized.strip_prefix(r"\\?\") {
+            normalized = stripped.to_string();
+        }
+        normalized = normalized.replace('/', "\\");
+    }
+    let mut hasher = DefaultHasher::new();
+    hasher.write(normalized.as_bytes());
+    format!("{:016x}", hasher.finish())
+}
+
+/// Attempts to acquire the single-instance guard for the running executable.
+/// If another instance exists, activates it and returns `SingleInstanceStatus::AlreadyRunning`.
+pub fn acquire_single_instance() -> anyhow::Result<SingleInstanceStatus> {
+    // Placeholder implementation until platform-specific backends are connected in Tasks 2 and 3.
+    Ok(SingleInstanceStatus::Acquired(SingleInstanceGuard {
+        _inner: (),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn test_exe_hash_key_is_deterministic() {
+        let p1 = Path::new("C:/noriba/target/debug/noriba.exe");
+        let p2 = Path::new("C:/noriba/target/debug/noriba.exe");
+        assert_eq!(exe_hash_key(p1), exe_hash_key(p2));
+    }
+
+    #[test]
+    fn test_exe_hash_key_case_insensitive_on_windows() {
+        let p1 = Path::new("C:/noriba/target/debug/noriba.exe");
+        let p2 = Path::new("c:/NORIBA/target/DEBUG/NORIBA.EXE");
+        #[cfg(target_os = "windows")]
+        assert_eq!(exe_hash_key(p1), exe_hash_key(p2));
+    }
+
+    #[test]
+    fn test_exe_hash_key_different_paths() {
+        let p1 = Path::new("C:/noriba/debug/noriba.exe");
+        let p2 = Path::new("C:/noriba/release/noriba.exe");
+        assert_ne!(exe_hash_key(p1), exe_hash_key(p2));
+    }
+
+    #[test]
+    fn test_exe_hash_key_unc_prefix_on_windows() {
+        let p1 = Path::new(r"\\?\C:\noriba\target\debug\noriba.exe");
+        let p2 = Path::new("C:/noriba/target/debug/noriba.exe");
+        #[cfg(target_os = "windows")]
+        assert_eq!(exe_hash_key(p1), exe_hash_key(p2));
+    }
+
+    #[test]
+    fn test_exe_hash_key_length() {
+        let p = Path::new("C:/noriba/target/debug/noriba.exe");
+        assert_eq!(exe_hash_key(p).len(), 16);
+    }
+
+    #[test]
+    fn test_acquire_single_instance_stub() {
+        let status = acquire_single_instance().expect("stub returns Ok");
+        match status {
+            SingleInstanceStatus::Acquired(_) => {}
+            SingleInstanceStatus::AlreadyRunning => panic!("stub should return Acquired"),
+        }
+    }
+}
