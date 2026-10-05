@@ -150,6 +150,9 @@ pub struct Terminal {
     /// wrap the payload with the `ESC[200~` / `ESC[201~` markers so the
     /// shell treats it as one atomic paste.
     bracketed_paste: bool,
+    /// v0.4.23: DECSET 1004 (`?1004h` / `?1004l`). When true the GUI sends
+    /// `ESC[I` / `ESC[O` on focus changes. Not touched by `?1049`.
+    focus_reporting: bool,
     /// Latest window title requested via OSC 0 / 2.
     title: Option<String>,
     /// Whether a new window title was received via OSC 0 / 2 since the last `take_title_update`.
@@ -252,6 +255,7 @@ impl Terminal {
             last_leader: None,
             last_printed: None,
             bracketed_paste: false,
+            focus_reporting: false,
             title: None,
             title_updated: false,
             cwd: None,
@@ -457,6 +461,22 @@ impl Terminal {
     /// True when the shell has enabled xterm bracketed-paste mode.
     pub fn bracketed_paste_active(&self) -> bool {
         self.bracketed_paste
+    }
+
+    /// v0.4.23: whether the program asked for focus reports (DECSET 1004).
+    pub fn focus_reporting(&self) -> bool {
+        self.focus_reporting
+    }
+
+    /// v0.4.23: forget a focus-report request, for a session whose program
+    /// was replaced (Reconnect) without a terminal reset.
+    pub fn reset_focus_reporting(&mut self) {
+        self.focus_reporting = false;
+    }
+
+    /// v0.4.23: the focus report for `focused`: `ESC [ I` or `ESC [ O`.
+    pub fn focus_report_bytes(focused: bool) -> &'static [u8] {
+        if focused { b"[I" } else { b"[O" }
     }
 
     /// Current cursor shape (default, config, or DECSCUSR).

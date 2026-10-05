@@ -286,7 +286,7 @@ impl Terminal {
         self.cursor_blinking = blinking;
     }
 
-    /// DEC/xterm private modes. Bracketed paste (`?2004`) and DECTCEM
+    /// DEC/xterm private modes. Bracketed paste (`?2004`), focus reporting (`?1004`) and DECTCEM
     /// cursor visibility (`?25`) are acted on; everything else is quietly
     /// acknowledged.
     fn handle_private_mode(&mut self, params: &[u16], final_byte: u8) {
@@ -305,6 +305,7 @@ impl Terminal {
                 7 => self.autowrap = enable,
                 25 => self.cursor_visible = enable,
                 2004 => self.bracketed_paste = enable,
+                1004 => self.focus_reporting = enable,
                 1049 => self.set_alternate_screen(enable),
                 1000 => self.set_mouse_tracking(MouseTrackingMode::Normal, enable),
                 1002 => self.set_mouse_tracking(MouseTrackingMode::ButtonEvent, enable),

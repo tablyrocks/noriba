@@ -72,3 +72,34 @@ fn a_bel_that_ends_an_osc_is_not_a_bell() {
     t.feed(b"\x07");
     assert_eq!(t.take_bell_events(), 1);
 }
+
+#[test]
+fn decset_1004_toggles_focus_reporting() {
+    let mut t = Terminal::new(10, 2);
+    assert!(!t.focus_reporting());
+    t.feed(b"\x1b[?1004h");
+    assert!(t.focus_reporting());
+    t.feed(b"\x1b[?1004l");
+    assert!(!t.focus_reporting());
+}
+
+#[test]
+fn alternate_screen_switches_keep_focus_reporting() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b[?1004h\x1b[?1049h\x1b[?1049l");
+    assert!(t.focus_reporting());
+}
+
+#[test]
+fn reset_focus_reporting_turns_it_off() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b[?1004h");
+    t.reset_focus_reporting();
+    assert!(!t.focus_reporting());
+}
+
+#[test]
+fn focus_report_bytes_are_csi_i_and_csi_o() {
+    assert_eq!(Terminal::focus_report_bytes(true), b"\x1b[I");
+    assert_eq!(Terminal::focus_report_bytes(false), b"\x1b[O");
+}
