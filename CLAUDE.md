@@ -1591,8 +1591,10 @@ run as `ESC[27;1;27;1;0;1_` Escape key events, a trailing ESC + one of
 never sent BMP text are byte-unchanged (VT-016). The optional WSL check is:
 `cargo test -p noriba-pty --test conpty_unicode_input unicode_paste_and_meta_text_round_trip_through_wsl -- --ignored --exact`.
 Windows pixel regression tests cover 100/150/200% DPI; shared command
-assertions cover preview transforms and cursor restamping. Actual Metal
-pixels and real-shell line editing still require macOS / manual QA.
+assertions cover preview transforms and cursor restamping, and RENDER-021
+(`noriba-render/tests/metal_enclosed_char_render.rs`, macOS) proves on real Metal
+pixels that the glyphs are drawn whole inside one cell at scales 1 and 2. Real-shell
+line editing is left to dogfooding (RENDER-020, manual, optional).
 
 Windows Alt keys now reach the shell (pre-existing since v0.3.6: v0.4.10's
 "Alt passthrough" only removed the Alt shortcuts, while `route_key` dropped
