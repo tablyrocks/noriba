@@ -28,7 +28,7 @@ use noriba_config::{FontConfig, ThemeConfig};
 use noriba_terminal::{Color as TermColor, CursorStyle, Row, char_cell_width, cluster_cell_width};
 
 use crate::text_api::{FontHandle, FontLoader, HAlign, TextRun, VAlign};
-use crate::{Bounds, Canvas, Color, RenderError};
+use crate::{Affine, Bounds, Canvas, Color, RenderError};
 use palette::build_256_palette;
 
 /// Holds the terminal font, its cell metrics and the resolved theme
@@ -334,8 +334,8 @@ impl GridPainter {
     /// which is where blur-inducing subpixel drift shows up in practice;
     /// the right and bottom edges stay derived from the (possibly
     /// fractional) cell metrics so the text still fills the intended
-    /// span. `wrap: true` because the historical terminal text format
-    /// never set a word-wrapping mode (DirectWrite's default is WRAP).
+    /// span. `wrap: false` prevents word-wrapping or vertical pushing
+    /// when rendering individual glyphs within their allocated cell span.
     fn draw_glyph(
         &self,
         canvas: &mut dyn Canvas,
@@ -348,22 +348,50 @@ impl GridPainter {
         let span = span.max(1) as f32;
         let left = snap_to_pixel(x, self.dpi_scale);
         let top = snap_to_pixel(y, self.dpi_scale);
+
+        // When a single cell (span == 1) contains an ambiguous-width character
+        // (such as circled digits ①..⑳ or ❶..➓), terminal applications expect
+        // it to occupy only 1 cell. However, East Asian fallback fonts (like
+        // Meiryo) render them at full-width (~2 cells).
+        // To prevent overflowing into the adjacent cell (which causes collisions
+        // and cursor erasure), we compress the glyph horizontally by 0.5x so it
+        // fits precisely within the 1-cell boundary.
+        let is_ambiguous = span == 1.0
+            && text
+                .chars()
+                .next()
+                .is_some_and(noriba_terminal::is_ambiguous_wide_char);
+
+        let orig_transform = canvas.transform();
+        if is_ambiguous {
+            let scale_t = Affine::horizontal_scale_around(0.5, left);
+            canvas.set_transform(scale_t.then(&orig_transform));
+        }
+
         canvas.draw_text(&TextRun {
             text,
             font: self.font,
             bounds: Bounds {
                 left,
                 top,
-                right: left + self.cell.0 * span,
+                right: if is_ambiguous {
+                    left + self.cell.0 * 2.0
+                } else {
+                    left + self.cell.0 * span
+                },
                 bottom: top + self.cell.1,
             },
             color,
             h_align: HAlign::Leading,
             v_align: VAlign::Top,
-            wrap: true,
-            clip: false,
+            wrap: false,
+            clip: is_ambiguous,
             color_glyphs: true,
         });
+
+        if is_ambiguous {
+            canvas.set_transform(orig_transform);
+        }
     }
 
     /// Draw the terminal cursor at `(col, row)` on top of `row`, with
@@ -816,7 +844,7 @@ mod recording_tests {
     }
 
     #[test]
-    fn d_glyph_text_runs_wrap_do_not_clip_and_enable_colour_glyphs() {
+    fn d_glyph_text_runs_no_wrap_do_not_clip_and_enable_colour_glyphs() {
         let fonts = FakeFontLoader::new();
         // 1.5 so the snapped origin differs from the raw one.
         let mut p = painter(&fonts, 1.5);
@@ -844,7 +872,7 @@ mod recording_tests {
             else {
                 unreachable!()
             };
-            assert!(*wrap);
+            assert!(!*wrap);
             assert!(!*clip);
             assert!(*color_glyphs);
             assert_eq!(*h_align, HAlign::Leading);

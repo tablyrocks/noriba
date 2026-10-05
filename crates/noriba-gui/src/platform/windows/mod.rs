@@ -188,6 +188,10 @@ pub trait WindowHandler {
     /// shortcuts through here so bare Alt+X reaches the shortcut table.
     /// Default no-op keeps existing implementors unaffected.
     fn on_sys_key_down(&mut self, _vk: u32, _mods: u32) {}
+    /// v0.4.22: WM_SYSCHAR — the character of an Alt+key (one UTF-16 unit),
+    /// which `TranslateMessage` derives from WM_SYSKEYDOWN. Runner sends it
+    /// to the shell with the Meta (ESC) prefix.
+    fn on_sys_char(&mut self, _ch: u16) {}
     /// Task 14 (v0.3.6): WM_KEYUP — the Alt+Tab-style project cycle
     /// (Ctrl+Shift+←/→) uses this to commit the MRU reorder when Ctrl
     /// is released. Only VK_CONTROL / VK_LCONTROL / VK_RCONTROL matter

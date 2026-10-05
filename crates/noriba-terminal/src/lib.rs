@@ -17,5 +17,5 @@ pub use screen::{ActiveScreen, SavedCursor, Screen};
 pub use selection::{Selection, SelectionMode, SelectionPoint};
 pub use terminal::{
     MouseEncoding, MouseTrackingMode, SYNC_OUTPUT_TIMEOUT_MS, ShellIntegrationEvent, SyncOutput,
-    Terminal, TerminalDefaults, char_cell_width, cluster_cell_width,
+    Terminal, TerminalDefaults, char_cell_width, cluster_cell_width, is_ambiguous_wide_char,
 };

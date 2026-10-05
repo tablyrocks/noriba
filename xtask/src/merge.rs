@@ -69,16 +69,29 @@ fn print(v: &Verdict) {
     }
 }
 
+/// Combine the two OS records. The exit code is the automated verdict
+/// only; the manual checklist `<ver>-manual.md` is written only with
+/// `with_manual` (manual QA is optional since 2026-10-05, and an unticked
+/// checklist left in the tree would make the next `qa run --record` dirty).
 pub fn merge(
     root: &Path,
     release: &str,
     since: Option<&str>,
     allow_mixed: bool,
+    with_manual: bool,
 ) -> Result<u8, String> {
     let win = load(root, release, Os::Windows)?;
     let mac = load(root, release, Os::Macos)?;
     let (same, newer) = compare_commits(root, win.as_ref(), mac.as_ref())?;
     let v = results::verdict(release, win.as_ref(), mac.as_ref(), same, allow_mixed);
+    if !with_manual {
+        print(&v);
+        println!(
+            "qa merge {release}: {} automated problems (no manual checklist; pass --with-manual to write one)",
+            v.errors.len()
+        );
+        return Ok(status_exit(&v, None));
+    }
     let m = manifest::load_dir(&root.join("docs").join("qa")).map_err(|errs| {
         errs.iter()
             .map(ToString::to_string)
@@ -113,20 +126,43 @@ pub fn merge(
         path.display(),
         changed.len()
     );
-    Ok(if v.errors.is_empty() { 0 } else { 1 })
+    Ok(status_exit(&v, None))
 }
 
-pub fn status(root: &Path, release: &str, allow_mixed: bool) -> Result<u8, String> {
+/// The exit code of `qa status`: the automated verdict, plus, when
+/// `manual` is `Some((open, ng))`, every manual line ticked and none NG.
+pub fn status_exit(v: &Verdict, manual: Option<(usize, usize)>) -> u8 {
+    let manual_ok = manual.is_none_or(|(open, ng)| open == 0 && ng == 0);
+    if v.errors.is_empty() && manual_ok {
+        0
+    } else {
+        1
+    }
+}
+
+/// Exit 0 when both OS records pass the automated verdict; with
+/// `with_manual`, the manual checklist must also be fully ticked.
+pub fn status(
+    root: &Path,
+    release: &str,
+    allow_mixed: bool,
+    with_manual: bool,
+) -> Result<u8, String> {
     let win = load(root, release, Os::Windows)?;
     let mac = load(root, release, Os::Macos)?;
     let (same, _) = compare_commits(root, win.as_ref(), mac.as_ref())?;
     let v = results::verdict(release, win.as_ref(), mac.as_ref(), same, allow_mixed);
+    if !with_manual {
+        print(&v);
+        println!("qa status {release}: {} automated problems", v.errors.len());
+        return Ok(status_exit(&v, None));
+    }
     let path = checklist_path(root, release);
     let md = match fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(format!(
-                "{} not found; run `cargo xtask qa merge {release}`",
+                "{} not found; run `cargo xtask qa merge {release} --with-manual`",
                 path.display()
             ));
         }
@@ -138,16 +174,35 @@ pub fn status(root: &Path, release: &str, allow_mixed: bool) -> Result<u8, Strin
         "qa status {release}: {} automated problems, {open} unchecked, {ng} NG",
         v.errors.len()
     );
-    Ok(if v.errors.is_empty() && open == 0 && ng == 0 {
-        0
-    } else {
-        1
-    })
+    Ok(status_exit(&v, Some((open, ng))))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn verdict(errors: &[&str]) -> Verdict {
+        Verdict {
+            errors: errors.iter().map(|e| e.to_string()).collect(),
+            warnings: vec!["a warning never blocks".into()],
+        }
+    }
+
+    #[test]
+    fn status_without_manual_passes_on_a_clean_automated_verdict() {
+        // Manual QA is not part of completion (2026-10-05): open manual
+        // lines are not even counted unless `--with-manual` is given.
+        assert_eq!(status_exit(&verdict(&[]), None), 0);
+        assert_eq!(status_exit(&verdict(&["macos: results missing"]), None), 1);
+    }
+
+    #[test]
+    fn status_with_manual_also_needs_every_line_ticked_and_no_ng() {
+        assert_eq!(status_exit(&verdict(&[]), Some((0, 0))), 0);
+        assert_eq!(status_exit(&verdict(&[]), Some((1, 0))), 1);
+        assert_eq!(status_exit(&verdict(&[]), Some((0, 1))), 1);
+        assert_eq!(status_exit(&verdict(&["dirty"]), Some((0, 0))), 1);
+    }
 
     #[test]
     fn missing_checklist_is_empty_but_other_errors_are_not() {

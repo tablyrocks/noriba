@@ -16,7 +16,7 @@ use noriba_gui::widget_id::WidgetId;
 use noriba_gui::window::test_synth::{FakeImeReader, KeyState};
 use noriba_gui::window::test_synth::{HandlerHarness, install_handler_for_test};
 use noriba_gui::window::{
-    MOD_CTRL, MOD_SHIFT, Runner, WM_NORIBA_WAKE, Window, override_ime_reader_for_test,
+    MOD_ALT, MOD_CTRL, MOD_SHIFT, Runner, WM_NORIBA_WAKE, Window, override_ime_reader_for_test,
 };
 use noriba_pty::FakePty;
 use noriba_terminal::ShellIntegrationEvent;
@@ -31,8 +31,21 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const LBTN: u32 = MK_LBUTTON.0;
 const RBTN: u32 = MK_RBUTTON.0;
 
+const VK_BACK: u32 = 0x08;
 const VK_CONTROL: u32 = 0x11;
+const VK_CLEAR: u32 = 0x0C;
+const VK_NEXT: u32 = 0x22;
+const VK_END: u32 = 0x23;
+const VK_HOME: u32 = 0x24;
+const VK_LEFT: u32 = 0x25;
 const VK_RIGHT: u32 = 0x27;
+const VK_INSERT: u32 = 0x2D;
+const VK_B: u32 = 0x42;
+const VK_NUMPAD0: u32 = 0x60;
+const VK_NUMPAD2: u32 = 0x62;
+const VK_NUMPAD3: u32 = 0x63;
+const VK_NUMPAD6: u32 = 0x66;
+const VK_OEM_PERIOD: u32 = 0xBE;
 const VK_DOWN: u32 = 0x28;
 const VK_2: u32 = 0x32;
 const VK_N: u32 = 0x4E;
@@ -273,6 +286,68 @@ fn ctrl_shift_down_previews_and_ctrl_key_up_commits_the_project_cycle() {
         "committed MRU-first on Ctrl up"
     );
     assert_ne!(Some(committed_before), target);
+}
+
+// ---- KEY-xxx: Alt keys reach the shell -----------------------------------------
+
+#[test]
+fn alt_keys_from_posted_wm_syskeydown_reach_the_shell_once() {
+    // Posted + pumped so TranslateMessage generates the WM_SYSCHAR from the
+    // real keyboard layout, as for a physical key press.
+    let mut e = e2e();
+    let _keys = KeyState::set(MOD_ALT);
+    for (vk, expected) in [
+        (VK_B, b"\x1bb".as_slice()),
+        (VK_OEM_PERIOD, b"\x1b."),
+        (VK_BACK, b"\x1b\x7f"),
+        (VK_LEFT, b"\x1b[1;3D"),
+    ] {
+        let before = e.outgoing().len();
+        e.h.post_sys_key_down(vk);
+        assert_eq!(&e.outgoing()[before..], expected, "vk {vk:#x}");
+    }
+}
+
+#[test]
+fn alt_numpad_character_codes_send_nothing_while_alt_is_held() {
+    // Alt+0233 style entry: with NumLock off the numpad digits arrive as
+    // navigation VKs without the extended bit, with NumLock on as
+    // VK_NUMPAD0..9. The composed character comes later as WM_CHAR.
+    let mut e = e2e();
+    let _keys = KeyState::set(MOD_ALT);
+    let hwnd = e.h.hwnd();
+    for vk in [
+        VK_INSERT, VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_HOME,
+    ] {
+        e.h.post_sys_key_down_with(hwnd, vk, false);
+    }
+    for vk in [VK_NUMPAD0, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD6] {
+        e.h.post_sys_key_down_with(hwnd, vk, false);
+    }
+    assert!(e.outgoing().is_empty(), "{:?}", e.outgoing());
+}
+
+#[test]
+fn alt_keys_in_a_native_modal_window_never_reach_the_shell() {
+    let mut e = e2e();
+    e.chord(MOD_CTRL | MOD_SHIFT, VK_N);
+    assert_eq!(e.top_modal_kind(), Some("NewProject"));
+    e.app_mut().test_render_modal_surfaces();
+    let modal = e
+        .app()
+        .window()
+        .modal_surface_hwnd(0)
+        .expect("modal window");
+    let _keys = KeyState::set(MOD_ALT);
+    e.h.post_sys_key_down_to(modal, VK_B);
+    e.h.post_sys_key_down_to(modal, VK_BACK);
+    e.h.sys_char_to(modal, u16::from(b'b'));
+    assert!(e.outgoing().is_empty());
+    assert_eq!(e.top_modal_kind(), Some("NewProject"));
+    let typed = e.app().modal_stack()[0]
+        .text_field()
+        .map(|tf| tf.text.clone());
+    assert_eq!(typed.as_deref(), Some(""), "Alt keys type nothing either");
 }
 
 // ---- CLIP-007 (Windows wiring) ----------------------------------------------------

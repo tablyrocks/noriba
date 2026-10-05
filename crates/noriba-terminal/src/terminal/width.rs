@@ -1,6 +1,23 @@
 use unicode_properties::{EmojiStatus, UnicodeEmoji};
 use unicode_width::UnicodeWidthChar;
 
+/// Returns whether `ch` is an East Asian Ambiguous character (such as
+/// circled digits and enclosed alphanumerics) that terminal applications
+/// (PowerShell, Claude Code, Antigravity, Node.js, bash) treat as 1 cell,
+/// but whose East Asian fallback font glyphs are designed as full-width (~2 cells).
+///
+/// Keeping `char_cell_width` at 1 is essential for terminal/host cursor
+/// synchronization (preventing cursor drift, overlapping redraws, and broken
+/// line-editing navigation). The renderer compresses these glyphs horizontally
+/// to fit inside the single cell boundary.
+pub fn is_ambiguous_wide_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{2460}'..='\u{24FF}' // Enclosed Alphanumerics (①..⑳, ⑴..⒇, ⒈..⒛, Ⓐ..ⓩ, ⓪..⓿)
+            | '\u{2776}'..='\u{2793}' // Dingbats circled numbers (❶..❿, ➀..➉, ➊..➓)
+    )
+}
+
 pub fn char_cell_width(ch: char) -> u16 {
     UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16
 }

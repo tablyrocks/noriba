@@ -1395,8 +1395,8 @@ cargo xtask qa lint                           # validate docs/qa/*.toml
 cargo xtask qa run [--record <ver>]           # all QA gates on this OS (--record needs a clean tree)
 cargo xtask qa run --gates lint,build,test,link  # quick link/test check while editing manifests (not allowed with --record); report: target/qa/<UTC stamp>-<os>/report.md
 cargo xtask qa bless                          # rewrite this OS's pixel baselines (out of repo)
-cargo xtask qa merge <ver>                    # merge the two OS records into <ver>-manual.md
-cargo xtask qa status <ver>                   # exit 0 when every selected manual line is ticked
+cargo xtask qa merge <ver>                    # automated verdict over both OS records (same code, all gates pass); --with-manual also writes <ver>-manual.md
+cargo xtask qa status <ver>                   # exit 0 when both OS records pass; --with-manual also needs every selected manual line ticked
 
 cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery
 $env:NORIBA_SNAPSHOT_BASELINE = "target/pixel-baseline/gui"; cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture; Remove-Item Env:NORIBA_SNAPSHOT_BASELINE
@@ -1564,8 +1564,73 @@ Key patterns that are easy to break:
   re-enter), and IME-related queries read from the snapshot type
   (`ImeSnapshot`) rather than borrowing the host live.
 
+## v0.4.22 enclosed-character rendering (implemented, QA pending)
+
+Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) retain
+one terminal cell so shell/CLI cursor positions stay aligned. The shared
+GridPainter horizontally compresses their fallback glyphs into that cell,
+disables glyph wrapping, and restores the incoming canvas transform after
+each draw. CJK enclosed symbols retain their existing two-cell width;
+box drawing and emoji width rules are unchanged. Known limitation: the 0.5 scale is
+fixed, so a font whose own enclosed glyphs are one cell wide (e.g. Iosevka) draws them
+at half width (measuring the glyph advance is roadmap §5.3). QA items: VT-014,
+RENDER-018/019 (automated), RENDER-020 (real-shell/font visual checks).
+Windows NativePty also sends non-ASCII BMP input as explicit Win32 Unicode
+character events: legacy ConPTY UTF-8 reverse mapping can turn enclosed
+characters into virtual Alt keys that agy ignores. An ESC immediately before
+such a character is itself encoded so Alt text keeps its prefix. Supplementary
+scalars retain UTF-8; unix PTYs remain byte-transparent. VT-015 checks real
+console keys and VT byte roundtrips. Invariant to preserve: once ConPTY has
+parsed one win32-input-mode sequence it no longer flushes an unfinished VT
+introducer at the end of the input (a lone ESC is dropped; Alt+`]` / `P` even
+open a string state that swallows later typing), so `NativePty` keeps a
+per-session `win32_input_sent` flag and, while it is set, sends a trailing ESC
+run as `ESC[27;1;27;1;0;1_` Escape key events, a trailing ESC + one of
+`[ ] O P X ^ _` as an Alt character event and a trailing ESC DEL as Alt+VK_BACK
+(`split_pending_tail`); sessions that
+never sent BMP text are byte-unchanged (VT-016). The optional WSL check is:
+`cargo test -p noriba-pty --test conpty_unicode_input unicode_paste_and_meta_text_round_trip_through_wsl -- --ignored --exact`.
+Windows pixel regression tests cover 100/150/200% DPI; shared command
+assertions cover preview transforms and cursor restamping, and RENDER-021
+(`noriba-render/tests/metal_enclosed_char_render.rs`, macOS) proves on real Metal
+pixels that the glyphs are drawn whole inside one cell at scales 1 and 2. Real-shell
+line editing is left to dogfooding (RENDER-020, manual, optional).
+
+Windows Alt keys now reach the shell (pre-existing since v0.3.6: v0.4.10's
+"Alt passthrough" only removed the Alt shortcuts, while `route_key` dropped
+every non-shortcut `WM_SYSKEYDOWN` and `WM_SYSCHAR` was left to
+`DefWindowProc`). `wnd_proc` (and `modal_wnd_proc`) forward `WM_SYSCHAR` to
+`InputRouter::on_sys_char`, which sends a printable character through the
+shared `on_meta_scalar` (`ESC` + char); keys without a character (Alt+Backspace
+/ Enter / arrows / Home, F10) are encoded from the syskey with their
+modifiers, and their control-character `WM_SYSCHAR` is dropped so nothing is
+sent twice. Alt+F4 is never sent, and no Alt key reaches the shell while a
+modal is open. Alt+Space now sends `ESC SP` (it used to be swallowed as
+`SC_KEYMENU`). `wnd_proc` drops an Alt-held navigation syskey without the
+extended-key bit (NumLock-off numpad digits of an Alt+0233 code) before the
+router, so Alt-code entry sends only its composed WM_CHAR; NumLock-on
+`VK_NUMPAD0..9` produce no WM_SYSCHAR. The same drop also discards Alt+arrows from a
+sender that leaves the extended-key bit off (some RDP / VNC clients, AutoHotkey
+`SendInput` without `KEYEVENTF_EXTENDEDKEY`): accepted trade-off. KEY-014 (auto, incl. a
+posted keydown through the real `TranslateMessage`) / KEY-015 (manual, real keyboard).
+Known limitation of the ConPTY input path: every win32-input-mode event noriba writes
+is key-down only (no key-up); `ReadKey` / readline / VT readers are fine, but a console
+app that tracks key-up through `ReadConsoleInput` sees keys that never come up.
+
 ## Testing conventions
 
+- **A release is complete when Gate 1 and Gate 2 pass** (2026-10-05, 洋一郎さん's
+  decision): Gate 1 = `qa run --record <ver>` exits 0 on both OSes and `qa merge <ver>` /
+  `qa status <ver>` exit 0 (both records present, clean, at the same code, every gate
+  passing); Gate 2 = the whole-branch review. Manual QA is no longer a gate: with a
+  single user, daily dogfooding finds most problems (the v0.4.22 Esc / Alt regressions
+  were found that way, while v0.4.10's manual QA had recorded the broken Alt keys as
+  PASS). `manual` manifest rows stay as the list of what automation does not cover and
+  are checked only when wanted (`qa merge --with-manual`, `qa status --with-manual`); the
+  manual checklist is no longer written or committed by default. Paths that daily use
+  rarely reaches (crash dialogs, minimized / hidden states, other monitors, other IMEs)
+  should get automated tests instead. Revisit once noriba has other users.
+  The rules below for `auto` rows (prove every claimed property) still apply.
 - **QA items live in manifests, not markdown** (v0.4.16). A new feature adds
   its QA items to `docs/qa/<area>.toml` - `auto` first, linked to real tests;
   a `manual` item needs a `reason` and a recheck policy. `docs/manual-qa-*.md`

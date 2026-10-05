@@ -149,3 +149,14 @@ tests = [
   "noriba-gui[test:macos_events]::smoke::record_mode_clipboard_never_touches_the_general_pasteboard",
   "noriba-gui[test:macos_events]::smoke::test_boot_never_spawns_a_native_pty",
 ]
+
+[[item]]
+id = "QAT-013"
+title = "Manual QA is not a gate (2026-10-05): the qa status exit rule (`status_exit`) is 0 for a clean automated verdict when manual lines are not counted, needs every manual line ticked and no NG only when they are (--with-manual), and is 1 for a failing automated verdict either way"
+introduced = "v0.4.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::merge::tests::status_without_manual_passes_on_a_clean_automated_verdict",
+  "xtask[lib]::merge::tests::status_with_manual_also_needs_every_line_ticked_and_no_ng",
+]

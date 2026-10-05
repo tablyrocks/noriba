@@ -60,7 +60,7 @@ mod width;
 use width::is_regional_indicator;
 #[cfg(test)]
 use width::is_regional_indicator_pair;
-pub use width::{char_cell_width, cluster_cell_width};
+pub use width::{char_cell_width, cluster_cell_width, is_ambiguous_wide_char};
 
 /// Parse the sub-parameters that follow SGR 38 or 48 (extended colour). The
 /// first extra parameter selects the mode:
