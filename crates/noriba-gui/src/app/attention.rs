@@ -66,4 +66,18 @@ impl App {
             self.invalidate();
         }
     }
+
+    /// The user sent input to `tid` (keys, IME commit, paste / drop, a
+    /// mouse press reported to a mouse app). Ends a notification / bell
+    /// wait (spec §2.6). Not called for wheel reports, DSR / CPR replies,
+    /// focus reports or shortcuts.
+    pub(super) fn note_user_input(&mut self, tid: TerminalId) {
+        let Some(session) = self.sessions.get_mut(&tid) else {
+            return;
+        };
+        if session.note_user_input() == Some(AttentionChange::Exited) {
+            self.state.attention.remove(&tid);
+            self.invalidate();
+        }
+    }
 }

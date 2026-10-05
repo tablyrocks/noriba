@@ -186,3 +186,43 @@ fn the_active_terminal_waits_too() {
     f.feed(&active, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
     assert!(f.waiting(active.0));
 }
+
+fn notify_active(f: &mut Fx) -> TerminalId {
+    let a = f.active.clone();
+    f.feed(&a, b"\x1b]9;waiting\x07");
+    assert!(f.waiting(a.0));
+    a.0
+}
+
+#[test]
+fn typing_ends_a_notification_wait() {
+    let mut f = fx();
+    let tid = notify_active(&mut f);
+    assert!(f.app.handle_char('y'));
+    assert!(!f.waiting(tid));
+}
+
+#[test]
+fn an_ime_commit_ends_a_notification_wait() {
+    let mut f = fx();
+    let tid = notify_active(&mut f);
+    f.app.commit_composition("はい".to_string());
+    assert!(!f.waiting(tid));
+}
+
+#[test]
+fn a_paste_ends_a_notification_wait() {
+    let mut f = fx();
+    let tid = notify_active(&mut f);
+    f.app.test_send_as_paste("yes");
+    assert!(!f.waiting(tid));
+}
+
+#[test]
+fn typing_does_not_end_a_title_wait() {
+    let mut f = fx();
+    let a = f.active.clone();
+    f.feed(&a, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
+    f.app.handle_char('y');
+    assert!(f.waiting(a.0), "the agent's title decides");
+}

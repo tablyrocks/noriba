@@ -395,6 +395,13 @@ impl App {
         }
     }
 
+    /// Test-only (v0.4.23): the paste path (`Ctrl+Shift+V` / `⌘V`, right
+    /// click, D&D) without the OS clipboard.
+    #[doc(hidden)]
+    pub fn test_send_as_paste(&mut self, text: &str) {
+        self.send_as_paste(text);
+    }
+
     /// Test-only: close the given terminal at AppState level (does not
     /// touch `self.sessions` — for predicate testing only).
     #[doc(hidden)]
