@@ -1,83 +1,188 @@
-use std::process::{Command, Stdio};
+//! v0.4.21 single instance across real processes. Hermetic: the children
+//! are this test binary itself (re-executed with a role in the environment),
+//! never the `noriba` binary, and they lock a unique test key, so no real
+//! noriba is booted, contended with or activated.
+
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-struct ChildGuard(Option<std::process::Child>);
+use noriba_gui::platform::{SingleInstanceStatus, acquire_single_instance_with_key};
 
-impl Drop for ChildGuard {
+const ROLE_ENV: &str = "NORIBA_SINGLE_INSTANCE_TEST_ROLE";
+const KEY_ENV: &str = "NORIBA_SINGLE_INSTANCE_TEST_KEY";
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The child side: acquire `KEY_ENV`, print the outcome, and (role `hold`)
+/// keep the lock until stdin closes. A no-op when run as a normal test.
+#[test]
+fn single_instance_child() {
+    let (Ok(role), Ok(key)) = (std::env::var(ROLE_ENV), std::env::var(KEY_ENV)) else {
+        return;
+    };
+    let status = acquire_single_instance_with_key(&key).expect("acquire");
+    match &status {
+        SingleInstanceStatus::Acquired(_) => println!("SI:ACQUIRED"),
+        SingleInstanceStatus::AlreadyRunning => println!("SI:ALREADY_RUNNING"),
+    }
+    if role == "hold" && matches!(status, SingleInstanceStatus::Acquired(_)) {
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+    }
+}
+
+struct Instance {
+    child: Child,
+    lines: Receiver<String>,
+}
+
+impl Instance {
+    fn spawn(role: &str, key: &str) -> Self {
+        let mut child = Command::new(std::env::current_exe().expect("test exe"))
+            .args([
+                "--exact",
+                "single_instance_child",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(ROLE_ENV, role)
+            .env(KEY_ENV, key)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn child");
+        let stdout = child.stdout.take().expect("stdout");
+        let (tx, lines) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { child, lines }
+    }
+
+    /// The child's `SI:` outcome (libtest prints it after `test ... `).
+    fn outcome(&self) -> String {
+        let deadline = Instant::now() + TIMEOUT;
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match self.lines.recv_timeout(left) {
+                Ok(line) => {
+                    if let Some(at) = line.find("SI:") {
+                        return line[at..].trim().to_owned();
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        panic!("child printed no outcome within {TIMEOUT:?}");
+    }
+
+    /// Wait for a clean exit, killing the child on timeout.
+    fn wait_success(mut self) {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            if let Some(status) = self.child.try_wait().expect("try_wait") {
+                assert!(status.success(), "child exited with {status:?}");
+                return;
+            }
+            if Instant::now() > deadline {
+                let _ = self.child.kill();
+                panic!("child did not exit within {TIMEOUT:?}");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Let a `hold` child release the lock and exit normally.
+    fn release(mut self) {
+        drop(self.child.stdin.take());
+        self.wait_success();
+    }
+
+    /// End a `hold` child without running any destructor (a crash).
+    fn kill(mut self) {
+        self.child.kill().expect("kill");
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for Instance {
     fn drop(&mut self) {
-        if let Some(mut child) = self.0.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn unique_key(tag: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("test-{tag}-{}-{nanos}", std::process::id())
+}
+
+/// Removes the key's `.pid` / `.lock` files when dropped, also when the
+/// test panics.
+struct Cleanup(Vec<String>);
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        for key in &self.0 {
+            for ext in ["pid", "lock"] {
+                let path = std::env::temp_dir().join(format!("noriba-instance-{key}.{ext}"));
+                let _ = std::fs::remove_file(path);
+            }
         }
     }
 }
 
 #[test]
-fn test_duplicate_instance_exits_cleanly() {
-    let exe = env!("CARGO_BIN_EXE_noriba");
+fn a_second_process_reports_already_running_until_the_first_exits() {
+    let key = unique_key("exit");
+    let _cleanup = Cleanup(vec![key.clone()]);
+    let first = Instance::spawn("hold", &key);
+    assert_eq!(first.outcome(), "SI:ACQUIRED");
 
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let log1 = tmp.path().join("primary.log");
-    let log2 = tmp.path().join("secondary.log");
+    let second = Instance::spawn("probe", &key);
+    assert_eq!(second.outcome(), "SI:ALREADY_RUNNING");
+    second.wait_success();
 
-    // Spawn primary process. Give it isolated trace log to be hermetic.
-    let primary = Command::new(exe)
-        .env("NORIBA_TRACE_LOG", &log1)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to spawn primary noriba");
-    let primary_pid = primary.id();
-    let mut primary_guard = ChildGuard(Some(primary));
-
-    // Poll until primary process acquires the single-instance lock and writes its PID.
-    let key = noriba_gui::platform::exe_hash_key(std::path::Path::new(exe));
-    let win_pid_file = std::env::temp_dir().join(format!("noriba-instance-{key}.pid"));
-    let mac_lock_file = std::env::temp_dir().join(format!("noriba-instance-{key}.lock"));
-
-    let poll_start = Instant::now();
-    let mut ready = false;
-    while poll_start.elapsed() < Duration::from_secs(5) {
-        if let Some(Ok(Some(exit_status))) = primary_guard.0.as_mut().map(|c| c.try_wait()) {
-            panic!("primary process exited prematurely with status: {exit_status:?}");
-        }
-
-        let pid_matches = std::fs::read_to_string(&win_pid_file)
-            .or_else(|_| std::fs::read_to_string(&mac_lock_file))
-            .map(|content| content.trim() == primary_pid.to_string())
-            .unwrap_or(false);
-        if pid_matches {
-            ready = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(
-        ready,
-        "primary process failed to acquire single instance lock within 5 seconds"
+    first.release();
+    let third = Instance::spawn("probe", &key);
+    assert_eq!(
+        third.outcome(),
+        "SI:ACQUIRED",
+        "the lock is free after a normal exit"
     );
+    third.wait_success();
+}
 
-    // Spawn secondary process pointing to the exact same binary
-    let secondary_start = Instant::now();
-    let secondary_output = Command::new(exe)
-        .env("NORIBA_TRACE_LOG", &log2)
-        .stdin(Stdio::null())
-        .output()
-        .expect("failed to run secondary noriba");
+#[test]
+fn the_lock_is_released_when_the_first_process_crashes() {
+    let key = unique_key("crash");
+    let _cleanup = Cleanup(vec![key.clone()]);
+    let first = Instance::spawn("hold", &key);
+    assert_eq!(first.outcome(), "SI:ACQUIRED");
+    first.kill();
 
-    // Secondary must exit cleanly with code 0 in short order (e.g. within 5 seconds)
-    assert!(
-        secondary_output.status.success(),
-        "secondary process failed with status: {:?}",
-        secondary_output.status
-    );
-    assert!(
-        secondary_start.elapsed() < Duration::from_secs(5),
-        "secondary took too long to exit: {:?}",
-        secondary_start.elapsed()
-    );
+    // The OS drops an abandoned mutex / flock with the process.
+    let next = Instance::spawn("probe", &key);
+    assert_eq!(next.outcome(), "SI:ACQUIRED");
+    next.wait_success();
+}
 
-    // Clean up primary process explicitly
-    drop(primary_guard);
+#[test]
+fn different_keys_do_not_block_each_other() {
+    let (a, b) = (unique_key("a"), unique_key("b"));
+    let _cleanup = Cleanup(vec![a.clone(), b.clone()]);
+    let first = Instance::spawn("hold", &a);
+    assert_eq!(first.outcome(), "SI:ACQUIRED");
+    let other = Instance::spawn("probe", &b);
+    assert_eq!(other.outcome(), "SI:ACQUIRED");
+    other.wait_success();
+    first.release();
 }

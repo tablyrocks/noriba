@@ -125,17 +125,24 @@ pub(crate) fn main() -> anyhow::Result<()> {
     let seh_test = parsed.seh_test;
     let native_crash_test = parsed.native_crash_test;
 
-    let bypass = std::env::var("NORIBA_NO_SINGLE_INSTANCE")
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
+    // v0.4.21: one main window per executable. The crash-test flags must
+    // crash this process even while another noriba runs, and
+    // NORIBA_NO_SINGLE_INSTANCE=1 opts out. A second launch's other
+    // arguments (`--shell`, ...) are dropped: the running instance is only
+    // brought forward.
+    let bypass = panic_test
+        || seh_test
+        || native_crash_test
+        || std::env::var("NORIBA_NO_SINGLE_INSTANCE")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
 
     let _single_instance_guard = if !bypass {
         match noriba_gui::platform::acquire_single_instance() {
             Ok(noriba_gui::platform::SingleInstanceStatus::Acquired(guard)) => Some(guard),
             Ok(noriba_gui::platform::SingleInstanceStatus::AlreadyRunning) => {
-                tracing::info!(
-                    "Another instance of noriba is already running; activated existing window and exiting."
-                );
+                // debug, not info: the console attached above must stay quiet.
+                tracing::debug!("noriba is already running; asked it to come forward, exiting");
                 return Ok(());
             }
             Err(e) => {

@@ -237,6 +237,10 @@ const TESTS: &[MainThreadTest] = &[
         window::notif008_background_bell_and_long_command_bounce_the_dock_once_each,
     ),
     test_runner::test(
+        "window::mev026_single_instance_activation_request_brings_noriba_forward",
+        window::mev026_single_instance_activation_request_brings_noriba_forward,
+    ),
+    test_runner::test(
         "menu::menu001_menu_bar_matches_the_spec",
         menu::menu001_menu_bar_matches_the_spec,
     ),

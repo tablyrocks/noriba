@@ -3,7 +3,9 @@
 
 pub mod single_instance;
 pub use single_instance::{
-    SingleInstanceGuard, SingleInstanceStatus, acquire_single_instance, exe_hash_key,
+    SingleInstanceGuard, SingleInstanceStatus, acquire_single_instance,
+    acquire_single_instance_with_key, activation_key, exe_hash_key, instance_key_for_exe,
+    set_activation_key_for_test,
 };
 
 #[cfg(target_os = "windows")]

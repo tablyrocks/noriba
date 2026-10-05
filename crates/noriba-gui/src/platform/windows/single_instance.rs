@@ -1,13 +1,16 @@
 use std::path::PathBuf;
+use std::sync::OnceLock;
+
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM,
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, WPARAM,
 };
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsIconic,
-    SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
+    AllowSetForegroundWindow, EnumWindows, GetClassNameW, GetLastActivePopup,
+    GetWindowThreadProcessId, IsIconic, PostMessageW, RegisterWindowMessageW, SW_RESTORE,
+    SetForegroundWindow, ShowWindow,
 };
-use windows::core::{BOOL, PCWSTR};
+use windows::core::{BOOL, PCWSTR, w};
 
 use crate::platform::{SingleInstanceGuard, SingleInstanceStatus};
 
@@ -29,6 +32,13 @@ impl Drop for SingleInstanceGuardImpl {
             }
         }
     }
+}
+
+/// The registered message a second instance posts to the primary's main
+/// window to ask it to come forward (handled in `wnd_proc`).
+pub(crate) fn activate_message() -> u32 {
+    static MSG: OnceLock<u32> = OnceLock::new();
+    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w!("noriba-single-instance-activate")) })
 }
 
 struct TargetWindowSearch {
@@ -56,12 +66,10 @@ unsafe extern "system" fn enum_windows_callback(hwnd: HWND, lparam: LPARAM) -> B
     BOOL(1)
 }
 
-fn activate_instance_window(target_pid: u32) {
-    unsafe {
-        let _ = AllowSetForegroundWindow(target_pid);
-    }
+/// The main window (`noribaWindowClass`) of process `pid`, if it has one.
+pub(crate) fn find_instance_window(pid: u32) -> Option<HWND> {
     let mut search = TargetWindowSearch {
-        pid: target_pid,
+        pid,
         found_hwnd: None,
     };
     unsafe {
@@ -70,17 +78,37 @@ fn activate_instance_window(target_pid: u32) {
             LPARAM(&mut search as *mut TargetWindowSearch as isize),
         );
     }
-    if let Some(hwnd) = search.found_hwnd {
-        unsafe {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            } else {
-                let _ = ShowWindow(hwnd, SW_SHOW);
-            }
-            let _ = SetForegroundWindow(hwnd);
+    search.found_hwnd
+}
+
+/// Second instance: let process `pid` take the foreground and ask its main
+/// window to come forward. Only the process that owns the window can
+/// reliably take the foreground (a launch from a terminal tab or a script
+/// has no foreground rights of its own), so the primary does the work.
+pub(crate) fn request_activation(hwnd: HWND, pid: u32) {
+    unsafe {
+        let _ = AllowSetForegroundWindow(pid);
+        if let Err(e) = PostMessageW(Some(hwnd), activate_message(), WPARAM(0), LPARAM(0)) {
+            tracing::debug!(error = %e, "Failed to post the single-instance activation request");
         }
-    } else {
-        tracing::debug!(target_pid, "Single-instance target window not found");
+    }
+}
+
+/// Primary: restore the main window if minimized and bring it forward. When
+/// a native modal window (v0.4.19) is open the main window is disabled, so
+/// the modal (the owner's last active popup) takes the foreground instead.
+/// A window made by `Window::create_test*` only records the request.
+pub(crate) fn bring_to_front(hwnd: HWND) {
+    if super::test_activations::record(hwnd) {
+        return;
+    }
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let target = GetLastActivePopup(hwnd);
+        let target = if target.is_invalid() { hwnd } else { target };
+        let _ = SetForegroundWindow(target);
     }
 }
 
@@ -97,11 +125,17 @@ pub fn acquire_single_instance_impl(key: &str) -> anyhow::Result<SingleInstanceS
         unsafe {
             let _ = CloseHandle(handle);
         }
-        if let Some(target_pid) = std::fs::read_to_string(&pid_path)
+        // The primary writes its PID right after creating the mutex and
+        // opens its window later, so a launch during its boot finds no
+        // window and only exits.
+        let target = std::fs::read_to_string(&pid_path)
             .ok()
             .and_then(|s| s.trim().parse::<u32>().ok())
-        {
-            activate_instance_window(target_pid);
+            .filter(|&pid| pid != std::process::id())
+            .and_then(|pid| find_instance_window(pid).map(|hwnd| (hwnd, pid)));
+        match target {
+            Some((hwnd, pid)) => request_activation(hwnd, pid),
+            None => tracing::debug!("Single-instance primary window not found"),
         }
         return Ok(SingleInstanceStatus::AlreadyRunning);
     }
@@ -134,6 +168,8 @@ mod tests {
         };
         assert!(pid_path.exists(), "PID file should exist while acquired");
 
+        // The PID file names this process, so no window is looked up or
+        // activated (a test must never take the foreground).
         let res2 = acquire_single_instance_impl(&test_key).expect("second check succeeds");
         match res2 {
             SingleInstanceStatus::AlreadyRunning => {}

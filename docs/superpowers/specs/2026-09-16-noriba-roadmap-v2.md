@@ -1110,7 +1110,7 @@ Win32 / AppKit の描画モデルでは、WebView (WebView2 / WKWebView) 等の�
 
 ### 3.30 v0.4.21 — メインウィンドウの重複起動抑止 (Single Instance) 【2026-10-04 新設、同日 v0.4.20 → v0.4.21 へ後倒し】
 
-**Status**: 🔧 2026-10-05 実装済み (Gate 1 / Gate 2 / Gate 3 待ち)。ブランチ `feature/v0.4.21-single-instance`。Windows の Gate 1 は `a814600` で 11/11 ゲート (2,200 / 0)、残りは macOS の記録、ブランチ全体のレビュー、手動 QA (START-010 を含む)。
+**Status**: 🔧 2026-10-05 実装済み (Gate 1 / Gate 2 再レビュー / Gate 3 待ち)。ブランチ `feature/v0.4.21-single-instance`。最初の実装はブランチ全体のレビューで "Not ready" (結合テストが実バイナリを起動して本物の workspace / settings / `last_launch.txt` に触れていた、前面化を後発が自分で行っていた、など)。spec Rev.2 §0 のとおり直した (テストはテストのバイナリ自身を子プロセスにする、前面化は先発が自分で行う: Windows は登録メッセージ、macOS は分散通知、パスの正規化と FNV-1a、テスト用フラグは対象外)。`a814600` の Windows の記録は修正前のため取り直す。
 
 **背景 (洋一郎さん談)**:
 noriba を日常的に利用する中で、誤って複数回起動してしまったり、外部から複数回起動された際に別々のウィンドウが重複して立ち上がってしまうのを防ぎたい。また、開発中のドッグフーディング版 (`cargo install` された `~/.cargo/bin/noriba.exe`) と、ソースコード開発時のテスト起動 (`cargo run` の `target/debug/noriba.exe`) が互いに干渉せず、開発作業が妨げられないように両立させたい。

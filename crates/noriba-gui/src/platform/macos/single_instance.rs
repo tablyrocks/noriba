@@ -2,10 +2,14 @@ use std::fs::OpenOptions;
 use std::io::{Seek, SeekFrom, Write};
 use std::os::unix::io::AsRawFd;
 
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+use objc2_foundation::{NSDistributedNotificationCenter, NSString};
 
 use crate::platform::{SingleInstanceGuard, SingleInstanceStatus};
 
+/// Lock file handle. std opens files with `O_CLOEXEC`, so a shell noriba
+/// spawns never inherits the lock; the file is never unlinked (unlinking a
+/// flocked file lets a later launch lock a fresh inode while the old lock is
+/// still held, and both would be primaries).
 pub struct SingleInstanceGuardImpl {
     file: std::fs::File,
 }
@@ -19,16 +23,21 @@ impl Drop for SingleInstanceGuardImpl {
     }
 }
 
-fn activate_instance_process(pid: libc::pid_t) {
-    if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
-        #[allow(deprecated)]
-        let options = NSApplicationActivationOptions::ActivateIgnoringOtherApps;
-        let _ = app.activateWithOptions(options);
-    } else {
-        tracing::debug!(
-            pid,
-            "Single-instance target process not found or not an AppKit application"
-        );
+/// The distributed notification a second instance posts to ask the primary
+/// holding `key` to come forward (observed by the primary's view).
+pub fn activation_notification_name(key: &str) -> String {
+    format!("noriba.single-instance.activate.{key}")
+}
+
+/// Second instance: ask the primary to come forward. Only the primary can
+/// activate itself under macOS 14+ cooperative activation, and it also
+/// unhides / deminiaturizes its window.
+pub fn post_activation_request(key: &str) {
+    let name = NSString::from_str(&activation_notification_name(key));
+    let center = NSDistributedNotificationCenter::defaultCenter();
+    // SAFETY: a valid name, no object and no user info.
+    unsafe {
+        center.postNotificationName_object_userInfo_deliverImmediately(&name, None, None, true);
     }
 }
 
@@ -62,17 +71,7 @@ pub fn acquire_single_instance_impl(key: &str) -> anyhow::Result<SingleInstanceS
         let err = std::io::Error::last_os_error();
         if err.raw_os_error() == Some(libc::EWOULDBLOCK) || err.raw_os_error() == Some(libc::EAGAIN)
         {
-            if let Some(pid) = std::fs::read_to_string(&lock_path)
-                .ok()
-                .and_then(|content| {
-                    content
-                        .lines()
-                        .next()
-                        .and_then(|line| line.trim().parse::<libc::pid_t>().ok())
-                })
-            {
-                activate_instance_process(pid);
-            }
+            post_activation_request(key);
             Ok(SingleInstanceStatus::AlreadyRunning)
         } else {
             Err(err.into())
