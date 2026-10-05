@@ -12,6 +12,8 @@ mod menu;
 #[cfg(target_os = "macos")]
 mod modal;
 #[cfg(target_os = "macos")]
+mod modal_stale;
+#[cfg(target_os = "macos")]
 mod mouse;
 #[cfg(target_os = "macos")]
 mod smoke;
@@ -373,6 +375,18 @@ const TESTS: &[MainThreadTest] = &[
     test_runner::test(
         "modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet",
         modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet,
+    ),
+    test_runner::test(
+        "modal_stale::stale_sheet_after_the_modal_is_popped_drops_all_input",
+        modal_stale::stale_sheet_after_the_modal_is_popped_drops_all_input,
+    ),
+    test_runner::test(
+        "modal_stale::stale_upper_sheet_does_not_feed_the_modal_below",
+        modal_stale::stale_upper_sheet_does_not_feed_the_modal_below,
+    ),
+    test_runner::test(
+        "modal_stale::closed_sheets_are_released",
+        modal_stale::closed_sheets_are_released,
     ),
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",

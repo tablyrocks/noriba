@@ -45,6 +45,11 @@ pub struct ModalViewIvars {
     pub(crate) redraw: RedrawScheduler,
     /// The hover tracking area installed by `install_tracking_area`.
     tracking_area: RefCell<Option<Retained<NSTrackingArea>>>,
+    /// Set when `App` no longer declares this sheet's modal (v0.4.20 final
+    /// review F1): the sheet is still attached until `endSheet:` runs on a
+    /// later main-queue turn and drops all input meanwhile, since the
+    /// router would apply it to the wrong (or no) modal.
+    retired: Cell<bool>,
 }
 
 define_class!(
@@ -107,7 +112,9 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            if let Some(main) = self.main_view() {
+            if !self.is_retired()
+                && let Some(main) = self.main_view()
+            {
                 main.key_down_for(event, self.as_super());
             }
         }
@@ -119,10 +126,13 @@ define_class!(
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             // No early `return`: `define_class!` converts only the tail
             // expression to the selector's `Bool`.
-            if self
-                .main_view()
-                .is_some_and(|main| main.key_equivalent_consumed(event))
+            if self.is_retired()
+                || self
+                    .main_view()
+                    .is_some_and(|main| main.key_equivalent_consumed(event))
             {
+                // A retired sheet swallows chords (nothing reaches the
+                // router or the menu bar while it is on its way out).
                 true
             } else {
                 // SAFETY: forwarding to NSView's performKeyEquivalent:.
@@ -132,7 +142,9 @@ define_class!(
 
         #[unsafe(method(flagsChanged:))]
         fn flags_changed(&self, event: &NSEvent) {
-            if let Some(main) = self.main_view() {
+            if !self.is_retired()
+                && let Some(main) = self.main_view()
+            {
                 main.handle_flags_changed(event);
             }
             // SAFETY: forwarding to NSResponder's flagsChanged: keeps the
@@ -177,7 +189,7 @@ define_class!(
 
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
-            self.forward(PendingInput::MouseLeave);
+            self.forward_live(PendingInput::MouseLeave);
         }
 
         #[unsafe(method(scrollWheel:))]
@@ -233,14 +245,16 @@ define_class!(
             selected_range: NSRange,
             _replacement_range: NSRange,
         ) {
-            if let Some(main) = self.main_view() {
+            if !self.is_retired()
+                && let Some(main) = self.main_view()
+            {
                 main.handle_set_marked_text(string, selected_range);
             }
         }
 
         #[unsafe(method(unmarkText))]
         fn unmark_text(&self) {
-            self.forward(PendingInput::ImeUnmark);
+            self.forward_live(PendingInput::ImeUnmark);
         }
 
         #[unsafe(method_id(validAttributesForMarkedText))]
@@ -259,7 +273,7 @@ define_class!(
 
         #[unsafe(method(insertText:replacementRange:))]
         fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
-            self.forward(PendingInput::ImeInsert(ns_object_to_string(string)));
+            self.forward_live(PendingInput::ImeInsert(ns_object_to_string(string)));
         }
 
         #[unsafe(method(characterIndexForPoint:))]
@@ -301,6 +315,7 @@ impl ModalView {
             index: Cell::new(index),
             redraw,
             tracking_area: RefCell::new(None),
+            retired: Cell::new(false),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -408,6 +423,24 @@ impl ModalView {
         self.request_redraw();
     }
 
+    /// Whether this sheet's modal is no longer declared (see `retired`).
+    fn is_retired(&self) -> bool {
+        self.ivars().retired.get()
+    }
+
+    /// Mark this sheet retired. Only sets a `Cell`: safe under the sheet
+    /// host's borrow (no AppKit call).
+    pub(crate) fn retire(&self) {
+        self.ivars().retired.set(true);
+    }
+
+    /// `forward` unless the sheet is retired.
+    fn forward_live(&self, input: PendingInput) {
+        if !self.is_retired() {
+            self.forward(input);
+        }
+    }
+
     /// Queue `input` on the main view (and apply it if the host is free).
     fn forward(&self, input: PendingInput) {
         if let Some(main) = self.main_view() {
@@ -459,6 +492,9 @@ impl ModalView {
     }
 
     fn forward_mouse_down(&self, event: &NSEvent, button: MouseButton) {
+        if self.is_retired() {
+            return;
+        }
         // AppKit call first, with no host borrow held (borrow rule 1).
         if let Some(window) = self.window() {
             window.makeFirstResponder(Some(self.as_super()));
@@ -469,11 +505,17 @@ impl ModalView {
     }
 
     fn forward_mouse_up(&self, event: &NSEvent, button: MouseButton) {
+        if self.is_retired() {
+            return;
+        }
         let (x, y) = self.event_px(event);
         self.forward(PendingInput::MouseUp { button, x, y });
     }
 
     fn forward_mouse_move(&self, event: &NSEvent) {
+        if self.is_retired() {
+            return;
+        }
         let (x, y) = self.event_px(event);
         let buttons = pressed_buttons_to_mask(os_state::pressed_mouse_buttons());
         let mods = ns_modifiers_to_mods(event.modifierFlags());
@@ -486,6 +528,9 @@ impl ModalView {
     }
 
     fn forward_scroll(&self, event: &NSEvent) {
+        if self.is_retired() {
+            return;
+        }
         let (x, y) = self.event_px(event);
         let precise = event.hasPreciseScrollingDeltas();
         let delta_y = if precise {

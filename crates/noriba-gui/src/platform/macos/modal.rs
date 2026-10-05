@@ -414,6 +414,17 @@ impl Window {
             if specs.is_empty() {
                 host.fallback = false;
             }
+            // F1: a live sheet whose modal is no longer declared (outside the
+            // matching prefix) is retired now, before its `endSheet:` runs.
+            let keep = host
+                .live
+                .iter()
+                .zip(&specs)
+                .take_while(|(s, spec)| s.id == spec.id)
+                .count();
+            for sheet in &host.live[keep..] {
+                sheet.view.retire();
+            }
             let now = Instant::now();
             let new_ids: Vec<u64> = specs
                 .iter()
