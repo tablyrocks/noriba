@@ -765,6 +765,7 @@ impl Window {
         test_invalidations::register(hwnd);
         test_quits::register(hwnd);
         test_folders::register(hwnd);
+        test_activations::register(hwnd);
         Ok(Self { hwnd })
     }
 
@@ -833,6 +834,7 @@ impl Window {
         test_invalidations::register(hwnd);
         test_quits::register(hwnd);
         test_folders::register(hwnd);
+        test_activations::register(hwnd);
         Ok(Self { hwnd })
     }
 }
@@ -954,6 +956,47 @@ mod test_quits {
         let mut guard = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(c) = guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
             *c += 1;
+        }
+    }
+
+    pub(super) fn count(hwnd: HWND) -> u32 {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&(hwnd.0 as isize)).copied())
+            .unwrap_or(0)
+    }
+}
+
+/// v0.4.21: single-instance activation requests that reached a window made
+/// by `Window::create_test*`, which records them instead of taking the
+/// foreground.
+mod test_activations {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static COUNTS: Mutex<Option<HashMap<isize, u32>>> = Mutex::new(None);
+
+    pub(super) fn register(hwnd: HWND) {
+        COUNTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, 0);
+    }
+
+    /// Records a request and returns true when `hwnd` is a test window.
+    pub(super) fn record(hwnd: HWND) -> bool {
+        let mut guard = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+        match guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
+            Some(c) => {
+                *c += 1;
+                true
+            }
+            None => false,
         }
     }
 
@@ -1092,6 +1135,20 @@ impl Window {
         test_quits::count(self.hwnd)
     }
 
+    /// Test-only: how many single-instance activation requests (v0.4.21)
+    /// reached a window made by `create_test*` (zero for any other window).
+    #[doc(hidden)]
+    pub fn test_activation_requests(&self) -> u32 {
+        test_activations::count(self.hwnd)
+    }
+
+    /// Test-only: post the single-instance activation request to this
+    /// window exactly as a second noriba process does.
+    #[doc(hidden)]
+    pub fn test_request_activation(&self) {
+        single_instance::request_activation(self.hwnd, std::process::id());
+    }
+
     /// Test-only: the folders `open_reports_folder` was asked to open on a
     /// window made by `create_test*` (empty for any other window).
     #[doc(hidden)]
@@ -1125,6 +1182,8 @@ mod input;
 pub use input::{
     MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton, modifiers,
 };
+
+pub mod single_instance;
 
 #[cfg(test)]
 mod tests;

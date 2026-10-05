@@ -296,3 +296,13 @@ tests = [
   "noriba-gui[test:macos_events]::modal::exit_app_sheet_confirm_quits_once",
   "noriba-gui[test:macos_events]::modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet",
 ]
+
+[[item]]
+id = "MEV-026"
+title = "Single-instance activation (v0.4.21): the view of the process holding the key observes the distributed notification a second launch posts and records one BringForward (deminiaturizing when minimized); a request for another key records none"
+introduced = "v0.4.21"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::window::mev026_single_instance_activation_request_brings_noriba_forward",
+]

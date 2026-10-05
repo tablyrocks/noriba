@@ -129,3 +129,59 @@ steps = """
 2. Cancel, minimize the noriba window and use Dock > Quit again
 """
 expect = "Both times noriba comes forward (unhidden, activated, deminiaturized) and the same ExitApp modal as Cmd+Q is visible"
+
+[[item]]
+id = "START-010"
+title = "Single instance lock across real processes (the test binary re-executed with a unique test key, never the noriba binary): while one process holds the key a second one reports already running and exits 0, the key is free again after the first exits normally or is killed, and another key is never blocked; the startup key canonicalizes the executable path (symlink on macOS, `..` on both) and hashes it with a fixed FNV-1a; on macOS the lock file does not follow `$TMPDIR`, so a launch with another `TMPDIR` still finds the running instance"
+introduced = "v0.4.21"
+os = ["windows", "macos"]
+kind = "auto"
+tests_windows = [
+  "noriba-gui[test:single_instance]::a_second_process_reports_already_running_until_the_first_exits",
+  "noriba-gui[test:single_instance]::the_lock_is_released_when_the_first_process_crashes",
+  "noriba-gui[test:single_instance]::different_keys_do_not_block_each_other",
+  "noriba-gui[lib]::platform::single_instance::tests::exe_hash_key_uses_a_fixed_fnv1a_hash",
+  "noriba-gui[lib]::platform::single_instance::tests::instance_key_for_exe_resolves_a_link_to_its_target",
+  "noriba-gui[lib]::platform::single_instance::tests::acquiring_a_unique_key_records_it_as_the_activation_key",
+  "noriba-gui[lib]::platform::windows::single_instance::tests::test_windows_single_instance_lifecycle",
+  "noriba-gui[lib]::platform::single_instance::tests::exe_hash_key_strips_verbatim_prefixes_on_windows",
+  "noriba-gui[test:wnd_proc_translation]::a_posted_single_instance_activation_request_reaches_wnd_proc_and_is_recorded",
+]
+tests_macos = [
+  "noriba-gui[test:single_instance]::a_second_process_reports_already_running_until_the_first_exits",
+  "noriba-gui[test:single_instance]::the_lock_is_released_when_the_first_process_crashes",
+  "noriba-gui[test:single_instance]::different_keys_do_not_block_each_other",
+  "noriba-gui[lib]::platform::single_instance::tests::exe_hash_key_uses_a_fixed_fnv1a_hash",
+  "noriba-gui[lib]::platform::single_instance::tests::instance_key_for_exe_resolves_a_link_to_its_target",
+  "noriba-gui[lib]::platform::single_instance::tests::acquiring_a_unique_key_records_it_as_the_activation_key",
+  "noriba-gui[lib]::platform::macos::single_instance::tests::test_macos_single_instance_lifecycle",
+  "noriba-gui[lib]::platform::macos::single_instance::tests::the_lock_file_lives_in_the_launchd_user_temp_dir",
+  "noriba-gui[test:single_instance]::a_launch_with_another_tmpdir_still_finds_the_running_instance",
+  "noriba-gui[test:macos_events]::window::mev026_single_instance_activation_request_brings_noriba_forward",
+]
+
+[[item]]
+id = "START-011"
+title = "Real second launch: launching the same noriba again (Explorer / Finder, a terminal tab, a shortcut) opens no second window and brings the running one forward, also when it is minimized, behind other windows or showing a modal; the crash-test flags and NORIBA_NO_SINGLE_INSTANCE=1 still start a second process"
+introduced = "v0.4.21"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/single_instance.rs",
+  "crates/noriba-gui/src/platform/windows/single_instance.rs",
+  "crates/noriba-gui/src/platform/macos/single_instance.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
+  "crates/noriba-gui/src/main_windows.rs",
+  "crates/noriba-gui/src/main_macos.rs",
+]
+steps = """
+1. Start the release build (`noriba.exe` on Windows, the binary or `.app` on macOS) and put another app's window in front of it
+2. Launch the same executable again from Explorer / Finder (double-click), then from a Windows Terminal / Terminal.app tab
+3. Minimize noriba (Win+Down / Cmd+M) and launch it again from the terminal tab
+4. Open the Rename Project modal (sheet on macOS) and launch it again from the terminal tab
+5. Run `noriba --version` while it is running, then launch with `NORIBA_NO_SINGLE_INSTANCE=1`, then close that second window
+"""
+expect = "Steps 2-4: no second window or Dock / taskbar icon appears, the launch command returns at once without console output, and the running noriba comes to the front (restored from minimized in step 3, with the modal focused and typeable in step 4). Step 5: `--version` prints the version; the env var opens a second, independent window"
+

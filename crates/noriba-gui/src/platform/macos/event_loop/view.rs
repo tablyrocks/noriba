@@ -705,6 +705,7 @@ impl TerminalView {
     /// closures hold a weak reference so the view's own scheduler does not
     /// keep it alive.
     pub(super) fn install_callbacks(&self, mtm: MainThreadMarker) {
+        super::app_delegate::install_activation_observer(self);
         let view = Weak::new(self);
         self.ivars().redraw.set_render_callback(
             mtm,

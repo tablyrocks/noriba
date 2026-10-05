@@ -786,6 +786,39 @@ gates, 2,196 passed / 0 failed / 6 ignored, pixel 0-diff. `qa status v0.4.20` ex
 with all 39 manual lines (Windows 14, macOS 25 incl. the MODAL-048 / RENDER-010
 measurements) ticked OK (`docs/qa/results/v0.4.20-manual.md`).
 
+v0.4.21 (2026-10-05, implemented on `feature/v0.4.21-single-instance`; Gate 1 / Gate 2
+re-review / Gate 3 pending): single instance - one main window per executable path.
+`platform/single_instance.rs` keys the lock on the canonicalized `current_exe()`
+(Windows: lowercased, `/` -> `\`, `\\?\` / `\\?\UNC\` stripped) hashed with a fixed
+64-bit FNV-1a (`instance_key_for_exe`, never `DefaultHasher`, whose output changes
+between toolchains). Windows holds a `Local\noriba-instance-<key>` named mutex and
+writes its PID to `%TEMP%\noriba-instance-<key>.pid`; macOS `flock`s
+`noriba-instance-<key>.lock` in launchd's per-user temp dir
+(`confstr(_CS_DARWIN_USER_TEMP_DIR)`, not `$TMPDIR`, so a shell that sets its own
+`TMPDIR` and a Finder launch lock the same file; Gate 2 re-review M3). Both entry points acquire it after the CLI-only
+modes (`--help` / `--version` / `--crash-reports`) and before config, settings or the
+workspace are loaded, so a second launch never touches them; the crash-test flags and
+`NORIBA_NO_SINGLE_INSTANCE=1` skip it, a failure to lock falls back to a normal launch
+(`warn!`), and the "already running" exit is logged at `debug!` (the Windows console
+is attached by then). The second process only asks; the primary brings itself forward,
+because a launch from a terminal tab or a script has no foreground rights: Windows
+posts the registered message `noriba-single-instance-activate` (after
+`AllowSetForegroundWindow`) to the primary's `noribaWindowClass` window, whose
+`wnd_proc` restores it and calls `SetForegroundWindow` on `GetLastActivePopup` (the
+native modal when one is open); macOS posts the distributed notification
+`noriba.single-instance.activate.<key>`, observed by the primary's view
+(`app_delegate::install_activation_observer`, registered only when
+`platform::activation_key()` is set) and handled by `bring_app_forward` through
+`side_effects`. Other arguments of the second launch are dropped. Invariants to
+preserve: the lock fd stays `O_CLOEXEC` (std's default) so shells never inherit it,
+the macOS lock file is never unlinked (a fresh inode would let two primaries win), and
+single-instance tests never launch the `noriba` binary: `tests/single_instance.rs`
+re-executes the test binary itself with a unique key (the first implementation booted
+the real noriba against the user's data; Gate 2 C1). Windows test windows record
+activation requests (`Window::test_activation_requests`) instead of taking the
+foreground. QA: START-010 (auto), START-011 (manual, real second launch), MEV-026.
+Spec Rev.2 §0 lists the review fixes.
+
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
@@ -1291,6 +1324,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.19 plan: `docs/superpowers/plans/2026-10-02-noriba-v0.4.19-native-modal-window.md`
 - v0.4.20 design (macOS modal sheets): `docs/superpowers/specs/2026-10-05-noriba-v0.4.20-macos-native-modal-window-design.md`
 - v0.4.20 plan: `docs/superpowers/plans/2026-10-05-noriba-v0.4.20-macos-native-modal-window.md`
+- v0.4.21 design (single instance, Rev.2): `docs/superpowers/specs/2026-10-05-noriba-v0.4.21-single-instance-design.md`
+- v0.4.21 plan: `docs/superpowers/plans/2026-10-05-noriba-v0.4.21-single-instance.md`
 - QA migration ledger: `docs/qa/migration-ledger.md`
 - Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
 
@@ -1545,6 +1580,9 @@ Key patterns that are easy to break:
   and never touches the real `%APPDATA%` / `~/Library` paths.
   Never run the real `noriba` binary from a test on Windows (`dirs` ignores env
   overrides there, so it reads/renames the real workspace.toml) - test the logic in-process.
+  A test that needs several real processes re-executes the test binary itself with a
+  role in the environment (`tests/single_instance.rs`, `tests/crash_signal_unix.rs`).
+  Read a test written by another agent before running it.
 - Windows test windows (`Window::create_test`, used by `App::new_test_app`) have an
   in-memory clipboard plus `#[doc(hidden)]` invalidation / `post_quit` counters,
   so clipboard-content tests run on both OSes; real windows never use these seams.

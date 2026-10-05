@@ -2,13 +2,18 @@
 //! path (spec §2-3) and brings noriba forward when that needs an answer.
 
 use std::cell::RefCell;
+use std::ptr::NonNull;
 use std::sync::atomic::Ordering;
 
+use block2::RcBlock;
 use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSApplicationTerminateReply};
-use objc2_foundation::{MainThreadMarker, NSNotification, NSObject, NSObjectProtocol};
+use objc2_foundation::{
+    MainThreadMarker, NSDistributedNotificationCenter, NSNotification, NSObject, NSObjectProtocol,
+    NSOperationQueue, NSString,
+};
 
 use crate::platform::macos::os_state;
 use crate::platform::macos::side_effects::{self, SideEffect};
@@ -122,6 +127,38 @@ fn schedule_close_request(view: &TerminalView) {
             }
         }
     });
+}
+
+/// v0.4.21: bring noriba forward when a second launch of the same
+/// executable posts its activation request (`single_instance`). Installed
+/// only when this process holds the single-instance lock; the observer lives
+/// for the process lifetime.
+pub(super) fn install_activation_observer(view: &TerminalView) {
+    let Some(key) = crate::platform::activation_key() else {
+        return;
+    };
+    let weak = Weak::new(view);
+    let block: RcBlock<dyn Fn(NonNull<NSNotification>)> =
+        RcBlock::new(move |_notification: NonNull<NSNotification>| {
+            let Some(mtm) = MainThreadMarker::new() else {
+                tracing::error!("activation request ran off the main thread");
+                return;
+            };
+            if let Some(view) = weak.load() {
+                bring_app_forward(mtm, &view);
+            }
+        });
+    let name = NSString::from_str(
+        &crate::platform::macos::single_instance::activation_notification_name(&key),
+    );
+    let center = NSDistributedNotificationCenter::defaultCenter();
+    let queue = NSOperationQueue::mainQueue();
+    // SAFETY: a valid name, any sender, the main queue (the block touches
+    // AppKit and the view, so it must run on the main thread).
+    let token = unsafe {
+        center.addObserverForName_object_queue_usingBlock(Some(&name), None, Some(&queue), &block)
+    };
+    std::mem::forget(token);
 }
 
 /// Unhide and activate noriba, deminiaturize its window if needed and

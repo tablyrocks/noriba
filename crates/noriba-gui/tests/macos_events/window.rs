@@ -31,6 +31,7 @@ use noriba_gui::platform::macos::geometry::{cocoa_frame, ns_rect, visible_screen
 use noriba_gui::platform::macos::os_state;
 use noriba_gui::platform::macos::power::trigger_power_observers_for_test;
 use noriba_gui::platform::macos::side_effects::{self, SideEffect};
+use noriba_gui::platform::macos::single_instance::post_activation_request;
 use noriba_gui::platform::macos::test_synth::{HarnessDir, MacHarness};
 use noriba_gui::state::modal::ModalForm;
 use noriba_gui::state::window_state::PowerSource;
@@ -706,4 +707,42 @@ pub fn notif008_background_bell_and_long_command_bounce_the_dock_once_each() {
     assert_eq!(attention(), once, "background long command");
     h.render();
     assert_eq!(attention(), vec![], "no repeat");
+}
+
+/// v0.4.21 START-010: a second launch's distributed notification makes the
+/// primary (the view that holds the single-instance key) bring itself
+/// forward, deminiaturizing a minimized window; a request for another key
+/// is ignored.
+pub fn mev026_single_instance_activation_request_brings_noriba_forward() {
+    for miniaturized in [false, true] {
+        let key = format!("test-mev026-{}-{miniaturized}", std::process::id());
+        noriba_gui::platform::set_activation_key_for_test(Some(&key));
+        let h = MacHarness::new();
+        noriba_gui::platform::set_activation_key_for_test(None);
+        os_state::update_overrides_for_test(|o| o.miniaturized = Some(miniaturized));
+        side_effects::take_for_test();
+
+        // A request for another key first, then ours: the other one must
+        // not bring noriba forward, so exactly one BringForward arrives.
+        post_activation_request(&format!("{key}-other"));
+        post_activation_request(&key);
+        let mut effects = Vec::new();
+        h.pump_until("the activation request", |_| {
+            effects.extend(side_effects::take_for_test());
+            effects
+                .iter()
+                .any(|e| matches!(e, SideEffect::BringForward { .. }))
+        });
+        for _ in 0..10 {
+            h.pump();
+        }
+        effects.extend(side_effects::take_for_test());
+        assert_eq!(
+            effects,
+            vec![SideEffect::BringForward {
+                deminiaturize: miniaturized
+            }],
+            "miniaturized = {miniaturized}"
+        );
+    }
 }

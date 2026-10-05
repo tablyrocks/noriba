@@ -58,6 +58,36 @@ pub(crate) fn main() -> anyhow::Result<()> {
         std::process::exit(2);
     }
 
+    // v0.4.21: one main window per executable. The crash-test flags must
+    // crash this process even while another noriba runs, and
+    // NORIBA_NO_SINGLE_INSTANCE=1 opts out. A second launch's other
+    // arguments are dropped: the running instance is only brought forward.
+    let bypass = parsed.panic_test
+        || parsed.native_crash_test
+        || parsed.seh_test
+        || std::env::var("NORIBA_NO_SINGLE_INSTANCE")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+
+    // `run_app` never returns (AppKit ends the process), so the guard holds
+    // the lock until exit.
+    let _single_instance_guard = if !bypass {
+        match noriba_gui::platform::acquire_single_instance() {
+            Ok(noriba_gui::platform::SingleInstanceStatus::Acquired(guard)) => Some(guard),
+            Ok(noriba_gui::platform::SingleInstanceStatus::AlreadyRunning) => {
+                // debug, not info: a launch from a shell must stay quiet.
+                tracing::debug!("noriba is already running; asked it to come forward, exiting");
+                return Ok(());
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "Failed to acquire single instance lock; proceeding anyway");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let mut config = Config::load_or_default();
     config.apply_cli(&parsed.overrides);
 
