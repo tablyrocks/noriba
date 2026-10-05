@@ -1455,6 +1455,13 @@ disables glyph wrapping, and restores the incoming canvas transform after
 each draw. CJK enclosed symbols retain their existing two-cell width;
 box drawing and emoji width rules are unchanged. QA items: VT-014,
 RENDER-018/019 (automated), RENDER-020 (real-shell/font visual checks).
+Windows NativePty also sends non-ASCII BMP input as explicit Win32 Unicode
+character events: legacy ConPTY UTF-8 reverse mapping can turn enclosed
+characters into virtual Alt keys that agy ignores. An ESC immediately before
+such a character is itself encoded so Alt text keeps its prefix. Supplementary
+scalars retain UTF-8; unix PTYs remain byte-transparent. VT-015 checks real
+console keys and VT byte roundtrips. The optional WSL check is:
+`cargo test -p noriba-pty --test conpty_unicode_input unicode_paste_and_meta_text_round_trip_through_wsl -- --ignored --exact`.
 Windows pixel regression tests cover 100/150/200% DPI; shared command
 assertions cover preview transforms and cursor restamping. Actual Metal
 pixels and real-shell line editing still require macOS / manual QA.

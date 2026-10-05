@@ -1135,6 +1135,15 @@ noriba を日常的に利用する中で、誤って複数回起動してしま�
 - `GridPainter::draw_glyph` は単一グリフの折り返しを無効化。縮小は描画前の変換と合成し、描画後に元の変換を復元するため、プレビューの縮小・移動や後続文字の描画を維持する。文字上のブロックカーソルの再描画にも同じ処理を使う。
 - CJK の囲み文字 (`㈱` / `㉑` 等) は従来の幅 2、罫線は幅 1、絵文字クラスタの既存の幅判定も維持する。
 
+**Windows 入力経路の追加修正 (2026-10-05)**:
+- `cargo run` の版でも agy 1.2.16 に丸数字を入力できないと報告。実 ConPTY の診断で、従来の UTF-8 送信では agy が `①` を再描画せず、Win32 Unicode 入力パケットで送ると入力欄に残ることを再現した。
+- 実コンソールの `Console.ReadKey` では `①` / `⑳` の文字値自体は正しいが、ConPTY が仮想キーコードを 18 (`VK_MENU`、Alt キー) に逆変換していた。描画の縮小では解消できない入力側の問題だった。
+- Windows の `NativePty::write` で非 ASCII の BMP 文字を仮想キー 0・修飾なしの Win32 Unicode 入力パケットに変換する。Unicode 文字直前の ESC も文字イベントとして送って、Alt 入力の ESC が ConPTY に消費されるのを防ぐ。ASCII の通常入力・制御シーケンス、無効 / 不完全な UTF-8、補助平面文字の既存 UTF-8 送信、unix PTY の送信方式は維持する。
+- プロトコルの根拠: [Microsoft の ConPTY 入力仕様](https://github.com/microsoft/terminal/blob/main/doc/specs/%234999%20-%20Improved%20keyboard%20handling%20in%20Conpty.md)。ConPTY の入力境界に閉じた処理であり、全キーの win32-input-mode 対応を導入するものではない。
+- VT-015 の実コンソールテストで仮想 Alt キーへの誤変換と、VT モードでの丸数字・日本語・貼り付けマーカー・ESC 接頭辞の保持を検証。追加の WSL 実環境テスト (`unicode_paste_and_meta_text_round_trip_through_wsl`、通常は ignored) で絵文字を含む 26 バイトの一致も確認した。
+- 実 agy 入力欄で、修正前は `①` 入力後の出力 0 バイト・丸数字セルなし、修正後は出力 `①` (3 バイト)・入力欄の丸数字セルとカーソルの 1 セル前進を確認した。依頼を送信する Enter は使っていない。実 IME 操作・各フォントの見た目は引き続き RENDER-020 の手動 QA で確認する。
+- 診断中に Windows の VT `ReadFile` で絵文字が 2 つの置換文字になる挙動も観測したが、今回の送信修正を無効化しても同一結果だった。補助平面文字の送信は従来の UTF-8 を維持し、この既存の ConPTY 挙動は今回の丸数字修正の完了根拠に含めない。
+
 **検証**:
 - `docs/qa/terminal-vt.toml` の VT-014: 囲み文字の幅 1 とカーソル前進、CJK 幅 2、罫線幅 1。
 - `docs/qa/render.toml` の RENDER-018: Windows の実 DirectWrite ピクセル比較で、100/150/200% DPI の代表的な囲み文字の可視性・セル内包含、後続文字とカーソルの画素維持、カーソルによる文字の消失防止。

@@ -267,11 +267,53 @@ impl NativePty {
     }
 }
 
+/// Preserve Unicode text as synthetic character events at the ConPTY boundary.
+/// Legacy UTF-8 input can produce unrelated virtual keys (e.g. ① becomes
+/// VK_MENU / Alt on a Japanese Windows layout), which raw-input clients ignore.
+/// Explicit Unicode key events avoid that keyboard-layout reverse mapping.
+/// ConPTY translates these events back into UTF-8 for VT / WSL clients.
+/// Supplementary scalars retain their original UTF-8 representation so
+/// existing ConPTY surrogate handling is unchanged.
+/// ASCII controls and escape sequences otherwise retain their representation.
+/// An ESC immediately before encoded Unicode is also sent as a character event
+/// so ConPTY does not consume it as an extra escape before the packet.
+#[cfg(target_os = "windows")]
+fn conpty_unicode_input(data: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    use std::borrow::Cow;
+    if data.is_ascii() {
+        return Cow::Borrowed(data);
+    }
+    let Ok(text) = std::str::from_utf8(data) else {
+        return Cow::Borrowed(data);
+    };
+    let mut encoded = Vec::with_capacity(data.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        let escaped_bmp = ch == '\x1b'
+            && chars
+                .peek()
+                .is_some_and(|next| !next.is_ascii() && next.len_utf16() == 1);
+        if (ch.is_ascii() && !escaped_bmp) || ch.len_utf16() == 2 {
+            encoded.extend_from_slice(ch.encode_utf8(&mut [0u8; 4]).as_bytes());
+        } else {
+            for unit in ch.encode_utf16(&mut [0u16; 2]) {
+                write!(&mut encoded, "\x1b[0;0;{unit};1;0;1_")
+                    .expect("writing to an in-memory buffer");
+            }
+        }
+    }
+    Cow::Owned(encoded)
+}
+
 impl Pty for NativePty {
     fn write(&mut self, data: &[u8]) -> Result<(), PtyError> {
         if !self.alive.load(Ordering::Relaxed) {
             return Err(PtyError::Closed);
         }
+        #[cfg(target_os = "windows")]
+        let encoded = conpty_unicode_input(data);
+        #[cfg(target_os = "windows")]
+        let data = encoded.as_ref();
         self.writer
             .write_all(data)
             .map_err(|e| io_err("write", e))?;

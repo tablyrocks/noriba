@@ -181,3 +181,14 @@ tests = [
   "noriba-terminal[test:char_width]::test_char_cell_width_preserves_single_cell_for_ambiguous_characters",
   "noriba-terminal[test:char_width]::test_terminal_feed_enclosed_character_advances_one_cell",
 ]
+
+[[item]]
+id = "VT-015"
+title = "Windows ConPTY delivers enclosed input as Unicode characters without a virtual Alt key, and VT input preserves BMP text, paste markers and the ESC prefix of Alt text"
+introduced = "v0.4.22"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-pty[test:conpty_unicode_input]::enclosed_input_reaches_console_without_ctrl_or_alt",
+  "noriba-pty[test:conpty_unicode_input]::unicode_paste_and_meta_text_round_trip_through_vt_console",
+]
