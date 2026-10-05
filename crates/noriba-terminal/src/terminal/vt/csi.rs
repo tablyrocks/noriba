@@ -286,9 +286,9 @@ impl Terminal {
         self.cursor_blinking = blinking;
     }
 
-    /// DEC/xterm private modes. Bracketed paste (`?2004`), focus reporting (`?1004`) and DECTCEM
-    /// cursor visibility (`?25`) are acted on; everything else is quietly
-    /// acknowledged.
+    /// DEC/xterm private modes. Bracketed paste (`?2004`), focus reporting
+    /// (`?1004`) and DECTCEM cursor visibility (`?25`) are acted on;
+    /// everything else is quietly acknowledged.
     fn handle_private_mode(&mut self, params: &[u16], final_byte: u8) {
         let enable = match final_byte {
             b'h' => true,

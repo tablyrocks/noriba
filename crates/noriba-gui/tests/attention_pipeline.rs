@@ -361,9 +361,9 @@ use noriba_gui::shortcut::ShortcutAction;
 fn jump_cycles_through_waiting_terminals_oldest_first() {
     let mut f = fx();
     let (a, b) = (f.active.clone(), f.background.clone());
-    f.feed(&b, b"]9;first");
+    f.feed(&b, b"\x1b]9;first\x07");
     std::thread::sleep(std::time::Duration::from_millis(5));
-    f.feed(&a, b"]9;second");
+    f.feed(&a, b"\x1b]9;second\x07");
     // Active is `a` (second oldest): next is the oldest after wrapping, `b`.
     assert!(f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting));
     assert_eq!(f.app.active_terminal(), Some(b.0));
@@ -379,7 +379,7 @@ fn jump_cycles_through_waiting_terminals_oldest_first() {
 fn jump_does_nothing_when_only_the_active_terminal_waits() {
     let mut f = fx();
     let a = f.active.clone();
-    f.feed(&a, b"]9;hi");
+    f.feed(&a, b"\x1b]9;hi\x07");
     f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
     assert_eq!(f.app.active_terminal(), Some(a.0));
 }
@@ -398,7 +398,7 @@ fn jump_moves_to_another_project_and_expands_it() {
     let (pid, tid, fake) = f.app.test_add_project_with_fake_terminal();
     // `add_project` expands the new project; collapse it to see the jump expand it.
     f.app.state_mut().expanded_projects.remove(&pid);
-    fake.lock().unwrap().push_incoming(b"]9;hi");
+    fake.lock().unwrap().push_incoming(b"\x1b]9;hi\x07");
     f.app.test_pump_all_sessions();
     f.app.test_run_notification_syncs();
     f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
@@ -432,7 +432,7 @@ fn jump_is_ignored_while_a_modal_is_open() {
     use noriba_gui::window::{MOD_CTRL, MOD_SHIFT};
     let mut f = fx();
     let b = f.background.clone();
-    f.feed(&b, b"]9;hi");
+    f.feed(&b, b"\x1b]9;hi\x07");
     f.app.test_push_dummy_modal();
     let mut router = InputRouter::with_scheme(ShortcutScheme::Windows);
     let mut host = QuietHost;

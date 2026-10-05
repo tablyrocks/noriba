@@ -277,7 +277,10 @@ fn right_clicks_inside_the_modal_window_neither_close_paste_nor_toggle() {
 fn a_left_click_on_no_control_of_the_modal_window_never_reaches_the_terminal() {
     let mut f = fixture();
     // A mouse-tracking app would receive any click that fell through.
-    f.fake.lock().unwrap().push_incoming(b"[?1000h[?1006h");
+    f.fake
+        .lock()
+        .unwrap()
+        .push_incoming(b"\x1b[?1000h\x1b[?1006h");
     f.paint_main();
     f.chord(MOD_CTRL | MOD_SHIFT, VK_N);
     let modal = f.modal();

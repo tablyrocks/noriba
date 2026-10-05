@@ -476,7 +476,7 @@ impl Terminal {
 
     /// v0.4.23: the focus report for `focused`: `ESC [ I` or `ESC [ O`.
     pub fn focus_report_bytes(focused: bool) -> &'static [u8] {
-        if focused { b"[I" } else { b"[O" }
+        if focused { b"\x1b[I" } else { b"\x1b[O" }
     }
 
     /// Current cursor shape (default, config, or DECSCUSR).

@@ -571,11 +571,12 @@ mod tests {
             assert_eq!(encode(b"\x1bb", &mut sent), b"\x1bb");
             assert_eq!(encode(b"\x1b[201~", &mut sent), b"\x1b[201~");
         }
+
         #[test]
         fn focus_reports_pass_through_after_unicode() {
             let mut sent = true;
-            assert_eq!(encode(b"[I", &mut sent), b"[I");
-            assert_eq!(encode(b"[O", &mut sent), b"[O");
+            assert_eq!(encode(b"\x1b[I", &mut sent), b"\x1b[I");
+            assert_eq!(encode(b"\x1b[O", &mut sent), b"\x1b[O");
         }
     }
 }
