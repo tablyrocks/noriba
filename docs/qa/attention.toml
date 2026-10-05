@@ -120,7 +120,7 @@ tests_macos = [
 
 [[item]]
 id = "ATTN-008"
-title = "Badges are emoji right-to-left 👻 🔺 ✋ 🔊 ⏳ with ✋ hiding both ⏳ and 🔊; a waiting inactive row gets the amber fill and bar and a waiting inactive card the amber border; the widget tree marks the waiting terminal and the header shows `✋ Waiting for input — Nm` before Running"
+title = "Badges are emoji (👻 🔺 ✋ 🔊 ⏳); in the right-to-left stack 👻 then 🔺 then ✋ (✋ leftmost) and hides ⏳ and 🔊; a waiting inactive row gets the amber left bar and a waiting inactive card the amber border (an active card keeps blue); the widget tree marks the waiting terminal and the header shows `✋ Waiting for input — Nm` before Running"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "auto"
