@@ -175,6 +175,30 @@ impl Affine {
             dy: ty,
         }
     }
+
+    /// Multiply `self * other` (row-vector convention: apply `self` then `other`).
+    pub fn then(&self, other: &Self) -> Self {
+        Self {
+            m11: self.m11 * other.m11 + self.m12 * other.m21,
+            m12: self.m11 * other.m12 + self.m12 * other.m22,
+            m21: self.m21 * other.m11 + self.m22 * other.m21,
+            m22: self.m21 * other.m12 + self.m22 * other.m22,
+            dx: self.dx * other.m11 + self.dy * other.m21 + other.dx,
+            dy: self.dx * other.m12 + self.dy * other.m22 + other.dy,
+        }
+    }
+
+    /// Create a transform that scales horizontally by `sx` around `anchor_x`.
+    pub fn horizontal_scale_around(sx: f32, anchor_x: f32) -> Self {
+        Self {
+            m11: sx,
+            m12: 0.0,
+            m21: 0.0,
+            m22: 1.0,
+            dx: (1.0 - sx) * anchor_x,
+            dy: 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
