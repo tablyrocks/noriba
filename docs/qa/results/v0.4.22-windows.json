@@ -3,9 +3,9 @@
   "release": "v0.4.22",
   "os": "windows",
   "os_version": "10.0.26300.9457",
-  "commit": "490df06e473b6e42a3b6fef653bda385104d3fd6",
+  "commit": "3c03b577f33623ede8590b2e57ea4c89b564c486",
   "dirty": false,
-  "started_at": "2026-10-05T02:41:28Z",
+  "started_at": "2026-10-05T03:00:41Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -1242,6 +1242,13 @@
         "noriba-terminal[test:char_width]::test_terminal_feed_enclosed_character_advances_one_cell": "ok"
       }
     },
+    "VT-015": {
+      "status": "pass",
+      "tests": {
+        "noriba-pty[test:conpty_unicode_input]::enclosed_input_reaches_console_without_ctrl_or_alt": "ok",
+        "noriba-pty[test:conpty_unicode_input]::unicode_paste_and_meta_text_round_trip_through_vt_console": "ok"
+      }
+    },
     "WEV-001": {
       "status": "pass",
       "tests": {
@@ -1409,8 +1416,8 @@
     }
   },
   "test_totals": {
-    "passed": 2199,
+    "passed": 2201,
     "failed": 0,
-    "ignored": 6
+    "ignored": 7
   }
 }
