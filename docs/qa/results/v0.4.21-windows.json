@@ -3,9 +3,9 @@
   "release": "v0.4.21",
   "os": "windows",
   "os_version": "10.0.26300.9457",
-  "commit": "699e8b527c38c70b4b3e0005136dff8370b9f9e2",
+  "commit": "ce8f6447370b3955803663eeb884a5684c56562c",
   "dirty": false,
-  "started_at": "2026-10-05T06:17:14Z",
+  "started_at": "2026-10-05T06:49:09Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
