@@ -33,6 +33,10 @@
 //! chords arrive first through `performKeyEquivalent:`, which asks the
 //! router and hands anything it does not consume to AppKit (menus); a
 //! Command chord that still reaches `keyDown:` is dropped (spec §1-3).
+//! A modal sheet's `ModalView` (v0.4.20) hands its keys, key equivalents,
+//! IME callbacks and mouse events to the main view's same path; only its
+//! own `interpretKeyEvents:` runs on it, and the main view skips the
+//! router in `performKeyEquivalent:` while a sheet is attached.
 //!
 //! Rendering has a single entry point, [`TerminalView::render_now`], driven
 //! by the coalesced [`RedrawScheduler`] (D11); `drawRect:` is only a
@@ -51,6 +55,7 @@ mod app_delegate;
 mod boot;
 mod host;
 mod input_host;
+mod modal_view;
 pub mod offscreen_window;
 mod pending;
 mod run;
@@ -60,6 +65,7 @@ mod view_callbacks;
 pub use boot::AppBoot;
 pub use host::MacHost;
 pub use input_host::MacInputHost;
+pub use modal_view::{ModalView, ModalViewIvars};
 pub use offscreen_window::OffscreenWindow;
 pub(crate) use pending::drain_pending;
 pub use pending::{ImeSnapshot, KeyDownInput, PendingInput, key_down_input};

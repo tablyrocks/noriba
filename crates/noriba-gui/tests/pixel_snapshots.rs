@@ -110,9 +110,8 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ),
 ];
 
-/// v0.4.19 native modal windows (Windows): the modal alone, at its own
-/// client size.
-#[cfg(target_os = "windows")]
+/// Native modal windows (v0.4.19 Windows, v0.4.20 macOS sheets): the modal
+/// alone, at its own client size.
 const MODAL_WINDOW_SCENES: &[(&str, Setup)] = &[
     ("modal-window-confirm", scene_modal_confirm),
     ("modal-window-terminal-settings", scene_terminal_settings),
@@ -160,10 +159,10 @@ fn gui_pixel_snapshots() {
             };
             renders.push((format!("{name}@{scale:.1}.bmp"), image, median));
         }
-        // v0.4.19: a Windows modal is drawn in its own window; render that
-        // window's client area on its own (the main-window scenes above
-        // push the modal directly, so they keep drawing it inline).
-        #[cfg(target_os = "windows")]
+        // A modal is drawn in its own window (Windows) or sheet (macOS);
+        // render that surface's client area on its own (the main-window
+        // scenes above push the modal directly, so they keep drawing it
+        // inline).
         for (name, setup) in MODAL_WINDOW_SCENES {
             let mut app = App::new_test_app().expect("test app");
             setup(&mut app);

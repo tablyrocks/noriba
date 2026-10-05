@@ -19,6 +19,7 @@ fn spec(id: u64, width_dip: f32, height_dip: f32) -> ModalSurfaceSpec {
         id,
         width_dip,
         height_dip,
+        background_rgb: (255, 255, 255),
     }
 }
 

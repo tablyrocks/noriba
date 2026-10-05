@@ -94,6 +94,22 @@ fn sys_key_down_sets_alt_from_the_context_bit() {
     );
 }
 
+// ---- START-010: single-instance activation request (v0.4.21) ---------------
+
+#[test]
+fn a_posted_single_instance_activation_request_reaches_wnd_proc_and_is_recorded() {
+    let mut h = harness();
+    // The same post a second noriba makes; the test window records the
+    // request instead of taking the foreground.
+    h.window().test_request_activation();
+    h.pump();
+    assert_eq!(h.window().test_activation_requests(), 1);
+    assert!(
+        h.handler_mut().take().is_empty(),
+        "handled in wnd_proc, not by the App"
+    );
+}
+
 #[test]
 fn sys_char_is_forwarded_and_consumed() {
     let mut h = harness();

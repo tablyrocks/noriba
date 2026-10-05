@@ -111,6 +111,9 @@ pub enum PendingInput {
     /// this re-snapshots the geometry, since the primary screen's height
     /// feeds the `[window]` y flip even when the window did not move.
     ScreenParametersChanged,
+    /// The sheet host attached / ended sheets or fell back to inline
+    /// (v0.4.20): `App::on_modal_surfaces_changed`.
+    ModalSurfacesChanged,
     AnimTick,
     BlinkTick,
     /// `mouseDown:` / `rightMouseDown:` (v0.4.15: left and right; middle

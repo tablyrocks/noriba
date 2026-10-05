@@ -34,6 +34,7 @@ use crate::platform::macos::dnd::{
 use crate::platform::macos::geometry::{backing_scale_factor, view_point_to_px};
 use crate::platform::macos::ime::{marked_segments, ns_object_to_string};
 use crate::platform::macos::input::{ns_modifiers_to_mods, pressed_buttons_to_mask};
+use crate::platform::macos::modal::KeyNotice;
 use crate::platform::macos::os_state;
 use crate::platform::macos::power::install_power_observers;
 use crate::platform::macos::redraw::RedrawScheduler;
@@ -194,19 +195,22 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            self.handle_key_down(event);
+            self.key_down_for(event, self.as_super());
         }
 
         /// Command chords, before the menu bar sees them (spec §1-3, Q10
         /// option 1: the router is the only decision point). Consumed →
         /// `YES`, so a menu item with the same key equivalent does not fire;
         /// otherwise `super` (the view hierarchy, then AppKit tries the main
-        /// menu: ⌘H / ⌘M / ⌘Q …).
+        /// menu: ⌘H / ⌘M / ⌘Q …). While a modal sheet is attached the
+        /// sheet's `ModalView` has already asked the router, so this view
+        /// does not ask again (v0.4.20 spec §4.1, spike Q5).
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             // No early `return`: `define_class!` converts only the tail
             // expression to the selector's `Bool`.
-            if self.key_equivalent_consumed(event) {
+            let sheet_up = self.window().is_some_and(|w| os_state::has_attached_sheet(&w));
+            if !sheet_up && self.key_equivalent_consumed(event) {
                 true
             } else {
                 // SAFETY: forwarding to NSView's performKeyEquivalent: keeps
@@ -325,12 +329,14 @@ define_class!(
 
         #[unsafe(method(windowDidBecomeKey:))]
         fn window_did_become_key(&self, _notification: &NSNotification) {
-            self.dispatch(PendingInput::Focus(true));
+            self.handle_main_key_change(KeyNotice::MainBecameKey);
         }
 
+        /// Key moving to this window's own sheet is not a focus loss
+        /// (v0.4.20 spec §3.4).
         #[unsafe(method(windowDidResignKey:))]
         fn window_did_resign_key(&self, _notification: &NSNotification) {
-            self.dispatch(PendingInput::Focus(false));
+            self.handle_main_key_change(KeyNotice::MainResignedKey);
         }
 
         #[unsafe(method(windowDidMiniaturize:))]
@@ -465,35 +471,9 @@ impl TerminalView {
         self.render_now();
     }
 
-    /// `keyDown:` (spec §4.2 steps 0-4).
-    fn handle_key_down(&self, event: &NSEvent) {
-        let flags = event.modifierFlags();
-        // Step 0: a Command chord only gets here when neither the router
-        // (`performKeyEquivalent:`) nor a menu item took it; it never
-        // reaches the PTY or `interpretKeyEvents:` (spec §1-3).
-        if flags.contains(NSEventModifierFlags::Command) {
-            return;
-        }
-        // Step 2: while the IME has marked text every key is its.
-        if self.ivars().ime.get().marked_len_utf16.is_none() {
-            let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
-            // Steps 1 + 3.
-            if let Some(input) = key_down_input(event.keyCode(), chars.as_deref(), flags)
-                && self.route_key_down(input) == KeyRouted::Consumed
-            {
-                return;
-            }
-        }
-        // Step 4, with no borrow held: AppKit re-enters `insertText:` /
-        // `setMarkedText:` / `doCommandBySelector:` from in here
-        // (mac.0 spike-05: without this forward no NSTextInputClient
-        // callback fires).
-        self.interpretKeyEvents(&NSArray::from_slice(&[event]));
-    }
-
     /// `performKeyEquivalent:`'s decision: a Command keydown the router
-    /// consumed.
-    fn key_equivalent_consumed(&self, event: &NSEvent) -> bool {
+    /// consumed. Also asked by a modal sheet's `ModalView` (v0.4.20).
+    pub(crate) fn key_equivalent_consumed(&self, event: &NSEvent) -> bool {
         let flags = event.modifierFlags();
         event.r#type() == NSEventType::KeyDown && flags.contains(NSEventModifierFlags::Command) && {
             let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
@@ -503,8 +483,8 @@ impl TerminalView {
     }
 
     /// `flagsChanged:` before the `super` forward: report Control and
-    /// Command releases.
-    fn handle_flags_changed(&self, event: &NSEvent) {
+    /// Command releases. Also called by a modal sheet's `ModalView`.
+    pub(crate) fn handle_flags_changed(&self, event: &NSEvent) {
         let flags = event.modifierFlags();
         let ctrl = flags.contains(NSEventModifierFlags::Control);
         if self.ivars().ctrl_down.replace(ctrl) && !ctrl {
@@ -521,8 +501,9 @@ impl TerminalView {
         }
     }
 
-    /// `setMarkedText:selectedRange:replacementRange:`.
-    fn handle_set_marked_text(&self, string: &AnyObject, selected_range: NSRange) {
+    /// `setMarkedText:selectedRange:replacementRange:` (this view's or a
+    /// modal sheet's `ModalView`'s).
+    pub(crate) fn handle_set_marked_text(&self, string: &AnyObject, selected_range: NSRange) {
         let text = ns_object_to_string(string);
         let selected = (selected_range.location, selected_range.length);
         // Attributes are read here, inside the callback, because the
@@ -582,8 +563,8 @@ impl TerminalView {
 }
 
 /// `validAttributesForMarkedText`: ask the input method for clause
-/// segments and underline styles (spec §5-3).
-fn marked_text_attribute_keys() -> Retained<NSArray<NSAttributedStringKey>> {
+/// segments and underline styles (spec §5-3). Shared with `ModalView`.
+pub(super) fn marked_text_attribute_keys() -> Retained<NSArray<NSAttributedStringKey>> {
     // SAFETY: AppKit's exported attribute-name statics, valid for
     // the life of the process.
     let keys = unsafe {
@@ -693,7 +674,7 @@ impl TerminalView {
 
     /// The `Window` services clone; the `RefCell` borrow ends before the
     /// caller makes any AppKit call.
-    fn window_services(&self) -> Option<Window> {
+    pub(super) fn window_services(&self) -> Option<Window> {
         self.ivars().services.borrow().clone()
     }
 
@@ -724,6 +705,7 @@ impl TerminalView {
     /// closures hold a weak reference so the view's own scheduler does not
     /// keep it alive.
     pub(super) fn install_callbacks(&self, mtm: MainThreadMarker) {
+        super::app_delegate::install_activation_observer(self);
         let view = Weak::new(self);
         self.ivars().redraw.set_render_callback(
             mtm,
@@ -787,7 +769,7 @@ impl TerminalView {
     }
 
     /// Queue `input` and apply everything queued if the host is free.
-    pub(super) fn dispatch(&self, input: PendingInput) {
+    pub(crate) fn dispatch(&self, input: PendingInput) {
         super::view_callbacks::log_dispatch(&input);
         self.ivars().pending.borrow_mut().push_back(input);
         self.drain_pending_inputs();
@@ -835,7 +817,7 @@ impl TerminalView {
     /// call. Practically unreachable: `keyDown:` only ever arrives from
     /// the top-level AppKit run loop, which never re-enters while `host`
     /// is borrowed for the duration of this call.
-    fn route_key_down(&self, input: KeyDownInput) -> KeyRouted {
+    pub(super) fn route_key_down(&self, input: KeyDownInput) -> KeyRouted {
         let ivars = self.ivars();
         let routed = self.try_key_down(input).unwrap_or_else(|| {
             tracing::debug!(?input, "host busy on keyDown:; key queued");
@@ -884,6 +866,12 @@ impl TerminalView {
                 .as_ref()
                 .is_some_and(|host| !host.app.modal_stack().is_empty()),
         )
+    }
+
+    /// The `NSTextInputClient` answers, for a modal sheet's `ModalView`
+    /// (borrow rule 4: a copy, no host borrow).
+    pub(crate) fn ime_snapshot(&self) -> ImeSnapshot {
+        self.ivars().ime.get()
     }
 
     /// Re-read the `NSTextInputClient` answers from the `App` (borrow rule

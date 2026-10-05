@@ -1,4 +1,5 @@
-//! v0.4.19 native modal windows, `App` side (Windows).
+//! Native modal windows, `App` side (Windows since v0.4.19, macOS sheets
+//! since v0.4.20).
 //!
 //! `App` keeps owning every modal's state (`AppState::modal_stack`) and
 //! routes their input through the shared `InputRouter` as before; this
@@ -6,15 +7,16 @@
 //! (`Window::set_modal_surfaces`) and paints them. While a native modal is
 //! up, input reaches `App` with coordinates relative to the modal window's
 //! client area, so `hit_test_at` and `input_scale` answer from the modal
-//! window (see `platform/windows/modal.rs` for the OS side).
+//! window (see `platform/windows/modal.rs` / `platform/macos/modal.rs` for
+//! the OS side).
 
 use noriba_gallery::primitives::Rect;
 
 use crate::hit_test::HitTestMap;
+use crate::modal_surface::ModalSurfaceSpec;
 use crate::state::modal::ModalAnimation;
 use crate::widget_id::WidgetId;
 use crate::widget_tree::draw::draw_modal_window;
-use crate::window::ModalSurfaceSpec;
 
 use super::App;
 
@@ -56,12 +58,22 @@ impl App {
                         id,
                         width_dip,
                         height_dip,
+                        background_rgb: (
+                            self.palette.surface_card.r,
+                            self.palette.surface_card.g,
+                            self.palette.surface_card.b,
+                        ),
                     }
                 })
                 .collect()
         };
-        self.window()
-            .set_modal_surfaces(specs, Some(self.backend.dwrite_font_loader()));
+        // The surfaces draw with the main backend's font loader: `App.fonts`
+        // handles index into its table.
+        #[cfg(target_os = "windows")]
+        let fonts = self.backend.dwrite_font_loader();
+        #[cfg(target_os = "macos")]
+        let fonts = self.backend.coretext_font_loader();
+        self.window().set_modal_surfaces(specs, Some(fonts));
         self.refresh_modal_presentation();
     }
 
@@ -71,6 +83,12 @@ impl App {
     /// list scrollbar tracks) is in that window's coordinates; for the top
     /// modal the hit map drawn alongside becomes `hit_test_at`'s source.
     pub fn render_modal_surface(&mut self, index: usize) {
+        // macOS: no sheet frames while the main window is minimized or
+        // occluded (v0.4.20 spec §5.2).
+        #[cfg(target_os = "macos")]
+        if self.state.window_state.is_hidden() {
+            return;
+        }
         let Some(modal) = self.state.modal_stack.get_mut(index) else {
             return;
         };

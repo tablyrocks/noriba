@@ -10,6 +10,10 @@ mod keys;
 #[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
+mod modal;
+#[cfg(target_os = "macos")]
+mod modal_stale;
+#[cfg(target_os = "macos")]
 mod mouse;
 #[cfg(target_os = "macos")]
 mod smoke;
@@ -233,6 +237,10 @@ const TESTS: &[MainThreadTest] = &[
         window::notif008_background_bell_and_long_command_bounce_the_dock_once_each,
     ),
     test_runner::test(
+        "window::mev026_single_instance_activation_request_brings_noriba_forward",
+        window::mev026_single_instance_activation_request_brings_noriba_forward,
+    ),
+    test_runner::test(
         "menu::menu001_menu_bar_matches_the_spec",
         menu::menu001_menu_bar_matches_the_spec,
     ),
@@ -251,6 +259,142 @@ const TESTS: &[MainThreadTest] = &[
     test_runner::test(
         "crash::crash013_system_env_lists_every_screen_with_the_backing_scale_dpi",
         crash::crash013_system_env_lists_every_screen_with_the_backing_scale_dpi,
+    ),
+    test_runner::test(
+        "modal::mev017_cmd_n_attaches_a_sheet_and_the_main_tree_has_no_modal",
+        modal::mev017_cmd_n_attaches_a_sheet_and_the_main_tree_has_no_modal,
+    ),
+    test_runner::test(
+        "modal::mev017_popping_the_modal_detaches_the_sheet",
+        modal::mev017_popping_the_modal_detaches_the_sheet,
+    ),
+    test_runner::test(
+        "modal::mev017_the_sheet_paints_and_feeds_the_hit_map",
+        modal::mev017_the_sheet_paints_and_feeds_the_hit_map,
+    ),
+    test_runner::test(
+        "modal::modal011_a_failed_sheet_falls_back_to_inline",
+        modal::modal011_a_failed_sheet_falls_back_to_inline,
+    ),
+    test_runner::test(
+        "modal::modal010_a_stacked_modal_is_a_sheet_on_the_sheet_below",
+        modal::modal010_a_stacked_modal_is_a_sheet_on_the_sheet_below,
+    ),
+    test_runner::test(
+        "modal::modal013_dropping_the_app_ends_the_sheet",
+        modal::modal013_dropping_the_app_ends_the_sheet,
+    ),
+    test_runner::test(
+        "modal::modal_sheets_repaint_when_the_main_window_is_restored",
+        modal::modal_sheets_repaint_when_the_main_window_is_restored,
+    ),
+    test_runner::test(
+        "modal::mev018_typing_in_the_sheet_fills_the_field_and_reaches_no_shell",
+        modal::mev018_typing_in_the_sheet_fills_the_field_and_reaches_no_shell,
+    ),
+    test_runner::test(
+        "modal::typing_before_the_sheet_attaches_fills_the_text_field",
+        modal::typing_before_the_sheet_attaches_fills_the_text_field,
+    ),
+    test_runner::test(
+        "modal::a_pre_sheet_composition_is_dropped_when_the_sheet_takes_the_keys",
+        modal::a_pre_sheet_composition_is_dropped_when_the_sheet_takes_the_keys,
+    ),
+    test_runner::test(
+        "modal::mev018_escape_in_the_sheet_closes_it",
+        modal::mev018_escape_in_the_sheet_closes_it,
+    ),
+    test_runner::test(
+        "modal::double_escape_closes_one_modal_and_sends_nothing",
+        modal::double_escape_closes_one_modal_and_sends_nothing,
+    ),
+    test_runner::test(
+        "modal::mev019_clicking_create_in_the_sheet_creates_the_project",
+        modal::mev019_clicking_create_in_the_sheet_creates_the_project,
+    ),
+    test_runner::test(
+        "modal::mev020_ime_preedit_commit_and_candidate_rect_in_the_sheet",
+        modal::mev020_ime_preedit_commit_and_candidate_rect_in_the_sheet,
+    ),
+    test_runner::test(
+        "modal::escape_with_marked_text_ends_composition_then_closes",
+        modal::escape_with_marked_text_ends_composition_then_closes,
+    ),
+    test_runner::test(
+        "modal::mev021_cmd_v_pastes_into_the_sheet_field",
+        modal::mev021_cmd_v_pastes_into_the_sheet_field,
+    ),
+    test_runner::test(
+        "modal::mev021_an_unbound_chord_reaches_the_router_once",
+        modal::mev021_an_unbound_chord_reaches_the_router_once,
+    ),
+    test_runner::test(
+        "modal::mev022_terminal_settings_wheel_and_right_click_in_the_sheet",
+        modal::mev022_terminal_settings_wheel_and_right_click_in_the_sheet,
+    ),
+    test_runner::test(
+        "modal::mev019_dragging_the_font_scrollbar_in_the_sheet_scrolls_the_list",
+        modal::mev019_dragging_the_font_scrollbar_in_the_sheet_scrolls_the_list,
+    ),
+    test_runner::test(
+        "modal::mev019_hover_in_the_sheet_follows_moves_and_exits",
+        modal::mev019_hover_in_the_sheet_follows_moves_and_exits,
+    ),
+    test_runner::test(
+        "modal::mev019_the_sheet_view_has_a_hover_tracking_area",
+        modal::mev019_the_sheet_view_has_a_hover_tracking_area,
+    ),
+    test_runner::test(
+        "modal::mev023_focus_survives_the_sheet_taking_key",
+        modal::mev023_focus_survives_the_sheet_taking_key,
+    ),
+    test_runner::test(
+        "modal::mev023_a_sheet_resigning_to_our_own_window_keeps_focus",
+        modal::mev023_a_sheet_resigning_to_our_own_window_keeps_focus,
+    ),
+    test_runner::test(
+        "modal::mev024_a_backing_change_updates_the_sheet_scale",
+        modal::mev024_a_backing_change_updates_the_sheet_scale,
+    ),
+    test_runner::test(
+        "modal::mev023_main_resigning_while_a_sheet_is_only_declared_keeps_focus",
+        modal::mev023_main_resigning_while_a_sheet_is_only_declared_keeps_focus,
+    ),
+    test_runner::test(
+        "modal::mev023_the_attached_sheet_read_goes_through_os_state",
+        modal::mev023_the_attached_sheet_read_goes_through_os_state,
+    ),
+    test_runner::test(
+        "modal::mev025_window_should_close_opens_exit_app_as_a_sheet",
+        modal::mev025_window_should_close_opens_exit_app_as_a_sheet,
+    ),
+    test_runner::test(
+        "modal::mev025_terminate_while_a_sheet_is_up_is_ignored",
+        modal::mev025_terminate_while_a_sheet_is_up_is_ignored,
+    ),
+    test_runner::test(
+        "modal::exit_app_sheet_confirm_quits_once",
+        modal::exit_app_sheet_confirm_quits_once,
+    ),
+    test_runner::test(
+        "modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet",
+        modal::dock_quit_while_minimized_brings_forward_then_attaches_the_sheet,
+    ),
+    test_runner::test(
+        "modal_stale::stale_sheet_after_the_modal_is_popped_drops_all_input",
+        modal_stale::stale_sheet_after_the_modal_is_popped_drops_all_input,
+    ),
+    test_runner::test(
+        "modal_stale::stale_upper_sheet_does_not_feed_the_modal_below",
+        modal_stale::stale_upper_sheet_does_not_feed_the_modal_below,
+    ),
+    test_runner::test(
+        "modal_stale::closed_sheets_are_released",
+        modal_stale::closed_sheets_are_released,
+    ),
+    test_runner::ignored_test(
+        "modal::sheet_open_time_measurement",
+        modal::sheet_open_time_measurement,
     ),
 ];
 

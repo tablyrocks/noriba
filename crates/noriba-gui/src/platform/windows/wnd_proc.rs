@@ -905,6 +905,13 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 }
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
+            // v0.4.21: a second noriba asked this (primary) instance to
+            // come forward.
+            // `RegisterWindowMessageW` returns 0 on failure; never match WM_NULL.
+            m if m != 0 && m == super::single_instance::activate_message() => {
+                super::single_instance::bring_to_front(hwnd);
+                LRESULT(0)
+            }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
     }
