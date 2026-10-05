@@ -25,8 +25,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION,
     WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT,
-    WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCOMMAND,
-    WM_SYSKEYDOWN, WM_TIMER,
+    WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCHAR,
+    WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
 };
 
 use crate::dispatch::WidgetHitReport;
@@ -180,6 +180,7 @@ pub(super) enum DispatchOp {
         vk: u32,
         mods: u32,
     },
+    SysChar(u16),
     KeyUp {
         vk: u32,
     },
@@ -331,6 +332,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::SysKeyDown { vk, mods } => {
                 h.on_sys_key_down(vk, mods);
+                None
+            }
+            DispatchOp::SysChar(ch) => {
+                h.on_sys_char(ch);
                 None
             }
             DispatchOp::KeyUp { vk } => {
@@ -857,6 +862,15 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // MOD_ALT bit: WM_SYSKEYDOWN's context code (bit 29 of lparam) is
                 // always 1 while Alt is held, so treat that as authoritative.
                 let alt_held = (lparam.0 as u32 >> 29) & 1 != 0;
+                // Alt+numpad character entry (Alt+0233) with NumLock off:
+                // the digits arrive as navigation keys without the
+                // extended-key bit (lParam bit 24). They must not reach the
+                // shell as Alt+arrow sequences; the composed character comes
+                // as WM_CHAR once Alt is released.
+                let extended = (lparam.0 as u32 >> 24) & 1 != 0;
+                if alt_held && !extended && matches!(vk, 0x0C | 0x21..=0x28 | 0x2D | 0x2E) {
+                    return LRESULT(0);
+                }
                 let mods = modifiers() | if alt_held { MOD_ALT } else { 0 };
                 call_handler(DispatchOp::SysKeyDown { vk, mods });
                 // Alt+F4 must still terminate the app — let DefWindowProc handle VK_F4
@@ -866,6 +880,12 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 {
                     return DefWindowProcW(hwnd, msg, wparam, lparam);
                 }
+                LRESULT(0)
+            }
+            WM_SYSCHAR => {
+                // The character of an Alt+key. Consumed so DefWindowProc
+                // does not turn it into a menu mnemonic (SC_KEYMENU).
+                call_handler(DispatchOp::SysChar(wparam.0 as u16));
                 LRESULT(0)
             }
             WM_KEYUP => {

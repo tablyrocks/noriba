@@ -17,7 +17,11 @@ use noriba_gui::widget_id::WidgetId;
 use noriba_gui::window::{MB_LEFT, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 use noriba_pty::FakePty;
 
+const VK_BACK: u32 = 0x08;
 const VK_RETURN: u32 = 0x0D;
+const VK_LEFT: u32 = 0x25;
+const VK_F4: u32 = 0x73;
+const VK_F10: u32 = 0x79;
 const VK_CONTROL: u32 = 0x11;
 const VK_ESCAPE: u32 = 0x1B;
 const VK_PRIOR: u32 = 0x21;
@@ -192,10 +196,57 @@ fn ctrl_shift_t_opens_shell_picker() {
 }
 
 #[test]
-fn syskey_never_reaches_pty() {
+fn alt_syskeys_without_a_character_reach_pty_with_the_meta_prefix() {
+    // Keys TranslateMessage turns into no printable WM_SYSCHAR are encoded
+    // from WM_SYSKEYDOWN (readline backward-kill-word, word motion, ...).
+    for (vk, mods, expected) in [
+        (VK_BACK, MOD_ALT, b"\x1b\x7f".as_slice()),
+        (VK_RETURN, MOD_ALT, b"\x1b\r"),
+        (VK_LEFT, MOD_ALT, b"\x1b[1;3D"),
+        (VK_HOME, MOD_ALT, b"\x1b[1;3H"),
+        // F10 arrives as WM_SYSKEYDOWN even without Alt (htop / mc quit).
+        (VK_F10, 0, b"\x1b[21~"),
+    ] {
+        let mut f = fixture();
+        assert_eq!(f.syskey(vk, mods), KeyRouted::Consumed, "vk {vk:#x}");
+        assert_eq!(f.outgoing(), expected, "vk {vk:#x}");
+    }
+}
+
+#[test]
+fn alt_f4_and_letter_syskeys_send_nothing_from_the_keydown() {
     let mut f = fixture();
-    assert_eq!(f.syskey(VK_RETURN, MOD_ALT), KeyRouted::Consumed);
+    // Alt+F4 stays the window's close chord.
+    assert_eq!(f.syskey(VK_F4, MOD_ALT), KeyRouted::Consumed);
+    // A letter is sent from its WM_SYSCHAR, not from the keydown.
+    assert_eq!(f.syskey(VK_A, MOD_ALT), KeyRouted::Consumed);
     assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn sys_char_reaches_pty_with_the_meta_prefix_and_drops_control_chars() {
+    let mut f = fixture();
+    f.router.on_sys_char(&mut f.app, u16::from(b'b'));
+    f.router.on_sys_char(&mut f.app, u16::from(b'.'));
+    f.router.on_sys_char(&mut f.app, u16::from(b'B'));
+    // Alt+Backspace / Alt+Enter also produce WM_SYSCHAR 0x08 / 0x0D; their
+    // keydown already sent them.
+    f.router.on_sys_char(&mut f.app, 0x08);
+    f.router.on_sys_char(&mut f.app, 0x0d);
+    assert_eq!(f.outgoing(), b"\x1bb\x1b.\x1bB");
+}
+
+#[test]
+fn modal_drops_alt_syskeys_and_sys_chars() {
+    let mut f = fixture();
+    f.app.push_modal(Modal::new_project());
+    assert_eq!(f.syskey(VK_BACK, MOD_ALT), KeyRouted::Consumed);
+    f.router.on_sys_char(&mut f.app, u16::from(b'b'));
+    assert!(f.outgoing().is_empty());
+    let typed = f.app.modal_stack()[0]
+        .text_field()
+        .map(|tf| tf.text.clone());
+    assert_eq!(typed.as_deref(), Some(""));
 }
 
 #[test]
@@ -496,7 +547,6 @@ fn mac_scheme_modal_text_field_selects_all_on_cmd_a_via_the_router() {
     assert_eq!(text_field(&f), Some(0..3));
 }
 
-const VK_LEFT: u32 = 0x25;
 const VK_RIGHT: u32 = 0x27;
 
 #[test]

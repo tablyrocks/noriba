@@ -1144,6 +1144,11 @@ noriba を日常的に利用する中で、誤って複数回起動してしま�
 - 実 agy 入力欄で、修正前は `①` 入力後の出力 0 バイト・丸数字セルなし、修正後は出力 `①` (3 バイト)・入力欄の丸数字セルとカーソルの 1 セル前進を確認した。依頼を送信する Enter は使っていない。実 IME 操作・各フォントの見た目は引き続き RENDER-020 の手動 QA で確認する。
 - 診断中に Windows の VT `ReadFile` で絵文字が 2 つの置換文字になる挙動も観測したが、今回の送信修正を無効化しても同一結果だった。補助平面文字の送信は従来の UTF-8 を維持し、この既存の ConPTY 挙動は今回の丸数字修正の完了根拠に含めない。
 
+**Windows の Alt キー透過 (2026-10-05)**:
+- Esc 修正の確認中に、Windows では Alt+B / Alt+Backspace 等の Alt キーがシェルに一切届いていないことが判明 (v0.3.6 以来の既存不具合。v0.4.10 の「Alt を PTY に完全開放」は shortcut 表から外しただけで、`InputRouter::route_key` が shortcut 以外の `WM_SYSKEYDOWN` を破棄し、`WM_SYSCHAR` も未処理のまま `DefWindowProc` → `SC_KEYMENU` 抑止で捨てられていた。v0.4.10 手動 QA-4 の PASS 記録は実挙動と食い違う)。
+- 修正: `wnd_proc` / ネイティブモーダルの `modal_wnd_proc` が `WM_SYSCHAR` を `InputRouter::on_sys_char` へ渡し、印字文字を macOS の Option-as-Meta と共通の `on_meta_scalar` で `ESC + 文字` として送る。文字を持たないキー (Alt+Backspace / Enter / 矢印 / Home、Alt なしの F10) は `WM_SYSKEYDOWN` の段階で修飾付きにエンコードし、対応する制御文字の `WM_SYSCHAR` は捨てて二重送信を防ぐ。Alt+F4 は送らず、モーダル表示中は Alt キーを一切シェルへ送らない。Alt+Space は `ESC SP` を送るようになった (従来は `SC_KEYMENU` として破棄)。テンキーの Alt コード入力 (Alt+0233) は、NumLock オフで数字キーが拡張ビットなしのナビゲーションキーとして届くため、`wnd_proc` でルーターに渡さず捨てる (レビューで指摘、e2e で漏れを再現してから修正)。NumLock オンの `VK_NUMPAD0..9` は `WM_SYSCHAR` を生まないことを e2e で確認。
+- 検証: KEY-014 (ルーター単体 + 実 `wnd_proc` / `TranslateMessage` 経由の e2e、ネイティブモーダル)、WEV-002 に `WM_SYSCHAR` の転送を追加、実キーボード確認は KEY-015 (manual)。
+
 **検証**:
 - `docs/qa/terminal-vt.toml` の VT-014: 囲み文字の幅 1 とカーソル前進、CJK 幅 2、罫線幅 1。
 - `docs/qa/render.toml` の RENDER-018: Windows の実 DirectWrite ピクセル比較で、100/150/200% DPI の代表的な囲み文字の可視性・セル内包含、後続文字とカーソルの画素維持、カーソルによる文字の消失防止。

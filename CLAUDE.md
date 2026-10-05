@@ -1474,6 +1474,22 @@ Windows pixel regression tests cover 100/150/200% DPI; shared command
 assertions cover preview transforms and cursor restamping. Actual Metal
 pixels and real-shell line editing still require macOS / manual QA.
 
+Windows Alt keys now reach the shell (pre-existing since v0.3.6: v0.4.10's
+"Alt passthrough" only removed the Alt shortcuts, while `route_key` dropped
+every non-shortcut `WM_SYSKEYDOWN` and `WM_SYSCHAR` was left to
+`DefWindowProc`). `wnd_proc` (and `modal_wnd_proc`) forward `WM_SYSCHAR` to
+`InputRouter::on_sys_char`, which sends a printable character through the
+shared `on_meta_scalar` (`ESC` + char); keys without a character (Alt+Backspace
+/ Enter / arrows / Home, F10) are encoded from the syskey with their
+modifiers, and their control-character `WM_SYSCHAR` is dropped so nothing is
+sent twice. Alt+F4 is never sent, and no Alt key reaches the shell while a
+modal is open. Alt+Space now sends `ESC SP` (it used to be swallowed as
+`SC_KEYMENU`). `wnd_proc` drops an Alt-held navigation syskey without the
+extended-key bit (NumLock-off numpad digits of an Alt+0233 code) before the
+router, so Alt-code entry sends only its composed WM_CHAR; NumLock-on
+`VK_NUMPAD0..9` produce no WM_SYSCHAR. KEY-014 (auto, incl. a posted keydown through the real
+`TranslateMessage`) / KEY-015 (manual, real keyboard).
+
 ## Testing conventions
 
 - **QA items live in manifests, not markdown** (v0.4.16). A new feature adds

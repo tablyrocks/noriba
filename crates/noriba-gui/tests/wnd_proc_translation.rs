@@ -95,6 +95,19 @@ fn sys_key_down_sets_alt_from_the_context_bit() {
 }
 
 #[test]
+fn sys_char_is_forwarded_and_consumed() {
+    let mut h = harness();
+    h.sys_char(u16::from(b'b'));
+    h.pump();
+    // Forwarded as-is; consuming it keeps DefWindowProc from raising a
+    // menu-mnemonic SC_KEYMENU (which would reach no handler op either).
+    assert_eq!(
+        h.handler_mut().take(),
+        vec![RecordedOp::SysChar(u16::from(b'b'))]
+    );
+}
+
+#[test]
 fn sys_command_close_reaches_close_request_through_def_window_proc() {
     let mut h = harness();
     // The title-bar X / system-menu Close: our WM_SYSCOMMAND arm forwards

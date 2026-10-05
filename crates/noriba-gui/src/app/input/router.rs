@@ -38,6 +38,8 @@ use super::mouse_clipboard::should_copy_on_release;
 /// VK_PRIOR / VK_NEXT — Win32 virtual keys for PageUp / PageDown.
 const VK_PRIOR: u32 = 0x21;
 const VK_NEXT: u32 = 0x22;
+/// VK_F4 — Alt+F4 closes the window and never reaches the shell.
+const VK_F4: u32 = 0x73;
 
 /// `MOD_*` bits → the `KeyMods` the shortcut table and modals read.
 pub(crate) fn key_mods_from_bits(mods_bits: u32) -> KeyMods {
@@ -263,7 +265,10 @@ impl InputRouter {
     ///    shortcut that opens a modal first commits an in-progress cycle
     ///    (spec §3.4) so its MRU reorder is not lost.
     /// 3. PTY fallback (paste/copy/scroll/`handle_key`) — WM_KEYDOWN only;
-    ///    syskeys and unbound Command chords never reach the shell.
+    ///    unbound Command chords never reach the shell. A syskey without a
+    ///    character (Alt+Backspace, Alt+arrows, F10) is encoded with its
+    ///    modifiers instead (v0.4.22); printable Alt keys go through
+    ///    `on_sys_char`.
     ///
     /// `_host` is unused today; it is part of the spec §2.7 signature so
     /// every entry point takes the same `(app, host)` pair.
@@ -328,6 +333,18 @@ impl InputRouter {
         }
 
         if is_syskey {
+            // Alt+F4 stays the window's close chord (`wnd_proc` hands it to
+            // DefWindowProc); a modal never takes Alt input. Printable Alt
+            // keys are sent from their WM_SYSCHAR (`on_sys_char`), so only
+            // keys without a character are encoded here (Alt+Backspace,
+            // Alt+arrows, F10, ...).
+            if vk != VK_F4
+                && app.modal_stack().is_empty()
+                && let Some(ev) = vk_to_key_event(vk, mods_bits)
+            {
+                app.handle_key(ev);
+                app.invalidate();
+            }
             return KeyRouted::Consumed;
         }
 
@@ -426,6 +443,23 @@ impl InputRouter {
             return;
         };
         self.on_scalar(app, scalar);
+    }
+
+    /// One UTF-16 code unit from Windows `WM_SYSCHAR`: the character of an
+    /// Alt+key, sent to the shell as `ESC` + the character (readline Meta).
+    /// Control characters (Alt+Backspace / Enter / Tab / Escape) were
+    /// already encoded from their `WM_SYSKEYDOWN`, and a modal never takes
+    /// Alt input, so both are dropped.
+    pub fn on_sys_char(&mut self, app: &mut App, ch: u16) {
+        if !app.modal_stack().is_empty() {
+            return;
+        }
+        let Some(scalar) = char::from_u32(u32::from(ch)) else {
+            return;
+        };
+        if char_to_key_event(scalar, 0).is_some() {
+            self.on_meta_scalar(app, scalar);
+        }
     }
 
     /// One already-decoded scalar (macOS `insertText:`, or `on_char` once

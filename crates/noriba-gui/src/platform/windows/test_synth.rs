@@ -13,13 +13,14 @@ use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalUnlock,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SetKeyboardState, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_SHIFT,
+    MAPVK_VK_TO_VSC, MapVirtualKeyW, SetKeyboardState, VK_CONTROL, VK_LCONTROL, VK_LMENU,
+    VK_LSHIFT, VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::Shell::DROPFILES;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SW_SHOWMINNOACTIVE,
-    SW_SHOWNOACTIVATE, SendMessageW, ShowWindow, TranslateMessage, WM_CHAR, WM_DROPFILES,
-    WM_KEYDOWN, WM_KEYUP, WM_MOUSEWHEEL, WM_SYSKEYDOWN,
+    DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, PostMessageW,
+    SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SendMessageW, ShowWindow, TranslateMessage, WM_CHAR,
+    WM_DROPFILES, WM_KEYDOWN, WM_KEYUP, WM_MOUSEWHEEL, WM_SYSCHAR, WM_SYSKEYDOWN,
 };
 
 use super::ime_reader::{ImeReader, ImeStringKind};
@@ -100,6 +101,55 @@ impl<H: WindowHandler> HandlerHarness<H> {
     pub fn sys_key_down(&mut self, vk: u32, alt: bool) {
         let lparam = 1isize | if alt { 1 << 29 } else { 0 };
         self.send(WM_SYSKEYDOWN, vk as usize, lparam);
+    }
+
+    /// Post an Alt-held `WM_SYSKEYDOWN` (with its scan code) and pump, so
+    /// `TranslateMessage` derives the `WM_SYSCHAR` from the real keyboard
+    /// layout. Set Alt down with `KeyState` first. Navigation keys get the
+    /// extended-key bit, as the dedicated arrow / Home / ... keys do.
+    pub fn post_sys_key_down(&mut self, vk: u32) {
+        let extended = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E);
+        self.post_sys_key_down_with(self.hwnd(), vk, extended);
+    }
+
+    /// `post_sys_key_down` for another window of this thread (a native
+    /// modal window).
+    pub fn post_sys_key_down_to(&mut self, hwnd: HWND, vk: u32) {
+        let extended = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E);
+        self.post_sys_key_down_with(hwnd, vk, extended);
+    }
+
+    /// `post_sys_key_down_to` with an explicit extended-key bit (lParam bit
+    /// 24); `false` for a navigation VK is the numpad key with NumLock off.
+    pub fn post_sys_key_down_with(&mut self, hwnd: HWND, vk: u32, extended: bool) {
+        let scan = unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) } as isize;
+        let lparam = 1isize | (scan << 16) | (isize::from(extended) << 24) | (1 << 29);
+        unsafe {
+            PostMessageW(
+                Some(hwnd),
+                WM_SYSKEYDOWN,
+                WPARAM(vk as usize),
+                LPARAM(lparam),
+            )
+            .expect("PostMessageW");
+        }
+        let mut msg = MSG::default();
+        unsafe {
+            while PeekMessageW(&mut msg, Some(hwnd), 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    /// `WM_SYSCHAR`, as `TranslateMessage` delivers for an Alt+key.
+    pub fn sys_char(&mut self, unit: u16) {
+        self.sys_char_to(self.hwnd(), unit);
+    }
+
+    /// `sys_char` for another window of this thread (a native modal window).
+    pub fn sys_char_to(&mut self, hwnd: HWND, unit: u16) {
+        self.send_to(hwnd, WM_SYSCHAR, unit as usize, 1 | (1 << 29));
     }
 
     pub fn key_up(&mut self, vk: u32) {
@@ -313,6 +363,7 @@ pub enum RecordedOp {
         vk: u32,
         mods: u32,
     },
+    SysChar(u16),
     KeyUp(u32),
     Activate(bool),
     Minimize,
@@ -435,6 +486,9 @@ impl WindowHandler for RecordingHandler {
     }
     fn on_sys_key_down(&mut self, vk: u32, mods: u32) {
         self.ops.push(RecordedOp::SysKeyDown { vk, mods });
+    }
+    fn on_sys_char(&mut self, ch: u16) {
+        self.ops.push(RecordedOp::SysChar(ch));
     }
     fn on_key_up(&mut self, vk: u32) {
         self.ops.push(RecordedOp::KeyUp(vk));

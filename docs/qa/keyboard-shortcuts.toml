@@ -176,3 +176,44 @@ steps = """
 2. Open New Project (Cmd+N), press left Option+E then E in its text field, then cancel the modal
 """
 expect = "Step 1 types an e with an acute accent in zsh; step 2 shows an e with an acute accent in the text field (never a plain `e`) and nothing reaches the shell"
+
+[[item]]
+id = "KEY-014"
+title = "Windows Alt keys reach the shell once with the Meta (ESC) prefix: a posted Alt+B / Alt+. WM_SYSKEYDOWN goes through TranslateMessage's WM_SYSCHAR as ESC b / ESC ., Alt+Backspace / Alt+Left / Alt+Home / Alt+Enter are encoded from the keydown (ESC DEL, ESC[1;3D, ESC[1;3H, ESC CR), as is a bare F10 syskey (ESC[21~), with their control-character WM_SYSCHAR dropped; Alt+F4 sends nothing; Alt+numpad character entry (NumLock off: non-extended navigation keys; NumLock on: VK_NUMPAD0..9) sends nothing while Alt is held; with a modal open (also from a native modal window) no Alt key reaches the shell or types into the field"
+introduced = "v0.4.22"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:input_router]::alt_syskeys_without_a_character_reach_pty_with_the_meta_prefix",
+  "noriba-gui[test:input_router]::alt_f4_and_letter_syskeys_send_nothing_from_the_keydown",
+  "noriba-gui[test:input_router]::sys_char_reaches_pty_with_the_meta_prefix_and_drops_control_chars",
+  "noriba-gui[test:input_router]::modal_drops_alt_syskeys_and_sys_chars",
+  "noriba-gui[test:win_runner_e2e]::alt_keys_from_posted_wm_syskeydown_reach_the_shell_once",
+  "noriba-gui[test:win_runner_e2e]::alt_keys_in_a_native_modal_window_never_reach_the_shell",
+  "noriba-gui[test:win_runner_e2e]::alt_numpad_character_codes_send_nothing_while_alt_is_held",
+  "noriba-gui[test:wnd_proc_translation]::sys_char_is_forwarded_and_consumed",
+]
+
+[[item]]
+id = "KEY-015"
+title = "Windows: real Alt keys edit the line in WSL bash / zsh (Alt+B / F / D / . / Backspace) and PowerShell 7 (Alt+D / Alt+.), also after typing Japanese; Alt+numpad codes still type their character; Alt+F4 still closes and an IME toggle with Alt+` still works"
+introduced = "v0.4.22"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/app/input/router.rs",
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+  "crates/noriba-gui/src/platform/windows/modal.rs",
+  "crates/noriba-pty/src/native.rs",
+]
+steps = """
+1. In a WSL bash terminal type `echo hello world foo`, then press Alt+B twice, Alt+F once, Alt+D, then Alt+Backspace
+2. Run a command with an argument, then press Alt+. at the next prompt
+3. Type あ with the IME, delete it, then repeat step 1 (exercises the ConPTY win32-input-mode path)
+4. Repeat step 1 in WSL zsh. In PowerShell 7 (default Windows edit mode, where Alt+B / F / Backspace are unbound) type `echo hello world`, move the cursor before `world`, press Alt+D, then run a command and press Alt+. at the next prompt
+5. In PowerShell 7 with NumLock off and then on, hold Alt and type 0233 on the numpad, then release Alt
+6. With a modal open (Ctrl+Shift+N), press Alt+B; cancel the modal. Then press Alt+` (IME toggle) and Alt+F4
+"""
+expect = "Steps 1, 3 and 4 move the cursor by word and kill words as readline / ZLE / PSReadLine define them (PS7: Alt+D kills `world`, Alt+. inserts the last argument); step 2 inserts the previous command's last argument; step 5 types an e with an acute accent each time and nothing else; step 6 types nothing into the field or the shell, the IME toggles, and Alt+F4 opens ExitApp (live terminals)"
