@@ -3,9 +3,9 @@
   "release": "v0.4.22",
   "os": "windows",
   "os_version": "10.0.26300.9457",
-  "commit": "3c03b577f33623ede8590b2e57ea4c89b564c486",
+  "commit": "906441f7a0f985494787879655053ae6135c2016",
   "dirty": false,
-  "started_at": "2026-10-05T03:00:41Z",
+  "started_at": "2026-10-05T08:38:58Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -442,6 +442,23 @@
       "status": "not-applicable",
       "tests": {}
     },
+    "KEY-014": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::alt_f4_and_letter_syskeys_send_nothing_from_the_keydown": "ok",
+        "noriba-gui[test:input_router]::alt_syskeys_without_a_character_reach_pty_with_the_meta_prefix": "ok",
+        "noriba-gui[test:input_router]::modal_drops_alt_syskeys_and_sys_chars": "ok",
+        "noriba-gui[test:input_router]::sys_char_reaches_pty_with_the_meta_prefix_and_drops_control_chars": "ok",
+        "noriba-gui[test:win_runner_e2e]::alt_keys_from_posted_wm_syskeydown_reach_the_shell_once": "ok",
+        "noriba-gui[test:win_runner_e2e]::alt_keys_in_a_native_modal_window_never_reach_the_shell": "ok",
+        "noriba-gui[test:win_runner_e2e]::alt_numpad_character_codes_send_nothing_while_alt_is_held": "ok",
+        "noriba-gui[test:wnd_proc_translation]::sys_char_is_forwarded_and_consumed": "ok"
+      }
+    },
+    "KEY-015": {
+      "status": "manual",
+      "tests": {}
+    },
     "MENU-001": {
       "status": "not-applicable",
       "tests": {}
@@ -572,6 +589,46 @@
       "status": "not-applicable",
       "tests": {}
     },
+    "MEV-017": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-018": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-019": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-020": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-021": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-022": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-023": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-024": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-025": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MEV-026": {
+      "status": "not-applicable",
+      "tests": {}
+    },
     "MODAL-001": {
       "status": "pass",
       "tests": {
@@ -678,8 +735,11 @@
       }
     },
     "MODAL-016": {
-      "status": "not-applicable",
-      "tests": {}
+      "status": "pass",
+      "tests": {
+        "noriba-gui[test:input_router]::right_click_on_a_modal_scrim_keeps_the_modal_open": "ok",
+        "noriba-gui[test:modal_render_test]::an_inline_modal_still_dims_the_window_behind_a_scrim": "ok"
+      }
     },
     "MODAL-017": {
       "status": "manual",
@@ -695,6 +755,132 @@
     },
     "MODAL-020": {
       "status": "manual",
+      "tests": {}
+    },
+    "MODAL-021": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-022": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-023": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-024": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-025": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-026": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-027": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-028": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-029": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-030": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-031": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-032": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-033": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-034": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-035": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-036": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::modal_surface::tests::an_emptied_declaration_destroys_everything_top_first": "ok",
+        "noriba-gui[lib]::modal_surface::tests::creates_the_lowest_missing_surface_first": "ok",
+        "noriba-gui[lib]::modal_surface::tests::destroys_from_the_top_above_the_first_mismatch": "ok",
+        "noriba-gui[lib]::modal_surface::tests::fallback_destroys_everything_and_creates_nothing": "ok",
+        "noriba-gui[lib]::modal_surface::tests::nothing_to_do_when_live_matches_desired": "ok"
+      }
+    },
+    "MODAL-037": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-038": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-039": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-040": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-041": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-042": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-043": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-044": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-045": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-046": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-047": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-048": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-049": {
+      "status": "not-applicable",
+      "tests": {}
+    },
+    "MODAL-050": {
+      "status": "not-applicable",
       "tests": {}
     },
     "NOTIF-001": {
@@ -954,6 +1140,10 @@
       "status": "manual",
       "tests": {}
     },
+    "RENDER-021": {
+      "status": "not-applicable",
+      "tests": {}
+    },
     "SESS-001": {
       "status": "pass",
       "tests": {
@@ -1136,6 +1326,24 @@
       "status": "not-applicable",
       "tests": {}
     },
+    "START-010": {
+      "status": "pass",
+      "tests": {
+        "noriba-gui[lib]::platform::single_instance::tests::acquiring_a_unique_key_records_it_as_the_activation_key": "ok",
+        "noriba-gui[lib]::platform::single_instance::tests::exe_hash_key_strips_verbatim_prefixes_on_windows": "ok",
+        "noriba-gui[lib]::platform::single_instance::tests::exe_hash_key_uses_a_fixed_fnv1a_hash": "ok",
+        "noriba-gui[lib]::platform::single_instance::tests::instance_key_for_exe_resolves_a_link_to_its_target": "ok",
+        "noriba-gui[lib]::platform::windows::single_instance::tests::test_windows_single_instance_lifecycle": "ok",
+        "noriba-gui[test:single_instance]::a_second_process_reports_already_running_until_the_first_exits": "ok",
+        "noriba-gui[test:single_instance]::different_keys_do_not_block_each_other": "ok",
+        "noriba-gui[test:single_instance]::the_lock_is_released_when_the_first_process_crashes": "ok",
+        "noriba-gui[test:wnd_proc_translation]::a_posted_single_instance_activation_request_reaches_wnd_proc_and_is_recorded": "ok"
+      }
+    },
+    "START-011": {
+      "status": "manual",
+      "tests": {}
+    },
     "VT-001": {
       "status": "pass",
       "tests": {
@@ -1249,6 +1457,18 @@
         "noriba-pty[test:conpty_unicode_input]::unicode_paste_and_meta_text_round_trip_through_vt_console": "ok"
       }
     },
+    "VT-016": {
+      "status": "pass",
+      "tests": {
+        "noriba-pty[lib]::native::tests::conpty_input::ascii_and_lone_escape_are_unchanged_before_any_unicode": "ok",
+        "noriba-pty[lib]::native::tests::conpty_input::escape_sequences_and_alt_ascii_keep_their_vt_form_after_unicode": "ok",
+        "noriba-pty[lib]::native::tests::conpty_input::trailing_alt_introducers_and_escape_runs_become_key_events_after_unicode": "ok",
+        "noriba-pty[lib]::native::tests::conpty_input::trailing_lone_escape_becomes_an_escape_key_after_unicode": "ok",
+        "noriba-pty[test:conpty_unicode_input]::alt_introducers_and_alt_escape_after_unicode_input_reach_vt_console": "ok",
+        "noriba-pty[test:conpty_unicode_input]::lone_escape_after_unicode_input_reaches_console_as_escape_key": "ok",
+        "noriba-pty[test:conpty_unicode_input]::lone_escape_after_unicode_input_reaches_vt_console": "ok"
+      }
+    },
     "WEV-001": {
       "status": "pass",
       "tests": {
@@ -1264,6 +1484,7 @@
         "noriba-gui[test:wnd_proc_translation]::close_only_requests_close": "ok",
         "noriba-gui[test:wnd_proc_translation]::other_sys_keys_do_not_close": "ok",
         "noriba-gui[test:wnd_proc_translation]::sc_keymenu_answers_zero_without_reaching_the_handler": "ok",
+        "noriba-gui[test:wnd_proc_translation]::sys_char_is_forwarded_and_consumed": "ok",
         "noriba-gui[test:wnd_proc_translation]::sys_command_close_reaches_close_request_through_def_window_proc": "ok",
         "noriba-gui[test:wnd_proc_translation]::sys_key_down_sets_alt_from_the_context_bit": "ok"
       }
@@ -1416,7 +1637,7 @@
     }
   },
   "test_totals": {
-    "passed": 2201,
+    "passed": 2235,
     "failed": 0,
     "ignored": 7
   }
