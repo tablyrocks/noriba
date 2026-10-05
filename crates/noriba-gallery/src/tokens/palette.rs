@@ -84,6 +84,10 @@ pub struct Palette {
     pub error_container: Rgb,
     // Destructive (danger red for delete confirmations, etc.)
     pub danger: Rgb,
+    /// v0.4.23: "waiting for input" accent (amber-500).
+    pub attention: Rgb,
+    /// v0.4.23: fill of a waiting sidebar row (amber-100).
+    pub attention_soft: Rgb,
 }
 
 impl Palette {
@@ -119,6 +123,8 @@ impl Palette {
             error: Rgb::new(0xBA, 0x1A, 0x1A),
             error_container: Rgb::new(0xFF, 0xDA, 0xD6),
             danger: Rgb::new(0xDC, 0x26, 0x26),
+            attention: Rgb::new(0xF5, 0x9E, 0x0B),
+            attention_soft: Rgb::new(0xFE, 0xF3, 0xC7),
         }
     }
 }

@@ -8,11 +8,12 @@
 //! would be clipped into a wedge at each end.
 
 use crate::primitives::{
-    ElevationShadow, Icon, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
+    ElevationShadow, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
     hit_test_rounded_rect,
 };
-use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
+use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
 use crate::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop, TerminalBadges,
 };
@@ -35,6 +36,8 @@ pub enum PreviewCardHit {
 pub const STATUS_RUNNING_COLOR: (u8, u8, u8, u8) = (0x3B, 0x82, 0xF6, 0xFF); // blue-500
 pub const STATUS_SUCCESS_COLOR: (u8, u8, u8, u8) = (0x22, 0xC5, 0x5E, 0xFF); // green-500
 pub const STATUS_FAILED_COLOR: (u8, u8, u8, u8) = (0xEF, 0x44, 0x44, 0xFF); // red-500
+/// v0.4.23: "waiting for input" (matches `Palette::attention`).
+pub const STATUS_WAITING_COLOR: (u8, u8, u8, u8) = (0xF5, 0x9E, 0x0B, 0xFF); // amber-500
 
 #[derive(Debug, Clone)]
 pub struct PreviewCard {
@@ -43,10 +46,9 @@ pub struct PreviewCard {
     pub state: InteractionState,
     pub is_dead: bool,
     pub has_unread_bell: bool,
-    /// v0.4.6: unified badge stack (spinner + failed here; `dead`/`bell`
-    /// are mirrored onto the legacy fields above by `with_badges` so the
-    /// existing `dead_badge_rect` / `unread_bell_rect` text+icon treatments
-    /// keep working unchanged).
+    /// Unified badge stack, the single source of truth for the header
+    /// badges. `with_badges` / `with_dead` / `with_unread_bell` keep the
+    /// legacy `is_dead` / `has_unread_bell` fields above in sync.
     pub badges: TerminalBadges,
     /// Explicit accent-bar alpha override (P3 Task 13's `GradientBarAnim`
     /// hands this in mid-transition). `None` falls back to the old
@@ -64,8 +66,6 @@ impl PreviewCard {
     pub const GRADIENT_BAR_HEIGHT_PX: f32 = 4.0;
     pub const GRADIENT_BAR_INSET_X: f32 = 16.0;
     pub const GRADIENT_BAR_BOTTOM_GAP: f32 = 6.0;
-    pub const DEAD_BADGE_WIDTH: f32 = 42.0;
-    pub const DEAD_BADGE_HEIGHT: f32 = 18.0;
     pub const RADIUS: Radius = Radius::Default;
     pub const NAME_STYLE: TextStyle = TextStyle::LabelSm;
 
@@ -88,18 +88,19 @@ impl PreviewCard {
 
     pub fn with_dead(mut self, is_dead: bool) -> Self {
         self.is_dead = is_dead;
+        self.badges.dead = is_dead;
         self
     }
 
     pub fn with_unread_bell(mut self, has_unread_bell: bool) -> Self {
         self.has_unread_bell = has_unread_bell;
+        self.badges.bell = has_unread_bell;
         self
     }
 
     /// v0.4.6: sets the full badge stack at once. Also mirrors
-    /// `badges.dead` / `badges.bell` onto `is_dead` / `has_unread_bell` so
-    /// the existing (pre-v0.4.6) DEAD text badge and bell icon geometry
-    /// stay driven by a single source of truth.
+    /// `badges.dead` / `badges.bell` onto the legacy `is_dead` /
+    /// `has_unread_bell` fields.
     pub fn with_badges(mut self, badges: TerminalBadges) -> Self {
         self.is_dead = badges.dead;
         self.has_unread_bell = badges.bell;
@@ -160,74 +161,44 @@ impl PreviewCard {
         ))
     }
 
-    pub fn dead_badge_rect(&self) -> Option<Rect> {
-        if !self.is_dead {
-            return None;
-        }
-        let close_r = self.close_button().rect;
-        let right = close_r.x - 6.0;
-        let top =
-            self.header_rect().y + (self.header_rect().height - Self::DEAD_BADGE_HEIGHT) / 2.0;
-        Some(Rect::new(
-            right - Self::DEAD_BADGE_WIDTH,
-            top,
-            Self::DEAD_BADGE_WIDTH,
-            Self::DEAD_BADGE_HEIGHT,
-        ))
+    /// v0.4.23: header badge slots right to left from the close button
+    /// (16px each, 6px apart): 👻 🔺 ✋ 🔊 ⏳ (see `TerminalBadges::stack`).
+    pub fn badge_rects(&self) -> Vec<(BadgeKind, Rect)> {
+        let header = self.header_rect();
+        let top = header.y + (header.height - BADGE_SIZE_PX) / 2.0;
+        let mut right = self.close_button().rect.x - 6.0;
+        self.badges
+            .stack()
+            .into_iter()
+            .map(|kind| {
+                let r = Rect::new(right - BADGE_SIZE_PX, top, BADGE_SIZE_PX, BADGE_SIZE_PX);
+                right = r.x - 6.0;
+                (kind, r)
+            })
+            .collect()
     }
 
-    /// v0.4.6: right-to-left header badge order is DEAD, Failed, Bell,
-    /// Hourglass (outermost to innermost) — matching `TerminalListItem`'s
-    /// `draw_badges` priority. The Hourglass slot occupies the same
-    /// geometry the animated `Spinner` primitive used before the v0.4.6
-    /// revision; the `spinner_badge_rect` accessor name is kept for
-    /// its badge-slot semantics.
+    pub fn badge_rect(&self, kind: BadgeKind) -> Option<Rect> {
+        self.badge_rects()
+            .into_iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, r)| r)
+    }
+
+    pub fn dead_badge_rect(&self) -> Option<Rect> {
+        self.badge_rect(BadgeKind::Dead)
+    }
+
     pub fn failed_badge_rect(&self) -> Option<Rect> {
-        if !self.badges.failed {
-            return None;
-        }
-        let close_r = self.close_button().rect;
-        let right = if let Some(dead) = self.dead_badge_rect() {
-            dead.x - 6.0
-        } else {
-            close_r.x - 6.0
-        };
-        let top = self.header_rect().y + (self.header_rect().height - 16.0) / 2.0;
-        Some(Rect::new(right - 16.0, top, 16.0, 16.0))
+        self.badge_rect(BadgeKind::Failed)
     }
 
     pub fn unread_bell_rect(&self) -> Option<Rect> {
-        if !self.has_unread_bell {
-            return None;
-        }
-        let close_r = self.close_button().rect;
-        let right = if let Some(failed) = self.failed_badge_rect() {
-            failed.x - 6.0
-        } else if let Some(badge) = self.dead_badge_rect() {
-            badge.x - 6.0
-        } else {
-            close_r.x - 6.0
-        };
-        let top = self.header_rect().y + (self.header_rect().height - 16.0) / 2.0;
-        Some(Rect::new(right - 16.0, top, 16.0, 16.0))
+        self.badge_rect(BadgeKind::Bell)
     }
 
-    pub fn spinner_badge_rect(&self) -> Option<Rect> {
-        if !self.badges.spinner {
-            return None;
-        }
-        let close_r = self.close_button().rect;
-        let right = if let Some(bell) = self.unread_bell_rect() {
-            bell.x - 6.0
-        } else if let Some(failed) = self.failed_badge_rect() {
-            failed.x - 6.0
-        } else if let Some(badge) = self.dead_badge_rect() {
-            badge.x - 6.0
-        } else {
-            close_r.x - 6.0
-        };
-        let top = self.header_rect().y + (self.header_rect().height - 16.0) / 2.0;
-        Some(Rect::new(right - 16.0, top, 16.0, 16.0))
+    pub fn running_badge_rect(&self) -> Option<Rect> {
+        self.badge_rect(BadgeKind::Running)
     }
 
     /// Where the live grid (or fake backdrop) should be painted. The
@@ -273,10 +244,16 @@ impl PreviewCard {
 }
 
 /// Border treatment per state. Active gets the sky ring from the
-/// mockup; hover warms the border to teal; idle is the quiet
-/// terminal border.
-fn resolve_border(state: InteractionState, palette: &Palette) -> StrokeSpec {
+/// mockup; a waiting (v0.4.23) card that is not active gets an amber
+/// ring; hover warms the border to teal; idle is the quiet terminal
+/// border.
+fn resolve_border(state: InteractionState, waiting: bool, palette: &Palette) -> StrokeSpec {
     match state {
+        _ if waiting && state != InteractionState::Active => StrokeSpec {
+            color: palette.attention,
+            alpha: 1.0,
+            width_px: 2.0,
+        },
         InteractionState::Active => StrokeSpec {
             color: palette.secondary_sky,
             alpha: 1.0,
@@ -366,17 +343,8 @@ impl PreviewCard {
         };
         let lh = Self::NAME_STYLE.line_height_px();
         let close = self.close_button();
-        let text_right = if let Some(spinner) = self.spinner_badge_rect() {
-            spinner.x - Self::HEADER_PAD_X
-        } else if let Some(bell) = self.unread_bell_rect() {
-            bell.x - Self::HEADER_PAD_X
-        } else if let Some(failed) = self.failed_badge_rect() {
-            failed.x - Self::HEADER_PAD_X
-        } else if let Some(badge) = self.dead_badge_rect() {
-            badge.x - Self::HEADER_PAD_X
-        } else {
-            close.rect.x - Self::HEADER_PAD_X
-        };
+        let text_right =
+            self.badge_rects().last().map_or(close.rect.x, |(_, r)| r.x) - Self::HEADER_PAD_X;
         Text::new(
             Rect::new(
                 header.x + Self::HEADER_PAD_X,
@@ -393,59 +361,8 @@ impl PreviewCard {
             .with_tint(palette.terminal_fg)
             .draw(canvas, fonts, palette);
 
-        if let Some(bell_rect) = self.unread_bell_rect() {
-            Icon::new(bell_rect, IconName::Bell, 16.0, Rgb::new(0xF5, 0x9E, 0x0B))
-                .draw(canvas, fonts);
-        }
-
-        if let Some(badge) = self.dead_badge_rect() {
-            let red = Rgb::new(239, 68, 68);
-            RoundedRect {
-                rect: badge,
-                radius: Radius::Xs,
-                fill: Some((red, 0.2)),
-                stroke: Some(StrokeSpec {
-                    color: red,
-                    alpha: 0.4,
-                    width_px: 1.0,
-                }),
-            }
-            .draw(canvas);
-
-            Text::new(
-                Rect::new(
-                    badge.x,
-                    badge.y + (badge.height - TextStyle::LabelXs.line_height_px()) / 2.0,
-                    badge.width,
-                    TextStyle::LabelXs.line_height_px(),
-                ),
-                "DEAD",
-                TextStyle::LabelXs,
-                red,
-            )
-            .centered()
-            .draw(canvas, fonts);
-        }
-
-        if let Some(failed_rect) = self.failed_badge_rect() {
-            Icon::new(failed_rect, IconName::Failed, 16.0, palette.danger).draw(canvas, fonts);
-        }
-
-        if let Some(spinner_rect) = self.spinner_badge_rect() {
-            // Blue-500 matches `STATUS_RUNNING_COLOR` / the MainTerminal
-            // header's Running label. The card header sits on
-            // `palette.terminal_header` (a dark strip), where the
-            // previous subdued `on_surface_variant` treatment was
-            // washing out — this saturated blue reads clearly on
-            // both the dark header AND the light sidebar row so
-            // both surfaces share one color.
-            Icon::new(
-                spinner_rect,
-                IconName::Hourglass,
-                16.0,
-                Rgb::new(0x3B, 0x82, 0xF6),
-            )
-            .draw(canvas, fonts);
+        for (kind, rect) in self.badge_rects() {
+            draw_emoji_badge(canvas, fonts, palette, rect, kind);
         }
 
         // Hover wash — the mockup's `brightness-110`, approximated
@@ -469,7 +386,7 @@ impl PreviewCard {
             rect: self.rect,
             radius: Self::RADIUS,
             fill: None,
-            stroke: Some(resolve_border(self.state, palette)),
+            stroke: Some(resolve_border(self.state, self.badges.attention, palette)),
         }
         .draw(canvas);
         if let Some(bar) = self.gradient_bar_rect() {
@@ -659,24 +576,24 @@ mod tests {
     #[test]
     fn active_border_is_wider_than_idle() {
         let palette = Palette::mint_and_sky_studio_light();
-        let active = resolve_border(InteractionState::Active, &palette);
-        let idle = resolve_border(InteractionState::Idle, &palette);
+        let active = resolve_border(InteractionState::Active, false, &palette);
+        let idle = resolve_border(InteractionState::Idle, false, &palette);
         assert!(active.width_px > idle.width_px);
     }
 
     #[test]
     fn active_border_color_differs_from_idle() {
         let palette = Palette::mint_and_sky_studio_light();
-        let active = resolve_border(InteractionState::Active, &palette);
-        let idle = resolve_border(InteractionState::Idle, &palette);
+        let active = resolve_border(InteractionState::Active, false, &palette);
+        let idle = resolve_border(InteractionState::Idle, false, &palette);
         assert_ne!(active.color, idle.color);
     }
 
     #[test]
     fn hover_and_pressed_resolve_to_the_same_stroke() {
         let palette = Palette::mint_and_sky_studio_light();
-        let hover = resolve_border(InteractionState::Hover, &palette);
-        let pressed = resolve_border(InteractionState::Pressed, &palette);
+        let hover = resolve_border(InteractionState::Hover, false, &palette);
+        let pressed = resolve_border(InteractionState::Pressed, false, &palette);
         assert_eq!(hover.color, pressed.color);
         assert_eq!(hover.alpha, pressed.alpha);
         assert_eq!(hover.width_px, pressed.width_px);
@@ -685,9 +602,9 @@ mod tests {
     #[test]
     fn idle_focused_and_disabled_resolve_to_the_same_stroke() {
         let palette = Palette::mint_and_sky_studio_light();
-        let idle = resolve_border(InteractionState::Idle, &palette);
-        let focused = resolve_border(InteractionState::Focused, &palette);
-        let disabled = resolve_border(InteractionState::Disabled, &palette);
+        let idle = resolve_border(InteractionState::Idle, false, &palette);
+        let focused = resolve_border(InteractionState::Focused, false, &palette);
+        let disabled = resolve_border(InteractionState::Disabled, false, &palette);
         assert_eq!(idle.color, focused.color);
         assert_eq!(idle.alpha, focused.alpha);
         assert_eq!(idle.width_px, focused.width_px);
@@ -697,21 +614,37 @@ mod tests {
     }
 
     #[test]
-    fn dead_badge_rect_appears_only_when_dead_and_sits_left_of_close_button() {
-        let mut c = card();
+    fn dead_badge_is_a_16px_slot_left_of_the_close_button() {
+        let c = card();
         assert!(c.dead_badge_rect().is_none());
+        let c = c.with_dead(true);
+        let badge = c.dead_badge_rect().expect("dead badge");
+        assert_eq!((badge.width, badge.height), (16.0, 16.0));
+        assert_eq!(badge.right(), c.close_button().rect.x - 6.0);
+    }
 
-        c = c.with_dead(true);
-        let badge = c
-            .dead_badge_rect()
-            .expect("badge present when is_dead is true");
-        let close = c.close_button().rect;
+    #[test]
+    fn attention_badge_sits_left_of_failed() {
+        let c = card().with_badges(TerminalBadges {
+            attention: true,
+            bell: true,
+            failed: true,
+            ..TerminalBadges::default()
+        });
+        let failed = c.badge_rect(BadgeKind::Failed).unwrap();
+        let attention = c.badge_rect(BadgeKind::Attention).unwrap();
+        assert!(attention.x < failed.x);
+        assert!(c.badge_rect(BadgeKind::Bell).is_none());
+    }
 
-        assert_eq!(badge.width, PreviewCard::DEAD_BADGE_WIDTH);
-        assert_eq!(badge.height, PreviewCard::DEAD_BADGE_HEIGHT);
-        assert!(badge.right() < close.x);
-        assert!(badge.y >= c.header_rect().y);
-        assert!(badge.bottom() <= c.header_rect().bottom());
+    #[test]
+    fn a_waiting_idle_card_gets_an_amber_border_and_an_active_card_keeps_blue() {
+        let palette = Palette::mint_and_sky_studio_light();
+        let waiting = resolve_border(InteractionState::Idle, true, &palette);
+        assert_eq!(waiting.color, palette.attention);
+        assert_eq!(waiting.width_px, 2.0);
+        let active = resolve_border(InteractionState::Active, true, &palette);
+        assert_eq!(active.color, palette.secondary_sky);
     }
 
     #[test]
@@ -737,7 +670,7 @@ mod tests {
 /// original v0.4.6 status-overlay strip was removed in the v0.4.6
 /// revision (the strip occluded terminal output — see the module docs);
 /// what remains here is the `grid_area_rect == body_rect` invariant and
-/// the extended header badge stack (DEAD > Failed > Bell > Hourglass).
+/// the extended header badge stack (👻 > 🔺 > ✋ > 🔊 > ⏳).
 #[cfg(test)]
 mod v0_4_6_tests {
     use super::*;
@@ -758,7 +691,8 @@ mod v0_4_6_tests {
     #[test]
     fn with_badges_mirrors_dead_and_bell_onto_legacy_fields() {
         let c = card().with_badges(TerminalBadges {
-            spinner: false,
+            running: false,
+            attention: false,
             bell: true,
             failed: false,
             dead: true,
@@ -772,7 +706,8 @@ mod v0_4_6_tests {
     #[test]
     fn failed_badge_sits_left_of_dead_badge() {
         let c = card().with_badges(TerminalBadges {
-            spinner: false,
+            running: false,
+            attention: false,
             bell: false,
             failed: true,
             dead: true,
@@ -783,15 +718,16 @@ mod v0_4_6_tests {
     }
 
     #[test]
-    fn spinner_badge_sits_left_of_bell_badge() {
+    fn running_badge_sits_left_of_bell_badge() {
         let c = card().with_badges(TerminalBadges {
-            spinner: true,
+            running: true,
+            attention: false,
             bell: true,
             failed: false,
             dead: false,
         });
-        let spinner = c.spinner_badge_rect().expect("spinner badge present");
+        let running = c.running_badge_rect().expect("running badge present");
         let bell = c.unread_bell_rect().expect("bell badge present");
-        assert!(spinner.right() < bell.x);
+        assert!(running.right() < bell.x);
     }
 }

@@ -24,6 +24,7 @@ pub mod scaled_terminal_renderer;
 pub mod sidebar;
 pub mod sidebar_header;
 pub mod splitter;
+pub mod status_badges;
 pub mod terminal_backdrop;
 pub mod terminal_list_item;
 pub mod toast;
@@ -35,6 +36,7 @@ pub use modal_frame::ModalFrame;
 pub use pill_button::{PillButton, PillButtonVariant};
 pub use preview_card::{
     PreviewCard, PreviewCardHit, STATUS_FAILED_COLOR, STATUS_RUNNING_COLOR, STATUS_SUCCESS_COLOR,
+    STATUS_WAITING_COLOR,
 };
 pub use preview_carousel::{PreviewCarousel, PreviewCarouselHit};
 pub use project_header::{ProjectHeader, ProjectHeaderHit};
@@ -43,6 +45,7 @@ pub use scaled_terminal_renderer::ScaledTerminalRenderer;
 pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
 pub use splitter::{Splitter, SplitterDragState};
+pub use status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
 pub use terminal_list_item::{TerminalBadges, TerminalListItem, elision_margin_for};
 pub use toast::*;

@@ -6,38 +6,58 @@
 //! pill would read as a button, and this is a list row.
 
 use crate::primitives::{
-    FocusRing, Icon, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
-    hit_test_rounded_rect,
+    FocusRing, InteractionState, Rect, RoundedRect, StrokeSpec, Text, hit_test_rounded_rect,
 };
 use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
+use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
 use noriba_render::Canvas;
 
-/// v0.4.6: which badges to render at the right edge of a
-/// `TerminalListItem`. Rendered right-to-left in priority order:
-/// DEAD, Failed, Bell, Hourglass (outermost to innermost). The
-/// `spinner` field name is kept for its badge-slot semantics — it
-/// occupies the innermost 16px slot regardless of what glyph draws
-/// there — even though the v0.4.6 revision swapped the animated
-/// `Spinner` primitive for a static `IconName::Hourglass`.
+/// Which status badges a terminal shows, at the right edge of a
+/// `TerminalListItem` and in a `PreviewCard` header. Since v0.4.23 they
+/// are color emoji drawn right to left: 👻 (dead), 🔺 (failed), ✋
+/// (waiting for input), 🔊 (unread bell), ⏳ (running). While a terminal
+/// waits (✋), ⏳ and 🔊 are hidden (spec §3.2).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TerminalBadges {
-    pub spinner: bool,
+    pub running: bool,
+    pub attention: bool,
     pub bell: bool,
     pub failed: bool,
     pub dead: bool,
 }
 
+impl TerminalBadges {
+    /// The badges to draw, right to left. ✋ hides ⏳ and 🔊 (spec §3.2:
+    /// a waiting terminal gets no bell badge, even for a bell that rang
+    /// before the wait began).
+    pub fn stack(&self) -> Vec<BadgeKind> {
+        let mut out = Vec::with_capacity(5);
+        if self.dead {
+            out.push(BadgeKind::Dead);
+        }
+        if self.failed {
+            out.push(BadgeKind::Failed);
+        }
+        if self.attention {
+            out.push(BadgeKind::Attention);
+        }
+        if self.bell && !self.attention {
+            out.push(BadgeKind::Bell);
+        }
+        if self.running && !self.attention {
+            out.push(BadgeKind::Running);
+        }
+        out
+    }
+}
+
 /// Base middle-elision margin (20px, the v0.4.4 bell-only reduction)
-/// plus 20px per visible badge (16px icon + 4px gap).
+/// plus 20px per visible badge (16px slot + 4px gap).
 pub fn elision_margin_for(b: TerminalBadges) -> u32 {
     const BASE: u32 = 20;
     const PER_BADGE: u32 = 20;
-    let n = [b.spinner, b.bell, b.failed, b.dead]
-        .iter()
-        .filter(|v| **v)
-        .count() as u32;
-    BASE + n * PER_BADGE
+    BASE + b.stack().len() as u32 * PER_BADGE
 }
 
 #[derive(Debug, Clone)]
@@ -94,15 +114,45 @@ impl TerminalListItem {
     }
 
     pub fn unread_bell_rect(&self) -> Option<Rect> {
-        if !self.has_unread_bell {
+        self.badge_rects()
+            .into_iter()
+            .find(|(k, _)| *k == BadgeKind::Bell)
+            .map(|(_, r)| r)
+    }
+
+    /// Badge slots, right to left (16px each, 4px apart).
+    pub fn badge_rects(&self) -> Vec<(BadgeKind, Rect)> {
+        const GAP: f32 = 4.0;
+        let cy = self.rect.y + self.rect.height / 2.0;
+        let mut right = self.rect.right() - Self::PAD_X;
+        self.badges
+            .stack()
+            .into_iter()
+            .map(|kind| {
+                let r = Rect::new(
+                    right - BADGE_SIZE_PX,
+                    cy - BADGE_SIZE_PX / 2.0,
+                    BADGE_SIZE_PX,
+                    BADGE_SIZE_PX,
+                );
+                right = r.x - GAP;
+                (kind, r)
+            })
+            .collect()
+    }
+
+    /// v0.4.23: the amber bar at the left edge of a waiting row that is
+    /// not the active one (the active row keeps its blue look).
+    pub fn attention_bar_rect(&self) -> Option<Rect> {
+        if !self.badges.attention || self.state == InteractionState::Active {
             return None;
         }
-        let size = 16.0;
+        const INSET_Y: f32 = 7.0;
         Some(Rect::new(
-            self.rect.right() - Self::PAD_X - size,
-            self.rect.y + (self.rect.height - size) / 2.0,
-            size,
-            size,
+            self.rect.x,
+            self.rect.y + INSET_Y,
+            3.0,
+            (self.rect.height - INSET_Y * 2.0).max(0.0),
         ))
     }
 
@@ -172,7 +222,24 @@ impl TerminalListItem {
     pub fn draw(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
         let look = resolve_look(self.state, palette);
 
-        if look.fill.is_some() || look.stroke.is_some() {
+        if let Some(bar) = self.attention_bar_rect() {
+            // A waiting row keeps the amber fill on hover too (no mint
+            // wash), so the highlight never flickers under the mouse.
+            RoundedRect {
+                rect: self.rect,
+                radius: Self::RADIUS,
+                fill: Some((palette.attention_soft, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
+            RoundedRect {
+                rect: bar,
+                radius: Radius::Full,
+                fill: Some((palette.attention, 1.0)),
+                stroke: None,
+            }
+            .draw(canvas);
+        } else if look.fill.is_some() || look.stroke.is_some() {
             RoundedRect {
                 rect: self.rect,
                 radius: Self::RADIUS,
@@ -213,66 +280,11 @@ impl TerminalListItem {
         }
     }
 
-    /// v0.4.6: right-to-left badge stack — DEAD, Failed, Bell,
-    /// Hourglass (outermost to innermost) — each occupying a 16px
-    /// icon + 4px gap slot, matching `elision_margin_for`'s
-    /// per-badge accounting. The Hourglass replaced the animated
-    /// `Spinner` primitive in the v0.4.6 revision.
+    /// Right-to-left emoji badge stack (see `TerminalBadges::stack`),
+    /// one 16px slot + 4px gap each, matching `elision_margin_for`.
     fn draw_badges(&self, canvas: &mut dyn Canvas, fonts: &UiFonts, palette: &Palette) {
-        const ICON_SIZE: f32 = 16.0;
-        const GAP: f32 = 4.0;
-        let cy = self.rect.y + self.rect.height / 2.0;
-        let mut right = self.rect.right() - Self::PAD_X;
-
-        if self.badges.dead {
-            let r = Rect::new(
-                right - ICON_SIZE,
-                cy - ICON_SIZE / 2.0,
-                ICON_SIZE,
-                ICON_SIZE,
-            );
-            Icon::new(r, IconName::Close, ICON_SIZE, palette.outline).draw(canvas, fonts);
-            right -= ICON_SIZE + GAP;
-        }
-        if self.badges.failed {
-            let r = Rect::new(
-                right - ICON_SIZE,
-                cy - ICON_SIZE / 2.0,
-                ICON_SIZE,
-                ICON_SIZE,
-            );
-            Icon::new(r, IconName::Failed, ICON_SIZE, palette.danger).draw(canvas, fonts);
-            right -= ICON_SIZE + GAP;
-        }
-        if self.badges.bell {
-            let r = Rect::new(
-                right - ICON_SIZE,
-                cy - ICON_SIZE / 2.0,
-                ICON_SIZE,
-                ICON_SIZE,
-            );
-            Icon::new(r, IconName::Bell, ICON_SIZE, Rgb::new(0xF5, 0x9E, 0x0B)).draw(canvas, fonts);
-            right -= ICON_SIZE + GAP;
-        }
-        if self.badges.spinner {
-            let r = Rect::new(
-                right - ICON_SIZE,
-                cy - ICON_SIZE / 2.0,
-                ICON_SIZE,
-                ICON_SIZE,
-            );
-            // Blue-500 matches `STATUS_RUNNING_COLOR` / the MainTerminal
-            // header's Running label — keeps the "command in flight"
-            // semantic color consistent across every surface, and
-            // reads clearly on both the sky-tinted active row and the
-            // idle chrome-free row without needing a per-state tweak.
-            Icon::new(
-                r,
-                IconName::Hourglass,
-                ICON_SIZE,
-                Rgb::new(0x3B, 0x82, 0xF6),
-            )
-            .draw(canvas, fonts);
+        for (kind, rect) in self.badge_rects() {
+            draw_emoji_badge(canvas, fonts, palette, rect, kind);
         }
     }
 }
@@ -410,19 +422,22 @@ mod v0_4_6_badge_tests {
     #[test]
     fn elision_margin_grows_with_visible_badge_count() {
         let none = TerminalBadges {
-            spinner: false,
+            running: false,
+            attention: false,
             bell: false,
             failed: false,
             dead: false,
         };
         let one = TerminalBadges {
-            spinner: true,
+            running: true,
+            attention: false,
             bell: false,
             failed: false,
             dead: false,
         };
         let three = TerminalBadges {
-            spinner: true,
+            running: true,
+            attention: false,
             bell: true,
             failed: true,
             dead: false,
@@ -434,7 +449,8 @@ mod v0_4_6_badge_tests {
     #[test]
     fn elision_margin_base_when_no_badges_visible() {
         let none = TerminalBadges {
-            spinner: false,
+            running: false,
+            attention: false,
             bell: false,
             failed: false,
             dead: false,
@@ -447,14 +463,16 @@ mod v0_4_6_badge_tests {
     fn elision_margin_adds_20_per_badge() {
         // 16px icon + 4px gap = 20px per badge
         let one = TerminalBadges {
-            spinner: true,
+            running: true,
+            attention: false,
             bell: false,
             failed: false,
             dead: false,
         };
         assert_eq!(elision_margin_for(one), 40);
         let two = TerminalBadges {
-            spinner: true,
+            running: true,
+            attention: false,
             bell: true,
             failed: false,
             dead: false,
@@ -466,12 +484,98 @@ mod v0_4_6_badge_tests {
     fn with_badges_mirrors_bell_onto_has_unread_bell() {
         let i = TerminalListItem::new(Rect::new(0.0, 0.0, 220.0, TerminalListItem::HEIGHT_PX), "x")
             .with_badges(TerminalBadges {
-                spinner: false,
+                running: false,
+                attention: false,
                 bell: true,
                 failed: false,
                 dead: false,
             });
         assert!(i.has_unread_bell);
         assert!(i.badges.bell);
+    }
+
+    #[test]
+    fn badge_stack_is_right_to_left_and_waiting_hides_running_and_bell() {
+        let all = TerminalBadges {
+            running: true,
+            attention: true,
+            bell: true,
+            failed: true,
+            dead: true,
+        };
+        assert_eq!(
+            all.stack(),
+            vec![BadgeKind::Dead, BadgeKind::Failed, BadgeKind::Attention]
+        );
+        let running = TerminalBadges {
+            running: true,
+            ..TerminalBadges::default()
+        };
+        assert_eq!(running.stack(), vec![BadgeKind::Running]);
+        let bell = TerminalBadges {
+            bell: true,
+            attention: false,
+            ..TerminalBadges::default()
+        };
+        assert_eq!(bell.stack(), vec![BadgeKind::Bell]);
+    }
+
+    #[test]
+    fn elision_margin_counts_the_attention_badge() {
+        let b = TerminalBadges {
+            attention: true,
+            ..TerminalBadges::default()
+        };
+        assert_eq!(elision_margin_for(b), 40);
+    }
+
+    #[test]
+    fn glyphs_are_the_agreed_emoji() {
+        assert_eq!(BadgeKind::Dead.glyph(), "👻");
+        assert_eq!(BadgeKind::Failed.glyph(), "🔺");
+        assert_eq!(BadgeKind::Attention.glyph(), "✋");
+        assert_eq!(BadgeKind::Bell.glyph(), "🔊");
+        assert_eq!(BadgeKind::Running.glyph(), "⏳");
+    }
+
+    fn item() -> TerminalListItem {
+        TerminalListItem::new(
+            Rect::new(0.0, 0.0, 220.0, TerminalListItem::HEIGHT_PX),
+            "Next.js (:3000)",
+        )
+    }
+
+    #[test]
+    fn attention_bar_shows_on_an_inactive_waiting_row_only() {
+        let waiting = TerminalBadges {
+            attention: true,
+            ..TerminalBadges::default()
+        };
+        let idle = item().with_badges(waiting);
+        let bar = idle
+            .attention_bar_rect()
+            .expect("bar on an idle waiting row");
+        assert_eq!(bar.x, idle.rect.x);
+        assert_eq!(bar.width, 3.0);
+        let active = item()
+            .with_badges(waiting)
+            .with_state(InteractionState::Active);
+        assert!(active.attention_bar_rect().is_none());
+        assert!(item().attention_bar_rect().is_none());
+    }
+
+    #[test]
+    fn badge_rects_march_left_from_the_padding() {
+        let b = TerminalBadges {
+            dead: true,
+            attention: true,
+            ..TerminalBadges::default()
+        };
+        let i = item().with_badges(b);
+        let rects = i.badge_rects();
+        assert_eq!(rects.len(), 2);
+        assert_eq!(rects[0].0, BadgeKind::Dead);
+        assert_eq!(rects[0].1.right(), i.rect.right() - TerminalListItem::PAD_X);
+        assert_eq!(rects[1].1.right(), rects[0].1.x - 4.0);
     }
 }
