@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.21** (single instance; completed 2026-10-05) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.22** (enclosed characters + Windows key input; completed 2026-10-05) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -1564,7 +1564,17 @@ Key patterns that are easy to break:
   re-enter), and IME-related queries read from the snapshot type
   (`ImeSnapshot`) rather than borrowing the host live.
 
-## v0.4.22 enclosed-character rendering (implemented, QA pending)
+## v0.4.22 enclosed-character rendering (2026-10-05 completed, tag `v0.4.22`)
+
+The first release completed under the Gate 1 + Gate 2 rule (no manual QA). Gate 1:
+macOS `577a7b9` and Windows `906441f` (results-only diff) 11/11 gates each, Windows
+2,235 passed / 0 failed / 7 ignored; `qa merge` / `qa status v0.4.22` exit 0. Gate 2:
+whole-branch review "With fixes" -> fixed; a follow-up review of the Metal test
+(`577a7b9`) and the manual-QA policy change found no code defect. The policy change
+(`caf44f1`, xtask + docs) and a doc fix (`1c03678`) landed after the records, by
+洋一郎さん's choice to avoid a second macOS run; their tests passed in the Windows
+`qa run --gates lint,build,test,link` (2,237 / 0 / 7), and a HEAD-vs-records warning
+for `qa status` is in roadmap §5.3.
 
 Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) retain
 one terminal cell so shell/CLI cursor positions stay aligned. The shared
