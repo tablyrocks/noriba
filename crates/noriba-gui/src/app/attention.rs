@@ -1,0 +1,69 @@
+//! v0.4.23: the App side of the attention state (spec §2.6, §3.5).
+
+use std::time::Instant;
+
+use super::App;
+use crate::attention::AttentionChange;
+use crate::state::ids::TerminalId;
+use crate::state::project::TerminalStatus;
+
+impl App {
+    /// Phase A's notification syncs, in order (spec §2.6). `render` and
+    /// the test seam both call this one function.
+    pub(super) fn run_notification_syncs(&mut self) {
+        let finished = self.sync_shell_integration_events_inner();
+        let session_bells = self.take_session_bells();
+        self.sync_attention_events(&session_bells, &finished);
+        self.dispatch_bells(&session_bells);
+    }
+
+    /// Feed every live session's tracker and mirror the changes into
+    /// `AppState::attention`. Dead sessions stay in `sessions` after the
+    /// reap, so they are skipped explicitly.
+    pub(super) fn sync_attention_events(
+        &mut self,
+        session_bells: &[(TerminalId, u64)],
+        finished: &[TerminalId],
+    ) {
+        let now = Instant::now();
+        let window_active = self.window_active_for_notify();
+        let mut entered = false;
+        let mut changed = false;
+        let tids: Vec<TerminalId> = self.sessions.keys().copied().collect();
+        for tid in tids {
+            let alive = self
+                .state
+                .find_terminal(tid)
+                .is_some_and(|t| t.status == TerminalStatus::Alive);
+            let Some(session) = self.sessions.get_mut(&tid) else {
+                continue;
+            };
+            if !alive {
+                session.discard_notifications();
+                continue;
+            }
+            let bells = session_bells
+                .iter()
+                .find(|(t, _)| *t == tid)
+                .map_or(0, |(_, n)| *n);
+            match session.observe_attention(bells, finished.contains(&tid), now) {
+                Some(AttentionChange::Entered) => {
+                    self.state.attention.insert(tid, session.attention_state());
+                    entered = true;
+                    changed = true;
+                }
+                Some(AttentionChange::Exited) => {
+                    self.state.attention.remove(&tid);
+                    changed = true;
+                }
+                None => {}
+            }
+        }
+        if entered && !window_active {
+            self.flash_taskbar_for_notify();
+        }
+        if changed {
+            self.invalidate();
+        }
+    }
+}

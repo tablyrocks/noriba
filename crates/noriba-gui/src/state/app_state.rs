@@ -4,7 +4,9 @@
 //! bookkeeping needed to route input and lay out the widget tree.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
+use crate::attention::Attention;
 use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::modal::{Modal, ModalPresentation};
 use crate::state::project::{Project, TerminalSpec};
@@ -62,6 +64,10 @@ pub struct AppState {
     /// v0.4.6: terminals with a non-zero exit awaiting user acknowledgment.
     /// Cleared on `set_active_terminal` / `close_terminal` / `reconnect_terminal`.
     pub unread_failures: HashMap<TerminalId, ExitInfo>,
+    /// v0.4.23: terminals waiting for the user (only `Attention::Waiting`
+    /// entries). A state, not an unread mark: activating the terminal does
+    /// not clear it (spec §0).
+    pub attention: HashMap<TerminalId, Attention>,
     /// v0.4.6: pending completion notifications. Max 3 stacked; oldest
     /// dropped on overflow. Coexists with v0.4.2 crash toasts (`toasts`)
     /// in the same bottom-right vertical stack.
@@ -131,6 +137,7 @@ impl AppState {
             toasts: Vec::new(),
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
+            attention: HashMap::new(),
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
         }
@@ -164,10 +171,19 @@ impl AppState {
             toasts: Vec::new(),
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
+            attention: HashMap::new(),
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
         };
         (state, pid)
+    }
+
+    /// v0.4.23: `(terminal, waiting since)` for every waiting terminal.
+    pub fn waiting_terminals(&self) -> Vec<(TerminalId, Instant)> {
+        self.attention
+            .iter()
+            .filter_map(|(tid, a)| a.waiting_since().map(|since| (*tid, since)))
+            .collect()
     }
 
     /// Which project owns `tid`, if any.
@@ -307,6 +323,7 @@ impl AppState {
     fn forget_terminal_notifications(&mut self, tid: TerminalId) {
         self.unread_bells.remove(&tid);
         self.unread_failures.remove(&tid);
+        self.attention.remove(&tid);
         self.toasts.retain(|t| match t {
             ToastItem::SessionCrash { terminal_id, .. } => *terminal_id != tid,
             ToastItem::StartupCrash { .. } => true,

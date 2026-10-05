@@ -256,6 +256,7 @@ pub use lifecycle::Persistence;
 pub use lifecycle::TestBoot;
 use lifecycle::spawn_session;
 
+mod attention;
 mod sync;
 
 mod input;

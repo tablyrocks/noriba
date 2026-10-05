@@ -379,6 +379,22 @@ impl App {
         self.cursor_blinking = blinking;
     }
 
+    /// Test-only (v0.4.23): run Phase A's notification syncs (shell
+    /// integration, attention, bells) exactly as `render` does.
+    #[doc(hidden)]
+    pub fn test_run_notification_syncs(&mut self) {
+        self.run_notification_syncs();
+    }
+
+    /// Test-only (v0.4.23): feed `bytes` straight into a session's
+    /// terminal, bypassing its PTY (works for a Dead session too).
+    #[doc(hidden)]
+    pub fn test_push_session_bytes(&mut self, tid: TerminalId, bytes: &[u8]) {
+        if let Some(session) = self.sessions.get_mut(&tid) {
+            session.terminal_mut().feed(bytes);
+        }
+    }
+
     /// Test-only: close the given terminal at AppState level (does not
     /// touch `self.sessions` — for predicate testing only).
     #[doc(hidden)]

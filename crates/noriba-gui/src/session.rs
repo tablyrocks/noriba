@@ -21,11 +21,13 @@
 //! Win32 message loop is constructed by `App` and injected into the PTY
 //! before it is handed here — `Session` itself never touches Win32.
 
+use crate::attention::{Attention, AttentionChange, AttentionTracker, Observation};
 use crate::state::session_status::{CommandRecord, SessionStatus};
 use noriba_pty::{ProcessExitStatus, Pty, PtyError};
 use noriba_terminal::{CursorStyle, Row, SelectionMode, Terminal, TerminalDefaults};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// Cap on `Session::command_history` (spec: ring buffer of the most
 /// recent completed commands).
@@ -59,6 +61,11 @@ pub struct Session {
     /// v0.4.6: per-session ring buffer of the most recent 100 completed
     /// commands. In-memory only; NOT persisted to workspace.toml.
     command_history: VecDeque<CommandRecord>,
+    /// v0.4.23: whether this session waits for the user (spec §2.5).
+    attention: AttentionTracker,
+    /// v0.4.23: the last focus report sent (`ESC[I` = true), `None` until
+    /// one is sent or after the program stops asking (DECSET 1004).
+    focus_sent: Option<bool>,
     /// v0.4.8: opt-in ring buffer of the most recent 50 lines of raw PTY
     /// output, kept only when `settings.crash_diagnostics.include_pty_output`
     /// was true at spawn time (`App::spawn_terminal`). `None` means the
@@ -95,6 +102,8 @@ impl Session {
             last_synced_title: None,
             status: SessionStatus::Unknown,
             command_history: VecDeque::with_capacity(COMMAND_HISTORY_CAPACITY),
+            attention: AttentionTracker::new(),
+            focus_sent: None,
             output_tail: None,
         }
     }
@@ -395,6 +404,12 @@ impl Session {
         self.pty = new_pty;
         let banner = b"\r\n\x1b[90m--- [Session Reconnected] ---\x1b[0m\r\n";
         self.terminal.feed(banner);
+        // v0.4.23: the old program's title, notifications and focus
+        // request survive in `terminal`; do not let them act on the new one.
+        self.attention = AttentionTracker::with_seen_title(self.terminal.title());
+        let _ = self.terminal.take_notifications();
+        self.terminal.reset_focus_reporting();
+        self.focus_sent = None;
     }
 
     /// Replace the underlying PTY with a new one without writing the reconnection banner.
@@ -429,6 +444,40 @@ impl Session {
             self.command_history.pop_front();
         }
         self.command_history.push_back(record);
+    }
+
+    /// v0.4.23: feed this frame's cues to the attention tracker. Drains
+    /// the terminal's desktop notifications.
+    pub fn observe_attention(
+        &mut self,
+        bells: u64,
+        shell_command_finished: bool,
+        now: Instant,
+    ) -> Option<AttentionChange> {
+        let notifications = self.terminal.take_notifications().len();
+        let obs = Observation {
+            title: self.terminal.title(),
+            notifications,
+            bells,
+            shell_command_finished,
+            now,
+        };
+        self.attention.observe(&obs)
+    }
+
+    /// v0.4.23: drop queued desktop notifications without using them
+    /// (a Dead session).
+    pub fn discard_notifications(&mut self) {
+        let _ = self.terminal.take_notifications();
+    }
+
+    /// v0.4.23: the user sent input to this session.
+    pub fn note_user_input(&mut self) -> Option<AttentionChange> {
+        self.attention.user_input()
+    }
+
+    pub fn attention_state(&self) -> Attention {
+        self.attention.state()
     }
 }
 
