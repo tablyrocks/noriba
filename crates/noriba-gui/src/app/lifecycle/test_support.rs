@@ -19,7 +19,7 @@ use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::ShellChoice;
 use crate::widget_tree::build::build_widget_tree;
 
-use super::super::render::{apply_running_badges, draw_scene, viewport_rect_for};
+use super::super::render::{apply_session_badges, draw_scene, viewport_rect_for};
 use super::super::{App, AppError};
 use super::boot_spawn::seeded_test_workspace;
 use super::{AppParts, Persistence};
@@ -255,6 +255,17 @@ impl App {
         }
     }
 
+    /// Test-only (v0.4.23): the widget tree `render` would draw at
+    /// 800×600, scale 1, after the session-badge pass.
+    #[doc(hidden)]
+    pub fn test_build_widget_tree(&mut self) -> crate::widget_tree::WidgetTree {
+        let viewport = viewport_rect_for((800, 600), 1.0);
+        self.refresh_modal_presentation();
+        let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
+        apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
+        tree
+    }
+
     /// Test-only: build the widget tree for a `width_px × height_px`
     /// surface at `scale` and draw it offscreen through `draw_scene`,
     /// returning BGRA pixels and the median BeginDraw..EndDraw time of 20
@@ -277,7 +288,7 @@ impl App {
         let viewport = viewport_rect_for((width_px, height_px), scale);
         self.refresh_modal_presentation();
         let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
-        apply_running_badges(&mut tree, &self.sessions);
+        apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
         self.resize_all_project_sessions_to_layout(&tree);
 
         let clip = update_clip.map(|r| Bounds {
@@ -377,6 +388,29 @@ impl App {
     #[doc(hidden)]
     pub fn test_set_cursor_blinking(&mut self, blinking: bool) {
         self.cursor_blinking = blinking;
+    }
+
+    /// Test-only (v0.4.23): run Phase A's notification syncs (shell
+    /// integration, attention, bells) exactly as `render` does.
+    #[doc(hidden)]
+    pub fn test_run_notification_syncs(&mut self) {
+        self.run_notification_syncs();
+    }
+
+    /// Test-only (v0.4.23): feed `bytes` straight into a session's
+    /// terminal, bypassing its PTY (works for a Dead session too).
+    #[doc(hidden)]
+    pub fn test_push_session_bytes(&mut self, tid: TerminalId, bytes: &[u8]) {
+        if let Some(session) = self.sessions.get_mut(&tid) {
+            session.terminal_mut().feed(bytes);
+        }
+    }
+
+    /// Test-only (v0.4.23): the paste path (`Ctrl+Shift+V` / `⌘V`, right
+    /// click, D&D) without the OS clipboard.
+    #[doc(hidden)]
+    pub fn test_send_as_paste(&mut self, text: &str) {
+        self.send_as_paste(text);
     }
 
     /// Test-only: close the given terminal at AppState level (does not
@@ -593,6 +627,29 @@ impl App {
         let (session, fake) = crate::session::session_with_fake(80, 24);
         self.sessions.insert(tid, session);
         (tid, fake)
+    }
+
+    /// Test-only (v0.4.23): a new non-default project holding one FakePty
+    /// terminal. `AppState::add_project` adds it to `expanded_projects`
+    /// and leaves the active project / terminal alone.
+    #[doc(hidden)]
+    pub fn test_add_project_with_fake_terminal(
+        &mut self,
+    ) -> (
+        crate::state::ids::ProjectId,
+        TerminalId,
+        std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
+    ) {
+        let pid = self.state.add_project("other".to_string());
+        let tid = TerminalId::new();
+        if let Some(project) = self.state.projects.iter_mut().find(|p| p.id == pid) {
+            let mut spec = TerminalSpec::plant(ShellChoice::from_config(&Config::default()), None);
+            spec.id = tid;
+            project.terminals.push(spec);
+        }
+        let (session, fake) = crate::session::session_with_fake(80, 24);
+        self.sessions.insert(tid, session);
+        (pid, tid, fake)
     }
 
     /// Test-only: the text the user is looking at (honours the scrolled

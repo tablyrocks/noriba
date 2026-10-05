@@ -59,7 +59,7 @@ impl App {
     /// bracketed-paste mode, otherwise sends raw. Empty text is a
     /// no-op. Shared between `paste()` (clipboard) and
     /// `on_drop_files()` (v0.3.5 external drop).
-    pub(super) fn send_as_paste(&mut self, text: &str) {
+    pub(in crate::app) fn send_as_paste(&mut self, text: &str) {
         if text.is_empty() {
             return;
         }
@@ -100,6 +100,7 @@ impl App {
         } else {
             let _ = session.send(text.as_bytes());
         }
+        self.note_user_input(tid);
     }
 
     /// The v0.3.5 file-drop gate evaluated at `(x, y)` (client-area

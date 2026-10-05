@@ -28,7 +28,7 @@ pub enum MenuCommand {
 
 /// Every noriba item in the main menu, in menu order (spec §2-1).
 /// `Cmd+1..9` (`SelectTerminalByIndex`) is deliberately not in the menu.
-pub const MENU_COMMANDS: [MenuCommand; 12] = [
+pub const MENU_COMMANDS: [MenuCommand; 13] = [
     MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
     MenuCommand::Shortcut(ShortcutAction::OpenShellPicker),
     MenuCommand::Shortcut(ShortcutAction::CloseActiveTerminal),
@@ -39,6 +39,7 @@ pub const MENU_COMMANDS: [MenuCommand; 12] = [
     MenuCommand::Paste,
     MenuCommand::Shortcut(ShortcutAction::FocusPrevTerminal),
     MenuCommand::Shortcut(ShortcutAction::FocusNextTerminal),
+    MenuCommand::Shortcut(ShortcutAction::JumpToNextWaiting),
     MenuCommand::Shortcut(ShortcutAction::CycleProjectPrev),
     MenuCommand::Shortcut(ShortcutAction::CycleProjectNext),
 ];
@@ -59,6 +60,7 @@ impl MenuCommand {
                 ShortcutAction::RenameActiveProject => 8,
                 ShortcutAction::DeleteActiveProject => 9,
                 ShortcutAction::OpenTerminalSettings => 10,
+                ShortcutAction::JumpToNextWaiting => 11,
                 ShortcutAction::SelectTerminalByIndex(i) => 100 + isize::from(i),
             },
             MenuCommand::Copy => 20,
@@ -79,6 +81,7 @@ impl MenuCommand {
             8 => ShortcutAction::RenameActiveProject,
             9 => ShortcutAction::DeleteActiveProject,
             10 => ShortcutAction::OpenTerminalSettings,
+            11 => ShortcutAction::JumpToNextWaiting,
             20 => return Some(MenuCommand::Copy),
             21 => return Some(MenuCommand::Paste),
             101..=109 => ShortcutAction::SelectTerminalByIndex((tag - 100) as u8),
@@ -99,6 +102,7 @@ impl MenuCommand {
                 ShortcutAction::DeleteActiveProject => "Delete Project",
                 ShortcutAction::FocusPrevTerminal => "Previous Terminal",
                 ShortcutAction::FocusNextTerminal => "Next Terminal",
+                ShortcutAction::JumpToNextWaiting => "Next Waiting Terminal",
                 ShortcutAction::CycleProjectPrev => "Previous Project",
                 ShortcutAction::CycleProjectNext => "Next Project",
                 ShortcutAction::SelectTerminalByIndex(_) => "Select Terminal",
@@ -181,6 +185,7 @@ impl App {
                 ShortcutAction::FocusPrevTerminal | ShortcutAction::FocusNextTerminal => {
                     active_project.is_some_and(|p| p.terminals.len() >= 2)
                 }
+                ShortcutAction::JumpToNextWaiting => !self.state.attention.is_empty(),
                 ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                     self.state.projects.len() >= 2
                 }
@@ -284,7 +289,7 @@ mod tests {
     #[test]
     fn mac_menu_key_equivalents_match_the_spec_table() {
         // Spec §2-1: every noriba item is Cmd + one key, no other modifier.
-        let expected: [(MenuCommand, u32); 12] = [
+        let expected: [(MenuCommand, u32); 13] = [
             (
                 MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
                 VK_OEM_COMMA,
@@ -312,6 +317,10 @@ mod tests {
             (
                 MenuCommand::Shortcut(ShortcutAction::FocusNextTerminal),
                 VK_RIGHT,
+            ),
+            (
+                MenuCommand::Shortcut(ShortcutAction::JumpToNextWaiting),
+                0x4A,
             ),
             (
                 MenuCommand::Shortcut(ShortcutAction::CycleProjectPrev),

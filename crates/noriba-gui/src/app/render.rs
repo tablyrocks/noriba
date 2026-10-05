@@ -17,6 +17,7 @@ use super::PlatformBackend;
 use noriba_render::{Affine, Bounds, Canvas, ClipShape, Color, RenderBackend, RenderFrame};
 
 use crate::animation::AnimationState;
+use crate::attention::Attention;
 use crate::hit_test::HitTestMap;
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
@@ -69,16 +70,21 @@ pub(super) fn pixel_to_cell_math(
 /// so this runs as a short post-pass right after the tree is built,
 /// mirroring how `resize_all_project_sessions_to_layout` also mutates live
 /// state from the freshly built tree.
-pub(super) fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<TerminalId, Session>) {
+pub(super) fn apply_session_badges(
+    tree: &mut WidgetTree,
+    sessions: &HashMap<TerminalId, Session>,
+    attention: &HashMap<TerminalId, Attention>,
+) {
     let now = Instant::now();
     for node in &mut tree.nodes {
         match node {
             WidgetNode::Sidebar { project_rows, .. } => {
                 for row in project_rows {
                     for terminal in &mut row.terminals {
-                        terminal.is_running = sessions
-                            .get(&terminal.tid)
-                            .is_some_and(|s| matches!(s.status(), SessionStatus::Running { .. }));
+                        terminal.is_running = !attention.contains_key(&terminal.tid)
+                            && sessions.get(&terminal.tid).is_some_and(|s| {
+                                matches!(s.status(), SessionStatus::Running { .. })
+                            });
                     }
                 }
             }
@@ -87,7 +93,8 @@ pub(super) fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<Ter
                     let Some(session) = sessions.get(&card.tid) else {
                         continue;
                     };
-                    card.is_running = matches!(session.status(), SessionStatus::Running { .. });
+                    card.is_running = !attention.contains_key(&card.tid)
+                        && matches!(session.status(), SessionStatus::Running { .. });
                 }
             }
             WidgetNode::MainTerminalContainer {
@@ -95,9 +102,11 @@ pub(super) fn apply_running_badges(tree: &mut WidgetTree, sessions: &HashMap<Ter
                 status_label,
                 ..
             } => {
-                *status_label = active_terminal
-                    .and_then(|tid| sessions.get(&tid))
-                    .and_then(|session| main_terminal_status_label(session.status(), now));
+                *status_label = active_terminal.and_then(|tid| {
+                    let session = sessions.get(&tid)?;
+                    let waiting_since = attention.get(&tid).and_then(Attention::waiting_since);
+                    main_terminal_status_label(session.status(), waiting_since, now)
+                });
             }
             _ => {}
         }
@@ -400,8 +409,7 @@ impl App {
         // clobber cwd-derived names.
         self.sync_terminal_names();
         self.sync_terminal_cwds();
-        self.sync_shell_integration_events();
-        self.sync_bell_events();
+        self.run_notification_syncs();
 
         // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion
@@ -431,6 +439,24 @@ impl App {
             self.window().invalidate();
         }
 
+        // v0.4.23: the waiting label changes once a minute. While a
+        // command runs the spinner tick already repaints; otherwise
+        // repaint when the shown minute changes (the cursor blink keeps
+        // frames coming while the window is focused).
+        let waiting_minute = self
+            .state
+            .active_terminal
+            .and_then(|tid| self.state.attention.get(&tid))
+            .and_then(Attention::waiting_since)
+            .map(|since| since.elapsed().as_secs() / 60);
+        if !any_running
+            && waiting_minute.is_some()
+            && waiting_minute != self.last_waiting_label_minute
+        {
+            self.window().invalidate();
+        }
+        self.last_waiting_label_minute = waiting_minute;
+
         // Sync watchdog (existing behavior).
         let now = Instant::now();
         let sync_pending = self
@@ -450,7 +476,7 @@ impl App {
         let cell_metrics = self.painter.cell_size();
         self.refresh_modal_presentation();
         let mut tree = build_widget_tree(&mut self.state, viewport, cell_metrics);
-        apply_running_badges(&mut tree, &self.sessions);
+        apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
         self.resize_all_project_sessions_to_layout(&tree);
 
         let bell_flash_alpha = if let Some(anim) = self.bell_flash {

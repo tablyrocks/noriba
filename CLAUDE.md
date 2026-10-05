@@ -1627,6 +1627,50 @@ Known limitation of the ConPTY input path: every win32-input-mode event noriba w
 is key-down only (no key-up); `ReadKey` / readline / VT readers are fine, but a console
 app that tracks key-up through `ReadConsoleInput` sees keys that never come up.
 
+## v0.4.23 attention state (2026-10-06 implemented, Gate 1 / Gate 2 pending)
+
+A terminal that is waiting for the user (an AI agent at a permission prompt or
+done with its turn) is marked "waiting": an amber ✋ badge, an amber fill + bar
+on an inactive Sidebar row, an amber border on an inactive PreviewCard, and
+`✋ Waiting for input — Nm` in the MainTerminal header (before Running).
+`noriba-terminal` parses OSC 9 (not its numeric `9;N` subcommands), OSC
+777;notify and OSC 99 (one notification per kitty id) into
+`Terminal::take_notifications` (a BEL that terminates an OSC is not counted as a
+bell, as before; a test pins it), and DECSET 1004 (focus reporting) is tracked (`ESC[I` / `ESC[O`). `noriba_gui::attention`
+holds the pure `classify` (Claude Code / Codex / Gemini CLI window titles ->
+working / waiting / unknown), the `tracker` (enter on a waiting title, a
+working-to-unknown title, a notification or an agent's BEL; keep the start time;
+exit on a working title, OSC 133 D, or user input - input ends a wait of any
+source unless the current title still classifies as waiting, so an agent that
+exits without OSC 133 D does not leave ✋ behind once the shell retitles; a shell
+that never retitles keeps the agent's waiting title, so ✋ stays until a working
+title or OSC 133 D arrives) and `jump`. `AppState::attention` holds the waiting terminals.
+Antigravity CLI sets no title by default and sends `OSC 9` only with
+`notifications: true` in `~/.gemini/antigravity-cli/settings.json` (known
+limitation: otherwise it is not detected; its approval prompt sends nothing).
+Badges are colour emoji, right to left 👻 (DEAD, 16px slot in the gallery) 🔺 ✋
+🔊 ⏳; a waiting terminal hides ⏳ and 🔊 at display time
+(`TerminalBadges::stack`). `Ctrl+Shift+J` / `⌘J` activates the next waiting
+terminal oldest-first across projects (expanding its project, wrapping, never
+clearing the wait; ignored under a modal). Entering a wait in the background
+requests one taskbar flash / Dock bounce. Sessions that enable DECSET 1004
+receive focus reports on window focus and active-terminal changes; on Windows
+every session gets them, because ConPTY itself sends `?1004h` at startup (spec
+R5 / §2.3).
+Invariants to preserve:
+- Titles are read live through `Terminal::title()`, never `take_title_update`
+  (that one is consumed by the naming code).
+- BELs are drained exactly once per frame by `take_session_bells`; the bell
+  still sounds for a waiting terminal, but it gets no unread bell badge.
+- `run_notification_syncs` is the single Phase A entry for the attention /
+  notification / focus-report pipeline; OSC 133 D is applied last, so a finish
+  in the same observation wins over a title entry.
+- Dead sessions are skipped (the Dead transition clears an existing wait, queued
+  cues never re-enter), and Reconnect reseeds the tracker and resets 1004.
+- Each focus report is one `send` (ESC[I / ESC[O); ConPTY passes them through
+  after Unicode input.
+- QA: `docs/qa/attention.toml` ATTN-001..011 (ATTN-010 / 011 manual, optional).
+
 ## Testing conventions
 
 - **A release is complete when Gate 1 and Gate 2 pass** (2026-10-05, 洋一郎さん's

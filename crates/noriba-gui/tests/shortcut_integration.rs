@@ -114,6 +114,14 @@ fn ctrl_shift_right_cycles_terminals_and_wraps() {
 }
 
 #[test]
+fn ctrl_shift_j_resolves_to_jump_to_next_waiting() {
+    assert_eq!(
+        key_to_shortcut(0x4A, ctrl_shift(), ShortcutScheme::Windows),
+        Some(ShortcutAction::JumpToNextWaiting)
+    );
+}
+
+#[test]
 fn ctrl_shift_left_cycles_terminals_and_wraps() {
     let (mut state, terms) = state_with_n_terminals(3);
     state.set_active_terminal(terms[0]);

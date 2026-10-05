@@ -110,6 +110,7 @@ impl App {
             // eat what the user is trying to type) and drops the selection.
             session.prepare_for_typing();
             let _ = session.send(&bytes);
+            self.note_user_input(tid);
             true
         } else {
             false
@@ -172,6 +173,10 @@ impl App {
                     self.start_gradient_transition(prev_active, self.state.active_terminal);
                     self.mark_dirty();
                 }
+                true
+            }
+            ShortcutAction::JumpToNextWaiting => {
+                self.jump_to_next_waiting();
                 true
             }
             ShortcutAction::OpenNewProject => {
@@ -268,6 +273,9 @@ impl App {
         };
         session.prepare_for_typing();
         let _ = session.send(text.as_bytes());
+        if let Some(tid) = self.state.active_terminal {
+            self.note_user_input(tid);
+        }
     }
 
     /// Clear composition state defensively — called on

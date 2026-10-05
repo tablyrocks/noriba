@@ -204,6 +204,7 @@ impl App {
         if let Some(session) = self.sessions.get_mut(&tid) {
             session.reconnect(new_pty);
         }
+        self.state.attention.remove(&tid);
         // The new shell's exit, if any, starts its own grace period.
         self.exit_pending_since.remove(&tid);
         if let Some(spec) = self.state.find_terminal_mut(tid) {
@@ -317,6 +318,7 @@ impl App {
                     signal: signal.clone(),
                 };
                 let terminal_name = spec.display_name();
+                self.state.attention.remove(&tid);
                 self.state.push_toast(ToastItem::SessionCrash {
                     terminal_id: tid,
                     terminal_name,

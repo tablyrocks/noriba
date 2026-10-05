@@ -104,6 +104,7 @@ impl AppState {
             toasts: Vec::new(),
             unread_bells: HashSet::new(),
             unread_failures: HashMap::new(),
+            attention: HashMap::new(), // v0.4.23: runtime-only, never persisted
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
         }

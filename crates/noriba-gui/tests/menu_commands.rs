@@ -238,3 +238,14 @@ fn menu_copy_with_a_selection_writes_exactly_the_selection() {
 
     assert_eq!(app.window().read_clipboard_text().as_deref(), Some("alpha"));
 }
+
+#[test]
+fn next_waiting_terminal_is_enabled_only_when_something_waits() {
+    let mut app = prepared_app();
+    assert!(!app.menu_item_enabled(sc(ShortcutAction::JumpToNextWaiting)));
+    let (_tid, fake) = app.test_seed_fake_session_inactive();
+    fake.lock().unwrap().push_incoming(b"\x1b]9;hi\x07");
+    app.test_pump_all_sessions();
+    app.test_run_notification_syncs();
+    assert!(app.menu_item_enabled(sc(ShortcutAction::JumpToNextWaiting)));
+}

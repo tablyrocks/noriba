@@ -119,7 +119,8 @@ pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem
         InteractionState::Idle
     };
     let badges = TerminalBadges {
-        spinner: row.is_running,
+        running: row.is_running,
+        attention: row.is_waiting,
         bell: row.has_unread_bell,
         failed: row.has_unread_failure,
         dead: row.is_dead,

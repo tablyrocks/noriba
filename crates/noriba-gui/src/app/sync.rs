@@ -122,34 +122,47 @@ impl App {
         self.window().is_window_active()
     }
 
-    /// Drain bell events from all sessions and dispatch feedback according to the 2x2 matrix.
-    pub fn sync_bell_events(&mut self) {
-        let bell_style = self.settings.terminal.bell;
-        if bell_style == BellStyle::Off {
-            for session in self.sessions.values_mut() {
-                let _ = session.take_bell_events();
-            }
-            return;
-        }
-
+    /// Drain every session's BELs once per frame (v0.4.23: shared by the
+    /// attention tracker and the bell dispatch).
+    pub(super) fn take_session_bells(&mut self) -> Vec<(TerminalId, u64)> {
         let mut session_bells = Vec::with_capacity(self.sessions.len());
         for (tid, session) in &mut self.sessions {
             let bells = session.take_bell_events();
             if bells > 0 {
-                tracing::info!(tid = ?tid, count = bells, "BEL received");
+                tracing::debug!(tid = ?tid, count = bells, "BEL received");
                 session_bells.push((*tid, bells));
             }
+        }
+        session_bells
+    }
+
+    /// Drain bell events from all sessions and dispatch feedback according to the 2x2 matrix.
+    pub fn sync_bell_events(&mut self) {
+        let session_bells = self.take_session_bells();
+        self.dispatch_bells(&session_bells);
+    }
+
+    /// Dispatch already-drained bells (sound / screen flash / taskbar /
+    /// unread badge) according to `BellStyle` and the 2x2 matrix.
+    pub(super) fn dispatch_bells(&mut self, session_bells: &[(TerminalId, u64)]) {
+        let bell_style = self.settings.terminal.bell;
+        if bell_style == BellStyle::Off {
+            return;
         }
 
         let actions = evaluate_bell_dispatch(
             bell_style,
             self.window_active_for_notify(),
             self.state.active_terminal,
-            &session_bells,
+            session_bells,
         );
 
         let mut invalidated = false;
         for tid in actions.unread_terminals {
+            // v0.4.23: a waiting terminal shows ✋, not 🔊.
+            if self.state.attention.contains_key(&tid) {
+                continue;
+            }
             if self.state.unread_bells.insert(tid) {
                 invalidated = true;
             }
@@ -193,6 +206,14 @@ impl App {
     /// instead (see `App::insert_test_session`, `App::simulate_session_exit`).
     #[doc(hidden)]
     pub fn sync_shell_integration_events(&mut self) {
+        let _ = self.sync_shell_integration_events_inner();
+    }
+
+    /// The body of `sync_shell_integration_events`; also returns the
+    /// terminals that reported an OSC 133 D this frame (v0.4.23: fed to
+    /// the attention tracker).
+    pub(super) fn sync_shell_integration_events_inner(&mut self) -> Vec<TerminalId> {
+        let mut finished = Vec::new();
         let threshold_secs = self.settings.notification.long_command_threshold_secs;
         // Snapshot foreground state ONCE per pump to avoid a
         // GetForegroundWindow race across multiple sessions in the same frame.
@@ -209,9 +230,13 @@ impl App {
                 session.terminal_mut().take_shell_events()
             };
             for event in events {
+                if matches!(event, ShellIntegrationEvent::CommandFinish { .. }) {
+                    finished.push(tid);
+                }
                 self.apply_shell_event(tid, event, threshold_secs, window_active, active_tid);
             }
         }
+        finished
     }
 
     fn apply_shell_event(
@@ -308,7 +333,7 @@ impl App {
     /// Whether the window is active for the shell-integration notification
     /// pipeline. Checks the test-only override first so integration tests
     /// don't depend on the real OS foreground-window state.
-    fn window_active_for_notify(&self) -> bool {
+    pub(super) fn window_active_for_notify(&self) -> bool {
         self.shell_integration_window_override
             .get()
             .unwrap_or_else(|| self.is_window_active())
@@ -316,7 +341,7 @@ impl App {
 
     /// Flash the taskbar and record the call for
     /// `flash_taskbar_call_count` (test-only observation).
-    fn flash_taskbar_for_notify(&self) {
+    pub(super) fn flash_taskbar_for_notify(&self) {
         self.shell_integration_flash_count
             .set(self.shell_integration_flash_count.get() + 1);
         self.flash_taskbar();

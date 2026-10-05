@@ -1,0 +1,126 @@
+//! v0.4.23: the App side of the attention state (spec §2.6, §3.5).
+
+use std::time::Instant;
+
+use super::App;
+use crate::attention::AttentionChange;
+use crate::state::ids::TerminalId;
+use crate::state::project::TerminalStatus;
+
+impl App {
+    /// Phase A's notification syncs, in order (spec §2.6). `render` and
+    /// the test seam both call this one function.
+    pub(super) fn run_notification_syncs(&mut self) {
+        let finished = self.sync_shell_integration_events_inner();
+        let session_bells = self.take_session_bells();
+        self.sync_attention_events(&session_bells, &finished);
+        self.dispatch_bells(&session_bells);
+        self.sync_focus_reports();
+    }
+
+    /// Feed every live session's tracker and mirror the changes into
+    /// `AppState::attention`. Dead sessions stay in `sessions` after the
+    /// reap, so they are skipped explicitly.
+    pub(super) fn sync_attention_events(
+        &mut self,
+        session_bells: &[(TerminalId, u64)],
+        finished: &[TerminalId],
+    ) {
+        let now = Instant::now();
+        let window_active = self.window_active_for_notify();
+        let mut entered = false;
+        let mut changed = false;
+        let tids: Vec<TerminalId> = self.sessions.keys().copied().collect();
+        for tid in tids {
+            let alive = self
+                .state
+                .find_terminal(tid)
+                .is_some_and(|t| t.status == TerminalStatus::Alive);
+            let Some(session) = self.sessions.get_mut(&tid) else {
+                continue;
+            };
+            if !alive {
+                session.discard_notifications();
+                continue;
+            }
+            let bells = session_bells
+                .iter()
+                .find(|(t, _)| *t == tid)
+                .map_or(0, |(_, n)| *n);
+            match session.observe_attention(bells, finished.contains(&tid), now) {
+                Some(AttentionChange::Entered) => {
+                    self.state.attention.insert(tid, session.attention_state());
+                    entered = true;
+                    changed = true;
+                }
+                Some(AttentionChange::Exited) => {
+                    self.state.attention.remove(&tid);
+                    changed = true;
+                }
+                None => {}
+            }
+        }
+        if entered && !window_active {
+            self.flash_taskbar_for_notify();
+        }
+        if changed {
+            self.invalidate();
+        }
+    }
+
+    /// Send `ESC[I` / `ESC[O` to every live session that enabled DECSET
+    /// 1004 and whose focus changed (spec §2.3). A session has focus when
+    /// the window is focused and it is the active terminal; modals do not
+    /// change it. Each report is one `send`, so ConPTY's win32-input-mode
+    /// tail handling never splits it.
+    pub(super) fn sync_focus_reports(&mut self) {
+        let window_focused = self.state.window_state.focused;
+        let active = self.state.active_terminal;
+        for (tid, session) in self.sessions.iter_mut() {
+            let alive = self
+                .state
+                .find_terminal(*tid)
+                .is_some_and(|t| t.status == TerminalStatus::Alive);
+            if !alive {
+                continue;
+            }
+            let focused = window_focused && active == Some(*tid);
+            if let Some(bytes) = session.focus_report_if_changed(focused)
+                && let Err(err) = session.send(bytes)
+            {
+                tracing::warn!(?err, ?tid, "failed to send a focus report");
+            }
+        }
+    }
+
+    /// `Ctrl+Shift+J` / `⌘J` (spec §3.6): activate the next waiting
+    /// terminal in any project. Returns whether the active terminal changed.
+    pub fn jump_to_next_waiting(&mut self) -> bool {
+        let waiting = self.state.waiting_terminals();
+        let Some(target) = crate::attention::next_waiting(&waiting, self.state.active_terminal)
+        else {
+            return false;
+        };
+        if let Some(pid) = self.state.find_project_of(target) {
+            // Like a sidebar click into another project (v0.4.1 auto-expand).
+            self.state.expanded_projects.insert(pid);
+        }
+        self.set_active_terminal(target);
+        true
+    }
+
+    /// The user sent input to `tid` (keys, IME commit, paste / drop, a
+    /// mouse press reported to a mouse app). Ends a wait of any source
+    /// unless the terminal's current title still classifies as waiting
+    /// (spec §2.6, `AttentionTracker::user_input`). Not called for wheel reports, DSR / CPR replies,
+    /// focus reports or shortcuts.
+    pub(super) fn note_user_input(&mut self, tid: TerminalId) {
+        let Some(session) = self.sessions.get_mut(&tid) else {
+            return;
+        };
+        if session.note_user_input() == Some(AttentionChange::Exited) {
+            self.state.attention.remove(&tid);
+            self.invalidate();
+        }
+    }
+}

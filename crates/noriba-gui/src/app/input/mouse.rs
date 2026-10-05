@@ -254,6 +254,9 @@ impl App {
                     session.clear_selection();
                     let _ = session.send(&bytes);
                 }
+                if let Some(tid) = self.state.active_terminal {
+                    self.note_user_input(tid);
+                }
                 ClickRoute::Pty
             }
         }

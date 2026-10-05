@@ -1,11 +1,13 @@
 use super::super::ShellIntegrationEvent;
 use super::super::Terminal;
+use super::super::notify::{self, NotificationKind, TerminalNotification};
 
 impl Terminal {
     /// Handle an OSC (Operating System Command). v0.1.0 recognises the
     /// title-setting family (`0`, `2`) and stores the new title on the
     /// terminal; OSC 7 sets the current working directory; OSC 133 (v0.4.6)
-    /// carries shell integration events; other OSC kinds are ignored.
+    /// carries shell integration events; OSC 9 / 777 / 99 (v0.4.23) are desktop
+    /// notifications; other OSC kinds are ignored.
     #[inline(never)]
     pub(in crate::terminal) fn handle_osc(&mut self, params: &[Vec<u8>]) {
         let Some(kind) = params.first() else {
@@ -16,6 +18,26 @@ impl Terminal {
             // Pass params starting from the subtype (drop the "133" itself).
             self.handle_osc_133(&params[1..]);
             return;
+        }
+        // v0.4.23: desktop notifications.
+        match kind.as_slice() {
+            b"9" => {
+                if notify::osc9_is_notification(params) {
+                    self.push_notification(NotificationKind::Osc9);
+                }
+                return;
+            }
+            b"777" => {
+                if notify::osc777_is_notification(params) {
+                    self.push_notification(NotificationKind::Osc777);
+                }
+                return;
+            }
+            b"99" => {
+                self.handle_osc_99(params.get(1).map(Vec::as_slice).unwrap_or(b""));
+                return;
+            }
+            _ => {}
         }
         let Some(value) = params.get(1) else {
             return;
@@ -30,6 +52,24 @@ impl Terminal {
         {
             self.cwd = Some(cwd);
         }
+    }
+
+    fn push_notification(&mut self, kind: NotificationKind) {
+        self.notifications.push(TerminalNotification { kind });
+    }
+
+    /// v0.4.23: kitty `OSC 99`. Counts a chunk that completes a
+    /// notification (`d` absent or `1`, not a `p=?` query), once per id.
+    fn handle_osc_99(&mut self, meta: &[u8]) {
+        let meta = notify::parse_osc99_meta(meta);
+        if !meta.done || meta.query {
+            return;
+        }
+        if meta.id.is_some() && meta.id == self.last_osc99_id {
+            return;
+        }
+        self.last_osc99_id = meta.id;
+        self.push_notification(NotificationKind::Osc99);
     }
 
     /// v0.4.6: OSC 133 (FinalTerm shell integration / FTCS) subtype

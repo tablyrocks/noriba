@@ -45,6 +45,7 @@ pub use types::{
 };
 mod decsc;
 mod edit;
+mod notify; // v0.4.23
 mod ops;
 mod print;
 mod scroll; // v0.4.14
@@ -53,6 +54,7 @@ use ops::extract_row_slice;
 #[cfg(test)]
 use print::is_cluster_potentially_incomplete;
 pub mod shell_integration;
+pub use notify::{NotificationKind, TerminalNotification};
 pub use shell_integration::ShellIntegrationEvent;
 mod vt;
 mod width;
@@ -148,6 +150,9 @@ pub struct Terminal {
     /// wrap the payload with the `ESC[200~` / `ESC[201~` markers so the
     /// shell treats it as one atomic paste.
     bracketed_paste: bool,
+    /// v0.4.23: DECSET 1004 (`?1004h` / `?1004l`). When true the GUI sends
+    /// `ESC[I` / `ESC[O` on focus changes. Not touched by `?1049`.
+    focus_reporting: bool,
     /// Latest window title requested via OSC 0 / 2.
     title: Option<String>,
     /// Whether a new window title was received via OSC 0 / 2 since the last `take_title_update`.
@@ -162,6 +167,13 @@ pub struct Terminal {
     /// v0.4.6: OSC 133 events accumulated since the last drain by
     /// `take_shell_events`. Populated by `handle_osc_133`.
     shell_events: Vec<ShellIntegrationEvent>,
+    /// v0.4.23: desktop notifications (OSC 9 / 777 / 99) since the last
+    /// `take_notifications`.
+    notifications: Vec<TerminalNotification>,
+    /// v0.4.23: id of the last OSC 99 notification counted, so kitty's
+    /// multi-chunk notifications (Claude Code sends the same `i=` three
+    /// times) count once. Survives `take_notifications`.
+    last_osc99_id: Option<Vec<u8>>,
     /// v0.4.6: command line captured from OSC 133 ; E, consumed by the
     /// next OSC 133 ; C. Reset when consumed.
     pending_command_line: Option<String>,
@@ -243,11 +255,14 @@ impl Terminal {
             last_leader: None,
             last_printed: None,
             bracketed_paste: false,
+            focus_reporting: false,
             title: None,
             title_updated: false,
             cwd: None,
             bell_count: 0,
             shell_events: Vec::new(),
+            notifications: Vec::new(),
+            last_osc99_id: None,
             pending_command_line: None,
             cursor_style: defaults.cursor_style,
             cursor_blinking: defaults.cursor_blinking,
@@ -420,6 +435,12 @@ impl Terminal {
         std::mem::take(&mut self.shell_events)
     }
 
+    /// v0.4.23: drain the desktop notifications received since the last
+    /// call.
+    pub fn take_notifications(&mut self) -> Vec<TerminalNotification> {
+        std::mem::take(&mut self.notifications)
+    }
+
     /// Fabricate a shell integration event directly, bypassing the OSC 133
     /// parser. Used by `noriba-gui`'s integration tests to drive
     /// `App::sync_shell_integration_events` without an OSC 133 byte stream.
@@ -440,6 +461,22 @@ impl Terminal {
     /// True when the shell has enabled xterm bracketed-paste mode.
     pub fn bracketed_paste_active(&self) -> bool {
         self.bracketed_paste
+    }
+
+    /// v0.4.23: whether the program asked for focus reports (DECSET 1004).
+    pub fn focus_reporting(&self) -> bool {
+        self.focus_reporting
+    }
+
+    /// v0.4.23: forget a focus-report request, for a session whose program
+    /// was replaced (Reconnect) without a terminal reset.
+    pub fn reset_focus_reporting(&mut self) {
+        self.focus_reporting = false;
+    }
+
+    /// v0.4.23: the focus report for `focused`: `ESC [ I` or `ESC [ O`.
+    pub fn focus_report_bytes(focused: bool) -> &'static [u8] {
+        if focused { b"\x1b[I" } else { b"\x1b[O" }
     }
 
     /// Current cursor shape (default, config, or DECSCUSR).

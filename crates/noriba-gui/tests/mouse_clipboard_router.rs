@@ -581,3 +581,28 @@ fn tab_walks_bell_then_clipboard_toggles_then_cancel_and_space_flips_each_toggle
     assert!(!state.copy_on_select, "Space flipped Copy on Select");
     assert!(!state.right_click_paste, "Space flipped Right-Click Paste");
 }
+
+// ---- v0.4.23: mouse input and the attention state ---------------------------
+
+#[test]
+fn a_click_forwarded_to_a_mouse_app_ends_a_notification_wait() {
+    let mut f = fixture();
+    f.feed(b"\x1b[?1000h\x1b[?1006h\x1b]9;waiting\x07");
+    let at = f.cell(0, 0); // renders a frame: Phase A enters the wait
+    assert!(f.app.state().attention.contains_key(&f.tid));
+    f.click(MouseButton::Left, at, 0);
+    assert!(!f.app.state().attention.contains_key(&f.tid));
+}
+
+#[test]
+fn a_wheel_report_does_not_end_a_notification_wait() {
+    let mut f = fixture();
+    f.feed(b"\x1b[?1000h\x1b[?1006h\x1b]9;waiting\x07");
+    let (x, y) = f.cell(0, 0);
+    f.router.on_wheel(&mut f.app, 120, x, y, 0);
+    assert!(
+        f.outgoing().starts_with(b"\x1b[<64;"),
+        "wheel reached the app"
+    );
+    assert!(f.app.state().attention.contains_key(&f.tid));
+}

@@ -38,9 +38,11 @@ pub struct TerminalRow {
     /// v0.4.6: `SessionStatus::Running`. `Session` state lives outside
     /// `AppState`, so `build_widget_tree` leaves this `false` and
     /// `App::render` fills it in from `self.sessions` right after the
-    /// tree is built (see `apply_running_badges`). Drives the static
+    /// tree is built (see `apply_session_badges`). Drives the static
     /// Hourglass badge in the sidebar row.
     pub is_running: bool,
+    /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
+    pub is_waiting: bool,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card
@@ -58,11 +60,13 @@ pub struct PreviewCardLayout {
     /// v0.4.6: `SessionStatus::Running`. `Session` state lives outside
     /// `AppState`, so `build_widget_tree` leaves this `false` and
     /// `App::render` fills it in from `self.sessions` right after the
-    /// tree is built (see `apply_running_badges`). Drives the static
+    /// tree is built (see `apply_session_badges`). Drives the static
     /// Hourglass badge in the preview card header — the original v0.4.6
     /// body-strip status overlay was dropped so the strip never occludes
     /// the miniature terminal's contents.
     pub is_running: bool,
+    /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
+    pub is_waiting: bool,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
@@ -101,7 +105,7 @@ pub enum WidgetNode {
         /// v0.4.6: derived header status label. `Session` state lives
         /// outside `AppState`, so `build_widget_tree` leaves this `None`
         /// and `App::render` fills it in from `self.sessions` right
-        /// after the tree is built (see `apply_running_badges`).
+        /// after the tree is built (see `apply_session_badges`).
         status_label: Option<StatusLabel>,
     },
     /// Shown in place of the entire RightSide when the active project has

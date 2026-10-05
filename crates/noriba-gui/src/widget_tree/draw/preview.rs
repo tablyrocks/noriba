@@ -141,7 +141,8 @@ fn draw_preview_card(
     };
     let gradient_alpha = animations.gradient_value(card.tid, now);
     let badges = TerminalBadges {
-        spinner: card.is_running,
+        running: card.is_running,
+        attention: card.is_waiting,
         bell: card.has_unread_bell,
         failed: card.has_unread_failure,
         dead: card.is_dead,

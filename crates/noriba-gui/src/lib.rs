@@ -14,6 +14,7 @@ pub mod animation;
 // unsupported target fail deep inside `app/mod.rs` on an undefined type.
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub mod app;
+pub mod attention; // v0.4.23
 pub mod cli;
 #[cfg(target_os = "windows")]
 pub mod clipboard;

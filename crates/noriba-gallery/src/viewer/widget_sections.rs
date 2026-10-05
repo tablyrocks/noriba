@@ -13,7 +13,7 @@ use crate::widgets::{
     Badge, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PillButton,
     PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ProjectNode,
     ScaledTerminalRenderer, Sidebar, SidebarHeader, Splitter, SplitterDragState, TOAST_HEIGHT,
-    TOAST_WIDTH, TerminalListItem, ToastNotification,
+    TOAST_WIDTH, TerminalBadges, TerminalListItem, ToastNotification,
 };
 use noriba_render::{Canvas, GridPainter};
 use noriba_terminal::{Row, Terminal};
@@ -219,30 +219,37 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "TerminalListItem — idle / hover / active / focused / unread bell (v0.4.4)",
+        "TerminalListItem — idle / hover / active / focused / unread bell / waiting (v0.4.23)",
     );
     y += CAPTION_HEIGHT;
-    for (col, (state, bell)) in [
-        (InteractionState::Idle, false),
-        (InteractionState::Hover, false),
-        (InteractionState::Active, false),
-        (InteractionState::Focused, false),
-        (InteractionState::Idle, true),
+    // Six samples at 200px pitch keep the row inside the 1280 DIP
+    // snapshot page.
+    for (col, (state, bell, waiting)) in [
+        (InteractionState::Idle, false, false),
+        (InteractionState::Hover, false, false),
+        (InteractionState::Active, false, false),
+        (InteractionState::Focused, false, false),
+        (InteractionState::Idle, true, false),
+        (InteractionState::Idle, false, true),
     ]
     .into_iter()
     .enumerate()
     {
         TerminalListItem::new(
             Rect::new(
-                CANVAS_PAD_X + col as f32 * 240.0,
+                CANVAS_PAD_X + col as f32 * 200.0,
                 y + 8.0,
-                220.0,
+                190.0,
                 TerminalListItem::HEIGHT_PX,
             ),
             "Next.js (:3000)",
         )
         .with_state(state)
-        .with_unread_bell(bell)
+        .with_badges(TerminalBadges {
+            bell,
+            attention: waiting,
+            ..TerminalBadges::default()
+        })
         .draw(canvas, fonts, palette);
     }
     y += BUTTON_ROW_H + SECTION_GAP;
@@ -344,32 +351,69 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "PreviewCard — idle / hover / active / dead / unread bell (v0.4.4)",
+        "PreviewCard — idle / hover / active / dead / unread bell / waiting (v0.4.23)",
     );
     y += CAPTION_HEIGHT;
-    for (col, (state, is_dead, bell, name)) in [
-        (InteractionState::Idle, false, false, "Next.js :3000"),
-        (InteractionState::Hover, false, false, "Next.js :3000"),
-        (InteractionState::Active, false, false, "Next.js :3000"),
-        (InteractionState::Idle, true, false, "Crashed (exit 1)"),
-        (InteractionState::Active, true, false, "Crashed (exit 101)"),
-        (InteractionState::Idle, false, true, "Bell Alert :3000"),
+    // Seven samples at 175px pitch keep the row inside the 1280 DIP
+    // snapshot page.
+    for (col, (state, is_dead, bell, waiting, name)) in [
+        (InteractionState::Idle, false, false, false, "Next.js :3000"),
+        (
+            InteractionState::Hover,
+            false,
+            false,
+            false,
+            "Next.js :3000",
+        ),
+        (
+            InteractionState::Active,
+            false,
+            false,
+            false,
+            "Next.js :3000",
+        ),
+        (
+            InteractionState::Idle,
+            true,
+            false,
+            false,
+            "Crashed (exit 1)",
+        ),
+        (
+            InteractionState::Active,
+            true,
+            false,
+            false,
+            "Crashed (exit 101)",
+        ),
+        (
+            InteractionState::Idle,
+            false,
+            true,
+            false,
+            "Bell Alert :3000",
+        ),
+        (InteractionState::Idle, false, false, true, "Waiting :3000"),
     ]
     .into_iter()
     .enumerate()
     {
         PreviewCard::new(
             Rect::new(
-                CANVAS_PAD_X + col as f32 * 200.0,
+                CANVAS_PAD_X + col as f32 * 175.0,
                 y,
-                180.0,
+                165.0,
                 PreviewCard::HEIGHT_PX,
             ),
             name,
         )
         .with_state(state)
-        .with_dead(is_dead)
-        .with_unread_bell(bell)
+        .with_badges(TerminalBadges {
+            dead: is_dead,
+            bell,
+            attention: waiting,
+            ..TerminalBadges::default()
+        })
         .draw(canvas, fonts, palette, level1);
     }
     y += PreviewCard::HEIGHT_PX + SECTION_GAP;
