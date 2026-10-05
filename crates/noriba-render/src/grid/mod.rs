@@ -334,8 +334,8 @@ impl GridPainter {
     /// which is where blur-inducing subpixel drift shows up in practice;
     /// the right and bottom edges stay derived from the (possibly
     /// fractional) cell metrics so the text still fills the intended
-    /// span. `wrap: true` because the historical terminal text format
-    /// never set a word-wrapping mode (DirectWrite's default is WRAP).
+    /// span. `wrap: false` prevents word-wrapping or vertical pushing
+    /// when rendering individual glyphs within their allocated cell span.
     fn draw_glyph(
         &self,
         canvas: &mut dyn Canvas,
@@ -360,7 +360,7 @@ impl GridPainter {
             color,
             h_align: HAlign::Leading,
             v_align: VAlign::Top,
-            wrap: true,
+            wrap: false,
             clip: false,
             color_glyphs: true,
         });
@@ -816,7 +816,7 @@ mod recording_tests {
     }
 
     #[test]
-    fn d_glyph_text_runs_wrap_do_not_clip_and_enable_colour_glyphs() {
+    fn d_glyph_text_runs_no_wrap_do_not_clip_and_enable_colour_glyphs() {
         let fonts = FakeFontLoader::new();
         // 1.5 so the snapped origin differs from the raw one.
         let mut p = painter(&fonts, 1.5);
@@ -844,7 +844,7 @@ mod recording_tests {
             else {
                 unreachable!()
             };
-            assert!(*wrap);
+            assert!(!*wrap);
             assert!(!*clip);
             assert!(*color_glyphs);
             assert_eq!(*h_align, HAlign::Leading);

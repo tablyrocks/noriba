@@ -1,7 +1,31 @@
 use unicode_properties::{EmojiStatus, UnicodeEmoji};
 use unicode_width::UnicodeWidthChar;
 
+/// Returns whether `ch` is an enclosed character or circled digit that
+/// should be treated as wide (2 cells).
+///
+/// Under Unicode East Asian Width (UAX #11), Enclosed Alphanumerics
+/// (U+2460..=U+24FF) and Dingbats circled digits (U+2776..=U+2793) are
+/// classified as East Asian Ambiguous (A). Standard `unicode-width` returns
+/// 1 in non-CJK mode. However, East Asian fallback fonts (such as Meiryo,
+/// Yu Gothic, Hiragino Sans) render these glyphs at full-width (1em = 2 cells).
+/// If assigned 1 cell, the glyph overflows into the adjacent cell, clobbering
+/// subsequent characters and being erased by cursor redraws.
+/// We explicitly treat them as wide (2 cells) while keeping DEC box drawing
+/// characters (U+2500..=U+257F) at 1 cell so TUI layouts remain intact.
+pub fn is_enclosed_wide_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{2460}'..='\u{24FF}' // Enclosed Alphanumerics (①..⑳, ⑴..⒇, ⒈..⒛, Ⓐ..ⓩ, ⓪..⓿)
+            | '\u{2776}'..='\u{2793}' // Dingbats circled numbers (❶..❿, ➀..➉, ➊..➓)
+            | '\u{3200}'..='\u{32FF}' // Enclosed CJK Letters and Months (㉑..㉟, ㊱..㊿, ㈱, ㊤, etc.)
+    )
+}
+
 pub fn char_cell_width(ch: char) -> u16 {
+    if is_enclosed_wide_char(ch) {
+        return 2;
+    }
     UnicodeWidthChar::width(ch).unwrap_or(1).max(1) as u16
 }
 
