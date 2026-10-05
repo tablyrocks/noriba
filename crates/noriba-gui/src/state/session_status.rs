@@ -3,7 +3,8 @@
 
 use crate::state::ids::TerminalId;
 use noriba_gallery::widgets::{
-    STATUS_FAILED_COLOR, STATUS_RUNNING_COLOR, STATUS_SUCCESS_COLOR, StatusLabel,
+    STATUS_FAILED_COLOR, STATUS_RUNNING_COLOR, STATUS_SUCCESS_COLOR, STATUS_WAITING_COLOR,
+    StatusLabel,
 };
 use std::time::{Duration, Instant, SystemTime};
 
@@ -42,8 +43,26 @@ pub enum SessionStatus {
 /// because it consumes `SessionStatus`, and the dependency direction
 /// (`noriba-gui` -> `noriba-gallery`, never the reverse) keeps that type
 /// out of the gallery crate.
-pub fn main_terminal_status_label(status: &SessionStatus, now: Instant) -> Option<StatusLabel> {
+///
+/// v0.4.23: priority is waiting (`waiting_since`) > Running > Finished.
+pub fn main_terminal_status_label(
+    status: &SessionStatus,
+    waiting_since: Option<Instant>,
+    now: Instant,
+) -> Option<StatusLabel> {
     const RESIDUAL_FADE_AFTER: Duration = Duration::from_secs(3);
+    if let Some(since) = waiting_since {
+        let minutes = now.saturating_duration_since(since).as_secs() / 60;
+        let text = if minutes == 0 {
+            "✋ Waiting for input — <1m".to_string()
+        } else {
+            format!("✋ Waiting for input — {minutes}m")
+        };
+        return Some(StatusLabel {
+            text,
+            color: STATUS_WAITING_COLOR,
+        });
+    }
     match status {
         SessionStatus::Unknown | SessionStatus::Idle => None,
         SessionStatus::Running { start, .. } => {
@@ -65,7 +84,7 @@ pub fn main_terminal_status_label(status: &SessionStatus, now: Instant) -> Optio
             }
             let (glyph, color) = match exit_code {
                 Some(0) | None => ("✓", STATUS_SUCCESS_COLOR),
-                Some(_) => ("❌", STATUS_FAILED_COLOR),
+                Some(_) => ("🔺", STATUS_FAILED_COLOR),
             };
             let code_str = exit_code
                 .map(|c| format!("exit {c}"))
@@ -159,6 +178,7 @@ mod v0_4_6_main_terminal_tests {
                 command: Some("ignored".into()),
                 start: Instant::now() - Duration::from_secs(5),
             },
+            None,
             Instant::now(),
         );
         let t = text.unwrap().text;
@@ -179,6 +199,7 @@ mod v0_4_6_main_terminal_tests {
                 command: None,
                 finished_at: Instant::now() - Duration::from_secs(1),
             },
+            None,
             Instant::now(),
         );
         let t = text.unwrap().text;
@@ -188,7 +209,37 @@ mod v0_4_6_main_terminal_tests {
 
     #[test]
     fn header_label_idle_and_unknown_hidden() {
-        assert!(main_terminal_status_label(&SessionStatus::Idle, Instant::now()).is_none());
-        assert!(main_terminal_status_label(&SessionStatus::Unknown, Instant::now()).is_none());
+        assert!(main_terminal_status_label(&SessionStatus::Idle, None, Instant::now()).is_none());
+        assert!(
+            main_terminal_status_label(&SessionStatus::Unknown, None, Instant::now()).is_none()
+        );
+    }
+
+    #[test]
+    fn waiting_label_wins_and_counts_whole_minutes() {
+        let now = Instant::now();
+        let running = SessionStatus::Running {
+            command: None,
+            start: now,
+        };
+        let label = main_terminal_status_label(&running, Some(now), now).unwrap();
+        assert_eq!(label.text, "✋ Waiting for input — <1m");
+        assert_eq!(label.color, STATUS_WAITING_COLOR);
+        let label = main_terminal_status_label(&running, Some(now - Duration::from_secs(150)), now)
+            .unwrap();
+        assert_eq!(label.text, "✋ Waiting for input — 2m");
+    }
+
+    #[test]
+    fn failed_label_uses_the_red_triangle() {
+        let now = Instant::now();
+        let finished = SessionStatus::Finished {
+            exit_code: Some(1),
+            duration: Duration::from_secs(3),
+            command: None,
+            finished_at: now,
+        };
+        let label = main_terminal_status_label(&finished, None, now).unwrap();
+        assert_eq!(label.text, "🔺 exit 1 in 3s");
     }
 }

@@ -326,3 +326,31 @@ fn reconnect_stops_focus_reports_until_the_new_shell_asks() {
         "no ESC[I / ESC[O to the new shell"
     );
 }
+
+use noriba_gui::widget_tree::WidgetNode;
+
+#[test]
+fn a_waiting_running_terminal_shows_waiting_not_running() {
+    let mut f = fx();
+    let a = f.active.clone();
+    f.feed(&a, b"\x1b]133;C\x1b\\"); // shell: the agent command runs
+    f.feed(&a, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
+    let tree = f.app.test_build_widget_tree();
+    let mut saw_card = false;
+    for node in &tree.nodes {
+        match node {
+            WidgetNode::PreviewCarousel { cards, .. } => {
+                let card = cards.iter().find(|c| c.tid == a.0).expect("card");
+                assert!(card.is_waiting);
+                assert!(!card.is_running, "✋ hides ⏳");
+                saw_card = true;
+            }
+            WidgetNode::MainTerminalContainer { status_label, .. } => {
+                let text = &status_label.as_ref().expect("label").text;
+                assert!(text.starts_with("✋ Waiting for input"), "{text}");
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_card);
+}

@@ -19,7 +19,7 @@ use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::ShellChoice;
 use crate::widget_tree::build::build_widget_tree;
 
-use super::super::render::{apply_running_badges, draw_scene, viewport_rect_for};
+use super::super::render::{apply_session_badges, draw_scene, viewport_rect_for};
 use super::super::{App, AppError};
 use super::boot_spawn::seeded_test_workspace;
 use super::{AppParts, Persistence};
@@ -255,6 +255,17 @@ impl App {
         }
     }
 
+    /// Test-only (v0.4.23): the widget tree `render` would draw at
+    /// 800×600, scale 1, after the session-badge pass.
+    #[doc(hidden)]
+    pub fn test_build_widget_tree(&mut self) -> crate::widget_tree::WidgetTree {
+        let viewport = viewport_rect_for((800, 600), 1.0);
+        self.refresh_modal_presentation();
+        let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
+        apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
+        tree
+    }
+
     /// Test-only: build the widget tree for a `width_px × height_px`
     /// surface at `scale` and draw it offscreen through `draw_scene`,
     /// returning BGRA pixels and the median BeginDraw..EndDraw time of 20
@@ -277,7 +288,7 @@ impl App {
         let viewport = viewport_rect_for((width_px, height_px), scale);
         self.refresh_modal_presentation();
         let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
-        apply_running_badges(&mut tree, &self.sessions);
+        apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
         self.resize_all_project_sessions_to_layout(&tree);
 
         let clip = update_clip.map(|r| Bounds {

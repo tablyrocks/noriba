@@ -120,7 +120,7 @@ pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem
     };
     let badges = TerminalBadges {
         running: row.is_running,
-        attention: false,
+        attention: row.is_waiting,
         bell: row.has_unread_bell,
         failed: row.has_unread_failure,
         dead: row.is_dead,
