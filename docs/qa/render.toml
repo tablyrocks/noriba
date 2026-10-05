@@ -244,6 +244,19 @@ tests = [
 ]
 
 [[item]]
+id = "RENDER-021"
+title = "On Metal with CoreText fallback, representative enclosed glyphs are drawn whole (not cut at the cell edge) and visible inside one cell at scale 1 and 2; an adjacent letter and block cursor retain their pixels and a following cursor does not erase the glyph"
+introduced = "v0.4.22"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-render[test:metal_enclosed_char_render]::enclosed_character_fits_in_single_cell_without_bleeding",
+  "noriba-render[test:metal_enclosed_char_render]::enclosed_character_is_drawn_whole_not_cut_at_the_cell_edge",
+  "noriba-render[test:metal_enclosed_char_render]::enclosed_character_followed_by_letter_renders_both_cleanly",
+  "noriba-render[test:metal_enclosed_char_render]::cursor_after_enclosed_character_does_not_erase_it",
+]
+
+[[item]]
 id = "RENDER-019"
 title = "Shared painter commands keep enclosed glyphs and cursor restamps within one cell, disable wrapping, and preserve a translated preview transform for the next glyph"
 introduced = "v0.4.22"
