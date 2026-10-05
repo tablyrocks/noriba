@@ -1635,13 +1635,14 @@ on an inactive Sidebar row, an amber border on an inactive PreviewCard, and
 `✋ Waiting for input — Nm` in the MainTerminal header (before Running).
 `noriba-terminal` parses OSC 9 (not its numeric `9;N` subcommands), OSC
 777;notify and OSC 99 (one notification per kitty id) into
-`Terminal::take_notifications`, an OSC-terminating BEL is no longer a bell, and
-DECSET 1004 (focus reporting) is tracked (`ESC[I` / `ESC[O`). `noriba_gui::attention`
+`Terminal::take_notifications` (a BEL that terminates an OSC is not counted as a
+bell, as before; a test pins it), and DECSET 1004 (focus reporting) is tracked (`ESC[I` / `ESC[O`). `noriba_gui::attention`
 holds the pure `classify` (Claude Code / Codex / Gemini CLI window titles ->
 working / waiting / unknown), the `tracker` (enter on a waiting title, a
 working-to-unknown title, a notification or an agent's BEL; keep the start time;
-exit on a working title, OSC 133 D or, for notification / bell waits only, user
-input) and `jump`. `AppState::attention` holds the waiting terminals.
+exit on a working title, OSC 133 D, or user input - input ends a wait of any
+source unless the current title still classifies as waiting, so an agent that
+exits without OSC 133 D does not leave ✋ behind) and `jump`. `AppState::attention` holds the waiting terminals.
 Antigravity CLI sets no title by default and sends `OSC 9` only with
 `notifications: true` in `~/.gemini/antigravity-cli/settings.json` (known
 limitation: otherwise it is not detected; its approval prompt sends nothing).
@@ -1651,7 +1652,9 @@ Badges are colour emoji, right to left 👻 (DEAD, 16px slot in the gallery) �
 terminal oldest-first across projects (expanding its project, wrapping, never
 clearing the wait; ignored under a modal). Entering a wait in the background
 requests one taskbar flash / Dock bounce. Sessions that enable DECSET 1004
-receive focus reports on window focus and active-terminal changes.
+receive focus reports on window focus and active-terminal changes; on Windows
+every session gets them, because ConPTY itself sends `?1004h` at startup (spec
+R5 / §2.3).
 Invariants to preserve:
 - Titles are read live through `Terminal::title()`, never `take_title_update`
   (that one is consumed by the naming code).
