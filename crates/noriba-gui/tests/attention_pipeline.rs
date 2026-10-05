@@ -226,3 +226,103 @@ fn typing_does_not_end_a_title_wait() {
     f.app.handle_char('y');
     assert!(f.waiting(a.0), "the agent's title decides");
 }
+
+use noriba_gui::state::project::TerminalStatus;
+
+fn outgoing(p: &Arc<Mutex<FakePty>>) -> Vec<u8> {
+    p.lock().unwrap().outgoing().to_vec()
+}
+
+fn count(haystack: &[u8], needle: &[u8]) -> usize {
+    haystack
+        .windows(needle.len())
+        .filter(|w| *w == needle)
+        .count()
+}
+
+#[test]
+fn enabling_1004_reports_the_current_focus_once() {
+    let mut f = fx();
+    f.app.set_window_focus(true);
+    let (a, b) = (f.active.clone(), f.background.clone());
+    f.feed(&a, b"\x1b[?1004h");
+    f.feed(&b, b"\x1b[?1004h");
+    assert_eq!(count(&outgoing(&a.1), b"\x1b[I"), 1);
+    assert_eq!(count(&outgoing(&b.1), b"\x1b[O"), 1);
+    // Nothing changed: no repeat.
+    f.app.test_run_notification_syncs();
+    assert_eq!(count(&outgoing(&a.1), b"\x1b[I"), 1);
+}
+
+#[test]
+fn switching_terminals_moves_the_focus_report() {
+    let mut f = fx();
+    f.app.set_window_focus(true);
+    let (a, b) = (f.active.clone(), f.background.clone());
+    f.feed(&a, b"\x1b[?1004h");
+    f.feed(&b, b"\x1b[?1004h");
+    f.app.set_active_terminal(b.0);
+    f.app.test_run_notification_syncs();
+    assert_eq!(count(&outgoing(&a.1), b"\x1b[O"), 1);
+    assert_eq!(count(&outgoing(&b.1), b"\x1b[I"), 1);
+}
+
+#[test]
+fn a_session_without_1004_gets_no_focus_reports() {
+    let mut f = fx();
+    f.app.set_window_focus(true);
+    let a = f.active.clone();
+    f.app.test_run_notification_syncs();
+    f.app.set_window_focus(false);
+    assert_eq!(
+        count(&outgoing(&a.1), b"\x1b[I") + count(&outgoing(&a.1), b"\x1b[O"),
+        0
+    );
+}
+
+#[test]
+fn losing_window_focus_writes_focus_out_without_a_frame() {
+    let mut f = fx();
+    f.app.set_window_focus(true);
+    let a = f.active.clone();
+    f.feed(&a, b"\x1b[?1004h");
+    f.app.set_window_focus(false); // no render / Phase A after this
+    assert_eq!(count(&outgoing(&a.1), b"\x1b[O"), 1);
+}
+
+#[test]
+fn a_dead_session_gets_no_focus_reports() {
+    let mut f = fx();
+    f.app.set_window_focus(true);
+    let b = f.background.clone();
+    f.feed(&b, b"\x1b[?1004h");
+    let before = outgoing(&b.1).len();
+    // Mark it Dead in AppState but keep its FakePty (simulate_session_exit
+    // would swap the PTY and hide any write).
+    f.app.state_mut().find_terminal_mut(b.0).unwrap().status = TerminalStatus::Dead {
+        exit_code: Some(1),
+        signal: None,
+    };
+    f.app.set_active_terminal(b.0);
+    f.app.test_run_notification_syncs();
+    f.app.set_window_focus(false);
+    assert_eq!(outgoing(&b.1).len(), before);
+}
+
+#[test]
+fn reconnect_stops_focus_reports_until_the_new_shell_asks() {
+    let mut f = fx();
+    f.app.set_window_focus(true);
+    let b = f.background.clone();
+    f.feed(&b, b"\x1b[?1004h");
+    f.app.simulate_session_exit(b.0, Some(1), false);
+    let fresh = Arc::new(Mutex::new(FakePty::new()));
+    f.app
+        .reconnect_terminal_with_pty(b.0, noriba_gui::session::fake_pty_box(fresh.clone()));
+    f.app.test_run_notification_syncs();
+    f.app.set_window_focus(false);
+    assert!(
+        outgoing(&fresh).is_empty(),
+        "no ESC[I / ESC[O to the new shell"
+    );
+}

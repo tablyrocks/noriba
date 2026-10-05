@@ -398,6 +398,21 @@ impl Session {
         self.pty.exit_status()
     }
 
+    /// v0.4.23: the focus report to send now, if the program asked for
+    /// them (DECSET 1004) and `focused` differs from the last one sent.
+    /// The first report after the request is always sent.
+    pub fn focus_report_if_changed(&mut self, focused: bool) -> Option<&'static [u8]> {
+        if !self.terminal.focus_reporting() {
+            self.focus_sent = None;
+            return None;
+        }
+        if self.focus_sent == Some(focused) {
+            return None;
+        }
+        self.focus_sent = Some(focused);
+        Some(Terminal::focus_report_bytes(focused))
+    }
+
     /// Replace the underlying PTY with a newly spawned one and write the
     /// reconnection banner to the terminal buffer.
     pub fn reconnect(&mut self, new_pty: Box<dyn Pty>) {

@@ -39,6 +39,8 @@ impl App {
         self.refresh_blink_tick_awake();
         // Cursor visual (filled ↔ hollow) changes with focus, so redraw.
         self.invalidate();
+        // v0.4.23: a minimized Windows window gets no WM_PAINT, so report now.
+        self.sync_focus_reports();
     }
 
     /// v0.4.7: apply a minimize / restore change from WM_SIZE. Idempotent

@@ -15,6 +15,7 @@ impl App {
         let session_bells = self.take_session_bells();
         self.sync_attention_events(&session_bells, &finished);
         self.dispatch_bells(&session_bells);
+        self.sync_focus_reports();
     }
 
     /// Feed every live session's tracker and mirror the changes into
@@ -64,6 +65,31 @@ impl App {
         }
         if changed {
             self.invalidate();
+        }
+    }
+
+    /// Send `ESC[I` / `ESC[O` to every live session that enabled DECSET
+    /// 1004 and whose focus changed (spec §2.3). A session has focus when
+    /// the window is focused and it is the active terminal; modals do not
+    /// change it. Each report is one `send`, so ConPTY's win32-input-mode
+    /// tail handling never splits it.
+    pub(super) fn sync_focus_reports(&mut self) {
+        let window_focused = self.state.window_state.focused;
+        let active = self.state.active_terminal;
+        for (tid, session) in self.sessions.iter_mut() {
+            let alive = self
+                .state
+                .find_terminal(*tid)
+                .is_some_and(|t| t.status == TerminalStatus::Alive);
+            if !alive {
+                continue;
+            }
+            let focused = window_focused && active == Some(*tid);
+            if let Some(bytes) = session.focus_report_if_changed(focused)
+                && let Err(err) = session.send(bytes)
+            {
+                tracing::warn!(?err, ?tid, "failed to send a focus report");
+            }
         }
     }
 
