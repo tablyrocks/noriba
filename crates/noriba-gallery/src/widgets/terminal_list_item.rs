@@ -142,14 +142,16 @@ impl TerminalListItem {
     }
 
     /// v0.4.23: the amber bar at the left edge of a waiting row that is
-    /// not the active one (the active row keeps its blue look).
+    /// not the active one (the active row keeps its blue look). Inset from
+    /// the left edge so the bar stays inside the row's rounded corners.
     pub fn attention_bar_rect(&self) -> Option<Rect> {
         if !self.badges.attention || self.state == InteractionState::Active {
             return None;
         }
+        const INSET_X: f32 = 5.0;
         const INSET_Y: f32 = 7.0;
         Some(Rect::new(
-            self.rect.x,
+            self.rect.x + INSET_X,
             self.rect.y + INSET_Y,
             3.0,
             (self.rect.height - INSET_Y * 2.0).max(0.0),
@@ -555,8 +557,17 @@ mod v0_4_6_badge_tests {
         let bar = idle
             .attention_bar_rect()
             .expect("bar on an idle waiting row");
-        assert_eq!(bar.x, idle.rect.x);
         assert_eq!(bar.width, 3.0);
+        // Both ends of both edges sit inside the rounded row, so the bar never
+        // overhangs the corners.
+        for point in [
+            (bar.x, bar.y),
+            (bar.x, bar.bottom()),
+            (bar.right(), bar.y),
+            (bar.right(), bar.bottom()),
+        ] {
+            assert!(idle.hit_test(point), "bar corner {point:?} outside the row");
+        }
         let active = item()
             .with_badges(waiting)
             .with_state(InteractionState::Active);
