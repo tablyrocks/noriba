@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.20** (macOS modal sheets; completed 2026-10-05) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.21** (single instance; completed 2026-10-05) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -786,8 +786,8 @@ gates, 2,196 passed / 0 failed / 6 ignored, pixel 0-diff. `qa status v0.4.20` ex
 with all 39 manual lines (Windows 14, macOS 25 incl. the MODAL-048 / RENDER-010
 measurements) ticked OK (`docs/qa/results/v0.4.20-manual.md`).
 
-v0.4.21 (2026-10-05, implemented on `feature/v0.4.21-single-instance`; Gate 1 / Gate 2
-re-review / Gate 3 pending): single instance - one main window per executable path.
+v0.4.21 (2026-10-05 completed, tag `v0.4.21`): single instance - one main window per
+executable path.
 `platform/single_instance.rs` keys the lock on the canonicalized `current_exe()`
 (Windows: lowercased, `/` -> `\`, `\\?\` / `\\?\UNC\` stripped) hashed with a fixed
 64-bit FNV-1a (`instance_key_for_exe`, never `DefaultHasher`, whose output changes
@@ -817,7 +817,10 @@ re-executes the test binary itself with a unique key (the first implementation b
 the real noriba against the user's data; Gate 2 C1). Windows test windows record
 activation requests (`Window::test_activation_requests`) instead of taking the
 foreground. QA: START-010 (auto), START-011 (manual, real second launch), MEV-026.
-Spec Rev.2 §0 lists the review fixes.
+Spec Rev.2 §0 lists the review fixes. Final records, both at `ce8f644` (no `--allow-mixed`
+needed): Windows 11/11 gates, 2,209 passed / 0 failed / 6 ignored; macOS 11/11 gates,
+2,206 passed / 0 failed. `qa status v0.4.21` exit 0 with all 32 manual lines (Windows 17,
+macOS 15, incl. START-011 on both OSes) ticked OK (`docs/qa/results/v0.4.21-manual.md`).
 
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
