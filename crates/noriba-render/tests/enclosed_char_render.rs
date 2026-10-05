@@ -99,9 +99,24 @@ fn enclosed_character_followed_by_letter_renders_both_cleanly() {
 
 #[test]
 fn cursor_after_enclosed_character_does_not_erase_it() {
+    // The old bug: the full-width fallback glyph bled into the cursor's cell
+    // and the block cursor painted over that half. The glyph must leave the
+    // cursor's cell blank, and the cursor must not change the glyph's cell.
     for dpi in [1.0, 1.5, 2.0] {
+        let (blank, _) = frame("", dpi, None);
         let (without_cursor, (cw, ch)) = frame("①", dpi, None);
         let (with_cursor, _) = frame("①", dpi, Some(1));
+        for y in (ORIGIN.1 * dpi).ceil() as u32..((ORIGIN.1 + ch) * dpi).floor() as u32 {
+            for x in
+                ((ORIGIN.0 + cw) * dpi).ceil() as u32..((ORIGIN.0 + 2.0 * cw) * dpi).floor() as u32
+            {
+                assert_eq!(
+                    pixel(&without_cursor, x, y),
+                    pixel(&blank, x, y),
+                    "glyph ink under the cursor cell at {dpi} DPI pixel ({x}, {y})"
+                );
+            }
+        }
         for y in (ORIGIN.1 * dpi).ceil() as u32..((ORIGIN.1 + ch) * dpi).floor() as u32 {
             for x in (ORIGIN.0 * dpi).ceil() as u32..((ORIGIN.0 + cw) * dpi).floor() as u32 {
                 assert_eq!(

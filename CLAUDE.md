@@ -1571,7 +1571,9 @@ one terminal cell so shell/CLI cursor positions stay aligned. The shared
 GridPainter horizontally compresses their fallback glyphs into that cell,
 disables glyph wrapping, and restores the incoming canvas transform after
 each draw. CJK enclosed symbols retain their existing two-cell width;
-box drawing and emoji width rules are unchanged. QA items: VT-014,
+box drawing and emoji width rules are unchanged. Known limitation: the 0.5 scale is
+fixed, so a font whose own enclosed glyphs are one cell wide (e.g. Iosevka) draws them
+at half width (measuring the glyph advance is roadmap §5.3). QA items: VT-014,
 RENDER-018/019 (automated), RENDER-020 (real-shell/font visual checks).
 Windows NativePty also sends non-ASCII BMP input as explicit Win32 Unicode
 character events: legacy ConPTY UTF-8 reverse mapping can turn enclosed
@@ -1605,8 +1607,13 @@ modal is open. Alt+Space now sends `ESC SP` (it used to be swallowed as
 `SC_KEYMENU`). `wnd_proc` drops an Alt-held navigation syskey without the
 extended-key bit (NumLock-off numpad digits of an Alt+0233 code) before the
 router, so Alt-code entry sends only its composed WM_CHAR; NumLock-on
-`VK_NUMPAD0..9` produce no WM_SYSCHAR. KEY-014 (auto, incl. a posted keydown through the real
-`TranslateMessage`) / KEY-015 (manual, real keyboard).
+`VK_NUMPAD0..9` produce no WM_SYSCHAR. The same drop also discards Alt+arrows from a
+sender that leaves the extended-key bit off (some RDP / VNC clients, AutoHotkey
+`SendInput` without `KEYEVENTF_EXTENDEDKEY`): accepted trade-off. KEY-014 (auto, incl. a
+posted keydown through the real `TranslateMessage`) / KEY-015 (manual, real keyboard).
+Known limitation of the ConPTY input path: every win32-input-mode event noriba writes
+is key-down only (no key-up); `ReadKey` / readline / VT readers are fine, but a console
+app that tracks key-up through `ReadConsoleInput` sees keys that never come up.
 
 ## Testing conventions
 

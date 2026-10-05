@@ -256,7 +256,7 @@ tests = [
 
 [[item]]
 id = "RENDER-020"
-title = "Real shell line editing and enclosed glyph appearance remain usable in the terminal and preview cards"
+title = "Real shell line editing and enclosed glyph appearance remain usable in the terminal and preview cards with the everyday fonts (a font with one-cell enclosed glyphs draws them at half width: known limitation)"
 introduced = "v0.4.22"
 os = ["windows", "macos"]
 kind = "manual"
@@ -267,5 +267,6 @@ steps = """
 1. In PowerShell / WSL on Windows or zsh / bash on macOS, type and print ①②⑳Ⓐ❶➓A㈱㉑漢字
 2. Move left/right through the input, use Backspace/Delete, and insert text before and after the enclosed characters
 3. Check the main terminal and preview cards with a block cursor, default and Japanese fonts, and available display scales
+4. In Terminal Settings, switch to each monospace font you use day to day (and, if installed, one whose own enclosed glyphs are one cell wide, e.g. Iosevka), then look at ①Ⓐ❶ again
 """
-expect = "Enclosed characters stay visible without overlapping adjacent characters; caret movement and deletion match the shell; CJK remains full width; preview text remains correctly positioned"
+expect = "Enclosed characters stay visible without overlapping adjacent characters; caret movement and deletion match the shell; CJK remains full width; preview text remains correctly positioned. Step 4: with the everyday fonts the glyphs stay readable; a font whose enclosed glyphs are already one cell wide draws them at half width (known limitation of the fixed 0.5 scale, roadmap §5.3) - note it, it is not NG"

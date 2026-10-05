@@ -16,7 +16,7 @@ tests = [
 
 [[item]]
 id = "WEV-002"
-title = "WM_SYSKEYDOWN takes Alt from the context bit; a non-F4 Alt+key (Alt+F5) reaches the handler as SysKeyDown only, with no close request; WM_SYSCHAR is forwarded as SysChar and consumed; WM_SYSCOMMAND(SC_CLOSE) reaches the close request through DefWindowProc; WM_CLOSE only requests; SC_KEYMENU answers 0 without reaching the handler"
+title = "WM_SYSKEYDOWN takes Alt from the context bit; a non-F4 Alt+key (Alt+F5) reaches the handler as SysKeyDown only, with no close request; WM_SYSCHAR is forwarded to the handler as SysChar; WM_SYSCOMMAND(SC_CLOSE) reaches the close request through DefWindowProc; WM_CLOSE only requests; SC_KEYMENU answers 0 without reaching the handler"
 introduced = "v0.4.17"
 os = ["windows"]
 kind = "auto"
