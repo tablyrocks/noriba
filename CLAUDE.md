@@ -1460,7 +1460,15 @@ character events: legacy ConPTY UTF-8 reverse mapping can turn enclosed
 characters into virtual Alt keys that agy ignores. An ESC immediately before
 such a character is itself encoded so Alt text keeps its prefix. Supplementary
 scalars retain UTF-8; unix PTYs remain byte-transparent. VT-015 checks real
-console keys and VT byte roundtrips. The optional WSL check is:
+console keys and VT byte roundtrips. Invariant to preserve: once ConPTY has
+parsed one win32-input-mode sequence it no longer flushes an unfinished VT
+introducer at the end of the input (a lone ESC is dropped; Alt+`]` / `P` even
+open a string state that swallows later typing), so `NativePty` keeps a
+per-session `win32_input_sent` flag and, while it is set, sends a trailing ESC
+run as `ESC[27;1;27;1;0;1_` Escape key events, a trailing ESC + one of
+`[ ] O P X ^ _` as an Alt character event and a trailing ESC DEL as Alt+VK_BACK
+(`split_pending_tail`); sessions that
+never sent BMP text are byte-unchanged (VT-016). The optional WSL check is:
 `cargo test -p noriba-pty --test conpty_unicode_input unicode_paste_and_meta_text_round_trip_through_wsl -- --ignored --exact`.
 Windows pixel regression tests cover 100/150/200% DPI; shared command
 assertions cover preview transforms and cursor restamping. Actual Metal

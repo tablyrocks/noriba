@@ -79,6 +79,10 @@ pub struct NativePty {
     read_pos: usize,
     alive: Arc<AtomicBool>,
     exit_status: Arc<std::sync::Mutex<Option<ProcessExitStatus>>>,
+    /// Whether this session has written a win32-input-mode sequence; see
+    /// `conpty_unicode_input`.
+    #[cfg(target_os = "windows")]
+    win32_input_sent: bool,
 }
 
 fn io_err<E: std::fmt::Display>(msg: &str, e: E) -> PtyError {
@@ -263,6 +267,8 @@ impl NativePty {
             read_pos: 0,
             alive,
             exit_status,
+            #[cfg(target_os = "windows")]
+            win32_input_sent: false,
         })
     }
 }
@@ -277,16 +283,87 @@ impl NativePty {
 /// ASCII controls and escape sequences otherwise retain their representation.
 /// An ESC immediately before encoded Unicode is also sent as a character event
 /// so ConPTY does not consume it as an extra escape before the packet.
+///
+/// Once ConPTY has parsed one win32-input-mode sequence it assumes the
+/// terminal sends every key that way and stops flushing an unfinished VT
+/// introducer at the end of the input: a lone ESC (Escape) is dropped, and
+/// Alt+`[` / `]` / `O` / `P` / `X` / `^` / `_` / Backspace are dropped or even
+/// open a string state that swallows later typing. `win32_input_sent` records that
+/// state per session; while it is set, such a tail is sent as explicit key
+/// events (see `split_pending_tail`). Sessions that never sent BMP text keep
+/// their bytes unchanged.
 #[cfg(target_os = "windows")]
-fn conpty_unicode_input(data: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+fn conpty_unicode_input<'a>(
+    data: &'a [u8],
+    win32_input_sent: &mut bool,
+) -> std::borrow::Cow<'a, [u8]> {
     use std::borrow::Cow;
-    if data.is_ascii() {
-        return Cow::Borrowed(data);
-    }
-    let Ok(text) = std::str::from_utf8(data) else {
-        return Cow::Borrowed(data);
+    let (body, tail) = split_pending_tail(data);
+    let body = match std::str::from_utf8(body) {
+        Ok(text) if !body.is_ascii() => Cow::Owned(encode_unicode_text(text, win32_input_sent)),
+        _ => Cow::Borrowed(body),
     };
-    let mut encoded = Vec::with_capacity(data.len());
+    if tail.is_empty() || !*win32_input_sent {
+        return match body {
+            Cow::Borrowed(_) => Cow::Borrowed(data),
+            Cow::Owned(mut encoded) => {
+                encoded.extend_from_slice(tail);
+                Cow::Owned(encoded)
+            }
+        };
+    }
+    let mut encoded = body.into_owned();
+    match tail {
+        [0x1b, 0x7f] => {
+            // Alt+Backspace as VK_BACK (scan code 0x0E) so console readers
+            // see the same key as without win32-input-mode.
+            encoded.extend_from_slice(b"\x1b[8;14;8;1;2;1_");
+        }
+        [0x1b, alt_char] if *alt_char != 0x1b => {
+            // LEFT_ALT_PRESSED (0x2): ConPTY emits `ESC <char>` to VT readers.
+            write!(&mut encoded, "\x1b[0;0;{alt_char};1;2;1_")
+                .expect("writing to an in-memory buffer");
+        }
+        escapes => {
+            for _ in escapes {
+                encoded.extend_from_slice(b"\x1b[27;1;27;1;0;1_");
+            }
+        }
+    }
+    Cow::Owned(encoded)
+}
+
+/// Split off the tail of a write that ConPTY would leave unfinished: a run of
+/// ESCs (Escape / Alt+Escape), or ESC followed by a byte that starts a
+/// CSI / OSC / SS3 / DCS / SOS / PM / APC (Alt+`[`, `]`, `O`, `P`, `X`, `^`,
+/// `_`), or ESC DEL (Alt+Backspace). The returned tail is ASCII, so the body
+/// stays valid UTF-8.
+///
+/// Console (`ReadConsoleInput`) readers see a few of these differently from
+/// a session without win32-input-mode: Alt+introducer keys carry VK 0, and
+/// Alt+Escape arrives as two Escape keys (a single Alt+Escape event is
+/// dropped by the console). VT readers get the same bytes either way.
+#[cfg(target_os = "windows")]
+fn split_pending_tail(data: &[u8]) -> (&[u8], &[u8]) {
+    let escapes = data.iter().rev().take_while(|&&b| b == 0x1b).count();
+    if escapes > 0 {
+        return data.split_at(data.len() - escapes);
+    }
+    match data {
+        [
+            ..,
+            0x1b,
+            b'[' | b']' | b'O' | b'P' | b'X' | b'^' | b'_' | 0x7f,
+        ] => data.split_at(data.len() - 2),
+        _ => (data, &[]),
+    }
+}
+
+/// Encode non-ASCII text, sending BMP characters (and an ESC right before
+/// one) as win32-input-mode character events.
+#[cfg(target_os = "windows")]
+fn encode_unicode_text(text: &str, win32_input_sent: &mut bool) -> Vec<u8> {
+    let mut encoded = Vec::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(ch) = chars.next() {
         let escaped_bmp = ch == '\x1b'
@@ -300,9 +377,10 @@ fn conpty_unicode_input(data: &[u8]) -> std::borrow::Cow<'_, [u8]> {
                 write!(&mut encoded, "\x1b[0;0;{unit};1;0;1_")
                     .expect("writing to an in-memory buffer");
             }
+            *win32_input_sent = true;
         }
     }
-    Cow::Owned(encoded)
+    encoded
 }
 
 impl Pty for NativePty {
@@ -311,7 +389,7 @@ impl Pty for NativePty {
             return Err(PtyError::Closed);
         }
         #[cfg(target_os = "windows")]
-        let encoded = conpty_unicode_input(data);
+        let encoded = conpty_unicode_input(data, &mut self.win32_input_sent);
         #[cfg(target_os = "windows")]
         let data = encoded.as_ref();
         self.writer
@@ -419,5 +497,79 @@ mod tests {
     fn signal_from_display_rejects_an_empty_signal_name() {
         assert_eq!(signal_from_display("Terminated by "), None);
         assert_eq!(signal_from_display(""), None);
+    }
+
+    #[cfg(target_os = "windows")]
+    mod conpty_input {
+        use super::super::conpty_unicode_input;
+
+        const ESCAPE_KEY: &[u8] = b"\x1b[27;1;27;1;0;1_";
+
+        fn encode(data: &[u8], sent: &mut bool) -> Vec<u8> {
+            conpty_unicode_input(data, sent).into_owned()
+        }
+
+        #[test]
+        fn ascii_and_lone_escape_are_unchanged_before_any_unicode() {
+            let mut sent = false;
+            assert_eq!(encode(b"\x1b", &mut sent), b"\x1b");
+            assert_eq!(encode(b"ls\r", &mut sent), b"ls\r");
+            assert!(!sent);
+        }
+
+        #[test]
+        fn bmp_text_sets_the_session_flag() {
+            let mut sent = false;
+            assert_eq!(encode("あ".as_bytes(), &mut sent), b"\x1b[0;0;12354;1;0;1_");
+            assert!(sent);
+        }
+
+        #[test]
+        fn supplementary_text_alone_does_not_set_the_session_flag() {
+            let mut sent = false;
+            assert_eq!(encode("😀".as_bytes(), &mut sent), "😀".as_bytes());
+            assert!(!sent);
+        }
+
+        #[test]
+        fn trailing_lone_escape_becomes_an_escape_key_after_unicode() {
+            let mut sent = true;
+            assert_eq!(encode(b"\x1b", &mut sent), ESCAPE_KEY);
+            assert_eq!(encode(b"ab\x1b", &mut sent), [b"ab", ESCAPE_KEY].concat());
+            let mut sent = false;
+            assert_eq!(
+                encode("あ\x1b".as_bytes(), &mut sent),
+                [b"\x1b[0;0;12354;1;0;1_".as_slice(), ESCAPE_KEY].concat()
+            );
+        }
+
+        #[test]
+        fn trailing_alt_introducers_and_escape_runs_become_key_events_after_unicode() {
+            let mut sent = true;
+            assert_eq!(encode(b"\x1b]", &mut sent), b"\x1b[0;0;93;1;2;1_");
+            assert_eq!(encode(b"\x1b[", &mut sent), b"\x1b[0;0;91;1;2;1_");
+            assert_eq!(encode(b"\x1bO", &mut sent), b"\x1b[0;0;79;1;2;1_");
+            assert_eq!(encode(b"\x1b\x7f", &mut sent), b"\x1b[8;14;8;1;2;1_");
+            assert_eq!(
+                encode(b"\x1b\x1b", &mut sent),
+                [ESCAPE_KEY, ESCAPE_KEY].concat()
+            );
+            // The tail is converted even when the body is not valid UTF-8.
+            assert_eq!(
+                encode(b"\xff\x1b", &mut sent),
+                [b"\xff", ESCAPE_KEY].concat()
+            );
+            let mut sent = false;
+            assert_eq!(encode(b"\x1b]", &mut sent), b"\x1b]");
+            assert_eq!(encode(b"\x1b\x1b", &mut sent), b"\x1b\x1b");
+        }
+
+        #[test]
+        fn escape_sequences_and_alt_ascii_keep_their_vt_form_after_unicode() {
+            let mut sent = true;
+            assert_eq!(encode(b"\x1b[A", &mut sent), b"\x1b[A");
+            assert_eq!(encode(b"\x1bb", &mut sent), b"\x1bb");
+            assert_eq!(encode(b"\x1b[201~", &mut sent), b"\x1b[201~");
+        }
     }
 }

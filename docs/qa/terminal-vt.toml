@@ -192,3 +192,19 @@ tests = [
   "noriba-pty[test:conpty_unicode_input]::enclosed_input_reaches_console_without_ctrl_or_alt",
   "noriba-pty[test:conpty_unicode_input]::unicode_paste_and_meta_text_round_trip_through_vt_console",
 ]
+
+[[item]]
+id = "VT-016"
+title = "After Unicode input was sent as win32-input-mode events, Windows ConPTY still delivers a lone Escape key (console ReadKey and VT input), Alt+Escape and Alt+[ ] O P X ^ _ without swallowing later typing (VT input), Alt+Backspace (VT input and console ReadKey), while Alt+letter and cursor keys keep their VT form"
+introduced = "v0.4.22"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-pty[test:conpty_unicode_input]::lone_escape_after_unicode_input_reaches_vt_console",
+  "noriba-pty[test:conpty_unicode_input]::lone_escape_after_unicode_input_reaches_console_as_escape_key",
+  "noriba-pty[test:conpty_unicode_input]::alt_introducers_and_alt_escape_after_unicode_input_reach_vt_console",
+  "noriba-pty[lib]::native::tests::conpty_input::trailing_alt_introducers_and_escape_runs_become_key_events_after_unicode",
+  "noriba-pty[lib]::native::tests::conpty_input::trailing_lone_escape_becomes_an_escape_key_after_unicode",
+  "noriba-pty[lib]::native::tests::conpty_input::ascii_and_lone_escape_are_unchanged_before_any_unicode",
+  "noriba-pty[lib]::native::tests::conpty_input::escape_sequences_and_alt_ascii_keep_their_vt_form_after_unicode",
+]

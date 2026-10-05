@@ -126,3 +126,118 @@ fn unicode_paste_and_meta_text_round_trip_through_wsl() {
         "lost paste end or meta prefix: {text:?}"
     );
 }
+
+/// Spawn a console reader with ENABLE_VIRTUAL_TERMINAL_INPUT (like WSL /
+/// Node CLIs) that echoes every input byte as `<xx>`.
+fn spawn_vt_byte_echo() -> (NativePty, Vec<u8>) {
+    let script = r#"
+[Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class VtEcho { [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int id); [DllImport("kernel32.dll")] static extern bool ReadFile(IntPtr handle, byte[] buffer, uint size, out uint count, IntPtr overlapped); [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr handle, uint mode); public static void Run() { if (!SetConsoleMode(GetStdHandle(-10), 0x0200)) throw new Exception("SetConsoleMode"); Console.Write("READY"); var buffer = new byte[4096]; uint count; while(true) { if(!ReadFile(GetStdHandle(-10), buffer, 4096, out count, IntPtr.Zero)) throw new Exception("ReadFile"); for(int i=0;i<count;i++) Console.Write("<{0:x2}>", buffer[i]); } } }'
+[VtEcho]::Run()
+"#;
+    let mut pty = NativePty::spawn(PtySpec {
+        exe: "powershell.exe".into(),
+        args: vec![
+            "-NoLogo".into(),
+            "-NoProfile".into(),
+            "-Command".into(),
+            script.into(),
+        ],
+        cols: 200,
+        rows: 30,
+        cwd: None,
+        env: vec![],
+    })
+    .expect("spawn VT byte echo");
+    let mut output = Vec::new();
+    wait_for(&mut pty, &mut output, "READY");
+    (pty, output)
+}
+
+#[test]
+fn lone_escape_after_unicode_input_reaches_vt_console() {
+    // Once a win32-input-mode sequence was written, ConPTY no longer turns a
+    // trailing lone ESC into an Escape key; it must still arrive.
+    let (mut pty, mut output) = spawn_vt_byte_echo();
+    pty.write("あ".as_bytes()).unwrap();
+    wait_for(&mut pty, &mut output, "<e3><81><82>");
+    pty.write(b"\x1b").unwrap();
+    wait_for(&mut pty, &mut output, "<e3><81><82><1b>");
+    // Alt+letter and a cursor key keep their VT form after the Unicode input.
+    pty.write(b"\x1bb").unwrap();
+    wait_for(&mut pty, &mut output, "<1b><62>");
+    pty.write(b"\x1b[A").unwrap();
+    wait_for(&mut pty, &mut output, "<1b><62><1b><5b><41>");
+    // A second lone ESC still works.
+    pty.write(b"\x1b").unwrap();
+    wait_for(&mut pty, &mut output, "<1b><5b><41><1b>");
+}
+
+#[test]
+fn alt_introducers_and_alt_escape_after_unicode_input_reach_vt_console() {
+    // Alt+[ / ] / O / P / X / ^ / _ end a write in an unfinished VT
+    // introducer; ConPTY must neither drop them nor swallow later typing.
+    let (mut pty, mut output) = spawn_vt_byte_echo();
+    pty.write("あ".as_bytes()).unwrap();
+    wait_for(&mut pty, &mut output, "<e3><81><82>");
+    let mut expected = String::from("<e3><81><82>");
+    for (alt_key, hex) in [
+        (b'[', "5b"),
+        (b']', "5d"),
+        (b'O', "4f"),
+        (b'P', "50"),
+        (b'X', "58"),
+        (b'^', "5e"),
+        (b'_', "5f"),
+    ] {
+        pty.write(&[0x1b, alt_key]).unwrap();
+        pty.write(b"x").unwrap();
+        expected.push_str(&format!("<1b><{hex}><78>"));
+        wait_for(&mut pty, &mut output, &expected);
+    }
+    // Alt+Esc keeps both ESC bytes.
+    pty.write(b"\x1b\x1b").unwrap();
+    pty.write(b"y").unwrap();
+    expected.push_str("<1b><1b><79>");
+    wait_for(&mut pty, &mut output, &expected);
+    // Alt+Backspace (backward-kill-word) keeps ESC DEL.
+    pty.write(b"\x1b\x7f").unwrap();
+    pty.write(b"z").unwrap();
+    expected.push_str("<1b><7f><7a>");
+    wait_for(&mut pty, &mut output, &expected);
+}
+
+#[test]
+fn lone_escape_after_unicode_input_reaches_console_as_escape_key() {
+    let script = "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write('READY'); while($true){ $key=[Console]::ReadKey($true); [Console]::WriteLine(('KEY:{0}:{1}:{2}' -f [int]$key.KeyChar,[int]$key.Modifiers,[int]$key.Key)) }";
+    let mut pty = NativePty::spawn(PtySpec {
+        exe: "powershell.exe".into(),
+        args: vec![
+            "-NoLogo".into(),
+            "-NoProfile".into(),
+            "-Command".into(),
+            script.into(),
+        ],
+        cols: 120,
+        rows: 30,
+        cwd: None,
+        env: vec![],
+    })
+    .expect("spawn hermetic console reader");
+    let mut output = Vec::new();
+    wait_for(&mut pty, &mut output, "READY");
+    pty.write("あ".as_bytes()).unwrap();
+    wait_for(&mut pty, &mut output, "KEY:12354:0:0");
+    pty.write(b"\x1b").unwrap();
+    // KeyChar 27, no modifiers, ConsoleKey.Escape.
+    wait_for(&mut pty, &mut output, "KEY:27:0:27");
+    // Alt+Backspace stays one Alt+Backspace key and leaves the next key plain.
+    pty.write(b"\x1b\x7f").unwrap();
+    pty.write(b"x").unwrap();
+    wait_for(
+        &mut pty,
+        &mut output,
+        "KEY:27:0:27\r\nKEY:8:1:8\r\nKEY:120:0:88",
+    );
+}
