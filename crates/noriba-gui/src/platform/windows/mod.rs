@@ -969,9 +969,6 @@ mod test_quits {
     }
 }
 
-/// Test-only record of `open_reports_folder` calls on test windows, which
-/// must never start a real Explorer. Only `Window::create_test*` windows are
-/// registered; a real window always reaches `ShellExecuteW`.
 /// v0.4.21: single-instance activation requests that reached a window made
 /// by `Window::create_test*`, which records them instead of taking the
 /// foreground.
@@ -1013,6 +1010,9 @@ mod test_activations {
     }
 }
 
+/// Test-only record of `open_reports_folder` calls on test windows, which
+/// must never start a real Explorer. Only `Window::create_test*` windows are
+/// registered; a real window always reaches `ShellExecuteW`.
 mod test_folders {
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};

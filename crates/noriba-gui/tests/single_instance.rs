@@ -39,7 +39,12 @@ struct Instance {
 
 impl Instance {
     fn spawn(role: &str, key: &str) -> Self {
+        Self::spawn_with_env(role, key, &[])
+    }
+
+    fn spawn_with_env(role: &str, key: &str, env: &[(&str, &std::path::Path)]) -> Self {
         let mut child = Command::new(std::env::current_exe().expect("test exe"))
+            .envs(env.iter().copied())
             .args([
                 "--exact",
                 "single_instance_child",
@@ -125,17 +130,20 @@ fn unique_key(tag: &str) -> String {
     format!("test-{tag}-{}-{nanos}", std::process::id())
 }
 
-/// Removes the key's `.pid` / `.lock` files when dropped, also when the
-/// test panics.
+/// Removes the key's files (the Windows `.pid` in `%TEMP%`, the macOS
+/// `.lock` in the launchd user temp dir) when dropped, also when the test
+/// panics.
 struct Cleanup(Vec<String>);
 
 impl Drop for Cleanup {
     fn drop(&mut self) {
         for key in &self.0 {
-            for ext in ["pid", "lock"] {
-                let path = std::env::temp_dir().join(format!("noriba-instance-{key}.{ext}"));
-                let _ = std::fs::remove_file(path);
-            }
+            let _ = std::fs::remove_file(
+                std::env::temp_dir().join(format!("noriba-instance-{key}.pid")),
+            );
+            #[cfg(target_os = "macos")]
+            let _ =
+                std::fs::remove_file(noriba_gui::platform::macos::single_instance::lock_path(key));
         }
     }
 }
@@ -184,5 +192,24 @@ fn different_keys_do_not_block_each_other() {
     let other = Instance::spawn("probe", &b);
     assert_eq!(other.outcome(), "SI:ACQUIRED");
     other.wait_success();
+    first.release();
+}
+
+/// A shell that sets its own `TMPDIR` (e.g. `/tmp`) must not get a lock of
+/// its own: a terminal launch and a Finder launch would both be primaries.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_launch_with_another_tmpdir_still_finds_the_running_instance() {
+    let key = unique_key("tmpdir");
+    let _cleanup = Cleanup(vec![key.clone()]);
+    let (a, b) = (
+        tempfile::tempdir().expect("tempdir a"),
+        tempfile::tempdir().expect("tempdir b"),
+    );
+    let first = Instance::spawn_with_env("hold", &key, &[("TMPDIR", a.path())]);
+    assert_eq!(first.outcome(), "SI:ACQUIRED");
+    let second = Instance::spawn_with_env("probe", &key, &[("TMPDIR", b.path())]);
+    assert_eq!(second.outcome(), "SI:ALREADY_RUNNING");
+    second.wait_success();
     first.release();
 }

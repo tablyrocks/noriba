@@ -132,7 +132,7 @@ expect = "Both times noriba comes forward (unhidden, activated, deminiaturized) 
 
 [[item]]
 id = "START-010"
-title = "Single instance lock across real processes (the test binary re-executed with a unique test key, never the noriba binary): while one process holds the key a second one reports already running and exits 0, the key is free again after the first exits normally or is killed, and another key is never blocked; the startup key canonicalizes the executable path (symlink, `..`) and hashes it with a fixed FNV-1a"
+title = "Single instance lock across real processes (the test binary re-executed with a unique test key, never the noriba binary): while one process holds the key a second one reports already running and exits 0, the key is free again after the first exits normally or is killed, and another key is never blocked; the startup key canonicalizes the executable path (symlink on macOS, `..` on both) and hashes it with a fixed FNV-1a; on macOS the lock file does not follow `$TMPDIR`, so a launch with another `TMPDIR` still finds the running instance"
 introduced = "v0.4.21"
 os = ["windows", "macos"]
 kind = "auto"
@@ -155,6 +155,8 @@ tests_macos = [
   "noriba-gui[lib]::platform::single_instance::tests::instance_key_for_exe_resolves_a_link_to_its_target",
   "noriba-gui[lib]::platform::single_instance::tests::acquiring_a_unique_key_records_it_as_the_activation_key",
   "noriba-gui[lib]::platform::macos::single_instance::tests::test_macos_single_instance_lifecycle",
+  "noriba-gui[lib]::platform::macos::single_instance::tests::the_lock_file_lives_in_the_launchd_user_temp_dir",
+  "noriba-gui[test:single_instance]::a_launch_with_another_tmpdir_still_finds_the_running_instance",
   "noriba-gui[test:macos_events]::window::mev026_single_instance_activation_request_brings_noriba_forward",
 ]
 

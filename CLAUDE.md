@@ -793,7 +793,9 @@ re-review / Gate 3 pending): single instance - one main window per executable pa
 64-bit FNV-1a (`instance_key_for_exe`, never `DefaultHasher`, whose output changes
 between toolchains). Windows holds a `Local\noriba-instance-<key>` named mutex and
 writes its PID to `%TEMP%\noriba-instance-<key>.pid`; macOS `flock`s
-`$TMPDIR/noriba-instance-<key>.lock`. Both entry points acquire it after the CLI-only
+`noriba-instance-<key>.lock` in launchd's per-user temp dir
+(`confstr(_CS_DARWIN_USER_TEMP_DIR)`, not `$TMPDIR`, so a shell that sets its own
+`TMPDIR` and a Finder launch lock the same file; Gate 2 re-review M3). Both entry points acquire it after the CLI-only
 modes (`--help` / `--version` / `--crash-reports`) and before config, settings or the
 workspace are loaded, so a second launch never touches them; the crash-test flags and
 `NORIBA_NO_SINGLE_INSTANCE=1` skip it, a failure to lock falls back to a normal launch

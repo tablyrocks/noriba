@@ -211,7 +211,7 @@ mod tests {
         assert_eq!(activation_key().as_deref(), Some(key.as_str()));
         drop(status);
         set_activation_key_for_test(None);
-        let lock = std::env::temp_dir().join(format!("noriba-instance-{key}.lock"));
-        let _ = std::fs::remove_file(lock);
+        #[cfg(target_os = "macos")]
+        let _ = std::fs::remove_file(super::super::macos::single_instance::lock_path(&key));
     }
 }
