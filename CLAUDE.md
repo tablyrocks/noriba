@@ -1395,8 +1395,8 @@ cargo xtask qa lint                           # validate docs/qa/*.toml
 cargo xtask qa run [--record <ver>]           # all QA gates on this OS (--record needs a clean tree)
 cargo xtask qa run --gates lint,build,test,link  # quick link/test check while editing manifests (not allowed with --record); report: target/qa/<UTC stamp>-<os>/report.md
 cargo xtask qa bless                          # rewrite this OS's pixel baselines (out of repo)
-cargo xtask qa merge <ver>                    # merge the two OS records into <ver>-manual.md
-cargo xtask qa status <ver>                   # exit 0 when every selected manual line is ticked
+cargo xtask qa merge <ver>                    # automated verdict over both OS records (same code, all gates pass); --with-manual also writes <ver>-manual.md
+cargo xtask qa status <ver>                   # exit 0 when both OS records pass; --with-manual also needs every selected manual line ticked
 
 cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery
 $env:NORIBA_SNAPSHOT_BASELINE = "target/pixel-baseline/gui"; cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture; Remove-Item Env:NORIBA_SNAPSHOT_BASELINE
@@ -1617,6 +1617,18 @@ app that tracks key-up through `ReadConsoleInput` sees keys that never come up.
 
 ## Testing conventions
 
+- **A release is complete when Gate 1 and Gate 2 pass** (2026-10-05, 洋一郎さん's
+  decision): Gate 1 = `qa run --record <ver>` exits 0 on both OSes and `qa merge <ver>` /
+  `qa status <ver>` exit 0 (both records present, clean, at the same code, every gate
+  passing); Gate 2 = the whole-branch review. Manual QA is no longer a gate: with a
+  single user, daily dogfooding finds most problems (the v0.4.22 Esc / Alt regressions
+  were found that way, while v0.4.10's manual QA had recorded the broken Alt keys as
+  PASS). `manual` manifest rows stay as the list of what automation does not cover and
+  are checked only when wanted (`qa merge --with-manual`, `qa status --with-manual`); the
+  manual checklist is no longer written or committed by default. Paths that daily use
+  rarely reaches (crash dialogs, minimized / hidden states, other monitors, other IMEs)
+  should get automated tests instead. Revisit once noriba has other users.
+  The rules below for `auto` rows (prove every claimed property) still apply.
 - **QA items live in manifests, not markdown** (v0.4.16). A new feature adds
   its QA items to `docs/qa/<area>.toml` - `auto` first, linked to real tests;
   a `manual` item needs a `reason` and a recheck policy. `docs/manual-qa-*.md`

@@ -5,8 +5,8 @@ use xtask::{manifest, merge, pixel, repo_root, run};
 const USAGE: &str = "usage: cargo xtask qa lint
        cargo xtask qa run [--record <ver>] [--timeout-test <min>] [--timeout-build <min>] [--gates <a,b,...>]
        cargo xtask qa bless
-       cargo xtask qa merge <ver> [--since <ref>] [--allow-mixed]
-       cargo xtask qa status <ver> [--allow-mixed]";
+       cargo xtask qa merge <ver> [--since <ref>] [--allow-mixed] [--with-manual]
+       cargo xtask qa status <ver> [--allow-mixed] [--with-manual]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,24 +42,30 @@ fn qa(args: &[String]) -> Result<u8, String> {
             let ver = version_arg(&args[1..])?;
             let mut since = None;
             let mut allow_mixed = false;
+            let mut with_manual = false;
             let mut it = args[2..].iter();
             while let Some(a) = it.next() {
                 match a.as_str() {
                     "--since" => since = Some(it.next().ok_or("--since needs a ref")?.clone()),
                     "--allow-mixed" => allow_mixed = true,
+                    "--with-manual" => with_manual = true,
                     other => return Err(format!("unknown option `{other}`\n{USAGE}")),
                 }
             }
-            merge::merge(&root, ver, since.as_deref(), allow_mixed)
+            merge::merge(&root, ver, since.as_deref(), allow_mixed, with_manual)
         }
         Some("status") => {
             let ver = version_arg(&args[1..])?;
-            let allow_mixed = match &args[2..] {
-                [] => false,
-                [flag] if flag == "--allow-mixed" => true,
-                _ => return Err(USAGE.to_string()),
-            };
-            merge::status(&root, ver, allow_mixed)
+            let mut allow_mixed = false;
+            let mut with_manual = false;
+            for a in &args[2..] {
+                match a.as_str() {
+                    "--allow-mixed" => allow_mixed = true,
+                    "--with-manual" => with_manual = true,
+                    _ => return Err(USAGE.to_string()),
+                }
+            }
+            merge::status(&root, ver, allow_mixed, with_manual)
         }
         _ => Err(USAGE.to_string()),
     }
