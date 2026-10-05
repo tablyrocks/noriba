@@ -5,3 +5,5 @@
 pub mod classify;
 
 pub use classify::{TitleClass, classify_title};
+pub mod tracker;
+pub use tracker::{Attention, AttentionChange, AttentionSource, AttentionTracker, Observation};
