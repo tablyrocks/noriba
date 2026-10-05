@@ -137,15 +137,28 @@ fn closing_a_terminal_forgets_its_attention() {
 }
 
 #[test]
-fn a_dead_session_neither_keeps_nor_regains_attention() {
+fn the_dead_transition_clears_an_existing_wait() {
     let mut f = fx();
     let bg = f.background.clone();
     f.feed(&bg, b"\x1b]9;hi\x07");
+    assert!(f.waiting(bg.0));
     f.app.simulate_session_exit(bg.0, Some(1), false);
     assert!(!f.waiting(bg.0), "Dead clears it");
-    // A notification that was already queued must not bring it back.
+}
+
+#[test]
+fn a_dead_session_does_not_enter_from_queued_cues() {
+    // Spec §2.6-4: an agent that was working (tracker not waiting) dies
+    // with a notification and a BEL still queued; neither may enter.
+    let mut f = fx();
+    let bg = f.background.clone();
+    f.feed(&bg, b"\x1b]9;hi\x07");
+    assert!(f.waiting(bg.0));
+    f.feed(&bg, b"\x1b]0;\xe2\x97\x90 work\x07"); // "◐ work"
+    assert!(!f.waiting(bg.0), "working title exits the wait");
+    f.app.simulate_session_exit(bg.0, Some(1), false);
     let tid = bg.0;
-    f.app.test_push_session_bytes(tid, b"\x1b]9;late\x07");
+    f.app.test_push_session_bytes(tid, b"\x1b]9;late\x07\x07");
     f.app.test_run_notification_syncs();
     assert!(!f.waiting(tid));
 }
