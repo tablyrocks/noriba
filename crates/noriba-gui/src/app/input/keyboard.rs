@@ -175,6 +175,10 @@ impl App {
                 }
                 true
             }
+            ShortcutAction::JumpToNextWaiting => {
+                self.jump_to_next_waiting();
+                true
+            }
             ShortcutAction::OpenNewProject => {
                 self.dispatch(WidgetAction::NewProject);
                 true

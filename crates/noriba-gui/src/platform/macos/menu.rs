@@ -172,6 +172,7 @@ pub fn install_main_menu(mtm: MainThreadMarker, app: &NSApplication) -> Retained
     for action in [
         ShortcutAction::FocusPrevTerminal,
         ShortcutAction::FocusNextTerminal,
+        ShortcutAction::JumpToNextWaiting,
         ShortcutAction::CycleProjectPrev,
         ShortcutAction::CycleProjectNext,
     ] {

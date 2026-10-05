@@ -629,6 +629,29 @@ impl App {
         (tid, fake)
     }
 
+    /// Test-only (v0.4.23): a new non-default project holding one FakePty
+    /// terminal. `AppState::add_project` adds it to `expanded_projects`
+    /// and leaves the active project / terminal alone.
+    #[doc(hidden)]
+    pub fn test_add_project_with_fake_terminal(
+        &mut self,
+    ) -> (
+        crate::state::ids::ProjectId,
+        TerminalId,
+        std::sync::Arc<std::sync::Mutex<noriba_pty::FakePty>>,
+    ) {
+        let pid = self.state.add_project("other".to_string());
+        let tid = TerminalId::new();
+        if let Some(project) = self.state.projects.iter_mut().find(|p| p.id == pid) {
+            let mut spec = TerminalSpec::plant(ShellChoice::from_config(&Config::default()), None);
+            spec.id = tid;
+            project.terminals.push(spec);
+        }
+        let (session, fake) = crate::session::session_with_fake(80, 24);
+        self.sessions.insert(tid, session);
+        (pid, tid, fake)
+    }
+
     /// Test-only: the text the user is looking at (honours the scrolled
     /// viewport, unlike `test_session_visible_text`), one row per line.
     #[doc(hidden)]

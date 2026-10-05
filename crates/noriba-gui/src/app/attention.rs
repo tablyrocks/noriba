@@ -93,6 +93,22 @@ impl App {
         }
     }
 
+    /// `Ctrl+Shift+J` / `⌘J` (spec §3.6): activate the next waiting
+    /// terminal in any project. Returns whether the active terminal changed.
+    pub fn jump_to_next_waiting(&mut self) -> bool {
+        let waiting = self.state.waiting_terminals();
+        let Some(target) = crate::attention::next_waiting(&waiting, self.state.active_terminal)
+        else {
+            return false;
+        };
+        if let Some(pid) = self.state.find_project_of(target) {
+            // Like a sidebar click into another project (v0.4.1 auto-expand).
+            self.state.expanded_projects.insert(pid);
+        }
+        self.set_active_terminal(target);
+        true
+    }
+
     /// The user sent input to `tid` (keys, IME commit, paste / drop, a
     /// mouse press reported to a mouse app). Ends a notification / bell
     /// wait (spec §2.6). Not called for wheel reports, DSR / CPR replies,

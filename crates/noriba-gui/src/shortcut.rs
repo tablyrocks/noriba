@@ -33,6 +33,7 @@ const VK_1: u32 = 0x31;
 const VK_9: u32 = 0x39;
 const VK_C: u32 = 0x43;
 const VK_D: u32 = 0x44;
+const VK_J: u32 = 0x4A;
 const VK_N: u32 = 0x4E;
 const VK_R: u32 = 0x52;
 const VK_T: u32 = 0x54;
@@ -52,6 +53,7 @@ pub enum ShortcutAction {
     SelectTerminalByIndex(u8), // 1..=9
     FocusPrevTerminal,
     FocusNextTerminal,
+    JumpToNextWaiting, // v0.4.23
     OpenShellPicker,
     CloseActiveTerminal,
 
@@ -68,7 +70,7 @@ pub enum ShortcutAction {
 
 /// Every `ShortcutAction` the tables can produce, in menu order. Iterated by
 /// the round-trip test and available to the macOS menu builder.
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 19] = [
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 20] = [
     ShortcutAction::SelectTerminalByIndex(1),
     ShortcutAction::SelectTerminalByIndex(2),
     ShortcutAction::SelectTerminalByIndex(3),
@@ -80,6 +82,7 @@ pub const SHORTCUT_ACTIONS: [ShortcutAction; 19] = [
     ShortcutAction::SelectTerminalByIndex(9),
     ShortcutAction::FocusPrevTerminal,
     ShortcutAction::FocusNextTerminal,
+    ShortcutAction::JumpToNextWaiting,
     ShortcutAction::OpenShellPicker,
     ShortcutAction::CloseActiveTerminal,
     ShortcutAction::CycleProjectPrev,
@@ -177,6 +180,7 @@ fn group_action(vk: u32) -> Option<ShortcutAction> {
         VK_DOWN => Some(ShortcutAction::CycleProjectNext),
         VK_LEFT => Some(ShortcutAction::FocusPrevTerminal),
         VK_RIGHT => Some(ShortcutAction::FocusNextTerminal),
+        VK_J => Some(ShortcutAction::JumpToNextWaiting),
         VK_T => Some(ShortcutAction::OpenShellPicker),
         VK_W => Some(ShortcutAction::CloseActiveTerminal),
         VK_N => Some(ShortcutAction::OpenNewProject),
@@ -203,6 +207,7 @@ pub fn key_equivalent_for(action: ShortcutAction, scheme: ShortcutScheme) -> Opt
         ShortcutAction::SelectTerminalByIndex(_) => return None,
         ShortcutAction::FocusPrevTerminal => VK_LEFT,
         ShortcutAction::FocusNextTerminal => VK_RIGHT,
+        ShortcutAction::JumpToNextWaiting => VK_J,
         ShortcutAction::OpenShellPicker => VK_T,
         ShortcutAction::CloseActiveTerminal => VK_W,
         ShortcutAction::CycleProjectPrev => VK_UP,
@@ -545,6 +550,35 @@ mod tests {
         assert_eq!(
             key_to_shortcut(VK_LEFT, ctrl_shift(), ShortcutScheme::Windows),
             Some(ShortcutAction::FocusPrevTerminal)
+        );
+    }
+
+    #[test]
+    fn ctrl_shift_j_and_cmd_j_jump_to_the_next_waiting_terminal() {
+        let win = KeyMods {
+            ctrl: true,
+            shift: true,
+            ..KeyMods::default()
+        };
+        let mac = KeyMods {
+            cmd: true,
+            ..KeyMods::default()
+        };
+        assert_eq!(
+            key_to_shortcut(0x4A, win, ShortcutScheme::Windows),
+            Some(ShortcutAction::JumpToNextWaiting)
+        );
+        assert_eq!(
+            key_to_shortcut(0x4A, mac, ShortcutScheme::Mac),
+            Some(ShortcutAction::JumpToNextWaiting)
+        );
+        assert_eq!(key_to_shortcut(0x4A, mac, ShortcutScheme::Windows), None);
+        assert_eq!(
+            key_equivalent_for(ShortcutAction::JumpToNextWaiting, ShortcutScheme::Mac),
+            Some(KeyEquivalent {
+                vk: 0x4A,
+                mods: mac
+            })
         );
     }
 

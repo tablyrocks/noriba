@@ -354,3 +354,88 @@ fn a_waiting_running_terminal_shows_waiting_not_running() {
     }
     assert!(saw_card);
 }
+
+use noriba_gui::shortcut::ShortcutAction;
+
+#[test]
+fn jump_cycles_through_waiting_terminals_oldest_first() {
+    let mut f = fx();
+    let (a, b) = (f.active.clone(), f.background.clone());
+    f.feed(&b, b"]9;first");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    f.feed(&a, b"]9;second");
+    // Active is `a` (second oldest): next is the oldest after wrapping, `b`.
+    assert!(f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting));
+    assert_eq!(f.app.active_terminal(), Some(b.0));
+    f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
+    assert_eq!(f.app.active_terminal(), Some(a.0));
+    assert!(
+        f.waiting(a.0) && f.waiting(b.0),
+        "jumping does not clear waiting"
+    );
+}
+
+#[test]
+fn jump_does_nothing_when_only_the_active_terminal_waits() {
+    let mut f = fx();
+    let a = f.active.clone();
+    f.feed(&a, b"]9;hi");
+    f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
+    assert_eq!(f.app.active_terminal(), Some(a.0));
+}
+
+#[test]
+fn jump_with_nothing_waiting_keeps_the_active_terminal() {
+    let mut f = fx();
+    let a = f.active.clone();
+    f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
+    assert_eq!(f.app.active_terminal(), Some(a.0));
+}
+
+#[test]
+fn jump_moves_to_another_project_and_expands_it() {
+    let mut f = fx();
+    let (pid, tid, fake) = f.app.test_add_project_with_fake_terminal();
+    // `add_project` expands the new project; collapse it to see the jump expand it.
+    f.app.state_mut().expanded_projects.remove(&pid);
+    fake.lock().unwrap().push_incoming(b"]9;hi");
+    f.app.test_pump_all_sessions();
+    f.app.test_run_notification_syncs();
+    f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
+    assert_eq!(f.app.active_terminal(), Some(tid));
+    assert_eq!(f.app.state().active_project, Some(pid));
+    assert!(f.app.state().expanded_projects.contains(&pid));
+}
+
+/// The same no-op host `tests/mouse_clipboard_router.rs` uses.
+struct QuietHost;
+
+impl noriba_gui::app::InputHost for QuietHost {
+    fn set_cursor(&mut self, _shape: noriba_gui::app::CursorShape) {}
+    fn double_click_interval(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(10)
+    }
+    fn double_click_slop(&self) -> (i32, i32) {
+        (4, 4)
+    }
+    fn live_modifiers(&self) -> u32 {
+        0
+    }
+    fn arm_sync_watchdog(&mut self) {}
+    fn cancel_sync_watchdog(&mut self) {}
+}
+
+#[test]
+fn jump_is_ignored_while_a_modal_is_open() {
+    use noriba_gui::app::InputRouter;
+    use noriba_gui::shortcut::ShortcutScheme;
+    use noriba_gui::window::{MOD_CTRL, MOD_SHIFT};
+    let mut f = fx();
+    let b = f.background.clone();
+    f.feed(&b, b"]9;hi");
+    f.app.test_push_dummy_modal();
+    let mut router = InputRouter::with_scheme(ShortcutScheme::Windows);
+    let mut host = QuietHost;
+    router.route_key(&mut f.app, &mut host, 0x4A, MOD_CTRL | MOD_SHIFT, false);
+    assert_ne!(f.app.active_terminal(), Some(b.0));
+}

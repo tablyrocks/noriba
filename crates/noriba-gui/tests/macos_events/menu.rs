@@ -182,32 +182,35 @@ pub fn menu001_menu_bar_matches_the_spec() {
     );
 
     // View: AppKit adds its own fn-F "Enter Full Screen" after ours, so the
-    // list is checked in order, and the four noriba items must lead.
+    // list is checked in order, and the five noriba items must lead.
     let view = listing(&menu_named(&h, "View"));
     let expected_view = vec![
         noriba_row(shortcut(ShortcutAction::FocusPrevTerminal)),
         noriba_row(shortcut(ShortcutAction::FocusNextTerminal)),
+        noriba_row(shortcut(ShortcutAction::JumpToNextWaiting)),
         noriba_row(shortcut(ShortcutAction::CycleProjectPrev)),
         noriba_row(shortcut(ShortcutAction::CycleProjectNext)),
         row("Enter Full Screen", "f", cmd | F::Control),
     ];
     assert_in_order(&view, &expected_view);
-    assert_eq!(&view[..4], &expected_view[..4], "noriba items lead View");
+    assert_eq!(&view[..5], &expected_view[..5], "noriba items lead View");
     assert_in_order(
         &view,
         &vec![
             row("Previous Terminal", left, cmd),
             row("Next Terminal", right, cmd),
+            row("Next Waiting Terminal", "j", cmd),
             row("Previous Project", up, cmd),
             row("Next Project", down, cmd),
             row("Enter Full Screen", "f", cmd | F::Control),
         ],
     );
     assert_eq!(
-        view[..4].iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+        view[..5].iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
         [
             "Previous Terminal",
             "Next Terminal",
+            "Next Waiting Terminal",
             "Previous Project",
             "Next Project"
         ]
