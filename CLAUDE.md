@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.22** (enclosed characters + Windows key input; completed 2026-10-05) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.23** (input-waiting attention state; completed 2026-10-06) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -1627,7 +1627,14 @@ Known limitation of the ConPTY input path: every win32-input-mode event noriba w
 is key-down only (no key-up); `ReadKey` / readline / VT readers are fine, but a console
 app that tracks key-up through `ReadConsoleInput` sees keys that never come up.
 
-## v0.4.23 attention state (2026-10-06 implemented, Gate 1 / Gate 2 pending)
+## v0.4.23 attention state (2026-10-06 completed, tag `v0.4.23`)
+
+Completed under the Gate 1 + Gate 2 rule. Gate 1: Windows `da67131` 11/11 gates
+(2,320 passed / 0 failed / 7 ignored) and macOS `a253d01` (results-only diff); `qa merge` /
+`qa status v0.4.23` report 0 automated problems. Gate 2: whole-branch review "With fixes"
+(a title-sourced wait that never cleared without OSC 133 D; the amber bar overhanging the row
+corner) -> one fix wave -> scoped re-review, all addressed. Spec risk R2 (does a native Windows
+Codex get focus reports through ConPTY) was confirmed on a real machine (✋ and its BEL).
 
 A terminal that is waiting for the user (an AI agent at a permission prompt or
 done with its turn) is marked "waiting": an amber ✋ badge, an amber fill + bar
