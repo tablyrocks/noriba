@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.20** (macOS modal sheets; implemented, Gate 1 / Gate 3 pending) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.20** (macOS modal sheets; completed 2026-10-05) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -708,7 +708,7 @@ two commits differ only in a 2-line roadmap edit, so `qa merge` / `qa status` ra
 `--allow-mixed` (洋一郎さん's decision); `qa status v0.4.19 --allow-mixed` exit 0 with all
 21 manual lines (Windows 16, macOS 5) ticked OK (`docs/qa/results/v0.4.19-manual.md`).
 
-v0.4.20 (2026-10-05, implemented; Gate 1 / Gate 3 pending): native modal windows on
+v0.4.20 (2026-10-05 completed, tag `v0.4.20`): native modal windows on
 macOS - every macOS modal (New / Rename / Delete Project, CloseTerminal, ExitApp,
 Terminal Settings; macOS has no ShellPicker) is an AppKit sheet attached to the main
 window (`beginSheet:completionHandler:` with no handler, a `NSWindowStyleMaskTitled`
@@ -780,7 +780,11 @@ too (blessed). QA: `docs/qa/modal-window.toml` MODAL-021..050 (MODAL-016 now cov
 inline-drawn modal on both OSes) and `docs/qa/macos-events.toml` MEV-017..025.
 `NORIBA_REQUIRE_METAL=1 cargo test --workspace` on macOS 2,190 passed / 0 failed / 3 ignored (v0.4.19 baseline
 2,146 / 0 / 2), fmt / clippy / `cargo check-win` clean; the Windows runtime is proven
-only by the Windows-host Gate 1.
+only by the Windows-host Gate 1. Final records, both at the tag commit `b79ff63`
+(no `--allow-mixed` needed): macOS 11/11 gates, 2,193 passed / 0 failed; Windows 11/11
+gates, 2,196 passed / 0 failed / 6 ignored, pixel 0-diff. `qa status v0.4.20` exit 0
+with all 39 manual lines (Windows 14, macOS 25 incl. the MODAL-048 / RENDER-010
+measurements) ticked OK (`docs/qa/results/v0.4.20-manual.md`).
 
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
