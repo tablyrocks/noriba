@@ -45,6 +45,7 @@ pub use types::{
 };
 mod decsc;
 mod edit;
+mod notify; // v0.4.23
 mod ops;
 mod print;
 mod scroll; // v0.4.14
@@ -53,6 +54,7 @@ use ops::extract_row_slice;
 #[cfg(test)]
 use print::is_cluster_potentially_incomplete;
 pub mod shell_integration;
+pub use notify::{NotificationKind, TerminalNotification};
 pub use shell_integration::ShellIntegrationEvent;
 mod vt;
 mod width;
@@ -162,6 +164,13 @@ pub struct Terminal {
     /// v0.4.6: OSC 133 events accumulated since the last drain by
     /// `take_shell_events`. Populated by `handle_osc_133`.
     shell_events: Vec<ShellIntegrationEvent>,
+    /// v0.4.23: desktop notifications (OSC 9 / 777 / 99) since the last
+    /// `take_notifications`.
+    notifications: Vec<TerminalNotification>,
+    /// v0.4.23: id of the last OSC 99 notification counted, so kitty's
+    /// multi-chunk notifications (Claude Code sends the same `i=` three
+    /// times) count once. Survives `take_notifications`.
+    last_osc99_id: Option<Vec<u8>>,
     /// v0.4.6: command line captured from OSC 133 ; E, consumed by the
     /// next OSC 133 ; C. Reset when consumed.
     pending_command_line: Option<String>,
@@ -248,6 +257,8 @@ impl Terminal {
             cwd: None,
             bell_count: 0,
             shell_events: Vec::new(),
+            notifications: Vec::new(),
+            last_osc99_id: None,
             pending_command_line: None,
             cursor_style: defaults.cursor_style,
             cursor_blinking: defaults.cursor_blinking,
@@ -418,6 +429,12 @@ impl Terminal {
     /// emits more OSC 133 sequences.
     pub fn take_shell_events(&mut self) -> Vec<ShellIntegrationEvent> {
         std::mem::take(&mut self.shell_events)
+    }
+
+    /// v0.4.23: drain the desktop notifications received since the last
+    /// call.
+    pub fn take_notifications(&mut self) -> Vec<TerminalNotification> {
+        std::mem::take(&mut self.notifications)
     }
 
     /// Fabricate a shell integration event directly, bypassing the OSC 133
