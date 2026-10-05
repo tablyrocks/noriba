@@ -27,11 +27,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationTerminateReply, NSEventMask, NSRunningApplication, NSScreen,
-    NSView, NSWorkspace,
+    NSView, NSWindow, NSWorkspace,
 };
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
 use objc2_foundation::{
@@ -281,6 +282,23 @@ impl MacHarness {
         self._own_dir.as_ref().map(HarnessDir::path)
     }
 
+    /// The attached sheet window at stack `index` (v0.4.20), if any.
+    pub fn sheet(&self, index: usize) -> Option<Retained<NSWindow>> {
+        let window = self.main.view.window_services_handle()?;
+        window.sheet_windows().get(index).cloned()
+    }
+
+    /// Pump until exactly `n` sheets exist and the top one is attached.
+    pub fn wait_for_sheets(&self, n: usize) {
+        self.pump_until(&format!("{n} sheet(s) attached"), |h| {
+            let top_attached = match n.checked_sub(1) {
+                Some(top) => h.sheet(top).is_some_and(|s| s.sheetParent().is_some()),
+                None => true,
+            };
+            top_attached && h.sheet(n).is_none()
+        });
+    }
+
     /// The view as a plain object, for `msg_send!` to selectors.
     pub fn view_object(&self) -> &AnyObject {
         let view: &NSView = self.main.view.as_super();
@@ -447,6 +465,12 @@ impl Drop for MacHarness {
         // recorded, never performed), and only then restore the process
         // state.
         self.main.view.test_clear_render_callback();
+        // v0.4.20 spec §6.4: end the sheets before anything else, so no
+        // sheet outlives the harness waiting for the App's (autoreleased)
+        // drop.
+        if let Some(window) = self.main.view.window_services_handle() {
+            window.test_end_all_sheets();
+        }
         timer::clear_tick_callbacks(self.mtm);
         self.main.window.setDelegate(None);
         self.main.window.orderOut(None);

@@ -86,14 +86,15 @@ impl ModalForm {
     }
 }
 
-/// Where `AppState::modal_stack` is shown (v0.4.19).
+/// Where `AppState::modal_stack` is shown (v0.4.19, macOS since v0.4.20).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ModalPresentation {
-    /// Over the main window, behind a scrim (macOS; the Windows fallback
-    /// when a native window cannot be created).
+    /// Over the main window, behind a scrim (the fallback on both OSes when
+    /// a native surface cannot be created, and tests that force it).
     #[default]
     Inline,
-    /// Each modal in its own owned native window (Windows).
+    /// Each modal in its own native surface: an owned window on Windows,
+    /// a sheet on macOS.
     NativeWindow,
 }
 

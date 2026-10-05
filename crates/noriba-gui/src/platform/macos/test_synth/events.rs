@@ -20,6 +20,9 @@ pub mod kc {
     pub const T: u16 = 0x11;
     pub const W: u16 = 0x0D;
     pub const F: u16 = 0x03;
+    pub const J: u16 = 0x26;
+    pub const V: u16 = 0x09;
+    pub const COMMA: u16 = 0x2B;
     pub const TWO: u16 = 0x13;
     pub const RETURN: u16 = 0x24;
     pub const ESCAPE: u16 = 0x35;

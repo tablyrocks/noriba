@@ -227,19 +227,15 @@ pub struct App {
     /// build FakePty sessions and record each launch here instead of
     /// spawning a process. Never set by the product.
     pub(crate) fake_spawns: Option<Vec<FakeSpawn>>,
-    /// v0.4.19: one id per `modal_stack` entry pushed by `push_modal`,
-    /// naming its native modal window (`ModalSurfaceSpec::id`).
-    #[cfg(target_os = "windows")]
+    /// v0.4.19 (Windows), v0.4.20 (macOS): one id per `modal_stack` entry
+    /// pushed by `push_modal`, naming its native modal window (`ModalSurfaceSpec::id`).
     modal_surface_ids: Vec<u64>,
-    #[cfg(target_os = "windows")]
     next_modal_surface_id: u64,
     /// Hit map of the top native modal window, in its client DIPs, from
     /// its last paint (`render_modal_surface`).
-    #[cfg(target_os = "windows")]
     modal_hits: HitTestMap,
-    /// Test-only: draw modals inline even on Windows
+    /// Test-only: draw modals inline even where native surfaces exist
     /// (`test_force_inline_modals`).
-    #[cfg(target_os = "windows")]
     force_inline_modals: bool,
 }
 
@@ -271,7 +267,6 @@ pub use menu::{
 };
 
 mod modal_ops;
-#[cfg(target_os = "windows")]
 mod native_modal;
 
 mod terminal_ops;
@@ -431,28 +426,21 @@ impl App {
         self.dpi_scale
     }
 
-    /// Whether the open modal is shown in its own native window (v0.4.19,
-    /// Windows) rather than over the main window. While it is, mouse and
-    /// IME coordinates are relative to that window (`input_scale`,
-    /// `hit_test_at`). Always false on macOS.
+    /// Whether the open modal is shown in its own native window (v0.4.19
+    /// Windows window, v0.4.20 macOS sheet) rather than over the main
+    /// window. While it is, mouse and IME coordinates are relative to that
+    /// window (`input_scale`, `hit_test_at`). True from the declaration
+    /// on, before the surface exists (spec v0.4.20 §3.2).
     pub fn modal_is_native(&self) -> bool {
-        #[cfg(target_os = "windows")]
-        {
-            !self.force_inline_modals
-                && !self.state.modal_stack.is_empty()
-                && self.window().modal_surface_is_native()
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            false
-        }
+        !self.force_inline_modals
+            && !self.state.modal_stack.is_empty()
+            && self.window().modal_surface_is_native()
     }
 
     /// Scale converting the physical coordinates input arrives in to DIPs:
     /// the native modal window's own DPI while one is up (it can sit on
     /// another monitor than the main window), else `present_scale`.
     pub fn input_scale(&self) -> f32 {
-        #[cfg(target_os = "windows")]
         if self.modal_is_native() {
             return self
                 .window()
@@ -519,7 +507,6 @@ impl App {
         self.window().invalidate();
         // v0.4.19: input and animation that call this while a native
         // modal is up change what the modal window shows.
-        #[cfg(target_os = "windows")]
         self.window().invalidate_modal_surfaces();
     }
 
