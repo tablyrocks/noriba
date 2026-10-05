@@ -76,6 +76,26 @@
 - **タイトル**: `/title on|off` で切り替え、`ESC]2;%s BEL` で書く [V]。状態は `idle` / `thinking` / `working` / `tool_use` / `initializing` で、**許可待ちの状態は文書にない** [V]。**初期設定のタイトル文字列は不明** → 実機での記録が必要。
 - フック: PreToolUse / PostToolUse / Pre・PostInvocation / Stop だけ (Notification・PermissionRequest はない) [V]。
 
+#### Recorded titles (2026-10-06, agy 1.2.17)
+
+v0.4.23 plan の Task 1。洋一郎さんが WSL zsh で `script -q -f /tmp/agy-title.log -c agy` として記録した (165,574 バイト)。記録したときの `~/.gemini/antigravity-cli/settings.json` は、`notifications: true` (洋一郎さんが以前オンにしていた) と `toolPermission: always-proceed` (このため承認待ちの画面は出ていないと考えられる) [V]。
+
+```
+$ LC_ALL=C grep -ao $'\e\\][02];[^\a\e]*' /tmp/agy-title.log | sort | uniq -c
+(出力なし)
+$ LC_ALL=C grep -ao $'\e\\][0-9]*;' /tmp/agy-title.log | sort | uniq -c
+      1 ]9;
+$ LC_ALL=C grep -ao $'\e\\]9;[^\a\e]*' /tmp/agy-title.log | cat -v
+^[]9;Antigravity CLI is ready for input
+```
+
+- **初期設定ではタイトル (OSC 0 / 2) を一度も出さない** [V]。`/title on` は `Error: No title command configured in settings.json. Please add a "title" block.` になる。つまりタイトルは、ユーザーが `settings.json` に `title` ブロック (タイトルを作るコマンド) を書いたときだけ出る。
+- `notifications: true` のとき、作業が終わると **`ESC]9;Antigravity CLI is ready for input BEL`** を 1 回出す [V] (記録の後半、143,641 バイト目)。BEL の総数は 2 で、1 つはこの OSC の終端。
+- 今回の記録には `ESC[?1004h` は出ていない [V] (バイナリには文字列がある。出す条件は不明 [I])。
+- 承認待ちのときの出力は、`always-proceed` のため記録できていない。
+
+**Rules for `classify_title`**: No distinctive default title: Antigravity relies on notification OSC / BEL (spec §2.4)。`notifications: true` なら OSC 9 で ✋ が付く (noriba v0.4.23 の OSC 9 の解析で拾える)。`notifications` が初期値 (false) のままだと、noriba は Antigravity の入力待ちを検知できない (既知の制限)。
+
 ### Gemini CLI (参考。google-gemini/gemini-cli main)
 - 通知は初期値 off。`auto` は未知の端末に OSC 777 を出す。
 - タイトル (初期値 on、`ESC]0;…`): `✋  Action Required (<folder>)` / `✦  Working… (<folder>)` / `⏲  Working… (<folder>)` / `◇  Ready (<folder>)`。
