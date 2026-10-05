@@ -559,7 +559,6 @@ impl App {
         // A miss (a corner outside the frame's rounded hit rect, or a click
         // before the window's first paint) still lands on the modal, never
         // on the terminal behind it: there is no scrim to catch it.
-        #[cfg(target_os = "windows")]
         if self.modal_is_native() {
             return self.modal_hits.query(x, y).or(Some(WidgetId::ModalFrame));
         }

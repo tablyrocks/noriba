@@ -28,6 +28,7 @@ pub mod drop;
 pub mod hit_test;
 pub mod input;
 pub mod layout;
+pub mod modal_surface;
 pub mod platform;
 pub mod session;
 pub mod shadows;

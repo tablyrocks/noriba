@@ -15,6 +15,7 @@ pub mod geometry;
 pub mod ime;
 pub mod input;
 pub mod menu;
+mod modal;
 pub mod os_state;
 pub mod power;
 pub mod redraw;

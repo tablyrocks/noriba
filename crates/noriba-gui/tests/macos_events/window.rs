@@ -613,7 +613,11 @@ pub fn start005_terminate_cancels_shows_exit_app_and_brings_noriba_forward_once(
             ));
         });
         h.pump();
-        let effects = side_effects::take_for_test();
+        // ExitApp's sheet attach (v0.4.20) is logged too; not this test's subject.
+        let effects: Vec<_> = side_effects::take_for_test()
+            .into_iter()
+            .filter(|e| !matches!(e, SideEffect::SheetAttached { .. }))
+            .collect();
         assert_eq!(
             effects,
             vec![SideEffect::BringForward {

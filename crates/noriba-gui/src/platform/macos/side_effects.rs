@@ -20,6 +20,11 @@ pub enum SideEffect {
         deminiaturize: bool,
     },
     Terminate,
+    /// A modal sheet was attached (`beginSheet:`), logged for ordering
+    /// only: the attach itself always happens.
+    SheetAttached {
+        id: u64,
+    },
 }
 
 #[derive(Default)]

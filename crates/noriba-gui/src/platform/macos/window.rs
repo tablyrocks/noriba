@@ -8,6 +8,7 @@
 //! spec §2.5 rule 3) so AppKit never re-enters the view while `App` is
 //! borrowed — `cancel_ime_composition` is the one synchronous exception.
 
+use std::cell::RefCell;
 use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -28,10 +29,11 @@ use noriba_pty::WakeFn;
 
 use crate::cocoa_geometry::GeometryTracker;
 use crate::dirty_region::DirtyRegion;
-use crate::platform::macos::os_state;
 use crate::platform::macos::side_effects::{self, SideEffect};
 
+use super::event_loop::TerminalView;
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
+use super::modal::{HeadlessModals, SheetHost};
 use super::redraw::RedrawScheduler;
 
 /// Client size reported by [`Window::headless`]; matches the 800×600
@@ -100,7 +102,7 @@ pub struct Window {
     inner: Arc<Inner>,
 }
 
-enum Inner {
+pub(super) enum Inner {
     AppKit {
         redraw: RedrawScheduler,
         /// Weak so `App` (owned by the view) does not keep its own view
@@ -109,12 +111,17 @@ enum Inner {
         /// Zoom / full-screen bookkeeping behind [`Window::geometry`]
         /// (spec §3-2), fed by `TerminalView`'s window-delegate callbacks.
         tracker: Mutex<GeometryTracker>,
+        /// v0.4.20: the modal sheets attached to this window
+        /// (`platform/macos/modal.rs`). Never borrowed across an AppKit call.
+        sheets: MainThreadBound<RefCell<SheetHost>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
         dirty: Mutex<DirtyRegion>,
         /// Test-only: how many times `post_quit` was called.
         quit_requests: AtomicU32,
+        /// v0.4.20: the declared modal surfaces (`platform/macos/modal.rs`).
+        modals: Mutex<HeadlessModals>,
     },
 }
 
@@ -127,6 +134,7 @@ impl Window {
                 redraw,
                 view: MainThreadBound::new(Weak::new(view), mtm),
                 tracker: Mutex::new(GeometryTracker::default()),
+                sheets: MainThreadBound::new(RefCell::new(SheetHost::default()), mtm),
             }),
         }
     }
@@ -144,8 +152,15 @@ impl Window {
                 clipboard: Mutex::new(None),
                 dirty: Mutex::new(DirtyRegion::Clean),
                 quit_requests: AtomicU32::new(0),
+                modals: Mutex::new(HeadlessModals::default()),
             }),
         }
+    }
+
+    /// The window's backing (AppKit view or headless test state), for the
+    /// sibling modules that extend `Window` (`modal.rs`).
+    pub(super) fn inner(&self) -> &Inner {
+        &self.inner
     }
 
     /// The live view, or `None` for a headless window, a torn-down view,
@@ -159,6 +174,11 @@ impl Window {
             return None;
         };
         view.get(mtm).load()
+    }
+
+    /// The `TerminalView` hosting `App` (the stored view, downcast).
+    pub(crate) fn terminal_view(&self) -> Option<Retained<TerminalView>> {
+        self.view()?.downcast::<TerminalView>().ok()
     }
 
     /// The system alert sound (`NSBeep`, the Windows `MessageBeep(MB_OK)`
@@ -194,15 +214,13 @@ impl Window {
             NSApplication::sharedApplication(mtm).requestUserAttention(DOCK_ATTENTION_REQUEST);
     }
 
-    /// Whether the window is the key window (D10: key, not main, matches
-    /// keyboard-focus semantics).
+    /// Whether the window or one of its modal sheets is the key window
+    /// (D10: key, not main, matches keyboard-focus semantics; v0.4.20 spec
+    /// §3.4).
     pub fn is_window_active(&self) -> bool {
         match &*self.inner {
             Inner::Headless { .. } => true,
-            Inner::AppKit { .. } => self
-                .view()
-                .and_then(|v| v.window())
-                .is_some_and(|w| os_state::is_key_window(&w)),
+            Inner::AppKit { .. } => self.key_window_is_ours(),
         }
     }
 
@@ -248,7 +266,14 @@ impl Window {
     /// is borrowed (spec §2.5 rule 3 exception); AppKit may re-enter the
     /// view's `unmarkText` / query methods, which must not borrow the host.
     pub fn cancel_ime_composition(&self) {
-        if let Some(context) = self.view().and_then(|v| v.inputContext()) {
+        // v0.4.20 spec §4.2: while a sheet is attached the IME composes in
+        // the top sheet's `ModalView`. The view is cloned out first, so no
+        // sheet-host borrow is held across `discardMarkedText`.
+        let view: Option<Retained<NSView>> = match self.top_sheet_view() {
+            Some(sheet) => Some(Retained::into_super(sheet)),
+            None => self.view(),
+        };
+        if let Some(context) = view.and_then(|v| v.inputContext()) {
             context.discardMarkedText();
         }
     }

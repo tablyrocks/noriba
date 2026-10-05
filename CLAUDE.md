@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.19** (Windows, native modal windows; completed 2026-10-04) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.20** (macOS modal sheets; completed 2026-10-05) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -708,6 +708,84 @@ two commits differ only in a 2-line roadmap edit, so `qa merge` / `qa status` ra
 `--allow-mixed` (洋一郎さん's decision); `qa status v0.4.19 --allow-mixed` exit 0 with all
 21 manual lines (Windows 16, macOS 5) ticked OK (`docs/qa/results/v0.4.19-manual.md`).
 
+v0.4.20 (2026-10-05 completed, tag `v0.4.20`): native modal windows on
+macOS - every macOS modal (New / Rename / Delete Project, CloseTerminal, ExitApp,
+Terminal Settings; macOS has no ShellPicker) is an AppKit sheet attached to the main
+window (`beginSheet:completionHandler:` with no handler, a `NSWindowStyleMaskTitled`
+window so it can become key, ended with `endSheet:`; a stacked modal is a sheet on the
+sheet below) instead of an inline modal over a scrim. The OS-neutral half of v0.4.19
+moved to `crates/noriba-gui/src/modal_surface.rs` (`ModalSurfaceSpec`, `SurfaceStep`,
+`next_surface_step`; Windows re-exports it and is behaviour-unchanged); `App` declares
+its sheets exactly as on Windows (`app/native_modal.rs`, `Window::set_modal_surfaces`
+carries the main backend's `Rc<CoreTextFontLoader>` on macOS, as it carries the
+`DWriteFontLoader` on Windows). `platform/macos/modal.rs`
+owns the `SheetHost` (declared specs, live `Sheet`s, fallback flag) and `Sheet::open`
+(sheet window + `ModalView` content view and delegate + `MetalBackend::new_with_fonts`
+sharing the main loader, so `App.fonts` handles resolve to the same fonts);
+`platform/macos/event_loop/modal_view.rs` is `ModalView` (`NoribaModalView`: own
+`CAMetalLayer`, own `RedrawScheduler` whose callback renders through the main
+`TerminalView` -> `App::render_modal_surface(index)` and then refreshes `ImeSnapshot`).
+Invariants to preserve: sheets are created and ended only by `Window::apply_sheets`, on
+its own main-queue turn queued by `set_modal_surfaces`, never while `App` is borrowed
+and with no sheet-host borrow across an AppKit call (`beginSheet:` calls delegates
+synchronously) - the one exception is `end_all_sheets`, run at once when `App` is
+dropped (empty declaration with no font loader); `ModalView` interprets no input - keys,
+key equivalents, the `NSTextInputClient` callbacks, mouse / wheel / hover and
+`flagsChanged:` go to the main `TerminalView`'s paths (`key_down_for`,
+`route_key_equivalent`, `dispatch(PendingInput)`) and only `interpretKeyEvents:` runs on
+the sheet's view (the input context is the first responder's); the main view's
+`performKeyEquivalent:` skips the router while its window has a sheet attached (read
+through `os_state::has_attached_sheet`), so a chord reaches the router once; sheets share
+the main `CoreTextFontLoader` (never give a sheet its own loader); key moving between
+the main window and its sheets is not a focus change (the pure
+`platform/macos/modal::focus_report`: the main window resigning with a sheet attached or
+declared reports nothing, a sheet becoming key is focus, a sheet resigning is decided a
+turn later by whether the key window is noriba's); sheet frames are skipped while the
+main window is hidden (minimized / occluded) on macOS only, and the sheets are
+repainted when it is shown again (Windows keeps painting a minimized owner's modal).
+While a sheet is declared (`App::modal_is_native`), `build_widget_tree` adds no scrim /
+modal node, `App::hit_test_at` reads the top sheet's hit map (`ModalFrame` before its
+first paint), `App::input_scale` is the sheet's backing scale, and
+`viewDidChangeBackingProperties` on `ModalView` re-applies the scale and dispatches
+`PendingInput::ModalSurfacesChanged`. A failed sheet (window or Metal backend) ends all
+sheets and draws inline until the stack empties. Keys typed between the declaration and
+the attach reach the modal through the main view and the router; a composition the
+main view started then is dropped (not committed) when `ModalView` becomes first
+responder. A sheet whose modal is no longer declared is retired at declaration time
+(`set_sheets` marks every live sheet outside the matching prefix; `ModalView::retired`)
+and drops all input (keys, key equivalents, IME mutations, mouse, wheel) until
+`endSheet:` runs on a later main-queue turn - otherwise the router would apply it to
+the shell or to the modal below. Each sheet's window and `CAMetalLayer` are filled with
+the palette's card colour (`ModalSurfaceSpec::background_rgb`, ignored on Windows), so
+a blank slide-in shows the card, not the default window background (R16 mitigation). The
+harness keeps sheets off screen: `beginSheet:` pulls the off-screen root
+`OffscreenWindow` onto a screen and AppKit ignores `setFrameOrigin:` on a sheet, so
+`Sheet::open` (test windows only) restores the root window's origin right after
+`beginSheet:`, taking the sheet along (spec §10 Q1, ruling R4 / R8). Test seams
+(`#[doc(hidden)]`): `App::test_headless_native_modals` (headless windows stay inline by
+default), `Window::{test_fail_next_modal_surface, test_modal_present_count,
+test_set_modal_surface_scale, test_take_last_sheet_open_time, test_end_all_sheets}`,
+`MacHarness::{sheet, wait_for_sheets}`, `os_state` overrides `attached_sheet` /
+`key_window`, and the record-only `SideEffect::SheetAttached { id }` noted right after
+`beginSheet:` (the attach itself always happens). Known limits: in the harness a sheet
+takes about 310 ms from the declaration to its first frame (M1 Pro release, medians
+New Project 309.4 / Terminal Settings 314.0 ms), almost all inside the blocking
+`beginSheet:` (the sheet's `MetalBackend` costs about 1.4 ms), so sharing the Metal
+device was not promoted (ruling R14); since the first frame is drawn after `beginSheet:`
+returns, a sheet may slide in blank (ruling R16, manual MODAL-046); an app switch in the
+one-turn gap between declaring a sheet and it becoming key leaves `focused` true until
+the next key change; `keyUp:` is not forwarded (the main view has none either). New
+pixel scenes `modal-window-confirm` / `modal-window-terminal-settings` render on macOS
+too (blessed). QA: `docs/qa/modal-window.toml` MODAL-021..050 (MODAL-016 now covers an
+inline-drawn modal on both OSes) and `docs/qa/macos-events.toml` MEV-017..025.
+`NORIBA_REQUIRE_METAL=1 cargo test --workspace` on macOS 2,190 passed / 0 failed / 3 ignored (v0.4.19 baseline
+2,146 / 0 / 2), fmt / clippy / `cargo check-win` clean; the Windows runtime is proven
+only by the Windows-host Gate 1. Final records, both at the tag commit `b79ff63`
+(no `--allow-mixed` needed): macOS 11/11 gates, 2,193 passed / 0 failed; Windows 11/11
+gates, 2,196 passed / 0 failed / 6 ignored, pixel 0-diff. `qa status v0.4.20` exit 0
+with all 39 manual lines (Windows 14, macOS 25 incl. the MODAL-048 / RENDER-010
+measurements) ticked OK (`docs/qa/results/v0.4.20-manual.md`).
+
 The v0.5.0 slot remains unassigned (its former scope — command palette / history
 search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
 
@@ -1211,6 +1289,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.18 plan: `docs/superpowers/plans/2026-10-01-noriba-v0.4.18-macos-event-synthesis.md`
 - v0.4.19 design (native modal windows, Rev.2): `docs/superpowers/specs/2026-10-02-noriba-v0.4.19-native-modal-window-design.md`
 - v0.4.19 plan: `docs/superpowers/plans/2026-10-02-noriba-v0.4.19-native-modal-window.md`
+- v0.4.20 design (macOS modal sheets): `docs/superpowers/specs/2026-10-05-noriba-v0.4.20-macos-native-modal-window-design.md`
+- v0.4.20 plan: `docs/superpowers/plans/2026-10-05-noriba-v0.4.20-macos-native-modal-window.md`
 - QA migration ledger: `docs/qa/migration-ledger.md`
 - Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
 
@@ -1473,6 +1553,12 @@ Key patterns that are easy to break:
   from the modal window's paint, in its client coordinates), a test of the inline
   modal / scrim calls `App::test_force_inline_modals()`, and messages for the modal go
   to its HWND (`app.window().modal_surface_hwnd(i)`, `HandlerHarness::send_to`).
+  On macOS (v0.4.20) a headless window keeps modals inline by default, so OS-neutral
+  tests are unchanged; a headless test of the native path calls
+  `App::test_headless_native_modals()` first (then `test_render_modal_surfaces()` before
+  hit-testing), and a `macos_events` test reaches a real sheet through
+  `MacHarness::sheet(i)` / `wait_for_sheets(n)` and sends its events to the sheet window
+  / its `ModalView`.
 - Windows OS-message tests go through `Window::create_test_with_real_proc` +
   `test_synth::install_handler_for_test` (one harness per thread; shown windows are
   no-activate tool windows that must not take the foreground; call `pump()` for
