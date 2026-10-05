@@ -439,3 +439,12 @@ fn jump_is_ignored_while_a_modal_is_open() {
     router.route_key(&mut f.app, &mut host, 0x4A, MOD_CTRL | MOD_SHIFT, false);
     assert_ne!(f.app.active_terminal(), Some(b.0));
 }
+
+#[test]
+fn antigravity_ready_notification_marks_the_terminal_waiting() {
+    // Recorded from agy 1.2.17 (findings doc, 2026-10-06).
+    let mut f = fx();
+    let bg = f.background.clone();
+    f.feed(&bg, b"\x1b]9;Antigravity CLI is ready for input\x07");
+    assert!(f.waiting(bg.0));
+}
