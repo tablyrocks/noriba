@@ -129,7 +129,7 @@ impl App {
         for (tid, session) in &mut self.sessions {
             let bells = session.take_bell_events();
             if bells > 0 {
-                tracing::info!(tid = ?tid, count = bells, "BEL received");
+                tracing::debug!(tid = ?tid, count = bells, "BEL received");
                 session_bells.push((*tid, bells));
             }
         }
