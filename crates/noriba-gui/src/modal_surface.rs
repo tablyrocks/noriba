@@ -5,11 +5,15 @@
 
 /// One modal `App` wants on screen: its id (stable for the modal's
 /// lifetime, assigned by `App::push_modal`) and its client size in DIPs.
+/// `background_rgb` is the palette's card colour: macOS paints it behind a
+/// sheet's first frame (a blank slide-in shows the card, not the default
+/// window background); Windows ignores it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModalSurfaceSpec {
     pub id: u64,
     pub width_dip: f32,
     pub height_dip: f32,
+    pub background_rgb: (u8, u8, u8),
 }
 
 /// The next change that brings the live surfaces closer to the declared
@@ -65,6 +69,7 @@ mod tests {
             id,
             width_dip: 420.0,
             height_dip: 200.0,
+            background_rgb: (255, 255, 255),
         }
     }
 

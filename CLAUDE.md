@@ -751,7 +751,14 @@ first paint), `App::input_scale` is the sheet's backing scale, and
 sheets and draws inline until the stack empties. Keys typed between the declaration and
 the attach reach the modal through the main view and the router; a composition the
 main view started then is dropped (not committed) when `ModalView` becomes first
-responder. The harness keeps sheets off screen: `beginSheet:` pulls the off-screen root
+responder. A sheet whose modal is no longer declared is retired at declaration time
+(`set_sheets` marks every live sheet outside the matching prefix; `ModalView::retired`)
+and drops all input (keys, key equivalents, IME mutations, mouse, wheel) until
+`endSheet:` runs on a later main-queue turn - otherwise the router would apply it to
+the shell or to the modal below. Each sheet's window and `CAMetalLayer` are filled with
+the palette's card colour (`ModalSurfaceSpec::background_rgb`, ignored on Windows), so
+a blank slide-in shows the card, not the default window background (R16 mitigation). The
+harness keeps sheets off screen: `beginSheet:` pulls the off-screen root
 `OffscreenWindow` onto a screen and AppKit ignores `setFrameOrigin:` on a sheet, so
 `Sheet::open` (test windows only) restores the root window's origin right after
 `beginSheet:`, taking the sheet along (spec §10 Q1, ruling R4 / R8). Test seams
@@ -769,8 +776,8 @@ returns, a sheet may slide in blank (ruling R16, manual MODAL-046); an app switc
 one-turn gap between declaring a sheet and it becoming key leaves `focused` true until
 the next key change; `keyUp:` is not forwarded (the main view has none either). New
 pixel scenes `modal-window-confirm` / `modal-window-terminal-settings` render on macOS
-too (blessed). QA: `docs/qa/modal-window.toml` MODAL-021..048 (MODAL-016 now covers the
-inline fallback on both OSes) and `docs/qa/macos-events.toml` MEV-017..025.
+too (blessed). QA: `docs/qa/modal-window.toml` MODAL-021..050 (MODAL-016 now covers an
+inline-drawn modal on both OSes) and `docs/qa/macos-events.toml` MEV-017..025.
 `NORIBA_REQUIRE_METAL=1 cargo test --workspace` on macOS 2,190 passed / 0 failed / 3 ignored (v0.4.19 baseline
 2,146 / 0 / 2), fmt / clippy / `cargo check-win` clean; the Windows runtime is proven
 only by the Windows-host Gate 1.

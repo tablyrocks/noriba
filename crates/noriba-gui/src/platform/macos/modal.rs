@@ -18,7 +18,7 @@ use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::{ClassType, MainThreadOnly, Message};
-use objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
+use objc2_app_kit::{NSBackingStoreType, NSColor, NSWindow, NSWindowStyleMask};
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize};
 
 use noriba_render::coretext::CoreTextFontLoader;
@@ -143,7 +143,7 @@ impl Sheet {
         let style = NSWindowStyleMask::Titled;
         let rect = NSRect::new(NSPoint::new(0.0, 0.0), size);
         // The window class follows the parent's (`WindowClass`): tests get
-        // `OffscreenWindow`, whose frame AppKit does not pull back on screen.
+        // `OffscreenWindow` (a pass-through `constrainFrameRect:toScreen:`).
         let offscreen = parent.isKindOfClass(OffscreenWindow::class());
         let window: Retained<NSWindow> = if offscreen {
             // SAFETY: freshly allocated subclass, valid style mask.
@@ -171,6 +171,17 @@ impl Sheet {
         let scale = parent.backingScaleFactor();
         let layer = view.metal_layer();
         layer.setContentsScale(scale);
+        // R16: a blank slide-in shows the card colour, not the default
+        // window background.
+        let (r, g, b) = spec.background_rgb;
+        let card = NSColor::colorWithSRGBRed_green_blue_alpha(
+            f64::from(r) / 255.0,
+            f64::from(g) / 255.0,
+            f64::from(b) / 255.0,
+            1.0,
+        );
+        window.setBackgroundColor(Some(&card));
+        layer.setBackgroundColor(Some(&card.CGColor()));
         let mut backend = MetalBackend::new_with_fonts(layer, fonts)
             .map_err(|e| format!("sheet MetalBackend: {e:?}"))?;
         let (w, h) = physical_size(size.width, size.height, scale);
@@ -182,9 +193,10 @@ impl Sheet {
             .map_err(|e| format!("sheet dpi: {e:?}"))?;
         view.install_render_callback(mtm);
         window.makeFirstResponder(Some(&view));
-        // `beginSheet:` moves an off-screen parent window chain onto a
-        // screen and places the sheet under its title bar; a sheet's own
-        // `setFrameOrigin:` is ignored, but it follows its parent.
+        // `beginSheet:` pulls an off-screen root window (the harness's
+        // `OffscreenWindow`) onto a screen and places the sheet under its
+        // title bar; a sheet's own `setFrameOrigin:` is ignored, but it
+        // follows its parent, so the harness moves the root back (R8).
         let root = root_window(parent);
         let root_origin = root.frame().origin;
         parent.beginSheet_completionHandler(&window, None);
@@ -347,6 +359,7 @@ impl Window {
         let scale = window.backingScaleFactor();
         view.metal_layer().setContentsScale(scale);
         let Ok(mut host) = sheets.get(mtm).try_borrow_mut() else {
+            tracing::debug!(index, "sheet backing change skipped: sheet host is busy");
             return;
         };
         let Some(sheet) = host.live.get_mut(index) else {
@@ -460,10 +473,15 @@ impl Window {
         };
         let sheets: &RefCell<SheetHost> = sheets.get(mtm);
         sheets.borrow_mut().apply_queued = false;
-        let Some(main) = self.terminal_view() else {
-            return;
-        };
-        let Some(main_window) = main.window() else {
+        let main = self.terminal_view();
+        let Some((main, main_window)) = main.and_then(|m| m.window().map(|w| (m, w))) else {
+            // Nothing to attach to: never leave a "native" declaration
+            // drawn nowhere; draw inline and tell `App` if it can hear.
+            let main = self.terminal_view();
+            sheets.borrow_mut().fallback = true;
+            if let Some(main) = main {
+                main.dispatch(PendingInput::ModalSurfacesChanged);
+            }
             return;
         };
         let mut changed = false;

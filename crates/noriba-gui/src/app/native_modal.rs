@@ -58,6 +58,11 @@ impl App {
                         id,
                         width_dip,
                         height_dip,
+                        background_rgb: (
+                            self.palette.surface_card.r,
+                            self.palette.surface_card.g,
+                            self.palette.surface_card.b,
+                        ),
                     }
                 })
                 .collect()
