@@ -32,7 +32,7 @@ tests = [
 
 [[item]]
 id = "ATTN-003"
-title = "The attention tracker enters on a waiting title, a working-to-unknown title, a notification or an agent's BEL, keeps the start time, and exits on a working title, OSC 133 D (applied last) or user input for notification / bell waits"
+title = "The attention tracker enters on a waiting title, a working-to-unknown title, a notification or an agent's BEL, keeps the start time, and exits on a working title, OSC 133 D (applied last) or user input; input ends a wait of any source unless the current title classifies as waiting"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "auto"
@@ -40,7 +40,10 @@ tests = [
   "noriba-gui[lib]::attention::tracker::tests::waiting_title_enters_and_working_title_exits",
   "noriba-gui[lib]::attention::tracker::tests::working_then_unknown_enters_for_codex",
   "noriba-gui[lib]::attention::tracker::tests::a_bell_enters_only_after_an_agent_title",
-  "noriba-gui[lib]::attention::tracker::tests::user_input_exits_notification_and_bell_waits_only",
+  "noriba-gui[lib]::attention::tracker::tests::user_input_ends_a_notification_wait_but_not_a_waiting_title",
+  "noriba-gui[lib]::attention::tracker::tests::user_input_ends_a_title_wait_once_the_title_moved_on",
+  "noriba-gui[lib]::attention::tracker::tests::user_input_ends_a_codex_working_to_unknown_wait",
+  "noriba-gui[lib]::attention::tracker::tests::user_input_keeps_a_notification_wait_while_the_title_says_waiting",
   "noriba-gui[lib]::attention::tracker::tests::finish_in_the_same_observation_wins_over_a_title_entry",
   "noriba-gui[lib]::attention::tracker::tests::since_is_kept_while_more_waiting_cues_arrive",
 ]
@@ -79,7 +82,7 @@ tests = [
 
 [[item]]
 id = "ATTN-006"
-title = "Keys, an IME commit, a paste and a click reported to a mouse app end a notification wait; a wheel report and typing during a title wait do not"
+title = "Keys, an IME commit, a paste and a click reported to a mouse app end a notification wait; typing ends a title wait once the shell retitled without OSC 133 D; a wheel report, and typing while the title still says waiting, do not"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "auto"
@@ -88,6 +91,7 @@ tests = [
   "noriba-gui[test:attention_pipeline]::an_ime_commit_ends_a_notification_wait",
   "noriba-gui[test:attention_pipeline]::a_paste_ends_a_notification_wait",
   "noriba-gui[test:attention_pipeline]::typing_does_not_end_a_title_wait",
+  "noriba-gui[test:attention_pipeline]::typing_ends_a_title_wait_once_the_shell_retitled_without_osc_133_d",
   "noriba-gui[test:mouse_clipboard_router]::a_click_forwarded_to_a_mouse_app_ends_a_notification_wait",
   "noriba-gui[test:mouse_clipboard_router]::a_wheel_report_does_not_end_a_notification_wait",
 ]
@@ -147,6 +151,7 @@ tests = [
   "noriba-gui[test:attention_pipeline]::jump_does_nothing_when_only_the_active_terminal_waits",
   "noriba-gui[test:attention_pipeline]::jump_with_nothing_waiting_keeps_the_active_terminal",
   "noriba-gui[test:attention_pipeline]::jump_moves_to_another_project_and_expands_it",
+  "noriba-gui[test:attention_pipeline]::jump_key_routes_to_the_waiting_terminal_without_a_modal",
   "noriba-gui[test:attention_pipeline]::jump_is_ignored_while_a_modal_is_open",
   "noriba-gui[test:menu_commands]::next_waiting_terminal_is_enabled_only_when_something_waits",
 ]

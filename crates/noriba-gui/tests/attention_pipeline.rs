@@ -175,6 +175,11 @@ fn reconnect_does_not_reenter_from_the_stale_title() {
     f.app.test_pump_all_sessions();
     f.app.test_run_notification_syncs();
     assert!(!f.waiting(bg.0));
+    // The tracker was reset, not only seeded: a new cue still enters.
+    fresh.lock().unwrap().push_incoming(b"\x1b]9;x\x07");
+    f.app.test_pump_all_sessions();
+    f.app.test_run_notification_syncs();
+    assert!(f.waiting(bg.0));
 }
 
 #[test]
@@ -225,6 +230,19 @@ fn typing_does_not_end_a_title_wait() {
     f.feed(&a, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
     f.app.handle_char('y');
     assert!(f.waiting(a.0), "the agent's title decides");
+}
+
+#[test]
+fn typing_ends_a_title_wait_once_the_shell_retitled_without_osc_133_d() {
+    // An agent that exits without OSC 133 D (ssh, fish, shell integration
+    // off): the title no longer says waiting, so the next key ends the wait.
+    let mut f = fx();
+    let a = f.active.clone();
+    f.feed(&a, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07"); // "✳ Claude Code"
+    f.feed(&a, b"\x1b]0;pwsh\x07");
+    assert!(f.waiting(a.0), "a retitle alone does not end the wait");
+    assert!(f.app.handle_char('x'));
+    assert!(!f.waiting(a.0));
 }
 
 use noriba_gui::state::project::TerminalStatus;
@@ -423,6 +441,22 @@ impl noriba_gui::app::InputHost for QuietHost {
     }
     fn arm_sync_watchdog(&mut self) {}
     fn cancel_sync_watchdog(&mut self) {}
+}
+
+#[test]
+fn jump_key_routes_to_the_waiting_terminal_without_a_modal() {
+    // Positive control for the modal test below: the same route_key call
+    // jumps when no modal is open.
+    use noriba_gui::app::InputRouter;
+    use noriba_gui::shortcut::ShortcutScheme;
+    use noriba_gui::window::{MOD_CTRL, MOD_SHIFT};
+    let mut f = fx();
+    let b = f.background.clone();
+    f.feed(&b, b"\x1b]9;hi\x07");
+    let mut router = InputRouter::with_scheme(ShortcutScheme::Windows);
+    let mut host = QuietHost;
+    router.route_key(&mut f.app, &mut host, 0x4A, MOD_CTRL | MOD_SHIFT, false);
+    assert_eq!(f.app.active_terminal(), Some(b.0));
 }
 
 #[test]

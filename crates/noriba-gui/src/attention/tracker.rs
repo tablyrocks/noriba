@@ -7,9 +7,10 @@ use std::time::Instant;
 
 use super::classify::{TitleClass, classify_title};
 
-/// What put a terminal into the waiting state. A title wait ends only
-/// when the title says the agent works again; notification and bell
-/// waits also end when the user types into the terminal.
+/// What put a terminal into the waiting state. Every wait ends when the
+/// title says the agent works again or the shell command finishes, and
+/// input from the user ends a wait of any source unless the current title
+/// still says the agent waits (`TitleClass::Waiting`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttentionSource {
     Title,
@@ -131,18 +132,17 @@ impl AttentionTracker {
         change(was_waiting, self.state.is_waiting())
     }
 
-    /// The user sent input to this terminal.
+    /// The user sent input to this terminal. Ends a wait of any source
+    /// unless the current title class is `TitleClass::Waiting`: an agent
+    /// whose title still says it waits keeps the terminal waiting, while a
+    /// title that has moved on (an agent that exited without OSC 133 D, a
+    /// Codex `Working -> Unknown` wait) no longer holds it.
     pub fn user_input(&mut self) -> Option<AttentionChange> {
-        match self.state {
-            Attention::Waiting {
-                source: AttentionSource::Notification | AttentionSource::Bell,
-                ..
-            } => {
-                self.state = Attention::None;
-                Some(AttentionChange::Exited)
-            }
-            _ => None,
+        if !self.state.is_waiting() || self.last_class == TitleClass::Waiting {
+            return None;
         }
+        self.state = Attention::None;
+        Some(AttentionChange::Exited)
     }
 
     fn enter(&mut self, source: AttentionSource, now: Instant) {
@@ -267,7 +267,49 @@ mod tests {
     }
 
     #[test]
-    fn user_input_exits_notification_and_bell_waits_only() {
+    fn user_input_ends_a_title_wait_once_the_title_moved_on() {
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        tr.observe(&obs(t0, Some("✳ Claude Code")));
+        // The agent exited without OSC 133 D; the shell retitled.
+        assert_eq!(tr.observe(&obs(t0, Some("pwsh"))), None);
+        assert!(tr.state().is_waiting());
+        assert_eq!(tr.user_input(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+    }
+
+    #[test]
+    fn user_input_ends_a_codex_working_to_unknown_wait() {
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        tr.observe(&obs(t0, Some("⠋ thread | noriba")));
+        tr.observe(&obs(t0, Some("thread | noriba"))); // entered
+        assert_eq!(tr.user_input(), Some(AttentionChange::Exited));
+        assert_eq!(tr.state(), Attention::None);
+    }
+
+    #[test]
+    fn user_input_keeps_a_notification_wait_while_the_title_says_waiting() {
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        tr.observe(&Observation {
+            notifications: 1,
+            ..obs(t0, None)
+        });
+        tr.observe(&obs(t0, Some("✳ Claude Code")));
+        assert_eq!(
+            tr.state(),
+            Attention::Waiting {
+                since: t0,
+                source: AttentionSource::Notification
+            }
+        );
+        assert_eq!(tr.user_input(), None);
+        assert!(tr.state().is_waiting());
+    }
+
+    #[test]
+    fn user_input_ends_a_notification_wait_but_not_a_waiting_title() {
         let t0 = Instant::now();
         let mut tr = AttentionTracker::new();
         tr.observe(&Observation {
