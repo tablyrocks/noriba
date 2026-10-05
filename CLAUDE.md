@@ -1446,6 +1446,19 @@ Key patterns that are easy to break:
   re-enter), and IME-related queries read from the snapshot type
   (`ImeSnapshot`) rather than borrowing the host live.
 
+## v0.4.22 enclosed-character rendering (implemented, QA pending)
+
+Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) retain
+one terminal cell so shell/CLI cursor positions stay aligned. The shared
+GridPainter horizontally compresses their fallback glyphs into that cell,
+disables glyph wrapping, and restores the incoming canvas transform after
+each draw. CJK enclosed symbols retain their existing two-cell width;
+box drawing and emoji width rules are unchanged. QA items: VT-014,
+RENDER-018/019 (automated), RENDER-020 (real-shell/font visual checks).
+Windows pixel regression tests cover 100/150/200% DPI; shared command
+assertions cover preview transforms and cursor restamping. Actual Metal
+pixels and real-shell line editing still require macOS / manual QA.
+
 ## Testing conventions
 
 - **QA items live in manifests, not markdown** (v0.4.16). A new feature adds

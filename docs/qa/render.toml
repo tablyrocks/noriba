@@ -230,3 +230,42 @@ steps = """
 4. If they look right, run `cargo xtask qa bless` on a clean tree
 """
 expect = "Shadows are soft with uncut corners, the MainTerminal glow is there and the text is readable, as on Windows; only then are the baselines blessed"
+
+[[item]]
+id = "RENDER-018"
+title = "On DirectWrite, representative enclosed glyphs remain visible inside one cell at 100/150/200% DPI; an adjacent letter and block cursor retain their pixels and a following cursor does not erase the glyph"
+introduced = "v0.4.22"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-render[test:enclosed_char_render]::enclosed_character_fits_in_single_cell_without_bleeding",
+  "noriba-render[test:enclosed_char_render]::enclosed_character_followed_by_letter_renders_both_cleanly",
+  "noriba-render[test:enclosed_char_render]::cursor_after_enclosed_character_does_not_erase_it",
+]
+
+[[item]]
+id = "RENDER-019"
+title = "Shared painter commands keep enclosed glyphs and cursor restamps within one cell, disable wrapping, and preserve a translated preview transform for the next glyph"
+introduced = "v0.4.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-render[test:enclosed_char_contract]::enclosed_glyph_keeps_preview_cell_bounds_and_restores_transform",
+  "noriba-render[test:enclosed_char_contract]::cursor_on_enclosed_glyph_restamps_with_the_same_cell_bounds",
+]
+
+[[item]]
+id = "RENDER-020"
+title = "Real shell line editing and enclosed glyph appearance remain usable in the terminal and preview cards"
+introduced = "v0.4.22"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = ["crates/noriba-render/src/grid/**", "crates/noriba-terminal/src/terminal/width.rs"]
+steps = """
+1. In PowerShell / WSL on Windows or zsh / bash on macOS, type and print ①②⑳Ⓐ❶➓A㈱㉑漢字
+2. Move left/right through the input, use Backspace/Delete, and insert text before and after the enclosed characters
+3. Check the main terminal and preview cards with a block cursor, default and Japanese fonts, and available display scales
+"""
+expect = "Enclosed characters stay visible without overlapping adjacent characters; caret movement and deletion match the shell; CJK remains full width; preview text remains correctly positioned"

@@ -169,3 +169,15 @@ steps = """
 2. Run `tmux`, split horizontally and vertically, then resize the window again
 """
 expect = "htop and the tmux panes redraw without corruption and keep their layout after each resize (split from the former VT-006 because only the initial draw is recorded)"
+
+[[item]]
+id = "VT-014"
+title = "Enclosed alphanumerics keep width 1 and advance the terminal cursor by one cell; CJK stays width 2 and box drawing stays width 1"
+introduced = "v0.4.22"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[test:char_width]::test_ambiguous_wide_char_detection",
+  "noriba-terminal[test:char_width]::test_char_cell_width_preserves_single_cell_for_ambiguous_characters",
+  "noriba-terminal[test:char_width]::test_terminal_feed_enclosed_character_advances_one_cell",
+]

@@ -1,7 +1,4 @@
-//! Test verifying that enclosed characters (such as circled digits)
-//! render within their 1-cell span without clipping, without wrapping,
-//! and without bleeding into subsequent characters or cursor.
-
+//! Pixel regressions for enclosed characters at real DirectWrite cell boundaries.
 #![cfg(target_os = "windows")]
 
 mod common;
@@ -11,136 +8,108 @@ use noriba_config::{FontConfig, ThemeConfig};
 use noriba_render::{GridPainter, RenderBackend};
 use noriba_terminal::{CursorStyle, Terminal};
 
-#[test]
-fn enclosed_character_fits_in_single_cell_without_bleeding() {
-    let mut backend = offscreen(400, 100, 1.0);
+const WIDTH: u32 = 400;
+const HEIGHT: u32 = 120;
+const ORIGIN: (f32, f32) = (20.0, 10.0);
+
+fn frame(text: &str, dpi: f32, cursor: Option<u16>) -> (Vec<u8>, (f32, f32)) {
+    let mut backend = offscreen(WIDTH, HEIGHT, dpi);
     let mut painter = GridPainter::new(
         &*backend.font_loader(),
         &FontConfig::default(),
         &ThemeConfig::default(),
-        1.0,
+        dpi,
     )
     .expect("GridPainter::new");
-
-    // Feed only '①' at col 0
     let mut term = Terminal::new(20, 2);
-    term.feed("①".as_bytes());
-
-    let (cw, ch) = painter.cell_size();
-    assert!(cw > 0.0);
-
+    term.feed(text.as_bytes());
     let rows: Vec<_> = (0..term.viewport_rows())
         .map(|r| term.visible_row(r).expect("visible_row"))
         .collect();
-
-    // Render with cursor at col 1 (where cursor is after typing '①' in a 1-cell model)
+    let metrics = painter.cell_size();
     let bg = painter.background();
-    let buf = render(&mut backend, 1.0, bg, |canvas| {
+    let pixels = render(&mut backend, dpi, bg, |canvas| {
         painter.paint(
             canvas,
-            (0.0, 0.0),
+            ORIGIN,
             &rows,
             term.cols(),
             term.viewport_rows(),
-            Some((1, 0, CursorStyle::Block)),
+            cursor.map(|col| (col, 0, CursorStyle::Block)),
             true,
             &[],
             None,
         );
     });
+    (pixels, metrics)
+}
 
-    let col0_end_x = cw as usize;
+fn pixel(buf: &[u8], x: u32, y: u32) -> &[u8] {
+    let start = ((y * WIDTH + x) * 4) as usize;
+    &buf[start..start + 4]
+}
 
-    let stride = 400 * 4;
-    let mut has_ink_col0 = false;
-
-    // Check that ink exists in Col 0 (the glyph is visible and not blank)
-    for y in 0..(ch as usize) {
-        let row_offset = y * stride;
-        for x in 0..col0_end_x {
-            let pixel_offset = row_offset + x * 4;
-            if buf[pixel_offset] != 0x1E
-                || buf[pixel_offset + 1] != 0x1E
-                || buf[pixel_offset + 2] != 0x1E
-            {
-                has_ink_col0 = true;
-                break;
+#[test]
+fn enclosed_character_fits_in_single_cell_without_bleeding() {
+    // Removing the compression / clip must expose ink outside the first cell.
+    for dpi in [1.0, 1.5, 2.0] {
+        let (blank, (cw, ch)) = frame("", dpi, None);
+        for glyph in ["①", "⑳", "Ⓐ", "❶", "➓"] {
+            let (pixels, _) = frame(glyph, dpi, None);
+            let mut ink = false;
+            for y in 0..HEIGHT {
+                for x in 0..WIDTH {
+                    if pixel(&pixels, x, y) == pixel(&blank, x, y) {
+                        continue;
+                    }
+                    ink = true;
+                    // Include the edge pixel intersecting the fractional cell bound.
+                    assert!(
+                        x >= (ORIGIN.0 * dpi).floor() as u32
+                            && x < ((ORIGIN.0 + cw) * dpi).ceil() as u32
+                            && y >= (ORIGIN.1 * dpi).floor() as u32
+                            && y < ((ORIGIN.1 + ch) * dpi).ceil() as u32,
+                        "{glyph} at {dpi} DPI bleeds into pixel ({x}, {y})",
+                    );
+                }
             }
-        }
-        if has_ink_col0 {
-            break;
+            assert!(ink, "{glyph} at {dpi} DPI must have visible ink");
         }
     }
-
-    assert!(has_ink_col0, "Col 0 must have glyph ink for '①'");
 }
 
 #[test]
 fn enclosed_character_followed_by_letter_renders_both_cleanly() {
-    let mut backend = offscreen(400, 100, 1.0);
-    let mut painter = GridPainter::new(
-        &*backend.font_loader(),
-        &FontConfig::default(),
-        &ThemeConfig::default(),
-        1.0,
-    )
-    .expect("GridPainter::new");
-
-    let mut term = Terminal::new(20, 2);
-    term.feed("①A".as_bytes());
-
-    let (cw, ch) = painter.cell_size();
-    assert!(cw > 0.0);
-
-    let rows: Vec<_> = (0..term.viewport_rows())
-        .map(|r| term.visible_row(r).expect("visible_row"))
-        .collect();
-
-    // Render with cursor at col 2 (after typing "①A")
-    let bg = painter.background();
-    let buf = render(&mut backend, 1.0, bg, |canvas| {
-        painter.paint(
-            canvas,
-            (0.0, 0.0),
-            &rows,
-            term.cols(),
-            term.viewport_rows(),
-            Some((2, 0, CursorStyle::Block)),
-            true,
-            &[],
-            None,
-        );
-    });
-
-    let col0_end_x = cw as usize;
-    let col1_end_x = (cw * 2.0) as usize;
-
-    let stride = 400 * 4;
-    let mut has_ink_col0 = false;
-    let mut has_ink_col1 = false;
-
-    for y in 0..(ch as usize) {
-        let row_offset = y * stride;
-        for x in 0..col0_end_x {
-            let pixel_offset = row_offset + x * 4;
-            if buf[pixel_offset] != 0x1E
-                || buf[pixel_offset + 1] != 0x1E
-                || buf[pixel_offset + 2] != 0x1E
-            {
-                has_ink_col0 = true;
-            }
-        }
-        for x in col0_end_x..col1_end_x {
-            let pixel_offset = row_offset + x * 4;
-            if buf[pixel_offset] != 0x1E
-                || buf[pixel_offset + 1] != 0x1E
-                || buf[pixel_offset + 2] != 0x1E
-            {
-                has_ink_col1 = true;
+    // Failing to restore the transform shrinks / shifts the adjacent A or cursor.
+    for dpi in [1.0, 1.5, 2.0] {
+        let (reference, (cw, ch)) = frame(" A", dpi, Some(2));
+        let (actual, _) = frame("①A", dpi, Some(2));
+        let first_whole_neighbor_pixel = ((ORIGIN.0 + cw) * dpi).ceil() as u32;
+        for y in 0..((ORIGIN.1 + ch) * dpi).ceil() as u32 {
+            for x in first_whole_neighbor_pixel..WIDTH {
+                assert_eq!(
+                    pixel(&actual, x, y),
+                    pixel(&reference, x, y),
+                    "neighbor / cursor changed at {dpi} DPI pixel ({x}, {y})"
+                );
             }
         }
     }
+}
 
-    assert!(has_ink_col0, "Col 0 must have glyph ink for '①'");
-    assert!(has_ink_col1, "Col 1 must have glyph ink for 'A'");
+#[test]
+fn cursor_after_enclosed_character_does_not_erase_it() {
+    for dpi in [1.0, 1.5, 2.0] {
+        let (without_cursor, (cw, ch)) = frame("①", dpi, None);
+        let (with_cursor, _) = frame("①", dpi, Some(1));
+        for y in (ORIGIN.1 * dpi).ceil() as u32..((ORIGIN.1 + ch) * dpi).floor() as u32 {
+            for x in (ORIGIN.0 * dpi).ceil() as u32..((ORIGIN.0 + cw) * dpi).floor() as u32 {
+                assert_eq!(
+                    pixel(&with_cursor, x, y),
+                    pixel(&without_cursor, x, y),
+                    "cursor erased glyph at {dpi} DPI pixel ({x}, {y})"
+                );
+            }
+        }
+    }
 }
