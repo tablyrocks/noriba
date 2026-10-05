@@ -113,3 +113,11 @@ $ LC_ALL=C grep -ao $'\e\\]9;[^\a\e]*' /tmp/agy-title.log | cat -v
 - openai/codex (`codex-rs/tui/src/notifications/`, `chatwidget/notifications.rs`, `terminal_title.rs`, `chatwidget/status_surfaces.rs`, `terminal-detection/src/lib.rs`, `config/src/types.rs`)
 - antigravity.google/docs/cli (`reference` / `title` / `hooks`)、github.com/google-antigravity/antigravity-cli
 - google-gemini/gemini-cli (`packages/cli/src/utils/{terminalNotifications,windowTitle}.ts`)
+
+## R2 result (2026-10-06)
+
+洋一郎さんが Windows 11 でこのブランチの noriba (`cargo run -p noriba-gui --release`) を使い、PowerShell 7 で Codex CLI をネイティブに起動して作業を頼み、終わる前に別のターミナルへ切り替えた。
+
+- 結果: Codex のターミナルに ✋ が付き、Codex の BEL も届いた (ベルの音が鳴った)。
+- つまり ConPTY は noriba の `ESC[O` / `ESC[I` をフォーカスイベントとして Codex に渡している。spec §7 の R2 は解消した。
+- Claude Code でも、✋ の付き外れと `Ctrl+Shift+J` の移動が期待どおりだった。

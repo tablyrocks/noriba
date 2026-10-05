@@ -1642,7 +1642,9 @@ working / waiting / unknown), the `tracker` (enter on a waiting title, a
 working-to-unknown title, a notification or an agent's BEL; keep the start time;
 exit on a working title, OSC 133 D, or user input - input ends a wait of any
 source unless the current title still classifies as waiting, so an agent that
-exits without OSC 133 D does not leave ✋ behind) and `jump`. `AppState::attention` holds the waiting terminals.
+exits without OSC 133 D does not leave ✋ behind once the shell retitles; a shell
+that never retitles keeps the agent's waiting title, so ✋ stays until a working
+title or OSC 133 D arrives) and `jump`. `AppState::attention` holds the waiting terminals.
 Antigravity CLI sets no title by default and sends `OSC 9` only with
 `notifications: true` in `~/.gemini/antigravity-cli/settings.json` (known
 limitation: otherwise it is not detected; its approval prompt sends nothing).

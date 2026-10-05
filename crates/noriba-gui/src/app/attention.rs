@@ -110,8 +110,9 @@ impl App {
     }
 
     /// The user sent input to `tid` (keys, IME commit, paste / drop, a
-    /// mouse press reported to a mouse app). Ends a notification / bell
-    /// wait (spec §2.6). Not called for wheel reports, DSR / CPR replies,
+    /// mouse press reported to a mouse app). Ends a wait of any source
+    /// unless the terminal's current title still classifies as waiting
+    /// (spec §2.6, `AttentionTracker::user_input`). Not called for wheel reports, DSR / CPR replies,
     /// focus reports or shortcuts.
     pub(super) fn note_user_input(&mut self, tid: TerminalId) {
         let Some(session) = self.sessions.get_mut(&tid) else {
