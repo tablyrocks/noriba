@@ -282,3 +282,43 @@ fn finish_modal_animation(app: &mut App) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
+
+#[test]
+fn menu_about_opens_the_about_modal() {
+    let mut app = App::new_test_app().expect("test app");
+    assert!(app.menu_item_enabled(MenuCommand::About));
+    app.dispatch_menu(MenuCommand::About);
+    assert_eq!(top_modal_kind(&app), Some("About"));
+}
+
+#[test]
+fn menu_exit_quits_at_once_without_terminals() {
+    let mut app = App::new_test_app().expect("test app");
+    assert!(app.menu_item_enabled(MenuCommand::Exit));
+    app.dispatch_menu(MenuCommand::Exit);
+    assert!(app.modal_stack().is_empty());
+    assert_eq!(app.window().test_quit_requests(), 1);
+}
+
+#[test]
+fn menu_exit_with_a_live_terminal_asks_first() {
+    let mut app = App::new_test_app().expect("test app");
+    let _ = app.test_seed_fake_session();
+    app.dispatch_menu(MenuCommand::Exit);
+    assert_eq!(top_modal_kind(&app), Some("ExitApp"));
+    assert_eq!(app.window().test_quit_requests(), 0);
+}
+
+#[test]
+fn menu_commands_do_nothing_while_a_modal_is_open() {
+    let mut app = App::new_test_app().expect("test app");
+    let _ = app.test_seed_fake_session();
+    app.open_about();
+    for cmd in [MenuCommand::About, MenuCommand::Exit] {
+        assert!(!app.menu_item_enabled(cmd), "{cmd:?}");
+        app.dispatch_menu(cmd);
+    }
+    assert_eq!(app.modal_stack().len(), 1);
+    assert_eq!(top_modal_kind(&app), Some("About"));
+    assert_eq!(app.window().test_quit_requests(), 0);
+}
