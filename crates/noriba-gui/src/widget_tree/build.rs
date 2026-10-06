@@ -21,19 +21,12 @@ use crate::widget_tree::node::{
 
 /// The viewer card's header data for `tid`, or `None` without a viewer.
 fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderView> {
-    use crate::viewer::state::DocStatus;
     let s = state.viewer.get(tid)?;
     let file_name = s.path.file_name().map_or_else(
         || s.path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    let status_text = match &s.status {
-        DocStatus::Loading | DocStatus::Ready => None,
-        DocStatus::NotFound => Some("見つかりません".to_string()),
-        DocStatus::Deleted => Some("削除されました".to_string()),
-        DocStatus::TooLarge => Some("大きすぎます (10 MB まで)".to_string()),
-        DocStatus::Error(e) => Some(format!("表示できませんでした: {e}")),
-    };
+    let status_text = crate::viewer::surface::status_text(&s.status);
     Some(ViewerHeaderView {
         file_name,
         mode: s.mode,

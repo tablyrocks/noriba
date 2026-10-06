@@ -100,6 +100,8 @@ pub fn reports_folder_url(dir: &Path) -> Option<Retained<NSURL>> {
 #[derive(Clone)]
 pub struct Window {
     inner: Arc<Inner>,
+    /// The latest viewer-surface declaration (v0.5.0 stub).
+    viewer: Arc<crate::viewer::surface::ViewerSlot>,
 }
 
 pub(super) enum Inner {
@@ -136,6 +138,7 @@ impl Window {
                 tracker: Mutex::new(GeometryTracker::default()),
                 sheets: MainThreadBound::new(RefCell::new(SheetHost::default()), mtm),
             }),
+            viewer: Arc::default(),
         }
     }
 
@@ -154,7 +157,32 @@ impl Window {
                 quit_requests: AtomicU32::new(0),
                 modals: Mutex::new(HeadlessModals::default()),
             }),
+            viewer: Arc::default(),
         }
+    }
+
+    /// Declare the viewer page for this frame (`None`: no viewer). Plan 1
+    /// only remembers it; the WebView is driven from it later.
+    pub fn set_viewer_surface(&self, spec: Option<crate::viewer::surface::ViewerSurfaceSpec>) {
+        self.viewer.set(spec);
+    }
+
+    /// The page is ready: forget the last pushed document so the next
+    /// declaration resends it.
+    pub fn reset_viewer_pushed(&self) {
+        self.viewer.reset_pushed();
+    }
+
+    /// Test-only: the last declared viewer surface.
+    #[doc(hidden)]
+    pub fn test_viewer_surface(&self) -> Option<crate::viewer::surface::ViewerSurfaceSpec> {
+        self.viewer.last()
+    }
+
+    /// Test-only: which (terminal, doc version) was last pushed.
+    #[doc(hidden)]
+    pub fn test_viewer_pushed(&self) -> Option<(crate::state::ids::TerminalId, u64)> {
+        self.viewer.pushed()
     }
 
     /// The window's backing (AppKit view or headless test state), for the

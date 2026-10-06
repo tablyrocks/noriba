@@ -8,7 +8,9 @@ use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 use super::App;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
+use crate::viewer::surface::{ViewerSurfaceSpec, page_theme, status_text};
 use crate::viewer::watch::{LoadEvent, WatchKey};
+use crate::widget_id::WidgetId;
 
 /// A copy / paste chord noriba owns (see `shortcut::is_copy_chord`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,8 +299,7 @@ impl App {
             return;
         };
         match msg {
-            // Task 18 turns this into resending the latest document.
-            PageMessage::Ready => self.invalidate(),
+            PageMessage::Ready => self.viewer_page_ready(),
             PageMessage::SelectDone => {
                 if self.settings.clipboard.copy_on_select {
                     self.viewer_copy_request += 1;
@@ -424,6 +425,66 @@ impl App {
     /// The viewer body was clicked (the real page focus is the platform's).
     pub(super) fn viewer_focus_body(&mut self) {
         self.set_viewer_focused(true);
+    }
+
+    /// The page reported it is ready: forget what was last pushed so the
+    /// next declaration resends the document, and declare again.
+    pub(crate) fn viewer_page_ready(&mut self) {
+        self.window().reset_viewer_pushed();
+        self.invalidate();
+    }
+
+    /// The colour scheme the terminal currently uses (unknown ids fall back
+    /// to the default dark scheme, as the theme loader does).
+    fn current_color_scheme(&self) -> &'static noriba_config::color_scheme::ColorSchemePreset {
+        noriba_config::color_scheme::find_color_scheme(&self.settings.terminal.color_scheme)
+            .unwrap_or(&noriba_config::color_scheme::BUILTIN_SCHEMES[0])
+    }
+
+    /// Whether a modal is drawn over the main window (not in its own
+    /// window); the page would cover it, so the surface hides (spec §4.7).
+    fn inline_modal_shown(&self) -> bool {
+        !self.state.modal_stack.is_empty() && !self.modal_is_native()
+    }
+
+    /// The viewer body in DIP. An inline modal sends the card's hit targets
+    /// to its scratch map, so then the laid-out card gives the rect.
+    fn viewer_body_rect(&self, tid: TerminalId) -> Option<noriba_render::Rect> {
+        self.hits.rect_of(&WidgetId::ViewerBody(tid)).or_else(|| {
+            let card = self.viewer_split()?.viewer;
+            Some(noriba_gallery::widgets::ViewerContainer::new(card, String::new()).body_rect())
+        })
+    }
+
+    /// What the platform WebView should show for the active terminal this
+    /// frame, or `None` when it has no viewer or no body rect was drawn.
+    pub fn viewer_surface(&self) -> Option<ViewerSurfaceSpec> {
+        let tid = self.state.active_terminal?;
+        let s = self.state.viewer.get(tid)?;
+        let body = self.viewer_body_rect(tid)?;
+        Some(ViewerSurfaceSpec {
+            body_rect_dip: body,
+            terminal: tid,
+            doc_version: s.version,
+            content: s.content.clone(),
+            mode: s.mode,
+            theme: page_theme(self.current_color_scheme()),
+            scroll: s.scroll,
+            status_text: status_text(&s.status),
+            copy_request: self.viewer_copy_request,
+            visible: !self.inline_modal_shown(),
+            focus: self.state.viewer.focused,
+        })
+    }
+
+    /// Test-only: change the colour scheme through the Terminal Settings
+    /// commit path.
+    #[doc(hidden)]
+    pub fn test_set_color_scheme(&mut self, id: &str) {
+        let mut t = self.settings.terminal.clone();
+        t.color_scheme = id.to_string();
+        let wsl = self.settings.drag_drop.wsl_translate_paths;
+        self.confirm_terminal_settings(t, wsl);
     }
 
     /// Test-only: the hit rect of `id` in DIP, from the last drawn frame.

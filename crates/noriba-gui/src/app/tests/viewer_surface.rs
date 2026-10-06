@@ -1,0 +1,85 @@
+use crate::app::App;
+use crate::dispatch::WidgetAction;
+use crate::widget_id::WidgetId;
+
+fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    app.test_state_mut()
+        .viewer
+        .open(tid, "/w/a.md".into(), true);
+    (app, tid)
+}
+
+#[test]
+fn surface_is_declared_only_for_the_active_terminals_viewer() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    app.render().unwrap();
+    assert!(app.window().test_viewer_surface().is_none());
+    app.test_state_mut()
+        .viewer
+        .open(tid, "/w/a.md".into(), true);
+    app.render().unwrap();
+    let s = app.window().test_viewer_surface().unwrap();
+    assert_eq!(s.terminal, tid);
+    assert!(s.visible);
+    assert_eq!(
+        s.body_rect_dip,
+        app.test_widget_rect(&WidgetId::ViewerBody(tid)).unwrap()
+    );
+}
+
+#[test]
+fn an_inline_modal_hides_the_surface() {
+    let (mut app, _tid) = app_with_viewer();
+    app.test_force_inline_modals();
+    app.render().unwrap();
+    assert!(app.window().test_viewer_surface().unwrap().visible);
+    app.dispatch(WidgetAction::NewProject);
+    app.render().unwrap();
+    assert!(!app.window().test_viewer_surface().unwrap().visible);
+}
+
+#[test]
+fn changing_the_color_scheme_changes_the_theme_without_a_new_doc_version() {
+    let (mut app, _tid) = app_with_viewer();
+    app.test_set_color_scheme("one-half-dark");
+    app.render().unwrap();
+    let before = app.window().test_viewer_surface().unwrap();
+    app.test_set_color_scheme("one-half-light");
+    app.render().unwrap();
+    let after = app.window().test_viewer_surface().unwrap();
+    assert_eq!(after.doc_version, before.doc_version);
+    assert!(before.theme.dark && !after.theme.dark);
+    assert_ne!(before.theme.vars, after.theme.vars);
+}
+
+#[test]
+fn copy_request_status_and_focus_are_declared() {
+    let (mut app, tid) = app_with_viewer();
+    app.render().unwrap();
+    let s = app.window().test_viewer_surface().unwrap();
+    assert_eq!(s.copy_request, 0);
+    assert_eq!(s.status_text, None);
+    assert!(!s.focus);
+    app.set_viewer_focused(true);
+    app.test_state_mut().viewer.get_mut(tid).unwrap().status =
+        crate::viewer::state::DocStatus::NotFound;
+    app.on_viewer_message(r#"{"kind":"select-done"}"#);
+    app.render().unwrap();
+    let s = app.window().test_viewer_surface().unwrap();
+    assert!(s.focus);
+    assert_eq!(s.status_text.as_deref(), Some("見つかりません"));
+}
+
+#[test]
+fn page_ready_makes_the_next_declaration_resend_the_document() {
+    let (mut app, tid) = app_with_viewer();
+    app.render().unwrap();
+    assert_eq!(app.window().test_viewer_pushed(), Some((tid, 0)));
+    app.on_viewer_message(r#"{"kind":"ready"}"#);
+    assert_eq!(app.window().test_viewer_pushed(), None);
+    app.render().unwrap();
+    assert_eq!(app.window().test_viewer_pushed(), Some((tid, 0)));
+}

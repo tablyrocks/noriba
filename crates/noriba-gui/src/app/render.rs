@@ -561,6 +561,7 @@ impl App {
                 self.frame_policy.frame_presented(partial, drew_time_driven);
                 self.last_tree = Some(tree);
                 self.hits = hits;
+                self.window().set_viewer_surface(self.viewer_surface());
                 self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
                 Ok(())
             }

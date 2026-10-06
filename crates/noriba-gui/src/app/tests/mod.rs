@@ -13,3 +13,4 @@ mod viewer_header;
 mod viewer_messages;
 mod viewer_requests;
 mod viewer_splitter;
+mod viewer_surface;

@@ -88,7 +88,7 @@ impl App {
     }
 
     /// The terminal | splitter | viewer split from the last frame.
-    fn viewer_split(&self) -> Option<crate::viewer::layout::ViewerSplit> {
+    pub(crate) fn viewer_split(&self) -> Option<crate::viewer::layout::ViewerSplit> {
         let tree = self.last_tree.as_ref()?;
         let (mut terminal, mut splitter, mut viewer) = (None, None, None);
         for node in &tree.nodes {

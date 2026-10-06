@@ -6,6 +6,7 @@ pub mod keys;
 pub mod layout;
 pub mod session_env;
 pub mod state;
+pub mod surface;
 pub mod url;
 pub mod watch;
 

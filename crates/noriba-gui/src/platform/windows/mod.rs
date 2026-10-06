@@ -1119,6 +1119,30 @@ mod test_folders {
     }
 }
 
+/// The latest viewer-surface declaration per window (v0.5.0 stub: the
+/// WebView is driven from it later). `Window` is a bare `HWND`, so the slot
+/// lives here.
+mod viewer_slots {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    use crate::viewer::surface::ViewerSlot;
+
+    static SLOTS: Mutex<Option<HashMap<isize, Arc<ViewerSlot>>>> = Mutex::new(None);
+
+    pub(super) fn of(hwnd: HWND) -> Arc<ViewerSlot> {
+        SLOTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .entry(hwnd.0 as isize)
+            .or_default()
+            .clone()
+    }
+}
+
 /// Test-only record of `open_url` calls on test windows, which must never
 /// start a real browser (same registration rule as `test_folders`).
 mod test_urls {
@@ -1260,6 +1284,30 @@ impl Window {
     #[doc(hidden)]
     pub fn test_opened_folders(&self) -> Vec<std::path::PathBuf> {
         test_folders::opened(self.hwnd)
+    }
+
+    /// Declare the viewer page for this frame (`None`: no viewer). Plan 1
+    /// only remembers it; the WebView is driven from it later.
+    pub fn set_viewer_surface(&self, spec: Option<crate::viewer::surface::ViewerSurfaceSpec>) {
+        viewer_slots::of(self.hwnd).set(spec);
+    }
+
+    /// The page is ready: forget the last pushed document so the next
+    /// declaration resends it.
+    pub fn reset_viewer_pushed(&self) {
+        viewer_slots::of(self.hwnd).reset_pushed();
+    }
+
+    /// Test-only: the last declared viewer surface.
+    #[doc(hidden)]
+    pub fn test_viewer_surface(&self) -> Option<crate::viewer::surface::ViewerSurfaceSpec> {
+        viewer_slots::of(self.hwnd).last()
+    }
+
+    /// Test-only: which (terminal, doc version) was last pushed.
+    #[doc(hidden)]
+    pub fn test_viewer_pushed(&self) -> Option<(crate::state::ids::TerminalId, u64)> {
+        viewer_slots::of(self.hwnd).pushed()
     }
 
     /// Test-only: the URLs `open_url` was asked to open on a window made by
