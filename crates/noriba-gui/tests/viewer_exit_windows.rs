@@ -80,7 +80,7 @@ mod exit {
 
     /// The child: a real-proc window, an App with the WebView enabled on a
     /// temp data folder, a viewer opened on a Markdown file, wait until the
-    /// page is ready, then end as `role` says and return from `main`.
+    /// page is ready, drive the mouse / key / script paths once, then end as `role` says and return from `main`.
     pub fn child(role: &str, dir: PathBuf) {
         use noriba_gui::app::App;
         use noriba_gui::window::test_synth::install_handler_for_test;
@@ -111,6 +111,40 @@ mod exit {
                 Instant::now() < deadline,
                 "WebView2 was not created in 60 s"
             );
+            h.send(windows::Win32::UI::WindowsAndMessaging::WM_PAINT, 0, 0);
+            h.pump_all();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Use every WebView2 callback / call family before ending, so the
+        // exit proves they are all released: ExecuteScript, WebMessageReceived
+        // (page ready), WebResourceRequested (shell + document), the mouse
+        // path (SendMouseInput, CursorChanged) and AcceleratorKeyPressed's
+        // router path (a KeyDown event of a noriba chord).
+        while !window.test_viewer_page_ready() {
+            assert!(Instant::now() < deadline, "the page was never ready");
+            h.send(windows::Win32::UI::WindowsAndMessaging::WM_PAINT, 0, 0);
+            h.pump_all();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+            };
+            let (l, t, r, b) = window.test_viewer_bounds_px().expect("viewer bounds");
+            let (x, y) = ((l + r) / 2, (t + b) / 2);
+            h.mouse(WM_MOUSEMOVE, x, y, 0);
+            h.mouse(WM_LBUTTONDOWN, x, y, 0x0001);
+            h.mouse(WM_LBUTTONUP, x, y, 0);
+            h.wheel(-120, x, y, 0);
+        }
+        window.test_push_viewer_event(noriba_gui::window::ViewerEvent::KeyDown {
+            vk: 0x45,
+            mods: 0x1 | 0x4,
+            sys: false,
+        });
+        let id = window.test_viewer_eval_start("1").expect("a ready WebView");
+        while window.test_viewer_eval_result(id).is_none() {
+            assert!(Instant::now() < deadline, "the script never answered");
             h.send(windows::Win32::UI::WindowsAndMessaging::WM_PAINT, 0, 0);
             h.pump_all();
             std::thread::sleep(Duration::from_millis(10));

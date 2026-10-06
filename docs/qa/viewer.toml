@@ -489,3 +489,220 @@ steps = """
 1. Run `cargo test --release -p noriba-viewer -- --ignored --nocapture render_one_megabyte_document_timing` and copy the `render 1 MB` line
 """
 expect = "The elapsed time is recorded and compared with the previous record; a large regression is noted"
+
+[[item]]
+id = "VIEW-022"
+title = "Exit leaves no crash report: a real WebView2 that has run its script, resource, mouse, wheel and key-event paths is shut down by shutdown_viewers() and the process returns from main (debug and release). The ignored self-checks in the same binary, which skip the shutdown and must leave a report, are run by hand with --include-ignored"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_exit_windows]::exit_after_viewer_shutdown_leaves_no_crash_report",
+]
+
+[[item]]
+id = "VIEW-023"
+title = "WebView2 is created on the first display, closing the viewer hides it without destroying it (same browser process), and nothing is created without a data folder"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_webview_windows]::opening_a_viewer_creates_the_webview_and_closing_it_hides_it",
+  "noriba-gui[test:viewer_webview_windows]::without_a_data_folder_no_webview_is_created",
+]
+
+[[item]]
+id = "VIEW-024"
+title = "The document reaches the page DOM (CRLF source keeps data-sourcepos on the original lines), a saved change replaces it without reloading the page, images load only from the document's folder (a .. escape does not), and the page cannot navigate away from the shell origin"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_webview_windows]::the_markdown_reaches_the_page_dom_with_sourcepos",
+  "noriba-gui[test:viewer_webview_windows]::a_saved_change_updates_the_page_without_reloading_it",
+  "noriba-gui[test:viewer_webview_windows]::images_load_from_the_document_folder_and_escapes_do_not",
+  "noriba-gui[test:viewer_webview_windows]::the_page_cannot_navigate_away_from_the_shell",
+]
+
+[[item]]
+id = "VIEW-025"
+title = "PageSync (what is pushed to the page): everything on the first plan, only what changed afterwards, a new version of the same terminal keeps the page scroll, switching to a terminal whose document is still loading clears the page, a document that arrives after a switch opens at its saved scroll, copy requests only when they grow, reset resends everything; page scripts carry JSON arguments; shell and document URLs are told apart and only images under the document folder are served"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::page_sync::tests::the_first_plan_sends_theme_document_with_scroll_and_status_once",
+  "noriba-gui[lib]::viewer::page_sync::tests::a_new_version_on_the_same_terminal_keeps_the_page_scroll",
+  "noriba-gui[lib]::viewer::page_sync::tests::switching_to_a_terminal_whose_document_is_still_loading_clears_the_page",
+  "noriba-gui[lib]::viewer::page_sync::tests::a_document_that_finishes_loading_after_a_switch_opens_at_its_saved_scroll",
+  "noriba-gui[lib]::viewer::page_sync::tests::copy_requests_are_edge_triggered_and_a_reset_resends_everything",
+  "noriba-gui[lib]::viewer::page_sync::tests::mode_and_status_changes_without_a_new_document",
+  "noriba-gui[lib]::viewer::page_script::tests::document_arguments_are_json_so_any_text_is_safe",
+  "noriba-gui[lib]::viewer::page_script::tests::status_and_mode_calls",
+  "noriba-gui[lib]::viewer::page_script::tests::theme_is_an_object_of_css_variables",
+  "noriba-gui[lib]::viewer::resource::tests::shell_and_doc_urls_are_told_apart",
+  "noriba-gui[lib]::viewer::resource::tests::doc_assets_are_read_only_inside_the_folder_and_only_images",
+  "noriba-gui[lib]::viewer::resource::tests::svg_is_served_as_an_image_type",
+]
+
+[[item]]
+id = "VIEW-026"
+title = "A copy requested in the real page puts the Quote text on the clipboard, and a scroll in the real page is remembered by the App"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_webview_windows]::a_page_copy_reaches_the_clipboard_as_a_quote",
+  "noriba-gui[test:viewer_webview_windows]::a_scroll_in_the_page_is_remembered_by_the_app",
+]
+
+[[item]]
+id = "VIEW-027"
+title = "The WebView follows the body rectangle in physical pixels at scale 1.0 and 1.5 (rounding covers every pixel the rectangle touches), and is hidden while minimized or under an inline modal and shown again after"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_webview_windows]::the_webview_follows_the_body_rect_and_the_scale",
+  "noriba-gui[test:viewer_webview_windows]::minimizing_hides_the_webview_and_restoring_shows_it",
+  "noriba-gui[test:viewer_webview_windows]::an_inline_modal_hides_the_webview",
+  "noriba-gui[lib]::viewer::surface::tests::body_rects_cover_every_physical_pixel_they_touch",
+]
+
+[[item]]
+id = "VIEW-028"
+title = "Once the WebView exists toasts are drawn on the overlay swap chain (it presents on its own and shares the font loader, and may be dropped before its parent) and their hit rectangle stays above the viewer body; while no WebView exists the main-window pixel scenes are unchanged"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_webview_windows]::toasts_move_to_the_overlay_once_the_webview_exists_and_stay_clickable",
+  "noriba-gui[test:viewer_overlay_windows]::a_window_backend_exposes_its_composition_and_an_offscreen_one_does_not",
+  "noriba-gui[test:viewer_overlay_windows]::an_overlay_presents_on_its_own_swap_chain_and_shares_the_font_loader",
+  "noriba-gui[test:viewer_overlay_windows]::an_overlay_can_be_dropped_before_its_parent",
+  "gate:pixel-gui",
+]
+
+[[item]]
+id = "VIEW-029"
+title = "Mouse over the viewer body goes to the page (press, move, release, double click, wheel, leave); a press on the body released over the terminal still ends in the page; a terminal selection dragged over the body stays a selection; a leave during a page press is held until the release; a lost release stops owning the moves; nothing is sent while the page is hidden. On Windows real clicks and the wheel reach the real page and a drag in it selects text without seeing a leave"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::viewer_mouse::presses_moves_and_releases_over_the_body_go_to_the_page",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_press_on_the_body_released_over_the_terminal_still_reaches_the_page",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_terminal_selection_dragged_over_the_body_stays_a_selection",
+  "noriba-gui[lib]::app::tests::viewer_mouse::the_second_quick_press_is_a_double_click_and_the_wheel_goes_to_the_page",
+  "noriba-gui[lib]::app::tests::viewer_mouse::leaving_the_body_sends_one_leave_and_nothing_is_sent_while_the_page_is_hidden",
+  "noriba-gui[lib]::app::tests::viewer_mouse::leaving_the_window_from_the_body_sends_a_leave",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_leave_during_a_page_press_is_held_until_the_release",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_page_press_released_outside_after_a_held_leave_ends_the_hover",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_page_press_whose_release_was_lost_stops_owning_the_moves",
+]
+tests_windows = [
+  "noriba-gui[lib]::app::tests::viewer_mouse::presses_moves_and_releases_over_the_body_go_to_the_page",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_press_on_the_body_released_over_the_terminal_still_reaches_the_page",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_terminal_selection_dragged_over_the_body_stays_a_selection",
+  "noriba-gui[lib]::app::tests::viewer_mouse::the_second_quick_press_is_a_double_click_and_the_wheel_goes_to_the_page",
+  "noriba-gui[lib]::app::tests::viewer_mouse::leaving_the_body_sends_one_leave_and_nothing_is_sent_while_the_page_is_hidden",
+  "noriba-gui[lib]::app::tests::viewer_mouse::leaving_the_window_from_the_body_sends_a_leave",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_leave_during_a_page_press_is_held_until_the_release",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_page_press_released_outside_after_a_held_leave_ends_the_hover",
+  "noriba-gui[lib]::app::tests::viewer_mouse::a_page_press_whose_release_was_lost_stops_owning_the_moves",
+  "noriba-gui[test:viewer_webview_windows]::clicks_and_the_wheel_reach_the_page",
+  "noriba-gui[test:viewer_webview_windows]::a_drag_in_the_page_selects_text_without_a_leave",
+]
+
+[[item]]
+id = "VIEW-030"
+title = "Keys from the page: only noriba's shortcuts and its Ctrl+Shift+C / V (and Ctrl+,) are taken from the page while Ctrl+C / A / X / Z / V stay the page's; a chord handed back by the page does not swallow the next terminal character; a project cycle started from the page commits on the Ctrl release; page focus is accepted only for the active terminal's viewer. On Windows a page focus report and a Ctrl+Shift+E key event from the real WebView reach the App and router"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::keys::tests::only_noriba_chords_are_taken_from_the_page",
+  "noriba-gui[lib]::app::tests::viewer_focus::a_page_copy_chord_does_not_swallow_the_next_terminal_character",
+  "noriba-gui[lib]::app::tests::viewer_focus::a_page_paste_chord_does_not_swallow_the_next_terminal_character",
+  "noriba-gui[lib]::app::tests::viewer_focus::a_project_cycle_started_from_the_page_commits_on_the_ctrl_release",
+  "noriba-gui[lib]::app::tests::viewer_focus::platform_focus_is_accepted_only_for_the_active_terminals_viewer",
+  "noriba-gui[lib]::app::tests::viewer_focus::platform_focus_for_a_background_terminals_viewer_is_refused",
+]
+tests_windows = [
+  "noriba-gui[lib]::viewer::keys::tests::only_noriba_chords_are_taken_from_the_page",
+  "noriba-gui[lib]::app::tests::viewer_focus::a_page_copy_chord_does_not_swallow_the_next_terminal_character",
+  "noriba-gui[lib]::app::tests::viewer_focus::a_page_paste_chord_does_not_swallow_the_next_terminal_character",
+  "noriba-gui[lib]::app::tests::viewer_focus::a_project_cycle_started_from_the_page_commits_on_the_ctrl_release",
+  "noriba-gui[lib]::app::tests::viewer_focus::platform_focus_is_accepted_only_for_the_active_terminals_viewer",
+  "noriba-gui[lib]::app::tests::viewer_focus::platform_focus_for_a_background_terminals_viewer_is_refused",
+  "noriba-gui[test:viewer_webview_windows]::page_focus_and_key_events_reach_the_app_and_router",
+]
+
+[[item]]
+id = "VIEW-031"
+title = "Declaring viewer focus moves the real WebView2 focus into the page without activating the window, and declaring it away takes it back"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_webview_windows]::declaring_focus_moves_real_focus_into_the_page_and_back",
+]
+
+[[item]]
+id = "VIEW-032"
+title = "Failure reporting: a missing WebView2 Runtime and a failed creation put their text in the body and header and create nothing; a crashed render process reloads the page once and a second crash is reported; a dead browser process is reported at once without a reload; shutdown stays clean after both; a platform error replaces the body status"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_webview_windows]::a_missing_runtime_is_reported_in_the_body_and_nothing_is_created",
+  "noriba-gui[test:viewer_webview_windows]::a_failed_creation_is_reported_with_the_create_failed_text",
+  "noriba-gui[test:viewer_webview_windows]::a_crashed_page_is_reloaded_once_then_reported",
+  "noriba-gui[test:viewer_webview_windows]::a_dead_browser_process_is_reported_without_a_reload_and_shuts_down_cleanly",
+  "noriba-gui[test:viewer_webview_windows]::a_given_up_page_shuts_down_cleanly",
+  "noriba-gui[lib]::app::tests::viewer_surface::a_platform_error_replaces_the_body_status",
+]
+
+[[item]]
+id = "VIEW-033"
+title = "Real operation of the Windows WebView2 viewer (mouse, keys, focus, pixels, DPI, toasts)"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = ["crates/noriba-gui/src/platform/windows/viewer/**"]
+steps = """
+1. Open a Markdown file in the viewer. Click-drag to select text, double-click a word, scroll with the wheel, hover a link (the cursor becomes a hand), check the page has no IME input (read-only), and look at the page corners (background colour and rounded corners of the body)
+2. With the page focused press Ctrl+Shift+E (back to the terminal), Ctrl+Shift+W (closes the viewer), Ctrl+Shift+T (new terminal), Ctrl+, (settings); press Ctrl+Shift+C / Ctrl+Shift+V (noriba copy / paste follow the page) and Ctrl+C / Ctrl+A (the page's own copy / select-all)
+3. With the page focused hold Ctrl+Shift+Up then release Ctrl: the project cycle commits
+4. Switch to the terminal and type Japanese with ATOK and MS-IME: conversion works right after leaving the page
+5. Drag the window to a monitor with a different DPI: the page stays aligned with the body
+6. Trigger a completion toast over the viewer body: it is drawn above the page and clickable
+7. Switch to another app and back: focus is in the terminal (R3); with the viewer focused while noriba is in the background the terminal cursor may stay hollow while keys reach the terminal until the next click
+"""
+expect = "Every step behaves as written; known limits: no middle / X button or horizontal wheel reaches the page (R2), and switching apps and back returns focus to the terminal (R3)"
+
+[[item]]
+id = "VIEW-034"
+title = "Memory added by opening the viewer (noriba.exe plus its msedgewebview2.exe children, private bytes) is recorded (no threshold)"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "measure"
+recheck = "when-touched"
+paths = ["crates/noriba-gui/src/platform/windows/viewer/**"]
+steps = """
+1. Start noriba (release) and measure the private memory of noriba.exe and its msedgewebview2.exe children before the viewer is opened
+2. Run `noriba-cli open README.md`, wait 10 s and measure again (to be measured by hand; no value is recorded yet)
+"""
+expect = "The increase is recorded and compared with the previous record; a large regression is noted"
+
+[[item]]
+id = "VIEW-035"
+title = "A document pushed to the page restores its scroll at once, so a scroll that lands right after the push is not undone"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_webview_windows]::a_scroll_right_after_a_document_arrives_is_kept",
+]

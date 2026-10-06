@@ -864,6 +864,40 @@ console bin and `docs/qa/viewer.toml` (VIEW-001..021). Invariants to preserve:
   platform may set viewer focus only for the already-active terminal's viewer (switching or
   closing a terminal clears it).
 
+v0.5.0 Windows WebView2 (plan 2 of 3, completed 2026-10-07 on `feature/v0.5.0-file-viewer`;
+Gate 1 for v0.5.0 still waits for plan 3, the macOS WKWebView). Invariants to preserve:
+- The Windows viewer WebView2 (visual hosting) lives in `platform/windows/viewer/`, one
+  `ViewerHost` per window in a thread-local. It is created, moved and closed only outside any
+  `App` borrow (after the outermost `call_handler`, in `viewer::flush_all`, and in the
+  `WM_NORIBA_VIEWER` arm); WebView2 callbacks only queue and post `WM_NORIBA_VIEWER`, never
+  touch `App`, and the host is taken out of the thread-local before any COM call (completions
+  can run synchronously).
+- `noriba_gui::window::shutdown_viewers()` runs after `run_event_loop` returns and before the
+  `Runner` (App) is dropped: WebView2 objects alive when `main` returns leave a crash report
+  (`tests/viewer_exit_windows.rs`, `harness = false`, re-executes itself and returns from a real
+  `main` after driving the script / resource / mouse / key paths; its two `leak-*` roles are
+  ignored self-checks that must leave a report: `cargo test -p noriba-gui --test
+  viewer_exit_windows -- --include-ignored`).
+- What to push to the page is decided by the OS-neutral `viewer::page_sync::PageSync` (plan 3
+  reuses it); page resources by `viewer::resource` (shell files and images under the document
+  folder only).
+- Pointer input reaches the page only through `InputRouter`
+  (`InputHost::forward_viewer_mouse`); keys go to the page directly and only noriba's chords are
+  taken back in `AcceleratorKeyPressed` (`viewer::keys::accelerator_goes_to_noriba`), entering the
+  router through `route_key_from_page` (which clears the WM_CHAR swallow flag). A Leave during a
+  page press is held until the release; middle / X buttons and the horizontal wheel are not
+  forwarded (R2); switching apps and back returns focus to the terminal (R3).
+- Toasts move to a DComp overlay (`D2dBackend::new_overlay`, topmost child of the root visual)
+  once the WebView exists; until then they stay in the main pass. The WebView visual is the
+  bottom child.
+- A WebView2 browser-process exit is reported at once (no reload); a render-process failure
+  reloads the page once, the second is reported. `Phase::Failed` is final for that window.
+- WebView2 tests use `Window::create_test_with_real_proc_shown`, a per-test temp data folder, one
+  WebView at a time (`WEBVIEW_LOCK`), `HandlerHarness::pump_all`, and check the page through its
+  DOM (`test_viewer_eval_*`). The page's background colour and rounded clip have no observable
+  test (manual VIEW-033). QA: `docs/qa/viewer.toml` VIEW-022..035 (VIEW-034 memory measure is
+  to be taken by hand).
+
 v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
 PoC — 7-spike technology validation for macOS Apple Silicon port. All 7 spikes
 Pass (5 ✅ Pass + 2 ⚠️ Pass with concerns, PIVOT trigger 0 件), Mini-gate ✅ GO
@@ -1432,6 +1466,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo check-mac                               # type-check the workspace for aarch64-apple-darwin (no macOS host needed)
 cargo check-win                               # type-check the workspace for x86_64-pc-windows-msvc (no Windows host needed)
 
+cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit test + its leak self-checks (Windows)
 cargo xtask qa lint                           # validate docs/qa/*.toml
 cargo xtask qa run [--record <ver>]           # all QA gates on this OS (--record needs a clean tree)
 cargo xtask qa run --gates lint,build,test,link  # quick link/test check while editing manifests (not allowed with --record); report: target/qa/<UTC stamp>-<os>/report.md
