@@ -192,7 +192,9 @@ pub struct ButtonView {
 pub enum ModalFormView {
     NameEntry {
         title: String,
-        text_field_view: TextFieldView,
+        /// Boxed so the one-button Confirm variant does not leave this
+        /// variant far larger than the rest (clippy::large_enum_variant).
+        text_field_view: Box<TextFieldView>,
         buttons: [ButtonView; 2],
         /// Inline validation message shown below the text field, e.g.
         /// when the entered name conflicts with an existing project
@@ -203,7 +205,8 @@ pub enum ModalFormView {
     Confirm {
         title: String,
         body_lines: Vec<String>,
-        buttons: [ButtonView; 2],
+        /// Footer buttons, left to right (About has one, v0.4.24).
+        buttons: Vec<ButtonView>,
     },
     /// Task 12 (v0.3.6): shell selection UI — 3 shell buttons in a row
     /// plus a Cancel button below.

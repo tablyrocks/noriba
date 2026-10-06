@@ -469,6 +469,7 @@ impl App {
                     self.close_top_modal_cancel();
                 }
             }
+            ModalForm::About { .. } => self.close_top_modal_cancel(),
             // ShellPicker's confirm paths (Enter → ModalKeyAction::ShellPickerConfirm
             // handled in route_key_to_modal, click → WidgetAction::ShellPickerConfirm
             // handled in App::dispatch) bypass this generic confirm_top_modal entirely
@@ -541,6 +542,7 @@ impl App {
                 let (settings, wsl) = state.to_settings();
                 self.confirm_terminal_settings(settings, wsl);
             }
+            ModalForm::About { .. } => self.close_top_modal_cancel(),
             _ => {}
         }
     }

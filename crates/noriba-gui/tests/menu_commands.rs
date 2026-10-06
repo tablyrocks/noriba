@@ -249,3 +249,36 @@ fn next_waiting_terminal_is_enabled_only_when_something_waits() {
     app.test_run_notification_syncs();
     assert!(app.menu_item_enabled(sc(ShortcutAction::JumpToNextWaiting)));
 }
+
+#[test]
+fn about_opens_once_and_closes_with_enter_escape_or_ok() {
+    let mut app = App::new_test_app().expect("test app");
+    app.open_about();
+    assert_eq!(top_modal_kind(&app), Some("About"));
+    app.open_about();
+    assert_eq!(app.modal_stack().len(), 1, "a second About never stacks");
+    for close in [0usize, 1, 2] {
+        if app.modal_stack().is_empty() {
+            app.open_about();
+        }
+        match close {
+            0 => app.confirm_top_modal(),
+            1 => app.close_top_modal_cancel(),
+            _ => {
+                let _ = app.dispatch(noriba_gui::dispatch::WidgetAction::ModalPrimary);
+            }
+        }
+        finish_modal_animation(&mut app);
+        assert!(app.modal_stack().is_empty(), "close path {close}");
+    }
+}
+
+/// Run the modal's closing animation to its end (copied from
+/// `tests/exit_request.rs`).
+fn finish_modal_animation(app: &mut App) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while !app.modal_stack().is_empty() && std::time::Instant::now() < deadline {
+        app.drive_modal_animation();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}

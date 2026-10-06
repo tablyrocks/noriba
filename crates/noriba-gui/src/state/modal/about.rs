@@ -2,6 +2,10 @@
 //! once when the modal opens (`app::current_about_info`); everything here
 //! is pure so it is testable on any host.
 
+use std::time::Instant;
+
+use super::{Modal, ModalAnimation, ModalForm};
+
 /// Shown for a value the build or the OS could not provide.
 pub const ABOUT_UNKNOWN: &str = "unknown";
 
@@ -34,6 +38,21 @@ impl AboutInfo {
             rustc,
             format!("{} · {}", self.os, self.arch),
         ]
+    }
+}
+
+impl Modal {
+    /// The About dialog (v0.4.24). A scrim click may close it: there is
+    /// nothing to lose.
+    pub fn about(info: AboutInfo) -> Self {
+        Self {
+            form: ModalForm::About { info },
+            animation: ModalAnimation::Opening {
+                started_at: Instant::now(),
+            },
+            scrim_close_ok: true,
+            focused_ordinal: 0,
+        }
     }
 }
 

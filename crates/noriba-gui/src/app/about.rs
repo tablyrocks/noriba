@@ -1,7 +1,8 @@
 //! v0.4.24: gathers the About dialog's content from the build and the OS
 //! (spec §4.2) and opens the dialog.
 
-use crate::state::modal::{ABOUT_UNKNOWN, AboutInfo};
+use super::App;
+use crate::state::modal::{ABOUT_UNKNOWN, AboutInfo, Modal};
 
 /// The About content for this build on this machine. Cheap: no GPU or
 /// monitor enumeration (unlike the crash report's `SystemEnv`).
@@ -16,6 +17,17 @@ pub fn current_about_info() -> AboutInfo {
             .to_string(),
         os: os_label(),
         arch: std::env::consts::ARCH.to_string(),
+    }
+}
+
+impl App {
+    /// Open the About dialog (menu > About noriba). Ignored while another
+    /// modal is open, like every menu command.
+    pub fn open_about(&mut self) {
+        if !self.state.modal_stack.is_empty() {
+            return;
+        }
+        self.push_modal(Modal::about(current_about_info()));
     }
 }
 

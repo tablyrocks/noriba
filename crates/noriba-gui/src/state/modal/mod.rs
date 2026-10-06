@@ -61,6 +61,10 @@ pub enum ModalForm {
     ExitApp {
         terminal_count: usize,
     },
+    /// v0.4.24: About noriba (spec §4). One OK button.
+    About {
+        info: AboutInfo,
+    },
     /// Task 8 (v0.3.6): shell selection modal opened by Ctrl+Shift+T.
     /// Initial focus lands on `last_spawned` (or PS7 when None).
     ShellPicker {
@@ -82,6 +86,7 @@ impl ModalForm {
             ModalForm::DeleteProject { .. } => "DeleteProject",
             ModalForm::CloseTerminal { .. } => "CloseTerminal",
             ModalForm::ExitApp { .. } => "ExitApp",
+            ModalForm::About { .. } => "About",
             ModalForm::ShellPicker { .. } => "ShellPicker",
             ModalForm::TerminalSettings(_) => "TerminalSettings",
         }
@@ -241,6 +246,7 @@ impl Modal {
                 WidgetId::ModalTextField
             }
             ModalForm::ShellPicker { .. } => self.focused_widget_id(),
+            ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
             ModalForm::TerminalSettings(_) => WidgetId::TerminalSettingsFontFilter,
             _ => WidgetId::ModalSecondaryButton,
         }
@@ -257,6 +263,7 @@ impl Modal {
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. } => 2,
             ModalForm::ShellPicker { .. } => 4, // 3 shells + Cancel
+            ModalForm::About { .. } => 1,
             ModalForm::TerminalSettings(_) => 14,
         }
     }
@@ -283,6 +290,7 @@ impl Modal {
                     _ => WidgetId::ModalSecondaryButton,
                 }
             }
+            ModalForm::About { .. } => WidgetId::ModalPrimaryButton,
             ModalForm::ShellPicker { .. } => match self.focused_ordinal {
                 0 => WidgetId::ShellPickerButton(0),
                 1 => WidgetId::ShellPickerButton(1),
@@ -374,7 +382,7 @@ impl Modal {
                 let btn_rects = frame.footer_button_rects(2);
                 ModalFormView::NameEntry {
                     title,
-                    text_field_view: TextFieldView {
+                    text_field_view: Box::new(TextFieldView {
                         rect: tf_rect,
                         text: text_field.text.clone(),
                         cursor_pos: text_field.cursor_pos,
@@ -384,7 +392,7 @@ impl Modal {
                         ime: text_field.ime.clone(),
                         widget_id: WidgetId::ModalTextField,
                         scroll_offset_dip: text_field.scroll_offset_dip,
-                    },
+                    }),
                     error_text: name_conflict_error,
                     buttons: [
                         // Right-most = Primary (Create/Save)
@@ -806,12 +814,27 @@ impl Modal {
                     save_button,
                 }))
             }
+            ModalForm::About { .. } => {
+                let btn_rects = frame.footer_button_rects(1);
+                ModalFormView::Confirm {
+                    title,
+                    body_lines,
+                    buttons: vec![ButtonView {
+                        rect: btn_rects[0],
+                        label: "OK".into(),
+                        kind: ModalButtonKind::Primary,
+                        enabled: true,
+                        focused: true,
+                        widget_id: WidgetId::ModalPrimaryButton,
+                    }],
+                }
+            }
             _ => {
                 let btn_rects = frame.footer_button_rects(2);
                 ModalFormView::Confirm {
                     title,
                     body_lines,
-                    buttons: [
+                    buttons: vec![
                         ButtonView {
                             rect: btn_rects[0],
                             label: "Cancel".into(),
@@ -843,6 +866,18 @@ impl Modal {
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ExitApp { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
             ModalForm::ShellPicker { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
+            ModalForm::About { .. } => {
+                // Title, top padding, four body lines (BodyMd + 4 DIP gap, as
+                // `draw_modal_body_lines` lays them out), bottom padding, footer.
+                let line_h = noriba_gallery::tokens::TextStyle::BodyMd.line_height_px();
+                (
+                    ModalFrame::DEFAULT_WIDTH_DIP,
+                    ModalFrame::TITLE_HEIGHT_DIP
+                        + ModalFrame::BODY_PADDING_DIP * 2.0
+                        + 4.0 * (line_h + 4.0)
+                        + ModalFrame::FOOTER_HEIGHT_DIP,
+                )
+            }
             ModalForm::TerminalSettings(_) => (540.0, 580.0),
         }
     }
@@ -854,6 +889,7 @@ impl Modal {
             ModalForm::DeleteProject { .. } => "Delete project?",
             ModalForm::CloseTerminal { .. } => "Close terminal?",
             ModalForm::ExitApp { .. } => "Quit noriba?",
+            ModalForm::About { .. } => "About noriba",
             ModalForm::ShellPicker { .. } => "New terminal",
             ModalForm::TerminalSettings(_) => "Terminal Settings",
         }
@@ -925,6 +961,7 @@ impl Modal {
                     "Quit anyway?".into(),
                 ]
             }
+            ModalForm::About { info } => info.body_lines(),
             _ => vec![],
         }
     }
