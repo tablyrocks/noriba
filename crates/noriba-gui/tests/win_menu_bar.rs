@@ -257,10 +257,11 @@ fn system_menu_popup_is_left_alone() {
 }
 
 #[test]
-fn alt_and_f10_never_enter_the_menu_loop() {
-    // If any of these reached DefWindowProc's SC_KEYMENU handling, the
-    // send would block in the menu's modal loop and this test would hang
-    // (the qa runner's timeout reports it).
+fn sc_keymenu_and_f10_are_swallowed_and_f10_reaches_the_shell() {
+    // Proves the sends below return (a send that reached DefWindowProc's
+    // SC_KEYMENU handling would block in the menu loop and hang the test)
+    // and that F10 reaches the shell. Whether a real window enters the menu
+    // loop is the manual row WEV-017.
     let mut b = bar(true);
     b.h.send(WM_SYSCOMMAND, SC_KEYMENU as usize, 0); // bare Alt
     b.h.send(WM_SYSCOMMAND, SC_KEYMENU as usize, 0x20); // Alt+Space

@@ -28,6 +28,11 @@ fn main() {
 /// when HEAD moves. Nothing is emitted outside a git checkout, and only
 /// files that exist are watched (a missing watched file makes cargo rerun
 /// this script on every build). `--git-path` resolves worktrees too.
+///
+/// `logs/HEAD` is watched as well: after `git gc` / `pack-refs` removes the
+/// loose `refs/heads/<branch>`, the next commit recreates it without touching
+/// `HEAD` or `packed-refs`, so those alone would leave the commit stale. The
+/// reflog is appended on every commit / checkout / reset / rebase.
 fn emit_git_commit() {
     let git = |args: &[&str]| -> Option<String> {
         let out = std::process::Command::new("git").args(args).output().ok()?;
@@ -41,7 +46,11 @@ fn emit_git_commit() {
         return;
     };
     println!("cargo:rustc-env=NORIBA_GIT_COMMIT={commit}");
-    let mut watched = vec!["HEAD".to_string(), "packed-refs".to_string()];
+    let mut watched = vec![
+        "HEAD".to_string(),
+        "packed-refs".to_string(),
+        "logs/HEAD".to_string(),
+    ];
     if let Some(head_ref) = git(&["symbolic-ref", "-q", "HEAD"]) {
         watched.push(head_ref);
     }

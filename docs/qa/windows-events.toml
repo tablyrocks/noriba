@@ -168,7 +168,7 @@ expect = "The first Alt+F4 shows the ExitApp confirmation; with no terminal left
 
 [[item]]
 id = "WEV-013"
-title = "Windows: the main window's menu bar is File / Edit / View / Help, built from WINDOWS_MENU: every item's id is its MenuCommand tag and its text is the title plus a tab and the Windows shortcut (Exit shows Alt+F4, About none), with separators where the table has them; adding the menu shrinks the client area the App reads; the About OS line names Windows 10.0 builds 22000+ Windows 11"
+title = "Windows: the main window's menu bar is File / Edit / View / Help, built from WINDOWS_MENU: every item's id is its MenuCommand tag and its text is the title plus a tab and the Windows shortcut (Exit shows Alt+F4, About none), with separators where the table has them; installing the menu shrinks the window's client rect and `Window::client_size`; the About OS line names Windows 10.0 builds 22000+ Windows 11"
 introduced = "v0.4.24"
 os = ["windows"]
 kind = "auto"
@@ -213,7 +213,7 @@ introduced = "v0.4.24"
 os = ["windows"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:win_menu_bar]::alt_and_f10_never_enter_the_menu_loop",
+  "noriba-gui[test:win_menu_bar]::sc_keymenu_and_f10_are_swallowed_and_f10_reaches_the_shell",
 ]
 
 # A real menu loop needs real mouse input; in-process sends cannot drive it reliably (spec R4).

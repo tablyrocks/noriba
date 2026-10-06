@@ -698,7 +698,7 @@ tests = [
 
 [[item]]
 id = "MODAL-051"
-title = "About noriba (both OSes): opened from the menu (About command), shows four lines - noriba <version>, Commit <hash | unknown>, the rustc line, <os> · <arch> - with one focused OK button, fits its dialog, never stacks twice, and closes with Enter, Escape or OK; Exit from the menu quits at once with no terminal and asks with one"
+title = "About noriba (both OSes): opened from the menu (About command), shows four lines - noriba <version>, Commit <hash | unknown>, the rustc line, <os> · <arch> - with one focused OK button, the four body lines fit the dialog's height, never stacks twice, and closes with Enter, Escape or OK; Exit from the menu quits at once with no terminal and asks with one"
 introduced = "v0.4.24"
 os = ["windows", "macos"]
 kind = "auto"
