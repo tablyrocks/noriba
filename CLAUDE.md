@@ -822,8 +822,20 @@ needed): Windows 11/11 gates, 2,209 passed / 0 failed / 6 ignored; macOS 11/11 g
 2,206 passed / 0 failed. `qa status v0.4.21` exit 0 with all 32 manual lines (Windows 17,
 macOS 15, incl. START-011 on both OSes) ticked OK (`docs/qa/results/v0.4.21-manual.md`).
 
-The v0.5.0 slot remains unassigned (its former scope — command palette / history
-search / block-by-block history — was demoted to Backlog §5.2 on 2026-09-22).
+v0.5.0 (redefined 2026-10-06, design paused): the file viewer (roadmap §5.5 ①) -
+a WebView (Windows: WebView2 visual hosting / macOS: WKWebView) to the right of the
+main terminal, showing Markdown only (code highlighting / PDF / images / Quote copy
+are v0.5.x). Requirements and approach: `docs/superpowers/specs/2026-10-01-noriba-file-viewer-discussion.md`
+(2026-10-04 consensus; supersedes roadmap §5.5 ①'s own-Canvas + PDFium notes). It is
+also the first public release on both OSes; the `v0.5.0-mac.*` names stay as its
+pre-releases and the v0.5.0 tag goes after mac.6 (merged 2026-10-06). The design waits for the
+macOS WKWebView spike (`docs/superpowers/spikes/2026-10-06-wkwebview-file-viewer-spike-plan.md`).
+Windows findings (`docs/superpowers/spikes/2026-10-06-webview2-exit-dpi-spike.md`): DPI
+changes need only the physical rect re-sent; WebView2 COM objects must be closed and
+released before `main` returns, or every exit leaves a crash report; noriba never
+initialises COM; the environment-created callback can run synchronously (re-entrancy).
+The former v0.5.0 scope (command palette / history search / block-by-block history)
+stays in Backlog §5.2.
 
 v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
 PoC — 7-spike technology validation for macOS Apple Silicon port. All 7 spikes
