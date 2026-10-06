@@ -100,6 +100,7 @@ pub enum PageMessage {
         ratio: f32,
     },
     FocusTerminal,
+    SelectDone,
 }
 
 pub fn decode_page_message(json: &str) -> Result<PageMessage, String> {
@@ -188,6 +189,10 @@ mod tests {
         assert_eq!(
             decode_page_message(r#"{"kind":"focus-terminal"}"#).unwrap(),
             PageMessage::FocusTerminal
+        );
+        assert_eq!(
+            decode_page_message(r#"{"kind":"select-done"}"#).unwrap(),
+            PageMessage::SelectDone
         );
         assert!(decode_page_message(r#"{"kind":"evil"}"#).is_err());
     }

@@ -6,3 +6,4 @@ pub mod markdown;
 pub mod protocol;
 pub mod quote;
 pub mod resolve;
+pub mod shell;
