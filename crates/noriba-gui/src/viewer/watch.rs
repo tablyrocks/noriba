@@ -47,16 +47,32 @@ enum Command {
     Watch(WatchKey, PathBuf),
     Unwatch(WatchKey),
     FsEvent(PathBuf),
+    /// Sent when the `Loader` is dropped: the thread returns and drops its watchers.
+    Shutdown,
 }
 
 pub struct Loader {
     commands: Sender<Command>,
     events: Receiver<LoadEvent>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 pub fn is_unc(path: &Path) -> bool {
     let s = path.as_os_str().to_string_lossy();
-    s.starts_with(r"\\") && !s.starts_with(r"\\?\")
+    s.starts_with(r"\\?\UNC\") || (s.starts_with(r"\\") && !s.starts_with(r"\\?\"))
+}
+
+#[cfg(test)]
+mod unc_tests {
+    use super::*;
+
+    #[test]
+    fn unc_detection_covers_plain_and_verbatim_unc() {
+        assert!(is_unc(Path::new(r"\\srv\share\a.md")));
+        assert!(is_unc(Path::new(r"\\?\UNC\srv\share\a.md")));
+        assert!(!is_unc(Path::new(r"\\?\C:\a.md")));
+        assert!(!is_unc(Path::new(r"C:\a.md")));
+    }
 }
 
 impl Loader {
@@ -64,14 +80,21 @@ impl Loader {
         let (cmd_tx, cmd_rx) = mpsc::channel::<Command>();
         let (ev_tx, ev_rx) = mpsc::channel::<LoadEvent>();
         let fs_tx = cmd_tx.clone();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("noriba-viewer-loader".into())
             .spawn(move || run(cmd_rx, fs_tx, ev_tx, wake, asset_base))
             .expect("spawn viewer loader");
         Loader {
             commands: cmd_tx,
             events: ev_rx,
+            thread: Some(thread),
         }
+    }
+
+    /// Test-only: the loader thread's handle, to observe that it ends.
+    #[doc(hidden)]
+    pub fn test_take_thread(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        self.thread.take()
     }
 
     pub fn watch(&self, key: WatchKey, path: PathBuf) {
@@ -87,8 +110,20 @@ impl Loader {
     }
 }
 
+impl Drop for Loader {
+    fn drop(&mut self) {
+        // The watcher handlers keep clones of the command sender alive, so
+        // the channel never disconnects by itself: ask the thread to stop.
+        let _ = self.commands.send(Command::Shutdown);
+    }
+}
+
 struct Entry {
+    /// The path as given (used to read the file).
     path: PathBuf,
+    /// Canonical parent directory + file name: the key events match on.
+    dir: PathBuf,
+    name: std::ffi::OsString,
     last: Option<Arc<DocContent>>,
     due: Option<Instant>,
     retries: usize,
@@ -126,6 +161,7 @@ fn run(
             .map(|d| d.saturating_duration_since(Instant::now()))
             .unwrap_or(Duration::from_secs(3600));
         match rx.recv_timeout(timeout) {
+            Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
             Ok(Command::Watch(key, path)) => {
                 if let Some(dir) = path.parent().map(Path::to_path_buf) {
                     let n = watched_dirs.entry(dir.clone()).or_insert(0);
@@ -144,6 +180,8 @@ fn run(
                 entries.insert(
                     key,
                     Entry {
+                        dir: canonical_dir(path.parent().unwrap_or(Path::new(""))),
+                        name: path.file_name().unwrap_or_default().to_owned(),
                         path,
                         last: None,
                         due: Some(Instant::now()),
@@ -170,14 +208,13 @@ fn run(
             }
             Ok(Command::FsEvent(p)) => {
                 for e in entries.values_mut() {
-                    if same_file(&e.path, &p) {
+                    if event_matches(&e.dir, &e.name, &p) {
                         e.due = Some(Instant::now() + DEBOUNCE);
                         e.retries = 0;
                     }
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
         let now = Instant::now();
         let due: Vec<WatchKey> = entries
@@ -198,10 +235,39 @@ fn run(
     }
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
-    a == b
-        || (a.file_name() == b.file_name()
-            && a.parent().zip(b.parent()).is_some_and(|(x, y)| x == y))
+/// Strip the Windows verbatim prefix (`\\?\` / `\\?\UNC\`) so both sides of
+/// a comparison use the plain form `notify` reports.
+pub fn strip_verbatim(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p.to_path_buf()
+    }
+}
+
+/// Canonical form of a directory for matching; the raw path when it cannot
+/// be canonicalised (for example it was just deleted).
+fn canonical_dir(dir: &Path) -> PathBuf {
+    strip_verbatim(&std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()))
+}
+
+fn names_equal(a: &std::ffi::OsStr, b: &std::ffi::OsStr) -> bool {
+    if cfg!(any(windows, target_os = "macos")) {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+/// Whether the event `path` names the watched file (`dir` canonical, `name`).
+pub fn event_matches(dir: &Path, name: &std::ffi::OsStr, path: &Path) -> bool {
+    let (Some(parent), Some(file)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    names_equal(name, file) && canonical_dir(parent) == dir
 }
 
 /// One load attempt; `None` when nothing changed or a retry was scheduled.
@@ -245,5 +311,36 @@ fn retry(key: WatchKey, e: &mut Entry, error: String) -> Option<LoadEvent> {
             None
         }
         None => Some(LoadEvent::Failed { key, error }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn verbatim_and_plain_forms_match() {
+        let dir = std::env::temp_dir();
+        let canon = canonical_dir(&dir);
+        let verbatim = std::fs::canonicalize(&dir).unwrap();
+        assert!(verbatim.to_string_lossy().starts_with(r"\\?\"));
+        let name = std::ffi::OsString::from("a.md");
+        assert!(event_matches(&canon, &name, &dir.join("A.MD")));
+        assert!(event_matches(&canon, &name, &verbatim.join("a.md")));
+        assert!(!event_matches(&canon, &name, &dir.join("b.md")));
+    }
+
+    #[test]
+    fn strip_verbatim_handles_drive_and_unc_forms() {
+        assert_eq!(
+            strip_verbatim(Path::new(r"\\?\C:\x\a.md")),
+            PathBuf::from(r"C:\x\a.md")
+        );
+        assert_eq!(
+            strip_verbatim(Path::new(r"\\?\UNC\srv\share\a.md")),
+            PathBuf::from(r"\\srv\share\a.md")
+        );
+        assert_eq!(strip_verbatim(Path::new("/a/b")), PathBuf::from("/a/b"));
     }
 }

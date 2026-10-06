@@ -146,3 +146,61 @@ fn unwatched_keys_produce_no_more_events() {
     std::fs::write(&f, "y\n").unwrap();
     assert!(next(&l, Duration::from_millis(800)).is_none());
 }
+
+#[test]
+fn dropping_the_loader_ends_its_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("a.md");
+    std::fs::write(&f, "x\n").unwrap();
+    let (mut l, _) = loader();
+    l.watch(key(), f);
+    next(&l, Duration::from_secs(5)).unwrap();
+    let handle = l.test_take_thread().unwrap();
+    drop(l);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = handle.join();
+        let _ = tx.send(());
+    });
+    assert!(
+        rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+        "the loader thread must end"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_differently_cased_path_still_follows_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("a.md");
+    std::fs::write(&f, "one\n").unwrap();
+    let (l, _) = loader();
+    l.watch(key(), dir.path().join("A.md"));
+    next(&l, Duration::from_secs(5)).unwrap();
+    std::fs::write(&f, "two\n").unwrap();
+    let got = std::iter::from_fn(|| next(&l, Duration::from_secs(3))).find_map(|e| match e {
+        LoadEvent::Loaded { content, .. } => Some(content.raw.clone()),
+        _ => None,
+    });
+    assert_eq!(got.as_deref(), Some("two\n"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_parent_still_follows_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    std::fs::write(real.join("a.md"), "one\n").unwrap();
+    let (l, _) = loader();
+    l.watch(key(), link.join("a.md"));
+    next(&l, Duration::from_secs(5)).unwrap();
+    std::fs::write(real.join("a.md"), "two\n").unwrap();
+    let got = std::iter::from_fn(|| next(&l, Duration::from_secs(3))).find_map(|e| match e {
+        LoadEvent::Loaded { content, .. } => Some(content.raw.clone()),
+        _ => None,
+    });
+    assert_eq!(got.as_deref(), Some("two\n"));
+}
