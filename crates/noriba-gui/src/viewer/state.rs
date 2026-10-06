@@ -128,9 +128,13 @@ impl ViewerHub {
         generation
     }
 
-    pub fn close(&mut self, tid: TerminalId) -> bool {
+    /// Remove `tid`'s viewer. `active` says whether `tid` is the active
+    /// terminal: only its viewer can hold focus, so closing a background
+    /// terminal's viewer (e.g. `noriba-cli close` from that terminal) leaves
+    /// the active viewer's focus alone.
+    pub fn close(&mut self, tid: TerminalId, active: bool) -> bool {
         let removed = self.per_terminal.remove(&tid).is_some();
-        if removed {
+        if removed && active {
             self.focused = false;
         }
         removed

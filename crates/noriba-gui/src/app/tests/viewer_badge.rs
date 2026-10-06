@@ -101,3 +101,27 @@ fn a_restored_viewer_starts_watching_when_its_terminal_becomes_active() {
     app.sync_viewer_activation();
     assert!(app.test_viewer_is_watched(b, generation));
 }
+
+#[test]
+fn closing_a_background_terminals_viewer_keeps_the_active_viewers_focus() {
+    let (mut app, a, b) = two_terminals();
+    let dir_a = tempfile::tempdir().unwrap();
+    let dir_b = tempfile::tempdir().unwrap();
+    open_in(&mut app, a, &dir_a);
+    open_in(&mut app, b, &dir_b);
+    app.sync_viewer_activation();
+    app.set_viewer_focused(true);
+    // `noriba-cli close` run in the background terminal b.
+    let resp = app.handle_ipc_request(IpcRequest::Close {
+        terminal: b.into_uuid().to_string(),
+    });
+    assert!(resp.ok, "{resp:?}");
+    assert!(app.state().viewer.get(b).is_none());
+    assert!(app.viewer_focused(), "a's viewer keeps its focus");
+    // Closing the active terminal's own viewer does clear it.
+    let resp = app.handle_ipc_request(IpcRequest::Close {
+        terminal: a.into_uuid().to_string(),
+    });
+    assert!(resp.ok, "{resp:?}");
+    assert!(!app.viewer_focused());
+}

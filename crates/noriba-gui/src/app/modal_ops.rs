@@ -782,6 +782,12 @@ impl App {
             } => {
                 // No session to select in or forward mouse bytes to.
                 self.state.active_terminal?;
+                // A primary press on the terminal takes keyboard focus back
+                // from the viewer page (cursor solid again, chords and close
+                // target the terminal). The click itself is routed as usual.
+                if matches!(button, dispatch::MouseButton::Left) {
+                    self.set_viewer_focused(false);
+                }
                 // `x_in_body`/`y_in_body` are in DIP, relative to the
                 // body rect's origin (see `dispatch::widget_id_to_action`).
                 // Adding the origin back recovers the hit point in DIP;

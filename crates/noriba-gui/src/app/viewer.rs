@@ -90,7 +90,8 @@ impl App {
 
     pub fn close_viewer(&mut self, tid: TerminalId) {
         let generation = self.state.viewer.get(tid).map(|s| s.generation);
-        if self.state.viewer.close(tid) {
+        let active = self.state.active_terminal == Some(tid);
+        if self.state.viewer.close(tid, active) {
             if let Some(generation) = generation {
                 self.viewer_unwatch(tid, generation);
             }

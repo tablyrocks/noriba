@@ -606,3 +606,53 @@ fn a_wheel_report_does_not_end_a_notification_wait() {
     );
     assert!(f.app.state().attention.contains_key(&f.tid));
 }
+
+// ---- VIEW-015: a press on the terminal takes focus back from the viewer ----
+
+fn focus_a_viewer(f: &mut Fixture) {
+    f.app
+        .test_state_mut()
+        .viewer
+        .open(f.tid, PathBuf::from("/w/a.md"), true);
+    // The first frame syncs the active terminal (which drops viewer focus),
+    // so focus the viewer only after it.
+    f.router.render_frame(&mut f.app, &mut f.host);
+    f.app.set_viewer_focused(true);
+}
+
+#[test]
+fn a_left_press_on_the_terminal_clears_viewer_focus_and_still_selects() {
+    let mut f = fixture();
+    focus_a_viewer(&mut f);
+    let from = f.cell(0, 0);
+    let to = f.cell(4, 0);
+    f.feed(b"hello world");
+    assert!(f.app.viewer_focused());
+    f.drag(from, to, 0);
+    assert!(!f.app.viewer_focused(), "the terminal has the focus again");
+    assert_eq!(f.selection().as_deref(), Some("hello"));
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn a_left_press_forwarded_to_a_mouse_app_clears_viewer_focus() {
+    let mut f = fixture();
+    focus_a_viewer(&mut f);
+    let at = f.cell(2, 0);
+    f.feed(b"\x1b[?1000h\x1b[?1006h");
+    f.click(MouseButton::Left, at, 0);
+    assert!(!f.app.viewer_focused());
+    let sent = f.outgoing();
+    assert!(sent.starts_with(b"\x1b[<0;"), "SGR press: {sent:?}");
+}
+
+#[test]
+fn a_right_press_on_the_terminal_keeps_viewer_focus() {
+    let mut f = fixture();
+    f.set_features(false, false);
+    focus_a_viewer(&mut f);
+    let at = f.cell(2, 0);
+    assert!(f.app.viewer_focused());
+    f.click(MouseButton::Right, at, 0);
+    assert!(f.app.viewer_focused());
+}

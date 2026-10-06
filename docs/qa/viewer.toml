@@ -312,7 +312,7 @@ tests_windows = [
 
 [[item]]
 id = "VIEW-013"
-title = "Shell environment: spawned, restored, first-run and reconnected terminals get NORIBA_TERMINAL_ID (stable across reconnect) and NORIBA_IPC, the exe folder is appended to PATH once, WSL sessions extend WSLENV keeping the user's entries, nothing is added without a viewer"
+title = "Shell environment: spawned, restored, first-run and reconnected terminals get NORIBA_TERMINAL_ID (stable across reconnect) and NORIBA_IPC, the exe folder is appended to PATH once, WSL sessions extend WSLENV keeping the user's entries, nothing is added without an IPC server"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -345,7 +345,7 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-015"
-title = "Focus: Ctrl+Shift+E / Cmd+E toggles viewer focus only when a viewer is open, close closes the focused viewer (else the terminal), chords and menu copy / paste follow the focus, the terminal cursor turns hollow with no ESC[O focus report, and focus is cleared on terminal switch or close"
+title = "Focus: Ctrl+Shift+E / Cmd+E toggles viewer focus only when a viewer is open, close closes the focused viewer (else the terminal), chords and menu copy / paste follow the focus, the terminal cursor turns hollow with no ESC[O focus report, and focus is cleared on terminal switch or close and by a left press on the terminal body (the selection or mouse-app forwarding still happens; a right press keeps it), while closing a background terminal's viewer keeps the active viewer's focus"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -362,6 +362,10 @@ tests = [
   "noriba-gui[lib]::app::tests::viewer_focus::viewer_focus_draws_a_hollow_cursor_without_a_focus_report",
   "noriba-gui[lib]::app::tests::viewer_badge::switching_terminals_clears_viewer_focus",
   "noriba-gui[lib]::app::tests::viewer_badge::closing_the_active_terminal_whose_viewer_has_focus_clears_viewer_focus",
+  "noriba-gui[lib]::app::tests::viewer_badge::closing_a_background_terminals_viewer_keeps_the_active_viewers_focus",
+  "noriba-gui[test:mouse_clipboard_router]::a_left_press_on_the_terminal_clears_viewer_focus_and_still_selects",
+  "noriba-gui[test:mouse_clipboard_router]::a_left_press_forwarded_to_a_mouse_app_clears_viewer_focus",
+  "noriba-gui[test:mouse_clipboard_router]::a_right_press_on_the_terminal_keeps_viewer_focus",
 ]
 
 [[item]]
