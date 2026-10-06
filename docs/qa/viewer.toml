@@ -19,7 +19,7 @@ tests = [
 
 [[item]]
 id = "VIEW-002"
-title = "Quote and Plain copy formats: one-line and multi-line quotes with a path relative to the terminal cwd when inside it and absolute outside or with an unknown cwd, embedded double quotes kept, Plain is the text unchanged (Windows also keeps backslashes and Unicode in paths)"
+title = "Quote and Plain copy formats: one-line and multi-line quotes with a path relative to the terminal cwd when inside it and absolute outside or with an unknown cwd, embedded double quotes kept, Plain is the text unchanged, a WSL terminal (POSIX cwd) quotes a wsl.localhost / wsl$ share or drive document as the path its shell sees (relative with / when inside the cwd, POSIX absolute or /mnt/<drive> otherwise) (Windows also keeps backslashes and Unicode in paths)"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -29,6 +29,9 @@ tests = [
   "noriba-viewer[lib]::quote::tests::path_outside_cwd_or_unknown_cwd_is_absolute",
   "noriba-viewer[lib]::quote::tests::embedded_double_quotes_are_kept_verbatim",
   "noriba-viewer[lib]::quote::tests::plain_is_the_text_unchanged",
+  "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_unc_document_relative_with_slashes",
+  "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_document_outside_it_as_a_posix_absolute_path",
+  "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_drive_document_under_mnt",
 ]
 tests_windows = [
   "noriba-viewer[lib]::quote::tests::single_line_quote_has_one_line_number",
@@ -36,6 +39,9 @@ tests_windows = [
   "noriba-viewer[lib]::quote::tests::path_outside_cwd_or_unknown_cwd_is_absolute",
   "noriba-viewer[lib]::quote::tests::embedded_double_quotes_are_kept_verbatim",
   "noriba-viewer[lib]::quote::tests::plain_is_the_text_unchanged",
+  "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_unc_document_relative_with_slashes",
+  "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_document_outside_it_as_a_posix_absolute_path",
+  "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_drive_document_under_mnt",
   "noriba-viewer[lib]::quote::tests::windows_paths_keep_backslashes_and_unicode",
 ]
 tests_macos = [
@@ -44,6 +50,9 @@ tests_macos = [
   "noriba-viewer[lib]::quote::tests::path_outside_cwd_or_unknown_cwd_is_absolute",
   "noriba-viewer[lib]::quote::tests::embedded_double_quotes_are_kept_verbatim",
   "noriba-viewer[lib]::quote::tests::plain_is_the_text_unchanged",
+  "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_unc_document_relative_with_slashes",
+  "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_document_outside_it_as_a_posix_absolute_path",
+  "noriba-viewer[lib]::quote::tests::wsl_cwd_quotes_a_drive_document_under_mnt",
 ]
 
 [[item]]
