@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use windows::Win32::Foundation::HWND;
@@ -45,11 +46,15 @@ pub(super) struct ViewerHost {
     pub(super) focus_applied: Option<bool>,
     /// The page holds real focus (`GotFocus` since the last `LostFocus`).
     pub(super) page_has_focus: bool,
+    /// The declaration was made after the App saw every focus event: a
+    /// `focus: false` then answers a `GotFocus` (refused or not yet
+    /// declared), and the page's focus can be handed back (`declare`).
+    pub(super) focus_settled: bool,
     /// Test evaluations: `None` until the script's result arrives.
     pub(super) evals: HashMap<u64, Option<String>>,
     pub(super) next_eval: u64,
-    /// The page was reloaded after a crash and has not been ready since.
-    pub(super) reloaded_after_crash: bool,
+    /// When the page was last reloaded after a crash (see `crash_gives_up`).
+    pub(super) crash_reloaded_at: Option<Instant>,
 }
 
 impl ViewerHost {
@@ -70,17 +75,10 @@ impl ViewerHost {
             pointer_inside: false,
             focus_applied: None,
             page_has_focus: false,
+            focus_settled: true,
             evals: HashMap::new(),
             next_eval: 1,
-            reloaded_after_crash: false,
-        }
-    }
-
-    /// The environment of the ready WebView (resource responses).
-    pub(super) fn environment(&self) -> Option<ICoreWebView2Environment> {
-        match &self.phase {
-            Phase::Ready(wv) => Some(wv.env.clone()),
-            _ => None,
+            crash_reloaded_at: None,
         }
     }
 
@@ -148,8 +146,9 @@ impl ViewerHost {
                 if let Ok(noriba_viewer::protocol::PageMessage::Ready) =
                     noriba_viewer::protocol::decode_page_message(&s)
                 {
+                    // `ready` arrives before the document is pushed again, so
+                    // it says nothing about whether the document crashes.
                     self.page_ready = true;
-                    self.reloaded_after_crash = false;
                     self.sync.reset();
                 }
                 super::send_event(self.hwnd, ViewerEvent::PageMessage(s));
@@ -158,13 +157,14 @@ impl ViewerHost {
                 self.evals.insert(id, Some(json));
             }
             Internal::ProcessFailed => {
+                let now = Instant::now();
                 if !matches!(self.phase, Phase::Ready(_)) {
                     // Already given up (or not created): nothing to reload.
-                } else if self.reloaded_after_crash {
+                } else if crash_gives_up(self.crash_reloaded_at, now) {
                     self.fail("page process failed again".into(), super::CRASHED);
                 } else if let Phase::Ready(wv) = &self.phase {
                     tracing::warn!("viewer page process failed, reloading once");
-                    self.reloaded_after_crash = true;
+                    self.crash_reloaded_at = Some(now);
                     self.page_ready = false;
                     self.sync.reset();
                     wv.navigate_shell();
@@ -177,6 +177,12 @@ impl ViewerHost {
             }
             Internal::PageFocus(focused) => {
                 self.page_has_focus = focused;
+                if focused {
+                    // Until the App has seen this and declared again, a
+                    // `focus: false` is only the old declaration (a click
+                    // into the page focuses it before the App re-renders).
+                    self.focus_settled = false;
+                }
                 super::send_event(self.hwnd, ViewerEvent::Focus(focused));
             }
             Internal::Cursor(hc) => {
@@ -195,6 +201,15 @@ impl ViewerHost {
     /// closes) its WebView.
     fn fail(&mut self, log: String, shown: &str) {
         tracing::warn!(error = %log, "viewer WebView2 unavailable");
+        // The page is about to go away with keyboard focus: hand it back to
+        // the window first (outside any App borrow, like every host call).
+        // The focus events are unregistered with the WebView, so the App
+        // learns it from `Unavailable` instead.
+        if self.page_has_focus {
+            unsafe {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.hwnd));
+            }
+        }
         self.phase = Phase::Failed(log);
         self.visible = None;
         self.bounds = None;
@@ -271,11 +286,15 @@ impl ViewerHost {
         if want_focus && self.focus_applied != Some(true) {
             wv.move_focus();
             self.focus_applied = Some(true);
-        } else if !want_focus && self.focus_applied == Some(true) {
+        } else if !want_focus {
             // Hand keyboard focus back to the window only while the page
             // still holds it: after a `LostFocus` (the window was
             // deactivated) `SetFocus` would activate it from the background.
-            if self.page_has_focus {
+            // Besides the declared true -> false change, this also answers
+            // a `GotFocus` the App refused (a late one after a terminal
+            // switch), once a declaration made after it says `false`.
+            let declared_off = self.focus_applied == Some(true) || self.focus_settled;
+            if self.page_has_focus && declared_off {
                 unsafe {
                     let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.hwnd));
                 }
@@ -283,6 +302,18 @@ impl ViewerHost {
             self.focus_applied = Some(false);
         }
     }
+}
+
+/// A reloaded page gets this long to show its document again before a
+/// crash counts as a new one (and earns another reload).
+const CRASH_STABLE: Duration = Duration::from_secs(30);
+
+/// Spec 7.4: a crashed page is reloaded once; if it crashes again within
+/// `CRASH_STABLE` of that reload (the same document crashing it again) the
+/// viewer gives up. The shell's `ready` is no signal here: it is posted
+/// before the document is pushed, so it would re-arm the reload forever.
+fn crash_gives_up(reloaded_at: Option<Instant>, now: Instant) -> bool {
+    reloaded_at.is_some_and(|t| now.saturating_duration_since(t) < CRASH_STABLE)
 }
 
 /// `#rrggbb` (the shape `viewer::surface::css_hex` produces).
@@ -297,7 +328,26 @@ fn parse_hex_rgb(s: &str) -> Option<(u8, u8, u8)> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_hex_rgb;
+    use super::{CRASH_STABLE, crash_gives_up, parse_hex_rgb};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_first_crash_reloads_and_a_quick_second_one_gives_up() {
+        let t0 = Instant::now();
+        assert!(!crash_gives_up(None, t0));
+        assert!(crash_gives_up(Some(t0), t0 + Duration::from_secs(2)));
+        assert!(crash_gives_up(
+            Some(t0),
+            t0 + CRASH_STABLE - Duration::from_millis(1)
+        ));
+    }
+
+    #[test]
+    fn a_crash_long_after_the_reload_reloads_again() {
+        let t0 = Instant::now();
+        assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE));
+        assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE * 4));
+    }
 
     #[test]
     fn hex_colors_parse_and_names_do_not() {

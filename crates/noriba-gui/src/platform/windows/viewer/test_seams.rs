@@ -89,6 +89,16 @@ pub fn process_failed(hwnd: HWND) {
     super::queue_internal(hwnd, super::Internal::ProcessFailed);
 }
 
+/// Callback results queued for this window and not yet applied.
+pub fn internal_pending(hwnd: HWND) -> usize {
+    super::INTERNAL.with(|q| {
+        q.borrow()
+            .iter()
+            .filter(|(k, _)| *k == super::key(hwnd))
+            .count()
+    })
+}
+
 /// Queue a browser-process failure exactly as the callback would.
 pub fn browser_failed(hwnd: HWND) {
     super::queue_internal(hwnd, super::Internal::BrowserFailed);

@@ -614,18 +614,29 @@ impl App {
         frame.end_frame()?;
         // The overlay is drawn full every frame (cleared transparent),
         // whatever the main pass clipped to.
-        if let Some(overlay) = overlay {
-            let scale = overlay.dpi_scale();
-            let mut frame = overlay.begin_frame(scale)?;
-            let canvas = frame.canvas();
-            canvas.clear(Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.0,
-            });
-            draw_toast_layer(canvas, tree, fonts, palette, &mut hits, modal_active);
-            frame.end_frame()?;
+        let overlay_failed = overlay.is_some_and(|overlay| {
+            let drawn = (|| {
+                let scale = overlay.dpi_scale();
+                let mut frame = overlay.begin_frame(scale)?;
+                let canvas = frame.canvas();
+                canvas.clear(Color {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.0,
+                });
+                draw_toast_layer(canvas, tree, fonts, palette, &mut hits, modal_active);
+                frame.end_frame()
+            })();
+            drawn
+                .inspect_err(|e| tracing::warn!(error = %e, "toast overlay frame failed; dropping the overlay"))
+                .is_err()
+        });
+        if overlay_failed {
+            // The main pass reached the screen: keep its hits. Without the
+            // overlay, the next frame draws the toasts in the main pass.
+            self.overlay = None;
+            self.invalidate();
         }
         Ok(hits)
     }

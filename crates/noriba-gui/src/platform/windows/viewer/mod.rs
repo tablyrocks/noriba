@@ -115,7 +115,20 @@ pub(super) fn configure(hwnd: HWND, cfg: ViewerHostConfig) {
 /// The App's declaration for this frame; applied now when no handler is
 /// running (tests, `flush_all` already ran), else after the outermost one.
 pub(super) fn declare(hwnd: HWND, spec: Option<ViewerSurfaceSpec>) {
-    with_host(hwnd, |h| h.declared = spec);
+    resources::set_doc_dir(hwnd, spec.as_ref().and_then(|s| s.doc_dir.clone()));
+    // No focus event is waiting for the App: this declaration answers
+    // every `GotFocus` the host has seen.
+    let focus_seen = OUTBOX.with(|q| {
+        !q.borrow()
+            .iter()
+            .any(|(k, e)| *k == key(hwnd) && matches!(e, ViewerEvent::Focus(_)))
+    });
+    with_host(hwnd, |h| {
+        h.declared = spec;
+        if focus_seen {
+            h.focus_settled = true;
+        }
+    });
     if super::wnd_proc::dispatch_depth() == 0 {
         flush(hwnd);
     }
@@ -173,7 +186,7 @@ fn take_internal(hwnd: HWND) -> Option<Internal> {
 pub(super) fn flush(hwnd: HWND) {
     for item in take_from_threads(hwnd) {
         match item {
-            ThreadItem::AssetLoaded { id, result } => resources::complete(hwnd, id, result),
+            ThreadItem::AssetLoaded { id, result } => resources::complete(id, result),
         }
     }
     // Each pass may queue more (a synchronous completion); bounded so a
@@ -234,6 +247,7 @@ pub(crate) fn page_cursor(hwnd: HWND) -> Option<windows::Win32::UI::WindowsAndMe
 pub(super) fn shutdown(hwnd: HWND) {
     let host = HOSTS.with(|h| h.borrow_mut().remove(&key(hwnd)));
     drop(host); // `ViewerHost::drop` closes the WebView
+    resources::set_doc_dir(hwnd, None);
     drop(take_from_threads(hwnd));
     INTERNAL.with(|q| q.borrow_mut().retain(|(k, _)| *k != key(hwnd)));
     OUTBOX.with(|q| q.borrow_mut().retain(|(k, _)| *k != key(hwnd)));
@@ -244,6 +258,7 @@ pub(super) fn shutdown(hwnd: HWND) {
 pub fn shutdown_all() {
     let hosts: Vec<ViewerHost> = HOSTS.with(|h| h.borrow_mut().drain().map(|(_, v)| v).collect());
     drop(hosts);
+    resources::clear_doc_dirs();
     INTERNAL.with(|q| q.borrow_mut().clear());
     OUTBOX.with(|q| q.borrow_mut().clear());
     if COM_INITIALIZED.with(|c| c.replace(false)) {
@@ -268,7 +283,10 @@ pub(super) fn ensure_com() -> Result<(), String> {
 /// rendering); applied at once.
 pub(super) fn set_minimized(hwnd: HWND, minimized: bool) {
     with_host(hwnd, |h| h.minimized = minimized);
-    flush(hwnd);
+    // Like `declare`: inside a handler the flush waits for `flush_all`.
+    if super::wnd_proc::dispatch_depth() == 0 {
+        flush(hwnd);
+    }
 }
 
 /// The page reported it is ready: resend everything on the next apply.

@@ -168,14 +168,19 @@ impl RenderSurface {
             visual
                 .SetContent(&swapchain)
                 .map_err(|e| hr("SetContent", e))?;
+            // Everything that can fail comes before `AddVisual`, so a failure
+            // never leaves an orphan visual in the tree.
+            let dpi_scale = dpi_scale.max(0.1);
+            let target_bitmap = Self::create_target_bitmap(device, &swapchain, dpi_scale)?;
             // insertAbove = true with no reference: on top of every child.
             composition
                 .root
                 .AddVisual(&visual, true, None::<&IDCompositionVisual>)
                 .map_err(|e| hr("AddVisual", e))?;
-            composition.device.Commit().map_err(|e| hr("Commit", e))?;
-            let dpi_scale = dpi_scale.max(0.1);
-            let target_bitmap = Self::create_target_bitmap(device, &swapchain, dpi_scale)?;
+            if let Err(e) = composition.device.Commit() {
+                let _ = composition.root.RemoveVisual(&visual);
+                return Err(hr("Commit", e));
+            }
             Ok(Self {
                 swapchain,
                 target_bitmap,

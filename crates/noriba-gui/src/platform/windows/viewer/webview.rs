@@ -242,11 +242,14 @@ impl WebView {
             self.webview
                 .AddWebResourceRequestedFilter(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
                 .map_err(e("AddWebResourceRequestedFilter"))?;
+            // The handler owns its own environment reference (see
+            // `resources`); removing the handler releases it.
+            let env = self.env.clone();
             self.webview
                 .add_WebResourceRequested(
                     &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                         if let Some(args) = args {
-                            super::resources::on_request(h(), &args);
+                            super::resources::on_request(h(), &env, &args);
                         }
                         Ok(())
                     })),

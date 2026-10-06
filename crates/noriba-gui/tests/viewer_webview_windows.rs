@@ -321,6 +321,10 @@ fn an_inline_modal_hides_the_webview() {
     f.app()
         .dispatch(noriba_gui::dispatch::WidgetAction::NewProject);
     f.until("hidden", |f| f.window.test_viewer_visible() == Some(false));
+    f.app().pop_modal();
+    f.until("shown again", |f| {
+        f.window.test_viewer_visible() == Some(true)
+    });
 }
 
 #[test]
@@ -523,24 +527,36 @@ fn a_failed_creation_is_reported_with_the_create_failed_text() {
 }
 
 #[test]
-fn a_crashed_page_is_reloaded_once_then_reported() {
+fn a_page_that_crashes_again_after_its_reload_is_reported() {
     let mut f = Fixture::open(
         "# Crash
 ",
     );
     f.ready_page();
     f.window.test_viewer_process_failed();
+    // The reloaded page posts `ready` before its document is pushed again:
+    // wait for both, so the second crash comes from the document itself.
     f.until("reloaded", |f| f.window.test_viewer_page_ready());
     f.until_eval(
         "document.querySelector('#doc h1')?.textContent",
         "\"Crash\"",
     );
-    f.window.test_viewer_process_failed();
+    f.expect_failure = true;
     f.window.test_viewer_process_failed();
     f.until("reported", |f| {
         f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
     });
     assert_eq!(f.window.test_viewer_phase(), "failed");
+    // A late page failure after giving up changes nothing.
+    f.window.test_viewer_process_failed();
+    f.until("late event handled", |f| {
+        f.window.test_viewer_internal_pending() == 0
+    });
+    assert_eq!(f.window.test_viewer_phase(), "failed");
+    assert_eq!(
+        f.app().test_viewer_platform_error().as_deref(),
+        Some("表示できませんでした")
+    );
 }
 
 #[test]
@@ -559,11 +575,15 @@ fn a_dead_browser_process_is_reported_without_a_reload_and_shuts_down_cleanly() 
     // A late page failure after giving up changes nothing.
     f.window.test_viewer_process_failed();
     f.until("late event handled", |f| {
-        f.h.pump_all();
-        true
+        f.window.test_viewer_internal_pending() == 0
     });
     assert_eq!(f.window.test_viewer_phase(), "failed");
+    assert_eq!(
+        f.app().test_viewer_platform_error().as_deref(),
+        Some("表示できませんでした")
+    );
     noriba_gui::window::shutdown_viewers();
+    assert_eq!(f.window.test_viewer_phase(), "idle", "the host is gone");
 }
 
 #[test]
@@ -573,13 +593,37 @@ fn a_given_up_page_shuts_down_cleanly() {
 ",
     );
     f.ready_page();
-    f.expect_failure = true;
     f.window.test_viewer_process_failed();
     f.until("reloaded", |f| f.window.test_viewer_page_ready());
-    f.window.test_viewer_process_failed();
+    f.until_eval("document.querySelector('#doc h1')?.textContent", "\"C\"");
+    f.expect_failure = true;
     f.window.test_viewer_process_failed();
     f.until("reported", |f| {
         f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
     });
     noriba_gui::window::shutdown_viewers();
+    assert_eq!(f.window.test_viewer_phase(), "idle", "the host is gone");
+}
+
+#[test]
+fn giving_up_on_a_focused_page_hands_focus_back_to_the_window() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+    let mut f = Fixture::open(
+        "# Focus lost
+",
+    );
+    f.ready_page();
+    f.app().set_viewer_focused(true);
+    f.until("page has focus", |f| {
+        f.eval("document.hasFocus()") == "true"
+    });
+    f.until("app follows", |f| f.app().viewer_focused());
+    f.expect_failure = true;
+    f.window.test_viewer_browser_failed();
+    f.until("reported", |f| {
+        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+    });
+    assert!(!f.app().viewer_focused(), "the viewer kept its focus");
+    let focus = unsafe { GetFocus() };
+    assert_eq!(focus, f.window.hwnd(), "keyboard focus was not handed back");
 }

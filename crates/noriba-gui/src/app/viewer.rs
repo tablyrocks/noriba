@@ -75,7 +75,12 @@ impl App {
     }
 
     /// The platform cannot show the page; the text is drawn in the body.
+    /// A page that cannot be shown cannot hold focus either: keys go back
+    /// to the terminal (the platform hands real focus back to the window).
     pub fn set_viewer_platform_error(&mut self, msg: Option<String>) {
+        if msg.is_some() {
+            self.set_viewer_focused(false);
+        }
         if self.state.viewer.platform_error != msg {
             self.state.viewer.platform_error = msg;
             self.invalidate();
@@ -341,6 +346,9 @@ impl App {
                 .active_terminal
                 .is_some_and(|t| self.state.viewer.get(t).is_some())
         {
+            // Still render once: the next declaration (focus: false) is
+            // what lets the platform take real focus back from the page.
+            self.invalidate();
             return;
         }
         self.set_viewer_focused(focused);

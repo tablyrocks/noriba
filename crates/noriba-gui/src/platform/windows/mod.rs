@@ -1378,6 +1378,12 @@ impl Window {
         viewer::test_seams::browser_failed(self.hwnd)
     }
 
+    /// Test-only: viewer callback results queued and not yet applied.
+    #[doc(hidden)]
+    pub fn test_viewer_internal_pending(&self) -> usize {
+        viewer::test_seams::internal_pending(self.hwnd)
+    }
+
     /// Test-only: why creating the viewer WebView failed.
     #[doc(hidden)]
     pub fn test_viewer_failure(&self) -> Option<String> {
