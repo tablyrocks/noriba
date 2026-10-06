@@ -282,6 +282,7 @@ mod modal_ops;
 mod native_modal;
 
 mod terminal_ops;
+mod viewer;
 
 mod blink_rect;
 mod exit_reap;
@@ -507,7 +508,11 @@ impl App {
             !self.state.window_state.is_hidden()
                 && (self.animations.is_active()
                     || self.is_modal_animating()
-                    || self.bell_flash.is_some()),
+                    || self.bell_flash.is_some()
+                    || self
+                        .state
+                        .viewer
+                        .flash_active(Instant::now(), std::time::Duration::ZERO)),
         );
     }
 

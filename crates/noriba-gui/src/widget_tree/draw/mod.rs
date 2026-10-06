@@ -22,7 +22,7 @@ use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
     PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectNode as GalleryProjectNode,
     ScaledTerminalRenderer, Sidebar, Splitter, StatusLabel, TerminalBadges,
-    TerminalListItem as GalleryTerminalListItem,
+    TerminalListItem as GalleryTerminalListItem, ViewerContainer,
 };
 use noriba_render::{Bounds, Canvas, ClipShape, GridPainter, Paint};
 
@@ -36,7 +36,7 @@ use crate::widget_id::{ToastActionKind, WidgetId};
 
 use super::node::{
     ButtonView, ModalFormView, PreviewCardLayout, ProjectRow, TerminalRow, TerminalSettingsView,
-    TextFieldView, ToastNodeView,
+    TextFieldView, ToastNodeView, ViewerHeaderView,
 };
 use super::{WidgetNode, WidgetTree};
 
@@ -51,6 +51,9 @@ use preview::draw_preview_carousel;
 
 mod main_terminal;
 use main_terminal::{draw_empty_state, draw_main_terminal_container};
+
+mod viewer;
+use viewer::draw_viewer_container;
 
 mod project_header;
 use project_header::draw_project_header_bar;
@@ -159,8 +162,14 @@ pub fn walk_and_draw(
                 target.push(*rect, 0.0, WidgetId::ViewerSplitter);
                 Splitter::new(*rect).draw(canvas, palette);
             }
-            // Drawn by the viewer in a later task.
-            WidgetNode::ViewerContainer { .. } => {}
+            WidgetNode::ViewerContainer { rect, tid, view } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_viewer_container(canvas, fonts, palette, shadows, target, *rect, *tid, view)
+            }
             WidgetNode::ProjectHeaderBar {
                 rect,
                 pid,

@@ -106,6 +106,13 @@ fn scene_badges(app: &mut App) {
     let tid = app.test_state_mut().active_terminal.expect("active");
     app.test_state_mut().unread_bells.insert(tid);
 }
+fn scene_viewer(app: &mut App) {
+    scene_base(app);
+    let tid = app.test_state_mut().active_terminal.expect("active");
+    app.test_state_mut()
+        .viewer
+        .open(tid, std::path::PathBuf::from("/w/README.md"), true);
+}
 fn scene_unfocused(app: &mut App) {
     scene_base(app);
     app.test_state_mut().window_state.focused = false;
@@ -119,6 +126,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("toasts", scene_toasts, None),
     ("badges", scene_badges, None),
     ("unfocused", scene_unfocused, None),
+    ("viewer", scene_viewer, None),
     (
         "partial-clip",
         scene_base,

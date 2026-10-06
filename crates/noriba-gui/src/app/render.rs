@@ -129,6 +129,17 @@ fn tree_has_status_label(tree: &WidgetTree) -> bool {
     })
 }
 
+/// Whether `tree` shows a viewer `✨ Updated` flash. It fades by time
+/// alone, so a frame that drew one forces the next frame full.
+fn tree_has_viewer_flash(tree: &WidgetTree) -> bool {
+    tree.nodes.iter().any(|node| {
+        matches!(
+            node,
+            WidgetNode::ViewerContainer { view, .. } if view.updated_alpha > 0.0
+        )
+    })
+}
+
 /// Viewport rect for the widget-tree layout, in DIPs, for a surface of
 /// `size_px` physical pixels at DPI `scale`. See `App::viewport_rect_dip`
 /// for the rationale behind the division and the `WINDOW_PADDING_DIP`
@@ -479,6 +490,21 @@ impl App {
         apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
         self.resize_all_project_sessions_to_layout(&tree);
 
+        // The `✨ Updated` flash fades by time alone: keep the anim tick
+        // awake and frames coming while it shows, and re-evaluate the tick
+        // once more shortly after it ended so it can go back to sleep.
+        let viewer_flash = tree_has_viewer_flash(&tree);
+        if viewer_flash {
+            self.window().invalidate();
+        }
+        if self
+            .state
+            .viewer
+            .flash_active(now, std::time::Duration::from_millis(500))
+        {
+            self.refresh_anim_tick_awake();
+        }
+
         let bell_flash_alpha = if let Some(anim) = self.bell_flash {
             let alpha = anim.alpha_at(now);
             if alpha.is_some() {
@@ -524,7 +550,8 @@ impl App {
         let drew_time_driven = bell_flash_alpha.is_some()
             || self.animations.is_active_at(now)
             || self.is_modal_animating()
-            || tree_has_status_label(&tree);
+            || tree_has_status_label(&tree)
+            || viewer_flash;
         match self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha) {
             Ok(hits) => {
                 self.frame_policy.frame_presented(partial, drew_time_driven);

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use noriba_config::workspace::{PersistedViewMode, PersistedViewer};
+use noriba_viewer::quote::CopyFormat;
 
 use crate::state::ids::TerminalId;
 
@@ -58,6 +59,8 @@ pub struct ViewerHub {
     pub focused: bool,
     /// Mirrors `settings.viewer.width_ratio` for the layout.
     pub width_ratio: f32,
+    /// Mirrors `settings.viewer.copy_format` (the header toggle).
+    pub copy_format: CopyFormat,
 }
 
 impl Default for ViewerHub {
@@ -67,7 +70,29 @@ impl Default for ViewerHub {
             next_generation: 1,
             focused: false,
             width_ratio: 0.5,
+            copy_format: CopyFormat::Quote,
         }
+    }
+}
+
+/// How long the `✨ Updated` flash stays (spec §4.2).
+pub const VIEWER_UPDATED_FLASH: std::time::Duration = std::time::Duration::from_secs(2);
+/// The last part of the flash during which it fades out.
+const VIEWER_UPDATED_FADE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Opacity of the `✨ Updated` flash at `now`: 1.0 for the first 1.7 s,
+/// then a linear fade to 0.0 at 2 s; 0.0 when there is no update.
+pub fn updated_alpha(updated_at: Option<Instant>, now: Instant) -> f32 {
+    let Some(at) = updated_at else { return 0.0 };
+    let age = now.saturating_duration_since(at);
+    if age >= VIEWER_UPDATED_FLASH {
+        return 0.0;
+    }
+    let fade_start = VIEWER_UPDATED_FLASH - VIEWER_UPDATED_FADE;
+    if age <= fade_start {
+        1.0
+    } else {
+        1.0 - (age - fade_start).as_secs_f32() / VIEWER_UPDATED_FADE.as_secs_f32()
     }
 }
 
@@ -127,6 +152,16 @@ impl ViewerHub {
         self.per_terminal.iter()
     }
 
+    /// Whether any viewer's `✨ Updated` flash is still showing at `now`
+    /// (the anim tick must keep frames coming), widened by `slack` so the
+    /// caller can notice the moment it ends.
+    pub fn flash_active(&self, now: Instant, slack: std::time::Duration) -> bool {
+        self.per_terminal.values().any(|s| {
+            s.updated_at
+                .is_some_and(|t| now.saturating_duration_since(t) < VIEWER_UPDATED_FLASH + slack)
+        })
+    }
+
     pub fn mark_seen(&mut self, tid: TerminalId) {
         if let Some(s) = self.per_terminal.get_mut(&tid) {
             s.unseen_open = false;
@@ -156,5 +191,39 @@ impl ViewerHub {
             },
             scroll: s.scroll,
         })
+    }
+}
+
+#[cfg(test)]
+mod flash_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn updated_alpha_is_full_then_fades_then_zero() {
+        let t0 = Instant::now();
+        assert_eq!(updated_alpha(None, t0), 0.0);
+        assert_eq!(updated_alpha(Some(t0), t0), 1.0);
+        assert_eq!(
+            updated_alpha(Some(t0), t0 + Duration::from_millis(1700)),
+            1.0
+        );
+        let mid = updated_alpha(Some(t0), t0 + Duration::from_millis(1850));
+        assert!((mid - 0.5).abs() < 0.01, "{mid}");
+        assert_eq!(updated_alpha(Some(t0), t0 + VIEWER_UPDATED_FLASH), 0.0);
+    }
+
+    #[test]
+    fn flash_active_follows_the_flash_window_plus_slack() {
+        let mut hub = ViewerHub::default();
+        let tid = TerminalId::new();
+        hub.open(tid, PathBuf::from("/w/a.md"), true);
+        let t0 = Instant::now();
+        assert!(!hub.flash_active(t0, Duration::ZERO));
+        hub.get_mut(tid).unwrap().updated_at = Some(t0);
+        assert!(hub.flash_active(t0 + Duration::from_secs(1), Duration::ZERO));
+        let after = t0 + VIEWER_UPDATED_FLASH + Duration::from_millis(100);
+        assert!(!hub.flash_active(after, Duration::ZERO));
+        assert!(hub.flash_active(after, Duration::from_millis(500)));
     }
 }

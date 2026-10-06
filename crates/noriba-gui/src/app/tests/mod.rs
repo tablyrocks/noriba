@@ -6,4 +6,5 @@ mod splitter_drag;
 mod sync_gate;
 #[allow(clippy::module_inception)]
 mod tests;
+mod viewer_header;
 mod viewer_splitter;

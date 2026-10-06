@@ -1,0 +1,419 @@
+//! The file viewer card (v0.5.0, spec §4.2). Same dark card language as
+//! `MainTerminalContainer`; the body is left empty because the platform
+//! WebView covers it. Header layout "B": left = file name pill and the
+//! `Preview | Raw` segments; right = `✨ Updated`, `📋 Quote | Plain`, ✕.
+
+use crate::primitives::{
+    ElevationShadow, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
+};
+use crate::text_layout::TextMeasure;
+use crate::tokens::{Palette, Radius, TextStyle};
+use crate::ui_fonts::UiFonts;
+use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant};
+use noriba_render::Canvas;
+
+#[derive(Debug, Clone)]
+pub struct ViewerContainer {
+    pub rect: Rect,
+    pub file_name: String,
+    /// `true` when the Raw segment is selected.
+    pub mode_raw: bool,
+    /// `true` when the Plain copy format is selected.
+    pub copy_plain: bool,
+    /// Opacity of the `✨ Updated` flash; `0.0` hides it.
+    pub updated_alpha: f32,
+    /// Centred in the body (load failures, WebView unavailable).
+    pub status_text: Option<String>,
+    pub close_state: InteractionState,
+}
+
+impl ViewerContainer {
+    pub const HEADER_HEIGHT_PX: f32 = 44.0;
+    pub const BODY_PADDING_PX: f32 = 10.0;
+    pub const PAD_X: f32 = 16.0;
+    pub const RADIUS: Radius = Radius::Default;
+    pub const NAME_STYLE: TextStyle = TextStyle::LabelMd;
+    pub const SEGMENT_STYLE: TextStyle = TextStyle::LabelSm;
+    pub const NAME_PILL_HEIGHT_PX: f32 = 26.0;
+    pub const NAME_PILL_PAD_X: f32 = 12.0;
+    pub const SEGMENT_HEIGHT_PX: f32 = 26.0;
+    pub const SEGMENT_PAD_X: f32 = 10.0;
+    pub const GAP_PX: f32 = 8.0;
+    pub const MODE_LABELS: [&'static str; 2] = ["Preview", "Raw"];
+    pub const COPY_LABELS: [&'static str; 2] = ["\u{1F4CB} Quote", "Plain"];
+    pub const UPDATED_LABEL: &'static str = "\u{2728} Updated";
+
+    pub fn new(rect: Rect, file_name: impl Into<String>) -> Self {
+        Self {
+            rect,
+            file_name: file_name.into(),
+            mode_raw: false,
+            copy_plain: false,
+            updated_alpha: 0.0,
+            status_text: None,
+            close_state: InteractionState::Idle,
+        }
+    }
+
+    pub fn with_mode_raw(mut self, raw: bool) -> Self {
+        self.mode_raw = raw;
+        self
+    }
+
+    pub fn with_copy_plain(mut self, plain: bool) -> Self {
+        self.copy_plain = plain;
+        self
+    }
+
+    pub fn with_updated_alpha(mut self, alpha: f32) -> Self {
+        self.updated_alpha = alpha;
+        self
+    }
+
+    pub fn with_status_text(mut self, text: Option<String>) -> Self {
+        self.status_text = text;
+        self
+    }
+
+    pub fn header_rect(&self) -> Rect {
+        Rect::new(
+            self.rect.x,
+            self.rect.y,
+            self.rect.width,
+            Self::HEADER_HEIGHT_PX,
+        )
+    }
+
+    /// Where the page goes: below the header, inset by `BODY_PADDING_PX`
+    /// on the sides and bottom so it clears the card's rounded corners.
+    pub fn body_rect(&self) -> Rect {
+        let pad = Self::BODY_PADDING_PX;
+        Rect::new(
+            self.rect.x + pad,
+            self.rect.y + Self::HEADER_HEIGHT_PX,
+            (self.rect.width - pad * 2.0).max(0.0),
+            (self.rect.height - Self::HEADER_HEIGHT_PX - pad).max(0.0),
+        )
+    }
+
+    pub fn close_button(&self) -> IconButton {
+        let header = self.header_rect();
+        let dim = IconButtonSize::Sm.dim_px();
+        IconButton::new(
+            Rect::new(
+                header.right() - Self::PAD_X - dim,
+                header.y + (header.height - dim) / 2.0,
+                dim,
+                dim,
+            ),
+            IconName::Close,
+        )
+        .with_size(IconButtonSize::Sm)
+        .with_variant(IconButtonVariant::Ghost)
+        .with_state(self.close_state)
+    }
+
+    fn segment_widths(m: &dyn TextMeasure, labels: [&str; 2]) -> [f32; 2] {
+        labels.map(|l| m.measure(Self::SEGMENT_STYLE, l) + Self::SEGMENT_PAD_X * 2.0)
+    }
+
+    fn segments_at(&self, x: f32, widths: [f32; 2]) -> [Rect; 2] {
+        let header = self.header_rect();
+        let y = header.y + (header.height - Self::SEGMENT_HEIGHT_PX) / 2.0;
+        [
+            Rect::new(x, y, widths[0], Self::SEGMENT_HEIGHT_PX),
+            Rect::new(x + widths[0], y, widths[1], Self::SEGMENT_HEIGHT_PX),
+        ]
+    }
+
+    /// `📋 Quote | Plain`, right-aligned just left of the close button.
+    pub fn copy_segments(&self, m: &dyn TextMeasure) -> [Rect; 2] {
+        let w = Self::segment_widths(m, Self::COPY_LABELS);
+        let right = self.close_button().rect.x - Self::GAP_PX;
+        self.segments_at(right - w[0] - w[1], w)
+    }
+
+    /// `Preview | Raw`, right of the name pill.
+    pub fn mode_segments(&self, m: &dyn TextMeasure) -> [Rect; 2] {
+        let w = Self::segment_widths(m, Self::MODE_LABELS);
+        let pill = self.name_pill_rect(m);
+        self.segments_at(pill.right() + Self::GAP_PX, w)
+    }
+
+    /// The file-name pill. It is capped so the mode segments that follow
+    /// it still end one gap before the copy segments.
+    pub fn name_pill_rect(&self, m: &dyn TextMeasure) -> Rect {
+        let header = self.header_rect();
+        let x = header.x + Self::PAD_X;
+        let mode_w: f32 = Self::segment_widths(m, Self::MODE_LABELS).iter().sum();
+        let copy_left = {
+            let w = Self::segment_widths(m, Self::COPY_LABELS);
+            self.close_button().rect.x - Self::GAP_PX - w[0] - w[1]
+        };
+        let available = (copy_left - Self::GAP_PX - mode_w - Self::GAP_PX - x).max(0.0);
+        let natural = m.measure(Self::NAME_STYLE, &self.pill_label()) + Self::NAME_PILL_PAD_X * 2.0;
+        Rect::new(
+            x,
+            header.y + (header.height - Self::NAME_PILL_HEIGHT_PX) / 2.0,
+            natural.min(available),
+            Self::NAME_PILL_HEIGHT_PX,
+        )
+    }
+
+    /// `✨ Updated`, left of the copy segments; `None` while hidden or when
+    /// it would not fit between the mode segments and the copy segments.
+    pub fn updated_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+        if self.updated_alpha <= 0.0 {
+            return None;
+        }
+        let copy = self.copy_segments(m);
+        let width = m.measure(Self::SEGMENT_STYLE, Self::UPDATED_LABEL);
+        let x = copy[0].x - Self::GAP_PX - width;
+        let mode = self.mode_segments(m);
+        if x < mode[1].right() + Self::GAP_PX {
+            return None;
+        }
+        let lh = Self::SEGMENT_STYLE.line_height_px();
+        Some(Rect::new(
+            x,
+            copy[0].y + (copy[0].height - lh) / 2.0,
+            width,
+            lh,
+        ))
+    }
+
+    fn pill_label(&self) -> String {
+        format!("\u{1F4C4} {}", self.file_name)
+    }
+
+    fn draw_segments(
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        rects: [Rect; 2],
+        labels: [&str; 2],
+        selected: usize,
+    ) {
+        let outer = Rect::new(
+            rects[0].x,
+            rects[0].y,
+            rects[1].right() - rects[0].x,
+            rects[0].height,
+        );
+        RoundedRect {
+            rect: outer,
+            radius: Radius::Full,
+            fill: None,
+            stroke: Some(StrokeSpec {
+                color: palette.terminal_border,
+                alpha: 1.0,
+                width_px: 1.0,
+            }),
+        }
+        .draw(canvas);
+        let lh = Self::SEGMENT_STYLE.line_height_px();
+        for (i, (r, label)) in rects.iter().zip(labels).enumerate() {
+            let on = i == selected;
+            if on {
+                RoundedRect {
+                    rect: *r,
+                    radius: Radius::Full,
+                    fill: Some((palette.primary_teal, 0.9)),
+                    stroke: None,
+                }
+                .draw(canvas);
+            }
+            Text::new(
+                Rect::new(
+                    r.x + Self::SEGMENT_PAD_X,
+                    r.y + (r.height - lh) / 2.0,
+                    (r.width - Self::SEGMENT_PAD_X * 2.0).max(0.0),
+                    lh,
+                ),
+                label,
+                Self::SEGMENT_STYLE,
+                if on {
+                    palette.terminal_bg
+                } else {
+                    palette.terminal_fg
+                },
+            )
+            .draw(canvas, fonts);
+        }
+    }
+
+    /// `glow` must be an `Elevation::TerminalGlow` shadow baked at
+    /// `Radius::Default`.
+    pub fn draw(
+        &self,
+        canvas: &mut dyn Canvas,
+        fonts: &UiFonts,
+        palette: &Palette,
+        glow: &ElevationShadow,
+    ) {
+        glow.draw(canvas, self.rect);
+        RoundedRect {
+            rect: self.rect,
+            radius: Self::RADIUS,
+            fill: Some((palette.terminal_bg, 1.0)),
+            stroke: None,
+        }
+        .draw(canvas);
+        crate::widgets::draw_clipped_header_band(
+            canvas,
+            self.rect,
+            self.header_rect(),
+            Self::RADIUS,
+            palette.terminal_header,
+        );
+
+        let pill = self.name_pill_rect(fonts);
+        RoundedRect {
+            rect: pill,
+            radius: Radius::Full,
+            fill: Some((palette.on_teal, 0.8)),
+            stroke: Some(StrokeSpec {
+                color: palette.primary_teal,
+                alpha: 0.4,
+                width_px: 1.0,
+            }),
+        }
+        .draw(canvas);
+        let lh = Self::NAME_STYLE.line_height_px();
+        Text::new(
+            Rect::new(
+                pill.x + Self::NAME_PILL_PAD_X,
+                pill.y + (pill.height - lh) / 2.0,
+                (pill.width - Self::NAME_PILL_PAD_X * 2.0).max(0.0),
+                lh,
+            ),
+            self.pill_label(),
+            Self::NAME_STYLE,
+            palette.primary_teal_soft,
+        )
+        .draw(canvas, fonts);
+
+        Self::draw_segments(
+            canvas,
+            fonts,
+            palette,
+            self.mode_segments(fonts),
+            Self::MODE_LABELS,
+            usize::from(self.mode_raw),
+        );
+        Self::draw_segments(
+            canvas,
+            fonts,
+            palette,
+            self.copy_segments(fonts),
+            Self::COPY_LABELS,
+            usize::from(self.copy_plain),
+        );
+
+        if let Some(r) = self.updated_rect(fonts) {
+            let a = self.updated_alpha.clamp(0.0, 1.0);
+            let chip = Rect::new(r.x - 8.0, r.y - 4.0, r.width + 16.0, r.height + 8.0);
+            RoundedRect {
+                rect: chip,
+                radius: Radius::Full,
+                fill: None,
+                stroke: Some(StrokeSpec {
+                    color: palette.attention,
+                    alpha: a,
+                    width_px: 1.0,
+                }),
+            }
+            .draw(canvas);
+            Text::new(
+                r,
+                Self::UPDATED_LABEL,
+                Self::SEGMENT_STYLE,
+                palette.attention,
+            )
+            .with_alpha(a)
+            .draw(canvas, fonts);
+        }
+
+        self.close_button()
+            .with_tint(palette.terminal_fg)
+            .draw(canvas, fonts, palette);
+
+        if let Some(text) = &self.status_text {
+            let body = self.body_rect();
+            let lh = TextStyle::LabelMd.line_height_px();
+            Text::new(
+                Rect::new(body.x, body.y + (body.height - lh) / 2.0, body.width, lh),
+                text.clone(),
+                TextStyle::LabelMd,
+                palette.outline,
+            )
+            .centered()
+            .draw(canvas, fonts);
+        }
+
+        RoundedRect {
+            rect: self.rect,
+            radius: Self::RADIUS,
+            fill: None,
+            stroke: Some(StrokeSpec {
+                color: palette.terminal_border,
+                alpha: 1.0,
+                width_px: 1.0,
+            }),
+        }
+        .draw(canvas);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text_layout::FixedAdvance;
+
+    fn card() -> ViewerContainer {
+        ViewerContainer::new(Rect::new(0.0, 0.0, 600.0, 400.0), "README.md")
+    }
+
+    #[test]
+    fn body_is_below_the_header_inside_the_padding() {
+        let c = card();
+        assert_eq!(c.header_rect().height, ViewerContainer::HEADER_HEIGHT_PX);
+        let b = c.body_rect();
+        assert_eq!(b.y, ViewerContainer::HEADER_HEIGHT_PX);
+        assert_eq!(b.x, ViewerContainer::BODY_PADDING_PX);
+        assert_eq!(b.width, 600.0 - 2.0 * ViewerContainer::BODY_PADDING_PX);
+    }
+
+    #[test]
+    fn mode_segments_are_left_and_copy_segments_are_right_of_centre() {
+        let c = card();
+        let m = FixedAdvance::new(7.0);
+        let mode = c.mode_segments(&m);
+        let copy = c.copy_segments(&m);
+        assert!(mode[1].right() < 300.0, "{mode:?}");
+        assert!(copy[0].x > 300.0, "{copy:?}");
+        assert!(copy[1].right() < c.close_button().rect.x, "{copy:?}");
+    }
+
+    #[test]
+    fn long_file_names_never_overlap_the_mode_segments() {
+        let c = ViewerContainer::new(
+            Rect::new(0.0, 0.0, 420.0, 400.0),
+            "a-very-long-file-name-that-does-not-fit-anywhere.md",
+        );
+        let m = FixedAdvance::new(7.0);
+        let pill = c.name_pill_rect(&m);
+        assert!(pill.right() <= c.mode_segments(&m)[0].x, "{pill:?}");
+        assert!(c.mode_segments(&m)[1].right() <= c.copy_segments(&m)[0].x);
+    }
+
+    #[test]
+    fn updated_is_hidden_at_zero_alpha_and_sits_between_the_groups() {
+        let m = FixedAdvance::new(7.0);
+        assert!(card().updated_rect(&m).is_none());
+        let c = card().with_updated_alpha(1.0);
+        let u = c.updated_rect(&m).expect("fits at 600 wide");
+        assert!(u.x > c.mode_segments(&m)[1].right());
+        assert!(u.right() < c.copy_segments(&m)[0].x);
+    }
+}

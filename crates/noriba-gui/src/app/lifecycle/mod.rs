@@ -189,6 +189,14 @@ impl App {
         // spawned, persisted independently of the per-workspace layout.
         state.viewer.width_ratio =
             crate::viewer::state::sanitize_ratio(settings.viewer.width_ratio, 0.5);
+        state.viewer.copy_format = match settings.viewer.copy_format {
+            noriba_config::settings::PersistedCopyFormat::Quote => {
+                noriba_viewer::quote::CopyFormat::Quote
+            }
+            noriba_config::settings::PersistedCopyFormat::Plain => {
+                noriba_viewer::quote::CopyFormat::Plain
+            }
+        };
         state.last_spawned_shell =
             crate::state::persist::restore_last_spawned_shell(settings.last_spawned_shell.as_ref());
 

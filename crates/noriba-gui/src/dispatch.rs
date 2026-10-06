@@ -55,6 +55,10 @@ pub enum WidgetAction {
     StartViewerSplitterDrag {
         at_x: f32,
     },
+    ViewerSetMode(TerminalId, crate::viewer::state::ViewMode),
+    ViewerSetCopyFormat(noriba_viewer::quote::CopyFormat),
+    ViewerClose(TerminalId),
+    ViewerFocusBody,
     MainTerminalBody {
         x_in_body: f32,
         y_in_body: f32,
@@ -192,6 +196,21 @@ pub fn widget_id_to_action(
         WidgetId::TerminalListItem(tid) => Some(WidgetAction::SelectTerminal(tid)),
         WidgetId::Splitter => Some(WidgetAction::StartSplitterDrag { at_x: hit_x }),
         WidgetId::ViewerSplitter => Some(WidgetAction::StartViewerSplitterDrag { at_x: hit_x }),
+        WidgetId::ViewerModeSegment(tid, i) => Some(WidgetAction::ViewerSetMode(
+            tid,
+            if i == 0 {
+                crate::viewer::state::ViewMode::Preview
+            } else {
+                crate::viewer::state::ViewMode::Raw
+            },
+        )),
+        WidgetId::ViewerCopySegment(_, i) => Some(WidgetAction::ViewerSetCopyFormat(if i == 0 {
+            noriba_viewer::quote::CopyFormat::Quote
+        } else {
+            noriba_viewer::quote::CopyFormat::Plain
+        })),
+        WidgetId::ViewerClose(tid) => Some(WidgetAction::ViewerClose(tid)),
+        WidgetId::ViewerBody(_) => Some(WidgetAction::ViewerFocusBody),
         WidgetId::EditProjectButton(pid) => Some(WidgetAction::EditProject(pid)),
         WidgetId::DeleteProjectButton(pid) => Some(WidgetAction::DeleteProject(pid)),
         WidgetId::NewTerminalButton => Some(WidgetAction::OpenShellPicker),

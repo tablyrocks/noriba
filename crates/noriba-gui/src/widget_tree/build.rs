@@ -10,13 +10,38 @@ use noriba_gallery::widgets::{
 
 use crate::layout::{LayoutEngine, LayoutSlot};
 use crate::state::app_state::AppState;
+use crate::state::ids::TerminalId;
 use crate::state::modal::ModalPresentation;
 use crate::state::project::{Project, TerminalStatus};
 use crate::widget_id::ToastKind;
 use crate::widget_tree::WidgetTree;
 use crate::widget_tree::node::{
-    PreviewCardLayout, ProjectRow, TerminalRow, ToastNodeView, WidgetNode,
+    PreviewCardLayout, ProjectRow, TerminalRow, ToastNodeView, ViewerHeaderView, WidgetNode,
 };
+
+/// The viewer card's header data for `tid`, or `None` without a viewer.
+fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderView> {
+    use crate::viewer::state::DocStatus;
+    let s = state.viewer.get(tid)?;
+    let file_name = s.path.file_name().map_or_else(
+        || s.path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let status_text = match &s.status {
+        DocStatus::Loading | DocStatus::Ready => None,
+        DocStatus::NotFound => Some("見つかりません".to_string()),
+        DocStatus::Deleted => Some("削除されました".to_string()),
+        DocStatus::TooLarge => Some("大きすぎます (10 MB まで)".to_string()),
+        DocStatus::Error(e) => Some(format!("表示できませんでした: {e}")),
+    };
+    Some(ViewerHeaderView {
+        file_name,
+        mode: s.mode,
+        copy_format: state.viewer.copy_format,
+        updated_alpha: crate::viewer::state::updated_alpha(s.updated_at, std::time::Instant::now()),
+        status_text,
+    })
+}
 
 /// Runs a taffy pass over `state` for `viewport` and shapes the resulting
 /// rects into a flat, draw-ordered `WidgetTree`.
@@ -96,9 +121,14 @@ pub fn build_widget_tree(
             slots.get(&LayoutSlot::ViewerSplitter),
             slots.get(&LayoutSlot::ViewerContainer),
             state.active_terminal,
-        ) {
+        ) && let Some(view) = viewer_header_view(state, tid)
+        {
             nodes.push(WidgetNode::ViewerSplitter { rect: splitter });
-            nodes.push(WidgetNode::ViewerContainer { rect: viewer, tid });
+            nodes.push(WidgetNode::ViewerContainer {
+                rect: viewer,
+                tid,
+                view,
+            });
         }
     }
 

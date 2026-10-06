@@ -69,6 +69,17 @@ pub struct PreviewCardLayout {
     pub is_waiting: bool,
 }
 
+/// Header data of the viewer card, shaped from `ViewerHub` by
+/// `build_widget_tree` (`updated_alpha` is evaluated at build time).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewerHeaderView {
+    pub file_name: String,
+    pub mode: crate::viewer::state::ViewMode,
+    pub copy_format: noriba_viewer::quote::CopyFormat,
+    pub updated_alpha: f32,
+    pub status_text: Option<String>,
+}
+
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
 /// holds these flat, in draw order (Z-order back-to-front).
 pub enum WidgetNode {
@@ -87,6 +98,7 @@ pub enum WidgetNode {
     ViewerContainer {
         rect: Rect,
         tid: TerminalId,
+        view: ViewerHeaderView,
     },
     ProjectHeaderBar {
         rect: Rect,

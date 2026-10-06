@@ -46,6 +46,13 @@ pub enum WidgetId {
     Splitter,
     /// v0.5.0: the viewer splitter.
     ViewerSplitter,
+    /// v0.5.0: the viewer page area (the WebView covers it).
+    ViewerBody(TerminalId),
+    /// v0.5.0: `Preview | Raw` segment (0 = Preview, 1 = Raw).
+    ViewerModeSegment(TerminalId, u8),
+    /// v0.5.0: `Quote | Plain` segment (0 = Quote, 1 = Plain).
+    ViewerCopySegment(TerminalId, u8),
+    ViewerClose(TerminalId),
     ProjectHeader,
     EditProjectButton(ProjectId),
     DeleteProjectButton(ProjectId),

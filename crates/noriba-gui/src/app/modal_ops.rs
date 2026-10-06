@@ -755,6 +755,22 @@ impl App {
                 self.start_viewer_splitter_drag(at_x);
                 None
             }
+            WidgetAction::ViewerSetMode(tid, mode) => {
+                self.viewer_set_mode(tid, mode);
+                None
+            }
+            WidgetAction::ViewerSetCopyFormat(format) => {
+                self.viewer_set_copy_format(format);
+                None
+            }
+            WidgetAction::ViewerClose(tid) => {
+                self.close_viewer(tid);
+                None
+            }
+            WidgetAction::ViewerFocusBody => {
+                self.viewer_focus_body();
+                None
+            }
             WidgetAction::MainTerminalBody {
                 x_in_body,
                 y_in_body,
