@@ -89,6 +89,11 @@ pub fn process_failed(hwnd: HWND) {
     super::queue_internal(hwnd, super::Internal::ProcessFailed);
 }
 
+/// Queue a browser-process failure exactly as the callback would.
+pub fn browser_failed(hwnd: HWND) {
+    super::queue_internal(hwnd, super::Internal::BrowserFailed);
+}
+
 thread_local! {
     /// Hosts `leak_past_destroy` moved out; released only by this thread's
     /// TLS destructors, after `main` returns.

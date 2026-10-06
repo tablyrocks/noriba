@@ -1372,6 +1372,12 @@ impl Window {
         viewer::test_seams::process_failed(self.hwnd)
     }
 
+    /// Test-only: report a dead browser process as the callback would.
+    #[doc(hidden)]
+    pub fn test_viewer_browser_failed(&self) {
+        viewer::test_seams::browser_failed(self.hwnd)
+    }
+
     /// Test-only: why creating the viewer WebView failed.
     #[doc(hidden)]
     pub fn test_viewer_failure(&self) -> Option<String> {

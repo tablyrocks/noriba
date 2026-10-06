@@ -542,3 +542,44 @@ fn a_crashed_page_is_reloaded_once_then_reported() {
     });
     assert_eq!(f.window.test_viewer_phase(), "failed");
 }
+
+#[test]
+fn a_dead_browser_process_is_reported_without_a_reload_and_shuts_down_cleanly() {
+    let mut f = Fixture::open(
+        "# B
+",
+    );
+    f.ready_page();
+    f.expect_failure = true;
+    f.window.test_viewer_browser_failed();
+    f.until("reported", |f| {
+        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+    });
+    assert_eq!(f.window.test_viewer_phase(), "failed");
+    // A late page failure after giving up changes nothing.
+    f.window.test_viewer_process_failed();
+    f.until("late event handled", |f| {
+        f.h.pump_all();
+        true
+    });
+    assert_eq!(f.window.test_viewer_phase(), "failed");
+    noriba_gui::window::shutdown_viewers();
+}
+
+#[test]
+fn a_given_up_page_shuts_down_cleanly() {
+    let mut f = Fixture::open(
+        "# C
+",
+    );
+    f.ready_page();
+    f.expect_failure = true;
+    f.window.test_viewer_process_failed();
+    f.until("reloaded", |f| f.window.test_viewer_page_ready());
+    f.window.test_viewer_process_failed();
+    f.window.test_viewer_process_failed();
+    f.until("reported", |f| {
+        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+    });
+    noriba_gui::window::shutdown_viewers();
+}

@@ -318,8 +318,10 @@ impl WebView {
                         if let Some(args) = args {
                             let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                             args.ProcessFailedKind(&mut kind)?;
-                            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
-                                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                                // The controller is dead: reloading would stay blank.
+                                super::queue_internal(h(), Internal::BrowserFailed);
+                            } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
                             {
                                 super::queue_internal(h(), Internal::ProcessFailed);
                             }

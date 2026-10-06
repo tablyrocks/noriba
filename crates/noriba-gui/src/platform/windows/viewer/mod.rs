@@ -72,6 +72,8 @@ pub(super) enum Internal {
     PageFocus(bool),
     /// The browser or the page's render process exited (`ProcessFailed`).
     ProcessFailed,
+    /// The browser process exited: the controller is unusable, no reload.
+    BrowserFailed,
 }
 
 /// Results that may cross threads (asset reads on worker threads).

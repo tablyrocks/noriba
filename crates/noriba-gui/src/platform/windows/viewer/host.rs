@@ -158,7 +158,9 @@ impl ViewerHost {
                 self.evals.insert(id, Some(json));
             }
             Internal::ProcessFailed => {
-                if self.reloaded_after_crash {
+                if !matches!(self.phase, Phase::Ready(_)) {
+                    // Already given up (or not created): nothing to reload.
+                } else if self.reloaded_after_crash {
                     self.fail("page process failed again".into(), super::CRASHED);
                 } else if let Phase::Ready(wv) = &self.phase {
                     tracing::warn!("viewer page process failed, reloading once");
@@ -166,6 +168,11 @@ impl ViewerHost {
                     self.page_ready = false;
                     self.sync.reset();
                     wv.navigate_shell();
+                }
+            }
+            Internal::BrowserFailed => {
+                if matches!(self.phase, Phase::Ready(_)) {
+                    self.fail("browser process exited".into(), super::CRASHED);
                 }
             }
             Internal::PageFocus(focused) => {
