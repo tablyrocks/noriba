@@ -276,5 +276,9 @@ pub(crate) fn main() -> anyhow::Result<()> {
         .app_mut()
         .set_scroll_lines(window::wheel_scroll_lines());
     run_event_loop(hwnd, &mut runner);
+    // spike 2026-10-06: WebView2 objects alive when `main` returns raise an
+    // exception at teardown that the SEH filter records as a crash.
+    noriba_gui::window::shutdown_viewers();
+    drop(runner);
     Ok(())
 }

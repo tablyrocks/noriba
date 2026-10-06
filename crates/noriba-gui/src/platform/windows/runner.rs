@@ -10,8 +10,8 @@ use windows::Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_SIZEWE, LoadCursorW
 use crate::app::{App, CursorShape, InputHost, InputRouter};
 
 use super::{
-    MouseButton, Window, WindowHandler, arm_sync_watchdog, cancel_sync_watchdog, modifiers,
-    wheel_scroll_lines,
+    MouseButton, ViewerEvent, Window, WindowHandler, arm_sync_watchdog, cancel_sync_watchdog,
+    modifiers, wheel_scroll_lines,
 };
 
 /// Return the OS-configured double-click interval as a `Duration`.
@@ -237,6 +237,12 @@ impl WindowHandler for Runner {
     }
     fn on_modal_surfaces_changed(&mut self) {
         self.app.on_modal_surfaces_changed();
+    }
+    fn on_viewer_event(&mut self, ev: ViewerEvent) {
+        match ev {
+            ViewerEvent::Created => self.app.on_viewer_webview_created(),
+            ViewerEvent::Unavailable(msg) => self.app.set_viewer_platform_error(Some(msg)),
+        }
     }
 }
 

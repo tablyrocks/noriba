@@ -20,6 +20,44 @@ pub enum ClipboardChord {
 }
 
 impl App {
+    /// Give the platform WebView its data folder and the window's
+    /// composition tree (Windows; created lazily on the first viewer).
+    #[cfg(target_os = "windows")]
+    pub(crate) fn enable_viewer_webview(&mut self, data_dir: std::path::PathBuf) {
+        let Some(composition) = self.backend.composition() else {
+            tracing::warn!("viewer: no composition tree, WebView disabled");
+            return;
+        };
+        self.window()
+            .configure_viewer(crate::window::ViewerHostConfig {
+                data_dir,
+                composition,
+            });
+    }
+
+    /// Test-only: enable the WebView with its user data in `data_dir` (a
+    /// temp folder; tests never use the real profile).
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn test_enable_viewer_webview(&mut self, data_dir: &std::path::Path) {
+        self.enable_viewer_webview(data_dir.to_path_buf());
+    }
+
+    /// The platform created the WebView (spec §4.7: the toast overlay follows
+    /// in a later task).
+    pub fn on_viewer_webview_created(&mut self) {
+        self.state.viewer.platform_error = None;
+        self.invalidate();
+    }
+
+    /// The platform cannot show the page; the text is drawn in the body.
+    pub fn set_viewer_platform_error(&mut self, msg: Option<String>) {
+        if self.state.viewer.platform_error != msg {
+            self.state.viewer.platform_error = msg;
+            self.invalidate();
+        }
+    }
+
     pub fn viewer_set_mode(&mut self, tid: TerminalId, mode: ViewMode) {
         if let Some(s) = self.state.viewer.get_mut(tid)
             && s.mode != mode

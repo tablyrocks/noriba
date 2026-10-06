@@ -61,6 +61,9 @@ pub struct ViewerHub {
     pub width_ratio: f32,
     /// Mirrors `settings.viewer.copy_format` (the header toggle).
     pub copy_format: CopyFormat,
+    /// Why the platform cannot show the page (WebView2 missing or failed);
+    /// drawn in the body instead.
+    pub platform_error: Option<String>,
 }
 
 impl Default for ViewerHub {
@@ -71,6 +74,7 @@ impl Default for ViewerHub {
             focused: false,
             width_ratio: 0.5,
             copy_format: CopyFormat::Quote,
+            platform_error: None,
         }
     }
 }

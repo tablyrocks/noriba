@@ -92,6 +92,22 @@ impl<H: WindowHandler> HandlerHarness<H> {
         }
     }
 
+    /// Dispatch every message of this thread, including those for windows
+    /// WebView2 creates on it, but never `WM_QUIT` (left by an earlier
+    /// `DestroyWindow`; taking it would end nothing and lose it).
+    pub fn pump_all(&mut self) {
+        use windows::Win32::UI::WindowsAndMessaging::WM_QUIT;
+        let mut msg = MSG::default();
+        unsafe {
+            for (lo, hi) in [(0, WM_QUIT - 1), (WM_QUIT + 1, u32::MAX)] {
+                while PeekMessageW(&mut msg, None, lo, hi, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+    }
+
     /// `WM_KEYDOWN` (repeat count 1). Modifiers come from `KeyState`.
     pub fn key_down(&mut self, vk: u32) {
         self.send(WM_KEYDOWN, vk as usize, 1);

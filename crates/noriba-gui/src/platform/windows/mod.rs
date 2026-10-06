@@ -232,6 +232,8 @@ pub trait WindowHandler {
     /// changed DPI) after the handler last ran; re-anchor IME windows and
     /// repaint.
     fn on_modal_surfaces_changed(&mut self) {}
+    /// v0.5.0: the viewer WebView2 was created or cannot be shown.
+    fn on_viewer_event(&mut self, _ev: ViewerEvent) {}
 }
 
 mod timer;
@@ -1319,16 +1321,57 @@ impl Window {
         test_folders::opened(self.hwnd)
     }
 
-    /// Declare the viewer page for this frame (`None`: no viewer). Plan 1
-    /// only remembers it; the WebView is driven from it later.
+    /// Enable the viewer WebView for this window (v0.5.0): created lazily on
+    /// the first visible declaration, with its user data in `cfg.data_dir`.
+    pub fn configure_viewer(&self, cfg: viewer::ViewerHostConfig) {
+        viewer::configure(self.hwnd, cfg);
+    }
+
+    /// Declare the viewer page for this frame (`None`: no viewer). The slot
+    /// keeps it for tests; the viewer host drives the WebView from it.
     pub fn set_viewer_surface(&self, spec: Option<crate::viewer::surface::ViewerSurfaceSpec>) {
-        viewer_slots::of(self.hwnd).set(spec);
+        viewer_slots::of(self.hwnd).set(spec.clone());
+        viewer::declare(self.hwnd, spec);
     }
 
     /// The page is ready: forget the last pushed document so the next
     /// declaration resends it.
     pub fn reset_viewer_pushed(&self) {
         viewer_slots::of(self.hwnd).reset_pushed();
+        viewer::page_reset(self.hwnd);
+    }
+
+    /// Test-only: where the viewer WebView is (`"idle"` / `"creating"` /
+    /// `"ready"` / `"failed"`).
+    #[doc(hidden)]
+    pub fn test_viewer_phase(&self) -> &'static str {
+        viewer::test_seams::phase(self.hwnd)
+    }
+
+    /// Test-only (the exit test's control): keep the viewer WebView alive
+    /// past this window's destruction until the thread ends.
+    #[doc(hidden)]
+    pub fn test_viewer_leak_past_destroy(&self) {
+        viewer::test_seams::leak_past_destroy(self.hwnd)
+    }
+
+    /// Test-only: why creating the viewer WebView failed.
+    #[doc(hidden)]
+    pub fn test_viewer_failure(&self) -> Option<String> {
+        viewer::test_seams::failure(self.hwnd)
+    }
+
+    /// Test-only: `(runtime version, browser process id)` of the ready
+    /// viewer WebView.
+    #[doc(hidden)]
+    pub fn test_viewer_runtime(&self) -> Option<(String, u32)> {
+        viewer::test_seams::runtime(self.hwnd)
+    }
+
+    /// Test-only: what the WebView's `SetIsVisible` last received.
+    #[doc(hidden)]
+    pub fn test_viewer_visible(&self) -> Option<bool> {
+        viewer::test_seams::visible(self.hwnd)
     }
 
     /// Test-only: the last declared viewer surface.
@@ -1387,6 +1430,9 @@ pub use input::{
 };
 
 pub mod single_instance;
+
+pub mod viewer;
+pub use viewer::{ViewerEvent, ViewerHostConfig, shutdown_all as shutdown_viewers};
 
 #[cfg(test)]
 mod tests;

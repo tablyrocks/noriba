@@ -92,6 +92,9 @@ pub(crate) struct AppParts {
     /// v0.5.0: the `noriba-cli` IPC server, started before the App so shells
     /// spawned during boot already see its endpoint.
     pub viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
+    /// v0.5.0 plan 2: the WebView2 user data folder (Windows); `None`
+    /// leaves the viewer without a WebView (tests, macOS).
+    pub webview_data_dir: Option<PathBuf>,
 }
 
 impl App {
@@ -117,6 +120,7 @@ impl App {
             hook_dir,
             lang,
             viewer_ipc,
+            webview_data_dir,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -336,6 +340,13 @@ impl App {
             });
         }
 
+        #[cfg(target_os = "windows")]
+        if let Some(dir) = webview_data_dir {
+            app.enable_viewer_webview(dir);
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = webview_data_dir;
+
         Ok(app)
     }
 
@@ -402,6 +413,7 @@ impl App {
             // Windows shells ignore `LANG`; only login shells use it.
             lang: None,
             viewer_ipc,
+            webview_data_dir: crate::viewer::webview_data_dir(),
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -461,6 +473,7 @@ impl App {
             hook_dir,
             lang,
             viewer_ipc,
+            webview_data_dir: None,
         })?;
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());

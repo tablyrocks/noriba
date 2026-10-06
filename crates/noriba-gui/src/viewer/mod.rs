@@ -10,6 +10,13 @@ pub mod surface;
 pub mod url;
 pub mod watch;
 
+/// Where WebView2 keeps its profile (spec §5.1): resolved once at startup
+/// and handed to the App, like `hook_dir` (Windows `dirs` ignores env
+/// overrides, so tests pass a temp folder instead).
+pub fn webview_data_dir() -> Option<std::path::PathBuf> {
+    dirs::data_local_dir().map(|d| d.join("noriba").join("webview2"))
+}
+
 /// The origin the viewer page is served from (relative image URLs resolve
 /// against it): the WebView2 virtual host on Windows, the custom scheme
 /// on macOS.

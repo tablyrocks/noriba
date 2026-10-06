@@ -91,6 +91,7 @@ impl App {
             hook_dir: None,
             lang: None,
             viewer_ipc: None,
+            webview_data_dir: None,
         })?;
         // The same boot-time probes as `App::new_macos`, so a test's
         // `os_state` overrides apply before the first frame.
@@ -173,6 +174,7 @@ impl App {
             hook_dir: None,
             lang: None,
             viewer_ipc: None,
+            webview_data_dir: None,
         })
     }
 
@@ -209,6 +211,7 @@ impl App {
             hook_dir: None,
             lang: None,
             viewer_ipc: None,
+            webview_data_dir: None,
         })
     }
 
@@ -237,6 +240,7 @@ impl App {
             hook_dir: None,
             lang: None,
             viewer_ipc: None,
+            webview_data_dir: None,
         })
     }
 

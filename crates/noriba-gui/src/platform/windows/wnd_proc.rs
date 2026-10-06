@@ -37,8 +37,8 @@ use super::input::{
     should_release_capture,
 };
 use super::timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
-    anim_tick_thread_body,
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_VIEWER,
+    WM_NORIBA_WAKE, anim_tick_thread_body,
 };
 
 thread_local! {
@@ -202,6 +202,8 @@ pub(super) enum DispatchOp {
     /// `WM_INITMENUPOPUP` asks whether one item is enabled; answered as
     /// `Some(..)` for enabled, `None` for greyed.
     MenuItemEnabled(isize),
+    /// v0.5.0: an App-facing result of the viewer WebView2.
+    Viewer(super::viewer::ViewerEvent),
 }
 
 thread_local! {
@@ -381,6 +383,10 @@ fn set_dispatcher<H: WindowHandler>() {
                 None
             }
             DispatchOp::MenuItemEnabled(tag) => h.on_menu_item_enabled(tag).then_some((1, 0, 0, 0)),
+            DispatchOp::Viewer(ev) => {
+                h.on_viewer_event(ev);
+                None
+            }
         }
     }
     DISPATCHER.with(|d| {
@@ -434,6 +440,7 @@ pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
     // that its `&mut` is gone (see `modal.rs`).
     if DISPATCH_DEPTH.get() == 0 {
         super::modal::flush_all(true);
+        super::viewer::flush_all();
     }
     result
 }
@@ -553,6 +560,10 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 } else {
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_VIEWER => {
+                super::viewer::on_viewer_message(hwnd);
                 LRESULT(0)
             }
             m if m == WM_NORIBA_BLINK => {
@@ -861,6 +872,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 LRESULT(0)
             }
             WM_NCDESTROY => {
+                super::viewer::shutdown(hwnd);
                 super::viewer_slots::remove(hwnd);
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }

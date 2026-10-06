@@ -62,7 +62,11 @@ windows = { workspace = true, features = [
     "Win32_System_IO",
     "Win32_Storage_FileSystem",
     "Wdk_System_SystemServices",
+    "Win32_System_Com",
+    "Win32_Graphics_DirectComposition",
 ] }
+# v0.5.0 plan 2: the viewer WebView2 (visual hosting); built on windows 0.62.
+webview2-com = "0.39.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -95,6 +99,13 @@ tempfile = "3"
 [[test]]
 name = "macos_events"
 path = "tests/macos_events/main.rs"
+harness = false
+
+# v0.5.0 plan 2: the exit test re-executes itself and must return from a
+# real `main`, so it brings its own (noriba_gui::test_runner).
+[[test]]
+name = "viewer_exit_windows"
+path = "tests/viewer_exit_windows.rs"
 harness = false
 
 [build-dependencies]
