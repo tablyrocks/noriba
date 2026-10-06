@@ -9,5 +9,6 @@ mod tests;
 mod viewer_documents;
 mod viewer_focus;
 mod viewer_header;
+mod viewer_messages;
 mod viewer_requests;
 mod viewer_splitter;

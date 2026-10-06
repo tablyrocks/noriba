@@ -699,6 +699,31 @@ impl Window {
         crate::clipboard::write_text(self.hwnd, text)
     }
 
+    /// Open `url` (an `http(s)` link from the viewer page) in the default
+    /// browser via `ShellExecuteW`'s "open" verb. Best effort: a failure is
+    /// only logged. Test windows record the URL instead.
+    pub fn open_url(&self, url: &str) {
+        use windows::Win32::UI::Shell::ShellExecuteW;
+
+        if test_urls::record(self.hwnd, url) {
+            return;
+        }
+        let url_wide: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+        let result = unsafe {
+            ShellExecuteW(
+                Some(self.hwnd),
+                w!("open"),
+                PCWSTR(url_wide.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result.0 as isize <= 32 {
+            tracing::warn!(%url, "ShellExecuteW failed to open the URL");
+        }
+    }
+
     /// Open `path` (the crash reports directory) in Explorer via
     /// `ShellExecuteW`'s "open" verb (v0.4.8 `StartupCrash` toast CTA).
     /// Failure is logged and otherwise ignored — the toast stays
@@ -792,6 +817,7 @@ impl Window {
         test_invalidations::register(hwnd);
         test_quits::register(hwnd);
         test_folders::register(hwnd);
+        test_urls::register(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
     }
@@ -861,6 +887,7 @@ impl Window {
         test_invalidations::register(hwnd);
         test_quits::register(hwnd);
         test_folders::register(hwnd);
+        test_urls::register(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
     }
@@ -1087,6 +1114,46 @@ mod test_folders {
     }
 }
 
+/// Test-only record of `open_url` calls on test windows, which must never
+/// start a real browser (same registration rule as `test_folders`).
+mod test_urls {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static OPENED: Mutex<Option<HashMap<isize, Vec<String>>>> = Mutex::new(None);
+
+    pub(super) fn register(hwnd: HWND) {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, Vec::new());
+    }
+
+    /// Records `url` and returns true when `hwnd` is a test window.
+    pub(super) fn record(hwnd: HWND, url: &str) -> bool {
+        let mut guard = OPENED.lock().unwrap_or_else(PoisonError::into_inner);
+        match guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
+            Some(list) => {
+                list.push(url.to_owned());
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn opened(hwnd: HWND) -> Vec<String> {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&(hwnd.0 as isize)).cloned())
+            .unwrap_or_default()
+    }
+}
+
 /// v0.4.19 native modal windows (`modal.rs`). `App` declares the modal
 /// stack it wants and draws into the windows; everything native lives in
 /// `modal`.
@@ -1188,6 +1255,13 @@ impl Window {
     #[doc(hidden)]
     pub fn test_opened_folders(&self) -> Vec<std::path::PathBuf> {
         test_folders::opened(self.hwnd)
+    }
+
+    /// Test-only: the URLs `open_url` was asked to open on a window made by
+    /// `create_test*` (empty for any other window).
+    #[doc(hidden)]
+    pub fn test_opened_urls(&self) -> Vec<String> {
+        test_urls::opened(self.hwnd)
     }
 
     /// Test-only: `(full invalidates, body-rect invalidates)` recorded for a

@@ -3,7 +3,7 @@
 use noriba_config::settings::PersistedCopyFormat;
 use noriba_viewer::quote::CopyFormat;
 
-use noriba_viewer::protocol::{IpcRequest, IpcResponse};
+use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 
 use super::App;
 use crate::state::ids::TerminalId;
@@ -255,6 +255,97 @@ impl App {
                 .is_some_and(|t| self.state.viewer.get(t).is_some())
     }
 
+    /// A message from the viewer page (the platform layer passes the raw
+    /// string from the WebView). Malformed messages are ignored.
+    pub fn on_viewer_message(&mut self, json: &str) {
+        let Ok(msg) = noriba_viewer::protocol::decode_page_message(json) else {
+            tracing::debug!(%json, "ignored viewer message");
+            return;
+        };
+        let Some(tid) = self.state.active_terminal else {
+            return;
+        };
+        match msg {
+            // Task 18 turns this into resending the latest document.
+            PageMessage::Ready => self.invalidate(),
+            PageMessage::SelectDone => {
+                if self.settings.clipboard.copy_on_select {
+                    self.viewer_copy_request += 1;
+                    self.invalidate();
+                }
+            }
+            PageMessage::Copy {
+                text,
+                start_line,
+                end_line,
+                ..
+            } => {
+                let Some(s) = self.state.viewer.get(tid) else {
+                    return;
+                };
+                let cwd = self.state.find_terminal(tid).and_then(|t| t.cwd.clone());
+                let out = noriba_viewer::quote::format_copy(
+                    &noriba_viewer::quote::Selection {
+                        text: &text,
+                        start_line,
+                        end_line,
+                    },
+                    self.state.viewer.copy_format,
+                    &s.path,
+                    cwd.as_deref(),
+                );
+                if !self.window().write_clipboard_text(&out) {
+                    tracing::debug!("viewer copy: clipboard write failed");
+                }
+            }
+            PageMessage::Link { href } => self.viewer_follow_link(tid, &href),
+            PageMessage::Scroll { ratio } => {
+                let ratio = crate::viewer::state::sanitize_ratio(ratio, 0.0);
+                if let Some(s) = self.state.viewer.get_mut(tid) {
+                    s.scroll = ratio;
+                    self.mark_dirty();
+                }
+            }
+            PageMessage::FocusTerminal => self.set_viewer_focused(false),
+        }
+    }
+
+    /// Spec §4.5 / §7.3: `http(s)` opens in the browser, a relative Markdown
+    /// file inside the document's folder opens in this viewer, everything
+    /// else (other schemes, absolute paths, escapes) is ignored.
+    fn viewer_follow_link(&mut self, tid: TerminalId, href: &str) {
+        let lower = href.to_ascii_lowercase();
+        if lower.starts_with("https://") || lower.starts_with("http://") {
+            self.window().open_url(href);
+            return;
+        }
+        // Anchors stay in the page; javascript:, data:, file: and absolute
+        // paths are refused.
+        if href.starts_with('#')
+            || href.contains(':')
+            || href.starts_with('/')
+            || href.starts_with('\\')
+        {
+            return;
+        }
+        let Some(s) = self.state.viewer.get(tid) else {
+            return;
+        };
+        let Some(dir) = s.path.parent() else {
+            return;
+        };
+        let rel = href.split(['#', '?']).next().unwrap_or(href);
+        let target = dir.join(rel);
+        let inside = target
+            .canonicalize()
+            .ok()
+            .zip(dir.canonicalize().ok())
+            .is_some_and(|(t, d)| t.starts_with(d));
+        if inside && noriba_viewer::resolve::is_markdown(&target) && target.is_file() {
+            self.open_viewer(tid, target);
+        }
+    }
+
     /// A noriba copy / paste chord while the viewer page may have focus.
     /// Returns whether the chord was consumed.
     pub fn handle_clipboard_chord(&mut self, chord: ClipboardChord) -> bool {
@@ -271,6 +362,14 @@ impl App {
                 true
             }
             (ClipboardChord::Paste, false) => self.paste_clipboard(),
+        }
+    }
+
+    /// Test-only: set a terminal's cwd as the shell would report it.
+    #[doc(hidden)]
+    pub fn test_set_terminal_cwd(&mut self, tid: TerminalId, cwd: &str) {
+        if let Some(t) = self.state.find_terminal_mut(tid) {
+            t.cwd = Some(cwd.into());
         }
     }
 

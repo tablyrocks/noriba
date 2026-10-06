@@ -336,6 +336,41 @@ impl Window {
         }
     }
 
+    /// Open `url` (an `http(s)` link from the viewer page) in the default
+    /// browser through `NSWorkspace`. Best effort; a headless window only
+    /// records it (when a test turned record mode on).
+    pub fn open_url(&self, url: &str) {
+        // Record first so a headless test window can observe the call.
+        if side_effects::note(SideEffect::OpenUrl(url.to_string())) {
+            return;
+        }
+        if let Inner::Headless { .. } = &*self.inner {
+            return;
+        }
+        let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+            tracing::warn!(%url, "not a valid URL");
+            return;
+        };
+        if !NSWorkspace::sharedWorkspace().openURL(&ns_url) {
+            tracing::warn!(%url, "NSWorkspace failed to open the URL");
+        }
+    }
+
+    /// Test-only: the URLs `open_url` was asked to open. A headless window
+    /// returns nothing; with record mode on, the recorded `OpenUrl`s are
+    /// returned (and drained along with the other effects: the caller owns
+    /// the recorder).
+    #[doc(hidden)]
+    pub fn test_opened_urls(&self) -> Vec<String> {
+        side_effects::take_for_test()
+            .into_iter()
+            .filter_map(|e| match e {
+                SideEffect::OpenUrl(u) => Some(u),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Write `text` to the general pasteboard as `NSPasteboardTypeString`.
     /// Returns whether the write succeeded.
     pub fn write_clipboard_text(&self, text: &str) -> bool {
