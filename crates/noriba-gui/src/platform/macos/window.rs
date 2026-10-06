@@ -21,7 +21,8 @@ use objc2_app_kit::{
     NSApplication, NSBeep, NSPasteboard, NSPasteboardTypeString, NSRequestUserAttentionType,
     NSView, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{MainThreadMarker, NSString, NSURL};
+use objc2_foundation::{MainThreadMarker, NSRect, NSString, NSURL};
+use objc2_web_kit::WKWebView;
 
 use noriba_config::settings::WindowGeometry;
 use noriba_gallery::primitives::Rect;
@@ -31,10 +32,11 @@ use crate::cocoa_geometry::GeometryTracker;
 use crate::dirty_region::DirtyRegion;
 use crate::platform::macos::side_effects::{self, SideEffect};
 
-use super::event_loop::TerminalView;
+use super::event_loop::{ContainerView, TerminalView};
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::modal::{HeadlessModals, SheetHost};
 use super::redraw::RedrawScheduler;
+use super::viewer::{ViewerHost, apply_viewer};
 
 /// Client size reported by [`Window::headless`]; matches the 800×600
 /// headless `MetalBackend` the test constructors build.
@@ -116,6 +118,10 @@ pub(super) enum Inner {
         /// v0.4.20: the modal sheets attached to this window
         /// (`platform/macos/modal.rs`). Never borrowed across an AppKit call.
         sheets: MainThreadBound<RefCell<SheetHost>>,
+        /// v0.5.0 plan 3: the viewer WKWebView (`platform/macos/viewer`).
+        /// Never borrowed across an AppKit / WebKit call. Boxed: it holds
+        /// the whole last declaration (clippy `large_enum_variant`).
+        viewer: MainThreadBound<Box<RefCell<ViewerHost>>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -137,6 +143,7 @@ impl Window {
                 view: MainThreadBound::new(Weak::new(view), mtm),
                 tracker: Mutex::new(GeometryTracker::default()),
                 sheets: MainThreadBound::new(RefCell::new(SheetHost::default()), mtm),
+                viewer: MainThreadBound::new(Box::default(), mtm),
             }),
             viewer: Arc::default(),
         }
@@ -161,10 +168,85 @@ impl Window {
         }
     }
 
-    /// Declare the viewer page for this frame (`None`: no viewer). Plan 1
-    /// only remembers it; the WebView is driven from it later.
+    /// Enable the viewer WKWebView for this window (v0.5.0 plan 3): it is
+    /// created on the first visible declaration. No-op headless.
+    pub fn enable_viewer(&self) {
+        self.with_viewer_host(|h| h.enabled = true);
+    }
+
+    /// Declare the viewer page for this frame (`None`: no viewer). The
+    /// declaration is remembered; when it changed, one `apply_viewer` turn
+    /// is queued on the main queue (at most one at a time), so the
+    /// WKWebView is never created / moved while `App` is borrowed.
     pub fn set_viewer_surface(&self, spec: Option<crate::viewer::surface::ViewerSurfaceSpec>) {
-        self.viewer.set(spec);
+        self.viewer.set(spec.clone());
+        let queue = self
+            .with_viewer_host(|h| {
+                if h.declared == spec {
+                    return false;
+                }
+                h.declared = spec;
+                h.enabled && !std::mem::replace(&mut h.queued, true)
+            })
+            .unwrap_or(false);
+        if queue {
+            let window = self.clone();
+            DispatchQueue::main().exec_async(move || window.apply_viewer());
+        }
+    }
+
+    /// The queued turn behind `set_viewer_surface`: the terminal view's
+    /// superview is the `ContainerView` the page lives in.
+    fn apply_viewer(&self) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Inner::AppKit { viewer, .. } = &*self.inner else {
+            return;
+        };
+        let host: &RefCell<ViewerHost> = viewer.get(mtm);
+        let terminal = self.terminal_view();
+        let container = terminal
+            .as_ref()
+            // SAFETY: AppKit does not retain a superview for its subview;
+            // the terminal's superview is the window's content view (the
+            // `ContainerView`), which the window and `MainWindow` keep
+            // alive, and it is retained here before any other call.
+            .and_then(|t| unsafe { t.superview() })
+            .and_then(|v| v.downcast::<ContainerView>().ok());
+        match (terminal, container) {
+            (Some(terminal), Some(container)) => apply_viewer(host, &container, &terminal),
+            _ => host.borrow_mut().queued = false,
+        }
+    }
+
+    /// Run `f` on the viewer host (`None` headless or off the main
+    /// thread). The borrow ends when `f` returns: never call AppKit in it.
+    pub(super) fn with_viewer_host<R>(&self, f: impl FnOnce(&mut ViewerHost) -> R) -> Option<R> {
+        let Inner::AppKit { viewer, .. } = &*self.inner else {
+            return None;
+        };
+        let mtm = MainThreadMarker::new()?;
+        Some(f(&mut viewer.get(mtm).borrow_mut()))
+    }
+
+    /// Test-only: the viewer WKWebView, once created.
+    #[doc(hidden)]
+    pub fn test_viewer_page(&self) -> Option<Retained<WKWebView>> {
+        self.with_viewer_host(|h| h.page.as_ref().map(|p| p.web_view()))
+            .flatten()
+    }
+
+    /// Test-only: the page's frame in the container, read from AppKit.
+    #[doc(hidden)]
+    pub fn test_viewer_frame(&self) -> Option<NSRect> {
+        self.test_viewer_page().map(|w| w.frame())
+    }
+
+    /// Test-only: whether the page is hidden, read from AppKit.
+    #[doc(hidden)]
+    pub fn test_viewer_hidden(&self) -> Option<bool> {
+        self.test_viewer_page().map(|w| w.isHidden())
     }
 
     /// The page is ready: forget the last pushed document so the next

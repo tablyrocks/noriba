@@ -25,6 +25,7 @@ pub mod single_instance;
 #[doc(hidden)]
 pub mod test_synth;
 pub mod timer;
+mod viewer;
 pub mod window;
 
 pub use geometry::dip_to_px;

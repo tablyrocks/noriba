@@ -18,6 +18,8 @@ mod mouse;
 #[cfg(target_os = "macos")]
 mod smoke;
 #[cfg(target_os = "macos")]
+mod viewer;
+#[cfg(target_os = "macos")]
 mod window;
 
 use noriba_gui::test_runner::{self, MainThreadTest};
@@ -396,6 +398,28 @@ const TESTS: &[MainThreadTest] = &[
         "modal_stale::closed_sheets_are_released",
         modal_stale::closed_sheets_are_released,
     ),
+    // WebKit loads its frameworks on the first WKWebView: 30 s each.
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(30),
+        ..test_runner::test(
+            "viewer::viewer_page_is_created_in_the_container_above_the_terminal",
+            viewer::viewer_page_is_created_in_the_container_above_the_terminal,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(30),
+        ..test_runner::test(
+            "viewer::closing_the_viewer_hides_the_page_without_destroying_it",
+            viewer::closing_the_viewer_hides_the_page_without_destroying_it,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(30),
+        ..test_runner::test(
+            "viewer::without_the_viewer_enabled_no_page_is_created",
+            viewer::without_the_viewer_enabled_no_page_is_created,
+        )
+    },
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

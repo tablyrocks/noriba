@@ -101,6 +101,26 @@ impl MacHarness {
         h
     }
 
+    /// Default settings with the viewer WKWebView enabled (v0.5.0 plan 3),
+    /// saving into `dir`, which the harness keeps until it drops.
+    pub fn boot_with_viewer(dir: HarnessDir) -> Self {
+        let boot = TestBoot {
+            viewer_webview: true,
+            ..TestBoot::in_dir(dir.path())
+        };
+        let mut h = Self::boot_with(WindowOpts::test(), boot);
+        h._own_dir = Some(dir);
+        h
+    }
+
+    /// The `Window` services `App` holds (`TerminalView`'s handle).
+    pub fn main_window_services(&self) -> crate::platform::macos::window::Window {
+        self.main
+            .view
+            .window_services_handle()
+            .expect("the harness booted an App")
+    }
+
     /// `settings` (as loaded from `dir`'s settings.toml by a previous
     /// harness, say), saving into `dir`, which the caller keeps alive.
     /// The settings are used verbatim (unlike `new()`, the clipboard
@@ -469,6 +489,8 @@ impl Drop for MacHarness {
         // sheet outlives the harness waiting for the App's (autoreleased)
         // drop.
         if let Some(window) = self.main.view.window_services_handle() {
+            // v0.5.0 plan 3: no WKWebView outlives the harness.
+            crate::platform::macos::viewer::shutdown(&window);
             window.test_end_all_sheets();
         }
         timer::clear_tick_callbacks(self.mtm);
