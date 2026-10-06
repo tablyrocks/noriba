@@ -53,6 +53,27 @@ impl App {
         self.invalidate();
     }
 
+    /// Test-only: the header status text of the last built widget tree.
+    #[doc(hidden)]
+    pub fn test_viewer_header_status(&self) -> Option<String> {
+        self.last_tree
+            .as_ref()?
+            .nodes
+            .iter()
+            .find_map(|n| match n {
+                crate::widget_tree::node::WidgetNode::ViewerContainer { view, .. } => {
+                    Some(view.status_text.clone())
+                }
+                _ => None,
+            })?
+    }
+
+    /// Test-only: the platform's "cannot show" text.
+    #[doc(hidden)]
+    pub fn test_viewer_platform_error(&self) -> Option<String> {
+        self.state.viewer.platform_error.clone()
+    }
+
     /// The platform cannot show the page; the text is drawn in the body.
     pub fn set_viewer_platform_error(&mut self, msg: Option<String>) {
         if self.state.viewer.platform_error != msg {
@@ -527,7 +548,12 @@ impl App {
             mode: s.mode,
             theme: page_theme(self.current_color_scheme()),
             scroll: s.scroll,
-            status_text: status_text(&s.status),
+            status_text: self
+                .state
+                .viewer
+                .platform_error
+                .clone()
+                .or_else(|| status_text(&s.status)),
             copy_request: self.viewer_copy_request,
             visible: !self.inline_modal_shown(),
             focus: self.state.viewer.focused,

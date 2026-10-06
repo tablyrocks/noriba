@@ -1358,6 +1358,20 @@ impl Window {
         viewer::test_seams::leak_past_destroy(self.hwnd)
     }
 
+    /// Test-only: make the next viewer WebView creation fail as `f` says
+    /// (the text the body shows is the real one). Distinct from
+    /// `test_viewer_failure`, which reads why a creation failed.
+    #[doc(hidden)]
+    pub fn test_fail_next_viewer(&self, f: ViewerFailure) {
+        viewer::test_seams::inject_failure(self.hwnd, f)
+    }
+
+    /// Test-only: report a dead page process as the WebView2 callback would.
+    #[doc(hidden)]
+    pub fn test_viewer_process_failed(&self) {
+        viewer::test_seams::process_failed(self.hwnd)
+    }
+
     /// Test-only: why creating the viewer WebView failed.
     #[doc(hidden)]
     pub fn test_viewer_failure(&self) -> Option<String> {
@@ -1467,7 +1481,7 @@ pub use input::{
 pub mod single_instance;
 
 pub mod viewer;
-pub use viewer::{ViewerEvent, ViewerHostConfig, shutdown_all as shutdown_viewers};
+pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig, shutdown_all as shutdown_viewers};
 
 #[cfg(test)]
 mod tests;

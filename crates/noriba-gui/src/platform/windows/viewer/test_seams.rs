@@ -63,6 +63,32 @@ pub fn bounds_px(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
     super::with_host(hwnd, |h| h.bounds).flatten()
 }
 
+/// A creation failure a test asks for instead of the real WebView2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewerFailure {
+    RuntimeMissing,
+    CreateFailed,
+}
+
+thread_local! {
+    static INJECTED: RefCell<std::collections::HashMap<isize, ViewerFailure>> =
+        RefCell::new(std::collections::HashMap::new());
+}
+
+/// Make the next WebView creation of this window fail as `f` says.
+pub fn inject_failure(hwnd: HWND, f: ViewerFailure) {
+    INJECTED.with(|m| m.borrow_mut().insert(super::key(hwnd), f));
+}
+
+pub(super) fn take_injected_failure(hwnd: HWND) -> Option<ViewerFailure> {
+    INJECTED.with(|m| m.borrow_mut().remove(&super::key(hwnd)))
+}
+
+/// Queue a `ProcessFailed` exactly as the WebView2 callback would.
+pub fn process_failed(hwnd: HWND) {
+    super::queue_internal(hwnd, super::Internal::ProcessFailed);
+}
+
 thread_local! {
     /// Hosts `leak_past_destroy` moved out; released only by this thread's
     /// TLS destructors, after `main` returns.

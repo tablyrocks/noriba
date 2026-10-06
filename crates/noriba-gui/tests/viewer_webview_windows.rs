@@ -18,6 +18,8 @@ pub struct Fixture {
     pub window: Window,
     pub dir: tempfile::TempDir,
     pub tid: noriba_gui::state::ids::TerminalId,
+    /// A test that provokes a creation failure on purpose.
+    pub expect_failure: bool,
     _guard: std::sync::MutexGuard<'static, ()>,
 }
 
@@ -25,6 +27,16 @@ impl Fixture {
     /// A viewer on `markdown` (written to `<tmp>/doc/a.md`), rendered until
     /// the WebView exists.
     pub fn open(markdown: &str) -> Fixture {
+        let mut f = Fixture::open_without_waiting(markdown);
+        f.until("WebView2 created", |f| {
+            f.window.test_viewer_phase() == "ready"
+        });
+        f
+    }
+
+    /// The same setup as `open`, but nothing is pumped yet: the caller may
+    /// arm a test seam before the first frame creates the WebView.
+    pub fn open_without_waiting(markdown: &str) -> Fixture {
         let guard = WEBVIEW_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("doc")).unwrap();
@@ -41,17 +53,14 @@ impl Fixture {
         let tid = app.test_seed_active_terminal();
         app.open_viewer(tid, doc);
         let h = install_handler_for_test(window, Runner::new(app));
-        let mut f = Fixture {
+        Fixture {
             h,
             window,
             dir,
             tid,
+            expect_failure: false,
             _guard: guard,
-        };
-        f.until("WebView2 created", |f| {
-            f.window.test_viewer_phase() == "ready"
-        });
-        f
+        }
     }
 
     /// Paint, pump every message of this thread (WebView2 delivers its
@@ -65,7 +74,9 @@ impl Fixture {
                 return;
             }
             // No WebView2 Runtime (or a broken one) fails loudly, never skips.
-            if let Some(msg) = self.window.test_viewer_failure() {
+            if let Some(msg) = self.window.test_viewer_failure()
+                && !self.expect_failure
+            {
                 panic!("WebView2 failed while waiting for {what}: {msg}");
             }
             assert!(Instant::now() < deadline, "timed out waiting for: {what}");
@@ -475,4 +486,59 @@ fn declaring_focus_moves_real_focus_into_the_page_and_back() {
     f.until("page lost focus", |f| {
         f.eval("document.hasFocus()") == "false"
     });
+}
+
+#[test]
+fn a_missing_runtime_is_reported_in_the_body_and_nothing_is_created() {
+    let mut f = Fixture::open_without_waiting(
+        "# x
+",
+    );
+    f.expect_failure = true;
+    f.window
+        .test_fail_next_viewer(noriba_gui::window::ViewerFailure::RuntimeMissing);
+    f.until("platform error", |f| {
+        f.app().test_viewer_platform_error().as_deref() == Some("WebView2 Runtime が必要です")
+    });
+    assert_eq!(f.window.test_viewer_phase(), "failed");
+    f.until("header shows it", |f| {
+        f.app().test_viewer_header_status().as_deref() == Some("WebView2 Runtime が必要です")
+    });
+}
+
+#[test]
+fn a_failed_creation_is_reported_with_the_create_failed_text() {
+    let mut f = Fixture::open_without_waiting(
+        "# x
+",
+    );
+    f.expect_failure = true;
+    f.window
+        .test_fail_next_viewer(noriba_gui::window::ViewerFailure::CreateFailed);
+    f.until("platform error", |f| {
+        f.app().test_viewer_platform_error().as_deref()
+            == Some("ビューアを表示できません (WebView2 を作れませんでした)")
+    });
+    assert_eq!(f.window.test_viewer_phase(), "failed");
+}
+
+#[test]
+fn a_crashed_page_is_reloaded_once_then_reported() {
+    let mut f = Fixture::open(
+        "# Crash
+",
+    );
+    f.ready_page();
+    f.window.test_viewer_process_failed();
+    f.until("reloaded", |f| f.window.test_viewer_page_ready());
+    f.until_eval(
+        "document.querySelector('#doc h1')?.textContent",
+        "\"Crash\"",
+    );
+    f.window.test_viewer_process_failed();
+    f.window.test_viewer_process_failed();
+    f.until("reported", |f| {
+        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+    });
+    assert_eq!(f.window.test_viewer_phase(), "failed");
 }

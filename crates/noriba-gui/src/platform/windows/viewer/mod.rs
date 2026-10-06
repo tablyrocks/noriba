@@ -21,6 +21,13 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use crate::viewer::surface::ViewerSurfaceSpec;
 use host::ViewerHost;
 
+/// Texts the body shows when the WebView cannot be used (spec 7.4).
+pub const RUNTIME_MISSING: &str = "WebView2 Runtime が必要です";
+pub const CREATE_FAILED: &str = "ビューアを表示できません (WebView2 を作れませんでした)";
+pub const CRASHED: &str = "表示できませんでした";
+
+pub use test_seams::ViewerFailure;
+
 pub struct ViewerHostConfig {
     pub data_dir: PathBuf,
     pub composition: noriba_render::d2d::Composition,
@@ -63,6 +70,8 @@ pub(super) enum Internal {
     Cursor(windows::Win32::UI::WindowsAndMessaging::HCURSOR),
     /// The WebView gained (`GotFocus`) or lost (`LostFocus`) focus.
     PageFocus(bool),
+    /// The browser or the page's render process exited (`ProcessFailed`).
+    ProcessFailed,
 }
 
 /// Results that may cross threads (asset reads on worker threads).

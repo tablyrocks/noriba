@@ -96,3 +96,30 @@ fn the_surface_carries_the_document_folder_and_the_scale() {
     assert_eq!(s.scale, app.present_scale());
     assert!(s.scale > 0.0);
 }
+
+#[test]
+fn a_platform_error_replaces_the_body_status() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let tmp = tempfile::tempdir().unwrap();
+    let doc = tmp.path().join("a.md");
+    std::fs::write(&doc, "x").unwrap();
+    app.open_viewer(tid, doc);
+    app.set_viewer_platform_error(Some("WebView2 Runtime が必要です".into()));
+    app.render().unwrap();
+    assert_eq!(
+        app.test_viewer_header_status().as_deref(),
+        Some("WebView2 Runtime が必要です")
+    );
+    assert_eq!(
+        app.window()
+            .test_viewer_surface()
+            .and_then(|s| s.status_text)
+            .as_deref(),
+        Some("WebView2 Runtime が必要です"),
+        "the declared surface carries the same text"
+    );
+    app.on_viewer_webview_created();
+    app.render().unwrap();
+    assert_eq!(app.test_viewer_header_status(), None);
+}

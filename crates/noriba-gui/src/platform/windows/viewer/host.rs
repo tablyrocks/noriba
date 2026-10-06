@@ -48,6 +48,8 @@ pub(super) struct ViewerHost {
     /// Test evaluations: `None` until the script's result arrives.
     pub(super) evals: HashMap<u64, Option<String>>,
     pub(super) next_eval: u64,
+    /// The page was reloaded after a crash and has not been ready since.
+    pub(super) reloaded_after_crash: bool,
 }
 
 impl ViewerHost {
@@ -70,6 +72,7 @@ impl ViewerHost {
             page_has_focus: false,
             evals: HashMap::new(),
             next_eval: 1,
+            reloaded_after_crash: false,
         }
     }
 
@@ -115,17 +118,20 @@ impl ViewerHost {
         match item {
             Internal::EnvironmentCreated(Ok(env)) => {
                 if let Err(e) = WebView::create_controller(self.hwnd, &env) {
-                    self.fail(e);
+                    self.fail(e, super::CREATE_FAILED);
                 } else {
                     self.pending_env = Some(env);
                 }
             }
             Internal::EnvironmentCreated(Err(e)) | Internal::ControllerCreated(Err(e)) => {
-                self.fail(e)
+                self.fail(e, super::CREATE_FAILED)
             }
             Internal::ControllerCreated(Ok(cc)) => {
                 let Some(env) = self.pending_env.take() else {
-                    return self.fail("controller without an environment".into());
+                    return self.fail(
+                        "controller without an environment".into(),
+                        super::CREATE_FAILED,
+                    );
                 };
                 match WebView::attach(self.hwnd, env, cc, &self.cfg.composition) {
                     Ok(wv) => {
@@ -135,7 +141,7 @@ impl ViewerHost {
                         self.phase = Phase::Ready(Box::new(wv));
                         super::send_event(self.hwnd, ViewerEvent::Created);
                     }
-                    Err(e) => self.fail(e),
+                    Err(e) => self.fail(e, super::CREATE_FAILED),
                 }
             }
             Internal::WebMessage(s) => {
@@ -143,12 +149,24 @@ impl ViewerHost {
                     noriba_viewer::protocol::decode_page_message(&s)
                 {
                     self.page_ready = true;
+                    self.reloaded_after_crash = false;
                     self.sync.reset();
                 }
                 super::send_event(self.hwnd, ViewerEvent::PageMessage(s));
             }
             Internal::ScriptResult { id, json } => {
                 self.evals.insert(id, Some(json));
+            }
+            Internal::ProcessFailed => {
+                if self.reloaded_after_crash {
+                    self.fail("page process failed again".into(), super::CRASHED);
+                } else if let Phase::Ready(wv) = &self.phase {
+                    tracing::warn!("viewer page process failed, reloading once");
+                    self.reloaded_after_crash = true;
+                    self.page_ready = false;
+                    self.sync.reset();
+                    wv.navigate_shell();
+                }
             }
             Internal::PageFocus(focused) => {
                 self.page_has_focus = focused;
@@ -165,21 +183,42 @@ impl ViewerHost {
         }
     }
 
-    fn fail(&mut self, msg: String) {
-        tracing::warn!(error = %msg, "viewer WebView2 unavailable");
-        self.phase = Phase::Failed(msg.clone());
-        super::send_event(self.hwnd, ViewerEvent::Unavailable(msg));
+    /// Give up on the WebView: `log` is for the log (and the test seam),
+    /// `shown` is what the body says. Replacing a ready phase drops (and so
+    /// closes) its WebView.
+    fn fail(&mut self, log: String, shown: &str) {
+        tracing::warn!(error = %log, "viewer WebView2 unavailable");
+        self.phase = Phase::Failed(log);
+        self.visible = None;
+        self.bounds = None;
+        self.page_ready = false;
+        self.pointer_inside = false;
+        self.focus_applied = None;
+        self.page_has_focus = false;
+        super::send_event(self.hwnd, ViewerEvent::Unavailable(shown.to_string()));
     }
 
     /// Start creating on the first visible declaration; apply visibility.
     pub(super) fn apply(&mut self) {
         let want = !self.minimized && self.declared.as_ref().is_some_and(|s| s.visible);
         if matches!(self.phase, Phase::Idle) && want {
+            match super::test_seams::take_injected_failure(self.hwnd) {
+                Some(super::ViewerFailure::RuntimeMissing) => {
+                    return self.fail("injected: runtime missing".into(), super::RUNTIME_MISSING);
+                }
+                Some(super::ViewerFailure::CreateFailed) => {
+                    return self.fail("injected: create failed".into(), super::CREATE_FAILED);
+                }
+                None => {}
+            }
+            if !WebView::runtime_available() {
+                return self.fail("WebView2 Runtime not found".into(), super::RUNTIME_MISSING);
+            }
             self.phase = Phase::Creating;
             if let Err(e) = super::ensure_com()
                 .and_then(|()| WebView::create_environment(self.hwnd, &self.cfg.data_dir))
             {
-                self.fail(e);
+                self.fail(e, super::CREATE_FAILED);
             }
             return;
         }

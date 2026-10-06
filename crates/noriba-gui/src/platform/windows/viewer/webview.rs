@@ -5,8 +5,8 @@ use webview2_com::{
     AcceleratorKeyPressedEventHandler, CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
     DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler,
-    NavigationStartingEventHandler, NewWindowRequestedEventHandler, WebMessageReceivedEventHandler,
-    WebResourceRequestedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
+    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual;
@@ -26,6 +26,7 @@ enum Token {
     AcceleratorKeyPressed,
     GotFocus,
     LostFocus,
+    ProcessFailed,
 }
 
 pub(super) struct WebView {
@@ -42,6 +43,19 @@ pub(super) struct WebView {
 }
 
 impl WebView {
+    /// A WebView2 Runtime is installed (checked before creating anything).
+    pub(super) fn runtime_available() -> bool {
+        let mut version = PWSTR::null();
+        let ok =
+            unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut version) }
+                .is_ok()
+                && !version.is_null();
+        if !version.is_null() {
+            drop(webview2_com::CoTaskMemPWSTR::from(version));
+        }
+        ok
+    }
+
     pub(super) fn create_environment(hwnd: HWND, data_dir: &Path) -> Result<(), String> {
         std::fs::create_dir_all(data_dir).map_err(|e| format!("data folder: {e}"))?;
         let options: ICoreWebView2EnvironmentOptions =
@@ -295,6 +309,27 @@ impl WebView {
                 )
                 .map_err(e("LostFocus"))?;
             self.tokens.push((Token::LostFocus, tok));
+
+            // A dead browser or page process: the host reloads once, then
+            // gives up (spec 7.4). Other helper processes recover on their own.
+            self.webview
+                .add_ProcessFailed(
+                    &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                        if let Some(args) = args {
+                            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                            args.ProcessFailedKind(&mut kind)?;
+                            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                            {
+                                super::queue_internal(h(), Internal::ProcessFailed);
+                            }
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("ProcessFailed"))?;
+            self.tokens.push((Token::ProcessFailed, tok));
         }
         Ok(())
     }
@@ -431,6 +466,7 @@ impl WebView {
                     }
                     Token::GotFocus => self.controller.remove_GotFocus(value),
                     Token::LostFocus => self.controller.remove_LostFocus(value),
+                    Token::ProcessFailed => self.webview.remove_ProcessFailed(value),
                 }
             };
             if let Err(e) = r {
