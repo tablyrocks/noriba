@@ -29,6 +29,7 @@ pub mod drop;
 pub mod hit_test;
 pub mod input;
 pub mod layout;
+pub mod locale; // v0.5.0-mac.6
 pub mod modal_surface;
 pub mod platform;
 pub mod session;
