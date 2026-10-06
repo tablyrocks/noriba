@@ -4,3 +4,4 @@
 
 pub mod markdown;
 pub mod quote;
+pub mod resolve;
