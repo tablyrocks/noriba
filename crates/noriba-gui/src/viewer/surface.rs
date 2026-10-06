@@ -113,11 +113,71 @@ fn shift(c: RgbColor, target: u8) -> RgbColor {
     RgbColor(f(c.0), f(c.1), f(c.2))
 }
 
+/// WCAG relative luminance.
+fn relative_luminance(c: RgbColor) -> f32 {
+    let f = |v: u8| {
+        let v = f32::from(v) / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * f(c.0) + 0.7152 * f(c.1) + 0.0722 * f(c.2)
+}
+
+/// WCAG contrast ratio between two colours.
+pub fn contrast_ratio(a: RgbColor, b: RgbColor) -> f32 {
+    let (la, lb) = (relative_luminance(a), relative_luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// Minimum contrast of body text against the background.
+const TEXT_MIN_CONTRAST: f32 = 4.5;
+
+/// The scheme's foreground, pushed towards black / white in 5% steps only
+/// when it is too faint for a document (Solarized Light is 4.1:1).
+fn readable_fg(scheme: &ColorSchemePreset, dark: bool) -> RgbColor {
+    let (bg, fg) = (scheme.default_bg, scheme.default_fg);
+    let target = if dark { 255.0 } else { 0.0 };
+    (0..=20)
+        .map(|i| {
+            let w = i as f32 * 0.05;
+            let m = |v: u8| (f32::from(v) * (1.0 - w) + target * w).round() as u8;
+            RgbColor(m(fg.0), m(fg.1), m(fg.2))
+        })
+        .find(|c| contrast_ratio(*c, bg) >= TEXT_MIN_CONTRAST)
+        .unwrap_or(fg)
+}
+
+/// Minimum contrast of muted text and comments against the background.
+const MUTED_MIN_CONTRAST: f32 = 3.0;
+
+/// Bright black when it stands out from the background, else `fg` mixed
+/// towards `bg` (several schemes use the background as bright black): 60%
+/// fg, raised in 5% steps until the contrast is enough (low-contrast
+/// schemes such as Solarized need more fg).
+fn muted_color(scheme: &ColorSchemePreset, fg: RgbColor) -> RgbColor {
+    let (bg, bb) = (scheme.default_bg, scheme.palette[8]);
+    if contrast_ratio(bb, bg) >= MUTED_MIN_CONTRAST {
+        return bb;
+    }
+    let mix = |w: f32| {
+        let m = |f: u8, b: u8| (f32::from(f) * w + f32::from(b) * (1.0 - w)).round() as u8;
+        RgbColor(m(fg.0, bg.0), m(fg.1, bg.1), m(fg.2, bg.2))
+    };
+    (12..=20)
+        .map(|i| mix(i as f32 * 0.05))
+        .find(|c| contrast_ratio(*c, bg) >= MUTED_MIN_CONTRAST)
+        .unwrap_or(fg)
+}
+
 pub fn page_theme(scheme: &ColorSchemePreset) -> PageTheme {
     let bg = scheme.default_bg;
-    let fg = scheme.default_fg;
     let p = &scheme.palette;
     let dark = luminance(bg) < 0.5;
+    let fg = readable_fg(scheme, dark);
+    let muted = muted_color(scheme, fg);
     let (accent, code_bg) = if dark {
         (p[6], shift(bg, 255))
     } else {
@@ -128,14 +188,14 @@ pub fn page_theme(scheme: &ColorSchemePreset) -> PageTheme {
         vars: vec![
             ("--bg", css_hex(bg)),
             ("--fg", css_hex(fg)),
-            ("--muted", css_hex(p[8])),
+            ("--muted", css_hex(muted)),
             ("--accent", css_hex(accent)),
             ("--code-bg", css_hex(code_bg)),
             ("--border", css_rgba(fg, 0.3)),
             ("--selection", css_rgba(p[6], 0.35)),
             ("--hl-keyword", css_hex(p[5])),
             ("--hl-string", css_hex(p[2])),
-            ("--hl-comment", css_hex(p[8])),
+            ("--hl-comment", css_hex(muted)),
             ("--hl-number", css_hex(p[3])),
             ("--hl-title", css_hex(p[4])),
             ("--hl-type", css_hex(p[13])),
@@ -165,7 +225,6 @@ mod tests {
             let t = page_theme(scheme);
             assert_eq!(t.dark, dark, "{name}");
             assert_eq!(var(&t, "--bg"), css_hex(scheme.default_bg), "{name}");
-            assert_eq!(var(&t, "--fg"), css_hex(scheme.default_fg), "{name}");
         }
     }
 
@@ -180,6 +239,30 @@ mod tests {
             let t = page_theme(s);
             let got: Vec<_> = t.vars.iter().map(|(k, _)| *k).collect();
             assert_eq!(got, names, "{}", s.id);
+        }
+    }
+
+    fn parse(hex: &str) -> RgbColor {
+        let n = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
+        RgbColor(n(1), n(3), n(5))
+    }
+
+    #[test]
+    fn text_colors_stay_readable_on_every_builtin_scheme() {
+        for s in noriba_config::color_scheme::builtin_color_schemes() {
+            let t = page_theme(s);
+            let bg = parse(var(&t, "--bg"));
+            let ratio = |k: &str| contrast_ratio(parse(var(&t, k)), bg);
+            println!(
+                "{:<22} fg {:.2} muted {:.2} comment {:.2}",
+                s.id,
+                ratio("--fg"),
+                ratio("--muted"),
+                ratio("--hl-comment")
+            );
+            assert!(ratio("--fg") >= 4.5, "{} fg", s.id);
+            assert!(ratio("--muted") >= 3.0, "{} muted", s.id);
+            assert!(ratio("--hl-comment") >= 3.0, "{} comment", s.id);
         }
     }
 

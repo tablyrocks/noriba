@@ -785,6 +785,9 @@ impl Window {
             wparam: WPARAM,
             lparam: LPARAM,
         ) -> windows::Win32::Foundation::LRESULT {
+            if msg == windows::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
+                viewer_slots::remove(hwnd);
+            }
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
 
@@ -823,6 +826,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
     }
@@ -893,6 +897,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
     }
@@ -1132,6 +1137,34 @@ mod viewer_slots {
 
     static SLOTS: Mutex<Option<HashMap<isize, Arc<ViewerSlot>>>> = Mutex::new(None);
 
+    /// Give a new window an empty slot (the OS reuses HWND values).
+    pub(super) fn reset(hwnd: HWND) {
+        SLOTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, Arc::default());
+    }
+
+    /// Drop a destroyed window's slot.
+    pub(super) fn remove(hwnd: HWND) {
+        if let Some(m) = SLOTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            m.remove(&(hwnd.0 as isize));
+        }
+    }
+
+    pub(super) fn count() -> usize {
+        SLOTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map_or(0, HashMap::len)
+    }
+
     pub(super) fn of(hwnd: HWND) -> Arc<ViewerSlot> {
         SLOTS
             .lock()
@@ -1302,6 +1335,12 @@ impl Window {
     #[doc(hidden)]
     pub fn test_viewer_surface(&self) -> Option<crate::viewer::surface::ViewerSurfaceSpec> {
         viewer_slots::of(self.hwnd).last()
+    }
+
+    /// Test-only: how many windows currently hold a viewer slot.
+    #[doc(hidden)]
+    pub fn test_viewer_slot_count() -> usize {
+        viewer_slots::count()
     }
 
     /// Test-only: which (terminal, doc version) was last pushed.
