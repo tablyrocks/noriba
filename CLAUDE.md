@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.24** (Windows menu bar + About dialog; completed 2026-10-06) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.24** (Windows menu bar + About dialog; completed 2026-10-06) / **v0.5.0-mac.6** (local app bundle; completed 2026-10-06): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -1329,6 +1329,8 @@ Authoritative documents (read these before touching architecture):
 - v0.4.20 plan: `docs/superpowers/plans/2026-10-05-noriba-v0.4.20-macos-native-modal-window.md`
 - v0.4.21 design (single instance, Rev.2): `docs/superpowers/specs/2026-10-05-noriba-v0.4.21-single-instance-design.md`
 - v0.4.21 plan: `docs/superpowers/plans/2026-10-05-noriba-v0.4.21-single-instance.md`
+- v0.5.0-mac.6 design (local app bundle): `docs/superpowers/specs/2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md`
+- v0.5.0-mac.6 plan: `docs/superpowers/plans/2026-10-06-noriba-v0.5.0-mac.6-app-bundle.md`
 - QA migration ledger: `docs/qa/migration-ledger.md`
 - Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
 
@@ -1812,3 +1814,48 @@ problems. Gate 2: whole-branch review "With fixes" (the About commit went stale 
   MODAL-051..052, MENU-004 / MENU-014 retitled. WEV-016 proves only that `SC_KEYMENU` / F10
   sends return without opening anything; that a real window never enters the menu loop is the
   manual WEV-017.
+
+## v0.5.0-mac.6 local app bundle (2026-10-06 completed)
+
+Completed under the Gate 1 + Gate 2 rule; the tag `v0.5.0-mac.6` is not created yet. Gate 1:
+macOS `9d8dd29` 11/11 gates (205 items pass, 2,350 passed / 0 failed / 3 ignored) and Windows
+`b86d7d8` 11/11 gates (2,371 / 0 / 7); the commits differ only in the results file, and
+`qa merge` / `qa status v0.5.0-mac.6` report 0 automated problems (no `--allow-mixed`). Gate 2:
+whole-branch review "With fixes" (Important 1: the no-entitlements test could never fail because
+codesign prints `[Key]`, not XML - now `--xml` plus a negative self-check test, and `verify`
+rejects entitlements; Minor: the running check failed open, README `xattr -dr`, roadmap status,
+a test comment) -> one fix wave -> re-review clean. A real install was done on 2026-10-06
+(`/Applications/noriba.app`, ad-hoc, `flags=0x10002(adhoc,runtime)`, version 0.4.24).
+
+- `cargo xtask bundle [--install] [--sign <identity>]` (`xtask/src/bundle/{mod,plist,icon,sign,install}.rs`)
+  builds `target/bundle/noriba.app`: release build assembled in `.noriba.app.tmp`, then renamed;
+  Info.plist (`rocks.tably.noriba`, `LSMinimumSystemVersion` 14.0, version = noriba-gui's Cargo
+  version without a pre-release suffix); `.icns` from `crates/noriba-gui/assets/noriba-1024.png`
+  via `sips` + `iconutil`; `codesign --force --sign <id> --options runtime`, no `--deep`, NO
+  entitlements; `verify` = `codesign --verify --strict` + hardened-runtime flag + no entitlements
+  (`codesign -d --entitlements - --xml`). Identity: `--sign` -> `NORIBA_CODESIGN_IDENTITY` ->
+  ad-hoc (blank = unset). A rebuild refuses while noriba runs from `target/bundle`.
+- `--install`: recovers leftovers (`.noriba.app.new` removed; a stranded `.noriba.app.old` restored
+  when `noriba.app` is missing); refuses when `/Applications/noriba.app/Contents/MacOS/noriba` is
+  running (exact canonical path via `proc_listallpids` + `proc_pidpath`; failing to tell = refusal)
+  or when the existing bundle id is not `rocks.tably.noriba` or unreadable; `ditto` to
+  `.noriba.app.new`, old renamed to `.noriba.app.old`, new renamed in, rollback on failure, `.old`
+  deleted; `lsregister -f`; never launches, never sudo. Exit codes 0 / 1 (failure) / 2 (usage,
+  non-macOS).
+- LANG: a Finder / Dock launch gets no `LANG` from launchd. `noriba_gui::locale::default_lang` (pure)
+  + `platform::macos::locale::{apple_locale, locale_exists, boot_lang}`: when LANG / LC_ALL /
+  LC_CTYPE are all unset or empty, login shells get `LANG=<AppleLocale before @>.UTF-8` if
+  `/usr/share/locale/<that>` exists, else `en_US.UTF-8`; `AppleLocale` is read with
+  `CFPreferencesCopyAppValue` (not `NSLocale.currentLocale`). Computed once in `main_macos` ->
+  `BootArgs.lang` -> `App.lang` (`App::lang()`) -> `ShellChoice::to_pty_spec(.., hook_dir, lang)` ->
+  `login_shell_pty_spec(.., lang)`; every spawn path (restore, first run, new terminal, Reconnect
+  via `launch_spec`) gets it; tests and Windows pass `None`.
+- Invariants to preserve: never attach entitlements to the bundle (spec 1.4; `verify` rejects
+  them); `--install` must never delete or replace an app it cannot identify as noriba or that is
+  running; a new spawn path passes `App.lang`.
+- QA: `docs/qa/app-bundle.toml` BUNDLE-001..010 auto, BUNDLE-011..014 manual (Finder LANG /
+  Japanese, self-signed TCC persistence, icon + version, hardened-runtime behaviour), optional.
+- Known limits: ad-hoc signing loses TCC privacy permissions on every reinstall (the README shows
+  how to make a self-signed code-signing certificate); not notarized (Gatekeeper on other Macs,
+  `xattr -dr com.apple.quarantine`); AppleLocale values with a script part (e.g. `zh-Hans_CN`) fall
+  back to `en_US.UTF-8`; CI (GitHub Actions) and GitHub Releases moved to roadmap Backlog 5.3.
