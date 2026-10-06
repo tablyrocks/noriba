@@ -161,12 +161,7 @@ fn without_a_data_folder_no_webview_is_created() {
 
 #[test]
 fn the_markdown_reaches_the_page_dom_with_sourcepos() {
-    let mut f = Fixture::open(
-        "# Title
-
-line two
-",
-    );
+    let mut f = Fixture::open("# Title\r\n\r\nline two\r\n");
     f.ready_page();
     f.until_eval(
         "document.querySelector('#doc h1')?.textContent",
@@ -180,19 +175,11 @@ line two
 
 #[test]
 fn a_saved_change_updates_the_page_without_reloading_it() {
-    let mut f = Fixture::open(
-        "# One
-",
-    );
+    let mut f = Fixture::open("# One\n");
     f.ready_page();
     f.until_eval("document.querySelector('#doc h1')?.textContent", "\"One\"");
     f.eval("window.__marker = 42");
-    std::fs::write(
-        f.dir.path().join("doc").join("a.md"),
-        "# Two
-",
-    )
-    .unwrap();
+    std::fs::write(f.dir.path().join("doc").join("a.md"), "# Two\n").unwrap();
     f.until_eval("document.querySelector('#doc h1')?.textContent", "\"Two\"");
     assert_eq!(f.eval("window.__marker"), "42", "the page was reloaded");
 }
@@ -206,24 +193,14 @@ fn images_load_from_the_document_folder_and_escapes_do_not() {
         0x41, 0x54, 0x78, 0x9C, 0x63, 0, 1, 0, 0, 5, 0, 1, 0x0D, 0x0A, 0x2D, 0xB4, 0, 0, 0, 0,
         0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
     ];
-    let mut f = Fixture::open(
-        "![in](img/a.png)
-
-![out](../secret.png)
-",
-    );
+    let mut f = Fixture::open("![in](img/a.png)\n\n![out](../secret.png)\n");
     std::fs::create_dir_all(f.dir.path().join("doc").join("img")).unwrap();
     std::fs::write(f.dir.path().join("doc").join("img").join("a.png"), PNG).unwrap();
     std::fs::write(f.dir.path().join("secret.png"), PNG).unwrap();
     // Touch the document so it reloads after the images exist.
     std::fs::write(
         f.dir.path().join("doc").join("a.md"),
-        "![in](img/a.png)
-
-![out](../secret.png)
-
-.
-",
+        "![in](img/a.png)\n\n![out](../secret.png)\n\n.\n",
     )
     .unwrap();
     f.ready_page();
@@ -237,10 +214,7 @@ fn images_load_from_the_document_folder_and_escapes_do_not() {
 
 #[test]
 fn the_page_cannot_navigate_away_from_the_shell() {
-    let mut f = Fixture::open(
-        "# Stay
-",
-    );
+    let mut f = Fixture::open("# Stay\n");
     f.ready_page();
     f.eval("location.href = 'https://example.com/'; 1");
     for _ in 0..50 {
@@ -252,12 +226,7 @@ fn the_page_cannot_navigate_away_from_the_shell() {
 
 #[test]
 fn a_page_copy_reaches_the_clipboard_as_a_quote() {
-    let mut f = Fixture::open(
-        "# Title
-
-quoted text
-",
-    );
+    let mut f = Fixture::open("# Title\n\nquoted text\n");
     f.ready_page();
     f.until_eval(
         "document.querySelector('#doc p')?.textContent",
@@ -276,15 +245,7 @@ quoted text
 
 #[test]
 fn a_scroll_in_the_page_is_remembered_by_the_app() {
-    let long: String = (0..400)
-        .map(|i| {
-            format!(
-                "line {i}
-
-"
-            )
-        })
-        .collect();
+    let long: String = (0..400).map(|i| format!("line {i}\n\n")).collect();
     let mut f = Fixture::open(&long);
     f.ready_page();
     f.until_eval("document.querySelectorAll('#doc p').length", "400");
@@ -301,10 +262,7 @@ fn a_scroll_in_the_page_is_remembered_by_the_app() {
 
 #[test]
 fn the_webview_follows_the_body_rect_and_the_scale() {
-    let mut f = Fixture::open(
-        "# Rect
-",
-    );
+    let mut f = Fixture::open("# Rect\n");
     // Wide enough that the viewer split survives a 150% scale (the test
     // window itself stays 800x600; only the App's surface grows).
     f.h.send(
@@ -336,10 +294,7 @@ fn the_webview_follows_the_body_rect_and_the_scale() {
 #[test]
 fn minimizing_hides_the_webview_and_restoring_shows_it() {
     use windows::Win32::UI::WindowsAndMessaging::{SIZE_MINIMIZED, SIZE_RESTORED, WM_SIZE};
-    let mut f = Fixture::open(
-        "# Min
-",
-    );
+    let mut f = Fixture::open("# Min\n");
     f.until("visible", |f| f.window.test_viewer_visible() == Some(true));
     f.h.send(WM_SIZE, SIZE_MINIMIZED as usize, 0);
     f.until("hidden", |f| f.window.test_viewer_visible() == Some(false));
@@ -349,10 +304,7 @@ fn minimizing_hides_the_webview_and_restoring_shows_it() {
 
 #[test]
 fn an_inline_modal_hides_the_webview() {
-    let mut f = Fixture::open(
-        "# Modal
-",
-    );
+    let mut f = Fixture::open("# Modal\n");
     f.until("visible", |f| f.window.test_viewer_visible() == Some(true));
     f.app().test_force_inline_modals();
     f.app()
