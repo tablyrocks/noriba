@@ -6,6 +6,7 @@
 //! `WM_NORIBA_VIEWER`; App-facing results go out as `ViewerEvent`s.
 
 mod host;
+mod resources;
 pub mod test_seams;
 mod webview;
 
@@ -31,6 +32,8 @@ pub enum ViewerEvent {
     Created,
     /// The WebView cannot be shown; the text is drawn in the body.
     Unavailable(String),
+    /// A message the page posted (raw JSON string, decoded by the App).
+    PageMessage(String),
 }
 
 /// Work queued by WebView2 callbacks for the host (never touches App).
@@ -44,7 +47,22 @@ pub(super) enum Internal {
             String,
         >,
     ),
+    /// The page posted a string (`chrome.webview.postMessage`).
+    WebMessage(String),
+    /// A test evaluation finished with this JSON result.
+    ScriptResult { id: u64, json: String },
 }
+
+/// Results that may cross threads (asset reads on worker threads).
+pub(super) enum ThreadItem {
+    AssetLoaded {
+        id: u64,
+        result: Result<crate::viewer::resource::Served, u16>,
+    },
+}
+
+/// Worker-thread results per window, drained by `flush` on the UI thread.
+static FROM_THREADS: std::sync::Mutex<Vec<(isize, ThreadItem)>> = std::sync::Mutex::new(Vec::new());
 
 thread_local! {
     static HOSTS: RefCell<HashMap<isize, ViewerHost>> = RefCell::new(HashMap::new());
@@ -90,6 +108,25 @@ pub(super) fn send_event(hwnd: HWND, ev: ViewerEvent) {
     post(hwnd);
 }
 
+/// From a worker thread: the thread-local queues are not reachable, so
+/// park the result in a process-wide list and wake the window.
+pub(super) fn queue_from_thread(hwnd_raw: isize, item: ThreadItem) {
+    FROM_THREADS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push((hwnd_raw, item));
+    post(HWND(hwnd_raw as *mut core::ffi::c_void));
+}
+
+fn take_from_threads(hwnd: HWND) -> Vec<ThreadItem> {
+    let mut all = FROM_THREADS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|(k, _)| *k == key(hwnd));
+    *all = rest;
+    mine.into_iter().map(|(_, item)| item).collect()
+}
+
 fn post(hwnd: HWND) {
     unsafe {
         let _ = PostMessageW(
@@ -111,6 +148,11 @@ fn take_internal(hwnd: HWND) -> Option<Internal> {
 
 /// Apply queued callback results and the latest declaration.
 pub(super) fn flush(hwnd: HWND) {
+    for item in take_from_threads(hwnd) {
+        match item {
+            ThreadItem::AssetLoaded { id, result } => resources::complete(hwnd, id, result),
+        }
+    }
     // Each pass may queue more (a synchronous completion); bounded so a
     // misbehaving callback cannot spin forever.
     for _ in 0..16 {
@@ -153,6 +195,7 @@ pub(super) fn on_viewer_message(hwnd: HWND) {
 pub(super) fn shutdown(hwnd: HWND) {
     let host = HOSTS.with(|h| h.borrow_mut().remove(&key(hwnd)));
     drop(host); // `ViewerHost::drop` closes the WebView
+    drop(take_from_threads(hwnd));
     INTERNAL.with(|q| q.borrow_mut().retain(|(k, _)| *k != key(hwnd)));
     OUTBOX.with(|q| q.borrow_mut().retain(|(k, _)| *k != key(hwnd)));
 }
@@ -182,4 +225,7 @@ pub(super) fn ensure_com() -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn page_reset(_hwnd: HWND) {}
+/// The page reported it is ready: resend everything on the next apply.
+pub(super) fn page_reset(hwnd: HWND) {
+    with_host(hwnd, |h| h.sync.reset());
+}

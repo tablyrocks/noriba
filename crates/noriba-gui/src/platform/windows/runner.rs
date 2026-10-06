@@ -242,6 +242,7 @@ impl WindowHandler for Runner {
         match ev {
             ViewerEvent::Created => self.app.on_viewer_webview_created(),
             ViewerEvent::Unavailable(msg) => self.app.set_viewer_platform_error(Some(msg)),
+            ViewerEvent::PageMessage(json) => self.app.on_viewer_message(&json),
         }
     }
 }

@@ -34,6 +34,21 @@ pub fn runtime(hwnd: HWND) -> Option<(String, u32)> {
     .flatten()
 }
 
+/// Run `js` in the ready page; `None` before the WebView exists.
+pub fn eval_start(hwnd: HWND, js: &str) -> Option<u64> {
+    super::with_host(hwnd, |h| h.eval_start(js)).flatten()
+}
+
+/// The JSON result of `eval_start(id)`, once it arrived.
+pub fn eval_result(hwnd: HWND, id: u64) -> Option<String> {
+    super::with_host(hwnd, |h| h.evals.get(&id).cloned().flatten()).flatten()
+}
+
+/// Whether the shell page posted `ready` since its last navigation.
+pub fn page_ready(hwnd: HWND) -> bool {
+    super::with_host(hwnd, |h| h.page_ready).unwrap_or(false)
+}
+
 pub fn visible(hwnd: HWND) -> Option<bool> {
     super::with_host(hwnd, |h| h.visible).flatten()
 }

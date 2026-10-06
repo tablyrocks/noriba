@@ -78,6 +78,37 @@ impl Fixture {
     }
 }
 
+impl Fixture {
+    /// Run `js` in the page and return its JSON result.
+    pub fn eval(&mut self, js: &str) -> String {
+        let id = self
+            .window
+            .test_viewer_eval_start(js)
+            .expect("WebView ready");
+        let mut out = None;
+        self.until("script result", |f| {
+            out = f.window.test_viewer_eval_result(id);
+            out.is_some()
+        });
+        out.unwrap()
+    }
+
+    pub fn ready_page(&mut self) {
+        self.until("page ready", |f| f.window.test_viewer_page_ready());
+    }
+
+    /// Wait until `js` (an expression) evaluates to `want` (JSON).
+    pub fn until_eval(&mut self, js: &str, want: &str) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if self.eval(js) == want {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{js} never became {want}");
+        }
+    }
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         noriba_gui::window::shutdown_viewers();
@@ -126,4 +157,144 @@ fn without_a_data_folder_no_webview_is_created() {
         h.pump_all();
     }
     assert_eq!(window.test_viewer_phase(), "idle");
+}
+
+#[test]
+fn the_markdown_reaches_the_page_dom_with_sourcepos() {
+    let mut f = Fixture::open(
+        "# Title
+
+line two
+",
+    );
+    f.ready_page();
+    f.until_eval(
+        "document.querySelector('#doc h1')?.textContent",
+        "\"Title\"",
+    );
+    assert_eq!(
+        f.eval("document.querySelector('#doc p').dataset.sourcepos"),
+        "\"3:1-3:8\""
+    );
+}
+
+#[test]
+fn a_saved_change_updates_the_page_without_reloading_it() {
+    let mut f = Fixture::open(
+        "# One
+",
+    );
+    f.ready_page();
+    f.until_eval("document.querySelector('#doc h1')?.textContent", "\"One\"");
+    f.eval("window.__marker = 42");
+    std::fs::write(
+        f.dir.path().join("doc").join("a.md"),
+        "# Two
+",
+    )
+    .unwrap();
+    f.until_eval("document.querySelector('#doc h1')?.textContent", "\"Two\"");
+    assert_eq!(f.eval("window.__marker"), "42", "the page was reloaded");
+}
+
+#[test]
+fn images_load_from_the_document_folder_and_escapes_do_not() {
+    // A 1x1 PNG.
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52, 0,
+        0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89, 0, 0, 0, 0x0D, 0x49, 0x44,
+        0x41, 0x54, 0x78, 0x9C, 0x63, 0, 1, 0, 0, 5, 0, 1, 0x0D, 0x0A, 0x2D, 0xB4, 0, 0, 0, 0,
+        0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let mut f = Fixture::open(
+        "![in](img/a.png)
+
+![out](../secret.png)
+",
+    );
+    std::fs::create_dir_all(f.dir.path().join("doc").join("img")).unwrap();
+    std::fs::write(f.dir.path().join("doc").join("img").join("a.png"), PNG).unwrap();
+    std::fs::write(f.dir.path().join("secret.png"), PNG).unwrap();
+    // Touch the document so it reloads after the images exist.
+    std::fs::write(
+        f.dir.path().join("doc").join("a.md"),
+        "![in](img/a.png)
+
+![out](../secret.png)
+
+.
+",
+    )
+    .unwrap();
+    f.ready_page();
+    f.until_eval(
+        "[...document.images].every(i => i.complete) && document.images.length",
+        "2",
+    );
+    assert_eq!(f.eval("document.images[0].naturalWidth"), "1");
+    assert_eq!(f.eval("document.images[1].naturalWidth"), "0");
+}
+
+#[test]
+fn the_page_cannot_navigate_away_from_the_shell() {
+    let mut f = Fixture::open(
+        "# Stay
+",
+    );
+    f.ready_page();
+    f.eval("location.href = 'https://example.com/'; 1");
+    for _ in 0..50 {
+        f.h.pump_all();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(f.eval("location.origin"), "\"https://noriba.viewer\"");
+}
+
+#[test]
+fn a_page_copy_reaches_the_clipboard_as_a_quote() {
+    let mut f = Fixture::open(
+        "# Title
+
+quoted text
+",
+    );
+    f.ready_page();
+    f.until_eval(
+        "document.querySelector('#doc p')?.textContent",
+        "\"quoted text\"",
+    );
+    f.eval(
+        "const r = document.createRange(); r.selectNodeContents(document.querySelector('#doc p'));         getSelection().removeAllRanges(); getSelection().addRange(r); window.noriba.requestCopy(); 1",
+    );
+    // The test window keeps an in-memory clipboard.
+    f.until("clipboard", |f| {
+        f.window
+            .read_clipboard_text()
+            .is_some_and(|t| t.ends_with("a.md:3 \"quoted text\""))
+    });
+}
+
+#[test]
+fn a_scroll_in_the_page_is_remembered_by_the_app() {
+    let long: String = (0..400)
+        .map(|i| {
+            format!(
+                "line {i}
+
+"
+            )
+        })
+        .collect();
+    let mut f = Fixture::open(&long);
+    f.ready_page();
+    f.until_eval("document.querySelectorAll('#doc p').length", "400");
+    f.eval("scrollTo(0, document.documentElement.scrollHeight); 1");
+    let tid = f.tid;
+    f.until("scroll saved", |f| {
+        f.app()
+            .state()
+            .viewer
+            .get(tid)
+            .is_some_and(|s| s.scroll > 0.9)
+    });
 }

@@ -1,8 +1,11 @@
+use std::collections::HashMap;
+
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use windows::Win32::Foundation::HWND;
 
 use super::webview::WebView;
 use super::{Internal, ViewerEvent, ViewerHostConfig};
+use crate::viewer::page_sync::PageSync;
 use crate::viewer::surface::ViewerSurfaceSpec;
 
 pub(super) enum Phase {
@@ -21,6 +24,13 @@ pub(super) struct ViewerHost {
     pub(super) visible: Option<bool>,
     /// The environment between its creation and the controller's.
     pub(super) pending_env: Option<ICoreWebView2Environment>,
+    /// The shell page posted `ready` since its last navigation.
+    pub(super) page_ready: bool,
+    /// What the page already has (theme, document, mode, ...).
+    pub(super) sync: PageSync,
+    /// Test evaluations: `None` until the script's result arrives.
+    pub(super) evals: HashMap<u64, Option<String>>,
+    pub(super) next_eval: u64,
 }
 
 impl ViewerHost {
@@ -32,7 +42,31 @@ impl ViewerHost {
             declared: None,
             visible: None,
             pending_env: None,
+            page_ready: false,
+            sync: PageSync::default(),
+            evals: HashMap::new(),
+            next_eval: 1,
         }
+    }
+
+    /// The environment of the ready WebView (resource responses).
+    pub(super) fn environment(&self) -> Option<ICoreWebView2Environment> {
+        match &self.phase {
+            Phase::Ready(wv) => Some(wv.env.clone()),
+            _ => None,
+        }
+    }
+
+    /// Test-only: run `js` in the page; its result is kept under the id.
+    pub(super) fn eval_start(&mut self, js: &str) -> Option<u64> {
+        let Phase::Ready(wv) = &self.phase else {
+            return None;
+        };
+        let id = self.next_eval;
+        self.next_eval += 1;
+        self.evals.insert(id, None);
+        wv.execute(js, Some(id));
+        Some(id)
     }
 
     pub(super) fn on_internal(&mut self, item: Internal) {
@@ -53,11 +87,26 @@ impl ViewerHost {
                 };
                 match WebView::attach(self.hwnd, env, cc, &self.cfg.composition) {
                     Ok(wv) => {
+                        self.page_ready = false;
+                        self.sync.reset();
+                        wv.navigate_shell();
                         self.phase = Phase::Ready(Box::new(wv));
                         super::send_event(self.hwnd, ViewerEvent::Created);
                     }
                     Err(e) => self.fail(e),
                 }
+            }
+            Internal::WebMessage(s) => {
+                if let Ok(noriba_viewer::protocol::PageMessage::Ready) =
+                    noriba_viewer::protocol::decode_page_message(&s)
+                {
+                    self.page_ready = true;
+                    self.sync.reset();
+                }
+                super::send_event(self.hwnd, ViewerEvent::PageMessage(s));
+            }
+            Internal::ScriptResult { id, json } => {
+                self.evals.insert(id, Some(json));
             }
         }
     }
@@ -80,11 +129,19 @@ impl ViewerHost {
             }
             return;
         }
-        if let Phase::Ready(wv) = &self.phase
-            && self.visible != Some(want)
-        {
+        let Phase::Ready(wv) = &self.phase else {
+            return;
+        };
+        if self.visible != Some(want) {
             wv.set_visible(want);
             self.visible = Some(want);
+        }
+        if self.page_ready
+            && let Some(spec) = self.declared.as_ref().filter(|s| s.visible)
+        {
+            for js in self.sync.plan(spec) {
+                wv.execute(&js, None);
+            }
         }
     }
 }

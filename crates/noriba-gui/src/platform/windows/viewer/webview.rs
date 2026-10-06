@@ -3,21 +3,36 @@ use std::path::Path;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     CreateCoreWebView2CompositionControllerCompletedHandler,
-    CreateCoreWebView2EnvironmentCompletedHandler,
+    CreateCoreWebView2EnvironmentCompletedHandler, DownloadStartingEventHandler,
+    ExecuteScriptCompletedHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual;
-use windows::core::{HSTRING, Interface, PCWSTR};
+use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
 
 use super::Internal;
 
+/// Which `remove_*` releases a registered event handler.
+#[derive(Debug, Clone, Copy)]
+enum Token {
+    NavigationStarting,
+    NewWindowRequested,
+    DownloadStarting,
+    WebMessageReceived,
+    WebResourceRequested,
+}
+
 pub(super) struct WebView {
+    hwnd: HWND,
     pub(super) env: ICoreWebView2Environment,
     pub(super) composition: ICoreWebView2CompositionController,
     pub(super) controller: ICoreWebView2Controller,
     pub(super) webview: ICoreWebView2,
     pub(super) visual: IDCompositionVisual,
     pub(super) dcomp: noriba_render::d2d::Composition,
+    /// Event registrations, removed first in `close`.
+    tokens: Vec<(Token, i64)>,
     closed: bool,
 }
 
@@ -71,7 +86,7 @@ impl WebView {
     /// Hang the WebView's visual under the window's root visual, below the
     /// toast overlay (insertAbove = false, no reference: the bottom child).
     pub(super) fn attach(
-        _hwnd: HWND,
+        hwnd: HWND,
         env: ICoreWebView2Environment,
         composition: ICoreWebView2CompositionController,
         dcomp: &noriba_render::d2d::Composition,
@@ -93,15 +108,164 @@ impl WebView {
                 .map_err(e("SetRootVisualTarget"))?;
             controller.SetIsVisible(false).map_err(e("SetIsVisible"))?;
             dcomp.device.Commit().map_err(e("Commit"))?;
-            Ok(WebView {
+            let mut wv = WebView {
+                hwnd,
                 env,
                 composition,
                 controller,
                 webview,
                 visual,
                 dcomp: dcomp.clone(),
+                tokens: Vec::new(),
                 closed: false,
-            })
+            };
+            // On failure `wv` drops here, which closes it (tokens included).
+            wv.configure()?;
+            Ok(wv)
+        }
+    }
+
+    /// Lock the WebView down (spec 7.3) and register the page's events.
+    fn configure(&mut self) -> Result<(), String> {
+        fn e(what: &'static str) -> impl Fn(windows::core::Error) -> String {
+            move |err| format!("{what}: {err}")
+        }
+        let raw = self.hwnd.0 as isize;
+        let h = move || HWND(raw as *mut core::ffi::c_void);
+        unsafe {
+            let s = self.webview.Settings().map_err(e("Settings"))?;
+            s.SetAreDefaultContextMenusEnabled(false)
+                .map_err(e("ContextMenus"))?;
+            s.SetAreDevToolsEnabled(cfg!(debug_assertions))
+                .map_err(e("DevTools"))?;
+            s.SetAreDefaultScriptDialogsEnabled(false)
+                .map_err(e("ScriptDialogs"))?;
+            s.SetIsStatusBarEnabled(false).map_err(e("StatusBar"))?;
+            s.SetAreHostObjectsAllowed(false)
+                .map_err(e("HostObjects"))?;
+            s.SetIsZoomControlEnabled(false).map_err(e("Zoom"))?;
+            let s3: ICoreWebView2Settings3 = s.cast().map_err(e("Settings3"))?;
+            s3.SetAreBrowserAcceleratorKeysEnabled(false)
+                .map_err(e("AcceleratorKeys"))?;
+            let s4: ICoreWebView2Settings4 = s.cast().map_err(e("Settings4"))?;
+            s4.SetIsGeneralAutofillEnabled(false)
+                .map_err(e("Autofill"))?;
+            s4.SetIsPasswordAutosaveEnabled(false)
+                .map_err(e("PasswordAutosave"))?;
+            let c4: ICoreWebView2Controller4 = self.controller.cast().map_err(e("Controller4"))?;
+            c4.SetAllowExternalDrop(false).map_err(e("ExternalDrop"))?;
+
+            // Only the shell may load (spec 7.3); links go through the page JS.
+            let mut tok = 0i64;
+            self.webview
+                .add_NavigationStarting(
+                    &NavigationStartingEventHandler::create(Box::new(|_, args| {
+                        if let Some(args) = args {
+                            let mut uri = PWSTR::null();
+                            args.Uri(&mut uri)?;
+                            let uri = webview2_com::take_pwstr(uri);
+                            if !uri.starts_with(noriba_viewer::shell::WINDOWS_ORIGIN) {
+                                args.SetCancel(true)?;
+                            }
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("NavigationStarting"))?;
+            self.tokens.push((Token::NavigationStarting, tok));
+
+            self.webview
+                .add_NewWindowRequested(
+                    &NewWindowRequestedEventHandler::create(Box::new(|_, args| {
+                        if let Some(args) = args {
+                            args.SetHandled(true)?;
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("NewWindowRequested"))?;
+            self.tokens.push((Token::NewWindowRequested, tok));
+
+            let wv4: ICoreWebView2_4 = self.webview.cast().map_err(e("WebView2_4"))?;
+            wv4.add_DownloadStarting(
+                &DownloadStartingEventHandler::create(Box::new(|_, args| {
+                    if let Some(args) = args {
+                        args.SetCancel(true)?;
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            )
+            .map_err(e("DownloadStarting"))?;
+            self.tokens.push((Token::DownloadStarting, tok));
+
+            // viewer.js posts strings (`postMessage(JSON.stringify(m))`).
+            self.webview
+                .add_WebMessageReceived(
+                    &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                        if let Some(args) = args {
+                            let mut s = PWSTR::null();
+                            if args.TryGetWebMessageAsString(&mut s).is_ok() {
+                                let s = webview2_com::take_pwstr(s);
+                                super::queue_internal(h(), Internal::WebMessage(s));
+                            }
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("WebMessageReceived"))?;
+            self.tokens.push((Token::WebMessageReceived, tok));
+
+            let filter = HSTRING::from(format!("{}*", noriba_viewer::shell::WINDOWS_ORIGIN));
+            self.webview
+                .AddWebResourceRequestedFilter(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+                .map_err(e("AddWebResourceRequestedFilter"))?;
+            self.webview
+                .add_WebResourceRequested(
+                    &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                        if let Some(args) = args {
+                            super::resources::on_request(h(), &args);
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("WebResourceRequested"))?;
+            self.tokens.push((Token::WebResourceRequested, tok));
+        }
+        Ok(())
+    }
+
+    /// Load the shell page (served by `resources`).
+    pub(super) fn navigate_shell(&self) {
+        let url = HSTRING::from(format!(
+            "{}index.html",
+            noriba_viewer::shell::WINDOWS_ORIGIN
+        ));
+        if let Err(e) = unsafe { self.webview.Navigate(&url) } {
+            tracing::warn!(error = %e, "viewer: Navigate failed");
+        }
+    }
+
+    /// Run `js` in the page; with an `id`, its JSON result comes back as
+    /// `Internal::ScriptResult`.
+    pub(super) fn execute(&self, js: &str, id: Option<u64>) {
+        let raw = self.hwnd.0 as isize;
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, json| {
+            if let (Some(id), Ok(())) = (id, result) {
+                super::queue_internal(
+                    HWND(raw as *mut core::ffi::c_void),
+                    Internal::ScriptResult { id, json },
+                );
+            }
+            Ok(())
+        }));
+        let js = HSTRING::from(js);
+        if let Err(e) = unsafe { self.webview.ExecuteScript(&js, &handler) } {
+            tracing::debug!(error = %e, "viewer: ExecuteScript failed");
         }
     }
 
@@ -130,6 +294,24 @@ impl WebView {
     pub(super) fn close(&mut self) {
         if std::mem::replace(&mut self.closed, true) {
             return;
+        }
+        super::resources::drop_pending(self.hwnd);
+        for (token, value) in std::mem::take(&mut self.tokens) {
+            let r = unsafe {
+                match token {
+                    Token::NavigationStarting => self.webview.remove_NavigationStarting(value),
+                    Token::NewWindowRequested => self.webview.remove_NewWindowRequested(value),
+                    Token::DownloadStarting => self
+                        .webview
+                        .cast::<ICoreWebView2_4>()
+                        .and_then(|w| w.remove_DownloadStarting(value)),
+                    Token::WebMessageReceived => self.webview.remove_WebMessageReceived(value),
+                    Token::WebResourceRequested => self.webview.remove_WebResourceRequested(value),
+                }
+            };
+            if let Err(e) = r {
+                tracing::debug!(error = %e, ?token, "viewer: removing an event handler failed");
+            }
         }
         unsafe {
             let _ = self

@@ -1374,6 +1374,25 @@ impl Window {
         viewer::test_seams::visible(self.hwnd)
     }
 
+    /// Test-only: run `js` in the viewer page (`None` before the WebView
+    /// exists); the result arrives through `test_viewer_eval_result`.
+    #[doc(hidden)]
+    pub fn test_viewer_eval_start(&self, js: &str) -> Option<u64> {
+        viewer::test_seams::eval_start(self.hwnd, js)
+    }
+
+    /// Test-only: the JSON result of a `test_viewer_eval_start` script.
+    #[doc(hidden)]
+    pub fn test_viewer_eval_result(&self, id: u64) -> Option<String> {
+        viewer::test_seams::eval_result(self.hwnd, id)
+    }
+
+    /// Test-only: whether the viewer page reported it is ready.
+    #[doc(hidden)]
+    pub fn test_viewer_page_ready(&self) -> bool {
+        viewer::test_seams::page_ready(self.hwnd)
+    }
+
     /// Test-only: the last declared viewer surface.
     #[doc(hidden)]
     pub fn test_viewer_surface(&self) -> Option<crate::viewer::surface::ViewerSurfaceSpec> {
