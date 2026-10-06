@@ -2,6 +2,7 @@
 //! in `platform::{windows,macos}`; everything here is plain Rust.
 
 pub mod ipc;
+pub mod keys;
 pub mod layout;
 pub mod session_env;
 pub mod state;

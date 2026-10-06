@@ -284,6 +284,7 @@ impl App {
         } else {
             false
         };
+        let window_focused = self.grid_window_focused();
         let inputs = SceneInputs {
             palette: &self.palette,
             fonts: &self.fonts,
@@ -294,7 +295,7 @@ impl App {
                 sessions: &self.sessions,
                 blink_visible,
                 composition: self.composition.as_ref(),
-                window_focused: self.state.window_state.focused,
+                window_focused,
             },
             modal_active: !self.state.modal_stack.is_empty(),
         };

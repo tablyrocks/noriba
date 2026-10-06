@@ -66,6 +66,7 @@ impl MenuCommand {
                 ShortcutAction::DeleteActiveProject => 9,
                 ShortcutAction::OpenTerminalSettings => 10,
                 ShortcutAction::JumpToNextWaiting => 11,
+                ShortcutAction::ToggleViewerFocus => 12,
                 ShortcutAction::SelectTerminalByIndex(i) => 100 + isize::from(i),
             },
             MenuCommand::Copy => 20,
@@ -89,6 +90,7 @@ impl MenuCommand {
             9 => ShortcutAction::DeleteActiveProject,
             10 => ShortcutAction::OpenTerminalSettings,
             11 => ShortcutAction::JumpToNextWaiting,
+            12 => ShortcutAction::ToggleViewerFocus,
             20 => return Some(MenuCommand::Copy),
             21 => return Some(MenuCommand::Paste),
             30 => return Some(MenuCommand::About),
@@ -112,6 +114,7 @@ impl MenuCommand {
                 ShortcutAction::FocusPrevTerminal => "Previous Terminal",
                 ShortcutAction::FocusNextTerminal => "Next Terminal",
                 ShortcutAction::JumpToNextWaiting => "Next Waiting Terminal",
+                ShortcutAction::ToggleViewerFocus => "Toggle Viewer Focus",
                 ShortcutAction::CycleProjectPrev => "Previous Project",
                 ShortcutAction::CycleProjectNext => "Next Project",
                 ShortcutAction::SelectTerminalByIndex(_) => "Select Terminal",
@@ -290,6 +293,10 @@ impl App {
                     active_project.is_some_and(|p| p.terminals.len() >= 2)
                 }
                 ShortcutAction::JumpToNextWaiting => !self.state.attention.is_empty(),
+                ShortcutAction::ToggleViewerFocus => self
+                    .state
+                    .active_terminal
+                    .is_some_and(|t| self.state.viewer.get(t).is_some()),
                 ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                     self.state.projects.len() >= 2
                 }

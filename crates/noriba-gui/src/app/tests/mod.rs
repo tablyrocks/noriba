@@ -7,6 +7,7 @@ mod sync_gate;
 #[allow(clippy::module_inception)]
 mod tests;
 mod viewer_documents;
+mod viewer_focus;
 mod viewer_header;
 mod viewer_requests;
 mod viewer_splitter;

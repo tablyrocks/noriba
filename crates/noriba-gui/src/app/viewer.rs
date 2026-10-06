@@ -10,6 +10,13 @@ use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 
+/// A copy / paste chord noriba owns (see `shortcut::is_copy_chord`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardChord {
+    Copy,
+    Paste,
+}
+
 impl App {
     pub fn viewer_set_mode(&mut self, tid: TerminalId, mode: ViewMode) {
         if let Some(s) = self.state.viewer.get_mut(tid)
@@ -219,10 +226,63 @@ impl App {
         self.apply_load_event(e);
     }
 
+    /// Move keyboard focus to / from the viewer page (the platform layer
+    /// calls this when the page gains or loses real focus).
+    pub fn set_viewer_focused(&mut self, focused: bool) {
+        if self.state.viewer.focused != focused {
+            self.state.viewer.focused = focused;
+            self.invalidate();
+        }
+    }
+
+    pub fn viewer_focused(&self) -> bool {
+        self.state.viewer.focused
+    }
+
+    /// Whether the terminal cursor is drawn as if its window were focused:
+    /// a focused viewer page hollows it (spec D6). Focus reports to the
+    /// shell (`attention.rs`) deliberately keep using the window state.
+    pub(super) fn grid_window_focused(&self) -> bool {
+        self.state.window_state.focused && !self.state.viewer.focused
+    }
+
+    /// A noriba copy / paste chord while the viewer page may have focus.
+    /// Returns whether the chord was consumed.
+    pub fn handle_clipboard_chord(&mut self, chord: ClipboardChord) -> bool {
+        let viewer_has_focus = self.state.viewer.focused
+            && self
+                .state
+                .active_terminal
+                .is_some_and(|t| self.state.viewer.get(t).is_some());
+        match (chord, viewer_has_focus) {
+            (ClipboardChord::Copy, true) => {
+                self.viewer_copy_request += 1;
+                self.invalidate();
+                true
+            }
+            // The page is read-only: nothing is pasted anywhere.
+            (ClipboardChord::Paste, true) => true,
+            (ClipboardChord::Copy, false) => {
+                self.copy_selection_to_clipboard();
+                true
+            }
+            (ClipboardChord::Paste, false) => self.paste_clipboard(),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn test_viewer_copy_request(&self) -> u64 {
+        self.viewer_copy_request
+    }
+
+    #[doc(hidden)]
+    pub fn test_grid_window_focused(&self) -> bool {
+        self.grid_window_focused()
+    }
+
     /// The viewer body was clicked (the real page focus is the platform's).
     pub(super) fn viewer_focus_body(&mut self) {
-        self.state.viewer.focused = true;
-        self.invalidate();
+        self.set_viewer_focused(true);
     }
 
     /// Test-only: the hit rect of `id` in DIP, from the last drawn frame.

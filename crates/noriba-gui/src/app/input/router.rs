@@ -31,7 +31,8 @@ use crate::window::{
 };
 
 use super::super::{
-    App, AppError, ClickRoute, WheelOutcome, mode_for_click_count, pty_pressed_buttons,
+    App, AppError, ClickRoute, ClipboardChord, WheelOutcome, mode_for_click_count,
+    pty_pressed_buttons,
 };
 use super::mouse_clipboard::should_copy_on_release;
 
@@ -350,7 +351,7 @@ impl InputRouter {
 
         if is_paste_chord(vk, key_mods, self.scheme) {
             self.swallow_next_char = true;
-            if app.paste_clipboard() {
+            if app.handle_clipboard_chord(ClipboardChord::Paste) {
                 app.invalidate();
             }
             return KeyRouted::Consumed;
@@ -360,7 +361,7 @@ impl InputRouter {
             // Ctrl+Shift+C via TranslateMessage; drop it so the shell
             // does not get interrupted.
             self.swallow_next_char = true;
-            app.copy_selection_to_clipboard();
+            app.handle_clipboard_chord(ClipboardChord::Copy);
             return KeyRouted::Consumed;
         }
         // Scroll-history shortcuts stay local: they must never reach the

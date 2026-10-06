@@ -85,6 +85,9 @@ pub struct App {
     viewer_loader: Option<crate::viewer::watch::Loader>,
     /// `noriba-cli` request queue (spec §6.3), drained in Phase A.
     viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
+    /// Bumped when the page should copy its selection (Task 18 mirrors it
+    /// into `ViewerSurfaceSpec`).
+    viewer_copy_request: u64,
     /// v0.5.0: what every shell's environment is built from (None without
     /// an IPC server).
     pub(crate) viewer_env: Option<crate::viewer::session_env::SessionEnvBase>,
@@ -291,6 +294,7 @@ mod native_modal;
 
 mod terminal_ops;
 mod viewer;
+pub use viewer::ClipboardChord;
 
 mod blink_rect;
 mod exit_reap;

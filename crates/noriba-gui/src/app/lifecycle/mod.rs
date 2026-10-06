@@ -245,6 +245,7 @@ impl App {
             wake_fn,
             viewer_loader: None,
             viewer_ipc,
+            viewer_copy_request: 0,
             viewer_env,
             dpi_scale,
             blink_visible: true,
