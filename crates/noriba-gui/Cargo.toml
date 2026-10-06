@@ -8,6 +8,10 @@ license.workspace = true
 name = "noriba"
 path = "src/main.rs"
 
+[[bin]]
+name = "noriba-cli"
+path = "src/bin/noriba-cli.rs"
+
 [dependencies]
 noriba-terminal = { path = "../noriba-terminal" }
 noriba-pty = { path = "../noriba-pty" }
