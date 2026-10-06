@@ -424,3 +424,22 @@ fn a_drag_in_the_page_selects_text_without_a_leave() {
     assert_eq!(f.eval("window.__leaves"), "0", "the drag saw a leave");
     f.until_eval("getSelection().toString().length > 0", "true");
 }
+
+#[test]
+fn a_scroll_right_after_a_document_arrives_is_kept() {
+    // The document's scroll used to be restored on the next animation frame,
+    // which undid any scroll that landed between the push and that frame.
+    let long: String = (0..400).map(|i| format!("line {i}\n\n")).collect();
+    let mut f = Fixture::open(&long);
+    f.ready_page();
+    f.until_eval("document.querySelectorAll('#doc p').length", "400");
+    f.eval(
+        "window.noriba.setDocument({ html: document.querySelector('#doc').innerHTML, \
+         raw: '', mode: 'preview', scroll: 0 }); \
+         scrollTo(0, document.documentElement.scrollHeight); \
+         window.__frames = 0; \
+         requestAnimationFrame(() => requestAnimationFrame(() => window.__frames = 2)); 1",
+    );
+    f.until_eval("window.__frames", "2");
+    assert_eq!(f.eval("scrollY > 0"), "true", "the scroll was undone");
+}
