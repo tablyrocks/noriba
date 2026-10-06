@@ -1,0 +1,5 @@
+//! Pure-Rust core of the v0.5.0 file viewer: Markdown to HTML, quote
+//! formatting, path resolution, IPC / page messages and the page shell.
+//! No windows-rs, no objc2, no other noriba crate.
+
+pub mod markdown;
