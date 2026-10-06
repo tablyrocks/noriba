@@ -93,6 +93,41 @@ fn links_open_https_in_the_browser_and_md_in_the_viewer_and_nothing_else() {
 }
 
 #[test]
+fn a_url_refused_at_the_sink_records_nothing() {
+    #[cfg(target_os = "macos")]
+    crate::platform::macos::side_effects::record_for_test(true);
+    let (mut app, _) = app_with_viewer("/w/x.md");
+    app.on_viewer_message(r#"{"kind":"link","href":"https://a b/x"}"#);
+    app.on_viewer_message(r#"{"kind":"link","href":"https://"}"#);
+    app.on_viewer_message(r#"{"kind":"link","href":"https://a\"b"}"#);
+    assert!(app.window().test_opened_urls().is_empty());
+    #[cfg(target_os = "macos")]
+    crate::platform::macos::side_effects::record_for_test(false);
+}
+
+#[test]
+fn percent_encoded_relative_links_open_and_dotdot_stays_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = dir.path().join("a.md");
+    std::fs::write(&doc, "x").unwrap();
+    std::fs::write(dir.path().join("my doc.md"), "y").unwrap();
+    std::fs::write(dir.path().join("設計.md"), "z").unwrap();
+    let outside = dir.path().parent().unwrap().join("outside.md");
+    std::fs::write(&outside, "o").unwrap();
+    let (mut app, tid) = app_with_viewer(doc.to_str().unwrap());
+    let path = |app: &App| app.state().viewer.get(tid).unwrap().path.clone();
+    app.on_viewer_message(r#"{"kind":"link","href":"my%20doc.md#top"}"#);
+    assert_eq!(path(&app), dir.path().join("my doc.md"));
+    app.on_viewer_message(r#"{"kind":"link","href":"%E8%A8%AD%E8%A8%88.md"}"#);
+    assert_eq!(path(&app), dir.path().join("設計.md"));
+    app.on_viewer_message(r#"{"kind":"link","href":"%2E%2E/outside.md"}"#);
+    assert_eq!(path(&app), dir.path().join("設計.md"));
+    app.on_viewer_message(r#"{"kind":"link","href":"%FF.md"}"#);
+    assert_eq!(path(&app), dir.path().join("設計.md"));
+    std::fs::remove_file(outside).ok();
+}
+
+#[test]
 fn scroll_is_remembered_and_focus_terminal_moves_focus() {
     let (mut app, tid) = app_with_viewer("/w/x.md");
     app.set_viewer_focused(true);

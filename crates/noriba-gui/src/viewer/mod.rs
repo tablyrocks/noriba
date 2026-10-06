@@ -6,6 +6,7 @@ pub mod keys;
 pub mod layout;
 pub mod session_env;
 pub mod state;
+pub mod url;
 pub mod watch;
 
 /// The origin the viewer page is served from (relative image URLs resolve

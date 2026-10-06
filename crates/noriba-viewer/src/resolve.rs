@@ -51,13 +51,17 @@ pub fn resolve_asset(doc_dir: &Path, url_path: &str) -> Result<PathBuf, AssetErr
     Ok(full)
 }
 
-fn percent_decode(s: &str) -> Option<String> {
+/// Decode `%XX` escapes as UTF-8; `None` for a malformed escape or invalid UTF-8.
+pub fn percent_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
             let hex = s.get(i + 1..i + 3)?;
+            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
             out.push(u8::from_str_radix(hex, 16).ok()?);
             i += 3;
         } else {

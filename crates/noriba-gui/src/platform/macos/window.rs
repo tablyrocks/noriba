@@ -340,6 +340,11 @@ impl Window {
     /// browser through `NSWorkspace`. Best effort; a headless window only
     /// records it (when a test turned record mode on).
     pub fn open_url(&self, url: &str) {
+        let Some(url) = crate::viewer::url::validate_web_url(url) else {
+            tracing::warn!(%url, "refused to open a URL that is not plain http(s)");
+            return;
+        };
+        let url = url.as_str();
         // Record first so a headless test window can observe the call.
         if side_effects::note(SideEffect::OpenUrl(url.to_string())) {
             return;
@@ -351,6 +356,16 @@ impl Window {
             tracing::warn!(%url, "not a valid URL");
             return;
         };
+        let scheme_ok = ns_url.scheme().is_some_and(|s| {
+            matches!(
+                s.to_string().to_ascii_lowercase().as_str(),
+                "http" | "https"
+            )
+        });
+        if !scheme_ok {
+            tracing::warn!(%url, "NSURL scheme is not http(s)");
+            return;
+        }
         if !NSWorkspace::sharedWorkspace().openURL(&ns_url) {
             tracing::warn!(%url, "NSWorkspace failed to open the URL");
         }

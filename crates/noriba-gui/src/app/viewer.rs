@@ -334,7 +334,14 @@ impl App {
         let Some(dir) = s.path.parent() else {
             return;
         };
-        let rel = href.split(['#', '?']).next().unwrap_or(href);
+        let raw = href.split(['#', '?']).next().unwrap_or(href);
+        // Link destinations arrive percent-encoded (`my%20doc.md`).
+        let Some(rel) = noriba_viewer::resolve::percent_decode(raw) else {
+            return;
+        };
+        if rel.is_empty() || rel.contains(char::from(0)) {
+            return;
+        }
         let target = dir.join(rel);
         let inside = target
             .canonicalize()

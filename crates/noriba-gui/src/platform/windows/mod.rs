@@ -705,6 +705,11 @@ impl Window {
     pub fn open_url(&self, url: &str) {
         use windows::Win32::UI::Shell::ShellExecuteW;
 
+        let Some(url) = crate::viewer::url::validate_web_url(url) else {
+            tracing::warn!(%url, "refused to open a URL that is not plain http(s)");
+            return;
+        };
+        let url = url.as_str();
         if test_urls::record(self.hwnd, url) {
             return;
         }
