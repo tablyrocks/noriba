@@ -1,0 +1,127 @@
+use std::path::PathBuf;
+
+use noriba_config::workspace::{PersistedViewMode, PersistedViewer};
+use noriba_gui::state::app_state::AppState;
+use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::project::TerminalSpec;
+use noriba_gui::state::shell_choice::ShellChoice;
+use noriba_gui::viewer::state::{DocStatus, ViewMode, ViewerHub, sanitize_ratio};
+
+fn tid() -> TerminalId {
+    TerminalId::new()
+}
+
+#[test]
+fn open_in_the_active_terminal_is_seen_and_in_a_background_one_is_unseen() {
+    let mut hub = ViewerHub::default();
+    let (a, b) = (tid(), tid());
+    hub.open(a, PathBuf::from("/w/a.md"), true);
+    hub.open(b, PathBuf::from("/w/b.md"), false);
+    assert!(!hub.has_unseen(a));
+    assert!(hub.has_unseen(b));
+    hub.mark_seen(b);
+    assert!(!hub.has_unseen(b));
+}
+
+#[test]
+fn reopening_replaces_the_file_and_bumps_the_generation() {
+    let mut hub = ViewerHub::default();
+    let a = tid();
+    let g1 = hub.open(a, PathBuf::from("/w/a.md"), true);
+    let g2 = hub.open(a, PathBuf::from("/w/b.md"), true);
+    assert!(g2 > g1);
+    let st = hub.get(a).unwrap();
+    assert_eq!(st.path, PathBuf::from("/w/b.md"));
+    assert_eq!(st.status, DocStatus::Loading);
+    assert_eq!(st.mode, ViewMode::Preview);
+}
+
+#[test]
+fn close_and_forget_remove_the_state() {
+    let mut hub = ViewerHub::default();
+    let a = tid();
+    hub.open(a, PathBuf::from("/w/a.md"), true);
+    assert!(hub.close(a));
+    assert!(!hub.close(a));
+    hub.open(a, PathBuf::from("/w/a.md"), true);
+    hub.forget(a);
+    assert!(hub.get(a).is_none());
+}
+
+#[test]
+fn persisted_round_trip_keeps_path_mode_and_scroll() {
+    let mut hub = ViewerHub::default();
+    let a = tid();
+    hub.restore(
+        a,
+        PersistedViewer {
+            path: PathBuf::from("/w/a.md"),
+            mode: PersistedViewMode::Raw,
+            scroll: 0.3,
+        },
+    );
+    let p = hub.persisted(a).unwrap();
+    assert_eq!((p.mode, p.scroll), (PersistedViewMode::Raw, 0.3));
+    assert!(!hub.has_unseen(a), "a restored viewer is not a new open");
+}
+
+#[test]
+fn restore_sanitises_a_hand_edited_scroll() {
+    let mut hub = ViewerHub::default();
+    let (a, b) = (tid(), tid());
+    let mk = |scroll| PersistedViewer {
+        path: PathBuf::from("/w/a.md"),
+        mode: PersistedViewMode::Preview,
+        scroll,
+    };
+    hub.restore(a, mk(f32::NAN));
+    hub.restore(b, mk(5.0));
+    assert_eq!(hub.get(a).unwrap().scroll, 0.0);
+    assert_eq!(hub.get(b).unwrap().scroll, 1.0);
+}
+
+#[test]
+fn sanitize_ratio_falls_back_on_non_finite_and_clamps() {
+    assert_eq!(sanitize_ratio(f32::NAN, 0.5), 0.5);
+    assert_eq!(sanitize_ratio(f32::INFINITY, 0.5), 0.5);
+    assert_eq!(sanitize_ratio(2.0, 0.5), 1.0);
+    assert_eq!(sanitize_ratio(-1.0, 0.5), 0.0);
+    assert_eq!(sanitize_ratio(0.4, 0.5), 0.4);
+}
+
+#[test]
+fn closing_a_terminal_forgets_its_viewer() {
+    let mut state = AppState::seeded().0;
+    let t = tid();
+    let mut spec = TerminalSpec::plant(ShellChoice::platform_default(), None);
+    spec.id = t;
+    state.projects[0].terminals.push(spec);
+    state.active_terminal = Some(t);
+    state.viewer.open(t, PathBuf::from("/w/a.md"), true);
+    state.close_terminal(t);
+    assert!(state.viewer.get(t).is_none());
+}
+
+#[test]
+fn workspace_snapshot_carries_the_viewer() {
+    let mut state = AppState::seeded().0;
+    let t = tid();
+    let mut spec = TerminalSpec::plant(ShellChoice::platform_default(), None);
+    spec.id = t;
+    state.projects[0].terminals.push(spec);
+    state.active_terminal = Some(t);
+    state.viewer.open(t, PathBuf::from("/w/a.md"), true);
+    let ws = noriba_gui::state::persist::snapshot(&state);
+    let saved = ws
+        .projects
+        .iter()
+        .flat_map(|p| &p.terminals)
+        .find(|s| s.id == t.into_uuid())
+        .unwrap();
+    assert_eq!(
+        saved.viewer.as_ref().unwrap().path,
+        PathBuf::from("/w/a.md")
+    );
+    let back = AppState::from_workspace(&ws);
+    assert!(back.viewer.get(t).is_some());
+}
