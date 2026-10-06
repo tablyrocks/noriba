@@ -283,6 +283,54 @@ impl WebView {
         Some(pid)
     }
 
+    /// Position and clip the page (spike 2: bounds and the visual offset must
+    /// agree for mouse and IME positions). `px` = (l, t, r, b) client pixels.
+    pub(super) fn set_bounds(&mut self, px: (i32, i32, i32, i32), scale: f32) {
+        let (l, t, r, b) = px;
+        let (w, h) = ((r - l) as f32, (b - t) as f32);
+        let radius = noriba_gallery::widgets::ViewerContainer::BODY_RADIUS_PX * scale;
+        unsafe {
+            let bounds = windows::Win32::Foundation::RECT {
+                left: l,
+                top: t,
+                right: r,
+                bottom: b,
+            };
+            if let Err(e) = self.controller.SetBounds(bounds) {
+                tracing::debug!(error = %e, "viewer: SetBounds failed");
+            }
+            let _ = self.visual.SetOffsetX2(l as f32);
+            let _ = self.visual.SetOffsetY2(t as f32);
+            if let Ok(clip) = self.dcomp.device.CreateRectangleClip() {
+                let _ = clip.SetLeft2(0.0);
+                let _ = clip.SetTop2(0.0);
+                let _ = clip.SetRight2(w);
+                let _ = clip.SetBottom2(h);
+                let _ = clip.SetBottomLeftRadiusX2(radius);
+                let _ = clip.SetBottomLeftRadiusY2(radius);
+                let _ = clip.SetBottomRightRadiusX2(radius);
+                let _ = clip.SetBottomRightRadiusY2(radius);
+                let _ = self.visual.SetClip(&clip);
+            }
+            let _ = self.dcomp.device.Commit();
+        }
+    }
+
+    /// The colour shown before the page paints (and behind it on overscroll).
+    pub(super) fn set_background(&self, rgb: (u8, u8, u8)) {
+        if let Ok(c2) = self.controller.cast::<ICoreWebView2Controller2>() {
+            let color = COREWEBVIEW2_COLOR {
+                A: 255,
+                R: rgb.0,
+                G: rgb.1,
+                B: rgb.2,
+            };
+            unsafe {
+                let _ = c2.SetDefaultBackgroundColor(color);
+            }
+        }
+    }
+
     pub(super) fn set_visible(&self, visible: bool) {
         if let Err(e) = unsafe { self.controller.SetIsVisible(visible) } {
             tracing::debug!(error = %e, "SetIsVisible failed");

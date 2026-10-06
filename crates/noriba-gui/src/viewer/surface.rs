@@ -96,6 +96,16 @@ pub fn status_text(status: &DocStatus) -> Option<String> {
     }
 }
 
+/// The physical pixels a DIP rect touches: floor the top-left, ceil the
+/// bottom-right, so the page never leaves a 1 px seam at the card edge.
+pub fn body_rect_px(rect: Rect, scale: f32) -> (i32, i32, i32, i32) {
+    let l = (rect.x * scale).floor() as i32;
+    let t = (rect.y * scale).floor() as i32;
+    let r = ((rect.x + rect.width) * scale).ceil() as i32;
+    let b = ((rect.y + rect.height) * scale).ceil() as i32;
+    (l, t, r.max(l), b.max(t))
+}
+
 pub fn css_hex(c: RgbColor) -> String {
     format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2)
 }
@@ -209,6 +219,17 @@ pub fn page_theme(scheme: &ColorSchemePreset) -> PageTheme {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn body_rects_cover_every_physical_pixel_they_touch() {
+        let r = noriba_render::Rect::new(10.3, 20.6, 100.0, 50.2);
+        assert_eq!(body_rect_px(r, 1.0), (10, 20, 111, 71));
+        assert_eq!(body_rect_px(r, 1.5), (15, 30, 166, 107));
+        assert_eq!(
+            body_rect_px(noriba_render::Rect::new(0.0, 0.0, 0.0, 0.0), 2.0),
+            (0, 0, 0, 0)
+        );
+    }
+
     use super::*;
     use noriba_config::color_scheme::find_color_scheme;
 

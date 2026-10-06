@@ -225,6 +225,13 @@ pub(super) fn ensure_com() -> Result<(), String> {
     Ok(())
 }
 
+/// Minimize / restore: a minimized window hides the WebView (it stops
+/// rendering); applied at once.
+pub(super) fn set_minimized(hwnd: HWND, minimized: bool) {
+    with_host(hwnd, |h| h.minimized = minimized);
+    flush(hwnd);
+}
+
 /// The page reported it is ready: resend everything on the next apply.
 pub(super) fn page_reset(hwnd: HWND) {
     with_host(hwnd, |h| h.sync.reset());

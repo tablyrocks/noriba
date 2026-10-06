@@ -53,6 +53,11 @@ pub fn visible(hwnd: HWND) -> Option<bool> {
     super::with_host(hwnd, |h| h.visible).flatten()
 }
 
+/// The client-pixel rect the WebView's bounds last received.
+pub fn bounds_px(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
+    super::with_host(hwnd, |h| h.bounds).flatten()
+}
+
 thread_local! {
     /// Hosts `leak_past_destroy` moved out; released only by this thread's
     /// TLS destructors, after `main` returns.

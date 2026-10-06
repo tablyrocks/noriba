@@ -500,10 +500,12 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 let size_kind = wparam.0 as u32;
                 match size_kind {
                     x if x == SIZE_MINIMIZED => {
+                        super::viewer::set_minimized(hwnd, true);
                         call_handler(DispatchOp::Minimize);
                         // Existing behavior: App::resize early-returns on 0x0 so no need to skip the Resize dispatch.
                     }
                     x if x == SIZE_RESTORED || x == SIZE_MAXIMIZED => {
+                        super::viewer::set_minimized(hwnd, false);
                         call_handler(DispatchOp::Restore);
                     }
                     _ => {}

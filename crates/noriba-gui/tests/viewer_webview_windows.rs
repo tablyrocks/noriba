@@ -264,7 +264,7 @@ quoted text
         "\"quoted text\"",
     );
     f.eval(
-        "const r = document.createRange(); r.selectNodeContents(document.querySelector('#doc p'));         getSelection().removeAllRanges(); getSelection().addRange(r); window.noriba.requestCopy(); 1",
+        "const r = document.createRange(); r.selectNodeContents(document.querySelector('#doc p')); getSelection().removeAllRanges(); getSelection().addRange(r); window.noriba.requestCopy(); 1",
     );
     // The test window keeps an in-memory clipboard.
     f.until("clipboard", |f| {
@@ -297,4 +297,65 @@ fn a_scroll_in_the_page_is_remembered_by_the_app() {
             .get(tid)
             .is_some_and(|s| s.scroll > 0.9)
     });
+}
+
+#[test]
+fn the_webview_follows_the_body_rect_and_the_scale() {
+    let mut f = Fixture::open(
+        "# Rect
+",
+    );
+    // Wide enough that the viewer split survives a 150% scale (the test
+    // window itself stays 800x600; only the App's surface grows).
+    f.h.send(
+        windows::Win32::UI::WindowsAndMessaging::WM_SIZE,
+        windows::Win32::UI::WindowsAndMessaging::SIZE_RESTORED as usize,
+        (1500 << 16) | 2400,
+    );
+    f.until("bounds", |f| f.window.test_viewer_bounds_px().is_some());
+    let spec = f.window.test_viewer_surface().unwrap();
+    assert_eq!(
+        f.window.test_viewer_bounds_px(),
+        Some(noriba_gui::viewer::surface::body_rect_px(
+            spec.body_rect_dip,
+            1.0
+        ))
+    );
+    f.app().rescale(1.5);
+    f.until("rescaled bounds", |f| {
+        let s = f.window.test_viewer_surface().unwrap();
+        s.scale == 1.5
+            && f.window.test_viewer_bounds_px()
+                == Some(noriba_gui::viewer::surface::body_rect_px(
+                    s.body_rect_dip,
+                    1.5,
+                ))
+    });
+}
+
+#[test]
+fn minimizing_hides_the_webview_and_restoring_shows_it() {
+    use windows::Win32::UI::WindowsAndMessaging::{SIZE_MINIMIZED, SIZE_RESTORED, WM_SIZE};
+    let mut f = Fixture::open(
+        "# Min
+",
+    );
+    f.until("visible", |f| f.window.test_viewer_visible() == Some(true));
+    f.h.send(WM_SIZE, SIZE_MINIMIZED as usize, 0);
+    f.until("hidden", |f| f.window.test_viewer_visible() == Some(false));
+    f.h.send(WM_SIZE, SIZE_RESTORED as usize, (600 << 16) | 800);
+    f.until("shown", |f| f.window.test_viewer_visible() == Some(true));
+}
+
+#[test]
+fn an_inline_modal_hides_the_webview() {
+    let mut f = Fixture::open(
+        "# Modal
+",
+    );
+    f.until("visible", |f| f.window.test_viewer_visible() == Some(true));
+    f.app().test_force_inline_modals();
+    f.app()
+        .dispatch(noriba_gui::dispatch::WidgetAction::NewProject);
+    f.until("hidden", |f| f.window.test_viewer_visible() == Some(false));
 }

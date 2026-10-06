@@ -36,6 +36,8 @@ pub struct ViewerContainer {
 impl ViewerContainer {
     pub const HEADER_HEIGHT_PX: f32 = 44.0;
     pub const BODY_PADDING_PX: f32 = 10.0;
+    /// The radius of the body's two bottom corners (inside the card's own).
+    pub const BODY_RADIUS_PX: f32 = 8.0;
     pub const PAD_X: f32 = 16.0;
     pub const RADIUS: Radius = Radius::Default;
     pub const NAME_STYLE: TextStyle = TextStyle::LabelMd;

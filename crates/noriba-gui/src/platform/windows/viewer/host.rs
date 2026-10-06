@@ -22,6 +22,12 @@ pub(super) struct ViewerHost {
     pub(super) declared: Option<ViewerSurfaceSpec>,
     /// What `SetIsVisible` last received.
     pub(super) visible: Option<bool>,
+    /// The client-pixel rect `SetBounds` last received.
+    pub(super) bounds: Option<(i32, i32, i32, i32)>,
+    /// The `--bg` value the WebView's default background was last set from.
+    pub(super) background: Option<String>,
+    /// The window is minimized (the WebView stops rendering).
+    pub(super) minimized: bool,
     /// The environment between its creation and the controller's.
     pub(super) pending_env: Option<ICoreWebView2Environment>,
     /// The shell page posted `ready` since its last navigation.
@@ -41,6 +47,9 @@ impl ViewerHost {
             phase: Phase::Idle,
             declared: None,
             visible: None,
+            bounds: None,
+            background: None,
+            minimized: false,
             pending_env: None,
             page_ready: false,
             sync: PageSync::default(),
@@ -119,7 +128,7 @@ impl ViewerHost {
 
     /// Start creating on the first visible declaration; apply visibility.
     pub(super) fn apply(&mut self) {
-        let want = self.declared.as_ref().is_some_and(|s| s.visible);
+        let want = !self.minimized && self.declared.as_ref().is_some_and(|s| s.visible);
         if matches!(self.phase, Phase::Idle) && want {
             self.phase = Phase::Creating;
             if let Err(e) = super::ensure_com()
@@ -129,9 +138,28 @@ impl ViewerHost {
             }
             return;
         }
-        let Phase::Ready(wv) = &self.phase else {
+        let Phase::Ready(wv) = &mut self.phase else {
             return;
         };
+        if let Some(spec) = &self.declared {
+            let px = crate::viewer::surface::body_rect_px(spec.body_rect_dip, spec.scale);
+            if self.bounds != Some(px) {
+                wv.set_bounds(px, spec.scale);
+                self.bounds = Some(px);
+            }
+            let bg = spec
+                .theme
+                .vars
+                .iter()
+                .find(|(k, _)| *k == "--bg")
+                .map(|(_, v)| v.clone());
+            if bg != self.background {
+                if let Some(rgb) = bg.as_deref().and_then(parse_hex_rgb) {
+                    wv.set_background(rgb);
+                }
+                self.background = bg;
+            }
+        }
         if self.visible != Some(want) {
             wv.set_visible(want);
             self.visible = Some(want);
@@ -143,5 +171,27 @@ impl ViewerHost {
                 wv.execute(&js, None);
             }
         }
+    }
+}
+
+/// `#rrggbb` (the shape `viewer::surface::css_hex` produces).
+fn parse_hex_rgb(s: &str) -> Option<(u8, u8, u8)> {
+    let h = s.strip_prefix('#')?;
+    if h.len() != 6 || !h.is_ascii() {
+        return None;
+    }
+    let p = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some((p(0)?, p(2)?, p(4)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_hex_rgb;
+
+    #[test]
+    fn hex_colors_parse_and_names_do_not() {
+        assert_eq!(parse_hex_rgb("#1e1f29"), Some((0x1e, 0x1f, 0x29)));
+        assert_eq!(parse_hex_rgb("red"), None);
+        assert_eq!(parse_hex_rgb("#12345"), None);
     }
 }

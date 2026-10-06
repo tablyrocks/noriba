@@ -1368,6 +1368,12 @@ impl Window {
         viewer::test_seams::runtime(self.hwnd)
     }
 
+    /// Test-only: the client-pixel rect the WebView's bounds last received.
+    #[doc(hidden)]
+    pub fn test_viewer_bounds_px(&self) -> Option<(i32, i32, i32, i32)> {
+        viewer::test_seams::bounds_px(self.hwnd)
+    }
+
     /// Test-only: what the WebView's `SetIsVisible` last received.
     #[doc(hidden)]
     pub fn test_viewer_visible(&self) -> Option<bool> {
