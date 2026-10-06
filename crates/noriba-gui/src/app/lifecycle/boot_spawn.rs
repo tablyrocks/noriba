@@ -35,6 +35,7 @@ fn pty_spec_for(
         spec.cwd.as_deref(),
         integration_enabled,
         hook_dir,
+        None,
     )
 }
 
@@ -159,7 +160,7 @@ pub(super) fn first_run(
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
-    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled, hook_dir);
+    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled, hook_dir, None);
     let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
     let session = spawn_session(
         pty_spec,

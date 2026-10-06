@@ -2,8 +2,8 @@ use super::super::*;
 
 #[test]
 fn powershell_variants_produce_no_init_bytes() {
-    let (_, init5) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true, None);
-    let (_, init7) = ShellChoice::PowerShell7.to_pty_spec(80, 24, None, true, None);
+    let (_, init5) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true, None, None);
+    let (_, init7) = ShellChoice::PowerShell7.to_pty_spec(80, 24, None, true, None, None);
     assert!(matches!(init5, ShellInit::None));
     assert!(matches!(init7, ShellInit::None));
 }
@@ -12,7 +12,7 @@ fn powershell_variants_produce_no_init_bytes() {
 fn wsl_variant_appends_exec_sh_c_wrapper_when_integration_enabled() {
     let hook = Path::new(r"C:\Users\me\AppData\Local\noriba\shell-integration");
     let (spec, init) =
-        ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true, Some(hook));
+        ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, true, Some(hook), None);
     assert!(
         matches!(init, ShellInit::None),
         "WSL init must be None in rcfile mode"
@@ -39,7 +39,7 @@ fn wsl_variant_appends_exec_sh_c_wrapper_when_integration_enabled() {
 #[test]
 fn wsl_variant_omits_exec_wrapper_when_integration_disabled() {
     let (spec, init) =
-        ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false, None);
+        ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false, None, None);
     assert!(matches!(init, ShellInit::None));
     assert!(
         spec.args.iter().all(|a| a != "--exec"),

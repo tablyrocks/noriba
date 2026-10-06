@@ -131,7 +131,16 @@ fn family_does_not_follow_symlinks() {
 #[test]
 fn zsh_with_integration_gets_the_zdotdir_shim() {
     let h = hook();
-    let spec = login_shell_pty_spec(Path::new("/bin/zsh"), 80, 24, None, true, Some(&h), None);
+    let spec = login_shell_pty_spec(
+        Path::new("/bin/zsh"),
+        80,
+        24,
+        None,
+        true,
+        Some(&h),
+        None,
+        None,
+    );
     assert_eq!(spec.exe, PathBuf::from("/bin/zsh"));
     assert_eq!(args_of(&spec), ["-l"]);
     assert_eq!(env_of(&spec, "ZDOTDIR"), h.join("zdotdir").to_str());
@@ -151,6 +160,7 @@ fn zsh_forwards_the_users_own_zdotdir() {
         true,
         Some(&h),
         Some(OsStr::new("/Users/me/.config/zsh")),
+        None,
     );
     assert_eq!(env_of(&spec, "ZDOTDIR"), h.join("zdotdir").to_str());
     assert_eq!(
@@ -174,6 +184,7 @@ fn zsh_with_a_non_utf8_user_zdotdir_launches_plainly() {
         true,
         Some(&h),
         Some(OsStr::from_bytes(b"/tmp/\xff")),
+        None,
     );
     assert_eq!(args_of(&spec), ["-l"]);
     assert_eq!(env_of(&spec, "ZDOTDIR"), None);
@@ -185,7 +196,16 @@ fn zsh_with_a_non_utf8_user_zdotdir_launches_plainly() {
 #[test]
 fn bash_with_integration_uses_rcfile_login_emulation() {
     let h = hook();
-    let spec = login_shell_pty_spec(Path::new("/bin/bash"), 80, 24, None, true, Some(&h), None);
+    let spec = login_shell_pty_spec(
+        Path::new("/bin/bash"),
+        80,
+        24,
+        None,
+        true,
+        Some(&h),
+        None,
+        None,
+    );
     assert_eq!(spec.exe, PathBuf::from("/bin/bash"));
     assert_eq!(
         args_of(&spec),
@@ -212,6 +232,7 @@ fn other_shells_launch_plainly_even_with_integration() {
         true,
         Some(&h),
         Some(OsStr::new("/Users/me/.config/zsh")),
+        None,
     );
     assert_eq!(args_of(&spec), ["-l"]);
     assert_eq!(env_of(&spec, "ZDOTDIR"), None);
@@ -226,7 +247,8 @@ fn integration_disabled_or_missing_hook_dir_launches_plainly() {
     let h = hook();
     for (enabled, dir) in [(false, Some(h.as_path())), (true, None)] {
         for shell in ["/bin/zsh", "/bin/bash"] {
-            let spec = login_shell_pty_spec(Path::new(shell), 80, 24, None, enabled, dir, None);
+            let spec =
+                login_shell_pty_spec(Path::new(shell), 80, 24, None, enabled, dir, None, None);
             assert_eq!(args_of(&spec), ["-l"], "{shell} enabled={enabled}");
             assert_eq!(env_of(&spec, "ZDOTDIR"), None);
             assert_eq!(env_of(&spec, "NORIBA_BASH_LOGIN"), None);
@@ -240,7 +262,16 @@ fn restore_cwd_is_carried_for_every_family() {
     let h = hook();
     let cwd = Path::new("/Users/me/src");
     for shell in ["/bin/zsh", "/bin/bash", "/opt/homebrew/bin/fish"] {
-        let spec = login_shell_pty_spec(Path::new(shell), 80, 24, Some(cwd), true, Some(&h), None);
+        let spec = login_shell_pty_spec(
+            Path::new(shell),
+            80,
+            24,
+            Some(cwd),
+            true,
+            Some(&h),
+            None,
+            None,
+        );
         assert_eq!(spec.cwd.as_deref(), Some(cwd), "{shell}");
         assert_eq!((spec.cols, spec.rows), (80, 24));
     }
@@ -251,10 +282,10 @@ fn restore_cwd_is_carried_for_every_family() {
 #[test]
 fn wsl_uses_only_the_injected_hook_dir() {
     let wsl = ShellChoice::Wsl { distribution: None };
-    let (spec, _) = wsl.to_pty_spec(80, 24, None, true, None);
+    let (spec, _) = wsl.to_pty_spec(80, 24, None, true, None, None);
     assert!(spec.args.iter().all(|a| a != "--exec"), "{:?}", spec.args);
 
-    let (spec, _) = wsl.to_pty_spec(80, 24, None, true, Some(Path::new(r"C:\hook")));
+    let (spec, _) = wsl.to_pty_spec(80, 24, None, true, Some(Path::new(r"C:\hook")), None);
     let wrapper = spec.args.last().unwrap().to_string_lossy().into_owned();
     assert!(
         wrapper.contains("ZDOTDIR='/mnt/c/hook/zdotdir'"),

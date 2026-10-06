@@ -230,6 +230,7 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
         true,
         Some(&hook),
         std::env::var_os("ZDOTDIR").as_deref(),
+        None,
     );
     assert_eq!(reconnect.env, expected.env, "login shell {shell:?}");
     assert_eq!(reconnect.args, expected.args, "login shell {shell:?}");
@@ -281,7 +282,7 @@ fn launch_spec_without_hook_files_is_the_plain_login_launch() {
     )
     .expect("App::new_macos");
     let shell = noriba_gui::state::login_shell::current_login_shell();
-    let plain = login_shell_pty_spec(&shell, 80, 24, None, true, None, None);
+    let plain = login_shell_pty_spec(&shell, 80, 24, None, true, None, None, None);
 
     std::fs::remove_dir_all(&hook).expect("remove hook dir");
     let (spec, _) = app.launch_spec(&ShellChoice::LoginShell, 80, 24, None);
@@ -377,6 +378,7 @@ fn assert_plain_login_launch(app: &App, hook: &Path, what: &str) {
         false,
         Some(hook),
         std::env::var_os("ZDOTDIR").as_deref(),
+        None,
     );
     let (spec, _) = app.launch_spec(&ShellChoice::LoginShell, 80, 24, None);
     assert_eq!(spec.args, plain.args, "{what}: login shell {shell:?}");
