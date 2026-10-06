@@ -132,3 +132,93 @@ fn the_socket_is_private_and_removed_on_drop() {
     drop(server);
     assert!(!path.exists());
 }
+
+/// The SIDs granted by the DACL of the pipe `endpoint`, read through a client handle.
+#[cfg(windows)]
+fn pipe_dacl_sids(endpoint: &str) -> Vec<String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
+    use windows::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
+    };
+    use windows::Win32::Security::{
+        ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, GetAce, PSECURITY_DESCRIPTOR, PSID,
+    };
+    use windows::core::PWSTR;
+
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(endpoint)
+        .unwrap();
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: a valid open handle and valid out pointers.
+    let status = unsafe {
+        GetSecurityInfo(
+            HANDLE(file.as_raw_handle()),
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(&mut dacl),
+            None,
+            Some(&mut sd),
+        )
+    };
+    assert_eq!(status.0, 0, "GetSecurityInfo failed: {status:?}");
+    assert!(!dacl.is_null(), "the pipe has no DACL");
+    // SAFETY: `dacl` points into `sd`, alive until LocalFree below.
+    let count = unsafe { (*dacl).AceCount };
+    let mut sids = Vec::new();
+    for i in 0..u32::from(count) {
+        let mut ace = std::ptr::null_mut();
+        // SAFETY: `i` is below AceCount.
+        unsafe { GetAce(dacl, i, &mut ace) }.unwrap();
+        // SAFETY: the DACL only holds access-allowed ACEs (checked by the SID
+        // comparison in the test); SidStart begins the SID.
+        let sid = unsafe {
+            PSID(std::ptr::addr_of_mut!((*ace.cast::<ACCESS_ALLOWED_ACE>()).SidStart).cast())
+        };
+        let mut wide = PWSTR::null();
+        // SAFETY: a valid SID inside the ACL.
+        unsafe { ConvertSidToStringSidW(sid, &mut wide) }.unwrap();
+        // SAFETY: a NUL-terminated string from LocalAlloc.
+        sids.push(unsafe { wide.to_string() }.unwrap());
+        // SAFETY: freeing that string.
+        unsafe {
+            let _ = LocalFree(Some(HLOCAL(wide.0.cast())));
+        }
+    }
+    // SAFETY: allocated by GetSecurityInfo.
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(sd.0)));
+    }
+    sids
+}
+
+#[cfg(windows)]
+fn current_user_sid() -> String {
+    let out = std::process::Command::new("whoami")
+        .args(["/user", "/fo", "csv", "/nh"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    text.trim()
+        .split(',')
+        .nth(1)
+        .unwrap()
+        .trim_matches('"')
+        .to_string()
+}
+
+#[cfg(windows)]
+#[test]
+fn the_pipe_grants_only_the_current_user_and_system() {
+    let server = IpcServer::start(unique_endpoint()).unwrap();
+    let mut sids = pipe_dacl_sids(server.endpoint());
+    sids.sort();
+    let mut expected = vec![current_user_sid(), "S-1-5-18".to_string()];
+    expected.sort();
+    assert_eq!(sids, expected);
+}

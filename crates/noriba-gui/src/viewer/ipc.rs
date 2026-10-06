@@ -186,9 +186,13 @@ mod imp {
         CloseHandle, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, INVALID_HANDLE_VALUE, LocalFree,
     };
     use windows::Win32::Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        SDDL_REVISION_1,
     };
-    use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+    use windows::Win32::Security::{
+        GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+        TokenUser,
+    };
     use windows::Win32::Storage::FileSystem::{
         FILE_FLAG_FIRST_PIPE_INSTANCE, FlushFileBuffers, PIPE_ACCESS_DUPLEX,
     };
@@ -197,9 +201,59 @@ mod imp {
         PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
         PIPE_WAIT,
     };
-    use windows::core::{PCWSTR, w};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::core::{PCWSTR, PWSTR};
 
-    /// Owner and SYSTEM only (generic all); protected from inheritance.
+    /// The current user's SID as a string, from the process token. `OW`
+    /// (OWNER RIGHTS) is not used: for an elevated process the default owner
+    /// is BUILTIN\Administrators, which would admit other administrators.
+    fn current_user_sid_string() -> std::io::Result<String> {
+        let mut token = HANDLE::default();
+        // SAFETY: a valid out pointer; the token handle is closed below.
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let result = (|| {
+            let mut len = 0u32;
+            // SAFETY: the first call only reports the needed size.
+            let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut len) };
+            if len == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // 8-byte aligned buffer for TOKEN_USER.
+            let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+            // SAFETY: `buf` is at least `len` bytes.
+            unsafe {
+                GetTokenInformation(
+                    token,
+                    TokenUser,
+                    Some(buf.as_mut_ptr().cast()),
+                    len,
+                    &mut len,
+                )
+            }
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+            // SAFETY: the buffer now holds a TOKEN_USER.
+            let sid = unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+            let mut wide = PWSTR::null();
+            // SAFETY: `sid` points into `buf`, which outlives the call.
+            unsafe { ConvertSidToStringSidW(sid, &mut wide) }
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+            // SAFETY: a NUL-terminated string allocated with LocalAlloc.
+            let text = unsafe { wide.to_string() };
+            // SAFETY: freeing the allocation made by the conversion call.
+            unsafe {
+                let _ = LocalFree(Some(HLOCAL(wide.0.cast())));
+            }
+            text.map_err(|e| std::io::Error::other(e.to_string()))
+        })();
+        // SAFETY: the token handle was opened above.
+        unsafe {
+            let _ = CloseHandle(token);
+        }
+        result
+    }
+
+    /// The current user and SYSTEM only (generic all); protected from inheritance.
     struct Descriptor(PSECURITY_DESCRIPTOR);
 
     // SAFETY: the descriptor is immutable heap memory owned by this value
@@ -208,11 +262,13 @@ mod imp {
 
     impl Descriptor {
         fn new() -> std::io::Result<Self> {
+            let sddl = format!("D:P(A;;GA;;;{})(A;;GA;;;SY)", current_user_sid_string()?);
+            let wide: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
             let mut psd = PSECURITY_DESCRIPTOR::default();
             // SAFETY: a valid NUL-terminated SDDL string and a valid out pointer.
             unsafe {
                 ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                    w!("D:P(A;;GA;;;OW)(A;;GA;;;SY)"),
+                    PCWSTR(wide.as_ptr()),
                     SDDL_REVISION_1,
                     &mut psd,
                     None,
