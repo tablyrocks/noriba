@@ -45,7 +45,7 @@ tests_macos = [
 
 [[item]]
 id = "MENU-004"
-title = "Standard menu items are wired to AppKit's own actions with a nil target (About, Hide / Hide Others / Show All, Minimize / Zoom, Enter Full Screen, Bring All to Front) and the Window menu is NSApp.windowsMenu; no item is performed (their behaviour is MENU-014)"
+title = "Standard menu items are wired to AppKit's own actions with a nil target (Hide / Hide Others / Show All, Minimize / Zoom, Enter Full Screen, Bring All to Front), About noriba is a noriba item (menuAction:, MenuCommand::About tag, MenuTarget target), and the Window menu is NSApp.windowsMenu; no item is performed (their behaviour is MENU-014)"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
 kind = "auto"

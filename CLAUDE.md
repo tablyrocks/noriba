@@ -1781,3 +1781,21 @@ A new variant needs:
 5. A note about whatever console-encoding dance the shell needs so
    UTF-8 round-trips (see the PowerShell case in `spawn_command` /
    `PtySpec` for the template).
+
+## v0.4.24 menu bar + About (in progress)
+
+- The Windows menu bar is `WINDOWS_MENU` (File / Edit / View / Help) translated by
+  `platform/windows/menu.rs`; every item id is `MenuCommand::tag()`. Mouse only.
+- `WM_COMMAND` (HIWORD 0, lparam 0) -> `DispatchOp::MenuCommand` -> `Runner` ->
+  `App::dispatch_menu`; `WM_INITMENUPOPUP` (not the system menu) greys items through
+  `App::menu_item_enabled`.
+- Invariants: no accelerator table; `SC_KEYMENU` stays swallowed (the keyboard never opens
+  the menu, Alt / F10 go to the shell); test windows get a menu only through
+  `Window::test_install_menu`; `adjust_client_to_outer` takes `has_menu`. A placement saved
+  by v0.4.23 restores a client area one menu-bar height shorter once (the outer rect is kept).
+- About is `ModalForm::About { info: AboutInfo }`, drawn as a one-button `Confirm` view (own
+  modal window on Windows, sheet on macOS). `NORIBA_GIT_COMMIT` comes from `build.rs` (short
+  hash, no dirty marker); pixel scenes (`modal-about`, `modal-window-about`) use a fixed
+  `AboutInfo` and need a `qa bless` on each OS.
+- QA: `docs/qa/windows-events.toml` WEV-013..017, `docs/qa/modal-window.toml`
+  MODAL-051..052, MENU-004 retitled.

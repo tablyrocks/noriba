@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
 use noriba_gui::state::app_state::ToastItem;
-use noriba_gui::state::modal::{Modal, ModalAnimation};
+use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
 use noriba_gui::state::session_status::{CommandRecord, CompletionToast};
 use noriba_render::snapshot::{self, Image};
 
@@ -54,6 +54,21 @@ fn scene_base(app: &mut App) {
 fn scene_modal_confirm(app: &mut App) {
     scene_base(app);
     app.test_state_mut().modal_stack.push(Modal::exit_app(2));
+    settle_modal(app);
+}
+/// Fixed content: the real version / commit would change the pixels on
+/// every commit.
+fn scene_about(app: &mut App) {
+    scene_base(app);
+    app.test_state_mut()
+        .modal_stack
+        .push(Modal::about(AboutInfo {
+            version: "0.0.0".into(),
+            commit: "0123abc".into(),
+            rustc: "rustc 1.98.1 (0123abcde 2026-09-24)".into(),
+            os: "Test OS (Build 1)".into(),
+            arch: "x86_64".into(),
+        }));
     settle_modal(app);
 }
 fn scene_terminal_settings(app: &mut App) {
@@ -100,6 +115,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("base", scene_base, None),
     ("modal-confirm", scene_modal_confirm, None),
     ("terminal-settings", scene_terminal_settings, None),
+    ("modal-about", scene_about, None),
     ("toasts", scene_toasts, None),
     ("badges", scene_badges, None),
     ("unfocused", scene_unfocused, None),
@@ -115,6 +131,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
 const MODAL_WINDOW_SCENES: &[(&str, Setup)] = &[
     ("modal-window-confirm", scene_modal_confirm),
     ("modal-window-terminal-settings", scene_terminal_settings),
+    ("modal-window-about", scene_about),
 ];
 
 /// Resolve a snapshot directory from the environment. Relative paths are

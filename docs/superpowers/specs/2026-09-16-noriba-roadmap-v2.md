@@ -76,6 +76,7 @@
 - 2026-10-06 (2nd pass): **v0.4.23 (入力待ちの可視化) の実装を完了 (Gate 待ち)** — OSC 9 / 777 / 99 と DECSET 1004、`noriba_gui::attention` (分類 / tracker / ジャンプ)、Phase A `run_notification_syncs`、フォーカス報告、絵文字バッジ、`Ctrl+Shift+J` / `⌘J`、QA 行 ATTN-001〜011 を実装。Antigravity CLI (agy 1.2.17) を実測: 既定ではタイトルを出さず、`notifications: true` のときだけ `OSC 9` ("Antigravity CLI is ready for input") を出す。承認プロンプトは何も出さないので検知できない (spec §7 R11)。§3.32 / §4 / §8 を更新
 - 2026-10-06 (3rd pass): **v0.4.23 (入力待ちの可視化) の完了を反映** — Gate 1 は Windows `da67131` (11/11 ゲート、2,320 passed / 0 failed / 7 ignored、QA 項目 120 pass) と macOS `a253d01` (差は記録ファイルだけ) で、`qa merge` / `qa status v0.4.23` は自動判定の問題 0 件。Gate 2 はブランチ全体のレビュー "With fixes" (Important 2: タイトルが原因の待ちが OSC 133 D なしでは消えない、amber の線が角丸からはみ出す) → 修正 1 回 (入力で待ちが消えるルールを「今のタイトルがまだ待ちを示していなければ消える」に統一ほか) → 範囲を絞った再レビューで全項目対応済み。R2 (Windows のネイティブ Codex にフォーカス通知が届くか) は洋一郎さんの実機確認で解消 (✋ と BEL を確認)。main へマージ (`0ba81a9`) → バージョンを 0.4.23 に更新 (`5fc84d7`) → tag `v0.4.23`。§3.32 / §4 / §8 を更新
 - 2026-10-06 (4th pass): **洋一郎さん指示により「Windows のメニューバー + About ダイアログの改善」を新 v0.4.24 (§3.33) として追加** — patch 枠を v0.4.25 以降へ shift。§4 / §8 を更新。brainstorming はこれから
+- 2026-10-06 (5th pass): **v0.4.24 (Windows のメニューバー + About ダイアログ) の実装を完了 (Gate 待ち)** — HMENU のメニューバー (File / Edit / View / Help、マウス専用)、両 OS の自前 About モーダル、QA 行 WEV-013〜017 / MODAL-051〜052。ダークなメニューバーと Cargo.toml の repository のずれを §5.3 に追加
 
 **本 doc が supersede する既存 doc の範囲:**
 - [`docs/superpowers/specs/2026-09-05-noriba-design.md`](2026-09-05-noriba-design.md) §11 開発ロードマップ (v0.3.1 以降)
@@ -1219,7 +1220,7 @@ noriba を日常的に利用する中で、誤って複数回起動してしま�
 
 ### 3.33 v0.4.24 — Windows のメニューバー + About ダイアログの改善 【2026-10-06 新設】
 
-**Status**: ⏳ 未着手 (brainstorming 前)。
+**Status**: ⏳ 実装済み (Gate 1 / Gate 2 待ち)。spec: [2026-10-06-noriba-v0.4.24-menu-bar-about-design.md](2026-10-06-noriba-v0.4.24-menu-bar-about-design.md)、plan: [../plans/2026-10-06-noriba-v0.4.24-menu-bar-about.md](../plans/2026-10-06-noriba-v0.4.24-menu-bar-about.md)
 
 **要望 (洋一郎さん談)**:
 - 「Windows 版で macOS 版のようなメニューをメインウィンドウに設置したい」
@@ -1237,6 +1238,12 @@ noriba を日常的に利用する中で、誤って複数回起動してしま�
 - **メニューの中身**: macOS と同じ項目にするか (Windows 流に File / Edit / View / Help に並べ直す、Exit を足す、Hide / Window メニューは外す、など)。
 - **About に出す内容**: バージョン、ビルド情報 (commit / rustc / OS)、アイコン、ライセンス、リンクなど。macOS も標準パネルをやめて noriba 自前のモーダルにそろえるか。
 
+
+**決定 (2026-10-06)**:
+- メニューは Win32 標準の HMENU (`SetMenu`)。マウス専用で、Alt / F10 はこれまでどおりシェルに送る (キーボードではメニューを開かない)。
+- 項目は File / Edit / View / Help の 4 つ (Windows 流)。macOS は既存の構成のまま。
+- About は両 OS とも自前のモーダルにする (Windows はモーダルウィンドウ、macOS はシート)。
+- About の中身はバージョン + ビルド情報 (commit / rustc / OS · arch) だけ。
 ---
 
 ## 4. 中期版 (v0.4.0 以降)
@@ -1267,7 +1274,7 @@ noriba を日常的に利用する中で、誤って複数回起動してしま�
 | **v0.4.21** 【2026-10-04 新設、同日 v0.4.20 → v0.4.21 へ後倒し】 | **メインウィンドウの重複起動抑止 (Single Instance)** — 誤操作や外部からの多重起動を防止し既存ウィンドウを最前面化。実行ファイルパス（`current_exe`）ハッシュに基づく同期境界（Windows: Named Mutex / macOS: flock ロックファイル）により、ドッグフーディング版（`~/.cargo/bin`）と開発テスト版（`cargo run`）が完全分離・共存。重複時はサイレントに exit 0。詳細 §3.30 | ✅ 2026-10-05 完了 (tag `v0.4.21`) |
 | **v0.4.22** 【2026-10-05 新設】 | **囲み文字・機種依存文字の表示 (Enclosed Alphanumerics の 1 セル描画) + Windows のキー入力の修正** — 丸数字などの曖昧幅の囲み文字 (U+2460..U+24FF / U+2776..U+2793、`①` `⑳` `Ⓐ` `❶` `➓` 等) は、シェル・CLI のカーソル位置と合わせるため幅 1 のまま扱い、日本語フォールバックフォントの約 2 セル幅のグリフを `GridPainter` が 1 セルに横圧縮 (0.5 倍、クリップ付き、描画後に変換を復元) して、後続文字との重なりとカーソルによる上書きを解消する。CJK の囲み文字 (`㉑` `㈱` 等) は従来どおり幅 2、罫線は幅 1。グリフの折り返しは全グリフで無効化。あわせて Windows の ConPTY 入力 (非 ASCII の BMP 文字を win32-input-mode のキーイベントで送る、それにより効かなくなった Esc / Alt キーの修正) と、v0.3.6 以来 Windows で Alt キーがシェルに届いていなかった不具合の修正を含む。詳細 §3.31 | ✅ 2026-10-05 完了 (tag `v0.4.22`) |
 | **v0.4.23** 【2026-10-02 新設 (§5.5 ② から昇格)、同日 v0.4.19 → v0.4.20 へ後倒し、2026-10-04 v0.4.20 → v0.4.21 → v0.4.22 へ後倒し、2026-10-05 v0.4.22 → v0.4.23 へ後倒し】 | **入力待ちの可視化 (Attention 状態)** — 複数の AI エージェント CLI (Claude Code / Codex CLI / Antigravity CLI など) を並べたとき、どれが止まって入力を待っているかを分かるようにする。デスクトップ通知のシーケンス (OSC 9 / OSC 777 / OSC 99、現状パーサー未対応) + タイトル変化 + BEL を組み合わせて「入力待ち」を検知し、Sidebar / PreviewCard にバッジ表示、「次の入力待ちのターミナルへジャンプ」ショートカットを追加、通知は既存の completion toast / タスクバー点滅 / 未読バッジの経路に乗せる。OS 非依存 (両 OS で動かす)。対象は「許可待ち」と「ひと仕事終わって次の指示待ち」の両方 (2026-10-02 決定)。詳細 §3.32 | ✅ 2026-10-06 完了 (tag `v0.4.23`) |
-| **v0.4.24** 【2026-10-06 新設】 | **Windows のメニューバー + About ダイアログの改善** — Windows のメインウィンドウに macOS 版と同じようなメニューを付ける (`app/menu.rs` の OS 共通の定義を使い回す)。About ダイアログに中身をちゃんと出す (Windows は新設、macOS は AppKit 標準パネルの置き換えを検討)。メニューの作り方 (Win32 HMENU はダークにならない) と、v0.4.22 でシェルに送るようにした Alt / F10 との兼ね合いは brainstorming で決める (§3.33) | ⏳ 未着手 (brainstorming 前) |
+| **v0.4.24** 【2026-10-06 新設】 | **Windows のメニューバー + About ダイアログの改善** — Windows のメインウィンドウに macOS 版と同じようなメニューを付ける (`app/menu.rs` の OS 共通の定義を使い回す)。About ダイアログに中身をちゃんと出す (Windows は新設、macOS は AppKit 標準パネルの置き換えを検討)。メニューの作り方 (Win32 HMENU はダークにならない) と、v0.4.22 でシェルに送るようにした Alt / F10 との兼ね合いは brainstorming で決める (§3.33) | ⏳ 実装済み (Gate 待ち) |
 | **v0.4.25 以降 / patch 枠** 【2026-09-25 新設 (macOS 対応期間中の Windows patch 枠); 2026-09-25 (3rd pass) v0.4.10/v0.4.11 → v0.4.11/v0.4.12、(4th pass) v0.4.11/v0.4.12 → v0.4.12/v0.4.13 shift (v0.4.10 shortcut 見直し + v0.4.11 unified shell launch が占有)、2026-09-29 v0.4.13 文字選択の保持が占有して v0.4.14 以降へ shift、2026-09-30 v0.4.14 を VT scroll region 修正が占有して v0.4.15 以降へ shift、2026-09-30 (4th pass) v0.4.15 をマウスでのコピー / ペーストが占有して v0.4.16 以降へ shift、2026-10-01 (5th pass) v0.4.16〜v0.4.18 を QA 自動化 3 フェーズが占有して v0.4.19 以降へ shift、2026-10-02 (3rd pass) v0.4.19 を入力待ちの可視化が占有して v0.4.20 以降へ shift、2026-10-02 (4th pass) v0.4.19 をモーダルウィンドウ化が占有して v0.4.21 以降へ shift、2026-10-04 v0.4.20 を重複起動抑止が占有して v0.4.22 以降へ shift、2026-10-04 (3rd pass) v0.4.20 を macOS のモーダルウィンドウ化が占有して v0.4.23 以降へ shift、2026-10-05 v0.4.22 を囲み文字表示改善が占有して v0.4.24 以降へ shift、2026-10-06 v0.4.24 を Windows のメニューバー + About ダイアログが占有して v0.4.25 以降へ shift】 | **macOS 対応期間中の Windows 側新機能・改善は patch bump として release** — 通常 semver では minor bump 相当の新機能を patch に含める「ゆるい semver」運用 (noriba は binary 配布のため実害なし)。スコープは洋一郎さん判断で随時決定 (bug fix / small UX 改善 / v0.4.9〜v0.4.11 派生要望など)。macOS 全 phase 完了時に v0.5.0 で cross-platform 初回 release と合流 | ⏳ 随時 (v0.4.13 完了後) |
 | **v0.5.0-mac.0** 【2026-09-25 完了】 | **macOS Phase 0: 技術検証 PoC (Technology Spike / 意思決定ゲート)** — 7 spike (spike-01 NSWindow + イベントループ / spike-02 CAMetalLayer + 矩形描画 / spike-03 CoreText グリフ描画 [英数/CJK/絵文字] / spike-04 portable-pty unix backend + zsh 対話 / spike-05 NSTextInputClient + IME / spike-06 Metal partial redraw [Q5 検証] / spike-07 `.app` bundle + `codesign` + `notarize` dry-run) 全 pass、PIVOT trigger **0 件**発動、Mini-gate ✅ GO (2026-09-25 approval `ee7dae1`)、Full-gate ✅ GO (2026-09-25 approval `814bc76`)。**🎉 Q5 positive finding**: Metal partial redraw works on macOS (Windows v0.4.7 撤回対称の positive difference、v0.5.0-mac.5 で採用可)。**Critical Foundation finding**: NSTextInputClient conform だけでは何も起きない、`-interpretKeyEvents:` forward 必須 (Apple docs 未記載、winit source から発掘)。Findings: [`docs/superpowers/spikes/2026-09-25-macos-tech-poc-findings.md`](../spikes/2026-09-25-macos-tech-poc-findings.md)、Decision: [`docs/superpowers/decisions/2026-09-25-macos-poc-gate-decision.md`](../decisions/2026-09-25-macos-poc-gate-decision.md)、spike code は archive tag `archive/spike-macos-tech-poc-2026-09-25` に保存 | ✅ **2026-09-25 完了** (`v0.5.0-mac.0` release tag) |
 | **v0.5.0-mac.1a** 【2026-09-25 新設、2026-09-26 mac.1a/mac.1b に分割】 | **macOS Phase 1a: 周辺基盤 & クロスチェック Gate** — クロスチェック Gate 新設 (`cargo check-mac` = `clippy --target aarch64-apple-darwin -- -D warnings`)、`noriba-gui` の crate 全体 gate → モジュール単位 gate 化 (non-Windows stub `main`)、`noriba-gallery` の dead code 解消、`noriba-pty` の `NativePty` 共通化 (`conpty.rs` → `native.rs`)、`noriba-config` の `dirs` crate 経由 path 解決 (Windows 側も dirs 移行)、フォント default の platform 分岐 (Windows `Cascadia Mono` / macOS `Menlo`)、macOS login shell 型追加 (`ShellKind::Login` 等) とシェルの platform 可用性判定、`platform/macos/` 骨組み (9 ファイル、`todo!()`)。**Windows 側 baseline 完全非破壊** (`cargo test --workspace` 全 pass / clippy `-D warnings` clean / fmt clean / `cargo check-mac` clean)。設計書 [`2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md`](2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md) 相当 | ✅ 2026-09-26 完了 (`feature/mac-1a-foundation`、1386 passed / check-mac clean / 14 項目 manual QA all pass) |
@@ -1393,6 +1400,8 @@ spec ではなく、brainstorming に持ち込む前提のメモ。着手は引�
 | A | 場所の受け渡し (最重要) | テキストを選択し、`<file> p.<page> "<引用文>"` のような参照としてコピーする (エージェントは引用文で PDF 内を検索して位置を特定できる)。最初の版はクリップボードへのコピーだけでよく、エージェントのターミナルへ直接送る機能は ③ エージェント間メッセージングの最初の具体例として後から検討する。PDFium のテキスト選択が必須 |
 | B | 注釈の表示 | PDFium は注釈をページと一緒に描けるが、付箋型コメントはアイコンだけで本文は出ない。注釈データを読み出して、サイドパネルまたはホバーで本文を見せる |
 | C | 自動反映 | ファイル監視 → 読み直し。ページ・スクロール位置・ズームを保ったまま差し替える |
+| **Windows のメニューバーのダーク化** 【2026-10-06 v0.4.24 で見送り】 | crates/noriba-gui/src/platform/windows/menu.rs | 非公開の UAH メッセージでの自前描画が必要。ライト色のバーが実運用で気になったら |
+| **Cargo.toml の repository が実際の remote と違う** 【2026-10-06 v0.4.24 の調査で判明】 | Cargo.toml (workspace) | github.com/yoichiro/noriba → github.com/tablyrocks/noriba。公開前 (v0.5.0) に直す |
 | D | 新着の強調 | 前回の読み込みから増えた注釈を目立たせる (例: 「新しいコメント 2 件」)。② Attention 状態のバッジと相性がよい |
 
 **落とし穴 (設計で必ず扱う)**
