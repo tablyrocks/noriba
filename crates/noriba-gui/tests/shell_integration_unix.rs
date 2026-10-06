@@ -907,6 +907,98 @@ fn integration_disabled_launches_a_plain_login_zsh() {
     );
 }
 
+// ---- v0.5.0 Task 14: noriba-cli fallback for WSL --------------------------
+
+/// A temp folder holding a fake `noriba-cli.exe` that prints its arguments
+/// and WSLENV, and an optional fake `noriba-cli` (a different marker).
+fn fake_cli_dir(h: &Hooks, with_plain_cli: bool) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = h.home.join("fakebin");
+    fs::create_dir_all(&dir).unwrap();
+    let mut scripts = vec![(
+        "noriba-cli.exe",
+        "#!/bin/sh\necho \"EXE args=[$*] WSLENV=[$WSLENV]\"\n",
+    )];
+    if with_plain_cli {
+        scripts.push(("noriba-cli", "#!/bin/sh\necho PLAIN_CLI\n"));
+    }
+    for (name, body) in scripts {
+        let p = dir.join(name);
+        fs::write(&p, body).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    dir
+}
+
+fn cli_path(dir: &Path) -> String {
+    format!("{}:/usr/bin:/bin", dir.display())
+}
+
+/// Run `script` in an interactive bash that loaded the hook as its rcfile.
+fn bash_cli(h: &Hooks, dir: &Path, script: &str) -> String {
+    run(Command::new("/bin/bash")
+        .env_clear()
+        .env("HOME", &h.home)
+        .env("PATH", cli_path(dir))
+        .env("LANG", "en_US.UTF-8")
+        .arg("--rcfile")
+        .arg(h.hook.join("bash-rcfile.sh"))
+        .arg("-i")
+        .arg("-c")
+        .arg(script))
+}
+
+/// Run `script` in a zsh that sourced the integration script.
+fn zsh_cli(h: &Hooks, dir: &Path, script: &str) -> String {
+    run(Command::new("/bin/zsh")
+        .env_clear()
+        .env("HOME", &h.home)
+        .env("PATH", cli_path(dir))
+        .env("LANG", "en_US.UTF-8")
+        .arg("-f")
+        .arg("-c")
+        .arg(format!(
+            "source '{}'; {script}",
+            h.hook.join("noriba-integration.zsh").display()
+        )))
+}
+
+#[test]
+fn bash_noriba_cli_falls_back_to_the_exe_and_passes_the_distro_name() {
+    let h = hooks();
+    let dir = fake_cli_dir(&h, false);
+    let out = bash_cli(&h, &dir, "noriba-cli open a.md");
+    assert!(out.contains("args=[open a.md]"), "{out:?}");
+    assert!(out.contains("WSL_DISTRO_NAME"), "{out:?}");
+}
+
+#[test]
+fn bash_noriba_cli_on_path_is_not_shadowed() {
+    let h = hooks();
+    let dir = fake_cli_dir(&h, true);
+    let out = bash_cli(&h, &dir, "type -t noriba-cli; noriba-cli");
+    assert!(out.starts_with("file\n"), "{out:?}");
+    assert!(out.contains("PLAIN_CLI"), "{out:?}");
+}
+
+#[test]
+fn zsh_noriba_cli_falls_back_to_the_exe_and_passes_the_distro_name() {
+    let h = hooks();
+    let dir = fake_cli_dir(&h, false);
+    let out = zsh_cli(&h, &dir, "noriba-cli open a.md");
+    assert!(out.contains("args=[open a.md]"), "{out:?}");
+    assert!(out.contains("WSL_DISTRO_NAME"), "{out:?}");
+}
+
+#[test]
+fn zsh_noriba_cli_on_path_is_not_shadowed() {
+    let h = hooks();
+    let dir = fake_cli_dir(&h, true);
+    let out = zsh_cli(&h, &dir, "whence -w noriba-cli; noriba-cli");
+    assert!(out.contains("noriba-cli: command"), "{out:?}");
+    assert!(out.contains("PLAIN_CLI"), "{out:?}");
+}
+
 /// The WSL wrapper cannot run here (no /mnt/c), but it must at least be a
 /// syntactically valid POSIX sh program.
 #[test]

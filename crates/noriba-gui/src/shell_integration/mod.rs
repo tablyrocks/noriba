@@ -366,6 +366,14 @@ mod tests {
     }
 
     #[test]
+    fn bash_and_zsh_hooks_define_a_noriba_cli_fallback_for_wsl() {
+        for script in [BASH_RCFILE, ZSH_INTEGRATION] {
+            assert!(script.contains("noriba-cli.exe"), "{script}");
+            assert!(script.contains("WSL_DISTRO_NAME"), "{script}");
+        }
+    }
+
+    #[test]
     fn bash_rcfile_sources_user_bashrc_before_installing_hooks() {
         // The `. "$HOME/.bashrc"` call must come before the OSC 133 A/B
         // PS1 wrap so a user's PS1 tweaks are preserved and only then

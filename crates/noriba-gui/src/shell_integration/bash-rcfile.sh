@@ -24,6 +24,12 @@ else
     if [ -f "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi
 fi
 
+# v0.5.0: inside WSL, `noriba-cli` is the Windows noriba-cli.exe; define a
+# fallback when only the .exe is on PATH, and pass the distro name to it.
+if ! command -v noriba-cli >/dev/null 2>&1 && command -v noriba-cli.exe >/dev/null 2>&1; then
+    noriba-cli() { WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME" noriba-cli.exe "$@"; }
+fi
+
 # Percent-encode $1 byte by byte into _noriba_url: everything outside
 # [A-Za-z0-9/._~-] becomes %XX (upper-case hex), so spaces, '%', ';' and
 # UTF-8 (e.g. Japanese) directory names survive the OSC 7 round trip.
