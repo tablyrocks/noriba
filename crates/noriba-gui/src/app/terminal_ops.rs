@@ -63,7 +63,7 @@ impl App {
     /// v0.5.0-mac.5a: the launch a running `App` builds for `shell`. Both
     /// `spawn_terminal` and `reconnect_terminal` go through here, so a
     /// reconnected session gets exactly the argv + env (`ZDOTDIR`,
-    /// `NORIBA_USER_ZDOTDIR`, `NORIBA_BASH_LOGIN`, `TERM_PROGRAM`) its
+    /// `NORIBA_USER_ZDOTDIR`, `NORIBA_BASH_LOGIN`, `TERM_PROGRAM`, `LANG`) its
     /// first spawn got: the same `App.hook_dir` and the same composed
     /// integration flag. `#[doc(hidden)] pub` for the reconnect test.
     #[doc(hidden)]
@@ -84,7 +84,7 @@ impl App {
             restore_cwd,
             integration_enabled,
             crate::shell_integration::hook_dir_if_complete(self.hook_dir.as_deref()),
-            None,
+            self.lang.as_deref(),
         )
     }
 

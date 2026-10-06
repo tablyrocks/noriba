@@ -58,6 +58,7 @@ impl TerminalView {
                     args.previous_crashes,
                     args.persistence,
                     args.hook_dir,
+                    args.lang,
                 )?
             }
             AppBoot::Test(test) => App::new_test_app_on_macos(backend, window, scale as f32, test)?,

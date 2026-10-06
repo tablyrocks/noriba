@@ -63,6 +63,7 @@ fn test_app_new_macos_smoke() {
         Vec::new(),
         Persistence::Disabled,
         None,
+        None,
     );
 
     assert!(
@@ -110,6 +111,7 @@ fn test_app_new_macos_persists_only_to_the_given_paths() {
             settings: settings_path.clone(),
         },
         None,
+        None,
     )
     .expect("App::new_macos");
 
@@ -153,6 +155,7 @@ fn test_app_new_macos_keeps_the_given_hook_dir() {
         Vec::new(),
         Persistence::Disabled,
         Some(dir.path().to_path_buf()),
+        None,
     )
     .expect("App::new_macos");
     assert_eq!(app.hook_dir(), Some(dir.path()));
@@ -188,6 +191,7 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
         Vec::new(),
         Persistence::Disabled,
         Some(hook.clone()),
+        None,
     )
     .expect("App::new_macos");
 
@@ -279,6 +283,7 @@ fn launch_spec_without_hook_files_is_the_plain_login_launch() {
         Vec::new(),
         Persistence::Disabled,
         Some(hook.clone()),
+        None,
     )
     .expect("App::new_macos");
     let shell = noriba_gui::state::login_shell::current_login_shell();
@@ -324,6 +329,7 @@ fn test_app_new_macos_surfaces_previous_crashes_as_startup_toasts() {
         crashes,
         Persistence::Disabled,
         None,
+        None,
     )
     .expect("App::new_macos");
 
@@ -362,6 +368,7 @@ fn app_with_hook_files(
             Vec::new(),
             Persistence::Disabled,
             Some(hook.to_path_buf()),
+            None,
         )
         .expect("App::new_macos"),
     )
@@ -445,4 +452,35 @@ fn no_shell_integration_flag_launches_the_plain_login_shell() {
     };
     assert!(app.settings().shell_integration.enabled);
     assert_plain_login_launch(&app, &hook, "--no-shell-integration");
+}
+
+/// v0.5.0-mac.6 (spec §2.3): the `LANG` `App::new_macos` was given reaches `App::launch_spec`, which `spawn_terminal` and Reconnect both build through.
+#[test]
+fn launch_spec_carries_the_boot_lang() {
+    let Some(backend) = metal_backend("launch_spec_carries_the_boot_lang") else {
+        return;
+    };
+    let app = App::new_macos(
+        backend,
+        Window::headless(),
+        Arc::new(|| {}),
+        &Config::default(),
+        1.0,
+        Some(empty_workspace()),
+        None,
+        SettingsState::default(),
+        noriba_gui::cli::Cli::parse_from(["noriba"]),
+        Vec::new(),
+        Persistence::Disabled,
+        None,
+        Some("ja_JP.UTF-8".to_string()),
+    )
+    .expect("App::new_macos");
+    assert_eq!(app.lang(), Some("ja_JP.UTF-8"));
+    let (spec, _) = app.launch_spec(&ShellChoice::LoginShell, 80, 24, None);
+    assert!(
+        spec.env
+            .iter()
+            .any(|(k, v)| k == "LANG" && v == "ja_JP.UTF-8")
+    );
 }

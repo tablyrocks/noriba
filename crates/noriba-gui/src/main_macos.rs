@@ -116,6 +116,10 @@ pub(crate) fn main() -> anyhow::Result<()> {
             parsed.no_shell_integration,
         ));
 
+    // v0.5.0-mac.6 (spec §2): a Finder / Dock launch has no locale
+    // variable at all; give login shells the user's region as UTF-8.
+    let lang = noriba_gui::platform::macos::locale::boot_lang();
+
     // v0.5.0-mac.5a (spec §3-4): surface crashes left by a previous launch
     // as startup toasts and advance `last_launch.txt`, exactly as Windows
     // does. mac.4 made persistence real, so the D21 conflict (a per-launch
@@ -137,5 +141,6 @@ pub(crate) fn main() -> anyhow::Result<()> {
         previous_crashes,
         persistence: paths.persistence(),
         hook_dir,
+        lang,
     })
 }

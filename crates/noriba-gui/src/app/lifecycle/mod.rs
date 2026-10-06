@@ -87,6 +87,8 @@ pub(crate) struct AppParts {
     /// Shell-integration hook dir already written by the caller
     /// (`shell_integration::install_hook_files`), or `None`.
     pub hook_dir: Option<PathBuf>,
+    /// v0.5.0-mac.6: `LANG` for login shells (`App::lang`).
+    pub lang: Option<String>,
 }
 
 impl App {
@@ -110,6 +112,7 @@ impl App {
             previous_crashes,
             persistence,
             hook_dir,
+            lang,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -166,6 +169,7 @@ impl App {
                 defaults,
                 integration_enabled,
                 hook_dir.as_deref(),
+                lang.as_deref(),
                 include_pty_output,
             )?,
             None => first_run(
@@ -177,6 +181,7 @@ impl App {
                 defaults,
                 integration_enabled,
                 hook_dir.as_deref(),
+                lang.as_deref(),
                 include_pty_output,
             )?,
         };
@@ -247,6 +252,7 @@ impl App {
             exit_pending_since: std::collections::HashMap::new(),
             cli,
             hook_dir,
+            lang,
             state_hook_keeper: None,
             action_history: Arc::new(ActionHistoryRing::new()),
             fake_spawns: None,
@@ -356,6 +362,8 @@ impl App {
             previous_crashes,
             persistence: super::boot::BootPaths::user_default().persistence(),
             hook_dir,
+            // Windows shells ignore `LANG`; only login shells use it.
+            lang: None,
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -378,7 +386,8 @@ impl App {
     /// `hook_dir` is the shell-integration directory `run_app`'s caller
     /// wrote with `shell_integration::install_hook_files` (v0.5.0-mac.5a);
     /// tests pass `None` so they never touch the real Application Support
-    /// directory. Like `App::new`, samples the power state once
+    /// directory. `lang` is `platform::macos::locale::boot_lang()`
+    /// (v0.5.0-mac.6); tests pass `None` or a fixed value. Like `App::new`, samples the power state once
     /// (v0.5.0-mac.5a spec §2-1 / §2-2): the IOKit and NSProcessInfo
     /// observers only report transitions.
     #[cfg(target_os = "macos")]
@@ -396,6 +405,7 @@ impl App {
         previous_crashes: Vec<crate::crash::PreviousCrash>,
         persistence: Persistence,
         hook_dir: Option<PathBuf>,
+        lang: Option<String>,
     ) -> Result<Self, AppError> {
         let mut app = Self::from_parts(AppParts {
             backend,
@@ -410,6 +420,7 @@ impl App {
             previous_crashes,
             persistence,
             hook_dir,
+            lang,
         })?;
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());
