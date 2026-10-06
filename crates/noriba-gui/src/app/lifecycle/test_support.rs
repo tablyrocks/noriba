@@ -89,6 +89,7 @@ impl App {
             previous_crashes: boot.previous_crashes,
             persistence: boot.persistence,
             hook_dir: None,
+            lang: None,
         })?;
         // The same boot-time probes as `App::new_macos`, so a test's
         // `os_state` overrides apply before the first frame.
@@ -169,6 +170,7 @@ impl App {
             previous_crashes: Vec::new(),
             persistence: Persistence::Disabled,
             hook_dir: None,
+            lang: None,
         })
     }
 
@@ -203,6 +205,7 @@ impl App {
             previous_crashes,
             persistence: Persistence::Disabled,
             hook_dir: None,
+            lang: None,
         })
     }
 
@@ -229,6 +232,7 @@ impl App {
             previous_crashes: Vec::new(),
             persistence: Persistence::Disabled,
             hook_dir: None,
+            lang: None,
         })
     }
 

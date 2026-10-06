@@ -60,6 +60,7 @@ fn persisting_host(
         Vec::new(),
         paths.persistence(),
         None,
+        None,
     )
     .expect("App::new_macos");
     let host = MacHost::new(

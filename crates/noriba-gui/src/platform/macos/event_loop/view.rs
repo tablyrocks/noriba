@@ -63,6 +63,8 @@ pub struct BootArgs {
     /// v0.5.0-mac.5a: shell-integration hook dir written by `main` before
     /// the run loop starts (`None` = launch shells without integration).
     pub hook_dir: Option<std::path::PathBuf>,
+    /// v0.5.0-mac.6: `LANG` for login shells (`locale::boot_lang`).
+    pub lang: Option<String>,
 }
 
 /// Instance variables for `TerminalView`.

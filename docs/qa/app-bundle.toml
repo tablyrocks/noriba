@@ -1,0 +1,194 @@
+area = "app-bundle"
+title = "App bundle: local build, icon table, signing, installation, and login shell LANG"
+
+[[item]]
+id = "BUNDLE-001"
+title = "default_lang adds LANG only when LANG / LC_ALL / LC_CTYPE are all unset or empty, from AppleLocale (keywords after @ dropped) when that UTF-8 locale exists, else en_US.UTF-8"
+introduced = "v0.5.0-mac.6"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::locale::tests::unset_environment_uses_the_apple_locale",
+  "noriba-gui[lib]::locale::tests::any_inherited_locale_variable_disables_it",
+  "noriba-gui[lib]::locale::tests::empty_inherited_values_count_as_unset",
+  "noriba-gui[lib]::locale::tests::missing_locale_falls_back_to_en_us",
+  "noriba-gui[lib]::locale::tests::calendar_and_other_keywords_are_dropped",
+  "noriba-gui[lib]::locale::tests::absent_or_blank_apple_locale_falls_back_to_en_us",
+]
+
+[[item]]
+id = "BUNDLE-002"
+title = "A login shell launch carries the given LANG on every branch (zsh / bash / other, with and without integration) and none when it is not given"
+introduced = "v0.5.0-mac.6"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_spec_tests::login_shell_spec_adds_lang_only_when_given_on_every_branch",
+  "noriba-gui[lib]::state::shell_choice::tests::login_shell_spec_tests::to_pty_spec_passes_lang_to_the_login_shell",
+]
+
+[[item]]
+id = "BUNDLE-003"
+title = "The LANG App::new_macos was given reaches App::launch_spec"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "auto"
+tests = ["noriba-gui[test:app_macos_smoke]::launch_spec_carries_the_boot_lang"]
+
+[[item]]
+id = "BUNDLE-004"
+title = "The real AppleLocale is readable and maps to an installed UTF-8 locale; locale_exists rejects paths and unknown names"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:locale_macos]::apple_locale_is_readable_and_maps_to_an_installed_utf8_locale",
+  "noriba-gui[test:locale_macos]::locale_exists_rejects_paths_and_unknown_names",
+]
+
+[[item]]
+id = "BUNDLE-005"
+title = "Info.plist has every required key with the version stripped to its numeric core and escapes XML; the icon table covers all 10 iconutil slots"
+introduced = "v0.5.0-mac.6"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::plist::tests::bundle_version_strips_prerelease_and_build_metadata",
+  "xtask[lib]::bundle::plist::tests::info_plist_has_every_required_key",
+  "xtask[lib]::bundle::plist::tests::info_plist_escapes_xml_in_the_version",
+  "xtask[lib]::bundle::plist::tests::read_gui_version_reads_the_package_version",
+  "xtask[lib]::bundle::plist::tests::read_gui_version_of_the_real_repo_is_a_version",
+  "xtask[lib]::bundle::icon::tests::icon_sizes_cover_every_iconutil_slot",
+]
+
+[[item]]
+id = "BUNDLE-006"
+title = "assemble builds a bundle (in a path with spaces) with the executable, icns and Info.plist, signs it ad-hoc with the hardened runtime and no entitlements, and verify passes; an existing destination is refused"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::sign::tests::assemble_builds_a_signed_hardened_bundle",
+  "xtask[lib]::bundle::sign::tests::assemble_refuses_an_existing_destination",
+  "xtask[lib]::bundle::sign::tests::entitlement_check_detects_an_entitled_bundle",
+  "xtask[lib]::bundle::sign::tests::runtime_flag_is_read_from_codesign_display_output",
+]
+
+[[item]]
+id = "BUNDLE-007"
+title = "bundle options parse --install / --sign, reject unknown or valueless options, resolve the identity flag -> NORIBA_CODESIGN_IDENTITY -> ad-hoc with blanks ignored, and produce the running-app refusal message only when the target app is running"
+introduced = "v0.5.0-mac.6"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::tests::options_parse_install_and_sign",
+  "xtask[lib]::bundle::tests::options_reject_unknown_and_missing_values",
+  "xtask[lib]::bundle::tests::identity_prefers_flag_then_env_then_ad_hoc",
+  "xtask[lib]::bundle::tests::empty_identity_falls_back_to_ad_hoc",
+  "xtask[lib]::bundle::tests::bundle_refuses_when_target_app_is_running",
+  "xtask[lib]::bundle::tests::bundle_is_macos_only_elsewhere",
+]
+tests_macos = [
+  "xtask[lib]::bundle::tests::options_parse_install_and_sign",
+  "xtask[lib]::bundle::tests::options_reject_unknown_and_missing_values",
+  "xtask[lib]::bundle::tests::identity_prefers_flag_then_env_then_ad_hoc",
+  "xtask[lib]::bundle::tests::empty_identity_falls_back_to_ad_hoc",
+  "xtask[lib]::bundle::tests::bundle_refuses_when_target_app_is_running",
+]
+
+[[item]]
+id = "BUNDLE-008"
+title = "Install decision (fresh / replace / refuse running / refuse foreign or unreadable), replace with rollback on a failed swap, and leftover recovery"
+introduced = "v0.5.0-mac.6"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::install::tests::decision_table",
+  "xtask[lib]::bundle::install::tests::replace_bundle_installs_fresh_and_replaces_old",
+  "xtask[lib]::bundle::install::tests::failed_second_rename_restores_the_old_app",
+  "xtask[lib]::bundle::install::tests::leftovers_are_cleaned_and_a_stranded_old_app_is_restored",
+]
+
+[[item]]
+id = "BUNDLE-009"
+title = "The generated Info.plist passes plutil -lint"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "auto"
+tests = ["xtask[lib]::bundle::plist::tests::info_plist_passes_plutil_lint"]
+
+[[item]]
+id = "BUNDLE-010"
+title = "A symlinked /Applications app is replaced without touching the link target, and the running check matches this process's own executable but not another existing executable or a missing path"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::install::tests::replace_bundle_replaces_a_symlinked_app_without_touching_its_target",
+  "xtask[lib]::bundle::install::tests::running_check_finds_this_test_process_only",
+]
+
+[[item]]
+id = "BUNDLE-011"
+title = "A shell in noriba.app launched from Finder / Dock reports a UTF-8 locale for the region (e.g. ja_JP.UTF-8) and Japanese input and output work as with cargo run"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/locale.rs",
+  "crates/noriba-gui/src/platform/macos/locale.rs",
+]
+steps = """
+1. cargo xtask bundle --install
+2. Launch noriba from the Dock or Finder (not from a terminal)
+3. Run `locale` and `echo $LANG`; type and run `echo 日本語`
+"""
+expect = "LANG is the region's UTF-8 locale (ja_JP.UTF-8 on a Japanese setup); Japanese is typed, echoed and shown correctly"
+
+[[item]]
+id = "BUNDLE-012"
+title = "Signed with a self-signed certificate, a second --install keeps the privacy permission granted after the first (e.g. access to Desktop)"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = ["xtask/src/bundle/sign.rs"]
+steps = """
+1. Create a code-signing certificate in Keychain Access (README) and export NORIBA_CODESIGN_IDENTITY
+2. cargo xtask bundle --install, launch noriba from the Dock, run `ls ~/Desktop` and allow the prompt
+3. Quit noriba, cargo xtask bundle --install again, launch, run `ls ~/Desktop`
+"""
+expect = "The second `ls ~/Desktop` lists files without a new permission prompt"
+
+[[item]]
+id = "BUNDLE-013"
+title = "Dock, Finder and the About window show the noriba icon and the current version"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = ["xtask/src/bundle/icon.rs", "xtask/src/bundle/plist.rs"]
+steps = """
+1. cargo xtask bundle --install and launch noriba from the Dock
+2. Look at the Dock icon, /Applications in Finder (Get Info) and noriba > About noriba
+"""
+expect = "The noriba icon everywhere; Get Info and About show the version of crates/noriba-gui/Cargo.toml"
+
+[[item]]
+id = "BUNDLE-014"
+title = "Under the hardened runtime the installed app renders with Metal, starts shells, and writes crash reports"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = ["xtask/src/bundle/sign.rs"]
+steps = """
+1. Launch /Applications/noriba.app from the Dock; open a few terminals and a modal (⌘,)
+2. Quit, run `/Applications/noriba.app/Contents/MacOS/noriba --panic-test`, then launch it from the Dock again
+"""
+expect = "Rendering and shells work as with cargo run; the panic produces a report and the next launch shows the startup crash toast"

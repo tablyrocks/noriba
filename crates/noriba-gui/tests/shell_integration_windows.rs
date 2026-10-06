@@ -95,7 +95,7 @@ fn hermetic_refuses_an_argv_that_does_not_end_in_a_command_payload() {
 }
 
 fn run_integrated_session(choice: ShellChoice) {
-    let (mut spec, _init) = choice.to_pty_spec(120, 30, None, true, None);
+    let (mut spec, _init) = choice.to_pty_spec(120, 30, None, true, None, None);
     hermetic(&mut spec);
     let mut pty = NativePty::spawn(spec).expect("spawn the integrated shell");
     let mut out = Vec::new();

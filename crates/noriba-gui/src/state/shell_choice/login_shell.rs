@@ -40,7 +40,10 @@ pub fn login_shell_family(shell: &Path) -> LoginShellFamily {
 ///   rcfile replays the login sequence).
 /// - anything else: plain `-l`.
 ///
+/// - `lang` (v0.5.0-mac.6, spec §2): when `Some`, `LANG` is added on every branch.
+///
 /// Every branch sets `TERM=xterm-256color`, `TERM_PROGRAM=noriba` and `TERM_PROGRAM_VERSION`.
+#[allow(clippy::too_many_arguments)]
 pub fn login_shell_pty_spec(
     shell: &Path,
     cols: u16,
@@ -49,6 +52,7 @@ pub fn login_shell_pty_spec(
     integration_enabled: bool,
     hook_dir: Option<&Path>,
     user_zdotdir: Option<&OsStr>,
+    lang: Option<&str>,
 ) -> PtySpec {
     let mut env = vec![
         // Children otherwise inherit whatever TERM launched noriba (unset
@@ -61,6 +65,9 @@ pub fn login_shell_pty_spec(
             env!("CARGO_PKG_VERSION").to_string(),
         ),
     ];
+    if let Some(lang) = lang {
+        env.push(("LANG".to_string(), lang.to_string()));
+    }
     let mut args: Vec<OsString> = vec!["-l".into()];
     if let Some(hook) = hook_dir.filter(|_| integration_enabled) {
         match login_shell_family(shell) {

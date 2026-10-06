@@ -71,7 +71,7 @@ fn powershell_and_wsl_specs_carry_no_env() {
         ShellChoice::Wsl { distribution: None },
     ] {
         for integration in [true, false] {
-            let (spec, _) = shell.to_pty_spec(80, 24, None, integration, None);
+            let (spec, _) = shell.to_pty_spec(80, 24, None, integration, None, None);
             assert!(spec.env.is_empty(), "{shell:?} integration={integration}");
         }
     }

@@ -165,7 +165,8 @@ impl ShellChoice {
     /// (`App::hook_dir`); `None` means the hook files are unavailable and
     /// zsh / bash / WSL fall back to their plain launch even when
     /// `integration_enabled` is true. PowerShell carries its hook inline in
-    /// `-Command` and ignores `hook_dir`.
+    /// `-Command` and ignores `hook_dir`. `lang` (v0.5.0-mac.6) is the `LANG`
+    /// for a login shell (`App::lang`); PowerShell and WSL ignore it.
     pub fn to_pty_spec(
         &self,
         cols: u16,
@@ -173,6 +174,7 @@ impl ShellChoice {
         restore_cwd: Option<&Path>,
         integration_enabled: bool,
         hook_dir: Option<&Path>,
+        lang: Option<&str>,
     ) -> (PtySpec, ShellInit) {
         match self {
             ShellChoice::PowerShell5 => (
@@ -252,6 +254,7 @@ impl ShellChoice {
                     integration_enabled,
                     hook_dir,
                     std::env::var_os("ZDOTDIR").as_deref(),
+                    lang,
                 ),
                 ShellInit::None,
             ),

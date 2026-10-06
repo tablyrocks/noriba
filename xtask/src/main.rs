@@ -1,17 +1,21 @@
 use std::path::Path;
 use std::process::ExitCode;
-use xtask::{manifest, merge, pixel, repo_root, run};
+use xtask::{bundle, manifest, merge, pixel, repo_root, run};
 
 const USAGE: &str = "usage: cargo xtask qa lint
        cargo xtask qa run [--record <ver>] [--timeout-test <min>] [--timeout-build <min>] [--gates <a,b,...>]
        cargo xtask qa bless
        cargo xtask qa merge <ver> [--since <ref>] [--allow-mixed] [--with-manual]
-       cargo xtask qa status <ver> [--allow-mixed] [--with-manual]";
+       cargo xtask qa status <ver> [--allow-mixed] [--with-manual]
+       cargo xtask bundle [--install] [--sign <identity>]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("qa") => qa(&args[1..]),
+        Some("bundle") => bundle::parse_bundle_options(&args[1..])
+            .map_err(|e| format!("{e}\n{USAGE}"))
+            .and_then(|opts| bundle::bundle(&repo_root(), &opts)),
         _ => Err(USAGE.to_string()),
     };
     match result {

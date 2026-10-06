@@ -28,6 +28,7 @@ fn pty_spec_for(
     rows: u16,
     integration_enabled: bool,
     hook_dir: Option<&Path>,
+    lang: Option<&str>,
 ) -> (PtySpec, ShellInit) {
     spec.shell.to_pty_spec(
         cols,
@@ -35,6 +36,7 @@ fn pty_spec_for(
         spec.cwd.as_deref(),
         integration_enabled,
         hook_dir,
+        lang,
     )
 }
 
@@ -85,6 +87,7 @@ pub(super) fn restore_from_workspace(
     defaults: TerminalDefaults,
     integration_enabled: bool,
     hook_dir: Option<&Path>,
+    lang: Option<&str>,
     include_pty_output: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let mut state = AppState::from_workspace(&ws);
@@ -95,7 +98,8 @@ pub(super) fn restore_from_workspace(
     let mut failed: Vec<TerminalId> = Vec::new();
     for project in &state.projects {
         for spec in &project.terminals {
-            let (pty_spec, init) = pty_spec_for(spec, cols, rows, integration_enabled, hook_dir);
+            let (pty_spec, init) =
+                pty_spec_for(spec, cols, rows, integration_enabled, hook_dir, lang);
             match spawn_session(
                 pty_spec,
                 init,
@@ -155,11 +159,12 @@ pub(super) fn first_run(
     defaults: TerminalDefaults,
     integration_enabled: bool,
     hook_dir: Option<&Path>,
+    lang: Option<&str>,
     include_pty_output: bool,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
-    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled, hook_dir);
+    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled, hook_dir, lang);
     let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
     let session = spawn_session(
         pty_spec,
@@ -244,7 +249,7 @@ mod tests {
         assert!(matches!(spec.shell, ShellChoice::LoginShell));
 
         for (integration, hook) in [(true, Some(Path::new("/hook"))), (false, None)] {
-            let (pty, _) = pty_spec_for(spec, 80, 24, integration, hook);
+            let (pty, _) = pty_spec_for(spec, 80, 24, integration, hook, None);
             assert_eq!(pty.cwd.as_deref(), Some(cwd.as_path()), "{integration}");
         }
     }

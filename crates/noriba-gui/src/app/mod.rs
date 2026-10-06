@@ -216,6 +216,11 @@ pub struct App {
     /// tests. Every spawn path passes it to `ShellChoice::to_pty_spec`;
     /// `None` makes zsh / bash / WSL fall back to the plain launch.
     hook_dir: Option<PathBuf>,
+    /// v0.5.0-mac.6: `LANG` for login shells, computed once at startup by
+    /// `platform::macos::locale::boot_lang` (spec §2), or `None` (Windows,
+    /// tests, or a launch that already had a locale). Every spawn path
+    /// passes it to `ShellChoice::to_pty_spec`.
+    lang: Option<String>,
     /// v0.4.8: keeps the registered `AppSharedState` alive for the `App`'s
     /// lifetime — `crash::state_hook`'s registry only holds a `Weak`, so
     /// dropping this would make crash snapshots silently stop working.
@@ -527,6 +532,11 @@ impl App {
     /// v0.5.0-mac.5a: see the `hook_dir` field.
     pub fn hook_dir(&self) -> Option<&Path> {
         self.hook_dir.as_deref()
+    }
+
+    /// v0.5.0-mac.6: see the `lang` field.
+    pub fn lang(&self) -> Option<&str> {
+        self.lang.as_deref()
     }
 
     /// Mutable access to the UI/session-routing state.

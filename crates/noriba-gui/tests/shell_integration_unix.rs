@@ -529,6 +529,7 @@ echo "ZD=[${ZDOTDIR-unset}] NU=[${NORIBA_USER_ZDOTDIR-unset}] TP=[$TERM_PROGRAM]
         true,
         Some(&h.hook),
         None,
+        None,
     );
     let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
     drive_standard_session(&mut s);
@@ -586,6 +587,7 @@ echo "ZD=[${ZDOTDIR-unset}] NU=[${NORIBA_USER_ZDOTDIR-unset}]"
         true,
         Some(&h.hook),
         Some(zdot.as_os_str()),
+        None,
     );
     let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
     drive_standard_session(&mut s);
@@ -632,6 +634,7 @@ fn zsh_history_holds_no_hook_lines_and_nothing_is_echoed_before_the_first_prompt
         None,
         true,
         Some(&h.hook),
+        None,
         None,
     );
     let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
@@ -699,6 +702,7 @@ fn zsh_launched_with_a_restored_cwd_starts_there_and_reports_it_encoded() {
         true,
         Some(&h.hook),
         None,
+        None,
     );
     let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
     s.wait_for(PROMPT_END, 1, "first prompt");
@@ -757,6 +761,7 @@ echo "ZD=[${ZDOTDIR-unset}] NU=[${NORIBA_USER_ZDOTDIR-unset}]"
         true,
         Some(&h.hook),
         None,
+        None,
     );
     let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
     drive_standard_session(&mut s);
@@ -801,6 +806,7 @@ fn zsh_prompt_marks_survive_a_theme_that_rebuilds_ps1_in_precmd() {
         true,
         Some(&h.hook),
         None,
+        None,
     );
     let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
     s.wait_for(PROMPT_END, 1, "first prompt (line-init fallback)");
@@ -844,6 +850,7 @@ PROMPT_COMMAND="history -a;"
         true,
         Some(&h.hook),
         None,
+        None,
     );
     let mut s = ShellSession::spawn(spec, &base_env(&h, &work));
     drive_standard_session(&mut s);
@@ -879,6 +886,7 @@ fn integration_disabled_launches_a_plain_login_zsh() {
         None,
         false,
         Some(&h.hook),
+        None,
         None,
     );
     assert!(spec.env.iter().all(|(k, _)| k != "ZDOTDIR"));

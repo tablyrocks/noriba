@@ -102,7 +102,7 @@ fn rcfiles_ps1_install_is_idempotent() {
 // --- to_pty_spec signature and behaviour ---
 #[test]
 fn powershell_to_pty_spec_with_integration_disabled_only_sets_utf8() {
-    let (spec, init) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, false, None);
+    let (spec, init) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, false, None, None);
     let combined: String = spec
         .args
         .iter()
@@ -126,7 +126,7 @@ fn powershell_to_pty_spec_with_integration_disabled_only_sets_utf8() {
 
 #[test]
 fn powershell_to_pty_spec_with_integration_enabled_includes_full_hook() {
-    let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true, None);
+    let (spec, _) = ShellChoice::PowerShell5.to_pty_spec(80, 24, None, true, None, None);
     let combined: String = spec
         .args
         .iter()
@@ -143,7 +143,7 @@ fn powershell_to_pty_spec_with_integration_enabled_includes_full_hook() {
 #[test]
 fn wsl_to_pty_spec_with_integration_disabled_uses_login_shell_launch() {
     let (spec, init) =
-        ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false, None);
+        ShellChoice::Wsl { distribution: None }.to_pty_spec(80, 24, None, false, None, None);
     assert!(matches!(init, ShellInit::None));
     assert!(
         spec.args.iter().all(|a| a != "--exec"),
