@@ -420,6 +420,13 @@ const TESTS: &[MainThreadTest] = &[
             viewer::without_the_viewer_enabled_no_page_is_created,
         )
     },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(30),
+        ..test_runner::test(
+            "viewer::a_turn_queued_before_shutdown_does_not_recreate_the_page",
+            viewer::a_turn_queued_before_shutdown_does_not_recreate_the_page,
+        )
+    },
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

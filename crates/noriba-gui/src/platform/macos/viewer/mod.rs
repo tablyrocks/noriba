@@ -183,9 +183,17 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
 
 /// Release the page: take it out of the host, then remove it from the view
 /// tree (the test harness's teardown; the app-exit path follows in a later
-/// task). The host borrow ends before the AppKit call.
+/// task). The viewer is also disabled and the declaration dropped in the
+/// same borrow, so an `apply_viewer` turn still queued finds nothing to
+/// create. The host borrow ends before the AppKit call.
 pub(crate) fn shutdown(window: &Window) {
-    let page = window.with_viewer_host(|h| h.page.take()).flatten();
+    let page = window
+        .with_viewer_host(|h| {
+            h.enabled = false;
+            h.declared = None;
+            h.page.take()
+        })
+        .flatten();
     if let Some(page) = page {
         page.web.removeFromSuperview();
     }

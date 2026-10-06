@@ -99,3 +99,22 @@ pub fn without_the_viewer_enabled_no_page_is_created() {
     assert!(h.main_window_services().test_viewer_page().is_none());
     assert_eq!(h.main.container.subviews().count(), 1);
 }
+
+pub fn a_turn_queued_before_shutdown_does_not_recreate_the_page() {
+    let dir = HarnessDir::new();
+    let doc = dir.path().join("a.md");
+    std::fs::write(&doc, "# Queued\n").unwrap();
+    let h = MacHarness::boot_with_viewer(dir);
+    let tid = h.with_app(|a| a.test_seed_active_terminal());
+    h.with_app(|a| a.open_viewer(tid, doc));
+    // Declares a visible surface and queues an `apply_viewer` turn, which
+    // has not run yet.
+    h.render();
+    assert!(h.main_window_services().test_viewer_surface().is_some());
+    h.shutdown_viewer();
+    h.pump();
+    h.pump();
+    assert!(h.main_window_services().test_viewer_page().is_none());
+    assert_eq!(h.main.container.subviews().count(), 1, "only the terminal");
+    assert!(!h.take_dispatched().contains(&PendingInput::ViewerCreated));
+}

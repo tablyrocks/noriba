@@ -121,6 +121,12 @@ impl MacHarness {
             .expect("the harness booted an App")
     }
 
+    /// Release the viewer WKWebView the way teardown does (`Drop` runs it
+    /// first); a turn already queued must not recreate the page.
+    pub fn shutdown_viewer(&self) {
+        crate::platform::macos::viewer::shutdown(&self.main_window_services());
+    }
+
     /// `settings` (as loaded from `dir`'s settings.toml by a previous
     /// harness, say), saving into `dir`, which the caller keeps alive.
     /// The settings are used verbatim (unlike `new()`, the clipboard
