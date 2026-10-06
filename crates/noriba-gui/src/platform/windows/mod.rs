@@ -1157,12 +1157,12 @@ mod viewer_slots {
         }
     }
 
-    pub(super) fn count() -> usize {
+    pub(super) fn exists(hwnd: HWND) -> bool {
         SLOTS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .map_or(0, HashMap::len)
+            .is_some_and(|m| m.contains_key(&(hwnd.0 as isize)))
     }
 
     pub(super) fn of(hwnd: HWND) -> Arc<ViewerSlot> {
@@ -1337,10 +1337,11 @@ impl Window {
         viewer_slots::of(self.hwnd).last()
     }
 
-    /// Test-only: how many windows currently hold a viewer slot.
+    /// Test-only: whether `hwnd` currently holds a viewer slot (per window,
+    /// so tests creating windows in parallel cannot disturb the answer).
     #[doc(hidden)]
-    pub fn test_viewer_slot_count() -> usize {
-        viewer_slots::count()
+    pub fn test_viewer_slot_exists(hwnd: HWND) -> bool {
+        viewer_slots::exists(hwnd)
     }
 
     /// Test-only: which (terminal, doc version) was last pushed.

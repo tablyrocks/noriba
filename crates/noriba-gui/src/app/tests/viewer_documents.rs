@@ -107,12 +107,15 @@ fn an_update_of_the_active_terminal_wakes_the_anim_tick_for_the_flash() {
         content: doc("a"),
     });
     assert!(app.state().viewer.get(tid).unwrap().updated_at.is_none());
+    assert!(!app.wants_anim_tick());
     app.test_apply_load_event(LoadEvent::Loaded {
         key,
         content: doc("b"),
     });
     assert!(app.state().viewer.get(tid).unwrap().updated_at.is_some());
-    assert!(crate::window::anim_tick_is_awake());
+    // The App-level predicate, not the process-wide flag that every App in
+    // this test binary writes.
+    assert!(app.wants_anim_tick());
 }
 
 #[test]

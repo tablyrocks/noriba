@@ -522,16 +522,21 @@ impl App {
     /// `on_hover_change`/`start_gradient_transition`'s own (hover-only)
     /// recompute.
     fn refresh_anim_tick_awake(&self) {
-        set_anim_tick_awake(
-            !self.state.window_state.is_hidden()
-                && (self.animations.is_active()
-                    || self.is_modal_animating()
-                    || self.bell_flash.is_some()
-                    || self
-                        .state
-                        .viewer
-                        .flash_active(Instant::now(), std::time::Duration::ZERO)),
-        );
+        set_anim_tick_awake(self.wants_anim_tick());
+    }
+
+    /// The predicate `refresh_anim_tick_awake` publishes to the process-wide
+    /// anim-tick flag. Tests assert this per-App value, since the global
+    /// flag is written by every App in the test binary.
+    fn wants_anim_tick(&self) -> bool {
+        !self.state.window_state.is_hidden()
+            && (self.animations.is_active()
+                || self.is_modal_animating()
+                || self.bell_flash.is_some()
+                || self
+                    .state
+                    .viewer
+                    .flash_active(Instant::now(), std::time::Duration::ZERO))
     }
 
     /// Mark the client area dirty so Windows schedules a repaint.
