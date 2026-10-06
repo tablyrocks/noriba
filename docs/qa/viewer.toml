@@ -255,7 +255,7 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-011"
-title = "IPC server: a request reaches the queue and the reply returns, garbage and oversized requests get errors without reaching the queue, a missing reply answers not-responding after the timeout, requests are served in turn; the Windows pipe grants only the current user and SYSTEM and refuses a second server, the unix socket is private (0600) and removed on drop"
+title = "IPC server: a request reaches the queue and the reply returns, garbage and oversized requests get errors without reaching the queue, a missing reply answers not-responding after the timeout, requests are served in turn; the Windows pipe grants only the current user and SYSTEM, refuses a second server and answers every request of 16 clients released together for 8 rounds, the unix socket is private (0600) and removed on drop"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -272,6 +272,7 @@ tests_windows = [
   "noriba-gui[test:viewer_ipc]::several_requests_are_served_in_turn",
   "noriba-gui[test:viewer_ipc]::a_second_server_on_the_same_endpoint_is_refused",
   "noriba-gui[test:viewer_ipc]::the_pipe_grants_only_the_current_user_and_system",
+  "noriba-gui[test:viewer_ipc]::racing_clients_are_all_served",
 ]
 tests_macos = [
   "noriba-gui[test:viewer_ipc]::a_request_reaches_the_queue_and_the_reply_reaches_the_client",
@@ -283,7 +284,7 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-012"
-title = "noriba-cli: open sends an absolute path and exits 0, a refusal prints the reason and exits 1, an unreachable endpoint exits 1, usage errors and running outside noriba exit 2, --help exits 0 (also with a closed stdout, without panicking), a non-UTF-8 path is reported"
+title = "noriba-cli: open sends an absolute path and exits 0, a refusal prints the reason and exits 1, an unreachable endpoint exits 1, usage errors and running outside noriba exit 2, --help exits 0 (also with a closed stdout, without panicking), a non-UTF-8 path is reported, 8 concurrent CLIs all exit 0 (Windows: a busy pipe is retried until it is free instead of failing)"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -295,6 +296,18 @@ tests = [
   "noriba-gui[test:noriba_cli]::usage_errors_exit_two_and_help_exits_zero",
   "noriba-gui[test:noriba_cli]::a_non_utf8_path_is_reported_and_exits_one",
   "noriba-gui[test:noriba_cli]::help_with_a_closed_stdout_still_exits_zero_without_panicking",
+  "noriba-gui[test:noriba_cli]::concurrent_clis_all_succeed",
+]
+tests_windows = [
+  "noriba-gui[test:noriba_cli]::open_sends_an_absolute_path_and_exits_zero",
+  "noriba-gui[test:noriba_cli]::a_refusal_prints_the_reason_and_exits_one",
+  "noriba-gui[test:noriba_cli]::unreachable_endpoint_exits_one",
+  "noriba-gui[test:noriba_cli]::outside_noriba_exits_two",
+  "noriba-gui[test:noriba_cli]::usage_errors_exit_two_and_help_exits_zero",
+  "noriba-gui[test:noriba_cli]::a_non_utf8_path_is_reported_and_exits_one",
+  "noriba-gui[test:noriba_cli]::help_with_a_closed_stdout_still_exits_zero_without_panicking",
+  "noriba-gui[test:noriba_cli]::concurrent_clis_all_succeed",
+  "noriba-gui[test:noriba_cli]::a_busy_pipe_is_retried_until_it_is_free",
 ]
 
 [[item]]

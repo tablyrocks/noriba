@@ -126,12 +126,31 @@ fn resolve_path(file: &OsString, cwd: &Path, distro: Option<&str>) -> PathBuf {
     }
 }
 
+/// `ERROR_PIPE_BUSY`: every instance is connected to another client.
+#[cfg(windows)]
+const ERROR_PIPE_BUSY: i32 = 231;
+
 #[cfg(windows)]
 fn round_trip(endpoint: &str, line: &str) -> std::io::Result<String> {
-    let mut pipe = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(endpoint)?;
+    // Several clients at once can find every pipe instance taken until the
+    // server has created the next one: retry a busy pipe within the budget.
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let mut pipe = loop {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(endpoint)
+        {
+            Ok(p) => break p,
+            Err(e)
+                if e.raw_os_error() == Some(ERROR_PIPE_BUSY)
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(e),
+        }
+    };
     pipe.write_all(line.as_bytes())?;
     read_line_with_timeout(pipe)
 }

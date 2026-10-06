@@ -222,3 +222,71 @@ fn the_pipe_grants_only_the_current_user_and_system() {
     expected.sort();
     assert_eq!(sids, expected);
 }
+
+/// 16 clients released together, 8 rounds: every request is answered. An
+/// open may find every instance busy (`ERROR_PIPE_BUSY`, retried here as
+/// `noriba-cli` does) but never fails any other way, and the server keeps
+/// accepting after each burst.
+#[cfg(windows)]
+#[test]
+fn racing_clients_are_all_served() {
+    const THREADS: usize = 16;
+    const ROUNDS: usize = 8;
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let server = IpcServer::start(unique_endpoint()).unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(THREADS));
+    let clients: Vec<_> = (0..THREADS)
+        .map(|i| {
+            let ep = server.endpoint().to_string();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || -> Result<usize, String> {
+                let mut busy = 0;
+                for round in 0..ROUNDS {
+                    barrier.wait();
+                    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                    let mut pipe = loop {
+                        match std::fs::OpenOptions::new().read(true).write(true).open(&ep) {
+                            Ok(p) => break p,
+                            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
+                                busy += 1;
+                                if std::time::Instant::now() > deadline {
+                                    return Err(format!("{i}/{round}: busy for 5 s"));
+                                }
+                                std::thread::sleep(Duration::from_millis(1));
+                            }
+                            Err(e) => return Err(format!("{i}/{round}: {e}")),
+                        }
+                    };
+                    pipe.write_all(close_request("t").as_bytes())
+                        .map_err(|e| e.to_string())?;
+                    let mut out = String::new();
+                    BufReader::new(pipe)
+                        .read_line(&mut out)
+                        .map_err(|e| e.to_string())?;
+                    if !decode_response(out.trim_end())
+                        .map_err(|e| e.to_string())?
+                        .ok
+                    {
+                        return Err(format!("{i}/{round}: refused"));
+                    }
+                }
+                Ok(busy)
+            })
+        })
+        .collect();
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let mut answered = 0;
+    while answered < THREADS * ROUNDS && std::time::Instant::now() < deadline {
+        match server.try_recv() {
+            Some(p) => {
+                p.reply(IpcResponse::ok());
+                answered += 1;
+            }
+            None => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
+    for c in clients {
+        c.join().unwrap().unwrap();
+    }
+    assert_eq!(answered, THREADS * ROUNDS);
+}

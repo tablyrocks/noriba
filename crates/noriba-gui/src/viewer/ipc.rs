@@ -323,6 +323,31 @@ mod imp {
     // SAFETY: a kernel handle value may be used from any thread.
     unsafe impl Send for SendHandle {}
 
+    /// A connected pipe instance on its way to its connection thread. If the
+    /// thread is never started (spawn failure drops the closure), `Drop`
+    /// disconnects and closes the instance so it does not leak.
+    struct ConnectedPipe(HANDLE);
+    // SAFETY: a kernel handle value may be used from any thread.
+    unsafe impl Send for ConnectedPipe {}
+
+    impl ConnectedPipe {
+        fn into_raw(self) -> HANDLE {
+            let h = self.0;
+            std::mem::forget(self);
+            h
+        }
+    }
+
+    impl Drop for ConnectedPipe {
+        fn drop(&mut self) {
+            // SAFETY: we own the handle.
+            unsafe {
+                let _ = DisconnectNamedPipe(self.0);
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
     impl IpcServer {
         pub fn start(endpoint: String) -> std::io::Result<IpcServer> {
             let name: Vec<u16> = endpoint.encode_utf16().chain(Some(0)).collect();
@@ -388,13 +413,24 @@ mod imp {
                 }
                 continue;
             }
+            // Create the next listening instance BEFORE handing this one off,
+            // so the name always has a listening instance: no window in which
+            // another user could create the pipe or a concurrent client gets
+            // "not found" / "busy". A failure is retried at the top of the loop.
+            match create_instance(&name, &sd, false) {
+                Ok(h) => next = Some(SendHandle(h)),
+                Err(e) => {
+                    tracing::warn!(error = %e, "viewer IPC: cannot create a pipe instance");
+                }
+            }
             let (tx, wake) = (tx.clone(), wake.clone());
-            let owned = SendHandle(handle);
+            let owned = ConnectedPipe(handle);
+            // A spawn failure drops the closure and with it `owned`, which
+            // disconnects and closes the instance.
             let _ = std::thread::Builder::new()
                 .name("noriba-viewer-ipc-conn".into())
                 .spawn(move || {
-                    let owned = owned;
-                    let h = owned.0;
+                    let h = owned.into_raw();
                     // SAFETY: ownership of the handle moves into the File.
                     let file = unsafe { std::fs::File::from_raw_handle(h.0 as *mut _) };
                     let file = serve(file, &tx, &wake);
