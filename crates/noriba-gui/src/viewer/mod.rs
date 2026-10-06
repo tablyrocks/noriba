@@ -4,6 +4,9 @@
 pub mod ipc;
 pub mod keys;
 pub mod layout;
+pub mod page_script;
+pub mod page_sync;
+pub mod resource;
 pub mod session_env;
 pub mod state;
 pub mod surface;

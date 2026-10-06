@@ -513,6 +513,8 @@ impl App {
             copy_request: self.viewer_copy_request,
             visible: !self.inline_modal_shown(),
             focus: self.state.viewer.focused,
+            doc_dir: s.path.parent().map(std::path::Path::to_path_buf),
+            scale: self.present_scale(),
         })
     }
 

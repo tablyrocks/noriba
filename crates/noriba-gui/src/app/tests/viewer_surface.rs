@@ -83,3 +83,16 @@ fn page_ready_makes_the_next_declaration_resend_the_document() {
     app.render().unwrap();
     assert_eq!(app.window().test_viewer_pushed(), Some((tid, 0)));
 }
+
+#[test]
+fn the_surface_carries_the_document_folder_and_the_scale() {
+    let (mut app, _tid) = app_with_viewer();
+    app.render().unwrap();
+    let s = app.window().test_viewer_surface().unwrap();
+    assert_eq!(
+        s.doc_dir.as_deref(),
+        std::path::Path::new("/w/a.md").parent()
+    );
+    assert_eq!(s.scale, app.present_scale());
+    assert!(s.scale > 0.0);
+}

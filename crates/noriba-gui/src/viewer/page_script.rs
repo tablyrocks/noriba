@@ -1,0 +1,94 @@
+//! JavaScript that calls the shell's `window.noriba` (viewer.js). Every
+//! argument goes through serde_json, so document text can never break
+//! out of the call.
+
+use serde_json::json;
+
+use crate::viewer::state::{DocContent, ViewMode};
+use crate::viewer::surface::PageTheme;
+
+fn mode_str(m: ViewMode) -> &'static str {
+    match m {
+        ViewMode::Preview => "preview",
+        ViewMode::Raw => "raw",
+    }
+}
+
+pub fn set_document(content: &DocContent, mode: ViewMode, scroll: Option<f32>) -> String {
+    let arg = json!({ "html": content.html, "raw": content.raw, "mode": mode_str(mode), "scroll": scroll });
+    format!("window.noriba.setDocument({arg});")
+}
+
+pub fn set_theme(theme: &PageTheme) -> String {
+    let map: serde_json::Map<String, serde_json::Value> = theme
+        .vars
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), serde_json::Value::String(v.clone())))
+        .collect();
+    format!(
+        "window.noriba.setTheme({});",
+        serde_json::Value::Object(map)
+    )
+}
+
+pub fn set_mode(mode: ViewMode) -> String {
+    format!("window.noriba.setMode({});", json!(mode_str(mode)))
+}
+
+pub fn set_status(text: Option<&str>) -> String {
+    format!("window.noriba.setStatus({});", json!(text.unwrap_or("")))
+}
+
+pub fn request_copy() -> String {
+    "window.noriba.requestCopy();".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn document_arguments_are_json_so_any_text_is_safe() {
+        let c = DocContent {
+            html: "<p>a</p>".into(),
+            raw: "a\"b\u{2028}</script>".into(),
+        };
+        let js = set_document(&c, ViewMode::Raw, Some(0.25));
+        assert!(js.starts_with("window.noriba.setDocument("), "{js}");
+        let arg = js
+            .trim_start_matches("window.noriba.setDocument(")
+            .trim_end_matches(");");
+        let v: serde_json::Value = serde_json::from_str(arg).unwrap();
+        assert_eq!(v["raw"], "a\"b\u{2028}</script>");
+        assert_eq!(v["mode"], "raw");
+        assert_eq!(v["scroll"], 0.25);
+        let keep = set_document(&c, ViewMode::Preview, None);
+        assert!(keep.contains("\"scroll\":null"), "{keep}");
+    }
+
+    #[test]
+    fn status_and_mode_calls() {
+        assert_eq!(
+            set_mode(ViewMode::Preview),
+            "window.noriba.setMode(\"preview\");"
+        );
+        assert_eq!(set_status(None), "window.noriba.setStatus(\"\");");
+        assert_eq!(
+            set_status(Some("見つかりません")),
+            "window.noriba.setStatus(\"見つかりません\");"
+        );
+        assert_eq!(request_copy(), "window.noriba.requestCopy();");
+    }
+
+    #[test]
+    fn theme_is_an_object_of_css_variables() {
+        let t = PageTheme {
+            dark: true,
+            vars: vec![("--bg", "#000000".into())],
+        };
+        assert_eq!(
+            set_theme(&t),
+            "window.noriba.setTheme({\"--bg\":\"#000000\"});"
+        );
+    }
+}

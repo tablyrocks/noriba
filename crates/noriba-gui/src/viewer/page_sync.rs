@@ -1,0 +1,222 @@
+//! What to send to the page for a declaration (spec §3.4, §5.3): pure,
+//! shared by both platforms. `reset` after a (re)load of the shell page.
+
+use crate::state::ids::TerminalId;
+use crate::viewer::page_script;
+use crate::viewer::state::{DocContent, ViewMode};
+use crate::viewer::surface::{PageTheme, ViewerSurfaceSpec};
+
+#[derive(Debug, Default)]
+pub struct PageSync {
+    doc: Option<(TerminalId, u64)>,
+    theme: Option<PageTheme>,
+    mode: Option<ViewMode>,
+    status: Option<Option<String>>,
+    copy_request: Option<u64>,
+    /// An empty document was sent for a terminal still loading; its real
+    /// content opens at the saved scroll instead of the page's position.
+    scroll_pending: bool,
+}
+
+impl PageSync {
+    pub fn reset(&mut self) {
+        let copy = self.copy_request;
+        *self = Self {
+            copy_request: copy,
+            ..Self::default()
+        };
+    }
+
+    pub fn plan(&mut self, spec: &ViewerSurfaceSpec) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.theme.as_ref() != Some(&spec.theme) {
+            out.push(page_script::set_theme(&spec.theme));
+            self.theme = Some(spec.theme.clone());
+        }
+        let key = (spec.terminal, spec.doc_version);
+        let switched = self.doc.map(|(t, _)| t) != Some(spec.terminal);
+        if self.doc != Some(key) {
+            let empty = DocContent {
+                html: String::new(),
+                raw: String::new(),
+            };
+            match &spec.content {
+                Some(c) => {
+                    let scroll = (switched || self.scroll_pending).then_some(spec.scroll);
+                    out.push(page_script::set_document(c, spec.mode, scroll));
+                    self.scroll_pending = false;
+                    self.doc = Some(key);
+                    self.mode = Some(spec.mode);
+                }
+                None if switched => {
+                    out.push(page_script::set_document(&empty, spec.mode, Some(0.0)));
+                    self.scroll_pending = true;
+                    self.doc = Some(key);
+                    self.mode = Some(spec.mode);
+                }
+                None => {}
+            }
+        }
+        if self.mode != Some(spec.mode) {
+            out.push(page_script::set_mode(spec.mode));
+            self.mode = Some(spec.mode);
+        }
+        if self.status.as_ref() != Some(&spec.status_text) {
+            out.push(page_script::set_status(spec.status_text.as_deref()));
+            self.status = Some(spec.status_text.clone());
+        }
+        if let Some(last) = self.copy_request
+            && spec.copy_request > last
+        {
+            out.push(page_script::request_copy());
+        }
+        self.copy_request = Some(spec.copy_request);
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::ids::TerminalId;
+    use crate::viewer::surface::{PageTheme, ViewerSurfaceSpec};
+    use std::sync::Arc;
+
+    fn spec(t: TerminalId, version: u64, html: Option<&str>) -> ViewerSurfaceSpec {
+        ViewerSurfaceSpec {
+            body_rect_dip: noriba_render::Rect::new(0.0, 0.0, 100.0, 100.0),
+            terminal: t,
+            doc_version: version,
+            content: html.map(|h| {
+                Arc::new(DocContent {
+                    html: h.into(),
+                    raw: h.into(),
+                })
+            }),
+            mode: ViewMode::Preview,
+            theme: PageTheme {
+                dark: true,
+                vars: vec![("--bg", "#000".into())],
+            },
+            scroll: 0.5,
+            status_text: None,
+            copy_request: 0,
+            visible: true,
+            focus: false,
+            doc_dir: None,
+            scale: 1.0,
+        }
+    }
+
+    fn doc_call(calls: &[String]) -> &String {
+        calls
+            .iter()
+            .find(|c| c.starts_with("window.noriba.setDocument("))
+            .unwrap()
+    }
+
+    #[test]
+    fn the_first_plan_sends_theme_document_with_scroll_and_status_once() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        let calls = s.plan(&spec(t, 1, Some("<h1>A</h1>")));
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.starts_with("window.noriba.setTheme("))
+        );
+        let doc = doc_call(&calls);
+        assert!(doc.contains("\"scroll\":0.5"), "{doc}");
+        assert!(
+            s.plan(&spec(t, 1, Some("<h1>A</h1>"))).is_empty(),
+            "nothing changed"
+        );
+    }
+
+    #[test]
+    fn a_new_version_on_the_same_terminal_keeps_the_page_scroll() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        s.plan(&spec(t, 1, Some("a")));
+        let calls = s.plan(&spec(t, 2, Some("b")));
+        let doc = doc_call(&calls);
+        assert!(doc.contains("\"scroll\":null"), "{doc}");
+    }
+
+    #[test]
+    fn switching_to_a_terminal_whose_document_is_still_loading_clears_the_page() {
+        let (a, b) = (TerminalId::new(), TerminalId::new());
+        let mut s = PageSync::default();
+        s.plan(&spec(a, 3, Some("<h1>A</h1>")));
+        let calls = s.plan(&spec(b, 0, None));
+        let doc = doc_call(&calls);
+        assert!(
+            doc.contains("\"html\":\"\""),
+            "the previous terminal's page must not stay: {doc}"
+        );
+        let back = s.plan(&spec(a, 3, Some("<h1>A</h1>")));
+        let doc = doc_call(&back);
+        assert!(
+            doc.contains("\"scroll\":0.5"),
+            "back on A, its own scroll: {doc}"
+        );
+    }
+
+    #[test]
+    fn a_document_that_finishes_loading_after_a_switch_opens_at_its_saved_scroll() {
+        let (a, b) = (TerminalId::new(), TerminalId::new());
+        let mut s = PageSync::default();
+        s.plan(&spec(a, 1, Some("a")));
+        s.plan(&spec(b, 0, None));
+        let calls = s.plan(&spec(b, 1, Some("b")));
+        let doc = doc_call(&calls);
+        assert!(doc.contains("\"scroll\":0.5"), "{doc}");
+        let later = s.plan(&spec(b, 2, Some("c")));
+        assert!(doc_call(&later).contains("\"scroll\":null"));
+    }
+
+    #[test]
+    fn copy_requests_are_edge_triggered_and_a_reset_resends_everything() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        let mut sp = spec(t, 1, Some("a"));
+        sp.copy_request = 7; // a counter that was already non-zero
+        assert!(!s.plan(&sp).iter().any(|c| c.contains("requestCopy")));
+        sp.copy_request = 8;
+        assert_eq!(
+            s.plan(&sp),
+            vec![crate::viewer::page_script::request_copy()]
+        );
+        s.reset();
+        let again = s.plan(&sp);
+        assert!(
+            again
+                .iter()
+                .any(|c| c.starts_with("window.noriba.setDocument("))
+        );
+        assert!(
+            !again.iter().any(|c| c.contains("requestCopy")),
+            "a reset is not a copy"
+        );
+    }
+
+    #[test]
+    fn mode_and_status_changes_without_a_new_document() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        let mut sp = spec(t, 1, Some("a"));
+        s.plan(&sp);
+        sp.mode = ViewMode::Raw;
+        assert_eq!(
+            s.plan(&sp),
+            vec![crate::viewer::page_script::set_mode(ViewMode::Raw)]
+        );
+        sp.status_text = Some("削除されました".into());
+        assert_eq!(
+            s.plan(&sp),
+            vec![crate::viewer::page_script::set_status(Some(
+                "削除されました"
+            ))]
+        );
+    }
+}

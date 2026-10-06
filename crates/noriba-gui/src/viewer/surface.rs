@@ -33,6 +33,10 @@ pub struct ViewerSurfaceSpec {
     pub copy_request: u64,
     pub visible: bool,
     pub focus: bool,
+    /// The shown document's folder (images are served from under it).
+    pub doc_dir: Option<std::path::PathBuf>,
+    /// The window's DIP to physical pixel scale for `body_rect_dip`.
+    pub scale: f32,
 }
 
 /// The last declared surface and what was last pushed to the page; the
