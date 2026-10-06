@@ -13,6 +13,21 @@ use noriba_viewer::protocol::{IpcRequest, decode_response, encode_request};
 const USAGE: &str = "usage:\n  noriba-cli open <file>   show <file> in this terminal's viewer\n  noriba-cli close         close this terminal's viewer\n  noriba-cli --help | --version\n";
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Writes `text` ignoring any error: `print!` would panic (exit 101) when the
+/// stream is closed, e.g. `noriba-cli --help | head -0`.
+fn emit(w: &mut impl Write, text: &str) {
+    let _ = w.write_all(text.as_bytes());
+    let _ = w.flush();
+}
+
+fn out(text: &str) {
+    emit(&mut std::io::stdout(), text);
+}
+
+fn err(text: &str) {
+    emit(&mut std::io::stderr(), text);
+}
+
 enum Op {
     Open(OsString),
     Close,
@@ -25,17 +40,21 @@ fn main() -> ExitCode {
     let words: Vec<Option<&str>> = args.iter().map(|a| a.to_str()).collect();
     let op = match words.as_slice() {
         [Some("--help")] | [Some("-h")] => {
-            print!("{USAGE}");
+            out(USAGE);
             return ExitCode::SUCCESS;
         }
         [Some("--version")] => {
-            println!("noriba-cli {}", env!("CARGO_PKG_VERSION"));
+            out(&format!(
+                "noriba-cli {}
+",
+                env!("CARGO_PKG_VERSION")
+            ));
             return ExitCode::SUCCESS;
         }
         [Some("open"), _] => Op::Open(args[1].clone()),
         [Some("close")] => Op::Close,
         _ => {
-            eprint!("{USAGE}");
+            err(USAGE);
             return ExitCode::from(2);
         }
     };
@@ -43,9 +62,8 @@ fn main() -> ExitCode {
         std::env::var("NORIBA_TERMINAL_ID"),
         std::env::var("NORIBA_IPC"),
     ) else {
-        eprintln!(
-            "noriba-cli: run this inside a noriba terminal (NORIBA_TERMINAL_ID / NORIBA_IPC are not set)"
-        );
+        err("noriba-cli: run this inside a noriba terminal (NORIBA_TERMINAL_ID / NORIBA_IPC are not set)
+");
         return ExitCode::from(2);
     };
     let request = match op {
@@ -62,7 +80,10 @@ fn main() -> ExitCode {
     let line = match encode_request(&request) {
         Ok(line) => line,
         Err(e) => {
-            eprintln!("noriba-cli: {e}");
+            err(&format!(
+                "noriba-cli: {e}
+"
+            ));
             return ExitCode::from(1);
         }
     };
@@ -70,19 +91,26 @@ fn main() -> ExitCode {
         Ok(answer) => match decode_response(answer.trim_end()) {
             Ok(r) if r.ok => ExitCode::SUCCESS,
             Ok(r) => {
-                eprintln!(
-                    "noriba-cli: {}",
+                err(&format!(
+                    "noriba-cli: {}
+",
                     r.error.unwrap_or_else(|| "refused".into())
-                );
+                ));
                 ExitCode::from(1)
             }
             Err(e) => {
-                eprintln!("noriba-cli: bad answer from noriba: {e}");
+                err(&format!(
+                    "noriba-cli: bad answer from noriba: {e}
+"
+                ));
                 ExitCode::from(1)
             }
         },
         Err(e) => {
-            eprintln!("noriba-cli: cannot reach noriba: {e}");
+            err(&format!(
+                "noriba-cli: cannot reach noriba: {e}
+"
+            ));
             ExitCode::from(1)
         }
     }
@@ -130,4 +158,28 @@ fn read_line_with_timeout<R: std::io::Read + Send + 'static>(r: R) -> std::io::R
                 "noriba is not responding",
             ))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::emit;
+
+    struct Broken;
+    impl std::io::Write for Broken {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    #[test]
+    fn emit_ignores_write_errors() {
+        emit(
+            &mut Broken,
+            "hello
+",
+        );
+    }
 }

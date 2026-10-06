@@ -148,3 +148,25 @@ fn a_non_utf8_path_is_reported_and_exits_one() {
     assert!(err.starts_with("noriba-cli: "), "{err}");
     assert!(!err.contains("cannot reach"), "{err}");
 }
+
+/// Output to a closed stdout must not panic (exit 101): help still exits 0.
+/// The read end is dropped right after spawn, so the child's write normally
+/// fails; if the child wins the race the run is still valid, only weaker.
+#[test]
+fn help_with_a_closed_stdout_still_exits_zero_without_panicking() {
+    for _ in 0..5 {
+        let mut child = cli()
+            .arg("--help")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdout.take());
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("panicked"),
+            "{out:?}"
+        );
+    }
+}
