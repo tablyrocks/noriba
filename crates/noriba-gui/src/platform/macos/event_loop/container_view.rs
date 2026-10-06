@@ -90,7 +90,7 @@ impl ContainerView {
     }
 
     /// The terminal view, while it is alive.
-    pub fn terminal(&self) -> Option<Retained<TerminalView>> {
+    pub(crate) fn terminal(&self) -> Option<Retained<TerminalView>> {
         self.ivars().terminal.load()
     }
 

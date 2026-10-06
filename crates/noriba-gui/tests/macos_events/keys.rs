@@ -24,8 +24,9 @@ fn key_down(h: &MacHarness, flags: F, chars: &str, ignoring: &str, code: u16) {
 }
 
 /// A Command chord through the key-equivalent order: the window's search
-/// (which asks the view), then the main menu's. `NSApp.sendEvent:` never
-/// reaches an inactive app's window (Task 0 Q3 / Q11). Returns what the
+/// (which asks the ContainerView, the window's content view), then the
+/// main menu's. `NSApp.sendEvent:` never reaches an inactive app's window
+/// (Task 0 Q3 / Q11). Returns what the
 /// view's router answered, so a test can prove the chord really went
 /// through the view and not only through the menu.
 fn send_key(h: &MacHarness, flags: F, chars: &str, ignoring: &str, code: u16) -> Vec<KeyRouted> {
