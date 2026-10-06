@@ -13,7 +13,7 @@ use crate::shortcut::{
 };
 use crate::state::project::TerminalStatus;
 
-use super::App;
+use super::{App, ClipboardChord};
 
 /// What a noriba (non-AppKit-standard) menu item does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,8 +303,12 @@ impl App {
                 ShortcutAction::SelectTerminalByIndex(i) => active_project
                     .is_some_and(|p| (1..=p.terminals.len()).contains(&usize::from(i))),
             },
-            MenuCommand::Copy => self.selected_text().is_some_and(|t| !t.is_empty()),
-            MenuCommand::Paste => active_alive,
+            // A focused viewer page owns the clipboard chords: Copy asks the
+            // page, Paste does nothing (read-only page).
+            MenuCommand::Copy => {
+                self.viewer_has_focus() || self.selected_text().is_some_and(|t| !t.is_empty())
+            }
+            MenuCommand::Paste => !self.viewer_has_focus() && active_alive,
             MenuCommand::About | MenuCommand::Exit => true,
         }
     }
@@ -328,9 +332,11 @@ impl App {
             MenuCommand::Shortcut(action) => {
                 self.dispatch_shortcut(action);
             }
-            MenuCommand::Copy => self.copy_selection_to_clipboard(),
+            MenuCommand::Copy => {
+                self.handle_clipboard_chord(ClipboardChord::Copy);
+            }
             MenuCommand::Paste => {
-                self.paste_clipboard();
+                self.handle_clipboard_chord(ClipboardChord::Paste);
             }
             MenuCommand::About => self.open_about(),
             MenuCommand::Exit => self.on_close_request(),

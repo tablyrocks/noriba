@@ -110,3 +110,28 @@ fn chords_use_the_terminal_when_the_viewer_has_no_focus() {
     assert!(app.handle_clipboard_chord(ClipboardChord::Paste));
     assert!(!fake.lock().unwrap().outgoing().is_empty());
 }
+
+#[test]
+fn menu_copy_and_paste_follow_viewer_focus() {
+    use crate::app::MenuCommand;
+    let mut app = App::new_test_app().unwrap();
+    let (tid, fake) = app.test_seed_fake_session();
+    app.test_state_mut()
+        .viewer
+        .open(tid, PathBuf::from("/w/a.md"), true);
+    assert!(app.window().write_clipboard_text("menu"));
+    // No viewer focus: Copy needs a selection, Paste is enabled.
+    assert!(!app.menu_item_enabled(MenuCommand::Copy));
+    assert!(app.menu_item_enabled(MenuCommand::Paste));
+    app.set_viewer_focused(true);
+    assert!(app.menu_item_enabled(MenuCommand::Copy));
+    assert!(!app.menu_item_enabled(MenuCommand::Paste));
+    let before = app.test_viewer_copy_request();
+    app.dispatch_menu(MenuCommand::Copy);
+    assert_eq!(app.test_viewer_copy_request(), before + 1);
+    app.dispatch_menu(MenuCommand::Paste);
+    assert!(fake.lock().unwrap().outgoing().is_empty());
+    app.set_viewer_focused(false);
+    app.dispatch_menu(MenuCommand::Paste);
+    assert!(!fake.lock().unwrap().outgoing().is_empty());
+}

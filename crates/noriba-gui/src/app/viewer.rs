@@ -246,15 +246,19 @@ impl App {
         self.state.window_state.focused && !self.state.viewer.focused
     }
 
-    /// A noriba copy / paste chord while the viewer page may have focus.
-    /// Returns whether the chord was consumed.
-    pub fn handle_clipboard_chord(&mut self, chord: ClipboardChord) -> bool {
-        let viewer_has_focus = self.state.viewer.focused
+    /// Whether the active terminal's viewer page currently has focus.
+    pub(super) fn viewer_has_focus(&self) -> bool {
+        self.state.viewer.focused
             && self
                 .state
                 .active_terminal
-                .is_some_and(|t| self.state.viewer.get(t).is_some());
-        match (chord, viewer_has_focus) {
+                .is_some_and(|t| self.state.viewer.get(t).is_some())
+    }
+
+    /// A noriba copy / paste chord while the viewer page may have focus.
+    /// Returns whether the chord was consumed.
+    pub fn handle_clipboard_chord(&mut self, chord: ClipboardChord) -> bool {
+        match (chord, self.viewer_has_focus()) {
             (ClipboardChord::Copy, true) => {
                 self.viewer_copy_request += 1;
                 self.invalidate();
