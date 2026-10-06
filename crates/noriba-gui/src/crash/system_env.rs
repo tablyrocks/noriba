@@ -19,7 +19,7 @@ pub fn collect() -> SystemEnv {
     }
 }
 
-fn rtl_version() -> windows::Win32::System::SystemInformation::OSVERSIONINFOW {
+pub(crate) fn rtl_version() -> windows::Win32::System::SystemInformation::OSVERSIONINFOW {
     use windows::Wdk::System::SystemServices::RtlGetVersion;
     use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
     let mut info = OSVERSIONINFOW {
@@ -137,9 +137,35 @@ fn primary_dpi() -> u32 {
     unsafe { GetDpiForSystem() }
 }
 
+/// v0.4.24: the About dialog's OS line. `RtlGetVersion` still reports
+/// 10.0 on Windows 11, so 10.0 with build 22000 or later is named
+/// Windows 11. The crash report keeps `os_version_string`'s raw form.
+pub(crate) fn windows_label(major: u32, minor: u32, build: u32) -> String {
+    let name = match (major, minor) {
+        (10, 0) if build >= 22000 => "Windows 11".to_string(),
+        (10, 0) => "Windows 10".to_string(),
+        (major, minor) => format!("Windows {major}.{minor}"),
+    };
+    format!("{name} (Build {build})")
+}
+
+/// `windows_label` for the running OS.
+pub(crate) fn windows_os_label() -> String {
+    let info = rtl_version();
+    windows_label(info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_22000_and_later_is_windows_11() {
+        assert_eq!(windows_label(10, 0, 26300), "Windows 11 (Build 26300)");
+        assert_eq!(windows_label(10, 0, 22000), "Windows 11 (Build 22000)");
+        assert_eq!(windows_label(10, 0, 19045), "Windows 10 (Build 19045)");
+        assert_eq!(windows_label(6, 3, 9600), "Windows 6.3 (Build 9600)");
+    }
 
     #[test]
     fn collect_returns_reasonable_values() {

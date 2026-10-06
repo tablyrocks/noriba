@@ -18,4 +18,38 @@ fn main() {
         .unwrap_or_else(|| "unknown".to_string());
     println!("cargo:rustc-env=RUSTC_VERSION={}", version);
     println!("cargo:rerun-if-env-changed=RUSTC");
+
+    // v0.4.24: the commit shown in the About dialog (spec §4.3).
+    emit_git_commit();
+    println!("cargo:rerun-if-changed=build.rs");
+}
+
+/// Emit `NORIBA_GIT_COMMIT` (short HEAD hash) and watch the files that move
+/// when HEAD moves. Nothing is emitted outside a git checkout, and only
+/// files that exist are watched (a missing watched file makes cargo rerun
+/// this script on every build). `--git-path` resolves worktrees too.
+fn emit_git_commit() {
+    let git = |args: &[&str]| -> Option<String> {
+        let out = std::process::Command::new("git").args(args).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8(out.stdout).ok()?.trim().to_string();
+        (!text.is_empty()).then_some(text)
+    };
+    let Some(commit) = git(&["rev-parse", "--short", "HEAD"]) else {
+        return;
+    };
+    println!("cargo:rustc-env=NORIBA_GIT_COMMIT={commit}");
+    let mut watched = vec!["HEAD".to_string(), "packed-refs".to_string()];
+    if let Some(head_ref) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        watched.push(head_ref);
+    }
+    for name in watched {
+        if let Some(path) = git(&["rev-parse", "--git-path", &name])
+            && std::path::Path::new(&path).exists()
+        {
+            println!("cargo:rerun-if-changed={path}");
+        }
+    }
 }

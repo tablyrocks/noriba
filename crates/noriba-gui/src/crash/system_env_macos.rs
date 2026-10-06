@@ -31,10 +31,7 @@ pub fn collect_system_env() -> SystemEnv {
         .map(screen_monitors)
         .unwrap_or_default();
     SystemEnv {
-        os_version: format_os_version(
-            sysctl_string(c"kern.osproductversion").as_deref(),
-            sysctl_string(c"kern.osversion").as_deref(),
-        ),
+        os_version: os_version_label(),
         os_build: sysctl_string(c"kern.osrelease")
             .as_deref()
             .map(darwin_major)
@@ -96,6 +93,15 @@ pub fn parse_sysctl_string(bytes: &[u8]) -> Option<String> {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     let s = std::str::from_utf8(&bytes[..end]).ok()?.trim();
     (!s.is_empty()).then(|| s.to_string())
+}
+
+/// v0.4.24: the OS line of the About dialog, the same text as the crash
+/// report's `os_version` (`"macOS 26.3 (25D125)"`).
+pub(crate) fn os_version_label() -> String {
+    format_os_version(
+        sysctl_string(c"kern.osproductversion").as_deref(),
+        sysctl_string(c"kern.osversion").as_deref(),
+    )
 }
 
 fn sysctl_string(name: &CStr) -> Option<String> {

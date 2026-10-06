@@ -14,6 +14,8 @@ use crate::state::project::Project;
 use crate::widget_id::{NewTerminalShell, WidgetId};
 use crate::widget_tree::node::{ButtonView, ModalFormView, TerminalSettingsView, TextFieldView};
 
+mod about;
+pub use about::{ABOUT_UNKNOWN, AboutInfo};
 mod confirm;
 mod project_crud;
 mod shell_picker;
