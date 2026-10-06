@@ -751,6 +751,10 @@ impl App {
                 self.start_splitter_drag(at_x);
                 None
             }
+            WidgetAction::StartViewerSplitterDrag { at_x } => {
+                self.start_viewer_splitter_drag(at_x);
+                None
+            }
             WidgetAction::MainTerminalBody {
                 x_in_body,
                 y_in_body,

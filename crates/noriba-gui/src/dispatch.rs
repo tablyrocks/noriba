@@ -52,6 +52,9 @@ pub enum WidgetAction {
     StartSplitterDrag {
         at_x: f32,
     },
+    StartViewerSplitterDrag {
+        at_x: f32,
+    },
     MainTerminalBody {
         x_in_body: f32,
         y_in_body: f32,
@@ -188,6 +191,7 @@ pub fn widget_id_to_action(
         WidgetId::SidebarProjectChevron(pid) => Some(WidgetAction::ToggleProject(pid)),
         WidgetId::TerminalListItem(tid) => Some(WidgetAction::SelectTerminal(tid)),
         WidgetId::Splitter => Some(WidgetAction::StartSplitterDrag { at_x: hit_x }),
+        WidgetId::ViewerSplitter => Some(WidgetAction::StartViewerSplitterDrag { at_x: hit_x }),
         WidgetId::EditProjectButton(pid) => Some(WidgetAction::EditProject(pid)),
         WidgetId::DeleteProjectButton(pid) => Some(WidgetAction::DeleteProject(pid)),
         WidgetId::NewTerminalButton => Some(WidgetAction::OpenShellPicker),

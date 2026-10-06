@@ -51,6 +51,10 @@ pub(crate) enum LayoutSlot {
     ProjectHeaderBar,
     PreviewCarousel,
     MainTerminalContainer,
+    /// Only present while the active terminal has a viewer (v0.5.0).
+    ViewerSplitter,
+    /// Only present while the active terminal has a viewer (v0.5.0).
+    ViewerContainer,
 }
 
 /// Owns the retained taffy tree that computes layouts for noriba's widget
@@ -234,6 +238,20 @@ impl LayoutEngine {
             LayoutSlot::MainTerminalContainer,
             self.absolute_rect(self.main_terminal_container, right_side_origin),
         );
+        // v0.5.0: split the main area into terminal | splitter | viewer
+        // after the taffy pass (pure; the taffy tree is unchanged).
+        let main = result[&LayoutSlot::MainTerminalContainer];
+        let viewer_open = state
+            .active_terminal
+            .is_some_and(|tid| state.viewer.get(tid).is_some());
+        if viewer_open
+            && let Some(split) =
+                crate::viewer::layout::split_main_area(main, state.viewer.width_ratio)
+        {
+            result.insert(LayoutSlot::MainTerminalContainer, split.terminal);
+            result.insert(LayoutSlot::ViewerSplitter, split.splitter);
+            result.insert(LayoutSlot::ViewerContainer, split.viewer);
+        }
         result
     }
 

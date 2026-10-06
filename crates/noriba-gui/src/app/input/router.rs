@@ -561,6 +561,7 @@ impl InputRouter {
         if button != MouseButton::Left
             && (self.dragging
                 || app.is_splitter_dragging()
+                || app.is_viewer_splitter_dragging()
                 || app.is_font_scrollbar_dragging()
                 || app.is_scheme_scrollbar_dragging())
         {
@@ -643,6 +644,13 @@ impl InputRouter {
             app.invalidate();
             return;
         }
+        if app.is_viewer_splitter_dragging() {
+            host.set_cursor(CursorShape::ResizeLeftRight);
+            let (dip_x, _dip_y) = Self::physical_to_dip(app, x, y);
+            app.drag_viewer_splitter_to(dip_x);
+            app.invalidate();
+            return;
+        }
         if app.is_font_scrollbar_dragging() {
             let (_dip_x, dip_y) = Self::physical_to_dip(app, x, y);
             app.drag_font_scrollbar_to(dip_y);
@@ -704,6 +712,11 @@ impl InputRouter {
         }
         if app.is_splitter_dragging() {
             app.end_splitter_drag();
+            app.invalidate();
+            return;
+        }
+        if app.is_viewer_splitter_dragging() {
+            app.end_viewer_splitter_drag();
             app.invalidate();
             return;
         }

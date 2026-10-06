@@ -82,8 +82,10 @@ fn walks_1_node_per_variant() {
             WidgetNode::Empty { .. } => 5,
             WidgetNode::Scrim { .. }
             | WidgetNode::Modal { .. }
-            | WidgetNode::ToastOverlay { .. } => {
-                unreachable!("fixture_tree does not emit Scrim/Modal/ToastOverlay nodes")
+            | WidgetNode::ToastOverlay { .. }
+            | WidgetNode::ViewerSplitter { .. }
+            | WidgetNode::ViewerContainer { .. } => {
+                unreachable!("fixture_tree does not emit Scrim/Modal/ToastOverlay/Viewer nodes")
             }
         };
         assert!(!seen[idx], "variant at index {idx} appeared twice");

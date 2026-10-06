@@ -92,6 +92,14 @@ pub fn build_widget_tree(
             session_name: active_terminal_name(state),
             status_label: None,
         });
+        if let (Some(&splitter), Some(&viewer), Some(tid)) = (
+            slots.get(&LayoutSlot::ViewerSplitter),
+            slots.get(&LayoutSlot::ViewerContainer),
+            state.active_terminal,
+        ) {
+            nodes.push(WidgetNode::ViewerSplitter { rect: splitter });
+            nodes.push(WidgetNode::ViewerContainer { rect: viewer, tid });
+        }
     }
 
     // The top modal's `Scrim` (full viewport, opacity from

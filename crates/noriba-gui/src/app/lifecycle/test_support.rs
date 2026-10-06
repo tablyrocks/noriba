@@ -242,6 +242,16 @@ impl App {
         self.sessions.len()
     }
 
+    /// Test-only: lay out an 1600x900 frame and keep it as `last_tree`
+    /// (what `render` does), so geometry accessors work without a render.
+    #[doc(hidden)]
+    pub fn test_layout_frame(&mut self) {
+        let viewport = viewport_rect_for((1600, 900), 1.0);
+        self.refresh_modal_presentation();
+        let tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
+        self.last_tree = Some(tree);
+    }
+
     /// Test-only: mutable access to the app state for snapshot scenes.
     #[doc(hidden)]
     pub fn test_state_mut(&mut self) -> &mut AppState {

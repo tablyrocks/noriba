@@ -79,6 +79,15 @@ pub enum WidgetNode {
     Splitter {
         rect: Rect,
     },
+    /// v0.5.0: splitter between the main terminal and the viewer.
+    ViewerSplitter {
+        rect: Rect,
+    },
+    /// v0.5.0: the viewer's page area (drawn by the platform WebView).
+    ViewerContainer {
+        rect: Rect,
+        tid: TerminalId,
+    },
     ProjectHeaderBar {
         rect: Rect,
         /// `None` only when there is no active project — mirrors

@@ -150,6 +150,17 @@ pub fn walk_and_draw(
                 };
                 draw_splitter(canvas, palette, target, *rect)
             }
+            WidgetNode::ViewerSplitter { rect } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                target.push(*rect, 0.0, WidgetId::ViewerSplitter);
+                Splitter::new(*rect).draw(canvas, palette);
+            }
+            // Drawn by the viewer in a later task.
+            WidgetNode::ViewerContainer { .. } => {}
             WidgetNode::ProjectHeaderBar {
                 rect,
                 pid,

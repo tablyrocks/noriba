@@ -187,6 +187,8 @@ impl App {
         };
         // Task 18: preselect the ShellPicker with whatever shell was last
         // spawned, persisted independently of the per-workspace layout.
+        state.viewer.width_ratio =
+            crate::viewer::state::sanitize_ratio(settings.viewer.width_ratio, 0.5);
         state.last_spawned_shell =
             crate::state::persist::restore_last_spawned_shell(settings.last_spawned_shell.as_ref());
 
