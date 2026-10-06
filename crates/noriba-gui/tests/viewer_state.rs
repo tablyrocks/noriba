@@ -41,11 +41,24 @@ fn close_and_forget_remove_the_state() {
     let mut hub = ViewerHub::default();
     let a = tid();
     hub.open(a, PathBuf::from("/w/a.md"), true);
-    assert!(hub.close(a));
-    assert!(!hub.close(a));
+    assert!(hub.close(a, true));
+    assert!(!hub.close(a, true));
     hub.open(a, PathBuf::from("/w/a.md"), true);
     hub.forget(a);
     assert!(hub.get(a).is_none());
+}
+
+#[test]
+fn only_closing_the_active_terminals_viewer_clears_focus() {
+    let mut hub = ViewerHub::default();
+    let (a, b) = (tid(), tid());
+    hub.open(a, PathBuf::from("/w/a.md"), true);
+    hub.open(b, PathBuf::from("/w/b.md"), false);
+    hub.focused = true;
+    assert!(hub.close(b, false));
+    assert!(hub.focused, "a background viewer closed");
+    assert!(hub.close(a, true));
+    assert!(!hub.focused);
 }
 
 #[test]

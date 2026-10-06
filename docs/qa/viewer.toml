@@ -363,6 +363,7 @@ tests = [
   "noriba-gui[lib]::app::tests::viewer_badge::switching_terminals_clears_viewer_focus",
   "noriba-gui[lib]::app::tests::viewer_badge::closing_the_active_terminal_whose_viewer_has_focus_clears_viewer_focus",
   "noriba-gui[lib]::app::tests::viewer_badge::closing_a_background_terminals_viewer_keeps_the_active_viewers_focus",
+  "noriba-gui[test:viewer_state]::only_closing_the_active_terminals_viewer_clears_focus",
   "noriba-gui[test:mouse_clipboard_router]::a_left_press_on_the_terminal_clears_viewer_focus_and_still_selects",
   "noriba-gui[test:mouse_clipboard_router]::a_left_press_forwarded_to_a_mouse_app_clears_viewer_focus",
   "noriba-gui[test:mouse_clipboard_router]::a_right_press_on_the_terminal_keeps_viewer_focus",
