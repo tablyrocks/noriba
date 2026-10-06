@@ -44,14 +44,16 @@ impl IpcResponse {
     }
 }
 
-pub fn encode_request(req: &IpcRequest) -> String {
+/// Fails (instead of panicking) when the request cannot be serialised, e.g.
+/// a path that is not valid UTF-8.
+pub fn encode_request(req: &IpcRequest) -> Result<String, String> {
     let mut s = serde_json::to_string(&Envelope {
         v: PROTOCOL_VERSION,
         req: req.clone(),
     })
-    .expect("request serialises");
+    .map_err(|e| format!("cannot encode the request (is the path valid UTF-8?): {e}"))?;
     s.push('\n');
-    s
+    Ok(s)
 }
 
 pub fn decode_request(line: &str) -> Result<IpcRequest, String> {
@@ -117,12 +119,36 @@ mod tests {
             terminal: "t1".into(),
             path: PathBuf::from("/w/a.md"),
         };
-        let line = encode_request(&req);
+        let line = encode_request(&req).unwrap();
         assert!(
             line.ends_with('\n') && line.contains("\"v\":1") && line.contains("\"op\":\"open\""),
             "{line}"
         );
         assert_eq!(decode_request(line.trim_end()).unwrap(), req);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_path_is_an_encode_error() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(b"a\xff.md"));
+        let req = IpcRequest::Open {
+            terminal: "t1".into(),
+            path,
+        };
+        assert!(encode_request(&req).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn non_utf8_path_is_an_encode_error() {
+        use std::os::windows::ffi::OsStringExt;
+        let path = PathBuf::from(std::ffi::OsString::from_wide(&[0xD800]));
+        let req = IpcRequest::Open {
+            terminal: "t1".into(),
+            path,
+        };
+        assert!(encode_request(&req).is_err());
     }
 
     #[test]
@@ -131,7 +157,7 @@ mod tests {
             terminal: "t1".into(),
         };
         assert_eq!(
-            decode_request(encode_request(&req).trim_end()).unwrap(),
+            decode_request(encode_request(&req).unwrap().trim_end()).unwrap(),
             req
         );
     }
