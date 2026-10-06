@@ -30,6 +30,18 @@ fn next(l: &Loader, timeout: Duration) -> Option<LoadEvent> {
     None
 }
 
+/// Wait until the loader's registrar has finished `n` directory
+/// registrations, so a following change is reported by the OS watcher. On
+/// macOS each registration is a ~1 s round trip to `fseventsd`, which also
+/// serialises the registrations of the loaders of parallel tests.
+fn wait_registered(l: &Loader, n: u64) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while l.test_registrations_done() < n {
+        assert!(Instant::now() < end, "the watch was never registered");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn key() -> WatchKey {
     WatchKey {
         tid: TerminalId::new(),
@@ -65,6 +77,7 @@ fn rapid_saves_end_with_the_last_content() {
     let k = key();
     l.watch(k, f.clone());
     next(&l, Duration::from_secs(5)).unwrap();
+    wait_registered(&l, 1);
     for i in 1..=5 {
         std::fs::write(&f, format!("v{i}\n")).unwrap();
         std::thread::sleep(Duration::from_millis(50));
@@ -87,6 +100,7 @@ fn rename_over_save_is_followed() {
     let k = key();
     l.watch(k, f.clone());
     next(&l, Duration::from_secs(5)).unwrap();
+    wait_registered(&l, 1);
     let tmp = dir.path().join("a.md.tmp");
     std::fs::write(&tmp, "new\n").unwrap();
     std::fs::rename(&tmp, &f).unwrap();
@@ -106,6 +120,7 @@ fn delete_reports_missing_and_reappearing_reloads() {
     let k = key();
     l.watch(k, f.clone());
     next(&l, Duration::from_secs(5)).unwrap();
+    wait_registered(&l, 1);
     std::fs::remove_file(&f).unwrap();
     assert!(
         std::iter::from_fn(|| next(&l, Duration::from_secs(3)))
@@ -142,6 +157,7 @@ fn unwatched_keys_produce_no_more_events() {
     let k = key();
     l.watch(k, f.clone());
     next(&l, Duration::from_secs(5)).unwrap();
+    wait_registered(&l, 1);
     l.unwatch(k);
     std::fs::write(&f, "y\n").unwrap();
     assert!(next(&l, Duration::from_millis(800)).is_none());
@@ -177,6 +193,7 @@ fn a_differently_cased_path_still_follows_changes() {
     let (l, _) = loader();
     l.watch(key(), dir.path().join("A.md"));
     next(&l, Duration::from_secs(5)).unwrap();
+    wait_registered(&l, 1);
     std::fs::write(&f, "two\n").unwrap();
     let got = std::iter::from_fn(|| next(&l, Duration::from_secs(3))).find_map(|e| match e {
         LoadEvent::Loaded { content, .. } => Some(content.raw.clone()),
@@ -197,10 +214,48 @@ fn a_symlinked_parent_still_follows_changes() {
     let (l, _) = loader();
     l.watch(key(), link.join("a.md"));
     next(&l, Duration::from_secs(5)).unwrap();
+    wait_registered(&l, 1);
     std::fs::write(real.join("a.md"), "two\n").unwrap();
     let got = std::iter::from_fn(|| next(&l, Duration::from_secs(3))).find_map(|e| match e {
         LoadEvent::Loaded { content, .. } => Some(content.raw.clone()),
         _ => None,
     });
     assert_eq!(got.as_deref(), Some("two\n"));
+}
+
+#[test]
+fn the_first_load_does_not_wait_for_the_watch_registration() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("a.md");
+    std::fs::write(&f, "first\n").unwrap();
+    let (l, gate) =
+        Loader::test_spawn_with_registration_gate(Arc::new(|| {}), "https://noriba.viewer/");
+    l.watch(key(), f);
+    // The registration is held by the gate, yet the file is already loaded.
+    match next(&l, Duration::from_secs(5)).expect("loaded before the watch is registered") {
+        LoadEvent::Loaded { content, .. } => assert_eq!(content.raw, "first\n"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(l.test_registrations_done(), 0);
+    drop(gate);
+}
+
+#[test]
+fn a_change_made_while_the_watch_registers_is_picked_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("a.md");
+    std::fs::write(&f, "before\n").unwrap();
+    let (l, gate) =
+        Loader::test_spawn_with_registration_gate(Arc::new(|| {}), "https://noriba.viewer/");
+    l.watch(key(), f.clone());
+    next(&l, Duration::from_secs(5)).unwrap();
+    // No watcher is registered yet, so this write produces no event.
+    std::fs::write(&f, "during\n").unwrap();
+    gate.send(()).unwrap();
+    wait_registered(&l, 1);
+    let got = std::iter::from_fn(|| next(&l, Duration::from_secs(3))).find_map(|e| match e {
+        LoadEvent::Loaded { content, .. } => Some(content.raw.clone()),
+        _ => None,
+    });
+    assert_eq!(got.as_deref(), Some("during\n"));
 }

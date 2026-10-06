@@ -6,7 +6,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::time::{Duration, Instant};
 
 use noriba_pty::WakeFn;
@@ -47,14 +48,26 @@ enum Command {
     Watch(WatchKey, PathBuf),
     Unwatch(WatchKey),
     FsEvent(PathBuf),
-    /// Sent when the `Loader` is dropped: the thread returns and drops its watchers.
+    /// The registrar finished registering this directory (raw parent path):
+    /// re-check its files, since a change made while the registration was
+    /// in flight produced no event.
+    Registered(PathBuf),
+    /// Sent when the `Loader` is dropped: the thread returns, which ends the
+    /// registrar too (it drops the watchers).
     Shutdown,
+}
+
+/// Work for the registrar thread, keyed by the raw parent directory.
+enum Registration {
+    Watch(PathBuf),
+    Unwatch(PathBuf),
 }
 
 pub struct Loader {
     commands: Sender<Command>,
     events: Receiver<LoadEvent>,
     thread: Option<std::thread::JoinHandle<()>>,
+    registrations: Arc<AtomicU64>,
 }
 
 pub fn is_unc(path: &Path) -> bool {
@@ -77,17 +90,41 @@ mod unc_tests {
 
 impl Loader {
     pub fn spawn(wake: WakeFn, asset_base: &'static str) -> Loader {
+        Self::spawn_inner(wake, asset_base, None)
+    }
+
+    /// Test-only: a loader whose registrar takes one token from the returned
+    /// sender before each directory registration, so a test can hold a
+    /// registration in flight.
+    #[doc(hidden)]
+    pub fn test_spawn_with_registration_gate(
+        wake: WakeFn,
+        asset_base: &'static str,
+    ) -> (Loader, SyncSender<()>) {
+        let (gate_tx, gate_rx) = mpsc::sync_channel::<()>(0);
+        (Self::spawn_inner(wake, asset_base, Some(gate_rx)), gate_tx)
+    }
+
+    fn spawn_inner(wake: WakeFn, asset_base: &'static str, gate: Option<Receiver<()>>) -> Loader {
         let (cmd_tx, cmd_rx) = mpsc::channel::<Command>();
         let (ev_tx, ev_rx) = mpsc::channel::<LoadEvent>();
+        let (reg_tx, reg_rx) = mpsc::channel::<Registration>();
+        let registrations = Arc::new(AtomicU64::new(0));
         let fs_tx = cmd_tx.clone();
+        let done = registrations.clone();
+        std::thread::Builder::new()
+            .name("noriba-viewer-registrar".into())
+            .spawn(move || register_loop(reg_rx, fs_tx, gate, done))
+            .expect("spawn viewer registrar");
         let thread = std::thread::Builder::new()
             .name("noriba-viewer-loader".into())
-            .spawn(move || run(cmd_rx, fs_tx, ev_tx, wake, asset_base))
+            .spawn(move || run(cmd_rx, reg_tx, ev_tx, wake, asset_base))
             .expect("spawn viewer loader");
         Loader {
             commands: cmd_tx,
             events: ev_rx,
             thread: Some(thread),
+            registrations,
         }
     }
 
@@ -95,6 +132,14 @@ impl Loader {
     #[doc(hidden)]
     pub fn test_take_thread(&mut self) -> Option<std::thread::JoinHandle<()>> {
         self.thread.take()
+    }
+
+    /// Test-only: how many directory registrations the registrar has
+    /// finished (successful or not). A test that changes a file and expects
+    /// a watch event waits for this first.
+    #[doc(hidden)]
+    pub fn test_registrations_done(&self) -> u64 {
+        self.registrations.load(Ordering::SeqCst)
     }
 
     pub fn watch(&self, key: WatchKey, path: PathBuf) {
@@ -129,14 +174,17 @@ struct Entry {
     retries: usize,
 }
 
-fn run(
-    rx: Receiver<Command>,
+/// Registers and unregisters directories with the OS watchers, off the
+/// loader thread: on macOS each FSEvents stream (re)start is a synchronous
+/// round trip to `fseventsd` that takes about a second (and `fseventsd`
+/// serialises them), which would otherwise hold back every load. Ends when
+/// the loader thread drops its sender, dropping the watchers here.
+fn register_loop(
+    rx: Receiver<Registration>,
     fs_tx: Sender<Command>,
-    ev: Sender<LoadEvent>,
-    wake: WakeFn,
-    base: &'static str,
+    gate: Option<Receiver<()>>,
+    done: Arc<AtomicU64>,
 ) {
-    let mut entries: HashMap<WatchKey, Entry> = HashMap::new();
     let notify_tx = fs_tx.clone();
     let handler = move |res: notify::Result<notify::Event>| {
         if let Ok(e) = res {
@@ -151,6 +199,47 @@ fn run(
         notify::Config::default().with_poll_interval(POLL_INTERVAL),
     )
     .ok();
+    while let Ok(r) = rx.recv() {
+        match r {
+            Registration::Watch(dir) => {
+                if let Some(g) = &gate
+                    && g.recv().is_err()
+                {
+                    return;
+                }
+                let w: Option<&mut dyn Watcher> = if is_unc(&dir) {
+                    poll.as_mut().map(|w| w as &mut dyn Watcher)
+                } else {
+                    native.as_mut().map(|w| w as &mut dyn Watcher)
+                };
+                if let Some(w) = w {
+                    let _ = w.watch(&dir, RecursiveMode::NonRecursive);
+                }
+                done.fetch_add(1, Ordering::SeqCst);
+                if fs_tx.send(Command::Registered(dir)).is_err() {
+                    return;
+                }
+            }
+            Registration::Unwatch(dir) => {
+                if let Some(w) = native.as_mut() {
+                    let _ = w.unwatch(&dir);
+                }
+                if let Some(w) = poll.as_mut() {
+                    let _ = w.unwatch(&dir);
+                }
+            }
+        }
+    }
+}
+
+fn run(
+    rx: Receiver<Command>,
+    reg: Sender<Registration>,
+    ev: Sender<LoadEvent>,
+    wake: WakeFn,
+    base: &'static str,
+) {
+    let mut entries: HashMap<WatchKey, Entry> = HashMap::new();
     let mut watched_dirs: HashMap<PathBuf, usize> = HashMap::new();
 
     loop {
@@ -166,14 +255,7 @@ fn run(
                 if let Some(dir) = path.parent().map(Path::to_path_buf) {
                     let n = watched_dirs.entry(dir.clone()).or_insert(0);
                     if *n == 0 {
-                        let w: Option<&mut dyn Watcher> = if is_unc(&dir) {
-                            poll.as_mut().map(|w| w as &mut dyn Watcher)
-                        } else {
-                            native.as_mut().map(|w| w as &mut dyn Watcher)
-                        };
-                        if let Some(w) = w {
-                            let _ = w.watch(&dir, RecursiveMode::NonRecursive);
-                        }
+                        let _ = reg.send(Registration::Watch(dir));
                     }
                     *n += 1;
                 }
@@ -197,12 +279,7 @@ fn run(
                     *n -= 1;
                     if *n == 0 {
                         watched_dirs.remove(dir);
-                        if let Some(w) = native.as_mut() {
-                            let _ = w.unwatch(dir);
-                        }
-                        if let Some(w) = poll.as_mut() {
-                            let _ = w.unwatch(dir);
-                        }
+                        let _ = reg.send(Registration::Unwatch(dir.to_path_buf()));
                     }
                 }
             }
@@ -210,6 +287,14 @@ fn run(
                 for e in entries.values_mut() {
                     if event_matches(&e.dir, &e.name, &p) {
                         e.due = Some(Instant::now() + DEBOUNCE);
+                        e.retries = 0;
+                    }
+                }
+            }
+            Ok(Command::Registered(dir)) => {
+                for e in entries.values_mut() {
+                    if e.path.parent() == Some(dir.as_path()) {
+                        e.due = Some(Instant::now());
                         e.retries = 0;
                     }
                 }
