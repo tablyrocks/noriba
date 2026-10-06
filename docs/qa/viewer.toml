@@ -1,0 +1,464 @@
+area = "viewer"
+title = "File viewer (v0.5.0): Markdown, state, layout, watch, IPC, noriba-cli, shell env"
+
+[[item]]
+id = "VIEW-001"
+title = "Markdown renders GFM (table, task list, strikethrough, code language) with block sourcepos and CRLF-stable line numbers; raw HTML, scripts and javascript: links are never emitted; a BOM is stripped and invalid UTF-8 is replaced"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::markdown::tests::gfm_table_tasklist_and_strikethrough_render",
+  "noriba-viewer[lib]::markdown::tests::code_block_keeps_language_class",
+  "noriba-viewer[lib]::markdown::tests::block_elements_carry_sourcepos",
+  "noriba-viewer[lib]::markdown::tests::crlf_source_keeps_line_numbers",
+  "noriba-viewer[lib]::markdown::tests::raw_html_and_scripts_are_not_emitted",
+  "noriba-viewer[lib]::markdown::tests::javascript_links_are_dropped",
+  "noriba-viewer[lib]::markdown::tests::utf8_bom_is_stripped_and_invalid_bytes_are_replaced",
+]
+
+[[item]]
+id = "VIEW-002"
+title = "Quote and Plain copy formats: one-line and multi-line quotes with a path relative to the terminal cwd when inside it and absolute outside or with an unknown cwd, embedded double quotes kept, Plain is the text unchanged (Windows also keeps backslashes and Unicode in paths)"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::quote::tests::single_line_quote_has_one_line_number",
+  "noriba-viewer[lib]::quote::tests::multi_line_quote_has_a_range_and_one_line_text",
+  "noriba-viewer[lib]::quote::tests::path_outside_cwd_or_unknown_cwd_is_absolute",
+  "noriba-viewer[lib]::quote::tests::embedded_double_quotes_are_kept_verbatim",
+  "noriba-viewer[lib]::quote::tests::plain_is_the_text_unchanged",
+]
+tests_windows = [
+  "noriba-viewer[lib]::quote::tests::single_line_quote_has_one_line_number",
+  "noriba-viewer[lib]::quote::tests::multi_line_quote_has_a_range_and_one_line_text",
+  "noriba-viewer[lib]::quote::tests::path_outside_cwd_or_unknown_cwd_is_absolute",
+  "noriba-viewer[lib]::quote::tests::embedded_double_quotes_are_kept_verbatim",
+  "noriba-viewer[lib]::quote::tests::plain_is_the_text_unchanged",
+  "noriba-viewer[lib]::quote::tests::windows_paths_keep_backslashes_and_unicode",
+]
+tests_macos = [
+  "noriba-viewer[lib]::quote::tests::single_line_quote_has_one_line_number",
+  "noriba-viewer[lib]::quote::tests::multi_line_quote_has_a_range_and_one_line_text",
+  "noriba-viewer[lib]::quote::tests::path_outside_cwd_or_unknown_cwd_is_absolute",
+  "noriba-viewer[lib]::quote::tests::embedded_double_quotes_are_kept_verbatim",
+  "noriba-viewer[lib]::quote::tests::plain_is_the_text_unchanged",
+]
+
+[[item]]
+id = "VIEW-003"
+title = "Viewer images are served only from inside the document's folder and only for image types: relative src rewriting, .. escape refused, non-image types refused, remote and data: images left to the CSP, Markdown extensions matched case-insensitively (macOS also refuses a symlink pointing out of the folder)"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::markdown::tests::relative_image_src_is_rewritten_under_the_asset_base",
+  "noriba-viewer[lib]::markdown::tests::remote_and_data_images_are_left_for_the_csp_to_block",
+  "noriba-viewer[lib]::resolve::tests::asset_inside_the_document_folder_resolves",
+  "noriba-viewer[lib]::resolve::tests::dot_dot_escape_is_refused",
+  "noriba-viewer[lib]::resolve::tests::non_image_types_are_refused",
+  "noriba-viewer[lib]::resolve::tests::markdown_extensions_ignore_case",
+]
+tests_windows = [
+  "noriba-viewer[lib]::markdown::tests::relative_image_src_is_rewritten_under_the_asset_base",
+  "noriba-viewer[lib]::markdown::tests::remote_and_data_images_are_left_for_the_csp_to_block",
+  "noriba-viewer[lib]::resolve::tests::asset_inside_the_document_folder_resolves",
+  "noriba-viewer[lib]::resolve::tests::dot_dot_escape_is_refused",
+  "noriba-viewer[lib]::resolve::tests::non_image_types_are_refused",
+  "noriba-viewer[lib]::resolve::tests::markdown_extensions_ignore_case",
+]
+tests_macos = [
+  "noriba-viewer[lib]::markdown::tests::relative_image_src_is_rewritten_under_the_asset_base",
+  "noriba-viewer[lib]::markdown::tests::remote_and_data_images_are_left_for_the_csp_to_block",
+  "noriba-viewer[lib]::resolve::tests::asset_inside_the_document_folder_resolves",
+  "noriba-viewer[lib]::resolve::tests::dot_dot_escape_is_refused",
+  "noriba-viewer[lib]::resolve::tests::non_image_types_are_refused",
+  "noriba-viewer[lib]::resolve::tests::markdown_extensions_ignore_case",
+  "noriba-viewer[lib]::resolve::tests::symlink_out_of_the_folder_is_refused",
+]
+
+[[item]]
+id = "VIEW-004"
+title = "WSL paths are translated to Windows paths and the CLI's relative path arguments are made absolute against the cwd (the translation of WSL absolute arguments is checked on Windows only)"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::resolve::tests::wsl_paths_translate",
+  "noriba-viewer[lib]::resolve::tests::absolutize_joins_relative_args_with_cwd",
+]
+tests_windows = [
+  "noriba-viewer[lib]::resolve::tests::wsl_paths_translate",
+  "noriba-viewer[lib]::resolve::tests::absolutize_joins_relative_args_with_cwd",
+  "noriba-viewer[lib]::resolve::tests::absolutize_translates_wsl_absolute_paths_on_windows",
+]
+tests_macos = [
+  "noriba-viewer[lib]::resolve::tests::wsl_paths_translate",
+  "noriba-viewer[lib]::resolve::tests::absolutize_joins_relative_args_with_cwd",
+]
+
+[[item]]
+id = "VIEW-005"
+title = "IPC protocol: open / close requests, responses and page messages round-trip; an unknown version or garbage is an error; a non-UTF-8 path is an encode error; the endpoint name is per instance"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::protocol::tests::open_request_round_trips",
+  "noriba-viewer[lib]::protocol::tests::close_request_round_trips",
+  "noriba-viewer[lib]::protocol::tests::response_round_trips",
+  "noriba-viewer[lib]::protocol::tests::page_messages_decode",
+  "noriba-viewer[lib]::protocol::tests::unknown_version_and_garbage_are_errors",
+  "noriba-viewer[lib]::protocol::tests::endpoint_names_are_per_instance",
+  "noriba-viewer[lib]::protocol::tests::non_utf8_path_is_an_encode_error",
+]
+
+[[item]]
+id = "VIEW-006"
+title = "The viewer shell page carries a CSP that allows no network connections and only the shell origin plus data: images; only known assets are served"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::shell::tests::index_carries_a_csp_for_the_origin",
+  "noriba-viewer[lib]::shell::tests::csp_allows_no_network_connections",
+  "noriba-viewer[lib]::shell::tests::known_assets_are_served_and_others_are_not",
+]
+
+[[item]]
+id = "VIEW-007"
+title = "Viewer state (path, mode, scroll, ratio) is kept per terminal in AppState, saved into and restored from workspace.toml (a workspace without it still loads, a hand-edited scroll or ratio is sanitised), and forgotten when its terminal closes; a restored viewer starts watching on activation"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_state]::open_in_the_active_terminal_is_seen_and_in_a_background_one_is_unseen",
+  "noriba-gui[test:viewer_state]::reopening_replaces_the_file_and_bumps_the_generation",
+  "noriba-gui[test:viewer_state]::persisted_round_trip_keeps_path_mode_and_scroll",
+  "noriba-gui[test:viewer_state]::restore_sanitises_a_hand_edited_scroll",
+  "noriba-gui[test:viewer_state]::sanitize_ratio_falls_back_on_non_finite_and_clamps",
+  "noriba-gui[test:viewer_state]::workspace_snapshot_carries_the_viewer",
+  "noriba-gui[test:viewer_state]::close_and_forget_remove_the_state",
+  "noriba-gui[test:viewer_state]::closing_a_terminal_forgets_its_viewer",
+  "noriba-config[lib]::workspace::tests::viewer_round_trips_and_is_optional",
+  "noriba-config[lib]::settings::tests::viewer_section_defaults_and_round_trips",
+  "noriba-gui[lib]::app::tests::viewer_badge::a_restored_viewer_starts_watching_when_its_terminal_becomes_active",
+]
+
+[[item]]
+id = "VIEW-008"
+title = "Layout: half split by default, 320 DIP minimums for both sides, the viewer shrinks first and is hidden when there is no room, the splitter drag updates the ratio and persists it on release, hovering the splitter shows the resize cursor"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::viewer::layout::tests::half_split_puts_the_splitter_in_the_middle",
+  "noriba-gui[lib]::viewer::layout::tests::narrow_area_shrinks_the_viewer_first_and_never_overlaps",
+  "noriba-gui[lib]::viewer::layout::tests::too_narrow_area_hides_the_viewer",
+  "noriba-gui[lib]::viewer::layout::tests::extreme_ratios_keep_both_minimums",
+  "noriba-gui[lib]::viewer::layout::tests::drag_ratio_round_trips_with_the_split",
+  "noriba-gui[lib]::app::tests::viewer_splitter::no_viewer_means_no_split",
+  "noriba-gui[lib]::app::tests::viewer_splitter::dragging_the_viewer_splitter_updates_the_ratio_and_persists_on_release",
+  "noriba-gui[test:input_router]::hover_over_the_viewer_splitter_sets_the_resize_cursor",
+]
+
+[[item]]
+id = "VIEW-009"
+title = "Header: the mode, copy-format and close segments are hit-testable and act; controls never overlap at any width, long names are middle-elided, narrow cards drop the pill first; the Updated flash fades to zero"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::viewer_header::segment_ids_resolve_to_actions",
+  "noriba-gui[lib]::app::tests::viewer_header::the_header_hit_map_has_the_segments_and_close",
+  "noriba-gui[lib]::app::tests::viewer_header::header_clicks_switch_mode_copy_format_and_close",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::body_is_below_the_header_inside_the_padding",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::mode_segments_are_left_and_copy_segments_are_right_of_centre",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::controls_never_overlap_at_any_width",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::long_file_names_never_overlap_the_mode_segments",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::long_names_are_middle_elided_to_fit_the_pill",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::narrow_cards_drop_the_pill_first_then_the_mode_segments",
+  "noriba-gallery[lib]::widgets::viewer_container::tests::updated_is_hidden_at_zero_alpha_and_sits_between_the_groups",
+  "noriba-gui[lib]::viewer::state::flash_tests::updated_alpha_is_full_then_fades_then_zero",
+  "noriba-gui[lib]::viewer::state::flash_tests::flash_active_follows_the_flash_window_plus_slack",
+]
+
+[[item]]
+id = "VIEW-010"
+title = "Watching: initial load, coalescing of rapid saves to the last content, rename-over saves, deletion and reappearance, files over the limit not read, stale generations dropped, a failed reload keeps the previous content, unwatched keys go quiet, the loader thread ends on drop (a differently cased path is followed on Windows, a symlinked parent on macOS; NFD Japanese names and real UNC shares are not covered)"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_watch]::initial_load_renders_markdown_and_wakes",
+  "noriba-gui[test:viewer_watch]::rapid_saves_end_with_the_last_content",
+  "noriba-gui[test:viewer_watch]::rename_over_save_is_followed",
+  "noriba-gui[test:viewer_watch]::delete_reports_missing_and_reappearing_reloads",
+  "noriba-gui[test:viewer_watch]::files_over_the_limit_are_not_read",
+  "noriba-gui[test:viewer_watch]::unwatched_keys_produce_no_more_events",
+  "noriba-gui[test:viewer_watch]::dropping_the_loader_ends_its_thread",
+  "noriba-gui[lib]::viewer::watch::tests::strip_verbatim_handles_drive_and_unc_forms",
+  "noriba-gui[lib]::viewer::watch::tests::verbatim_and_plain_forms_match",
+  "noriba-gui[lib]::viewer::watch::unc_tests::unc_detection_covers_plain_and_verbatim_unc",
+  "noriba-gui[lib]::app::tests::viewer_documents::open_viewer_loads_the_file_through_phase_a",
+  "noriba-gui[lib]::app::tests::viewer_documents::a_stale_generation_result_is_dropped",
+  "noriba-gui[lib]::app::tests::viewer_documents::a_failed_reload_keeps_the_previous_content",
+  "noriba-gui[lib]::app::tests::viewer_documents::deletion_after_content_is_deleted_and_before_content_is_not_found",
+  "noriba-gui[lib]::app::tests::viewer_documents::an_update_of_the_active_terminal_wakes_the_anim_tick_for_the_flash",
+]
+tests_windows = [
+  "noriba-gui[test:viewer_watch]::initial_load_renders_markdown_and_wakes",
+  "noriba-gui[test:viewer_watch]::rapid_saves_end_with_the_last_content",
+  "noriba-gui[test:viewer_watch]::rename_over_save_is_followed",
+  "noriba-gui[test:viewer_watch]::delete_reports_missing_and_reappearing_reloads",
+  "noriba-gui[test:viewer_watch]::files_over_the_limit_are_not_read",
+  "noriba-gui[test:viewer_watch]::unwatched_keys_produce_no_more_events",
+  "noriba-gui[test:viewer_watch]::dropping_the_loader_ends_its_thread",
+  "noriba-gui[lib]::viewer::watch::tests::strip_verbatim_handles_drive_and_unc_forms",
+  "noriba-gui[lib]::viewer::watch::tests::verbatim_and_plain_forms_match",
+  "noriba-gui[lib]::viewer::watch::unc_tests::unc_detection_covers_plain_and_verbatim_unc",
+  "noriba-gui[lib]::app::tests::viewer_documents::open_viewer_loads_the_file_through_phase_a",
+  "noriba-gui[lib]::app::tests::viewer_documents::a_stale_generation_result_is_dropped",
+  "noriba-gui[lib]::app::tests::viewer_documents::a_failed_reload_keeps_the_previous_content",
+  "noriba-gui[lib]::app::tests::viewer_documents::deletion_after_content_is_deleted_and_before_content_is_not_found",
+  "noriba-gui[lib]::app::tests::viewer_documents::an_update_of_the_active_terminal_wakes_the_anim_tick_for_the_flash",
+  "noriba-gui[test:viewer_watch]::a_differently_cased_path_still_follows_changes",
+]
+tests_macos = [
+  "noriba-gui[test:viewer_watch]::initial_load_renders_markdown_and_wakes",
+  "noriba-gui[test:viewer_watch]::rapid_saves_end_with_the_last_content",
+  "noriba-gui[test:viewer_watch]::rename_over_save_is_followed",
+  "noriba-gui[test:viewer_watch]::delete_reports_missing_and_reappearing_reloads",
+  "noriba-gui[test:viewer_watch]::files_over_the_limit_are_not_read",
+  "noriba-gui[test:viewer_watch]::unwatched_keys_produce_no_more_events",
+  "noriba-gui[test:viewer_watch]::dropping_the_loader_ends_its_thread",
+  "noriba-gui[lib]::viewer::watch::tests::strip_verbatim_handles_drive_and_unc_forms",
+  "noriba-gui[lib]::viewer::watch::tests::verbatim_and_plain_forms_match",
+  "noriba-gui[lib]::viewer::watch::unc_tests::unc_detection_covers_plain_and_verbatim_unc",
+  "noriba-gui[lib]::app::tests::viewer_documents::open_viewer_loads_the_file_through_phase_a",
+  "noriba-gui[lib]::app::tests::viewer_documents::a_stale_generation_result_is_dropped",
+  "noriba-gui[lib]::app::tests::viewer_documents::a_failed_reload_keeps_the_previous_content",
+  "noriba-gui[lib]::app::tests::viewer_documents::deletion_after_content_is_deleted_and_before_content_is_not_found",
+  "noriba-gui[lib]::app::tests::viewer_documents::an_update_of_the_active_terminal_wakes_the_anim_tick_for_the_flash",
+  "noriba-gui[test:viewer_watch]::a_symlinked_parent_still_follows_changes",
+]
+
+[[item]]
+id = "VIEW-011"
+title = "IPC server: a request reaches the queue and the reply returns, garbage and oversized requests get errors without reaching the queue, a missing reply answers not-responding after the timeout, requests are served in turn; the Windows pipe grants only the current user and SYSTEM and refuses a second server, the unix socket is private (0600) and removed on drop"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_ipc]::a_request_reaches_the_queue_and_the_reply_reaches_the_client",
+  "noriba-gui[test:viewer_ipc]::garbage_and_oversized_requests_get_errors_without_reaching_the_queue",
+  "noriba-gui[test:viewer_ipc]::no_reply_within_the_timeout_answers_not_responding",
+  "noriba-gui[test:viewer_ipc]::several_requests_are_served_in_turn",
+]
+tests_windows = [
+  "noriba-gui[test:viewer_ipc]::a_request_reaches_the_queue_and_the_reply_reaches_the_client",
+  "noriba-gui[test:viewer_ipc]::garbage_and_oversized_requests_get_errors_without_reaching_the_queue",
+  "noriba-gui[test:viewer_ipc]::no_reply_within_the_timeout_answers_not_responding",
+  "noriba-gui[test:viewer_ipc]::several_requests_are_served_in_turn",
+  "noriba-gui[test:viewer_ipc]::a_second_server_on_the_same_endpoint_is_refused",
+  "noriba-gui[test:viewer_ipc]::the_pipe_grants_only_the_current_user_and_system",
+]
+tests_macos = [
+  "noriba-gui[test:viewer_ipc]::a_request_reaches_the_queue_and_the_reply_reaches_the_client",
+  "noriba-gui[test:viewer_ipc]::garbage_and_oversized_requests_get_errors_without_reaching_the_queue",
+  "noriba-gui[test:viewer_ipc]::no_reply_within_the_timeout_answers_not_responding",
+  "noriba-gui[test:viewer_ipc]::several_requests_are_served_in_turn",
+  "noriba-gui[test:viewer_ipc]::the_socket_is_private_and_removed_on_drop",
+]
+
+[[item]]
+id = "VIEW-012"
+title = "noriba-cli: open sends an absolute path and exits 0, a refusal prints the reason and exits 1, an unreachable endpoint exits 1, usage errors and running outside noriba exit 2, --help exits 0 (also with a closed stdout, without panicking), a non-UTF-8 path is reported"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:noriba_cli]::open_sends_an_absolute_path_and_exits_zero",
+  "noriba-gui[test:noriba_cli]::a_refusal_prints_the_reason_and_exits_one",
+  "noriba-gui[test:noriba_cli]::unreachable_endpoint_exits_one",
+  "noriba-gui[test:noriba_cli]::outside_noriba_exits_two",
+  "noriba-gui[test:noriba_cli]::usage_errors_exit_two_and_help_exits_zero",
+  "noriba-gui[test:noriba_cli]::a_non_utf8_path_is_reported_and_exits_one",
+  "noriba-gui[test:noriba_cli]::help_with_a_closed_stdout_still_exits_zero_without_panicking",
+]
+
+[[item]]
+id = "VIEW-013"
+title = "Shell environment: spawned, restored, first-run and reconnected terminals get NORIBA_TERMINAL_ID (stable across reconnect) and NORIBA_IPC, the exe folder is appended to PATH once, WSL sessions extend WSLENV keeping the user's entries, nothing is added without a viewer"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:viewer_session_env]::spawned_terminals_get_their_own_id_in_the_env",
+  "noriba-gui[test:viewer_session_env]::restored_and_first_run_terminals_get_env",
+  "noriba-gui[test:viewer_session_env]::reconnect_keeps_the_same_terminal_id",
+  "noriba-gui[test:viewer_session_env]::without_a_viewer_env_nothing_is_added",
+  "noriba-gui[lib]::viewer::session_env::tests::terminal_id_and_endpoint_are_added_and_existing_env_is_kept",
+  "noriba-gui[lib]::viewer::session_env::tests::exe_dir_is_appended_to_path_once",
+  "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_extend_wslenv_keeping_the_users_entries",
+]
+
+[[item]]
+id = "VIEW-014"
+title = "The WSL bash / zsh hooks define a noriba-cli() fallback (their text is checked on both OSes); on macOS the real bash and zsh run it: it falls back to the exe passing the distro name, and a noriba-cli already on PATH is not shadowed"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::shell_integration::tests::bash_and_zsh_hooks_define_a_noriba_cli_fallback_for_wsl",
+]
+tests_macos = [
+  "noriba-gui[lib]::shell_integration::tests::bash_and_zsh_hooks_define_a_noriba_cli_fallback_for_wsl",
+  "noriba-gui[test:shell_integration_unix]::bash_noriba_cli_falls_back_to_the_exe_and_passes_the_distro_name",
+  "noriba-gui[test:shell_integration_unix]::bash_noriba_cli_on_path_is_not_shadowed",
+  "noriba-gui[test:shell_integration_unix]::zsh_noriba_cli_falls_back_to_the_exe_and_passes_the_distro_name",
+  "noriba-gui[test:shell_integration_unix]::zsh_noriba_cli_on_path_is_not_shadowed",
+]
+
+[[item]]
+id = "VIEW-015"
+title = "Focus: Ctrl+Shift+E / Cmd+E toggles viewer focus only when a viewer is open, close closes the focused viewer (else the terminal), chords and menu copy / paste follow the focus, the terminal cursor turns hollow with no ESC[O focus report, and focus is cleared on terminal switch or close"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::shortcut::scheme_tests::toggle_viewer_focus_is_ctrl_shift_e_and_cmd_e",
+  "noriba-gui[lib]::viewer::keys::tests::mac_edit_chords_belong_to_the_page",
+  "noriba-gui[lib]::viewer::keys::tests::windows_noriba_chords_stay_with_noriba",
+  "noriba-gui[lib]::app::tests::viewer_focus::toggle_moves_focus_only_when_a_viewer_is_open",
+  "noriba-gui[lib]::app::tests::viewer_focus::close_shortcut_closes_the_viewer_when_it_has_focus_and_the_terminal_otherwise",
+  "noriba-gui[lib]::app::tests::viewer_focus::closing_the_viewer_clears_viewer_focus",
+  "noriba-gui[lib]::app::tests::viewer_focus::chords_use_the_terminal_when_the_viewer_has_no_focus",
+  "noriba-gui[lib]::app::tests::viewer_focus::noriba_copy_and_paste_chords_target_the_page_while_it_has_focus",
+  "noriba-gui[lib]::app::tests::viewer_focus::menu_copy_and_paste_follow_viewer_focus",
+  "noriba-gui[lib]::app::tests::viewer_focus::viewer_focus_draws_a_hollow_cursor_without_a_focus_report",
+  "noriba-gui[lib]::app::tests::viewer_badge::switching_terminals_clears_viewer_focus",
+  "noriba-gui[lib]::app::tests::viewer_badge::closing_the_active_terminal_whose_viewer_has_focus_clears_viewer_focus",
+]
+
+[[item]]
+id = "VIEW-016"
+title = "Page messages: copy (Quote / Plain, copy on select), links (http / https to the browser after URL validation at the sink, relative .md into the viewer with percent-decoding, .. refused, nothing else), scroll and focus-terminal are handled; malformed messages are ignored"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::viewer_messages::copy_uses_the_quote_format_relative_to_the_terminal_cwd",
+  "noriba-gui[lib]::app::tests::viewer_messages::plain_format_copies_the_text_as_is",
+  "noriba-gui[lib]::app::tests::viewer_messages::select_done_asks_the_page_to_copy_only_when_copy_on_select_is_on",
+  "noriba-gui[lib]::app::tests::viewer_messages::links_open_https_in_the_browser_and_md_in_the_viewer_and_nothing_else",
+  "noriba-gui[lib]::app::tests::viewer_messages::a_url_refused_at_the_sink_records_nothing",
+  "noriba-gui[lib]::app::tests::viewer_messages::percent_encoded_relative_links_open_and_dotdot_stays_refused",
+  "noriba-gui[lib]::app::tests::viewer_messages::scroll_is_remembered_and_focus_terminal_moves_focus",
+  "noriba-gui[lib]::app::tests::viewer_messages::malformed_messages_are_ignored",
+  "noriba-gui[lib]::viewer::url::tests::accepts_plain_http_and_https",
+  "noriba-gui[lib]::viewer::url::tests::refuses_everything_else",
+]
+
+[[item]]
+id = "VIEW-017"
+title = "Badge and requests: an open into a background terminal shows the viewer badge without switching and activation clears it; open rejects unknown terminals, missing files and non-Markdown; close answers ok even with no viewer"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::viewer_badge::activating_the_terminal_clears_the_badge_and_shows_the_viewer",
+  "noriba-gui[lib]::app::tests::viewer_badge::a_viewer_opened_through_open_viewer_is_not_watched_again_on_activation",
+  "noriba-gui[lib]::app::tests::viewer_requests::open_from_a_background_terminal_marks_it_unseen_and_does_not_switch",
+  "noriba-gui[lib]::app::tests::viewer_requests::open_rejects_unknown_terminals_missing_files_and_non_markdown",
+  "noriba-gui[lib]::app::tests::viewer_requests::close_removes_the_viewer_and_answers_ok_even_when_none_is_open",
+  "noriba-gallery[lib]::widgets::terminal_list_item::v0_4_6_badge_tests::viewer_badge_is_last_and_coexists_with_attention",
+]
+
+[[item]]
+id = "VIEW-018"
+title = "ViewerSurfaceSpec: declared only for the active terminal's viewer, hidden under an inline modal, carries copy request / status / focus, resends the document after page-ready, a scheme change changes the theme without a new document version; page colors follow the terminal scheme and stay readable on every built-in scheme (Windows also drops a destroyed window's viewer slot)"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::tests::viewer_surface::surface_is_declared_only_for_the_active_terminals_viewer",
+  "noriba-gui[lib]::app::tests::viewer_surface::an_inline_modal_hides_the_surface",
+  "noriba-gui[lib]::app::tests::viewer_surface::copy_request_status_and_focus_are_declared",
+  "noriba-gui[lib]::app::tests::viewer_surface::page_ready_makes_the_next_declaration_resend_the_document",
+  "noriba-gui[lib]::app::tests::viewer_surface::changing_the_color_scheme_changes_the_theme_without_a_new_doc_version",
+  "noriba-gui[lib]::viewer::surface::tests::derived_colors_follow_the_spec",
+  "noriba-gui[lib]::viewer::surface::tests::every_builtin_scheme_defines_the_same_variables",
+  "noriba-gui[lib]::viewer::surface::tests::dark_schemes_give_a_dark_page_and_light_ones_a_light_page",
+  "noriba-gui[lib]::viewer::surface::tests::text_colors_stay_readable_on_every_builtin_scheme",
+]
+tests_windows = [
+  "noriba-gui[lib]::app::tests::viewer_surface::surface_is_declared_only_for_the_active_terminals_viewer",
+  "noriba-gui[lib]::app::tests::viewer_surface::an_inline_modal_hides_the_surface",
+  "noriba-gui[lib]::app::tests::viewer_surface::copy_request_status_and_focus_are_declared",
+  "noriba-gui[lib]::app::tests::viewer_surface::page_ready_makes_the_next_declaration_resend_the_document",
+  "noriba-gui[lib]::app::tests::viewer_surface::changing_the_color_scheme_changes_the_theme_without_a_new_doc_version",
+  "noriba-gui[lib]::viewer::surface::tests::derived_colors_follow_the_spec",
+  "noriba-gui[lib]::viewer::surface::tests::every_builtin_scheme_defines_the_same_variables",
+  "noriba-gui[lib]::viewer::surface::tests::dark_schemes_give_a_dark_page_and_light_ones_a_light_page",
+  "noriba-gui[lib]::viewer::surface::tests::text_colors_stay_readable_on_every_builtin_scheme",
+  "noriba-gui[lib]::platform::windows::tests::a_destroyed_window_drops_its_viewer_slot_and_a_new_one_starts_empty",
+]
+tests_macos = [
+  "noriba-gui[lib]::app::tests::viewer_surface::surface_is_declared_only_for_the_active_terminals_viewer",
+  "noriba-gui[lib]::app::tests::viewer_surface::an_inline_modal_hides_the_surface",
+  "noriba-gui[lib]::app::tests::viewer_surface::copy_request_status_and_focus_are_declared",
+  "noriba-gui[lib]::app::tests::viewer_surface::page_ready_makes_the_next_declaration_resend_the_document",
+  "noriba-gui[lib]::app::tests::viewer_surface::changing_the_color_scheme_changes_the_theme_without_a_new_doc_version",
+  "noriba-gui[lib]::viewer::surface::tests::derived_colors_follow_the_spec",
+  "noriba-gui[lib]::viewer::surface::tests::every_builtin_scheme_defines_the_same_variables",
+  "noriba-gui[lib]::viewer::surface::tests::dark_schemes_give_a_dark_page_and_light_ones_a_light_page",
+  "noriba-gui[lib]::viewer::surface::tests::text_colors_stay_readable_on_every_builtin_scheme",
+]
+
+[[item]]
+id = "VIEW-019"
+title = "Viewer pixels: the GUI scenes viewer and viewer-badge and the gallery ViewerContainer tiles match the blessed baselines on each OS"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "gate:pixel-gui",
+  "gate:pixel-gallery",
+]
+
+[[item]]
+id = "VIEW-020"
+title = "A real WSL distribution: noriba-cli open reaches the viewer from a WSL bash and zsh shell, through WSLENV and the interop-appended PATH"
+introduced = "v0.5.0"
+os = ["windows"]
+kind = "manual"
+reason = "external-app"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/shell_integration/**",
+  "crates/noriba-gui/src/viewer/session_env.rs",
+  "crates/noriba-viewer/src/resolve.rs",
+]
+steps = """
+1. Start noriba, open a WSL bash terminal and run `noriba-cli open <a .md file path inside WSL>`
+2. Repeat in a WSL zsh terminal with a relative path
+3. Run `noriba-cli open` with a missing file, then from a plain wsl.exe window outside noriba
+"""
+expect = "Steps 1 and 2 print nothing and open the file in that terminal's viewer (exit 0); step 3 prints the refusal reason / the outside-noriba message and exits 1 / 2"
+
+[[item]]
+id = "VIEW-021"
+title = "Rendering a 1 MB Markdown document to HTML takes a time that is recorded (no threshold)"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "measure"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-viewer/src/markdown.rs",
+]
+steps = """
+1. Run `cargo test --release -p noriba-viewer -- --ignored --nocapture render_one_megabyte_document_timing` and copy the `render 1 MB` line
+"""
+expect = "The elapsed time is recorded and compared with the previous record; a large regression is noted"

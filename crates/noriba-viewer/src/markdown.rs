@@ -236,4 +236,35 @@ mod tests {
         assert_eq!(normalize_source(b"\xEF\xBB\xBF# a"), "# a");
         assert_eq!(normalize_source(b"a\xFFb"), "a\u{FFFD}b");
     }
+
+    /// Benchmark (VIEW-021): prints how long a 1 MB document takes.
+    #[test]
+    #[ignore = "benchmark; run in release with --ignored --nocapture"]
+    fn render_one_megabyte_document_timing() {
+        let block = "# Heading
+
+Some *emphasis*, `code` and a [link](https://example.com).
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+- [x] done
+- item
+
+```rust
+fn main() {}
+```
+
+";
+        let mut md = String::new();
+        while md.len() < 1_000_000 {
+            md.push_str(block);
+        }
+        let start = std::time::Instant::now();
+        let out = html(&md);
+        let elapsed = start.elapsed();
+        assert!(!out.is_empty());
+        println!("render 1 MB: {} bytes in {:?}", md.len(), elapsed);
+    }
 }

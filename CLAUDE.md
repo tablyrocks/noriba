@@ -837,6 +837,33 @@ initialises COM; the environment-created callback can run synchronously (re-entr
 The former v0.5.0 scope (command palette / history search / block-by-block history)
 stays in Backlog §5.2.
 
+v0.5.0 foundation (plan 1 of 3, completed 2026-10-06 on `feature/v0.5.0-file-viewer`; the
+WebView hosts are plans 2 (Windows WebView2) and 3 (macOS WKWebView), and Gate 1 for v0.5.0
+waits for them). The OS-neutral part is in: the `noriba-viewer` crate (Markdown to HTML, quote
+formats, path resolution, IPC protocol, shell page), `noriba_gui::viewer`, the `noriba-cli`
+console bin and `docs/qa/viewer.toml` (VIEW-001..021). Invariants to preserve:
+- Viewer state lives in `AppState.viewer` (`ViewerHub`), one entry per terminal, never in
+  `TerminalSpec`; `forget_terminal_notifications` drops it when the terminal closes.
+- Background threads (watch / load, IPC) talk to the UI through `sync_channel` / `channel` plus
+  `WakeFn`; the UI applies results in Phase A in the order `sync_viewer_requests` ->
+  `sync_viewer_activation` -> `sync_viewer_documents`. Load results carry a generation number
+  and a stale one is dropped.
+- All four shell launch paths (spawn, restore, first run, reconnect) go through
+  `apply_session_env` (`NORIBA_TERMINAL_ID`, `NORIBA_IPC`, exe dir at the end of `PATH`,
+  `WSLENV` for WSL).
+- `noriba-cli` is a separate console bin (`open` / `close`); the GUI `noriba` has no `open` /
+  `close`. It must not panic on a closed stdout.
+- The IPC endpoint is restricted to the current user: the Windows pipe DACL grants only the
+  user's SID and SYSTEM (not `OW`), `PIPE_REJECT_REMOTE_CLIENTS` is set, the unix socket is
+  0600 in the per-user temp dir; one round trip per connection, requests up to 64 KB, 5 s
+  timeout.
+- `Window::open_url` validates http / https at the sink (`viewer::url::validate_web_url`), so
+  a page message can never open another scheme; relative links are percent-decoded and `..`
+  escapes are refused.
+- While the page has focus the terminal cursor is drawn hollow and no `ESC[O` is sent; a
+  platform may set viewer focus only for the already-active terminal's viewer (switching or
+  closing a terminal clears it).
+
 v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
 PoC — 7-spike technology validation for macOS Apple Silicon port. All 7 spikes
 Pass (5 ✅ Pass + 2 ⚠️ Pass with concerns, PIVOT trigger 0 件), Mini-gate ✅ GO
