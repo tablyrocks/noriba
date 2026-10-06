@@ -128,19 +128,62 @@ pub fn mev002_cmd_release_commits_the_project_cycle() {
     );
 }
 
-pub fn mev003_bound_chords_are_consumed_and_unbound_are_returned() {
+/// MEV-003: the container asks the router once; a bound chord is consumed,
+/// an unbound one is returned to AppKit.
+pub fn mev003_the_container_consumes_bound_chords_and_returns_unbound_ones() {
     let h = MacHarness::new();
-    let view = &h.main.view;
+    let container = &h.main.container;
     let win = h.window_number();
     let t = events::key_down(win, F::Command, "t", "t", kc::T);
     let k = events::key_down(win, F::Command, "k", "k", kc::K);
-    // Cmd+H is only handed to the view itself, never through NSApp / the menu.
+    // Cmd+H is only handed to the container itself, never through NSApp / the menu.
     let hide = events::key_down(win, F::Command, "h", "h", kc::H);
-    assert!(view.performKeyEquivalent(&t), "Cmd+T is noriba's");
-    assert!(!view.performKeyEquivalent(&k), "Cmd+K is nobody's");
+    assert!(container.performKeyEquivalent(&t), "Cmd+T is noriba's");
+    assert!(!container.performKeyEquivalent(&k), "Cmd+K is nobody's");
     assert!(
-        !view.performKeyEquivalent(&hide),
+        !container.performKeyEquivalent(&hide),
         "Cmd+H goes back to AppKit"
+    );
+    assert_eq!(
+        h.take_key_routed(),
+        vec![
+            KeyRouted::Consumed,
+            KeyRouted::NotConsumed,
+            KeyRouted::NotConsumed
+        ],
+        "the router was asked exactly once per chord"
+    );
+}
+
+/// MEV-027: the terminal view itself no longer asks the router, so a chord
+/// that reaches it through AppKit's subview search is decided only once.
+pub fn mev027_the_terminal_view_never_asks_the_router() {
+    let h = MacHarness::new();
+    let (_tid, _fake) = h.seed_fake_session();
+    let t = events::key_down(h.window_number(), F::Command, "t", "t", kc::T);
+    assert!(
+        !h.main.view.performKeyEquivalent(&t),
+        "the terminal view leaves Cmd+T to the container"
+    );
+    assert!(
+        h.take_key_routed().is_empty(),
+        "the terminal view did not ask the router"
+    );
+    h.pump();
+    h.pump();
+    let before = h.with_app(|app| app.test_fake_spawns().len());
+    assert!(h.main.window.performKeyEquivalent(&t), "Cmd+T consumed");
+    assert_eq!(
+        h.take_key_routed(),
+        vec![KeyRouted::Consumed],
+        "the window's search asked the router once"
+    );
+    h.pump();
+    h.pump();
+    assert_eq!(
+        h.with_app(|app| app.test_fake_spawns().len()),
+        before + 1,
+        "exactly one new terminal"
     );
 }
 

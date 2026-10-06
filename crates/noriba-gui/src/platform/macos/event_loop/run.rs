@@ -17,7 +17,7 @@ use crate::platform::macos::redraw::RedrawScheduler;
 
 use super::app_delegate::AppDelegate;
 use super::offscreen_window::OffscreenWindow;
-use super::{AppBoot, BootArgs, PendingInput, TerminalView};
+use super::{AppBoot, BootArgs, ContainerView, PendingInput, TerminalView};
 
 /// Initial content size (DIP) of the main window.
 const INITIAL_CONTENT_SIZE: (f64, f64) = (1024.0, 640.0);
@@ -99,6 +99,8 @@ pub struct MainWindow {
     pub app: Retained<NSApplication>,
     pub window: Retained<NSWindow>,
     pub view: Retained<TerminalView>,
+    /// The window's content view, holding `view` (v0.5.0).
+    pub container: Retained<ContainerView>,
     pub menu_target: Retained<MenuTarget>,
     /// `NSApp` holds its delegate weakly; this keeps it alive.
     #[doc(hidden)]
@@ -219,9 +221,14 @@ pub fn build_main_window(
     window.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenPrimary);
 
     let view = TerminalView::new(mtm, frame, RedrawScheduler::new());
+    // v0.5.0: the content view is a container holding the terminal (and
+    // later the viewer page); it is where key equivalents ask the router.
+    let container = ContainerView::new(mtm, frame, &view);
+    container.addSubview(&view);
+    view.setFrame(container.bounds());
     menu_target.attach_view(&view);
     delegate.attach_view(&view);
-    window.setContentView(Some(view.as_super()));
+    window.setContentView(Some(container.as_super()));
     window.setDelegate(Some(ProtocolObject::from_ref(&*view)));
     view.boot_with(mtm, boot)?;
 
@@ -264,6 +271,7 @@ pub fn build_main_window(
         app,
         window,
         view,
+        container,
         menu_target,
         delegate,
     })

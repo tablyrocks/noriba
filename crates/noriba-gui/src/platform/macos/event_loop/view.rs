@@ -202,25 +202,14 @@ define_class!(
             self.key_down_for(event, self.as_super());
         }
 
-        /// Command chords, before the menu bar sees them (spec §1-3, Q10
-        /// option 1: the router is the only decision point). Consumed →
-        /// `YES`, so a menu item with the same key equivalent does not fire;
-        /// otherwise `super` (the view hierarchy, then AppKit tries the main
-        /// menu: ⌘H / ⌘M / ⌘Q …). While a modal sheet is attached the
-        /// sheet's `ModalView` has already asked the router, so this view
-        /// does not ask again (v0.4.20 spec §4.1, spike Q5).
+        /// v0.5.0: the `ContainerView` asks the router before any subview;
+        /// asking here too would decide a chord twice, so this only
+        /// continues AppKit's search.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            // No early `return`: `define_class!` converts only the tail
-            // expression to the selector's `Bool`.
-            let sheet_up = self.window().is_some_and(|w| os_state::has_attached_sheet(&w));
-            if !sheet_up && self.key_equivalent_consumed(event) {
-                true
-            } else {
-                // SAFETY: forwarding to NSView's performKeyEquivalent: keeps
-                // AppKit's key-equivalent search (subviews, then the menu bar).
-                unsafe { msg_send![super(self), performKeyEquivalent: event] }
-            }
+            // SAFETY: forwarding to NSView's performKeyEquivalent: keeps
+            // AppKit's key-equivalent search (subviews, then the menu bar).
+            unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
 
         #[unsafe(method(flagsChanged:))]
@@ -475,8 +464,9 @@ impl TerminalView {
         self.render_now();
     }
 
-    /// `performKeyEquivalent:`'s decision: a Command keydown the router
-    /// consumed. Also asked by a modal sheet's `ModalView` (v0.4.20).
+    /// The key-equivalent decision: a Command keydown the router consumed.
+    /// Asked by the `ContainerView` and by a modal sheet's `ModalView`
+    /// (v0.4.20).
     pub(crate) fn key_equivalent_consumed(&self, event: &NSEvent) -> bool {
         let flags = event.modifierFlags();
         event.r#type() == NSEventType::KeyDown && flags.contains(NSEventModifierFlags::Command) && {

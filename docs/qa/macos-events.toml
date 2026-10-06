@@ -29,12 +29,12 @@ tests = [
 
 [[item]]
 id = "MEV-003"
-title = "performKeyEquivalent: on the view consumes a bound chord (Cmd+T) and returns NO for an unbound one (Cmd+K) and for AppKit's Cmd+H"
+title = "performKeyEquivalent: on the ContainerView consumes a bound chord (Cmd+T) and returns NO for an unbound one (Cmd+K) and for AppKit's Cmd+H, asking the router exactly once per chord"
 introduced = "v0.4.18"
 os = ["macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:macos_events]::keys::mev003_bound_chords_are_consumed_and_unbound_are_returned",
+  "noriba-gui[test:macos_events]::keys::mev003_the_container_consumes_bound_chords_and_returns_unbound_ones",
 ]
 
 [[item]]
@@ -237,7 +237,7 @@ tests = [
 
 [[item]]
 id = "MEV-021"
-title = "performKeyEquivalent: with a sheet attached: Cmd+V on the sheet is consumed and pastes into the field; an unbound chord offered to the sheet and then to the main window reaches the router exactly once (the main view skips the router while a sheet is attached)"
+title = "performKeyEquivalent: with a sheet attached: Cmd+V on the sheet is consumed and pastes into the field; an unbound chord offered to the sheet and then to the main window reaches the router exactly once (the main window's ContainerView skips the router while a sheet is attached)"
 introduced = "v0.4.20"
 os = ["macos"]
 kind = "auto"
@@ -305,4 +305,14 @@ os = ["macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::window::mev026_single_instance_activation_request_brings_noriba_forward",
+]
+
+[[item]]
+id = "MEV-027"
+title = "The TerminalView no longer asks the router: performKeyEquivalent: on it routes nothing, and a chord (Cmd+T) through the window's key-equivalent search is decided once (one router answer, one new terminal)"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::keys::mev027_the_terminal_view_never_asks_the_router",
 ]

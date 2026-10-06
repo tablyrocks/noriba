@@ -85,8 +85,12 @@ const TESTS: &[MainThreadTest] = &[
         keys::mev002_cmd_release_commits_the_project_cycle,
     ),
     test_runner::test(
-        "keys::mev003_bound_chords_are_consumed_and_unbound_are_returned",
-        keys::mev003_bound_chords_are_consumed_and_unbound_are_returned,
+        "keys::mev003_the_container_consumes_bound_chords_and_returns_unbound_ones",
+        keys::mev003_the_container_consumes_bound_chords_and_returns_unbound_ones,
+    ),
+    test_runner::test(
+        "keys::mev027_the_terminal_view_never_asks_the_router",
+        keys::mev027_the_terminal_view_never_asks_the_router,
     ),
     test_runner::test(
         "keys::mev008_ime_marked_text_unmark_and_candidate_rect",

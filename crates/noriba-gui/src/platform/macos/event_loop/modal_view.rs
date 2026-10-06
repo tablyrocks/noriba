@@ -119,8 +119,9 @@ define_class!(
             }
         }
 
-        /// Command chords: the main view's router decides (the main view
-        /// itself does not ask while this sheet is attached); otherwise
+        /// Command chords: the main view's router decides (the main
+        /// window's `ContainerView` does not ask while this sheet is
+        /// attached); otherwise
         /// `super` (AppKit's key-equivalent search, then the menu bar).
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {

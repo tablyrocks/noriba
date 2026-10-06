@@ -53,13 +53,13 @@ tests_macos = [
 
 [[item]]
 id = "KEY-004"
-title = "Unbound Cmd chords (Cmd+K, Cmd+Home, Cmd+Return) sent through the window's key-equivalent search, then the main menu's, reach the view's router, are refused and insert nothing (a later keyDown: of the chord is dropped before routing); the router leaves Cmd+H / Ctrl+Cmd+F / Cmd+M / Cmd+Q unconsumed, the view hands Cmd+H back to AppKit, and the main menu maps the four to hide: / toggleFullScreen: / performMiniaturize: / terminate: (none is performed)"
+title = "Unbound Cmd chords (Cmd+K, Cmd+Home, Cmd+Return) sent through the window's key-equivalent search, then the main menu's, reach the router (through the ContainerView), are refused and insert nothing (a later keyDown: of the chord is dropped before routing); the router leaves Cmd+H / Ctrl+Cmd+F / Cmd+M / Cmd+Q unconsumed, the ContainerView hands Cmd+H back to AppKit, and the main menu maps the four to hide: / toggleFullScreen: / performMiniaturize: / terminate: (none is performed)"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::keys::key004_unbound_cmd_chords_insert_nothing",
-  "noriba-gui[test:macos_events]::keys::mev003_bound_chords_are_consumed_and_unbound_are_returned",
+  "noriba-gui[test:macos_events]::keys::mev003_the_container_consumes_bound_chords_and_returns_unbound_ones",
   "noriba-gui[test:macos_events]::menu::key004_appkit_chords_resolve_to_their_menu_actions",
   "noriba-gui[lib]::platform::macos::tests::keyboard::mac_host_unbound_cmd_chords_are_left_to_appkit",
 ]
