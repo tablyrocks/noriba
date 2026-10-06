@@ -1397,6 +1397,7 @@ cargo xtask qa run --gates lint,build,test,link  # quick link/test check while e
 cargo xtask qa bless                          # rewrite this OS's pixel baselines (out of repo)
 cargo xtask qa merge <ver>                    # automated verdict over both OS records (same code, all gates pass); --with-manual also writes <ver>-manual.md
 cargo xtask qa status <ver>                   # exit 0 when both OS records pass; --with-manual also needs every selected manual line ticked
+cargo xtask bundle [--install] [--sign <identity>]  # macOS: build (and install) the signed noriba.app; identity falls back to NORIBA_CODESIGN_IDENTITY, then ad-hoc
 
 cargo run -p noriba-gallery --release -- --compare target/pixel-baseline/gallery
 $env:NORIBA_SNAPSHOT_BASELINE = "target/pixel-baseline/gui"; cargo test -p noriba-gui --release --test pixel_snapshots -- --ignored --nocapture; Remove-Item Env:NORIBA_SNAPSHOT_BASELINE

@@ -174,6 +174,28 @@ cargo run -p noriba-gui -- --shell wsl
 cargo run -p noriba-gui -- --shell wsl -d Ubuntu
 ```
 
+### macOS app bundle
+
+```sh
+cargo xtask bundle             # build target/bundle/noriba.app (release, signed)
+cargo xtask bundle --install   # ...and replace /Applications/noriba.app
+```
+
+- Signing: ad-hoc by default. macOS identifies an ad-hoc signed app by its hash, so every
+  rebuild loses the privacy permissions you granted (Desktop / Documents access, Full Disk
+  Access). To keep them, sign with a self-signed certificate:
+  1. Keychain Access ▸ Certificate Assistant ▸ Create a Certificate…
+  2. Name it (e.g. `noriba Local Signing`), Identity Type "Self Signed Root",
+     Certificate Type "Code Signing".
+  3. `export NORIBA_CODESIGN_IDENTITY="noriba Local Signing"` (or pass `--sign <name>`).
+- `--install` refuses to replace a running `/Applications/noriba.app` or an app with a
+  different bundle id. Quit noriba first.
+- The app is not notarized. A copy moved to another Mac is blocked by Gatekeeper; allow it in
+  System Settings ▸ Privacy & Security ▸ Open Anyway, or run
+  `xattr -d com.apple.quarantine /Applications/noriba.app`.
+- Launched from Finder or the Dock, noriba gives login shells `LANG=<your region>.UTF-8` when
+  no locale variable is set (launchd sets none).
+
 ### Launching the Widget Gallery
 
 ```powershell

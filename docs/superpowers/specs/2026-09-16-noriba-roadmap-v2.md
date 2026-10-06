@@ -1245,6 +1245,24 @@ noriba を日常的に利用する中で、誤って複数回起動してしま�
 - 項目は File / Edit / View / Help の 4 つ (Windows 流)。macOS は既存の構成のまま。
 - About は両 OS とも自前のモーダルにする (Windows はモーダルウィンドウ、macOS はシート)。
 - About の中身はバージョン + ビルド情報 (commit / rustc / OS · arch) だけ。
+### 3.34 v0.5.0-mac.6 — ローカルでの .app 化 【2026-10-06 新設】
+
+**Status**: 🚧 2026-10-06 新設 (brainstorming 完了、spec と plan を作成済み。実装はこれから)。spec: [2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md](2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md)、plan: [../plans/2026-10-06-noriba-v0.5.0-mac.6-app-bundle.md](../plans/2026-10-06-noriba-v0.5.0-mac.6-app-bundle.md)。
+
+noriba を `cargo run` ではなく `/Applications/noriba.app` として Finder / Dock / Spotlight から日常的に使えるようにする。2026-10-06 洋一郎さんの指示でスコープをローカルでの `.app` 化に絞り、CI と GitHub Releases は **Backlog §5.3 へ移した**。
+
+**スコープ (spec §0 成功の基準)**:
+1. `cargo xtask bundle` で `target/bundle/noriba.app` ができ、`codesign --verify --strict` が通り、Hardened Runtime が有効 (entitlements は付けない)。署名の identity は `--sign` → `NORIBA_CODESIGN_IDENTITY` → ad-hoc の順で決め、空文字は未設定として扱う。
+2. `cargo xtask bundle --install` で `/Applications/noriba.app` を安全に置き換える。起動中の noriba と、bundle id が `rocks.tably.noriba` でないアプリは置き換えを拒否する。
+3. Finder / Dock から起動した noriba のログインシェルに、ロケール変数が 1 つも無いときだけ地域設定から決めた UTF-8 の `LANG` を渡す (launchd は何も設定しないため)。
+4. 自己署名の証明書で署名すれば、`--install` で更新してもプライバシー許可 (TCC) が残る (ad-hoc は cdhash で識別されるので、ビルドのたびに許可を取り直す)。
+5. Windows の振る舞いは変えない (xtask の macOS 専用部分は `cfg(target_os = "macos")` で切り分け、`cargo check-win` を通す)。
+
+**QA**: `docs/qa/app-bundle.toml` の BUNDLE-001..010 は `auto`、BUNDLE-011..014 は `manual` (任意)。完了の条件は Gate 1 + Gate 2 (手動 QA は条件に入らない)。
+
+**やらないこと**: CI (GitHub Actions)、GitHub Releases、`.dmg` / zip の作成 (§5.3 の Backlog)、Developer ID 署名と公証 (v1.0.0)、`sudo` を使うインストール、Windows の配布物。
+
+
 ---
 
 ## 4. 中期版 (v0.4.0 以降)
@@ -1285,7 +1303,7 @@ noriba を日常的に利用する中で、誤って複数回起動してしま�
 | **v0.5.0-mac.4** 【2026-09-25 新設、2026-09-27 スコープ調整、2026-09-29 完了】 | **macOS Phase 4: Cocoa UX + IME 発展** — （※基本的な日本語 IME 入力・インライン表示・候補枠追従は v0.5.0-mac.2 で前倒し完了済み）。文節ごとの属性装飾・複雑な preedit 表現のリッチ化、Cmd 主体ショートカット (`Cmd+C/V/T/W/N/R/,/Q/1..9/←→/Delete/Option+←→`) と `shortcut.rs` の cfg 分岐、`NSMenu` グローバルメニューバー (App/File/Edit/View/Window/Help)、`NSDraggingDestination` によるファイル D&D (`format_drop_payload` 共有)、`Cmd+Q` 安全終了 (`applicationShouldTerminate:` → `NSTerminateCancel` + `App::on_close_request` 再問い合わせ → `ExitAppModal`、当初案の `NSTerminateLater` から変更)、`~/Library/Application Support/noriba/` への settings.toml / workspace.toml 保存/復元、ShellPicker 候補 1 件時の UX (即起動 or picker)。詳細 revision history 2026-09-29 行 | ✅ 2026-09-29 完了 (`v0.5.0-mac.4`) |
 | **v0.5.0-mac.5a** 【2026-09-25 新設 (旧 mac.5)、2026-09-29 5a/5b に分割、2026-09-30 完了】 | **macOS Phase 5a: Feature parity (OS 境界)** — `platform/macos/event_loop.rs` の behaviour-neutral 分割、v0.4.6 シェル統合 (zsh `.zshenv` shim / bash `--rcfile` login エミュレート / `PtySpec.env` / hook dir 共通化 / WSL `~/.zshenv` 漏れ修正 / OSC 7 percent-encode)、v0.4.7 電源 (IOKit AC/Battery + Low Power Mode)、v0.4.4 ベル (`NSBeep` + Dock 1 回バウンス)、v0.4.8 クラッシュ診断 (signal handler + `TriggerKind::Signal` + 実 SystemEnv + 起動時 toast + panic ダイアログ、minidump 相当は OS の `.ips` に委任)、v0.4.2 DEAD toast の signal 名、画面構成変化への追従 (multi-monitor 完全対応)。詳細 §3.25 | ✅ 2026-09-30 完了 (`v0.5.0-mac.5a`) |
 | **v0.5.0-mac.5b** 【2026-09-29 新設 (旧 mac.5 の分割後半)】 | **macOS Phase 5b: 描画系 Polish** — Q5 Metal partial redraw (`begin_partial_frame` の Metal 実装 + `App::render` からの利用、cursor blink の dirty rect)、遮蔽ウィンドウ (`NSWindowOcclusionState`) 時の描画スキップ、`CAMetalDisplayLink` 導入、Elevation shadow の Metal 実装 (`create_shadow` / `draw_shadow`)、SF Mono (システム等幅 UI フォント) 既定化の判断、Apple Silicon 最適化 | ✅ 2026-09-30 完了 (手動 QA pass、省電力の測定は見送り。詳細 §3.27) |
-| **v0.5.0-mac.6** 【2026-09-25 新設、2026-09-29 Developer ID 署名・公証を v1.0.0 へ見送り】 | **macOS Phase 6: 配布基盤** — `noriba.app` バンドル生成 (`Contents/{Info.plist, MacOS/noriba, Resources/noriba.icns}`)、`Info.plist` 確定 (`CFBundleIdentifier=rocks.tably.noriba` / `LSMinimumSystemVersion=14.0` / `NSHighResolutionCapable=YES`)、`iconutil` による `noriba.icns` 生成、`entitlements.plist` 最小構成 (sandbox off, hardened runtime, `com.apple.security.inherit` PTY 継承)、**ad-hoc 署名** (`codesign --sign - --options runtime --entitlements ... --deep`、spike-07 の `build_app.sh` を parameterize)、GitHub Actions `macos-latest` (Apple Silicon runner) での build CI 統合。**2026-09-29 洋一郎さん指示により、Developer ID Application 署名 / Apple Notary Service 公証 (`xcrun notarytool submit --wait` + `stapler staple`) / CI の署名・公証ステップ / 証明書・App-Specific Password の GitHub Secrets 管理は v1.0.0 へ見送り** (ad-hoc 署名の `.app` は Gatekeeper に未公証として扱われるため、ダウンロード配布時は初回起動に「システム設定 ▸ プライバシーとセキュリティ ▸ このまま開く」または `xattr -d com.apple.quarantine` が必要 — v0.5.0 の配布手順に明記する) | ⏳ v0.5.0-mac.5 完了後 |
+| **v0.5.0-mac.6** 【2026-09-25 新設、2026-09-29 Developer ID 署名・公証を v1.0.0 へ見送り】 | **macOS Phase 6: ローカルでの .app 化** — `cargo xtask bundle [--install] [--sign <identity>]` による `noriba.app` (Info.plist / `.icns` / Hardened Runtime + ad-hoc または自己署名、entitlements なし) と、Finder 起動時の `LANG` 付与。2026-10-06 洋一郎さん指示によりローカルでの `.app` 化に絞り、CI は §5.3 Backlog へ。Developer ID 署名 / 公証は v1.0.0 のまま (2026-09-29) | ⏳ 実装中 (§3.34) |
 | **v0.5.0** 【2026-09-25 定義変更】 | **Cross-platform 初回 release (Windows + macOS 同時)** — macOS 全 6 phase 完了時に Windows 側の v0.4.x patch 群と合流。macOS 版は ad-hoc 署名 (未公証) で配布する (署名・公証は v1.0.0)。旧「未定枠」は破棄。旧スコープ (コマンドパレット / 履歴検索 / ブロック単位履歴) は §5.2 Backlog に維持 | v0.5.0-mac.6 完了時点 |
 | **v0.6.0+** | Polish (accessibility / 高負荷 rendering profile / i18n / リガチャ表示 / user-configurable key map / **fine-grained color editor** — ANSI 16 色個別編集 or カスタムテーマ自作 UI) | 実運用フィードバックベースで優先度判定 |
 | **v1.0.0** 【2026-09-25 定義補強、2026-09-29 macOS 署名・公証を追加】 | **Cross-platform 統合安定版** (docs 整備 / インストーラ [Windows Store + macOS `.dmg`] / **macOS Developer ID Application 署名 + Apple Notary Service 公証 (`notarytool` + `stapler`) + CI の署名・公証ステップ + 証明書 / App-Specific Password の GitHub Secrets 管理** [2026-09-29 v0.5.0-mac.6 から移動、Apple Developer Program 登録を含む] / `noribasvc` [Windows] + LaunchAgent [macOS] 再評価 / VoiceOver・NSAccessibility 対応判定 / Intel Mac サポート判定) | v0.5.x / v0.6.x が両プラットフォームで実運用に耐えたと判断できてから |
@@ -1363,6 +1381,7 @@ noriba を日常的に利用する中で、誤って複数回起動してしま�
 | 項目 | 元位置 | 復活判定基準 / 概要 |
 |---|---|---|
 | ~~**macOS 対応**~~ | ~~新規 Backlog~~ | **2026-09-25: Backlog から §4 中期版 (v0.5.0-mac.1 〜 v0.5.0-mac.6) へ昇格 → 本 Backlog から撤去。設計書 [`2026-09-23-noriba-macos-support-design.md`](2026-09-23-noriba-macos-support-design.md) 参照、直近着手は §3.19 (mac.1a)** |
+| **CI (GitHub Actions) と GitHub Releases** 【2026-10-06 v0.5.0-mac.6 から Backlog へ】 | `.github/workflows/` (未作成) | macOS / Windows のビルドとテスト (`cargo xtask qa run` 相当)、`cargo xtask bundle` による `.app` 作成、タグからの GitHub Releases (draft) への zip / dmg 配布。v0.5.0 の公開準備に着手するとき |
 | **Intel Mac (`x86_64-apple-darwin`) サポート** | v0.5.0-mac.* Non-goals (設計書 §6) | macOS 対応初回 release (v0.5.0) 後の需要判定。要望件数 3 件以上で Universal binary 化 (`aarch64 + x86_64`) の spike を起動 |
 | **Linux 対応** (Wayland / X11 / Vulkan or OpenGL) | 未検討 | OSS 公開後の Linux ユーザー需要待ち。POSIX PTY は v0.5.0-mac.1a で OS 共通化済みの `noriba_pty::NativePty` (portable-pty の openpty) を流用可能だが、描画・IME・ウィンドウ基盤は完全新設 |
 
@@ -1496,3 +1515,4 @@ spec ではなく、brainstorming に持ち込む前提のメモ。着手は引�
 18. **v0.4.22 (囲み文字・機種依存文字の表示、§3.31)** は ✅ **2026-10-05 完了** (tag `v0.4.22`)。手動 QA を外した新しい基準 (Gate 1 + Gate 2) で初めての完了。囲み文字の 1 セル描画、ConPTY の Unicode 入力で効かなくなった Esc / Alt キーの修正、v0.3.6 以来 Windows で Alt キーがシェルに届いていなかった不具合の修正を含む。
 19. **v0.4.23 (入力待ちの可視化、§3.32)** は 2026-10-06 に brainstorming を終え、spec [`2026-10-06-noriba-v0.4.23-attention-design.md`](2026-10-06-noriba-v0.4.23-attention-design.md) を書いた。2026-10-06 に完了 (tag `v0.4.23`)。§5.5 ① ファイルビューアが次の候補。
 20. **v0.4.24 (Windows のメニューバー + About ダイアログの改善、§3.33)** は ✅ **2026-10-06 完了** (tag `v0.4.24`)。Gate 1 は Windows `c03ad69` / macOS `8122e12` (差は記録ファイルだけ) で 11/11 ゲート、`qa status v0.4.24` は自動判定の問題 0 件。§5.5 ① ファイルビューアが次の候補。
+21. **v0.5.0-mac.6 (ローカルでの .app 化、§3.34)** は 2026-10-06 に brainstorming を終え、spec と plan を書いた。

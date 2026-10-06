@@ -213,6 +213,8 @@ noriba.app/
 
 - **Hardened Runtime & Entitlements:**
   - **初期方針: sandbox off** (通常のターミナルアプリの慣例、Terminal.app / iTerm2 も sandbox off)。sandbox on は PTY で任意コマンドを spawn する要件と両立しない (App Store 配布とのトレードオフは §6 Non-goals 参照)。
+> **2026-10-06 追記 (v0.5.0-mac.6):** mac.6 では entitlements を付けずに Hardened Runtime (`--options runtime`) だけで署名する。下の `false` のキーは付けなくても同じ状態で、`get-task-allow` も付けなければ false。`com.apple.security.inherit` は App Sandbox を子プロセスに継承させるキーで、sandbox off の noriba には意味がないため使わない。詳細は [`2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md`](2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md) §1.4。
+
   - `entitlements.plist` の最小構成 (初期案):
     - `com.apple.security.cs.allow-jit`: `false` (JIT は不要)
     - `com.apple.security.cs.allow-unsigned-executable-memory`: `false`
