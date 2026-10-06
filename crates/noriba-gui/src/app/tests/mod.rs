@@ -8,4 +8,5 @@ mod sync_gate;
 mod tests;
 mod viewer_documents;
 mod viewer_header;
+mod viewer_requests;
 mod viewer_splitter;

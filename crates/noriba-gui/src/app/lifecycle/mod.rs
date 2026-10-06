@@ -89,6 +89,9 @@ pub(crate) struct AppParts {
     pub hook_dir: Option<PathBuf>,
     /// v0.5.0-mac.6: `LANG` for login shells (`App::lang`).
     pub lang: Option<String>,
+    /// v0.5.0: the `noriba-cli` IPC server, started before the App so shells
+    /// spawned during boot already see its endpoint.
+    pub viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
 }
 
 impl App {
@@ -113,6 +116,7 @@ impl App {
             persistence,
             hook_dir,
             lang,
+            viewer_ipc,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -233,6 +237,7 @@ impl App {
             painter,
             wake_fn,
             viewer_loader: None,
+            viewer_ipc,
             dpi_scale,
             blink_visible: true,
             composition: None,
@@ -272,6 +277,15 @@ impl App {
             modal_hits: HitTestMap::new(),
             force_inline_modals: false,
         };
+        if app.viewer_ipc.is_some() {
+            let wake = app
+                .wake_fn
+                .clone()
+                .unwrap_or_else(|| app.window().make_wake_fn());
+            if let Some(server) = &app.viewer_ipc {
+                server.set_wake(wake);
+            }
+        }
         if initial_dirty {
             app.mark_dirty();
         }
@@ -331,6 +345,7 @@ impl App {
         settings: SettingsState,
         cli: crate::cli::Cli,
         previous_crashes: Vec<crate::crash::PreviousCrash>,
+        viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
     ) -> Result<Self, AppError> {
         let window = Window::from_hwnd(hwnd);
         // The swap chain wants an initial physical size. We ask the OS
@@ -375,6 +390,7 @@ impl App {
             hook_dir,
             // Windows shells ignore `LANG`; only login shells use it.
             lang: None,
+            viewer_ipc,
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -417,6 +433,7 @@ impl App {
         persistence: Persistence,
         hook_dir: Option<PathBuf>,
         lang: Option<String>,
+        viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
     ) -> Result<Self, AppError> {
         let mut app = Self::from_parts(AppParts {
             backend,
@@ -432,6 +449,7 @@ impl App {
             persistence,
             hook_dir,
             lang,
+            viewer_ipc,
         })?;
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());

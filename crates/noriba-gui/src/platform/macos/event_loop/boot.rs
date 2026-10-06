@@ -59,6 +59,7 @@ impl TerminalView {
                     args.persistence,
                     args.hook_dir,
                     args.lang,
+                    args.viewer_ipc,
                 )?
             }
             AppBoot::Test(test) => {

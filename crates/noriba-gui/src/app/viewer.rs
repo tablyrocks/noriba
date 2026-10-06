@@ -3,6 +3,8 @@
 use noriba_config::settings::PersistedCopyFormat;
 use noriba_viewer::quote::CopyFormat;
 
+use noriba_viewer::protocol::{IpcRequest, IpcResponse};
+
 use super::App;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
@@ -27,6 +29,54 @@ impl App {
         };
         self.mark_settings_dirty();
         self.invalidate();
+    }
+
+    /// Phase A: answer every `noriba-cli` request queued since the last frame.
+    pub(crate) fn sync_viewer_requests(&mut self) {
+        let mut pending = Vec::new();
+        if let Some(server) = &self.viewer_ipc {
+            while let Some(p) = server.try_recv() {
+                pending.push(p);
+            }
+        }
+        for p in pending {
+            let resp = self.handle_ipc_request(p.request.clone());
+            p.reply(resp);
+        }
+    }
+
+    /// Execute one request from `noriba-cli`. Never switches the active
+    /// terminal; a document opened in the background is marked unseen by
+    /// `ViewerState::open`.
+    pub fn handle_ipc_request(&mut self, req: IpcRequest) -> IpcResponse {
+        let tid_of = |s: &str, state: &crate::state::app_state::AppState| {
+            uuid::Uuid::parse_str(s)
+                .ok()
+                .map(TerminalId::from_uuid)
+                .filter(|t| state.find_terminal(*t).is_some())
+        };
+        match req {
+            IpcRequest::Open { terminal, path } => {
+                let Some(tid) = tid_of(&terminal, &self.state) else {
+                    return IpcResponse::err("unknown terminal");
+                };
+                if !path.is_file() {
+                    return IpcResponse::err(format!("no such file: {}", path.display()));
+                }
+                if !noriba_viewer::resolve::is_markdown(&path) {
+                    return IpcResponse::err(format!("not a Markdown file: {}", path.display()));
+                }
+                self.open_viewer(tid, path);
+                IpcResponse::ok()
+            }
+            IpcRequest::Close { terminal } => {
+                let Some(tid) = tid_of(&terminal, &self.state) else {
+                    return IpcResponse::err("unknown terminal");
+                };
+                self.close_viewer(tid);
+                IpcResponse::ok()
+            }
+        }
     }
 
     pub fn close_viewer(&mut self, tid: TerminalId) {

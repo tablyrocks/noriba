@@ -83,6 +83,8 @@ pub struct App {
     pub wake_fn: Option<noriba_pty::WakeFn>,
     /// Viewer watch + load thread, spawned on the first watched document.
     viewer_loader: Option<crate::viewer::watch::Loader>,
+    /// `noriba-cli` request queue (spec §6.3), drained in Phase A.
+    viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
     /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via
     /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,

@@ -65,6 +65,8 @@ pub struct BootArgs {
     pub hook_dir: Option<std::path::PathBuf>,
     /// v0.5.0-mac.6: `LANG` for login shells (`locale::boot_lang`).
     pub lang: Option<String>,
+    /// v0.5.0: the `noriba-cli` IPC server, started before the App boots.
+    pub viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
 }
 
 /// Instance variables for `TerminalView`.

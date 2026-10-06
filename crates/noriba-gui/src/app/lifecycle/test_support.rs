@@ -90,6 +90,7 @@ impl App {
             persistence: boot.persistence,
             hook_dir: None,
             lang: None,
+            viewer_ipc: None,
         })?;
         // The same boot-time probes as `App::new_macos`, so a test's
         // `os_state` overrides apply before the first frame.
@@ -171,6 +172,7 @@ impl App {
             persistence: Persistence::Disabled,
             hook_dir: None,
             lang: None,
+            viewer_ipc: None,
         })
     }
 
@@ -206,6 +208,7 @@ impl App {
             persistence: Persistence::Disabled,
             hook_dir: None,
             lang: None,
+            viewer_ipc: None,
         })
     }
 
@@ -233,6 +236,7 @@ impl App {
             persistence: Persistence::Disabled,
             hook_dir: None,
             lang: None,
+            viewer_ipc: None,
         })
     }
 

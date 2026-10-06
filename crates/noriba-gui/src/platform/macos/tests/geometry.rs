@@ -75,6 +75,7 @@ fn mac_host_geometry_change_persists_settings_to_the_configured_path() {
         paths.persistence(),
         None,
         None,
+        None,
     )
     .expect("App::new_macos");
     let mut host = MacHost::new(
