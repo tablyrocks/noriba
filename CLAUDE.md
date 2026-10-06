@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.23** (input-waiting attention state; completed 2026-10-06) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.24** (Windows menu bar + About dialog; completed 2026-10-06) / **v0.5.0-mac.5b** (macOS render polish): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -1782,7 +1782,14 @@ A new variant needs:
    UTF-8 round-trips (see the PowerShell case in `spawn_command` /
    `PtySpec` for the template).
 
-## v0.4.24 menu bar + About (in progress)
+## v0.4.24 menu bar + About (2026-10-06 completed, tag `v0.4.24`)
+
+Completed under the Gate 1 + Gate 2 rule. Gate 1: Windows `c03ad69` 11/11 gates
+(2,346 passed / 0 failed / 7 ignored) and macOS `8122e12` 11/11 gates (2,317 / 0 / 3; the
+commits differ only in the results file); `qa merge` / `qa status v0.4.24` report 0 automated
+problems. Gate 2: whole-branch review "With fixes" (the About commit went stale after
+`git gc` packed the branch ref, because nothing build.rs watched changed) -> one fix wave
+-> scoped re-review, all addressed.
 
 - The Windows menu bar is `WINDOWS_MENU` (File / Edit / View / Help) translated by
   `platform/windows/menu.rs`; every item id is `MenuCommand::tag()`. Mouse only.
@@ -1795,7 +1802,12 @@ A new variant needs:
   by v0.4.23 restores a client area one menu-bar height shorter once (the outer rect is kept).
 - About is `ModalForm::About { info: AboutInfo }`, drawn as a one-button `Confirm` view (own
   modal window on Windows, sheet on macOS). `NORIBA_GIT_COMMIT` comes from `build.rs` (short
-  hash, no dirty marker); pixel scenes (`modal-about`, `modal-window-about`) use a fixed
-  `AboutInfo` and need a `qa bless` on each OS.
+  hash, no dirty marker; build.rs watches `HEAD`, `packed-refs`, the branch ref and `logs/HEAD`,
+  each only if it exists, so a commit after `git gc` still reruns it); pixel scenes (`modal-about`, `modal-window-about`) use a fixed
+  `AboutInfo` (blessed on both OSes). The pixel harness panics at the first scene missing from
+  the baseline, so before a `qa bless` compare against a copy of the baseline plus the new
+  scenes to be sure every existing scene is still 0-diff.
 - QA: `docs/qa/windows-events.toml` WEV-013..017, `docs/qa/modal-window.toml`
-  MODAL-051..052, MENU-004 retitled.
+  MODAL-051..052, MENU-004 / MENU-014 retitled. WEV-016 proves only that `SC_KEYMENU` / F10
+  sends return without opening anything; that a real window never enters the menu loop is the
+  manual WEV-017.
