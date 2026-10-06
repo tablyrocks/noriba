@@ -357,3 +357,70 @@ fn clicks_and_the_wheel_reach_the_page() {
     f.h.wheel(-120 * 3, x, y, 0);
     f.until_eval("scrollY > 0", "true");
 }
+
+/// A drag selection in the page survives a WM_MOUSELEAVE between its press
+/// and its moves. The router holding the page's Leave back is pinned by
+/// `app::tests::viewer_mouse`; Chromium (as of this writing) also ignores a
+/// Leave while a button is down, so this test pins the end-to-end result.
+#[test]
+fn a_drag_in_the_page_selects_text_without_a_leave() {
+    use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE};
+    const MK_LBUTTON: u32 = 0x0001;
+    let words: String = (0..200).map(|i| format!("word{i} ")).collect();
+    let mut f = Fixture::open(&format!("{words}\n"));
+    f.ready_page();
+    f.until_eval("document.querySelectorAll('#doc p').length", "1");
+    f.eval(
+        "window.__dragMoves = 0; window.__leaves = 0; \
+         addEventListener('mousemove', e => { if (e.buttons === 1) window.__dragMoves++; }); \
+         document.addEventListener('mouseleave', () => window.__leaves++); \
+         document.addEventListener('mouseout', e => { if (!e.relatedTarget) window.__leaves++; }); 1",
+    );
+    // The first line of the paragraph, in client physical pixels.
+    let (l, t, _, _) = f.window.test_viewer_bounds_px().unwrap();
+    let rect = f.eval(
+        "(() => { const r = document.querySelector('#doc p').getBoundingClientRect(); \
+         const d = devicePixelRatio; \
+         return [Math.round((r.left + 4) * d), Math.round((r.top + 6) * d), \
+                 Math.round(Math.min(r.width - 8, 300) * d)].join(','); })()",
+    );
+    let v: Vec<i32> = rect
+        .trim_matches('"')
+        .split(',')
+        .map(|n| n.parse().unwrap())
+        .collect();
+    let (x0, y0, span) = (l + v[0], t + v[1], v[2]);
+    // Sent messages do not update the thread's key state, which the page's
+    // virtual keys are read from: hold VK_LBUTTON as a real press would.
+    let set_left = |down: bool| {
+        let mut keys = [0u8; 256];
+        if down {
+            keys[windows::Win32::UI::Input::KeyboardAndMouse::VK_LBUTTON.0 as usize] = 0x80;
+        }
+        unsafe {
+            windows::Win32::UI::Input::KeyboardAndMouse::SetKeyboardState(&keys).unwrap();
+        }
+    };
+    // The pointer hovers the page before it presses.
+    f.h.mouse(WM_MOUSEMOVE, x0, y0, 0);
+    set_left(true);
+    f.h.mouse(WM_LBUTTONDOWN, x0, y0, MK_LBUTTON);
+    // Win32 posts WM_MOUSELEAVE when SetCapture runs with TME_LEAVE armed:
+    // a leave between the page's Down and its drag moves.
+    const WM_MOUSELEAVE: u32 = 0x02A3;
+    f.h.send(WM_MOUSELEAVE, 0, 0);
+    f.h.pump_all();
+    for i in 1..=5 {
+        f.h.mouse(WM_MOUSEMOVE, x0 + span * i / 5, y0, MK_LBUTTON);
+        // Spaced out so Chromium does not coalesce every move into one.
+        for _ in 0..5 {
+            f.h.pump_all();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    set_left(false);
+    f.h.mouse(WM_LBUTTONUP, x0 + span, y0, 0);
+    f.until_eval("window.__dragMoves > 0", "true");
+    assert_eq!(f.eval("window.__leaves"), "0", "the drag saw a leave");
+    f.until_eval("getSelection().toString().length > 0", "true");
+}

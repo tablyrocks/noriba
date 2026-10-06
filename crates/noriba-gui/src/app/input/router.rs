@@ -28,7 +28,8 @@ use crate::state::modal::ModalKeyAction;
 use crate::viewer::mouse::{ViewerMouse, ViewerMouseKind};
 use crate::widget_id::WidgetId;
 use crate::window::{
-    MB_LEFT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton, set_anim_tick_awake,
+    MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton,
+    set_anim_tick_awake,
 };
 
 use super::super::{
@@ -718,6 +719,21 @@ impl InputRouter {
             app.invalidate();
             return;
         }
+        // v0.5.0: a page press whose button is up again lost its release
+        // (capture lost to Alt+Tab, WM_CAPTURECHANGED); its claim ends here.
+        // The page is sent nothing for it: WebView2 resyncs its button
+        // state from the next event's virtual keys. Only `viewer_pressed`
+        // is cleared this way (macOS never sets it; its left-drag state
+        // must never be cleared on a move, v0.4.15).
+        for (button, bit) in [
+            (MouseButton::Left, MB_LEFT),
+            (MouseButton::Middle, MB_MIDDLE),
+            (MouseButton::Right, MB_RIGHT),
+        ] {
+            if buttons & bit == 0 {
+                self.viewer_pressed[button_idx(button)] = false;
+            }
+        }
         // v0.5.0: motion over the shown page, or while a press the page
         // took is held, belongs to the page.
         let pressed = self.viewer_pressed.iter().any(|p| *p);
@@ -790,6 +806,19 @@ impl InputRouter {
                 x,
                 y,
             });
+            // A leave held back during the press (`on_mouse_leave`) would
+            // never come again for a release outside the window, so a
+            // release off the page ends the hover here.
+            if !self.viewer_pressed.iter().any(|p| *p)
+                && !Self::over_page(app, host, x, y)
+                && std::mem::take(&mut self.viewer_hover)
+            {
+                host.forward_viewer_mouse(ViewerMouse {
+                    kind: ViewerMouseKind::Leave,
+                    x,
+                    y,
+                });
+            }
             return;
         }
         // v0.4.15 (spec §4.1): route a non-left release before the
@@ -859,12 +888,19 @@ impl InputRouter {
     /// The pointer left the view (macOS `mouseExited:`, Windows
     /// `WM_MOUSELEAVE`, which only arrives once a move over the page asked
     /// for it): clear the hover widget so its hover fade runs out, and tell
-    /// the page the pointer is gone.
+    /// the page the pointer is gone unless a page press is still held.
     pub fn on_mouse_leave(&mut self, app: &mut App, host: &mut impl InputHost) {
         let prev_hover = app.hover_widget();
         if prev_hover.is_some() {
             app.on_hover_change(prev_hover, None);
             app.invalidate();
+        }
+        // A press the page took owns the pointer until its release: Win32
+        // posts WM_MOUSELEAVE when SetCapture runs with TME_LEAVE armed, and
+        // a Leave there would cut the page's drag selection short. The hover
+        // stays set, so a leave after the release still reaches the page.
+        if self.viewer_pressed.iter().any(|p| *p) {
+            return;
         }
         if std::mem::take(&mut self.viewer_hover) {
             host.forward_viewer_mouse(ViewerMouse {

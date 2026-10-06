@@ -113,10 +113,17 @@ fn a_press_on_the_body_released_over_the_terminal_still_reaches_the_page() {
     r.on_mouse_down(&mut app, &mut host, MouseButton::Left, body.0, body.1, 0);
     r.on_mouse_move(&mut app, &mut host, term.0, term.1, MB_LEFT, 0);
     r.on_mouse_up(&mut app, &mut host, MouseButton::Left, term.0, term.1);
-    assert!(matches!(
-        host.sent.last().unwrap().kind,
-        ViewerMouseKind::Up(MouseButton::Left)
-    ));
+    let kinds: Vec<_> = host.sent.iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ViewerMouseKind::Down(MouseButton::Left),
+            ViewerMouseKind::Move,
+            ViewerMouseKind::Up(MouseButton::Left),
+            // Released off the page: the hover ends with the release.
+            ViewerMouseKind::Leave,
+        ]
+    );
     assert!(
         app.selected_text().is_none(),
         "the terminal did not start a selection"
@@ -198,4 +205,81 @@ fn leaving_the_window_from_the_body_sends_a_leave() {
         .filter(|e| e.kind == ViewerMouseKind::Leave)
         .count();
     assert_eq!(leaves, 1);
+}
+
+#[test]
+fn a_leave_during_a_page_press_is_held_until_the_release() {
+    // Win32 posts WM_MOUSELEAVE when SetCapture runs with TME_LEAVE armed,
+    // so a leave can arrive between the page's Down and its drag moves.
+    let (mut app, body, _) = setup();
+    let mut host = Rec {
+        shown: true,
+        ..Rec::default()
+    };
+    let mut r = router();
+    r.on_mouse_move(&mut app, &mut host, body.0, body.1, 0, 0);
+    r.on_mouse_down(&mut app, &mut host, MouseButton::Left, body.0, body.1, 0);
+    r.on_mouse_leave(&mut app, &mut host);
+    r.on_mouse_move(&mut app, &mut host, body.0 + 5, body.1, MB_LEFT, 0);
+    r.on_mouse_up(&mut app, &mut host, MouseButton::Left, body.0 + 5, body.1);
+    let kinds: Vec<_> = host.sent.iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ViewerMouseKind::Move,
+            ViewerMouseKind::Down(MouseButton::Left),
+            ViewerMouseKind::Move,
+            ViewerMouseKind::Up(MouseButton::Left),
+        ]
+    );
+    host.sent.clear();
+    r.on_mouse_leave(&mut app, &mut host);
+    r.on_mouse_leave(&mut app, &mut host);
+    let kinds: Vec<_> = host.sent.iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(kinds, vec![ViewerMouseKind::Leave]);
+}
+
+#[test]
+fn a_page_press_released_outside_after_a_held_leave_ends_the_hover() {
+    let (mut app, body, _) = setup();
+    let mut host = Rec {
+        shown: true,
+        ..Rec::default()
+    };
+    let mut r = router();
+    r.on_mouse_down(&mut app, &mut host, MouseButton::Left, body.0, body.1, 0);
+    r.on_mouse_move(&mut app, &mut host, body.0 + 5, body.1, MB_LEFT, 0);
+    r.on_mouse_leave(&mut app, &mut host);
+    // Captured release outside the client area: no WM_MOUSELEAVE follows.
+    r.on_mouse_up(&mut app, &mut host, MouseButton::Left, -50, -50);
+    let kinds: Vec<_> = host.sent.iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ViewerMouseKind::Down(MouseButton::Left),
+            ViewerMouseKind::Move,
+            ViewerMouseKind::Up(MouseButton::Left),
+            ViewerMouseKind::Leave,
+        ]
+    );
+}
+
+#[test]
+fn a_page_press_whose_release_was_lost_stops_owning_the_moves() {
+    let (mut app, body, term) = setup();
+    let mut host = Rec {
+        shown: true,
+        ..Rec::default()
+    };
+    let mut r = router();
+    r.on_mouse_down(&mut app, &mut host, MouseButton::Left, body.0, body.1, 0);
+    // Capture lost (Alt+Tab): the release never arrives, and the next move
+    // reports no button held.
+    r.on_mouse_move(&mut app, &mut host, term.0, term.1, 0, 0);
+    let kinds: Vec<_> = host.sent.iter().map(|e| e.kind.clone()).collect();
+    assert_eq!(kinds, vec![ViewerMouseKind::Down(MouseButton::Left)]);
+    assert_eq!(host.cursor, Some(CursorShape::Arrow), "terminal path");
+    // The page's claim is gone: a stray release does not reach the page.
+    r.on_mouse_up(&mut app, &mut host, MouseButton::Left, term.0, term.1);
+    assert_eq!(host.sent.len(), 1, "{:?}", host.sent);
 }
