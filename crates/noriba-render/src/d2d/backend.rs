@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::{D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE, ID2D1DeviceContext};
+use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDCompositionVisual};
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_PIXEL_GEOMETRY_RGB, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, IDWriteFactory,
 };
@@ -85,6 +86,14 @@ enum Target {
     },
 }
 
+/// The window's DirectComposition device and root visual, for platform
+/// code that adds its own child visuals (the viewer WebView).
+#[derive(Clone)]
+pub struct Composition {
+    pub device: IDCompositionDevice,
+    pub root: IDCompositionVisual,
+}
+
 /// Direct2D render backend (swap chain or offscreen bitmap).
 pub struct D2dBackend {
     // Declared before `device` so the resources it created drop first.
@@ -133,6 +142,51 @@ impl D2dBackend {
         let device = GraphicsDevice::new()?;
         let target = OffscreenTarget::try_new(&device, width_px, height_px, dpi_scale)?;
         Self::finish(device, Target::Offscreen { target, dpi_scale })
+    }
+
+    /// The window's DirectComposition device and root visual (`None` for an
+    /// offscreen backend).
+    pub fn composition(&self) -> Option<Composition> {
+        match &self.target {
+            Target::Surface(s) => Some(s.composition()),
+            Target::Offscreen { .. } => None,
+        }
+    }
+
+    /// A transparent overlay above everything else in `parent`'s window
+    /// (spec 4.7: toasts over the viewer WebView). Its own D3D / D2D device,
+    /// `parent`'s font loader (so `UiFonts` handles resolve the same) and
+    /// `parent`'s DPI.
+    pub fn new_overlay(
+        parent: &D2dBackend,
+        width_px: u32,
+        height_px: u32,
+    ) -> Result<Self, RenderError> {
+        let composition = parent
+            .composition()
+            .ok_or_else(|| RenderError::Init("overlay needs a window backend".into()))?;
+        let device = GraphicsDevice::new()?;
+        let surface = RenderSurface::new_child(
+            &device,
+            &composition,
+            width_px,
+            height_px,
+            parent.dpi_scale(),
+        )?;
+        Self::finish_with_fonts(
+            device,
+            Target::Surface(surface),
+            parent.dwrite_font_loader(),
+        )
+    }
+
+    /// Commit pending DirectComposition changes (child visuals added or
+    /// removed on this window's tree).
+    pub fn commit_composition(&self) -> Result<(), RenderError> {
+        match &self.target {
+            Target::Surface(s) => s.commit(),
+            Target::Offscreen { .. } => Ok(()),
+        }
     }
 
     fn finish(device: GraphicsDevice, target: Target) -> Result<Self, RenderError> {
