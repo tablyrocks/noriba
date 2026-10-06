@@ -185,12 +185,13 @@ tests = [
 
 [[item]]
 id = "WEV-014"
-title = "Windows: WM_INITMENUPOPUP greys exactly what App::menu_item_enabled refuses (no terminal: Close; default project: Rename / Delete; no selection: Copy; no live terminal: Paste) and greys everything while a modal is open; the system menu's popup is left alone"
+title = "Windows: WM_INITMENUPOPUP on all four popups greys exactly what App::menu_item_enabled refuses, in four states (default project with no terminal; live terminals, where Close / Paste / Focus Next are enabled; a non-default active project, where Rename / Delete / project cycling are enabled; a modal open, where everything is greyed; Copy only without a selection); the system menu's popup is left alone"
 introduced = "v0.4.24"
 os = ["windows"]
 kind = "auto"
 tests = [
   "noriba-gui[test:win_menu_bar]::init_menu_popup_greys_what_the_app_cannot_run",
+  "noriba-gui[test:win_menu_bar]::init_menu_popup_matches_menu_item_enabled_in_every_state",
   "noriba-gui[test:win_menu_bar]::system_menu_popup_is_left_alone",
 ]
 
@@ -207,7 +208,7 @@ tests = [
 
 [[item]]
 id = "WEV-016"
-title = "Windows: with the menu bar installed, SC_KEYMENU (bare Alt, Alt+Space) and F10 never enter the menu loop, and F10 still reaches the shell as ESC [ 2 1 ~"
+title = "Windows: with the menu bar installed, SC_KEYMENU (bare Alt, Alt+Space) sent to the window and an F10 press return without opening a modal, and F10 reaches the shell as ESC [ 2 1 ~ (that nothing enters the menu loop on a real window is WEV-017)"
 introduced = "v0.4.24"
 os = ["windows"]
 kind = "auto"
@@ -218,7 +219,7 @@ tests = [
 # A real menu loop needs real mouse input; in-process sends cannot drive it reliably (spec R4).
 [[item]]
 id = "WEV-017"
-title = "Windows: on a real noriba window the menu bar opens with the mouse, every item does what its shortcut does, shell output keeps updating while a drop-down is open, and the light menu bar sits correctly above the dark window (incl. a narrow window where it wraps, and High Contrast)"
+title = "Windows: on a real noriba window the menu bar opens with the mouse, every item does what its shortcut does, pressing and releasing bare Alt, Alt+Space and F10 never highlights or opens the menu bar or the system menu while F10 / Alt+letter still reach the shell, shell output keeps updating while a drop-down is open, and the light menu bar sits correctly above the dark window (incl. a narrow window where it wraps, and High Contrast)"
 introduced = "v0.4.24"
 os = ["windows"]
 kind = "manual"
@@ -233,5 +234,6 @@ steps = """
 2. Click each menu item and compare with its shortcut
 3. Narrow the window until the menu bar wraps; check the terminal is not clipped
 4. Turn on a High Contrast theme and open each menu
+5. Press and release bare Alt, then Alt+Space, then F10; then press Alt+B and F10 in a shell (e.g. `cat -v` in WSL)
 """
-expect = "Output keeps scrolling while the menu is open; every item matches its shortcut; the terminal fits a wrapped menu bar; menus are readable in High Contrast"
+expect = "Output keeps scrolling while the menu is open; every item matches its shortcut; the terminal fits a wrapped menu bar; menus are readable in High Contrast; bare Alt, Alt+Space and F10 highlight or open nothing; F10 and Alt+B reach the shell"

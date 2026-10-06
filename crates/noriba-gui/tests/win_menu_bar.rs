@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use noriba_gui::app::{App, MenuCommand, MenuEntry, WINDOWS_MENU};
 use noriba_gui::shortcut::ShortcutAction;
 use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::modal::Modal;
 use noriba_gui::window::test_synth::{HandlerHarness, KeyState, install_handler_for_test};
 use noriba_gui::window::{Runner, Window, menu_item_label};
 use noriba_pty::FakePty;
@@ -187,6 +188,62 @@ fn wm_command_from_a_control_or_accelerator_is_ignored() {
     assert_eq!(b.top_modal_kind(), None);
     b.h.send(WM_COMMAND, about, 0x1234); // control notification (lparam = HWND)
     assert_eq!(b.top_modal_kind(), None);
+}
+
+#[test]
+fn init_menu_popup_matches_menu_item_enabled_in_every_state() {
+    let mut b = bar(false);
+    let check = |b: &mut Bar, state: &str| -> Vec<(isize, bool)> {
+        let mut all = Vec::new();
+        for pos in 0..4 {
+            for (id, greyed) in b.greyed_after_init(pos) {
+                let cmd = MenuCommand::from_tag(id).expect("menu id is a command tag");
+                assert_eq!(
+                    greyed,
+                    !b.app().menu_item_enabled(cmd),
+                    "{state}: {cmd:?} (menu {pos})"
+                );
+                all.push((id, greyed));
+            }
+        }
+        all
+    };
+    let greyed = |list: &[(isize, bool)], tag: isize| {
+        list.iter()
+            .find(|(id, _)| *id == tag)
+            .map(|(_, g)| *g)
+            .expect("listed")
+    };
+
+    // (a) default project, no terminal.
+    let a = check(&mut b, "default project, no terminal");
+    assert!(greyed(&a, sc(ShortcutAction::CloseActiveTerminal)));
+    assert!(greyed(&a, MenuCommand::Paste.tag()));
+
+    // (b) a live terminal: Close and Paste ungreyed.
+    b.h.handler_mut().app_mut().test_seed_fake_session();
+    b.h.handler_mut().app_mut().test_seed_fake_session();
+    let s = check(&mut b, "two live terminals");
+    assert!(!greyed(&s, sc(ShortcutAction::CloseActiveTerminal)));
+    assert!(!greyed(&s, MenuCommand::Paste.tag()));
+    assert!(!greyed(&s, sc(ShortcutAction::FocusNextTerminal)));
+
+    // (c) a non-default active project: Rename / Delete / project cycling.
+    {
+        let app = b.h.handler_mut().app_mut();
+        let pid = app.state_mut().add_project("B".into());
+        app.state_mut().set_active_project(pid);
+    }
+    let c = check(&mut b, "non-default active project");
+    assert!(!greyed(&c, sc(ShortcutAction::RenameActiveProject)));
+    assert!(!greyed(&c, sc(ShortcutAction::DeleteActiveProject)));
+    assert!(!greyed(&c, sc(ShortcutAction::CycleProjectNext)));
+    assert!(!greyed(&c, sc(ShortcutAction::CycleProjectPrev)));
+
+    // (d) a modal open: everything greyed.
+    b.h.handler_mut().app_mut().push_modal(Modal::new_project());
+    let d = check(&mut b, "modal open");
+    assert!(d.iter().all(|(_, g)| *g), "all greyed under a modal");
 }
 
 #[test]
