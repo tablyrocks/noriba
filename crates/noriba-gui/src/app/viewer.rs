@@ -310,6 +310,21 @@ impl App {
         }
     }
 
+    /// The page gained or lost real focus. Gaining it counts only for the
+    /// active terminal's viewer (switching terminals clears focus, and a late
+    /// GotFocus must not focus a viewer that is no longer shown).
+    pub fn on_viewer_platform_focus(&mut self, focused: bool) {
+        if focused
+            && !self
+                .state
+                .active_terminal
+                .is_some_and(|t| self.state.viewer.get(t).is_some())
+        {
+            return;
+        }
+        self.set_viewer_focused(focused);
+    }
+
     pub fn viewer_focused(&self) -> bool {
         self.state.viewer.focused
     }

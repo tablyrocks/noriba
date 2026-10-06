@@ -53,6 +53,11 @@ pub fn visible(hwnd: HWND) -> Option<bool> {
     super::with_host(hwnd, |h| h.visible).flatten()
 }
 
+/// Queue `ev` for the App exactly as a WebView2 callback would.
+pub fn push_event(hwnd: HWND, ev: super::ViewerEvent) {
+    super::send_event(hwnd, ev);
+}
+
 /// The client-pixel rect the WebView's bounds last received.
 pub fn bounds_px(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
     super::with_host(hwnd, |h| h.bounds).flatten()

@@ -35,6 +35,13 @@ pub enum ViewerEvent {
     Unavailable(String),
     /// A message the page posted (raw JSON string, decoded by the App).
     PageMessage(String),
+    /// The page gained (`true`) or lost real keyboard focus.
+    Focus(bool),
+    /// A noriba chord taken from the page (`AcceleratorKeyPressed`): the
+    /// router's `MOD_*` bits, and whether it was a system key.
+    KeyDown { vk: u32, mods: u32, sys: bool },
+    /// A modifier (Shift / Ctrl / Alt) released while the page had focus.
+    KeyUp { vk: u32 },
 }
 
 /// Work queued by WebView2 callbacks for the host (never touches App).
@@ -54,6 +61,8 @@ pub(super) enum Internal {
     ScriptResult { id: u64, json: String },
     /// The page chose a new cursor (`CursorChanged`).
     Cursor(windows::Win32::UI::WindowsAndMessaging::HCURSOR),
+    /// The WebView gained (`GotFocus`) or lost (`LostFocus`) focus.
+    PageFocus(bool),
 }
 
 /// Results that may cross threads (asset reads on worker threads).

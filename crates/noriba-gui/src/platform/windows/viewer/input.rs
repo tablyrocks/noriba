@@ -117,6 +117,41 @@ pub(super) fn send(
     }
 }
 
+const VK_SHIFT_: u32 = 0x10;
+const VK_CONTROL_: u32 = 0x11;
+const VK_MENU_: u32 = 0x12;
+
+/// `AcceleratorKeyPressed` (spec §4.4). Decided synchronously, since
+/// WebView2 reads `Handled` when this returns: noriba's chords are taken
+/// from the page and queued for the router; modifier releases are passed on
+/// (a project cycle commits on the Ctrl release) without taking them from
+/// the page.
+pub(super) fn on_accelerator(
+    hwnd: HWND,
+    args: &ICoreWebView2AcceleratorKeyPressedEventArgs,
+) -> windows::core::Result<()> {
+    let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+    let mut vk = 0u32;
+    unsafe {
+        args.KeyEventKind(&mut kind)?;
+        args.VirtualKey(&mut vk)?;
+    }
+    let sys = kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
+    if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || sys {
+        let mods = crate::window::modifiers();
+        let key_mods = crate::app::key_mods_from_bits(mods);
+        // The same table the router resolves keys with.
+        let scheme = crate::shortcut::ShortcutScheme::current();
+        if crate::viewer::keys::accelerator_goes_to_noriba(vk, key_mods, scheme) {
+            unsafe { args.SetHandled(true)? };
+            super::send_event(hwnd, super::ViewerEvent::KeyDown { vk, mods, sys });
+        }
+    } else if matches!(vk, VK_SHIFT_ | VK_CONTROL_ | VK_MENU_) {
+        super::send_event(hwnd, super::ViewerEvent::KeyUp { vk });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

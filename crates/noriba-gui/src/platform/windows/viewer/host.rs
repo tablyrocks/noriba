@@ -40,6 +40,11 @@ pub(super) struct ViewerHost {
     pub(super) cursor: Option<HCURSOR>,
     /// A `Move` reached the page and no `Leave` has followed it.
     pub(super) pointer_inside: bool,
+    /// The declared `focus` last applied to real focus (`MoveFocus` /
+    /// `SetFocus`); `None` before the first one.
+    pub(super) focus_applied: Option<bool>,
+    /// The page holds real focus (`GotFocus` since the last `LostFocus`).
+    pub(super) page_has_focus: bool,
     /// Test evaluations: `None` until the script's result arrives.
     pub(super) evals: HashMap<u64, Option<String>>,
     pub(super) next_eval: u64,
@@ -61,6 +66,8 @@ impl ViewerHost {
             sync: PageSync::default(),
             cursor: None,
             pointer_inside: false,
+            focus_applied: None,
+            page_has_focus: false,
             evals: HashMap::new(),
             next_eval: 1,
         }
@@ -143,6 +150,10 @@ impl ViewerHost {
             Internal::ScriptResult { id, json } => {
                 self.evals.insert(id, Some(json));
             }
+            Internal::PageFocus(focused) => {
+                self.page_has_focus = focused;
+                super::send_event(self.hwnd, ViewerEvent::Focus(focused));
+            }
             Internal::Cursor(hc) => {
                 self.cursor = Some(hc);
                 if self.pointer_inside {
@@ -204,6 +215,26 @@ impl ViewerHost {
             for js in self.sync.plan(spec) {
                 wv.execute(&js, None);
             }
+        }
+        // The declared focus becomes real focus, once per change. A
+        // `GotFocus` / `LostFocus` only reaches the App (which then
+        // declares the same value), so it never starts a loop.
+        let want_focus = self.visible == Some(true)
+            && self.page_ready
+            && self.declared.as_ref().is_some_and(|s| s.focus);
+        if want_focus && self.focus_applied != Some(true) {
+            wv.move_focus();
+            self.focus_applied = Some(true);
+        } else if !want_focus && self.focus_applied == Some(true) {
+            // Hand keyboard focus back to the window only while the page
+            // still holds it: after a `LostFocus` (the window was
+            // deactivated) `SetFocus` would activate it from the background.
+            if self.page_has_focus {
+                unsafe {
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.hwnd));
+                }
+            }
+            self.focus_applied = Some(false);
         }
     }
 }

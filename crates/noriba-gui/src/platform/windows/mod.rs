@@ -1396,6 +1396,13 @@ impl Window {
         viewer::test_seams::eval_result(self.hwnd, id)
     }
 
+    /// Test-only: queue a viewer event for the handler, on the same queue
+    /// the WebView2 callbacks use (delivered by `WM_NORIBA_VIEWER`).
+    #[doc(hidden)]
+    pub fn test_push_viewer_event(&self, ev: ViewerEvent) {
+        viewer::test_seams::push_event(self.hwnd, ev)
+    }
+
     /// Test-only: whether the viewer page reported it is ready.
     #[doc(hidden)]
     pub fn test_viewer_page_ready(&self) -> bool {

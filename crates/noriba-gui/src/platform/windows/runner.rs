@@ -260,6 +260,12 @@ impl WindowHandler for Runner {
             ViewerEvent::Created => self.app.on_viewer_webview_created(),
             ViewerEvent::Unavailable(msg) => self.app.set_viewer_platform_error(Some(msg)),
             ViewerEvent::PageMessage(json) => self.app.on_viewer_message(&json),
+            ViewerEvent::Focus(f) => self.app.on_viewer_platform_focus(f),
+            ViewerEvent::KeyDown { vk, mods, sys } => {
+                self.router
+                    .route_key_from_page(&mut self.app, &mut self.host, vk, mods, sys);
+            }
+            ViewerEvent::KeyUp { vk } => self.router.on_key_up(&mut self.app, vk),
         }
     }
 }

@@ -288,6 +288,9 @@ mod attention;
 mod sync;
 
 mod input;
+/// The viewer page's accelerator keys are decided in the platform layer.
+#[cfg(target_os = "windows")]
+pub(crate) use input::router::key_mods_from_bits;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 
 mod about;

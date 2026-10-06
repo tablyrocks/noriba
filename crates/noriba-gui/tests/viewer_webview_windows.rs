@@ -443,3 +443,36 @@ fn a_scroll_right_after_a_document_arrives_is_kept() {
     f.until_eval("window.__frames", "2");
     assert_eq!(f.eval("scrollY > 0"), "true", "the scroll was undone");
 }
+
+#[test]
+fn page_focus_and_key_events_reach_the_app_and_router() {
+    use noriba_gui::window::ViewerEvent;
+    let mut f = Fixture::open("# Keys\n");
+    f.ready_page();
+    f.window.test_push_viewer_event(ViewerEvent::Focus(true));
+    f.until("focused", |f| f.app().viewer_focused());
+    // Ctrl+Shift+E from the page toggles focus back to the terminal.
+    f.window.test_push_viewer_event(ViewerEvent::KeyDown {
+        vk: 0x45,
+        mods: 0x1 | 0x4,
+        sys: false,
+    });
+    f.until("unfocused", |f| !f.app().viewer_focused());
+}
+
+#[test]
+fn declaring_focus_moves_real_focus_into_the_page_and_back() {
+    let mut f = Fixture::open("# Focus\n");
+    f.ready_page();
+    f.app().set_viewer_focused(true);
+    f.until("page has focus", |f| {
+        f.eval("document.hasFocus()") == "true"
+    });
+    // Moving focus into the page must not activate the tool window.
+    let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    assert_ne!(fg, f.window.hwnd(), "the test window took the foreground");
+    f.app().set_viewer_focused(false);
+    f.until("page lost focus", |f| {
+        f.eval("document.hasFocus()") == "false"
+    });
+}

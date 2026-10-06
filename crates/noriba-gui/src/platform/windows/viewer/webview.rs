@@ -2,10 +2,10 @@ use std::path::Path;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    CreateCoreWebView2CompositionControllerCompletedHandler,
+    AcceleratorKeyPressedEventHandler, CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
-    DownloadStartingEventHandler, ExecuteScriptCompletedHandler, NavigationStartingEventHandler,
-    NewWindowRequestedEventHandler, WebMessageReceivedEventHandler,
+    DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler, WebMessageReceivedEventHandler,
     WebResourceRequestedEventHandler,
 };
 use windows::Win32::Foundation::HWND;
@@ -23,6 +23,9 @@ enum Token {
     WebMessageReceived,
     WebResourceRequested,
     CursorChanged,
+    AcceleratorKeyPressed,
+    GotFocus,
+    LostFocus,
 }
 
 pub(super) struct WebView {
@@ -255,6 +258,43 @@ impl WebView {
                 )
                 .map_err(e("CursorChanged"))?;
             self.tokens.push((Token::CursorChanged, tok));
+
+            // Keys: noriba's chords are taken from the page (decided
+            // synchronously, `Handled` must be set before returning).
+            self.controller
+                .add_AcceleratorKeyPressed(
+                    &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                        if let Some(args) = args {
+                            super::input::on_accelerator(h(), &args)?;
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("AcceleratorKeyPressed"))?;
+            self.tokens.push((Token::AcceleratorKeyPressed, tok));
+
+            // Real focus: the host notes it, the App follows it.
+            self.controller
+                .add_GotFocus(
+                    &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                        super::queue_internal(h(), Internal::PageFocus(true));
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("GotFocus"))?;
+            self.tokens.push((Token::GotFocus, tok));
+            self.controller
+                .add_LostFocus(
+                    &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                        super::queue_internal(h(), Internal::PageFocus(false));
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("LostFocus"))?;
+            self.tokens.push((Token::LostFocus, tok));
         }
         Ok(())
     }
@@ -351,6 +391,16 @@ impl WebView {
         }
     }
 
+    /// Give the page keyboard focus.
+    pub(super) fn move_focus(&self) {
+        if let Err(e) = unsafe {
+            self.controller
+                .MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
+        } {
+            tracing::debug!(error = %e, "viewer: MoveFocus failed");
+        }
+    }
+
     pub(super) fn set_visible(&self, visible: bool) {
         if let Err(e) = unsafe { self.controller.SetIsVisible(visible) } {
             tracing::debug!(error = %e, "SetIsVisible failed");
@@ -376,6 +426,11 @@ impl WebView {
                     Token::WebMessageReceived => self.webview.remove_WebMessageReceived(value),
                     Token::WebResourceRequested => self.webview.remove_WebResourceRequested(value),
                     Token::CursorChanged => self.composition.remove_CursorChanged(value),
+                    Token::AcceleratorKeyPressed => {
+                        self.controller.remove_AcceleratorKeyPressed(value)
+                    }
+                    Token::GotFocus => self.controller.remove_GotFocus(value),
+                    Token::LostFocus => self.controller.remove_LostFocus(value),
                 }
             };
             if let Err(e) = r {

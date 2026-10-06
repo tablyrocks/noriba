@@ -433,6 +433,22 @@ impl InputRouter {
         KeyRouted::NotConsumed
     }
 
+    /// A noriba chord the page handed back (Windows `AcceleratorKeyPressed`).
+    /// The key never reaches `TranslateMessage`, so no `WM_CHAR` follows:
+    /// the swallow flag `route_key` may set for copy / paste is cleared, or
+    /// the next character typed into the terminal would be lost.
+    pub fn route_key_from_page(
+        &mut self,
+        app: &mut App,
+        host: &mut impl InputHost,
+        vk: u32,
+        mods_bits: u32,
+        is_syskey: bool,
+    ) {
+        let _ = self.route_key(app, host, vk, mods_bits, is_syskey);
+        self.swallow_next_char = false;
+    }
+
     /// Advance the in-progress project cycle by one step, starting a new
     /// one anchored on the currently active project if none is in
     /// progress yet. No-ops when fewer than 2 projects exist (nothing to
