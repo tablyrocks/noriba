@@ -81,6 +81,8 @@ pub struct App {
     pub painter: GridPainter,
     /// Wake callback to trigger repaint on PTY activity (used across platforms).
     pub wake_fn: Option<noriba_pty::WakeFn>,
+    /// Viewer watch + load thread, spawned on the first watched document.
+    viewer_loader: Option<crate::viewer::watch::Loader>,
     /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via
     /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,

@@ -260,7 +260,9 @@ impl App {
     pub fn close_terminal(&mut self, tid: TerminalId) {
         let was_active = self.state.active_terminal == Some(tid);
         self.sessions.remove(&tid);
+        let watched = self.viewer_watched_generations();
         self.state.close_terminal(tid);
+        self.viewer_unwatch_gone(&watched);
         // Only the active terminal's bar needs a hand-off — closing a
         // background card (spec §5.5) never touches `active_terminal`,
         // so its (nonexistent) bar has nothing to fade.

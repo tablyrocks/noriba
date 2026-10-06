@@ -232,6 +232,7 @@ impl App {
             backend,
             painter,
             wake_fn,
+            viewer_loader: None,
             dpi_scale,
             blink_visible: true,
             composition: None,

@@ -3,3 +3,15 @@
 
 pub mod layout;
 pub mod state;
+pub mod watch;
+
+/// The origin the viewer page is served from (relative image URLs resolve
+/// against it): the WebView2 virtual host on Windows, the custom scheme
+/// on macOS.
+pub fn page_origin() -> &'static str {
+    if cfg!(windows) {
+        noriba_viewer::shell::WINDOWS_ORIGIN
+    } else {
+        noriba_viewer::shell::MACOS_ORIGIN
+    }
+}

@@ -5,7 +5,8 @@ use noriba_viewer::quote::CopyFormat;
 
 use super::App;
 use crate::state::ids::TerminalId;
-use crate::viewer::state::ViewMode;
+use crate::viewer::state::{DocStatus, ViewMode};
+use crate::viewer::watch::{LoadEvent, WatchKey};
 
 impl App {
     pub fn viewer_set_mode(&mut self, tid: TerminalId, mode: ViewMode) {
@@ -29,10 +30,143 @@ impl App {
     }
 
     pub fn close_viewer(&mut self, tid: TerminalId) {
+        let generation = self.state.viewer.get(tid).map(|s| s.generation);
         if self.state.viewer.close(tid) {
+            if let Some(generation) = generation {
+                self.viewer_unwatch(tid, generation);
+            }
             self.mark_dirty();
             self.invalidate();
         }
+    }
+
+    /// Open `path` in `tid`'s viewer and start watching it. A previous
+    /// document of the same terminal stops being watched first.
+    pub fn open_viewer(&mut self, tid: TerminalId, path: std::path::PathBuf) {
+        if let Some(old) = self.state.viewer.get(tid).map(|s| s.generation) {
+            self.viewer_unwatch(tid, old);
+        }
+        let active = self.state.active_terminal == Some(tid);
+        self.state.viewer.open(tid, path, active);
+        self.viewer_watch(tid);
+        self.mark_dirty();
+        self.invalidate();
+    }
+
+    fn viewer_loader(&mut self) -> &crate::viewer::watch::Loader {
+        if self.viewer_loader.is_none() {
+            let wake = self
+                .wake_fn
+                .clone()
+                .unwrap_or_else(|| self.window().make_wake_fn());
+            self.viewer_loader = Some(crate::viewer::watch::Loader::spawn(
+                wake,
+                crate::viewer::page_origin(),
+            ));
+        }
+        self.viewer_loader.as_ref().expect("just set")
+    }
+
+    pub(crate) fn viewer_watch(&mut self, tid: TerminalId) {
+        if let Some(s) = self.state.viewer.get(tid) {
+            let key = WatchKey {
+                tid,
+                generation: s.generation,
+            };
+            let path = s.path.clone();
+            self.viewer_loader().watch(key, path);
+        }
+    }
+
+    pub(crate) fn viewer_unwatch(&mut self, tid: TerminalId, generation: u64) {
+        if let Some(l) = &self.viewer_loader {
+            l.unwatch(WatchKey { tid, generation });
+        }
+    }
+
+    /// Every viewer's current watch key, taken before a state change that
+    /// may drop viewers (`AppState::close_terminal` forgets them).
+    pub(super) fn viewer_watched_generations(&self) -> Vec<(TerminalId, u64)> {
+        self.state
+            .viewer
+            .iter()
+            .map(|(tid, s)| (*tid, s.generation))
+            .collect()
+    }
+
+    /// Stop watching the viewers of `before` that no longer exist.
+    pub(super) fn viewer_unwatch_gone(&mut self, before: &[(TerminalId, u64)]) {
+        for (tid, generation) in before {
+            if self.state.viewer.get(*tid).is_none() {
+                self.viewer_unwatch(*tid, *generation);
+            }
+        }
+    }
+
+    /// Phase A: apply finished loads from the watch thread.
+    pub(crate) fn sync_viewer_documents(&mut self) {
+        let Some(loader) = &self.viewer_loader else {
+            return;
+        };
+        let mut events = Vec::new();
+        while let Some(e) = loader.try_recv() {
+            events.push(e);
+        }
+        for e in events {
+            self.apply_load_event(e);
+        }
+    }
+
+    pub(crate) fn apply_load_event(&mut self, e: LoadEvent) {
+        let key = match &e {
+            LoadEvent::Loaded { key, .. }
+            | LoadEvent::Missing { key }
+            | LoadEvent::TooLarge { key }
+            | LoadEvent::Failed { key, .. } => *key,
+        };
+        let active = self.state.active_terminal == Some(key.tid);
+        let Some(s) = self.state.viewer.get_mut(key.tid) else {
+            return;
+        };
+        if s.generation != key.generation {
+            return; // Review Focus 3: an older open's result
+        }
+        let mut flash_started = false;
+        match e {
+            LoadEvent::Loaded { content, .. } => {
+                let had = s.content.is_some();
+                s.content = Some(content);
+                s.version += 1;
+                s.status = DocStatus::Ready;
+                if had && active {
+                    s.updated_at = Some(std::time::Instant::now());
+                    flash_started = true;
+                }
+            }
+            LoadEvent::Missing { .. } => {
+                s.status = if s.content.is_some() {
+                    DocStatus::Deleted
+                } else {
+                    DocStatus::NotFound
+                };
+            }
+            LoadEvent::TooLarge { .. } => s.status = DocStatus::TooLarge,
+            LoadEvent::Failed { error, .. } => {
+                if s.content.is_none() {
+                    s.status = DocStatus::Error(error);
+                }
+            }
+        }
+        if flash_started {
+            // Start the Updated fade now: keep the anim tick awake.
+            self.refresh_anim_tick_awake();
+        }
+        self.invalidate();
+    }
+
+    #[doc(hidden)]
+    pub fn test_apply_load_event(&mut self, e: LoadEvent) {
+        self.apply_load_event(e);
     }
 
     /// The viewer body was clicked (the real page focus is the platform's).

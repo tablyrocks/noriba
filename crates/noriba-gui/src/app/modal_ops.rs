@@ -563,7 +563,9 @@ impl App {
                 let pid = *pid;
                 self.close_top_modal_confirm_with(move |app| {
                     let prev_active = app.state.active_terminal;
+                    let watched = app.viewer_watched_generations();
                     let terminal_ids = app.state.delete_project_cascade(pid);
+                    app.viewer_unwatch_gone(&watched);
                     for tid in terminal_ids {
                         app.sessions.remove(&tid);
                     }
