@@ -1,0 +1,194 @@
+//! IPC between `noriba-cli` and the GUI (spec §6.3) and messages from the
+//! page shell to the host (spec §5.3). Newline-delimited JSON, `v = 1`.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+pub enum IpcRequest {
+    Open { terminal: String, path: PathBuf },
+    Close { terminal: String },
+}
+
+#[derive(Serialize, Deserialize)]
+struct Envelope {
+    v: u32,
+    #[serde(flatten)]
+    req: IpcRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IpcResponse {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl IpcResponse {
+    pub fn ok() -> Self {
+        Self {
+            ok: true,
+            error: None,
+        }
+    }
+    pub fn err(msg: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            error: Some(msg.into()),
+        }
+    }
+}
+
+pub fn encode_request(req: &IpcRequest) -> String {
+    let mut s = serde_json::to_string(&Envelope {
+        v: PROTOCOL_VERSION,
+        req: req.clone(),
+    })
+    .expect("request serialises");
+    s.push('\n');
+    s
+}
+
+pub fn decode_request(line: &str) -> Result<IpcRequest, String> {
+    let value: serde_json::Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+    let v = value.get("v").and_then(|v| v.as_u64()).unwrap_or(0);
+    if v != u64::from(PROTOCOL_VERSION) {
+        return Err(format!("unsupported protocol version {v}"));
+    }
+    serde_json::from_value::<Envelope>(value)
+        .map(|e| e.req)
+        .map_err(|e| e.to_string())
+}
+
+pub fn encode_response(r: &IpcResponse) -> String {
+    let mut s = serde_json::to_string(r).expect("response serialises");
+    s.push('\n');
+    s
+}
+
+pub fn decode_response(line: &str) -> Result<IpcResponse, String> {
+    serde_json::from_str(line).map_err(|e| e.to_string())
+}
+
+pub fn ipc_endpoint_name(instance_key: &str, pid: u32) -> String {
+    if cfg!(windows) {
+        format!(r"\\.\pipe\noriba-{instance_key}-{pid}")
+    } else {
+        format!("noriba-{instance_key}-{pid}.sock")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum PageMessage {
+    Ready,
+    Copy {
+        text: String,
+        start_line: u32,
+        end_line: u32,
+        mode: String,
+    },
+    Link {
+        href: String,
+    },
+    Scroll {
+        ratio: f32,
+    },
+    FocusTerminal,
+}
+
+pub fn decode_page_message(json: &str) -> Result<PageMessage, String> {
+    serde_json::from_str(json).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_request_round_trips() {
+        let req = IpcRequest::Open {
+            terminal: "t1".into(),
+            path: PathBuf::from("/w/a.md"),
+        };
+        let line = encode_request(&req);
+        assert!(
+            line.ends_with('\n') && line.contains("\"v\":1") && line.contains("\"op\":\"open\""),
+            "{line}"
+        );
+        assert_eq!(decode_request(line.trim_end()).unwrap(), req);
+    }
+
+    #[test]
+    fn close_request_round_trips() {
+        let req = IpcRequest::Close {
+            terminal: "t1".into(),
+        };
+        assert_eq!(
+            decode_request(encode_request(&req).trim_end()).unwrap(),
+            req
+        );
+    }
+
+    #[test]
+    fn unknown_version_and_garbage_are_errors() {
+        assert!(
+            decode_request(r#"{"v":2,"op":"close","terminal":"t"}"#)
+                .unwrap_err()
+                .contains("version")
+        );
+        assert!(decode_request("not json").is_err());
+        assert!(decode_request(r#"{"v":1,"op":"nope"}"#).is_err());
+    }
+
+    #[test]
+    fn response_round_trips() {
+        let r = IpcResponse::err("no such file");
+        assert_eq!(decode_response(encode_response(&r).trim_end()).unwrap(), r);
+        assert!(
+            decode_response(encode_response(&IpcResponse::ok()).trim_end())
+                .unwrap()
+                .ok
+        );
+    }
+
+    #[test]
+    fn endpoint_names_are_per_instance() {
+        let n = ipc_endpoint_name("abc", 42);
+        if cfg!(windows) {
+            assert_eq!(n, r"\\.\pipe\noriba-abc-42");
+        } else {
+            assert_eq!(n, "noriba-abc-42.sock");
+        }
+    }
+
+    #[test]
+    fn page_messages_decode() {
+        assert_eq!(
+            decode_page_message(
+                r#"{"kind":"copy","text":"a","start_line":3,"end_line":4,"mode":"preview"}"#
+            )
+            .unwrap(),
+            PageMessage::Copy {
+                text: "a".into(),
+                start_line: 3,
+                end_line: 4,
+                mode: "preview".into()
+            }
+        );
+        assert_eq!(
+            decode_page_message(r#"{"kind":"scroll","ratio":0.5}"#).unwrap(),
+            PageMessage::Scroll { ratio: 0.5 }
+        );
+        assert_eq!(
+            decode_page_message(r#"{"kind":"focus-terminal"}"#).unwrap(),
+            PageMessage::FocusTerminal
+        );
+        assert!(decode_page_message(r#"{"kind":"evil"}"#).is_err());
+    }
+}
