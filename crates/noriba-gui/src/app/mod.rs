@@ -265,9 +265,12 @@ mod sync;
 mod input;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 
+mod about;
+pub use about::current_about_info;
 mod menu;
 pub use menu::{
-    MENU_COMMANDS, MenuCommand, appkit_key_equivalent, menu_key_equivalent, one_step_index,
+    MENU_COMMANDS, MenuCommand, MenuEntry, MenuSection, WINDOWS_MENU, appkit_key_equivalent,
+    menu_key_equivalent, one_step_index, windows_accelerator_text,
 };
 
 mod modal_ops;

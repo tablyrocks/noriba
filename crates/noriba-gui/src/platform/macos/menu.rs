@@ -1,6 +1,7 @@
 //! Main menu bar (v0.5.0-mac.4 spec §2-1). AppKit-standard items use
 //! AppKit's own selectors with a nil target, so the responder chain
-//! (`NSApp` / the key `NSWindow`) handles and validates them. Every
+//! (`NSApp` / the key `NSWindow`) handles and validates them (About is a
+//! noriba item since v0.4.24, opening noriba's own dialog). Every
 //! noriba item carries a [`MenuCommand`] tag and targets the single
 //! [`MenuTarget`], which only queues the command on the `TerminalView`
 //! (borrow rule 2): no `App` borrow is ever held across an AppKit call.
@@ -110,13 +111,7 @@ pub fn install_main_menu(mtm: MainThreadMarker, app: &NSApplication) -> Retained
 
     // The first item's title is replaced by the app name by AppKit.
     let app_menu = submenu(mtm, &main_menu, "noriba");
-    app_menu.addItem(&standard_item(
-        mtm,
-        "About noriba",
-        sel!(orderFrontStandardAboutPanel:),
-        "",
-        none,
-    ));
+    app_menu.addItem(&command_item(mtm, &target, MenuCommand::About));
     app_menu.addItem(&NSMenuItem::separatorItem(mtm));
     app_menu.addItem(&command_item(
         mtm,
@@ -255,8 +250,8 @@ fn command_item(
     cmd: MenuCommand,
 ) -> Retained<NSMenuItem> {
     debug_assert!(
-        MENU_COMMANDS.contains(&cmd),
-        "{cmd:?} must be listed in MENU_COMMANDS so its key equivalent is tested"
+        MENU_COMMANDS.contains(&cmd) || matches!(cmd, MenuCommand::About | MenuCommand::Exit),
+        "{cmd:?} must be listed in MENU_COMMANDS (or be About / Exit, which have no key) so its key equivalent is tested"
     );
     let (key, mods) = menu_key_equivalent(cmd, ShortcutScheme::Mac)
         .and_then(|eq| Some((appkit_key_equivalent(eq.vk)?, key_mods_to_ns(eq.mods))))

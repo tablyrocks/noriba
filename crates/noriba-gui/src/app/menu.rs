@@ -1,4 +1,4 @@
-//! OS-neutral half of the macOS main menu (v0.5.0-mac.4 spec §2-2).
+//! OS-neutral half of the main menu (v0.5.0-mac.4 spec §2-2; Windows menu bar since v0.4.24).
 //!
 //! A noriba menu item carries a [`MenuCommand`] in its `tag`; the AppKit
 //! builder (`platform/macos/menu.rs`) only translates. A click goes
@@ -24,6 +24,11 @@ pub enum MenuCommand {
     Copy,
     /// Paste the clipboard (the router's paste chord).
     Paste,
+    /// Open the About dialog (v0.4.24). No shortcut.
+    About,
+    /// Quit through the same path as the window's close button (v0.4.24,
+    /// Windows File menu). No shortcut of noriba's; Alt+F4 is the OS's.
+    Exit,
 }
 
 /// Every noriba item in the main menu, in menu order (spec §2-1).
@@ -65,6 +70,8 @@ impl MenuCommand {
             },
             MenuCommand::Copy => 20,
             MenuCommand::Paste => 21,
+            MenuCommand::About => 30,
+            MenuCommand::Exit => 31,
         }
     }
 
@@ -84,6 +91,8 @@ impl MenuCommand {
             11 => ShortcutAction::JumpToNextWaiting,
             20 => return Some(MenuCommand::Copy),
             21 => return Some(MenuCommand::Paste),
+            30 => return Some(MenuCommand::About),
+            31 => return Some(MenuCommand::Exit),
             101..=109 => ShortcutAction::SelectTerminalByIndex((tag - 100) as u8),
             _ => return None,
         };
@@ -109,6 +118,8 @@ impl MenuCommand {
             },
             MenuCommand::Copy => "Copy",
             MenuCommand::Paste => "Paste",
+            MenuCommand::About => "About noriba",
+            MenuCommand::Exit => "Exit",
         }
     }
 }
@@ -120,7 +131,100 @@ pub fn menu_key_equivalent(cmd: MenuCommand, scheme: ShortcutScheme) -> Option<K
         MenuCommand::Shortcut(action) => key_equivalent_for(action, scheme),
         MenuCommand::Copy => Some(copy_key_equivalent(scheme)),
         MenuCommand::Paste => Some(paste_key_equivalent(scheme)),
+        MenuCommand::About | MenuCommand::Exit => None,
     }
+}
+
+/// One entry of a Windows menu (v0.4.24 spec §3.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuEntry {
+    Command(MenuCommand),
+    Separator,
+}
+
+/// A top-level Windows menu: its title and entries, in order.
+#[derive(Debug)]
+pub struct MenuSection {
+    pub title: &'static str,
+    pub entries: &'static [MenuEntry],
+}
+
+const fn sc(action: ShortcutAction) -> MenuEntry {
+    MenuEntry::Command(MenuCommand::Shortcut(action))
+}
+
+/// The Windows menu bar (spec §3.1): File / Edit / View / Help. Every
+/// `MENU_COMMANDS` item plus About and Exit appears exactly once
+/// (`Ctrl+1..9` is not in the menu, as on macOS).
+pub const WINDOWS_MENU: &[MenuSection] = &[
+    MenuSection {
+        title: "File",
+        entries: &[
+            sc(ShortcutAction::OpenShellPicker),
+            sc(ShortcutAction::CloseActiveTerminal),
+            MenuEntry::Separator,
+            sc(ShortcutAction::OpenNewProject),
+            sc(ShortcutAction::RenameActiveProject),
+            sc(ShortcutAction::DeleteActiveProject),
+            MenuEntry::Separator,
+            sc(ShortcutAction::OpenTerminalSettings),
+            MenuEntry::Separator,
+            MenuEntry::Command(MenuCommand::Exit),
+        ],
+    },
+    MenuSection {
+        title: "Edit",
+        entries: &[
+            MenuEntry::Command(MenuCommand::Copy),
+            MenuEntry::Command(MenuCommand::Paste),
+        ],
+    },
+    MenuSection {
+        title: "View",
+        entries: &[
+            sc(ShortcutAction::FocusPrevTerminal),
+            sc(ShortcutAction::FocusNextTerminal),
+            sc(ShortcutAction::JumpToNextWaiting),
+            MenuEntry::Separator,
+            sc(ShortcutAction::CycleProjectPrev),
+            sc(ShortcutAction::CycleProjectNext),
+        ],
+    },
+    MenuSection {
+        title: "Help",
+        entries: &[MenuEntry::Command(MenuCommand::About)],
+    },
+];
+
+/// The shortcut a Windows menu item displays after its tab, e.g.
+/// `Ctrl+Shift+T`, derived from the Windows shortcut table so it can
+/// never disagree with the router. Exit shows the OS's `Alt+F4`.
+pub fn windows_accelerator_text(cmd: MenuCommand) -> Option<String> {
+    if cmd == MenuCommand::Exit {
+        return Some("Alt+F4".to_string());
+    }
+    let eq = menu_key_equivalent(cmd, ShortcutScheme::Windows)?;
+    let key = match eq.vk {
+        0x41..=0x5A | 0x30..=0x39 => char::from_u32(eq.vk)?.to_string(),
+        0xBC => ",".to_string(),
+        0x25 => "Left".to_string(),
+        0x26 => "Up".to_string(),
+        0x27 => "Right".to_string(),
+        0x28 => "Down".to_string(),
+        _ => return None,
+    };
+    let mut text = String::new();
+    if eq.mods.ctrl {
+        text.push_str("Ctrl+");
+    }
+    if eq.mods.shift {
+        text.push_str("Shift+");
+    }
+    if eq.mods.alt {
+        text.push_str("Alt+");
+    }
+    text.push_str(&key);
+    Some(text)
 }
 
 /// The `NSMenuItem.keyEquivalent` string for a Win32 VK: lowercase
@@ -194,6 +298,7 @@ impl App {
             },
             MenuCommand::Copy => self.selected_text().is_some_and(|t| !t.is_empty()),
             MenuCommand::Paste => active_alive,
+            MenuCommand::About | MenuCommand::Exit => true,
         }
     }
 
@@ -220,6 +325,8 @@ impl App {
             MenuCommand::Paste => {
                 self.paste_clipboard();
             }
+            MenuCommand::About => self.open_about(),
+            MenuCommand::Exit => self.on_close_request(),
         }
         self.invalidate();
     }
@@ -371,6 +478,9 @@ mod tests {
                         "Cmd+V is a router chord, not a ShortcutAction"
                     );
                 }
+                MenuCommand::About | MenuCommand::Exit => {
+                    unreachable!("About / Exit are not in MENU_COMMANDS")
+                }
             }
             assert!(
                 appkit_key_equivalent(eq.vk).is_some(),
@@ -398,6 +508,9 @@ mod tests {
                 }
                 MenuCommand::Paste => {
                     assert!(is_paste_chord(eq.vk, eq.mods, ShortcutScheme::Windows))
+                }
+                MenuCommand::About | MenuCommand::Exit => {
+                    unreachable!("About / Exit are not in MENU_COMMANDS")
                 }
             }
         }
@@ -438,5 +551,137 @@ mod tests {
             MenuCommand::Shortcut(ShortcutAction::OpenShellPicker).title(),
             "New Terminal"
         );
+    }
+
+    fn all_windows_commands() -> Vec<MenuCommand> {
+        WINDOWS_MENU
+            .iter()
+            .flat_map(|s| s.entries.iter())
+            .filter_map(|e| match e {
+                MenuEntry::Command(c) => Some(*c),
+                MenuEntry::Separator => None,
+            })
+            .collect()
+    }
+
+    /// Inverse of `windows_accelerator_text`, for the round trip below.
+    fn parse_accelerator(text: &str) -> (u32, KeyMods) {
+        let mut mods = KeyMods::default();
+        let mut key = "";
+        for part in text.split('+') {
+            match part {
+                "Ctrl" => mods.ctrl = true,
+                "Shift" => mods.shift = true,
+                "Alt" => mods.alt = true,
+                k => key = k,
+            }
+        }
+        let vk = match key {
+            "Left" => VK_LEFT,
+            "Up" => VK_UP,
+            "Right" => VK_RIGHT,
+            "Down" => VK_DOWN,
+            "," => VK_OEM_COMMA,
+            k if k.len() == 1 => k.chars().next().unwrap() as u32,
+            k => panic!("unparsable key {k:?} in {text:?}"),
+        };
+        (vk, mods)
+    }
+
+    #[test]
+    fn about_and_exit_tags_round_trip() {
+        assert_eq!(MenuCommand::About.tag(), 30);
+        assert_eq!(MenuCommand::Exit.tag(), 31);
+        for cmd in [MenuCommand::About, MenuCommand::Exit] {
+            assert_eq!(MenuCommand::from_tag(cmd.tag()), Some(cmd));
+            assert!(!MENU_COMMANDS.iter().any(|c| c.tag() == cmd.tag()));
+        }
+        assert_eq!(MenuCommand::About.title(), "About noriba");
+        assert_eq!(MenuCommand::Exit.title(), "Exit");
+        assert_eq!(
+            menu_key_equivalent(MenuCommand::About, ShortcutScheme::Mac),
+            None
+        );
+        assert_eq!(
+            menu_key_equivalent(MenuCommand::Exit, ShortcutScheme::Windows),
+            None
+        );
+    }
+
+    #[test]
+    fn windows_menu_is_file_edit_view_help_with_every_command_once() {
+        let titles: Vec<_> = WINDOWS_MENU.iter().map(|s| s.title).collect();
+        assert_eq!(titles, ["File", "Edit", "View", "Help"]);
+        let mut expected: Vec<MenuCommand> = MENU_COMMANDS.to_vec();
+        expected.push(MenuCommand::About);
+        expected.push(MenuCommand::Exit);
+        let listed = all_windows_commands();
+        for cmd in &expected {
+            assert_eq!(
+                listed.iter().filter(|c| *c == cmd).count(),
+                1,
+                "{cmd:?} must appear exactly once"
+            );
+        }
+        assert_eq!(listed.len(), expected.len(), "no extra commands");
+        for section in WINDOWS_MENU {
+            assert!(!matches!(
+                section.entries.first(),
+                Some(MenuEntry::Separator)
+            ));
+            assert!(!matches!(
+                section.entries.last(),
+                Some(MenuEntry::Separator)
+            ));
+        }
+        assert_eq!(
+            WINDOWS_MENU[3].entries,
+            &[MenuEntry::Command(MenuCommand::About)]
+        );
+        assert_eq!(
+            WINDOWS_MENU[0].entries.last(),
+            Some(&MenuEntry::Command(MenuCommand::Exit))
+        );
+    }
+
+    #[test]
+    fn windows_accelerator_text_matches_the_spec_table() {
+        let text = |a| windows_accelerator_text(MenuCommand::Shortcut(a)).unwrap();
+        assert_eq!(text(ShortcutAction::OpenShellPicker), "Ctrl+Shift+T");
+        assert_eq!(text(ShortcutAction::OpenTerminalSettings), "Ctrl+,");
+        assert_eq!(text(ShortcutAction::FocusPrevTerminal), "Ctrl+Shift+Left");
+        assert_eq!(text(ShortcutAction::CycleProjectNext), "Ctrl+Shift+Down");
+        assert_eq!(text(ShortcutAction::JumpToNextWaiting), "Ctrl+Shift+J");
+        assert_eq!(
+            windows_accelerator_text(MenuCommand::Copy).as_deref(),
+            Some("Ctrl+Shift+C")
+        );
+        assert_eq!(
+            windows_accelerator_text(MenuCommand::Exit).as_deref(),
+            Some("Alt+F4")
+        );
+        assert_eq!(windows_accelerator_text(MenuCommand::About), None);
+    }
+
+    #[test]
+    fn every_windows_accelerator_text_resolves_to_its_command_in_the_router() {
+        for cmd in all_windows_commands() {
+            if matches!(cmd, MenuCommand::About | MenuCommand::Exit) {
+                continue; // About has none; Alt+F4 is the OS's WM_CLOSE path
+            }
+            let text = windows_accelerator_text(cmd)
+                .unwrap_or_else(|| panic!("{cmd:?} shows no shortcut"));
+            let (vk, mods) = parse_accelerator(&text);
+            match cmd {
+                MenuCommand::Shortcut(action) => assert_eq!(
+                    key_to_shortcut(vk, mods, ShortcutScheme::Windows),
+                    Some(action),
+                    "{text}"
+                ),
+                MenuCommand::Copy => assert!(is_copy_chord(vk, mods, ShortcutScheme::Windows)),
+                MenuCommand::Paste => assert!(is_paste_chord(vk, mods, ShortcutScheme::Windows)),
+                MenuCommand::About | MenuCommand::Exit => unreachable!(),
+            }
+        }
     }
 }

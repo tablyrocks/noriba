@@ -19,12 +19,12 @@ use windows::Win32::UI::Input::Ime::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOP,
-    IsIconic, KillTimer, MSG, PBT_APMPOWERSTATUSCHANGE, PostQuitMessage, SC_KEYMENU,
+    DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HMENU,
+    HWND_TOP, IsIconic, KillTimer, MSG, PBT_APMPOWERSTATUSCHANGE, PostQuitMessage, SC_KEYMENU,
     SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WM_ACTIVATE,
-    WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION,
-    WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT,
+    WM_CHAR, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION,
+    WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_INITMENUPOPUP, WM_KEYDOWN,
+    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT,
     WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCHAR,
     WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
 };
@@ -196,6 +196,12 @@ pub(super) enum DispatchOp {
     ModalClose(usize),
     /// Native modal windows were created / destroyed, or one changed DPI.
     ModalSurfacesChanged,
+    // v0.4.24: the menu bar (`menu.rs`).
+    /// `WM_COMMAND` from a menu item.
+    MenuCommand(isize),
+    /// `WM_INITMENUPOPUP` asks whether one item is enabled; answered as
+    /// `Some(..)` for enabled, `None` for greyed.
+    MenuItemEnabled(isize),
 }
 
 thread_local! {
@@ -370,6 +376,11 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_modal_surfaces_changed();
                 None
             }
+            DispatchOp::MenuCommand(tag) => {
+                h.on_menu_command(tag);
+                None
+            }
+            DispatchOp::MenuItemEnabled(tag) => h.on_menu_item_enabled(tag).then_some((1, 0, 0, 0)),
         }
     }
     DISPATCHER.with(|d| {
@@ -895,11 +906,27 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // menu accelerators, which noriba doesn't use.
                 LRESULT(0)
             }
+            WM_COMMAND if (wparam.0 >> 16) & 0xFFFF == 0 && lparam.0 == 0 => {
+                // v0.4.24: a menu bar click (HIWORD 0, no control). Accelerator
+                // (HIWORD 1) and control notifications are not noriba's.
+                call_handler(DispatchOp::MenuCommand((wparam.0 & 0xFFFF) as isize));
+                LRESULT(0)
+            }
+            WM_INITMENUPOPUP if (lparam.0 >> 16) & 0xFFFF == 0 => {
+                // v0.4.24: grey what App says cannot run. HIWORD(lparam) = 1 is
+                // the system menu, which DefWindowProc keeps managing.
+                let popup = HMENU(wparam.0 as *mut _);
+                super::menu::refresh_popup(popup, |tag| {
+                    call_handler(DispatchOp::MenuItemEnabled(tag)).is_some()
+                });
+                LRESULT(0)
+            }
             WM_SYSCOMMAND => {
-                // Suppress the SC_KEYMENU beep on bare Alt press+release. noriba has
-                // no menu bar to activate. Alt+Space (SC_KEYMENU with wparam 0x0020)
-                // is also dropped — noriba's window has no system menu we want to
-                // surface via Alt+Space.
+                // Swallow SC_KEYMENU: a bare Alt press+release, Alt+Space and
+                // F10 must never open the menu bar or the system menu (the
+                // keyboard belongs to the shell, v0.4.22 / v0.4.24 spec §3.3).
+                // A mouse click on the menu bar arrives as SC_MOUSEMENU and
+                // falls through to DefWindowProc, which opens the menu.
                 if (wparam.0 & 0xFFF0) == SC_KEYMENU as usize {
                     return LRESULT(0);
                 }

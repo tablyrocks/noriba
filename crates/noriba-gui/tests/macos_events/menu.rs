@@ -243,12 +243,7 @@ pub fn menu001_menu_bar_matches_the_spec() {
 pub fn menu004_standard_items_are_wired_to_appkit_actions() {
     let h = MacHarness::new();
     let menus = top_level(&h);
-    let want: [(&str, &str, Sel); 8] = [
-        (
-            "noriba",
-            "About noriba",
-            sel!(orderFrontStandardAboutPanel:),
-        ),
+    let want: [(&str, &str, Sel); 7] = [
         ("noriba", "Hide noriba", sel!(hide:)),
         ("noriba", "Hide Others", sel!(hideOtherApplications:)),
         ("noriba", "Show All", sel!(unhideAllApplications:)),
@@ -269,6 +264,15 @@ pub fn menu004_standard_items_are_wired_to_appkit_actions() {
             "{title} goes up the responder chain"
         );
     }
+    // v0.4.24: About is a noriba item that opens noriba's own dialog.
+    let noriba = &menus.iter().find(|(t, _)| t == "noriba").unwrap().1;
+    let about = items(noriba)
+        .into_iter()
+        .find(|i| i.title().to_string() == "About noriba")
+        .expect("About noriba");
+    assert_eq!(about.action(), Some(sel!(menuAction:)));
+    assert_eq!(about.tag(), MenuCommand::About.tag());
+    assert!(about.target().is_some(), "About targets MenuTarget");
     let windows_menu = h.main.app.windowsMenu().expect("windows menu");
     assert!(std::ptr::eq(
         &*windows_menu,

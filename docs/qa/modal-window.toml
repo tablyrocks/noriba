@@ -695,3 +695,33 @@ kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::modal_stale::closed_sheets_are_released",
 ]
+
+[[item]]
+id = "MODAL-051"
+title = "About noriba (both OSes): opened from the menu (About command), shows four lines - noriba <version>, Commit <hash | unknown>, the rustc line, <os> · <arch> - with one focused OK button, the four body lines fit the dialog's height, never stacks twice, and closes with Enter, Escape or OK; Exit from the menu quits at once with no terminal and asks with one"
+introduced = "v0.4.24"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::modal::about::tests::about_body_lines_are_version_commit_rustc_os",
+  "noriba-gui[lib]::state::modal::about::tests::about_body_lines_with_unknown_values",
+  "noriba-gui[lib]::state::modal::tests::about_modal_is_one_ok_button_with_four_body_lines",
+  "noriba-gui[lib]::state::modal::tests::about_dialog_height_fits_four_body_lines",
+  "noriba-gui[lib]::state::modal::tests::about_keys_enter_and_escape",
+  "noriba-gui[test:menu_commands]::about_opens_once_and_closes_with_enter_escape_or_ok",
+  "noriba-gui[test:menu_commands]::menu_about_opens_the_about_modal",
+  "noriba-gui[test:menu_commands]::menu_exit_quits_at_once_without_terminals",
+  "noriba-gui[test:menu_commands]::menu_exit_with_a_live_terminal_asks_first",
+  "noriba-gui[test:menu_commands]::menu_commands_do_nothing_while_a_modal_is_open",
+]
+
+[[item]]
+id = "MODAL-052"
+title = "About's content comes from the build: version and arch from cargo, the commit embedded by build.rs is a prefix of git HEAD, the rustc line from RUSTC_VERSION (the Windows OS-name rule is WEV-013)"
+introduced = "v0.4.24"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::about::tests::version_and_arch_come_from_the_build",
+  "noriba-gui[lib]::app::about::tests::embedded_commit_is_a_prefix_of_git_head",
+]
