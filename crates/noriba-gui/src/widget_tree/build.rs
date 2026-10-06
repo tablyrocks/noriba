@@ -304,6 +304,7 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                             is_dead: matches!(terminal.status, TerminalStatus::Dead { .. }),
                             is_running: false,
                             is_waiting: state.attention.contains_key(&terminal.id),
+                            has_unseen_viewer: state.viewer.has_unseen(terminal.id),
                         })
                     })
                     .collect()
@@ -369,6 +370,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
                 has_unread_failure: state.unread_failures.contains_key(&term.id),
                 is_running: false,
                 is_waiting: state.attention.contains_key(&term.id),
+                has_unseen_viewer: state.viewer.has_unseen(term.id),
             })
         })
         .collect();

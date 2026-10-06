@@ -83,6 +83,12 @@ pub struct App {
     pub wake_fn: Option<noriba_pty::WakeFn>,
     /// Viewer watch + load thread, spawned on the first watched document.
     viewer_loader: Option<crate::viewer::watch::Loader>,
+    /// Viewer documents already handed to the watch thread, as (terminal,
+    /// generation). A viewer restored from workspace.toml is absent until its
+    /// terminal first becomes active (`sync_viewer_activation`).
+    viewer_watched: std::collections::HashSet<(TerminalId, u64)>,
+    /// The active terminal at the last `sync_viewer_activation`.
+    viewer_last_active: Option<TerminalId>,
     /// `noriba-cli` request queue (spec §6.3), drained in Phase A.
     viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
     /// Bumped when the page should copy its selection (Task 18 mirrors it

@@ -124,6 +124,7 @@ pub(super) fn terminal_row_to_item(row: &TerminalRow) -> GalleryTerminalListItem
         bell: row.has_unread_bell,
         failed: row.has_unread_failure,
         dead: row.is_dead,
+        viewer_unseen: row.has_unseen_viewer,
     };
     GalleryTerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), row.name.clone())
         .with_state(state)

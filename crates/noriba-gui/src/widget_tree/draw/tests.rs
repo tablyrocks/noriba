@@ -25,6 +25,7 @@ fn fixture_tree() -> WidgetTree {
                         is_dead: false,
                         is_running: false,
                         is_waiting: false,
+                        has_unseen_viewer: false,
                     }],
                 }],
             },

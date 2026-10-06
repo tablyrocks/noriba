@@ -43,6 +43,8 @@ pub struct TerminalRow {
     pub is_running: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
+    /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
+    pub has_unseen_viewer: bool,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card
@@ -67,6 +69,8 @@ pub struct PreviewCardLayout {
     pub is_running: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
+    /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
+    pub has_unseen_viewer: bool,
 }
 
 /// Header data of the viewer card, shaped from `ViewerHub` by

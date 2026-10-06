@@ -105,6 +105,8 @@ impl App {
         }
         let active = self.state.active_terminal == Some(tid);
         self.state.viewer.open(tid, path, active);
+        // Watch at once, even in the background, so the document is ready
+        // the moment the terminal is activated.
         self.viewer_watch(tid);
         self.mark_dirty();
         self.invalidate();
@@ -131,11 +133,13 @@ impl App {
                 generation: s.generation,
             };
             let path = s.path.clone();
+            self.viewer_watched.insert((tid, s.generation));
             self.viewer_loader().watch(key, path);
         }
     }
 
     pub(crate) fn viewer_unwatch(&mut self, tid: TerminalId, generation: u64) {
+        self.viewer_watched.remove(&(tid, generation));
         if let Some(l) = &self.viewer_loader {
             l.unwatch(WatchKey { tid, generation });
         }
@@ -157,6 +161,28 @@ impl App {
             if self.state.viewer.get(*tid).is_none() {
                 self.viewer_unwatch(*tid, *generation);
             }
+        }
+    }
+
+    /// Phase A: when the active terminal changes, drop viewer focus (also
+    /// when the active terminal was closed); show the active terminal's
+    /// viewer as seen (clears the 📄 badge); start watching a restored viewer
+    /// the first time its terminal is active.
+    pub(crate) fn sync_viewer_activation(&mut self) {
+        let active = self.state.active_terminal;
+        if active != self.viewer_last_active {
+            self.viewer_last_active = active;
+            self.set_viewer_focused(false);
+        }
+        let Some(tid) = active else { return };
+        if self.state.viewer.has_unseen(tid) {
+            self.state.viewer.mark_seen(tid);
+            self.invalidate();
+        }
+        if let Some(s) = self.state.viewer.get(tid)
+            && !self.viewer_watched.contains(&(tid, s.generation))
+        {
+            self.viewer_watch(tid);
         }
     }
 
@@ -219,6 +245,11 @@ impl App {
             self.refresh_anim_tick_awake();
         }
         self.invalidate();
+    }
+
+    #[doc(hidden)]
+    pub fn test_viewer_is_watched(&self, tid: TerminalId, generation: u64) -> bool {
+        self.viewer_watched.contains(&(tid, generation))
     }
 
     #[doc(hidden)]

@@ -113,6 +113,22 @@ fn scene_viewer(app: &mut App) {
         .viewer
         .open(tid, std::path::PathBuf::from("/w/README.md"), true);
 }
+/// A viewer opened in the inactive terminal: its row and card show 📄.
+fn scene_viewer_badge(app: &mut App) {
+    scene_base(app);
+    let active = app.test_state_mut().active_terminal.expect("active");
+    let other = app
+        .test_state_mut()
+        .projects
+        .iter()
+        .flat_map(|p| p.terminals.iter())
+        .map(|t| t.id)
+        .find(|t| *t != active)
+        .expect("a second terminal");
+    app.test_state_mut()
+        .viewer
+        .open(other, std::path::PathBuf::from("/w/README.md"), false);
+}
 fn scene_unfocused(app: &mut App) {
     scene_base(app);
     app.test_state_mut().window_state.focused = false;
@@ -127,6 +143,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("badges", scene_badges, None),
     ("unfocused", scene_unfocused, None),
     ("viewer", scene_viewer, None),
+    ("viewer-badge", scene_viewer_badge, None),
     (
         "partial-clip",
         scene_base,
