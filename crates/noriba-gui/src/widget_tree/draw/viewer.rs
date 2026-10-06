@@ -21,10 +21,21 @@ pub(super) fn draw_viewer_container(
         .with_updated_alpha(view.updated_alpha)
         .with_status_text(view.status_text.clone());
     hits.push(card.body_rect(), 0.0, WidgetId::ViewerBody(tid));
-    for (i, r) in card.mode_segments(fonts).iter().enumerate() {
+    // A control dropped at a narrow width has a zero-width rect: no hit.
+    for (i, r) in card
+        .mode_segments(fonts)
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.width > 0.0)
+    {
         hits.push(*r, 0.0, WidgetId::ViewerModeSegment(tid, i as u8));
     }
-    for (i, r) in card.copy_segments(fonts).iter().enumerate() {
+    for (i, r) in card
+        .copy_segments(fonts)
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.width > 0.0)
+    {
         hits.push(*r, 0.0, WidgetId::ViewerCopySegment(tid, i as u8));
     }
     let close = card.close_button().rect;

@@ -10,6 +10,8 @@ fn app_with_viewer() -> (App, crate::state::ids::TerminalId) {
     app.test_state_mut()
         .viewer
         .open(tid, std::path::PathBuf::from("/w/a.md"), true);
+    // Wide enough that every header control fits.
+    app.resize(1600, 900);
     app.render().expect("render");
     (app, tid)
 }

@@ -12,6 +12,12 @@ use crate::ui_fonts::UiFonts;
 use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant};
 use noriba_render::Canvas;
 
+struct Plan {
+    pill: Rect,
+    mode: [Rect; 2],
+    copy: [Rect; 2],
+}
+
 #[derive(Debug, Clone)]
 pub struct ViewerContainer {
     pub rect: Rect,
@@ -39,6 +45,8 @@ impl ViewerContainer {
     pub const SEGMENT_HEIGHT_PX: f32 = 26.0;
     pub const SEGMENT_PAD_X: f32 = 10.0;
     pub const GAP_PX: f32 = 8.0;
+    /// Narrower than this the file pill is dropped instead of drawn.
+    pub const NAME_PILL_MIN_PX: f32 = 48.0;
     pub const MODE_LABELS: [&'static str; 2] = ["Preview", "Raw"];
     pub const COPY_LABELS: [&'static str; 2] = ["\u{1F4CB} Quote", "Plain"];
     pub const UPDATED_LABEL: &'static str = "\u{2728} Updated";
@@ -127,37 +135,76 @@ impl ViewerContainer {
     }
 
     /// `📋 Quote | Plain`, right-aligned just left of the close button.
+    /// Zero-width (see `plan`) when the card is too narrow to show it.
     pub fn copy_segments(&self, m: &dyn TextMeasure) -> [Rect; 2] {
-        let w = Self::segment_widths(m, Self::COPY_LABELS);
-        let right = self.close_button().rect.x - Self::GAP_PX;
-        self.segments_at(right - w[0] - w[1], w)
+        self.plan(m).copy
     }
 
-    /// `Preview | Raw`, right of the name pill.
+    /// `Preview | Raw`, right of the name pill. Zero-width when hidden.
     pub fn mode_segments(&self, m: &dyn TextMeasure) -> [Rect; 2] {
-        let w = Self::segment_widths(m, Self::MODE_LABELS);
-        let pill = self.name_pill_rect(m);
-        self.segments_at(pill.right() + Self::GAP_PX, w)
+        self.plan(m).mode
     }
 
-    /// The file-name pill. It is capped so the mode segments that follow
-    /// it still end one gap before the copy segments.
+    /// The file-name pill; zero-width when hidden.
     pub fn name_pill_rect(&self, m: &dyn TextMeasure) -> Rect {
+        self.plan(m).pill
+    }
+
+    /// Header layout that never overlaps at any width. Controls drop in
+    /// this order as the card narrows: the file pill, then `✨ Updated`
+    /// (handled by `updated_rect`), then the mode segments, then the copy
+    /// segments; the close button always stays. A dropped control keeps a
+    /// zero-width rect so callers need no special case.
+    fn plan(&self, m: &dyn TextMeasure) -> Plan {
         let header = self.header_rect();
-        let x = header.x + Self::PAD_X;
-        let mode_w: f32 = Self::segment_widths(m, Self::MODE_LABELS).iter().sum();
-        let copy_left = {
-            let w = Self::segment_widths(m, Self::COPY_LABELS);
-            self.close_button().rect.x - Self::GAP_PX - w[0] - w[1]
+        let x0 = header.x + Self::PAD_X;
+        let close_x = self.close_button().rect.x;
+        let cw = Self::segment_widths(m, Self::COPY_LABELS);
+        let mw = Self::segment_widths(m, Self::MODE_LABELS);
+        let none_at = |x: f32| {
+            let y = header.y + (header.height - Self::SEGMENT_HEIGHT_PX) / 2.0;
+            [Rect::new(x, y, 0.0, Self::SEGMENT_HEIGHT_PX); 2]
         };
-        let available = (copy_left - Self::GAP_PX - mode_w - Self::GAP_PX - x).max(0.0);
-        let natural = m.measure(Self::NAME_STYLE, &self.pill_label()) + Self::NAME_PILL_PAD_X * 2.0;
-        Rect::new(
-            x,
-            header.y + (header.height - Self::NAME_PILL_HEIGHT_PX) / 2.0,
-            natural.min(available),
-            Self::NAME_PILL_HEIGHT_PX,
-        )
+
+        let copy_left = close_x - Self::GAP_PX - cw[0] - cw[1];
+        let copy_visible = copy_left >= x0;
+        let copy = if copy_visible {
+            self.segments_at(copy_left, cw)
+        } else {
+            none_at(close_x)
+        };
+        let right_limit = if copy_visible { copy_left } else { close_x };
+
+        let mode_visible = x0 + mw[0] + mw[1] + Self::GAP_PX <= right_limit;
+        let pill_y = header.y + (header.height - Self::NAME_PILL_HEIGHT_PX) / 2.0;
+        let hidden_pill = Rect::new(x0, pill_y, 0.0, Self::NAME_PILL_HEIGHT_PX);
+        let (pill, mode) = if mode_visible {
+            let avail = right_limit - Self::GAP_PX - (mw[0] + mw[1]) - Self::GAP_PX - x0;
+            let natural =
+                m.measure(Self::NAME_STYLE, &self.pill_label()) + Self::NAME_PILL_PAD_X * 2.0;
+            let width = natural.min(avail);
+            if width >= Self::NAME_PILL_MIN_PX {
+                let pill = Rect::new(x0, pill_y, width, Self::NAME_PILL_HEIGHT_PX);
+                (pill, self.segments_at(pill.right() + Self::GAP_PX, mw))
+            } else {
+                (hidden_pill, self.segments_at(x0, mw))
+            }
+        } else {
+            (hidden_pill, none_at(x0))
+        };
+        Plan { pill, mode, copy }
+    }
+
+    /// The pill's text: `📄 ` plus the file name, middle-elided so the
+    /// whole label fits the pill's inner width (spec §4.2).
+    pub fn pill_text(&self, m: &dyn TextMeasure) -> String {
+        const PREFIX: &str = "\u{1F4C4} ";
+        let inner = (self.name_pill_rect(m).width - Self::NAME_PILL_PAD_X * 2.0).max(0.0);
+        let room = inner - m.measure(Self::NAME_STYLE, PREFIX);
+        let name = crate::text_layout::middle_truncate(&self.file_name, room.max(0.0), |t| {
+            m.measure(Self::NAME_STYLE, t)
+        });
+        format!("{PREFIX}{name}")
     }
 
     /// `✨ Updated`, left of the copy segments; `None` while hidden or when
@@ -170,7 +217,12 @@ impl ViewerContainer {
         let width = m.measure(Self::SEGMENT_STYLE, Self::UPDATED_LABEL);
         let x = copy[0].x - Self::GAP_PX - width;
         let mode = self.mode_segments(m);
-        if x < mode[1].right() + Self::GAP_PX {
+        let left = if mode[1].width > 0.0 {
+            mode[1].right()
+        } else {
+            self.header_rect().x + Self::PAD_X
+        };
+        if copy[0].width <= 0.0 || x < left + Self::GAP_PX {
             return None;
         }
         let lh = Self::SEGMENT_STYLE.line_height_px();
@@ -194,6 +246,9 @@ impl ViewerContainer {
         labels: [&str; 2],
         selected: usize,
     ) {
+        if rects[0].width <= 0.0 {
+            return;
+        }
         let outer = Rect::new(
             rects[0].x,
             rects[0].y,
@@ -268,30 +323,32 @@ impl ViewerContainer {
         );
 
         let pill = self.name_pill_rect(fonts);
-        RoundedRect {
-            rect: pill,
-            radius: Radius::Full,
-            fill: Some((palette.on_teal, 0.8)),
-            stroke: Some(StrokeSpec {
-                color: palette.primary_teal,
-                alpha: 0.4,
-                width_px: 1.0,
-            }),
+        if pill.width > 0.0 {
+            RoundedRect {
+                rect: pill,
+                radius: Radius::Full,
+                fill: Some((palette.on_teal, 0.8)),
+                stroke: Some(StrokeSpec {
+                    color: palette.primary_teal,
+                    alpha: 0.4,
+                    width_px: 1.0,
+                }),
+            }
+            .draw(canvas);
+            let lh = Self::NAME_STYLE.line_height_px();
+            Text::new(
+                Rect::new(
+                    pill.x + Self::NAME_PILL_PAD_X,
+                    pill.y + (pill.height - lh) / 2.0,
+                    (pill.width - Self::NAME_PILL_PAD_X * 2.0).max(0.0),
+                    lh,
+                ),
+                self.pill_text(fonts),
+                Self::NAME_STYLE,
+                palette.primary_teal_soft,
+            )
+            .draw(canvas, fonts);
         }
-        .draw(canvas);
-        let lh = Self::NAME_STYLE.line_height_px();
-        Text::new(
-            Rect::new(
-                pill.x + Self::NAME_PILL_PAD_X,
-                pill.y + (pill.height - lh) / 2.0,
-                (pill.width - Self::NAME_PILL_PAD_X * 2.0).max(0.0),
-                lh,
-            ),
-            self.pill_label(),
-            Self::NAME_STYLE,
-            palette.primary_teal_soft,
-        )
-        .draw(canvas, fonts);
 
         Self::draw_segments(
             canvas,
@@ -415,5 +472,98 @@ mod tests {
         let u = c.updated_rect(&m).expect("fits at 600 wide");
         assert!(u.x > c.mode_segments(&m)[1].right());
         assert!(u.right() < c.copy_segments(&m)[0].x);
+    }
+
+    fn overlaps(a: &Rect, b: &Rect) -> bool {
+        a.width > 0.0
+            && b.width > 0.0
+            && a.x < b.right()
+            && b.x < a.right()
+            && a.y < b.bottom()
+            && b.y < a.bottom()
+    }
+
+    fn assert_no_overlap(width: f32) {
+        let m = FixedAdvance::new(7.0);
+        let c = ViewerContainer::new(Rect::new(0.0, 0.0, width, 300.0), "README.md")
+            .with_updated_alpha(1.0);
+        let mode = c.mode_segments(&m);
+        let copy = c.copy_segments(&m);
+        let mut items = vec![
+            ("pill", c.name_pill_rect(&m)),
+            ("mode0", mode[0]),
+            ("mode1", mode[1]),
+            ("copy0", copy[0]),
+            ("copy1", copy[1]),
+            ("close", c.close_button().rect),
+        ];
+        if let Some(u) = c.updated_rect(&m) {
+            items.push(("updated", u));
+        }
+        let header = c.header_rect();
+        for (n, r) in &items {
+            if r.width > 0.0 {
+                assert!(
+                    r.x >= header.x && r.right() <= header.right(),
+                    "{n} outside at {width}: {r:?}"
+                );
+            }
+        }
+        for (i, (na, a)) in items.iter().enumerate() {
+            for (nb, b) in &items[i + 1..] {
+                assert!(
+                    !overlaps(a, b),
+                    "{na} overlaps {nb} at {width}: {a:?} {b:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn controls_never_overlap_at_any_width() {
+        for w in [120.0, 200.0, 300.0, 420.0, 600.0, 900.0] {
+            assert_no_overlap(w);
+        }
+        let mut w = 100.0;
+        while w < 700.0 {
+            assert_no_overlap(w);
+            w += 7.0;
+        }
+    }
+
+    #[test]
+    fn narrow_cards_drop_the_pill_first_then_the_mode_segments() {
+        let m = FixedAdvance::new(7.0);
+        let at = |w: f32| ViewerContainer::new(Rect::new(0.0, 0.0, w, 300.0), "README.md");
+        let c = at(340.0);
+        assert_eq!(c.name_pill_rect(&m).width, 0.0);
+        assert!(c.mode_segments(&m)[0].width > 0.0);
+        assert!(c.copy_segments(&m)[0].width > 0.0);
+        let c = at(300.0);
+        assert_eq!(c.mode_segments(&m)[0].width, 0.0);
+        assert!(c.copy_segments(&m)[0].width > 0.0);
+        let c = at(120.0);
+        assert_eq!(c.mode_segments(&m)[0].width, 0.0);
+        assert_eq!(c.copy_segments(&m)[0].width, 0.0);
+    }
+
+    #[test]
+    fn long_names_are_middle_elided_to_fit_the_pill() {
+        let m = FixedAdvance::new(7.0);
+        let c = ViewerContainer::new(
+            Rect::new(0.0, 0.0, 520.0, 300.0),
+            "a-very-long-file-name-that-does-not-fit-anywhere.md",
+        );
+        let pill = c.name_pill_rect(&m);
+        assert!(pill.width > 0.0);
+        let text = c.pill_text(&m);
+        assert!(text.contains('\u{2026}'), "{text}");
+        assert!(text.ends_with(".md"), "{text}");
+        assert!(text.starts_with("\u{1F4C4} a-"), "{text}");
+        let w = m.measure(ViewerContainer::NAME_STYLE, &text);
+        assert!(
+            w <= pill.width - ViewerContainer::NAME_PILL_PAD_X * 2.0 + 0.01,
+            "{w}"
+        );
     }
 }
