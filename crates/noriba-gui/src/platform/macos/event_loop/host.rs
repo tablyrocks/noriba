@@ -86,7 +86,7 @@ impl MacHost {
                 self.router
                     .on_mouse_up(&mut self.app, &mut self.host, button, x, y)
             }
-            PendingInput::MouseLeave => self.router.on_mouse_leave(&mut self.app),
+            PendingInput::MouseLeave => self.router.on_mouse_leave(&mut self.app, &mut self.host),
             PendingInput::Wheel {
                 delta_y,
                 precise,
@@ -102,7 +102,8 @@ impl MacHost {
                     &mut self.wheel_carry,
                 );
                 if raw != 0 {
-                    self.router.on_wheel(&mut self.app, raw, x, y, mods);
+                    self.router
+                        .on_wheel(&mut self.app, &mut self.host, raw, x, y, mods);
                 }
             }
             PendingInput::Key(input) => {

@@ -4,6 +4,8 @@
 pub mod ipc;
 pub mod keys;
 pub mod layout;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub mod mouse;
 pub mod page_script;
 pub mod page_sync;
 pub mod resource;

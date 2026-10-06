@@ -2,9 +2,11 @@ use std::collections::HashMap;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{HCURSOR, SetCursor};
 
 use super::webview::WebView;
 use super::{Internal, ViewerEvent, ViewerHostConfig};
+use crate::viewer::mouse::{ViewerMouse, ViewerMouseKind};
 use crate::viewer::page_sync::PageSync;
 use crate::viewer::surface::ViewerSurfaceSpec;
 
@@ -34,6 +36,10 @@ pub(super) struct ViewerHost {
     pub(super) page_ready: bool,
     /// What the page already has (theme, document, mode, ...).
     pub(super) sync: PageSync,
+    /// The cursor the page last asked for (`CursorChanged`).
+    pub(super) cursor: Option<HCURSOR>,
+    /// A `Move` reached the page and no `Leave` has followed it.
+    pub(super) pointer_inside: bool,
     /// Test evaluations: `None` until the script's result arrives.
     pub(super) evals: HashMap<u64, Option<String>>,
     pub(super) next_eval: u64,
@@ -53,6 +59,8 @@ impl ViewerHost {
             pending_env: None,
             page_ready: false,
             sync: PageSync::default(),
+            cursor: None,
+            pointer_inside: false,
             evals: HashMap::new(),
             next_eval: 1,
         }
@@ -63,6 +71,24 @@ impl ViewerHost {
         match &self.phase {
             Phase::Ready(wv) => Some(wv.env.clone()),
             _ => None,
+        }
+    }
+
+    /// A ready page is on screen and can take pointer input.
+    pub(super) fn page_shown(&self) -> bool {
+        matches!(self.phase, Phase::Ready(_)) && self.visible == Some(true) && self.page_ready
+    }
+
+    /// Forward one pointer event to the page, relative to its bounds.
+    pub(super) fn send_mouse(&mut self, ev: &ViewerMouse) {
+        let (Phase::Ready(wv), Some((l, t, _, _))) = (&self.phase, self.bounds) else {
+            return;
+        };
+        super::input::send(self.hwnd, &wv.composition, (l, t), ev);
+        match ev.kind {
+            ViewerMouseKind::Move => self.pointer_inside = true,
+            ViewerMouseKind::Leave => self.pointer_inside = false,
+            _ => {}
         }
     }
 
@@ -116,6 +142,14 @@ impl ViewerHost {
             }
             Internal::ScriptResult { id, json } => {
                 self.evals.insert(id, Some(json));
+            }
+            Internal::Cursor(hc) => {
+                self.cursor = Some(hc);
+                if self.pointer_inside {
+                    unsafe {
+                        let _ = SetCursor(Some(hc));
+                    }
+                }
             }
         }
     }

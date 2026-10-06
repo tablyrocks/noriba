@@ -3,9 +3,10 @@ use std::path::Path;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     CreateCoreWebView2CompositionControllerCompletedHandler,
-    CreateCoreWebView2EnvironmentCompletedHandler, DownloadStartingEventHandler,
-    ExecuteScriptCompletedHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
+    CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
+    DownloadStartingEventHandler, ExecuteScriptCompletedHandler, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler, WebMessageReceivedEventHandler,
+    WebResourceRequestedEventHandler,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual;
@@ -21,6 +22,7 @@ enum Token {
     DownloadStarting,
     WebMessageReceived,
     WebResourceRequested,
+    CursorChanged,
 }
 
 pub(super) struct WebView {
@@ -235,6 +237,24 @@ impl WebView {
                 )
                 .map_err(e("WebResourceRequested"))?;
             self.tokens.push((Token::WebResourceRequested, tok));
+
+            // Visual hosting: the page cannot set the cursor itself, so the
+            // window shows the one it asks for (`WinInputHost::set_cursor`).
+            self.composition
+                .add_CursorChanged(
+                    &CursorChangedEventHandler::create(Box::new(move |sender, _| {
+                        if let Some(sender) = sender {
+                            let mut hc =
+                                windows::Win32::UI::WindowsAndMessaging::HCURSOR::default();
+                            sender.Cursor(&mut hc)?;
+                            super::queue_internal(h(), Internal::Cursor(hc));
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("CursorChanged"))?;
+            self.tokens.push((Token::CursorChanged, tok));
         }
         Ok(())
     }
@@ -355,6 +375,7 @@ impl WebView {
                         .and_then(|w| w.remove_DownloadStarting(value)),
                     Token::WebMessageReceived => self.webview.remove_WebMessageReceived(value),
                     Token::WebResourceRequested => self.webview.remove_WebResourceRequested(value),
+                    Token::CursorChanged => self.composition.remove_CursorChanged(value),
                 }
             };
             if let Err(e) = r {

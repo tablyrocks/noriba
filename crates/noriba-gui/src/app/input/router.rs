@@ -25,6 +25,7 @@ use crate::shortcut::{
 };
 use crate::state::ids::ProjectId;
 use crate::state::modal::ModalKeyAction;
+use crate::viewer::mouse::{ViewerMouse, ViewerMouseKind};
 use crate::widget_id::WidgetId;
 use crate::window::{
     MB_LEFT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton, set_anim_tick_awake,
@@ -91,6 +92,9 @@ pub enum CursorShape {
     /// Horizontal resize (Win32 `IDC_SIZEWE`), shown over / while
     /// dragging the Splitter.
     ResizeLeftRight,
+    /// Whatever the viewer page last asked for (Windows visual hosting:
+    /// the WebView2's `Cursor`); over the page body only.
+    Page,
 }
 
 /// OS services the router needs but `App`/`Window` do not own.
@@ -112,6 +116,12 @@ pub trait InputHost {
     fn arm_sync_watchdog(&mut self);
     /// Stop the timer `arm_sync_watchdog` started.
     fn cancel_sync_watchdog(&mut self);
+    /// Windows visual hosting: the page gets the pointer only through here.
+    fn forward_viewer_mouse(&mut self, _ev: ViewerMouse) {}
+    /// Whether a page is on screen to receive forwarded pointer events.
+    fn viewer_page_shown(&self) -> bool {
+        false
+    }
 }
 
 /// Whether `InputRouter::route_key` handled a keydown, or the caller
@@ -180,6 +190,12 @@ pub struct InputRouter {
     /// key apply (spec §1-2). `ShortcutScheme::current()` in production;
     /// tests pin either scheme on any host.
     scheme: ShortcutScheme,
+    /// v0.5.0: buttons (by `button_idx`) whose press went to the viewer
+    /// page, so their motion and release follow it wherever the pointer is.
+    viewer_pressed: [bool; 3],
+    /// v0.5.0: the last forwarded move was over the page and no `Leave`
+    /// has followed it yet.
+    viewer_hover: bool,
 }
 
 impl Default for InputRouter {
@@ -205,6 +221,8 @@ impl InputRouter {
             pressed_route: [None, None, None],
             cycling_project: None,
             scheme,
+            viewer_pressed: [false; 3],
+            viewer_hover: false,
         }
     }
 
@@ -236,6 +254,27 @@ impl InputRouter {
         // DPI; `input_scale` is that window's while one is up.
         let s = app.input_scale();
         (x as f32 / s, y as f32 / s)
+    }
+
+    /// A noriba left-button gesture (selection, splitter, scrollbar) is in
+    /// flight.
+    fn noriba_drag_active(&self, app: &App) -> bool {
+        self.dragging
+            || app.is_splitter_dragging()
+            || app.is_viewer_splitter_dragging()
+            || app.is_font_scrollbar_dragging()
+            || app.is_scheme_scrollbar_dragging()
+    }
+
+    /// `(x, y)` (physical px) is over the viewer body and a page is shown
+    /// there to take forwarded pointer input (Windows visual hosting; the
+    /// macOS host never reports one).
+    fn over_page(app: &App, host: &impl InputHost, x: i32, y: i32) -> bool {
+        if !host.viewer_page_shown() {
+            return false;
+        }
+        let (dx, dy) = Self::physical_to_dip(app, x, y);
+        matches!(app.hit_test_at(dx, dy), Some(WidgetId::ViewerBody(_)))
     }
 
     /// Drive `App::render` and react to its result. A successful draw
@@ -559,14 +598,29 @@ impl InputRouter {
 
         // v0.4.15 (spec §4.1): a non-left button never acts while a
         // left-button gesture (selection, splitter, scrollbar) is in flight.
-        if button != MouseButton::Left
-            && (self.dragging
-                || app.is_splitter_dragging()
-                || app.is_viewer_splitter_dragging()
-                || app.is_font_scrollbar_dragging()
-                || app.is_scheme_scrollbar_dragging())
-        {
+        if button != MouseButton::Left && self.noriba_drag_active(app) {
             self.pressed_route[button_idx(button)] = None;
+            return;
+        }
+
+        // v0.5.0: a new press of a button the page still holds means its
+        // release was lost; the page's claim on it ends here.
+        self.viewer_pressed[button_idx(button)] = false;
+        // v0.5.0: a press on the shown page goes to the page (its second
+        // quick left press as a double click: the window has no
+        // CS_DBLCLKS, plan 2 ruling R1).
+        if !self.noriba_drag_active(app)
+            && self.pressed_route.iter().all(Option::is_none)
+            && Self::over_page(app, host, x, y)
+        {
+            let kind = if button == MouseButton::Left && self.click_count == 2 {
+                ViewerMouseKind::DoubleClick(button)
+            } else {
+                ViewerMouseKind::Down(button)
+            };
+            host.forward_viewer_mouse(ViewerMouse { kind, x, y });
+            self.viewer_pressed[button_idx(button)] = true;
+            app.set_viewer_focused(true);
             return;
         }
 
@@ -664,6 +718,34 @@ impl InputRouter {
             app.invalidate();
             return;
         }
+        // v0.5.0: motion over the shown page, or while a press the page
+        // took is held, belongs to the page.
+        let pressed = self.viewer_pressed.iter().any(|p| *p);
+        let over = !self.noriba_drag_active(app)
+            && self.pressed_route.iter().all(Option::is_none)
+            && Self::over_page(app, host, x, y);
+        if pressed || over {
+            host.forward_viewer_mouse(ViewerMouse {
+                kind: ViewerMouseKind::Move,
+                x,
+                y,
+            });
+            host.set_cursor(CursorShape::Page);
+            self.viewer_hover = true;
+            let prev_hover = app.hover_widget();
+            if prev_hover.is_some() {
+                app.on_hover_change(prev_hover, None);
+                app.invalidate();
+            }
+            return;
+        }
+        if std::mem::take(&mut self.viewer_hover) {
+            host.forward_viewer_mouse(ViewerMouse {
+                kind: ViewerMouseKind::Leave,
+                x,
+                y,
+            });
+        }
         let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
         let hit = app.hit_test_at(dip_x, dip_y);
         if matches!(hit, Some(WidgetId::Splitter | WidgetId::ViewerSplitter)) {
@@ -701,6 +783,15 @@ impl InputRouter {
         x: i32,
         y: i32,
     ) {
+        // v0.5.0: the release of a press the page took goes to the page.
+        if std::mem::take(&mut self.viewer_pressed[button_idx(button)]) {
+            host.forward_viewer_mouse(ViewerMouse {
+                kind: ViewerMouseKind::Up(button),
+                x,
+                y,
+            });
+            return;
+        }
         // v0.4.15 (spec §4.1): route a non-left release before the
         // left-button drag state machines below, so it can never end a
         // splitter / scrollbar drag or touch the selection.
@@ -765,18 +856,42 @@ impl InputRouter {
         // eviction of its rows, or a fresh mouse-down elsewhere.
     }
 
-    /// The pointer left the view (macOS `mouseExited:`): clear the hover
-    /// widget so its hover fade runs out. Windows does not track
-    /// `WM_MOUSELEAVE` and never calls this.
-    pub fn on_mouse_leave(&mut self, app: &mut App) {
+    /// The pointer left the view (macOS `mouseExited:`, Windows
+    /// `WM_MOUSELEAVE`, which only arrives once a move over the page asked
+    /// for it): clear the hover widget so its hover fade runs out, and tell
+    /// the page the pointer is gone.
+    pub fn on_mouse_leave(&mut self, app: &mut App, host: &mut impl InputHost) {
         let prev_hover = app.hover_widget();
         if prev_hover.is_some() {
             app.on_hover_change(prev_hover, None);
             app.invalidate();
         }
+        if std::mem::take(&mut self.viewer_hover) {
+            host.forward_viewer_mouse(ViewerMouse {
+                kind: ViewerMouseKind::Leave,
+                x: 0,
+                y: 0,
+            });
+        }
     }
 
-    pub fn on_wheel(&mut self, app: &mut App, delta_raw: i32, x: i32, y: i32, mods: u32) {
+    pub fn on_wheel(
+        &mut self,
+        app: &mut App,
+        host: &mut impl InputHost,
+        delta_raw: i32,
+        x: i32,
+        y: i32,
+        mods: u32,
+    ) {
+        if Self::over_page(app, host, x, y) {
+            host.forward_viewer_mouse(ViewerMouse {
+                kind: ViewerMouseKind::Wheel(delta_raw),
+                x,
+                y,
+            });
+            return;
+        }
         match app.handle_wheel(delta_raw, x, y, mods) {
             WheelOutcome::NoOp => {
                 // Accumulator not yet at a full notch; nothing changed

@@ -340,3 +340,20 @@ fn toasts_move_to_the_overlay_once_the_webview_exists_and_stay_clickable() {
         "{hit:?}"
     );
 }
+
+#[test]
+fn clicks_and_the_wheel_reach_the_page() {
+    use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP};
+    let long: String = (0..300).map(|i| format!("para {i}\n\n")).collect();
+    let mut f = Fixture::open(&long);
+    f.ready_page();
+    f.until_eval("document.querySelectorAll('#doc p').length", "300");
+    f.eval("window.__downs = 0; addEventListener('mousedown', () => window.__downs++); 1");
+    let (l, t, r, b) = f.window.test_viewer_bounds_px().unwrap();
+    let (x, y) = ((l + r) / 2, (t + b) / 2);
+    f.h.mouse(WM_LBUTTONDOWN, x, y, 0x0001);
+    f.h.mouse(WM_LBUTTONUP, x, y, 0);
+    f.until_eval("window.__downs", "1");
+    f.h.wheel(-120 * 3, x, y, 0);
+    f.until_eval("scrollY > 0", "true");
+}

@@ -96,6 +96,9 @@ pub trait WindowHandler {
     fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32, _mods: u32) {}
     /// A mouse button was released at client-area pixel `(x, y)`.
     fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
+    /// `WM_MOUSELEAVE`: the pointer left the client area after a move
+    /// over the viewer page asked to be told (v0.5.0).
+    fn on_mouse_leave(&mut self) {}
     /// A file drop landed on the window. `paths` is every path the
     /// user dragged (usually 1, sometimes many). `(x, y)` is the drop
     /// point in **client-area pixels** — same coord space as

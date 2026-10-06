@@ -6,6 +6,7 @@
 //! `WM_NORIBA_VIEWER`; App-facing results go out as `ViewerEvent`s.
 
 mod host;
+mod input;
 mod resources;
 pub mod test_seams;
 mod webview;
@@ -51,6 +52,8 @@ pub(super) enum Internal {
     WebMessage(String),
     /// A test evaluation finished with this JSON result.
     ScriptResult { id: u64, json: String },
+    /// The page chose a new cursor (`CursorChanged`).
+    Cursor(windows::Win32::UI::WindowsAndMessaging::HCURSOR),
 }
 
 /// Results that may cross threads (asset reads on worker threads).
@@ -189,6 +192,22 @@ pub(super) fn on_viewer_message(hwnd: HWND) {
         let Some(ev) = ev else { break };
         super::wnd_proc::call_handler(super::wnd_proc::DispatchOp::Viewer(ev));
     }
+}
+
+/// A page is on screen to take forwarded pointer input (the router's
+/// `InputHost::viewer_page_shown`).
+pub(crate) fn is_shown(hwnd: HWND) -> bool {
+    with_host(hwnd, |h| h.page_shown()).unwrap_or(false)
+}
+
+/// Hand one pointer event the router decided is the page's to the WebView.
+pub(crate) fn send_mouse(hwnd: HWND, ev: crate::viewer::mouse::ViewerMouse) {
+    with_host(hwnd, |h| h.send_mouse(&ev));
+}
+
+/// The cursor the page last asked for (`None` before it asked).
+pub(crate) fn page_cursor(hwnd: HWND) -> Option<windows::Win32::UI::WindowsAndMessaging::HCURSOR> {
+    with_host(hwnd, |h| h.cursor).flatten()
 }
 
 /// Close and release this window's WebView (window destroyed).
