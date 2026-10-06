@@ -368,6 +368,23 @@ fn splitter_drag_updates_sidebar_width_and_cursor() {
 }
 
 #[test]
+fn hover_over_the_viewer_splitter_sets_the_resize_cursor() {
+    let mut f = fixture();
+    let tid = f.app.test_seed_active_terminal();
+    f.app
+        .test_state_mut()
+        .viewer
+        .open(tid, std::path::PathBuf::from("/w/a.md"), true);
+    f.router.render_frame(&mut f.app, &mut f.host);
+    let y = 300;
+    let x = (0..800)
+        .find(|&x| f.app.hit_test_at(x as f32, y as f32) == Some(WidgetId::ViewerSplitter))
+        .expect("viewer splitter hit region after first frame");
+    f.router.on_mouse_move(&mut f.app, &mut f.host, x, y, 0, 0);
+    assert_eq!(f.host.cursors.last(), Some(&CursorShape::ResizeLeftRight));
+}
+
+#[test]
 fn hover_move_off_splitter_sets_arrow_cursor() {
     let mut f = fixture();
     f.router.render_frame(&mut f.app, &mut f.host);

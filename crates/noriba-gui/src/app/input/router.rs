@@ -665,7 +665,7 @@ impl InputRouter {
         }
         let (dip_x, dip_y) = Self::physical_to_dip(app, x, y);
         let hit = app.hit_test_at(dip_x, dip_y);
-        if hit == Some(WidgetId::Splitter) {
+        if matches!(hit, Some(WidgetId::Splitter | WidgetId::ViewerSplitter)) {
             host.set_cursor(CursorShape::ResizeLeftRight);
         } else {
             host.set_cursor(CursorShape::Arrow);
