@@ -3,3 +3,4 @@
 //! No windows-rs, no objc2, no other noriba crate.
 
 pub mod markdown;
+pub mod quote;
