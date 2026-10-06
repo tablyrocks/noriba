@@ -15,6 +15,36 @@ pub const ICON_SIZES: [(u32, &str); 10] = [
     (1024, "icon_512x512@2x.png"),
 ];
 
+/// Scale `png` into an `.iconset` under `work` with `sips` and convert it
+/// to `icns` with `iconutil`.
+#[cfg(target_os = "macos")]
+pub fn make_icns(
+    png: &std::path::Path,
+    icns: &std::path::Path,
+    work: &std::path::Path,
+) -> Result<(), String> {
+    use crate::exec::Cmd;
+    let set = work.join("noriba.iconset");
+    std::fs::create_dir_all(&set).map_err(|e| format!("create {}: {e}", set.display()))?;
+    for (px, name) in ICON_SIZES {
+        super::sign::tool(
+            Cmd::new("sips")
+                .args(["-z", &px.to_string(), &px.to_string()])
+                .arg(png.to_string_lossy())
+                .arg("--out")
+                .arg(set.join(name).to_string_lossy()),
+        )?;
+    }
+    super::sign::tool(
+        Cmd::new("iconutil")
+            .args(["-c", "icns"])
+            .arg(set.to_string_lossy())
+            .arg("-o")
+            .arg(icns.to_string_lossy()),
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

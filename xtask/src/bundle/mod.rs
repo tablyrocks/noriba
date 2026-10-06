@@ -4,3 +4,4 @@
 
 pub mod icon;
 pub mod plist;
+pub mod sign;
