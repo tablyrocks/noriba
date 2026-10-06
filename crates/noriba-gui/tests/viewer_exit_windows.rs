@@ -43,6 +43,8 @@ mod exit {
         )
     }
 
+    /// The production exit path: window alive, `shutdown_viewers()`, then
+    /// the Runner / App dropped and `main` returns.
     pub fn exit_after_viewer_shutdown_leaves_no_crash_report() {
         let (stdout, reports) = run_child("clean");
         assert!(
@@ -53,21 +55,32 @@ mod exit {
         assert_eq!(reports, 0, "exit left a crash report");
     }
 
-    /// Self-check that the test above can fail: skipping the shutdown must
-    /// leave a report (spike 2: 3 of 3 runs; the child exits with 0x87A).
-    /// Ignored because it writes a ~35 MB minidump into a temp folder.
-    pub fn exit_without_viewer_shutdown_leaves_a_crash_report() {
-        let (stdout, reports) = run_child("leak");
+    /// Self-check that the test above can fail, in the production shape:
+    /// skip `shutdown_viewers()`, keep the window alive, drop the Runner /
+    /// App and return. Leaves a report (0x87A) every time (2026-10-07: 6 of 6
+    /// debug runs, 2 of 2 release runs). Ignored because it writes a ~35 MB
+    /// minidump into a temp folder.
+    pub fn exit_with_the_window_alive_and_no_viewer_shutdown_leaves_a_crash_report() {
+        let (stdout, reports) = run_child("leak-window-alive");
         assert!(stdout.contains("VIEWER_READY"), "{stdout}");
         assert!(
             reports >= 1,
-            "the leak control left no report; the clean test proves nothing"
+            "the production-shaped leak left no report; the clean test proves nothing"
         );
+    }
+
+    /// The spike's shape (2026-10-06): the window is destroyed while the
+    /// WebView outlives it in a thread-local until teardown. Leaves a report
+    /// every time. Ignored for the same reason as above.
+    pub fn exit_with_the_webview_outliving_its_window_leaves_a_crash_report() {
+        let (stdout, reports) = run_child("leak-window-destroyed");
+        assert!(stdout.contains("VIEWER_READY"), "{stdout}");
+        assert!(reports >= 1, "the destroyed-window leak left no report");
     }
 
     /// The child: a real-proc window, an App with the WebView enabled on a
     /// temp data folder, a viewer opened on a Markdown file, wait until the
-    /// page is ready, then shut down (or not) and return from `main`.
+    /// page is ready, then end as `role` says and return from `main`.
     pub fn child(role: &str, dir: PathBuf) {
         use noriba_gui::app::App;
         use noriba_gui::window::test_synth::install_handler_for_test;
@@ -104,16 +117,29 @@ mod exit {
         }
         let (version, _) = window.test_viewer_runtime().expect("a ready WebView");
         println!("VIEWER_READY runtime={version}");
-        if role == "clean" {
-            noriba_gui::window::shutdown_viewers();
-            drop(h);
-        } else {
-            // As before the fix: the window is destroyed (as when the event
-            // loop ends) while the WebView stays in a thread-local, released
-            // only at thread teardown. A WebView that outlives `main` with its
-            // window still alive raised nothing in this setup (2026-10-07).
-            window.test_viewer_leak_past_destroy();
-            drop(h);
+        match role {
+            // Production (`main_windows.rs`): `post_quit` only posts WM_QUIT,
+            // the event loop returns with the main window still alive, then
+            // `shutdown_viewers()` and `drop(runner)`. The window is never
+            // destroyed, so no WM_NCDESTROY can close the WebView for us.
+            "clean" => {
+                noriba_gui::window::shutdown_viewers();
+                assert_eq!(window.test_viewer_phase(), "idle", "a host survived");
+                assert!(window.test_viewer_runtime().is_none(), "a WebView survived");
+                drop(h.into_handler());
+            }
+            // Production shape without the fix: window alive, no
+            // `shutdown_viewers()`, Runner / App dropped; the WebView stays
+            // in the host thread-local until thread teardown.
+            "leak-window-alive" => drop(h.into_handler()),
+            // The spike's shape: the window is destroyed while the WebView
+            // stays in a thread-local (moved out of the host map so the
+            // window's WM_NCDESTROY cannot close it), released at teardown.
+            "leak-window-destroyed" => {
+                window.test_viewer_leak_past_destroy();
+                drop(h);
+            }
+            other => panic!("unknown role {other}"),
         }
         println!("CHILD_RETURNING");
     }
@@ -131,8 +157,15 @@ const TESTS: &[noriba_gui::test_runner::MainThreadTest] = &[
     noriba_gui::test_runner::MainThreadTest {
         timeout: std::time::Duration::from_secs(120),
         ..noriba_gui::test_runner::ignored_test(
-            "exit_without_viewer_shutdown_leaves_a_crash_report",
-            exit::exit_without_viewer_shutdown_leaves_a_crash_report,
+            "exit_with_the_window_alive_and_no_viewer_shutdown_leaves_a_crash_report",
+            exit::exit_with_the_window_alive_and_no_viewer_shutdown_leaves_a_crash_report,
+        )
+    },
+    noriba_gui::test_runner::MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..noriba_gui::test_runner::ignored_test(
+            "exit_with_the_webview_outliving_its_window_leaves_a_crash_report",
+            exit::exit_with_the_webview_outliving_its_window_leaves_a_crash_report,
         )
     },
 ];
