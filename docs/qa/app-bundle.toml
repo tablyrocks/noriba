@@ -70,6 +70,7 @@ kind = "auto"
 tests = [
   "xtask[lib]::bundle::sign::tests::assemble_builds_a_signed_hardened_bundle",
   "xtask[lib]::bundle::sign::tests::assemble_refuses_an_existing_destination",
+  "xtask[lib]::bundle::sign::tests::entitlement_check_detects_an_entitled_bundle",
   "xtask[lib]::bundle::sign::tests::runtime_flag_is_read_from_codesign_display_output",
 ]
 

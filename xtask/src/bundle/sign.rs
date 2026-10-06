@@ -80,6 +80,18 @@ pub fn assemble(input: &AssembleInput, app: &Path) -> Result<(), String> {
     verify(app)
 }
 
+/// Whether the signature carries any entitlements (spec §1.4: none).
+/// Uses the XML form; the default output format has no `<key>` markers.
+#[cfg(target_os = "macos")]
+pub fn has_entitlements(app: &Path) -> Result<bool, String> {
+    let out = tool(
+        Cmd::new("codesign")
+            .args(["-d", "--entitlements", "-", "--xml"])
+            .arg(app.to_string_lossy()),
+    )?;
+    Ok(out.contains("<key>"))
+}
+
 /// `codesign --verify --strict` passes and the hardened runtime is on.
 #[cfg(target_os = "macos")]
 pub fn verify(app: &Path) -> Result<(), String> {
@@ -93,14 +105,16 @@ pub fn verify(app: &Path) -> Result<(), String> {
             .args(["-d", "--verbose=2"])
             .arg(app.to_string_lossy()),
     )?;
-    if codesign_flags_have_runtime(&display) {
-        Ok(())
-    } else {
-        Err(format!(
+    if !codesign_flags_have_runtime(&display) {
+        return Err(format!(
             "{} is signed without the hardened runtime:\n{display}",
             app.display()
-        ))
+        ));
     }
+    if has_entitlements(app)? {
+        return Err(format!("{} is signed with entitlements", app.display()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -160,13 +174,48 @@ mod tests {
         );
         assert!(codesign_flags_have_runtime(&display), "{display}");
         // No entitlements are attached (spec §1.4).
-        let ents = tool(
+        assert!(!has_entitlements(&app).unwrap());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn entitlement_check_detects_an_entitled_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("noriba.app");
+        let icon = crate::repo_root().join("crates/noriba-gui/assets/noriba-1024.png");
+        let input = AssembleInput {
+            binary: std::path::Path::new("/usr/bin/true"),
+            icon_png: &icon,
+            version: "0.4.24",
+            identity: "-",
+        };
+        assemble(&input, &app).unwrap();
+        assert!(!has_entitlements(&app).unwrap());
+
+        let plist = dir.path().join("ents.plist");
+        std::fs::write(
+            &plist,
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+             <key>com.apple.security.get-task-allow</key><true/></dict></plist>\n",
+        )
+        .unwrap();
+        tool(
             Cmd::new("codesign")
-                .args(["-d", "--entitlements", "-"])
+                .args([
+                    "--force",
+                    "--sign",
+                    "-",
+                    "--options",
+                    "runtime",
+                    "--entitlements",
+                ])
+                .arg(plist.to_string_lossy())
                 .arg(app.to_string_lossy()),
         )
         .unwrap();
-        assert!(!ents.contains("<key>"), "{ents}");
+        // The check must be able to fail, and verify must reject it.
+        assert!(has_entitlements(&app).unwrap());
+        assert!(verify(&app).is_err());
     }
 
     #[cfg(target_os = "macos")]

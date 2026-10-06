@@ -1245,9 +1245,10 @@ noriba を日常的に利用する中で、誤って複数回起動してしま�
 - 項目は File / Edit / View / Help の 4 つ (Windows 流)。macOS は既存の構成のまま。
 - About は両 OS とも自前のモーダルにする (Windows はモーダルウィンドウ、macOS はシート)。
 - About の中身はバージョン + ビルド情報 (commit / rustc / OS · arch) だけ。
+
 ### 3.34 v0.5.0-mac.6 — ローカルでの .app 化 【2026-10-06 新設】
 
-**Status**: 🚧 2026-10-06 新設 (brainstorming 完了、spec と plan を作成済み。実装はこれから)。spec: [2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md](2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md)、plan: [../plans/2026-10-06-noriba-v0.5.0-mac.6-app-bundle.md](../plans/2026-10-06-noriba-v0.5.0-mac.6-app-bundle.md)。
+**Status**: 🚧 2026-10-06 新設 (brainstorming 完了、spec と plan を作成済み。実装と Gate 2 レビューの指摘修正は完了、Gate 1 (両 OS の記録) 待ち)。spec: [2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md](2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md)、plan: [../plans/2026-10-06-noriba-v0.5.0-mac.6-app-bundle.md](../plans/2026-10-06-noriba-v0.5.0-mac.6-app-bundle.md)。
 
 noriba を `cargo run` ではなく `/Applications/noriba.app` として Finder / Dock / Spotlight から日常的に使えるようにする。2026-10-06 洋一郎さんの指示でスコープをローカルでの `.app` 化に絞り、CI と GitHub Releases は **Backlog §5.3 へ移した**。
 

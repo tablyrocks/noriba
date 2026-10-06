@@ -80,9 +80,13 @@ pub fn bundle(root: &Path, opts: &BundleOptions) -> Result<u8, String> {
 fn build_bundle(root: &Path, opts: &BundleOptions) -> Result<std::path::PathBuf, String> {
     let dir = root.join(BUNDLE_DIR);
     let app = dir.join(APP_NAME);
-    if let Some(msg) =
-        target_app_blocked(install::is_running_from(&app.join("Contents/MacOS/noriba")))
-    {
+    let running = install::is_running_from(&app.join("Contents/MacOS/noriba")).map_err(|e| {
+        format!(
+            "cannot tell whether noriba is running from {}: {e}",
+            app.display()
+        )
+    })?;
+    if let Some(msg) = target_app_blocked(running) {
         return Err(msg);
     }
     let version = plist::read_gui_version(root)?;
