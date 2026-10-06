@@ -14,13 +14,13 @@ use windows::Win32::UI::Input::Ime::{
 };
 use windows::Win32::UI::Shell::DragAcceptFiles;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, FLASHW_TIMERNOFG,
-    FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetClientRect, GetForegroundWindow, GetSystemMetrics,
-    GetWindowPlacement, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, IMAGE_ICON, IsIconic,
-    LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MB_OK, PostMessageW, PostQuitMessage, RegisterClassW,
-    SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW,
-    ShowWindow, WINDOW_EX_STYLE, WINDOWPLACEMENT, WM_SETICON, WNDCLASSW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
+    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetClientRect, GetForegroundWindow,
+    GetSystemMetrics, GetWindowPlacement, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, IMAGE_ICON,
+    IsIconic, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MB_OK, PostMessageW, PostQuitMessage,
+    RegisterClassW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWNOACTIVATE,
+    SW_SHOWNORMAL, SendMessageW, ShowWindow, WINDOW_EX_STYLE, WINDOWPLACEMENT, WM_SETICON,
+    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{PCWSTR, w};
 
@@ -198,6 +198,14 @@ pub trait WindowHandler {
     /// to the current caller; other releases can be ignored.
     /// Default no-op keeps existing implementors unaffected.
     fn on_key_up(&mut self, _vk: u32) {}
+    /// v0.4.24: a menu bar item was clicked (`WM_COMMAND` from a menu);
+    /// `tag` is `MenuCommand::tag()`. Default no-op.
+    fn on_menu_command(&mut self, _tag: isize) {}
+    /// v0.4.24: whether the menu item `tag` can run now, asked on
+    /// `WM_INITMENUPOPUP` before a drop-down opens. Default: greyed.
+    fn on_menu_item_enabled(&mut self, _tag: isize) -> bool {
+        false
+    }
     /// v0.4.7: WM_ACTIVATE fired. `active=true` for WA_ACTIVE /
     /// WA_CLICKACTIVE, `false` for WA_INACTIVE. Runner routes to
     /// `App::set_window_focus`.
@@ -318,12 +326,22 @@ impl Window {
             }
             let title_wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
 
+            // v0.4.24: the menu bar. Without it (creation failed) the window
+            // still works; only the menu is missing.
+            let menu = match menu::build_main_menu() {
+                Ok(m) => Some(m),
+                Err(e) => {
+                    tracing::warn!(?e, "menu bar not created");
+                    None
+                }
+            };
+
             // The DPI at creation time isn't known before hwnd exists, so
             // start with 96 (100%) — the very first WM_DPICHANGED that
             // fires when the window is placed on a non-100% monitor will
             // trigger `App::rescale`, which re-runs the sizing math and
             // calls SetWindowPos to correct.
-            let (outer_w, outer_h) = adjust_client_to_outer(client_w, client_h, 96);
+            let (outer_w, outer_h) = adjust_client_to_outer(client_w, client_h, 96, menu.is_some());
 
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
@@ -335,11 +353,16 @@ impl Window {
                 outer_w,
                 outer_h,
                 None,
-                None,
+                menu,
                 Some(hinstance),
                 None,
             )
-            .map_err(|e| WindowError::Create(e.to_string()))?;
+            .map_err(|e| {
+                if let Some(m) = menu {
+                    let _ = DestroyMenu(m);
+                }
+                WindowError::Create(e.to_string())
+            })?;
 
             if let Some(hicon) = icon_big {
                 let _ = SendMessageW(
@@ -1153,6 +1176,13 @@ impl Window {
         single_instance::request_activation(self.hwnd, std::process::id());
     }
 
+    /// Test-only (v0.4.24): give a `create_test*` window the production
+    /// menu bar. Real windows get it in `create`.
+    #[doc(hidden)]
+    pub fn test_install_menu(&self) {
+        menu::install(self.hwnd).expect("install the menu bar");
+    }
+
     /// Test-only: the folders `open_reports_folder` was asked to open on a
     /// window made by `create_test*` (empty for any other window).
     #[doc(hidden)]
@@ -1169,7 +1199,9 @@ impl Window {
 }
 
 mod ime_reader;
+mod menu;
 pub use ime_reader::{ImeReader, ImeReaderGuard, ImeStringKind, override_ime_reader_for_test};
+pub use menu::menu_item_label;
 mod wnd_proc;
 pub use wnd_proc::run_event_loop;
 #[doc(hidden)]

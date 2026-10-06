@@ -106,6 +106,16 @@ impl WindowHandler for Runner {
     fn on_key_up(&mut self, vk: u32) {
         self.router.on_key_up(&mut self.app, vk);
     }
+    fn on_menu_command(&mut self, tag: isize) {
+        match crate::app::MenuCommand::from_tag(tag) {
+            Some(cmd) => self.app.dispatch_menu(cmd),
+            None => tracing::warn!(tag, "menu command with an unknown id"),
+        }
+        self.invalidate();
+    }
+    fn on_menu_item_enabled(&mut self, tag: isize) -> bool {
+        crate::app::MenuCommand::from_tag(tag).is_some_and(|cmd| self.app.menu_item_enabled(cmd))
+    }
     fn on_char(&mut self, ch: u16) {
         self.router.on_char(&mut self.app, ch);
     }

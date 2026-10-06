@@ -60,10 +60,17 @@ pub const FIXED_WINDOW_STYLE: WINDOW_STYLE = WINDOW_STYLE(
 /// share the same arithmetic without duplicating the AdjustWindowRectEx
 /// gymnastics.
 ///
-/// The `bmenu` argument to AdjustWindowRectExForDpi is `false` because
-/// noriba has no menu bar; passing `BOOL(0)` keeps the plumbing
-/// windows-rs-version-agnostic (`false.into()` also works on 0.58.x).
-pub fn adjust_client_to_outer(client_w: u32, client_h: u32, dpi: u32) -> (i32, i32) {
+/// The `has_menu` argument is passed to `AdjustWindowRectExForDpi`'s
+/// `bMenu`: the production window has a menu bar since v0.4.24, test
+/// windows do not. The result assumes a one-line menu bar; a window too
+/// narrow for it wraps and gets a shorter client area, which the layout
+/// reads from `WM_SIZE` anyway.
+pub fn adjust_client_to_outer(
+    client_w: u32,
+    client_h: u32,
+    dpi: u32,
+    has_menu: bool,
+) -> (i32, i32) {
     let mut rect = RECT {
         left: 0,
         top: 0,
@@ -74,7 +81,7 @@ pub fn adjust_client_to_outer(client_w: u32, client_h: u32, dpi: u32) -> (i32, i
         let _ = AdjustWindowRectExForDpi(
             &mut rect,
             FIXED_WINDOW_STYLE,
-            false,
+            has_menu,
             WINDOW_EX_STYLE(0),
             dpi,
         );
@@ -312,5 +319,22 @@ mod normalize_placement_tests {
         assert_eq!(geo.normal_y, 200);
         assert_eq!(geo.normal_width, 1200);
         assert_eq!(geo.normal_height, 800);
+    }
+
+    #[test]
+    fn a_menu_bar_adds_the_menu_height_at_every_dpi() {
+        use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
+        use windows::Win32::UI::WindowsAndMessaging::SM_CYMENU;
+        for dpi in [96u32, 144, 192] {
+            let (w0, h0) = adjust_client_to_outer(800, 600, dpi, false);
+            let (w1, h1) = adjust_client_to_outer(800, 600, dpi, true);
+            assert_eq!(w0, w1, "dpi {dpi}");
+            let menu_h = unsafe { GetSystemMetricsForDpi(SM_CYMENU, dpi) };
+            assert!(
+                (h1 - h0 - menu_h).abs() <= 1,
+                "dpi {dpi}: grew by {} for a {menu_h}px menu",
+                h1 - h0
+            );
+        }
     }
 }
