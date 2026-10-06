@@ -65,9 +65,7 @@ pub fn bundle(root: &Path, opts: &BundleOptions) -> Result<u8, String> {
         Ok(app) => {
             println!("bundle: {}", app.display());
             if opts.install {
-                // Task 7 replaces this with install::install(&app).
-                eprintln!("bundle: --install is not implemented yet");
-                return Ok(1);
+                return Ok(install::install(&app));
             }
             Ok(0)
         }
