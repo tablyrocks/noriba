@@ -48,7 +48,7 @@ tests = [
 
 [[item]]
 id = "BUNDLE-005"
-title = "Info.plist has every required key with the version stripped to its numeric core, escapes XML, and passes plutil -lint; the icon table covers all 10 iconutil slots"
+title = "Info.plist has every required key with the version stripped to its numeric core and escapes XML; the icon table covers all 10 iconutil slots"
 introduced = "v0.5.0-mac.6"
 os = ["windows", "macos"]
 kind = "auto"
@@ -58,15 +58,6 @@ tests = [
   "xtask[lib]::bundle::plist::tests::info_plist_escapes_xml_in_the_version",
   "xtask[lib]::bundle::plist::tests::read_gui_version_reads_the_package_version",
   "xtask[lib]::bundle::plist::tests::read_gui_version_of_the_real_repo_is_a_version",
-  "xtask[lib]::bundle::icon::tests::icon_sizes_cover_every_iconutil_slot",
-]
-tests_macos = [
-  "xtask[lib]::bundle::plist::tests::bundle_version_strips_prerelease_and_build_metadata",
-  "xtask[lib]::bundle::plist::tests::info_plist_has_every_required_key",
-  "xtask[lib]::bundle::plist::tests::info_plist_escapes_xml_in_the_version",
-  "xtask[lib]::bundle::plist::tests::read_gui_version_reads_the_package_version",
-  "xtask[lib]::bundle::plist::tests::read_gui_version_of_the_real_repo_is_a_version",
-  "xtask[lib]::bundle::plist::tests::info_plist_passes_plutil_lint",
   "xtask[lib]::bundle::icon::tests::icon_sizes_cover_every_iconutil_slot",
 ]
 
@@ -84,7 +75,7 @@ tests = [
 
 [[item]]
 id = "BUNDLE-007"
-title = "bundle options parse --install / --sign, reject unknown or valueless options, resolve the identity flag -> NORIBA_CODESIGN_IDENTITY -> ad-hoc with blanks ignored, and refuse to rebuild a running target/bundle app"
+title = "bundle options parse --install / --sign, reject unknown or valueless options, resolve the identity flag -> NORIBA_CODESIGN_IDENTITY -> ad-hoc with blanks ignored, and produce the running-app refusal message only when the target app is running"
 introduced = "v0.5.0-mac.6"
 os = ["windows", "macos"]
 kind = "auto"
@@ -106,7 +97,7 @@ tests_macos = [
 
 [[item]]
 id = "BUNDLE-008"
-title = "Install decision (fresh / replace / refuse running / refuse foreign or unreadable), replace with rollback on a failed swap, leftover recovery, a symlinked app replaced without touching its target, and the running check by exact executable path"
+title = "Install decision (fresh / replace / refuse running / refuse foreign or unreadable), replace with rollback on a failed swap, and leftover recovery"
 introduced = "v0.5.0-mac.6"
 os = ["windows", "macos"]
 kind = "auto"
@@ -116,17 +107,28 @@ tests = [
   "xtask[lib]::bundle::install::tests::failed_second_rename_restores_the_old_app",
   "xtask[lib]::bundle::install::tests::leftovers_are_cleaned_and_a_stranded_old_app_is_restored",
 ]
-tests_macos = [
-  "xtask[lib]::bundle::install::tests::decision_table",
-  "xtask[lib]::bundle::install::tests::replace_bundle_installs_fresh_and_replaces_old",
-  "xtask[lib]::bundle::install::tests::failed_second_rename_restores_the_old_app",
-  "xtask[lib]::bundle::install::tests::leftovers_are_cleaned_and_a_stranded_old_app_is_restored",
+
+[[item]]
+id = "BUNDLE-009"
+title = "The generated Info.plist passes plutil -lint"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "auto"
+tests = ["xtask[lib]::bundle::plist::tests::info_plist_passes_plutil_lint"]
+
+[[item]]
+id = "BUNDLE-010"
+title = "A symlinked /Applications app is replaced without touching the link target, and the running check matches this process's own executable but not another existing executable or a missing path"
+introduced = "v0.5.0-mac.6"
+os = ["macos"]
+kind = "auto"
+tests = [
   "xtask[lib]::bundle::install::tests::replace_bundle_replaces_a_symlinked_app_without_touching_its_target",
   "xtask[lib]::bundle::install::tests::running_check_finds_this_test_process_only",
 ]
 
 [[item]]
-id = "BUNDLE-009"
+id = "BUNDLE-011"
 title = "A shell in noriba.app launched from Finder / Dock reports a UTF-8 locale for the region (e.g. ja_JP.UTF-8) and Japanese input and output work as with cargo run"
 introduced = "v0.5.0-mac.6"
 os = ["macos"]
@@ -145,7 +147,7 @@ steps = """
 expect = "LANG is the region's UTF-8 locale (ja_JP.UTF-8 on a Japanese setup); Japanese is typed, echoed and shown correctly"
 
 [[item]]
-id = "BUNDLE-010"
+id = "BUNDLE-012"
 title = "Signed with a self-signed certificate, a second --install keeps the privacy permission granted after the first (e.g. access to Desktop)"
 introduced = "v0.5.0-mac.6"
 os = ["macos"]
@@ -161,7 +163,7 @@ steps = """
 expect = "The second `ls ~/Desktop` lists files without a new permission prompt"
 
 [[item]]
-id = "BUNDLE-011"
+id = "BUNDLE-013"
 title = "Dock, Finder and the About window show the noriba icon and the current version"
 introduced = "v0.5.0-mac.6"
 os = ["macos"]
@@ -176,7 +178,7 @@ steps = """
 expect = "The noriba icon everywhere; Get Info and About show the version of crates/noriba-gui/Cargo.toml"
 
 [[item]]
-id = "BUNDLE-012"
+id = "BUNDLE-014"
 title = "Under the hardened runtime the installed app renders with Metal, starts shells, and writes crash reports"
 introduced = "v0.5.0-mac.6"
 os = ["macos"]

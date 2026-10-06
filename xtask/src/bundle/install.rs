@@ -385,6 +385,9 @@ mod tests {
         let me = std::env::current_exe().unwrap();
         assert!(super::is_running_from(&me));
         assert!(!super::is_running_from(std::path::Path::new(
+            "/usr/bin/true"
+        )));
+        assert!(!super::is_running_from(std::path::Path::new(
             "/nonexistent/noriba.app/Contents/MacOS/noriba"
         )));
     }

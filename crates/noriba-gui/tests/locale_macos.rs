@@ -21,6 +21,7 @@ fn apple_locale_is_readable_and_maps_to_an_installed_utf8_locale() {
 fn locale_exists_rejects_paths_and_unknown_names() {
     assert!(locale_exists("en_US.UTF-8"));
     assert!(!locale_exists("en_JP.UTF-8"));
+    assert!(!locale_exists("zz_ZZ.UTF-8"));
     assert!(!locale_exists("../locale/en_US.UTF-8"));
     assert!(!locale_exists(""));
 }
