@@ -47,12 +47,18 @@ impl TerminalSpec {
     /// UI never renders an empty name between spawn and the first
     /// `OSC 7` arrival (spec §5.3, §5.5).
     pub fn plant(shell: ShellChoice, pty_cwd: Option<PathBuf>) -> Self {
+        Self::plant_with_id(TerminalId::new(), shell, pty_cwd)
+    }
+
+    /// `plant` for a caller that needed the id before the launch spec (the
+    /// shell's environment carries it, v0.5.0).
+    pub fn plant_with_id(id: TerminalId, shell: ShellChoice, pty_cwd: Option<PathBuf>) -> Self {
         let name = match pty_cwd.as_deref() {
             Some(p) => display_dir_name(p),
             None => shell_display_name(&shell),
         };
         Self {
-            id: TerminalId::new(),
+            id,
             shell,
             name,
             cwd: pty_cwd,

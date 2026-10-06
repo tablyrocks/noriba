@@ -240,6 +240,51 @@ impl App {
         })
     }
 
+    /// Test helper (v0.5.0): `new_test_app` whose shells get the viewer
+    /// environment for IPC endpoint `ep` (no executable folder on `PATH`).
+    #[doc(hidden)]
+    pub fn new_test_app_with_viewer_env(ep: &str) -> Result<Self, AppError> {
+        let mut app = Self::new_test_app()?;
+        app.enable_fake_spawn_for_test();
+        app.viewer_env = Some(crate::viewer::session_env::SessionEnvBase {
+            ipc_endpoint: ep.into(),
+            exe_dir: None,
+        });
+        Ok(app)
+    }
+
+    /// Test-only: the `PtySpec` of the last launch the fake spawn seam
+    /// intercepted (`None` when none, or the seam is off).
+    #[doc(hidden)]
+    pub fn test_last_fake_spawn(&self) -> Option<noriba_pty::PtySpec> {
+        let f = self.test_fake_spawns().last()?;
+        Some(noriba_pty::PtySpec {
+            exe: f.exe.clone(),
+            args: f.args.clone(),
+            cols: 80,
+            rows: 24,
+            cwd: f.cwd.clone(),
+            env: f.env.clone(),
+        })
+    }
+
+    /// Test-only: the launches a first run would make, without spawning.
+    #[doc(hidden)]
+    pub fn test_first_run_specs(
+        base: Option<&crate::viewer::session_env::SessionEnvBase>,
+    ) -> (AppState, Vec<noriba_pty::PtySpec>) {
+        super::boot_spawn::first_run_specs_for_test(base)
+    }
+
+    /// Test-only: the launches restoring `ws` would make, without spawning.
+    #[doc(hidden)]
+    pub fn test_restore_specs(
+        ws: &noriba_config::workspace::WorkspaceState,
+        base: Option<&crate::viewer::session_env::SessionEnvBase>,
+    ) -> (AppState, Vec<noriba_pty::PtySpec>) {
+        super::boot_spawn::restore_specs_for_test(ws, base)
+    }
+
     /// Test-only: how many sessions (live or dead) the app holds.
     #[doc(hidden)]
     pub fn test_session_count(&self) -> usize {

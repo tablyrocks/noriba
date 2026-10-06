@@ -85,6 +85,9 @@ pub struct App {
     viewer_loader: Option<crate::viewer::watch::Loader>,
     /// `noriba-cli` request queue (spec §6.3), drained in Phase A.
     viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
+    /// v0.5.0: what every shell's environment is built from (None without
+    /// an IPC server).
+    pub(crate) viewer_env: Option<crate::viewer::session_env::SessionEnvBase>,
     /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via
     /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,
@@ -257,6 +260,7 @@ pub struct FakeSpawn {
     pub exe: PathBuf,
     pub args: Vec<std::ffi::OsString>,
     pub cwd: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
     pub pty: Arc<std::sync::Mutex<noriba_pty::FakePty>>,
 }
 

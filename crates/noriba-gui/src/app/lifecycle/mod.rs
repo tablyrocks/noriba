@@ -164,6 +164,11 @@ impl App {
         // default project + one CLI-specified terminal when no workspace
         // exists yet (spec §6).
         let include_pty_output = settings.crash_diagnostics.include_pty_output;
+        // v0.5.0: every shell, including the ones started right here, gets
+        // the viewer environment when the IPC server is up.
+        let viewer_env = viewer_ipc
+            .as_ref()
+            .map(|s| crate::viewer::session_env::SessionEnvBase::for_this_process(s.endpoint()));
         let (mut state, sessions, initial_dirty) = match workspace {
             Some(ws) => restore_from_workspace(
                 ws,
@@ -175,6 +180,7 @@ impl App {
                 hook_dir.as_deref(),
                 lang.as_deref(),
                 include_pty_output,
+                viewer_env.as_ref(),
             )?,
             None => first_run(
                 cli_shell,
@@ -187,6 +193,7 @@ impl App {
                 hook_dir.as_deref(),
                 lang.as_deref(),
                 include_pty_output,
+                viewer_env.as_ref(),
             )?,
         };
         // Task 18: preselect the ShellPicker with whatever shell was last
@@ -238,6 +245,7 @@ impl App {
             wake_fn,
             viewer_loader: None,
             viewer_ipc,
+            viewer_env,
             dpi_scale,
             blink_visible: true,
             composition: None,

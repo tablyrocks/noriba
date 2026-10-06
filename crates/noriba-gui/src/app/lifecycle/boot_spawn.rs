@@ -15,29 +15,92 @@ use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::project::TerminalSpec;
 use crate::state::shell_choice::{ShellChoice, ShellInit};
+use crate::viewer::session_env::{SessionEnvBase, apply_for_shell};
 
 use super::super::AppError;
 
 /// Build the `PtySpec` for a persisted or first-run `TerminalSpec` at
 /// `cols` x `rows` — the same `ShellChoice::to_pty_spec` call `App::new`
 /// (pre-Task-5) and `App::spawn_terminal` already used, extracted so
-/// `restore_from_workspace` and `first_run` share it too.
-fn pty_spec_for(
+/// `restore_from_workspace` and `first_run` share it too. v0.5.0: the
+/// terminal's own id and the viewer environment are added here
+/// (`env_base` is `None` without an IPC server).
+pub(super) fn pty_spec_for(
     spec: &TerminalSpec,
     cols: u16,
     rows: u16,
     integration_enabled: bool,
     hook_dir: Option<&Path>,
     lang: Option<&str>,
+    env_base: Option<&SessionEnvBase>,
 ) -> (PtySpec, ShellInit) {
-    spec.shell.to_pty_spec(
+    let (mut pty_spec, init) = spec.shell.to_pty_spec(
         cols,
         rows,
         spec.cwd.as_deref(),
         integration_enabled,
         hook_dir,
         lang,
-    )
+    );
+    apply_for_shell(&mut pty_spec, spec.id, &spec.shell, env_base);
+    (pty_spec, init)
+}
+
+/// The launch of a first-run terminal: its id is created first so the
+/// shell's environment can carry it, then the spec is planted with it.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn first_run_launch(
+    shell: ShellChoice,
+    cols: u16,
+    rows: u16,
+    integration_enabled: bool,
+    hook_dir: Option<&Path>,
+    lang: Option<&str>,
+    env_base: Option<&SessionEnvBase>,
+) -> (TerminalSpec, PtySpec, ShellInit) {
+    let tid = TerminalId::new();
+    let (mut pty_spec, init) =
+        shell.to_pty_spec(cols, rows, None, integration_enabled, hook_dir, lang);
+    apply_for_shell(&mut pty_spec, tid, &shell, env_base);
+    let spec = TerminalSpec::plant_with_id(tid, shell, pty_spec.cwd.clone());
+    (spec, pty_spec, init)
+}
+
+/// Test seam: the `PtySpec`s a first run would launch, without spawning.
+#[doc(hidden)]
+pub(in crate::app) fn first_run_specs_for_test(
+    env_base: Option<&SessionEnvBase>,
+) -> (AppState, Vec<PtySpec>) {
+    let (mut state, pid) = AppState::seeded();
+    let shell = ShellChoice::from_config(&Config::default());
+    let (spec, pty_spec, _) = first_run_launch(shell, 80, 24, false, None, None, env_base);
+    let tid = spec.id;
+    state
+        .projects
+        .iter_mut()
+        .find(|p| p.id == pid)
+        .expect("seeded() always returns the id of its own project")
+        .terminals
+        .push(spec);
+    state.active_terminal = Some(tid);
+    (state, vec![pty_spec])
+}
+
+/// Test seam: the `PtySpec`s a restore would launch (project / terminal
+/// order), without spawning.
+#[doc(hidden)]
+pub(in crate::app) fn restore_specs_for_test(
+    ws: &WorkspaceState,
+    env_base: Option<&SessionEnvBase>,
+) -> (AppState, Vec<PtySpec>) {
+    let state = AppState::from_workspace(ws);
+    let specs = state
+        .projects
+        .iter()
+        .flat_map(|p| &p.terminals)
+        .map(|t| pty_spec_for(t, 80, 24, false, None, None, env_base).0)
+        .collect();
+    (state, specs)
 }
 
 /// Spawn a PTY-backed `Session` for `pty_spec`, wired to post wake notifications
@@ -89,6 +152,7 @@ pub(super) fn restore_from_workspace(
     hook_dir: Option<&Path>,
     lang: Option<&str>,
     include_pty_output: bool,
+    env_base: Option<&SessionEnvBase>,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let mut state = AppState::from_workspace(&ws);
     let mut sessions = HashMap::new();
@@ -98,8 +162,15 @@ pub(super) fn restore_from_workspace(
     let mut failed: Vec<TerminalId> = Vec::new();
     for project in &state.projects {
         for spec in &project.terminals {
-            let (pty_spec, init) =
-                pty_spec_for(spec, cols, rows, integration_enabled, hook_dir, lang);
+            let (pty_spec, init) = pty_spec_for(
+                spec,
+                cols,
+                rows,
+                integration_enabled,
+                hook_dir,
+                lang,
+                env_base,
+            );
             match spawn_session(
                 pty_spec,
                 init,
@@ -161,11 +232,19 @@ pub(super) fn first_run(
     hook_dir: Option<&Path>,
     lang: Option<&str>,
     include_pty_output: bool,
+    env_base: Option<&SessionEnvBase>,
 ) -> Result<(AppState, HashMap<TerminalId, Session>, bool), AppError> {
     let (mut state, pid) = AppState::seeded();
     let shell = cli_shell.unwrap_or_else(|| ShellChoice::from_config(config));
-    let (pty_spec, init) = shell.to_pty_spec(cols, rows, None, integration_enabled, hook_dir, lang);
-    let spec = TerminalSpec::plant(shell, pty_spec.cwd.clone());
+    let (spec, pty_spec, init) = first_run_launch(
+        shell,
+        cols,
+        rows,
+        integration_enabled,
+        hook_dir,
+        lang,
+        env_base,
+    );
     let session = spawn_session(
         pty_spec,
         init,
@@ -249,7 +328,7 @@ mod tests {
         assert!(matches!(spec.shell, ShellChoice::LoginShell));
 
         for (integration, hook) in [(true, Some(Path::new("/hook"))), (false, None)] {
-            let (pty, _) = pty_spec_for(spec, 80, 24, integration, hook, None);
+            let (pty, _) = pty_spec_for(spec, 80, 24, integration, hook, None, None);
             assert_eq!(pty.cwd.as_deref(), Some(cwd.as_path()), "{integration}");
         }
     }

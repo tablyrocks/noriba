@@ -3,6 +3,7 @@
 
 pub mod ipc;
 pub mod layout;
+pub mod session_env;
 pub mod state;
 pub mod watch;
 

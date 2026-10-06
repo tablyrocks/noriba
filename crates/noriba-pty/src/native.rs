@@ -29,9 +29,10 @@ pub struct PtySpec {
     /// Extra environment for the child, applied in order on top of
     /// noriba's own environment (which the child inherits as before). A key
     /// that already exists is overridden; a later duplicate wins. Empty =
-    /// exactly the inherited environment (v0.5.0-mac.5a: every PowerShell
-    /// and WSL launch keeps this empty; the macOS login shell uses it for
-    /// `ZDOTDIR` / `NORIBA_BASH_LOGIN` / `TERM_PROGRAM`).
+    /// exactly the inherited environment (the macOS login shell uses it for
+    /// `ZDOTDIR` / `NORIBA_BASH_LOGIN` / `TERM_PROGRAM`; v0.5.0: every shell
+    /// also gets the viewer's `NORIBA_TERMINAL_ID` / `NORIBA_IPC` / `PATH`,
+    /// and WSL `WSLENV`, appended by the GUI).
     pub env: Vec<(String, String)>,
 }
 
