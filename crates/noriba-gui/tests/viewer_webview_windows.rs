@@ -311,3 +311,32 @@ fn an_inline_modal_hides_the_webview() {
         .dispatch(noriba_gui::dispatch::WidgetAction::NewProject);
     f.until("hidden", |f| f.window.test_viewer_visible() == Some(false));
 }
+
+#[test]
+fn toasts_move_to_the_overlay_once_the_webview_exists_and_stay_clickable() {
+    let mut f = Fixture::open("# Toast\n");
+    f.until("overlay", |f| {
+        f.app().test_overlay_present_count().is_some_and(|n| n > 0)
+    });
+    let tid = f.tid;
+    f.app().test_push_completion_toast(tid);
+    f.h.send(WM_PAINT, 0, 0);
+    let before = f.app().test_overlay_present_count().unwrap();
+    f.h.send(WM_PAINT, 0, 0);
+    assert!(f.app().test_overlay_present_count().unwrap() > before);
+    // The toast is still the topmost hit, above the viewer body.
+    let rect = f
+        .app()
+        .test_widget_rect(&noriba_gui::widget_id::WidgetId::ToastCard(
+            tid,
+            noriba_gui::widget_id::ToastKind::Completion,
+        ))
+        .expect("toast hit rect");
+    let hit = f
+        .app()
+        .hit_test_at(rect.x + 20.0, rect.y + rect.height / 2.0);
+    assert!(
+        matches!(hit, Some(noriba_gui::widget_id::WidgetId::ToastCard(..))),
+        "{hit:?}"
+    );
+}

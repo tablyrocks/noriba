@@ -25,7 +25,7 @@ use crate::state::ids::TerminalId;
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_id::WidgetId;
 use crate::widget_tree::build::build_widget_tree;
-use crate::widget_tree::draw::{GridDrawContext, walk_and_draw};
+use crate::widget_tree::draw::{GridDrawContext, draw_toast_layer, walk_and_draw};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 
 use super::sync::should_skip_paint;
@@ -163,6 +163,8 @@ pub(super) struct SceneInputs<'a> {
     pub animations: &'a AnimationState,
     pub grid: GridDrawContext<'a>,
     pub modal_active: bool,
+    /// Toasts are drawn by the overlay pass instead (v0.5.0, spec 4.7).
+    pub skip_toasts: bool,
 }
 
 impl SceneInputs<'_> {
@@ -185,6 +187,7 @@ impl SceneInputs<'_> {
                 window_focused: self.grid.window_focused,
             },
             modal_active: self.modal_active,
+            skip_toasts: self.skip_toasts,
         }
     }
 }
@@ -236,6 +239,7 @@ pub(super) fn draw_scene(
         &mut hits,
         inputs.modal_active,
         bell_flash_alpha,
+        inputs.skip_toasts,
     );
 
     if update_clip.is_some() {
@@ -275,7 +279,13 @@ impl App {
     /// `draw_scene` reads, including the mutably borrowed grid painter.
     /// Shared by `render` and the offscreen snapshot harness
     /// (`test_render_offscreen`) so both draw from identical inputs.
-    pub(super) fn split_for_draw(&mut self) -> (&mut PlatformBackend, SceneInputs<'_>) {
+    pub(super) fn split_for_draw(
+        &mut self,
+    ) -> (
+        &mut PlatformBackend,
+        Option<&mut PlatformBackend>,
+        SceneInputs<'_>,
+    ) {
         // A modal gates all foreground input while it's open, so the
         // terminal caret reads as inactive too — force the "off" blink
         // phase rather than let a stale phase happen to show it lit.
@@ -298,8 +308,9 @@ impl App {
                 window_focused,
             },
             modal_active: !self.state.modal_stack.is_empty(),
+            skip_toasts: self.overlay.is_some(),
         };
-        (&mut self.backend, inputs)
+        (&mut self.backend, self.overlay.as_mut(), inputs)
     }
 
     /// Resize every live session belonging to the active project to
@@ -583,7 +594,8 @@ impl App {
         clip_dip: Option<Bounds>,
         bell_flash_alpha: Option<f32>,
     ) -> Result<HitTestMap, AppError> {
-        let (backend, inputs) = self.split_for_draw();
+        let (backend, overlay, inputs) = self.split_for_draw();
+        let (palette, fonts, modal_active) = (inputs.palette, inputs.fonts, inputs.modal_active);
         let mut frame = match clip_dip {
             Some(b) => backend.begin_partial_frame(
                 scale,
@@ -591,7 +603,7 @@ impl App {
             )?,
             None => backend.begin_frame(scale)?,
         };
-        let hits = draw_scene(
+        let mut hits = draw_scene(
             frame.canvas(),
             tree,
             inputs,
@@ -600,6 +612,21 @@ impl App {
             bell_flash_alpha,
         );
         frame.end_frame()?;
+        // The overlay is drawn full every frame (cleared transparent),
+        // whatever the main pass clipped to.
+        if let Some(overlay) = overlay {
+            let scale = overlay.dpi_scale();
+            let mut frame = overlay.begin_frame(scale)?;
+            let canvas = frame.canvas();
+            canvas.clear(Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            });
+            draw_toast_layer(canvas, tree, fonts, palette, &mut hits, modal_active);
+            frame.end_frame()?;
+        }
         Ok(hits)
     }
 
@@ -771,6 +798,11 @@ impl App {
         if let Err(e) = self.backend.resize(width, height) {
             tracing::warn!(error = %e, width, height, "surface resize failed");
         }
+        if let Some(o) = self.overlay.as_mut()
+            && let Err(e) = o.resize(width, height)
+        {
+            tracing::warn!(error = %e, width, height, "overlay resize failed");
+        }
         self.mark_settings_dirty();
     }
 
@@ -793,6 +825,11 @@ impl App {
         if let Err(e) = self.backend.set_dpi(self.dpi_scale) {
             tracing::warn!(error = %e, scale, "surface DPI update failed");
             return;
+        }
+        if let Some(o) = self.overlay.as_mut()
+            && let Err(e) = o.set_dpi(self.dpi_scale)
+        {
+            tracing::warn!(error = %e, scale, "overlay DPI update failed");
         }
         self.painter.set_dpi(self.dpi_scale);
         match crate::shadows::bake_all(&mut self.backend) {

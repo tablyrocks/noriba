@@ -43,10 +43,13 @@ impl App {
         self.enable_viewer_webview(data_dir.to_path_buf());
     }
 
-    /// The platform created the WebView (spec §4.7: the toast overlay follows
-    /// in a later task).
+    /// The platform created the WebView: the toast overlay goes above it
+    /// (spec §4.7).
     pub fn on_viewer_webview_created(&mut self) {
         self.state.viewer.platform_error = None;
+        if self.overlay.is_none() {
+            self.overlay = self.create_overlay();
+        }
         self.invalidate();
     }
 
