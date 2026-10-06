@@ -15,10 +15,10 @@ use super::{BootArgs, MacHost, MacInputHost, TerminalView};
 
 /// What `App` is built from: the product's startup plan, or a test boot.
 pub enum AppBoot {
-    /// Boxed: `BootArgs` is far larger than `TestBoot` (clippy `large_enum_variant`).
+    /// Both variants are boxed (clippy `large_enum_variant`).
     Production(Box<BootArgs>),
     #[doc(hidden)]
-    Test(TestBoot),
+    Test(Box<TestBoot>),
 }
 
 impl TerminalView {
@@ -61,7 +61,9 @@ impl TerminalView {
                     args.lang,
                 )?
             }
-            AppBoot::Test(test) => App::new_test_app_on_macos(backend, window, scale as f32, test)?,
+            AppBoot::Test(test) => {
+                App::new_test_app_on_macos(backend, window, scale as f32, *test)?
+            }
         };
 
         self.install_host(MacHost::new(app, MacInputHost::new(redraw, scale)));

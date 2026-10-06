@@ -145,7 +145,7 @@ impl MacHarness {
         let app = NSApplication::sharedApplication(mtm);
         // Task 0 Q6: once per process, like the real `-[NSApplication run]`.
         FINISHED_LAUNCHING.call_once(|| finish_launching_in_background(&app));
-        let main = build_main_window(mtm, opts, saved.as_ref(), AppBoot::Test(boot))
+        let main = build_main_window(mtm, opts, saved.as_ref(), AppBoot::Test(Box::new(boot)))
             .expect("build_main_window");
         main.view.record_dispatch_for_test(true);
         main.view.test_dispatch(PendingInput::Occluded(false));

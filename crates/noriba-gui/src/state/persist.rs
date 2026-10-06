@@ -61,6 +61,8 @@ fn persisted_terminal(t: &TerminalSpec) -> PersistedTerminalSpec {
         name: t.name.clone(),
         cwd: t.cwd.clone(),
         shell: persisted_shell(&t.shell),
+        // Task 7 persists the open viewer here.
+        viewer: None,
     }
 }
 
@@ -611,6 +613,7 @@ mod tests {
             crash_diagnostics: Default::default(),
             keyboard: Default::default(),
             clipboard: Default::default(),
+            viewer: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -660,6 +663,7 @@ mod tests {
             crash_diagnostics: Default::default(),
             keyboard: Default::default(),
             clipboard: Default::default(),
+            viewer: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 

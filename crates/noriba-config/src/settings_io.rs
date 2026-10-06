@@ -120,6 +120,7 @@ mod tests {
             crash_diagnostics: crate::settings::CrashDiagnosticsSettings::default(),
             keyboard: crate::settings::KeyboardSettings::default(),
             clipboard: crate::settings::ClipboardSettings::default(),
+            viewer: crate::settings::ViewerSettings::default(),
         }
     }
 
