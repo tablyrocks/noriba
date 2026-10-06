@@ -2,6 +2,7 @@
 //! docs/superpowers/specs/2026-09-30-noriba-v0.4.16-qa-automation-design.md.
 
 pub mod artifacts;
+pub mod bundle; // v0.5.0-mac.6
 pub mod checklist;
 pub mod exec;
 pub mod gitinfo;
