@@ -319,6 +319,12 @@ impl App {
         self.invalidate();
     }
 
+    /// Test-only: the scroll ratio remembered for `tid`'s viewer.
+    #[doc(hidden)]
+    pub fn test_viewer_scroll(&self, tid: TerminalId) -> Option<f32> {
+        self.state.viewer.get(tid).map(|s| s.scroll)
+    }
+
     #[doc(hidden)]
     pub fn test_viewer_is_watched(&self, tid: TerminalId, generation: u64) -> bool {
         self.viewer_watched.contains(&(tid, generation))

@@ -18,6 +18,8 @@ mod mouse;
 #[cfg(target_os = "macos")]
 mod smoke;
 #[cfg(target_os = "macos")]
+mod viewer;
+#[cfg(target_os = "macos")]
 mod window;
 
 use noriba_gui::test_runner::{self, MainThreadTest};
@@ -85,8 +87,12 @@ const TESTS: &[MainThreadTest] = &[
         keys::mev002_cmd_release_commits_the_project_cycle,
     ),
     test_runner::test(
-        "keys::mev003_bound_chords_are_consumed_and_unbound_are_returned",
-        keys::mev003_bound_chords_are_consumed_and_unbound_are_returned,
+        "keys::mev003_the_container_consumes_bound_chords_and_returns_unbound_ones",
+        keys::mev003_the_container_consumes_bound_chords_and_returns_unbound_ones,
+    ),
+    test_runner::test(
+        "keys::mev027_the_terminal_view_never_asks_the_router",
+        keys::mev027_the_terminal_view_never_asks_the_router,
     ),
     test_runner::test(
         "keys::mev008_ime_marked_text_unmark_and_candidate_rect",
@@ -253,6 +259,10 @@ const TESTS: &[MainThreadTest] = &[
         menu::key004_appkit_chords_resolve_to_their_menu_actions,
     ),
     test_runner::test(
+        "menu::mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views",
+        menu::mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views,
+    ),
+    test_runner::test(
         "crash::crash009_seh_test_only_warns_and_the_window_still_builds",
         crash::crash009_seh_test_only_warns_and_the_window_still_builds,
     ),
@@ -392,6 +402,247 @@ const TESTS: &[MainThreadTest] = &[
         "modal_stale::closed_sheets_are_released",
         modal_stale::closed_sheets_are_released,
     ),
+    // WebKit loads its frameworks on the first WKWebView: 30 s each.
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(30),
+        ..test_runner::test(
+            "viewer::viewer_page_is_created_in_the_container_above_the_terminal",
+            viewer::viewer_page_is_created_in_the_container_above_the_terminal,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(30),
+        ..test_runner::test(
+            "viewer::closing_the_viewer_hides_the_page_without_destroying_it",
+            viewer::closing_the_viewer_hides_the_page_without_destroying_it,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(30),
+        ..test_runner::test(
+            "viewer::without_the_viewer_enabled_no_page_is_created",
+            viewer::without_the_viewer_enabled_no_page_is_created,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(30),
+        ..test_runner::test(
+            "viewer::a_turn_queued_before_shutdown_does_not_recreate_the_page",
+            viewer::a_turn_queued_before_shutdown_does_not_recreate_the_page,
+        )
+    },
+    // The page's DOM: loads and evaluations wait up to 20 s each.
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_markdown_reaches_the_page_dom_with_sourcepos",
+            viewer::view024_markdown_reaches_the_page_dom_with_sourcepos,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_a_saved_change_updates_the_page_without_reloading_it",
+            viewer::view024_a_saved_change_updates_the_page_without_reloading_it,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_images_load_from_the_document_folder_and_escapes_do_not",
+            viewer::view024_images_load_from_the_document_folder_and_escapes_do_not,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_the_page_cannot_navigate_away_from_the_shell",
+            viewer::view024_the_page_cannot_navigate_away_from_the_shell,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_reloading_while_an_image_is_loading_does_not_crash",
+            viewer::view024_reloading_while_an_image_is_loading_does_not_crash,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_an_anchor_link_keeps_the_page_fed",
+            viewer::view024_an_anchor_link_keeps_the_page_fed,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view026_a_page_copy_reaches_the_clipboard_as_a_quote",
+            viewer::view026_a_page_copy_reaches_the_clipboard_as_a_quote,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered",
+            viewer::view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view035_a_scroll_right_after_a_document_arrives_is_kept",
+            viewer::view035_a_scroll_right_after_a_document_arrives_is_kept,
+        )
+    },
+    // Page focus, key equivalents and hover (v0.5.0 plan 3 Task 5).
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev028_a_noriba_chord_in_the_page_runs_once",
+            viewer::mev028_a_noriba_chord_in_the_page_runs_once,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev028_page_edit_chords_are_left_to_the_page",
+            viewer::mev028_page_edit_chords_are_left_to_the_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev021_cmd_v_in_a_sheet_over_a_focused_page_pastes_once",
+            viewer::mev021_cmd_v_in_a_sheet_over_a_focused_page_pastes_once,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev029_moving_over_the_page_sends_one_leave",
+            viewer::mev029_moving_over_the_page_sends_one_leave,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev029_a_terminal_selection_continues_over_the_page",
+            viewer::mev029_a_terminal_selection_continues_over_the_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_page_focus_follows_the_first_responder_both_ways",
+            viewer::mev030_page_focus_follows_the_first_responder_both_ways,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_declared_focus_moves_the_first_responder",
+            viewer::mev030_declared_focus_moves_the_first_responder,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_hiding_the_focused_page_hands_focus_to_the_terminal",
+            viewer::mev030_hiding_the_focused_page_hands_focus_to_the_terminal,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev031_cmd_release_in_the_page_commits_the_project_cycle",
+            viewer::mev031_cmd_release_in_the_page_commits_the_project_cycle,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks",
+            viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view032_a_failed_page_is_reported_in_the_body",
+            viewer::view032_a_failed_page_is_reported_in_the_body,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view032_a_terminated_page_is_reloaded_once_then_reported",
+            viewer::view032_a_terminated_page_is_reloaded_once_then_reported,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal",
+            viewer::view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev033_a_killed_web_content_process_reloads_once_then_is_reported",
+            viewer::mev033_a_killed_web_content_process_reloads_once_then_is_reported,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view027_an_inline_modal_hides_the_page",
+            viewer::view027_an_inline_modal_hides_the_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view027_minimizing_hides_the_page_and_restoring_shows_it",
+            viewer::view027_minimizing_hides_the_page_and_restoring_shows_it,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_switching_terminal_returns_focus_to_the_terminal",
+            viewer::mev030_switching_terminal_returns_focus_to_the_terminal,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus",
+            viewer::mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view",
+            viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev035_will_terminate_releases_a_focused_page",
+            viewer::mev035_will_terminate_releases_a_focused_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view032_a_termination_before_the_first_commit_loads_the_shell",
+            viewer::view032_a_termination_before_the_first_commit_loads_the_shell,
+        )
+    },
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

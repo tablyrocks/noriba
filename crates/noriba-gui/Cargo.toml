@@ -88,6 +88,9 @@ dispatch2 = "0.3.1"
 # resolved transitively through objc2-app-kit / objc2-foundation.
 objc2-core-foundation = "0.3.2"
 block2 = "0.6.2"
+# v0.5.0 plan 3: the file viewer's WKWebView (spike 2026-10-06 M9: default
+# features add objc2-web-kit / objc2-javascript-core / objc2-security).
+objc2-web-kit = "0.3.2"
 # v0.4.18: CGEvent for synthesizing scroll-wheel NSEvents in the
 # `test_synth` harness, CGWindow for its window-order check; already in
 # Cargo.lock via noriba-render / app-kit.
@@ -108,6 +111,13 @@ harness = false
 [[test]]
 name = "viewer_exit_windows"
 path = "tests/viewer_exit_windows.rs"
+harness = false
+
+# v0.5.0 plan 3: the macOS twin; its child quits through a real
+# `NSApplication terminate:`, which exits the process.
+[[test]]
+name = "viewer_exit_macos"
+path = "tests/viewer_exit_macos.rs"
 harness = false
 
 [build-dependencies]

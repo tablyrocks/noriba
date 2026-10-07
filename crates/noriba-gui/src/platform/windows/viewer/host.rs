@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use windows::Win32::Foundation::HWND;
@@ -7,9 +7,10 @@ use windows::Win32::UI::WindowsAndMessaging::{HCURSOR, SetCursor};
 
 use super::webview::WebView;
 use super::{Internal, ViewerEvent, ViewerHostConfig};
+use crate::viewer::crash::crash_gives_up;
 use crate::viewer::mouse::{ViewerMouse, ViewerMouseKind};
 use crate::viewer::page_sync::PageSync;
-use crate::viewer::surface::ViewerSurfaceSpec;
+use crate::viewer::surface::{ViewerSurfaceSpec, parse_hex_rgb};
 
 pub(super) enum Phase {
     Idle,
@@ -320,18 +321,6 @@ impl ViewerHost {
     }
 }
 
-/// A reloaded page gets this long to show its document again before a
-/// crash counts as a new one (and earns another reload).
-const CRASH_STABLE: Duration = Duration::from_secs(30);
-
-/// Spec 7.4: a crashed page is reloaded once; if it crashes again within
-/// `CRASH_STABLE` of that reload (the same document crashing it again) the
-/// viewer gives up. The shell's `ready` is no signal here: it is posted
-/// before the document is pushed, so it would re-arm the reload forever.
-fn crash_gives_up(reloaded_at: Option<Instant>, now: Instant) -> bool {
-    reloaded_at.is_some_and(|t| now.saturating_duration_since(t) < CRASH_STABLE)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum GotFocus {
     /// Tell the App (it decides whether the page may hold focus).
@@ -353,39 +342,8 @@ pub(super) fn on_got_focus(move_pending: bool, still_wanted: bool) -> GotFocus {
     }
 }
 
-/// `#rrggbb` (the shape `viewer::surface::css_hex` produces).
-fn parse_hex_rgb(s: &str) -> Option<(u8, u8, u8)> {
-    let h = s.strip_prefix('#')?;
-    if h.len() != 6 || !h.is_ascii() {
-        return None;
-    }
-    let p = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
-    Some((p(0)?, p(2)?, p(4)?))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{CRASH_STABLE, crash_gives_up, parse_hex_rgb};
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn a_first_crash_reloads_and_a_quick_second_one_gives_up() {
-        let t0 = Instant::now();
-        assert!(!crash_gives_up(None, t0));
-        assert!(crash_gives_up(Some(t0), t0 + Duration::from_secs(2)));
-        assert!(crash_gives_up(
-            Some(t0),
-            t0 + CRASH_STABLE - Duration::from_millis(1)
-        ));
-    }
-
-    #[test]
-    fn a_crash_long_after_the_reload_reloads_again() {
-        let t0 = Instant::now();
-        assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE));
-        assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE * 4));
-    }
-
     /// Ctrl+Shift+E pressed twice quickly: the `GotFocus` answering the
     /// first `MoveFocus` arrives after `focus: false` was declared. It must
     /// be handed back, not reported (the App would accept it and pull focus
@@ -398,12 +356,5 @@ mod tests {
         // A click into the page (no MoveFocus pending) is the user's choice.
         assert_eq!(on_got_focus(false, false), GotFocus::Report);
         assert_eq!(on_got_focus(false, true), GotFocus::Report);
-    }
-
-    #[test]
-    fn hex_colors_parse_and_names_do_not() {
-        assert_eq!(parse_hex_rgb("#1e1f29"), Some((0x1e, 0x1f, 0x29)));
-        assert_eq!(parse_hex_rgb("red"), None);
-        assert_eq!(parse_hex_rgb("#12345"), None);
     }
 }

@@ -31,13 +31,13 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSApplicationTerminateReply, NSEventMask, NSRunningApplication, NSScreen,
-    NSView, NSWindow, NSWorkspace,
+    NSApplication, NSApplicationTerminateReply, NSApplicationWillTerminateNotification,
+    NSEventMask, NSRunningApplication, NSScreen, NSView, NSWindow, NSWorkspace,
 };
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
 use objc2_foundation::{
-    MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSNotificationCenter, NSNotificationName,
-    NSPoint,
+    MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSNotification, NSNotificationCenter,
+    NSNotificationName, NSObjectProtocol, NSPoint,
 };
 
 use noriba_config::settings::SettingsState;
@@ -99,6 +99,45 @@ impl MacHarness {
         let mut h = Self::boot_with(WindowOpts::test(), TestBoot::in_dir(dir.path()));
         h._own_dir = Some(dir);
         h
+    }
+
+    /// Default settings with the viewer WKWebView enabled (v0.5.0 plan 3),
+    /// saving into `dir`, which the harness keeps until it drops.
+    pub fn boot_with_viewer(dir: HarnessDir) -> Self {
+        let boot = TestBoot {
+            viewer_webview: true,
+            ..TestBoot::in_dir(dir.path())
+        };
+        let mut h = Self::boot_with(WindowOpts::test(), boot);
+        h._own_dir = Some(dir);
+        h
+    }
+
+    /// The `Window` services `App` holds (`TerminalView`'s handle).
+    pub fn main_window_services(&self) -> crate::platform::macos::window::Window {
+        self.main
+            .view
+            .window_services_handle()
+            .expect("the harness booted an App")
+    }
+
+    /// Release the viewer WKWebView the way teardown does (`Drop` runs it
+    /// first); a turn already queued must not recreate the page.
+    pub fn shutdown_viewer(&self) {
+        crate::platform::macos::viewer::shutdown(&self.main_window_services());
+    }
+
+    /// Evaluate `js` in the viewer page and wait (pumping, up to 3 s) for
+    /// its result as JSON (`"\"text\""`, `"42"`, `undefined`, `error: ..`).
+    pub fn page_eval(&self, js: &str) -> String {
+        let services = self.main_window_services();
+        let id = services.test_viewer_eval(js);
+        let mut out = None;
+        self.pump_until("page_eval", |_| {
+            out = services.test_viewer_eval_result(id);
+            out.is_some()
+        });
+        out.unwrap_or_default()
     }
 
     /// `settings` (as loaded from `dir`'s settings.toml by a previous
@@ -276,6 +315,27 @@ impl MacHarness {
         unsafe { msg_send![&*delegate, applicationShouldTerminate: &*self.main.app] }
     }
 
+    /// `applicationWillTerminate:` sent to `NSApp.delegate()` with the
+    /// notification AppKit posts (never `terminate:` itself, which would
+    /// exit). Panics when the delegate does not implement it.
+    pub fn app_will_terminate(&self) {
+        let delegate = self.main.app.delegate().expect("delegate");
+        assert!(
+            delegate.respondsToSelector(objc2::sel!(applicationWillTerminate:)),
+            "the app delegate implements applicationWillTerminate:"
+        );
+        // SAFETY: a valid notification name and object.
+        let note = unsafe {
+            NSNotification::notificationWithName_object(
+                NSApplicationWillTerminateNotification,
+                Some(&*self.main.app),
+            )
+        };
+        // SAFETY: the selector exists (checked above) and takes one
+        // NSNotification.
+        let () = unsafe { msg_send![&*delegate, applicationWillTerminate: &*note] };
+    }
+
     /// The temp dir [`MacHarness::new`] created (removed on drop); `None`
     /// for a harness booted into a caller's dir.
     pub fn own_dir_path(&self) -> Option<&Path> {
@@ -297,6 +357,51 @@ impl MacHarness {
             };
             top_attached && h.sheet(n).is_none()
         });
+    }
+
+    /// DIP `(x, y)` of the widget tree as a point in the content view
+    /// (`ContainerView`, flipped): the same numbers, since the terminal
+    /// fills the container from its origin.
+    pub fn dip_to_container_point(&self, x: f32, y: f32) -> NSPoint {
+        debug_assert_eq!(
+            {
+                let view: &NSView = self.main.view.as_super();
+                let o = view.frame().origin;
+                (o.x, o.y)
+            },
+            (0.0, 0.0),
+            "the terminal fills the container from its origin"
+        );
+        NSPoint::new(f64::from(x), f64::from(y))
+    }
+
+    /// The deepest view AppKit's `hitTest:` finds at container point `p`
+    /// (converted to the container's superview, which `hitTest:` takes).
+    pub fn container_hit_test(&self, p: NSPoint) -> Option<Retained<NSView>> {
+        let container: &NSView = self.main.container.as_super();
+        // SAFETY: the container is in a window, which keeps its superview
+        // (the frame view) alive on the main thread.
+        let parent = unsafe { container.superview() };
+        let at = match &parent {
+            Some(sv) => container.convertPoint_toView(p, Some(sv)),
+            None => p,
+        };
+        container.hitTest(at)
+    }
+
+    /// A left click at container point `p`, sent through the window (so
+    /// AppKit's own `hitTest:` picks the receiving view).
+    pub fn click_at_container_point(&self, p: NSPoint) {
+        let container: &NSView = self.main.container.as_super();
+        let at = container.convertPoint_toView(p, None);
+        let win = self.window_number();
+        use objc2_app_kit::{NSEventModifierFlags as F, NSEventType as T};
+        self.main
+            .window
+            .sendEvent(&events::mouse(T::LeftMouseDown, win, at, F::empty(), 1));
+        self.main
+            .window
+            .sendEvent(&events::mouse(T::LeftMouseUp, win, at, F::empty(), 1));
     }
 
     /// The view as a plain object, for `msg_send!` to selectors.
@@ -469,6 +574,8 @@ impl Drop for MacHarness {
         // sheet outlives the harness waiting for the App's (autoreleased)
         // drop.
         if let Some(window) = self.main.view.window_services_handle() {
+            // v0.5.0 plan 3: no WKWebView outlives the harness.
+            crate::platform::macos::viewer::shutdown(&window);
             window.test_end_all_sheets();
         }
         timer::clear_tick_callbacks(self.mtm);

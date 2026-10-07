@@ -11,6 +11,9 @@ use objc2_foundation::{NSPoint, NSString};
 pub mod kc {
     pub const A: u16 = 0x00;
     pub const B: u16 = 0x0B;
+    pub const C: u16 = 0x08;
+    pub const X: u16 = 0x07;
+    pub const Z: u16 = 0x06;
     pub const E: u16 = 0x0E;
     pub const H: u16 = 0x04;
     pub const K: u16 = 0x28;

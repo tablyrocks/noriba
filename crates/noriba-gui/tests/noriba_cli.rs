@@ -51,11 +51,18 @@ fn open_sends_an_absolute_path_and_exits_zero() {
         .spawn()
         .unwrap();
     let req = answer(&server, IpcResponse::ok());
+    // The CLI joins the argument onto its working directory as the OS reports
+    // it: on unix `getcwd` returns the physical path (macOS temp dirs live
+    // under the `/var` -> `/private/var` symlink), on Windows the path as set.
+    #[cfg(unix)]
+    let base = dir.path().canonicalize().unwrap();
+    #[cfg(not(unix))]
+    let base = dir.path().to_path_buf();
     assert_eq!(
         req,
         IpcRequest::Open {
             terminal: "tid-1".into(),
-            path: dir.path().join("docs").join("a b.md")
+            path: base.join("docs").join("a b.md")
         }
     );
     assert_eq!(child.wait_with_output().unwrap().status.code(), Some(0));

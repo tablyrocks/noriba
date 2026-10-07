@@ -91,6 +91,8 @@ pub struct TerminalViewIvars {
     /// Whether Command was down at the last `flagsChanged:`, to detect its
     /// release (commits a Cmd+↑/↓ project cycle, spec §1-2).
     cmd_down: Cell<bool>,
+    /// The pointer is over the viewer page body (v0.5.0 `mouseMoved:`).
+    pub(super) over_page: Cell<bool>,
 }
 
 define_class!(
@@ -126,6 +128,13 @@ define_class!(
             true
         }
 
+        /// Intentional no-op (v0.5.0): Edit > Select All is a nil-target
+        /// item for the viewer page's Cmd+A. Implementing it here keeps the
+        /// item enabled while the terminal is first responder, so Cmd+A does
+        /// nothing instead of beeping; the page answers its own `selectAll:`.
+        #[unsafe(method(selectAll:))]
+        fn select_all(&self, _sender: Option<&AnyObject>) {}
+
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             self.handle_mouse_down(event, MouseButton::Left);
@@ -138,7 +147,7 @@ define_class!(
 
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
-            self.dispatch_mouse_move(event);
+            self.mouse_moved_or_leave_for_page(event);
         }
 
         #[unsafe(method(mouseUp:))]
@@ -202,25 +211,14 @@ define_class!(
             self.key_down_for(event, self.as_super());
         }
 
-        /// Command chords, before the menu bar sees them (spec §1-3, Q10
-        /// option 1: the router is the only decision point). Consumed →
-        /// `YES`, so a menu item with the same key equivalent does not fire;
-        /// otherwise `super` (the view hierarchy, then AppKit tries the main
-        /// menu: ⌘H / ⌘M / ⌘Q …). While a modal sheet is attached the
-        /// sheet's `ModalView` has already asked the router, so this view
-        /// does not ask again (v0.4.20 spec §4.1, spike Q5).
+        /// v0.5.0: the `ContainerView` asks the router before any subview;
+        /// asking here too would decide a chord twice, so this only
+        /// continues AppKit's search.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            // No early `return`: `define_class!` converts only the tail
-            // expression to the selector's `Bool`.
-            let sheet_up = self.window().is_some_and(|w| os_state::has_attached_sheet(&w));
-            if !sheet_up && self.key_equivalent_consumed(event) {
-                true
-            } else {
-                // SAFETY: forwarding to NSView's performKeyEquivalent: keeps
-                // AppKit's key-equivalent search (subviews, then the menu bar).
-                unsafe { msg_send![super(self), performKeyEquivalent: event] }
-            }
+            // SAFETY: forwarding to NSView's performKeyEquivalent: keeps
+            // AppKit's key-equivalent search (subviews, then the menu bar).
+            unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
 
         #[unsafe(method(flagsChanged:))]
@@ -316,6 +314,7 @@ define_class!(
         /// `keyDown:`, and an unhandled selector must not `NSBeep`.
         #[unsafe(method(doCommandBySelector:))]
         fn do_command_by_selector(&self, _command: Sel) {}
+
     }
 
     // SAFETY: every method below matches the NSWindowDelegate selector's
@@ -345,11 +344,17 @@ define_class!(
 
         #[unsafe(method(windowDidMiniaturize:))]
         fn window_did_miniaturize(&self, _notification: &NSNotification) {
+            if let Some(window) = self.window_services_handle() {
+                window.set_viewer_minimized(true);
+            }
             self.dispatch(PendingInput::Minimized(true));
         }
 
         #[unsafe(method(windowDidDeminiaturize:))]
         fn window_did_deminiaturize(&self, _notification: &NSNotification) {
+            if let Some(window) = self.window_services_handle() {
+                window.set_viewer_minimized(false);
+            }
             self.dispatch(PendingInput::Minimized(false));
         }
 
@@ -471,12 +476,20 @@ impl TerminalView {
     fn handle_backing_properties_changed(&self) {
         let scale = backing_scale_factor(self);
         self.metal_layer().setContentsScale(scale);
+        // The toast overlay above the viewer page follows the same scale.
+        if let Some(layer) = self
+            .window_services()
+            .and_then(|w| w.viewer_overlay_layer())
+        {
+            layer.setContentsScale(scale);
+        }
         self.dispatch(PendingInput::BackingChanged(scale));
         self.render_now();
     }
 
-    /// `performKeyEquivalent:`'s decision: a Command keydown the router
-    /// consumed. Also asked by a modal sheet's `ModalView` (v0.4.20).
+    /// The key-equivalent decision: a Command keydown the router consumed.
+    /// Asked by the `ContainerView` and by a modal sheet's `ModalView`
+    /// (v0.4.20).
     pub(crate) fn key_equivalent_consumed(&self, event: &NSEvent) -> bool {
         let flags = event.modifierFlags();
         event.r#type() == NSEventType::KeyDown && flags.contains(NSEventModifierFlags::Command) && {
@@ -598,6 +611,7 @@ impl TerminalView {
             ctrl_down: Cell::new(false),
             services: RefCell::new(None),
             cmd_down: Cell::new(false),
+            over_page: Cell::new(false),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -664,7 +678,7 @@ impl TerminalView {
         view_point_to_px(p.x, p.y, backing_scale_factor(self))
     }
 
-    fn dispatch_mouse_move(&self, event: &NSEvent) {
+    pub(super) fn dispatch_mouse_move(&self, event: &NSEvent) {
         let (x, y) = self.event_px(event);
         let buttons = pressed_buttons_to_mask(os_state::pressed_mouse_buttons());
         let mods = ns_modifiers_to_mods(event.modifierFlags());

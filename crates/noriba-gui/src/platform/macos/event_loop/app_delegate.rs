@@ -76,6 +76,20 @@ define_class!(
             }
         }
 
+        /// AppKit is about to exit (after `applicationShouldTerminate:`
+        /// answered `NSTerminateNow`): release the viewer page before the
+        /// process ends (spec §9.4). `viewer::shutdown` takes the page out
+        /// of its host before any WebKit call, and nothing here borrows the
+        /// App: `terminate:` runs on its own main-queue turn (`post_quit`).
+        #[unsafe(method(applicationWillTerminate:))]
+        fn application_will_terminate(&self, _notification: &NSNotification) {
+            // The ivar borrow ends with this statement.
+            let view = self.ivars().view.borrow().as_ref().and_then(Weak::load);
+            if let Some(window) = view.and_then(|v| v.window_services()) {
+                crate::platform::macos::viewer::shutdown_on_terminate(&window);
+            }
+        }
+
         /// A display was attached / detached or its resolution or
         /// arrangement changed (`NSApplicationDidChangeScreenParametersNotification`,
         /// delivered to the delegate by `NSApplication`; spec §2-5).

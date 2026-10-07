@@ -95,6 +95,10 @@ pub(crate) struct AppParts {
     /// v0.5.0 plan 2: the WebView2 user data folder (Windows); `None`
     /// leaves the viewer without a WebView (tests, macOS).
     pub webview_data_dir: Option<PathBuf>,
+    /// v0.5.0 plan 3: create the viewer WKWebView (macOS; the Windows
+    /// branch uses `webview_data_dir` instead). `false` for tests that do
+    /// not ask for it.
+    pub viewer_webview: bool,
 }
 
 impl App {
@@ -121,6 +125,7 @@ impl App {
             lang,
             viewer_ipc,
             webview_data_dir,
+            viewer_webview,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -346,6 +351,12 @@ impl App {
         if let Some(dir) = webview_data_dir {
             app.enable_viewer_webview(dir);
         }
+        #[cfg(target_os = "windows")]
+        let _ = viewer_webview;
+        #[cfg(target_os = "macos")]
+        if viewer_webview {
+            app.window().enable_viewer();
+        }
         #[cfg(not(target_os = "windows"))]
         let _ = webview_data_dir;
 
@@ -416,6 +427,7 @@ impl App {
             lang: None,
             viewer_ipc,
             webview_data_dir: crate::viewer::webview_data_dir(),
+            viewer_webview: false,
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -476,6 +488,7 @@ impl App {
             lang,
             viewer_ipc,
             webview_data_dir: None,
+            viewer_webview: true,
         })?;
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());

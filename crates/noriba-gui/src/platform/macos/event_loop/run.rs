@@ -6,7 +6,7 @@ use objc2::runtime::ProtocolObject;
 use objc2::{ClassType, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSWindow,
-    NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, ns_string};
 
@@ -17,7 +17,7 @@ use crate::platform::macos::redraw::RedrawScheduler;
 
 use super::app_delegate::AppDelegate;
 use super::offscreen_window::OffscreenWindow;
-use super::{AppBoot, BootArgs, PendingInput, TerminalView};
+use super::{AppBoot, BootArgs, ContainerView, PendingInput, TerminalView};
 
 /// Initial content size (DIP) of the main window.
 const INITIAL_CONTENT_SIZE: (f64, f64) = (1024.0, 640.0);
@@ -99,6 +99,8 @@ pub struct MainWindow {
     pub app: Retained<NSApplication>,
     pub window: Retained<NSWindow>,
     pub view: Retained<TerminalView>,
+    /// The window's content view, holding `view` (v0.5.0).
+    pub container: Retained<ContainerView>,
     pub menu_target: Retained<MenuTarget>,
     /// `NSApp` holds its delegate weakly; this keeps it alive.
     #[doc(hidden)]
@@ -206,6 +208,14 @@ pub fn build_main_window(
     // SAFETY: disable auto-release-on-close since window lifetime is managed
     // without an NSWindowController.
     unsafe { window.setReleasedWhenClosed(false) };
+    // The off-screen test window never animates: each ordering / close
+    // animation of a window that is never on screen left one GCD worker
+    // blocked in `-[NSAnimation _runBlocking]` for good, so after ~64
+    // harnesses the pool was exhausted and WebKit's async navigation
+    // check (AppSSO) never ran ("page ready" timed out in a full run).
+    if matches!(opts.window_class, WindowClass::Offscreen) {
+        window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+    }
     window.setTitle(ns_string!("noriba"));
     // Apply the saved frame before the content view is installed, so the
     // view — and the Metal backend `boot` sizes from its bounds — starts
@@ -219,9 +229,14 @@ pub fn build_main_window(
     window.setCollectionBehavior(NSWindowCollectionBehavior::FullScreenPrimary);
 
     let view = TerminalView::new(mtm, frame, RedrawScheduler::new());
+    // v0.5.0: the content view is a container holding the terminal (and
+    // later the viewer page); it is where key equivalents ask the router.
+    let container = ContainerView::new(mtm, frame, &view);
+    container.addSubview(&view);
+    view.setFrame(container.bounds());
     menu_target.attach_view(&view);
     delegate.attach_view(&view);
-    window.setContentView(Some(view.as_super()));
+    window.setContentView(Some(container.as_super()));
     window.setDelegate(Some(ProtocolObject::from_ref(&*view)));
     view.boot_with(mtm, boot)?;
 
@@ -264,6 +279,7 @@ pub fn build_main_window(
         app,
         window,
         view,
+        container,
         menu_target,
         delegate,
     })

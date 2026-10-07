@@ -292,8 +292,9 @@ mod attention;
 mod sync;
 
 mod input;
-/// The viewer page's accelerator keys are decided in the platform layer.
-#[cfg(target_os = "windows")]
+/// The viewer page's key decision lives in the platform layer (Windows
+/// accelerator keys, macOS `ContainerView` key equivalents).
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) use input::router::key_mods_from_bits;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 

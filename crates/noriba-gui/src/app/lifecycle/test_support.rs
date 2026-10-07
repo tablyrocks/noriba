@@ -36,6 +36,8 @@ pub struct TestBoot {
     pub settings: SettingsState,
     pub persistence: Persistence,
     pub previous_crashes: Vec<crate::crash::PreviousCrash>,
+    /// v0.5.0 plan 3: create the real viewer WKWebView (default `false`).
+    pub viewer_webview: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -59,6 +61,7 @@ impl TestBoot {
                 settings: dir.join("settings.toml"),
             },
             previous_crashes: Vec::new(),
+            viewer_webview: false,
         }
     }
 }
@@ -92,6 +95,7 @@ impl App {
             lang: None,
             viewer_ipc: None,
             webview_data_dir: None,
+            viewer_webview: boot.viewer_webview,
         })?;
         // The same boot-time probes as `App::new_macos`, so a test's
         // `os_state` overrides apply before the first frame.
@@ -175,6 +179,7 @@ impl App {
             lang: None,
             viewer_ipc: None,
             webview_data_dir: None,
+            viewer_webview: false,
         })
     }
 
@@ -212,6 +217,7 @@ impl App {
             lang: None,
             viewer_ipc: None,
             webview_data_dir: None,
+            viewer_webview: false,
         })
     }
 
@@ -241,6 +247,7 @@ impl App {
             lang: None,
             viewer_ipc: None,
             webview_data_dir: None,
+            viewer_webview: false,
         })
     }
 

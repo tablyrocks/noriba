@@ -1337,6 +1337,12 @@ impl Window {
         viewer::declare(self.hwnd, spec);
     }
 
+    /// The toast rects the overlay drew (macOS `hitTest:`). Windows needs
+    /// none: its overlay is a DirectComposition visual that takes no input,
+    /// and the main window's hit map already holds the toasts. The rects are
+    /// never iterated, so nothing is allocated per frame.
+    pub fn set_overlay_hit_rects(&self, _rects: impl Iterator<Item = noriba_render::Rect>) {}
+
     /// The page is ready: forget the last pushed document so the next
     /// declaration resends it.
     pub fn reset_viewer_pushed(&self) {

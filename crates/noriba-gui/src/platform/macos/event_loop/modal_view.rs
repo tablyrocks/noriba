@@ -110,6 +110,12 @@ define_class!(
             true
         }
 
+        /// Intentional no-op (v0.5.0), as on `TerminalView`: with a sheet's
+        /// view first responder, Edit > Select All stays enabled and Cmd+A
+        /// does nothing instead of beeping.
+        #[unsafe(method(selectAll:))]
+        fn select_all(&self, _sender: Option<&AnyObject>) {}
+
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
             if !self.is_retired()
@@ -119,8 +125,9 @@ define_class!(
             }
         }
 
-        /// Command chords: the main view's router decides (the main view
-        /// itself does not ask while this sheet is attached); otherwise
+        /// Command chords: the main view's router decides (the main
+        /// window's `ContainerView` does not ask while this sheet is
+        /// attached); otherwise
         /// `super` (AppKit's key-equivalent search, then the menu bar).
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
@@ -297,6 +304,7 @@ define_class!(
         /// `keyDown:`, and an unhandled selector must not `NSBeep`.
         #[unsafe(method(doCommandBySelector:))]
         fn do_command_by_selector(&self, _command: Sel) {}
+
     }
 );
 
