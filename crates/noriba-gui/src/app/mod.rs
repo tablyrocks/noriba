@@ -224,6 +224,10 @@ pub struct App {
     /// yet was first seen, so the reap waits for the child waiter instead
     /// of reporting a crash (see `exit_reap`).
     exit_pending_since: HashMap<TerminalId, Instant>,
+    /// The terminal the user was looking at (window focused and active) as
+    /// of the last notification sync: a terminal becoming looked at
+    /// acknowledges its wait (2026-10-07).
+    attention_seen: Option<TerminalId>,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
