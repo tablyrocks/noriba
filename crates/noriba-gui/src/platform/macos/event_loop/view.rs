@@ -336,11 +336,17 @@ define_class!(
 
         #[unsafe(method(windowDidMiniaturize:))]
         fn window_did_miniaturize(&self, _notification: &NSNotification) {
+            if let Some(window) = self.window_services_handle() {
+                window.set_viewer_minimized(true);
+            }
             self.dispatch(PendingInput::Minimized(true));
         }
 
         #[unsafe(method(windowDidDeminiaturize:))]
         fn window_did_deminiaturize(&self, _notification: &NSNotification) {
+            if let Some(window) = self.window_services_handle() {
+                window.set_viewer_minimized(false);
+            }
             self.dispatch(PendingInput::Minimized(false));
         }
 

@@ -555,6 +555,69 @@ const TESTS: &[MainThreadTest] = &[
             viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks,
         )
     },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view032_a_failed_page_is_reported_in_the_body",
+            viewer::view032_a_failed_page_is_reported_in_the_body,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view032_a_terminated_page_is_reloaded_once_then_reported",
+            viewer::view032_a_terminated_page_is_reloaded_once_then_reported,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal",
+            viewer::view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev033_a_killed_web_content_process_reloads_once_then_is_reported",
+            viewer::mev033_a_killed_web_content_process_reloads_once_then_is_reported,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view027_an_inline_modal_hides_the_page",
+            viewer::view027_an_inline_modal_hides_the_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view027_minimizing_hides_the_page_and_restoring_shows_it",
+            viewer::view027_minimizing_hides_the_page_and_restoring_shows_it,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_switching_terminal_returns_focus_to_the_terminal",
+            viewer::mev030_switching_terminal_returns_focus_to_the_terminal,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus",
+            viewer::mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view",
+            viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view,
+        )
+    },
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

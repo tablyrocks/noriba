@@ -13,18 +13,30 @@ use objc2_app_kit::{NSEventModifierFlags as F, NSEventType as T, NSView};
 use objc2_foundation::{NSObjectProtocol, NSPoint};
 use objc2_quartz_core::CACornerMask;
 
-/// A harness with the viewer enabled and `md` open in the active terminal
-/// (`<dir>/doc/a.md`), once the page exists.
-pub fn open_viewer(md: &str) -> (MacHarness, std::path::PathBuf, TerminalId) {
+/// Boot with the viewer enabled, run `before_open` (e.g. inject a failure),
+/// open `md` (`<dir>/doc/a.md`) in a seeded active terminal and render
+/// once, without waiting for the page.
+pub fn open_viewer_without_waiting(
+    md: &str,
+    before_open: impl FnOnce(&MacHarness),
+) -> (MacHarness, std::path::PathBuf, TerminalId) {
     let dir = HarnessDir::new();
     let doc_dir = dir.path().join("doc");
     std::fs::create_dir_all(&doc_dir).unwrap();
     let doc = doc_dir.join("a.md");
     std::fs::write(&doc, md).unwrap();
     let h = MacHarness::boot_with_viewer(dir);
+    before_open(&h);
     let tid = h.with_app(|a| a.test_seed_active_terminal());
     h.with_app(|a| a.open_viewer(tid, doc.clone()));
     h.render();
+    (h, doc, tid)
+}
+
+/// A harness with the viewer enabled and `md` open in the active terminal
+/// (`<dir>/doc/a.md`), once the page exists.
+pub fn open_viewer(md: &str) -> (MacHarness, std::path::PathBuf, TerminalId) {
+    let (h, doc, tid) = open_viewer_without_waiting(md, |_| {});
     h.pump_until("page created", |h| {
         h.main_window_services().test_viewer_page().is_some()
     });
@@ -838,4 +850,385 @@ pub fn mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks() {
         !hit.isKindOfClass(OverlayView::class()),
         "no toast, no overlay hit"
     );
+}
+
+/// What the body shows when the WKWebView cannot be created (merged plan M4).
+const UNAVAILABLE: &str = "ビューアを表示できません (WebView を作れませんでした)";
+/// What the body shows once a terminated page is given up on (spec §7.4).
+const CRASHED: &str = "表示できませんでした";
+
+fn platform_error(h: &MacHarness) -> Option<String> {
+    h.with_app(|a| a.test_viewer_platform_error())
+}
+
+/// VIEW-032 (macOS): a WKWebView that cannot be created is reported in the
+/// body, nothing is added to the container, and it is never retried.
+pub fn view032_a_failed_page_is_reported_in_the_body() {
+    let (h, _, _) = open_viewer_without_waiting("# Fail\n", |h| {
+        h.main_window_services().test_fail_next_viewer();
+    });
+    h.pump_until("reported", |h| {
+        platform_error(h).as_deref() == Some(UNAVAILABLE)
+    });
+    assert!(h.main_window_services().test_viewer_page().is_none());
+    assert_eq!(h.main.container.subviews().count(), 1, "only the terminal");
+    assert!(
+        h.take_dispatched()
+            .contains(&PendingInput::ViewerUnavailable(UNAVAILABLE.into()))
+    );
+    // Not retried on later declarations.
+    h.with_app(|a| a.set_viewer_focused(true));
+    h.render();
+    for _ in 0..10 {
+        h.pump();
+    }
+    assert!(h.main_window_services().test_viewer_page().is_none());
+    assert!(!h.take_dispatched().contains(&PendingInput::ViewerCreated));
+}
+
+/// VIEW-032 (macOS, spec §7.4): a terminated page is reloaded once and
+/// shows its document again; another termination soon after that reload
+/// is reported, the page is hidden and a later one changes nothing.
+pub fn view032_a_terminated_page_is_reloaded_once_then_reported() {
+    let (h, _, _) = open_viewer("# Crash\n");
+    ready(&h);
+    let services = h.main_window_services();
+    h.page_eval("window.__marker = 1");
+    services.test_viewer_process_terminated();
+    assert!(
+        !services.test_viewer_page_ready(),
+        "nothing is pushed until the reloaded shell is ready"
+    );
+    ready(&h);
+    until_eval(
+        &h,
+        "window.__marker === undefined && document.querySelector('#doc h1')?.textContent",
+        "\"Crash\"",
+    );
+    assert_eq!(
+        platform_error(&h),
+        None,
+        "the first termination is not reported"
+    );
+    services.test_viewer_process_terminated();
+    services.test_viewer_process_terminated();
+    h.pump_until("reported", |h| {
+        platform_error(h).as_deref() == Some(CRASHED)
+    });
+    h.pump_until("hidden", |h| {
+        h.main_window_services().test_viewer_hidden() == Some(true)
+    });
+    // Given up for good: a new declaration does not show it again.
+    h.with_app(|a| a.set_viewer_focused(false));
+    h.render();
+    for _ in 0..10 {
+        h.pump();
+    }
+    assert_eq!(services.test_viewer_hidden(), Some(true));
+    assert!(!services.test_viewer_page_ready());
+    // A termination after giving up reloads nothing.
+    h.page_eval("window.__after = 1");
+    services.test_viewer_process_terminated();
+    for _ in 0..25 {
+        h.pump();
+    }
+    assert_eq!(h.page_eval("window.__after"), "1", "not reloaded");
+    assert_eq!(platform_error(&h).as_deref(), Some(CRASHED));
+    assert!(
+        !services.viewer_body_contains((
+            f64::from(services.test_viewer_surface().unwrap().body_rect_dip.x) + 5.0,
+            f64::from(services.test_viewer_surface().unwrap().body_rect_dip.y) + 5.0,
+        )),
+        "a given-up page does not own the pointer"
+    );
+}
+
+/// VIEW-032 (macOS): giving up on a focused page hands focus to the
+/// terminal and clears the App's viewer focus.
+pub fn view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal() {
+    let (h, _, _) = open_viewer("# Crash\n");
+    ready(&h);
+    focus_page(&h);
+    h.pump_until("app sees page focus", |h| {
+        h.with_app(|a| a.viewer_focused())
+    });
+    let services = h.main_window_services();
+    services.test_viewer_process_terminated();
+    services.test_viewer_process_terminated();
+    h.pump_until("reported", |h| {
+        platform_error(h).as_deref() == Some(CRASHED)
+    });
+    h.pump_until("terminal is first responder", |h| {
+        is_terminal_first_responder(h)
+    });
+    assert!(!h.with_app(|a| a.viewer_focused()));
+    assert_eq!(services.test_viewer_hidden(), Some(true));
+}
+
+/// MEV-033: a real WebContent process termination reaches
+/// `webViewWebContentProcessDidTerminate:` (the process found through
+/// WebKit's `_webProcessIdentifier` is killed with SIGKILL): the page is reloaded once and shows its
+/// document again; a second real termination soon after is reported.
+pub fn mev033_a_killed_web_content_process_reloads_once_then_is_reported() {
+    let (h, _, _) = open_viewer("# Killed\n");
+    ready(&h);
+    until_eval(
+        &h,
+        "document.querySelector('#doc h1')?.textContent",
+        "\"Killed\"",
+    );
+    h.page_eval("window.__marker = 1");
+    // `_killWebContentProcess` counts as a termination the client asked
+    // for and is not reported to the navigation delegate, so the process
+    // is killed with SIGKILL, as a crash would end it.
+    let kill = |h: &MacHarness| {
+        let page = h.main_window_services().test_viewer_page().unwrap();
+        let sel = objc2::sel!(_webProcessIdentifier);
+        assert!(page.respondsToSelector(sel), "WebKit's pid seam exists");
+        // SAFETY: a WKWebView getter taking no arguments, returning pid_t.
+        let pid: libc::pid_t = unsafe { objc2::msg_send![&*page, _webProcessIdentifier] };
+        assert!(pid > 0, "a WebContent process");
+        // SAFETY: plain kill(2) of the page's own WebContent process.
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+    };
+    kill(&h);
+    wait_page(&h, "the termination is seen", |h| {
+        !h.main_window_services().test_viewer_page_ready()
+    });
+    ready(&h);
+    until_eval(
+        &h,
+        "window.__marker === undefined && document.querySelector('#doc h1')?.textContent",
+        "\"Killed\"",
+    );
+    assert_eq!(platform_error(&h), None);
+    kill(&h);
+    wait_page(&h, "reported", |h| {
+        platform_error(h).as_deref() == Some(CRASHED)
+    });
+    h.pump_until("hidden", |h| {
+        h.main_window_services().test_viewer_hidden() == Some(true)
+    });
+}
+
+/// VIEW-027 (macOS): an inline modal hides the page (the App declares it
+/// not visible) and popping it shows the page again.
+pub fn view027_an_inline_modal_hides_the_page() {
+    let (h, _, _) = open_viewer("# M\n");
+    ready(&h);
+    h.pump_until("shown", |h| {
+        h.main_window_services().test_viewer_hidden() == Some(false)
+    });
+    h.with_app(|a| a.test_force_inline_modals());
+    h.with_app(|a| a.dispatch(noriba_gui::dispatch::WidgetAction::NewProject));
+    assert!(h.sheet(0).is_none(), "the modal is inline");
+    h.render();
+    h.pump_until("hidden", |h| {
+        h.main_window_services().test_viewer_hidden() == Some(true)
+    });
+    h.with_app(|a| a.test_pop_modal());
+    h.render();
+    h.pump_until("shown again", |h| {
+        h.main_window_services().test_viewer_hidden() == Some(false)
+    });
+}
+
+/// VIEW-027 / MEV-034 (macOS): `windowDidMiniaturize:` hides the page
+/// (the App renders nothing while minimized, so no declaration would) and
+/// `windowDidDeminiaturize:` shows it again.
+pub fn view027_minimizing_hides_the_page_and_restoring_shows_it() {
+    let (h, _, _) = open_viewer("# M\n");
+    ready(&h);
+    h.pump_until("shown", |h| {
+        h.main_window_services().test_viewer_hidden() == Some(false)
+    });
+    // SAFETY: AppKit's notification name constants are immutable statics.
+    h.notify_window(unsafe { objc2_app_kit::NSWindowDidMiniaturizeNotification });
+    h.pump_until("hidden", |h| {
+        h.main_window_services().test_viewer_hidden() == Some(true)
+    });
+    assert!(h.with_app(|a| a.state().window_state.minimized));
+    // SAFETY: as above.
+    h.notify_window(unsafe { objc2_app_kit::NSWindowDidDeminiaturizeNotification });
+    h.pump_until("shown again", |h| {
+        h.main_window_services().test_viewer_hidden() == Some(false)
+    });
+}
+
+/// Seed a second terminal with its own viewer (`b.md` next to `doc`) and
+/// make `back` the active terminal again; waits until the page is ready.
+fn second_viewer_terminal(h: &MacHarness, doc: &std::path::Path, back: TerminalId) -> TerminalId {
+    let other = doc.with_file_name("b.md");
+    std::fs::write(&other, "# B\n").unwrap();
+    let tid = h.with_app(|a| {
+        let t = a.test_seed_active_terminal();
+        a.open_viewer(t, other.clone());
+        a.set_active_terminal(back);
+        t
+    });
+    h.render();
+    ready(h);
+    tid
+}
+
+/// MEV-030: with the page focused, switching to another terminal that has
+/// a viewer (the page stays visible, the declared focus goes false) gives
+/// the first responder back to the terminal.
+pub fn mev030_switching_terminal_returns_focus_to_the_terminal() {
+    let (h, doc, tid) = open_viewer("# A\n");
+    ready(&h);
+    let other = second_viewer_terminal(&h, &doc, tid);
+    focus_page(&h);
+    h.pump_until("app sees page focus", |h| {
+        h.with_app(|a| a.viewer_focused())
+    });
+    h.with_app(|a| a.set_active_terminal(other));
+    h.render();
+    h.pump_until("terminal is first responder", |h| {
+        is_terminal_first_responder(h)
+    });
+    assert!(!h.with_app(|a| a.viewer_focused()));
+    let spec = h.main_window_services().test_viewer_surface().unwrap();
+    assert!(spec.visible && !spec.focus && spec.terminal == other);
+}
+
+/// MEV-030 (Task 6 carry): a click-reported page focus is tracked, so a
+/// focus: true then focus: false declared before one coalesced
+/// `apply_viewer` turn still takes the focus back from the page.
+pub fn mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus() {
+    let (h, doc, tid) = open_viewer("# A\n");
+    ready(&h);
+    let other = second_viewer_terminal(&h, &doc, tid);
+    for _ in 0..5 {
+        h.pump();
+    }
+    focus_page(&h);
+    assert!(h.with_app(|a| a.viewer_focused()), "the report was applied");
+    // Declares focus: true, then (no turn in between) focus: false.
+    h.render();
+    h.with_app(|a| a.set_active_terminal(other));
+    h.render();
+    h.pump_until("terminal is first responder", |h| {
+        is_terminal_first_responder(h)
+    });
+    assert!(!h.with_app(|a| a.viewer_focused()));
+}
+
+/// A completion toast over the page; returns the card centre in container
+/// points.
+fn toast_over_page(h: &MacHarness, tid: TerminalId) -> NSPoint {
+    use noriba_gui::widget_id::{ToastKind, WidgetId};
+    h.render();
+    h.pump_until("overlay", |h| {
+        h.with_app(|a| a.test_overlay_present_count())
+            .is_some_and(|n| n > 0)
+    });
+    h.with_app(|a| a.test_push_completion_toast(tid));
+    h.render();
+    let card = h
+        .with_app(|a| a.test_widget_rect(&WidgetId::ToastCard(tid, ToastKind::Completion)))
+        .expect("the toast card in the last frame");
+    let p = h.dip_to_container_point(card.x + card.width / 2.0, card.y + card.height / 2.0);
+    assert!(
+        h.main_window_services().viewer_body_contains((p.x, p.y)),
+        "precondition: the toast lies over the page"
+    );
+    p
+}
+
+/// MEV-032: the overlay's other mouse selectors - `acceptsFirstMouse:`
+/// answers YES; a right press / drag / release on a toast card sent
+/// through the window reaches the terminal view as a right MouseDown, a
+/// MouseMove and a right MouseUp (the router drops a right press off the
+/// terminal body, so the toast stays); a left drag on the card reaches it
+/// as MouseDown, a MouseMove with the left button and MouseUp.
+pub fn mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view() {
+    use noriba_gui::platform::macos::MouseButton;
+    use noriba_gui::platform::macos::viewer::OverlayView;
+    let (h, _, tid) = open_viewer("# T\n");
+    ready(&h);
+    let in_card = toast_over_page(&h, tid);
+    let overlay = h.container_hit_test(in_card).expect("a view at the card");
+    assert!(overlay.isKindOfClass(OverlayView::class()));
+    // SAFETY: `acceptsFirstMouse:` takes an optional event and returns BOOL.
+    let first: bool =
+        unsafe { objc2::msg_send![&*overlay, acceptsFirstMouse: Option::<&AnyObject>::None] };
+    assert!(first, "a toast is clickable in an inactive window");
+    let container: &NSView = h.main.container.as_super();
+    let at = container.convertPoint_toView(in_card, None);
+    let near = NSPoint::new(at.x + 2.0, at.y);
+    let win = h.window_number();
+    h.take_dispatched();
+    h.main
+        .window
+        .sendEvent(&events::mouse(T::RightMouseDown, win, at, F::empty(), 1));
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0b10));
+    h.main.window.sendEvent(&events::mouse(
+        T::RightMouseDragged,
+        win,
+        near,
+        F::empty(),
+        1,
+    ));
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0));
+    h.main
+        .window
+        .sendEvent(&events::mouse(T::RightMouseUp, win, near, F::empty(), 1));
+    h.pump();
+    let got = h.take_dispatched();
+    let kinds: Vec<&str> = got
+        .iter()
+        .filter_map(|i| match i {
+            PendingInput::MouseDown {
+                button: MouseButton::Right,
+                ..
+            } => Some("right-down"),
+            PendingInput::MouseMove { .. } => Some("move"),
+            PendingInput::MouseUp {
+                button: MouseButton::Right,
+                ..
+            } => Some("right-up"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, ["right-down", "move", "right-up"], "{got:?}");
+    assert_eq!(
+        h.with_app(|a| a.state().completion_toasts.len()),
+        1,
+        "a right click does not act on the toast"
+    );
+    // A left drag on the card.
+    h.main
+        .window
+        .sendEvent(&events::mouse(T::LeftMouseDown, win, at, F::empty(), 1));
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0b1));
+    h.main.window.sendEvent(&events::mouse(
+        T::LeftMouseDragged,
+        win,
+        near,
+        F::empty(),
+        1,
+    ));
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0));
+    h.main
+        .window
+        .sendEvent(&events::mouse(T::LeftMouseUp, win, near, F::empty(), 1));
+    h.pump();
+    let got = h.take_dispatched();
+    let kinds: Vec<&str> = got
+        .iter()
+        .filter_map(|i| match i {
+            PendingInput::MouseDown {
+                button: MouseButton::Left,
+                ..
+            } => Some("left-down"),
+            PendingInput::MouseMove { buttons, .. } if *buttons & 1 != 0 => Some("left-move"),
+            PendingInput::MouseUp {
+                button: MouseButton::Left,
+                ..
+            } => Some("left-up"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, ["left-down", "left-move", "left-up"], "{got:?}");
 }

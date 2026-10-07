@@ -54,13 +54,13 @@ define_class!(
 
 impl NoribaPageView {
     /// A page view at `frame` built from `config`, reporting its focus to
-    /// `terminal`.
+    /// `terminal`; `None` when WebKit's initializer returns nil.
     pub(crate) fn new(
         mtm: MainThreadMarker,
         frame: NSRect,
         config: &WKWebViewConfiguration,
         terminal: &TerminalView,
-    ) -> Retained<Self> {
+    ) -> Option<Retained<Self>> {
         let this = Self::alloc(mtm).set_ivars(PageViewIvars {
             terminal: Weak::new(terminal),
         });
@@ -70,8 +70,13 @@ impl NoribaPageView {
         unsafe { msg_send![super(this), initWithFrame: frame, configuration: config] }
     }
 
+    /// Record the real focus in the viewer host (so `apply_viewer` knows
+    /// it), then tell the App.
     fn report_focus(&self, focused: bool) {
         if let Some(terminal) = self.ivars().terminal.load() {
+            if let Some(window) = terminal.window_services_handle() {
+                window.viewer_page_focus_reported(focused);
+            }
             terminal.dispatch(PendingInput::ViewerFocus(focused));
         }
     }

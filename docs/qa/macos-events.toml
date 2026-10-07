@@ -343,7 +343,7 @@ tests = [
 
 [[item]]
 id = "MEV-030"
-title = "becomeFirstResponder / resignFirstResponder on NoribaPageView (v0.5.0): making the viewer page the main window's first responder makes the App see page focus, and making the terminal first responder clears it; a declared focus: true moves the first responder to the page and focus: false moves it back to the terminal; closing the viewer while the page has focus hands focus to the terminal (not AppKit's next key view) and a focus declared while the page is hidden is not applied"
+title = "becomeFirstResponder / resignFirstResponder on NoribaPageView (v0.5.0): making the viewer page the main window's first responder makes the App see page focus, and making the terminal first responder clears it; a declared focus: true moves the first responder to the page and focus: false moves it back to the terminal; closing the viewer while the page has focus hands focus to the terminal (not AppKit's next key view) and a focus declared while the page is hidden is not applied; with the page focused, switching to another terminal that has a viewer (page still visible, focus: false declared) makes the terminal first responder, also when the page's own focus report was followed by focus: true and focus: false declarations before one coalesced apply turn"
 introduced = "v0.5.0"
 os = ["macos"]
 kind = "auto"
@@ -351,6 +351,8 @@ tests = [
   "noriba-gui[test:macos_events]::viewer::mev030_page_focus_follows_the_first_responder_both_ways",
   "noriba-gui[test:macos_events]::viewer::mev030_declared_focus_moves_the_first_responder",
   "noriba-gui[test:macos_events]::viewer::mev030_hiding_the_focused_page_hands_focus_to_the_terminal",
+  "noriba-gui[test:macos_events]::viewer::mev030_switching_terminal_returns_focus_to_the_terminal",
+  "noriba-gui[test:macos_events]::viewer::mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus",
 ]
 
 [[item]]
@@ -365,10 +367,37 @@ tests = [
 
 [[item]]
 id = "MEV-032"
-title = "NoribaOverlayView hitTest: / mouseDown: / mouseUp: / scrollWheel: with the viewer page up (v0.5.0, spec 4.7): once the page exists a transparent overlay (non-opaque CAMetalLayer) is the container's topmost subview and the App presents frames on it; with a completion toast over the page, the read-back overlay frame is opaque at the card centre, clear over the page body and premultiplied everywhere; the container's hitTest: finds the overlay at the card centre and not over the page body; a scroll sent through the window over the card reaches the terminal view as a Wheel; a mouse move over the card is a move (no leave for the page); a click through the window at the card reaches the router and drops the toast, after which the overlay no longer takes that point"
+title = "NoribaOverlayView hitTest: / mouseDown: / mouseDragged: / mouseUp: / rightMouseDown: / rightMouseDragged: / rightMouseUp: / scrollWheel: / acceptsFirstMouse: with the viewer page up (v0.5.0, spec 4.7): once the page exists a transparent overlay (non-opaque CAMetalLayer) is the container's topmost subview and the App presents frames on it; with a completion toast over the page, the read-back overlay frame is opaque at the card centre, clear over the page body and premultiplied everywhere; the container's hitTest: finds the overlay at the card centre and not over the page body; a scroll sent through the window over the card reaches the terminal view as a Wheel; a mouse move over the card is a move (no leave for the page); a click through the window at the card reaches the router and drops the toast, after which the overlay no longer takes that point; acceptsFirstMouse: answers YES; a right press, right drag and right release sent through the window at the card reach the terminal view as a right MouseDown, a MouseMove and a right MouseUp (the router drops a right press off the terminal body, so the toast stays); a left press, left drag and left release there reach it as a left MouseDown, a MouseMove with the left button and a left MouseUp"
 introduced = "v0.5.0"
 os = ["macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks",
+  "noriba-gui[test:macos_events]::viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view",
+]
+
+[[item]]
+id = "MEV-033"
+title = "webViewWebContentProcessDidTerminate: on the viewer page's navigation delegate (v0.5.0, spec 7.4): a WebContent process killed with SIGKILL reaches it, the page is reloaded once and shows its document again (a fresh page, not the old one), and a second SIGKILL soon after puts \"表示できませんでした\" in the App's viewer error and hides the page; with the termination path called directly, nothing is pushed until the reloaded shell is ready, a termination after giving up changes nothing, a later declaration does not show the page or let it own the pointer, and giving up on a focused page makes the terminal first responder and clears the App's viewer focus; a second termination counts as a new one only 30 s after the reload (the same rule as Windows); a WKWebView that cannot be created (an injected failure) puts \"ビューアを表示できません (WebView を作れませんでした)\" in the App's viewer error, adds no view and is never retried"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev033_a_killed_web_content_process_reloads_once_then_is_reported",
+  "noriba-gui[test:macos_events]::viewer::view032_a_terminated_page_is_reloaded_once_then_reported",
+  "noriba-gui[test:macos_events]::viewer::view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal",
+  "noriba-gui[test:macos_events]::viewer::view032_a_failed_page_is_reported_in_the_body",
+  "noriba-gui[lib]::platform::macos::viewer::tests::a_first_termination_reloads_and_a_quick_second_one_gives_up",
+  "noriba-gui[lib]::platform::macos::viewer::tests::a_termination_long_after_the_reload_reloads_again",
+]
+
+[[item]]
+id = "MEV-034"
+title = "windowDidMiniaturize: / windowDidDeminiaturize: with the viewer page up (v0.5.0): a posted miniaturize notification hides the page (the App renders nothing while minimized, so the platform hides it itself) and the deminiaturize notification shows it again; an inline modal (the App declares the page not visible) hides it and popping the modal shows it again"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::view027_minimizing_hides_the_page_and_restoring_shows_it",
+  "noriba-gui[test:macos_events]::viewer::view027_an_inline_modal_hides_the_page",
 ]

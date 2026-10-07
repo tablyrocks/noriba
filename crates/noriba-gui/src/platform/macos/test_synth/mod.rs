@@ -342,6 +342,15 @@ impl MacHarness {
     /// (`ContainerView`, flipped): the same numbers, since the terminal
     /// fills the container from its origin.
     pub fn dip_to_container_point(&self, x: f32, y: f32) -> NSPoint {
+        debug_assert_eq!(
+            {
+                let view: &NSView = self.main.view.as_super();
+                let o = view.frame().origin;
+                (o.x, o.y)
+            },
+            (0.0, 0.0),
+            "the terminal fills the container from its origin"
+        );
         NSPoint::new(f64::from(x), f64::from(y))
     }
 

@@ -15,6 +15,7 @@ pub(crate) mod scheme;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -41,6 +42,22 @@ use crate::viewer::surface::{ViewerSurfaceSpec, parse_hex_rgb};
 /// What the body shows when the WKWebView cannot be created (spec §4.7).
 pub(crate) const UNAVAILABLE_TEXT: &str = "ビューアを表示できません (WebView を作れませんでした)";
 
+/// What the body shows once a terminated page is given up on (spec §7.4).
+pub(crate) const CRASHED_TEXT: &str = "表示できませんでした";
+
+/// A reloaded page gets this long to show its document again before a
+/// WebContent termination counts as a new one (and earns another reload).
+/// The same rule as the Windows host (plan 2): the shell's `ready` is no
+/// signal, since it is posted before the document is pushed again, so a
+/// document that kills the page would otherwise reload forever.
+const CRASH_STABLE: Duration = Duration::from_secs(30);
+
+/// Spec §7.4: a terminated page is reloaded once; another termination
+/// within `CRASH_STABLE` of that reload gives up.
+fn crash_gives_up(reloaded_at: Option<Instant>, now: Instant) -> bool {
+    reloaded_at.is_some_and(|t| now.saturating_duration_since(t) < CRASH_STABLE)
+}
+
 /// The live page: the web view and what was last applied to it.
 pub(crate) struct Page {
     pub(crate) web: Retained<page_view::NoribaPageView>,
@@ -60,9 +77,14 @@ pub(crate) struct Page {
     pub(crate) sync: PageSync,
     /// The `--bg` last painted under the page.
     background: Option<String>,
-    /// The declared focus last applied to the real first responder
-    /// (`apply_viewer`); `None` until the first turn.
+    /// The page's real focus as last applied (`apply_viewer`) or reported
+    /// by the page itself (a click into it); `None` until the first one.
     focus_applied: Option<bool>,
+    /// A declaration was made after the page last reported gaining focus:
+    /// a `focus: false` then answers that report (the App has seen it), so
+    /// the focus may be taken back. Until then `focus: false` is only the
+    /// declaration from before the click.
+    focus_settled: bool,
     /// Hands flagsChanged to the terminal while the page has focus; removed
     /// with the page (`None`: AppKit gave no monitor).
     _flags: Option<flags_monitor::FlagsMonitor>,
@@ -92,6 +114,13 @@ pub(crate) struct ViewerHost {
     pub(crate) failed: Option<String>,
     /// An `apply_viewer` turn is already queued.
     pub(crate) queued: bool,
+    /// The window is minimized (`windowDidMiniaturize:`): the page is
+    /// hidden. No declaration arrives meanwhile (the App renders nothing).
+    pub(crate) minimized: bool,
+    /// When the page was last reloaded after a WebContent termination.
+    crash_reloaded_at: Option<Instant>,
+    /// Test-only: the next page creation fails (`test_fail_next_viewer`).
+    pub(crate) fail_next: bool,
     /// Test-only: `evaluateJavaScript` results by id (`test_eval`).
     evals: Rc<RefCell<HashMap<u64, String>>>,
     next_eval: u64,
@@ -103,6 +132,32 @@ impl ViewerHost {
     pub(crate) fn wants_turn(&mut self) -> bool {
         self.enabled && self.page.is_some() && !std::mem::replace(&mut self.queued, true)
     }
+
+    /// Whether the page is to be shown: declared visible, the window not
+    /// minimized and the page not given up on.
+    pub(crate) fn shows_page(&self) -> bool {
+        self.declared.as_ref().is_some_and(|s| s.visible)
+            && !self.minimized
+            && self.failed.is_none()
+    }
+
+    /// A new declaration arrived: any focus the page reported has been
+    /// seen by the App. Returns whether this settled a pending report.
+    pub(crate) fn settle_focus(&mut self) -> bool {
+        self.page
+            .as_mut()
+            .is_some_and(|p| !std::mem::replace(&mut p.focus_settled, true))
+    }
+
+    /// The page gained (`true`) or lost real focus by itself.
+    pub(crate) fn focus_reported(&mut self, focused: bool) {
+        if let Some(p) = self.page.as_mut() {
+            p.focus_applied = Some(focused);
+            if focused {
+                p.focus_settled = false;
+            }
+        }
+    }
 }
 
 /// One main-queue turn: create the page on the first visible declaration,
@@ -113,15 +168,21 @@ pub(crate) fn apply_viewer(
     terminal: &TerminalView,
 ) {
     // Take what is needed out of the RefCell before any AppKit / WebKit call.
-    let (spec, needs_page) = {
+    let (spec, visible, needs_page, fail) = {
         let mut h = host.borrow_mut();
         h.queued = false;
-        let want = h.declared.as_ref().is_some_and(|s| s.visible);
-        let needs = h.enabled && want && h.page.is_none() && h.failed.is_none();
-        (h.declared.clone(), needs)
+        let visible = h.shows_page();
+        let needs = h.enabled && visible && h.page.is_none();
+        let fail = needs && std::mem::take(&mut h.fail_next);
+        (h.declared.clone(), visible, needs, fail)
     };
     if needs_page {
-        match create_page(container, terminal) {
+        let created = if fail {
+            Err("injected: create failed".to_string())
+        } else {
+            create_page(container, terminal)
+        };
+        match created {
             Ok(page) => {
                 host.borrow_mut().page = Some(page);
                 terminal.dispatch(PendingInput::ViewerCreated);
@@ -133,22 +194,29 @@ pub(crate) fn apply_viewer(
             }
         }
     }
-    let Some((web, old_frame, old_hidden, focus_applied)) = host
-        .borrow()
-        .page
-        .as_ref()
-        .map(|p| (p.web.clone(), p.frame, p.hidden, p.focus_applied))
+    let Some((web, old_frame, old_hidden, focus_applied, focus_settled)) =
+        host.borrow().page.as_ref().map(|p| {
+            (
+                p.web.clone(),
+                p.frame,
+                p.hidden,
+                p.focus_applied,
+                p.focus_settled,
+            )
+        })
     else {
         return;
     };
-    let visible = spec.as_ref().is_some_and(|s| s.visible);
-    // The declared focus becomes the real first responder, once per change
-    // (a click into the page focuses it before the App re-renders, so an
-    // unchanged `focus: false` must not take it back). A hidden page never
-    // keeps focus: it goes to the terminal before the page is hidden, not
-    // to whatever AppKit picks as the next key view.
+    // The declared focus becomes the real first responder, once per change.
+    // A click into the page focuses it before the App re-renders: until a
+    // declaration made after that report (`focus_settled`), `focus: false`
+    // is the old one and must not take it back; after it, the reported
+    // focus counts as applied, so `focus: false` takes it back even when
+    // `true` and `false` were both declared before this turn. A hidden page
+    // never keeps focus: it goes to the terminal before the page is hidden,
+    // not to whatever AppKit picks as the next key view.
     let want_focus = visible && spec.as_ref().is_some_and(|s| s.focus);
-    if !want_focus && (!visible || focus_applied != Some(false)) {
+    if !want_focus && (!visible || (focus_applied != Some(false) && focus_settled)) {
         if container.page_has_focus() {
             focus_view(container, terminal.as_super());
         }
@@ -202,6 +270,63 @@ pub(crate) fn apply_viewer(
         // SAFETY: main thread; no completion handler (the page's own calls
         // report nothing back).
         unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(&js), None) };
+    }
+}
+
+/// `webViewWebContentProcessDidTerminate:` (spec §7.4): the page's
+/// WebContent process is gone. The first time, the page is marked not
+/// ready (nothing is pushed until the reloaded shell says `ready`) and
+/// reloaded, after the host borrow ends. Another termination within
+/// `CRASH_STABLE` of that reload gives up for good: the host is marked
+/// failed (`apply_viewer` then hides the page, handing a focused page's
+/// focus to the terminal first) and the App is told to show
+/// [`CRASHED_TEXT`]. A termination after giving up changes nothing.
+pub(crate) fn process_terminated(window: &Window) {
+    enum Next {
+        Nothing,
+        Reload(Retained<page_view::NoribaPageView>),
+        GiveUp { queue: bool },
+    }
+    let now = Instant::now();
+    let next = window
+        .with_viewer_host(|h| {
+            if h.failed.is_some() {
+                return Next::Nothing;
+            }
+            let reloaded_at = h.crash_reloaded_at;
+            let Some(p) = h.page.as_mut() else {
+                return Next::Nothing;
+            };
+            p.ready = false;
+            p.sync.reset();
+            if crash_gives_up(reloaded_at, now) {
+                h.failed = Some("the page's WebContent process terminated again".into());
+                Next::GiveUp {
+                    queue: h.wants_turn(),
+                }
+            } else {
+                h.crash_reloaded_at = Some(now);
+                Next::Reload(p.web.clone())
+            }
+        })
+        .unwrap_or(Next::Nothing);
+    match next {
+        Next::Nothing => {}
+        Next::Reload(web) => {
+            tracing::warn!("viewer WebContent process terminated, reloading once");
+            // SAFETY: main thread; reloading a web view whose content
+            // process ended starts a new one.
+            let _ = unsafe { web.reload() };
+        }
+        Next::GiveUp { queue } => {
+            tracing::warn!("viewer WebContent process terminated again, giving up");
+            if queue {
+                window.queue_apply_viewer();
+            }
+            if let Some(terminal) = window.terminal_view() {
+                terminal.dispatch(PendingInput::ViewerUnavailable(CRASHED_TEXT.into()));
+            }
+        }
     }
 }
 
@@ -272,7 +397,15 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         );
         config
     };
-    let web = page_view::NoribaPageView::new(mtm, NSRect::ZERO, &config, terminal);
+    let Some(web) = page_view::NoribaPageView::new(mtm, NSRect::ZERO, &config, terminal) else {
+        // SAFETY: main thread; the configuration retains the handler.
+        unsafe {
+            config
+                .userContentController()
+                .removeAllScriptMessageHandlers()
+        };
+        return Err("WKWebView initWithFrame:configuration: returned nil".into());
+    };
     // SAFETY: `delegate` is a live WKNavigationDelegate, kept alive by
     // `Page` for as long as the web view exists.
     unsafe { web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
@@ -330,6 +463,7 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         sync: PageSync::default(),
         background: None,
         focus_applied: None,
+        focus_settled: true,
         _flags: flags_monitor::FlagsMonitor::install(terminal, container),
         overlay,
         overlay_layer,
@@ -356,6 +490,10 @@ fn release_web_view(web: &page_view::NoribaPageView) {
 /// viewer is also disabled and the declaration dropped in the same borrow,
 /// so an `apply_viewer` turn still queued finds nothing to create. The
 /// host borrow ends before the AppKit / WebKit calls.
+///
+/// For exit / teardown only: it does not hand a focused page's focus back
+/// to the terminal (removing the page leaves the first responder to
+/// AppKit), so it is not a way to close the viewer while noriba runs.
 pub(crate) fn shutdown(window: &Window) {
     let page = window
         .with_viewer_host(|h| {
@@ -431,5 +569,29 @@ unsafe fn eval_result_text(result: Option<&AnyObject>, error: Option<&NSError>) 
     match data {
         Ok(d) => String::from_utf8_lossy(&d.to_vec()).into_owned(),
         Err(e) => format!("error: {}", e.localizedDescription()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CRASH_STABLE, crash_gives_up};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_first_termination_reloads_and_a_quick_second_one_gives_up() {
+        let t0 = Instant::now();
+        assert!(!crash_gives_up(None, t0));
+        assert!(crash_gives_up(Some(t0), t0 + Duration::from_secs(2)));
+        assert!(crash_gives_up(
+            Some(t0),
+            t0 + CRASH_STABLE - Duration::from_millis(1)
+        ));
+    }
+
+    #[test]
+    fn a_termination_long_after_the_reload_reloads_again() {
+        let t0 = Instant::now();
+        assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE));
+        assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE * 4));
     }
 }

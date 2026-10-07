@@ -183,7 +183,10 @@ impl Window {
         self.viewer.set(spec.clone());
         let queue = self
             .with_viewer_host(|h| {
-                if h.declared == spec {
+                // This declaration was made after the App saw any focus
+                // the page reported: a turn may now act on `focus: false`.
+                let settled = h.settle_focus();
+                if h.declared == spec && !settled {
                     return false;
                 }
                 h.declared = spec;
@@ -196,7 +199,7 @@ impl Window {
     }
 
     /// Queue one `apply_viewer` turn (the caller marked it queued).
-    fn queue_apply_viewer(&self) {
+    pub(super) fn queue_apply_viewer(&self) {
         let window = self.clone();
         DispatchQueue::main().exec_async(move || window.apply_viewer());
     }
@@ -206,11 +209,59 @@ impl Window {
     pub(crate) fn viewer_page_ready_from_platform(&self) {
         let queue = self
             .with_viewer_host(|h| {
+                if h.failed.is_some() {
+                    return false;
+                }
                 if let Some(p) = h.page.as_mut() {
                     p.ready = true;
                     p.sync.reset();
                 }
                 h.wants_turn()
+            })
+            .unwrap_or(false);
+        if queue {
+            self.queue_apply_viewer();
+        }
+    }
+
+    /// The page was given up on (or never created): what it still posts
+    /// is dropped.
+    pub(crate) fn viewer_failed(&self) -> bool {
+        self.with_viewer_host(|h| h.failed.is_some())
+            .unwrap_or(false)
+    }
+
+    /// The page gained or lost real focus by itself (its
+    /// `becomeFirstResponder` / `resignFirstResponder`), recorded so the
+    /// next `apply_viewer` turn knows the real focus. Skipped (with a debug
+    /// line) if the host is somehow borrowed: AppKit can call the page's
+    /// responder methods from inside other AppKit calls.
+    pub(crate) fn viewer_page_focus_reported(&self, focused: bool) {
+        let Inner::AppKit { viewer, .. } = &*self.inner else {
+            return;
+        };
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        match viewer.get(mtm).try_borrow_mut() {
+            Ok(mut h) => h.focus_reported(focused),
+            Err(_) => tracing::debug!(focused, "viewer host busy; page focus not recorded"),
+        }
+    }
+
+    /// `webViewWebContentProcessDidTerminate:` (spec §7.4): reload once,
+    /// then give up (`viewer::process_terminated`).
+    pub(crate) fn viewer_process_terminated(&self) {
+        super::viewer::process_terminated(self);
+    }
+
+    /// `windowDidMiniaturize:` (`true`) / `windowDidDeminiaturize:`: the
+    /// page is hidden while minimized. The App renders nothing then (Gate
+    /// 1), so no declaration would hide it: a turn is queued here.
+    pub fn set_viewer_minimized(&self, minimized: bool) {
+        let queue = self
+            .with_viewer_host(|h| {
+                std::mem::replace(&mut h.minimized, minimized) != minimized && h.wants_turn()
             })
             .unwrap_or(false);
         if queue {
@@ -268,12 +319,12 @@ impl Window {
     /// is inside its body. Reads only the remembered declaration.
     pub fn viewer_body_contains(&self, (x, y): (f64, f64)) -> bool {
         self.with_viewer_host(|h| {
-            let Some(spec) = h.declared.as_ref().filter(|s| s.visible) else {
-                return false;
-            };
-            if h.page.is_none() {
+            if h.page.is_none() || !h.shows_page() {
                 return false;
             }
+            let Some(spec) = h.declared.as_ref() else {
+                return false;
+            };
             let r = spec.body_rect_dip;
             let (left, top) = (f64::from(r.x), f64::from(r.y));
             x >= left && x < left + f64::from(r.width) && y >= top && y < top + f64::from(r.height)
@@ -344,6 +395,19 @@ impl Window {
         if queue {
             self.queue_apply_viewer();
         }
+    }
+
+    /// Test-only: make the next page creation fail (spec §7.4).
+    #[doc(hidden)]
+    pub fn test_fail_next_viewer(&self) {
+        self.with_viewer_host(|h| h.fail_next = true);
+    }
+
+    /// Test-only: what `webViewWebContentProcessDidTerminate:` does, without
+    /// a real termination.
+    #[doc(hidden)]
+    pub fn test_viewer_process_terminated(&self) {
+        self.viewer_process_terminated();
     }
 
     /// Test-only: the page reported `ready` and has not reloaded since.

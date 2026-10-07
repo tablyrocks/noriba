@@ -61,6 +61,15 @@ define_class!(
         fn did_commit_navigation(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.page_unloaded();
         }
+
+        /// The page's WebContent process ended (spec §7.4): reload once,
+        /// then report (`Window::viewer_process_terminated`).
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn web_content_process_did_terminate(&self, _web_view: &WKWebView) {
+            if let Some(window) = self.window() {
+                window.viewer_process_terminated();
+            }
+        }
     }
 
     unsafe impl WKScriptMessageHandler for NoribaPageDelegate {
@@ -112,14 +121,17 @@ impl NoribaPageDelegate {
     /// anchor is a same-document navigation and commits nothing): what was
     /// pushed is gone, and nothing is pushed until it reports `ready`.
     fn page_unloaded(&self) {
-        if let Some(window) = self
-            .ivars()
+        if let Some(window) = self.window() {
+            window.viewer_page_unloaded();
+        }
+    }
+
+    /// The main window's services (`None` once the terminal view is gone).
+    fn window(&self) -> Option<crate::platform::macos::window::Window> {
+        self.ivars()
             .terminal
             .load()
             .and_then(|t| t.window_services_handle())
-        {
-            window.viewer_page_unloaded();
-        }
     }
 
     fn on_message(&self, message: &WKScriptMessage) {
@@ -132,6 +144,13 @@ impl NoribaPageDelegate {
         let Some(terminal) = self.ivars().terminal.load() else {
             return;
         };
+        // A page given up on says nothing more to the App.
+        if terminal
+            .window_services_handle()
+            .is_some_and(|w| w.viewer_failed())
+        {
+            return;
+        }
         if matches!(decode_page_message(&text), Ok(PageMessage::Ready))
             && let Some(window) = terminal.window_services_handle()
         {
