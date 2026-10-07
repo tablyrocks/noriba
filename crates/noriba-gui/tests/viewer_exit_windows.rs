@@ -78,6 +78,104 @@ mod exit {
         assert!(reports >= 1, "the destroyed-window leak left no report");
     }
 
+    /// The roles that end before the WebView is ready. `None`: not one of them.
+    fn early_exit(
+        role: &str,
+        window: noriba_gui::window::Window,
+        h: &mut noriba_gui::window::test_synth::HandlerHarness<noriba_gui::window::Runner>,
+        deadline: Instant,
+    ) -> Option<()> {
+        use windows::Win32::UI::WindowsAndMessaging::WM_PAINT;
+        match role {
+            "exit-while-creating" => {
+                // One frame declares the viewer and starts the environment.
+                h.send(WM_PAINT, 0, 0);
+                assert_eq!(window.test_viewer_phase(), "creating");
+                println!("VIEWER_CREATING");
+            }
+            "exit-with-controller-queued" => {
+                h.send(WM_PAINT, 0, 0);
+                loop {
+                    assert!(Instant::now() < deadline, "the controller never arrived");
+                    pump_except_viewer_messages();
+                    if window.test_viewer_internal_pending() > 0 {
+                        if window.test_viewer_awaiting_controller() {
+                            break; // the controller's result is queued
+                        }
+                        // The environment: apply it so the controller is asked for.
+                        window.test_viewer_flush();
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                assert_eq!(window.test_viewer_phase(), "creating");
+                println!("VIEWER_CONTROLLER_QUEUED");
+            }
+            "attach-fails" => {
+                window.test_fail_next_viewer_attach();
+                while window.test_viewer_phase() != "failed" {
+                    assert!(Instant::now() < deadline, "the attach never failed");
+                    h.send(WM_PAINT, 0, 0);
+                    h.pump_all();
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                println!("VIEWER_ATTACH_FAILED");
+            }
+            _ => return None,
+        }
+        noriba_gui::window::shutdown_viewers();
+        assert_eq!(window.test_viewer_phase(), "idle", "a host survived");
+        Some(())
+    }
+
+    /// Exit right after the first frame started creating the WebView (the
+    /// environment has not arrived): `shutdown_viewers()` lets the creation
+    /// finish (bounded) and closes it, so nothing outlives `main`.
+    pub fn exit_while_the_webview_is_being_created_leaves_no_crash_report() {
+        let (stdout, reports) = run_child("exit-while-creating");
+        assert!(stdout.contains("VIEWER_CREATING"), "{stdout}");
+        assert!(stdout.contains("CHILD_RETURNING"), "{stdout}");
+        assert_eq!(reports, 0, "exit during creation left a crash report");
+    }
+
+    /// Exit with the controller's creation result queued and not applied
+    /// yet (the window's `WM_NORIBA_VIEWER` never ran for it).
+    pub fn exit_with_the_controller_queued_leaves_no_crash_report() {
+        let (stdout, reports) = run_child("exit-with-controller-queued");
+        assert!(stdout.contains("VIEWER_CONTROLLER_QUEUED"), "{stdout}");
+        assert!(stdout.contains("CHILD_RETURNING"), "{stdout}");
+        assert_eq!(
+            reports, 0,
+            "exit with a queued controller left a crash report"
+        );
+    }
+
+    /// Exit after an attach failed once the WebView's visual was added: the
+    /// half-made WebView was closed, so nothing outlives `main`.
+    pub fn exit_after_a_failed_attach_leaves_no_crash_report() {
+        let (stdout, reports) = run_child("attach-fails");
+        assert!(stdout.contains("VIEWER_ATTACH_FAILED"), "{stdout}");
+        assert!(stdout.contains("CHILD_RETURNING"), "{stdout}");
+        assert_eq!(reports, 0, "a failed attach left a crash report");
+    }
+
+    /// Pump every message except `WM_NORIBA_VIEWER` (WM_APP + 4), so the
+    /// viewer's queued callback results stay unapplied.
+    fn pump_except_viewer_messages() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WM_APP,
+        };
+        const WM_NORIBA_VIEWER: u32 = WM_APP + 4;
+        for (lo, hi) in [(0, WM_NORIBA_VIEWER - 1), (WM_NORIBA_VIEWER + 1, u32::MAX)] {
+            let mut msg = MSG::default();
+            while unsafe { PeekMessageW(&mut msg, None, lo, hi, PM_REMOVE) }.as_bool() {
+                unsafe {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+    }
+
     /// The child: a real-proc window, an App with the WebView enabled on a
     /// temp data folder, a viewer opened on a Markdown file, wait until the
     /// page is ready, drive the mouse / key / script paths once, then end as `role` says and return from `main`.
@@ -103,6 +201,12 @@ mod exit {
         app.open_viewer(tid, doc);
         let mut h = install_handler_for_test(window, Runner::new(app));
         let deadline = Instant::now() + Duration::from_secs(60);
+        if let Some(()) = early_exit(role, window, &mut h, deadline) {
+            // As in production: the window stays alive, the App is dropped.
+            drop(h.into_handler());
+            println!("CHILD_RETURNING");
+            return;
+        }
         while window.test_viewer_phase() != "ready" {
             if let Some(msg) = window.test_viewer_failure() {
                 panic!("WebView2 failed: {msg}");
@@ -186,6 +290,27 @@ const TESTS: &[noriba_gui::test_runner::MainThreadTest] = &[
         ..noriba_gui::test_runner::test(
             "exit_after_viewer_shutdown_leaves_no_crash_report",
             exit::exit_after_viewer_shutdown_leaves_no_crash_report,
+        )
+    },
+    noriba_gui::test_runner::MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..noriba_gui::test_runner::test(
+            "exit_while_the_webview_is_being_created_leaves_no_crash_report",
+            exit::exit_while_the_webview_is_being_created_leaves_no_crash_report,
+        )
+    },
+    noriba_gui::test_runner::MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..noriba_gui::test_runner::test(
+            "exit_with_the_controller_queued_leaves_no_crash_report",
+            exit::exit_with_the_controller_queued_leaves_no_crash_report,
+        )
+    },
+    noriba_gui::test_runner::MainThreadTest {
+        timeout: std::time::Duration::from_secs(120),
+        ..noriba_gui::test_runner::test(
+            "exit_after_a_failed_attach_leaves_no_crash_report",
+            exit::exit_after_a_failed_attach_leaves_no_crash_report,
         )
     },
     noriba_gui::test_runner::MainThreadTest {

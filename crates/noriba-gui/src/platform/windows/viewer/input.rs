@@ -121,6 +121,41 @@ const VK_SHIFT_: u32 = 0x10;
 const VK_CONTROL_: u32 = 0x11;
 const VK_MENU_: u32 = 0x12;
 
+/// What `AcceleratorKeyPressed` does with one key.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Accelerator {
+    /// A noriba chord: `SetHandled(true)` (the page never sees it) and the
+    /// event goes to the router.
+    Take(super::ViewerEvent),
+    /// A modifier release: the router learns it, the page keeps it too.
+    Tell(super::ViewerEvent),
+    /// The page's own key.
+    Leave,
+}
+
+/// The decision of `on_accelerator`, free of WebView2 and of live key state:
+/// `mods` are the router's `MOD_*` bits held while the key went down.
+pub(super) fn accelerator_decision(
+    kind: COREWEBVIEW2_KEY_EVENT_KIND,
+    vk: u32,
+    mods: u32,
+    scheme: crate::shortcut::ShortcutScheme,
+) -> Accelerator {
+    let sys = kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
+    if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || sys {
+        let key_mods = crate::app::key_mods_from_bits(mods);
+        // The same table the router resolves keys with.
+        if crate::viewer::keys::accelerator_goes_to_noriba(vk, key_mods, scheme) {
+            return Accelerator::Take(super::ViewerEvent::KeyDown { vk, mods, sys });
+        }
+        Accelerator::Leave
+    } else if matches!(vk, VK_SHIFT_ | VK_CONTROL_ | VK_MENU_) {
+        Accelerator::Tell(super::ViewerEvent::KeyUp { vk })
+    } else {
+        Accelerator::Leave
+    }
+}
+
 /// `AcceleratorKeyPressed` (spec §4.4). Decided synchronously, since
 /// WebView2 reads `Handled` when this returns: noriba's chords are taken
 /// from the page and queued for the router; modifier releases are passed on
@@ -136,18 +171,14 @@ pub(super) fn on_accelerator(
         args.KeyEventKind(&mut kind)?;
         args.VirtualKey(&mut vk)?;
     }
-    let sys = kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
-    if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || sys {
-        let mods = crate::window::modifiers();
-        let key_mods = crate::app::key_mods_from_bits(mods);
-        // The same table the router resolves keys with.
-        let scheme = crate::shortcut::ShortcutScheme::current();
-        if crate::viewer::keys::accelerator_goes_to_noriba(vk, key_mods, scheme) {
+    let scheme = crate::shortcut::ShortcutScheme::current();
+    match accelerator_decision(kind, vk, crate::window::modifiers(), scheme) {
+        Accelerator::Take(ev) => {
             unsafe { args.SetHandled(true)? };
-            super::send_event(hwnd, super::ViewerEvent::KeyDown { vk, mods, sys });
+            super::send_event(hwnd, ev);
         }
-    } else if matches!(vk, VK_SHIFT_ | VK_CONTROL_ | VK_MENU_) {
-        super::send_event(hwnd, super::ViewerEvent::KeyUp { vk });
+        Accelerator::Tell(ev) => super::send_event(hwnd, ev),
+        Accelerator::Leave => {}
     }
     Ok(())
 }
@@ -177,6 +208,81 @@ mod tests {
         assert_eq!(
             kind_and_data(&ViewerMouseKind::Leave),
             (COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE, 0)
+        );
+    }
+
+    /// `AcceleratorKeyPressed`'s decision with the Windows scheme: noriba's
+    /// chords are taken (Handled) with the held modifiers, a system key keeps
+    /// its `sys` flag, the page's own keys and key-ups stay the page's, and a
+    /// modifier release is told to the router without being taken.
+    #[test]
+    fn the_page_accelerator_takes_only_noriba_chords_and_tells_modifier_releases() {
+        use super::super::ViewerEvent;
+        use crate::shortcut::ShortcutScheme;
+        const CTRL: u32 = 0x1;
+        const ALT: u32 = 0x2;
+        const SHIFT: u32 = 0x4;
+        const VK_E: u32 = 0x45;
+        const VK_C: u32 = 0x43;
+        const VK_F4: u32 = 0x73;
+        let s = ShortcutScheme::Windows;
+        let down = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+        let up = COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP;
+        let sys_down = COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
+        let sys_up = COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_UP;
+        // Ctrl+Shift+E (back to the terminal) and Ctrl+Shift+C (noriba copy).
+        assert_eq!(
+            accelerator_decision(down, VK_E, CTRL | SHIFT, s),
+            Accelerator::Take(ViewerEvent::KeyDown {
+                vk: VK_E,
+                mods: CTRL | SHIFT,
+                sys: false
+            })
+        );
+        assert_eq!(
+            accelerator_decision(down, VK_C, CTRL | SHIFT, s),
+            Accelerator::Take(ViewerEvent::KeyDown {
+                vk: VK_C,
+                mods: CTRL | SHIFT,
+                sys: false
+            })
+        );
+        // The `sys` flag is carried as reported. No noriba chord is a system
+        // key on Windows today (Alt-held keys are never chords), so this
+        // pins only the decision's plumbing.
+        assert_eq!(
+            accelerator_decision(sys_down, VK_E, CTRL | SHIFT, s),
+            Accelerator::Take(ViewerEvent::KeyDown {
+                vk: VK_E,
+                mods: CTRL | SHIFT,
+                sys: true
+            })
+        );
+        // The page's own copy, a plain letter and its key-up stay the page's.
+        assert_eq!(
+            accelerator_decision(down, VK_C, CTRL, s),
+            Accelerator::Leave
+        );
+        assert_eq!(accelerator_decision(down, VK_E, 0, s), Accelerator::Leave);
+        assert_eq!(
+            accelerator_decision(up, VK_E, CTRL | SHIFT, s),
+            Accelerator::Leave
+        );
+        // A system key the router knows nothing about (Alt+F4) is not taken.
+        assert_eq!(
+            accelerator_decision(sys_down, VK_F4, ALT, s),
+            Accelerator::Leave
+        );
+        // Modifier releases (a project cycle commits on the Ctrl release).
+        for vk in [VK_SHIFT_, VK_CONTROL_] {
+            assert_eq!(
+                accelerator_decision(up, vk, 0, s),
+                Accelerator::Tell(ViewerEvent::KeyUp { vk })
+            );
+        }
+        assert_eq!(
+            accelerator_decision(sys_up, VK_MENU_, 0, s),
+            Accelerator::Tell(ViewerEvent::KeyUp { vk: VK_MENU_ })
         );
     }
 }

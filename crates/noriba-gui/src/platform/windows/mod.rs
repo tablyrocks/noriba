@@ -1435,6 +1435,47 @@ impl Window {
         viewer::test_seams::push_event(self.hwnd, ev)
     }
 
+    /// Test-only: move real focus into the ready viewer page without a
+    /// declaration (as a click would), so only its `GotFocus` reports it.
+    #[doc(hidden)]
+    pub fn test_viewer_move_focus_unannounced(&self) {
+        viewer::test_seams::move_focus_unannounced(self.hwnd)
+    }
+
+    /// Test-only: apply what is queued for the viewer host now, without
+    /// handing events to the handler.
+    #[doc(hidden)]
+    pub fn test_viewer_flush(&self) {
+        viewer::test_seams::flush(self.hwnd)
+    }
+
+    /// Test-only: run `f` while the viewer host is taken out (as during a
+    /// COM call made from inside the host that pumps messages).
+    #[doc(hidden)]
+    pub fn test_viewer_with_host_out(&self, f: impl FnOnce()) {
+        viewer::test_seams::with_host_out(self.hwnd, f)
+    }
+
+    /// Test-only: the WebView2 environment exists and the controller's
+    /// creation result has not been applied yet.
+    #[doc(hidden)]
+    pub fn test_viewer_awaiting_controller(&self) -> bool {
+        viewer::test_seams::awaiting_controller(self.hwnd)
+    }
+
+    /// Test-only: the process ids of the ready viewer WebView's renderers.
+    #[doc(hidden)]
+    pub fn test_viewer_renderer_pids(&self) -> Vec<u32> {
+        viewer::test_seams::renderer_pids(self.hwnd)
+    }
+
+    /// Test-only: make the next viewer WebView attach fail right after its
+    /// visual was added to the window's tree.
+    #[doc(hidden)]
+    pub fn test_fail_next_viewer_attach(&self) {
+        viewer::test_seams::inject_attach_failure(self.hwnd)
+    }
+
     /// Test-only: whether the viewer page reported it is ready.
     #[doc(hidden)]
     pub fn test_viewer_page_ready(&self) -> bool {

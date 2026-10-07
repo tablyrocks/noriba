@@ -366,11 +366,21 @@ fn toasts_move_to_the_overlay_once_the_webview_exists_and_stay_clickable() {
         f.app().test_overlay_present_count().is_some_and(|n| n > 0)
     });
     let tid = f.tid;
+    let before = f.app().test_overlay_present_count().unwrap();
     f.app().test_push_completion_toast(tid);
     f.h.send(WM_PAINT, 0, 0);
-    let before = f.app().test_overlay_present_count().unwrap();
+    assert!(
+        f.app().test_overlay_present_count().unwrap() > before,
+        "the new toast was not presented on the overlay"
+    );
+    // An unchanged toast layer is not drawn again: the next paint skips it.
+    let drawn = f.app().test_overlay_present_count().unwrap();
     f.h.send(WM_PAINT, 0, 0);
-    assert!(f.app().test_overlay_present_count().unwrap() > before);
+    assert_eq!(
+        f.app().test_overlay_present_count().unwrap(),
+        drawn,
+        "an unchanged overlay was presented again"
+    );
     // The toast is still the topmost hit, above the viewer body.
     let rect = f
         .app()
@@ -537,6 +547,10 @@ fn a_scroll_right_after_a_document_arrives_is_kept() {
     assert_eq!(f.eval("scrollY > 0"), "true", "the scroll was undone");
 }
 
+/// The App / router half of the page's events, starting from the queue the
+/// WebView2 callbacks fill (the real `GotFocus` is
+/// `a_real_page_focus_change_reaches_the_app`; the accelerator's decision is
+/// `the_page_accelerator_takes_only_noriba_chords_and_tells_modifier_releases`).
 #[test]
 fn page_focus_and_key_events_reach_the_app_and_router() {
     use noriba_gui::window::ViewerEvent;
@@ -551,6 +565,23 @@ fn page_focus_and_key_events_reach_the_app_and_router() {
         sys: false,
     });
     f.until("unfocused", |f| !f.app().viewer_focused());
+    // The App's own focus request (Focus(true) made it declare focus, so
+    // the host moved real focus into the page) can be answered by a real
+    // GotFocus around the key. That answer is never reported back
+    // (`GotFocus::Absorb` / `HandBack`), so nothing focuses the page again:
+    // the page ends without real focus and the App stays unfocused.
+    f.until("the page lost real focus", |f| {
+        f.eval("document.hasFocus()") == "false"
+    });
+    for _ in 0..20 {
+        f.h.send(WM_PAINT, 0, 0);
+        f.h.pump_all();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        !f.app().viewer_focused(),
+        "a late GotFocus focused the page again"
+    );
 }
 
 #[test]
@@ -704,4 +735,182 @@ fn giving_up_on_a_focused_page_hands_focus_back_to_the_window() {
     assert!(!f.app().viewer_focused(), "the viewer kept its focus");
     let focus = unsafe { GetFocus() };
     assert_eq!(focus, f.window.hwnd(), "keyboard focus was not handed back");
+}
+
+/// The real `GotFocus` / `LostFocus` path: real focus moves into the page
+/// with no declaration from the App (as a click does), the controller's
+/// `GotFocus` reaches the App, and handing focus back to the window reaches
+/// it as `LostFocus`. Nothing is injected on the event queue.
+#[test]
+fn a_real_page_focus_change_reaches_the_app() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    let mut f = Fixture::open(
+        "# Real focus
+",
+    );
+    f.ready_page();
+    assert!(!f.app().viewer_focused());
+    f.window.test_viewer_move_focus_unannounced();
+    f.until("the App follows the page's GotFocus", |f| {
+        f.app().viewer_focused()
+    });
+    assert_eq!(f.eval("document.hasFocus()"), "true");
+    let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    assert_ne!(fg, f.window.hwnd(), "the test window took the foreground");
+    unsafe {
+        let _ = SetFocus(Some(f.window.hwnd()));
+    }
+    f.until("the App follows the page's LostFocus", |f| {
+        !f.app().viewer_focused()
+    });
+}
+
+fn kill_process(pid: u32) {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE, false, pid).expect("open the WebView2 process");
+        TerminateProcess(h, 1).expect("terminate the WebView2 process");
+        let _ = CloseHandle(h);
+    }
+}
+
+/// A real browser-process exit (the process is killed): WebView2 reports
+/// `BROWSER_PROCESS_EXITED`, which is given up on at once, without a reload,
+/// and the dead WebView still shuts down.
+#[test]
+fn a_killed_browser_process_is_reported_without_a_reload() {
+    let mut f = Fixture::open(
+        "# Kill the browser
+",
+    );
+    f.ready_page();
+    let (_, pid) = f.window.test_viewer_runtime().expect("a ready WebView");
+    f.expect_failure = true;
+    kill_process(pid);
+    f.until("reported", |f| {
+        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+    });
+    assert_eq!(f.window.test_viewer_phase(), "failed");
+    assert_eq!(
+        f.window.test_viewer_failure().as_deref(),
+        Some("browser process exited"),
+        "reported as a browser exit, not a page crash"
+    );
+    noriba_gui::window::shutdown_viewers();
+    assert_eq!(f.window.test_viewer_phase(), "idle", "the host is gone");
+}
+
+/// A real render-process exit (the renderer is killed): WebView2 reports
+/// `RENDER_PROCESS_EXITED`, the page is reloaded once (a new renderer shows
+/// the document again), and killing that renderer within 30 s is reported.
+#[test]
+fn a_killed_render_process_is_reloaded_once_then_reported() {
+    let mut f = Fixture::open(
+        "# Kill the renderer
+",
+    );
+    f.ready_page();
+    f.until_eval(
+        "document.querySelector('#doc h1')?.textContent",
+        "\"Kill the renderer\"",
+    );
+    let first = f.window.test_viewer_renderer_pids();
+    assert_eq!(first.len(), 1, "one page, one renderer: {first:?}");
+    kill_process(first[0]);
+    f.until("a new renderer with the page ready", |f| {
+        let now = f.window.test_viewer_renderer_pids();
+        !now.is_empty() && !now.contains(&first[0]) && f.window.test_viewer_page_ready()
+    });
+    f.until_eval(
+        "document.querySelector('#doc h1')?.textContent",
+        "\"Kill the renderer\"",
+    );
+    assert_eq!(
+        f.app().test_viewer_platform_error(),
+        None,
+        "the first crash reloads"
+    );
+    let second = f.window.test_viewer_renderer_pids();
+    f.expect_failure = true;
+    for pid in second {
+        kill_process(pid);
+    }
+    f.until("reported", |f| {
+        f.app().test_viewer_platform_error().as_deref() == Some("表示できませんでした")
+    });
+    assert_eq!(
+        f.window.test_viewer_failure().as_deref(),
+        Some("page process failed again")
+    );
+}
+
+/// An attach that fails after the WebView's visual was added to the window
+/// is reported like any failed creation (its cleanup closing the controller
+/// and removing the visual is what the exit test's `attach-fails` role
+/// proves: nothing is left to outlive `main`).
+#[test]
+fn an_attach_that_fails_after_adding_its_visual_is_reported() {
+    let mut f = Fixture::open_without_waiting(
+        "# x
+",
+    );
+    f.expect_failure = true;
+    f.window.test_fail_next_viewer_attach();
+    f.until("platform error", |f| {
+        f.app().test_viewer_platform_error().as_deref()
+            == Some("ビューアを表示できません (WebView2 を作れませんでした)")
+    });
+    assert_eq!(f.window.test_viewer_phase(), "failed");
+    assert!(
+        f.window
+            .test_viewer_failure()
+            .is_some_and(|m| m.contains("after AddVisual")),
+        "{:?}",
+        f.window.test_viewer_failure()
+    );
+}
+
+/// The App declares and the window minimizes while the host is taken out
+/// (a COM call made from inside the host pumps messages, and a WM_PAINT /
+/// WM_SIZE runs then): both are kept and applied by the next flush, with no
+/// new frame needed.
+#[test]
+fn a_declaration_or_minimize_made_while_the_host_is_out_is_applied() {
+    use windows::Win32::UI::WindowsAndMessaging::{SIZE_MINIMIZED, SIZE_RESTORED, WM_SIZE};
+    let mut f = Fixture::open(
+        "# Out
+",
+    );
+    f.until("visible", |f| f.window.test_viewer_visible() == Some(true));
+    let w = f.window;
+    w.test_viewer_with_host_out(|| {
+        f.h.send(WM_SIZE, SIZE_MINIMIZED as usize, 0);
+    });
+    w.test_viewer_flush();
+    assert_eq!(
+        w.test_viewer_visible(),
+        Some(false),
+        "the minimize was lost"
+    );
+    w.test_viewer_with_host_out(|| {
+        f.h.send(WM_SIZE, SIZE_RESTORED as usize, (600 << 16) | 800);
+    });
+    w.test_viewer_flush();
+    assert_eq!(w.test_viewer_visible(), Some(true), "the restore was lost");
+    let tid = f.tid;
+    w.test_viewer_with_host_out(|| {
+        f.h.handler_mut().app_mut().close_viewer(tid);
+        f.h.send(WM_PAINT, 0, 0);
+    });
+    assert!(
+        w.test_viewer_surface().is_some_and(|s| !s.visible) || w.test_viewer_surface().is_none(),
+        "the App declared the closed viewer"
+    );
+    w.test_viewer_flush();
+    assert_eq!(
+        w.test_viewer_visible(),
+        Some(false),
+        "the declaration was lost"
+    );
 }

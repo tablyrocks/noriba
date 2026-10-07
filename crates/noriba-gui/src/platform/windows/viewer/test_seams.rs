@@ -84,6 +84,21 @@ pub(super) fn take_injected_failure(hwnd: HWND) -> Option<ViewerFailure> {
     INJECTED.with(|m| m.borrow_mut().remove(&super::key(hwnd)))
 }
 
+thread_local! {
+    static FAIL_ATTACH: RefCell<std::collections::HashSet<isize>> =
+        RefCell::new(std::collections::HashSet::new());
+}
+
+/// Make the next `WebView::attach` of this window fail right after its
+/// visual was added (the cleanup path of a half-made WebView).
+pub fn inject_attach_failure(hwnd: HWND) {
+    FAIL_ATTACH.with(|s| s.borrow_mut().insert(super::key(hwnd)));
+}
+
+pub(super) fn take_attach_failure(hwnd: HWND) -> bool {
+    FAIL_ATTACH.with(|s| s.borrow_mut().remove(&super::key(hwnd)))
+}
+
 /// Queue a `ProcessFailed` exactly as the WebView2 callback would.
 pub fn process_failed(hwnd: HWND) {
     super::queue_internal(hwnd, super::Internal::ProcessFailed);
@@ -117,4 +132,40 @@ pub fn leak_past_destroy(hwnd: HWND) {
     if let Some(h) = super::HOSTS.with(|m| m.borrow_mut().remove(&super::key(hwnd))) {
         LEAKED.with(|l| l.borrow_mut().push(h));
     }
+}
+
+/// Move real focus into the ready page as a click would, without a
+/// declaration: the page's `GotFocus` is then the only news the App gets.
+pub fn move_focus_unannounced(hwnd: HWND) {
+    super::with_host(hwnd, |h| {
+        if let Phase::Ready(wv) = &h.phase {
+            wv.move_focus();
+        }
+    });
+}
+
+/// Apply what is queued for this window now (as `WM_NORIBA_VIEWER` would,
+/// without handing events to the App).
+pub fn flush(hwnd: HWND) {
+    super::flush(hwnd);
+}
+
+/// Run `f` while this window's host is taken out, as during a COM call
+/// made from `with_host` that pumps messages.
+pub fn with_host_out(hwnd: HWND, f: impl FnOnce()) {
+    super::with_host(hwnd, |_| f());
+}
+
+/// The environment exists and its controller has not been applied yet.
+pub fn awaiting_controller(hwnd: HWND) -> bool {
+    super::with_host(hwnd, |h| h.pending_env.is_some()).unwrap_or(false)
+}
+
+/// The process ids of the ready WebView's renderer processes.
+pub fn renderer_pids(hwnd: HWND) -> Vec<u32> {
+    super::with_host(hwnd, |h| match &h.phase {
+        Phase::Ready(wv) => wv.renderer_process_ids(),
+        _ => Vec::new(),
+    })
+    .unwrap_or_default()
 }

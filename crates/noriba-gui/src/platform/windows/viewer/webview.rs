@@ -116,17 +116,44 @@ impl WebView {
         unsafe {
             let controller: ICoreWebView2Controller =
                 composition.cast().map_err(e("Controller"))?;
-            let webview = controller.CoreWebView2().map_err(e("CoreWebView2"))?;
-            let visual = dcomp.device.CreateVisual().map_err(e("CreateVisual"))?;
-            dcomp
-                .root
-                .AddVisual(&visual, false, None::<&IDCompositionVisual>)
-                .map_err(e("AddVisual"))?;
-            composition
-                .SetRootVisualTarget(&visual)
-                .map_err(e("SetRootVisualTarget"))?;
-            controller.SetIsVisible(false).map_err(e("SetIsVisible"))?;
-            dcomp.device.Commit().map_err(e("Commit"))?;
+            // A failure past this point closes the controller (and unhooks
+            // the visual once it was added) before it is released: a
+            // controller released without `Close()` stays alive until process
+            // teardown, which raises the exit exception (spike 2).
+            let abandon = |err: String, visual: Option<&IDCompositionVisual>| {
+                if let Some(visual) = visual {
+                    let _ = composition.SetRootVisualTarget(None::<&windows::core::IUnknown>);
+                    let _ = dcomp.root.RemoveVisual(visual);
+                    let _ = dcomp.device.Commit();
+                }
+                let _ = controller.Close();
+                err
+            };
+            let webview = controller
+                .CoreWebView2()
+                .map_err(|err| abandon(e("CoreWebView2")(err), None))?;
+            let visual = dcomp
+                .device
+                .CreateVisual()
+                .map_err(|err| abandon(e("CreateVisual")(err), None))?;
+            let hooked = (|| -> Result<(), String> {
+                dcomp
+                    .root
+                    .AddVisual(&visual, false, None::<&IDCompositionVisual>)
+                    .map_err(e("AddVisual"))?;
+                if super::test_seams::take_attach_failure(hwnd) {
+                    return Err("injected: attach failed after AddVisual".into());
+                }
+                composition
+                    .SetRootVisualTarget(&visual)
+                    .map_err(e("SetRootVisualTarget"))?;
+                controller.SetIsVisible(false).map_err(e("SetIsVisible"))?;
+                dcomp.device.Commit().map_err(e("Commit"))?;
+                Ok(())
+            })();
+            if let Err(err) = hooked {
+                return Err(abandon(err, Some(&visual)));
+            }
             let mut wv = WebView {
                 hwnd,
                 env,
@@ -315,6 +342,9 @@ impl WebView {
 
             // A dead browser or page process: the host reloads once, then
             // gives up (spec 7.4). Other helper processes recover on their own.
+            // Known limit (roadmap Backlog 5.3): `RENDER_PROCESS_UNRESPONSIVE`
+            // (a hung page) is ignored; the page stays frozen until it
+            // recovers or its process exits.
             self.webview
                 .add_ProcessFailed(
                     &ProcessFailedEventHandler::create(Box::new(move |_, args| {
@@ -381,6 +411,38 @@ impl WebView {
         let mut pid = 0u32;
         unsafe { self.webview.BrowserProcessId(&mut pid) }.ok()?;
         Some(pid)
+    }
+
+    /// The renderer processes of this WebView's environment (test
+    /// diagnostics; a viewer has one page, so normally one renderer).
+    pub(super) fn renderer_process_ids(&self) -> Vec<u32> {
+        let Ok(env8) = self.env.cast::<ICoreWebView2Environment8>() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        unsafe {
+            let Ok(infos) = env8.GetProcessInfos() else {
+                return out;
+            };
+            let mut n = 0u32;
+            if infos.Count(&mut n).is_err() {
+                return out;
+            }
+            for i in 0..n {
+                let Ok(info) = infos.GetValueAtIndex(i) else {
+                    continue;
+                };
+                let mut kind = COREWEBVIEW2_PROCESS_KIND::default();
+                let mut pid = 0i32;
+                if info.Kind(&mut kind).is_ok()
+                    && kind == COREWEBVIEW2_PROCESS_KIND_RENDERER
+                    && info.ProcessId(&mut pid).is_ok()
+                {
+                    out.push(pid as u32);
+                }
+            }
+        }
+        out
     }
 
     /// Position and clip the page (spike 2: bounds and the visual offset must
@@ -488,6 +550,16 @@ impl WebView {
                 tracing::debug!(error = %e, "Controller.Close failed");
             }
         }
+    }
+}
+
+/// Close a controller that never became a `WebView` (it arrived after its
+/// host was gone): released without `Close()` it would outlive `main`.
+pub(super) fn close_unattached(cc: &ICoreWebView2CompositionController) {
+    if let Ok(controller) = cc.cast::<ICoreWebView2Controller>()
+        && let Err(e) = unsafe { controller.Close() }
+    {
+        tracing::debug!(error = %e, "viewer: closing a queued controller failed");
     }
 }
 

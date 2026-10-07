@@ -182,14 +182,22 @@ impl ViewerHost {
             Internal::PageFocus(focused) => {
                 let move_pending = std::mem::take(&mut self.move_focus_pending);
                 let still_wanted = self.declared.as_ref().is_some_and(|s| s.focus);
-                if focused && on_got_focus(move_pending, still_wanted) == GotFocus::HandBack {
-                    // The LostFocus this causes is reported as usual.
-                    self.page_has_focus = true;
-                    unsafe {
-                        let _ =
-                            windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.hwnd));
+                match focused.then(|| on_got_focus(move_pending, still_wanted)) {
+                    Some(GotFocus::HandBack) => {
+                        // The LostFocus this causes is reported as usual.
+                        self.page_has_focus = true;
+                        unsafe {
+                            let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(
+                                self.hwnd,
+                            ));
+                        }
+                        return;
                     }
-                    return;
+                    Some(GotFocus::Absorb) => {
+                        self.page_has_focus = true;
+                        return;
+                    }
+                    Some(GotFocus::Report) | None => {}
                 }
                 self.page_has_focus = focused;
                 if focused {
@@ -327,18 +335,26 @@ pub(super) enum GotFocus {
     Report,
     /// Give focus straight back to the window, unreported.
     HandBack,
+    /// Keep it, unreported: the App asked for it and already holds it.
+    Absorb,
 }
 
 /// What to do with a `GotFocus`. One that answers our own `MoveFocus`
-/// (`move_pending`) after `focus: false` was declared (`still_wanted` is
-/// false) is late: the user already asked for the terminal again (e.g.
-/// Ctrl+Shift+E twice quickly), so reporting it would pull focus back into
-/// the page. Every other `GotFocus` (a click) is the user's choice.
+/// (`move_pending`) is the App's own request coming true, never news:
+/// - after `focus: false` was declared (`still_wanted` is false) it is late:
+///   the user already asked for the terminal again (e.g. Ctrl+Shift+E twice
+///   quickly), so it is handed back;
+/// - while still wanted it is kept but not reported: the App already has
+///   focus, and a report queued behind a key the App has not handled yet
+///   (Ctrl+Shift+E pressed in the page) would focus the page again after
+///   that key moved focus away.
+///
+/// Every other `GotFocus` (a click) is the user's choice and is reported.
 pub(super) fn on_got_focus(move_pending: bool, still_wanted: bool) -> GotFocus {
-    if move_pending && !still_wanted {
-        GotFocus::HandBack
-    } else {
-        GotFocus::Report
+    match (move_pending, still_wanted) {
+        (true, false) => GotFocus::HandBack,
+        (true, true) => GotFocus::Absorb,
+        (false, _) => GotFocus::Report,
     }
 }
 
@@ -347,12 +363,16 @@ mod tests {
     /// Ctrl+Shift+E pressed twice quickly: the `GotFocus` answering the
     /// first `MoveFocus` arrives after `focus: false` was declared. It must
     /// be handed back, not reported (the App would accept it and pull focus
-    /// back into the page). Any other `GotFocus` reaches the App.
+    /// back into the page). One that arrives while focus is still wanted is
+    /// kept without a report: the App asked for it, and a report could land
+    /// behind a Ctrl+Shift+E from the page and focus the page again
+    /// (2026-10-08, the flaky `page_focus_and_key_events_reach_the_app_and_router`).
+    /// Any other `GotFocus` reaches the App.
     #[test]
     fn a_late_answer_to_our_own_move_focus_is_handed_back() {
         use super::{GotFocus, on_got_focus};
         assert_eq!(on_got_focus(true, false), GotFocus::HandBack);
-        assert_eq!(on_got_focus(true, true), GotFocus::Report);
+        assert_eq!(on_got_focus(true, true), GotFocus::Absorb);
         // A click into the page (no MoveFocus pending) is the user's choice.
         assert_eq!(on_got_focus(false, false), GotFocus::Report);
         assert_eq!(on_got_focus(false, true), GotFocus::Report);

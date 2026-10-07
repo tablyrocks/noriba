@@ -430,7 +430,30 @@ impl Drop for DepthGuard {
     }
 }
 
+thread_local! {
+    /// The handler is not called (see `with_handler_suspended`).
+    static HANDLER_SUSPENDED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Run `f` with the handler unreachable: every `call_handler` (from any
+/// window procedure of this thread, e.g. a message another thread or
+/// process sends while `f` pumps) returns `None` without calling it. For
+/// the exit path, where the App must not run again (`viewer::shutdown_all`).
+pub(super) fn with_handler_suspended<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HANDLER_SUSPENDED.set(self.0);
+        }
+    }
+    let _restore = Restore(HANDLER_SUSPENDED.replace(true));
+    f()
+}
+
 pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
+    if HANDLER_SUSPENDED.get() {
+        return None;
+    }
     let depth = DepthGuard::enter();
     let result = CURRENT_HANDLER.with(|slot| {
         if let Some(ap) = slot.borrow().as_ref() {
