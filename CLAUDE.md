@@ -902,7 +902,7 @@ Gate 1 for v0.5.0 still waits for plan 3, the macOS WKWebView). Invariants to pr
   bottom child.
 - A WebView2 browser-process exit is reported at once (no reload); a render-process failure
   reloads the page once, and another one within `CRASH_STABLE` (30 s) of that reload is reported
-  (`host::crash_gives_up`). Never re-arm the reload on the shell's `ready`: it is posted before
+  (`viewer::crash::crash_gives_up`, shared with macOS since plan 3). Never re-arm the reload on the shell's `ready`: it is posted before
   the document is pushed again, so a document that crashes the page would reload forever.
   `Phase::Failed` is final for that window. Giving up on a focused page hands keyboard focus
   back to the window (`SetFocus`) before the WebView goes, and `set_viewer_platform_error(Some)`
@@ -915,6 +915,62 @@ Gate 1 for v0.5.0 still waits for plan 3, the macOS WKWebView). Invariants to pr
   DOM (`test_viewer_eval_*`). The page's background colour and rounded clip have no observable
   test (manual VIEW-033). QA: `docs/qa/viewer.toml` VIEW-022..035 (VIEW-034 memory measure is
   to be taken by hand).
+
+v0.5.0 macOS WKWebView (plan 3 of 3, completed 2026-10-07 on `feature/v0.5.0-viewer-macos`; to be
+merged into `feature/v0.5.0-file-viewer`, then Gate 1 / Gate 2 for v0.5.0). Invariants to
+preserve:
+- The macOS window's content view is the `ContainerView` (`NoribaContainerView`, flipped, draws
+  nothing) holding, bottom to top, `TerminalView`, the viewer `NoribaPageView` (WKWebView) and
+  the toast `OverlayView` (a transparent, non-opaque `CAMetalLayer`; its `hitTest:` takes only
+  the toast cards, so the page body still hits the page). Only `ContainerView::performKeyEquivalent:`
+  asks the router (skipped while a sheet is attached; the sheet's `ModalView` asks);
+  `TerminalView`'s only forwards to super. While the page has focus its edit chords
+  (`viewer::keys::page_owns_key`, Cmd+C / V / A / X / Z) are left to it; WebKit re-sends unused
+  keys, so that check stays side-effect free.
+- The WKWebView is created on the first visible declaration, then hidden and reused (never
+  destroyed: its memory does not come back, spike M8; `WKWebsiteDataStore.nonPersistentDataStore()`,
+  nothing written under `~/Library/WebKit`); it is created, placed and fed only on `apply_viewer`'s
+  own main-queue turn (queued by `Window::set_viewer_surface`, like `apply_sheets`), never while
+  the App is borrowed. WebKit delegates reach the App only through `TerminalView::dispatch(PendingInput::..)`.
+  Page pushes use the OS-neutral `PageSync`; the shell is served from `noriba-viewer://app/` by
+  `NoribaSchemeHandler` (a stopped scheme task is never answered: answering raises an exception);
+  only that origin is navigable (an in-page anchor is a same-document navigation; a committed
+  full navigation marks the page not ready until the shell posts `ready` again).
+- Mouse input goes to the WKWebView directly (AppKit hit-testing); `TerminalView::mouseMoved:`
+  reports one `MouseLeave` over the page and stays quiet. Page focus follows the real first
+  responder (`NoribaPageView` `becomeFirstResponder` / `resignFirstResponder`), and a declared
+  focus moves the first responder; hiding a focused page (closing the viewer, giving up on it)
+  hands focus to the terminal first, not to AppKit's next key view. While the page has focus `flagsChanged:` reaches only
+  the WKWebView, so a local `flagsChanged` monitor (installed with the page, acting only while
+  the page has focus in the main window, so the terminal's own `flagsChanged:` never runs twice)
+  hands it to the terminal view (the Cmd release commits a project cycle).
+- A WebContent termination reloads the page once (or loads the shell again when nothing had
+  committed); another one within `CRASH_STABLE` of that reload gives up - the same
+  `viewer::crash` rule as Windows. `windowDidMiniaturize:` hides the page itself (the App renders
+  nothing while minimized).
+- `applicationWillTerminate:` releases the page (script message handler removed, navigation
+  delegate cleared, page and overlay out of the view tree) before AppKit exits
+  (`tests/viewer_exit_macos.rs`, `harness = false`, re-executes itself and quits a child for
+  real, also from the ExitApp sheet over a focused page). A `terminate:` sent while a sheet is
+  attached is ignored by AppKit without asking `applicationShouldTerminate:` (pre-existing since
+  v0.4.20), so the test quits through the sheet's Quit button.
+- Test harness: `WindowClass::Offscreen` windows use `NSWindowAnimationBehavior::None`: an
+  animated off-screen window leaked `NSAnimation` GCD workers (blocked in
+  `-[NSAnimation _runBlocking]`), and after ~64 harnesses the exhausted GCD pool stalled WebKit
+  page loads in a full `macos_events` run. The harness page is hidden (off-screen window), so
+  WebKit runs no animation frames there (`document.visibilityState` is `hidden`); a test that
+  needs one belongs on a real display (manual row).
+- `cargo xtask bundle` ships `noriba-cli` as `Contents/MacOS/noriba-cli` (spec 6.1): signed on
+  its own first (`--identifier rocks.tably.noriba-cli`, hardened runtime, no `--deep`), then the
+  app; `verify` checks both executables for the runtime flag and no entitlements, and
+  `build_bundle` runs `noriba-cli --version` from the signed bundle before replacing the old one.
+  The shells' `PATH` gets the app's `Contents/MacOS` (plan 1 `apply_session_env`).
+- File watching: `fseventsd` registration is a synchronous RPC (about 1 s under load), so watches
+  are registered off the loader thread and the first load never waits for it; tests that change
+  a file wait for the registration (`wait_registered`).
+- QA: `docs/qa/viewer.toml` VIEW-022..028 / 032 / 035 now cover macOS too, VIEW-036..042
+  (macOS keys / mouse / focus auto, VIEW-039 / 041 / 042 manual, VIEW-040 memory measure),
+  `docs/qa/macos-events.toml` MEV-027..038, `docs/qa/app-bundle.toml` BUNDLE-015 / 016.
 
 v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
 PoC — 7-spike technology validation for macOS Apple Silicon port. All 7 spikes
