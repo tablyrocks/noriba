@@ -520,6 +520,34 @@ const TESTS: &[MainThreadTest] = &[
             viewer::mev029_a_terminal_selection_continues_over_the_page,
         )
     },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_page_focus_follows_the_first_responder_both_ways",
+            viewer::mev030_page_focus_follows_the_first_responder_both_ways,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_declared_focus_moves_the_first_responder",
+            viewer::mev030_declared_focus_moves_the_first_responder,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev030_hiding_the_focused_page_hands_focus_to_the_terminal",
+            viewer::mev030_hiding_the_focused_page_hands_focus_to_the_terminal,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev031_cmd_release_in_the_page_commits_the_project_cycle",
+            viewer::mev031_cmd_release_in_the_page_commits_the_project_cycle,
+        )
+    },
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

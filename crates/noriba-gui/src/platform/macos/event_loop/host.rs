@@ -123,6 +123,7 @@ impl MacHost {
             PendingInput::ViewerCreated => self.app.on_viewer_webview_created(),
             PendingInput::ViewerUnavailable(msg) => self.app.set_viewer_platform_error(Some(msg)),
             PendingInput::ViewerMessage(json) => self.app.on_viewer_message(&json),
+            PendingInput::ViewerFocus(f) => self.app.on_viewer_platform_focus(f),
         }
     }
 

@@ -7,6 +7,7 @@
 //! ever held across an AppKit / WebKit call.
 
 mod delegates;
+mod flags_monitor;
 mod page_view;
 pub(crate) mod scheme;
 
@@ -56,6 +57,12 @@ pub(crate) struct Page {
     pub(crate) sync: PageSync,
     /// The `--bg` last painted under the page.
     background: Option<String>,
+    /// The declared focus last applied to the real first responder
+    /// (`apply_viewer`); `None` until the first turn.
+    focus_applied: Option<bool>,
+    /// Hands flagsChanged to the terminal while the page has focus; removed
+    /// with the page (`None`: AppKit gave no monitor).
+    _flags: Option<flags_monitor::FlagsMonitor>,
 }
 
 impl Page {
@@ -118,15 +125,27 @@ pub(crate) fn apply_viewer(
             }
         }
     }
-    let Some((web, old_frame, old_hidden)) = host
+    let Some((web, old_frame, old_hidden, focus_applied)) = host
         .borrow()
         .page
         .as_ref()
-        .map(|p| (p.web.clone(), p.frame, p.hidden))
+        .map(|p| (p.web.clone(), p.frame, p.hidden, p.focus_applied))
     else {
         return;
     };
     let visible = spec.as_ref().is_some_and(|s| s.visible);
+    // The declared focus becomes the real first responder, once per change
+    // (a click into the page focuses it before the App re-renders, so an
+    // unchanged `focus: false` must not take it back). A hidden page never
+    // keeps focus: it goes to the terminal before the page is hidden, not
+    // to whatever AppKit picks as the next key view.
+    let want_focus = visible && spec.as_ref().is_some_and(|s| s.focus);
+    if !want_focus && (!visible || focus_applied != Some(false)) {
+        if container.page_has_focus() {
+            focus_view(container, terminal.as_super());
+        }
+        set_focus_applied(host, false);
+    }
     if let Some(f) = spec.as_ref().map(body_frame)
         && old_frame != Some(f)
     {
@@ -140,6 +159,10 @@ pub(crate) fn apply_viewer(
         if let Some(p) = host.borrow_mut().page.as_mut() {
             p.hidden = Some(!visible);
         }
+    }
+    if want_focus && focus_applied != Some(true) && focus_view(container, web.as_super().as_super())
+    {
+        set_focus_applied(host, true);
     }
     // Feed the page (`PageSync`, shared with Windows): collected inside the
     // borrow, sent after it.
@@ -171,6 +194,20 @@ pub(crate) fn apply_viewer(
         // SAFETY: main thread; no completion handler (the page's own calls
         // report nothing back).
         unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(&js), None) };
+    }
+}
+
+/// Make `view` the container window's first responder (no host borrow is
+/// held: the page's responder overrides dispatch to the App).
+fn focus_view(container: &ContainerView, view: &NSView) -> bool {
+    container
+        .window()
+        .is_some_and(|w| w.makeFirstResponder(Some(view)))
+}
+
+fn set_focus_applied(host: &RefCell<ViewerHost>, focus: bool) {
+    if let Some(p) = host.borrow_mut().page.as_mut() {
+        p.focus_applied = Some(focus);
     }
 }
 
@@ -226,7 +263,7 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         );
         config
     };
-    let web = page_view::NoribaPageView::new(mtm, NSRect::ZERO, &config);
+    let web = page_view::NoribaPageView::new(mtm, NSRect::ZERO, &config, terminal);
     // SAFETY: `delegate` is a live WKNavigationDelegate, kept alive by
     // `Page` for as long as the web view exists.
     unsafe { web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
@@ -279,6 +316,8 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         ready: false,
         sync: PageSync::default(),
         background: None,
+        focus_applied: None,
+        _flags: flags_monitor::FlagsMonitor::install(terminal, container),
     })
 }
 

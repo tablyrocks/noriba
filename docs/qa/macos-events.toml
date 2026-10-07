@@ -340,3 +340,25 @@ tests = [
   "noriba-gui[test:macos_events]::viewer::mev029_moving_over_the_page_sends_one_leave",
   "noriba-gui[test:macos_events]::viewer::mev029_a_terminal_selection_continues_over_the_page",
 ]
+
+[[item]]
+id = "MEV-030"
+title = "becomeFirstResponder / resignFirstResponder on NoribaPageView (v0.5.0): making the viewer page the main window's first responder makes the App see page focus, and making the terminal first responder clears it; a declared focus: true moves the first responder to the page and focus: false moves it back to the terminal; closing the viewer while the page has focus hands focus to the terminal (not AppKit's next key view) and a focus declared while the page is hidden is not applied"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev030_page_focus_follows_the_first_responder_both_ways",
+  "noriba-gui[test:macos_events]::viewer::mev030_declared_focus_moves_the_first_responder",
+  "noriba-gui[test:macos_events]::viewer::mev030_hiding_the_focused_page_hands_focus_to_the_terminal",
+]
+
+[[item]]
+id = "MEV-031"
+title = "flagsChanged local monitor with the viewer page focused (v0.5.0): with the page as first responder, a Cmd press and release sent through NSApp.sendEvent: reach the terminal through the monitor, so a Cmd+Down project cycle (decided by the router through the window's performKeyEquivalent:) is not committed while Cmd is held and is committed on the release, with exactly one KeyUp dispatched"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev031_cmd_release_in_the_page_commits_the_project_cycle",
+]

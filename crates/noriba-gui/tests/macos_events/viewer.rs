@@ -602,3 +602,122 @@ pub fn mev029_a_terminal_selection_continues_over_the_page() {
         "the drag over the page made a selection"
     );
 }
+
+/// MEV-030: the page's real focus reaches the App both ways
+/// (`becomeFirstResponder` / `resignFirstResponder` on `NoribaPageView`).
+pub fn mev030_page_focus_follows_the_first_responder_both_ways() {
+    let (h, _, _) = open_viewer("# F\n");
+    ready(&h);
+    focus_page(&h);
+    h.pump_until("app sees page focus", |h| {
+        h.with_app(|a| a.viewer_focused())
+    });
+    assert!(
+        h.main
+            .window
+            .makeFirstResponder(Some(h.main.view.as_super()))
+    );
+    h.pump_until("app sees terminal focus", |h| {
+        !h.with_app(|a| a.viewer_focused())
+    });
+}
+
+/// MEV-030: the declared focus moves the real first responder, both ways.
+pub fn mev030_declared_focus_moves_the_first_responder() {
+    let (h, _, _) = open_viewer("# F\n");
+    ready(&h);
+    h.with_app(|a| a.set_viewer_focused(true));
+    h.render();
+    h.pump_until("page is first responder", |h| {
+        h.main.container.page_has_focus()
+    });
+    assert!(h.with_app(|a| a.viewer_focused()));
+    h.with_app(|a| a.set_viewer_focused(false));
+    h.render();
+    h.pump_until("terminal is first responder", |h| {
+        is_terminal_first_responder(h)
+    });
+    assert!(!h.with_app(|a| a.viewer_focused()));
+}
+
+/// MEV-030: hiding the page while it has focus hands focus to the terminal
+/// (not to whatever AppKit picks as the next key view), and a hidden page
+/// is never focused.
+pub fn mev030_hiding_the_focused_page_hands_focus_to_the_terminal() {
+    let (h, _, tid) = open_viewer("# F\n");
+    ready(&h);
+    focus_page(&h);
+    h.pump_until("app sees page focus", |h| {
+        h.with_app(|a| a.viewer_focused())
+    });
+    h.with_app(|a| a.close_viewer(tid));
+    h.render();
+    h.pump_until("hidden", |h| {
+        h.main_window_services().test_viewer_hidden() == Some(true)
+    });
+    assert!(is_terminal_first_responder(&h), "the terminal has focus");
+    assert!(!h.with_app(|a| a.viewer_focused()));
+    // A focus declared while the page is hidden is not applied.
+    h.with_app(|a| a.set_viewer_focused(true));
+    h.render();
+    for _ in 0..10 {
+        h.pump();
+    }
+    assert!(
+        !h.main.container.page_has_focus(),
+        "a hidden page never gets focus"
+    );
+}
+
+fn is_terminal_first_responder(h: &MacHarness) -> bool {
+    let terminal: &AnyObject = h.main.view.as_ref();
+    h.main
+        .window
+        .firstResponder()
+        .is_some_and(|r| std::ptr::eq::<AnyObject>(r.as_ref(), terminal))
+}
+
+/// MEV-031: the project cycle commits on the Cmd release even when the
+/// page has focus (flagsChanged then reaches only the WKWebView; the local
+/// monitor hands it to the terminal view).
+pub fn mev031_cmd_release_in_the_page_commits_the_project_cycle() {
+    let (h, _, _) = open_viewer("# C\n");
+    ready(&h);
+    h.with_app(|app| app.test_state_mut().add_project("second".into()));
+    h.render();
+    let first = h.with_app(|app| app.test_state_mut().active_project);
+    focus_page(&h);
+    let win = h.window_number();
+    // Delivered as AppKit delivers it; the local monitor sees it first.
+    h.main
+        .app
+        .sendEvent(&events::flags_changed(win, F::Command, kc::COMMAND));
+    let down = events::key_down(win, F::Command, "\u{F701}", "\u{F701}", kc::DOWN);
+    assert!(h.main.window.performKeyEquivalent(&down));
+    let (active, front) = h.with_app(|app| {
+        let st = app.test_state_mut();
+        (st.active_project, st.projects[0].id)
+    });
+    assert_ne!(active, first, "the cycle activates the next project");
+    assert_eq!(Some(front), first, "not committed while Cmd is held");
+    h.take_dispatched();
+    h.main
+        .app
+        .sendEvent(&events::flags_changed(win, F::empty(), kc::COMMAND));
+    h.pump();
+    let key_ups = h
+        .take_dispatched()
+        .iter()
+        .filter(|i| matches!(i, PendingInput::KeyUp(_)))
+        .count();
+    assert_eq!(key_ups, 1, "one release");
+    let (active, front) = h.with_app(|app| {
+        let st = app.test_state_mut();
+        (st.active_project, st.projects[0].id)
+    });
+    assert_eq!(
+        Some(front),
+        active,
+        "releasing Cmd committed the MRU reorder"
+    );
+}
