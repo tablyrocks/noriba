@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.24** (Windows menu bar + About dialog; completed 2026-10-06) / **v0.5.0-mac.6** (local app bundle; completed 2026-10-06): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.0** (file viewer, the first release on both OSes; Gate 2 passed 2026-10-08, Gate 1 = the `docs/qa/results/v0.5.0-*.json` records; previous: v0.4.24 / v0.5.0-mac.6, completed 2026-10-06): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
