@@ -91,6 +91,8 @@ pub struct TerminalViewIvars {
     /// Whether Command was down at the last `flagsChanged:`, to detect its
     /// release (commits a Cmd+↑/↓ project cycle, spec §1-2).
     cmd_down: Cell<bool>,
+    /// The pointer is over the viewer page body (v0.5.0 `mouseMoved:`).
+    pub(super) over_page: Cell<bool>,
 }
 
 define_class!(
@@ -138,7 +140,7 @@ define_class!(
 
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
-            self.dispatch_mouse_move(event);
+            self.mouse_moved_or_leave_for_page(event);
         }
 
         #[unsafe(method(mouseUp:))]
@@ -588,6 +590,7 @@ impl TerminalView {
             ctrl_down: Cell::new(false),
             services: RefCell::new(None),
             cmd_down: Cell::new(false),
+            over_page: Cell::new(false),
         });
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -654,7 +657,7 @@ impl TerminalView {
         view_point_to_px(p.x, p.y, backing_scale_factor(self))
     }
 
-    fn dispatch_mouse_move(&self, event: &NSEvent) {
+    pub(super) fn dispatch_mouse_move(&self, event: &NSEvent) {
         let (x, y) = self.event_px(event);
         let buttons = pressed_buttons_to_mask(os_state::pressed_mouse_buttons());
         let mods = ns_modifiers_to_mods(event.modifierFlags());

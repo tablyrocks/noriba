@@ -285,6 +285,9 @@ mod attention;
 mod sync;
 
 mod input;
+/// macOS: the viewer page's key-equivalent decision (`ContainerView`).
+#[cfg(target_os = "macos")]
+pub(crate) use input::router::key_mods_from_bits;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 
 mod about;

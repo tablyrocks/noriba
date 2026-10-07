@@ -7,12 +7,16 @@
 
 use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSAutoresizingMaskOptions, NSEvent, NSView};
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSEvent, NSEventType, NSView};
 use objc2_foundation::{MainThreadMarker, NSRect};
 
+use crate::app::key_mods_from_bits;
 use crate::platform::macos::os_state;
+use crate::platform::macos::viewer::responder_in_page;
+use crate::shortcut::ShortcutScheme;
+use crate::viewer::keys::page_owns_key;
 
-use super::TerminalView;
+use super::{TerminalView, key_down_input};
 
 /// Instance variables for `ContainerView`.
 pub struct ContainerViewIvars {
@@ -49,11 +53,7 @@ define_class!(
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             // No early `return`: `define_class!` converts only the tail
             // expression to the selector's `Bool`.
-            let sheet_up = self
-                .window()
-                .is_some_and(|w| os_state::has_attached_sheet(&w));
-            let consumed = !sheet_up
-                && !self.page_owns(event)
+            let consumed = self.asks_router(event)
                 && self
                     .terminal()
                     .is_some_and(|t| t.key_equivalent_consumed(event));
@@ -95,8 +95,45 @@ impl ContainerView {
     }
 
     /// Whether the viewer page has focus and `event` is one of its edit
-    /// chords, which the page handles itself. No page exists yet, so never.
-    fn page_owns(&self, _event: &NSEvent) -> bool {
-        false
+    /// chords (Cmd+C / V / A / X / Z), which the page handles itself (spec
+    /// §4.4); every other chord still reaches the router before the page.
+    /// Side-effect free: WebKit re-sends the key equivalents the page did
+    /// not use, so the same event may be asked about twice (spike M2 (e)).
+    fn page_owns(&self, event: &NSEvent) -> bool {
+        if event.r#type() != NSEventType::KeyDown || !self.page_has_focus() {
+            return false;
+        }
+        let flags = event.modifierFlags();
+        let chars = event.charactersIgnoringModifiers().map(|s| s.to_string());
+        key_down_input(event.keyCode(), chars.as_deref(), flags).is_some_and(|input| {
+            input.vk.is_some_and(|vk| {
+                page_owns_key(vk, key_mods_from_bits(input.mods), ShortcutScheme::Mac)
+            })
+        })
+    }
+
+    /// Whether the viewer page (or a view inside it) is the window's first
+    /// responder.
+    pub fn page_has_focus(&self) -> bool {
+        self.window()
+            .and_then(|w| w.firstResponder())
+            .is_some_and(|r| responder_in_page(&r))
+    }
+
+    /// Whether `performKeyEquivalent:` asks the router for `event`: not
+    /// while a sheet is attached (its `ModalView` asks) nor for the page's
+    /// own edit chords. Side-effect free.
+    fn asks_router(&self, event: &NSEvent) -> bool {
+        let sheet_up = self
+            .window()
+            .is_some_and(|w| os_state::has_attached_sheet(&w));
+        !sheet_up && !self.page_owns(event)
+    }
+
+    /// Test-only: [`Self::asks_router`] (without asking the router or
+    /// calling `super`).
+    #[doc(hidden)]
+    pub fn test_would_ask_router(&self, event: &NSEvent) -> bool {
+        self.asks_router(event)
     }
 }

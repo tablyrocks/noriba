@@ -262,6 +262,24 @@ impl Window {
         Some(f(&mut viewer.get(mtm).borrow_mut()))
     }
 
+    /// Whether `point_dip` (the container's flipped points) is over the
+    /// viewer page: a page exists, the declaration is visible and the point
+    /// is inside its body. Reads only the remembered declaration.
+    pub fn viewer_body_contains(&self, (x, y): (f64, f64)) -> bool {
+        self.with_viewer_host(|h| {
+            let Some(spec) = h.declared.as_ref().filter(|s| s.visible) else {
+                return false;
+            };
+            if h.page.is_none() {
+                return false;
+            }
+            let r = spec.body_rect_dip;
+            let (left, top) = (f64::from(r.x), f64::from(r.y));
+            x >= left && x < left + f64::from(r.width) && y >= top && y < top + f64::from(r.height)
+        })
+        .unwrap_or(false)
+    }
+
     /// Test-only: the viewer WKWebView, once created.
     #[doc(hidden)]
     pub fn test_viewer_page(&self) -> Option<Retained<WKWebView>> {

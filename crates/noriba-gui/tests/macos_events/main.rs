@@ -484,6 +484,42 @@ const TESTS: &[MainThreadTest] = &[
             viewer::view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered,
         )
     },
+    // Page focus, key equivalents and hover (v0.5.0 plan 3 Task 5).
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev028_a_noriba_chord_in_the_page_runs_once",
+            viewer::mev028_a_noriba_chord_in_the_page_runs_once,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev028_page_edit_chords_are_left_to_the_page",
+            viewer::mev028_page_edit_chords_are_left_to_the_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev021_cmd_v_in_a_sheet_over_a_focused_page_pastes_once",
+            viewer::mev021_cmd_v_in_a_sheet_over_a_focused_page_pastes_once,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev029_moving_over_the_page_sends_one_leave",
+            viewer::mev029_moving_over_the_page_sends_one_leave,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev029_a_terminal_selection_continues_over_the_page",
+            viewer::mev029_a_terminal_selection_continues_over_the_page,
+        )
+    },
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

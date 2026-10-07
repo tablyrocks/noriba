@@ -17,11 +17,12 @@ use std::rc::Rc;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{ClassType, MainThreadOnly};
-use objc2_app_kit::{NSColor, NSView, NSWindowOrderingMode};
+use objc2::{ClassType, MainThreadOnly, Message};
+use objc2_app_kit::{NSColor, NSResponder, NSView, NSWindowOrderingMode};
 use objc2_foundation::{
     MainThreadMarker, NSError, NSJSONSerialization, NSJSONWritingOptions, NSNumber,
-    NSObjectNSKeyValueCoding, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest,
+    NSObjectNSKeyValueCoding, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
+    NSURLRequest,
 };
 use objc2_quartz_core::CACornerMask;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
@@ -171,6 +172,23 @@ pub(crate) fn apply_viewer(
         // report nothing back).
         unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(&js), None) };
     }
+}
+
+/// Whether `responder` is the viewer page or a view inside it (WebKit may
+/// make an inner view first responder). Reads only the view hierarchy.
+pub(crate) fn responder_in_page(responder: &NSResponder) -> bool {
+    let mut view = responder.downcast_ref::<NSView>().map(Message::retain);
+    while let Some(v) = view {
+        if v.isKindOfClass(page_view::NoribaPageView::class()) {
+            return true;
+        }
+        // SAFETY: AppKit does not retain a superview for its subview; the
+        // chain is in a window's view hierarchy, which keeps it alive
+        // on the main thread, and each superview is retained here before
+        // any other call.
+        view = unsafe { v.superview() };
+    }
+    false
 }
 
 /// The body rect in the (flipped) container's points: DIP on macOS.

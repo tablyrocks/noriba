@@ -249,3 +249,32 @@ impl TerminalView {
         self.window_services()
     }
 }
+
+/// v0.5.0 plan 3: the pointer over the viewer page.
+impl TerminalView {
+    /// `mouseMoved:`. Over the viewer page the WKWebView owns the pointer
+    /// and its cursor (spec §5.2): the terminal side gets one `MouseLeave`
+    /// when the pointer enters the page (clearing its hover), then nothing
+    /// until it is back over the terminal. Drags are not affected: AppKit
+    /// sends them to the view that took the press.
+    pub(super) fn mouse_moved_or_leave_for_page(&self, event: &NSEvent) {
+        // The page's frame is in the container's (flipped) points; the
+        // container is the window's content view.
+        let container = self.window().and_then(|w| w.contentView());
+        let over = match (container, self.window_services()) {
+            (Some(container), Some(services)) => {
+                let p = container.convertPoint_fromView(event.locationInWindow(), None);
+                services.viewer_body_contains((p.x, p.y))
+            }
+            _ => false,
+        };
+        if over {
+            if !self.ivars().over_page.replace(true) {
+                self.dispatch(PendingInput::MouseLeave);
+            }
+            return;
+        }
+        self.ivars().over_page.set(false);
+        self.dispatch_mouse_move(event);
+    }
+}

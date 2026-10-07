@@ -176,10 +176,21 @@ pub fn menu001_menu_bar_matches_the_spec() {
     );
     assert_in_order(&edit, &vec![row("Copy", "c", cmd), row("Paste", "v", cmd)]);
     assert_eq!(
-        &edit[..2],
-        &[row("Copy", "c", cmd), row("Paste", "v", cmd)],
-        "Copy and Paste lead the Edit menu"
+        &edit[..3],
+        &[
+            row("Copy", "c", cmd),
+            row("Paste", "v", cmd),
+            row("Select All", "a", cmd),
+        ],
+        "Copy, Paste and Select All lead the Edit menu"
     );
+    // v0.5.0: Select All is the page's (nil target, AppKit's selectAll:).
+    let select_all = items(&menu_named(&h, "Edit"))
+        .into_iter()
+        .find(|i| i.title().to_string() == "Select All")
+        .expect("Select All");
+    assert_eq!(select_all.action(), Some(objc2::sel!(selectAll:)));
+    assert!(select_all.target().is_none(), "nil target");
 
     // View: AppKit adds its own fn-F "Enter Full Screen" after ours, so the
     // list is checked in order, and the five noriba items must lead.

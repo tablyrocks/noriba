@@ -1,11 +1,16 @@
 //! v0.5.0 plan 3: the viewer WKWebView in the real window stack. The page
 //! is checked through its DOM (evaluateJavaScript), never pixels (§9.4).
 
+use noriba_gui::app::KeyRouted;
 use noriba_gui::platform::macos::event_loop::PendingInput;
+use noriba_gui::platform::macos::os_state;
+use noriba_gui::platform::macos::test_synth::events::{self, kc};
 use noriba_gui::platform::macos::test_synth::{HarnessDir, MacHarness};
 use noriba_gui::state::ids::TerminalId;
 use objc2::ClassType;
-use objc2_app_kit::NSView;
+use objc2::runtime::AnyObject;
+use objc2_app_kit::{NSEventModifierFlags as F, NSEventType as T, NSView};
+use objc2_foundation::{NSObjectProtocol, NSPoint};
 use objc2_quartz_core::CACornerMask;
 
 /// A harness with the viewer enabled and `md` open in the active terminal
@@ -211,15 +216,28 @@ pub fn view024_images_load_from_the_document_folder_and_escapes_do_not() {
     std::fs::create_dir_all(dir.join("img")).unwrap();
     std::fs::write(dir.join("img").join("a.png"), PNG).unwrap();
     std::fs::write(dir.parent().unwrap().join("secret.png"), PNG).unwrap();
-    std::fs::write(&doc, "![in](img/a.png)\n\n![out](../secret.png)\n").unwrap();
+    // WebKit normalises `../` away before the scheme sees it, so the
+    // folder / symlink check of the scheme is reached through an in-folder
+    // link pointing outside the document's folder.
+    std::os::unix::fs::symlink("../../secret.png", dir.join("img").join("link.png")).unwrap();
+    std::fs::write(
+        &doc,
+        "![in](img/a.png)\n\n![out](../secret.png)\n\n![link](img/link.png)\n",
+    )
+    .unwrap();
     ready(&h);
     until_eval(
         &h,
         "[...document.images].every(i => i.complete) && document.images.length",
-        "2",
+        "3",
     );
     assert_eq!(h.page_eval("document.images[0].naturalWidth"), "1");
     assert_eq!(h.page_eval("document.images[1].naturalWidth"), "0");
+    assert_eq!(
+        h.page_eval("document.images[2].naturalWidth"),
+        "0",
+        "a link out of the folder is refused"
+    );
 }
 
 pub fn view024_the_page_cannot_navigate_away_from_the_shell() {
@@ -305,6 +323,15 @@ pub fn view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered()
     });
 }
 
+/// Resets the viewer scheme's process-wide read delay when dropped.
+struct ResetAssetDelay(noriba_gui::platform::macos::window::Window);
+
+impl Drop for ResetAssetDelay {
+    fn drop(&mut self) {
+        self.0.test_set_doc_asset_delay(std::time::Duration::ZERO);
+    }
+}
+
 /// Review Focus 3: a scheme task WebKit stopped while its image is read on
 /// a background queue is never answered (answering raises an exception).
 /// The reads are slowed down so every reload stops one in flight.
@@ -314,14 +341,19 @@ pub fn view024_reloading_while_an_image_is_loading_does_not_crash() {
     let services = h.main_window_services();
     let dropped_before = services.test_viewer_dropped_asset_answers();
     services.test_set_doc_asset_delay(std::time::Duration::from_millis(300));
+    // The delay is process-wide: reset it even if this test panics.
+    let _reset = ResetAssetDelay(services.clone());
     std::fs::write(doc.parent().unwrap().join("big.png"), &big).unwrap();
     std::fs::write(&doc, "![big](big.png)\n").unwrap();
     ready(&h);
     until_eval(&h, "document.images.length", "1");
+    // Gone once a reload replaced the document.
+    h.page_eval("window.__marker = 1");
     for _ in 0..5 {
         h.page_eval("location.reload(); 1");
         h.pump();
     }
+    until_eval(&h, "window.__marker === undefined", "true");
     ready(&h);
     // The reloaded shell got the document again.
     until_eval(&h, "document.images.length", "1");
@@ -330,6 +362,234 @@ pub fn view024_reloading_while_an_image_is_loading_does_not_crash() {
     wait_page(&h, "a stopped task's read came back", |_| {
         services.test_viewer_dropped_asset_answers() > dropped_before
     });
-    services.test_set_doc_asset_delay(std::time::Duration::ZERO);
     assert_eq!(h.page_eval("1 + 1"), "2", "still alive");
+}
+
+/// `open_viewer`, but the active terminal is a `FakePty` session (a
+/// selection needs a grid), laid out by one frame before the viewer opens.
+fn open_viewer_with_session(md: &str) -> (MacHarness, TerminalId) {
+    let dir = HarnessDir::new();
+    let doc = dir.path().join("a.md");
+    std::fs::write(&doc, md).unwrap();
+    let h = MacHarness::boot_with_viewer(dir);
+    let (tid, _fake) = h.seed_fake_session();
+    h.with_app(|a| a.open_viewer(tid, doc));
+    h.render();
+    h.pump_until("page created", |h| {
+        h.main_window_services().test_viewer_page().is_some()
+    });
+    ready(&h);
+    h.render();
+    (h, tid)
+}
+
+/// Make the viewer page the main window's first responder.
+fn focus_page(h: &MacHarness) {
+    let page = h.main_window_services().test_viewer_page().unwrap();
+    assert!(h.main.window.makeFirstResponder(Some(page.as_super())));
+    assert!(h.main.container.page_has_focus(), "the page has focus");
+}
+
+/// Give WebKit time to re-send a key equivalent the page did not use
+/// (spike M2 (e)): it does so after the web process answered.
+fn settle_webkit(h: &MacHarness) {
+    for _ in 0..25 {
+        h.pump();
+    }
+}
+
+/// A Command chord through AppKit's key-equivalent search: the window's
+/// (content view first), then the main menu's.
+fn send_chord(h: &MacHarness, chars: &str, code: u16) {
+    let ev = events::key_down(h.window_number(), F::Command, chars, chars, code);
+    if !h.main.window.performKeyEquivalent(&ev) {
+        h.main.app.mainMenu().unwrap().performKeyEquivalent(&ev);
+    }
+}
+
+/// A point inside the page body, `(dx, dy)` from its top-left corner, in
+/// window coordinates (what `locationInWindow` carries).
+fn page_point(h: &MacHarness, dx: f64, dy: f64) -> NSPoint {
+    let spec = h.main_window_services().test_viewer_surface().unwrap();
+    let p = NSPoint::new(
+        f64::from(spec.body_rect_dip.x) + dx,
+        f64::from(spec.body_rect_dip.y) + dy,
+    );
+    let container: &NSView = h.main.container.as_super();
+    container.convertPoint_toView(p, None)
+}
+
+/// MEV-028 / Review Focus 1: a noriba chord pressed while the page has
+/// focus is decided once, by the router, and runs once (WebKit never gets
+/// it, so it is never re-sent).
+pub fn mev028_a_noriba_chord_in_the_page_runs_once() {
+    let (h, _, _) = open_viewer("# K\n");
+    ready(&h);
+    focus_page(&h);
+    let before = h.with_app(|a| a.test_fake_spawns().len());
+    h.take_key_routed();
+    send_chord(&h, "t", kc::T);
+    settle_webkit(&h);
+    assert_eq!(
+        h.take_key_routed(),
+        vec![KeyRouted::Consumed],
+        "one router decision"
+    );
+    assert_eq!(
+        h.with_app(|a| a.test_fake_spawns().len()),
+        before + 1,
+        "exactly one new terminal"
+    );
+}
+
+/// MEV-028: the page's edit chords are not taken by noriba while it has
+/// focus (the router is never asked, even when WebKit re-sends the chord),
+/// and Cmd+A selects the whole page through Edit > Select All. With the
+/// terminal focused the router is asked as before.
+pub fn mev028_page_edit_chords_are_left_to_the_page() {
+    let (h, _, _) = open_viewer("# K\n\nsome text\n");
+    ready(&h);
+    until_eval(
+        &h,
+        "document.querySelector('#doc p')?.textContent",
+        "\"some text\"",
+    );
+    focus_page(&h);
+    let a = events::key_down(h.window_number(), F::Command, "a", "a", kc::A);
+    for (chars, code) in [("c", kc::C), ("v", kc::V), ("x", kc::X), ("z", kc::Z)] {
+        let ev = events::key_down(h.window_number(), F::Command, chars, chars, code);
+        assert!(
+            !h.main.container.test_would_ask_router(&ev),
+            "Cmd+{chars} is the page's"
+        );
+    }
+    let t = events::key_down(h.window_number(), F::Command, "t", "t", kc::T);
+    assert!(
+        h.main.container.test_would_ask_router(&t),
+        "Cmd+T is noriba's"
+    );
+    h.take_key_routed();
+    send_chord(&h, "a", kc::A);
+    settle_webkit(&h);
+    assert!(h.take_key_routed().is_empty(), "the router was not asked");
+    // Edit > Select All sends `selectAll:` with a nil target, i.e. to the
+    // key window's first responder. No harness window is ever key (v0.4.18
+    // spike), so the action is sent to the first responder directly: the
+    // focused page implements it and selects the whole document.
+    let responder = h.main.window.firstResponder().expect("first responder");
+    assert!(responder.respondsToSelector(objc2::sel!(selectAll:)));
+    // SAFETY: `selectAll:` takes one optional sender; the page implements it.
+    let _: () = unsafe { objc2::msg_send![&*responder, selectAll: Option::<&AnyObject>::None] };
+    until_eval(
+        &h,
+        "getSelection().toString().includes('some text')",
+        "true",
+    );
+    // The terminal has focus again: Cmd+A is noriba's to decide.
+    assert!(
+        h.main
+            .window
+            .makeFirstResponder(Some(h.main.view.as_super()))
+    );
+    assert!(!h.main.container.page_has_focus());
+    assert!(h.main.container.test_would_ask_router(&a));
+}
+
+/// Ruling P3 (the page-focused MEV-021): with the page focused and a New
+/// Project sheet attached, Cmd+V pastes once into the sheet's field; the
+/// page never sees it.
+pub fn mev021_cmd_v_in_a_sheet_over_a_focused_page_pastes_once() {
+    let (h, _, _) = open_viewer("# K\n");
+    ready(&h);
+    h.page_eval(
+        "window.__keys = 0; window.__pastes = 0;\
+         addEventListener('keydown', () => window.__keys++, true);\
+         addEventListener('paste', () => window.__pastes++, true); 1",
+    );
+    focus_page(&h);
+    h.with_app(|a| assert!(a.window().write_clipboard_text("pasted")));
+    let n = events::key_down(h.window_number(), F::Command, "n", "n", kc::N);
+    assert!(h.main.window.performKeyEquivalent(&n), "Cmd+N consumed");
+    h.wait_for_sheets(1);
+    h.take_key_routed();
+    let sheet = h.sheet(0).expect("sheet");
+    let ev = events::key_down(sheet.windowNumber(), F::Command, "v", "v", kc::V);
+    if !sheet.performKeyEquivalent(&ev) {
+        // The main window's search must not decide it a second time.
+        let _ = h.main.window.performKeyEquivalent(&ev);
+        h.main.app.mainMenu().unwrap().performKeyEquivalent(&ev);
+    }
+    settle_webkit(&h);
+    assert_eq!(h.take_key_routed().len(), 1, "one router decision");
+    let field = h.with_app(|app| {
+        app.modal_stack()
+            .last()
+            .and_then(|m| m.text_field())
+            .map(|t| t.text.clone())
+            .unwrap_or_default()
+    });
+    assert_eq!(field, "pasted", "pasted exactly once");
+    assert_eq!(h.page_eval("[window.__keys, window.__pastes]"), "[0,0]");
+}
+
+/// MEV-029 / Review Focus 4: hovering the page sends one MouseLeave to the
+/// terminal side and nothing more; back over the terminal the moves flow
+/// again, and re-entering the page leaves once more.
+pub fn mev029_moving_over_the_page_sends_one_leave() {
+    let (h, _, _) = open_viewer("# M\n");
+    ready(&h);
+    h.render();
+    let win = h.window_number();
+    let moved = |p: NSPoint| {
+        h.main
+            .view
+            .mouseMoved(&events::mouse(T::MouseMoved, win, p, F::empty(), 0));
+    };
+    h.take_dispatched();
+    for dx in 0..3 {
+        moved(page_point(&h, 20.0 + f64::from(dx), 20.0));
+    }
+    assert_eq!(h.take_dispatched(), vec![PendingInput::MouseLeave]);
+    // Left of the page: the terminal side.
+    moved(page_point(&h, -40.0, 20.0));
+    let back = h.take_dispatched();
+    assert!(
+        matches!(back.as_slice(), [PendingInput::MouseMove { .. }]),
+        "{back:?}"
+    );
+    moved(page_point(&h, 30.0, 30.0));
+    moved(page_point(&h, 31.0, 30.0));
+    assert_eq!(h.take_dispatched(), vec![PendingInput::MouseLeave]);
+}
+
+/// MEV-029 / Review Focus 4: a terminal selection started on a cell keeps
+/// going while the drag crosses the page body (AppKit sends the drag to
+/// the view that took the press).
+pub fn mev029_a_terminal_selection_continues_over_the_page() {
+    let (h, _) = open_viewer_with_session("# S\n");
+    let win = h.window_number();
+    let start = h.cell_point(1, 1);
+    h.main
+        .view
+        .mouseDown(&events::mouse(T::LeftMouseDown, win, start, F::empty(), 1));
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0b1));
+    let over = page_point(&h, 40.0, 40.0);
+    h.main.view.mouseDragged(&events::mouse(
+        T::LeftMouseDragged,
+        win,
+        over,
+        F::empty(),
+        1,
+    ));
+    os_state::update_overrides_for_test(|o| o.pressed_mouse_buttons = Some(0));
+    h.main
+        .view
+        .mouseUp(&events::mouse(T::LeftMouseUp, win, over, F::empty(), 1));
+    h.pump();
+    assert!(
+        h.with_app(|a| a
+            .active_session()
+            .is_some_and(|s| s.terminal().selection().is_some())),
+        "the drag over the page made a selection"
+    );
 }

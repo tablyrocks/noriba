@@ -237,13 +237,14 @@ tests = [
 
 [[item]]
 id = "MEV-021"
-title = "performKeyEquivalent: with a sheet attached: Cmd+V on the sheet is consumed and pastes into the field; an unbound chord offered to the sheet and then to the main window reaches the router exactly once (the main window's ContainerView skips the router while a sheet is attached)"
+title = "performKeyEquivalent: with a sheet attached: Cmd+V on the sheet is consumed and pastes into the field; an unbound chord offered to the sheet and then to the main window reaches the router exactly once (the main window's ContainerView skips the router while a sheet is attached); with the viewer page focused under the sheet, Cmd+V offered to the sheet, the main window and the main menu is decided once by the router, pastes the clipboard exactly once into the field, and the page receives no keydown or paste event"
 introduced = "v0.4.20"
 os = ["macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::modal::mev021_cmd_v_pastes_into_the_sheet_field",
   "noriba-gui[test:macos_events]::modal::mev021_an_unbound_chord_reaches_the_router_once",
+  "noriba-gui[test:macos_events]::viewer::mev021_cmd_v_in_a_sheet_over_a_focused_page_pastes_once",
 ]
 
 [[item]]
@@ -315,4 +316,27 @@ os = ["macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::keys::mev027_the_terminal_view_never_asks_the_router",
+]
+
+[[item]]
+id = "MEV-028"
+title = "performKeyEquivalent: with the viewer page focused (v0.5.0): the ContainerView leaves Cmd+C / V / A / X / Z to the page without asking the router, also when WebKit re-sends the chord (Cmd+A through the window and the main menu: no router answer), while Cmd+T still reaches the router first and opens exactly one terminal after WebKit settles (one router answer); the focused page implements selectAll: (Edit > Select All's action) and it selects the whole document; with the terminal focused Cmd+A is the router's again"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev028_a_noriba_chord_in_the_page_runs_once",
+  "noriba-gui[test:macos_events]::viewer::mev028_page_edit_chords_are_left_to_the_page",
+  "noriba-gui[lib]::viewer::keys::tests::mac_edit_chords_belong_to_the_page",
+]
+
+[[item]]
+id = "MEV-029"
+title = "mouseMoved: over the viewer page body (v0.5.0): the TerminalView dispatches exactly one MouseLeave when the pointer enters the body and nothing for further moves there, dispatches MouseMove again back over the terminal and one more MouseLeave on re-entering; a left drag started on a terminal cell and dragged over the body (mouseDragged: to the TerminalView) still makes a terminal selection"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev029_moving_over_the_page_sends_one_leave",
+  "noriba-gui[test:macos_events]::viewer::mev029_a_terminal_selection_continues_over_the_page",
 ]
