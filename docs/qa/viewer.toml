@@ -340,21 +340,23 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-014"
-title = "The WSL bash / zsh hooks define a noriba-cli() fallback that tries $NORIBA_CLI before noriba-cli.exe on PATH (their text is checked on both OSes); on macOS the real bash and zsh run it: it runs the NORIBA_CLI exe when the exe is not on PATH (WSL appendWindowsPath=false), falls back to the exe on PATH, passes the distro name, and a noriba-cli already on PATH is not shadowed"
+title = "WSL noriba-cli is a real command, not a shell function: the hook files include bin/noriba-cli (a sh script that runs $NORIBA_CLI before noriba-cli.exe on PATH and passes the distro name), the WSL launch wrapper appends that folder to the END of PATH (a noriba-cli of the user's own earlier on PATH still wins) and stays valid POSIX sh, and the bash / zsh hooks define no noriba-cli() any more (checked on both OSes); on macOS a real non-interactive sh runs the written script: it runs the NORIBA_CLI exe when no exe is on PATH (WSL appendWindowsPath=false), falls back to the exe on PATH, and outside noriba says so and exits 2"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[lib]::shell_integration::tests::bash_and_zsh_hooks_define_a_noriba_cli_fallback_for_wsl",
+  "noriba-gui[lib]::shell_integration::tests::the_wsl_noriba_cli_script_prefers_noriba_cli_then_the_exe_on_path",
+  "noriba-gui[lib]::shell_integration::tests::wsl_sh_c_wrapper_appends_the_cli_folder_to_path",
+  "noriba-gui[lib]::shell_integration::tests::write_hook_files_writes_all_three_scripts",
 ]
 tests_macos = [
-  "noriba-gui[lib]::shell_integration::tests::bash_and_zsh_hooks_define_a_noriba_cli_fallback_for_wsl",
-  "noriba-gui[test:shell_integration_unix]::bash_noriba_cli_uses_the_exe_noriba_passes_when_it_is_not_on_path",
-  "noriba-gui[test:shell_integration_unix]::zsh_noriba_cli_uses_the_exe_noriba_passes_when_it_is_not_on_path",
-  "noriba-gui[test:shell_integration_unix]::bash_noriba_cli_falls_back_to_the_exe_and_passes_the_distro_name",
-  "noriba-gui[test:shell_integration_unix]::bash_noriba_cli_on_path_is_not_shadowed",
-  "noriba-gui[test:shell_integration_unix]::zsh_noriba_cli_falls_back_to_the_exe_and_passes_the_distro_name",
-  "noriba-gui[test:shell_integration_unix]::zsh_noriba_cli_on_path_is_not_shadowed",
+  "noriba-gui[lib]::shell_integration::tests::the_wsl_noriba_cli_script_prefers_noriba_cli_then_the_exe_on_path",
+  "noriba-gui[lib]::shell_integration::tests::wsl_sh_c_wrapper_appends_the_cli_folder_to_path",
+  "noriba-gui[lib]::shell_integration::tests::write_hook_files_writes_all_three_scripts",
+  "noriba-gui[test:shell_integration_unix]::the_cli_script_runs_the_exe_noriba_passes_from_a_non_interactive_shell",
+  "noriba-gui[test:shell_integration_unix]::the_cli_script_falls_back_to_the_exe_on_path",
+  "noriba-gui[test:shell_integration_unix]::the_cli_script_outside_noriba_says_so_and_exits_2",
+  "noriba-gui[test:shell_integration_unix]::wsl_wrapper_is_valid_posix_sh",
 ]
 
 [[item]]
@@ -481,7 +483,7 @@ tests = [
 
 [[item]]
 id = "VIEW-020"
-title = "A real WSL distribution: noriba-cli open reaches the viewer from a WSL bash and zsh shell, through WSLENV and the interop-appended PATH"
+title = "A real WSL distribution: noriba-cli open reaches the viewer from a WSL bash and zsh shell and from an agent's non-interactive shell (e.g. Claude Code's Bash tool), also with appendWindowsPath=false (through WSLENV, NORIBA_CLI and the bin folder the launch wrapper appends to PATH)"
 introduced = "v0.5.0"
 os = ["windows"]
 kind = "manual"

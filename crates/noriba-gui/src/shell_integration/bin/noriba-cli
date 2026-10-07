@@ -1,0 +1,17 @@
+#!/bin/sh
+# noriba-cli inside WSL (v0.5.0): a real command on PATH, so agents' own
+# non-interactive shells (Claude Code, Codex, ...) can run it too. noriba's
+# WSL launch wrapper appends this folder to the end of PATH (a noriba-cli
+# of the user's own earlier on PATH still wins). It runs the Windows
+# noriba-cli.exe: the path noriba passes in NORIBA_CLI first (WSL with
+# appendWindowsPath=false hides the Windows PATH), else the .exe on PATH,
+# and passes the distro name so WSL paths are translated.
+if [ -n "$NORIBA_CLI" ] && [ -x "$NORIBA_CLI" ]; then
+    exe=$NORIBA_CLI
+elif command -v noriba-cli.exe >/dev/null 2>&1; then
+    exe=noriba-cli.exe
+else
+    echo "noriba-cli: not inside a noriba terminal (NORIBA_CLI is not set and noriba-cli.exe is not on PATH)" >&2
+    exit 2
+fi
+WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME" exec "$exe" "$@"

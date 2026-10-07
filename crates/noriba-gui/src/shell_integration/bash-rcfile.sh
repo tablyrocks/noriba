@@ -24,18 +24,6 @@ else
     if [ -f "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi
 fi
 
-# v0.5.0: inside WSL, `noriba-cli` is the Windows noriba-cli.exe; define a
-# fallback and pass the distro name to it. noriba passes the exe's path in
-# NORIBA_CLI (WSLENV /p), which works even with `appendWindowsPath=false`;
-# the .exe on PATH is the second choice.
-if ! command -v noriba-cli >/dev/null 2>&1; then
-    if [ -n "$NORIBA_CLI" ] && [ -x "$NORIBA_CLI" ]; then
-        noriba-cli() { WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME" "$NORIBA_CLI" "$@"; }
-    elif command -v noriba-cli.exe >/dev/null 2>&1; then
-        noriba-cli() { WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME" noriba-cli.exe "$@"; }
-    fi
-fi
-
 # Percent-encode $1 byte by byte into _noriba_url: everything outside
 # [A-Za-z0-9/._~-] becomes %XX (upper-case hex), so spaces, '%', ';' and
 # UTF-8 (e.g. Japanese) directory names survive the OSC 7 round trip.
