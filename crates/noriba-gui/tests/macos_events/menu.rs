@@ -310,6 +310,24 @@ pub fn key004_appkit_chords_resolve_to_their_menu_actions() {
     assert_eq!(find_action(&h, "q", F::Command), Some(sel!(terminate:)));
 }
 
+/// Drops notices driven by timers or the OS (sheet attach, tick threads,
+/// power state) that can land in the same window as the action under test
+/// but can never be caused by `selectAll:`; input-like variants are kept.
+fn input_dispatches(all: Vec<PendingInput>) -> Vec<PendingInput> {
+    all.into_iter()
+        .filter(|p| {
+            !matches!(
+                p,
+                PendingInput::Occluded(_)
+                    | PendingInput::AnimTick
+                    | PendingInput::BlinkTick
+                    | PendingInput::PowerSource(_)
+                    | PendingInput::LowPowerMode(_)
+            )
+        })
+        .collect()
+}
+
 /// MEV-039 (v0.5.0): Edit > Select All (nil target, `selectAll:`) is
 /// answered by the terminal view and by a sheet's `ModalView` with a silent
 /// no-op, so with either first responder the item auto-enables and Cmd+A
@@ -335,6 +353,10 @@ pub fn mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views() {
             responder.respondsToSelector(action),
             "{what} implements selectAll:"
         );
+        assert!(
+            !responder.respondsToSelector(sel!(validateMenuItem:)),
+            "{what} has no validateMenuItem:, so the item auto-enables"
+        );
         // SAFETY: main thread; `selectAll:` takes one optional sender.
         let target = unsafe {
             h.main
@@ -358,13 +380,7 @@ pub fn mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views() {
         };
         assert!(sent, "{what} handled selectAll:");
         h.pump();
-        // Occlusion notices from the sheet's attach can still arrive; they
-        // are window state, not something `selectAll:` did.
-        let d: Vec<_> = h
-            .take_dispatched()
-            .into_iter()
-            .filter(|p| !matches!(p, PendingInput::Occluded(_)))
-            .collect();
+        let d = input_dispatches(h.take_dispatched());
         assert!(d.is_empty(), "{what}: nothing dispatched: {d:?}");
         assert!(h.take_key_routed().is_empty(), "{what}: no router decision");
         assert!(
