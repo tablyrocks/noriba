@@ -443,9 +443,10 @@ pub fn mev028_a_noriba_chord_in_the_page_runs_once() {
 }
 
 /// MEV-028: the page's edit chords are not taken by noriba while it has
-/// focus (the router is never asked, even when WebKit re-sends the chord),
-/// and Cmd+A selects the whole page through Edit > Select All. With the
-/// terminal focused the router is asked as before.
+/// focus: the decision is a pure check (so a WebKit re-send gets the same
+/// answer) and Cmd+A through the window's key-equivalent search reaches no
+/// router; `selectAll:` (Edit > Select All's action) selects the document
+/// text. With the terminal focused the router is asked as before.
 pub fn mev028_page_edit_chords_are_left_to_the_page() {
     let (h, _, _) = open_viewer("# K\n\nsome text\n");
     ready(&h);
@@ -456,7 +457,13 @@ pub fn mev028_page_edit_chords_are_left_to_the_page() {
     );
     focus_page(&h);
     let a = events::key_down(h.window_number(), F::Command, "a", "a", kc::A);
-    for (chars, code) in [("c", kc::C), ("v", kc::V), ("x", kc::X), ("z", kc::Z)] {
+    for (chars, code) in [
+        ("a", kc::A),
+        ("c", kc::C),
+        ("v", kc::V),
+        ("x", kc::X),
+        ("z", kc::Z),
+    ] {
         let ev = events::key_down(h.window_number(), F::Command, chars, chars, code);
         assert!(
             !h.main.container.test_would_ask_router(&ev),
@@ -480,9 +487,11 @@ pub fn mev028_page_edit_chords_are_left_to_the_page() {
     assert!(responder.respondsToSelector(objc2::sel!(selectAll:)));
     // SAFETY: `selectAll:` takes one optional sender; the page implements it.
     let _: () = unsafe { objc2::msg_send![&*responder, selectAll: Option::<&AnyObject>::None] };
+    // The heading and the paragraph: the whole document's text.
     until_eval(
         &h,
-        "getSelection().toString().includes('some text')",
+        "(() => { const t = getSelection().toString(); \
+           return t.includes('K') && t.includes('some text'); })()",
         "true",
     );
     // The terminal has focus again: Cmd+A is noriba's to decide.
@@ -496,8 +505,9 @@ pub fn mev028_page_edit_chords_are_left_to_the_page() {
 }
 
 /// Ruling P3 (the page-focused MEV-021): with the page focused and a New
-/// Project sheet attached, Cmd+V pastes once into the sheet's field; the
-/// page never sees it.
+/// Project sheet attached, Cmd+V offered to the sheet is consumed there,
+/// decided once by the router and pasted once into the field; the page
+/// never sees it.
 pub fn mev021_cmd_v_in_a_sheet_over_a_focused_page_pastes_once() {
     let (h, _, _) = open_viewer("# K\n");
     ready(&h);
@@ -514,11 +524,10 @@ pub fn mev021_cmd_v_in_a_sheet_over_a_focused_page_pastes_once() {
     h.take_key_routed();
     let sheet = h.sheet(0).expect("sheet");
     let ev = events::key_down(sheet.windowNumber(), F::Command, "v", "v", kc::V);
-    if !sheet.performKeyEquivalent(&ev) {
-        // The main window's search must not decide it a second time.
-        let _ = h.main.window.performKeyEquivalent(&ev);
-        h.main.app.mainMenu().unwrap().performKeyEquivalent(&ev);
-    }
+    assert!(
+        sheet.performKeyEquivalent(&ev),
+        "the sheet's view routed Cmd+V"
+    );
     settle_webkit(&h);
     assert_eq!(h.take_key_routed().len(), 1, "one router decision");
     let field = h.with_app(|app| {

@@ -237,7 +237,7 @@ tests = [
 
 [[item]]
 id = "MEV-021"
-title = "performKeyEquivalent: with a sheet attached: Cmd+V on the sheet is consumed and pastes into the field; an unbound chord offered to the sheet and then to the main window reaches the router exactly once (the main window's ContainerView skips the router while a sheet is attached); with the viewer page focused under the sheet, Cmd+V offered to the sheet, the main window and the main menu is decided once by the router, pastes the clipboard exactly once into the field, and the page receives no keydown or paste event"
+title = "performKeyEquivalent: with a sheet attached: Cmd+V on the sheet is consumed and pastes into the field; an unbound chord offered to the sheet and then to the main window reaches the router exactly once (the main window's ContainerView skips the router while a sheet is attached); with the viewer page focused under the sheet, Cmd+V offered to the sheet is consumed there, decided once by the router, pastes the clipboard exactly once into the field, and the page receives no keydown or paste event"
 introduced = "v0.4.20"
 os = ["macos"]
 kind = "auto"
@@ -320,7 +320,7 @@ tests = [
 
 [[item]]
 id = "MEV-028"
-title = "performKeyEquivalent: with the viewer page focused (v0.5.0): the ContainerView leaves Cmd+C / V / A / X / Z to the page without asking the router, also when WebKit re-sends the chord (Cmd+A through the window and the main menu: no router answer), while Cmd+T still reaches the router first and opens exactly one terminal after WebKit settles (one router answer); the focused page implements selectAll: (Edit > Select All's action) and it selects the whole document; with the terminal focused Cmd+A is the router's again"
+title = "performKeyEquivalent: with the viewer page focused (v0.5.0): the ContainerView's decision for Cmd+C / V / A / X / Z is not to ask the router (a pure check of the first responder and the key, so a WebKit re-send gets the same answer); Cmd+A through the window's key-equivalent search reaches no router; Cmd+T still reaches the router first and opens exactly one terminal after WebKit settles (one router answer); selectAll: (Edit > Select All's action) sent to the focused page selects the document text (heading and paragraph); with the terminal focused Cmd+A is the router's again"
 introduced = "v0.5.0"
 os = ["macos"]
 kind = "auto"

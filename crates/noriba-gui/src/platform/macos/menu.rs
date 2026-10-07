@@ -165,7 +165,8 @@ pub fn install_main_menu(mtm: MainThreadMarker, app: &NSApplication) -> Retained
     // v0.5.0: the viewer page's Cmd+A (spec §4.4). A nil-target AppKit
     // item: with the page focused the WKWebView takes `selectAll:`; with
     // the terminal focused nothing on the responder chain implements it,
-    // so the item is disabled. Its key is written by hand on purpose: the
+    // so the item is expected to be disabled (not tested: no harness
+    // window is ever key). Its key is written by hand on purpose: the
     // "render key equivalents from `shortcut::key_equivalent_for`" rule is
     // about noriba's own shortcuts, and Cmd+A is not one (the Mac shortcut
     // table has no Cmd+A); it is the page's edit key, which the router
