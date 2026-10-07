@@ -1232,3 +1232,104 @@ pub fn mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view() {
         .collect();
     assert_eq!(kinds, ["left-down", "left-move", "left-up"], "{got:?}");
 }
+
+/// MEV-035: `applicationWillTerminate:` releases the viewer page while it
+/// has focus: the page and the toast overlay leave the view tree, the
+/// navigation delegate is gone, nothing is loading, and the script message
+/// handler is removed (the page's JavaScript can no longer reach noriba).
+pub fn mev035_will_terminate_releases_a_focused_page() {
+    let (h, _, _) = open_viewer("# Bye\n");
+    ready(&h);
+    focus_page(&h);
+    assert_eq!(
+        h.page_eval("typeof window.webkit?.messageHandlers?.noriba"),
+        "\"object\""
+    );
+    let page = h.main_window_services().test_viewer_page().unwrap();
+    h.app_will_terminate();
+    assert!(h.main_window_services().test_viewer_page().is_none());
+    assert_eq!(h.main.container.subviews().count(), 1, "only the terminal");
+    // SAFETY: plain WKWebView getters on the main thread.
+    unsafe {
+        assert!(page.superview().is_none(), "the page left the view tree");
+        assert!(
+            page.navigationDelegate().is_none(),
+            "no navigation delegate"
+        );
+        assert!(!page.isLoading(), "loading stopped");
+    }
+    // The released page still runs scripts (it is alive while held here);
+    // its message handler is gone.
+    let services = h.main_window_services();
+    let script =
+        objc2_foundation::NSString::from_str("typeof window.webkit?.messageHandlers?.noriba");
+    let got = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+    let sink = got.clone();
+    let block = block2::RcBlock::new(
+        move |result: *mut AnyObject, _error: *mut objc2_foundation::NSError| {
+            // SAFETY: WebKit passes null or a valid NSString for this script.
+            let text = unsafe { result.as_ref() }
+                .and_then(|r| r.downcast_ref::<objc2_foundation::NSString>())
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            *sink.borrow_mut() = Some(text);
+        },
+    );
+    // SAFETY: main thread; the block owns what it captures.
+    unsafe { page.evaluateJavaScript_completionHandler(&script, Some(&block)) };
+    wait_page(&h, "the released page answers", |_| got.borrow().is_some());
+    assert_eq!(got.borrow().as_deref(), Some("undefined"));
+    // A later render declares nothing that recreates the page.
+    h.render();
+    h.pump();
+    assert!(services.test_viewer_page().is_none());
+}
+
+/// MEV-033: a WebContent process killed (SIGKILL) while the shell's first
+/// navigation is still loading reaches `webViewWebContentProcessDidTerminate:`
+/// and the page still becomes ready and shows its document (WebKit's
+/// `reload` returns nil when nothing has committed; the shell is then
+/// loaded again).
+pub fn view032_a_termination_before_the_first_commit_loads_the_shell() {
+    let (h, _, _) = open_viewer_without_waiting("# Early\n", |_| {});
+    let services = h.main_window_services();
+    // Step the run loop one source at a time until the page's WebContent
+    // process is up, then kill it before the shell is ready.
+    let sel = objc2::sel!(_webProcessIdentifier);
+    let deadline = std::time::Instant::now() + PAGE_WAIT;
+    let pid = loop {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no WebContent process"
+        );
+        if let Some(page) = services.test_viewer_page() {
+            assert!(page.respondsToSelector(sel), "WebKit's pid seam exists");
+            // SAFETY: a WKWebView getter taking no arguments, returning pid_t.
+            let pid: libc::pid_t = unsafe { objc2::msg_send![&*page, _webProcessIdentifier] };
+            if pid > 0 {
+                break pid;
+            }
+        }
+        // SAFETY: main thread; the default mode is a valid mode.
+        unsafe {
+            objc2_core_foundation::CFRunLoop::run_in_mode(
+                objc2_core_foundation::kCFRunLoopDefaultMode,
+                0.0,
+                true,
+            )
+        };
+    };
+    assert!(
+        !services.test_viewer_page_ready(),
+        "the shell had already loaded"
+    );
+    // SAFETY: plain kill(2) of the page's own WebContent process.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+    ready(&h);
+    until_eval(
+        &h,
+        "document.querySelector('#doc h1')?.textContent",
+        "\"Early\"",
+    );
+    assert_eq!(platform_error(&h), None);
+}

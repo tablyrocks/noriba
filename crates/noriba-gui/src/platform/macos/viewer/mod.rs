@@ -316,7 +316,15 @@ pub(crate) fn process_terminated(window: &Window) {
             tracing::warn!("viewer WebContent process terminated, reloading once");
             // SAFETY: main thread; reloading a web view whose content
             // process ended starts a new one.
-            let _ = unsafe { web.reload() };
+            let reloaded = unsafe { web.reload() };
+            // Nothing to reload when the shell's first navigation never
+            // committed (`reload` returns nil and does nothing): load the
+            // shell again instead.
+            if reloaded.is_none()
+                && let Err(e) = load_shell(&web)
+            {
+                tracing::warn!(error = %e, "viewer shell could not be loaded again");
+            }
         }
         Next::GiveUp { queue } => {
             tracing::warn!("viewer WebContent process terminated again, giving up");
@@ -440,15 +448,12 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         CACornerMask::LayerMinXMinYCorner | CACornerMask::LayerMaxXMinYCorner
     };
     layer.setMaskedCorners(bottom);
-    let Some(url) = NSURL::URLWithString(&NSString::from_str(&scheme::index_url())) else {
+    // Navigation callbacks this triggers find no page in the host yet (it
+    // is stored after this returns), which is fine: `ready` starts false.
+    if let Err(e) = load_shell(&web) {
         release_web_view(&web);
-        return Err("the shell URL is not valid".into());
-    };
-    // SAFETY: main thread; the scheme handler is registered for the URL's
-    // scheme. Navigation callbacks this triggers find no page in the host
-    // yet (it is stored after this returns), which is fine: `ready` starts
-    // false.
-    unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+        return Err(e);
+    }
     let overlay = OverlayView::new(mtm, container.bounds(), terminal);
     container.addSubview(&overlay);
     let overlay_layer = overlay.metal_layer();
@@ -470,6 +475,17 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
     })
 }
 
+/// Start loading the shell (`noriba-viewer://app/index.html`) in `web`.
+fn load_shell(web: &page_view::NoribaPageView) -> Result<(), String> {
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(&scheme::index_url())) else {
+        return Err("the shell URL is not valid".into());
+    };
+    // SAFETY: main thread; the web view's configuration registered the
+    // scheme handler for the URL's scheme.
+    unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+    Ok(())
+}
+
 /// Detach a web view: the message handlers (the user content controller
 /// retains them), the navigation delegate, then the view itself.
 fn release_web_view(web: &page_view::NoribaPageView) {
@@ -484,9 +500,10 @@ fn release_web_view(web: &page_view::NoribaPageView) {
     web.removeFromSuperview();
 }
 
-/// Release the page: take it out of the host, then detach its message
-/// handlers and delegate and remove it from the view tree (the test
-/// harness's teardown; the app-exit path follows in a later task). The
+/// Release the page: take it out of the host, then stop its loading,
+/// detach its message handlers and delegate, remove it and the toast
+/// overlay from the view tree and drop the flagsChanged monitor
+/// (`applicationWillTerminate:` and the test harness's teardown). The
 /// viewer is also disabled and the declaration dropped in the same borrow,
 /// so an `apply_viewer` turn still queued finds nothing to create. The
 /// host borrow ends before the AppKit / WebKit calls.
@@ -505,9 +522,36 @@ pub(crate) fn shutdown(window: &Window) {
     if let Some(page) = page {
         // Reads still in flight are discarded when they come back.
         page.scheme.forget_waiting();
+        // SAFETY: main thread; stopping a web view has no preconditions.
+        unsafe { page.web.stopLoading() };
         release_web_view(&page.web);
         page.overlay.removeFromSuperview();
+        // Last: the flagsChanged monitor (`removeMonitor:`) goes with it.
+        drop(page);
     }
+}
+
+thread_local! {
+    /// Test-only: `applicationWillTerminate:` keeps the page.
+    static SKIP_SHUTDOWN_ON_TERMINATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `applicationWillTerminate:`: release the page before AppKit exits
+/// (spec §9.4), unless a test asked to keep it.
+pub(crate) fn shutdown_on_terminate(window: &Window) {
+    if SKIP_SHUTDOWN_ON_TERMINATE.with(std::cell::Cell::get) {
+        tracing::debug!("applicationWillTerminate: keeping the viewer page (test)");
+        return;
+    }
+    shutdown(window);
+}
+
+/// Test-only: make `applicationWillTerminate:` skip releasing the page
+/// (the exit test's record-only `leak` role). Never reset: the process
+/// that calls it is about to quit.
+#[doc(hidden)]
+pub fn test_skip_shutdown_on_terminate() {
+    SKIP_SHUTDOWN_ON_TERMINATE.with(|s| s.set(true));
 }
 
 /// Test-only: start evaluating `js` in the page; the JSON of its result

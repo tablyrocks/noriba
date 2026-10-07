@@ -516,12 +516,16 @@ expect = "The elapsed time is recorded and compared with the previous record; a 
 
 [[item]]
 id = "VIEW-022"
-title = "Exit leaves no crash report: a real WebView2 that has run its script, resource, mouse, wheel and key-event paths is shut down by shutdown_viewers() and the process returns from main (the gate runs the debug build; the release build is a hand check). The ignored self-checks in the same binary, which skip the shutdown and must leave a report, are run by hand with --include-ignored"
+title = "Exit leaves no crash report. Windows: a real WebView2 that has run its script, resource, mouse, wheel and key-event paths is shut down by shutdown_viewers() and the process returns from main (the gate runs the debug build; the release build is a hand check); the ignored self-checks in the same binary, which skip the shutdown and must leave a report, are run by hand with --include-ignored. macOS: a child process with a ready, focused WKWebView quits for real (post_quit -> NSApplication terminate:, and from the ExitApp sheet attached over the page by clicking its Quit button); applicationWillTerminate: has released the page, the child exits 0, writes no crash report (signal handler on a temp reports folder) and the page's WebContent process (pid from WebKit's _webProcessIdentifier) is gone afterwards; the ignored leak role (release skipped) only records what happens"
 introduced = "v0.5.0"
-os = ["windows"]
+os = ["windows", "macos"]
 kind = "auto"
-tests = [
+tests_windows = [
   "noriba-gui[test:viewer_exit_windows]::exit_after_viewer_shutdown_leaves_no_crash_report",
+]
+tests_macos = [
+  "noriba-gui[test:viewer_exit_macos]::quitting_with_the_page_focused_leaves_no_crash_report_or_web_process",
+  "noriba-gui[test:viewer_exit_macos]::quitting_with_a_sheet_attached_leaves_no_crash_report_or_web_process",
 ]
 
 [[item]]

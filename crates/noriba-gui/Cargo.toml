@@ -113,6 +113,13 @@ name = "viewer_exit_windows"
 path = "tests/viewer_exit_windows.rs"
 harness = false
 
+# v0.5.0 plan 3: the macOS twin; its child quits through a real
+# `NSApplication terminate:`, which exits the process.
+[[test]]
+name = "viewer_exit_macos"
+path = "tests/viewer_exit_macos.rs"
+harness = false
+
 [build-dependencies]
 winres = "0.1"
 

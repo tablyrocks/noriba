@@ -618,6 +618,20 @@ const TESTS: &[MainThreadTest] = &[
             viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view,
         )
     },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev035_will_terminate_releases_a_focused_page",
+            viewer::mev035_will_terminate_releases_a_focused_page,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view032_a_termination_before_the_first_commit_loads_the_shell",
+            viewer::view032_a_termination_before_the_first_commit_loads_the_shell,
+        )
+    },
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

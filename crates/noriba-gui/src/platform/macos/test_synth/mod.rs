@@ -31,13 +31,13 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSApplicationTerminateReply, NSEventMask, NSRunningApplication, NSScreen,
-    NSView, NSWindow, NSWorkspace,
+    NSApplication, NSApplicationTerminateReply, NSApplicationWillTerminateNotification,
+    NSEventMask, NSRunningApplication, NSScreen, NSView, NSWindow, NSWorkspace,
 };
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
 use objc2_foundation::{
-    MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSNotificationCenter, NSNotificationName,
-    NSPoint,
+    MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSNotification, NSNotificationCenter,
+    NSNotificationName, NSObjectProtocol, NSPoint,
 };
 
 use noriba_config::settings::SettingsState;
@@ -313,6 +313,27 @@ impl MacHarness {
         // SAFETY: AppDelegate implements `applicationShouldTerminate:` with
         // this signature.
         unsafe { msg_send![&*delegate, applicationShouldTerminate: &*self.main.app] }
+    }
+
+    /// `applicationWillTerminate:` sent to `NSApp.delegate()` with the
+    /// notification AppKit posts (never `terminate:` itself, which would
+    /// exit). Panics when the delegate does not implement it.
+    pub fn app_will_terminate(&self) {
+        let delegate = self.main.app.delegate().expect("delegate");
+        assert!(
+            delegate.respondsToSelector(objc2::sel!(applicationWillTerminate:)),
+            "the app delegate implements applicationWillTerminate:"
+        );
+        // SAFETY: a valid notification name and object.
+        let note = unsafe {
+            NSNotification::notificationWithName_object(
+                NSApplicationWillTerminateNotification,
+                Some(&*self.main.app),
+            )
+        };
+        // SAFETY: the selector exists (checked above) and takes one
+        // NSNotification.
+        let () = unsafe { msg_send![&*delegate, applicationWillTerminate: &*note] };
     }
 
     /// The temp dir [`MacHarness::new`] created (removed on drop); `None`
