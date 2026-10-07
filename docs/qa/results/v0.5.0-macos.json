@@ -3,9 +3,9 @@
   "release": "v0.5.0",
   "os": "macos",
   "os_version": "26.3.1",
-  "commit": "f5b06f22d2a13459883e76c43d6409cd4050793d",
+  "commit": "6ecc1efbc24e8602ccae39309f2ec5beda938adb",
   "dirty": false,
-  "started_at": "2026-10-07T10:44:43Z",
+  "started_at": "2026-10-07T20:59:53Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -2035,8 +2035,12 @@
     "VIEW-003": {
       "status": "pass",
       "tests": {
+        "noriba-viewer[lib]::markdown::tests::a_list_continuation_indented_like_code_still_gets_its_image": "ok",
+        "noriba-viewer[lib]::markdown::tests::a_query_or_fragment_is_dropped_from_a_local_image": "ok",
+        "noriba-viewer[lib]::markdown::tests::an_already_encoded_image_path_is_not_encoded_twice": "ok",
         "noriba-viewer[lib]::markdown::tests::relative_image_src_is_rewritten_under_the_asset_base": "ok",
         "noriba-viewer[lib]::markdown::tests::remote_and_data_images_are_left_for_the_csp_to_block": "ok",
+        "noriba-viewer[lib]::markdown::tests::spaced_image_paths_in_code_are_left_as_written": "ok",
         "noriba-viewer[lib]::resolve::tests::asset_inside_the_document_folder_resolves": "ok",
         "noriba-viewer[lib]::resolve::tests::dot_dot_escape_is_refused": "ok",
         "noriba-viewer[lib]::resolve::tests::markdown_extensions_ignore_case": "ok",
@@ -2125,6 +2129,7 @@
         "noriba-gui[lib]::app::tests::viewer_documents::an_update_of_the_active_terminal_wakes_the_anim_tick_for_the_flash": "ok",
         "noriba-gui[lib]::app::tests::viewer_documents::deletion_after_content_is_deleted_and_before_content_is_not_found": "ok",
         "noriba-gui[lib]::app::tests::viewer_documents::open_viewer_loads_the_file_through_phase_a": "ok",
+        "noriba-gui[lib]::viewer::watch::tests::a_file_that_shrinks_back_to_its_last_content_is_loaded_again": "ok",
         "noriba-gui[lib]::viewer::watch::tests::strip_verbatim_handles_drive_and_unc_forms": "ok",
         "noriba-gui[lib]::viewer::watch::unc_tests::unc_detection_covers_plain_and_verbatim_unc": "ok",
         "noriba-gui[test:viewer_watch]::a_change_made_while_the_watch_registers_is_picked_up": "ok",
@@ -2142,11 +2147,13 @@
     "VIEW-011": {
       "status": "pass",
       "tests": {
+        "noriba-gui[test:viewer_ipc]::a_client_that_never_sends_is_cut_off": "ok",
         "noriba-gui[test:viewer_ipc]::a_request_reaches_the_queue_and_the_reply_reaches_the_client": "ok",
         "noriba-gui[test:viewer_ipc]::garbage_and_oversized_requests_get_errors_without_reaching_the_queue": "ok",
         "noriba-gui[test:viewer_ipc]::no_reply_within_the_timeout_answers_not_responding": "ok",
         "noriba-gui[test:viewer_ipc]::several_requests_are_served_in_turn": "ok",
-        "noriba-gui[test:viewer_ipc]::the_socket_is_private_and_removed_on_drop": "ok"
+        "noriba-gui[test:viewer_ipc]::the_socket_is_private_and_removed_on_drop": "ok",
+        "noriba-gui[test:viewer_ipc]::the_socket_is_removed_at_exit_without_a_drop": "ok"
       }
     },
     "VIEW-012": {
@@ -2193,11 +2200,15 @@
         "noriba-gui[lib]::app::tests::viewer_badge::closing_a_background_terminals_viewer_keeps_the_active_viewers_focus": "ok",
         "noriba-gui[lib]::app::tests::viewer_badge::closing_the_active_terminal_whose_viewer_has_focus_clears_viewer_focus": "ok",
         "noriba-gui[lib]::app::tests::viewer_badge::switching_terminals_clears_viewer_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::a_platform_error_refuses_viewer_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::a_viewer_whose_surface_was_never_declared_cannot_take_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::an_inline_modal_over_the_page_drops_and_refuses_viewer_focus": "ok",
         "noriba-gui[lib]::app::tests::viewer_focus::chords_use_the_terminal_when_the_viewer_has_no_focus": "ok",
         "noriba-gui[lib]::app::tests::viewer_focus::close_shortcut_closes_the_viewer_when_it_has_focus_and_the_terminal_otherwise": "ok",
         "noriba-gui[lib]::app::tests::viewer_focus::closing_the_viewer_clears_viewer_focus": "ok",
         "noriba-gui[lib]::app::tests::viewer_focus::menu_copy_and_paste_follow_viewer_focus": "ok",
         "noriba-gui[lib]::app::tests::viewer_focus::noriba_copy_and_paste_chords_target_the_page_while_it_has_focus": "ok",
+        "noriba-gui[lib]::app::tests::viewer_focus::the_toggle_always_returns_focus_to_the_terminal": "ok",
         "noriba-gui[lib]::app::tests::viewer_focus::toggle_moves_focus_only_when_a_viewer_is_open": "ok",
         "noriba-gui[lib]::app::tests::viewer_focus::viewer_focus_draws_a_hollow_cursor_without_a_focus_report": "ok",
         "noriba-gui[lib]::shortcut::scheme_tests::toggle_viewer_focus_is_ctrl_shift_e_and_cmd_e": "ok",
@@ -2212,6 +2223,7 @@
     "VIEW-016": {
       "status": "pass",
       "tests": {
+        "noriba-gui[lib]::app::tests::viewer_messages::a_scroll_for_another_document_version_is_ignored": "ok",
         "noriba-gui[lib]::app::tests::viewer_messages::a_url_refused_at_the_sink_records_nothing": "ok",
         "noriba-gui[lib]::app::tests::viewer_messages::copy_uses_the_quote_format_relative_to_the_terminal_cwd": "ok",
         "noriba-gui[lib]::app::tests::viewer_messages::links_open_https_in_the_browser_and_md_in_the_viewer_and_nothing_else": "ok",
@@ -2302,8 +2314,10 @@
         "noriba-gui[lib]::viewer::page_script::tests::document_arguments_are_json_so_any_text_is_safe": "ok",
         "noriba-gui[lib]::viewer::page_script::tests::status_and_mode_calls": "ok",
         "noriba-gui[lib]::viewer::page_script::tests::theme_is_an_object_of_css_variables": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::a_document_push_carries_its_version_and_the_loading_page_none": "ok",
         "noriba-gui[lib]::viewer::page_sync::tests::a_document_that_finishes_loading_after_a_switch_opens_at_its_saved_scroll": "ok",
         "noriba-gui[lib]::viewer::page_sync::tests::a_new_version_on_the_same_terminal_keeps_the_page_scroll": "ok",
+        "noriba-gui[lib]::viewer::page_sync::tests::a_status_is_resent_after_a_document_push_hides_it": "ok",
         "noriba-gui[lib]::viewer::page_sync::tests::copy_requests_are_edge_triggered_and_a_reset_resends_everything": "ok",
         "noriba-gui[lib]::viewer::page_sync::tests::mode_and_status_changes_without_a_new_document": "ok",
         "noriba-gui[lib]::viewer::page_sync::tests::opening_another_file_in_the_same_terminal_clears_then_shows_it": "ok",
@@ -2334,6 +2348,7 @@
       "tests": {
         "noriba-gui[lib]::hit_test::tests::rects_from_returns_the_entries_pushed_since_start": "ok",
         "noriba-gui[test:macos_events]::viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view": "ok",
+        "noriba-gui[test:macos_events]::viewer::mev032_the_overlay_presents_only_when_its_toasts_change": "ok",
         "noriba-gui[test:macos_events]::viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks": "ok"
       }
     },
@@ -2434,6 +2449,10 @@
     },
     "VIEW-042": {
       "status": "manual",
+      "tests": {}
+    },
+    "VIEW-043": {
+      "status": "not-applicable",
       "tests": {}
     },
     "VT-001": {
@@ -2690,7 +2709,7 @@
     }
   },
   "test_totals": {
-    "passed": 2592,
+    "passed": 2608,
     "failed": 0,
     "ignored": 5
   }
