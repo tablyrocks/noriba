@@ -52,6 +52,9 @@ impl ViewerContainer {
     pub const MODE_LABELS: [&'static str; 2] = ["Preview", "Raw"];
     pub const COPY_LABELS: [&'static str; 2] = ["\u{1F4CB} Quote", "Plain"];
     pub const UPDATED_LABEL: &'static str = "\u{2728} Updated";
+    /// The outlined chip around the `✨ Updated` text.
+    pub const UPDATED_CHIP_PAD_X: f32 = 8.0;
+    pub const UPDATED_CHIP_PAD_Y: f32 = 4.0;
 
     pub fn new(rect: Rect, file_name: impl Into<String>) -> Self {
         Self {
@@ -209,22 +212,35 @@ impl ViewerContainer {
         format!("{PREFIX}{name}")
     }
 
-    /// `✨ Updated`, left of the copy segments; `None` while hidden or when
-    /// it would not fit between the mode segments and the copy segments.
+    /// The outlined chip drawn around `updated_rect`'s text.
+    pub fn updated_chip_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
+        self.updated_rect(m).map(|r| {
+            Rect::new(
+                r.x - Self::UPDATED_CHIP_PAD_X,
+                r.y - Self::UPDATED_CHIP_PAD_Y,
+                r.width + 2.0 * Self::UPDATED_CHIP_PAD_X,
+                r.height + 2.0 * Self::UPDATED_CHIP_PAD_Y,
+            )
+        })
+    }
+
+    /// `✨ Updated`'s text, left of the copy segments; `None` while hidden
+    /// or when its chip would not fit between the two segment groups.
     pub fn updated_rect(&self, m: &dyn TextMeasure) -> Option<Rect> {
         if self.updated_alpha <= 0.0 {
             return None;
         }
         let copy = self.copy_segments(m);
         let width = m.measure(Self::SEGMENT_STYLE, Self::UPDATED_LABEL);
-        let x = copy[0].x - Self::GAP_PX - width;
+        // The gap is kept to the chip drawn around the text, not the text.
+        let x = copy[0].x - Self::GAP_PX - Self::UPDATED_CHIP_PAD_X - width;
         let mode = self.mode_segments(m);
         let left = if mode[1].width > 0.0 {
             mode[1].right()
         } else {
             self.header_rect().x + Self::PAD_X
         };
-        if copy[0].width <= 0.0 || x < left + Self::GAP_PX {
+        if copy[0].width <= 0.0 || x - Self::UPDATED_CHIP_PAD_X < left + Self::GAP_PX {
             return None;
         }
         let lh = Self::SEGMENT_STYLE.line_height_px();
@@ -369,9 +385,8 @@ impl ViewerContainer {
             usize::from(self.copy_plain),
         );
 
-        if let Some(r) = self.updated_rect(fonts) {
+        if let (Some(r), Some(chip)) = (self.updated_rect(fonts), self.updated_chip_rect(fonts)) {
             let a = self.updated_alpha.clamp(0.0, 1.0);
-            let chip = Rect::new(r.x - 8.0, r.y - 4.0, r.width + 16.0, r.height + 8.0);
             RoundedRect {
                 rect: chip,
                 radius: Radius::Full,
@@ -476,6 +491,29 @@ mod tests {
         assert!(u.right() < c.copy_segments(&m)[0].x);
     }
 
+    /// The drawn chip (not just its text) keeps the header gap to the copy
+    /// segments on its right and to the mode segments on its left; the text
+    /// used to sit `GAP_PX` from the segments while the chip drawn around
+    /// it reached them with no margin at all.
+    #[test]
+    fn the_updated_chip_keeps_the_header_gap_to_both_segment_groups() {
+        let m = FixedAdvance::new(7.0);
+        let c = card().with_updated_alpha(1.0);
+        let chip = c.updated_chip_rect(&m).expect("fits at 600 wide");
+        let text = c.updated_rect(&m).unwrap();
+        assert!(
+            chip.x < text.x && text.right() < chip.right(),
+            "{chip:?} {text:?}"
+        );
+        let copy = c.copy_segments(&m)[0];
+        let mode = c.mode_segments(&m)[1];
+        assert!(
+            copy.x - chip.right() >= ViewerContainer::GAP_PX - 0.01,
+            "chip {chip:?} copy {copy:?}"
+        );
+        assert!(chip.x - mode.right() >= ViewerContainer::GAP_PX - 0.01);
+    }
+
     fn overlaps(a: &Rect, b: &Rect) -> bool {
         a.width > 0.0
             && b.width > 0.0
@@ -499,7 +537,7 @@ mod tests {
             ("copy1", copy[1]),
             ("close", c.close_button().rect),
         ];
-        if let Some(u) = c.updated_rect(&m) {
+        if let Some(u) = c.updated_chip_rect(&m) {
             items.push(("updated", u));
         }
         let header = c.header_rect();
