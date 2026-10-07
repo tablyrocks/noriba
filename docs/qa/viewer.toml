@@ -536,7 +536,7 @@ tests_macos = [
 
 [[item]]
 id = "VIEW-023"
-title = "The viewer page is created on the first display and closing the viewer hides it without destroying it; nothing is created without the viewer enabled. Windows: WebView2 (same browser process after a close; nothing without a data folder). macOS: the WKWebView is placed in the container above the terminal and below the toast overlay at the declared body rect with only its two bottom corners rounded, the App hears ViewerCreated, the same WKWebView is reused after a close, and an apply_viewer turn queued before shutdown does not create it again"
+title = "The viewer page is created on the first display and closing the viewer hides it without destroying it; nothing is created without the viewer enabled. Windows: WebView2 (same browser process after a close; nothing without a data folder). macOS: the WKWebView is placed in the container above the terminal and below the toast overlay at the declared body rect with only its two bottom corners rounded and link preview turned off (a Force click on a link cannot load it outside the navigation delegate), the App hears ViewerCreated, the same WKWebView is reused after a close, and an apply_viewer turn queued before shutdown does not create it again"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -865,7 +865,7 @@ expect = "The increase is recorded and compared with the previous record (spike:
 
 [[item]]
 id = "VIEW-041"
-title = "Real Cmd+A: with the page focused it selects the document text in the page (Edit > Select All); with the terminal focused it does not select the page and types nothing into the shell"
+title = "Real Cmd+A: with the page focused it selects the document text in the page (Edit > Select All); with the terminal focused (or a sheet open) it does not select the page, types nothing into the shell and does not beep (TerminalView / ModalView answer selectAll: with a no-op, MEV-039)"
 introduced = "v0.5.0"
 os = ["macos"]
 kind = "manual"
@@ -875,12 +875,16 @@ paths = [
   "crates/noriba-gui/src/viewer/keys.rs",
   "crates/noriba-gui/src/platform/macos/event_loop/container_view.rs",
   "crates/noriba-gui/src/app/menu.rs",
+  "crates/noriba-gui/src/platform/macos/menu.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/view.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/modal_view.rs",
 ]
 steps = """
 1. Open a viewer, click into the page and press Cmd+A
 2. Press Cmd+E (focus the terminal) and press Cmd+A; then type `echo ok` and Enter
+3. Press Cmd+N (New Project sheet) and press Cmd+A; then Esc
 """
-expect = "Step 1 selects the page text; step 2 leaves the page selection alone, sends nothing to the shell (no stray character before `echo ok`) and at most beeps"
+expect = "Step 1 selects the page text; step 2 leaves the page selection alone, sends nothing to the shell (no stray character before `echo ok`) and makes no beep; step 3 makes no beep and leaves the field unchanged"
 
 [[item]]
 id = "VIEW-042"

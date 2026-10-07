@@ -128,6 +128,13 @@ define_class!(
             true
         }
 
+        /// Intentional no-op (v0.5.0): Edit > Select All is a nil-target
+        /// item for the viewer page's Cmd+A. Implementing it here keeps the
+        /// item enabled while the terminal is first responder, so Cmd+A does
+        /// nothing instead of beeping; the page answers its own `selectAll:`.
+        #[unsafe(method(selectAll:))]
+        fn select_all(&self, _sender: Option<&AnyObject>) {}
+
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             self.handle_mouse_down(event, MouseButton::Left);
@@ -307,6 +314,7 @@ define_class!(
         /// `keyDown:`, and an unhandled selector must not `NSBeep`.
         #[unsafe(method(doCommandBySelector:))]
         fn do_command_by_selector(&self, _command: Sel) {}
+
     }
 
     // SAFETY: every method below matches the NSWindowDelegate selector's

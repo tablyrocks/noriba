@@ -926,7 +926,9 @@ preserve:
   asks the router (skipped while a sheet is attached; the sheet's `ModalView` asks);
   `TerminalView`'s only forwards to super. While the page has focus its edit chords
   (`viewer::keys::page_owns_key`, Cmd+C / V / A / X / Z) are left to it; WebKit re-sends unused
-  keys, so that check stays side-effect free.
+  keys, so that check stays side-effect free. Edit > Select All is a nil-target `selectAll:`
+  item: `TerminalView` and `ModalView` answer it with a no-op so Cmd+A outside the page
+  neither beeps nor does anything (MEV-039).
 - The WKWebView is created on the first visible declaration, then hidden and reused (never
   destroyed: its memory does not come back, spike M8; `WKWebsiteDataStore.nonPersistentDataStore()`,
   nothing written under `~/Library/WebKit`); it is created, placed and fed only on `apply_viewer`'s
@@ -936,6 +938,8 @@ preserve:
   `NoribaSchemeHandler` (a stopped scheme task is never answered: answering raises an exception);
   only that origin is navigable (an in-page anchor is a same-document navigation; a committed
   full navigation marks the page not ready until the shell posts `ready` again).
+  `allowsLinkPreview` is off: a Force click / three-finger tap preview would load a link in a
+  separate WebKit view, outside the navigation delegate and the shell CSP (spec §7.1 / §7.3).
 - Mouse input goes to the WKWebView directly (AppKit hit-testing); `TerminalView::mouseMoved:`
   reports one `MouseLeave` over the page and stays quiet. Page focus follows the real first
   responder (`NoribaPageView` `becomeFirstResponder` / `resignFirstResponder`), and a declared
@@ -970,7 +974,7 @@ preserve:
   a file wait for the registration (`wait_registered`).
 - QA: `docs/qa/viewer.toml` VIEW-022..028 / 032 / 035 now cover macOS too, VIEW-036..042
   (macOS keys / mouse / focus auto, VIEW-039 / 041 / 042 manual, VIEW-040 memory measure),
-  `docs/qa/macos-events.toml` MEV-027..038, `docs/qa/app-bundle.toml` BUNDLE-015 / 016.
+  `docs/qa/macos-events.toml` MEV-027..039, `docs/qa/app-bundle.toml` BUNDLE-015 / 016.
 
 v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
 PoC — 7-spike technology validation for macOS Apple Silicon port. All 7 spikes

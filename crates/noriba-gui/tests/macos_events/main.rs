@@ -259,6 +259,10 @@ const TESTS: &[MainThreadTest] = &[
         menu::key004_appkit_chords_resolve_to_their_menu_actions,
     ),
     test_runner::test(
+        "menu::mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views",
+        menu::mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views,
+    ),
+    test_runner::test(
         "crash::crash009_seh_test_only_warns_and_the_window_still_builds",
         crash::crash009_seh_test_only_warns_and_the_window_still_builds,
     ),

@@ -75,6 +75,14 @@ pub fn viewer_page_is_created_in_the_container_above_the_terminal() {
         )
     );
     assert_eq!(h.main_window_services().test_viewer_hidden(), Some(false));
+    // A Force click / three-finger tap on a link must not open WebKit's
+    // link-preview popover: it would load the URL outside the navigation
+    // delegate and the shell CSP (spec §7.1 / §7.3).
+    // SAFETY: main thread; a plain BOOL getter.
+    assert!(
+        !unsafe { page.allowsLinkPreview() },
+        "link preview is disabled"
+    );
     // Only the body's two bottom corners are rounded. The page renders
     // flipped inside the flipped container, so its MaxY edge is the bottom.
     let layer = page.layer().expect("a layer-backed page");
@@ -383,7 +391,9 @@ impl Drop for ResetAssetDelay {
 
 /// Review Focus 3: a scheme task WebKit stopped while its image is read on
 /// a background queue is never answered (answering raises an exception).
-/// The reads are slowed down so every reload stops one in flight.
+/// The reads are slowed down so a reload stops one in flight; the page is
+/// reloaded until a stopped read has come back (not a fixed count, which
+/// could miss every in-flight read on a loaded machine).
 pub fn view024_reloading_while_an_image_is_loading_does_not_crash() {
     let big = vec![0u8; 8 * 1024 * 1024];
     let (h, doc, _) = open_viewer("x\n");
@@ -398,19 +408,29 @@ pub fn view024_reloading_while_an_image_is_loading_does_not_crash() {
     until_eval(&h, "document.images.length", "1");
     // Gone once a reload replaced the document.
     h.page_eval("window.__marker = 1");
-    for _ in 0..5 {
+    // A read that finished after its task was stopped comes back and is
+    // dropped, not answered.
+    let dropped = || services.test_viewer_dropped_asset_answers() > dropped_before;
+    let deadline = std::time::Instant::now() + PAGE_WAIT;
+    let mut reloads = 0;
+    while !dropped() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no stopped task's read came back after {reloads} reloads"
+        );
         h.page_eval("location.reload(); 1");
-        h.pump();
+        reloads += 1;
+        // Give the slowed read (300 ms) time to come back before the next
+        // reload.
+        let settle = std::time::Instant::now() + std::time::Duration::from_millis(400);
+        while std::time::Instant::now() < settle && !dropped() {
+            h.pump();
+        }
     }
     until_eval(&h, "window.__marker === undefined", "true");
     ready(&h);
     // The reloaded shell got the document again.
     until_eval(&h, "document.images.length", "1");
-    // A read that finished after its task was stopped came back and was
-    // dropped, not answered.
-    wait_page(&h, "a stopped task's read came back", |_| {
-        services.test_viewer_dropped_asset_answers() > dropped_before
-    });
     assert_eq!(h.page_eval("1 + 1"), "2", "still alive");
 }
 

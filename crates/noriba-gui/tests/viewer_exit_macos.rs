@@ -10,7 +10,7 @@
 //! (the same seam MEV-033 uses). WebContent is an XPC service, a child of
 //! launchd rather than of the test process, so `pgrep -P` cannot find it;
 //! when WebKit stops answering that selector the child prints `pid=none`
-//! and the parent skips the process check (the report count still runs).
+//! and the clean tests fail (the record-only `leak` role just prints it).
 //!
 //! `harness = false`: the child runs AppKit on the process main thread.
 
@@ -119,12 +119,20 @@ mod exit {
         );
         assert_eq!(o.code, Some(0), "exit status; stdout: {}", o.stdout);
         assert!(o.reports.is_empty(), "crash reports: {:?}", o.reports);
-        match (o.web_pid, o.web_gone) {
-            (Some(pid), Some(gone)) => {
-                assert!(gone, "WebContent process {pid} outlived the child")
-            }
-            _ => eprintln!("note: no WebContent pid from WebKit; process check skipped"),
-        }
+        // VIEW-022 claims the WebContent process is gone, so a missing pid
+        // (WebKit no longer answering `_webProcessIdentifier`) fails rather
+        // than skipping the check; MEV-033 pins the same seam.
+        let pid = o.web_pid.unwrap_or_else(|| {
+            panic!(
+                "no WebContent pid from WebKit (_webProcessIdentifier): {}",
+                o.stdout
+            )
+        });
+        assert_eq!(
+            o.web_gone,
+            Some(true),
+            "WebContent process {pid} outlived the child"
+        );
     }
 
     /// VIEW-022 (macOS): quitting with the page focused.

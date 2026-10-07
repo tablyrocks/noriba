@@ -414,6 +414,12 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
             &NSString::from_str("drawsBackground"),
         )
     };
+    // A Force click / three-finger tap on a link would otherwise open
+    // WebKit's link-preview popover, which loads the URL in a separate
+    // web view outside `decidePolicyForNavigationAction` and the shell CSP
+    // (spec §7.1 / §7.3).
+    // SAFETY: main thread; a plain BOOL property of a live web view.
+    unsafe { web.setAllowsLinkPreview(false) };
     web.setHidden(true);
     let view: &NSView = web.as_super().as_super();
     let terminal_view: &NSView = terminal.as_super();

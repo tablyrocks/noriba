@@ -449,3 +449,13 @@ tests = [
   "noriba-gui[test:macos_events]::viewer::view026_a_page_copy_reaches_the_clipboard_as_a_quote",
   "noriba-gui[test:macos_events]::viewer::view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered",
 ]
+
+[[item]]
+id = "MEV-039"
+title = "selectAll: on TerminalView and on a sheet's ModalView (v0.5.0): Edit > Select All (nil target) finds the terminal view, and a sheet's view, as its target when either is first responder (the item auto-enables, so Cmd+A does not beep), and sending the action there is a no-op: nothing dispatched to the App, no router decision, no OS side effect, nothing written to the PTY and the sheet's text field unchanged. AppKit's own nil-target search from a key window is replayed with the first responder as the explicit target (no harness window is ever key); the real Cmd+A is VIEW-041"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::menu::mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views",
+]

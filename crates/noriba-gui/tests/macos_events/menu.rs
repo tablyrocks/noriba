@@ -4,14 +4,19 @@
 //! Quit are proven by their title, key equivalent and action alone (spec
 //! §9.1, global constraints).
 
+use objc2::ClassType;
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::sel;
 use objc2_app_kit::{NSEventModifierFlags as F, NSMenu, NSMenuItem, NSWindow};
+use objc2_foundation::NSObjectProtocol;
 
 use noriba_gallery::primitives::KeyMods;
 use noriba_gui::app::{MenuCommand, appkit_key_equivalent, menu_key_equivalent};
+use noriba_gui::platform::macos::event_loop::PendingInput;
+use noriba_gui::platform::macos::side_effects;
 use noriba_gui::platform::macos::test_synth::MacHarness;
+use noriba_gui::platform::macos::test_synth::events::{self, kc};
 use noriba_gui::shortcut::{ShortcutAction, ShortcutScheme};
 
 type Listing = Vec<(String, String, F)>;
@@ -303,4 +308,95 @@ pub fn key004_appkit_chords_resolve_to_their_menu_actions() {
         Some(sel!(performMiniaturize:))
     );
     assert_eq!(find_action(&h, "q", F::Command), Some(sel!(terminate:)));
+}
+
+/// MEV-039 (v0.5.0): Edit > Select All (nil target, `selectAll:`) is
+/// answered by the terminal view and by a sheet's `ModalView` with a silent
+/// no-op, so with either first responder the item auto-enables and Cmd+A
+/// neither beeps nor does anything. No harness window is ever key, so the
+/// nil-target search AppKit runs from the key window is replayed with the
+/// first responder as the explicit target.
+pub fn mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views() {
+    let h = MacHarness::new();
+    let (_, pty) = h.seed_fake_session();
+    h.render();
+    let select_all = items(&menu_named(&h, "Edit"))
+        .into_iter()
+        .find(|i| i.title().to_string() == "Select All")
+        .expect("Select All");
+    let action = sel!(selectAll:);
+
+    // Validation as AppKit does it: the target found for the action is the
+    // first responder itself, and it has no validateMenuItem: of its own,
+    // so the item is enabled. Then the action is sent and does nothing.
+    let check = |window: &NSWindow, what: &str| {
+        let responder = window.firstResponder().expect("first responder");
+        assert!(
+            responder.respondsToSelector(action),
+            "{what} implements selectAll:"
+        );
+        // SAFETY: main thread; `selectAll:` takes one optional sender.
+        let target = unsafe {
+            h.main
+                .app
+                .targetForAction_to_from(action, Some(&responder), Some(&select_all))
+        };
+        let target = target.unwrap_or_else(|| panic!("{what} answers selectAll:"));
+        let responder_obj: &objc2::runtime::AnyObject = &responder;
+        assert!(
+            std::ptr::eq(&*target, responder_obj),
+            "{what} is the target"
+        );
+        h.take_dispatched();
+        h.take_key_routed();
+        side_effects::take_for_test();
+        // SAFETY: as above; the target implements the action.
+        let sent = unsafe {
+            h.main
+                .app
+                .sendAction_to_from(action, Some(&target), Some(&select_all))
+        };
+        assert!(sent, "{what} handled selectAll:");
+        h.pump();
+        // Occlusion notices from the sheet's attach can still arrive; they
+        // are window state, not something `selectAll:` did.
+        let d: Vec<_> = h
+            .take_dispatched()
+            .into_iter()
+            .filter(|p| !matches!(p, PendingInput::Occluded(_)))
+            .collect();
+        assert!(d.is_empty(), "{what}: nothing dispatched: {d:?}");
+        assert!(h.take_key_routed().is_empty(), "{what}: no router decision");
+        assert!(
+            side_effects::take_for_test().is_empty(),
+            "{what}: no side effect"
+        );
+        assert!(
+            pty.lock().unwrap().outgoing().is_empty(),
+            "{what}: nothing typed"
+        );
+    };
+
+    let view: &objc2_app_kit::NSView = h.main.view.as_super();
+    assert!(h.main.window.makeFirstResponder(Some(view)));
+    check(&h.main.window, "the terminal view");
+
+    let ev = events::key_down(h.window_number(), F::Command, "n", "n", kc::N);
+    assert!(h.main.window.performKeyEquivalent(&ev), "Cmd+N consumed");
+    h.wait_for_sheets(1);
+    let sheet = h.sheet(0).expect("sheet");
+    let field_before = h.with_app(|a| {
+        a.modal_stack()
+            .last()
+            .and_then(|m| m.text_field())
+            .map(|t| t.text.clone())
+    });
+    check(&sheet, "the sheet's view");
+    let field_after = h.with_app(|a| {
+        a.modal_stack()
+            .last()
+            .and_then(|m| m.text_field())
+            .map(|t| t.text.clone())
+    });
+    assert_eq!(field_before, field_after, "the sheet's field is untouched");
 }
