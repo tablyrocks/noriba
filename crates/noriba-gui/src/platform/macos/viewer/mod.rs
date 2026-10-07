@@ -15,7 +15,7 @@ pub(crate) mod scheme;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -36,6 +36,7 @@ pub use overlay_view::OverlayView;
 
 use crate::platform::macos::event_loop::{ContainerView, PendingInput, TerminalView};
 use crate::platform::macos::window::Window;
+use crate::viewer::crash::crash_gives_up;
 use crate::viewer::page_sync::PageSync;
 use crate::viewer::surface::{ViewerSurfaceSpec, parse_hex_rgb};
 
@@ -44,19 +45,6 @@ pub(crate) const UNAVAILABLE_TEXT: &str = "ビューアを表示できません 
 
 /// What the body shows once a terminated page is given up on (spec §7.4).
 pub(crate) const CRASHED_TEXT: &str = "表示できませんでした";
-
-/// A reloaded page gets this long to show its document again before a
-/// WebContent termination counts as a new one (and earns another reload).
-/// The same rule as the Windows host (plan 2): the shell's `ready` is no
-/// signal, since it is posted before the document is pushed again, so a
-/// document that kills the page would otherwise reload forever.
-const CRASH_STABLE: Duration = Duration::from_secs(30);
-
-/// Spec §7.4: a terminated page is reloaded once; another termination
-/// within `CRASH_STABLE` of that reload gives up.
-fn crash_gives_up(reloaded_at: Option<Instant>, now: Instant) -> bool {
-    reloaded_at.is_some_and(|t| now.saturating_duration_since(t) < CRASH_STABLE)
-}
 
 /// The live page: the web view and what was last applied to it.
 pub(crate) struct Page {
@@ -277,10 +265,11 @@ pub(crate) fn apply_viewer(
 /// WebContent process is gone. The first time, the page is marked not
 /// ready (nothing is pushed until the reloaded shell says `ready`) and
 /// reloaded, after the host borrow ends. Another termination within
-/// `CRASH_STABLE` of that reload gives up for good: the host is marked
-/// failed (`apply_viewer` then hides the page, handing a focused page's
-/// focus to the terminal first) and the App is told to show
-/// [`CRASHED_TEXT`]. A termination after giving up changes nothing.
+/// `CRASH_STABLE` of that reload (`crate::viewer::crash`, the rule shared
+/// with Windows) gives up for good: the host is marked failed
+/// (`apply_viewer` then hides the page, handing a focused page's focus to
+/// the terminal first) and the App is told to show [`CRASHED_TEXT`]. A
+/// termination after giving up changes nothing.
 pub(crate) fn process_terminated(window: &Window) {
     enum Next {
         Nothing,
@@ -613,29 +602,5 @@ unsafe fn eval_result_text(result: Option<&AnyObject>, error: Option<&NSError>) 
     match data {
         Ok(d) => String::from_utf8_lossy(&d.to_vec()).into_owned(),
         Err(e) => format!("error: {}", e.localizedDescription()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CRASH_STABLE, crash_gives_up};
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn a_first_termination_reloads_and_a_quick_second_one_gives_up() {
-        let t0 = Instant::now();
-        assert!(!crash_gives_up(None, t0));
-        assert!(crash_gives_up(Some(t0), t0 + Duration::from_secs(2)));
-        assert!(crash_gives_up(
-            Some(t0),
-            t0 + CRASH_STABLE - Duration::from_millis(1)
-        ));
-    }
-
-    #[test]
-    fn a_termination_long_after_the_reload_reloads_again() {
-        let t0 = Instant::now();
-        assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE));
-        assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE * 4));
     }
 }

@@ -341,6 +341,37 @@ pub fn view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered()
     });
 }
 
+/// VIEW-035 (macOS; `viewer.js` is shared with Windows): a pushed
+/// document restores its scroll inside `setDocument` itself, so a scroll
+/// that lands right after the push is kept. The harness page is hidden
+/// (off-screen window), where WebKit runs no animation frames, so the
+/// frame-based undo the Windows test watches for cannot run here; this
+/// checks the restore is synchronous (the old frame-deferred restore left
+/// `scrollY` at 0 here) and that a later timer turn does not undo a scroll.
+pub fn view035_a_scroll_right_after_a_document_arrives_is_kept() {
+    let long: String = (0..400).map(|i| format!("line {i}\n\n")).collect();
+    let (h, _, _) = open_viewer(&long);
+    ready(&h);
+    until_eval(&h, "document.querySelectorAll('#doc p').length", "400");
+    assert_eq!(h.page_eval("scrollY"), "0");
+    assert_eq!(
+        h.page_eval(
+            "window.noriba.setDocument({ html: document.querySelector('#doc').innerHTML, \
+             raw: '', mode: 'preview', scroll: 1 }); scrollY > 0",
+        ),
+        "true",
+        "the scroll was not restored inside setDocument"
+    );
+    h.page_eval(
+        "window.noriba.setDocument({ html: document.querySelector('#doc').innerHTML, \
+         raw: '', mode: 'preview', scroll: 0 }); \
+         scrollTo(0, document.documentElement.scrollHeight); \
+         window.__later = 0; setTimeout(() => window.__later = 1, 50); 1",
+    );
+    until_eval(&h, "window.__later", "1");
+    assert_eq!(h.page_eval("scrollY > 0"), "true", "the scroll was undone");
+}
+
 /// Resets the viewer scheme's process-wide read delay when dropped.
 struct ResetAssetDelay(noriba_gui::platform::macos::window::Window);
 

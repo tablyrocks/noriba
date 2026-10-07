@@ -484,6 +484,13 @@ const TESTS: &[MainThreadTest] = &[
             viewer::view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered,
         )
     },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view035_a_scroll_right_after_a_document_arrives_is_kept",
+            viewer::view035_a_scroll_right_after_a_document_arrives_is_kept,
+        )
+    },
     // Page focus, key equivalents and hover (v0.5.0 plan 3 Task 5).
     MainThreadTest {
         timeout: std::time::Duration::from_secs(60),

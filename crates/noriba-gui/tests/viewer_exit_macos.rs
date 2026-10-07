@@ -4,7 +4,7 @@
 //! in a role (temp `HOME`, crash reports in a temp folder), and the child
 //! quits for real through `Window::post_quit` -> `NSApplication terminate:`
 //! -> `applicationShouldTerminate:` (confirmed) -> `applicationWillTerminate:`
-//! -> `exit(0)`. Only the child terminates; the parent never touches AppKit.
+//! -> `exit(0)`. Only the child terminates.
 //!
 //! The WebContent pid comes from WebKit's private `_webProcessIdentifier`
 //! (the same seam MEV-033 uses). WebContent is an XPC service, a child of
@@ -134,15 +134,17 @@ mod exit {
 
     /// VIEW-022 (macOS): quitting from the ExitApp sheet (the ✕ with a live
     /// terminal) attached over a focused page, by clicking its Quit button.
-    pub fn quitting_with_a_sheet_attached_leaves_no_crash_report_or_web_process() {
+    pub fn quitting_from_the_exit_app_sheet_over_a_focused_page_leaves_no_crash_report_or_web_process()
+     {
         assert_clean_exit("sheet");
     }
 
     /// Record-only self-check: the same quit with `applicationWillTerminate:`
     /// skipping the release (`viewer::test_skip_shutdown_on_terminate`).
-    /// spike M6 found exiting without the release harmless, so this only
-    /// prints what happened and asserts the child really skipped it and
-    /// still quit; it is not a proof that the clean test can fail.
+    /// spike M6 found exiting without the release harmless, so this asserts
+    /// only that the child really skipped the release and prints the exit
+    /// status, report count and WebContent state; it is not a proof that
+    /// the clean test can fail.
     /// 2026-10-07 (M1 Pro, debug): exit 0, 0 reports, WebContent gone.
     pub fn quitting_without_releasing_the_page_is_recorded() {
         let o = run_child("leak");
@@ -162,8 +164,8 @@ mod exit {
     }
 
     /// The child: the real window stack (`MacHarness`) with the viewer on a
-    /// Markdown file, the page ready and focused (and in `sheet` a New
-    /// Project sheet attached), then a real quit. Never returns.
+    /// Markdown file, the page ready and focused (and in `sheet` the ExitApp
+    /// sheet attached over it), then a real quit. Never returns.
     pub fn child(role: &str, dir: PathBuf) -> ! {
         use noriba_gui::platform::macos::side_effects;
         use noriba_gui::platform::macos::test_synth::events;
@@ -306,8 +308,8 @@ const TESTS: &[noriba_gui::test_runner::MainThreadTest] = &[
     noriba_gui::test_runner::MainThreadTest {
         timeout: std::time::Duration::from_secs(120),
         ..noriba_gui::test_runner::test(
-            "quitting_with_a_sheet_attached_leaves_no_crash_report_or_web_process",
-            exit::quitting_with_a_sheet_attached_leaves_no_crash_report_or_web_process,
+            "quitting_from_the_exit_app_sheet_over_a_focused_page_leaves_no_crash_report_or_web_process",
+            exit::quitting_from_the_exit_app_sheet_over_a_focused_page_leaves_no_crash_report_or_web_process,
         )
     },
     noriba_gui::test_runner::MainThreadTest {

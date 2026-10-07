@@ -378,7 +378,7 @@ tests = [
 
 [[item]]
 id = "MEV-033"
-title = "webViewWebContentProcessDidTerminate: on the viewer page's navigation delegate (v0.5.0, spec 7.4): a WebContent process killed with SIGKILL reaches it, the page is reloaded once and shows its document again (a fresh page, not the old one), and a second SIGKILL soon after puts \"表示できませんでした\" in the App's viewer error and hides the page; with the termination path called directly, nothing is pushed until the reloaded shell is ready, a termination after giving up changes nothing, a later declaration does not show the page or let it own the pointer, and giving up on a focused page makes the terminal first responder and clears the App's viewer focus; a second termination counts as a new one only 30 s after the reload (the same rule as Windows); a WebContent process killed while the shell's first navigation is still loading (WebKit's reload then has nothing to reload) loads the shell again and the page becomes ready; a WKWebView that cannot be created (an injected failure) puts \"ビューアを表示できません (WebView を作れませんでした)\" in the App's viewer error, adds no view and is never retried"
+title = "webViewWebContentProcessDidTerminate: on the viewer page's navigation delegate (v0.5.0, spec 7.4): a WebContent process killed with SIGKILL reaches it, the page is reloaded once and shows its document again (a fresh page, not the old one), and a second SIGKILL soon after puts \"表示できませんでした\" in the App's viewer error and hides the page; with the termination path called directly, nothing is pushed until the reloaded shell is ready, a termination after giving up changes nothing, a later declaration does not show the page or let it own the pointer, and giving up on a focused page makes the terminal first responder and clears the App's viewer focus; the 30 s window after a reload (a second termination counts as a new one only after it) is the shared viewer::crash rule, proven by its unit tests rather than by waiting 30 s; a WebContent process killed while the shell's first navigation is still loading (WebKit's reload then has nothing to reload) loads the shell again and the page becomes ready; a WKWebView that cannot be created (an injected failure) puts \"ビューアを表示できません (WebView を作れませんでした)\" in the App's viewer error, adds no view and is never retried"
 introduced = "v0.5.0"
 os = ["macos"]
 kind = "auto"
@@ -388,8 +388,8 @@ tests = [
   "noriba-gui[test:macos_events]::viewer::view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal",
   "noriba-gui[test:macos_events]::viewer::view032_a_failed_page_is_reported_in_the_body",
   "noriba-gui[test:macos_events]::viewer::view032_a_termination_before_the_first_commit_loads_the_shell",
-  "noriba-gui[lib]::platform::macos::viewer::tests::a_first_termination_reloads_and_a_quick_second_one_gives_up",
-  "noriba-gui[lib]::platform::macos::viewer::tests::a_termination_long_after_the_reload_reloads_again",
+  "noriba-gui[lib]::viewer::crash::tests::a_first_crash_reloads_and_a_quick_second_one_gives_up",
+  "noriba-gui[lib]::viewer::crash::tests::a_crash_long_after_the_reload_reloads_again",
 ]
 
 [[item]]
@@ -411,4 +411,41 @@ os = ["macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::viewer::mev035_will_terminate_releases_a_focused_page",
+]
+
+[[item]]
+id = "MEV-036"
+title = "webView:startURLSchemeTask: / webView:stopURLSchemeTask: on NoribaSchemeHandler (v0.5.0, spec 7.2): the shell is served at noriba-viewer://app/index.html and runs (the document reaches its DOM); an image under the document's folder is served, one outside it (through an in-folder symlink) is refused; a task WebKit stopped while its image was still being read is never answered (the late read is dropped and counted) and the page survives repeated reloads"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::view024_markdown_reaches_the_page_dom_with_sourcepos",
+  "noriba-gui[test:macos_events]::viewer::view024_images_load_from_the_document_folder_and_escapes_do_not",
+  "noriba-gui[test:macos_events]::viewer::view024_reloading_while_an_image_is_loading_does_not_crash",
+]
+
+[[item]]
+id = "MEV-037"
+title = "webView:decidePolicyForNavigationAction:decisionHandler: / webView:didCommitNavigation: on the viewer's navigation delegate (v0.5.0): only the shell origin is navigable (a pure check of the URL), so a script navigation to https://example.com is cancelled and the shell stays loaded and ready; an in-page anchor is allowed and keeps the page fed (later saves still reach it); after a full reload commits, the reloaded shell becomes ready and receives the document again"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::macos::viewer::delegates::tests::only_the_shell_origin_is_navigable",
+  "noriba-gui[test:macos_events]::viewer::view024_the_page_cannot_navigate_away_from_the_shell",
+  "noriba-gui[test:macos_events]::viewer::view024_an_anchor_link_keeps_the_page_fed",
+  "noriba-gui[test:macos_events]::viewer::view024_reloading_while_an_image_is_loading_does_not_crash",
+]
+
+[[item]]
+id = "MEV-038"
+title = "userContentController:didReceiveScriptMessage: on the viewer's script message handler (v0.5.0): messages the real page posts reach the App - ready (documents are pushed after it), copy (the Quote text lands on the clipboard), link (an http(s) URL is opened through the side effect without navigating the page) and scroll (the App remembers the ratio)"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::view024_markdown_reaches_the_page_dom_with_sourcepos",
+  "noriba-gui[test:macos_events]::viewer::view026_a_page_copy_reaches_the_clipboard_as_a_quote",
+  "noriba-gui[test:macos_events]::viewer::view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered",
 ]
