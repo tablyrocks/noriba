@@ -14,8 +14,22 @@ fn mode_str(m: ViewMode) -> &'static str {
     }
 }
 
-pub fn set_document(content: &DocContent, mode: ViewMode, scroll: Option<f32>) -> String {
-    let arg = json!({ "html": content.html, "raw": content.raw, "mode": mode_str(mode), "scroll": scroll });
+/// `version` is the document version the page echoes in its scroll
+/// messages (`None` for the empty page shown while a document loads, whose
+/// scroll position means nothing).
+pub fn set_document(
+    content: &DocContent,
+    mode: ViewMode,
+    scroll: Option<f32>,
+    version: Option<u64>,
+) -> String {
+    let arg = json!({
+        "html": content.html,
+        "raw": content.raw,
+        "mode": mode_str(mode),
+        "scroll": scroll,
+        "version": version,
+    });
     format!("window.noriba.setDocument({arg});")
 }
 
@@ -53,7 +67,7 @@ mod tests {
             html: "<p>a</p>".into(),
             raw: "a\"b\u{2028}</script>".into(),
         };
-        let js = set_document(&c, ViewMode::Raw, Some(0.25));
+        let js = set_document(&c, ViewMode::Raw, Some(0.25), Some(9));
         assert!(js.starts_with("window.noriba.setDocument("), "{js}");
         let arg = js
             .trim_start_matches("window.noriba.setDocument(")
@@ -62,8 +76,10 @@ mod tests {
         assert_eq!(v["raw"], "a\"b\u{2028}</script>");
         assert_eq!(v["mode"], "raw");
         assert_eq!(v["scroll"], 0.25);
-        let keep = set_document(&c, ViewMode::Preview, None);
+        assert_eq!(v["version"], 9);
+        let keep = set_document(&c, ViewMode::Preview, None, None);
         assert!(keep.contains("\"scroll\":null"), "{keep}");
+        assert!(keep.contains("\"version\":null"), "{keep}");
     }
 
     #[test]

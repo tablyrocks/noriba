@@ -293,10 +293,10 @@ impl App {
                     active_project.is_some_and(|p| p.terminals.len() >= 2)
                 }
                 ShortcutAction::JumpToNextWaiting => !self.state.attention.is_empty(),
-                ShortcutAction::ToggleViewerFocus => self
-                    .state
-                    .active_terminal
-                    .is_some_and(|t| self.state.viewer.get(t).is_some()),
+                // Enabled while it can move focus either way.
+                ShortcutAction::ToggleViewerFocus => {
+                    self.viewer_has_focus() || self.viewer_focusable()
+                }
                 ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                     self.state.projects.len() >= 2
                 }

@@ -43,7 +43,12 @@ impl PageSync {
             match &spec.content {
                 Some(c) => {
                     let scroll = (switched || self.scroll_pending).then_some(spec.scroll);
-                    out.push(page_script::set_document(c, spec.mode, scroll));
+                    out.push(page_script::set_document(
+                        c,
+                        spec.mode,
+                        scroll,
+                        Some(spec.doc_version),
+                    ));
                     self.scroll_pending = false;
                     self.doc = Some(key);
                     self.mode = Some(spec.mode);
@@ -51,12 +56,20 @@ impl PageSync {
                 // A new document still loading (another terminal, or another
                 // file opened in this one): never leave the previous one up.
                 None => {
-                    out.push(page_script::set_document(&empty, spec.mode, Some(0.0)));
+                    out.push(page_script::set_document(
+                        &empty,
+                        spec.mode,
+                        Some(0.0),
+                        None,
+                    ));
                     self.scroll_pending = true;
                     self.doc = Some(key);
                     self.mode = Some(spec.mode);
                 }
             }
+            // `setDocument` hides the status line: whatever status the
+            // page showed is gone, so a status still declared is resent.
+            self.status = Some(None);
         }
         if self.mode != Some(spec.mode) {
             out.push(page_script::set_mode(spec.mode));
@@ -221,6 +234,44 @@ mod tests {
             !again.iter().any(|c| c.contains("requestCopy")),
             "a reset is not a copy"
         );
+    }
+
+    /// `setDocument` hides the page's status line, so a status declared
+    /// across a new document is shown again.
+    #[test]
+    fn a_status_is_resent_after_a_document_push_hides_it() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        let mut sp = spec(t, 1, Some("a"));
+        sp.status_text = Some("削除されました".into());
+        s.plan(&sp);
+        sp.doc_version = 2;
+        sp.content = Some(Arc::new(DocContent {
+            html: "b".into(),
+            raw: "b".into(),
+        }));
+        let calls = s.plan(&sp);
+        let doc = calls
+            .iter()
+            .position(|c| c.starts_with("window.noriba.setDocument("))
+            .expect("the new document");
+        let status = calls
+            .iter()
+            .position(|c| *c == crate::viewer::page_script::set_status(Some("削除されました")))
+            .expect("the status is resent");
+        assert!(status > doc, "after the push that hid it: {calls:?}");
+    }
+
+    /// The page echoes the version in its scroll messages; the empty page
+    /// shown while a document loads carries none.
+    #[test]
+    fn a_document_push_carries_its_version_and_the_loading_page_none() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        let loading = s.plan(&spec(t, 4, None));
+        assert!(doc_call(&loading).contains("\"version\":null"));
+        let ready = s.plan(&spec(t, 5, Some("a")));
+        assert!(doc_call(&ready).contains("\"version\":5"));
     }
 
     #[test]

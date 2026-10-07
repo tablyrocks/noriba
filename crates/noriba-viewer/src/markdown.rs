@@ -2,6 +2,8 @@
 //! `data-sourcepos` for quote line numbers, raw HTML never emitted, and
 //! relative image paths rewritten to `<asset_base>doc/<path>`.
 
+use std::borrow::Cow;
+
 use comrak::nodes::NodeValue;
 use comrak::{Arena, Options, format_html, parse_document};
 
@@ -36,7 +38,7 @@ fn options() -> Options<'static> {
 pub fn render(md: &str, opts: &RenderOptions) -> String {
     let arena = Arena::new();
     let options = options();
-    let md = angle_bracket_image_paths(md);
+    let md = angle_bracket_image_paths(md, &options);
     let root = parse_document(&arena, &md, &options);
     for node in root.descendants() {
         if let NodeValue::Image(ref mut link) = node.data.borrow_mut().value
@@ -74,78 +76,133 @@ fn strip_del_sourcepos(html: &str) -> String {
 
 /// CommonMark rejects spaces in a bare link destination, but editors such as
 /// Typora write `![x](my dir/a b.png)`. Wrap such a destination in `<...>`
-/// (single line, no title, outside fenced code) so it parses as an image.
-/// Line count and line starts are unchanged, so `data-sourcepos` lines hold.
-fn angle_bracket_image_paths(md: &str) -> String {
-    let mut out = String::with_capacity(md.len());
-    let mut fence: Option<char> = None;
-    for (n, line) in md.split('\n').enumerate() {
-        if n > 0 {
-            out.push('\n');
-        }
-        let t = line.trim_start();
-        let marker = if t.starts_with("```") {
-            Some('`')
-        } else if t.starts_with("~~~") {
-            Some('~')
-        } else {
-            None
-        };
-        if let Some(m) = marker {
-            fence = match fence {
-                None => Some(m),
-                Some(open) if open == m => None,
-                other => other,
-            };
-            out.push_str(line);
-        } else if fence.is_none() && line.contains("![") {
-            out.push_str(&wrap_spaced_destinations(line));
-        } else {
-            out.push_str(line);
+/// (single line, no title) so it parses as an image. Code is left alone:
+/// lines of a fenced or indented code block (found by a first parse, so list
+/// continuations indented like code still count as text) and backtick code
+/// spans within a line (a span over several lines is not recognised). Line
+/// count and line starts are unchanged, so `data-sourcepos` lines hold.
+fn angle_bracket_image_paths<'a>(md: &'a str, options: &Options) -> Cow<'a, str> {
+    let lines: Vec<&str> = md.split('\n').collect();
+    let rewritten: Vec<(usize, String)> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.contains("!["))
+        .filter_map(|(n, l)| {
+            let w = wrap_spaced_destinations(l);
+            (w != *l).then_some((n, w))
+        })
+        .collect();
+    if rewritten.is_empty() {
+        // The common case: no second parse.
+        return Cow::Borrowed(md);
+    }
+    let code = code_block_lines(md, options);
+    let mut lines: Vec<Cow<str>> = lines.into_iter().map(Cow::Borrowed).collect();
+    for (n, w) in rewritten {
+        if !code.iter().any(|r| r.contains(&(n + 1))) {
+            lines[n] = Cow::Owned(w);
         }
     }
-    out
+    Cow::Owned(lines.join("\n"))
+}
+
+/// 1-based line ranges of the document's code blocks (fenced or indented).
+fn code_block_lines(md: &str, options: &Options) -> Vec<std::ops::RangeInclusive<usize>> {
+    let arena = Arena::new();
+    let root = parse_document(&arena, md, options);
+    root.descendants()
+        .filter_map(|n| {
+            let data = n.data.borrow();
+            matches!(data.value, NodeValue::CodeBlock(_))
+                .then(|| data.sourcepos.start.line..=data.sourcepos.end.line)
+        })
+        .collect()
 }
 
 fn wrap_spaced_destinations(line: &str) -> String {
+    let b = line.as_bytes();
     let mut out = String::with_capacity(line.len() + 4);
-    let mut rest = line;
-    while let Some(i) = rest.find("](") {
-        let (head, tail) = rest.split_at(i + 2);
-        out.push_str(head);
-        let Some(end) = tail.find(')') else {
-            rest = tail;
-            break;
-        };
-        let dest = &tail[..end];
-        let plain = dest.contains(' ')
-            && !dest.starts_with('<')
-            && !dest.contains('"')
-            && !dest.contains('\'')
-            && !dest.contains('<')
-            && !dest.contains('>');
-        if plain && head.contains("![") {
-            out.push('<');
-            out.push_str(dest);
-            out.push('>');
-        } else {
-            out.push_str(dest);
+    // `copied`: how much of `line` is in `out`; `segment`: where the text
+    // that may hold this destination's `![` starts.
+    let (mut copied, mut segment, mut i) = (0, 0, 0);
+    while i < b.len() {
+        if b[i] == b'`' {
+            let n = backtick_run(b, i);
+            // A code span runs to the next run of exactly as many backticks;
+            // an unmatched run is literal text.
+            i = closing_backticks(b, i + n, n).unwrap_or(i + n);
+            continue;
         }
-        rest = &tail[end..];
+        if b[i] == b']' && b.get(i + 1) == Some(&b'(') {
+            let start = i + 2;
+            let Some(len) = line[start..].find(')') else {
+                break;
+            };
+            let end = start + len;
+            let dest = &line[start..end];
+            let plain = dest.contains(' ')
+                && !dest.contains('"')
+                && !dest.contains('\'')
+                && !dest.contains('<')
+                && !dest.contains('>');
+            if plain && line[segment..i].contains("![") {
+                out.push_str(&line[copied..start]);
+                out.push('<');
+                out.push_str(dest);
+                out.push('>');
+                copied = end;
+            }
+            segment = end;
+            i = end;
+            continue;
+        }
+        i += 1;
     }
-    out.push_str(rest);
+    out.push_str(&line[copied..]);
     out
 }
 
-/// `img/a b.png` -> `<base>doc/img/a%20b.png`. Absolute URLs (any scheme)
-/// and absolute paths are left alone: the CSP blocks remote images and the
-/// asset handler refuses anything outside the document folder (spec §7.2).
+fn backtick_run(b: &[u8], at: usize) -> usize {
+    b[at..].iter().take_while(|&&c| c == b'`').count()
+}
+
+/// The index just past the next run of exactly `n` backticks at or after
+/// `from`.
+fn closing_backticks(b: &[u8], from: usize, n: usize) -> Option<usize> {
+    let mut j = from;
+    while j < b.len() {
+        if b[j] == b'`' {
+            let m = backtick_run(b, j);
+            if m == n {
+                return Some(j + m);
+            }
+            j += m;
+        } else {
+            j += 1;
+        }
+    }
+    None
+}
+
+/// `img/a b.png` -> `<base>doc/img/a%20b.png`. Absolute URLs (any scheme,
+/// `data:` included) and absolute paths are left alone: the CSP blocks
+/// remote images and the asset handler refuses anything outside the
+/// document folder (spec §7.2). A local file has no query or fragment, so
+/// `a.png?raw=1` / `a.png#x` become `a.png` (they would otherwise be
+/// encoded into the file name). A destination already percent-encoded
+/// (`a%20b.png`) is decoded first so it is not encoded twice; one that does
+/// not decode (`100%.png`) is taken literally.
 fn rewrite_image_url(url: &str, base: &str) -> Option<String> {
-    if url.contains(':') || url.starts_with('/') || url.starts_with('\\') {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    if path.contains(':') || path.starts_with('/') || path.starts_with('\\') {
         return None;
     }
-    let rel = url.strip_prefix("./").unwrap_or(url);
-    Some(format!("{base}doc/{}", percent_encode_path(rel)))
+    let rel = path.strip_prefix("./").unwrap_or(path);
+    if rel.is_empty() {
+        return None;
+    }
+    let decoded = crate::resolve::percent_decode(rel).unwrap_or_else(|| rel.to_string());
+    Some(format!("{base}doc/{}", percent_encode_path(&decoded)))
 }
 
 fn percent_encode_path(path: &str) -> String {
@@ -223,6 +280,57 @@ mod tests {
     fn remote_and_data_images_are_left_for_the_csp_to_block() {
         let out = html("![r](https://example.com/a.png)\n");
         assert!(out.contains("src=\"https://example.com/a.png\""), "{out}");
+        let out = html("![d](data:image/png;base64,iVBORw0KGgo=)\n");
+        assert!(
+            out.contains("src=\"data:image/png;base64,iVBORw0KGgo=\""),
+            "{out}"
+        );
+        assert!(!out.contains("noriba.viewer/doc/"), "{out}");
+    }
+
+    #[test]
+    fn an_already_encoded_image_path_is_not_encoded_twice() {
+        let out = html("![x](img/a%20b.png)\n![y](100%.png)\n");
+        assert!(
+            out.contains("src=\"https://noriba.viewer/doc/img/a%20b.png\""),
+            "{out}"
+        );
+        assert!(
+            out.contains("src=\"https://noriba.viewer/doc/100%25.png\""),
+            "an invalid escape is taken literally: {out}"
+        );
+    }
+
+    #[test]
+    fn a_query_or_fragment_is_dropped_from_a_local_image() {
+        let out = html("![q](a.png?raw=1)\n![f](b.png#frag)\n![s](c d.png?x=1)\n");
+        for want in ["doc/a.png\"", "doc/b.png\"", "doc/c%20d.png\""] {
+            assert!(out.contains(want), "{want}: {out}");
+        }
+        assert!(!out.contains("raw"), "{out}");
+    }
+
+    #[test]
+    fn spaced_image_paths_in_code_are_left_as_written() {
+        let out = html("Use `![x](a b.png)` here.\n");
+        assert!(out.contains(">![x](a b.png)</code>"), "{out}");
+        let out = html("``a ` ![x](a b.png)``\n");
+        assert!(!out.contains("&lt;"), "double-backtick span: {out}");
+        let out = html("para\n\n    ![x](a b.png)\n");
+        assert!(out.contains(">![x](a b.png)"), "indented code: {out}");
+        assert!(!out.contains("<img"), "{out}");
+        // Outside code on the same line, the image still works.
+        let out = html("`code` ![x](a b.png)\n");
+        assert!(out.contains("doc/a%20b.png"), "{out}");
+    }
+
+    #[test]
+    fn a_list_continuation_indented_like_code_still_gets_its_image() {
+        let out = html("- item\n\n    ![x](a b.png)\n");
+        assert!(
+            out.contains("src=\"https://noriba.viewer/doc/a%20b.png\""),
+            "{out}"
+        );
     }
 
     #[test]

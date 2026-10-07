@@ -256,6 +256,8 @@ impl App {
             viewer_ipc,
             viewer_copy_request: 0,
             overlay: None,
+            overlay_drawn: None,
+            viewer_declared: None,
             viewer_watched: std::collections::HashSet::new(),
             viewer_last_active: None,
             viewer_env,

@@ -81,6 +81,12 @@ pub struct App {
     /// v0.5.0 (spec 4.7): transparent surface above the viewer WebView that
     /// carries the toasts. None until the platform reports its WebView.
     overlay: Option<PlatformBackend>,
+    /// What the overlay last presented (None: nothing yet, or it must be
+    /// drawn again); an unchanged toast set skips the overlay frame.
+    overlay_drawn: Option<overlay::OverlayDrawn>,
+    /// The terminal whose viewer surface the last frame declared visible:
+    /// viewer focus is accepted only for it (`App::viewer_focusable`).
+    viewer_declared: Option<TerminalId>,
     pub painter: GridPainter,
     /// Wake callback to trigger repaint on PTY activity (used across platforms).
     pub wake_fn: Option<noriba_pty::WakeFn>,

@@ -368,6 +368,9 @@ fn load(key: WatchKey, e: &mut Entry, base: &str) -> Option<LoadEvent> {
         Err(err) => return retry(key, e, err.to_string()),
     };
     if meta.len() > noriba_viewer::resolve::MAX_FILE_BYTES {
+        // As for a missing file: a file that shrinks back to the content
+        // last shown must be reported as loaded again, not left too large.
+        e.last = None;
         return Some(LoadEvent::TooLarge { key });
     }
     let bytes = match std::fs::read(&e.path) {
@@ -414,6 +417,57 @@ mod tests {
         assert!(event_matches(&canon, &name, &dir.join("A.MD")));
         assert!(event_matches(&canon, &name, &verbatim.join("a.md")));
         assert!(!event_matches(&canon, &name, &dir.join("b.md")));
+    }
+
+    fn entry(path: &Path) -> Entry {
+        Entry {
+            path: path.to_path_buf(),
+            dir: canonical_dir(path.parent().unwrap()),
+            name: path.file_name().unwrap().to_os_string(),
+            last: None,
+            due: None,
+            retries: 0,
+        }
+    }
+
+    /// A file that grows past the limit and then shrinks back to the content
+    /// shown before is shown again (it must not stay "too large").
+    #[test]
+    fn a_file_that_shrinks_back_to_its_last_content_is_loaded_again() {
+        let key = WatchKey {
+            tid: crate::state::ids::TerminalId::new(),
+            generation: 1,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.md");
+        std::fs::write(
+            &path, "# a
+",
+        )
+        .unwrap();
+        let mut e = entry(&path);
+        let base = "https://noriba.viewer/";
+        assert!(matches!(
+            load(key, &mut e, base),
+            Some(LoadEvent::Loaded { .. })
+        ));
+        let big = std::fs::File::create(&path).unwrap();
+        big.set_len(noriba_viewer::resolve::MAX_FILE_BYTES + 1)
+            .unwrap();
+        drop(big);
+        assert!(matches!(
+            load(key, &mut e, base),
+            Some(LoadEvent::TooLarge { .. })
+        ));
+        std::fs::write(
+            &path, "# a
+",
+        )
+        .unwrap();
+        assert!(
+            matches!(load(key, &mut e, base), Some(LoadEvent::Loaded { .. })),
+            "the same content as before the growth is shown again"
+        );
     }
 
     #[test]

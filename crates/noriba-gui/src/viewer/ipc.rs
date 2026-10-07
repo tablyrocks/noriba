@@ -3,6 +3,9 @@
 //! and waits up to `REPLY_TIMEOUT` for the answer. Same-user only: a Windows
 //! named pipe whose security descriptor admits only the owner and SYSTEM,
 //! or a unix domain socket with mode 0600 in the per-user temp directory.
+//! A client that stalls cannot pin a connection thread: unix sockets get
+//! read / write timeouts of `IO_TIMEOUT`, and on Windows a watchdog cancels
+//! the connection's blocking pipe I/O once `CONNECTION_DEADLINE` has passed.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +20,16 @@ use noriba_viewer::protocol::{
 
 /// How long a client waits for the GUI's answer.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Unix: the read / write timeout of each connection.
+#[cfg(unix)]
+const IO_TIMEOUT: Duration = REPLY_TIMEOUT;
+
+/// Windows: how long one connection may take in all (reading the request,
+/// waiting for the answer, writing it and letting the client read it)
+/// before its blocking pipe I/O is cancelled.
+#[cfg(windows)]
+const CONNECTION_DEADLINE: Duration = Duration::from_secs(16);
 
 /// A request waiting for `App` (Phase A) to answer it.
 pub struct PendingRequest {
@@ -116,6 +129,47 @@ impl IpcServer {
     pub fn try_recv(&self) -> Option<PendingRequest> {
         self.queue.try_recv().ok()
     }
+
+    pub fn start(endpoint: String) -> std::io::Result<IpcServer> {
+        #[cfg(unix)]
+        let limit = IO_TIMEOUT;
+        #[cfg(windows)]
+        let limit = CONNECTION_DEADLINE;
+        Self::start_with_io_limit(endpoint, limit)
+    }
+}
+
+/// The unix sockets of the servers alive in this process. AppKit ends the
+/// process with `exit()` right after `applicationWillTerminate:`, so no
+/// `IpcServer` is dropped then: that callback calls
+/// `remove_sockets_at_exit` instead.
+#[cfg(unix)]
+static LIVE_SOCKETS: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+
+/// Remove the socket of every live server (the process is about to exit
+/// without dropping them). Touches no `App` state; a no-op on Windows,
+/// whose pipes go away with the process.
+pub fn remove_sockets_at_exit() {
+    #[cfg(unix)]
+    remove_live_sockets_where(|_| true);
+}
+
+/// `remove_sockets_at_exit` limited to the sockets `pick` selects (tests run
+/// several servers at once and must not remove each other's).
+#[cfg(unix)]
+#[doc(hidden)]
+pub fn remove_live_sockets_where(pick: impl Fn(&std::path::Path) -> bool) {
+    let mut live = LIVE_SOCKETS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    live.retain(|p| {
+        if pick(p) {
+            let _ = std::fs::remove_file(p);
+            false
+        } else {
+            true
+        }
+    });
 }
 
 #[cfg(unix)]
@@ -125,7 +179,12 @@ mod imp {
     use std::os::unix::net::{UnixListener, UnixStream};
 
     impl IpcServer {
-        pub fn start(endpoint: String) -> std::io::Result<IpcServer> {
+        /// `start` with another per-read / per-write timeout (tests).
+        #[doc(hidden)]
+        pub fn start_with_io_limit(
+            endpoint: String,
+            io_timeout: Duration,
+        ) -> std::io::Result<IpcServer> {
             let mut path = std::path::PathBuf::from(&endpoint);
             if !path.is_absolute() {
                 path = endpoint_dir().join(&endpoint);
@@ -147,8 +206,10 @@ mod imp {
                                 break;
                             }
                             if let Ok(s) = conn {
-                                // A client that never sends must not pin a thread.
-                                let _ = s.set_read_timeout(Some(REPLY_TIMEOUT));
+                                // A client that never sends (or never reads
+                                // the answer) must not pin a thread.
+                                let _ = s.set_read_timeout(Some(io_timeout));
+                                let _ = s.set_write_timeout(Some(io_timeout));
                                 let (tx, wake) = (tx.clone(), wake.clone());
                                 let _ = std::thread::Builder::new()
                                     .name("noriba-viewer-ipc-conn".into())
@@ -158,6 +219,9 @@ mod imp {
                             }
                         }
                     })?;
+            }
+            if let Ok(mut live) = LIVE_SOCKETS.lock() {
+                live.push(path.clone());
             }
             Ok(IpcServer {
                 endpoint: path.display().to_string(),
@@ -174,6 +238,10 @@ mod imp {
             // Wake the blocked `accept`.
             let _ = UnixStream::connect(&self.endpoint);
             let _ = std::fs::remove_file(&self.endpoint);
+            if let Ok(mut live) = LIVE_SOCKETS.lock() {
+                let path = std::path::Path::new(&self.endpoint);
+                live.retain(|p| p != path);
+            }
         }
     }
 }
@@ -196,12 +264,15 @@ mod imp {
     use windows::Win32::Storage::FileSystem::{
         FILE_FLAG_FIRST_PIPE_INSTANCE, FlushFileBuffers, PIPE_ACCESS_DUPLEX,
     };
+    use windows::Win32::System::IO::CancelSynchronousIo;
     use windows::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, NAMED_PIPE_MODE,
         PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
         PIPE_WAIT,
     };
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, GetCurrentThreadId, OpenProcessToken, OpenThread, THREAD_TERMINATE,
+    };
     use windows::core::{PCWSTR, PWSTR};
 
     /// The current user's SID as a string, from the process token. `OW`
@@ -348,8 +419,77 @@ mod imp {
         }
     }
 
+    /// A thread handle closed on drop (also when the watchdog thread that
+    /// owns it is never started).
+    struct OwnedThread(HANDLE);
+    // SAFETY: a kernel handle value may be used from any thread.
+    unsafe impl Send for OwnedThread {}
+
+    impl Drop for OwnedThread {
+        fn drop(&mut self) {
+            // SAFETY: we own the handle.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// Cancels the calling thread's blocking pipe I/O once `deadline` has
+    /// passed, and again every 100 ms until dropped, so a client that never
+    /// sends its request or never reads the answer cannot pin the
+    /// connection thread (`CancelSynchronousIo` makes the `ReadFile` /
+    /// `WriteFile` / `FlushFileBuffers` fail). Dropping it joins the watchdog,
+    /// so no cancel can reach the thread after the connection is done.
+    struct IoWatchdog {
+        done: Option<mpsc::Sender<()>>,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl IoWatchdog {
+        fn arm(deadline: Duration) -> Option<Self> {
+            // SAFETY: opening the current thread; the handle is owned below.
+            let target = OwnedThread(
+                unsafe { OpenThread(THREAD_TERMINATE, false, GetCurrentThreadId()) }.ok()?,
+            );
+            let (done, rx) = mpsc::channel::<()>();
+            let thread = std::thread::Builder::new()
+                .name("noriba-viewer-ipc-watchdog".into())
+                .spawn(move || {
+                    let target = target;
+                    let mut wait = deadline;
+                    while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(wait) {
+                        // SAFETY: a valid thread handle with THREAD_TERMINATE;
+                        // fails harmlessly when no I/O is pending.
+                        unsafe {
+                            let _ = CancelSynchronousIo(target.0);
+                        }
+                        wait = Duration::from_millis(100);
+                    }
+                })
+                .ok()?;
+            Some(Self {
+                done: Some(done),
+                thread: Some(thread),
+            })
+        }
+    }
+
+    impl Drop for IoWatchdog {
+        fn drop(&mut self) {
+            drop(self.done.take());
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
+        }
+    }
+
     impl IpcServer {
-        pub fn start(endpoint: String) -> std::io::Result<IpcServer> {
+        /// `start` with another connection deadline (tests).
+        #[doc(hidden)]
+        pub fn start_with_io_limit(
+            endpoint: String,
+            deadline: Duration,
+        ) -> std::io::Result<IpcServer> {
             let name: Vec<u16> = endpoint.encode_utf16().chain(Some(0)).collect();
             let sd = Descriptor::new()?;
             // Fails with ERROR_ACCESS_DENIED when a pipe of that name exists.
@@ -361,7 +501,7 @@ mod imp {
                 let (wake, stop) = (wake.clone(), stop.clone());
                 std::thread::Builder::new()
                     .name("noriba-viewer-ipc".into())
-                    .spawn(move || accept_loop(name, sd, first, tx, wake, stop))?;
+                    .spawn(move || accept_loop(name, sd, first, tx, wake, stop, deadline))?;
             }
             Ok(IpcServer {
                 endpoint,
@@ -379,6 +519,7 @@ mod imp {
         tx: SyncSender<PendingRequest>,
         wake: Arc<Mutex<Option<WakeFn>>>,
         stop: Arc<AtomicBool>,
+        deadline: Duration,
     ) {
         let mut next = Some(first);
         loop {
@@ -430,6 +571,10 @@ mod imp {
             let _ = std::thread::Builder::new()
                 .name("noriba-viewer-ipc-conn".into())
                 .spawn(move || {
+                    let watchdog = IoWatchdog::arm(deadline);
+                    if watchdog.is_none() {
+                        tracing::warn!("viewer IPC: no watchdog for this connection");
+                    }
                     let h = owned.into_raw();
                     // SAFETY: ownership of the handle moves into the File.
                     let file = unsafe { std::fs::File::from_raw_handle(h.0 as *mut _) };
@@ -440,6 +585,7 @@ mod imp {
                         let _ = FlushFileBuffers(h);
                         let _ = DisconnectNamedPipe(h);
                     }
+                    drop(watchdog);
                     drop(file);
                 });
         }

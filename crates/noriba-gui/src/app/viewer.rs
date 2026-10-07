@@ -48,7 +48,8 @@ impl App {
     pub fn on_viewer_webview_created(&mut self) {
         self.state.viewer.platform_error = None;
         if self.overlay.is_none() {
-            self.overlay = self.create_overlay();
+            let overlay = self.create_overlay();
+            self.set_overlay(overlay);
         }
         self.invalidate();
     }
@@ -344,16 +345,40 @@ impl App {
         }
     }
 
-    /// The page gained or lost real focus. Gaining it counts only for the
-    /// active terminal's viewer (switching terminals clears focus, and a late
-    /// GotFocus must not focus a viewer that is no longer shown).
-    pub fn on_viewer_platform_focus(&mut self, focused: bool) {
-        if focused
-            && !self
+    /// Whether the viewer may take keyboard focus: the active terminal has a
+    /// viewer, the platform can show it, and the last frame declared its
+    /// surface visible (not hidden by an inline modal, not laid out away).
+    /// A page that is not on screen must never hold the keys.
+    pub(super) fn viewer_focusable(&self) -> bool {
+        self.state.viewer.platform_error.is_none()
+            && self.state.active_terminal.is_some_and(|t| {
+                self.viewer_declared == Some(t) && self.state.viewer.get(t).is_some()
+            })
+    }
+
+    /// Phase B, before drawing: drop viewer focus when the frame about to
+    /// be drawn cannot show the page (no viewer card in `tree`, an inline
+    /// modal over it, or a platform error), so the declaration that follows
+    /// carries `focus: false` and the cursor is drawn solid at once.
+    pub(super) fn drop_viewer_focus_if_hidden(&mut self, tree_shows_viewer: bool) {
+        let shown = tree_shows_viewer
+            && !self.inline_modal_shown()
+            && self.state.viewer.platform_error.is_none()
+            && self
                 .state
                 .active_terminal
-                .is_some_and(|t| self.state.viewer.get(t).is_some())
-        {
+                .is_some_and(|t| self.state.viewer.get(t).is_some());
+        if !shown {
+            self.set_viewer_focused(false);
+        }
+    }
+
+    /// The page gained or lost real focus. Gaining it counts only for the
+    /// active terminal's viewer while it is shown (switching terminals
+    /// clears focus, and a late GotFocus must not focus a viewer that is no
+    /// longer shown).
+    pub fn on_viewer_platform_focus(&mut self, focused: bool) {
+        if focused && !self.viewer_focusable() {
             // Still render once: the next declaration (focus: false) is
             // what lets the platform take real focus back from the page.
             self.invalidate();
@@ -425,9 +450,14 @@ impl App {
                 }
             }
             PageMessage::Link { href } => self.viewer_follow_link(tid, &href),
-            PageMessage::Scroll { ratio } => {
+            PageMessage::Scroll { ratio, version } => {
                 let ratio = crate::viewer::state::sanitize_ratio(ratio, 0.0);
-                if let Some(s) = self.state.viewer.get_mut(tid) {
+                // Only for the document the page showed: a scroll posted
+                // before a terminal switch or a new document (or from the
+                // empty loading page, which has no version) is dropped.
+                if let Some(s) = self.state.viewer.get_mut(tid)
+                    && version == Some(s.version)
+                {
                     s.scroll = ratio;
                     self.mark_dirty();
                 }
@@ -518,7 +548,25 @@ impl App {
 
     /// The viewer body was clicked (the real page focus is the platform's).
     pub(super) fn viewer_focus_body(&mut self) {
-        self.set_viewer_focused(true);
+        if self.viewer_focusable() {
+            self.set_viewer_focused(true);
+        }
+    }
+
+    /// The viewer focus shortcut / menu item: moves focus between the
+    /// terminal and a page that can take it.
+    pub(super) fn toggle_viewer_focus(&mut self) {
+        if self.state.viewer.focused {
+            self.set_viewer_focused(false);
+        } else if self.viewer_focusable() {
+            self.set_viewer_focused(true);
+        }
+    }
+
+    /// Record what the frame just presented declared (see
+    /// `viewer_focusable`).
+    pub(super) fn note_viewer_declared(&mut self, surface: Option<&ViewerSurfaceSpec>) {
+        self.viewer_declared = surface.filter(|s| s.visible).map(|s| s.terminal);
     }
 
     /// The page reported it is ready: forget what was last pushed so the

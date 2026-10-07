@@ -71,6 +71,11 @@ impl HitTestMap {
             .map(|e| e.rect)
     }
 
+    /// Push a copy of every entry of `other`, in its order.
+    pub fn append(&mut self, other: &HitTestMap) {
+        self.entries.extend(other.entries.iter().cloned());
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

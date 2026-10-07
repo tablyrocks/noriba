@@ -98,8 +98,12 @@ pub enum PageMessage {
     Link {
         href: String,
     },
+    /// `version`: the document version the page was showing (from
+    /// `setDocument`); `None` (absent or null) when it had none.
     Scroll {
         ratio: f32,
+        #[serde(default)]
+        version: Option<u64>,
     },
     FocusTerminal,
     SelectDone,
@@ -209,9 +213,25 @@ mod tests {
             }
         );
         assert_eq!(
-            decode_page_message(r#"{"kind":"scroll","ratio":0.5}"#).unwrap(),
-            PageMessage::Scroll { ratio: 0.5 }
+            decode_page_message(r#"{"kind":"scroll","ratio":0.5,"version":7}"#).unwrap(),
+            PageMessage::Scroll {
+                ratio: 0.5,
+                version: Some(7)
+            }
         );
+        for no_version in [
+            r#"{"kind":"scroll","ratio":0.5}"#,
+            r#"{"kind":"scroll","ratio":0.5,"version":null}"#,
+        ] {
+            assert_eq!(
+                decode_page_message(no_version).unwrap(),
+                PageMessage::Scroll {
+                    ratio: 0.5,
+                    version: None
+                },
+                "{no_version}"
+            );
+        }
         assert_eq!(
             decode_page_message(r#"{"kind":"focus-terminal"}"#).unwrap(),
             PageMessage::FocusTerminal

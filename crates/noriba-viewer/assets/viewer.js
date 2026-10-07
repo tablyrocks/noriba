@@ -5,6 +5,9 @@
     else if (window.webkit && webkit.messageHandlers && webkit.messageHandlers.noriba) webkit.messageHandlers.noriba.postMessage(s);
   };
   let mode = 'preview';
+  // The document version the host pushed (null while a document loads):
+  // echoed in scroll messages so a late one cannot land on another document.
+  let docVersion = null;
   const $ = (id) => document.getElementById(id);
   const lineOf = (node, edge) => {
     for (let n = node && node.nodeType === 1 ? node : node && node.parentElement; n; n = n.parentElement) {
@@ -24,8 +27,9 @@
   };
   const sendCopy = () => { const sel = selection(); if (sel) post({ kind: 'copy', ...sel }); return !!sel; };
   window.noriba = {
-    setDocument({ html, raw, mode: m, scroll }) {
+    setDocument({ html, raw, mode: m, scroll, version }) {
       const keep = scroll ?? scrollRatio();
+      docVersion = version ?? null;
       $('doc').innerHTML = html;
       $('raw').innerHTML = '';
       raw.split('\n').forEach((line, i) => { const e = document.createElement('span'); e.className = 'l'; e.dataset.line = i + 1; e.textContent = line; $('raw').appendChild(e); });
@@ -44,7 +48,7 @@
   const scrollRatio = () => { const h = document.documentElement.scrollHeight - innerHeight; return h > 0 ? scrollY / h : 0; };
   const setScrollRatio = (r) => { const h = document.documentElement.scrollHeight - innerHeight; scrollTo(0, Math.max(0, h) * r); };
   let scrollTimer = 0;
-  addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(() => post({ kind: 'scroll', ratio: scrollRatio() }), 150); });
+  addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(() => post({ kind: 'scroll', ratio: scrollRatio(), version: docVersion }), 150); });
   addEventListener('mouseup', (e) => { if (e.button === 0) post({ kind: 'select-done' }); });
   addEventListener('copy', (e) => { if (sendCopy()) e.preventDefault(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') post({ kind: 'focus-terminal' }); });

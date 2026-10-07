@@ -3,6 +3,35 @@
 //! then toasts stay in the main pass (pixel snapshots unchanged).
 
 use super::{App, PlatformBackend};
+use crate::hit_test::HitTestMap;
+use crate::widget_tree::node::ToastNodeView;
+use crate::widget_tree::{WidgetNode, WidgetTree};
+
+/// The toasts the overlay last presented and their hit targets. The toast
+/// layer is a pure function of the toast views (no hover, no animation), so
+/// while they are unchanged the overlay keeps showing that frame and is not
+/// drawn again: a blink-only partial frame, or any frame without a toast
+/// change, presents nothing on the overlay (mac.5b partial redraw holds).
+/// Anything that loses the presented content (a resize, a DPI change, a new
+/// or dropped overlay, a failed overlay frame) clears it.
+pub(super) struct OverlayDrawn {
+    pub(super) toasts: Vec<ToastNodeView>,
+    /// Drawn without modal gating; `draw_frame` leaves them out under a
+    /// modal, as the main pass does.
+    pub(super) hits: HitTestMap,
+}
+
+/// The toast views of `tree`, in draw order.
+pub(super) fn toast_views(tree: &WidgetTree) -> Vec<ToastNodeView> {
+    tree.nodes
+        .iter()
+        .filter_map(|n| match n {
+            WidgetNode::ToastOverlay { toasts } => Some(toasts.iter().cloned()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
 
 impl App {
     #[cfg(target_os = "windows")]
@@ -45,6 +74,12 @@ impl App {
                 None
             }
         }
+    }
+
+    /// Adopt `overlay` (or drop it); its content must be drawn afresh.
+    pub(super) fn set_overlay(&mut self, overlay: Option<PlatformBackend>) {
+        self.overlay = overlay;
+        self.overlay_drawn = None;
     }
 
     #[doc(hidden)]

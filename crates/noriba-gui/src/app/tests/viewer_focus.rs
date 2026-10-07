@@ -21,6 +21,7 @@ fn toggle_moves_focus_only_when_a_viewer_is_open() {
     app.test_state_mut()
         .viewer
         .open(tid, PathBuf::from("/w/a.md"), true);
+    app.render().unwrap();
     app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
     assert!(app.viewer_focused());
     app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
@@ -232,6 +233,7 @@ fn platform_focus_is_accepted_only_for_the_active_terminals_viewer() {
     let doc = tmp.path().join("a.md");
     std::fs::write(&doc, "x").unwrap();
     app.open_viewer(tid, doc);
+    app.render().unwrap();
     app.on_viewer_platform_focus(true);
     assert!(app.viewer_focused());
     app.on_viewer_platform_focus(false);
@@ -247,5 +249,80 @@ fn platform_focus_for_a_background_terminals_viewer_is_refused() {
         .viewer
         .open(bg, PathBuf::from("/w/a.md"), false);
     app.on_viewer_platform_focus(true);
+    assert!(!app.viewer_focused());
+}
+
+// ---- Gate 2 A-I2: focus only for a page that is on screen ----
+
+use crate::app::MenuCommand;
+use crate::dispatch::WidgetAction;
+
+/// Every way in: the shortcut, the menu item and a body click.
+fn try_every_focus_path(app: &mut App) -> bool {
+    app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
+    let by_shortcut = app.viewer_focused();
+    app.set_viewer_focused(false);
+    app.dispatch(WidgetAction::ViewerFocusBody);
+    let by_click = app.viewer_focused();
+    app.set_viewer_focused(false);
+    app.on_viewer_platform_focus(true);
+    let by_platform = app.viewer_focused();
+    app.set_viewer_focused(false);
+    by_shortcut || by_click || by_platform
+}
+
+#[test]
+fn a_viewer_whose_surface_was_never_declared_cannot_take_focus() {
+    let (mut app, _tid) = app_with_viewer();
+    assert!(!app.menu_item_enabled(MenuCommand::Shortcut(ShortcutAction::ToggleViewerFocus)));
+    assert!(
+        !try_every_focus_path(&mut app),
+        "no frame declared the page yet"
+    );
+    app.render().unwrap();
+    assert!(app.menu_item_enabled(MenuCommand::Shortcut(ShortcutAction::ToggleViewerFocus)));
+    app.dispatch(WidgetAction::ViewerFocusBody);
+    assert!(app.viewer_focused(), "declared visible: accepted");
+}
+
+#[test]
+fn a_platform_error_refuses_viewer_focus() {
+    let (mut app, _tid) = app_with_viewer();
+    app.render().unwrap();
+    app.set_viewer_platform_error(Some("cannot show".into()));
+    app.render().unwrap();
+    assert!(!try_every_focus_path(&mut app));
+    assert!(!app.menu_item_enabled(MenuCommand::Shortcut(ShortcutAction::ToggleViewerFocus)));
+}
+
+/// An inline modal hides the page: the focus it held is dropped in the
+/// same frame (the declaration says `focus: false`, the cursor is solid)
+/// and no path can give it back while the page is hidden.
+#[test]
+fn an_inline_modal_over_the_page_drops_and_refuses_viewer_focus() {
+    let (mut app, _tid) = app_with_viewer();
+    app.test_force_inline_modals();
+    app.render().unwrap();
+    app.dispatch(WidgetAction::ViewerFocusBody);
+    assert!(app.viewer_focused());
+    app.dispatch(WidgetAction::NewProject);
+    app.render().unwrap();
+    assert!(!app.viewer_focused(), "hidden page lost focus");
+    let s = app.window().test_viewer_surface().unwrap();
+    assert!(!s.visible && !s.focus, "declared hidden and unfocused");
+    assert!(app.test_grid_window_focused() == app.state().window_state.focused);
+    assert!(!try_every_focus_path(&mut app), "refused while hidden");
+}
+
+/// The menu item stays enabled while the page has focus, so it can hand
+/// focus back to the terminal.
+#[test]
+fn the_toggle_always_returns_focus_to_the_terminal() {
+    let (mut app, _tid) = app_with_viewer();
+    app.render().unwrap();
+    app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
+    assert!(app.viewer_focused());
+    assert!(app.menu_item_enabled(MenuCommand::Shortcut(ShortcutAction::ToggleViewerFocus)));
+    app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
     assert!(!app.viewer_focused());
 }

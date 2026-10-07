@@ -131,10 +131,33 @@ fn percent_encoded_relative_links_open_and_dotdot_stays_refused() {
 fn scroll_is_remembered_and_focus_terminal_moves_focus() {
     let (mut app, tid) = app_with_viewer("/w/x.md");
     app.set_viewer_focused(true);
-    app.on_viewer_message(r#"{"kind":"scroll","ratio":0.42}"#);
+    let v = app.state().viewer.get(tid).unwrap().version;
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"scroll","ratio":0.42,"version":{v}}}"#
+    ));
     assert!((app.state().viewer.get(tid).unwrap().scroll - 0.42).abs() < 1e-6);
     app.on_viewer_message(r#"{"kind":"focus-terminal"}"#);
     assert!(!app.viewer_focused());
+}
+
+/// A scroll carries the version of the document the page showed; one for
+/// another document (another terminal's, an older version, or the empty
+/// loading page) never lands on the active viewer.
+#[test]
+fn a_scroll_for_another_document_version_is_ignored() {
+    let (mut app, tid) = app_with_viewer("/w/x.md");
+    let v = app.state().viewer.get(tid).unwrap().version;
+    let scroll = |app: &App| app.state().viewer.get(tid).unwrap().scroll;
+    app.on_viewer_message(&format!(
+        r#"{{"kind":"scroll","ratio":0.7,"version":{}}}"#,
+        v + 100
+    ));
+    assert_eq!(scroll(&app), 0.0, "another version");
+    app.on_viewer_message(r#"{"kind":"scroll","ratio":0.7}"#);
+    app.on_viewer_message(r#"{"kind":"scroll","ratio":0.7,"version":null}"#);
+    assert_eq!(scroll(&app), 0.0, "no version");
+    app.on_viewer_message(&format!(r#"{{"kind":"scroll","ratio":0.7,"version":{v}}}"#));
+    assert!((scroll(&app) - 0.7).abs() < 1e-6, "its own version");
 }
 
 #[test]

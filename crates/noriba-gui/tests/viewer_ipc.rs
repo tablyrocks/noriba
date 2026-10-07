@@ -99,6 +99,37 @@ fn no_reply_within_the_timeout_answers_not_responding() {
     assert!(started.elapsed() >= noriba_gui::viewer::ipc::REPLY_TIMEOUT);
 }
 
+/// A client that connects and never sends cannot pin its connection: the
+/// server gives up on the read (unix read timeout / Windows watchdog),
+/// answers with an error and closes the connection.
+#[test]
+fn a_client_that_never_sends_is_cut_off() {
+    let server =
+        IpcServer::start_with_io_limit(unique_endpoint(), Duration::from_millis(300)).unwrap();
+    #[cfg(windows)]
+    let s = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(server.endpoint())
+        .unwrap();
+    #[cfg(unix)]
+    let s = std::os::unix::net::UnixStream::connect(server.endpoint()).unwrap();
+    let started = std::time::Instant::now();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = String::new();
+        let _ = BufReader::new(s).read_line(&mut out);
+        let _ = tx.send(out);
+    });
+    let out = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the server closed the stalled connection");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    let resp = decode_response(out.trim_end()).unwrap();
+    assert!(!resp.ok, "{resp:?}");
+    assert!(server.try_recv().is_none());
+}
+
 #[test]
 fn several_requests_are_served_in_turn() {
     let server = IpcServer::start(unique_endpoint()).unwrap();
@@ -117,6 +148,22 @@ fn a_second_server_on_the_same_endpoint_is_refused() {
     let ep = unique_endpoint();
     let _first = IpcServer::start(ep.clone()).unwrap();
     assert!(IpcServer::start(ep).is_err());
+}
+
+/// AppKit exits without dropping the server: `remove_sockets_at_exit`
+/// (called from `applicationWillTerminate:`) removes the socket, and a later
+/// drop is harmless.
+#[cfg(unix)]
+#[test]
+fn the_socket_is_removed_at_exit_without_a_drop() {
+    let server = IpcServer::start(unique_endpoint()).unwrap();
+    let path = std::path::PathBuf::from(server.endpoint());
+    assert!(path.exists());
+    // `remove_sockets_at_exit` removes every live server's socket; other
+    // tests run servers in parallel, so only this one is picked here.
+    noriba_gui::viewer::ipc::remove_live_sockets_where(|p| p == path);
+    assert!(!path.exists());
+    drop(server);
 }
 
 #[cfg(unix)]
