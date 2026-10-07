@@ -1666,15 +1666,21 @@ exit on a working title, OSC 133 D, or user input - input ends a wait of any
 source unless the current title still classifies as waiting, so an agent that
 exits without OSC 133 D does not leave ✋ behind once the shell retitles; a shell
 that never retitles keeps the agent's waiting title, so ✋ stays until a working
-title or OSC 133 D arrives) and `jump`. `AppState::attention` holds the waiting terminals.
+title or OSC 133 D arrives; 2026-10-07: a terminal becoming looked at - it turns active while
+the window is focused, or the window comes back with it active - acknowledges its wait of any
+source (`AttentionTracker::acknowledge`, run by `App::acknowledge_newly_seen_wait` before the
+frame's cues, so a cue arriving as the user looks stays; the unchanged title never re-enters,
+a new notification or BEL does; a wait that starts on the terminal already in front of the user
+stays until input or the agent moves on) and `jump`. `AppState::attention` holds the waiting terminals.
 Antigravity CLI sets no title by default and sends `OSC 9` only with
 `notifications: true` in `~/.gemini/antigravity-cli/settings.json` (known
 limitation: otherwise it is not detected; its approval prompt sends nothing).
 Badges are colour emoji, right to left 👻 (DEAD, 16px slot in the gallery) 🔺 ✋
 🔊 ⏳; a waiting terminal hides ⏳ and 🔊 at display time
 (`TerminalBadges::stack`). `Ctrl+Shift+J` / `⌘J` activates the next waiting
-terminal oldest-first across projects (expanding its project, wrapping, never
-clearing the wait; ignored under a modal). Entering a wait in the background
+terminal oldest-first across projects (expanding its project, wrapping; the terminal jumped to
+is acknowledged like any activation, so repeated jumps walk the remaining waits; ignored under a
+modal). Entering a wait in the background
 requests one taskbar flash / Dock bounce. Sessions that enable DECSET 1004
 receive focus reports on window focus and active-terminal changes; on Windows
 every session gets them, because ConPTY itself sends `?1004h` at startup (spec

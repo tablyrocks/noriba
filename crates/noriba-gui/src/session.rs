@@ -491,6 +491,11 @@ impl Session {
         self.attention.user_input()
     }
 
+    /// The user looked at this session (see `AttentionTracker::acknowledge`).
+    pub fn acknowledge_attention(&mut self) -> Option<AttentionChange> {
+        self.attention.acknowledge()
+    }
+
     pub fn attention_state(&self) -> Attention {
         self.attention.state()
     }

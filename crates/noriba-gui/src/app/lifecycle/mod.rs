@@ -250,6 +250,7 @@ impl App {
             frame_stats: super::frame_stats::FrameStats::new(Instant::now()),
             frame_policy: super::frame_policy::FramePolicy::default(),
             exit_pending_since: std::collections::HashMap::new(),
+            attention_seen: None,
             cli,
             hook_dir,
             lang,
