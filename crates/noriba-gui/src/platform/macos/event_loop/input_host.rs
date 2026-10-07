@@ -40,6 +40,9 @@ impl InputHost for MacInputHost {
             // macOS 15+ only; this one works on every supported release.
             #[allow(deprecated)]
             CursorShape::ResizeLeftRight => NSCursor::resizeLeftRightCursor(),
+            // The WKWebView takes the pointer itself on macOS, so the
+            // router never asks for the page's cursor here.
+            CursorShape::Page => NSCursor::arrowCursor(),
         };
         cursor.set();
     }

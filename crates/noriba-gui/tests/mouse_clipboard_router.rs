@@ -314,7 +314,7 @@ fn a_click_forwarded_to_a_mouse_app_clears_the_selection() {
 fn a_wheel_notch_forwarded_to_a_mouse_app_clears_the_selection() {
     let mut f = fixture();
     let (x, y) = select_in_a_mouse_app(&mut f);
-    f.router.on_wheel(&mut f.app, 120, x, y, 0);
+    f.router.on_wheel(&mut f.app, &mut f.host, 120, x, y, 0);
     assert_eq!(f.selection(), None);
     let sent = f.outgoing();
     assert!(sent.starts_with(b"\x1b[<64;"), "SGR wheel up: {sent:?}");
@@ -599,7 +599,7 @@ fn a_wheel_report_does_not_end_a_notification_wait() {
     let mut f = fixture();
     f.feed(b"\x1b[?1000h\x1b[?1006h\x1b]9;waiting\x07");
     let (x, y) = f.cell(0, 0);
-    f.router.on_wheel(&mut f.app, 120, x, y, 0);
+    f.router.on_wheel(&mut f.app, &mut f.host, 120, x, y, 0);
     assert!(
         f.outgoing().starts_with(b"\x1b[<64;"),
         "wheel reached the app"

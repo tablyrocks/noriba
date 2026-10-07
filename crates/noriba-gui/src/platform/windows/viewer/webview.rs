@@ -2,9 +2,10 @@ use std::path::Path;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    CreateCoreWebView2CompositionControllerCompletedHandler,
-    CreateCoreWebView2EnvironmentCompletedHandler, DownloadStartingEventHandler,
-    ExecuteScriptCompletedHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    AcceleratorKeyPressedEventHandler, CreateCoreWebView2CompositionControllerCompletedHandler,
+    CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
+    DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
     WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::Win32::Foundation::HWND;
@@ -21,6 +22,11 @@ enum Token {
     DownloadStarting,
     WebMessageReceived,
     WebResourceRequested,
+    CursorChanged,
+    AcceleratorKeyPressed,
+    GotFocus,
+    LostFocus,
+    ProcessFailed,
 }
 
 pub(super) struct WebView {
@@ -37,6 +43,19 @@ pub(super) struct WebView {
 }
 
 impl WebView {
+    /// A WebView2 Runtime is installed (checked before creating anything).
+    pub(super) fn runtime_available() -> bool {
+        let mut version = PWSTR::null();
+        let ok =
+            unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut version) }
+                .is_ok()
+                && !version.is_null();
+        if !version.is_null() {
+            drop(webview2_com::CoTaskMemPWSTR::from(version));
+        }
+        ok
+    }
+
     pub(super) fn create_environment(hwnd: HWND, data_dir: &Path) -> Result<(), String> {
         std::fs::create_dir_all(data_dir).map_err(|e| format!("data folder: {e}"))?;
         let options: ICoreWebView2EnvironmentOptions =
@@ -223,11 +242,14 @@ impl WebView {
             self.webview
                 .AddWebResourceRequestedFilter(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
                 .map_err(e("AddWebResourceRequestedFilter"))?;
+            // The handler owns its own environment reference (see
+            // `resources`); removing the handler releases it.
+            let env = self.env.clone();
             self.webview
                 .add_WebResourceRequested(
                     &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                         if let Some(args) = args {
-                            super::resources::on_request(h(), &args);
+                            super::resources::on_request(h(), &env, &args);
                         }
                         Ok(())
                     })),
@@ -235,6 +257,84 @@ impl WebView {
                 )
                 .map_err(e("WebResourceRequested"))?;
             self.tokens.push((Token::WebResourceRequested, tok));
+
+            // Visual hosting: the page cannot set the cursor itself, so the
+            // window shows the one it asks for (`WinInputHost::set_cursor`).
+            self.composition
+                .add_CursorChanged(
+                    &CursorChangedEventHandler::create(Box::new(move |sender, _| {
+                        if let Some(sender) = sender {
+                            let mut hc =
+                                windows::Win32::UI::WindowsAndMessaging::HCURSOR::default();
+                            sender.Cursor(&mut hc)?;
+                            super::queue_internal(h(), Internal::Cursor(hc));
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("CursorChanged"))?;
+            self.tokens.push((Token::CursorChanged, tok));
+
+            // Keys: noriba's chords are taken from the page (decided
+            // synchronously, `Handled` must be set before returning).
+            self.controller
+                .add_AcceleratorKeyPressed(
+                    &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                        if let Some(args) = args {
+                            super::input::on_accelerator(h(), &args)?;
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("AcceleratorKeyPressed"))?;
+            self.tokens.push((Token::AcceleratorKeyPressed, tok));
+
+            // Real focus: the host notes it, the App follows it.
+            self.controller
+                .add_GotFocus(
+                    &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                        super::queue_internal(h(), Internal::PageFocus(true));
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("GotFocus"))?;
+            self.tokens.push((Token::GotFocus, tok));
+            self.controller
+                .add_LostFocus(
+                    &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                        super::queue_internal(h(), Internal::PageFocus(false));
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("LostFocus"))?;
+            self.tokens.push((Token::LostFocus, tok));
+
+            // A dead browser or page process: the host reloads once, then
+            // gives up (spec 7.4). Other helper processes recover on their own.
+            self.webview
+                .add_ProcessFailed(
+                    &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                        if let Some(args) = args {
+                            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                            args.ProcessFailedKind(&mut kind)?;
+                            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                                // The controller is dead: reloading would stay blank.
+                                super::queue_internal(h(), Internal::BrowserFailed);
+                            } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                            {
+                                super::queue_internal(h(), Internal::ProcessFailed);
+                            }
+                        }
+                        Ok(())
+                    })),
+                    &mut tok,
+                )
+                .map_err(e("ProcessFailed"))?;
+            self.tokens.push((Token::ProcessFailed, tok));
         }
         Ok(())
     }
@@ -283,6 +383,64 @@ impl WebView {
         Some(pid)
     }
 
+    /// Position and clip the page (spike 2: bounds and the visual offset must
+    /// agree for mouse and IME positions). `px` = (l, t, r, b) client pixels.
+    pub(super) fn set_bounds(&mut self, px: (i32, i32, i32, i32), scale: f32) {
+        let (l, t, r, b) = px;
+        let (w, h) = ((r - l) as f32, (b - t) as f32);
+        let radius = noriba_gallery::widgets::ViewerContainer::BODY_RADIUS_PX * scale;
+        unsafe {
+            let bounds = windows::Win32::Foundation::RECT {
+                left: l,
+                top: t,
+                right: r,
+                bottom: b,
+            };
+            if let Err(e) = self.controller.SetBounds(bounds) {
+                tracing::debug!(error = %e, "viewer: SetBounds failed");
+            }
+            let _ = self.visual.SetOffsetX2(l as f32);
+            let _ = self.visual.SetOffsetY2(t as f32);
+            if let Ok(clip) = self.dcomp.device.CreateRectangleClip() {
+                let _ = clip.SetLeft2(0.0);
+                let _ = clip.SetTop2(0.0);
+                let _ = clip.SetRight2(w);
+                let _ = clip.SetBottom2(h);
+                let _ = clip.SetBottomLeftRadiusX2(radius);
+                let _ = clip.SetBottomLeftRadiusY2(radius);
+                let _ = clip.SetBottomRightRadiusX2(radius);
+                let _ = clip.SetBottomRightRadiusY2(radius);
+                let _ = self.visual.SetClip(&clip);
+            }
+            let _ = self.dcomp.device.Commit();
+        }
+    }
+
+    /// The colour shown before the page paints (and behind it on overscroll).
+    pub(super) fn set_background(&self, rgb: (u8, u8, u8)) {
+        if let Ok(c2) = self.controller.cast::<ICoreWebView2Controller2>() {
+            let color = COREWEBVIEW2_COLOR {
+                A: 255,
+                R: rgb.0,
+                G: rgb.1,
+                B: rgb.2,
+            };
+            unsafe {
+                let _ = c2.SetDefaultBackgroundColor(color);
+            }
+        }
+    }
+
+    /// Give the page keyboard focus.
+    pub(super) fn move_focus(&self) {
+        if let Err(e) = unsafe {
+            self.controller
+                .MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
+        } {
+            tracing::debug!(error = %e, "viewer: MoveFocus failed");
+        }
+    }
+
     pub(super) fn set_visible(&self, visible: bool) {
         if let Err(e) = unsafe { self.controller.SetIsVisible(visible) } {
             tracing::debug!(error = %e, "SetIsVisible failed");
@@ -307,6 +465,13 @@ impl WebView {
                         .and_then(|w| w.remove_DownloadStarting(value)),
                     Token::WebMessageReceived => self.webview.remove_WebMessageReceived(value),
                     Token::WebResourceRequested => self.webview.remove_WebResourceRequested(value),
+                    Token::CursorChanged => self.composition.remove_CursorChanged(value),
+                    Token::AcceleratorKeyPressed => {
+                        self.controller.remove_AcceleratorKeyPressed(value)
+                    }
+                    Token::GotFocus => self.controller.remove_GotFocus(value),
+                    Token::LostFocus => self.controller.remove_LostFocus(value),
+                    Token::ProcessFailed => self.webview.remove_ProcessFailed(value),
                 }
             };
             if let Err(e) = r {

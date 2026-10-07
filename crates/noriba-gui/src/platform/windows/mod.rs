@@ -96,6 +96,9 @@ pub trait WindowHandler {
     fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32, _mods: u32) {}
     /// A mouse button was released at client-area pixel `(x, y)`.
     fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
+    /// `WM_MOUSELEAVE`: the pointer left the client area after a move
+    /// over the viewer page asked to be told (v0.5.0).
+    fn on_mouse_leave(&mut self) {}
     /// A file drop landed on the window. `paths` is every path the
     /// user dragged (usually 1, sometimes many). `(x, y)` is the drop
     /// point in **client-area pixels** — same coord space as
@@ -1355,6 +1358,32 @@ impl Window {
         viewer::test_seams::leak_past_destroy(self.hwnd)
     }
 
+    /// Test-only: make the next viewer WebView creation fail as `f` says
+    /// (the text the body shows is the real one). Distinct from
+    /// `test_viewer_failure`, which reads why a creation failed.
+    #[doc(hidden)]
+    pub fn test_fail_next_viewer(&self, f: ViewerFailure) {
+        viewer::test_seams::inject_failure(self.hwnd, f)
+    }
+
+    /// Test-only: report a dead page process as the WebView2 callback would.
+    #[doc(hidden)]
+    pub fn test_viewer_process_failed(&self) {
+        viewer::test_seams::process_failed(self.hwnd)
+    }
+
+    /// Test-only: report a dead browser process as the callback would.
+    #[doc(hidden)]
+    pub fn test_viewer_browser_failed(&self) {
+        viewer::test_seams::browser_failed(self.hwnd)
+    }
+
+    /// Test-only: viewer callback results queued and not yet applied.
+    #[doc(hidden)]
+    pub fn test_viewer_internal_pending(&self) -> usize {
+        viewer::test_seams::internal_pending(self.hwnd)
+    }
+
     /// Test-only: why creating the viewer WebView failed.
     #[doc(hidden)]
     pub fn test_viewer_failure(&self) -> Option<String> {
@@ -1366,6 +1395,12 @@ impl Window {
     #[doc(hidden)]
     pub fn test_viewer_runtime(&self) -> Option<(String, u32)> {
         viewer::test_seams::runtime(self.hwnd)
+    }
+
+    /// Test-only: the client-pixel rect the WebView's bounds last received.
+    #[doc(hidden)]
+    pub fn test_viewer_bounds_px(&self) -> Option<(i32, i32, i32, i32)> {
+        viewer::test_seams::bounds_px(self.hwnd)
     }
 
     /// Test-only: what the WebView's `SetIsVisible` last received.
@@ -1385,6 +1420,13 @@ impl Window {
     #[doc(hidden)]
     pub fn test_viewer_eval_result(&self, id: u64) -> Option<String> {
         viewer::test_seams::eval_result(self.hwnd, id)
+    }
+
+    /// Test-only: queue a viewer event for the handler, on the same queue
+    /// the WebView2 callbacks use (delivered by `WM_NORIBA_VIEWER`).
+    #[doc(hidden)]
+    pub fn test_push_viewer_event(&self, ev: ViewerEvent) {
+        viewer::test_seams::push_event(self.hwnd, ev)
     }
 
     /// Test-only: whether the viewer page reported it is ready.
@@ -1451,7 +1493,7 @@ pub use input::{
 pub mod single_instance;
 
 pub mod viewer;
-pub use viewer::{ViewerEvent, ViewerHostConfig, shutdown_all as shutdown_viewers};
+pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig, shutdown_all as shutdown_viewers};
 
 #[cfg(test)]
 mod tests;

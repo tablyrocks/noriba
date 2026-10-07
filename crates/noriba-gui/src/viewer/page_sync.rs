@@ -48,13 +48,14 @@ impl PageSync {
                     self.doc = Some(key);
                     self.mode = Some(spec.mode);
                 }
-                None if switched => {
+                // A new document still loading (another terminal, or another
+                // file opened in this one): never leave the previous one up.
+                None => {
                     out.push(page_script::set_document(&empty, spec.mode, Some(0.0)));
                     self.scroll_pending = true;
                     self.doc = Some(key);
                     self.mode = Some(spec.mode);
                 }
-                None => {}
             }
         }
         if self.mode != Some(spec.mode) {
@@ -81,6 +82,28 @@ mod tests {
     use crate::state::ids::TerminalId;
     use crate::viewer::surface::{PageTheme, ViewerSurfaceSpec};
     use std::sync::Arc;
+
+    /// Another file opened in the same terminal: while it loads the page
+    /// must not keep showing the previous file, and once it arrives it is
+    /// pushed (a new document key, never "already pushed").
+    #[test]
+    fn opening_another_file_in_the_same_terminal_clears_then_shows_it() {
+        let t = TerminalId::new();
+        let mut s = PageSync::default();
+        s.plan(&spec(t, 1, Some("<h1>A</h1>")));
+        let loading = s.plan(&spec(t, 2, None));
+        let doc = loading
+            .iter()
+            .find(|c| c.starts_with("window.noriba.setDocument("))
+            .expect("the page is cleared while the new file loads");
+        assert!(doc.contains("\"html\":\"\""), "{doc}");
+        let ready = s.plan(&spec(t, 3, Some("<h1>B</h1>")));
+        let doc = ready
+            .iter()
+            .find(|c| c.starts_with("window.noriba.setDocument("))
+            .expect("the new file is pushed");
+        assert!(doc.contains("<h1>B</h1>"), "{doc}");
+    }
 
     fn spec(t: TerminalId, version: u64, html: Option<&str>) -> ViewerSurfaceSpec {
         ViewerSurfaceSpec {

@@ -78,6 +78,9 @@ pub struct App {
     /// Render backend (Direct2D on Windows, Metal on macOS) and the grid
     /// painter.
     backend: PlatformBackend,
+    /// v0.5.0 (spec 4.7): transparent surface above the viewer WebView that
+    /// carries the toasts. None until the platform reports its WebView.
+    overlay: Option<PlatformBackend>,
     pub painter: GridPainter,
     /// Wake callback to trigger repaint on PTY activity (used across platforms).
     pub wake_fn: Option<noriba_pty::WakeFn>,
@@ -285,8 +288,9 @@ mod attention;
 mod sync;
 
 mod input;
-/// macOS: the viewer page's key-equivalent decision (`ContainerView`).
-#[cfg(target_os = "macos")]
+/// The viewer page's key decision lives in the platform layer (Windows
+/// accelerator keys, macOS `ContainerView` key equivalents).
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) use input::router::key_mods_from_bits;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 
@@ -300,6 +304,7 @@ pub use menu::{
 
 mod modal_ops;
 mod native_modal;
+mod overlay;
 
 mod terminal_ops;
 mod viewer;

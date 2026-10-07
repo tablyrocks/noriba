@@ -28,6 +28,18 @@ pub fn page_owns_key(vk: u32, mods: KeyMods, scheme: ShortcutScheme) -> bool {
     }
 }
 
+/// Whether a key the page received must go to noriba instead (Windows
+/// `AcceleratorKeyPressed`, spec §4.4): noriba's shortcuts and its copy /
+/// paste chords, never the page's own edit chords. Side-effect free.
+pub fn accelerator_goes_to_noriba(vk: u32, mods: KeyMods, scheme: ShortcutScheme) -> bool {
+    if page_owns_key(vk, mods, scheme) {
+        return false;
+    }
+    crate::shortcut::key_to_shortcut(vk, mods, scheme).is_some()
+        || crate::shortcut::is_copy_chord(vk, mods, scheme)
+        || crate::shortcut::is_paste_chord(vk, mods, scheme)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +82,25 @@ mod tests {
         assert!(page_owns_key(VK_C, ctrl(), ShortcutScheme::Windows));
         assert!(!page_owns_key(VK_C, ctrl_shift(), ShortcutScheme::Windows));
         assert!(!page_owns_key(VK_W, ctrl_shift(), ShortcutScheme::Windows));
+    }
+
+    #[test]
+    fn only_noriba_chords_are_taken_from_the_page() {
+        let w = ShortcutScheme::Windows;
+        // noriba shortcuts and noriba's copy / paste
+        for vk in [VK_E, VK_W, VK_T, VK_C, VK_V] {
+            assert!(accelerator_goes_to_noriba(vk, ctrl_shift(), w), "{vk:#x}");
+        }
+        assert!(accelerator_goes_to_noriba(0xBC /* , */, ctrl(), w));
+        // the page's own edit chords and plain typing
+        for vk in [VK_C, VK_A, VK_X, VK_Z, VK_V] {
+            assert!(!accelerator_goes_to_noriba(vk, ctrl(), w), "{vk:#x}");
+        }
+        assert!(!accelerator_goes_to_noriba(VK_A, KeyMods::default(), w));
+        assert!(!accelerator_goes_to_noriba(
+            0x1B, /* Esc */
+            KeyMods::default(),
+            w
+        ));
     }
 }

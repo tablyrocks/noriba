@@ -32,7 +32,9 @@
       document.querySelectorAll('#doc pre code').forEach((c) => window.hljs && hljs.highlightElement(c));
       this.setMode(m);
       $('status').hidden = true;
-      requestAnimationFrame(() => setScrollRatio(keep));
+      // Restore now (reading scrollHeight lays the new content out): a
+      // restore deferred to the next frame would undo a scroll made before it.
+      setScrollRatio(keep);
     },
     setMode(m) { mode = m; $('doc').hidden = m !== 'preview'; $('raw').hidden = m !== 'raw'; },
     setTheme(vars) { for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v); },

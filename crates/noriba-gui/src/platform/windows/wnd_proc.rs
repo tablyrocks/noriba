@@ -41,6 +41,10 @@ use super::timer::{
     WM_NORIBA_WAKE, anim_tick_thread_body,
 };
 
+/// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`, a
+/// feature noriba does not otherwise need.
+const WM_MOUSELEAVE: u32 = 0x02A3;
+
 thread_local! {
     static CURRENT_HANDLER: RefCell<Option<AtomicPtr<()>>> = const { RefCell::new(None) };
 }
@@ -130,6 +134,7 @@ pub(super) enum DispatchOp {
         mods: u32,
     },
     MouseUp(MouseButton, i32, i32),
+    MouseLeave,
     DropFiles {
         paths: Vec<PathBuf>,
         x: i32,
@@ -281,6 +286,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::MouseUp(button, x, y) => {
                 h.on_mouse_up(button, x, y);
+                None
+            }
+            DispatchOp::MouseLeave => {
+                h.on_mouse_leave();
                 None
             }
             DispatchOp::DropFiles { paths, x, y } => {
@@ -500,10 +509,12 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 let size_kind = wparam.0 as u32;
                 match size_kind {
                     x if x == SIZE_MINIMIZED => {
+                        super::viewer::set_minimized(hwnd, true);
                         call_handler(DispatchOp::Minimize);
                         // Existing behavior: App::resize early-returns on 0x0 so no need to skip the Resize dispatch.
                     }
                     x if x == SIZE_RESTORED || x == SIZE_MAXIMIZED => {
+                        super::viewer::set_minimized(hwnd, false);
                         call_handler(DispatchOp::Restore);
                     }
                     _ => {}
@@ -638,6 +649,12 @@ pub(super) unsafe extern "system" fn wnd_proc(
                     let _ = ReleaseCapture();
                 }
                 call_handler(DispatchOp::MouseUp(MouseButton::Left, x, y));
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE => {
+                // v0.5.0: asked for by `viewer::input::send` after a move
+                // over the page, so the page sees the pointer leave.
+                call_handler(DispatchOp::MouseLeave);
                 LRESULT(0)
             }
             WM_RBUTTONDOWN => {

@@ -2,9 +2,17 @@
 //! document images read on a worker thread (a UNC image must not stall the
 //! UI) and answered through a deferral on the UI thread. Anything else is
 //! a 404.
+//!
+//! Nothing here reads the host through `with_host`: a request can arrive
+//! while the host is taken out (a COM call made from `with_host` pumps
+//! messages), and it would then get no response at all. The environment
+//! is captured by the event handler's closure (released with the handler)
+//! and the document folder lives in its own per-window table, which
+//! `declare` keeps current.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::Foundation::HWND;
@@ -15,6 +23,7 @@ use crate::viewer::resource::{PageResource, Served, classify, serve_shell};
 
 struct Pending {
     hwnd: isize,
+    env: ICoreWebView2Environment,
     args: ICoreWebView2WebResourceRequestedEventArgs,
     deferral: ICoreWebView2Deferral,
 }
@@ -22,9 +31,34 @@ struct Pending {
 thread_local! {
     static PENDING: RefCell<HashMap<u64, Pending>> = RefCell::new(HashMap::new());
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
+    /// The declared document's folder per window (images are served from
+    /// under it only).
+    static DOC_DIRS: RefCell<HashMap<isize, PathBuf>> = RefCell::new(HashMap::new());
 }
 
-pub(super) fn on_request(hwnd: HWND, args: &ICoreWebView2WebResourceRequestedEventArgs) {
+/// The document folder of `hwnd`'s current declaration (`None`: no viewer).
+pub(super) fn set_doc_dir(hwnd: HWND, dir: Option<PathBuf>) {
+    let k = hwnd.0 as isize;
+    DOC_DIRS.with(|m| match dir {
+        Some(d) => {
+            m.borrow_mut().insert(k, d);
+        }
+        None => {
+            m.borrow_mut().remove(&k);
+        }
+    });
+}
+
+/// Forget every window's document folder (`shutdown_all`).
+pub(super) fn clear_doc_dirs() {
+    DOC_DIRS.with(|m| m.borrow_mut().clear());
+}
+
+pub(super) fn on_request(
+    hwnd: HWND,
+    env: &ICoreWebView2Environment,
+    args: &ICoreWebView2WebResourceRequestedEventArgs,
+) {
     let uri = unsafe {
         let Ok(req) = args.Request() else { return };
         let mut p = PWSTR::null();
@@ -35,14 +69,11 @@ pub(super) fn on_request(hwnd: HWND, args: &ICoreWebView2WebResourceRequestedEve
     };
     let origin = noriba_viewer::shell::WINDOWS_ORIGIN;
     match classify(&uri, origin) {
-        PageResource::Shell(path) => respond(hwnd, args, serve_shell(&path, origin).ok_or(404)),
+        PageResource::Shell(path) => respond(env, args, serve_shell(&path, origin).ok_or(404)),
         PageResource::DocAsset(rel) => {
-            let dir = super::with_host(hwnd, |h| {
-                h.declared.as_ref().and_then(|s| s.doc_dir.clone())
-            })
-            .flatten();
+            let dir = DOC_DIRS.with(|m| m.borrow().get(&(hwnd.0 as isize)).cloned());
             let Some(dir) = dir else {
-                return respond(hwnd, args, Err(404));
+                return respond(env, args, Err(404));
             };
             let Ok(deferral) = (unsafe { args.GetDeferral() }) else {
                 return;
@@ -54,6 +85,7 @@ pub(super) fn on_request(hwnd: HWND, args: &ICoreWebView2WebResourceRequestedEve
                     id,
                     Pending {
                         hwnd: raw,
+                        env: env.clone(),
                         args: args.clone(),
                         deferral,
                     },
@@ -64,16 +96,16 @@ pub(super) fn on_request(hwnd: HWND, args: &ICoreWebView2WebResourceRequestedEve
                 super::queue_from_thread(raw, super::ThreadItem::AssetLoaded { id, result });
             });
         }
-        PageResource::Unknown => respond(hwnd, args, Err(404)),
+        PageResource::Unknown => respond(env, args, Err(404)),
     }
 }
 
 /// A worker thread's read finished: answer the deferred request.
-pub(super) fn complete(hwnd: HWND, id: u64, result: Result<Served, u16>) {
+pub(super) fn complete(id: u64, result: Result<Served, u16>) {
     let Some(p) = PENDING.with(|m| m.borrow_mut().remove(&id)) else {
         return;
     };
-    respond(hwnd, &p.args, result);
+    respond(&p.env, &p.args, result);
     unsafe {
         let _ = p.deferral.Complete();
     }
@@ -98,10 +130,11 @@ pub(super) fn drop_pending(hwnd: HWND) {
     }
 }
 
-fn respond(hwnd: HWND, args: &ICoreWebView2WebResourceRequestedEventArgs, r: Result<Served, u16>) {
-    let Some(env) = super::with_host(hwnd, |h| h.environment()).flatten() else {
-        return;
-    };
+fn respond(
+    env: &ICoreWebView2Environment,
+    args: &ICoreWebView2WebResourceRequestedEventArgs,
+    r: Result<Served, u16>,
+) {
     let (status, reason, headers, bytes) = match r {
         Ok(s) => (200, "OK", format!("Content-Type: {}", s.mime), s.bytes),
         Err(code) => (

@@ -8,7 +8,7 @@ use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 use super::App;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
-use crate::viewer::surface::{ViewerSurfaceSpec, page_theme, status_text};
+use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 use crate::widget_id::WidgetId;
 
@@ -43,15 +43,44 @@ impl App {
         self.enable_viewer_webview(data_dir.to_path_buf());
     }
 
-    /// The platform created the WebView (spec §4.7: the toast overlay follows
-    /// in a later task).
+    /// The platform created the WebView: the toast overlay goes above it
+    /// (spec §4.7).
     pub fn on_viewer_webview_created(&mut self) {
         self.state.viewer.platform_error = None;
+        if self.overlay.is_none() {
+            self.overlay = self.create_overlay();
+        }
         self.invalidate();
     }
 
+    /// Test-only: the header status text of the last built widget tree.
+    #[doc(hidden)]
+    pub fn test_viewer_header_status(&self) -> Option<String> {
+        self.last_tree
+            .as_ref()?
+            .nodes
+            .iter()
+            .find_map(|n| match n {
+                crate::widget_tree::node::WidgetNode::ViewerContainer { view, .. } => {
+                    Some(view.status_text.clone())
+                }
+                _ => None,
+            })?
+    }
+
+    /// Test-only: the platform's "cannot show" text.
+    #[doc(hidden)]
+    pub fn test_viewer_platform_error(&self) -> Option<String> {
+        self.state.viewer.platform_error.clone()
+    }
+
     /// The platform cannot show the page; the text is drawn in the body.
+    /// A page that cannot be shown cannot hold focus either: keys go back
+    /// to the terminal (the platform hands real focus back to the window).
     pub fn set_viewer_platform_error(&mut self, msg: Option<String>) {
+        if msg.is_some() {
+            self.set_viewer_focused(false);
+        }
         if self.state.viewer.platform_error != msg {
             self.state.viewer.platform_error = msg;
             self.invalidate();
@@ -249,6 +278,8 @@ impl App {
             | LoadEvent::Failed { key, .. } => *key,
         };
         let active = self.state.active_terminal == Some(key.tid);
+        // Taken before `s` borrows the hub; an unused number is harmless.
+        let next_version = self.state.viewer.next_version();
         let Some(s) = self.state.viewer.get_mut(key.tid) else {
             return;
         };
@@ -260,7 +291,7 @@ impl App {
             LoadEvent::Loaded { content, .. } => {
                 let had = s.content.is_some();
                 s.content = Some(content);
-                s.version += 1;
+                s.version = next_version;
                 s.status = DocStatus::Ready;
                 if had && active {
                     s.updated_at = Some(std::time::Instant::now());
@@ -311,6 +342,24 @@ impl App {
             self.state.viewer.focused = focused;
             self.invalidate();
         }
+    }
+
+    /// The page gained or lost real focus. Gaining it counts only for the
+    /// active terminal's viewer (switching terminals clears focus, and a late
+    /// GotFocus must not focus a viewer that is no longer shown).
+    pub fn on_viewer_platform_focus(&mut self, focused: bool) {
+        if focused
+            && !self
+                .state
+                .active_terminal
+                .is_some_and(|t| self.state.viewer.get(t).is_some())
+        {
+            // Still render once: the next declaration (focus: false) is
+            // what lets the platform take real focus back from the page.
+            self.invalidate();
+            return;
+        }
+        self.set_viewer_focused(focused);
     }
 
     pub fn viewer_focused(&self) -> bool {
@@ -513,9 +562,14 @@ impl App {
             doc_version: s.version,
             content: s.content.clone(),
             mode: s.mode,
-            theme: page_theme(self.current_color_scheme()),
+            theme: page_theme_with_font(self.current_color_scheme(), &self.settings.terminal.font),
             scroll: s.scroll,
-            status_text: status_text(&s.status),
+            status_text: self
+                .state
+                .viewer
+                .platform_error
+                .clone()
+                .or_else(|| status_text(&s.status)),
             copy_request: self.viewer_copy_request,
             visible: !self.inline_modal_shown(),
             focus: self.state.viewer.focused,

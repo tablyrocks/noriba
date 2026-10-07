@@ -6,6 +6,7 @@
 //! `WM_NORIBA_VIEWER`; App-facing results go out as `ViewerEvent`s.
 
 mod host;
+mod input;
 mod resources;
 pub mod test_seams;
 mod webview;
@@ -19,6 +20,13 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use crate::viewer::surface::ViewerSurfaceSpec;
 use host::ViewerHost;
+
+/// Texts the body shows when the WebView cannot be used (spec 7.4).
+pub const RUNTIME_MISSING: &str = "WebView2 Runtime が必要です";
+pub const CREATE_FAILED: &str = "ビューアを表示できません (WebView2 を作れませんでした)";
+pub const CRASHED: &str = "表示できませんでした";
+
+pub use test_seams::ViewerFailure;
 
 pub struct ViewerHostConfig {
     pub data_dir: PathBuf,
@@ -34,6 +42,13 @@ pub enum ViewerEvent {
     Unavailable(String),
     /// A message the page posted (raw JSON string, decoded by the App).
     PageMessage(String),
+    /// The page gained (`true`) or lost real keyboard focus.
+    Focus(bool),
+    /// A noriba chord taken from the page (`AcceleratorKeyPressed`): the
+    /// router's `MOD_*` bits, and whether it was a system key.
+    KeyDown { vk: u32, mods: u32, sys: bool },
+    /// A modifier (Shift / Ctrl / Alt) released while the page had focus.
+    KeyUp { vk: u32 },
 }
 
 /// Work queued by WebView2 callbacks for the host (never touches App).
@@ -51,6 +66,14 @@ pub(super) enum Internal {
     WebMessage(String),
     /// A test evaluation finished with this JSON result.
     ScriptResult { id: u64, json: String },
+    /// The page chose a new cursor (`CursorChanged`).
+    Cursor(windows::Win32::UI::WindowsAndMessaging::HCURSOR),
+    /// The WebView gained (`GotFocus`) or lost (`LostFocus`) focus.
+    PageFocus(bool),
+    /// The browser or the page's render process exited (`ProcessFailed`).
+    ProcessFailed,
+    /// The browser process exited: the controller is unusable, no reload.
+    BrowserFailed,
 }
 
 /// Results that may cross threads (asset reads on worker threads).
@@ -92,7 +115,20 @@ pub(super) fn configure(hwnd: HWND, cfg: ViewerHostConfig) {
 /// The App's declaration for this frame; applied now when no handler is
 /// running (tests, `flush_all` already ran), else after the outermost one.
 pub(super) fn declare(hwnd: HWND, spec: Option<ViewerSurfaceSpec>) {
-    with_host(hwnd, |h| h.declared = spec);
+    resources::set_doc_dir(hwnd, spec.as_ref().and_then(|s| s.doc_dir.clone()));
+    // No focus event is waiting for the App: this declaration answers
+    // every `GotFocus` the host has seen.
+    let focus_seen = OUTBOX.with(|q| {
+        !q.borrow()
+            .iter()
+            .any(|(k, e)| *k == key(hwnd) && matches!(e, ViewerEvent::Focus(_)))
+    });
+    with_host(hwnd, |h| {
+        h.declared = spec;
+        if focus_seen {
+            h.focus_settled = true;
+        }
+    });
     if super::wnd_proc::dispatch_depth() == 0 {
         flush(hwnd);
     }
@@ -150,7 +186,7 @@ fn take_internal(hwnd: HWND) -> Option<Internal> {
 pub(super) fn flush(hwnd: HWND) {
     for item in take_from_threads(hwnd) {
         match item {
-            ThreadItem::AssetLoaded { id, result } => resources::complete(hwnd, id, result),
+            ThreadItem::AssetLoaded { id, result } => resources::complete(id, result),
         }
     }
     // Each pass may queue more (a synchronous completion); bounded so a
@@ -191,10 +227,27 @@ pub(super) fn on_viewer_message(hwnd: HWND) {
     }
 }
 
+/// A page is on screen to take forwarded pointer input (the router's
+/// `InputHost::viewer_page_shown`).
+pub(crate) fn is_shown(hwnd: HWND) -> bool {
+    with_host(hwnd, |h| h.page_shown()).unwrap_or(false)
+}
+
+/// Hand one pointer event the router decided is the page's to the WebView.
+pub(crate) fn send_mouse(hwnd: HWND, ev: crate::viewer::mouse::ViewerMouse) {
+    with_host(hwnd, |h| h.send_mouse(&ev));
+}
+
+/// The cursor the page last asked for (`None` before it asked).
+pub(crate) fn page_cursor(hwnd: HWND) -> Option<windows::Win32::UI::WindowsAndMessaging::HCURSOR> {
+    with_host(hwnd, |h| h.cursor).flatten()
+}
+
 /// Close and release this window's WebView (window destroyed).
 pub(super) fn shutdown(hwnd: HWND) {
     let host = HOSTS.with(|h| h.borrow_mut().remove(&key(hwnd)));
     drop(host); // `ViewerHost::drop` closes the WebView
+    resources::set_doc_dir(hwnd, None);
     drop(take_from_threads(hwnd));
     INTERNAL.with(|q| q.borrow_mut().retain(|(k, _)| *k != key(hwnd)));
     OUTBOX.with(|q| q.borrow_mut().retain(|(k, _)| *k != key(hwnd)));
@@ -205,6 +258,7 @@ pub(super) fn shutdown(hwnd: HWND) {
 pub fn shutdown_all() {
     let hosts: Vec<ViewerHost> = HOSTS.with(|h| h.borrow_mut().drain().map(|(_, v)| v).collect());
     drop(hosts);
+    resources::clear_doc_dirs();
     INTERNAL.with(|q| q.borrow_mut().clear());
     OUTBOX.with(|q| q.borrow_mut().clear());
     if COM_INITIALIZED.with(|c| c.replace(false)) {
@@ -223,6 +277,16 @@ pub(super) fn ensure_com() -> Result<(), String> {
         .map_err(|e| format!("CoInitializeEx: {e}"))?;
     COM_INITIALIZED.with(|c| c.set(true));
     Ok(())
+}
+
+/// Minimize / restore: a minimized window hides the WebView (it stops
+/// rendering); applied at once.
+pub(super) fn set_minimized(hwnd: HWND, minimized: bool) {
+    with_host(hwnd, |h| h.minimized = minimized);
+    // Like `declare`: inside a handler the flush waits for `flush_all`.
+    if super::wnd_proc::dispatch_depth() == 0 {
+        flush(hwnd);
+    }
 }
 
 /// The page reported it is ready: resend everything on the next apply.

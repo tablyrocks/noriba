@@ -55,6 +55,36 @@ fn changing_the_color_scheme_changes_the_theme_without_a_new_doc_version() {
     assert_ne!(before.theme.vars, after.theme.vars);
 }
 
+/// Changing the terminal font in Terminal Settings re-themes the page at
+/// once (size and monospace family), without a new document version.
+#[test]
+fn changing_the_terminal_font_changes_the_page_font_without_a_new_doc_version() {
+    let (mut app, _tid) = app_with_viewer();
+    app.render().unwrap();
+    let before = app.window().test_viewer_surface().unwrap();
+    let mut t = app.settings().terminal.clone();
+    t.font.size = 20.0;
+    t.font.family = "Consolas".into();
+    let wsl = app.settings().drag_drop.wsl_translate_paths;
+    app.confirm_terminal_settings(t, wsl);
+    app.render().unwrap();
+    let after = app.window().test_viewer_surface().unwrap();
+    assert_eq!(after.doc_version, before.doc_version);
+    let get = |s: &crate::viewer::surface::ViewerSurfaceSpec, k: &str| {
+        s.theme
+            .vars
+            .iter()
+            .find(|(n, _)| *n == k)
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(get(&after, "--font-size").as_deref(), Some("20px"));
+    assert!(
+        get(&after, "--mono-font")
+            .unwrap()
+            .starts_with("\"Consolas\"")
+    );
+}
+
 #[test]
 fn copy_request_status_and_focus_are_declared() {
     let (mut app, tid) = app_with_viewer();
@@ -76,12 +106,13 @@ fn copy_request_status_and_focus_are_declared() {
 #[test]
 fn page_ready_makes_the_next_declaration_resend_the_document() {
     let (mut app, tid) = app_with_viewer();
+    let v = app.state().viewer.get(tid).unwrap().version;
     app.render().unwrap();
-    assert_eq!(app.window().test_viewer_pushed(), Some((tid, 0)));
+    assert_eq!(app.window().test_viewer_pushed(), Some((tid, v)));
     app.on_viewer_message(r#"{"kind":"ready"}"#);
     assert_eq!(app.window().test_viewer_pushed(), None);
     app.render().unwrap();
-    assert_eq!(app.window().test_viewer_pushed(), Some((tid, 0)));
+    assert_eq!(app.window().test_viewer_pushed(), Some((tid, v)));
 }
 
 #[test]
@@ -95,4 +126,31 @@ fn the_surface_carries_the_document_folder_and_the_scale() {
     );
     assert_eq!(s.scale, app.present_scale());
     assert!(s.scale > 0.0);
+}
+
+#[test]
+fn a_platform_error_replaces_the_body_status() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let tmp = tempfile::tempdir().unwrap();
+    let doc = tmp.path().join("a.md");
+    std::fs::write(&doc, "x").unwrap();
+    app.open_viewer(tid, doc);
+    app.set_viewer_platform_error(Some("WebView2 Runtime が必要です".into()));
+    app.render().unwrap();
+    assert_eq!(
+        app.test_viewer_header_status().as_deref(),
+        Some("WebView2 Runtime が必要です")
+    );
+    assert_eq!(
+        app.window()
+            .test_viewer_surface()
+            .and_then(|s| s.status_text)
+            .as_deref(),
+        Some("WebView2 Runtime が必要です"),
+        "the declared surface carries the same text"
+    );
+    app.on_viewer_webview_created();
+    app.render().unwrap();
+    assert_eq!(app.test_viewer_header_status(), None);
 }

@@ -371,6 +371,13 @@ mod tests {
             assert!(script.contains("noriba-cli.exe"), "{script}");
             assert!(script.contains("WSL_DISTRO_NAME"), "{script}");
         }
+        // `appendWindowsPath=false` hides the exe from PATH: the path noriba
+        // passes in NORIBA_CLI is tried before the PATH lookup.
+        assert!(pos(BASH_RCFILE, "$NORIBA_CLI") < pos(BASH_RCFILE, "command -v noriba-cli.exe"));
+        assert!(
+            pos(ZSH_INTEGRATION, "$NORIBA_CLI")
+                < pos(ZSH_INTEGRATION, "$+commands[noriba-cli.exe]")
+        );
     }
 
     #[test]

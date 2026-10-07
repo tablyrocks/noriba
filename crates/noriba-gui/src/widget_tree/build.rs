@@ -26,7 +26,12 @@ fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderV
         || s.path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    let status_text = crate::viewer::surface::status_text(&s.status);
+    // A platform failure (no WebView at all) outranks the document's status.
+    let status_text = state
+        .viewer
+        .platform_error
+        .clone()
+        .or_else(|| crate::viewer::surface::status_text(&s.status));
     Some(ViewerHeaderView {
         file_name,
         mode: s.mode,

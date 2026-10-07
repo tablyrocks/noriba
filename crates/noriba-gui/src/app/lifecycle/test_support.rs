@@ -371,7 +371,7 @@ impl App {
             right: r.x + r.width,
             bottom: r.y + r.height,
         });
-        let (backend, mut inputs) = self.split_for_draw();
+        let (backend, _overlay, mut inputs) = self.split_for_draw();
         let result = backend.render_offscreen(width_px, height_px, scale, |canvas| {
             draw_scene(canvas, &tree, inputs.reborrow(), now, clip, None);
         });

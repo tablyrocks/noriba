@@ -59,6 +59,14 @@ pub fn apply_session_env(
         }
     }
     if is_wsl {
+        // WSL with `appendWindowsPath=false` sees no Windows PATH, so the
+        // hook's `noriba-cli()` needs the exe's own path; `/p` in WSLENV
+        // translates it to `/mnt/<drive>/...`.
+        let cli = base.exe_dir.as_ref().map(|d| d.join("noriba-cli.exe"));
+        if let Some(cli) = &cli {
+            spec.env
+                .push(("NORIBA_CLI".into(), cli.to_string_lossy().into_owned()));
+        }
         let mut parts: Vec<String> = current_wslenv
             .map(|w| {
                 w.to_string_lossy()
@@ -68,18 +76,27 @@ pub fn apply_session_env(
                     .collect()
             })
             .unwrap_or_default();
-        for k in ["NORIBA_TERMINAL_ID", "NORIBA_IPC"] {
-            if !parts.iter().any(|p| p.split('/').next() == Some(k)) {
-                parts.push(k.to_string());
+        let entries = ["NORIBA_TERMINAL_ID", "NORIBA_IPC"]
+            .into_iter()
+            .chain(cli.is_some().then_some("NORIBA_CLI/p"));
+        for entry in entries {
+            let name = entry.split('/').next();
+            if !parts.iter().any(|p| p.split('/').next() == name) {
+                parts.push(entry.to_string());
             }
         }
         spec.env.push(("WSLENV".into(), parts.join(":")));
     }
 }
 
-/// The one entry every launch path calls: `apply_session_env` with this
-/// process's `PATH` / `WSLENV` and the WSL decision taken from `shell`.
-/// Does nothing without a base (no IPC server).
+/// The one entry every launch path calls: `apply_session_env` with the
+/// `PATH` / `WSLENV` the child would start from and the WSL decision taken
+/// from `shell`. Does nothing without a base (no IPC server).
+///
+/// The child's, not this process's: on Windows portable-pty rebuilds the
+/// child environment from the registry, so a folder only on noriba's own
+/// PATH (`cargo run` adds `target\debug`) would otherwise be judged
+/// present and never passed on.
 pub fn apply_for_shell(
     spec: &mut PtySpec,
     tid: TerminalId,
@@ -92,8 +109,8 @@ pub fn apply_for_shell(
             tid,
             base,
             matches!(shell, ShellChoice::Wsl { .. }),
-            std::env::var_os("PATH").as_deref(),
-            std::env::var_os("WSLENV").as_deref(),
+            noriba_pty::child_base_env("PATH").as_deref(),
+            noriba_pty::child_base_env("WSLENV").as_deref(),
         );
     }
 }
@@ -191,11 +208,14 @@ mod tests {
         );
         assert_eq!(
             get(&s, "WSLENV"),
-            Some("FOO/u:NORIBA_TERMINAL_ID:NORIBA_IPC")
+            Some("FOO/u:NORIBA_TERMINAL_ID:NORIBA_IPC:NORIBA_CLI/p")
         );
         let mut s = spec();
         apply_session_env(&mut s, TerminalId::new(), &base(), true, None, None);
-        assert_eq!(get(&s, "WSLENV"), Some("NORIBA_TERMINAL_ID:NORIBA_IPC"));
+        assert_eq!(
+            get(&s, "WSLENV"),
+            Some("NORIBA_TERMINAL_ID:NORIBA_IPC:NORIBA_CLI/p")
+        );
         let mut s = spec();
         apply_session_env(
             &mut s,
@@ -209,6 +229,92 @@ mod tests {
             get(&s, "WSLENV"),
             None,
             "non-WSL sessions leave WSLENV alone"
+        );
+    }
+
+    /// WSL with `appendWindowsPath=false` sees no Windows PATH, so the hook
+    /// cannot find `noriba-cli.exe` there: the exe's own path is passed as
+    /// NORIBA_CLI, translated to `/mnt/<drive>/...` by WSLENV's `/p` flag.
+    #[test]
+    fn wsl_sessions_get_the_cli_path_translated_through_wslenv() {
+        let mut s = spec();
+        apply_session_env(&mut s, TerminalId::new(), &base(), true, None, None);
+        let want = PathBuf::from("/opt/noriba").join("noriba-cli.exe");
+        assert_eq!(get(&s, "NORIBA_CLI"), Some(want.to_str().unwrap()));
+        let wslenv = get(&s, "WSLENV").unwrap();
+        assert!(wslenv.split(':').any(|p| p == "NORIBA_CLI/p"), "{wslenv}");
+
+        // A user WSLENV entry for the same name is not duplicated.
+        let mut s = spec();
+        apply_session_env(
+            &mut s,
+            TerminalId::new(),
+            &base(),
+            true,
+            None,
+            Some(OsStr::new("NORIBA_CLI/p")),
+        );
+        let wslenv = get(&s, "WSLENV").unwrap();
+        assert_eq!(wslenv.matches("NORIBA_CLI").count(), 1, "{wslenv}");
+
+        // Not WSL, or no exe folder: no NORIBA_CLI.
+        let mut s = spec();
+        apply_session_env(&mut s, TerminalId::new(), &base(), false, None, None);
+        assert_eq!(get(&s, "NORIBA_CLI"), None);
+        let no_dir = SessionEnvBase {
+            ipc_endpoint: "EP".into(),
+            exe_dir: None,
+        };
+        let mut s = spec();
+        apply_session_env(&mut s, TerminalId::new(), &no_dir, true, None, None);
+        assert_eq!(get(&s, "NORIBA_CLI"), None);
+        assert_eq!(
+            get(&s, "WSLENV"),
+            Some("NORIBA_TERMINAL_ID:NORIBA_IPC"),
+            "nothing to translate without an exe folder"
+        );
+    }
+
+    /// On Windows portable-pty rebuilds a child's environment from the
+    /// registry, so a folder on noriba's own PATH (e.g. the one `cargo run`
+    /// adds) is not on the child's: the PATH handed to the child must be
+    /// the child's base PATH plus the exe folder, not noriba's own PATH.
+    /// (Under `cargo test` the test binary's folder is on noriba's own PATH
+    /// but not on the registry's, which is exactly the `cargo run` case.)
+    #[cfg(windows)]
+    #[test]
+    fn exe_dir_is_appended_when_only_noribas_own_path_has_it() {
+        let dir = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let child: Vec<PathBuf> = noriba_pty::child_base_env("PATH")
+            .map(|p| std::env::split_paths(&p).collect())
+            .unwrap_or_default();
+        assert!(
+            !child.iter().any(|p| p == &dir),
+            "precondition: {} is not on the registry PATH",
+            dir.display()
+        );
+        let base = SessionEnvBase {
+            ipc_endpoint: "EP".into(),
+            exe_dir: Some(dir.clone()),
+        };
+        let mut s = spec();
+        apply_for_shell(
+            &mut s,
+            TerminalId::new(),
+            &ShellChoice::PowerShell7,
+            Some(&base),
+        );
+        let path = get(&s, "PATH").expect("PATH is passed to the child");
+        let mut want = child;
+        want.push(dir);
+        assert_eq!(
+            std::env::split_paths(path).collect::<Vec<_>>(),
+            want,
+            "the child's base PATH with the exe folder at the end"
         );
     }
 }
