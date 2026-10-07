@@ -3,6 +3,7 @@
 *.sh text eol=lf
 *.zsh text eol=lf
 crates/noriba-gui/src/shell_integration/zdotdir/.zshenv text eol=lf
+crates/noriba-gui/src/shell_integration/bin/noriba-cli text eol=lf
 
 # Recorded PTY output used by the VT golden replay tests.
 crates/noriba-terminal/tests/fixtures/vt/**/output.bin binary
