@@ -47,13 +47,14 @@ fn a_failed_reload_keeps_the_previous_content() {
             raw: "a".into(),
         }),
     });
+    let loaded = app.state().viewer.get(tid).unwrap().version;
     app.test_apply_load_event(LoadEvent::Failed {
         key,
         error: "locked".into(),
     });
     let s = app.state().viewer.get(tid).unwrap();
     assert_eq!(s.content.as_ref().unwrap().raw, "a");
-    assert_eq!(s.version, 1);
+    assert_eq!(s.version, loaded, "a failed reload is not a new document");
 }
 
 #[test]
@@ -137,4 +138,62 @@ fn open_viewer_loads_the_file_through_phase_a() {
     assert!(s.content.as_ref().unwrap().html.contains("<h1"));
     app.close_viewer(tid);
     assert!(app.state().viewer.get(tid).is_none());
+}
+
+fn load(app: &mut App, tid: crate::state::ids::TerminalId, generation: u64, body: &str) {
+    app.test_apply_load_event(LoadEvent::Loaded {
+        key: WatchKey { tid, generation },
+        content: Arc::new(DocContent {
+            html: format!("<p>{body}</p>"),
+            raw: body.into(),
+        }),
+    });
+}
+
+/// Opening another file in the same terminal must give its document a
+/// version the page has never seen; the version used to restart at 0 per
+/// open, so the second file's first load reused the first file's version
+/// and the page kept showing the first file.
+#[test]
+fn reopening_in_the_same_terminal_never_reuses_a_document_version() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let g1 = app
+        .test_state_mut()
+        .viewer
+        .open(tid, "/w/a.md".into(), true);
+    load(&mut app, tid, g1, "a");
+    let v_a = app.state().viewer.get(tid).unwrap().version;
+    let g2 = app
+        .test_state_mut()
+        .viewer
+        .open(tid, "/w/b.md".into(), true);
+    let v_open = app.state().viewer.get(tid).unwrap().version;
+    load(&mut app, tid, g2, "b");
+    let v_b = app.state().viewer.get(tid).unwrap().version;
+    assert!(
+        v_open != v_a && v_b != v_a && v_b != v_open,
+        "{v_a} {v_open} {v_b}"
+    );
+}
+
+/// The same after closing the viewer and opening a file again.
+#[test]
+fn reopening_after_a_close_never_reuses_a_document_version() {
+    let mut app = App::new_test_app().unwrap();
+    let tid = app.test_seed_active_terminal();
+    let g1 = app
+        .test_state_mut()
+        .viewer
+        .open(tid, "/w/a.md".into(), true);
+    load(&mut app, tid, g1, "a");
+    let v_a = app.state().viewer.get(tid).unwrap().version;
+    app.test_state_mut().viewer.close(tid, true);
+    let g2 = app
+        .test_state_mut()
+        .viewer
+        .open(tid, "/w/b.md".into(), true);
+    load(&mut app, tid, g2, "b");
+    let v_b = app.state().viewer.get(tid).unwrap().version;
+    assert_ne!(v_a, v_b);
 }

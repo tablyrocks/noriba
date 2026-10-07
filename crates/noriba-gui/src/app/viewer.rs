@@ -278,6 +278,8 @@ impl App {
             | LoadEvent::Failed { key, .. } => *key,
         };
         let active = self.state.active_terminal == Some(key.tid);
+        // Taken before `s` borrows the hub; an unused number is harmless.
+        let next_version = self.state.viewer.next_version();
         let Some(s) = self.state.viewer.get_mut(key.tid) else {
             return;
         };
@@ -289,7 +291,7 @@ impl App {
             LoadEvent::Loaded { content, .. } => {
                 let had = s.content.is_some();
                 s.content = Some(content);
-                s.version += 1;
+                s.version = next_version;
                 s.status = DocStatus::Ready;
                 if had && active {
                     s.updated_at = Some(std::time::Instant::now());

@@ -540,7 +540,7 @@ tests = [
 
 [[item]]
 id = "VIEW-025"
-title = "PageSync (what is pushed to the page): everything on the first plan, only what changed afterwards, a new version of the same terminal keeps the page scroll, switching to a terminal whose document is still loading clears the page, a document that arrives after a switch opens at its saved scroll, copy requests only when they grow, reset resends everything; page scripts carry JSON arguments; shell and document URLs are told apart and only images under the document folder are served"
+title = "PageSync (what is pushed to the page): everything on the first plan, only what changed afterwards, a new version of the same terminal keeps the page scroll, switching to a terminal whose document is still loading or opening another file in the same terminal clears the page and then shows the new file, document versions are never reused across opens and closes of a terminal (the page could otherwise treat a new file as already shown), a document that arrives after a switch opens at its saved scroll, copy requests only when they grow, reset resends everything; page scripts carry JSON arguments; shell and document URLs are told apart and only images under the document folder are served"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -548,6 +548,9 @@ tests = [
   "noriba-gui[lib]::viewer::page_sync::tests::the_first_plan_sends_theme_document_with_scroll_and_status_once",
   "noriba-gui[lib]::viewer::page_sync::tests::a_new_version_on_the_same_terminal_keeps_the_page_scroll",
   "noriba-gui[lib]::viewer::page_sync::tests::switching_to_a_terminal_whose_document_is_still_loading_clears_the_page",
+  "noriba-gui[lib]::viewer::page_sync::tests::opening_another_file_in_the_same_terminal_clears_then_shows_it",
+  "noriba-gui[lib]::app::tests::viewer_documents::reopening_in_the_same_terminal_never_reuses_a_document_version",
+  "noriba-gui[lib]::app::tests::viewer_documents::reopening_after_a_close_never_reuses_a_document_version",
   "noriba-gui[lib]::viewer::page_sync::tests::a_document_that_finishes_loading_after_a_switch_opens_at_its_saved_scroll",
   "noriba-gui[lib]::viewer::page_sync::tests::copy_requests_are_edge_triggered_and_a_reset_resends_everything",
   "noriba-gui[lib]::viewer::page_sync::tests::mode_and_status_changes_without_a_new_document",

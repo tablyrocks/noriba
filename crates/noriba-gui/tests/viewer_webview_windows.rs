@@ -195,6 +195,38 @@ fn a_saved_change_updates_the_page_without_reloading_it() {
     assert_eq!(f.eval("window.__marker"), "42", "the page was reloaded");
 }
 
+/// `noriba-cli open README.md` then `noriba-cli open CLAUDE.md` in the same
+/// terminal: the page shows the second file (the document version used to
+/// restart per open, so the page thought it had it already), and the same
+/// after closing the viewer and opening a file again.
+#[test]
+fn opening_another_file_in_the_same_terminal_replaces_the_page() {
+    let mut f = Fixture::open("# First\n");
+    f.ready_page();
+    f.until_eval(
+        "document.querySelector('#doc h1')?.textContent",
+        "\"First\"",
+    );
+    let second = f.dir.path().join("doc").join("b.md");
+    std::fs::write(&second, "# Second\n").unwrap();
+    let tid = f.tid;
+    f.app().open_viewer(tid, second);
+    f.until_eval(
+        "document.querySelector('#doc h1')?.textContent",
+        "\"Second\"",
+    );
+
+    let third = f.dir.path().join("doc").join("c.md");
+    std::fs::write(&third, "# Third\n").unwrap();
+    f.app().close_viewer(tid);
+    f.until("hidden", |f| f.window.test_viewer_visible() == Some(false));
+    f.app().open_viewer(tid, third);
+    f.until_eval(
+        "document.querySelector('#doc h1')?.textContent",
+        "\"Third\"",
+    );
+}
+
 #[test]
 fn images_load_from_the_document_folder_and_escapes_do_not() {
     // A 1x1 PNG.

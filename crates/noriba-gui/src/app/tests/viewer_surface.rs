@@ -76,12 +76,13 @@ fn copy_request_status_and_focus_are_declared() {
 #[test]
 fn page_ready_makes_the_next_declaration_resend_the_document() {
     let (mut app, tid) = app_with_viewer();
+    let v = app.state().viewer.get(tid).unwrap().version;
     app.render().unwrap();
-    assert_eq!(app.window().test_viewer_pushed(), Some((tid, 0)));
+    assert_eq!(app.window().test_viewer_pushed(), Some((tid, v)));
     app.on_viewer_message(r#"{"kind":"ready"}"#);
     assert_eq!(app.window().test_viewer_pushed(), None);
     app.render().unwrap();
-    assert_eq!(app.window().test_viewer_pushed(), Some((tid, 0)));
+    assert_eq!(app.window().test_viewer_pushed(), Some((tid, v)));
 }
 
 #[test]

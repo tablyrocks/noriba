@@ -55,6 +55,10 @@ pub struct ViewerState {
 pub struct ViewerHub {
     per_terminal: HashMap<TerminalId, ViewerState>,
     next_generation: u64,
+    /// Document versions are unique across every open of every terminal:
+    /// the page is told "already pushed" by (terminal, version), so a new
+    /// open restarting at 0 would hide the new file behind the old one.
+    next_version: u64,
     /// The page has keyboard focus (spec §4.4). Set by the platform.
     pub focused: bool,
     /// Mirrors `settings.viewer.width_ratio` for the layout.
@@ -71,6 +75,7 @@ impl Default for ViewerHub {
         Self {
             per_terminal: HashMap::new(),
             next_generation: 1,
+            next_version: 1,
             focused: false,
             width_ratio: 0.5,
             copy_format: CopyFormat::Quote,
@@ -112,9 +117,17 @@ pub fn sanitize_ratio(v: f32, default: f32) -> f32 {
 }
 
 impl ViewerHub {
+    /// A document version never handed out before (see `next_version`).
+    pub fn next_version(&mut self) -> u64 {
+        let v = self.next_version;
+        self.next_version += 1;
+        v
+    }
+
     pub fn open(&mut self, tid: TerminalId, path: PathBuf, active: bool) -> u64 {
         let generation = self.next_generation;
         self.next_generation += 1;
+        let version = self.next_version();
         self.per_terminal.insert(
             tid,
             ViewerState {
@@ -123,7 +136,7 @@ impl ViewerHub {
                 scroll: 0.0,
                 status: DocStatus::Loading,
                 content: None,
-                version: 0,
+                version,
                 generation,
                 updated_at: None,
                 unseen_open: !active,
