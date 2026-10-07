@@ -548,6 +548,13 @@ const TESTS: &[MainThreadTest] = &[
             viewer::mev031_cmd_release_in_the_page_commits_the_project_cycle,
         )
     },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks",
+            viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks,
+        )
+    },
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

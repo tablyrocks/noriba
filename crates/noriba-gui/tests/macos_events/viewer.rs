@@ -35,11 +35,17 @@ pub fn viewer_page_is_created_in_the_container_above_the_terminal() {
     let (h, _, _) = open_viewer("# Hello\n");
     let page = h.main_window_services().test_viewer_page().unwrap();
     let subviews = h.main.container.subviews();
-    assert_eq!(subviews.count(), 2, "the terminal and the page");
+    assert_eq!(subviews.count(), 3, "the terminal, the page, the overlay");
     let terminal: &NSView = h.main.view.as_super();
     let page_view: &NSView = page.as_super();
     assert!(std::ptr::eq(&*subviews.objectAtIndex(0), terminal));
     assert!(std::ptr::eq(&*subviews.objectAtIndex(1), page_view));
+    assert!(
+        subviews
+            .objectAtIndex(2)
+            .isKindOfClass(noriba_gui::platform::macos::viewer::OverlayView::class()),
+        "the toast overlay on top"
+    );
     let spec = h.main_window_services().test_viewer_surface().unwrap();
     let f = h.main_window_services().test_viewer_frame().unwrap();
     assert_eq!(
@@ -86,8 +92,8 @@ pub fn closing_the_viewer_hides_the_page_without_destroying_it() {
     );
     assert_eq!(
         h.main.container.subviews().count(),
-        2,
-        "still in the container"
+        3,
+        "still in the container, under the overlay"
     );
 }
 
@@ -719,5 +725,117 @@ pub fn mev031_cmd_release_in_the_page_commits_the_project_cycle() {
         Some(front),
         active,
         "releasing Cmd committed the MRU reorder"
+    );
+}
+
+/// MEV-032 (spec §4.7): with the page up, toasts are drawn on a transparent
+/// overlay above it; the overlay takes only the toast cards (the page body
+/// still hits the page) and a click on a card reaches the router.
+pub fn mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks() {
+    use noriba_gui::platform::macos::viewer::OverlayView;
+    use noriba_gui::widget_id::{ToastKind, WidgetId};
+    let (h, _, tid) = open_viewer("# T\n");
+    ready(&h);
+    h.render();
+    h.pump_until("overlay", |h| {
+        h.with_app(|a| a.test_overlay_present_count())
+            .is_some_and(|n| n > 0)
+    });
+    h.with_app(|a| a.test_push_completion_toast(tid));
+    h.render();
+    let subviews = h.main.container.subviews();
+    assert_eq!(subviews.count(), 3, "terminal, page, overlay");
+    let top = subviews.lastObject().unwrap();
+    assert!(
+        top.isKindOfClass(OverlayView::class()),
+        "overlay is topmost"
+    );
+    let layer = top.layer().expect("the overlay has a layer");
+    assert!(!layer.isOpaque(), "the overlay layer is transparent");
+    // hitTest: the toast card hits the overlay, the page body hits the page.
+    let card = h
+        .with_app(|a| a.test_widget_rect(&WidgetId::ToastCard(tid, ToastKind::Completion)))
+        .expect("the toast card in the last frame");
+    // The centre: the router hit-tests the card's rounded rect.
+    let in_card = h.dip_to_container_point(card.x + card.width / 2.0, card.y + card.height / 2.0);
+    let hit = h.container_hit_test(in_card).expect("a view at the card");
+    assert!(
+        hit.isKindOfClass(OverlayView::class()),
+        "the card hits the overlay"
+    );
+    let spec = h.main_window_services().test_viewer_surface().unwrap();
+    let in_body =
+        h.dip_to_container_point(spec.body_rect_dip.x + 10.0, spec.body_rect_dip.y + 10.0);
+    let hit = h.container_hit_test(in_body).expect("a view in the body");
+    assert!(
+        !hit.isKindOfClass(OverlayView::class()),
+        "the page body is not taken by the overlay"
+    );
+    // What the overlay presented: the card is drawn, the rest is clear, and
+    // every pixel is premultiplied (no colour brighter than its alpha, which
+    // Core Animation would composite as a fringe).
+    let (px, w, _) = h
+        .with_app(|a| a.test_read_overlay_bgra())
+        .expect("an overlay frame");
+    let scale = h.main.window.backingScaleFactor();
+    let alpha_at = |x: f64, y: f64| {
+        let i = ((y * scale) as usize * w as usize + (x * scale) as usize) * 4;
+        px[i + 3]
+    };
+    assert_eq!(alpha_at(in_card.x, in_card.y), 255, "the card is opaque");
+    assert_eq!(alpha_at(in_body.x, in_body.y), 0, "the page shows through");
+    assert!(
+        px.as_chunks::<4>()
+            .0
+            .iter()
+            .all(|[b, g, r, a]| b <= a && g <= a && r <= a),
+        "premultiplied alpha"
+    );
+    let services = h.main_window_services();
+    assert!(
+        services.viewer_body_contains((in_card.x, in_card.y)),
+        "precondition: the toast lies over the page"
+    );
+    let container: &NSView = h.main.container.as_super();
+    let at = container.convertPoint_toView(in_card, None);
+    let win = h.window_number();
+    // A scroll over the card goes to the overlay and on to the terminal
+    // view's handler (a Wheel at the card).
+    h.take_dispatched();
+    h.main
+        .window
+        .sendEvent(&events::scroll(-3, at, h.primary_screen_height()));
+    assert!(
+        h.take_dispatched()
+            .iter()
+            .any(|i| matches!(i, PendingInput::Wheel { .. })),
+        "the overlay hands the scroll to the terminal view"
+    );
+    // Hover over a card above the page stays with the terminal side (the
+    // toast's hover), not a leave for the page.
+    h.main
+        .view
+        .mouseMoved(&events::mouse(T::MouseMoved, win, at, F::empty(), 0));
+    let moved = h.take_dispatched();
+    assert!(
+        moved
+            .iter()
+            .any(|i| matches!(i, PendingInput::MouseMove { .. })),
+        "a move over the card is a move: {moved:?}"
+    );
+    assert!(!moved.contains(&PendingInput::MouseLeave));
+    // A click on the card reaches the router (it activates the terminal and
+    // drops the toast).
+    h.click_at_container_point(in_card);
+    h.pump();
+    assert!(h.with_app(|a| a.state().completion_toasts.is_empty()));
+    // Without toasts the overlay takes nothing.
+    h.render();
+    let hit = h
+        .container_hit_test(in_card)
+        .expect("a view at the old card");
+    assert!(
+        !hit.isKindOfClass(OverlayView::class()),
+        "no toast, no overlay hit"
     );
 }

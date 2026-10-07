@@ -462,6 +462,13 @@ impl TerminalView {
     fn handle_backing_properties_changed(&self) {
         let scale = backing_scale_factor(self);
         self.metal_layer().setContentsScale(scale);
+        // The toast overlay above the viewer page follows the same scale.
+        if let Some(layer) = self
+            .window_services()
+            .and_then(|w| w.viewer_overlay_layer())
+        {
+            layer.setContentsScale(scale);
+        }
         self.dispatch(PendingInput::BackingChanged(scale));
         self.render_now();
     }

@@ -338,6 +338,42 @@ impl MacHarness {
         });
     }
 
+    /// DIP `(x, y)` of the widget tree as a point in the content view
+    /// (`ContainerView`, flipped): the same numbers, since the terminal
+    /// fills the container from its origin.
+    pub fn dip_to_container_point(&self, x: f32, y: f32) -> NSPoint {
+        NSPoint::new(f64::from(x), f64::from(y))
+    }
+
+    /// The deepest view AppKit's `hitTest:` finds at container point `p`
+    /// (converted to the container's superview, which `hitTest:` takes).
+    pub fn container_hit_test(&self, p: NSPoint) -> Option<Retained<NSView>> {
+        let container: &NSView = self.main.container.as_super();
+        // SAFETY: the container is in a window, which keeps its superview
+        // (the frame view) alive on the main thread.
+        let parent = unsafe { container.superview() };
+        let at = match &parent {
+            Some(sv) => container.convertPoint_toView(p, Some(sv)),
+            None => p,
+        };
+        container.hitTest(at)
+    }
+
+    /// A left click at container point `p`, sent through the window (so
+    /// AppKit's own `hitTest:` picks the receiving view).
+    pub fn click_at_container_point(&self, p: NSPoint) {
+        let container: &NSView = self.main.container.as_super();
+        let at = container.convertPoint_toView(p, None);
+        let win = self.window_number();
+        use objc2_app_kit::{NSEventModifierFlags as F, NSEventType as T};
+        self.main
+            .window
+            .sendEvent(&events::mouse(T::LeftMouseDown, win, at, F::empty(), 1));
+        self.main
+            .window
+            .sendEvent(&events::mouse(T::LeftMouseUp, win, at, F::empty(), 1));
+    }
+
     /// The view as a plain object, for `msg_send!` to selectors.
     pub fn view_object(&self) -> &AnyObject {
         let view: &NSView = self.main.view.as_super();

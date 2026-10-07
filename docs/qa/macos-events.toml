@@ -362,3 +362,13 @@ kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::viewer::mev031_cmd_release_in_the_page_commits_the_project_cycle",
 ]
+
+[[item]]
+id = "MEV-032"
+title = "NoribaOverlayView hitTest: / mouseDown: / mouseUp: / scrollWheel: with the viewer page up (v0.5.0, spec 4.7): once the page exists a transparent overlay (non-opaque CAMetalLayer) is the container's topmost subview and the App presents frames on it; with a completion toast over the page, the read-back overlay frame is opaque at the card centre, clear over the page body and premultiplied everywhere; the container's hitTest: finds the overlay at the card centre and not over the page body; a scroll sent through the window over the card reaches the terminal view as a Wheel; a mouse move over the card is a move (no leave for the page); a click through the window at the card reaches the router and drops the toast, after which the overlay no longer takes that point"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks",
+]

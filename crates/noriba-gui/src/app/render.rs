@@ -614,6 +614,8 @@ impl App {
         frame.end_frame()?;
         // The overlay is drawn full every frame (cleared transparent),
         // whatever the main pass clipped to.
+        let toasts_from = hits.len();
+        let had_overlay = overlay.is_some();
         let overlay_failed = overlay.is_some_and(|overlay| {
             let drawn = (|| {
                 let scale = overlay.dpi_scale();
@@ -632,6 +634,16 @@ impl App {
                 .inspect_err(|e| tracing::warn!(error = %e, "toast overlay frame failed; dropping the overlay"))
                 .is_err()
         });
+        if had_overlay {
+            // The overlay takes the pointer only over the toasts it drew
+            // (none under a modal, none when it failed); macOS `hitTest:`.
+            let rects = if overlay_failed {
+                Vec::new()
+            } else {
+                hits.rects_from(toasts_from)
+            };
+            self.window().set_overlay_hit_rects(rects);
+        }
         if overlay_failed {
             // The main pass reached the screen: keep its hits. Without the
             // overlay, the next frame draws the toasts in the main pass.

@@ -22,6 +22,7 @@ use objc2_app_kit::{
     NSView, NSWindow, NSWorkspace,
 };
 use objc2_foundation::{MainThreadMarker, NSRect, NSString, NSURL};
+use objc2_quartz_core::CAMetalLayer;
 use objc2_web_kit::WKWebView;
 
 use noriba_config::settings::WindowGeometry;
@@ -278,6 +279,34 @@ impl Window {
             x >= left && x < left + f64::from(r.width) && y >= top && y < top + f64::from(r.height)
         })
         .unwrap_or(false)
+    }
+
+    /// The toast overlay's layer (spec §4.7), once the page and the
+    /// overlay with it exist. Read from the host, never from AppKit, so the
+    /// App may ask while it is borrowed.
+    pub fn viewer_overlay_layer(&self) -> Option<Retained<CAMetalLayer>> {
+        self.with_viewer_host(|h| h.page.as_ref().map(|p| p.overlay_layer.clone()))
+            .flatten()
+    }
+
+    /// The toast rects (DIP) the last frame drew on the overlay: the only
+    /// places the overlay takes the pointer. Touches only the overlay's own
+    /// state (no AppKit call), so the App sets it while rendering.
+    pub fn set_overlay_hit_rects(&self, rects: Vec<Rect>) {
+        let overlay = self
+            .with_viewer_host(|h| h.page.as_ref().map(|p| p.overlay.clone()))
+            .flatten();
+        if let Some(overlay) = overlay {
+            overlay.set_hit_rects(rects);
+        }
+    }
+
+    /// Whether `point_dip` (the container's flipped points) is inside a
+    /// toast rect of the overlay.
+    pub fn overlay_hit_contains(&self, (x, y): (f64, f64)) -> bool {
+        self.with_viewer_host(|h| h.page.as_ref().map(|p| p.overlay.clone()))
+            .flatten()
+            .is_some_and(|o| o.contains(x, y))
     }
 
     /// Test-only: the viewer WKWebView, once created.
