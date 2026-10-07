@@ -144,6 +144,7 @@ fn an_inline_modal_still_dims_the_window_behind_a_scrim() {
         &mut hits,
         true,
         None,
+        false,
     );
     assert!(
         canvas

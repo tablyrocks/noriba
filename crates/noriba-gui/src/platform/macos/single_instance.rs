@@ -48,7 +48,7 @@ pub fn post_activation_request(key: &str) {
 /// (`confstr(_CS_DARWIN_USER_TEMP_DIR)`), which does not follow `$TMPDIR`: a
 /// shell that sets `TMPDIR=/tmp` and a Finder launch must lock the same file.
 /// Falls back to `std::env::temp_dir()` if `confstr` fails.
-fn user_temp_dir() -> PathBuf {
+pub(crate) fn user_temp_dir() -> PathBuf {
     let mut buf = vec![0u8; 1024];
     // SAFETY: `buf` is writable for `buf.len()` bytes; confstr writes at most
     // that many bytes including the terminating NUL.

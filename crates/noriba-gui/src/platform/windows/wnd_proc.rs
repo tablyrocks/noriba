@@ -24,9 +24,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WM_ACTIVATE,
     WM_CHAR, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_IME_COMPOSITION,
     WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_STARTCOMPOSITION, WM_INITMENUPOPUP, WM_KEYDOWN,
-    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT,
-    WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCHAR,
-    WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
+    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY,
+    WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE,
+    WM_SYSCHAR, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER,
 };
 
 use crate::dispatch::WidgetHitReport;
@@ -37,9 +37,13 @@ use super::input::{
     should_release_capture,
 };
 use super::timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
-    anim_tick_thread_body,
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_VIEWER,
+    WM_NORIBA_WAKE, anim_tick_thread_body,
 };
+
+/// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`, a
+/// feature noriba does not otherwise need.
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 thread_local! {
     static CURRENT_HANDLER: RefCell<Option<AtomicPtr<()>>> = const { RefCell::new(None) };
@@ -130,6 +134,7 @@ pub(super) enum DispatchOp {
         mods: u32,
     },
     MouseUp(MouseButton, i32, i32),
+    MouseLeave,
     DropFiles {
         paths: Vec<PathBuf>,
         x: i32,
@@ -202,6 +207,8 @@ pub(super) enum DispatchOp {
     /// `WM_INITMENUPOPUP` asks whether one item is enabled; answered as
     /// `Some(..)` for enabled, `None` for greyed.
     MenuItemEnabled(isize),
+    /// v0.5.0: an App-facing result of the viewer WebView2.
+    Viewer(super::viewer::ViewerEvent),
 }
 
 thread_local! {
@@ -279,6 +286,10 @@ fn set_dispatcher<H: WindowHandler>() {
             }
             DispatchOp::MouseUp(button, x, y) => {
                 h.on_mouse_up(button, x, y);
+                None
+            }
+            DispatchOp::MouseLeave => {
+                h.on_mouse_leave();
                 None
             }
             DispatchOp::DropFiles { paths, x, y } => {
@@ -381,6 +392,10 @@ fn set_dispatcher<H: WindowHandler>() {
                 None
             }
             DispatchOp::MenuItemEnabled(tag) => h.on_menu_item_enabled(tag).then_some((1, 0, 0, 0)),
+            DispatchOp::Viewer(ev) => {
+                h.on_viewer_event(ev);
+                None
+            }
         }
     }
     DISPATCHER.with(|d| {
@@ -415,7 +430,30 @@ impl Drop for DepthGuard {
     }
 }
 
+thread_local! {
+    /// The handler is not called (see `with_handler_suspended`).
+    static HANDLER_SUSPENDED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Run `f` with the handler unreachable: every `call_handler` (from any
+/// window procedure of this thread, e.g. a message another thread or
+/// process sends while `f` pumps) returns `None` without calling it. For
+/// the exit path, where the App must not run again (`viewer::shutdown_all`).
+pub(super) fn with_handler_suspended<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HANDLER_SUSPENDED.set(self.0);
+        }
+    }
+    let _restore = Restore(HANDLER_SUSPENDED.replace(true));
+    f()
+}
+
 pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
+    if HANDLER_SUSPENDED.get() {
+        return None;
+    }
     let depth = DepthGuard::enter();
     let result = CURRENT_HANDLER.with(|slot| {
         if let Some(ap) = slot.borrow().as_ref() {
@@ -434,6 +472,7 @@ pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
     // that its `&mut` is gone (see `modal.rs`).
     if DISPATCH_DEPTH.get() == 0 {
         super::modal::flush_all(true);
+        super::viewer::flush_all();
     }
     result
 }
@@ -493,10 +532,12 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 let size_kind = wparam.0 as u32;
                 match size_kind {
                     x if x == SIZE_MINIMIZED => {
+                        super::viewer::set_minimized(hwnd, true);
                         call_handler(DispatchOp::Minimize);
                         // Existing behavior: App::resize early-returns on 0x0 so no need to skip the Resize dispatch.
                     }
                     x if x == SIZE_RESTORED || x == SIZE_MAXIMIZED => {
+                        super::viewer::set_minimized(hwnd, false);
                         call_handler(DispatchOp::Restore);
                     }
                     _ => {}
@@ -553,6 +594,10 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 } else {
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_VIEWER => {
+                super::viewer::on_viewer_message(hwnd);
                 LRESULT(0)
             }
             m if m == WM_NORIBA_BLINK => {
@@ -627,6 +672,12 @@ pub(super) unsafe extern "system" fn wnd_proc(
                     let _ = ReleaseCapture();
                 }
                 call_handler(DispatchOp::MouseUp(MouseButton::Left, x, y));
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE => {
+                // v0.5.0: asked for by `viewer::input::send` after a move
+                // over the page, so the page sees the pointer leave.
+                call_handler(DispatchOp::MouseLeave);
                 LRESULT(0)
             }
             WM_RBUTTONDOWN => {
@@ -859,6 +910,11 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 // `PostQuitMessage` here (Task 21).
                 call_handler(DispatchOp::CloseRequest);
                 LRESULT(0)
+            }
+            WM_NCDESTROY => {
+                super::viewer::shutdown(hwnd);
+                super::viewer_slots::remove(hwnd);
+                DefWindowProcW(hwnd, msg, wparam, lparam)
             }
             WM_DESTROY => {
                 PostQuitMessage(0);

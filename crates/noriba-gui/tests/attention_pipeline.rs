@@ -192,6 +192,56 @@ fn the_active_terminal_waits_too() {
     assert!(f.waiting(active.0));
 }
 
+/// Looking at a waiting terminal is noticing it: activating it clears ✋
+/// even while its title still says it waits, the same title does not bring
+/// it back, and a new cue from the agent does.
+#[test]
+fn activating_a_waiting_terminal_acknowledges_its_wait() {
+    let mut f = fx();
+    let bg = f.background.clone();
+    f.feed(&bg, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07"); // waiting title
+    assert!(f.waiting(bg.0));
+    f.app.set_active_terminal(bg.0);
+    f.app.test_run_notification_syncs();
+    assert!(!f.waiting(bg.0), "noticed: back to the plain idle look");
+    f.feed(&bg, b"");
+    assert!(!f.waiting(bg.0), "the unchanged title does not re-enter");
+    f.feed(&bg, b"\x1b]9;need you again\x07");
+    assert!(f.waiting(bg.0), "a new cue marks it again");
+}
+
+/// noriba was in the background when the active terminal started waiting:
+/// coming back to the window is noticing it.
+#[test]
+fn returning_to_the_window_acknowledges_the_active_terminals_wait() {
+    let mut f = fx();
+    let a = f.active.clone();
+    f.app.set_window_active_for_test(false);
+    f.app.test_run_notification_syncs();
+    f.feed(&a, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
+    f.app.test_run_notification_syncs();
+    assert!(
+        f.waiting(a.0),
+        "still waiting while noriba is in the background"
+    );
+    f.app.set_window_active_for_test(true);
+    f.app.test_run_notification_syncs();
+    assert!(!f.waiting(a.0));
+}
+
+/// A wait that starts on the terminal the user is already looking at stays
+/// until input or the agent moves on (2026-10-07 decision: only becoming
+/// seen acknowledges, not being seen).
+#[test]
+fn a_wait_that_starts_on_the_terminal_being_looked_at_stays() {
+    let mut f = fx();
+    let a = f.active.clone();
+    f.feed(&a, b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07");
+    f.app.test_run_notification_syncs();
+    f.app.test_run_notification_syncs();
+    assert!(f.waiting(a.0));
+}
+
 fn notify_active(f: &mut Fx) -> TerminalId {
     let a = f.active.clone();
     f.feed(&a, b"\x1b]9;waiting\x07");
@@ -387,9 +437,26 @@ fn jump_cycles_through_waiting_terminals_oldest_first() {
     assert_eq!(f.app.active_terminal(), Some(b.0));
     f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
     assert_eq!(f.app.active_terminal(), Some(a.0));
-    assert!(
-        f.waiting(a.0) && f.waiting(b.0),
-        "jumping does not clear waiting"
+}
+
+/// Jumping is looking (2026-10-07): the terminal jumped to is acknowledged
+/// on the next frame, so repeated jumps walk the remaining waits like
+/// "next unread".
+#[test]
+fn jumping_to_a_waiting_terminal_acknowledges_it() {
+    let mut f = fx();
+    let (a, b) = (f.active.clone(), f.background.clone());
+    f.feed(&b, b"\x1b]9;first\x07");
+    f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
+    assert_eq!(f.app.active_terminal(), Some(b.0));
+    f.app.test_run_notification_syncs();
+    assert!(!f.waiting(b.0));
+    assert!(!f.waiting(a.0));
+    f.app.dispatch_shortcut(ShortcutAction::JumpToNextWaiting);
+    assert_eq!(
+        f.app.active_terminal(),
+        Some(b.0),
+        "nothing else waits, so the jump stays"
     );
 }
 

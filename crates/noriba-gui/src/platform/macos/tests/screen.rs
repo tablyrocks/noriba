@@ -61,6 +61,7 @@ fn persisting_host(
         paths.persistence(),
         None,
         None,
+        None,
     )
     .expect("App::new_macos");
     let host = MacHost::new(

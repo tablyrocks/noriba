@@ -21,7 +21,9 @@ use objc2_app_kit::{
     NSApplication, NSBeep, NSPasteboard, NSPasteboardTypeString, NSRequestUserAttentionType,
     NSView, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{MainThreadMarker, NSString, NSURL};
+use objc2_foundation::{MainThreadMarker, NSRect, NSString, NSURL};
+use objc2_quartz_core::CAMetalLayer;
+use objc2_web_kit::WKWebView;
 
 use noriba_config::settings::WindowGeometry;
 use noriba_gallery::primitives::Rect;
@@ -31,10 +33,11 @@ use crate::cocoa_geometry::GeometryTracker;
 use crate::dirty_region::DirtyRegion;
 use crate::platform::macos::side_effects::{self, SideEffect};
 
-use super::event_loop::TerminalView;
+use super::event_loop::{ContainerView, TerminalView};
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::modal::{HeadlessModals, SheetHost};
 use super::redraw::RedrawScheduler;
+use super::viewer::{ViewerHost, apply_viewer};
 
 /// Client size reported by [`Window::headless`]; matches the 800×600
 /// headless `MetalBackend` the test constructors build.
@@ -100,6 +103,8 @@ pub fn reports_folder_url(dir: &Path) -> Option<Retained<NSURL>> {
 #[derive(Clone)]
 pub struct Window {
     inner: Arc<Inner>,
+    /// The latest viewer-surface declaration (v0.5.0 stub).
+    viewer: Arc<crate::viewer::surface::ViewerSlot>,
 }
 
 pub(super) enum Inner {
@@ -114,6 +119,10 @@ pub(super) enum Inner {
         /// v0.4.20: the modal sheets attached to this window
         /// (`platform/macos/modal.rs`). Never borrowed across an AppKit call.
         sheets: MainThreadBound<RefCell<SheetHost>>,
+        /// v0.5.0 plan 3: the viewer WKWebView (`platform/macos/viewer`).
+        /// Never borrowed across an AppKit / WebKit call. Boxed: it holds
+        /// the whole last declaration (clippy `large_enum_variant`).
+        viewer: MainThreadBound<Box<RefCell<ViewerHost>>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -135,7 +144,9 @@ impl Window {
                 view: MainThreadBound::new(Weak::new(view), mtm),
                 tracker: Mutex::new(GeometryTracker::default()),
                 sheets: MainThreadBound::new(RefCell::new(SheetHost::default()), mtm),
+                viewer: MainThreadBound::new(Box::default(), mtm),
             }),
+            viewer: Arc::default(),
         }
     }
 
@@ -154,7 +165,295 @@ impl Window {
                 quit_requests: AtomicU32::new(0),
                 modals: Mutex::new(HeadlessModals::default()),
             }),
+            viewer: Arc::default(),
         }
+    }
+
+    /// Enable the viewer WKWebView for this window (v0.5.0 plan 3): it is
+    /// created on the first visible declaration. No-op headless.
+    pub fn enable_viewer(&self) {
+        self.with_viewer_host(|h| h.enabled = true);
+    }
+
+    /// Declare the viewer page for this frame (`None`: no viewer). The
+    /// declaration is remembered; when it changed, one `apply_viewer` turn
+    /// is queued on the main queue (at most one at a time), so the
+    /// WKWebView is never created / moved while `App` is borrowed.
+    pub fn set_viewer_surface(&self, spec: Option<crate::viewer::surface::ViewerSurfaceSpec>) {
+        self.viewer.set(spec.clone());
+        let queue = self
+            .with_viewer_host(|h| {
+                // This declaration was made after the App saw any focus
+                // the page reported: a turn may now act on `focus: false`.
+                let settled = h.settle_focus();
+                if h.declared == spec && !settled {
+                    return false;
+                }
+                h.declared = spec;
+                h.enabled && !std::mem::replace(&mut h.queued, true)
+            })
+            .unwrap_or(false);
+        if queue {
+            self.queue_apply_viewer();
+        }
+    }
+
+    /// Queue one `apply_viewer` turn (the caller marked it queued).
+    pub(super) fn queue_apply_viewer(&self) {
+        let window = self.clone();
+        DispatchQueue::main().exec_async(move || window.apply_viewer());
+    }
+
+    /// The page reported `ready` (its `NoribaPageDelegate`, before the
+    /// message reaches the App): push everything again on the next turn.
+    pub(crate) fn viewer_page_ready_from_platform(&self) {
+        let queue = self
+            .with_viewer_host(|h| {
+                if h.failed.is_some() {
+                    return false;
+                }
+                if let Some(p) = h.page.as_mut() {
+                    p.ready = true;
+                    p.sync.reset();
+                }
+                h.wants_turn()
+            })
+            .unwrap_or(false);
+        if queue {
+            self.queue_apply_viewer();
+        }
+    }
+
+    /// The page was given up on (or never created): what it still posts
+    /// is dropped.
+    pub(crate) fn viewer_failed(&self) -> bool {
+        self.with_viewer_host(|h| h.failed.is_some())
+            .unwrap_or(false)
+    }
+
+    /// The page gained or lost real focus by itself (its
+    /// `becomeFirstResponder` / `resignFirstResponder`), recorded so the
+    /// next `apply_viewer` turn knows the real focus. Skipped (with a debug
+    /// line) if the host is somehow borrowed: AppKit can call the page's
+    /// responder methods from inside other AppKit calls.
+    pub(crate) fn viewer_page_focus_reported(&self, focused: bool) {
+        let Inner::AppKit { viewer, .. } = &*self.inner else {
+            return;
+        };
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        match viewer.get(mtm).try_borrow_mut() {
+            Ok(mut h) => h.focus_reported(focused),
+            Err(_) => tracing::debug!(focused, "viewer host busy; page focus not recorded"),
+        }
+    }
+
+    /// `webViewWebContentProcessDidTerminate:` (spec §7.4): reload once,
+    /// then give up (`viewer::process_terminated`).
+    pub(crate) fn viewer_process_terminated(&self) {
+        super::viewer::process_terminated(self);
+    }
+
+    /// `windowDidMiniaturize:` (`true`) / `windowDidDeminiaturize:`: the
+    /// page is hidden while minimized. The App renders nothing then (Gate
+    /// 1), so no declaration would hide it: a turn is queued here.
+    pub fn set_viewer_minimized(&self, minimized: bool) {
+        let queue = self
+            .with_viewer_host(|h| {
+                std::mem::replace(&mut h.minimized, minimized) != minimized && h.wants_turn()
+            })
+            .unwrap_or(false);
+        if queue {
+            self.queue_apply_viewer();
+        }
+    }
+
+    /// The shell is (re)loading: push nothing until it is `ready` again.
+    pub(crate) fn viewer_page_unloaded(&self) {
+        self.with_viewer_host(|h| {
+            if let Some(p) = h.page.as_mut() {
+                p.ready = false;
+                p.sync.reset();
+            }
+        });
+    }
+
+    /// The queued turn behind `set_viewer_surface`: the terminal view's
+    /// superview is the `ContainerView` the page lives in.
+    fn apply_viewer(&self) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Inner::AppKit { viewer, .. } = &*self.inner else {
+            return;
+        };
+        let host: &RefCell<ViewerHost> = viewer.get(mtm);
+        let terminal = self.terminal_view();
+        let container = terminal
+            .as_ref()
+            // SAFETY: AppKit does not retain a superview for its subview;
+            // the terminal's superview is the window's content view (the
+            // `ContainerView`), which the window and `MainWindow` keep
+            // alive, and it is retained here before any other call.
+            .and_then(|t| unsafe { t.superview() })
+            .and_then(|v| v.downcast::<ContainerView>().ok());
+        match (terminal, container) {
+            (Some(terminal), Some(container)) => apply_viewer(host, &container, &terminal),
+            _ => host.borrow_mut().queued = false,
+        }
+    }
+
+    /// Run `f` on the viewer host (`None` headless or off the main
+    /// thread). The borrow ends when `f` returns: never call AppKit in it.
+    pub(super) fn with_viewer_host<R>(&self, f: impl FnOnce(&mut ViewerHost) -> R) -> Option<R> {
+        let Inner::AppKit { viewer, .. } = &*self.inner else {
+            return None;
+        };
+        let mtm = MainThreadMarker::new()?;
+        Some(f(&mut viewer.get(mtm).borrow_mut()))
+    }
+
+    /// Whether `point_dip` (the container's flipped points) is over the
+    /// viewer page: a page exists, the declaration is visible and the point
+    /// is inside its body. Reads only the remembered declaration.
+    pub fn viewer_body_contains(&self, (x, y): (f64, f64)) -> bool {
+        self.with_viewer_host(|h| {
+            if h.page.is_none() || !h.shows_page() {
+                return false;
+            }
+            let Some(spec) = h.declared.as_ref() else {
+                return false;
+            };
+            let r = spec.body_rect_dip;
+            let (left, top) = (f64::from(r.x), f64::from(r.y));
+            x >= left && x < left + f64::from(r.width) && y >= top && y < top + f64::from(r.height)
+        })
+        .unwrap_or(false)
+    }
+
+    /// The toast overlay's layer (spec §4.7), once the page and the
+    /// overlay with it exist. Read from the host, never from AppKit, so the
+    /// App may ask while it is borrowed.
+    pub fn viewer_overlay_layer(&self) -> Option<Retained<CAMetalLayer>> {
+        self.with_viewer_host(|h| h.page.as_ref().map(|p| p.overlay_layer.clone()))
+            .flatten()
+    }
+
+    /// The toast rects (DIP) the last frame drew on the overlay: the only
+    /// places the overlay takes the pointer. Touches only the overlay's own
+    /// state (no AppKit call), so the App sets it while rendering.
+    pub fn set_overlay_hit_rects(&self, rects: impl Iterator<Item = Rect>) {
+        let overlay = self
+            .with_viewer_host(|h| h.page.as_ref().map(|p| p.overlay.clone()))
+            .flatten();
+        if let Some(overlay) = overlay {
+            overlay.set_hit_rects(rects.collect());
+        }
+    }
+
+    /// Whether `point_dip` (the container's flipped points) is inside a
+    /// toast rect of the overlay.
+    pub fn overlay_hit_contains(&self, (x, y): (f64, f64)) -> bool {
+        self.with_viewer_host(|h| h.page.as_ref().map(|p| p.overlay.clone()))
+            .flatten()
+            .is_some_and(|o| o.contains(x, y))
+    }
+
+    /// Test-only: the viewer WKWebView, once created.
+    #[doc(hidden)]
+    pub fn test_viewer_page(&self) -> Option<Retained<WKWebView>> {
+        self.with_viewer_host(|h| h.page.as_ref().map(|p| p.web_view()))
+            .flatten()
+    }
+
+    /// Test-only: the page's frame in the container, read from AppKit.
+    #[doc(hidden)]
+    pub fn test_viewer_frame(&self) -> Option<NSRect> {
+        self.test_viewer_page().map(|w| w.frame())
+    }
+
+    /// Test-only: whether the page is hidden, read from AppKit.
+    #[doc(hidden)]
+    pub fn test_viewer_hidden(&self) -> Option<bool> {
+        self.test_viewer_page().map(|w| w.isHidden())
+    }
+
+    /// The page is ready: forget the last pushed document so the next
+    /// declaration resends it.
+    pub fn reset_viewer_pushed(&self) {
+        self.viewer.reset_pushed();
+        // The declaration may not change again: queue a turn that resends.
+        let queue = self
+            .with_viewer_host(|h| {
+                if let Some(p) = h.page.as_mut() {
+                    p.sync.reset();
+                }
+                h.wants_turn()
+            })
+            .unwrap_or(false);
+        if queue {
+            self.queue_apply_viewer();
+        }
+    }
+
+    /// Test-only: make the next page creation fail (spec §7.4).
+    #[doc(hidden)]
+    pub fn test_fail_next_viewer(&self) {
+        self.with_viewer_host(|h| h.fail_next = true);
+    }
+
+    /// Test-only: what `webViewWebContentProcessDidTerminate:` does, without
+    /// a real termination.
+    #[doc(hidden)]
+    pub fn test_viewer_process_terminated(&self) {
+        self.viewer_process_terminated();
+    }
+
+    /// Test-only: the page reported `ready` and has not reloaded since.
+    #[doc(hidden)]
+    pub fn test_viewer_page_ready(&self) -> bool {
+        self.with_viewer_host(|h| h.page.as_ref().is_some_and(|p| p.ready))
+            .unwrap_or(false)
+    }
+
+    /// Test-only: start evaluating `js` in the page (`evaluateJavaScript`);
+    /// [`Self::test_viewer_eval_result`] gives its result as JSON.
+    #[doc(hidden)]
+    pub fn test_viewer_eval(&self, js: &str) -> u64 {
+        super::viewer::test_eval(self, js)
+    }
+
+    /// Test-only: the JSON result of `test_viewer_eval` `id` once WebKit
+    /// answered (`undefined` for no value, `error: ..` when it threw).
+    #[doc(hidden)]
+    pub fn test_viewer_eval_result(&self, id: u64) -> Option<String> {
+        super::viewer::test_eval_result(self, id)
+    }
+
+    /// Test-only: delay every background image read of the viewer scheme.
+    #[doc(hidden)]
+    pub fn test_set_doc_asset_delay(&self, delay: std::time::Duration) {
+        super::viewer::scheme::set_test_read_delay(delay);
+    }
+
+    /// Test-only: image reads (process-wide) whose task WebKit had stopped
+    /// by the time they came back, so they were dropped unanswered.
+    #[doc(hidden)]
+    pub fn test_viewer_dropped_asset_answers(&self) -> u64 {
+        super::viewer::scheme::test_dropped_answers()
+    }
+
+    /// Test-only: the last declared viewer surface.
+    #[doc(hidden)]
+    pub fn test_viewer_surface(&self) -> Option<crate::viewer::surface::ViewerSurfaceSpec> {
+        self.viewer.last()
+    }
+
+    /// Test-only: which (terminal, doc version) was last pushed.
+    #[doc(hidden)]
+    pub fn test_viewer_pushed(&self) -> Option<(crate::state::ids::TerminalId, u64)> {
+        self.viewer.pushed()
     }
 
     /// The window's backing (AppKit view or headless test state), for the
@@ -334,6 +633,56 @@ impl Window {
         if !NSWorkspace::sharedWorkspace().openURL(&url) {
             tracing::warn!(path = %dir.display(), "NSWorkspace failed to open the crash reports folder");
         }
+    }
+
+    /// Open `url` (an `http(s)` link from the viewer page) in the default
+    /// browser through `NSWorkspace`. Best effort; a headless window only
+    /// records it (when a test turned record mode on).
+    pub fn open_url(&self, url: &str) {
+        let Some(url) = crate::viewer::url::validate_web_url(url) else {
+            tracing::warn!(%url, "refused to open a URL that is not plain http(s)");
+            return;
+        };
+        let url = url.as_str();
+        // Record first so a headless test window can observe the call.
+        if side_effects::note(SideEffect::OpenUrl(url.to_string())) {
+            return;
+        }
+        if let Inner::Headless { .. } = &*self.inner {
+            return;
+        }
+        let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+            tracing::warn!(%url, "not a valid URL");
+            return;
+        };
+        let scheme_ok = ns_url.scheme().is_some_and(|s| {
+            matches!(
+                s.to_string().to_ascii_lowercase().as_str(),
+                "http" | "https"
+            )
+        });
+        if !scheme_ok {
+            tracing::warn!(%url, "NSURL scheme is not http(s)");
+            return;
+        }
+        if !NSWorkspace::sharedWorkspace().openURL(&ns_url) {
+            tracing::warn!(%url, "NSWorkspace failed to open the URL");
+        }
+    }
+
+    /// Test-only: the URLs `open_url` was asked to open. A headless window
+    /// returns nothing; with record mode on, the recorded `OpenUrl`s are
+    /// returned (and drained along with the other effects: the caller owns
+    /// the recorder).
+    #[doc(hidden)]
+    pub fn test_opened_urls(&self) -> Vec<String> {
+        side_effects::take_for_test()
+            .into_iter()
+            .filter_map(|e| match e {
+                SideEffect::OpenUrl(u) => Some(u),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Write `text` to the general pasteboard as `NSPasteboardTypeString`.

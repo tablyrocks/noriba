@@ -25,6 +25,8 @@ pub struct TerminalBadges {
     pub bell: bool,
     pub failed: bool,
     pub dead: bool,
+    /// A viewer was opened in this (inactive) terminal and not yet seen.
+    pub viewer_unseen: bool,
 }
 
 impl TerminalBadges {
@@ -32,7 +34,7 @@ impl TerminalBadges {
     /// a waiting terminal gets no bell badge, even for a bell that rang
     /// before the wait began).
     pub fn stack(&self) -> Vec<BadgeKind> {
-        let mut out = Vec::with_capacity(5);
+        let mut out = Vec::with_capacity(6);
         if self.dead {
             out.push(BadgeKind::Dead);
         }
@@ -47,6 +49,9 @@ impl TerminalBadges {
         }
         if self.running && !self.attention {
             out.push(BadgeKind::Running);
+        }
+        if self.viewer_unseen {
+            out.push(BadgeKind::ViewerOpened);
         }
         out
     }
@@ -424,6 +429,7 @@ mod v0_4_6_badge_tests {
     #[test]
     fn elision_margin_grows_with_visible_badge_count() {
         let none = TerminalBadges {
+            viewer_unseen: false,
             running: false,
             attention: false,
             bell: false,
@@ -431,6 +437,7 @@ mod v0_4_6_badge_tests {
             dead: false,
         };
         let one = TerminalBadges {
+            viewer_unseen: false,
             running: true,
             attention: false,
             bell: false,
@@ -438,6 +445,7 @@ mod v0_4_6_badge_tests {
             dead: false,
         };
         let three = TerminalBadges {
+            viewer_unseen: false,
             running: true,
             attention: false,
             bell: true,
@@ -451,6 +459,7 @@ mod v0_4_6_badge_tests {
     #[test]
     fn elision_margin_base_when_no_badges_visible() {
         let none = TerminalBadges {
+            viewer_unseen: false,
             running: false,
             attention: false,
             bell: false,
@@ -465,6 +474,7 @@ mod v0_4_6_badge_tests {
     fn elision_margin_adds_20_per_badge() {
         // 16px icon + 4px gap = 20px per badge
         let one = TerminalBadges {
+            viewer_unseen: false,
             running: true,
             attention: false,
             bell: false,
@@ -473,6 +483,7 @@ mod v0_4_6_badge_tests {
         };
         assert_eq!(elision_margin_for(one), 40);
         let two = TerminalBadges {
+            viewer_unseen: false,
             running: true,
             attention: false,
             bell: true,
@@ -486,6 +497,7 @@ mod v0_4_6_badge_tests {
     fn with_badges_mirrors_bell_onto_has_unread_bell() {
         let i = TerminalListItem::new(Rect::new(0.0, 0.0, 220.0, TerminalListItem::HEIGHT_PX), "x")
             .with_badges(TerminalBadges {
+                viewer_unseen: false,
                 running: false,
                 attention: false,
                 bell: true,
@@ -499,6 +511,7 @@ mod v0_4_6_badge_tests {
     #[test]
     fn badge_stack_is_right_to_left_and_waiting_hides_running_and_bell() {
         let all = TerminalBadges {
+            viewer_unseen: false,
             running: true,
             attention: true,
             bell: true,
@@ -588,5 +601,24 @@ mod v0_4_6_badge_tests {
         assert_eq!(rects[0].0, BadgeKind::Dead);
         assert_eq!(rects[0].1.right(), i.rect.right() - TerminalListItem::PAD_X);
         assert_eq!(rects[1].1.right(), rects[0].1.x - 4.0);
+    }
+
+    #[test]
+    fn viewer_badge_is_last_and_coexists_with_attention() {
+        let b = TerminalBadges {
+            attention: true,
+            viewer_unseen: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            b.stack(),
+            vec![BadgeKind::Attention, BadgeKind::ViewerOpened]
+        );
+        let only = TerminalBadges {
+            viewer_unseen: true,
+            ..Default::default()
+        };
+        assert_eq!(only.stack(), vec![BadgeKind::ViewerOpened]);
+        assert_eq!(elision_margin_for(only), 40);
     }
 }

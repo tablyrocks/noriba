@@ -563,7 +563,9 @@ impl App {
                 let pid = *pid;
                 self.close_top_modal_confirm_with(move |app| {
                     let prev_active = app.state.active_terminal;
+                    let watched = app.viewer_watched_generations();
                     let terminal_ids = app.state.delete_project_cascade(pid);
+                    app.viewer_unwatch_gone(&watched);
                     for tid in terminal_ids {
                         app.sessions.remove(&tid);
                     }
@@ -751,6 +753,26 @@ impl App {
                 self.start_splitter_drag(at_x);
                 None
             }
+            WidgetAction::StartViewerSplitterDrag { at_x } => {
+                self.start_viewer_splitter_drag(at_x);
+                None
+            }
+            WidgetAction::ViewerSetMode(tid, mode) => {
+                self.viewer_set_mode(tid, mode);
+                None
+            }
+            WidgetAction::ViewerSetCopyFormat(format) => {
+                self.viewer_set_copy_format(format);
+                None
+            }
+            WidgetAction::ViewerClose(tid) => {
+                self.close_viewer(tid);
+                None
+            }
+            WidgetAction::ViewerFocusBody => {
+                self.viewer_focus_body();
+                None
+            }
             WidgetAction::MainTerminalBody {
                 x_in_body,
                 y_in_body,
@@ -760,6 +782,12 @@ impl App {
             } => {
                 // No session to select in or forward mouse bytes to.
                 self.state.active_terminal?;
+                // A primary press on the terminal takes keyboard focus back
+                // from the viewer page (cursor solid again, chords and close
+                // target the terminal). The click itself is routed as usual.
+                if matches!(button, dispatch::MouseButton::Left) {
+                    self.set_viewer_focused(false);
+                }
                 // `x_in_body`/`y_in_body` are in DIP, relative to the
                 // body rect's origin (see `dispatch::widget_id_to_action`).
                 // Adding the origin back recovers the hit point in DIP;

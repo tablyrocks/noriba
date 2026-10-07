@@ -32,7 +32,7 @@ tests = [
 
 [[item]]
 id = "ATTN-003"
-title = "The attention tracker enters on a waiting title, a working-to-unknown title, a notification or an agent's BEL, keeps the start time, and exits on a working title, OSC 133 D (applied last) or user input; input ends a wait of any source unless the current title classifies as waiting"
+title = "The attention tracker enters on a waiting title, a working-to-unknown title, a notification or an agent's BEL, keeps the start time, and exits on a working title, OSC 133 D (applied last) or user input; input ends a wait of any source unless the current title classifies as waiting; a terminal becoming looked at (it turns active while the window is focused, or the window comes back with it active) acknowledges its wait of any source, the unchanged title does not bring it back and a new cue does, while a wait that starts on the terminal already looked at stays"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "auto"
@@ -46,6 +46,10 @@ tests = [
   "noriba-gui[lib]::attention::tracker::tests::user_input_keeps_a_notification_wait_while_the_title_says_waiting",
   "noriba-gui[lib]::attention::tracker::tests::finish_in_the_same_observation_wins_over_a_title_entry",
   "noriba-gui[lib]::attention::tracker::tests::since_is_kept_while_more_waiting_cues_arrive",
+  "noriba-gui[lib]::attention::tracker::tests::acknowledging_ends_a_title_wait_until_a_new_cue",
+  "noriba-gui[test:attention_pipeline]::activating_a_waiting_terminal_acknowledges_its_wait",
+  "noriba-gui[test:attention_pipeline]::returning_to_the_window_acknowledges_the_active_terminals_wait",
+  "noriba-gui[test:attention_pipeline]::a_wait_that_starts_on_the_terminal_being_looked_at_stays",
 ]
 
 [[item]]
@@ -140,7 +144,7 @@ tests = [
 
 [[item]]
 id = "ATTN-009"
-title = "Ctrl+Shift+J / Cmd+J activates the next waiting terminal oldest-first across projects (expanding the target project), wraps, never clears the waiting state, and does nothing with no other waiting terminal or under a modal; the macOS menu item is enabled only when something waits"
+title = "Ctrl+Shift+J / Cmd+J activates the next waiting terminal oldest-first across projects (expanding the target project), wraps, acknowledges the wait of the terminal it jumped to on the next frame (so repeated jumps walk the remaining waits), and does nothing with no other waiting terminal or under a modal; the macOS menu item is enabled only when something waits"
 introduced = "v0.4.23"
 os = ["windows", "macos"]
 kind = "auto"
@@ -148,6 +152,7 @@ tests = [
   "noriba-gui[lib]::attention::jump::tests::from_inside_the_list_goes_to_the_next_and_wraps",
   "noriba-gui[lib]::shortcut::tests::ctrl_shift_j_and_cmd_j_jump_to_the_next_waiting_terminal",
   "noriba-gui[test:attention_pipeline]::jump_cycles_through_waiting_terminals_oldest_first",
+  "noriba-gui[test:attention_pipeline]::jumping_to_a_waiting_terminal_acknowledges_it",
   "noriba-gui[test:attention_pipeline]::jump_does_nothing_when_only_the_active_terminal_waits",
   "noriba-gui[test:attention_pipeline]::jump_with_nothing_waiting_keeps_the_active_terminal",
   "noriba-gui[test:attention_pipeline]::jump_moves_to_another_project_and_expands_it",

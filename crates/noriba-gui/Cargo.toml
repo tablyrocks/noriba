@@ -1,12 +1,18 @@
 [package]
 name = "noriba-gui"
-version = "0.4.24"
+version = "0.5.0"
 edition.workspace = true
 license.workspace = true
+# v0.5.0 added the `noriba-cli` bin: plain `cargo run` still starts the GUI.
+default-run = "noriba"
 
 [[bin]]
 name = "noriba"
 path = "src/main.rs"
+
+[[bin]]
+name = "noriba-cli"
+path = "src/bin/noriba-cli.rs"
 
 [dependencies]
 noriba-terminal = { path = "../noriba-terminal" }
@@ -15,6 +21,8 @@ noriba-input = { path = "../noriba-input" }
 noriba-render = { path = "../noriba-render" }
 noriba-config = { path = "../noriba-config" }
 noriba-gallery = { path = "../noriba-gallery" }
+noriba-viewer = { path = "../noriba-viewer" }
+notify = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -51,9 +59,16 @@ windows = { workspace = true, features = [
     "Win32_System_Threading",
     "Win32_System_Kernel",
     "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Pipes",
+    "Win32_System_IO",
     "Win32_Storage_FileSystem",
     "Wdk_System_SystemServices",
+    "Win32_System_Com",
+    "Win32_Graphics_DirectComposition",
 ] }
+# v0.5.0 plan 2: the viewer WebView2 (visual hosting); built on windows 0.62.
+webview2-com = "0.39.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -73,6 +88,9 @@ dispatch2 = "0.3.1"
 # resolved transitively through objc2-app-kit / objc2-foundation.
 objc2-core-foundation = "0.3.2"
 block2 = "0.6.2"
+# v0.5.0 plan 3: the file viewer's WKWebView (spike 2026-10-06 M9: default
+# features add objc2-web-kit / objc2-javascript-core / objc2-security).
+objc2-web-kit = "0.3.2"
 # v0.4.18: CGEvent for synthesizing scroll-wheel NSEvents in the
 # `test_synth` harness, CGWindow for its window-order check; already in
 # Cargo.lock via noriba-render / app-kit.
@@ -86,6 +104,20 @@ tempfile = "3"
 [[test]]
 name = "macos_events"
 path = "tests/macos_events/main.rs"
+harness = false
+
+# v0.5.0 plan 2: the exit test re-executes itself and must return from a
+# real `main`, so it brings its own (noriba_gui::test_runner).
+[[test]]
+name = "viewer_exit_windows"
+path = "tests/viewer_exit_windows.rs"
+harness = false
+
+# v0.5.0 plan 3: the macOS twin; its child quits through a real
+# `NSApplication terminate:`, which exits the process.
+[[test]]
+name = "viewer_exit_macos"
+path = "tests/viewer_exit_macos.rs"
 harness = false
 
 [build-dependencies]

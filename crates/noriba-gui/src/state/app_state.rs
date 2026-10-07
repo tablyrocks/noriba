@@ -76,6 +76,8 @@ pub struct AppState {
     /// events. Not persisted to workspace.toml — overwritten by the
     /// next WM_ACTIVATE / WM_SIZE / WM_POWERBROADCAST after boot.
     pub window_state: WindowState,
+    /// v0.5.0: per-terminal file viewer state.
+    pub viewer: crate::viewer::state::ViewerHub,
 }
 
 impl Default for AppState {
@@ -140,6 +142,7 @@ impl AppState {
             attention: HashMap::new(),
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
+            viewer: Default::default(),
         }
     }
 
@@ -174,6 +177,7 @@ impl AppState {
             attention: HashMap::new(),
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
+            viewer: Default::default(),
         };
         (state, pid)
     }
@@ -329,6 +333,7 @@ impl AppState {
             ToastItem::StartupCrash { .. } => true,
         });
         self.completion_toasts.retain(|t| t.tid != tid);
+        self.viewer.forget(tid);
     }
 
     pub fn close_terminal(&mut self, tid: TerminalId) -> Option<TerminalId> {

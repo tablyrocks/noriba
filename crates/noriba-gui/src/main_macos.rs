@@ -88,6 +88,17 @@ pub(crate) fn main() -> anyhow::Result<()> {
         None
     };
 
+    // v0.5.0: the `noriba-cli` endpoint must exist before the App boots.
+    let viewer_ipc = match noriba_gui::viewer::ipc::IpcServer::start(
+        noriba_gui::viewer::ipc::endpoint_for_this_process(),
+    ) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            tracing::warn!(error = %e, "viewer IPC server unavailable");
+            None
+        }
+    };
+
     let mut config = Config::load_or_default();
     config.apply_cli(&parsed.overrides);
 
@@ -142,5 +153,6 @@ pub(crate) fn main() -> anyhow::Result<()> {
         persistence: paths.persistence(),
         hook_dir,
         lang,
+        viewer_ipc,
     })
 }

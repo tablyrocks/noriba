@@ -22,7 +22,7 @@ use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
     PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectNode as GalleryProjectNode,
     ScaledTerminalRenderer, Sidebar, Splitter, StatusLabel, TerminalBadges,
-    TerminalListItem as GalleryTerminalListItem,
+    TerminalListItem as GalleryTerminalListItem, ViewerContainer,
 };
 use noriba_render::{Bounds, Canvas, ClipShape, GridPainter, Paint};
 
@@ -36,7 +36,7 @@ use crate::widget_id::{ToastActionKind, WidgetId};
 
 use super::node::{
     ButtonView, ModalFormView, PreviewCardLayout, ProjectRow, TerminalRow, TerminalSettingsView,
-    TextFieldView, ToastNodeView,
+    TextFieldView, ToastNodeView, ViewerHeaderView,
 };
 use super::{WidgetNode, WidgetTree};
 
@@ -51,6 +51,9 @@ use preview::draw_preview_carousel;
 
 mod main_terminal;
 use main_terminal::{draw_empty_state, draw_main_terminal_container};
+
+mod viewer;
+use viewer::draw_viewer_container;
 
 mod project_header;
 use project_header::draw_project_header_bar;
@@ -120,6 +123,7 @@ pub fn walk_and_draw(
     hits: &mut HitTestMap,
     modal_active: bool,
     bell_flash_alpha: Option<f32>,
+    skip_toasts: bool,
 ) {
     let mut background_hits = HitTestMap::new();
     for node in &tree.nodes {
@@ -149,6 +153,23 @@ pub fn walk_and_draw(
                     &mut *hits
                 };
                 draw_splitter(canvas, palette, target, *rect)
+            }
+            WidgetNode::ViewerSplitter { rect } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                target.push(*rect, 0.0, WidgetId::ViewerSplitter);
+                Splitter::new(*rect).draw(canvas, palette);
+            }
+            WidgetNode::ViewerContainer { rect, tid, view } => {
+                let target = if modal_active {
+                    &mut background_hits
+                } else {
+                    &mut *hits
+                };
+                draw_viewer_container(canvas, fonts, palette, shadows, target, *rect, *tid, view)
             }
             WidgetNode::ProjectHeaderBar {
                 rect,
@@ -274,13 +295,37 @@ pub fn walk_and_draw(
                 }
             }
             WidgetNode::ToastOverlay { toasts } => {
-                let target = if modal_active {
-                    &mut background_hits
-                } else {
-                    &mut *hits
-                };
-                draw_toast_overlay(canvas, fonts, palette, target, toasts);
+                // v0.5.0: with a viewer WebView up the toasts are drawn by
+                // `draw_toast_layer` on the overlay surface instead.
+                if !skip_toasts {
+                    let target = if modal_active {
+                        &mut background_hits
+                    } else {
+                        &mut *hits
+                    };
+                    draw_toast_overlay(canvas, fonts, palette, target, toasts);
+                }
             }
+        }
+    }
+}
+
+/// v0.5.0: toasts drawn on their own surface above the viewer WebView,
+/// with the same hit targets (pushed last, so they still win) and the
+/// same modal gating as in `walk_and_draw`.
+pub(crate) fn draw_toast_layer(
+    canvas: &mut dyn Canvas,
+    tree: &WidgetTree,
+    fonts: &UiFonts,
+    palette: &Palette,
+    hits: &mut HitTestMap,
+    modal_active: bool,
+) {
+    let mut scratch = HitTestMap::new();
+    let target = if modal_active { &mut scratch } else { hits };
+    for node in &tree.nodes {
+        if let WidgetNode::ToastOverlay { toasts } = node {
+            draw_toast_overlay(canvas, fonts, palette, &mut *target, toasts);
         }
     }
 }

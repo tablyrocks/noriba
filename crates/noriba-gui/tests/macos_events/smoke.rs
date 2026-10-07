@@ -29,9 +29,24 @@ pub fn harness_builds_the_real_window_stack() {
     let h = MacHarness::new();
     let content = h.main.window.contentView().expect("content view");
     assert!(
-        std::ptr::eq(&*content, h.main.view.as_super()),
-        "the TerminalView is the content view"
+        std::ptr::eq(&*content, h.main.container.as_super()),
+        "the ContainerView is the content view"
     );
+    let subviews = content.subviews();
+    assert_eq!(
+        subviews.len(),
+        1,
+        "only the terminal until a viewer is shown"
+    );
+    assert!(std::ptr::eq(
+        &*subviews.objectAtIndex(0),
+        h.main.view.as_super()
+    ));
+    assert!(content.isFlipped());
+    // The terminal still fills the content area and stays first responder.
+    assert_eq!(h.main.view.frame(), content.bounds());
+    let fr = h.main.window.firstResponder().expect("first responder");
+    assert!(std::ptr::eq(&*fr, h.main.view.as_super().as_super()));
     assert!(h.main.app.mainMenu().is_some(), "install_main_menu ran");
     assert!(h.main.app.delegate().is_some(), "AppDelegate installed");
     assert_eq!(

@@ -6,7 +6,7 @@ use crate::tokens::{Palette, TextStyle};
 use crate::ui_fonts::UiFonts;
 use noriba_render::Canvas;
 
-/// One badge, in the stack's right-to-left order: 👻 🔺 ✋ 🔊 ⏳.
+/// One badge, in the stack's right-to-left order: 👻 🔺 ✋ 🔊 ⏳ 📄.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeKind {
     Dead,
@@ -14,6 +14,7 @@ pub enum BadgeKind {
     Attention,
     Bell,
     Running,
+    ViewerOpened,
 }
 
 impl BadgeKind {
@@ -24,6 +25,7 @@ impl BadgeKind {
             BadgeKind::Attention => "✋",
             BadgeKind::Bell => "🔊",
             BadgeKind::Running => "⏳",
+            BadgeKind::ViewerOpened => "📄",
         }
     }
 }

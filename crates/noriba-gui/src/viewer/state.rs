@@ -1,0 +1,250 @@
+//! Per-terminal viewer state (spec §2.1, §3).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use noriba_config::workspace::{PersistedViewMode, PersistedViewer};
+use noriba_viewer::quote::CopyFormat;
+
+use crate::state::ids::TerminalId;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ViewMode {
+    #[default]
+    Preview,
+    Raw,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocStatus {
+    Loading,
+    Ready,
+    NotFound,
+    Deleted,
+    TooLarge,
+    Error(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct DocContent {
+    pub html: String,
+    pub raw: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ViewerState {
+    pub path: PathBuf,
+    pub mode: ViewMode,
+    pub scroll: f32,
+    pub status: DocStatus,
+    /// Last good content; kept while a reload fails (spec §3.3).
+    pub content: Option<Arc<DocContent>>,
+    /// Bumped whenever `content` changes; the platform pushes on change.
+    pub version: u64,
+    /// Bumped on every open; load results from an older generation are
+    /// dropped (Review Focus 3).
+    pub generation: u64,
+    pub updated_at: Option<Instant>,
+    /// 📄: opened while the terminal was in the background (spec §3.1).
+    pub unseen_open: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ViewerHub {
+    per_terminal: HashMap<TerminalId, ViewerState>,
+    next_generation: u64,
+    /// Document versions are unique across every open of every terminal:
+    /// the page is told "already pushed" by (terminal, version), so a new
+    /// open restarting at 0 would hide the new file behind the old one.
+    next_version: u64,
+    /// The page has keyboard focus (spec §4.4). Set by the platform.
+    pub focused: bool,
+    /// Mirrors `settings.viewer.width_ratio` for the layout.
+    pub width_ratio: f32,
+    /// Mirrors `settings.viewer.copy_format` (the header toggle).
+    pub copy_format: CopyFormat,
+    /// Why the platform cannot show the page (WebView2 missing or failed);
+    /// drawn in the body instead.
+    pub platform_error: Option<String>,
+}
+
+impl Default for ViewerHub {
+    fn default() -> Self {
+        Self {
+            per_terminal: HashMap::new(),
+            next_generation: 1,
+            next_version: 1,
+            focused: false,
+            width_ratio: 0.5,
+            copy_format: CopyFormat::Quote,
+            platform_error: None,
+        }
+    }
+}
+
+/// How long the `✨ Updated` flash stays (spec §4.2).
+pub const VIEWER_UPDATED_FLASH: std::time::Duration = std::time::Duration::from_secs(2);
+/// The last part of the flash during which it fades out.
+const VIEWER_UPDATED_FADE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Opacity of the `✨ Updated` flash at `now`: 1.0 for the first 1.7 s,
+/// then a linear fade to 0.0 at 2 s; 0.0 when there is no update.
+pub fn updated_alpha(updated_at: Option<Instant>, now: Instant) -> f32 {
+    let Some(at) = updated_at else { return 0.0 };
+    let age = now.saturating_duration_since(at);
+    if age >= VIEWER_UPDATED_FLASH {
+        return 0.0;
+    }
+    let fade_start = VIEWER_UPDATED_FLASH - VIEWER_UPDATED_FADE;
+    if age <= fade_start {
+        1.0
+    } else {
+        1.0 - (age - fade_start).as_secs_f32() / VIEWER_UPDATED_FADE.as_secs_f32()
+    }
+}
+
+/// Make a ratio read from a hand-edited file safe: a non-finite value
+/// becomes `default`, anything else is clamped to `0.0..=1.0`
+/// (`f32::clamp` keeps NaN, so it must be handled first).
+pub fn sanitize_ratio(v: f32, default: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        default
+    }
+}
+
+impl ViewerHub {
+    /// A document version never handed out before (see `next_version`).
+    pub fn next_version(&mut self) -> u64 {
+        let v = self.next_version;
+        self.next_version += 1;
+        v
+    }
+
+    pub fn open(&mut self, tid: TerminalId, path: PathBuf, active: bool) -> u64 {
+        let generation = self.next_generation;
+        self.next_generation += 1;
+        let version = self.next_version();
+        self.per_terminal.insert(
+            tid,
+            ViewerState {
+                path,
+                mode: ViewMode::Preview,
+                scroll: 0.0,
+                status: DocStatus::Loading,
+                content: None,
+                version,
+                generation,
+                updated_at: None,
+                unseen_open: !active,
+            },
+        );
+        generation
+    }
+
+    /// Remove `tid`'s viewer. `active` says whether `tid` is the active
+    /// terminal: only its viewer can hold focus, so closing a background
+    /// terminal's viewer (e.g. `noriba-cli close` from that terminal) leaves
+    /// the active viewer's focus alone.
+    pub fn close(&mut self, tid: TerminalId, active: bool) -> bool {
+        let removed = self.per_terminal.remove(&tid).is_some();
+        if removed && active {
+            self.focused = false;
+        }
+        removed
+    }
+
+    pub fn forget(&mut self, tid: TerminalId) {
+        self.per_terminal.remove(&tid);
+    }
+
+    pub fn get(&self, tid: TerminalId) -> Option<&ViewerState> {
+        self.per_terminal.get(&tid)
+    }
+
+    pub fn get_mut(&mut self, tid: TerminalId) -> Option<&mut ViewerState> {
+        self.per_terminal.get_mut(&tid)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&TerminalId, &ViewerState)> {
+        self.per_terminal.iter()
+    }
+
+    /// Whether any viewer's `✨ Updated` flash is still showing at `now`
+    /// (the anim tick must keep frames coming), widened by `slack` so the
+    /// caller can notice the moment it ends.
+    pub fn flash_active(&self, now: Instant, slack: std::time::Duration) -> bool {
+        self.per_terminal.values().any(|s| {
+            s.updated_at
+                .is_some_and(|t| now.saturating_duration_since(t) < VIEWER_UPDATED_FLASH + slack)
+        })
+    }
+
+    pub fn mark_seen(&mut self, tid: TerminalId) {
+        if let Some(s) = self.per_terminal.get_mut(&tid) {
+            s.unseen_open = false;
+        }
+    }
+
+    pub fn has_unseen(&self, tid: TerminalId) -> bool {
+        self.per_terminal.get(&tid).is_some_and(|s| s.unseen_open)
+    }
+
+    pub fn restore(&mut self, tid: TerminalId, p: PersistedViewer) {
+        self.open(tid, p.path, true);
+        let s = self.per_terminal.get_mut(&tid).expect("just opened");
+        s.mode = match p.mode {
+            PersistedViewMode::Preview => ViewMode::Preview,
+            PersistedViewMode::Raw => ViewMode::Raw,
+        };
+        s.scroll = sanitize_ratio(p.scroll, 0.0);
+    }
+
+    pub fn persisted(&self, tid: TerminalId) -> Option<PersistedViewer> {
+        self.per_terminal.get(&tid).map(|s| PersistedViewer {
+            path: s.path.clone(),
+            mode: match s.mode {
+                ViewMode::Preview => PersistedViewMode::Preview,
+                ViewMode::Raw => PersistedViewMode::Raw,
+            },
+            scroll: s.scroll,
+        })
+    }
+}
+
+#[cfg(test)]
+mod flash_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn updated_alpha_is_full_then_fades_then_zero() {
+        let t0 = Instant::now();
+        assert_eq!(updated_alpha(None, t0), 0.0);
+        assert_eq!(updated_alpha(Some(t0), t0), 1.0);
+        assert_eq!(
+            updated_alpha(Some(t0), t0 + Duration::from_millis(1700)),
+            1.0
+        );
+        let mid = updated_alpha(Some(t0), t0 + Duration::from_millis(1850));
+        assert!((mid - 0.5).abs() < 0.01, "{mid}");
+        assert_eq!(updated_alpha(Some(t0), t0 + VIEWER_UPDATED_FLASH), 0.0);
+    }
+
+    #[test]
+    fn flash_active_follows_the_flash_window_plus_slack() {
+        let mut hub = ViewerHub::default();
+        let tid = TerminalId::new();
+        hub.open(tid, PathBuf::from("/w/a.md"), true);
+        let t0 = Instant::now();
+        assert!(!hub.flash_active(t0, Duration::ZERO));
+        hub.get_mut(tid).unwrap().updated_at = Some(t0);
+        assert!(hub.flash_active(t0 + Duration::from_secs(1), Duration::ZERO));
+        let after = t0 + VIEWER_UPDATED_FLASH + Duration::from_millis(100);
+        assert!(!hub.flash_active(after, Duration::ZERO));
+        assert!(hub.flash_active(after, Duration::from_millis(500)));
+    }
+}

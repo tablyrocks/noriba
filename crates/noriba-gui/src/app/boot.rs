@@ -380,6 +380,7 @@ mod tests {
                     name: "shell".into(),
                     cwd: None,
                     shell: unavailable_persisted_shell(),
+                    viewer: None,
                 }],
             }],
             ..empty_workspace()

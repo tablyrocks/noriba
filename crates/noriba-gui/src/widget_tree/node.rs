@@ -43,6 +43,8 @@ pub struct TerminalRow {
     pub is_running: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
+    /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
+    pub has_unseen_viewer: bool,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card
@@ -67,6 +69,19 @@ pub struct PreviewCardLayout {
     pub is_running: bool,
     /// v0.4.23: mirrors `AppState::attention` (the terminal waits for the user).
     pub is_waiting: bool,
+    /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
+    pub has_unseen_viewer: bool,
+}
+
+/// Header data of the viewer card, shaped from `ViewerHub` by
+/// `build_widget_tree` (`updated_alpha` is evaluated at build time).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewerHeaderView {
+    pub file_name: String,
+    pub mode: crate::viewer::state::ViewMode,
+    pub copy_format: noriba_viewer::quote::CopyFormat,
+    pub updated_alpha: f32,
+    pub status_text: Option<String>,
 }
 
 /// A single drawable node of the P3 widget tree. `widget_tree::WidgetTree`
@@ -78,6 +93,16 @@ pub enum WidgetNode {
     },
     Splitter {
         rect: Rect,
+    },
+    /// v0.5.0: splitter between the main terminal and the viewer.
+    ViewerSplitter {
+        rect: Rect,
+    },
+    /// v0.5.0: the viewer's page area (drawn by the platform WebView).
+    ViewerContainer {
+        rect: Rect,
+        tid: TerminalId,
+        view: ViewerHeaderView,
     },
     ProjectHeaderBar {
         rect: Rect,

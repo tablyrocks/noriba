@@ -1,0 +1,301 @@
+//! `noriba-cli` end-to-end tests (v0.5.0 file viewer, Task 12). The real
+//! `noriba-cli` binary runs against an in-process `IpcServer` on a unique
+//! endpoint; it touches no user data. The GUI `noriba` is never launched.
+
+use std::process::Command;
+use std::time::Duration;
+
+use noriba_gui::viewer::ipc::IpcServer;
+use noriba_viewer::protocol::{IpcRequest, IpcResponse};
+
+fn cli() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_noriba-cli"));
+    c.env_remove("NORIBA_TERMINAL_ID")
+        .env_remove("NORIBA_IPC")
+        .env_remove("WSL_DISTRO_NAME");
+    c
+}
+
+fn unique_server() -> IpcServer {
+    let key = format!("cli{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
+    let name = noriba_viewer::protocol::ipc_endpoint_name(&key, std::process::id());
+    let ep = if cfg!(windows) {
+        name
+    } else {
+        std::env::temp_dir().join(name).display().to_string()
+    };
+    IpcServer::start(ep).unwrap()
+}
+
+fn answer(server: &IpcServer, r: IpcResponse) -> IpcRequest {
+    for _ in 0..500 {
+        if let Some(p) = server.try_recv() {
+            let q = p.request.clone();
+            p.reply(r);
+            return q;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("cli never asked");
+}
+
+#[test]
+fn open_sends_an_absolute_path_and_exits_zero() {
+    let server = unique_server();
+    let dir = tempfile::tempdir().unwrap();
+    let child = cli()
+        .current_dir(dir.path())
+        .env("NORIBA_TERMINAL_ID", "tid-1")
+        .env("NORIBA_IPC", server.endpoint())
+        .args(["open", "docs/a b.md"])
+        .spawn()
+        .unwrap();
+    let req = answer(&server, IpcResponse::ok());
+    // The CLI joins the argument onto its working directory as the OS reports
+    // it: on unix `getcwd` returns the physical path (macOS temp dirs live
+    // under the `/var` -> `/private/var` symlink), on Windows the path as set.
+    #[cfg(unix)]
+    let base = dir.path().canonicalize().unwrap();
+    #[cfg(not(unix))]
+    let base = dir.path().to_path_buf();
+    assert_eq!(
+        req,
+        IpcRequest::Open {
+            terminal: "tid-1".into(),
+            path: base.join("docs").join("a b.md")
+        }
+    );
+    assert_eq!(child.wait_with_output().unwrap().status.code(), Some(0));
+}
+
+#[test]
+fn a_refusal_prints_the_reason_and_exits_one() {
+    let server = unique_server();
+    let child = cli()
+        .env("NORIBA_TERMINAL_ID", "t")
+        .env("NORIBA_IPC", server.endpoint())
+        .args(["open", "x.md"])
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    answer(&server, IpcResponse::err("no such file: x.md"));
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no such file"));
+}
+
+#[test]
+fn outside_noriba_exits_two() {
+    let out = cli().args(["open", "a.md"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("noriba"),
+        "{out:?}"
+    );
+}
+
+fn nobody_endpoint() -> &'static str {
+    if cfg!(windows) {
+        r"\\.\pipe\noriba-nobody-1"
+    } else {
+        "/nonexistent/noriba.sock"
+    }
+}
+
+#[test]
+fn unreachable_endpoint_exits_one() {
+    let out = cli()
+        .env("NORIBA_TERMINAL_ID", "t")
+        .env("NORIBA_IPC", nobody_endpoint())
+        .args(["close"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+}
+
+#[test]
+fn usage_errors_exit_two_and_help_exits_zero() {
+    assert_eq!(cli().output().unwrap().status.code(), Some(2));
+    assert_eq!(
+        cli().args(["open"]).output().unwrap().status.code(),
+        Some(2)
+    );
+    assert_eq!(
+        cli().args(["bogus"]).output().unwrap().status.code(),
+        Some(2)
+    );
+    let help = cli().arg("--help").output().unwrap();
+    assert_eq!(help.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&help.stdout).contains("noriba-cli open"));
+}
+
+/// A path that is not valid UTF-8 cannot be sent as JSON: the CLI reports it
+/// and exits 1 without reaching the endpoint.
+#[test]
+fn a_non_utf8_path_is_reported_and_exits_one() {
+    #[cfg(windows)]
+    let bad = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0x61, 0xD800, 0x2E, 0x6D, 0x64])
+    };
+    #[cfg(unix)]
+    let bad = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(b"a\xff.md").to_os_string()
+    };
+    let out = cli()
+        .env("NORIBA_TERMINAL_ID", "t")
+        .env("NORIBA_IPC", nobody_endpoint())
+        .arg("open")
+        .arg(&bad)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.starts_with("noriba-cli: "), "{err}");
+    assert!(!err.contains("cannot reach"), "{err}");
+}
+
+/// Output to a closed stdout must not panic (exit 101): help still exits 0.
+/// The read end is dropped right after spawn, so the child's write normally
+/// fails; if the child wins the race the run is still valid, only weaker.
+#[test]
+fn help_with_a_closed_stdout_still_exits_zero_without_panicking() {
+    for _ in 0..5 {
+        let mut child = cli()
+            .arg("--help")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdout.take());
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("panicked"),
+            "{out:?}"
+        );
+    }
+}
+
+/// Several `noriba-cli` processes at once against one server all get their
+/// answer: the server always has a listening pipe instance and the Windows
+/// client retries a busy pipe within its budget. Bounded: each CLI gives up
+/// after about 6 s and the answering loop stops after 15 s.
+#[test]
+fn concurrent_clis_all_succeed() {
+    const N: usize = 8;
+    let server = unique_server();
+    let children: Vec<_> = (0..N)
+        .map(|i| {
+            cli()
+                .env("NORIBA_TERMINAL_ID", format!("t{i}"))
+                .env("NORIBA_IPC", server.endpoint())
+                .arg("close")
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let mut answered = 0;
+    while answered < N && std::time::Instant::now() < deadline {
+        match server.try_recv() {
+            Some(p) => {
+                p.reply(IpcResponse::ok());
+                answered += 1;
+            }
+            None => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    for child in children {
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+    }
+    assert_eq!(answered, N);
+}
+
+/// A busy pipe is retried, not reported: the only instance of a one-instance
+/// pipe is held by another client for 500 ms, and the CLI still gets through
+/// once it is free (it used to exit 1 on the first `ERROR_PIPE_BUSY`).
+#[cfg(windows)]
+#[test]
+fn a_busy_pipe_is_retried_until_it_is_free() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
+    use windows::Win32::Foundation::{ERROR_PIPE_CONNECTED, HANDLE};
+    use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+    use windows::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
+        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    };
+    use windows::core::PCWSTR;
+
+    let name = format!(
+        r"\\.\pipe\noriba-cli-busy-{}",
+        uuid::Uuid::new_v4().simple()
+    );
+    let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: a NUL-terminated name; default security.
+    let h = unsafe {
+        CreateNamedPipeW(
+            PCWSTR(wide.as_ptr()),
+            PIPE_ACCESS_DUPLEX,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            4096,
+            4096,
+            0,
+            None,
+        )
+    };
+    assert!(!h.is_invalid(), "{}", std::io::Error::last_os_error());
+    // SAFETY: the File owns the pipe handle from here on.
+    let server = unsafe { std::fs::File::from_raw_handle(h.0 as *mut _) };
+    // Occupy the only instance.
+    let blocker = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&name)
+        .unwrap();
+    let child = cli()
+        .env("NORIBA_TERMINAL_ID", "t")
+        .env("NORIBA_IPC", &name)
+        .arg("close")
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    drop(blocker);
+    // Free the instance and serve one request on a helper thread, so a CLI
+    // that gave up early cannot leave this test blocked in ConnectNamedPipe.
+    let serve = std::thread::spawn(move || -> String {
+        let raw = HANDLE(server.as_raw_handle() as _);
+        // SAFETY: a valid pipe handle owned by `server`.
+        unsafe {
+            let _ = DisconnectNamedPipe(raw);
+            if let Err(e) = ConnectNamedPipe(raw, None) {
+                assert_eq!(e.code(), ERROR_PIPE_CONNECTED.to_hresult(), "{e}");
+            }
+        }
+        let mut line = String::new();
+        let _ = BufReader::new(&server).read_line(&mut line);
+        let _ = (&server)
+            .write_all(noriba_viewer::protocol::encode_response(&IpcResponse::ok()).as_bytes());
+        line
+    });
+    let out = child.wait_with_output().unwrap();
+    if out.status.code() != Some(0) {
+        // Unblock the helper with a connection of our own.
+        if let Ok(mut c) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&name)
+        {
+            let _ = c.write_all(b"x\n");
+        }
+    }
+    let line = serve.join().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(line.contains("close"), "{line}");
+}

@@ -33,6 +33,7 @@ const VK_1: u32 = 0x31;
 const VK_9: u32 = 0x39;
 const VK_C: u32 = 0x43;
 const VK_D: u32 = 0x44;
+const VK_E: u32 = 0x45;
 const VK_J: u32 = 0x4A;
 const VK_N: u32 = 0x4E;
 const VK_R: u32 = 0x52;
@@ -54,6 +55,7 @@ pub enum ShortcutAction {
     FocusPrevTerminal,
     FocusNextTerminal,
     JumpToNextWaiting, // v0.4.23
+    ToggleViewerFocus, // v0.5.0: move focus between the terminal and the viewer page
     OpenShellPicker,
     CloseActiveTerminal,
 
@@ -70,7 +72,7 @@ pub enum ShortcutAction {
 
 /// Every `ShortcutAction` the tables can produce, in menu order. Iterated by
 /// the round-trip test and available to the macOS menu builder.
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 20] = [
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 21] = [
     ShortcutAction::SelectTerminalByIndex(1),
     ShortcutAction::SelectTerminalByIndex(2),
     ShortcutAction::SelectTerminalByIndex(3),
@@ -83,6 +85,7 @@ pub const SHORTCUT_ACTIONS: [ShortcutAction; 20] = [
     ShortcutAction::FocusPrevTerminal,
     ShortcutAction::FocusNextTerminal,
     ShortcutAction::JumpToNextWaiting,
+    ShortcutAction::ToggleViewerFocus,
     ShortcutAction::OpenShellPicker,
     ShortcutAction::CloseActiveTerminal,
     ShortcutAction::CycleProjectPrev,
@@ -181,6 +184,7 @@ fn group_action(vk: u32) -> Option<ShortcutAction> {
         VK_LEFT => Some(ShortcutAction::FocusPrevTerminal),
         VK_RIGHT => Some(ShortcutAction::FocusNextTerminal),
         VK_J => Some(ShortcutAction::JumpToNextWaiting),
+        VK_E => Some(ShortcutAction::ToggleViewerFocus),
         VK_T => Some(ShortcutAction::OpenShellPicker),
         VK_W => Some(ShortcutAction::CloseActiveTerminal),
         VK_N => Some(ShortcutAction::OpenNewProject),
@@ -208,6 +212,7 @@ pub fn key_equivalent_for(action: ShortcutAction, scheme: ShortcutScheme) -> Opt
         ShortcutAction::FocusPrevTerminal => VK_LEFT,
         ShortcutAction::FocusNextTerminal => VK_RIGHT,
         ShortcutAction::JumpToNextWaiting => VK_J,
+        ShortcutAction::ToggleViewerFocus => VK_E,
         ShortcutAction::OpenShellPicker => VK_T,
         ShortcutAction::CloseActiveTerminal => VK_W,
         ShortcutAction::CycleProjectPrev => VK_UP,
@@ -814,5 +819,18 @@ mod scheme_tests {
         }
         assert!(ShortcutScheme::Mac.is_primary_release(0x5B));
         assert!(!ShortcutScheme::Windows.is_primary_release(0x5B));
+    }
+
+    #[test]
+    fn toggle_viewer_focus_is_ctrl_shift_e_and_cmd_e() {
+        const VK_E: u32 = 0x45;
+        assert_eq!(
+            key_to_shortcut(VK_E, ctrl_shift(), ShortcutScheme::Windows),
+            Some(ShortcutAction::ToggleViewerFocus)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_E, cmd(), ShortcutScheme::Mac),
+            Some(ShortcutAction::ToggleViewerFocus)
+        );
     }
 }

@@ -480,6 +480,8 @@ pub struct MetalBackend {
     pub present_count: u64,
     pub last_presented: Option<RetainedFrame>,
     pub partial_frame_count: u64,
+    /// Clear colour of full frames (`set_clear_color`).
+    clear_color: MTLClearColor,
 }
 
 impl MetalBackend {
@@ -551,7 +553,30 @@ impl MetalBackend {
             present_count: 0,
             last_presented: None,
             partial_frame_count: 0,
+            clear_color: MTLClearColor {
+                red: 0.0,
+                green: 0.0,
+                blue: 0.0,
+                alpha: 1.0,
+            },
         })
+    }
+
+    /// v0.5.0: the clear colour of full frames (an overlay clears to
+    /// transparent; partial frames keep loading the retained texture).
+    pub fn set_clear_color(&mut self, rgba: [f64; 4]) {
+        self.clear_color = MTLClearColor {
+            red: rgba[0],
+            green: rgba[1],
+            blue: rgba[2],
+            alpha: rgba[3],
+        };
+    }
+
+    /// A transparent overlay's layer must not be opaque, or Core Animation
+    /// skips what is below it.
+    pub fn set_layer_opaque(&self, opaque: bool) {
+        self.layer.setOpaque(opaque);
     }
 
     /// The loader this backend draws text with, to share with another
@@ -594,7 +619,7 @@ impl MetalBackend {
     }
 
     /// Opens a render pass on `target` in `cmd_buf` — `load` (clear to
-    /// opaque black, or keep the texture's pixels), store — and returns a
+    /// the clear colour, or keep the texture's pixels), store — and returns a
     /// `MetalCanvas` encoding into it with the backend's pipelines, caches
     /// and fonts, for a `width_px × height_px` target at `scale`. The one
     /// place a canvas is set up: the product frame (`open_frame`) and the
@@ -617,12 +642,7 @@ impl MetalBackend {
         color_att.setTexture(Some(target));
         color_att.setLoadAction(load);
         color_att.setStoreAction(MTLStoreAction::Store);
-        color_att.setClearColor(MTLClearColor {
-            red: 0.0,
-            green: 0.0,
-            blue: 0.0,
-            alpha: 1.0,
-        });
+        color_att.setClearColor(self.clear_color);
         let encoder = cmd_buf
             .renderCommandEncoderWithDescriptor(&render_pass_desc)
             .ok_or_else(|| RenderError::Init("failed to create render command encoder".into()))?;

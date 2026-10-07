@@ -13,9 +13,35 @@ impl App {
     pub(super) fn run_notification_syncs(&mut self) {
         let finished = self.sync_shell_integration_events_inner();
         let session_bells = self.take_session_bells();
+        // Before this frame's cues: a cue arriving as the user looks stays.
+        self.acknowledge_newly_seen_wait();
         self.sync_attention_events(&session_bells, &finished);
         self.dispatch_bells(&session_bells);
         self.sync_focus_reports();
+    }
+
+    /// A terminal that became looked at since the last sync (it became
+    /// active while the window is focused, or the window came back with it
+    /// active) has had its wait noticed: back to the plain idle look
+    /// (2026-10-07). Being looked at is not enough: a wait that starts on
+    /// the terminal already in front of the user stays until input or the
+    /// agent moves on.
+    fn acknowledge_newly_seen_wait(&mut self) {
+        let seen = self
+            .window_active_for_notify()
+            .then_some(self.state.active_terminal)
+            .flatten();
+        let newly_seen = seen.filter(|s| self.attention_seen != Some(*s));
+        self.attention_seen = seen;
+        let Some(tid) = newly_seen else {
+            return;
+        };
+        if let Some(session) = self.sessions.get_mut(&tid)
+            && session.acknowledge_attention() == Some(AttentionChange::Exited)
+        {
+            self.state.attention.remove(&tid);
+            self.invalidate();
+        }
     }
 
     /// Feed every live session's tracker and mirror the changes into

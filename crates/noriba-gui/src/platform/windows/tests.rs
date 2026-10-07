@@ -155,3 +155,21 @@ fn open_reports_folder_on_a_test_window_is_recorded_not_opened() {
     w.open_reports_folder(dir);
     assert_eq!(w.test_opened_folders(), vec![dir.to_path_buf()]);
 }
+
+#[test]
+fn a_destroyed_window_drops_its_viewer_slot_and_a_new_one_starts_empty() {
+    use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
+    // Other tests create windows concurrently, so only this window's own
+    // slot is asserted, never a process-wide count.
+    for _ in 0..20 {
+        let w = Window::create_test().expect("test window");
+        assert!(w.test_viewer_surface().is_none());
+        assert!(w.test_viewer_pushed().is_none());
+        // Touching the slot creates it for this window.
+        w.reset_viewer_pushed();
+        let hwnd = w.hwnd();
+        assert!(Window::test_viewer_slot_exists(hwnd));
+        unsafe { DestroyWindow(hwnd) }.expect("destroy");
+        assert!(!Window::test_viewer_slot_exists(hwnd));
+    }
+}

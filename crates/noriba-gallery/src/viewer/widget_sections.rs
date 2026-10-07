@@ -13,7 +13,7 @@ use crate::widgets::{
     Badge, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PillButton,
     PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ProjectNode,
     ScaledTerminalRenderer, Sidebar, SidebarHeader, Splitter, SplitterDragState, TOAST_HEIGHT,
-    TOAST_WIDTH, TerminalBadges, TerminalListItem, ToastNotification,
+    TOAST_WIDTH, TerminalBadges, TerminalListItem, ToastNotification, ViewerContainer,
 };
 use noriba_render::{Canvas, GridPainter};
 use noriba_terminal::{Row, Terminal};
@@ -30,6 +30,7 @@ const STATES: [InteractionState; 6] = [
 
 const BUTTON_ROW_H: f32 = 56.0;
 const SIDEBAR_SAMPLE_H: f32 = 380.0;
+const VIEWER_SAMPLE_H: f32 = 220.0;
 const MAIN_TERMINAL_SAMPLE_H: f32 = 320.0;
 /// Column pitch for the PillButton showcase row. Was `150.0`; widened once
 /// the pill was sized to its own label instead of a hardcoded 132px box.
@@ -57,7 +58,8 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + MAIN_TERMINAL_SAMPLE_H + SECTION_GAP       // MainTerminalContainer
         + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
         + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // Splitter
-        + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP; // ToastNotification
+        + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification
+        + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP; // ViewerContainer (last: keeps earlier tiles stable)
     header + buttons + sidebar + right + 80.0
 }
 
@@ -561,4 +563,21 @@ pub fn draw_widgets_page(
         );
         card.draw_with_shadow(canvas, fonts, palette, Some(level1));
     }
+    y += TOAST_HEIGHT + SECTION_GAP;
+
+    // ── ViewerContainer (v0.5.0) ──
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "ViewerContainer — file viewer card header + TerminalGlow",
+    );
+    y += CAPTION_HEIGHT;
+    ViewerContainer::new(
+        Rect::new(CANVAS_PAD_X, y, content_w, VIEWER_SAMPLE_H),
+        "README.md",
+    )
+    .with_updated_alpha(1.0)
+    .draw(canvas, fonts, palette, glow);
 }

@@ -14,6 +14,7 @@ use crate::animation::SplitterDrag;
 use crate::state::app_state::AppState;
 use crate::state::modal::ModalForm;
 use crate::widget_id::WidgetId;
+use crate::widget_tree::WidgetNode;
 use crate::window::{MOD_ALT, MOD_CTRL, MOD_SHIFT, MouseButton as GuiMouseButton};
 
 use super::super::{
@@ -84,6 +85,66 @@ impl App {
     /// `on_mouse_up` to the splitter instead of selection UI.
     pub fn is_splitter_dragging(&self) -> bool {
         self.animations.splitter_drag.is_some()
+    }
+
+    /// The terminal | splitter | viewer split from the last frame.
+    pub(crate) fn viewer_split(&self) -> Option<crate::viewer::layout::ViewerSplit> {
+        let tree = self.last_tree.as_ref()?;
+        let (mut terminal, mut splitter, mut viewer) = (None, None, None);
+        for node in &tree.nodes {
+            match node {
+                WidgetNode::MainTerminalContainer { rect, .. } => terminal = Some(*rect),
+                WidgetNode::ViewerSplitter { rect } => splitter = Some(*rect),
+                WidgetNode::ViewerContainer { rect, .. } => viewer = Some(*rect),
+                _ => {}
+            }
+        }
+        Some(crate::viewer::layout::ViewerSplit {
+            terminal: terminal?,
+            splitter: splitter?,
+            viewer: viewer?,
+        })
+    }
+
+    /// Test-only: the viewer split of the last laid-out frame.
+    #[doc(hidden)]
+    pub fn test_viewer_split(&self) -> Option<crate::viewer::layout::ViewerSplit> {
+        self.viewer_split()
+    }
+
+    /// Begin dragging the terminal/viewer splitter (v0.5.0).
+    pub fn start_viewer_splitter_drag(&mut self, _at_x: f32) {
+        // The area is the terminal + splitter + viewer span at drag start.
+        if let Some(split) = self.viewer_split() {
+            let area = noriba_gallery::primitives::Rect::new(
+                split.terminal.x,
+                split.terminal.y,
+                split.viewer.x + split.viewer.width - split.terminal.x,
+                split.terminal.height,
+            );
+            self.animations.viewer_splitter_drag =
+                Some(crate::animation::ViewerSplitterDrag { area });
+        }
+    }
+
+    /// Update the viewer width ratio from the pointer's x (client DIPs).
+    pub fn drag_viewer_splitter_to(&mut self, x: f32) {
+        if let Some(drag) = self.animations.viewer_splitter_drag {
+            self.state.viewer.width_ratio = crate::viewer::layout::ratio_for_drag(drag.area, x);
+            self.mark_dirty();
+        }
+    }
+
+    /// End the drag and persist the ratio to settings.
+    pub fn end_viewer_splitter_drag(&mut self) {
+        if self.animations.viewer_splitter_drag.take().is_some() {
+            self.settings.viewer.width_ratio = self.state.viewer.width_ratio;
+            self.mark_settings_dirty();
+        }
+    }
+
+    pub fn is_viewer_splitter_dragging(&self) -> bool {
+        self.animations.viewer_splitter_drag.is_some()
     }
 
     /// Whether the Terminal Settings modal's font list scrollbar is currently

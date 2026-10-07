@@ -8,6 +8,6 @@ mod fonts;
 mod offscreen;
 mod shadow;
 
-pub use backend::{D2dBackend, D2dFrame};
+pub use backend::{Composition, D2dBackend, D2dFrame};
 pub use canvas::D2dCanvas;
 pub use fonts::DWriteFontLoader;

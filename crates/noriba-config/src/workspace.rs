@@ -43,6 +43,28 @@ pub struct PersistedTerminalSpec {
     #[serde(default)]
     pub cwd: Option<PathBuf>,
     pub shell: PersistedShellChoice,
+    /// v0.5.0: the file viewer this terminal had open (spec §3.6).
+    /// Keep this the last field: TOML cannot place a value after a table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewer: Option<PersistedViewer>,
+}
+
+/// v0.5.0 file viewer state persisted per terminal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PersistedViewer {
+    pub path: PathBuf,
+    #[serde(default)]
+    pub mode: PersistedViewMode,
+    #[serde(default)]
+    pub scroll: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PersistedViewMode {
+    #[default]
+    Preview,
+    Raw,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,9 +102,29 @@ mod tests {
                     shell: PersistedShellChoice::Wsl {
                         distro: Some("Ubuntu".into()),
                     },
+                    viewer: None,
                 }],
             }],
         }
+    }
+
+    #[test]
+    fn viewer_round_trips_and_is_optional() {
+        let mut ws = sample();
+        ws.projects[0].terminals[0].viewer = Some(PersistedViewer {
+            path: PathBuf::from("/w/README.md"),
+            mode: PersistedViewMode::Raw,
+            scroll: 0.25,
+        });
+        let text = toml::to_string_pretty(&ws).unwrap();
+        assert!(text.contains("mode = \"raw\""), "{text}");
+        let parsed: WorkspaceState = toml::from_str(&text).unwrap();
+        assert_eq!(parsed, ws);
+        // A v0.4.x file has no `viewer` and must still load.
+        let old = toml::to_string_pretty(&sample()).unwrap();
+        assert!(!old.contains("viewer"), "{old}");
+        let parsed_old: WorkspaceState = toml::from_str(&old).unwrap();
+        assert!(parsed_old.projects[0].terminals[0].viewer.is_none());
     }
 
     #[test]

@@ -78,9 +78,34 @@ pub struct App {
     /// Render backend (Direct2D on Windows, Metal on macOS) and the grid
     /// painter.
     backend: PlatformBackend,
+    /// v0.5.0 (spec 4.7): transparent surface above the viewer WebView that
+    /// carries the toasts. None until the platform reports its WebView.
+    overlay: Option<PlatformBackend>,
+    /// What the overlay last presented (None: nothing yet, or it must be
+    /// drawn again); an unchanged toast set skips the overlay frame.
+    overlay_drawn: Option<overlay::OverlayDrawn>,
+    /// The terminal whose viewer surface the last frame declared visible:
+    /// viewer focus is accepted only for it (`App::viewer_focusable`).
+    viewer_declared: Option<TerminalId>,
     pub painter: GridPainter,
     /// Wake callback to trigger repaint on PTY activity (used across platforms).
     pub wake_fn: Option<noriba_pty::WakeFn>,
+    /// Viewer watch + load thread, spawned on the first watched document.
+    viewer_loader: Option<crate::viewer::watch::Loader>,
+    /// Viewer documents already handed to the watch thread, as (terminal,
+    /// generation). A viewer restored from workspace.toml is absent until its
+    /// terminal first becomes active (`sync_viewer_activation`).
+    viewer_watched: std::collections::HashSet<(TerminalId, u64)>,
+    /// The active terminal at the last `sync_viewer_activation`.
+    viewer_last_active: Option<TerminalId>,
+    /// `noriba-cli` request queue (spec §6.3), drained in Phase A.
+    viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
+    /// Bumped when the page should copy its selection (Task 18 mirrors it
+    /// into `ViewerSurfaceSpec`).
+    viewer_copy_request: u64,
+    /// v0.5.0: what every shell's environment is built from (None without
+    /// an IPC server).
+    pub(crate) viewer_env: Option<crate::viewer::session_env::SessionEnvBase>,
     /// DPI scale relative to 96 DPI. Moves on WM_DPICHANGED. Exposed via
     /// `present_scale` at every DIP → physical boundary.
     dpi_scale: f32,
@@ -205,6 +230,10 @@ pub struct App {
     /// yet was first seen, so the reap waits for the child waiter instead
     /// of reporting a crash (see `exit_reap`).
     exit_pending_since: HashMap<TerminalId, Instant>,
+    /// The terminal the user was looking at (window focused and active) as
+    /// of the last notification sync: a terminal becoming looked at
+    /// acknowledges its wait (2026-10-07).
+    attention_seen: Option<TerminalId>,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
@@ -253,6 +282,7 @@ pub struct FakeSpawn {
     pub exe: PathBuf,
     pub args: Vec<std::ffi::OsString>,
     pub cwd: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
     pub pty: Arc<std::sync::Mutex<noriba_pty::FakePty>>,
 }
 
@@ -268,6 +298,10 @@ mod attention;
 mod sync;
 
 mod input;
+/// The viewer page's key decision lives in the platform layer (Windows
+/// accelerator keys, macOS `ContainerView` key equivalents).
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) use input::router::key_mods_from_bits;
 pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 
 mod about;
@@ -280,8 +314,11 @@ pub use menu::{
 
 mod modal_ops;
 mod native_modal;
+mod overlay;
 
 mod terminal_ops;
+mod viewer;
+pub use viewer::ClipboardChord;
 
 mod blink_rect;
 mod exit_reap;
@@ -337,6 +374,7 @@ impl App {
             crash_diagnostics: self.settings.crash_diagnostics.clone(),
             keyboard: self.settings.keyboard,
             clipboard: self.settings.clipboard,
+            viewer: self.settings.viewer,
         });
     }
 
@@ -502,12 +540,21 @@ impl App {
     /// `on_hover_change`/`start_gradient_transition`'s own (hover-only)
     /// recompute.
     fn refresh_anim_tick_awake(&self) {
-        set_anim_tick_awake(
-            !self.state.window_state.is_hidden()
-                && (self.animations.is_active()
-                    || self.is_modal_animating()
-                    || self.bell_flash.is_some()),
-        );
+        set_anim_tick_awake(self.wants_anim_tick());
+    }
+
+    /// The predicate `refresh_anim_tick_awake` publishes to the process-wide
+    /// anim-tick flag. Tests assert this per-App value, since the global
+    /// flag is written by every App in the test binary.
+    fn wants_anim_tick(&self) -> bool {
+        !self.state.window_state.is_hidden()
+            && (self.animations.is_active()
+                || self.is_modal_animating()
+                || self.bell_flash.is_some()
+                || self
+                    .state
+                    .viewer
+                    .flash_active(Instant::now(), std::time::Duration::ZERO))
     }
 
     /// Mark the client area dirty so Windows schedules a repaint.

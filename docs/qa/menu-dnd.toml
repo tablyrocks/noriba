@@ -3,7 +3,7 @@ title = "macOS menu bar and file drag-and-drop"
 
 [[item]]
 id = "MENU-001"
-title = "The installed menu bar is noriba / Shell / Edit / View / Window (no Help menu): noriba and Shell match the spec's English labels, key equivalents and modifier masks exactly, and noriba's own Edit / View / Window items appear in order and lead Edit / View (AppKit-injected items allowed); automatic window tabbing is disabled and no menu lists Show Tab Bar / Merge All Windows"
+title = "The installed menu bar is noriba / Shell / Edit / View / Window (no Help menu): noriba and Shell match the spec's English labels, key equivalents and modifier masks exactly, and noriba's own Edit / View / Window items appear in order and lead Edit / View (AppKit-injected items allowed); Edit is led by Copy, Paste and Select All (Cmd+A, AppKit's selectAll: with a nil target, v0.5.0 for the viewer page); automatic window tabbing is disabled and no menu lists Show Tab Bar / Merge All Windows"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
 kind = "auto"

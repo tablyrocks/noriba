@@ -13,7 +13,7 @@ use crate::shortcut::{
 };
 use crate::state::project::TerminalStatus;
 
-use super::App;
+use super::{App, ClipboardChord};
 
 /// What a noriba (non-AppKit-standard) menu item does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +66,7 @@ impl MenuCommand {
                 ShortcutAction::DeleteActiveProject => 9,
                 ShortcutAction::OpenTerminalSettings => 10,
                 ShortcutAction::JumpToNextWaiting => 11,
+                ShortcutAction::ToggleViewerFocus => 12,
                 ShortcutAction::SelectTerminalByIndex(i) => 100 + isize::from(i),
             },
             MenuCommand::Copy => 20,
@@ -89,6 +90,7 @@ impl MenuCommand {
             9 => ShortcutAction::DeleteActiveProject,
             10 => ShortcutAction::OpenTerminalSettings,
             11 => ShortcutAction::JumpToNextWaiting,
+            12 => ShortcutAction::ToggleViewerFocus,
             20 => return Some(MenuCommand::Copy),
             21 => return Some(MenuCommand::Paste),
             30 => return Some(MenuCommand::About),
@@ -112,6 +114,7 @@ impl MenuCommand {
                 ShortcutAction::FocusPrevTerminal => "Previous Terminal",
                 ShortcutAction::FocusNextTerminal => "Next Terminal",
                 ShortcutAction::JumpToNextWaiting => "Next Waiting Terminal",
+                ShortcutAction::ToggleViewerFocus => "Toggle Viewer Focus",
                 ShortcutAction::CycleProjectPrev => "Previous Project",
                 ShortcutAction::CycleProjectNext => "Next Project",
                 ShortcutAction::SelectTerminalByIndex(_) => "Select Terminal",
@@ -290,14 +293,22 @@ impl App {
                     active_project.is_some_and(|p| p.terminals.len() >= 2)
                 }
                 ShortcutAction::JumpToNextWaiting => !self.state.attention.is_empty(),
+                // Enabled while it can move focus either way.
+                ShortcutAction::ToggleViewerFocus => {
+                    self.viewer_has_focus() || self.viewer_focusable()
+                }
                 ShortcutAction::CycleProjectPrev | ShortcutAction::CycleProjectNext => {
                     self.state.projects.len() >= 2
                 }
                 ShortcutAction::SelectTerminalByIndex(i) => active_project
                     .is_some_and(|p| (1..=p.terminals.len()).contains(&usize::from(i))),
             },
-            MenuCommand::Copy => self.selected_text().is_some_and(|t| !t.is_empty()),
-            MenuCommand::Paste => active_alive,
+            // A focused viewer page owns the clipboard chords: Copy asks the
+            // page, Paste does nothing (read-only page).
+            MenuCommand::Copy => {
+                self.viewer_has_focus() || self.selected_text().is_some_and(|t| !t.is_empty())
+            }
+            MenuCommand::Paste => !self.viewer_has_focus() && active_alive,
             MenuCommand::About | MenuCommand::Exit => true,
         }
     }
@@ -321,9 +332,11 @@ impl App {
             MenuCommand::Shortcut(action) => {
                 self.dispatch_shortcut(action);
             }
-            MenuCommand::Copy => self.copy_selection_to_clipboard(),
+            MenuCommand::Copy => {
+                self.handle_clipboard_chord(ClipboardChord::Copy);
+            }
             MenuCommand::Paste => {
-                self.paste_clipboard();
+                self.handle_clipboard_chord(ClipboardChord::Paste);
             }
             MenuCommand::About => self.open_about(),
             MenuCommand::Exit => self.on_close_request(),

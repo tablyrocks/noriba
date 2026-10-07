@@ -34,6 +34,9 @@ pub const PS_INTEGRATION: &str = include_str!("./powershell.ps1");
 pub const BASH_RCFILE: &str = include_str!("./bash-rcfile.sh");
 pub const ZSH_INTEGRATION: &str = include_str!("./noriba-integration.zsh");
 pub const ZDOTDIR_ZSHENV: &str = include_str!("./zdotdir/.zshenv");
+/// WSL's `noriba-cli` command (a POSIX sh script), installed as
+/// `<hook>/bin/noriba-cli` and put on PATH by [`wsl_sh_c_wrapper`].
+pub const WSL_NORIBA_CLI: &str = include_str!("./bin/noriba-cli");
 
 /// Pure resolver for the hook directory: `<base>/noriba/shell-integration`.
 /// `None` when the platform directory is unknown, so callers skip
@@ -129,6 +132,15 @@ pub fn write_hook_files_to(dir: &Path) -> io::Result<()> {
     let zdotdir = dir.join("zdotdir");
     write_if_changed(&zdotdir.join(".zshenv"), lf(ZDOTDIR_ZSHENV).as_bytes())?;
     remove_if_exists(&zdotdir.join(".zshrc"))?;
+    let cli = dir.join("bin").join("noriba-cli");
+    write_if_changed(&cli, lf(WSL_NORIBA_CLI).as_bytes())?;
+    // WSL sees /mnt/<drive> files as executable already; a unix host (the
+    // macOS tests run the script) needs the bit.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755))?;
+    }
     Ok(())
 }
 
@@ -176,6 +188,10 @@ pub fn install_hook_files_at(integration_enabled: bool, dir: Option<PathBuf>) ->
 /// nushell, dash, …) it prints a one-line warning to stderr and execs
 /// the login shell interactively.
 ///
+/// It first appends `<hook>/bin` (the `noriba-cli` script) to the end of
+/// `PATH`, so every shell it execs, and the agents those shells start,
+/// can run `noriba-cli`.
+///
 /// The zsh arm points `ZDOTDIR` at noriba's `.zshenv` shim, forwarding any
 /// ZDOTDIR the distro environment already has as `NORIBA_USER_ZDOTDIR`.
 /// The shim restores it and sources the user's `.zshenv` (which the
@@ -195,8 +211,12 @@ pub fn wsl_sh_c_wrapper(hook_dir: &Path) -> Option<String> {
     let wsl_hook_dir = wsl_path_from_win(hook_dir)?;
     let bash_path = format!("{wsl_hook_dir}/bash-rcfile.sh");
     let zdotdir_path = format!("{wsl_hook_dir}/zdotdir");
+    // `noriba-cli` as a real command for every shell and the agents they
+    // start (non-interactive shells read no hooks), last on PATH.
+    let bin_path = format!("{wsl_hook_dir}/bin");
     Some(format!(
-        "SHELL_PATH=\"${{SHELL:-$(getent passwd \"$USER\" 2>/dev/null | cut -d: -f7)}}\"; \
+        "export PATH=\"$PATH\":'{bin_path}'; \
+         SHELL_PATH=\"${{SHELL:-$(getent passwd \"$USER\" 2>/dev/null | cut -d: -f7)}}\"; \
          case \"$SHELL_PATH\" in \
          */bash) exec bash --rcfile '{bash_path}' -i ;; \
          */zsh) [ -n \"${{ZDOTDIR+x}}\" ] && export NORIBA_USER_ZDOTDIR=\"$ZDOTDIR\"; export ZDOTDIR='{zdotdir_path}'; exec zsh -i ;; \
@@ -365,6 +385,39 @@ mod tests {
             .unwrap_or_else(|| panic!("expected {needle:?} in script"))
     }
 
+    /// WSL's `noriba-cli` is a real executable on PATH, not a shell
+    /// function: agents (Claude Code, Codex, ...) run commands in
+    /// non-interactive shells that never read the hooks. The script runs
+    /// the exe noriba passes in NORIBA_CLI (WSL `appendWindowsPath=false`
+    /// hides the Windows PATH), else `noriba-cli.exe` on PATH, and passes
+    /// the distro name.
+    #[test]
+    fn the_wsl_noriba_cli_script_prefers_noriba_cli_then_the_exe_on_path() {
+        let s = WSL_NORIBA_CLI;
+        assert!(s.starts_with("#!/bin/sh\n"), "{s}");
+        assert!(pos(s, "$NORIBA_CLI") < pos(s, "command -v noriba-cli.exe"));
+        assert!(s.contains("WSL_DISTRO_NAME"), "{s}");
+        assert!(s.contains("exec "), "{s}");
+        for hook in [BASH_RCFILE, ZSH_INTEGRATION] {
+            assert!(!hook.contains("noriba-cli()"), "no shell function any more");
+        }
+    }
+
+    /// The wrapper appends the script's folder at the END of PATH, so a
+    /// user's own `noriba-cli` earlier on PATH still wins (spec R8), and
+    /// every shell it execs (and their children) inherits it.
+    #[test]
+    fn wsl_sh_c_wrapper_appends_the_cli_folder_to_path() {
+        let dir = Path::new(r"C:\Users\yoichiro\AppData\Local\noriba\shell-integration");
+        let w = wsl_sh_c_wrapper(dir).unwrap();
+        assert!(
+            w.starts_with(
+                "export PATH=\"$PATH\":'/mnt/c/Users/yoichiro/AppData/Local/noriba/shell-integration/bin'; "
+            ),
+            "{w}"
+        );
+    }
+
     #[test]
     fn bash_rcfile_sources_user_bashrc_before_installing_hooks() {
         // The `. "$HOME/.bashrc"` call must come before the OSC 133 A/B
@@ -529,6 +582,10 @@ mod tests {
         assert_eq!(
             fs::read_to_string(zshenv).unwrap(),
             ZDOTDIR_ZSHENV.replace("\r\n", "\n")
+        );
+        assert_eq!(
+            fs::read_to_string(tmp.join("bin").join("noriba-cli")).unwrap(),
+            WSL_NORIBA_CLI.replace("\r\n", "\n")
         );
         let _ = fs::remove_dir_all(&tmp);
     }

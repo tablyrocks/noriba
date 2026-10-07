@@ -154,6 +154,18 @@ pub(crate) fn main() -> anyhow::Result<()> {
         None
     };
 
+    // v0.5.0: the `noriba-cli` endpoint must exist before `App::new`, because
+    // boot spawns shells inside it and they read `NORIBA_IPC` at spawn time.
+    let viewer_ipc = match noriba_gui::viewer::ipc::IpcServer::start(
+        noriba_gui::viewer::ipc::endpoint_for_this_process(),
+    ) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            tracing::warn!(error = %e, "viewer IPC server unavailable");
+            None
+        }
+    };
+
     // Load user config, then let the CLI flags override any values the user
     // wanted to change for this run only. A missing file is silent; a
     // corrupt or wrong-schema file logs a warning and falls back to
@@ -227,6 +239,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
         boot.settings,
         parsed,
         previous_crashes,
+        viewer_ipc,
     )?;
 
     // Manual QA finding P1: a synthetic panic to verify the panic hook's
@@ -263,5 +276,9 @@ pub(crate) fn main() -> anyhow::Result<()> {
         .app_mut()
         .set_scroll_lines(window::wheel_scroll_lines());
     run_event_loop(hwnd, &mut runner);
+    // spike 2026-10-06: WebView2 objects alive when `main` returns raise an
+    // exception at teardown that the SEH filter records as a crash.
+    noriba_gui::window::shutdown_viewers();
+    drop(runner);
     Ok(())
 }

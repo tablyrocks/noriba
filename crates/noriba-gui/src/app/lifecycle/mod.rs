@@ -89,6 +89,16 @@ pub(crate) struct AppParts {
     pub hook_dir: Option<PathBuf>,
     /// v0.5.0-mac.6: `LANG` for login shells (`App::lang`).
     pub lang: Option<String>,
+    /// v0.5.0: the `noriba-cli` IPC server, started before the App so shells
+    /// spawned during boot already see its endpoint.
+    pub viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
+    /// v0.5.0 plan 2: the WebView2 user data folder (Windows); `None`
+    /// leaves the viewer without a WebView (tests, macOS).
+    pub webview_data_dir: Option<PathBuf>,
+    /// v0.5.0 plan 3: create the viewer WKWebView (macOS; the Windows
+    /// branch uses `webview_data_dir` instead). `false` for tests that do
+    /// not ask for it.
+    pub viewer_webview: bool,
 }
 
 impl App {
@@ -113,6 +123,9 @@ impl App {
             persistence,
             hook_dir,
             lang,
+            viewer_ipc,
+            webview_data_dir,
+            viewer_webview,
         } = parts;
 
         let cols = config.grid.cols.max(1);
@@ -160,6 +173,11 @@ impl App {
         // default project + one CLI-specified terminal when no workspace
         // exists yet (spec §6).
         let include_pty_output = settings.crash_diagnostics.include_pty_output;
+        // v0.5.0: every shell, including the ones started right here, gets
+        // the viewer environment when the IPC server is up.
+        let viewer_env = viewer_ipc
+            .as_ref()
+            .map(|s| crate::viewer::session_env::SessionEnvBase::for_this_process(s.endpoint()));
         let (mut state, sessions, initial_dirty) = match workspace {
             Some(ws) => restore_from_workspace(
                 ws,
@@ -171,6 +189,7 @@ impl App {
                 hook_dir.as_deref(),
                 lang.as_deref(),
                 include_pty_output,
+                viewer_env.as_ref(),
             )?,
             None => first_run(
                 cli_shell,
@@ -183,10 +202,21 @@ impl App {
                 hook_dir.as_deref(),
                 lang.as_deref(),
                 include_pty_output,
+                viewer_env.as_ref(),
             )?,
         };
         // Task 18: preselect the ShellPicker with whatever shell was last
         // spawned, persisted independently of the per-workspace layout.
+        state.viewer.width_ratio =
+            crate::viewer::state::sanitize_ratio(settings.viewer.width_ratio, 0.5);
+        state.viewer.copy_format = match settings.viewer.copy_format {
+            noriba_config::settings::PersistedCopyFormat::Quote => {
+                noriba_viewer::quote::CopyFormat::Quote
+            }
+            noriba_config::settings::PersistedCopyFormat::Plain => {
+                noriba_viewer::quote::CopyFormat::Plain
+            }
+        };
         state.last_spawned_shell =
             crate::state::persist::restore_last_spawned_shell(settings.last_spawned_shell.as_ref());
 
@@ -222,6 +252,15 @@ impl App {
             backend,
             painter,
             wake_fn,
+            viewer_loader: None,
+            viewer_ipc,
+            viewer_copy_request: 0,
+            overlay: None,
+            overlay_drawn: None,
+            viewer_declared: None,
+            viewer_watched: std::collections::HashSet::new(),
+            viewer_last_active: None,
+            viewer_env,
             dpi_scale,
             blink_visible: true,
             composition: None,
@@ -250,6 +289,7 @@ impl App {
             frame_stats: super::frame_stats::FrameStats::new(Instant::now()),
             frame_policy: super::frame_policy::FramePolicy::default(),
             exit_pending_since: std::collections::HashMap::new(),
+            attention_seen: None,
             cli,
             hook_dir,
             lang,
@@ -261,6 +301,15 @@ impl App {
             modal_hits: HitTestMap::new(),
             force_inline_modals: false,
         };
+        if app.viewer_ipc.is_some() {
+            let wake = app
+                .wake_fn
+                .clone()
+                .unwrap_or_else(|| app.window().make_wake_fn());
+            if let Some(server) = &app.viewer_ipc {
+                server.set_wake(wake);
+            }
+        }
         if initial_dirty {
             app.mark_dirty();
         }
@@ -300,6 +349,19 @@ impl App {
             });
         }
 
+        #[cfg(target_os = "windows")]
+        if let Some(dir) = webview_data_dir {
+            app.enable_viewer_webview(dir);
+        }
+        #[cfg(target_os = "windows")]
+        let _ = viewer_webview;
+        #[cfg(target_os = "macos")]
+        if viewer_webview {
+            app.window().enable_viewer();
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = webview_data_dir;
+
         Ok(app)
     }
 
@@ -320,6 +382,7 @@ impl App {
         settings: SettingsState,
         cli: crate::cli::Cli,
         previous_crashes: Vec<crate::crash::PreviousCrash>,
+        viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
     ) -> Result<Self, AppError> {
         let window = Window::from_hwnd(hwnd);
         // The swap chain wants an initial physical size. We ask the OS
@@ -364,6 +427,9 @@ impl App {
             hook_dir,
             // Windows shells ignore `LANG`; only login shells use it.
             lang: None,
+            viewer_ipc,
+            webview_data_dir: crate::viewer::webview_data_dir(),
+            viewer_webview: false,
         })?;
 
         // v0.4.7: baseline power probe + initial blink park decision.
@@ -406,6 +472,7 @@ impl App {
         persistence: Persistence,
         hook_dir: Option<PathBuf>,
         lang: Option<String>,
+        viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
     ) -> Result<Self, AppError> {
         let mut app = Self::from_parts(AppParts {
             backend,
@@ -421,6 +488,9 @@ impl App {
             persistence,
             hook_dir,
             lang,
+            viewer_ipc,
+            webview_data_dir: None,
+            viewer_webview: true,
         })?;
         app.set_power_source(crate::platform::macos::os_state::power_source());
         app.set_window_low_power_mode(crate::platform::macos::os_state::low_power_mode());

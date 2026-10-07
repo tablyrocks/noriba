@@ -28,6 +28,7 @@ pub mod status_badges;
 pub mod terminal_backdrop;
 pub mod terminal_list_item;
 pub mod toast;
+pub mod viewer_container;
 
 pub use badge::Badge;
 pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
@@ -49,6 +50,7 @@ pub use status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};
 pub use terminal_list_item::{TerminalBadges, TerminalListItem, elision_margin_for};
 pub use toast::*;
+pub use viewer_container::ViewerContainer;
 
 /// Shared "clip to the header strip, paint the whole card" idiom used by
 /// both `PreviewCard` and `MainTerminalContainer` to give a header band

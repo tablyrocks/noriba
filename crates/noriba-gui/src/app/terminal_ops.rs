@@ -44,6 +44,7 @@ impl App {
             exe: pty_spec.exe.clone(),
             args: pty_spec.args.clone(),
             cwd: pty_spec.cwd.clone(),
+            env: pty_spec.env.clone(),
             pty: fake.clone(),
         });
         Some(fake)
@@ -99,7 +100,16 @@ impl App {
             .get(&tid)
             .map(|s| (s.cols(), s.rows()))
             .unwrap_or((80, 24));
-        Some(self.launch_spec(&spec.shell, cols, rows, spec.cwd.as_deref()))
+        let (mut pty_spec, init) = self.launch_spec(&spec.shell, cols, rows, spec.cwd.as_deref());
+        // Same id, same env as the first spawn.
+        self.session_env(&mut pty_spec, tid, &spec.shell);
+        Some((pty_spec, init))
+    }
+
+    /// Add the viewer environment (spec §6.2) for terminal `tid` running
+    /// `shell`. A no-op without an IPC server.
+    pub(crate) fn session_env(&self, spec: &mut PtySpec, tid: TerminalId, shell: &ShellChoice) {
+        crate::viewer::session_env::apply_for_shell(spec, tid, shell, self.viewer_env.as_ref());
     }
 
     /// Spawn a new terminal running `shell`: build its `ShellChoice` +
@@ -121,9 +131,10 @@ impl App {
         // `restore_from_workspace` / `first_run` also call, instead of
         // duplicating it here. v0.5.0-mac.5a: the launch itself comes from
         // `launch_spec`, shared with `reconnect_terminal`.
-        let (pty_spec, init) = self.launch_spec(&shell_choice, cols, rows, None);
-        let spec = TerminalSpec::plant(shell_choice, pty_spec.cwd.clone());
-        let tid = spec.id;
+        let tid = TerminalId::new();
+        let (mut pty_spec, init) = self.launch_spec(&shell_choice, cols, rows, None);
+        self.session_env(&mut pty_spec, tid, &shell_choice);
+        let spec = TerminalSpec::plant_with_id(tid, shell_choice, pty_spec.cwd.clone());
         debug_assert!(
             !self.sessions.contains_key(&tid),
             "fresh TerminalId collided with an existing session"
@@ -260,7 +271,9 @@ impl App {
     pub fn close_terminal(&mut self, tid: TerminalId) {
         let was_active = self.state.active_terminal == Some(tid);
         self.sessions.remove(&tid);
+        let watched = self.viewer_watched_generations();
         self.state.close_terminal(tid);
+        self.viewer_unwatch_gone(&watched);
         // Only the active terminal's bar needs a hand-off — closing a
         // background card (spec §5.5) never touches `active_terminal`,
         // so its (nonexistent) bar has nothing to fade.

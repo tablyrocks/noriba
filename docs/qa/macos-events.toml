@@ -29,12 +29,12 @@ tests = [
 
 [[item]]
 id = "MEV-003"
-title = "performKeyEquivalent: on the view consumes a bound chord (Cmd+T) and returns NO for an unbound one (Cmd+K) and for AppKit's Cmd+H"
+title = "performKeyEquivalent: on the ContainerView consumes a bound chord (Cmd+T) and returns NO for an unbound one (Cmd+K) and for AppKit's Cmd+H, asking the router exactly once per chord"
 introduced = "v0.4.18"
 os = ["macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:macos_events]::keys::mev003_bound_chords_are_consumed_and_unbound_are_returned",
+  "noriba-gui[test:macos_events]::keys::mev003_the_container_consumes_bound_chords_and_returns_unbound_ones",
 ]
 
 [[item]]
@@ -237,13 +237,14 @@ tests = [
 
 [[item]]
 id = "MEV-021"
-title = "performKeyEquivalent: with a sheet attached: Cmd+V on the sheet is consumed and pastes into the field; an unbound chord offered to the sheet and then to the main window reaches the router exactly once (the main view skips the router while a sheet is attached)"
+title = "performKeyEquivalent: with a sheet attached: Cmd+V on the sheet is consumed and pastes into the field; an unbound chord offered to the sheet and then to the main window reaches the router exactly once (the main window's ContainerView skips the router while a sheet is attached); with the viewer page focused under the sheet, Cmd+V offered to the sheet is consumed there, decided once by the router, pastes the clipboard exactly once into the field, and the page receives no keydown or paste event"
 introduced = "v0.4.20"
 os = ["macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::modal::mev021_cmd_v_pastes_into_the_sheet_field",
   "noriba-gui[test:macos_events]::modal::mev021_an_unbound_chord_reaches_the_router_once",
+  "noriba-gui[test:macos_events]::viewer::mev021_cmd_v_in_a_sheet_over_a_focused_page_pastes_once",
 ]
 
 [[item]]
@@ -305,4 +306,156 @@ os = ["macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::window::mev026_single_instance_activation_request_brings_noriba_forward",
+]
+
+[[item]]
+id = "MEV-027"
+title = "The TerminalView no longer asks the router: performKeyEquivalent: on it routes nothing, and a chord (Cmd+T) through the window's key-equivalent search is decided once (one router answer, one new terminal)"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::keys::mev027_the_terminal_view_never_asks_the_router",
+]
+
+[[item]]
+id = "MEV-028"
+title = "performKeyEquivalent: with the viewer page focused (v0.5.0): the ContainerView's decision for Cmd+C / V / A / X / Z is not to ask the router (a pure check of the first responder and the key, so a WebKit re-send gets the same answer); Cmd+A through the window's key-equivalent search reaches no router; Cmd+T still reaches the router first and opens exactly one terminal after WebKit settles (one router answer); selectAll: (Edit > Select All's action) sent to the focused page selects the document text (heading and paragraph); with the terminal focused Cmd+A is the router's again"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev028_a_noriba_chord_in_the_page_runs_once",
+  "noriba-gui[test:macos_events]::viewer::mev028_page_edit_chords_are_left_to_the_page",
+  "noriba-gui[lib]::viewer::keys::tests::mac_edit_chords_belong_to_the_page",
+]
+
+[[item]]
+id = "MEV-029"
+title = "mouseMoved: over the viewer page body (v0.5.0): the TerminalView dispatches exactly one MouseLeave when the pointer enters the body and nothing for further moves there, dispatches MouseMove again back over the terminal and one more MouseLeave on re-entering; a left drag started on a terminal cell and dragged over the body (mouseDragged: to the TerminalView) still makes a terminal selection"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev029_moving_over_the_page_sends_one_leave",
+  "noriba-gui[test:macos_events]::viewer::mev029_a_terminal_selection_continues_over_the_page",
+]
+
+[[item]]
+id = "MEV-030"
+title = "becomeFirstResponder / resignFirstResponder on NoribaPageView (v0.5.0): making the viewer page the main window's first responder makes the App see page focus, and making the terminal first responder clears it; a declared focus: true moves the first responder to the page and focus: false moves it back to the terminal; closing the viewer while the page has focus hands focus to the terminal (not AppKit's next key view) and a focus declared while the page is hidden is not applied; with the page focused, switching to another terminal that has a viewer (page still visible, focus: false declared) makes the terminal first responder, also when the page's own focus report was followed by focus: true and focus: false declarations before one coalesced apply turn"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev030_page_focus_follows_the_first_responder_both_ways",
+  "noriba-gui[test:macos_events]::viewer::mev030_declared_focus_moves_the_first_responder",
+  "noriba-gui[test:macos_events]::viewer::mev030_hiding_the_focused_page_hands_focus_to_the_terminal",
+  "noriba-gui[test:macos_events]::viewer::mev030_switching_terminal_returns_focus_to_the_terminal",
+  "noriba-gui[test:macos_events]::viewer::mev030_a_reported_focus_then_a_switch_in_one_turn_returns_focus",
+]
+
+[[item]]
+id = "MEV-031"
+title = "flagsChanged local monitor with the viewer page focused (v0.5.0): with the page as first responder, a Cmd press and release sent through NSApp.sendEvent: reach the terminal through the monitor, so a Cmd+Down project cycle (decided by the router through the window's performKeyEquivalent:) is not committed while Cmd is held and is committed on the release, with exactly one KeyUp dispatched"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev031_cmd_release_in_the_page_commits_the_project_cycle",
+]
+
+[[item]]
+id = "MEV-032"
+title = "NoribaOverlayView hitTest: / mouseDown: / mouseDragged: / mouseUp: / rightMouseDown: / rightMouseDragged: / rightMouseUp: / scrollWheel: / acceptsFirstMouse: with the viewer page up (v0.5.0, spec 4.7): once the page exists a transparent overlay (non-opaque CAMetalLayer) is the container's topmost subview and the App presents frames on it; with a completion toast over the page, the read-back overlay frame is opaque at the card centre, clear over the page body and premultiplied everywhere; the container's hitTest: finds the overlay at the card centre and not over the page body; a scroll sent through the window over the card reaches the terminal view as a Wheel; a mouse move over the card is a move (no leave for the page); a click through the window at the card reaches the router and drops the toast, after which the overlay no longer takes that point; acceptsFirstMouse: answers YES; a right press, right drag and right release sent through the window at the card reach the terminal view as a right MouseDown, a MouseMove and a right MouseUp (the router drops a right press off the terminal body, so the toast stays); a left press, left drag and left release there reach it as a left MouseDown, a MouseMove with the left button and a left MouseUp"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev032_toasts_draw_on_the_overlay_above_the_page_and_take_clicks",
+  "noriba-gui[test:macos_events]::viewer::mev032_right_clicks_and_drags_on_a_toast_card_reach_the_terminal_view",
+]
+
+[[item]]
+id = "MEV-033"
+title = "webViewWebContentProcessDidTerminate: on the viewer page's navigation delegate (v0.5.0, spec 7.4): a WebContent process killed with SIGKILL reaches it, the page is reloaded once and shows its document again (a fresh page, not the old one), and a second SIGKILL soon after puts \"表示できませんでした\" in the App's viewer error and hides the page; with the termination path called directly, nothing is pushed until the reloaded shell is ready, a termination after giving up changes nothing, a later declaration does not show the page or let it own the pointer, and giving up on a focused page makes the terminal first responder and clears the App's viewer focus; the 30 s window after a reload (a second termination counts as a new one only after it) is the shared viewer::crash rule, proven by its unit tests rather than by waiting 30 s; a WebContent process killed while the shell's first navigation is still loading (WebKit's reload then has nothing to reload) loads the shell again and the page becomes ready; a WKWebView that cannot be created (an injected failure) puts \"ビューアを表示できません (WebView を作れませんでした)\" in the App's viewer error, adds no view and is never retried"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev033_a_killed_web_content_process_reloads_once_then_is_reported",
+  "noriba-gui[test:macos_events]::viewer::view032_a_terminated_page_is_reloaded_once_then_reported",
+  "noriba-gui[test:macos_events]::viewer::view032_giving_up_on_a_focused_page_hands_focus_to_the_terminal",
+  "noriba-gui[test:macos_events]::viewer::view032_a_failed_page_is_reported_in_the_body",
+  "noriba-gui[test:macos_events]::viewer::view032_a_termination_before_the_first_commit_loads_the_shell",
+  "noriba-gui[lib]::viewer::crash::tests::a_first_crash_reloads_and_a_quick_second_one_gives_up",
+  "noriba-gui[lib]::viewer::crash::tests::a_crash_long_after_the_reload_reloads_again",
+]
+
+[[item]]
+id = "MEV-034"
+title = "windowDidMiniaturize: / windowDidDeminiaturize: with the viewer page up (v0.5.0): a posted miniaturize notification hides the page (the App renders nothing while minimized, so the platform hides it itself) and the deminiaturize notification shows it again; an inline modal (the App declares the page not visible) hides it and popping the modal shows it again"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::view027_minimizing_hides_the_page_and_restoring_shows_it",
+  "noriba-gui[test:macos_events]::viewer::view027_an_inline_modal_hides_the_page",
+]
+
+[[item]]
+id = "MEV-035"
+title = "applicationWillTerminate: on the app delegate (v0.5.0, spec 9.4), sent with the notification AppKit posts while the viewer page has focus: the page and the toast overlay leave the view tree, the page has no navigation delegate, is not loading and its script message handler is gone (the page's JavaScript sees window.webkit.messageHandlers.noriba as undefined), and a later render does not recreate it. The real terminate: path is VIEW-022 (tests/viewer_exit_macos.rs)"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::mev035_will_terminate_releases_a_focused_page",
+]
+
+[[item]]
+id = "MEV-036"
+title = "webView:startURLSchemeTask: / webView:stopURLSchemeTask: on NoribaSchemeHandler (v0.5.0, spec 7.2): the shell is served at noriba-viewer://app/index.html and runs (the document reaches its DOM); an image under the document's folder is served, one outside it (through an in-folder symlink) is refused; a task WebKit stopped while its image was still being read is never answered (the late read is dropped and counted) and the page survives repeated reloads"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::view024_markdown_reaches_the_page_dom_with_sourcepos",
+  "noriba-gui[test:macos_events]::viewer::view024_images_load_from_the_document_folder_and_escapes_do_not",
+  "noriba-gui[test:macos_events]::viewer::view024_reloading_while_an_image_is_loading_does_not_crash",
+]
+
+[[item]]
+id = "MEV-037"
+title = "webView:decidePolicyForNavigationAction:decisionHandler: / webView:didCommitNavigation: on the viewer's navigation delegate (v0.5.0): only the shell origin is navigable (a pure check of the URL), so a script navigation to https://example.com is cancelled and the shell stays loaded and ready; an in-page anchor is allowed and keeps the page fed (later saves still reach it); after a full reload commits, the reloaded shell becomes ready and receives the document again"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::macos::viewer::delegates::tests::only_the_shell_origin_is_navigable",
+  "noriba-gui[test:macos_events]::viewer::view024_the_page_cannot_navigate_away_from_the_shell",
+  "noriba-gui[test:macos_events]::viewer::view024_an_anchor_link_keeps_the_page_fed",
+  "noriba-gui[test:macos_events]::viewer::view024_reloading_while_an_image_is_loading_does_not_crash",
+]
+
+[[item]]
+id = "MEV-038"
+title = "userContentController:didReceiveScriptMessage: on the viewer's script message handler (v0.5.0): messages the real page posts reach the App - ready (documents are pushed after it), copy (the Quote text lands on the clipboard), link (an http(s) URL is opened through the side effect without navigating the page) and scroll (the App remembers the ratio)"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::viewer::view024_markdown_reaches_the_page_dom_with_sourcepos",
+  "noriba-gui[test:macos_events]::viewer::view026_a_page_copy_reaches_the_clipboard_as_a_quote",
+  "noriba-gui[test:macos_events]::viewer::view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered",
+]
+
+[[item]]
+id = "MEV-039"
+title = "selectAll: on TerminalView and on a sheet's ModalView (v0.5.0): Edit > Select All (nil target) finds the terminal view, and a sheet's view, as its target when either is first responder (the item auto-enables, so Cmd+A does not beep), and sending the action there is a no-op: nothing dispatched to the App, no router decision, no OS side effect, nothing written to the PTY and the sheet's text field unchanged. AppKit's own nil-target search from a key window is replayed with the first responder as the explicit target (no harness window is ever key); the real Cmd+A is VIEW-041"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::menu::mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views",
 ]

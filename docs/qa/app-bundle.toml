@@ -192,3 +192,33 @@ steps = """
 2. Quit, run `/Applications/noriba.app/Contents/MacOS/noriba --panic-test`, then launch it from the Dock again
 """
 expect = "Rendering and shells work as with cargo run; the panic produces a report and the next launch shows the startup crash toast"
+
+[[item]]
+id = "BUNDLE-015"
+title = "The bundle ships noriba-cli at Contents/MacOS/noriba-cli, signed on its own before the app (no --deep) with the hardened runtime, identifier rocks.tably.noriba-cli and no entitlements, and it still runs after signing (a stand-in exits 0 for --version); the app's strict verify covers it, and verify rejects a CLI copied in after signing or one signed with entitlements"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "xtask[lib]::bundle::sign::tests::assemble_ships_a_signed_runnable_cli_next_to_the_app",
+  "xtask[lib]::bundle::sign::tests::verify_rejects_a_replaced_or_entitled_cli",
+]
+
+[[item]]
+id = "BUNDLE-016"
+title = "In a terminal of the installed noriba.app, noriba-cli is found on PATH (the app's Contents/MacOS is appended) and noriba-cli open shows a Markdown file in the viewer"
+introduced = "v0.5.0"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "xtask/src/bundle/**",
+  "crates/noriba-gui/src/viewer/session_env.rs",
+]
+steps = """
+1. cargo xtask bundle --install and launch noriba from the Dock
+2. In a terminal run `command -v noriba-cli` and `noriba-cli --version`
+3. cd to a folder with a README.md and run `noriba-cli open README.md`
+"""
+expect = "noriba-cli resolves to /Applications/noriba.app/Contents/MacOS/noriba-cli, prints the app's version, and the README is shown in the viewer of that terminal"

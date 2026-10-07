@@ -64,6 +64,7 @@ fn test_app_new_macos_smoke() {
         Persistence::Disabled,
         None,
         None,
+        None,
     );
 
     assert!(
@@ -112,6 +113,7 @@ fn test_app_new_macos_persists_only_to_the_given_paths() {
         },
         None,
         None,
+        None,
     )
     .expect("App::new_macos");
 
@@ -156,6 +158,7 @@ fn test_app_new_macos_keeps_the_given_hook_dir() {
         Persistence::Disabled,
         Some(dir.path().to_path_buf()),
         None,
+        None,
     )
     .expect("App::new_macos");
     assert_eq!(app.hook_dir(), Some(dir.path()));
@@ -191,6 +194,7 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
         Vec::new(),
         Persistence::Disabled,
         Some(hook.clone()),
+        None,
         None,
     )
     .expect("App::new_macos");
@@ -284,6 +288,7 @@ fn launch_spec_without_hook_files_is_the_plain_login_launch() {
         Persistence::Disabled,
         Some(hook.clone()),
         None,
+        None,
     )
     .expect("App::new_macos");
     let shell = noriba_gui::state::login_shell::current_login_shell();
@@ -330,6 +335,7 @@ fn test_app_new_macos_surfaces_previous_crashes_as_startup_toasts() {
         Persistence::Disabled,
         None,
         None,
+        None,
     )
     .expect("App::new_macos");
 
@@ -368,6 +374,7 @@ fn app_with_hook_files(
             Vec::new(),
             Persistence::Disabled,
             Some(hook.to_path_buf()),
+            None,
             None,
         )
         .expect("App::new_macos"),
@@ -474,6 +481,7 @@ fn launch_spec_carries_the_boot_lang() {
         Persistence::Disabled,
         None,
         Some("ja_JP.UTF-8".to_string()),
+        None,
     )
     .expect("App::new_macos");
     assert_eq!(app.lang(), Some("ja_JP.UTF-8"));

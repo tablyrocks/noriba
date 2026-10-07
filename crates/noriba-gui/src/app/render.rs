@@ -25,7 +25,7 @@ use crate::state::ids::TerminalId;
 use crate::state::session_status::{SessionStatus, main_terminal_status_label};
 use crate::widget_id::WidgetId;
 use crate::widget_tree::build::build_widget_tree;
-use crate::widget_tree::draw::{GridDrawContext, walk_and_draw};
+use crate::widget_tree::draw::{GridDrawContext, draw_toast_layer, walk_and_draw};
 use crate::widget_tree::{WidgetNode, WidgetTree};
 
 use super::sync::should_skip_paint;
@@ -129,6 +129,24 @@ fn tree_has_status_label(tree: &WidgetTree) -> bool {
     })
 }
 
+/// Whether `tree` lays out a viewer card (the active terminal's).
+fn tree_has_viewer(tree: &WidgetTree) -> bool {
+    tree.nodes
+        .iter()
+        .any(|node| matches!(node, WidgetNode::ViewerContainer { .. }))
+}
+
+/// Whether `tree` shows a viewer `✨ Updated` flash. It fades by time
+/// alone, so a frame that drew one forces the next frame full.
+fn tree_has_viewer_flash(tree: &WidgetTree) -> bool {
+    tree.nodes.iter().any(|node| {
+        matches!(
+            node,
+            WidgetNode::ViewerContainer { view, .. } if view.updated_alpha > 0.0
+        )
+    })
+}
+
 /// Viewport rect for the widget-tree layout, in DIPs, for a surface of
 /// `size_px` physical pixels at DPI `scale`. See `App::viewport_rect_dip`
 /// for the rationale behind the division and the `WINDOW_PADDING_DIP`
@@ -152,6 +170,8 @@ pub(super) struct SceneInputs<'a> {
     pub animations: &'a AnimationState,
     pub grid: GridDrawContext<'a>,
     pub modal_active: bool,
+    /// Toasts are drawn by the overlay pass instead (v0.5.0, spec 4.7).
+    pub skip_toasts: bool,
 }
 
 impl SceneInputs<'_> {
@@ -174,6 +194,7 @@ impl SceneInputs<'_> {
                 window_focused: self.grid.window_focused,
             },
             modal_active: self.modal_active,
+            skip_toasts: self.skip_toasts,
         }
     }
 }
@@ -225,6 +246,7 @@ pub(super) fn draw_scene(
         &mut hits,
         inputs.modal_active,
         bell_flash_alpha,
+        inputs.skip_toasts,
     );
 
     if update_clip.is_some() {
@@ -264,7 +286,13 @@ impl App {
     /// `draw_scene` reads, including the mutably borrowed grid painter.
     /// Shared by `render` and the offscreen snapshot harness
     /// (`test_render_offscreen`) so both draw from identical inputs.
-    pub(super) fn split_for_draw(&mut self) -> (&mut PlatformBackend, SceneInputs<'_>) {
+    pub(super) fn split_for_draw(
+        &mut self,
+    ) -> (
+        &mut PlatformBackend,
+        Option<&mut PlatformBackend>,
+        SceneInputs<'_>,
+    ) {
         // A modal gates all foreground input while it's open, so the
         // terminal caret reads as inactive too — force the "off" blink
         // phase rather than let a stale phase happen to show it lit.
@@ -273,6 +301,7 @@ impl App {
         } else {
             false
         };
+        let window_focused = self.grid_window_focused();
         let inputs = SceneInputs {
             palette: &self.palette,
             fonts: &self.fonts,
@@ -283,11 +312,12 @@ impl App {
                 sessions: &self.sessions,
                 blink_visible,
                 composition: self.composition.as_ref(),
-                window_focused: self.state.window_state.focused,
+                window_focused,
             },
             modal_active: !self.state.modal_stack.is_empty(),
+            skip_toasts: self.overlay.is_some(),
         };
-        (&mut self.backend, inputs)
+        (&mut self.backend, self.overlay.as_mut(), inputs)
     }
 
     /// Resize every live session belonging to the active project to
@@ -410,6 +440,9 @@ impl App {
         self.sync_terminal_names();
         self.sync_terminal_cwds();
         self.run_notification_syncs();
+        self.sync_viewer_requests();
+        self.sync_viewer_activation();
+        self.sync_viewer_documents();
 
         // === Gate 1: hidden bypass (minimized, or occluded on macOS) ===
         // v0.4.7: Phase A (above) must run so background OSC 133 completion
@@ -479,6 +512,25 @@ impl App {
         apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
         self.resize_all_project_sessions_to_layout(&tree);
 
+        // A page this frame cannot show must not keep the keys: drop its
+        // focus before drawing, so this frame already declares it unfocused.
+        self.drop_viewer_focus_if_hidden(tree_has_viewer(&tree));
+
+        // The `✨ Updated` flash fades by time alone: keep the anim tick
+        // awake and frames coming while it shows, and re-evaluate the tick
+        // once more shortly after it ended so it can go back to sleep.
+        let viewer_flash = tree_has_viewer_flash(&tree);
+        if viewer_flash {
+            self.window().invalidate();
+        }
+        if self
+            .state
+            .viewer
+            .flash_active(now, std::time::Duration::from_millis(500))
+        {
+            self.refresh_anim_tick_awake();
+        }
+
         let bell_flash_alpha = if let Some(anim) = self.bell_flash {
             let alpha = anim.alpha_at(now);
             if alpha.is_some() {
@@ -524,12 +576,16 @@ impl App {
         let drew_time_driven = bell_flash_alpha.is_some()
             || self.animations.is_active_at(now)
             || self.is_modal_animating()
-            || tree_has_status_label(&tree);
+            || tree_has_status_label(&tree)
+            || viewer_flash;
         match self.draw_frame(&tree, now, scale, clip_dip, bell_flash_alpha) {
             Ok(hits) => {
                 self.frame_policy.frame_presented(partial, drew_time_driven);
                 self.last_tree = Some(tree);
                 self.hits = hits;
+                let surface = self.viewer_surface();
+                self.note_viewer_declared(surface.as_ref());
+                self.window().set_viewer_surface(surface);
                 self.note_frame(super::frame_stats::FrameKind::presented(partial), now);
                 Ok(())
             }
@@ -551,7 +607,9 @@ impl App {
         clip_dip: Option<Bounds>,
         bell_flash_alpha: Option<f32>,
     ) -> Result<HitTestMap, AppError> {
-        let (backend, inputs) = self.split_for_draw();
+        let mut overlay_drawn = self.overlay_drawn.take();
+        let (backend, overlay, inputs) = self.split_for_draw();
+        let (palette, fonts, modal_active) = (inputs.palette, inputs.fonts, inputs.modal_active);
         let mut frame = match clip_dip {
             Some(b) => backend.begin_partial_frame(
                 scale,
@@ -559,7 +617,7 @@ impl App {
             )?,
             None => backend.begin_frame(scale)?,
         };
-        let hits = draw_scene(
+        let mut hits = draw_scene(
             frame.canvas(),
             tree,
             inputs,
@@ -568,6 +626,72 @@ impl App {
             bell_flash_alpha,
         );
         frame.end_frame()?;
+        // The overlay is drawn full (cleared transparent), whatever the main
+        // pass clipped to, but only when its toasts changed since the frame
+        // it last presented (`OverlayDrawn`); otherwise that frame stays up
+        // and only its hit targets are reused.
+        let toasts_from = hits.len();
+        let had_overlay = overlay.is_some();
+        let mut overlay_failed = false;
+        if let Some(overlay) = overlay {
+            let toasts = super::overlay::toast_views(tree);
+            match overlay_drawn.as_ref().filter(|d| d.toasts == toasts) {
+                Some(drawn) => {
+                    if !modal_active {
+                        hits.append(&drawn.hits);
+                    }
+                }
+                None => {
+                    let mut toast_hits = HitTestMap::new();
+                    let drawn = (|| {
+                        let scale = overlay.dpi_scale();
+                        let mut frame = overlay.begin_frame(scale)?;
+                        let canvas = frame.canvas();
+                        canvas.clear(Color {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 0.0,
+                        });
+                        draw_toast_layer(canvas, tree, fonts, palette, &mut toast_hits, false);
+                        frame.end_frame()
+                    })();
+                    match drawn {
+                        Ok(()) => {
+                            if !modal_active {
+                                hits.append(&toast_hits);
+                            }
+                            overlay_drawn = Some(super::overlay::OverlayDrawn {
+                                toasts,
+                                hits: toast_hits,
+                            });
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "toast overlay frame failed; dropping the overlay");
+                            overlay_failed = true;
+                            overlay_drawn = None;
+                        }
+                    }
+                }
+            }
+        }
+        self.overlay_drawn = overlay_drawn;
+        if had_overlay {
+            // The overlay takes the pointer only over the toasts it drew
+            // (none under a modal, none when it failed); macOS `hitTest:`.
+            let start = if overlay_failed {
+                hits.len()
+            } else {
+                toasts_from
+            };
+            self.window().set_overlay_hit_rects(hits.rects_from(start));
+        }
+        if overlay_failed {
+            // The main pass reached the screen: keep its hits. Without the
+            // overlay, the next frame draws the toasts in the main pass.
+            self.set_overlay(None);
+            self.invalidate();
+        }
         Ok(hits)
     }
 
@@ -739,6 +863,13 @@ impl App {
         if let Err(e) = self.backend.resize(width, height) {
             tracing::warn!(error = %e, width, height, "surface resize failed");
         }
+        if let Some(o) = self.overlay.as_mut()
+            && let Err(e) = o.resize(width, height)
+        {
+            tracing::warn!(error = %e, width, height, "overlay resize failed");
+        }
+        // A resized surface no longer holds the presented toasts.
+        self.overlay_drawn = None;
         self.mark_settings_dirty();
     }
 
@@ -762,6 +893,12 @@ impl App {
             tracing::warn!(error = %e, scale, "surface DPI update failed");
             return;
         }
+        if let Some(o) = self.overlay.as_mut()
+            && let Err(e) = o.set_dpi(self.dpi_scale)
+        {
+            tracing::warn!(error = %e, scale, "overlay DPI update failed");
+        }
+        self.overlay_drawn = None;
         self.painter.set_dpi(self.dpi_scale);
         match crate::shadows::bake_all(&mut self.backend) {
             Ok(shadows) => self.shadows = shadows,

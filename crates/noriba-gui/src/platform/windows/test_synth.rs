@@ -92,6 +92,36 @@ impl<H: WindowHandler> HandlerHarness<H> {
         }
     }
 
+    /// Unregister the handler and hand it back WITHOUT destroying the
+    /// window, the way `main` ends: the event loop returns on `WM_QUIT`
+    /// with the main window still alive and drops the `Runner`.
+    pub fn into_handler(self) -> H {
+        let hwnd = self.hwnd();
+        unregister_handler(hwnd);
+        let handler = self.handler;
+        std::mem::forget(self);
+        // SAFETY: allocated by Box::leak in install_handler_for_test, no
+        // longer reachable from wnd_proc after unregister_handler, and
+        // `self` was forgotten so `Drop` cannot free it again.
+        *unsafe { Box::from_raw(handler.as_ptr()) }
+    }
+
+    /// Dispatch every message of this thread, including those for windows
+    /// WebView2 creates on it, but never `WM_QUIT` (left by an earlier
+    /// `DestroyWindow`; taking it would end nothing and lose it).
+    pub fn pump_all(&mut self) {
+        use windows::Win32::UI::WindowsAndMessaging::WM_QUIT;
+        let mut msg = MSG::default();
+        unsafe {
+            for (lo, hi) in [(0, WM_QUIT - 1), (WM_QUIT + 1, u32::MAX)] {
+                while PeekMessageW(&mut msg, None, lo, hi, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+    }
+
     /// `WM_KEYDOWN` (repeat count 1). Modifiers come from `KeyState`.
     pub fn key_down(&mut self, vk: u32) {
         self.send(WM_KEYDOWN, vk as usize, 1);

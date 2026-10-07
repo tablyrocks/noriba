@@ -35,6 +35,10 @@ pub const WM_NORIBA_BLINK: u32 = WM_APP + 2;
 /// `crates/noriba-gui/src/animation.rs` for the state machine.
 pub const WM_NORIBA_ANIM_TICK: u32 = WM_APP + 3;
 
+/// v0.5.0: WebView2 callbacks queued work for this window; `wnd_proc`
+/// flushes the viewer host and hands App-facing events to the handler.
+pub const WM_NORIBA_VIEWER: u32 = WM_APP + 4;
+
 /// Wake state for the animation tick thread. The thread spawned by
 /// `run_event_loop` sleeps on the condvar until `awake` becomes true;
 /// while awake it posts WM_NORIBA_ANIM_TICK every 16ms.

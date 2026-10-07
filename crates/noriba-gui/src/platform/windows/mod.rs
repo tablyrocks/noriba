@@ -96,6 +96,9 @@ pub trait WindowHandler {
     fn on_mouse_move(&mut self, _x: i32, _y: i32, _buttons: u32, _mods: u32) {}
     /// A mouse button was released at client-area pixel `(x, y)`.
     fn on_mouse_up(&mut self, _button: MouseButton, _x: i32, _y: i32) {}
+    /// `WM_MOUSELEAVE`: the pointer left the client area after a move
+    /// over the viewer page asked to be told (v0.5.0).
+    fn on_mouse_leave(&mut self) {}
     /// A file drop landed on the window. `paths` is every path the
     /// user dragged (usually 1, sometimes many). `(x, y)` is the drop
     /// point in **client-area pixels** — same coord space as
@@ -232,6 +235,8 @@ pub trait WindowHandler {
     /// changed DPI) after the handler last ran; re-anchor IME windows and
     /// repaint.
     fn on_modal_surfaces_changed(&mut self) {}
+    /// v0.5.0: the viewer WebView2 was created or cannot be shown.
+    fn on_viewer_event(&mut self, _ev: ViewerEvent) {}
 }
 
 mod timer;
@@ -699,6 +704,36 @@ impl Window {
         crate::clipboard::write_text(self.hwnd, text)
     }
 
+    /// Open `url` (an `http(s)` link from the viewer page) in the default
+    /// browser via `ShellExecuteW`'s "open" verb. Best effort: a failure is
+    /// only logged. Test windows record the URL instead.
+    pub fn open_url(&self, url: &str) {
+        use windows::Win32::UI::Shell::ShellExecuteW;
+
+        let Some(url) = crate::viewer::url::validate_web_url(url) else {
+            tracing::warn!(%url, "refused to open a URL that is not plain http(s)");
+            return;
+        };
+        let url = url.as_str();
+        if test_urls::record(self.hwnd, url) {
+            return;
+        }
+        let url_wide: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+        let result = unsafe {
+            ShellExecuteW(
+                Some(self.hwnd),
+                w!("open"),
+                PCWSTR(url_wide.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result.0 as isize <= 32 {
+            tracing::warn!(%url, "ShellExecuteW failed to open the URL");
+        }
+    }
+
     /// Open `path` (the crash reports directory) in Explorer via
     /// `ShellExecuteW`'s "open" verb (v0.4.8 `StartupCrash` toast CTA).
     /// Failure is logged and otherwise ignored — the toast stays
@@ -755,6 +790,9 @@ impl Window {
             wparam: WPARAM,
             lparam: LPARAM,
         ) -> windows::Win32::Foundation::LRESULT {
+            if msg == windows::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
+                viewer_slots::remove(hwnd);
+            }
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
 
@@ -792,6 +830,8 @@ impl Window {
         test_invalidations::register(hwnd);
         test_quits::register(hwnd);
         test_folders::register(hwnd);
+        test_urls::register(hwnd);
+        viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
     }
@@ -861,6 +901,8 @@ impl Window {
         test_invalidations::register(hwnd);
         test_quits::register(hwnd);
         test_folders::register(hwnd);
+        test_urls::register(hwnd);
+        viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
     }
@@ -1087,6 +1129,98 @@ mod test_folders {
     }
 }
 
+/// The latest viewer-surface declaration per window (v0.5.0 stub: the
+/// WebView is driven from it later). `Window` is a bare `HWND`, so the slot
+/// lives here.
+mod viewer_slots {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    use crate::viewer::surface::ViewerSlot;
+
+    static SLOTS: Mutex<Option<HashMap<isize, Arc<ViewerSlot>>>> = Mutex::new(None);
+
+    /// Give a new window an empty slot (the OS reuses HWND values).
+    pub(super) fn reset(hwnd: HWND) {
+        SLOTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, Arc::default());
+    }
+
+    /// Drop a destroyed window's slot.
+    pub(super) fn remove(hwnd: HWND) {
+        if let Some(m) = SLOTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            m.remove(&(hwnd.0 as isize));
+        }
+    }
+
+    pub(super) fn exists(hwnd: HWND) -> bool {
+        SLOTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|m| m.contains_key(&(hwnd.0 as isize)))
+    }
+
+    pub(super) fn of(hwnd: HWND) -> Arc<ViewerSlot> {
+        SLOTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .entry(hwnd.0 as isize)
+            .or_default()
+            .clone()
+    }
+}
+
+/// Test-only record of `open_url` calls on test windows, which must never
+/// start a real browser (same registration rule as `test_folders`).
+mod test_urls {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+
+    use windows::Win32::Foundation::HWND;
+
+    static OPENED: Mutex<Option<HashMap<isize, Vec<String>>>> = Mutex::new(None);
+
+    pub(super) fn register(hwnd: HWND) {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashMap::new)
+            .insert(hwnd.0 as isize, Vec::new());
+    }
+
+    /// Records `url` and returns true when `hwnd` is a test window.
+    pub(super) fn record(hwnd: HWND, url: &str) -> bool {
+        let mut guard = OPENED.lock().unwrap_or_else(PoisonError::into_inner);
+        match guard.as_mut().and_then(|m| m.get_mut(&(hwnd.0 as isize))) {
+            Some(list) => {
+                list.push(url.to_owned());
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn opened(hwnd: HWND) -> Vec<String> {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|m| m.get(&(hwnd.0 as isize)).cloned())
+            .unwrap_or_default()
+    }
+}
+
 /// v0.4.19 native modal windows (`modal.rs`). `App` declares the modal
 /// stack it wants and draws into the windows; everything native lives in
 /// `modal`.
@@ -1190,6 +1324,190 @@ impl Window {
         test_folders::opened(self.hwnd)
     }
 
+    /// Enable the viewer WebView for this window (v0.5.0): created lazily on
+    /// the first visible declaration, with its user data in `cfg.data_dir`.
+    pub fn configure_viewer(&self, cfg: viewer::ViewerHostConfig) {
+        viewer::configure(self.hwnd, cfg);
+    }
+
+    /// Declare the viewer page for this frame (`None`: no viewer). The slot
+    /// keeps it for tests; the viewer host drives the WebView from it.
+    pub fn set_viewer_surface(&self, spec: Option<crate::viewer::surface::ViewerSurfaceSpec>) {
+        viewer_slots::of(self.hwnd).set(spec.clone());
+        viewer::declare(self.hwnd, spec);
+    }
+
+    /// The toast rects the overlay drew (macOS `hitTest:`). Windows needs
+    /// none: its overlay is a DirectComposition visual that takes no input,
+    /// and the main window's hit map already holds the toasts. The rects are
+    /// never iterated, so nothing is allocated per frame.
+    pub fn set_overlay_hit_rects(&self, _rects: impl Iterator<Item = noriba_render::Rect>) {}
+
+    /// The page is ready: forget the last pushed document so the next
+    /// declaration resends it.
+    pub fn reset_viewer_pushed(&self) {
+        viewer_slots::of(self.hwnd).reset_pushed();
+        viewer::page_reset(self.hwnd);
+    }
+
+    /// Test-only: where the viewer WebView is (`"idle"` / `"creating"` /
+    /// `"ready"` / `"failed"`).
+    #[doc(hidden)]
+    pub fn test_viewer_phase(&self) -> &'static str {
+        viewer::test_seams::phase(self.hwnd)
+    }
+
+    /// Test-only (the exit test's control): keep the viewer WebView alive
+    /// past this window's destruction until the thread ends.
+    #[doc(hidden)]
+    pub fn test_viewer_leak_past_destroy(&self) {
+        viewer::test_seams::leak_past_destroy(self.hwnd)
+    }
+
+    /// Test-only: make the next viewer WebView creation fail as `f` says
+    /// (the text the body shows is the real one). Distinct from
+    /// `test_viewer_failure`, which reads why a creation failed.
+    #[doc(hidden)]
+    pub fn test_fail_next_viewer(&self, f: ViewerFailure) {
+        viewer::test_seams::inject_failure(self.hwnd, f)
+    }
+
+    /// Test-only: report a dead page process as the WebView2 callback would.
+    #[doc(hidden)]
+    pub fn test_viewer_process_failed(&self) {
+        viewer::test_seams::process_failed(self.hwnd)
+    }
+
+    /// Test-only: report a dead browser process as the callback would.
+    #[doc(hidden)]
+    pub fn test_viewer_browser_failed(&self) {
+        viewer::test_seams::browser_failed(self.hwnd)
+    }
+
+    /// Test-only: viewer callback results queued and not yet applied.
+    #[doc(hidden)]
+    pub fn test_viewer_internal_pending(&self) -> usize {
+        viewer::test_seams::internal_pending(self.hwnd)
+    }
+
+    /// Test-only: why creating the viewer WebView failed.
+    #[doc(hidden)]
+    pub fn test_viewer_failure(&self) -> Option<String> {
+        viewer::test_seams::failure(self.hwnd)
+    }
+
+    /// Test-only: `(runtime version, browser process id)` of the ready
+    /// viewer WebView.
+    #[doc(hidden)]
+    pub fn test_viewer_runtime(&self) -> Option<(String, u32)> {
+        viewer::test_seams::runtime(self.hwnd)
+    }
+
+    /// Test-only: the client-pixel rect the WebView's bounds last received.
+    #[doc(hidden)]
+    pub fn test_viewer_bounds_px(&self) -> Option<(i32, i32, i32, i32)> {
+        viewer::test_seams::bounds_px(self.hwnd)
+    }
+
+    /// Test-only: what the WebView's `SetIsVisible` last received.
+    #[doc(hidden)]
+    pub fn test_viewer_visible(&self) -> Option<bool> {
+        viewer::test_seams::visible(self.hwnd)
+    }
+
+    /// Test-only: run `js` in the viewer page (`None` before the WebView
+    /// exists); the result arrives through `test_viewer_eval_result`.
+    #[doc(hidden)]
+    pub fn test_viewer_eval_start(&self, js: &str) -> Option<u64> {
+        viewer::test_seams::eval_start(self.hwnd, js)
+    }
+
+    /// Test-only: the JSON result of a `test_viewer_eval_start` script.
+    #[doc(hidden)]
+    pub fn test_viewer_eval_result(&self, id: u64) -> Option<String> {
+        viewer::test_seams::eval_result(self.hwnd, id)
+    }
+
+    /// Test-only: queue a viewer event for the handler, on the same queue
+    /// the WebView2 callbacks use (delivered by `WM_NORIBA_VIEWER`).
+    #[doc(hidden)]
+    pub fn test_push_viewer_event(&self, ev: ViewerEvent) {
+        viewer::test_seams::push_event(self.hwnd, ev)
+    }
+
+    /// Test-only: move real focus into the ready viewer page without a
+    /// declaration (as a click would), so only its `GotFocus` reports it.
+    #[doc(hidden)]
+    pub fn test_viewer_move_focus_unannounced(&self) {
+        viewer::test_seams::move_focus_unannounced(self.hwnd)
+    }
+
+    /// Test-only: apply what is queued for the viewer host now, without
+    /// handing events to the handler.
+    #[doc(hidden)]
+    pub fn test_viewer_flush(&self) {
+        viewer::test_seams::flush(self.hwnd)
+    }
+
+    /// Test-only: run `f` while the viewer host is taken out (as during a
+    /// COM call made from inside the host that pumps messages).
+    #[doc(hidden)]
+    pub fn test_viewer_with_host_out(&self, f: impl FnOnce()) {
+        viewer::test_seams::with_host_out(self.hwnd, f)
+    }
+
+    /// Test-only: the WebView2 environment exists and the controller's
+    /// creation result has not been applied yet.
+    #[doc(hidden)]
+    pub fn test_viewer_awaiting_controller(&self) -> bool {
+        viewer::test_seams::awaiting_controller(self.hwnd)
+    }
+
+    /// Test-only: the process ids of the ready viewer WebView's renderers.
+    #[doc(hidden)]
+    pub fn test_viewer_renderer_pids(&self) -> Vec<u32> {
+        viewer::test_seams::renderer_pids(self.hwnd)
+    }
+
+    /// Test-only: make the next viewer WebView attach fail right after its
+    /// visual was added to the window's tree.
+    #[doc(hidden)]
+    pub fn test_fail_next_viewer_attach(&self) {
+        viewer::test_seams::inject_attach_failure(self.hwnd)
+    }
+
+    /// Test-only: whether the viewer page reported it is ready.
+    #[doc(hidden)]
+    pub fn test_viewer_page_ready(&self) -> bool {
+        viewer::test_seams::page_ready(self.hwnd)
+    }
+
+    /// Test-only: the last declared viewer surface.
+    #[doc(hidden)]
+    pub fn test_viewer_surface(&self) -> Option<crate::viewer::surface::ViewerSurfaceSpec> {
+        viewer_slots::of(self.hwnd).last()
+    }
+
+    /// Test-only: whether `hwnd` currently holds a viewer slot (per window,
+    /// so tests creating windows in parallel cannot disturb the answer).
+    #[doc(hidden)]
+    pub fn test_viewer_slot_exists(hwnd: HWND) -> bool {
+        viewer_slots::exists(hwnd)
+    }
+
+    /// Test-only: which (terminal, doc version) was last pushed.
+    #[doc(hidden)]
+    pub fn test_viewer_pushed(&self) -> Option<(crate::state::ids::TerminalId, u64)> {
+        viewer_slots::of(self.hwnd).pushed()
+    }
+
+    /// Test-only: the URLs `open_url` was asked to open on a window made by
+    /// `create_test*` (empty for any other window).
+    #[doc(hidden)]
+    pub fn test_opened_urls(&self) -> Vec<String> {
+        test_urls::opened(self.hwnd)
+    }
+
     /// Test-only: `(full invalidates, body-rect invalidates)` recorded for a
     /// window made by `create_test` (zero for any other window).
     #[doc(hidden)]
@@ -1220,6 +1538,9 @@ pub use input::{
 };
 
 pub mod single_instance;
+
+pub mod viewer;
+pub use viewer::{ViewerEvent, ViewerFailure, ViewerHostConfig, shutdown_all as shutdown_viewers};
 
 #[cfg(test)]
 mod tests;

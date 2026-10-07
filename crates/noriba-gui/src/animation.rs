@@ -38,8 +38,17 @@ pub struct SplitterDrag {
     pub drag_start_width: f32,
 }
 
+/// Snapshot taken when a viewer splitter drag begins: the span of terminal +
+/// splitter + viewer, which the ratio is computed against.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewerSplitterDrag {
+    pub area: noriba_gallery::primitives::Rect,
+}
+
 #[derive(Debug, Default)]
 pub struct AnimationState {
+    /// `Some` while the user is dragging the terminal/viewer splitter.
+    pub viewer_splitter_drag: Option<ViewerSplitterDrag>,
     /// `Some` while the user is dragging the Sidebar/RightSide splitter.
     pub splitter_drag: Option<SplitterDrag>,
     /// Per-widget hover wash fade, keyed by the widget currently (or
@@ -72,6 +81,7 @@ impl AnimationState {
     /// without sleeping.
     pub(crate) fn is_active_at(&self, now: Instant) -> bool {
         self.splitter_drag.is_some()
+            || self.viewer_splitter_drag.is_some()
             || self.hovers.values().any(|h| h.is_active(now))
             || self.gradient_bars.values().any(|h| h.is_active(now))
     }

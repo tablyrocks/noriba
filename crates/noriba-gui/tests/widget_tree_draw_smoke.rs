@@ -62,6 +62,7 @@ fn widget_tree_draws_and_hit_tests_sidebar() {
         &mut hits,
         false,
         None,
+        false,
     );
 
     assert!(

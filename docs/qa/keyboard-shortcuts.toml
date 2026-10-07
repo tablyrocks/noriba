@@ -53,13 +53,13 @@ tests_macos = [
 
 [[item]]
 id = "KEY-004"
-title = "Unbound Cmd chords (Cmd+K, Cmd+Home, Cmd+Return) sent through the window's key-equivalent search, then the main menu's, reach the view's router, are refused and insert nothing (a later keyDown: of the chord is dropped before routing); the router leaves Cmd+H / Ctrl+Cmd+F / Cmd+M / Cmd+Q unconsumed, the view hands Cmd+H back to AppKit, and the main menu maps the four to hide: / toggleFullScreen: / performMiniaturize: / terminate: (none is performed)"
+title = "Unbound Cmd chords (Cmd+K, Cmd+Home, Cmd+Return) sent through the window's key-equivalent search, then the main menu's, reach the router (through the ContainerView), are refused and insert nothing (a later keyDown: of the chord is dropped before routing); the router leaves Cmd+H / Ctrl+Cmd+F / Cmd+M / Cmd+Q unconsumed, the ContainerView hands Cmd+H back to AppKit, and the main menu maps the four to hide: / toggleFullScreen: / performMiniaturize: / terminate: (none is performed)"
 introduced = "v0.5.0-mac.4"
 os = ["macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::keys::key004_unbound_cmd_chords_insert_nothing",
-  "noriba-gui[test:macos_events]::keys::mev003_bound_chords_are_consumed_and_unbound_are_returned",
+  "noriba-gui[test:macos_events]::keys::mev003_the_container_consumes_bound_chords_and_returns_unbound_ones",
   "noriba-gui[test:macos_events]::menu::key004_appkit_chords_resolve_to_their_menu_actions",
   "noriba-gui[lib]::platform::macos::tests::keyboard::mac_host_unbound_cmd_chords_are_left_to_appkit",
 ]
@@ -217,3 +217,14 @@ steps = """
 6. With a modal open (Ctrl+Shift+N), press Alt+B; cancel the modal. Then press Alt+` (IME toggle) and Alt+F4
 """
 expect = "Steps 1, 3 and 4 move the cursor by word and kill words as readline / ZLE / PSReadLine define them (PS7: Alt+D kills `world`, Alt+. inserts the last argument); step 2 inserts the previous command's last argument; step 5 types an e with an acute accent each time and nothing else; step 6 types nothing into the field or the shell, the IME toggles, and Alt+F4 opens ExitApp (live terminals)"
+
+[[item]]
+id = "KEY-016"
+title = "ToggleViewerFocus is Ctrl+Shift+E on Windows and Cmd+E on macOS; it moves focus to the viewer only when the terminal has one open, and the same chord returns focus to the terminal"
+introduced = "v0.5.0"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::shortcut::scheme_tests::toggle_viewer_focus_is_ctrl_shift_e_and_cmd_e",
+  "noriba-gui[lib]::app::tests::viewer_focus::toggle_moves_focus_only_when_a_viewer_is_open",
+]

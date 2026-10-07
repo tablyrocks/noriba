@@ -86,7 +86,7 @@ impl MacHost {
                 self.router
                     .on_mouse_up(&mut self.app, &mut self.host, button, x, y)
             }
-            PendingInput::MouseLeave => self.router.on_mouse_leave(&mut self.app),
+            PendingInput::MouseLeave => self.router.on_mouse_leave(&mut self.app, &mut self.host),
             PendingInput::Wheel {
                 delta_y,
                 precise,
@@ -102,7 +102,8 @@ impl MacHost {
                     &mut self.wheel_carry,
                 );
                 if raw != 0 {
-                    self.router.on_wheel(&mut self.app, raw, x, y, mods);
+                    self.router
+                        .on_wheel(&mut self.app, &mut self.host, raw, x, y, mods);
                 }
             }
             PendingInput::Key(input) => {
@@ -119,6 +120,10 @@ impl MacHost {
             PendingInput::ImeUnmark => self.commit_marked_text(),
             PendingInput::Menu(cmd) => self.app.dispatch_menu(cmd),
             PendingInput::DropFiles { paths, x, y } => self.app.on_drop_files(paths, x, y),
+            PendingInput::ViewerCreated => self.app.on_viewer_webview_created(),
+            PendingInput::ViewerUnavailable(msg) => self.app.set_viewer_platform_error(Some(msg)),
+            PendingInput::ViewerMessage(json) => self.app.on_viewer_message(&json),
+            PendingInput::ViewerFocus(f) => self.app.on_viewer_platform_focus(f),
         }
     }
 

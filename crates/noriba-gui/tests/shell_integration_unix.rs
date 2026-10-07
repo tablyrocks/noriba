@@ -907,6 +907,85 @@ fn integration_disabled_launches_a_plain_login_zsh() {
     );
 }
 
+// ---- v0.5.0: the WSL noriba-cli script ------------------------------------
+
+/// A temp folder holding a fake `noriba-cli.exe` that prints its arguments
+/// and WSLENV.
+fn fake_exe_dir(h: &Hooks) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = h.home.join("fakebin");
+    fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("noriba-cli.exe");
+    fs::write(&p, "#!/bin/sh\necho \"EXE args=[$*] WSLENV=[$WSLENV]\"\n").unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    dir
+}
+
+/// Run the written `bin/noriba-cli` the way an agent's non-interactive
+/// shell does (`sh -c 'noriba-cli ...'`): only PATH and the environment
+/// noriba passes, no shell hooks.
+fn run_cli_script(h: &Hooks, path: &str, cli: Option<&Path>, args: &str) -> (bool, String) {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.env_clear()
+        .env("HOME", &h.home)
+        .env("PATH", path)
+        .env("LANG", "en_US.UTF-8")
+        .arg("-c")
+        .arg(format!("noriba-cli {args}"));
+    if let Some(cli) = cli {
+        cmd.env("NORIBA_CLI", cli);
+    }
+    let out = cmd.output().expect("run sh");
+    let text =
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    (out.status.success(), text)
+}
+
+#[test]
+fn the_cli_script_runs_the_exe_noriba_passes_from_a_non_interactive_shell() {
+    let h = hooks();
+    let exe = fake_exe_dir(&h).join("noriba-cli.exe");
+    let path = format!("/usr/bin:/bin:{}", h.hook.join("bin").display());
+    let (ok, out) = run_cli_script(&h, &path, Some(&exe), "open a.md");
+    assert!(ok, "{out:?}");
+    assert!(out.contains("EXE args=[open a.md]"), "{out:?}");
+    assert!(out.contains("WSL_DISTRO_NAME"), "{out:?}");
+}
+
+#[test]
+fn the_cli_script_falls_back_to_the_exe_on_path() {
+    let h = hooks();
+    let dir = fake_exe_dir(&h);
+    let path = format!(
+        "{}:/usr/bin:/bin:{}",
+        dir.display(),
+        h.hook.join("bin").display()
+    );
+    let (ok, out) = run_cli_script(&h, &path, None, "close");
+    assert!(ok, "{out:?}");
+    assert!(out.contains("EXE args=[close]"), "{out:?}");
+}
+
+#[test]
+fn the_cli_script_outside_noriba_says_so_and_exits_2() {
+    let h = hooks();
+    let path = format!("/usr/bin:/bin:{}", h.hook.join("bin").display());
+    let mut cmd = Command::new("/bin/sh");
+    let out = cmd
+        .env_clear()
+        .env("HOME", &h.home)
+        .env("PATH", &path)
+        .arg("-c")
+        .arg("noriba-cli open a.md")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("noriba-cli"),
+        "{out:?}"
+    );
+}
+
 /// The WSL wrapper cannot run here (no /mnt/c), but it must at least be a
 /// syntactically valid POSIX sh program.
 #[test]

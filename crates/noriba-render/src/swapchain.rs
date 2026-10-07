@@ -51,12 +51,13 @@ fn bitmap_props(dpi_scale: f32) -> D2D1_BITMAP_PROPERTIES1 {
 pub(crate) struct RenderSurface {
     swapchain: IDXGISwapChain1,
     target_bitmap: ID2D1Bitmap1,
-    #[allow(dead_code)]
     dcomp_device: IDCompositionDevice,
-    #[allow(dead_code)]
-    dcomp_target: IDCompositionTarget,
-    #[allow(dead_code)]
+    /// `Some` for a window's own surface; an overlay child has none (the
+    /// window's single target belongs to its parent).
+    _dcomp_target: Option<IDCompositionTarget>,
     dcomp_visual: IDCompositionVisual,
+    /// The visual this child was added to (removed again on drop).
+    parent_visual: Option<IDCompositionVisual>,
     size: (u32, u32),
     /// DPI scale the target bitmap was built at (1.0 == 96 DPI). Held as
     /// a field so `resize` cannot lose it — the bitmap is recreated on
@@ -73,6 +74,50 @@ impl RenderSurface {
         height: u32,
         dpi_scale: f32,
     ) -> Result<Self, RenderError> {
+        unsafe {
+            let swapchain = Self::create_composition_swapchain(device, width, height)?;
+            let dxgi_device: IDXGIDevice = device
+                .d3d_device
+                .cast()
+                .map_err(|e| hr("cast IDXGIDevice", e))?;
+
+            let dcomp_device: IDCompositionDevice = DCompositionCreateDevice(&dxgi_device)
+                .map_err(|e| hr("DCompositionCreateDevice", e))?;
+            let dcomp_target = dcomp_device
+                .CreateTargetForHwnd(hwnd, true)
+                .map_err(|e| hr("CreateTargetForHwnd", e))?;
+            let dcomp_visual = dcomp_device
+                .CreateVisual()
+                .map_err(|e| hr("CreateVisual", e))?;
+            dcomp_visual
+                .SetContent(&swapchain)
+                .map_err(|e| hr("SetContent", e))?;
+            dcomp_target
+                .SetRoot(&dcomp_visual)
+                .map_err(|e| hr("SetRoot", e))?;
+            dcomp_device.Commit().map_err(|e| hr("Commit", e))?;
+
+            let dpi_scale = dpi_scale.max(0.1);
+            let target_bitmap = Self::create_target_bitmap(device, &swapchain, dpi_scale)?;
+
+            Ok(Self {
+                swapchain,
+                target_bitmap,
+                dcomp_device,
+                _dcomp_target: Some(dcomp_target),
+                dcomp_visual,
+                parent_visual: None,
+                size: (width, height),
+                dpi_scale,
+            })
+        }
+    }
+
+    fn create_composition_swapchain(
+        device: &GraphicsDevice,
+        width: u32,
+        height: u32,
+    ) -> Result<IDXGISwapChain1, RenderError> {
         unsafe {
             let dxgi_device: IDXGIDevice = device
                 .d3d_device
@@ -98,39 +143,68 @@ impl RenderSurface {
                 AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
                 Flags: 0,
             };
-            let swapchain = factory
+            factory
                 .CreateSwapChainForComposition(&dxgi_device, &desc, None)
-                .map_err(|e| hr("CreateSwapChainForComposition", e))?;
+                .map_err(|e| hr("CreateSwapChainForComposition", e))
+        }
+    }
 
-            let dcomp_device: IDCompositionDevice = DCompositionCreateDevice(&dxgi_device)
-                .map_err(|e| hr("DCompositionCreateDevice", e))?;
-            let dcomp_target = dcomp_device
-                .CreateTargetForHwnd(hwnd, true)
-                .map_err(|e| hr("CreateTargetForHwnd", e))?;
-            let dcomp_visual = dcomp_device
+    /// A swap chain shown as the topmost child of `composition.root` (an
+    /// overlay above the window content and any other child, e.g. a WebView
+    /// visual).
+    pub(crate) fn new_child(
+        device: &GraphicsDevice,
+        composition: &crate::d2d::Composition,
+        width: u32,
+        height: u32,
+        dpi_scale: f32,
+    ) -> Result<Self, RenderError> {
+        unsafe {
+            let swapchain = Self::create_composition_swapchain(device, width, height)?;
+            let visual = composition
+                .device
                 .CreateVisual()
                 .map_err(|e| hr("CreateVisual", e))?;
-            dcomp_visual
+            visual
                 .SetContent(&swapchain)
                 .map_err(|e| hr("SetContent", e))?;
-            dcomp_target
-                .SetRoot(&dcomp_visual)
-                .map_err(|e| hr("SetRoot", e))?;
-            dcomp_device.Commit().map_err(|e| hr("Commit", e))?;
-
+            // Everything that can fail comes before `AddVisual`, so a failure
+            // never leaves an orphan visual in the tree.
             let dpi_scale = dpi_scale.max(0.1);
             let target_bitmap = Self::create_target_bitmap(device, &swapchain, dpi_scale)?;
-
+            // insertAbove = true with no reference: on top of every child.
+            composition
+                .root
+                .AddVisual(&visual, true, None::<&IDCompositionVisual>)
+                .map_err(|e| hr("AddVisual", e))?;
+            if let Err(e) = composition.device.Commit() {
+                let _ = composition.root.RemoveVisual(&visual);
+                return Err(hr("Commit", e));
+            }
             Ok(Self {
                 swapchain,
                 target_bitmap,
-                dcomp_device,
-                dcomp_target,
-                dcomp_visual,
+                dcomp_device: composition.device.clone(),
+                _dcomp_target: None,
+                dcomp_visual: visual,
+                parent_visual: Some(composition.root.clone()),
                 size: (width, height),
                 dpi_scale,
             })
         }
+    }
+
+    /// The DirectComposition device and this surface's own visual (the root
+    /// visual for a window surface).
+    pub(crate) fn composition(&self) -> crate::d2d::Composition {
+        crate::d2d::Composition {
+            device: self.dcomp_device.clone(),
+            root: self.dcomp_visual.clone(),
+        }
+    }
+
+    pub(crate) fn commit(&self) -> Result<(), RenderError> {
+        unsafe { self.dcomp_device.Commit() }.map_err(|e| hr("Commit", e))
     }
 
     /// Create the target bitmap for the current back buffer, attach it to
@@ -279,6 +353,19 @@ impl RenderSurface {
             // SAFETY: target_bitmap belongs to device's context.
             device.d2d_context.SetTarget(&self.target_bitmap);
             device.d2d_context.SetDpi(dpi, dpi);
+        }
+    }
+}
+
+impl Drop for RenderSurface {
+    fn drop(&mut self) {
+        if let Some(parent) = &self.parent_visual {
+            // SAFETY: both visuals belong to `dcomp_device`; failures are
+            // ignored (nothing useful to do while dropping).
+            unsafe {
+                let _ = parent.RemoveVisual(&self.dcomp_visual);
+                let _ = self.dcomp_device.Commit();
+            }
         }
     }
 }

@@ -76,6 +76,13 @@ pub fn bundle(root: &Path, opts: &BundleOptions) -> Result<u8, String> {
     }
 }
 
+/// The signed `noriba-cli` inside `app` runs (`--version` exits 0), so a
+/// bundle whose CLI the hardened runtime would kill is never installed.
+#[cfg(target_os = "macos")]
+fn cli_runs(app: &Path) -> Result<(), String> {
+    sign::tool(crate::exec::Cmd::new(sign::cli_path(app)).arg("--version")).map(|_| ())
+}
+
 #[cfg(target_os = "macos")]
 fn build_bundle(root: &Path, opts: &BundleOptions) -> Result<std::path::PathBuf, String> {
     let dir = root.join(BUNDLE_DIR);
@@ -110,14 +117,16 @@ fn build_bundle(root: &Path, opts: &BundleOptions) -> Result<std::path::PathBuf,
     install::remove_path(&tmp).map_err(|e| format!("remove {}: {e}", tmp.display()))?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let binary = root.join("target/release/noriba");
+    let cli_binary = root.join("target/release").join(sign::CLI_NAME);
     let icon = root.join("crates/noriba-gui/assets/noriba-1024.png");
     let input = sign::AssembleInput {
         binary: &binary,
+        cli_binary: &cli_binary,
         icon_png: &icon,
         version: &version,
         identity: &identity,
     };
-    if let Err(e) = sign::assemble(&input, &tmp) {
+    if let Err(e) = sign::assemble(&input, &tmp).and_then(|()| cli_runs(&tmp)) {
         let _ = install::remove_path(&tmp);
         return Err(e);
     }

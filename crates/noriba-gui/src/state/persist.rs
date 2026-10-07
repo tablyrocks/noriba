@@ -24,6 +24,7 @@ use crate::state::ids::{ProjectId, TerminalId};
 use crate::state::project::{Project, TerminalSpec, TerminalStatus};
 use crate::state::shell_choice::ShellChoice;
 use crate::state::window_state::WindowState;
+use crate::viewer::state::ViewerHub;
 use crate::widget_id::NewTerminalShell;
 use crate::widget_id::WidgetId;
 
@@ -42,25 +43,34 @@ pub fn snapshot(state: &AppState) -> WorkspaceState {
         active_project: state.active_project.map(|p| p.into_uuid()),
         active_terminal: state.active_terminal.map(|t| t.into_uuid()),
         expanded_projects: expanded,
-        projects: state.projects.iter().map(persisted_project).collect(),
+        projects: state
+            .projects
+            .iter()
+            .map(|p| persisted_project(p, &state.viewer))
+            .collect(),
     }
 }
 
-fn persisted_project(p: &Project) -> PersistedProject {
+fn persisted_project(p: &Project, viewer: &ViewerHub) -> PersistedProject {
     PersistedProject {
         id: p.id.into_uuid(),
         name: p.name.clone(),
         is_default: p.is_default,
-        terminals: p.terminals.iter().map(persisted_terminal).collect(),
+        terminals: p
+            .terminals
+            .iter()
+            .map(|t| persisted_terminal(t, viewer))
+            .collect(),
     }
 }
 
-fn persisted_terminal(t: &TerminalSpec) -> PersistedTerminalSpec {
+fn persisted_terminal(t: &TerminalSpec, viewer: &ViewerHub) -> PersistedTerminalSpec {
     PersistedTerminalSpec {
         id: t.id.into_uuid(),
         name: t.name.clone(),
         cwd: t.cwd.clone(),
         shell: persisted_shell(&t.shell),
+        viewer: viewer.persisted(t.id),
     }
 }
 
@@ -87,7 +97,7 @@ impl AppState {
             .copied()
             .map(ProjectId::from_uuid)
             .collect();
-        Self {
+        let mut state = Self {
             projects,
             active_project: ws.active_project.map(ProjectId::from_uuid),
             active_terminal: ws.active_terminal.map(TerminalId::from_uuid),
@@ -107,7 +117,14 @@ impl AppState {
             attention: HashMap::new(), // v0.4.23: runtime-only, never persisted
             completion_toasts: Vec::new(),
             window_state: WindowState::boot(),
+            viewer: Default::default(),
+        };
+        for t in ws.projects.iter().flat_map(|p| &p.terminals) {
+            if let Some(v) = &t.viewer {
+                state.viewer.restore(TerminalId::from_uuid(t.id), v.clone());
+            }
         }
+        state
     }
 }
 
@@ -611,6 +628,7 @@ mod tests {
             crash_diagnostics: Default::default(),
             keyboard: Default::default(),
             clipboard: Default::default(),
+            viewer: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -660,6 +678,7 @@ mod tests {
             crash_diagnostics: Default::default(),
             keyboard: Default::default(),
             clipboard: Default::default(),
+            viewer: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 

@@ -195,9 +195,19 @@ impl App {
                 }
                 true
             }
+            ShortcutAction::ToggleViewerFocus => {
+                self.toggle_viewer_focus();
+                true
+            }
             ShortcutAction::CloseActiveTerminal => {
                 if let Some(tid) = self.state.active_terminal {
-                    self.dispatch(WidgetAction::CloseTerminal(tid));
+                    // "Close the focused thing": a focused viewer closes
+                    // itself, without the terminal's confirmation.
+                    if self.state.viewer.focused && self.state.viewer.get(tid).is_some() {
+                        self.close_viewer(tid);
+                    } else {
+                        self.dispatch(WidgetAction::CloseTerminal(tid));
+                    }
                 }
                 true
             }

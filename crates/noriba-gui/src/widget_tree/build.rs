@@ -10,13 +10,36 @@ use noriba_gallery::widgets::{
 
 use crate::layout::{LayoutEngine, LayoutSlot};
 use crate::state::app_state::AppState;
+use crate::state::ids::TerminalId;
 use crate::state::modal::ModalPresentation;
 use crate::state::project::{Project, TerminalStatus};
 use crate::widget_id::ToastKind;
 use crate::widget_tree::WidgetTree;
 use crate::widget_tree::node::{
-    PreviewCardLayout, ProjectRow, TerminalRow, ToastNodeView, WidgetNode,
+    PreviewCardLayout, ProjectRow, TerminalRow, ToastNodeView, ViewerHeaderView, WidgetNode,
 };
+
+/// The viewer card's header data for `tid`, or `None` without a viewer.
+fn viewer_header_view(state: &AppState, tid: TerminalId) -> Option<ViewerHeaderView> {
+    let s = state.viewer.get(tid)?;
+    let file_name = s.path.file_name().map_or_else(
+        || s.path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    // A platform failure (no WebView at all) outranks the document's status.
+    let status_text = state
+        .viewer
+        .platform_error
+        .clone()
+        .or_else(|| crate::viewer::surface::status_text(&s.status));
+    Some(ViewerHeaderView {
+        file_name,
+        mode: s.mode,
+        copy_format: state.viewer.copy_format,
+        updated_alpha: crate::viewer::state::updated_alpha(s.updated_at, std::time::Instant::now()),
+        status_text,
+    })
+}
 
 /// Runs a taffy pass over `state` for `viewport` and shapes the resulting
 /// rects into a flat, draw-ordered `WidgetTree`.
@@ -92,6 +115,19 @@ pub fn build_widget_tree(
             session_name: active_terminal_name(state),
             status_label: None,
         });
+        if let (Some(&splitter), Some(&viewer), Some(tid)) = (
+            slots.get(&LayoutSlot::ViewerSplitter),
+            slots.get(&LayoutSlot::ViewerContainer),
+            state.active_terminal,
+        ) && let Some(view) = viewer_header_view(state, tid)
+        {
+            nodes.push(WidgetNode::ViewerSplitter { rect: splitter });
+            nodes.push(WidgetNode::ViewerContainer {
+                rect: viewer,
+                tid,
+                view,
+            });
+        }
     }
 
     // The top modal's `Scrim` (full viewport, opacity from
@@ -266,6 +302,7 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                             is_dead: matches!(terminal.status, TerminalStatus::Dead { .. }),
                             is_running: false,
                             is_waiting: state.attention.contains_key(&terminal.id),
+                            has_unseen_viewer: state.viewer.has_unseen(terminal.id),
                         })
                     })
                     .collect()
@@ -331,6 +368,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
                 has_unread_failure: state.unread_failures.contains_key(&term.id),
                 is_running: false,
                 is_waiting: state.attention.contains_key(&term.id),
+                has_unseen_viewer: state.viewer.has_unseen(term.id),
             })
         })
         .collect();

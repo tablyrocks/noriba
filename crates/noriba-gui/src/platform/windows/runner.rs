@@ -8,10 +8,11 @@ use std::time::Duration;
 use windows::Win32::UI::WindowsAndMessaging::{IDC_ARROW, IDC_SIZEWE, LoadCursorW, SetCursor};
 
 use crate::app::{App, CursorShape, InputHost, InputRouter};
+use crate::viewer::mouse::ViewerMouse;
 
 use super::{
-    MouseButton, Window, WindowHandler, arm_sync_watchdog, cancel_sync_watchdog, modifiers,
-    wheel_scroll_lines,
+    MouseButton, ViewerEvent, Window, WindowHandler, arm_sync_watchdog, cancel_sync_watchdog,
+    modifiers, wheel_scroll_lines,
 };
 
 /// Return the OS-configured double-click interval as a `Duration`.
@@ -59,6 +60,12 @@ impl InputHost for WinInputHost {
         match shape {
             CursorShape::Arrow => set_cursor(IDC_ARROW),
             CursorShape::ResizeLeftRight => set_cursor(IDC_SIZEWE),
+            CursorShape::Page => match super::viewer::page_cursor(self.hwnd) {
+                Some(cursor) => unsafe {
+                    let _ = SetCursor(Some(cursor));
+                },
+                None => set_cursor(IDC_ARROW),
+            },
         }
     }
     fn double_click_interval(&self) -> Duration {
@@ -75,6 +82,12 @@ impl InputHost for WinInputHost {
     }
     fn cancel_sync_watchdog(&mut self) {
         cancel_sync_watchdog(self.hwnd);
+    }
+    fn forward_viewer_mouse(&mut self, ev: ViewerMouse) {
+        super::viewer::send_mouse(self.hwnd, ev);
+    }
+    fn viewer_page_shown(&self) -> bool {
+        super::viewer::is_shown(self.hwnd)
     }
 }
 /// Bundles `App` with the shared `InputRouter` (spec §2.7) and its Win32
@@ -182,7 +195,8 @@ impl WindowHandler for Runner {
         self.router.on_anim_tick(&mut self.app);
     }
     fn on_wheel(&mut self, delta_raw: i32, x: i32, y: i32, mods: u32) {
-        self.router.on_wheel(&mut self.app, delta_raw, x, y, mods);
+        self.router
+            .on_wheel(&mut self.app, &mut self.host, delta_raw, x, y, mods);
     }
     fn on_settings_wheel_changed(&mut self) {
         // The user changed "Roll the mouse wheel to scroll" in Settings;
@@ -201,6 +215,9 @@ impl WindowHandler for Runner {
     fn on_mouse_up(&mut self, button: MouseButton, x: i32, y: i32) {
         self.router
             .on_mouse_up(&mut self.app, &mut self.host, button, x, y);
+    }
+    fn on_mouse_leave(&mut self) {
+        self.router.on_mouse_leave(&mut self.app, &mut self.host);
     }
     fn on_dpi_changed(&mut self, scale: f32, _suggested_rect: (i32, i32, i32, i32)) {
         // The `WM_DPICHANGED` handler in `window.rs` has already applied
@@ -237,6 +254,19 @@ impl WindowHandler for Runner {
     }
     fn on_modal_surfaces_changed(&mut self) {
         self.app.on_modal_surfaces_changed();
+    }
+    fn on_viewer_event(&mut self, ev: ViewerEvent) {
+        match ev {
+            ViewerEvent::Created => self.app.on_viewer_webview_created(),
+            ViewerEvent::Unavailable(msg) => self.app.set_viewer_platform_error(Some(msg)),
+            ViewerEvent::PageMessage(json) => self.app.on_viewer_message(&json),
+            ViewerEvent::Focus(f) => self.app.on_viewer_platform_focus(f),
+            ViewerEvent::KeyDown { vk, mods, sys } => {
+                self.router
+                    .route_key_from_page(&mut self.app, &mut self.host, vk, mods, sys);
+            }
+            ViewerEvent::KeyUp { vk } => self.router.on_key_up(&mut self.app, vk),
+        }
     }
 }
 

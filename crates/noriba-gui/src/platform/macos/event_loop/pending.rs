@@ -176,6 +176,19 @@ pub enum PendingInput {
     ImeUnmark,
     /// A main-menu click (`menu::MenuTarget`, spec §2-2).
     Menu(MenuCommand),
+    /// v0.5.0 plan 3: the viewer WKWebView was created
+    /// (`App::on_viewer_webview_created`).
+    ViewerCreated,
+    /// The viewer WKWebView could not be created; the text is shown in the
+    /// viewer body (`App::set_viewer_platform_error`).
+    ViewerUnavailable(String),
+    /// A message the viewer page posted (`webkit.messageHandlers.noriba`,
+    /// the JSON text `viewer.js` sends), for `App::on_viewer_message`.
+    ViewerMessage(String),
+    /// The viewer page gained (`true`) or lost real focus
+    /// (`NoribaPageView`'s `becomeFirstResponder` / `resignFirstResponder`),
+    /// for `App::on_viewer_platform_focus`.
+    ViewerFocus(bool),
     /// `performDragOperation:` — Finder dropped `paths` at `(x, y)`
     /// (physical px, top-left origin). Applied through
     /// `App::on_drop_files`, which re-runs the drop gate.

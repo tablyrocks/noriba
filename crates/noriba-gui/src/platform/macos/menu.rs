@@ -162,6 +162,22 @@ pub fn install_main_menu(mtm: MainThreadMarker, app: &NSApplication) -> Retained
     let edit_menu = submenu(mtm, &main_menu, "Edit");
     edit_menu.addItem(&command_item(mtm, &target, MenuCommand::Copy));
     edit_menu.addItem(&command_item(mtm, &target, MenuCommand::Paste));
+    // v0.5.0: the viewer page's Cmd+A (spec §4.4). A nil-target AppKit
+    // item: with the page focused the WKWebView takes `selectAll:`; with
+    // the terminal (or a sheet's `ModalView`) focused that view answers it
+    // with a no-op, so the item stays enabled and Cmd+A neither beeps nor
+    // does anything (MEV-039). Its key is written by hand on purpose: the
+    // "render key equivalents from `shortcut::key_equivalent_for`" rule is
+    // about noriba's own shortcuts, and Cmd+A is not one (the Mac shortcut
+    // table has no Cmd+A); it is the page's edit key, which the router
+    // leaves to the page (`viewer::keys::page_owns_key`).
+    edit_menu.addItem(&standard_item(
+        mtm,
+        "Select All",
+        sel!(selectAll:),
+        "a",
+        cmd,
+    ));
 
     let view_menu = submenu(mtm, &main_menu, "View");
     for action in [

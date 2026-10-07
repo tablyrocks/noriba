@@ -27,6 +27,9 @@ pub struct SettingsState {
     /// v0.4.15: mouse clipboard settings (copy on select, right-click paste).
     #[serde(default)]
     pub clipboard: ClipboardSettings,
+    /// v0.5.0: file viewer width and copy format (spec §3.6).
+    #[serde(default)]
+    pub viewer: ViewerSettings,
 }
 
 impl Default for SettingsState {
@@ -43,8 +46,35 @@ impl Default for SettingsState {
             crash_diagnostics: CrashDiagnosticsSettings::default(),
             keyboard: KeyboardSettings::default(),
             clipboard: ClipboardSettings::default(),
+            viewer: ViewerSettings::default(),
         }
     }
+}
+
+/// File viewer settings (v0.5.0). Persisted under `[viewer]`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewerSettings {
+    /// Viewer share of the main terminal area, 0.0..=1.0 (spec §4.1).
+    pub width_ratio: f32,
+    pub copy_format: PersistedCopyFormat,
+}
+
+impl Default for ViewerSettings {
+    fn default() -> Self {
+        Self {
+            width_ratio: 0.5,
+            copy_format: PersistedCopyFormat::Quote,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PersistedCopyFormat {
+    #[default]
+    Quote,
+    Plain,
 }
 
 /// Terminal-specific appearance and behavior settings (v0.4.0+).
@@ -315,6 +345,33 @@ pub enum WindowShowState {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn viewer_section_defaults_and_round_trips() {
+        let d = SettingsState::default();
+        assert_eq!(d.viewer.width_ratio, 0.5);
+        assert_eq!(d.viewer.copy_format, PersistedCopyFormat::Quote);
+        let missing: SettingsState = toml::from_str(
+            "schema_version = 1
+",
+        )
+        .unwrap();
+        assert_eq!(missing.viewer, ViewerSettings::default());
+        let s = SettingsState {
+            viewer: ViewerSettings {
+                width_ratio: 0.4,
+                copy_format: PersistedCopyFormat::Plain,
+            },
+            ..SettingsState::default()
+        };
+        let text = toml::to_string(&s).unwrap();
+        assert!(
+            text.contains("[viewer]") && text.contains("copy_format = \"plain\""),
+            "{text}"
+        );
+        let parsed: SettingsState = toml::from_str(&text).unwrap();
+        assert_eq!(parsed.viewer, s.viewer);
+    }
+
     use super::*;
 
     #[test]
@@ -359,6 +416,7 @@ mod tests {
             crash_diagnostics: CrashDiagnosticsSettings::default(),
             keyboard: KeyboardSettings::default(),
             clipboard: ClipboardSettings::default(),
+            viewer: ViewerSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -413,6 +471,7 @@ mod tests {
             crash_diagnostics: CrashDiagnosticsSettings::default(),
             keyboard: KeyboardSettings::default(),
             clipboard: ClipboardSettings::default(),
+            viewer: ViewerSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");

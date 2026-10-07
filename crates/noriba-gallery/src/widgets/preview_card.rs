@@ -691,6 +691,7 @@ mod v0_4_6_tests {
     #[test]
     fn with_badges_mirrors_dead_and_bell_onto_legacy_fields() {
         let c = card().with_badges(TerminalBadges {
+            viewer_unseen: false,
             running: false,
             attention: false,
             bell: true,
@@ -706,6 +707,7 @@ mod v0_4_6_tests {
     #[test]
     fn failed_badge_sits_left_of_dead_badge() {
         let c = card().with_badges(TerminalBadges {
+            viewer_unseen: false,
             running: false,
             attention: false,
             bell: false,
@@ -720,6 +722,7 @@ mod v0_4_6_tests {
     #[test]
     fn running_badge_sits_left_of_bell_badge() {
         let c = card().with_badges(TerminalBadges {
+            viewer_unseen: false,
             running: true,
             attention: false,
             bell: true,

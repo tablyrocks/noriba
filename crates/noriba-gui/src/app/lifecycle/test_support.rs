@@ -36,6 +36,8 @@ pub struct TestBoot {
     pub settings: SettingsState,
     pub persistence: Persistence,
     pub previous_crashes: Vec<crate::crash::PreviousCrash>,
+    /// v0.5.0 plan 3: create the real viewer WKWebView (default `false`).
+    pub viewer_webview: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -59,6 +61,7 @@ impl TestBoot {
                 settings: dir.join("settings.toml"),
             },
             previous_crashes: Vec::new(),
+            viewer_webview: false,
         }
     }
 }
@@ -90,6 +93,9 @@ impl App {
             persistence: boot.persistence,
             hook_dir: None,
             lang: None,
+            viewer_ipc: None,
+            webview_data_dir: None,
+            viewer_webview: boot.viewer_webview,
         })?;
         // The same boot-time probes as `App::new_macos`, so a test's
         // `os_state` overrides apply before the first frame.
@@ -171,6 +177,9 @@ impl App {
             persistence: Persistence::Disabled,
             hook_dir: None,
             lang: None,
+            viewer_ipc: None,
+            webview_data_dir: None,
+            viewer_webview: false,
         })
     }
 
@@ -206,6 +215,9 @@ impl App {
             persistence: Persistence::Disabled,
             hook_dir: None,
             lang: None,
+            viewer_ipc: None,
+            webview_data_dir: None,
+            viewer_webview: false,
         })
     }
 
@@ -233,13 +245,71 @@ impl App {
             persistence: Persistence::Disabled,
             hook_dir: None,
             lang: None,
+            viewer_ipc: None,
+            webview_data_dir: None,
+            viewer_webview: false,
         })
+    }
+
+    /// Test helper (v0.5.0): `new_test_app` whose shells get the viewer
+    /// environment for IPC endpoint `ep` (no executable folder on `PATH`).
+    #[doc(hidden)]
+    pub fn new_test_app_with_viewer_env(ep: &str) -> Result<Self, AppError> {
+        let mut app = Self::new_test_app()?;
+        app.enable_fake_spawn_for_test();
+        app.viewer_env = Some(crate::viewer::session_env::SessionEnvBase {
+            ipc_endpoint: ep.into(),
+            exe_dir: None,
+        });
+        Ok(app)
+    }
+
+    /// Test-only: the `PtySpec` of the last launch the fake spawn seam
+    /// intercepted (`None` when none, or the seam is off).
+    #[doc(hidden)]
+    pub fn test_last_fake_spawn(&self) -> Option<noriba_pty::PtySpec> {
+        let f = self.test_fake_spawns().last()?;
+        Some(noriba_pty::PtySpec {
+            exe: f.exe.clone(),
+            args: f.args.clone(),
+            cols: 80,
+            rows: 24,
+            cwd: f.cwd.clone(),
+            env: f.env.clone(),
+        })
+    }
+
+    /// Test-only: the launches a first run would make, without spawning.
+    #[doc(hidden)]
+    pub fn test_first_run_specs(
+        base: Option<&crate::viewer::session_env::SessionEnvBase>,
+    ) -> (AppState, Vec<noriba_pty::PtySpec>) {
+        super::boot_spawn::first_run_specs_for_test(base)
+    }
+
+    /// Test-only: the launches restoring `ws` would make, without spawning.
+    #[doc(hidden)]
+    pub fn test_restore_specs(
+        ws: &noriba_config::workspace::WorkspaceState,
+        base: Option<&crate::viewer::session_env::SessionEnvBase>,
+    ) -> (AppState, Vec<noriba_pty::PtySpec>) {
+        super::boot_spawn::restore_specs_for_test(ws, base)
     }
 
     /// Test-only: how many sessions (live or dead) the app holds.
     #[doc(hidden)]
     pub fn test_session_count(&self) -> usize {
         self.sessions.len()
+    }
+
+    /// Test-only: lay out an 1600x900 frame and keep it as `last_tree`
+    /// (what `render` does), so geometry accessors work without a render.
+    #[doc(hidden)]
+    pub fn test_layout_frame(&mut self) {
+        let viewport = viewport_rect_for((1600, 900), 1.0);
+        self.refresh_modal_presentation();
+        let tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
+        self.last_tree = Some(tree);
     }
 
     /// Test-only: mutable access to the app state for snapshot scenes.
@@ -301,7 +371,7 @@ impl App {
             right: r.x + r.width,
             bottom: r.y + r.height,
         });
-        let (backend, mut inputs) = self.split_for_draw();
+        let (backend, _overlay, mut inputs) = self.split_for_draw();
         let result = backend.render_offscreen(width_px, height_px, scale, |canvas| {
             draw_scene(canvas, &tree, inputs.reborrow(), now, clip, None);
         });

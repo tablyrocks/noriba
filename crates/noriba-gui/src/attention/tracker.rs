@@ -145,6 +145,19 @@ impl AttentionTracker {
         Some(AttentionChange::Exited)
     }
 
+    /// The user looked at this terminal (it became active, or noriba's
+    /// window came back with it active): the wait has been noticed, so it
+    /// ends whatever its source, even while the title still says it
+    /// waits. The title is only re-read when it changes, so the same title
+    /// does not bring it back; a new notification or BEL does.
+    pub fn acknowledge(&mut self) -> Option<AttentionChange> {
+        if !self.state.is_waiting() {
+            return None;
+        }
+        self.state = Attention::None;
+        Some(AttentionChange::Exited)
+    }
+
     fn enter(&mut self, source: AttentionSource, now: Instant) {
         if !self.state.is_waiting() {
             self.state = Attention::Waiting { since: now, source };
@@ -173,6 +186,23 @@ mod tests {
             shell_command_finished: false,
             now,
         }
+    }
+
+    /// Unlike `user_input`, acknowledging ends a title wait too, and the
+    /// unchanged title does not re-enter; a new notification does.
+    #[test]
+    fn acknowledging_ends_a_title_wait_until_a_new_cue() {
+        let t0 = Instant::now();
+        let mut tr = AttentionTracker::new();
+        tr.observe(&obs(t0, Some("✳ Claude Code")));
+        assert_eq!(tr.user_input(), None, "typing keeps a title wait");
+        assert_eq!(tr.acknowledge(), Some(AttentionChange::Exited));
+        assert_eq!(tr.acknowledge(), None, "nothing left to acknowledge");
+        assert_eq!(tr.observe(&obs(t0, Some("✳ Claude Code"))), None);
+        assert_eq!(tr.state(), Attention::None);
+        let mut cue = obs(t0, Some("✳ Claude Code"));
+        cue.notifications = 1;
+        assert_eq!(tr.observe(&cue), Some(AttentionChange::Entered));
     }
 
     #[test]

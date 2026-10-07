@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.4.24** (Windows menu bar + About dialog; completed 2026-10-06) / **v0.5.0-mac.6** (local app bundle; completed 2026-10-06): multi-terminal,
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.0** (file viewer, the first release on both OSes; Gate 2 passed 2026-10-08, Gate 1 = the `docs/qa/results/v0.5.0-*.json` records; previous: v0.4.24 / v0.5.0-mac.6, completed 2026-10-06): multi-terminal,
 multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
 laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
 active sync (sidebar row / preview card / main terminal), splitter drag, hover
@@ -733,8 +733,9 @@ dropped (empty declaration with no font loader); `ModalView` interprets no input
 key equivalents, the `NSTextInputClient` callbacks, mouse / wheel / hover and
 `flagsChanged:` go to the main `TerminalView`'s paths (`key_down_for`,
 `route_key_equivalent`, `dispatch(PendingInput)`) and only `interpretKeyEvents:` runs on
-the sheet's view (the input context is the first responder's); the main view's
-`performKeyEquivalent:` skips the router while its window has a sheet attached (read
+the sheet's view (the input context is the first responder's); the main window's
+`performKeyEquivalent:` (the `TerminalView`'s until v0.5.0, the `ContainerView`'s since plan 3)
+skips the router while its window has a sheet attached (read
 through `os_state::has_attached_sheet`), so a chord reaches the router once; sheets share
 the main `CoreTextFontLoader` (never give a sheet its own loader); key moving between
 the main window and its sheets is not a focus change (the pure
@@ -832,10 +833,190 @@ pre-releases and the v0.5.0 tag goes after mac.6 (merged 2026-10-06). The design
 macOS WKWebView spike (`docs/superpowers/spikes/2026-10-06-wkwebview-file-viewer-spike-plan.md`).
 Windows findings (`docs/superpowers/spikes/2026-10-06-webview2-exit-dpi-spike.md`): DPI
 changes need only the physical rect re-sent; WebView2 COM objects must be closed and
-released before `main` returns, or every exit leaves a crash report; noriba never
-initialises COM; the environment-created callback can run synchronously (re-entrancy).
+released before `main` returns, or every exit leaves a crash report; COM (STA) is
+initialised lazily by the viewer host on the first WebView creation and balanced in
+`shutdown_viewers()` (nothing else in noriba initialises it); the environment-created callback can run synchronously (re-entrancy).
 The former v0.5.0 scope (command palette / history search / block-by-block history)
 stays in Backlog §5.2.
+
+v0.5.0 foundation (plan 1 of 3, completed 2026-10-06 on `feature/v0.5.0-file-viewer`; the
+WebView hosts are plans 2 (Windows WebView2) and 3 (macOS WKWebView), and Gate 1 for v0.5.0
+waits for them). The OS-neutral part is in: the `noriba-viewer` crate (Markdown to HTML, quote
+formats, path resolution, IPC protocol, shell page), `noriba_gui::viewer`, the `noriba-cli`
+console bin and `docs/qa/viewer.toml` (VIEW-001..021). Invariants to preserve:
+- Viewer state lives in `AppState.viewer` (`ViewerHub`), one entry per terminal, never in
+  `TerminalSpec`; `forget_terminal_notifications` drops it when the terminal closes.
+- Background threads (watch / load, IPC) talk to the UI through `sync_channel` / `channel` plus
+  `WakeFn`; the UI applies results in Phase A in the order `sync_viewer_requests` ->
+  `sync_viewer_activation` -> `sync_viewer_documents`. Load results carry a generation number
+  and a stale one is dropped.
+- All four shell launch paths (spawn, restore, first run, reconnect) go through
+  `apply_session_env` (`NORIBA_TERMINAL_ID`, `NORIBA_IPC`, exe dir at the end of `PATH`,
+  and for WSL `NORIBA_CLI` = the `noriba-cli.exe` path plus `WSLENV` entries
+  `NORIBA_TERMINAL_ID:NORIBA_IPC:NORIBA_CLI/p`). Decide what to add from the environment the
+  child actually starts from (`noriba_pty::child_base_env`), never from noriba's own: on Windows
+  portable-pty rebuilds a child's environment from the registry, so a folder only on noriba's
+  PATH (`cargo run` adds `target\debug`) is not on the child's. In WSL, `noriba-cli` is a real
+  command, never a shell function: agents (Claude Code, Codex, ...) run commands in
+  non-interactive shells that read no hooks. The WSL launch wrapper (`wsl_sh_c_wrapper`) appends
+  `<hook>/bin` to the end of PATH, holding the `bin/noriba-cli` sh script, which runs
+  `$NORIBA_CLI` before `noriba-cli.exe` on PATH because `appendWindowsPath=false` (a common
+  `/etc/wsl.conf` setting) hides the Windows PATH from WSL.
+- `noriba-cli` is a separate console bin (`open` / `close`); the GUI `noriba` has no `open` /
+  `close`. It must not panic on a closed stdout.
+- The IPC endpoint is restricted to the current user: the Windows pipe DACL grants only the
+  user's SID and SYSTEM (not `OW`), `PIPE_REJECT_REMOTE_CLIENTS` is set, the unix socket is
+  0600 in the per-user temp dir; one round trip per connection, requests up to 64 KB, the
+  client waits up to 5 s for the answer (`REPLY_TIMEOUT`). A stalled client never pins a
+  connection thread: unix sockets get 5 s read / write timeouts, and on Windows an `IoWatchdog`
+  cancels the connection's blocking pipe I/O (`CancelSynchronousIo`) after 16 s; it is joined
+  before the connection thread ends, so a cancel never reaches later work. On macOS AppKit
+  `exit()`s after `applicationWillTerminate:` without dropping the App, so that callback calls
+  `viewer::ipc::remove_sockets_at_exit` (servers register their socket in `LIVE_SOCKETS`; drop
+  unregisters it).
+- `Window::open_url` validates http / https at the sink (`viewer::url::validate_web_url`), so
+  a page message can never open another scheme; relative links are percent-decoded and `..`
+  escapes are refused.
+- While the page has focus the terminal cursor is drawn hollow and no `ESC[O` is sent; a
+  platform may set viewer focus only for the already-active terminal's viewer (switching or
+  closing a terminal clears it).
+- Viewer focus is given (shortcut / menu toggle, body click, the platform's focus report) only
+  while `App::viewer_focusable()`: no `platform_error`, and the last presented frame declared the
+  active terminal's surface visible (`App::viewer_declared`, set by `note_viewer_declared` right
+  where `render` declares the surface). Before drawing, `render` drops the focus when the frame
+  about to be drawn cannot show the page (no viewer card in the tree, an inline modal, a
+  platform error: `drop_viewer_focus_if_hidden`), so that frame already declares `focus: false`.
+  The menu item is enabled while focus can move either way. `set_viewer_focused` itself is the
+  ungated setter (tests, platform hand-backs).
+- Page scroll messages carry the document version the page shows: `setDocument` passes
+  `doc_version` (`None` for the empty page shown while a document loads), `viewer.js` echoes it,
+  and `PageMessage::Scroll` is applied only when it equals the active viewer's `version` (a
+  missing / null / other version is dropped), so a scroll posted before a switch or a reload
+  never lands on another document. `PageSync` resends a declared status after any
+  `setDocument` push (the page hides its status line there).
+- Markdown image destinations: a query / fragment is dropped for local files, an already
+  percent-encoded path is decoded before encoding (an invalid escape is literal), and the
+  spaced-path `<...>` rewrite skips code blocks (found by a first comrak parse, only when some
+  line needs the rewrite) and backtick code spans on the line.
+
+v0.5.0 Windows WebView2 (plan 2 of 3, completed 2026-10-07 on `feature/v0.5.0-file-viewer`).
+Invariants to preserve:
+- The Windows viewer WebView2 (visual hosting) lives in `platform/windows/viewer/`, one
+  `ViewerHost` per window in a thread-local. It is created, moved and closed only outside any
+  `App` borrow (after the outermost `call_handler`, in `viewer::flush_all`, and in the
+  `WM_NORIBA_VIEWER` arm); WebView2 callbacks only queue and post `WM_NORIBA_VIEWER`, never
+  touch `App`, and the host is taken out of the thread-local before any COM call (completions
+  can run synchronously).
+- `noriba_gui::window::shutdown_viewers()` runs after `run_event_loop` returns and before the
+  `Runner` (App) is dropped: WebView2 objects alive when `main` returns leave a crash report
+  (`tests/viewer_exit_windows.rs`, `harness = false`, re-executes itself and returns from a real
+  `main` after driving the script / resource / mouse / key paths; its two `leak-*` roles are
+  ignored self-checks that must leave a report: `cargo test -p noriba-gui --test
+  viewer_exit_windows -- --include-ignored`).
+- What to push to the page is decided by the OS-neutral `viewer::page_sync::PageSync` (plan 3
+  reuses it); page resources by `viewer::resource` (shell files and images under the document
+  folder only).
+- Pointer input reaches the page only through `InputRouter`
+  (`InputHost::forward_viewer_mouse`); keys go to the page directly and only noriba's chords are
+  taken back in `AcceleratorKeyPressed` (`viewer::keys::accelerator_goes_to_noriba`), entering the
+  router through `route_key_from_page` (which clears the WM_CHAR swallow flag). A Leave during a
+  page press is held until the release; middle / X buttons and the horizontal wheel are not
+  forwarded (R2); switching apps and back returns focus to the terminal (R3).
+- Toasts move to a DComp overlay (`D2dBackend::new_overlay`, topmost child of the root visual)
+  once the WebView exists; until then they stay in the main pass. The WebView visual is the
+  bottom child.
+- The overlay (both OSes, `App::draw_frame`) is drawn and presented only when its toast views
+  differ from the ones it last presented (`app/overlay.rs` `OverlayDrawn`); otherwise its last
+  frame stays up and the cached toast hit entries are appended to the frame's hit map (left out
+  under a modal, as in the main pass). A resize, a DPI change, a new or dropped overlay
+  (`App::set_overlay`) and a failed overlay frame clear the cache. The toast layer must stay a
+  pure function of the toast views (no hover, no animation); a time- or hover-driven toast needs
+  its state in `ToastNodeView` (or a cache key) or it will not repaint. Overlay hit rects are set
+  every rendered frame from the toast pass.
+- A WebView2 browser-process exit is reported at once (no reload); a render-process failure
+  reloads the page once, and another one within `CRASH_STABLE` (30 s) of that reload is reported
+  (`viewer::crash::crash_gives_up`, shared with macOS since plan 3). Never re-arm the reload on the shell's `ready`: it is posted before
+  the document is pushed again, so a document that crashes the page would reload forever.
+  `Phase::Failed` is final for that window. Giving up on a focused page hands keyboard focus
+  back to the window (`SetFocus`) before the WebView goes, and `set_viewer_platform_error(Some)`
+  clears the viewer focus.
+- The resource handler never reads the host (`with_host`): it may run while the host is taken
+  out. The environment is captured by the handler's closure and the document folder lives in
+  `resources::DOC_DIRS`, kept current by `declare`.
+- WebView2 tests use `Window::create_test_with_real_proc_shown`, a per-test temp data folder, one
+  WebView at a time (`WEBVIEW_LOCK`), `HandlerHarness::pump_all`, and check the page through its
+  DOM (`test_viewer_eval_*`). The page's background colour and rounded clip have no observable
+  test (manual VIEW-033). QA: `docs/qa/viewer.toml` VIEW-022..035 (VIEW-034 memory measure is
+  to be taken by hand).
+
+v0.5.0 macOS WKWebView (plan 3 of 3, completed 2026-10-07 on `feature/v0.5.0-viewer-macos`,
+merged into `feature/v0.5.0-file-viewer` at `f5b06f2`; macOS Gate 1 record `df8d6d3`; the
+v0.5.0 Gate 2 review and its fix wave are in progress). Invariants to preserve:
+- The macOS window's content view is the `ContainerView` (`NoribaContainerView`, flipped, draws
+  nothing) holding, bottom to top, `TerminalView`, the viewer `NoribaPageView` (WKWebView) and
+  the toast `OverlayView` (a transparent, non-opaque `CAMetalLayer`; its `hitTest:` takes only
+  the toast cards, so the page body still hits the page). Only `ContainerView::performKeyEquivalent:`
+  asks the router (skipped while a sheet is attached; the sheet's `ModalView` asks);
+  `TerminalView`'s only forwards to super. While the page has focus its edit chords
+  (`viewer::keys::page_owns_key`, Cmd+C / V / A / X / Z) are left to it; WebKit re-sends unused
+  keys, so that check stays side-effect free. Edit > Select All is a nil-target `selectAll:`
+  item: `TerminalView` and `ModalView` answer it with a no-op so Cmd+A outside the page
+  neither beeps nor does anything (MEV-039).
+- The WKWebView is created on the first visible declaration, then hidden and reused (never
+  destroyed: its memory does not come back, spike M8; `WKWebsiteDataStore.nonPersistentDataStore()`,
+  nothing written under `~/Library/WebKit`); it is created, placed and fed only on `apply_viewer`'s
+  own main-queue turn (queued by `Window::set_viewer_surface`, like `apply_sheets`), never while
+  the App is borrowed. WebKit delegates reach the App only through `TerminalView::dispatch(PendingInput::..)`.
+  Page pushes use the OS-neutral `PageSync`; the shell is served from `noriba-viewer://app/` by
+  `NoribaSchemeHandler` (a stopped scheme task is never answered: answering raises an exception);
+  only that origin is navigable (an in-page anchor is a same-document navigation; a committed
+  full navigation marks the page not ready until the shell posts `ready` again).
+  `allowsLinkPreview` is off: a Force click / three-finger tap preview would load a link in a
+  separate WebKit view, outside the navigation delegate and the shell CSP (spec §7.1 / §7.3).
+- Mouse input goes to the WKWebView directly (AppKit hit-testing); `TerminalView::mouseMoved:`
+  reports one `MouseLeave` over the page and stays quiet. Page focus follows the real first
+  responder (`NoribaPageView` `becomeFirstResponder` / `resignFirstResponder`), and a declared
+  focus moves the first responder; hiding a focused page (closing the viewer, giving up on it)
+  hands focus to the terminal first, not to AppKit's next key view. While the page has focus `flagsChanged:` reaches only
+  the WKWebView, so a local `flagsChanged` monitor (installed with the page, acting only while
+  the page has focus in the main window, so the terminal's own `flagsChanged:` never runs twice)
+  hands it to the terminal view (the Cmd release commits a project cycle).
+- A WebContent termination reloads the page once (or loads the shell again when nothing had
+  committed); another one within `CRASH_STABLE` of that reload gives up - the same
+  `viewer::crash` rule as Windows. `windowDidMiniaturize:` hides the page itself (the App renders
+  nothing while minimized).
+- The `ViewerHost` `RefCell` is never held across an AppKit / WebKit call; the page's
+  responder callbacks (`becomeFirstResponder` / `resignFirstResponder`, reached from inside other
+  AppKit calls) use `try_borrow_mut` and drop the report with a debug line when it is busy.
+- Scheme handler reads: a background read is registered in the main-thread-only `WAITING` table
+  and answered on the main queue only if still there; `webView:stopURLSchemeTask:` and
+  `forget_waiting` (page release) remove the entries, and a late read result is dropped.
+- The toast overlay never takes keys; its `hitTest:` rects (`set_overlay_hit_rects`) are set
+  every rendered frame from the toast pass, and none are taken under a modal.
+- `applicationWillTerminate:` releases the page (script message handler removed, navigation
+  delegate cleared, page and overlay out of the view tree) and removes the `noriba-cli` socket
+  (`viewer::ipc::remove_sockets_at_exit`) before AppKit exits
+  (`tests/viewer_exit_macos.rs`, `harness = false`, re-executes itself and quits a child for
+  real, also from the ExitApp sheet over a focused page). A `terminate:` sent while a sheet is
+  attached is ignored by AppKit without asking `applicationShouldTerminate:` (pre-existing since
+  v0.4.20), so the test quits through the sheet's Quit button.
+- Test harness: `WindowClass::Offscreen` windows use `NSWindowAnimationBehavior::None`: an
+  animated off-screen window leaked `NSAnimation` GCD workers (blocked in
+  `-[NSAnimation _runBlocking]`), and after ~64 harnesses the exhausted GCD pool stalled WebKit
+  page loads in a full `macos_events` run. The harness page is hidden (off-screen window), so
+  WebKit runs no animation frames there (`document.visibilityState` is `hidden`); a test that
+  needs one belongs on a real display (manual row).
+- `cargo xtask bundle` ships `noriba-cli` as `Contents/MacOS/noriba-cli` (spec 6.1): signed on
+  its own first (`--identifier rocks.tably.noriba-cli`, hardened runtime, no `--deep`), then the
+  app; `verify` checks both executables for the runtime flag and no entitlements, and
+  `build_bundle` runs `noriba-cli --version` from the signed bundle before replacing the old one.
+  The shells' `PATH` gets the app's `Contents/MacOS` (plan 1 `apply_session_env`).
+- File watching: `fseventsd` registration is a synchronous RPC (about 1 s under load), so watches
+  are registered off the loader thread and the first load never waits for it; tests that change
+  a file wait for the registration (`wait_registered`).
+- QA: `docs/qa/viewer.toml` VIEW-022..028 / 032 / 035 now cover macOS too, VIEW-036..042
+  (macOS keys / mouse / focus auto, VIEW-039 / 041 / 042 manual, VIEW-040 memory measure),
+  `docs/qa/macos-events.toml` MEV-027..039, `docs/qa/app-bundle.toml` BUNDLE-015 / 016.
 
 v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
 PoC — 7-spike technology validation for macOS Apple Silicon port. All 7 spikes
@@ -1405,6 +1586,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo check-mac                               # type-check the workspace for aarch64-apple-darwin (no macOS host needed)
 cargo check-win                               # type-check the workspace for x86_64-pc-windows-msvc (no Windows host needed)
 
+cargo test -p noriba-gui --test viewer_exit_windows -- --include-ignored  # viewer exit test + its leak self-checks (Windows)
 cargo xtask qa lint                           # validate docs/qa/*.toml
 cargo xtask qa run [--record <ver>]           # all QA gates on this OS (--record needs a clean tree)
 cargo xtask qa run --gates lint,build,test,link  # quick link/test check while editing manifests (not allowed with --record); report: target/qa/<UTC stamp>-<os>/report.md
@@ -1570,7 +1752,8 @@ Key patterns that are easy to break:
   `modal_wnd_proc`, and native windows are only created / destroyed by
   `modal::flush_all` outside any handler borrow - never call Win32 window
   creation / destruction from inside `App`. On macOS, `performKeyEquivalent:` asks the router before AppKit
-  (v0.5.0-mac.4), and `NSMenu` key equivalents are rendered from the same
+  (v0.5.0-mac.4; since v0.5.0 plan 3 only the `ContainerView`'s does, the `TerminalView`'s
+  forwards to super), and `NSMenu` key equivalents are rendered from the same
   table via `shortcut::key_equivalent_for` — never hand-write a menu
   shortcut string. On macOS every redraw request goes through the coalesced
   `RedrawScheduler` (never call AppKit's redraw directly), and
@@ -1666,15 +1849,21 @@ exit on a working title, OSC 133 D, or user input - input ends a wait of any
 source unless the current title still classifies as waiting, so an agent that
 exits without OSC 133 D does not leave ✋ behind once the shell retitles; a shell
 that never retitles keeps the agent's waiting title, so ✋ stays until a working
-title or OSC 133 D arrives) and `jump`. `AppState::attention` holds the waiting terminals.
+title or OSC 133 D arrives; 2026-10-07: a terminal becoming looked at - it turns active while
+the window is focused, or the window comes back with it active - acknowledges its wait of any
+source (`AttentionTracker::acknowledge`, run by `App::acknowledge_newly_seen_wait` before the
+frame's cues, so a cue arriving as the user looks stays; the unchanged title never re-enters,
+a new notification or BEL does; a wait that starts on the terminal already in front of the user
+stays until input or the agent moves on) and `jump`. `AppState::attention` holds the waiting terminals.
 Antigravity CLI sets no title by default and sends `OSC 9` only with
 `notifications: true` in `~/.gemini/antigravity-cli/settings.json` (known
 limitation: otherwise it is not detected; its approval prompt sends nothing).
 Badges are colour emoji, right to left 👻 (DEAD, 16px slot in the gallery) 🔺 ✋
 🔊 ⏳; a waiting terminal hides ⏳ and 🔊 at display time
 (`TerminalBadges::stack`). `Ctrl+Shift+J` / `⌘J` activates the next waiting
-terminal oldest-first across projects (expanding its project, wrapping, never
-clearing the wait; ignored under a modal). Entering a wait in the background
+terminal oldest-first across projects (expanding its project, wrapping; the terminal jumped to
+is acknowledged like any activation, so repeated jumps walk the remaining waits; ignored under a
+modal). Entering a wait in the background
 requests one taskbar flash / Dock bounce. Sessions that enable DECSET 1004
 receive focus reports on window focus and active-terminal changes; on Windows
 every session gets them, because ConPTY itself sends `?1004h` at startup (spec
@@ -1746,6 +1935,7 @@ Invariants to preserve:
   no-activate tool windows that must not take the foreground; call `pump()` for
   messages DefWindowProc posts).
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new live OS read on macOS goes through `platform/macos/os_state`, a new OS side effect through `platform/macos/side_effects`; a new AppKit selector gets a MEV-* row and a `macos_events` test.
+- **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (an `evaluateJavaScript` result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`.
 - **`Pty` is a trait** with `NativePty` (real PTY via portable-pty: ConPTY on
   Windows, openpty on unix) and `FakePty`
   (in-memory) implementations. Prefer `FakePty` for unit tests that need
