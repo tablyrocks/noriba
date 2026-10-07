@@ -55,6 +55,36 @@ fn changing_the_color_scheme_changes_the_theme_without_a_new_doc_version() {
     assert_ne!(before.theme.vars, after.theme.vars);
 }
 
+/// Changing the terminal font in Terminal Settings re-themes the page at
+/// once (size and monospace family), without a new document version.
+#[test]
+fn changing_the_terminal_font_changes_the_page_font_without_a_new_doc_version() {
+    let (mut app, _tid) = app_with_viewer();
+    app.render().unwrap();
+    let before = app.window().test_viewer_surface().unwrap();
+    let mut t = app.settings().terminal.clone();
+    t.font.size = 20.0;
+    t.font.family = "Consolas".into();
+    let wsl = app.settings().drag_drop.wsl_translate_paths;
+    app.confirm_terminal_settings(t, wsl);
+    app.render().unwrap();
+    let after = app.window().test_viewer_surface().unwrap();
+    assert_eq!(after.doc_version, before.doc_version);
+    let get = |s: &crate::viewer::surface::ViewerSurfaceSpec, k: &str| {
+        s.theme
+            .vars
+            .iter()
+            .find(|(n, _)| *n == k)
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(get(&after, "--font-size").as_deref(), Some("20px"));
+    assert!(
+        get(&after, "--mono-font")
+            .unwrap()
+            .starts_with("\"Consolas\"")
+    );
+}
+
 #[test]
 fn copy_request_status_and_focus_are_declared() {
     let (mut app, tid) = app_with_viewer();

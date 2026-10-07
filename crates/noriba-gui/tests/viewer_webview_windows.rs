@@ -473,6 +473,52 @@ fn a_drag_in_the_page_selects_text_without_a_leave() {
 }
 
 #[test]
+fn the_page_text_follows_the_terminal_font_size_and_its_code_the_terminal_family() {
+    let mut f = Fixture::open("# Title\n\nprose `inline`\n\n```\nblock\n```\n");
+    f.ready_page();
+    f.until_eval(
+        "document.querySelector('#doc pre')?.textContent",
+        "\"block\\n\"",
+    );
+    let style = |f: &mut Fixture, sel: &str, prop: &str| {
+        f.eval(&format!(
+            "getComputedStyle(document.querySelector('{sel}')).{prop}"
+        ))
+    };
+    // The fixture's terminal font (settings default) comes through.
+    let size = f.app().settings().terminal.font.size;
+    f.until_eval(
+        "getComputedStyle(document.body).fontSize",
+        &format!("\"{size}px\""),
+    );
+
+    let mut t = f.app().settings().terminal.clone();
+    t.font.size = 20.0;
+    t.font.family = "Consolas".into();
+    let wsl = f.app().settings().drag_drop.wsl_translate_paths;
+    f.app().confirm_terminal_settings(t, wsl);
+    f.until_eval("getComputedStyle(document.body).fontSize", "\"20px\"");
+    for sel in ["#doc p", "#doc p code", "#doc pre"] {
+        assert_eq!(style(&mut f, sel, "fontSize"), "\"20px\"", "{sel}");
+    }
+    let mono = style(&mut f, "#doc pre", "fontFamily");
+    assert!(
+        mono.starts_with("\"Consolas") || mono.starts_with("\"\\\"Consolas"),
+        "{mono}"
+    );
+    let prose = style(&mut f, "#doc p", "fontFamily");
+    assert!(
+        !prose.contains("Consolas"),
+        "prose stays proportional: {prose}"
+    );
+    // Raw mode is the Markdown source: the terminal family too.
+    assert!(
+        style(&mut f, "#raw", "fontFamily").contains("Consolas"),
+        "Raw uses the terminal family"
+    );
+}
+
+#[test]
 fn a_scroll_right_after_a_document_arrives_is_kept() {
     // The document's scroll used to be restored on the next animation frame,
     // which undid any scroll that landed between the push and that frame.

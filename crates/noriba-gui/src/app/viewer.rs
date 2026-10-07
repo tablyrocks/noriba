@@ -8,7 +8,7 @@ use noriba_viewer::protocol::{IpcRequest, IpcResponse, PageMessage};
 use super::App;
 use crate::state::ids::TerminalId;
 use crate::viewer::state::{DocStatus, ViewMode};
-use crate::viewer::surface::{ViewerSurfaceSpec, page_theme, status_text};
+use crate::viewer::surface::{ViewerSurfaceSpec, page_theme_with_font, status_text};
 use crate::viewer::watch::{LoadEvent, WatchKey};
 use crate::widget_id::WidgetId;
 
@@ -556,7 +556,7 @@ impl App {
             doc_version: s.version,
             content: s.content.clone(),
             mode: s.mode,
-            theme: page_theme(self.current_color_scheme()),
+            theme: page_theme_with_font(self.current_color_scheme(), &self.settings.terminal.font),
             scroll: s.scroll,
             status_text: self
                 .state

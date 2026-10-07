@@ -419,7 +419,7 @@ tests = [
 
 [[item]]
 id = "VIEW-018"
-title = "ViewerSurfaceSpec: declared only for the active terminal's viewer, hidden under an inline modal, carries copy request / status / focus, resends the document after page-ready, a scheme change changes the theme without a new document version; page colors follow the terminal scheme and stay readable on every built-in scheme (Windows also drops a destroyed window's viewer slot)"
+title = "ViewerSurfaceSpec: declared only for the active terminal's viewer, hidden under an inline modal, carries copy request / status / focus, resends the document after page-ready, a scheme change or a terminal font change re-themes the page without a new document version; the page body size is the terminal font size and its monospaced parts use the terminal family (escaped as one CSS string), while prose stays proportional (Windows checks the computed styles in a real WebView2); page colors follow the terminal scheme and stay readable on every built-in scheme (Windows also drops a destroyed window's viewer slot)"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -429,6 +429,9 @@ tests = [
   "noriba-gui[lib]::app::tests::viewer_surface::copy_request_status_and_focus_are_declared",
   "noriba-gui[lib]::app::tests::viewer_surface::page_ready_makes_the_next_declaration_resend_the_document",
   "noriba-gui[lib]::app::tests::viewer_surface::changing_the_color_scheme_changes_the_theme_without_a_new_doc_version",
+  "noriba-gui[lib]::app::tests::viewer_surface::changing_the_terminal_font_changes_the_page_font_without_a_new_doc_version",
+  "noriba-gui[lib]::viewer::surface::tests::the_page_font_follows_the_terminal_font",
+  "noriba-gui[lib]::viewer::surface::tests::a_font_name_cannot_break_out_of_the_css_string",
   "noriba-gui[lib]::viewer::surface::tests::derived_colors_follow_the_spec",
   "noriba-gui[lib]::viewer::surface::tests::every_builtin_scheme_defines_the_same_variables",
   "noriba-gui[lib]::viewer::surface::tests::dark_schemes_give_a_dark_page_and_light_ones_a_light_page",
@@ -445,6 +448,10 @@ tests_windows = [
   "noriba-gui[lib]::viewer::surface::tests::dark_schemes_give_a_dark_page_and_light_ones_a_light_page",
   "noriba-gui[lib]::viewer::surface::tests::text_colors_stay_readable_on_every_builtin_scheme",
   "noriba-gui[lib]::platform::windows::tests::a_destroyed_window_drops_its_viewer_slot_and_a_new_one_starts_empty",
+  "noriba-gui[lib]::app::tests::viewer_surface::changing_the_terminal_font_changes_the_page_font_without_a_new_doc_version",
+  "noriba-gui[lib]::viewer::surface::tests::the_page_font_follows_the_terminal_font",
+  "noriba-gui[lib]::viewer::surface::tests::a_font_name_cannot_break_out_of_the_css_string",
+  "noriba-gui[test:viewer_webview_windows]::the_page_text_follows_the_terminal_font_size_and_its_code_the_terminal_family",
 ]
 tests_macos = [
   "noriba-gui[lib]::app::tests::viewer_surface::surface_is_declared_only_for_the_active_terminals_viewer",
@@ -456,6 +463,9 @@ tests_macos = [
   "noriba-gui[lib]::viewer::surface::tests::every_builtin_scheme_defines_the_same_variables",
   "noriba-gui[lib]::viewer::surface::tests::dark_schemes_give_a_dark_page_and_light_ones_a_light_page",
   "noriba-gui[lib]::viewer::surface::tests::text_colors_stay_readable_on_every_builtin_scheme",
+  "noriba-gui[lib]::app::tests::viewer_surface::changing_the_terminal_font_changes_the_page_font_without_a_new_doc_version",
+  "noriba-gui[lib]::viewer::surface::tests::the_page_font_follows_the_terminal_font",
+  "noriba-gui[lib]::viewer::surface::tests::a_font_name_cannot_break_out_of_the_css_string",
 ]
 
 [[item]]

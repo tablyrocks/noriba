@@ -217,6 +217,42 @@ pub fn page_theme(scheme: &ColorSchemePreset) -> PageTheme {
     }
 }
 
+/// Generic monospace fallbacks after the terminal's own family (the page
+/// may lack it, e.g. a family only the terminal's font loader resolves).
+const MONO_FALLBACKS: &str = "\"Cascadia Mono\", Menlo, Consolas, monospace";
+
+/// `page_theme` plus the terminal font: the page is read side by side with
+/// the terminal, so its body size is the terminal's (both in DIP = CSS px)
+/// and its monospaced parts (code, Raw) use the terminal's family. Prose
+/// stays proportional on purpose (long text reads better).
+pub fn page_theme_with_font(
+    scheme: &ColorSchemePreset,
+    font: &noriba_config::settings::FontSettings,
+) -> PageTheme {
+    let mut theme = page_theme(scheme);
+    theme.vars.push(("--font-size", format!("{}px", font.size)));
+    theme.vars.push((
+        "--mono-font",
+        format!("{}, {MONO_FALLBACKS}", css_string(&font.family)),
+    ));
+    theme
+}
+
+/// `s` as one double-quoted CSS string: quotes and backslashes escaped,
+/// control characters dropped.
+fn css_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars().filter(|c| !c.is_control()) {
+        if c == '"' || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('"');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -304,5 +340,45 @@ mod tests {
             var(&l, "--accent"),
             css_hex(find_color_scheme("noriba-light").unwrap().palette[4])
         );
+    }
+
+    /// Read side by side with the terminal: the page's body size is the
+    /// terminal's (both DIP = CSS px) and its monospaced parts use the
+    /// terminal's family, with generic fallbacks after it.
+    #[test]
+    fn the_page_font_follows_the_terminal_font() {
+        let s = find_color_scheme("noriba-dark").unwrap();
+        let font = noriba_config::settings::FontSettings {
+            family: "Cascadia Code".into(),
+            size: 18.5,
+        };
+        let t = page_theme_with_font(s, &font);
+        assert_eq!(var(&t, "--font-size"), "18.5px");
+        let mono = var(&t, "--mono-font");
+        assert!(mono.starts_with("\"Cascadia Code\", "), "{mono}");
+        assert!(mono.ends_with("monospace"), "{mono}");
+    }
+
+    /// A family name is user text: quotes and backslashes are escaped so it
+    /// stays one CSS string, and control characters are dropped.
+    #[test]
+    fn a_font_name_cannot_break_out_of_the_css_string() {
+        let s = find_color_scheme("noriba-dark").unwrap();
+        let font = noriba_config::settings::FontSettings {
+            family: "Evil\"; } body { display:none \\ \n".into(),
+            size: 14.0,
+        };
+        let mono = page_theme_with_font(s, &font)
+            .vars
+            .iter()
+            .find(|(k, _)| *k == "--mono-font")
+            .unwrap()
+            .1
+            .clone();
+        assert!(
+            mono.starts_with("\"Evil\\\"; } body { display:none \\\\ \", "),
+            "{mono}"
+        );
+        assert!(!mono.contains('\n'), "{mono}");
     }
 }
