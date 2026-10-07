@@ -10,3 +10,13 @@ mod traits;
 pub use fake::FakePty;
 pub use native::{NativePty, PtySpec, WakeFn};
 pub use traits::{ProcessExitStatus, Pty, PtyError};
+
+/// The value of `key` in the environment a spawned child starts from,
+/// before `PtySpec.env` is applied. On Windows portable-pty rebuilds it
+/// from the registry (system + user), so it can differ from this
+/// process's own environment (e.g. folders `cargo run` added to PATH).
+pub fn child_base_env(key: &str) -> Option<std::ffi::OsString> {
+    portable_pty::CommandBuilder::new("noriba-env-probe")
+        .get_env(key)
+        .map(std::ffi::OsStr::to_os_string)
+}

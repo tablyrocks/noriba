@@ -851,7 +851,13 @@ console bin and `docs/qa/viewer.toml` (VIEW-001..021). Invariants to preserve:
   and a stale one is dropped.
 - All four shell launch paths (spawn, restore, first run, reconnect) go through
   `apply_session_env` (`NORIBA_TERMINAL_ID`, `NORIBA_IPC`, exe dir at the end of `PATH`,
-  `WSLENV` for WSL).
+  and for WSL `NORIBA_CLI` = the `noriba-cli.exe` path plus `WSLENV` entries
+  `NORIBA_TERMINAL_ID:NORIBA_IPC:NORIBA_CLI/p`). Decide what to add from the environment the
+  child actually starts from (`noriba_pty::child_base_env`), never from noriba's own: on Windows
+  portable-pty rebuilds a child's environment from the registry, so a folder only on noriba's
+  PATH (`cargo run` adds `target\debug`) is not on the child's. The WSL hooks' `noriba-cli()`
+  tries `$NORIBA_CLI` before `noriba-cli.exe` on PATH, because `appendWindowsPath=false` (a
+  common `/etc/wsl.conf` setting) hides the Windows PATH from WSL.
 - `noriba-cli` is a separate console bin (`open` / `close`); the GUI `noriba` has no `open` /
   `close`. It must not panic on a closed stdout.
 - The IPC endpoint is restricted to the current user: the Windows pipe DACL grants only the

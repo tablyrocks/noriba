@@ -963,6 +963,55 @@ fn zsh_cli(h: &Hooks, dir: &Path, script: &str) -> String {
         )))
 }
 
+/// WSL with `appendWindowsPath=false`: the exe is not on PATH (an empty
+/// folder is), noriba passes its path in NORIBA_CLI at shell start, and the
+/// hook's `noriba-cli()` runs it.
+fn cli_not_on_path(h: &Hooks) -> (PathBuf, PathBuf) {
+    let exe = fake_cli_dir(h, false).join("noriba-cli.exe");
+    let empty = h.home.join("emptybin");
+    fs::create_dir_all(&empty).unwrap();
+    (empty, exe)
+}
+
+#[test]
+fn bash_noriba_cli_uses_the_exe_noriba_passes_when_it_is_not_on_path() {
+    let h = hooks();
+    let (path_dir, exe) = cli_not_on_path(&h);
+    let out = run(Command::new("/bin/bash")
+        .env_clear()
+        .env("HOME", &h.home)
+        .env("PATH", cli_path(&path_dir))
+        .env("LANG", "en_US.UTF-8")
+        .env("NORIBA_CLI", &exe)
+        .arg("--rcfile")
+        .arg(h.hook.join("bash-rcfile.sh"))
+        .arg("-i")
+        .arg("-c")
+        .arg("noriba-cli open a.md"));
+    assert!(out.contains("EXE args=[open a.md]"), "{out:?}");
+    assert!(out.contains("WSL_DISTRO_NAME"), "{out:?}");
+}
+
+#[test]
+fn zsh_noriba_cli_uses_the_exe_noriba_passes_when_it_is_not_on_path() {
+    let h = hooks();
+    let (path_dir, exe) = cli_not_on_path(&h);
+    let out = run(Command::new("/bin/zsh")
+        .env_clear()
+        .env("HOME", &h.home)
+        .env("PATH", cli_path(&path_dir))
+        .env("LANG", "en_US.UTF-8")
+        .env("NORIBA_CLI", &exe)
+        .arg("-f")
+        .arg("-c")
+        .arg(format!(
+            "source '{}'; noriba-cli open a.md",
+            h.hook.join("noriba-integration.zsh").display()
+        )));
+    assert!(out.contains("EXE args=[open a.md]"), "{out:?}");
+    assert!(out.contains("WSL_DISTRO_NAME"), "{out:?}");
+}
+
 #[test]
 fn bash_noriba_cli_falls_back_to_the_exe_and_passes_the_distro_name() {
     let h = hooks();

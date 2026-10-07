@@ -24,9 +24,14 @@ typeset -g _noriba_saw_exec=
 typeset -g _noriba_last_pwd=
 typeset -g _noriba_line_init_added=
 
-# v0.5.0: WSL fallback for noriba-cli (see bash-rcfile.sh).
-if (( ! $+commands[noriba-cli] )) && (( $+commands[noriba-cli.exe] )); then
-    noriba-cli() { WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME" noriba-cli.exe "$@"; }
+# v0.5.0: WSL fallback for noriba-cli (see bash-rcfile.sh): the path noriba
+# passes in NORIBA_CLI first, then the .exe on PATH.
+if (( ! $+commands[noriba-cli] )); then
+    if [[ -n $NORIBA_CLI && -x $NORIBA_CLI ]]; then
+        noriba-cli() { WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME" "$NORIBA_CLI" "$@"; }
+    elif (( $+commands[noriba-cli.exe] )); then
+        noriba-cli() { WSLENV="${WSLENV:+$WSLENV:}WSL_DISTRO_NAME" noriba-cli.exe "$@"; }
+    fi
 fi
 
 # Percent-encode $1 byte by byte into REPLY: everything outside

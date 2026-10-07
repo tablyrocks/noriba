@@ -312,11 +312,11 @@ tests_windows = [
 
 [[item]]
 id = "VIEW-013"
-title = "Shell environment: spawned, restored, first-run and reconnected terminals get NORIBA_TERMINAL_ID (stable across reconnect) and NORIBA_IPC, the exe folder is appended to PATH once, WSL sessions extend WSLENV keeping the user's entries, nothing is added without an IPC server"
+title = "Shell environment: spawned, restored, first-run and reconnected terminals get NORIBA_TERMINAL_ID (stable across reconnect) and NORIBA_IPC, the exe folder is appended to PATH once, WSL sessions get NORIBA_CLI (the exe path) and extend WSLENV with NORIBA_TERMINAL_ID:NORIBA_IPC:NORIBA_CLI/p keeping the user's entries, nothing is added without an IPC server (Windows also: the exe folder is appended when only noriba's own PATH has it, since portable-pty rebuilds the child's environment from the registry)"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
-tests = [
+tests_windows = [
   "noriba-gui[test:viewer_session_env]::spawned_terminals_get_their_own_id_in_the_env",
   "noriba-gui[test:viewer_session_env]::restored_and_first_run_terminals_get_env",
   "noriba-gui[test:viewer_session_env]::reconnect_keeps_the_same_terminal_id",
@@ -324,11 +324,23 @@ tests = [
   "noriba-gui[lib]::viewer::session_env::tests::terminal_id_and_endpoint_are_added_and_existing_env_is_kept",
   "noriba-gui[lib]::viewer::session_env::tests::exe_dir_is_appended_to_path_once",
   "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_extend_wslenv_keeping_the_users_entries",
+  "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_get_the_cli_path_translated_through_wslenv",
+  "noriba-gui[lib]::viewer::session_env::tests::exe_dir_is_appended_when_only_noribas_own_path_has_it",
+]
+tests_macos = [
+  "noriba-gui[test:viewer_session_env]::spawned_terminals_get_their_own_id_in_the_env",
+  "noriba-gui[test:viewer_session_env]::restored_and_first_run_terminals_get_env",
+  "noriba-gui[test:viewer_session_env]::reconnect_keeps_the_same_terminal_id",
+  "noriba-gui[test:viewer_session_env]::without_a_viewer_env_nothing_is_added",
+  "noriba-gui[lib]::viewer::session_env::tests::terminal_id_and_endpoint_are_added_and_existing_env_is_kept",
+  "noriba-gui[lib]::viewer::session_env::tests::exe_dir_is_appended_to_path_once",
+  "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_extend_wslenv_keeping_the_users_entries",
+  "noriba-gui[lib]::viewer::session_env::tests::wsl_sessions_get_the_cli_path_translated_through_wslenv",
 ]
 
 [[item]]
 id = "VIEW-014"
-title = "The WSL bash / zsh hooks define a noriba-cli() fallback (their text is checked on both OSes); on macOS the real bash and zsh run it: it falls back to the exe passing the distro name, and a noriba-cli already on PATH is not shadowed"
+title = "The WSL bash / zsh hooks define a noriba-cli() fallback that tries $NORIBA_CLI before noriba-cli.exe on PATH (their text is checked on both OSes); on macOS the real bash and zsh run it: it runs the NORIBA_CLI exe when the exe is not on PATH (WSL appendWindowsPath=false), falls back to the exe on PATH, passes the distro name, and a noriba-cli already on PATH is not shadowed"
 introduced = "v0.5.0"
 os = ["windows", "macos"]
 kind = "auto"
@@ -337,6 +349,8 @@ tests = [
 ]
 tests_macos = [
   "noriba-gui[lib]::shell_integration::tests::bash_and_zsh_hooks_define_a_noriba_cli_fallback_for_wsl",
+  "noriba-gui[test:shell_integration_unix]::bash_noriba_cli_uses_the_exe_noriba_passes_when_it_is_not_on_path",
+  "noriba-gui[test:shell_integration_unix]::zsh_noriba_cli_uses_the_exe_noriba_passes_when_it_is_not_on_path",
   "noriba-gui[test:shell_integration_unix]::bash_noriba_cli_falls_back_to_the_exe_and_passes_the_distro_name",
   "noriba-gui[test:shell_integration_unix]::bash_noriba_cli_on_path_is_not_shadowed",
   "noriba-gui[test:shell_integration_unix]::zsh_noriba_cli_falls_back_to_the_exe_and_passes_the_distro_name",
