@@ -343,12 +343,12 @@ impl Window {
     /// The toast rects (DIP) the last frame drew on the overlay: the only
     /// places the overlay takes the pointer. Touches only the overlay's own
     /// state (no AppKit call), so the App sets it while rendering.
-    pub fn set_overlay_hit_rects(&self, rects: Vec<Rect>) {
+    pub fn set_overlay_hit_rects(&self, rects: impl Iterator<Item = Rect>) {
         let overlay = self
             .with_viewer_host(|h| h.page.as_ref().map(|p| p.overlay.clone()))
             .flatten();
         if let Some(overlay) = overlay {
-            overlay.set_hit_rects(rects);
+            overlay.set_hit_rects(rects.collect());
         }
     }
 

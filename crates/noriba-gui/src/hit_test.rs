@@ -61,14 +61,14 @@ impl HitTestMap {
     }
 
     /// The rects of the entries pushed at or after index `start` (a `len()`
-    /// taken before a pass), in push order.
-    pub fn rects_from(&self, start: usize) -> Vec<Rect> {
+    /// taken before a pass), in push order. An iterator, so a caller that
+    /// does not need them (Windows' overlay) allocates nothing.
+    pub fn rects_from(&self, start: usize) -> impl Iterator<Item = Rect> + '_ {
         self.entries
             .get(start..)
             .unwrap_or_default()
             .iter()
             .map(|e| e.rect)
-            .collect()
     }
 
     pub fn len(&self) -> usize {
@@ -106,8 +106,11 @@ mod tests {
         m.push(Rect::new(0.0, 0.0, 10.0, 10.0), 0.0, WidgetId::Sidebar);
         let start = m.len();
         m.push(Rect::new(5.0, 6.0, 7.0, 8.0), 0.0, WidgetId::MainTerminal);
-        assert_eq!(m.rects_from(start), vec![Rect::new(5.0, 6.0, 7.0, 8.0)]);
-        assert!(m.rects_from(m.len()).is_empty());
-        assert!(m.rects_from(m.len() + 3).is_empty());
+        assert_eq!(
+            m.rects_from(start).collect::<Vec<_>>(),
+            vec![Rect::new(5.0, 6.0, 7.0, 8.0)]
+        );
+        assert_eq!(m.rects_from(m.len()).count(), 0);
+        assert_eq!(m.rects_from(m.len() + 3).count(), 0);
     }
 }

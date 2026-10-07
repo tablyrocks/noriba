@@ -637,12 +637,12 @@ impl App {
         if had_overlay {
             // The overlay takes the pointer only over the toasts it drew
             // (none under a modal, none when it failed); macOS `hitTest:`.
-            let rects = if overlay_failed {
-                Vec::new()
+            let start = if overlay_failed {
+                hits.len()
             } else {
-                hits.rects_from(toasts_from)
+                toasts_from
             };
-            self.window().set_overlay_hit_rects(rects);
+            self.window().set_overlay_hit_rects(hits.rects_from(start));
         }
         if overlay_failed {
             // The main pass reached the screen: keep its hits. Without the
