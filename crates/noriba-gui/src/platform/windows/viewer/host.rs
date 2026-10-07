@@ -50,6 +50,8 @@ pub(super) struct ViewerHost {
     /// `focus: false` then answers a `GotFocus` (refused or not yet
     /// declared), and the page's focus can be handed back (`declare`).
     pub(super) focus_settled: bool,
+    /// We called `MoveFocus` and its `GotFocus` has not arrived yet.
+    pub(super) move_focus_pending: bool,
     /// Test evaluations: `None` until the script's result arrives.
     pub(super) evals: HashMap<u64, Option<String>>,
     pub(super) next_eval: u64,
@@ -76,6 +78,7 @@ impl ViewerHost {
             focus_applied: None,
             page_has_focus: false,
             focus_settled: true,
+            move_focus_pending: false,
             evals: HashMap::new(),
             next_eval: 1,
             crash_reloaded_at: None,
@@ -176,6 +179,17 @@ impl ViewerHost {
                 }
             }
             Internal::PageFocus(focused) => {
+                let move_pending = std::mem::take(&mut self.move_focus_pending);
+                let still_wanted = self.declared.as_ref().is_some_and(|s| s.focus);
+                if focused && on_got_focus(move_pending, still_wanted) == GotFocus::HandBack {
+                    // The LostFocus this causes is reported as usual.
+                    self.page_has_focus = true;
+                    unsafe {
+                        let _ =
+                            windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.hwnd));
+                    }
+                    return;
+                }
                 self.page_has_focus = focused;
                 if focused {
                     // Until the App has seen this and declared again, a
@@ -217,6 +231,7 @@ impl ViewerHost {
         self.pointer_inside = false;
         self.focus_applied = None;
         self.page_has_focus = false;
+        self.move_focus_pending = false;
         super::send_event(self.hwnd, ViewerEvent::Unavailable(shown.to_string()));
     }
 
@@ -286,6 +301,7 @@ impl ViewerHost {
         if want_focus && self.focus_applied != Some(true) {
             wv.move_focus();
             self.focus_applied = Some(true);
+            self.move_focus_pending = !self.page_has_focus;
         } else if !want_focus {
             // Hand keyboard focus back to the window only while the page
             // still holds it: after a `LostFocus` (the window was
@@ -314,6 +330,27 @@ const CRASH_STABLE: Duration = Duration::from_secs(30);
 /// before the document is pushed, so it would re-arm the reload forever.
 fn crash_gives_up(reloaded_at: Option<Instant>, now: Instant) -> bool {
     reloaded_at.is_some_and(|t| now.saturating_duration_since(t) < CRASH_STABLE)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GotFocus {
+    /// Tell the App (it decides whether the page may hold focus).
+    Report,
+    /// Give focus straight back to the window, unreported.
+    HandBack,
+}
+
+/// What to do with a `GotFocus`. One that answers our own `MoveFocus`
+/// (`move_pending`) after `focus: false` was declared (`still_wanted` is
+/// false) is late: the user already asked for the terminal again (e.g.
+/// Ctrl+Shift+E twice quickly), so reporting it would pull focus back into
+/// the page. Every other `GotFocus` (a click) is the user's choice.
+pub(super) fn on_got_focus(move_pending: bool, still_wanted: bool) -> GotFocus {
+    if move_pending && !still_wanted {
+        GotFocus::HandBack
+    } else {
+        GotFocus::Report
+    }
 }
 
 /// `#rrggbb` (the shape `viewer::surface::css_hex` produces).
@@ -347,6 +384,20 @@ mod tests {
         let t0 = Instant::now();
         assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE));
         assert!(!crash_gives_up(Some(t0), t0 + CRASH_STABLE * 4));
+    }
+
+    /// Ctrl+Shift+E pressed twice quickly: the `GotFocus` answering the
+    /// first `MoveFocus` arrives after `focus: false` was declared. It must
+    /// be handed back, not reported (the App would accept it and pull focus
+    /// back into the page). Any other `GotFocus` reaches the App.
+    #[test]
+    fn a_late_answer_to_our_own_move_focus_is_handed_back() {
+        use super::{GotFocus, on_got_focus};
+        assert_eq!(on_got_focus(true, false), GotFocus::HandBack);
+        assert_eq!(on_got_focus(true, true), GotFocus::Report);
+        // A click into the page (no MoveFocus pending) is the user's choice.
+        assert_eq!(on_got_focus(false, false), GotFocus::Report);
+        assert_eq!(on_got_focus(false, true), GotFocus::Report);
     }
 
     #[test]
