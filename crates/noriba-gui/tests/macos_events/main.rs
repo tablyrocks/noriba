@@ -569,6 +569,20 @@ const TESTS: &[MainThreadTest] = &[
     MainThreadTest {
         timeout: std::time::Duration::from_secs(60),
         ..test_runner::test(
+            "viewer::mev032_the_overlay_presents_only_when_its_toasts_change",
+            viewer::mev032_the_overlay_presents_only_when_its_toasts_change,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_an_unserialisable_eval_result_is_an_error",
+            viewer::view024_an_unserialisable_eval_result_is_an_error,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
             "viewer::view032_a_failed_page_is_reported_in_the_body",
             viewer::view032_a_failed_page_is_reported_in_the_body,
         )

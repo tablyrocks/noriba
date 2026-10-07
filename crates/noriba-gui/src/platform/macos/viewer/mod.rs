@@ -23,7 +23,7 @@ use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{ClassType, MainThreadOnly, Message};
 use objc2_app_kit::{NSColor, NSResponder, NSView, NSWindowOrderingMode};
 use objc2_foundation::{
-    MainThreadMarker, NSError, NSJSONSerialization, NSJSONWritingOptions, NSNumber,
+    MainThreadMarker, NSArray, NSError, NSJSONSerialization, NSJSONWritingOptions, NSNumber,
     NSObjectNSKeyValueCoding, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
     NSURLRequest,
 };
@@ -406,14 +406,24 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
     // SAFETY: `delegate` is a live WKNavigationDelegate, kept alive by
     // `Page` for as long as the web view exists.
     unsafe { web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
-    // SAFETY: `drawsBackground` is a KVC key WKWebView supports on macOS
-    // (there is no public setter); the value is an NSNumber BOOL.
-    unsafe {
-        web.setValue_forKey(
-            Some(&NSNumber::new_bool(false)),
-            &NSString::from_str("drawsBackground"),
-        )
-    };
+    // `drawsBackground` has no public setter; KVC reaches WebKit's private
+    // `_setDrawsBackground:`. Setting a key the class does not answer raises
+    // an Objective-C exception, so ask first: a WebKit without it only
+    // shows the default white background behind the page.
+    if web.respondsToSelector(objc2::sel!(_setDrawsBackground:)) {
+        // SAFETY: the setter exists (checked above); the value is an
+        // NSNumber BOOL.
+        unsafe {
+            web.setValue_forKey(
+                Some(&NSNumber::new_bool(false)),
+                &NSString::from_str("drawsBackground"),
+            )
+        };
+    } else {
+        tracing::warn!(
+            "viewer: WKWebView has no drawsBackground; the page background may flash white"
+        );
+    }
     // A Force click / three-finger tap on a link would otherwise open
     // WebKit's link-preview popover, which loads the URL in a separate
     // web view outside `decidePolicyForNavigationAction` and the shell CSP
@@ -596,6 +606,15 @@ unsafe fn eval_result_text(result: Option<&AnyObject>, error: Option<&NSError>) 
     let Some(obj) = result else {
         return "undefined".into();
     };
+    // `dataWithJSONObject` raises (it does not return an error) for an
+    // object JSON cannot hold (a NaN, a date, ...). `isValidJSONObject`
+    // checks a top-level array or dictionary only, so the result is checked
+    // wrapped in an array.
+    let wrapped = NSArray::<AnyObject>::from_slice(&[obj]);
+    // SAFETY: a live array of WebKit result objects.
+    if !unsafe { NSJSONSerialization::isValidJSONObject(&wrapped) } {
+        return "error: the result is not JSON-serialisable".into();
+    }
     // SAFETY: WebKit results are JSON-compatible objects (see above);
     // fragments allow a bare string / number at the top level; slashes stay
     // unescaped so a URL reads as JavaScript's `JSON.stringify` writes it.

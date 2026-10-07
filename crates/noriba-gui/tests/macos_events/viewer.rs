@@ -1384,3 +1384,48 @@ pub fn view032_a_termination_before_the_first_commit_loads_the_shell() {
     );
     assert_eq!(platform_error(&h), None);
 }
+
+/// Gate 2 C-I1 (MEV-032): the overlay is presented only when its toasts
+/// change. Idle frames, with or without a toast, leave its drawable alone
+/// (mac.5b's partial frames stay partial), and a skipped frame keeps the
+/// toast's hit target and the overlay's `hitTest:` rects.
+pub fn mev032_the_overlay_presents_only_when_its_toasts_change() {
+    use noriba_gui::widget_id::{ToastKind, WidgetId};
+    let (h, _, tid) = open_viewer("# T\n");
+    ready(&h);
+    h.render();
+    h.pump_until("overlay", |h| {
+        h.with_app(|a| a.test_overlay_present_count())
+            .is_some_and(|n| n > 0)
+    });
+    let count = |h: &MacHarness| h.with_app(|a| a.test_overlay_present_count()).unwrap();
+    let first = count(&h);
+    h.render();
+    h.render();
+    assert_eq!(count(&h), first, "idle frames without toasts");
+    h.with_app(|a| a.test_push_completion_toast(tid));
+    h.render();
+    assert_eq!(count(&h), first + 1, "the new toast is drawn");
+    h.render();
+    assert_eq!(count(&h), first + 1, "an unchanged toast is not redrawn");
+    let card = h
+        .with_app(|a| a.test_widget_rect(&WidgetId::ToastCard(tid, ToastKind::Completion)))
+        .expect("the card stays a hit target on a skipped frame");
+    let p = h.dip_to_container_point(card.x + card.width / 2.0, card.y + card.height / 2.0);
+    let hit = h.container_hit_test(p).expect("a view at the card");
+    assert!(
+        hit.isKindOfClass(noriba_gui::platform::macos::viewer::OverlayView::class()),
+        "the overlay still takes the card"
+    );
+}
+
+/// Gate 2 C-M3: an `evaluateJavaScript` result JSON cannot hold (a Date
+/// arrives as an NSDate) is reported as an error string instead of raising
+/// inside `NSJSONSerialization`; JSON values still round-trip.
+pub fn view024_an_unserialisable_eval_result_is_an_error() {
+    let (h, _, _) = open_viewer("# T\n");
+    ready(&h);
+    assert_eq!(h.page_eval("[1, 'a', null]"), r#"[1,"a",null]"#);
+    let out = h.page_eval("new Date(0)");
+    assert!(out.starts_with("error:"), "{out}");
+}

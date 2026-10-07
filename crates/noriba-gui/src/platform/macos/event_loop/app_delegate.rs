@@ -88,6 +88,9 @@ define_class!(
             if let Some(window) = view.and_then(|v| v.window_services()) {
                 crate::platform::macos::viewer::shutdown_on_terminate(&window);
             }
+            // AppKit calls `exit()` next, so the App (and its IPC server) is
+            // never dropped: remove the `noriba-cli` socket here.
+            crate::viewer::ipc::remove_sockets_at_exit();
         }
 
         /// A display was attached / detached or its resolution or
