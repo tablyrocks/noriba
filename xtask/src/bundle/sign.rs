@@ -290,18 +290,23 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn verify_rejects_an_unsigned_or_entitled_cli() {
+    fn verify_rejects_a_replaced_or_entitled_cli() {
         let dir = tempfile::tempdir().unwrap();
         let icon = icon();
         let cli = cli_stand_in(dir.path());
 
-        // A CLI copied in after signing breaks the app's seal.
+        // A CLI replaced after signing (the stand-in is only linker-signed)
+        // breaks the app's seal: the strict `codesign --verify` rejects it.
         let app = dir.path().join("a").join("noriba.app");
         std::fs::create_dir_all(app.parent().unwrap()).unwrap();
         assemble(&input(&icon, &cli), &app).unwrap();
         std::fs::remove_file(cli_path(&app)).unwrap();
         std::fs::copy(&cli, cli_path(&app)).unwrap();
-        assert!(verify(&app).is_err());
+        let err = verify(&app).unwrap_err();
+        assert!(
+            err.starts_with("codesign --verify --strict") && err.contains(" failed ("),
+            "rejected by the seal check: {err}"
+        );
 
         // A CLI re-signed with entitlements (and the app re-sealed around
         // it) passes the strict verify but is still rejected.
@@ -319,7 +324,11 @@ mod tests {
         .unwrap();
         assert!(has_entitlements(&cli_path(&app)).unwrap());
         assert!(!has_entitlements(&app).unwrap());
-        assert!(verify(&app).is_err());
+        assert_eq!(
+            verify(&app).unwrap_err(),
+            format!("{} is signed with entitlements", cli_path(&app).display()),
+            "rejected by the entitlement check"
+        );
     }
 
     #[cfg(target_os = "macos")]

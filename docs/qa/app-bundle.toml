@@ -201,7 +201,7 @@ os = ["macos"]
 kind = "auto"
 tests = [
   "xtask[lib]::bundle::sign::tests::assemble_ships_a_signed_runnable_cli_next_to_the_app",
-  "xtask[lib]::bundle::sign::tests::verify_rejects_an_unsigned_or_entitled_cli",
+  "xtask[lib]::bundle::sign::tests::verify_rejects_a_replaced_or_entitled_cli",
 ]
 
 [[item]]
