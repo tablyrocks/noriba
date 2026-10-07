@@ -100,6 +100,18 @@ pub fn css_hex(c: RgbColor) -> String {
     format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2)
 }
 
+/// `#rrggbb` (the shape `css_hex` writes) to RGB; anything else is `None`.
+/// The platforms paint the WebView's own background with the page's
+/// `--bg` so a resize or an overscroll never flashes another colour.
+pub fn parse_hex_rgb(s: &str) -> Option<(u8, u8, u8)> {
+    let hex = s.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some((n(0)?, n(2)?, n(4)?))
+}
+
 fn css_rgba(c: RgbColor, alpha: f32) -> String {
     format!("rgba({}, {}, {}, {alpha})", c.0, c.1, c.2)
 }
@@ -243,6 +255,32 @@ mod tests {
             let t = page_theme(s);
             let got: Vec<_> = t.vars.iter().map(|(k, _)| *k).collect();
             assert_eq!(got, names, "{}", s.id);
+        }
+    }
+
+    #[test]
+    fn parse_hex_rgb_reads_what_css_hex_writes() {
+        assert_eq!(parse_hex_rgb("#1e1f29"), Some((0x1e, 0x1f, 0x29)));
+        let c = RgbColor(0xab, 0x01, 0xff);
+        assert_eq!(parse_hex_rgb(&css_hex(c)), Some((0xab, 0x01, 0xff)));
+        for bad in [
+            "red",
+            "#fff",
+            "1e1f29",
+            "#1e1f2",
+            "#1e1f29aa",
+            "#gg0000",
+            "#+1e1f2",
+        ] {
+            assert_eq!(parse_hex_rgb(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn every_builtin_page_background_parses() {
+        for s in noriba_config::color_scheme::builtin_color_schemes() {
+            let t = page_theme(s);
+            assert!(parse_hex_rgb(var(&t, "--bg")).is_some(), "{}", s.id);
         }
     }
 

@@ -427,6 +427,63 @@ const TESTS: &[MainThreadTest] = &[
             viewer::a_turn_queued_before_shutdown_does_not_recreate_the_page,
         )
     },
+    // The page's DOM: loads and evaluations wait up to 20 s each.
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_markdown_reaches_the_page_dom_with_sourcepos",
+            viewer::view024_markdown_reaches_the_page_dom_with_sourcepos,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_a_saved_change_updates_the_page_without_reloading_it",
+            viewer::view024_a_saved_change_updates_the_page_without_reloading_it,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_images_load_from_the_document_folder_and_escapes_do_not",
+            viewer::view024_images_load_from_the_document_folder_and_escapes_do_not,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_the_page_cannot_navigate_away_from_the_shell",
+            viewer::view024_the_page_cannot_navigate_away_from_the_shell,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_reloading_while_an_image_is_loading_does_not_crash",
+            viewer::view024_reloading_while_an_image_is_loading_does_not_crash,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view024_an_anchor_link_keeps_the_page_fed",
+            viewer::view024_an_anchor_link_keeps_the_page_fed,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view026_a_page_copy_reaches_the_clipboard_as_a_quote",
+            viewer::view026_a_page_copy_reaches_the_clipboard_as_a_quote,
+        )
+    },
+    MainThreadTest {
+        timeout: std::time::Duration::from_secs(60),
+        ..test_runner::test(
+            "viewer::view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered",
+            viewer::view026_a_link_opens_through_the_side_effect_and_a_scroll_is_remembered,
+        )
+    },
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

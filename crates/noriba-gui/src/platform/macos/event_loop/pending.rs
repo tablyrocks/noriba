@@ -182,6 +182,9 @@ pub enum PendingInput {
     /// The viewer WKWebView could not be created; the text is shown in the
     /// viewer body (`App::set_viewer_platform_error`).
     ViewerUnavailable(String),
+    /// A message the viewer page posted (`webkit.messageHandlers.noriba`,
+    /// the JSON text `viewer.js` sends), for `App::on_viewer_message`.
+    ViewerMessage(String),
     /// `performDragOperation:` — Finder dropped `paths` at `(x, y)`
     /// (physical px, top-left origin). Applied through
     /// `App::on_drop_files`, which re-runs the drop gate.

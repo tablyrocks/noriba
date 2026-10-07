@@ -127,6 +127,19 @@ impl MacHarness {
         crate::platform::macos::viewer::shutdown(&self.main_window_services());
     }
 
+    /// Evaluate `js` in the viewer page and wait (pumping, up to 3 s) for
+    /// its result as JSON (`"\"text\""`, `"42"`, `undefined`, `error: ..`).
+    pub fn page_eval(&self, js: &str) -> String {
+        let services = self.main_window_services();
+        let id = services.test_viewer_eval(js);
+        let mut out = None;
+        self.pump_until("page_eval", |_| {
+            out = services.test_viewer_eval_result(id);
+            out.is_some()
+        });
+        out.unwrap_or_default()
+    }
+
     /// `settings` (as loaded from `dir`'s settings.toml by a previous
     /// harness, say), saving into `dir`, which the caller keeps alive.
     /// The settings are used verbatim (unlike `new()`, the clipboard

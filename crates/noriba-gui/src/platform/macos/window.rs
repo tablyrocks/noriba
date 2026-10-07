@@ -190,9 +190,41 @@ impl Window {
             })
             .unwrap_or(false);
         if queue {
-            let window = self.clone();
-            DispatchQueue::main().exec_async(move || window.apply_viewer());
+            self.queue_apply_viewer();
         }
+    }
+
+    /// Queue one `apply_viewer` turn (the caller marked it queued).
+    fn queue_apply_viewer(&self) {
+        let window = self.clone();
+        DispatchQueue::main().exec_async(move || window.apply_viewer());
+    }
+
+    /// The page reported `ready` (its `NoribaPageDelegate`, before the
+    /// message reaches the App): push everything again on the next turn.
+    pub(crate) fn viewer_page_ready_from_platform(&self) {
+        let queue = self
+            .with_viewer_host(|h| {
+                if let Some(p) = h.page.as_mut() {
+                    p.ready = true;
+                    p.sync.reset();
+                }
+                h.wants_turn()
+            })
+            .unwrap_or(false);
+        if queue {
+            self.queue_apply_viewer();
+        }
+    }
+
+    /// The shell is (re)loading: push nothing until it is `ready` again.
+    pub(crate) fn viewer_page_unloaded(&self) {
+        self.with_viewer_host(|h| {
+            if let Some(p) = h.page.as_mut() {
+                p.ready = false;
+                p.sync.reset();
+            }
+        });
     }
 
     /// The queued turn behind `set_viewer_surface`: the terminal view's
@@ -253,6 +285,52 @@ impl Window {
     /// declaration resends it.
     pub fn reset_viewer_pushed(&self) {
         self.viewer.reset_pushed();
+        // The declaration may not change again: queue a turn that resends.
+        let queue = self
+            .with_viewer_host(|h| {
+                if let Some(p) = h.page.as_mut() {
+                    p.sync.reset();
+                }
+                h.wants_turn()
+            })
+            .unwrap_or(false);
+        if queue {
+            self.queue_apply_viewer();
+        }
+    }
+
+    /// Test-only: the page reported `ready` and has not reloaded since.
+    #[doc(hidden)]
+    pub fn test_viewer_page_ready(&self) -> bool {
+        self.with_viewer_host(|h| h.page.as_ref().is_some_and(|p| p.ready))
+            .unwrap_or(false)
+    }
+
+    /// Test-only: start evaluating `js` in the page (`evaluateJavaScript`);
+    /// [`Self::test_viewer_eval_result`] gives its result as JSON.
+    #[doc(hidden)]
+    pub fn test_viewer_eval(&self, js: &str) -> u64 {
+        super::viewer::test_eval(self, js)
+    }
+
+    /// Test-only: the JSON result of `test_viewer_eval` `id` once WebKit
+    /// answered (`undefined` for no value, `error: ..` when it threw).
+    #[doc(hidden)]
+    pub fn test_viewer_eval_result(&self, id: u64) -> Option<String> {
+        super::viewer::test_eval_result(self, id)
+    }
+
+    /// Test-only: delay every background image read of the viewer scheme.
+    #[doc(hidden)]
+    pub fn test_set_doc_asset_delay(&self, delay: std::time::Duration) {
+        super::viewer::scheme::set_test_read_delay(delay);
+    }
+
+    /// Test-only: image reads (process-wide) whose task WebKit had stopped
+    /// by the time they came back, so they were dropped unanswered.
+    #[doc(hidden)]
+    pub fn test_viewer_dropped_asset_answers(&self) -> u64 {
+        super::viewer::scheme::test_dropped_answers()
     }
 
     /// Test-only: the last declared viewer surface.

@@ -240,6 +240,18 @@ confirm with a real `WKWebView` (spec §7.2 case: an image outside the document
 folder) that `naturalWidth == 0` and that no response body reaches the page; if
 (A) does not behave, switch to (B).
 
+**Confirmed in Task 4 (2026-10-07, real `WKWebView`, macOS 26.3.1):** both (A) and
+(B) give the `<img>` `complete == true`, `naturalWidth == 0` and exactly one
+`error` event, with no script exception and no resource-timing entry; nothing
+showed up in the unified log for either. noriba uses (A) (`scheme.rs::refuse`),
+which needs no URL. Also observed: `../secret.png` from a document at
+`noriba-viewer://app/doc/a.md` is normalised by WebKit to
+`noriba-viewer://app/secret.png`, so it arrives as a shell path and is refused
+there (never as a `doc/..` escape). Answering a task after
+`webView:stopURLSchemeTask:` is avoided by keeping waiting tasks in a
+main-thread table that the stop empties (`view024_reloading_while_an_image_is_loading_does_not_crash`
+proves results arrive for stopped tasks and are dropped).
+
 ## 7. WKNavigationDelegate
 
 ```rust
@@ -300,8 +312,9 @@ CALayer::setMasksToBounds(&self, bool);           CALayer::setOpaque(&self, bool
 CACornerMask::{LayerMinXMinYCorner, LayerMaxXMinYCorner, LayerMinXMaxYCorner, LayerMaxXMaxYCorner}  // bitflags
 ```
 `CACornerMask` has `MinY` = the bottom edge in an unflipped layer and the TOP edge
-in a flipped one: check on screen. (A `WKWebView` is not flipped; `TerminalView`
-is.) `setWantsLayer(true)` must precede reading `layer()`.
+in a flipped one: check on screen. (Correction from Task 3: a `WKWebView`'s
+layer IS flipped on this Mac, `layer.contentsAreFlipped()` is true, so its
+bottom corners are the `MaxY` ones; `TerminalView` is flipped too.) `setWantsLayer(true)` must precede reading `layer()`.
 
 ## 10. define_class! conformance (objc2 0.6.4)
 

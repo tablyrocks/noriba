@@ -8,15 +8,20 @@
 
 mod delegates;
 mod page_view;
+pub(crate) mod scheme;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
+use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{ClassType, MainThreadOnly};
-use objc2_app_kit::{NSView, NSWindowOrderingMode};
+use objc2_app_kit::{NSColor, NSView, NSWindowOrderingMode};
 use objc2_foundation::{
-    MainThreadMarker, NSNumber, NSObjectNSKeyValueCoding, NSPoint, NSRect, NSSize, NSString,
+    MainThreadMarker, NSError, NSJSONSerialization, NSJSONWritingOptions, NSNumber,
+    NSObjectNSKeyValueCoding, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest,
 };
 use objc2_quartz_core::CACornerMask;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
@@ -25,7 +30,8 @@ use noriba_gallery::widgets::ViewerContainer;
 
 use crate::platform::macos::event_loop::{ContainerView, PendingInput, TerminalView};
 use crate::platform::macos::window::Window;
-use crate::viewer::surface::ViewerSurfaceSpec;
+use crate::viewer::page_sync::PageSync;
+use crate::viewer::surface::{ViewerSurfaceSpec, parse_hex_rgb};
 
 /// What the body shows when the WKWebView cannot be created (spec §4.7).
 pub(crate) const UNAVAILABLE_TEXT: &str = "ビューアを表示できません (WebView を作れませんでした)";
@@ -35,10 +41,20 @@ pub(crate) struct Page {
     pub(crate) web: Retained<page_view::NoribaPageView>,
     /// Kept alive here: WebKit holds its navigation delegate weakly.
     _delegate: Retained<delegates::NoribaPageDelegate>,
+    /// The `noriba-viewer` scheme handler (the configuration retains it
+    /// too); `apply_viewer` gives it the document folder.
+    scheme: Retained<scheme::NoribaSchemeHandler>,
     /// The frame last set on `web` (container points).
     frame: Option<NSRect>,
     /// The `hidden` state last set on `web`.
     hidden: Option<bool>,
+    /// The shell reported `ready` and has not (re)loaded since: only then
+    /// is anything pushed into it.
+    pub(crate) ready: bool,
+    /// What the page has been sent (shared with Windows).
+    pub(crate) sync: PageSync,
+    /// The `--bg` last painted under the page.
+    background: Option<String>,
 }
 
 impl Page {
@@ -60,6 +76,17 @@ pub(crate) struct ViewerHost {
     pub(crate) failed: Option<String>,
     /// An `apply_viewer` turn is already queued.
     pub(crate) queued: bool,
+    /// Test-only: `evaluateJavaScript` results by id (`test_eval`).
+    evals: Rc<RefCell<HashMap<u64, String>>>,
+    next_eval: u64,
+}
+
+impl ViewerHost {
+    /// Whether a page exists that an `apply_viewer` turn could feed, and
+    /// no turn is queued yet; marks one queued.
+    pub(crate) fn wants_turn(&mut self) -> bool {
+        self.enabled && self.page.is_some() && !std::mem::replace(&mut self.queued, true)
+    }
 }
 
 /// One main-queue turn: create the page on the first visible declaration,
@@ -113,6 +140,37 @@ pub(crate) fn apply_viewer(
             p.hidden = Some(!visible);
         }
     }
+    // Feed the page (`PageSync`, shared with Windows): collected inside the
+    // borrow, sent after it.
+    let Some((scheme, scripts, background)) = host.borrow_mut().page.as_mut().map(|p| {
+        let bg = spec
+            .as_ref()
+            .and_then(|s| s.theme.vars.iter().find(|(k, _)| *k == "--bg"))
+            .map(|(_, v)| v.clone())
+            .filter(|bg| p.background.as_ref() != Some(bg));
+        if bg.is_some() {
+            p.background.clone_from(&bg);
+        }
+        let scripts = match &spec {
+            Some(s) if p.ready && s.visible => p.sync.plan(s),
+            _ => Vec::new(),
+        };
+        (p.scheme.clone(), scripts, bg)
+    }) else {
+        return;
+    };
+    scheme.set_doc_dir(spec.as_ref().and_then(|s| s.doc_dir.clone()));
+    if let Some((r, g, b)) = background.as_deref().and_then(parse_hex_rgb) {
+        let c = |v: u8| f64::from(v) / 255.0;
+        let color = NSColor::colorWithSRGBRed_green_blue_alpha(c(r), c(g), c(b), 1.0);
+        // SAFETY: main thread; a valid colour (macOS 12+, the minimum is 14).
+        unsafe { web.setUnderPageBackgroundColor(Some(&color)) };
+    }
+    for js in scripts {
+        // SAFETY: main thread; no completion handler (the page's own calls
+        // report nothing back).
+        unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(&js), None) };
+    }
 }
 
 /// The body rect in the (flipped) container's points: DIP on macOS.
@@ -126,19 +184,31 @@ pub(crate) fn body_frame(spec: &ViewerSurfaceSpec) -> NSRect {
 
 /// Build the WKWebView (non-persistent data store: nothing under
 /// `~/Library`), put it in `container` right above `terminal`, transparent
-/// and with the body's bottom corners rounded. It starts hidden at a zero
-/// frame; `apply_viewer` places and shows it.
+/// and with the body's bottom corners rounded, and start loading the shell
+/// from the `noriba-viewer` scheme. It starts hidden at a zero frame;
+/// `apply_viewer` places and shows it.
 fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Page, String> {
     let mtm: MainThreadMarker = container.mtm();
-    // SAFETY: main thread (`mtm`); the configuration is fresh and the data
-    // store is set before any web view is created from it.
+    let scheme = scheme::NoribaSchemeHandler::new(mtm);
+    let delegate = delegates::NoribaPageDelegate::new(mtm, terminal);
+    // SAFETY: main thread (`mtm`); the configuration is fresh, so the data
+    // store, the scheme handler (registered once, for a custom scheme) and
+    // the message handler are all set before any web view is created from
+    // it.
     let config = unsafe {
         let config = WKWebViewConfiguration::new(mtm);
         config.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
+        config.setURLSchemeHandler_forURLScheme(
+            Some(ProtocolObject::from_ref(&*scheme)),
+            &NSString::from_str(scheme::SCHEME),
+        );
+        config.userContentController().addScriptMessageHandler_name(
+            ProtocolObject::from_ref(&*delegate),
+            &NSString::from_str(delegates::MESSAGE_HANDLER),
+        );
         config
     };
     let web = page_view::NoribaPageView::new(mtm, NSRect::ZERO, &config);
-    let delegate = delegates::NoribaPageDelegate::new(mtm);
     // SAFETY: `delegate` is a live WKNavigationDelegate, kept alive by
     // `Page` for as long as the web view exists.
     unsafe { web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
@@ -160,7 +230,7 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
     );
     view.setWantsLayer(true);
     let Some(layer) = view.layer() else {
-        view.removeFromSuperview();
+        release_web_view(&web);
         return Err("the WKWebView has no layer".into());
     };
     layer.setCornerRadius(f64::from(ViewerContainer::BODY_RADIUS_PX));
@@ -173,19 +243,47 @@ fn create_page(container: &ContainerView, terminal: &TerminalView) -> Result<Pag
         CACornerMask::LayerMinXMinYCorner | CACornerMask::LayerMaxXMinYCorner
     };
     layer.setMaskedCorners(bottom);
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(&scheme::index_url())) else {
+        release_web_view(&web);
+        return Err("the shell URL is not valid".into());
+    };
+    // SAFETY: main thread; the scheme handler is registered for the URL's
+    // scheme. Navigation callbacks this triggers find no page in the host
+    // yet (it is stored after this returns), which is fine: `ready` starts
+    // false.
+    unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&url)) };
     Ok(Page {
         web,
         _delegate: delegate,
+        scheme,
         frame: None,
         hidden: Some(true),
+        ready: false,
+        sync: PageSync::default(),
+        background: None,
     })
 }
 
-/// Release the page: take it out of the host, then remove it from the view
-/// tree (the test harness's teardown; the app-exit path follows in a later
-/// task). The viewer is also disabled and the declaration dropped in the
-/// same borrow, so an `apply_viewer` turn still queued finds nothing to
-/// create. The host borrow ends before the AppKit call.
+/// Detach a web view: the message handlers (the user content controller
+/// retains them), the navigation delegate, then the view itself.
+fn release_web_view(web: &page_view::NoribaPageView) {
+    // SAFETY: main thread; removing handlers and the delegate has no
+    // preconditions.
+    unsafe {
+        web.configuration()
+            .userContentController()
+            .removeAllScriptMessageHandlers();
+        web.setNavigationDelegate(None);
+    }
+    web.removeFromSuperview();
+}
+
+/// Release the page: take it out of the host, then detach its message
+/// handlers and delegate and remove it from the view tree (the test
+/// harness's teardown; the app-exit path follows in a later task). The
+/// viewer is also disabled and the declaration dropped in the same borrow,
+/// so an `apply_viewer` turn still queued finds nothing to create. The
+/// host borrow ends before the AppKit / WebKit calls.
 pub(crate) fn shutdown(window: &Window) {
     let page = window
         .with_viewer_host(|h| {
@@ -195,6 +293,70 @@ pub(crate) fn shutdown(window: &Window) {
         })
         .flatten();
     if let Some(page) = page {
-        page.web.removeFromSuperview();
+        // Reads still in flight are discarded when they come back.
+        page.scheme.forget_waiting();
+        release_web_view(&page.web);
+    }
+}
+
+/// Test-only: start evaluating `js` in the page; the JSON of its result
+/// (`undefined` when there is none, `error: ..` when it threw) is read
+/// with [`test_eval_result`]. No host borrow is held across the WebKit
+/// call.
+pub(crate) fn test_eval(window: &Window, js: &str) -> u64 {
+    let Some((id, web, evals)) = window.with_viewer_host(|h| {
+        h.next_eval += 1;
+        let id = h.next_eval;
+        (id, h.page.as_ref().map(|p| p.web.clone()), h.evals.clone())
+    }) else {
+        return 0;
+    };
+    let Some(web) = web else {
+        evals.borrow_mut().insert(id, "error: no page".into());
+        return id;
+    };
+    let sink = evals.clone();
+    let block = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
+        // SAFETY: WebKit passes either null or a valid object for each.
+        let text = unsafe { eval_result_text(result.as_ref(), error.as_ref()) };
+        sink.borrow_mut().insert(id, text);
+    });
+    // SAFETY: main thread; the block owns what it captures.
+    unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(js), Some(&block)) };
+    id
+}
+
+/// Test-only: the result of [`test_eval`] `id`, once it arrived.
+pub(crate) fn test_eval_result(window: &Window, id: u64) -> Option<String> {
+    window
+        .with_viewer_host(|h| h.evals.borrow_mut().remove(&id))
+        .flatten()
+}
+
+/// The JSON text of an `evaluateJavaScript` result.
+///
+/// # Safety
+///
+/// `result` must be what WebKit returned (an `NSString` / `NSNumber` /
+/// `NSNull` / `NSArray` / `NSDictionary`).
+unsafe fn eval_result_text(result: Option<&AnyObject>, error: Option<&NSError>) -> String {
+    if let Some(e) = error {
+        return format!("error: {}", e.localizedDescription());
+    }
+    let Some(obj) = result else {
+        return "undefined".into();
+    };
+    // SAFETY: WebKit results are JSON-compatible objects (see above);
+    // fragments allow a bare string / number at the top level; slashes stay
+    // unescaped so a URL reads as JavaScript's `JSON.stringify` writes it.
+    let data = unsafe {
+        NSJSONSerialization::dataWithJSONObject_options_error(
+            obj,
+            NSJSONWritingOptions::FragmentsAllowed | NSJSONWritingOptions::WithoutEscapingSlashes,
+        )
+    };
+    match data {
+        Ok(d) => String::from_utf8_lossy(&d.to_vec()).into_owned(),
+        Err(e) => format!("error: {}", e.localizedDescription()),
     }
 }
