@@ -2,7 +2,7 @@
 //! the test-window recorder and the `Window` entry points; the WinRT
 //! toast host is added below it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -67,7 +67,7 @@ impl Window {
     pub fn apply_os_notifications(&self, cmds: Vec<OsNotifyCommand>) {
         let recorded = recorder::with(self.hwnd(), |s| s.commands.extend(cmds.iter().cloned()));
         if recorded.is_none() {
-            host_apply(self.hwnd(), cmds);
+            enqueue(self.hwnd(), cmds);
         }
     }
 
@@ -198,19 +198,23 @@ pub fn init(instance_key: &str) {
     };
     let group = group_for(instance_key);
     remove_group(&group);
-    HOST.with(|h| {
-        *h.borrow_mut() = Some(Host {
-            group,
-            registered,
-            setting: None,
-            toasts: HashMap::new(),
-        })
-    });
+    let mut host = Host {
+        group,
+        registered,
+        setting: None,
+        toasts: HashMap::new(),
+    };
+    // No App exists yet, so reading `Setting()` here cannot re-enter it.
+    refresh_availability(&mut host);
+    put_host(host);
 }
 
 /// After the event loop: remove what this instance still shows (spec D7).
+/// Commands still queued are dropped: removing the whole group below
+/// supersedes every Remove, and a late Post must not outlive the instance.
 pub fn shutdown() {
-    if let Some(host) = HOST.with(|h| h.borrow_mut().take()) {
+    QUEUE.with(|q| q.borrow_mut().clear());
+    if let Some(host) = take_host() {
         remove_group(&host.group);
     }
 }
@@ -233,10 +237,43 @@ fn put_host(host: Host) {
     HOST.with(|h| *h.borrow_mut() = Some(host));
 }
 
-fn host_availability() -> OsNotifyAvailability {
-    let Some(mut host) = take_host() else {
-        return OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed);
+thread_local! {
+    /// Commands App produced inside a handler; WinRT can pump messages and
+    /// re-enter App, so they are only applied by `flush` (outside any
+    /// `&mut App`).
+    static QUEUE: RefCell<Vec<(isize, OsNotifyCommand)>> = const { RefCell::new(Vec::new()) };
+    /// What App sees as availability; refreshed by `init` / `flush` only.
+    static AVAILABILITY: Cell<OsNotifyAvailability> = const {
+        Cell::new(OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed))
     };
+}
+
+/// Queue commands of a real window (never calls WinRT).
+fn enqueue(hwnd: HWND, cmds: Vec<OsNotifyCommand>) {
+    QUEUE.with(|q| {
+        q.borrow_mut()
+            .extend(cmds.into_iter().map(|c| (hwnd.0 as isize, c)));
+    });
+}
+
+/// Drain the queue into `apply` until it stays empty (`apply` may let a
+/// nested handler queue more).
+fn drain_queue(mut apply: impl FnMut(Vec<(isize, OsNotifyCommand)>)) {
+    loop {
+        let batch = QUEUE.with(|q| std::mem::take(&mut *q.borrow_mut()));
+        if batch.is_empty() {
+            return;
+        }
+        apply(batch);
+    }
+}
+
+fn host_availability() -> OsNotifyAvailability {
+    AVAILABILITY.with(Cell::get)
+}
+
+/// Re-read availability (the `Setting()` read is TTL-limited) into the cache.
+fn refresh_availability(host: &mut Host) {
     let result = if !host.registered {
         OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed)
     } else {
@@ -258,41 +295,49 @@ fn host_availability() -> OsNotifyAvailability {
             OsNotifyAvailability::Unavailable(UnavailableReason::DeniedBySystem)
         }
     };
-    put_host(host);
-    result
+    AVAILABILITY.with(|a| a.set(result));
 }
 
-fn host_apply(hwnd: HWND, cmds: Vec<OsNotifyCommand>) {
-    let Some(mut host) = take_host() else {
-        tracing::debug!(count = cmds.len(), "OS notification host absent; dropping");
-        return;
-    };
-    for cmd in cmds {
-        let r = match cmd {
-            OsNotifyCommand::Post {
-                tid, title, body, ..
-            } => show(&mut host, hwnd, tid, &title, &body),
-            OsNotifyCommand::Remove { tid } => {
-                host.toasts.remove(&tid);
-                ToastNotificationManager::History().and_then(|hist| {
-                    hist.RemoveGroupedTagWithId(
-                        &HSTRING::from(tid.into_uuid().to_string()),
-                        &HSTRING::from(host.group.as_str()),
-                        &HSTRING::from(AUMID),
-                    )
-                })
-            }
-            OsNotifyCommand::RemoveAll => {
-                host.toasts.clear();
-                remove_group(&host.group);
-                Ok(())
-            }
-        };
-        if let Err(e) = r {
-            tracing::warn!(?e, "OS notification command failed");
+/// Apply queued commands and refresh availability. Called by `wnd_proc`
+/// after the outermost handler call returns, so no `&mut App` is alive.
+/// The host is taken out around the WinRT calls; a nested call (the UI
+/// thread pumps messages inside them) finds it absent and returns, and the
+/// outer drain loop picks up what the nested handler queued.
+pub(super) fn flush() {
+    let Some(mut host) = take_host() else { return };
+    refresh_availability(&mut host);
+    drain_queue(|batch| {
+        for (raw, cmd) in batch {
+            apply_one(&mut host, HWND(raw as _), cmd);
         }
-    }
+    });
     put_host(host);
+}
+
+fn apply_one(host: &mut Host, hwnd: HWND, cmd: OsNotifyCommand) {
+    let r = match cmd {
+        OsNotifyCommand::Post {
+            tid, title, body, ..
+        } => show(host, hwnd, tid, &title, &body),
+        OsNotifyCommand::Remove { tid } => {
+            host.toasts.remove(&tid);
+            ToastNotificationManager::History().and_then(|hist| {
+                hist.RemoveGroupedTagWithId(
+                    &HSTRING::from(tid.into_uuid().to_string()),
+                    &HSTRING::from(host.group.as_str()),
+                    &HSTRING::from(AUMID),
+                )
+            })
+        }
+        OsNotifyCommand::RemoveAll => {
+            host.toasts.clear();
+            remove_group(&host.group);
+            Ok(())
+        }
+    };
+    if let Err(e) = r {
+        tracing::warn!(?e, "OS notification command failed");
+    }
 }
 
 fn show(
@@ -374,6 +419,33 @@ mod tests {
         let doc = windows::Data::Xml::Dom::XmlDocument::new().unwrap();
         doc.LoadXml(&windows::core::HSTRING::from(xml))
             .expect("well-formed");
+    }
+
+    /// Regression: a real window's commands are queued, not applied (WinRT
+    /// re-entered App from inside `ToastNotifier::Show`), until `drain_queue`.
+    #[test]
+    fn real_window_commands_are_queued_until_drained() {
+        use crate::os_notify::OsNotifyCommand::RemoveAll;
+        let hwnd = HWND(0x1234 as _);
+        enqueue(hwnd, vec![RemoveAll, RemoveAll]);
+        assert_eq!(QUEUE.with(|q| q.borrow().len()), 2, "nothing applied yet");
+
+        let mut applied = Vec::new();
+        drain_queue(|batch| {
+            applied.extend(batch.iter().map(|(h, _)| *h));
+            if applied.len() == 2 {
+                // A nested handler queues more while applying.
+                enqueue(hwnd, vec![RemoveAll]);
+            }
+        });
+        assert_eq!(applied, vec![0x1234, 0x1234, 0x1234]);
+        assert_eq!(QUEUE.with(|q| q.borrow().len()), 0);
+    }
+
+    #[test]
+    fn availability_is_cached_and_never_reads_winrt() {
+        AVAILABILITY.with(|a| a.set(OsNotifyAvailability::Available));
+        assert_eq!(host_availability(), OsNotifyAvailability::Available);
     }
 
     #[test]

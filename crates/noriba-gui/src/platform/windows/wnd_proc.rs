@@ -479,6 +479,9 @@ pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
     if DISPATCH_DEPTH.get() == 0 {
         super::modal::flush_all(true);
         super::viewer::flush_all();
+        // v0.5.2: WinRT toast calls can pump messages and re-enter App, so
+        // they run here, outside any `&mut App`.
+        super::os_notify::flush();
     }
     result
 }
