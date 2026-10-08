@@ -3,7 +3,7 @@
 **実施日:** 2026-10-09
 **環境:** Windows 11 Pro (10.0.26300)、Rust 1.98.1、`windows 0.62.2` (feature `UI_Notifications` / `Data_Xml_Dom` / `Foundation` ほか)、デバッグビルド
 **ベース:** `main` (`f35a2f9`) から切った使い捨てブランチ `spike/v0.5.2-os-notifications`。コードはワークスペースに入れない独立したクレート `spikes/os-notify-win/` (merge しない。ブランチとコードは 2026-10-09 に削除済み)
-**関連:** 討議メモ [`../specs/2026-10-08-noriba-v0.5.2-os-notifications-discussion.md`](../specs/2026-10-08-noriba-v0.5.2-os-notifications-discussion.md) §5 の項目 1。macOS (項目 2・3) は手順書 [`2026-10-09-os-notifications-macos-spike-plan.md`](2026-10-09-os-notifications-macos-spike-plan.md) (未実施)
+**関連:** 討議メモ [`../specs/2026-10-08-noriba-v0.5.2-os-notifications-discussion.md`](../specs/2026-10-08-noriba-v0.5.2-os-notifications-discussion.md) §5 の項目 1。macOS (項目 2・3) は手順書 [`2026-10-09-os-notifications-macos-spike-plan.md`](2026-10-09-os-notifications-macos-spike-plan.md)、結果は [`2026-10-09-os-notifications-macos-spike.md`](2026-10-09-os-notifications-macos-spike.md)
 
 ## Executive Summary
 
