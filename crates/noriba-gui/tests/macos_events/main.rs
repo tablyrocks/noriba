@@ -123,6 +123,10 @@ const TESTS: &[MainThreadTest] = &[
         keys::menu005_bound_chords_run_exactly_once,
     ),
     test_runner::test(
+        "keys::mev040_cmd_b_toggles_the_sidebar_exactly_once",
+        keys::mev040_cmd_b_toggles_the_sidebar_exactly_once,
+    ),
+    test_runner::test(
         "mouse::mev004_left_click_takes_first_responder_and_reports_physical_px",
         mouse::mev004_left_click_takes_first_responder_and_reports_physical_px,
     ),

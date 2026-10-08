@@ -413,3 +413,28 @@ pub fn menu005_bound_chords_run_exactly_once() {
         "Cmd+W opened one CloseTerminal modal"
     );
 }
+
+/// MEV-040 (v0.5.1): ⌘B goes through the container's key equivalent into
+/// the router and toggles the sidebar once — the View menu's ⌘B item does
+/// not fire a second time (which would toggle it straight back).
+pub fn mev040_cmd_b_toggles_the_sidebar_exactly_once() {
+    let h = MacHarness::new();
+    let (_tid, _fake) = h.seed_fake_session();
+    assert!(!h.with_app(|app| app.state().sidebar_collapsed));
+    assert_eq!(
+        send_key(&h, F::Command, "b", "b", kc::B),
+        vec![KeyRouted::Consumed],
+        "Cmd+B went through the view"
+    );
+    h.pump();
+    assert!(
+        h.with_app(|app| app.state().sidebar_collapsed),
+        "Cmd+B collapsed the sidebar once"
+    );
+    assert_eq!(
+        send_key(&h, F::Command, "b", "b", kc::B),
+        vec![KeyRouted::Consumed]
+    );
+    h.pump();
+    assert!(!h.with_app(|app| app.state().sidebar_collapsed));
+}
