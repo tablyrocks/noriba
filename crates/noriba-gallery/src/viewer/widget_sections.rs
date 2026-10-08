@@ -11,9 +11,10 @@ use crate::ui_fonts::UiFonts;
 use crate::viewer::sections::{CANVAS_PAD_X, CAPTION_HEIGHT, SECTION_GAP, draw_caption};
 use crate::widgets::{
     Badge, IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, PillButton,
-    PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ProjectNode,
-    ScaledTerminalRenderer, Sidebar, SidebarHeader, Splitter, SplitterDragState, TOAST_HEIGHT,
-    TOAST_WIDTH, TerminalBadges, TerminalListItem, ToastNotification, ViewerContainer,
+    PillButtonVariant, PreviewCard, PreviewCarousel, ProjectHeader, ProjectNode, RailProject,
+    RailTerminal, ScaledTerminalRenderer, Sidebar, SidebarHeader, SidebarRail, Splitter,
+    SplitterDragState, TOAST_HEIGHT, TOAST_WIDTH, TerminalBadges, TerminalListItem,
+    ToastNotification, ViewerContainer,
 };
 use noriba_render::{Canvas, GridPainter};
 use noriba_terminal::{Row, Terminal};
@@ -31,6 +32,8 @@ const STATES: [InteractionState; 6] = [
 const BUTTON_ROW_H: f32 = 56.0;
 const SIDEBAR_SAMPLE_H: f32 = 380.0;
 const VIEWER_SAMPLE_H: f32 = 220.0;
+/// v0.5.1: the expanded sidebar next to the collapsed rail.
+const RAIL_SAMPLE_H: f32 = 560.0;
 const MAIN_TERMINAL_SAMPLE_H: f32 = 320.0;
 /// Column pitch for the PillButton showcase row. Was `150.0`; widened once
 /// the pill was sized to its own label instead of a hardcoded 132px box.
@@ -59,7 +62,8 @@ pub fn calculate_total_height() -> f32 {
         + CAPTION_HEIGHT + SCALED_SAMPLE_H + SECTION_GAP              // ScaledTerminalRenderer
         + CAPTION_HEIGHT + 160.0 + SECTION_GAP                        // Splitter
         + CAPTION_HEIGHT + TOAST_HEIGHT + SECTION_GAP                 // ToastNotification
-        + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP; // ViewerContainer (last: keeps earlier tiles stable)
+        + CAPTION_HEIGHT + VIEWER_SAMPLE_H + SECTION_GAP // ViewerContainer
+        + CAPTION_HEIGHT + RAIL_SAMPLE_H + SECTION_GAP; // SidebarRail (last: keeps earlier tiles stable)
     header + buttons + sidebar + right + 80.0
 }
 
@@ -204,7 +208,7 @@ pub fn draw_widgets_page(
         fonts,
         palette,
         y,
-        "SidebarHeader — label + Filled add button",
+        "SidebarHeader — label + settings, Filled add and collapse buttons",
     );
     y += CAPTION_HEIGHT;
     SidebarHeader::new(Rect::new(
@@ -580,4 +584,128 @@ pub fn draw_widgets_page(
     )
     .with_updated_alpha(1.0)
     .draw(canvas, fonts, palette, glow);
+    y += VIEWER_SAMPLE_H + SECTION_GAP;
+
+    draw_sidebar_rail_section(canvas, fonts, palette, level1, y);
+}
+
+/// v0.5.1: one workspace drawn as the expanded sidebar and as the rail.
+fn draw_sidebar_rail_section(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    level1: &ElevationShadow,
+    mut y: f32,
+) {
+    draw_caption(
+        canvas,
+        fonts,
+        palette,
+        y,
+        "Sidebar (expanded) | SidebarRail (collapsed, same workspace)",
+    );
+    y += CAPTION_HEIGHT;
+
+    let badges = |running, attention, failed, dead, viewer_unseen| TerminalBadges {
+        running,
+        attention,
+        bell: false,
+        failed,
+        dead,
+        viewer_unseen,
+    };
+    let none = TerminalBadges::default();
+    // (name, active, expanded, [(terminal, active, badges)])
+    type Terminal<'a> = (&'a str, bool, TerminalBadges);
+    let workspace: Vec<(&str, bool, bool, Vec<Terminal>)> = vec![
+        (
+            "noriba",
+            true,
+            true,
+            vec![
+                ("claude", true, badges(true, false, false, false, false)),
+                ("codex", false, badges(false, true, false, false, false)),
+                (
+                    "cargo test",
+                    false,
+                    badges(true, false, false, false, false),
+                ),
+                ("shell", false, none),
+            ],
+        ),
+        ("blog", false, false, vec![("hugo", false, none)]),
+        (
+            "tsukune",
+            false,
+            true,
+            vec![
+                ("server", false, badges(false, false, true, true, false)),
+                ("docs", false, badges(false, false, false, false, true)),
+            ],
+        ),
+        (
+            "日本語プロジェクト",
+            false,
+            false,
+            vec![("zsh", false, none)],
+        ),
+    ];
+
+    let nodes: Vec<ProjectNode> = workspace
+        .iter()
+        .map(|(name, active, expanded, terminals)| {
+            let items = terminals
+                .iter()
+                .map(|(t, a, b)| {
+                    TerminalListItem::new(Rect::new(0.0, 0.0, 0.0, 0.0), *t)
+                        .with_state(if *a {
+                            InteractionState::Active
+                        } else {
+                            InteractionState::Idle
+                        })
+                        .with_badges(*b)
+                })
+                .collect();
+            ProjectNode::new(Rect::new(0.0, 0.0, 0.0, 0.0), *name)
+                .with_expanded(*expanded)
+                .with_state(if *active {
+                    InteractionState::Active
+                } else {
+                    InteractionState::Idle
+                })
+                .with_items(items)
+        })
+        .collect();
+    Sidebar::new(Rect::new(
+        CANVAS_PAD_X,
+        y,
+        Sidebar::DEFAULT_WIDTH_PX,
+        RAIL_SAMPLE_H,
+    ))
+    .with_nodes(nodes)
+    .draw(canvas, fonts, palette, level1);
+
+    let projects = workspace
+        .iter()
+        .map(|(name, active, expanded, terminals)| RailProject {
+            name: (*name).to_string(),
+            active: *active,
+            expanded: *expanded,
+            terminals: terminals
+                .iter()
+                .map(|(_, a, b)| RailTerminal {
+                    active: *a,
+                    badges: *b,
+                })
+                .collect(),
+        })
+        .collect();
+    SidebarRail::new(Rect::new(
+        CANVAS_PAD_X + Sidebar::DEFAULT_WIDTH_PX + 40.0,
+        y,
+        SidebarRail::WIDTH_PX,
+        RAIL_SAMPLE_H,
+    ))
+    .with_projects(projects)
+    .draw(canvas, fonts, palette, level1);
 }
