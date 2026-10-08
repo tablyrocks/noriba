@@ -325,6 +325,7 @@ mod exit_reap;
 mod frame_policy;
 mod frame_stats;
 mod render;
+mod sidebar;
 
 impl App {
     /// Push the current `AppState` snapshot to the background save thread,

@@ -23,6 +23,7 @@ pub mod project_node;
 pub mod scaled_terminal_renderer;
 pub mod sidebar;
 pub mod sidebar_header;
+pub mod sidebar_rail;
 pub mod splitter;
 pub mod status_badges;
 pub mod terminal_backdrop;
@@ -45,6 +46,9 @@ pub use project_node::{ProjectNode, ProjectNodeHit};
 pub use scaled_terminal_renderer::ScaledTerminalRenderer;
 pub use sidebar::{Sidebar, SidebarHit};
 pub use sidebar_header::{SidebarHeader, SidebarHeaderHit};
+pub use sidebar_rail::{
+    RailCell, RailProject, RailTerminal, SidebarRail, SidebarRailHit, initial_of, terminal_glyph,
+};
 pub use splitter::{Splitter, SplitterDragState};
 pub use status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
 pub use terminal_backdrop::{BackdropTone, TerminalBackdrop};

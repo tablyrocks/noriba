@@ -17,6 +17,10 @@ pub const CURRENT_WORKSPACE_SCHEMA_VERSION: u32 = 1;
 pub struct WorkspaceState {
     pub schema_version: u32,
     pub sidebar_width: f32,
+    /// v0.5.1: the sidebar is collapsed into the rail. Missing in older
+    /// files (= expanded); the schema version is unchanged.
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
     #[serde(default)]
     pub active_project: Option<Uuid>,
     #[serde(default)]
@@ -88,6 +92,7 @@ mod tests {
         WorkspaceState {
             schema_version: CURRENT_WORKSPACE_SCHEMA_VERSION,
             sidebar_width: 288.0,
+            sidebar_collapsed: false,
             active_project: Some(uuid::uuid!("01937a1b-3fe2-7000-8000-abcdef012345")),
             active_terminal: Some(uuid::uuid!("01937a1b-3fe2-7001-8000-000000000001")),
             expanded_projects: vec![uuid::uuid!("01937a1b-3fe2-7000-8000-abcdef012345")],
@@ -192,5 +197,21 @@ kind = "wsl"
             ws.projects[0].terminals[0].shell,
             PersistedShellChoice::Wsl { distro: None }
         ));
+    }
+
+    #[test]
+    fn sidebar_collapsed_round_trips_and_defaults_to_false() {
+        let mut ws = sample();
+        ws.sidebar_collapsed = true;
+        let text = toml::to_string_pretty(&ws).unwrap();
+        assert!(text.contains("sidebar_collapsed = true"), "{text}");
+        let parsed: WorkspaceState = toml::from_str(&text).unwrap();
+        assert_eq!(parsed, ws);
+        // A v0.5.0 file has no `sidebar_collapsed` and opens expanded.
+        let old = "schema_version = 1
+sidebar_width = 288.0
+";
+        let parsed_old: WorkspaceState = toml::from_str(old).unwrap();
+        assert!(!parsed_old.sidebar_collapsed);
     }
 }

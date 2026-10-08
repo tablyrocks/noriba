@@ -39,6 +39,10 @@ pub enum IconName {
     /// used by Sidebar / PreviewCard header badges in place of the
     /// original animated `Spinner` primitive.
     Hourglass,
+    /// `«` — collapse the sidebar into the rail (v0.5.1).
+    DoubleArrowLeft,
+    /// `»` — expand the rail back into the sidebar (v0.5.1).
+    DoubleArrowRight,
 }
 
 impl IconName {
@@ -61,6 +65,8 @@ impl IconName {
             Self::Bell => '\u{e7f4}',
             Self::Failed => '\u{eb84}',
             Self::Hourglass => '\u{e88b}',
+            Self::DoubleArrowLeft => '\u{eac3}',
+            Self::DoubleArrowRight => '\u{eac9}',
         }
     }
 }
@@ -138,10 +144,18 @@ mod tests {
             IconName::Bell,
             IconName::Failed,
             IconName::Hourglass,
+            IconName::DoubleArrowLeft,
+            IconName::DoubleArrowRight,
         ] {
             let cp = icon.codepoint() as u32;
             assert!((0xE000..=0xF8FF).contains(&cp), "{:?} = U+{:04X}", icon, cp);
         }
+    }
+
+    #[test]
+    fn double_arrows_use_the_material_symbols_codepoints() {
+        assert_eq!(IconName::DoubleArrowLeft.codepoint(), '\u{eac3}');
+        assert_eq!(IconName::DoubleArrowRight.codepoint(), '\u{eac9}');
     }
 
     #[test]

@@ -18,6 +18,8 @@ pub struct ProjectRow {
     pub name: String,
     pub terminal_count: usize,
     pub expanded: bool,
+    /// v0.5.1: this is the active project (the rail highlights its cell).
+    pub active: bool,
     /// Empty when `expanded` is false — collapsed rows have no on-screen
     /// child geometry to hit-test or draw.
     pub terminals: Vec<TerminalRow>,
@@ -90,6 +92,8 @@ pub enum WidgetNode {
     Sidebar {
         rect: Rect,
         project_rows: Vec<ProjectRow>,
+        /// v0.5.1: draw `SidebarRail`; the rows are positioned on rail cells.
+        collapsed: bool,
     },
     Splitter {
         rect: Rect,

@@ -51,6 +51,7 @@ fn a_restored_power_shell5_terminal_opens_the_login_shell_and_logs_the_warning()
     let ws = WorkspaceState {
         schema_version: CURRENT_WORKSPACE_SCHEMA_VERSION,
         sidebar_width: 288.0,
+        sidebar_collapsed: false,
         active_project: Some(project_id),
         active_terminal: Some(terminal_id),
         expanded_projects: Vec::new(),

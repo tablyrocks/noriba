@@ -169,7 +169,7 @@ impl LayoutEngine {
     }
 
     /// Recompute every slot's rect for `viewport`, injecting the current
-    /// `state.sidebar_width` into the sidebar node first (spec §4.1:
+    /// sidebar width (`state.sidebar_width`, or `SidebarRail::WIDTH_PX` while collapsed) into the sidebar node first (spec §4.1:
     /// "Sidebar 幅は splitter state を毎フレーム taffy node に注入"). Rects are
     /// absolute — offset by `viewport.x` / `viewport.y`, not just by their
     /// taffy parent — so callers never need to know the tree shape.
@@ -192,13 +192,20 @@ impl LayoutEngine {
                 },
             )
             .expect("set_style: root");
+        // v0.5.1: the collapsed rail has a fixed width; `sidebar_width` is
+        // kept for when the sidebar is expanded again.
+        let sidebar_width = if state.sidebar_collapsed {
+            noriba_gallery::widgets::SidebarRail::WIDTH_PX
+        } else {
+            state.sidebar_width
+        };
         self.tree
             .set_style(
                 self.sidebar,
                 Style {
                     flex_shrink: 0.0,
                     size: Size {
-                        width: length(state.sidebar_width),
+                        width: length(sidebar_width),
                         height: percent(1.0_f32),
                     },
                     ..Default::default()
@@ -338,5 +345,54 @@ mod tests {
         // The right edge of the whole tree never moves.
         assert_eq!(narrow[&LayoutSlot::RightSide].right(), vp.right());
         assert_eq!(wide[&LayoutSlot::RightSide].right(), vp.right());
+    }
+
+    #[test]
+    fn collapsed_sidebar_is_the_rail_width_and_the_right_side_takes_the_rest() {
+        let (mut state, vp) = seeded_viewport();
+        let mut engine = LayoutEngine::new();
+        let expanded = engine.compute(&state, vp);
+        state.sidebar_collapsed = true;
+        let collapsed = engine.compute(&state, vp);
+        let rail = noriba_gallery::widgets::SidebarRail::WIDTH_PX;
+        assert_eq!(collapsed[&LayoutSlot::Sidebar].width, rail);
+        assert_eq!(collapsed[&LayoutSlot::Splitter].x, rail);
+        assert_eq!(
+            collapsed[&LayoutSlot::RightSide].width,
+            expanded[&LayoutSlot::RightSide].width + (288.0 - rail)
+        );
+        assert_eq!(state.sidebar_width, 288.0, "collapsing keeps the width");
+        state.sidebar_collapsed = false;
+        assert_eq!(
+            engine.compute(&state, vp)[&LayoutSlot::Sidebar].width,
+            288.0
+        );
+    }
+
+    /// Review Focus #4: the viewer (the reason to collapse) gets wider.
+    #[test]
+    fn viewer_widens_when_the_sidebar_collapses() {
+        use crate::state::project::{TerminalSpec, TerminalStatus};
+        use crate::state::shell_choice::ShellChoice;
+
+        let (mut state, vp) = seeded_viewport();
+        let tid = crate::state::ids::TerminalId::new();
+        state.projects[0].terminals.push(TerminalSpec {
+            id: tid,
+            shell: ShellChoice::platform_default(),
+            name: "t".into(),
+            cwd: None,
+            status: TerminalStatus::Alive,
+        });
+        state.active_terminal = Some(tid);
+        state
+            .viewer
+            .open(tid, std::path::PathBuf::from("/w/README.md"), true);
+        let mut engine = LayoutEngine::new();
+        let before = engine.compute(&state, vp)[&LayoutSlot::ViewerContainer];
+        state.sidebar_collapsed = true;
+        let after = engine.compute(&state, vp)[&LayoutSlot::ViewerContainer];
+        assert!(after.width > before.width, "{after:?} vs {before:?}");
+        assert_eq!(after.right(), before.right());
     }
 }

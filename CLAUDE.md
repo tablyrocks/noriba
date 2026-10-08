@@ -5,8 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.0** (Markdown file viewer —
-WebView2 on Windows, WKWebView on macOS — and the first public release on both OSes).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.1** (the sidebar collapses into a
+48 DIP rail; previous: v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on
+macOS — and the first public release on both OSes).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
 settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
@@ -290,6 +291,8 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   end-drag code; motion is reported to the PTY only for buttons whose `pressed_route` is `Pty`.
   Never clear drag state on a mouse move (macOS reads live `pressedMouseButtons`, not event-time
   state). `App::new_test_app()` has the clipboard features OFF.
+- Windows: a handled Ctrl+Shift+letter shortcut / chord arms the router to drop only its matching
+  C0 `WM_CHAR` (from `TranslateMessage`); never drop an arbitrary next char.
 - Drag-and-drop never auto-sends Enter; a macOS Finder drop is re-gated on the actual drop (the
   optimistic Copy answer while busy is not trusted).
 
@@ -356,6 +359,15 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   `CRASH_STABLE` (30 s) gives up (`viewer::crash`). A WebView2 browser-process exit is reported
   at once with no reload. Never re-arm the reload on the shell's `ready`. macOS: `allowsLinkPreview` stays off, only
   `noriba-viewer://app/` is navigable, and a stopped scheme task is never answered.
+
+### Sidebar (v0.5.1)
+- The collapsed rail reuses the expanded rows' `WidgetId`s (`SidebarProject` / `TerminalListItem`)
+  on `SidebarRail` cells placed by `build_rail_rows`; only `«` / `»` have their own ids. Never add
+  a rail-only id for a cell.
+- While `sidebar_collapsed` no `WidgetNode::Splitter` is emitted (no hit, no cursor, no drag) and
+  `App::toggle_sidebar` ends a drag in progress.
+- Collapsing never changes `sidebar_width`; `AppState::SIDEBAR_MIN_PX` / `MAX_PX` alias
+  `Sidebar::MIN_WIDTH_PX` / `MAX_WIDTH_PX`, and a restored width is clamped (non-finite -> default).
 
 ### Notifications and attention
 - `run_notification_syncs` is the single Phase A entry for attention / notification / focus

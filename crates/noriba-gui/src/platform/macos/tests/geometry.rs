@@ -56,6 +56,7 @@ fn mac_host_geometry_change_persists_settings_to_the_configured_path() {
     let workspace = noriba_config::workspace::WorkspaceState {
         schema_version: noriba_config::workspace::CURRENT_WORKSPACE_SCHEMA_VERSION,
         sidebar_width: 288.0,
+        sidebar_collapsed: false,
         active_project: None,
         active_terminal: None,
         expanded_projects: Vec::new(),

@@ -1727,3 +1727,46 @@ a test comment) -> one fix wave -> re-review clean. A real install was done on 2
   how to make a self-signed code-signing certificate); not notarized (Gatekeeper on other Macs,
   `xattr -dr com.apple.quarantine`); AppleLocale values with a script part (e.g. `zh-Hans_CN`) fall
   back to `en_US.UTF-8`; CI (GitHub Actions) and GitHub Releases moved to roadmap Backlog 5.3.
+
+## v0.5.1 sidebar collapse (2026-10-08 implemented; Gate 1 / Gate 2 pending)
+
+Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md`, plan
+`docs/superpowers/plans/2026-10-08-noriba-v0.5.1-sidebar-collapse.md`, branch
+`feature/v0.5.1-sidebar-collapse`. Implemented in 9 tasks; not tagged, the version line in
+`CLAUDE.md` stays v0.5.0 until release.
+
+- The rail: `SidebarRail` (`noriba-gallery/src/widgets/sidebar_rail.rs`), 48 DIP wide. One
+  rounded-square cell per project (the first visible grapheme of the name), terminal circles
+  under expanded projects carrying the most urgent badge of the stack (or a dot), a separator
+  between projects but not after the last. The cells reuse the expanded rows' `WidgetId`s
+  (`SidebarProject` / `TerminalListItem`), so activation goes through the same dispatch.
+- Toggles: `Ctrl+Shift+B` (Windows scheme) / `Cmd+B` (Mac scheme) through the shortcut table and
+  the router (also from the focused viewer page), the `«` button in the expanded header and `»`
+  in the rail header, and View > Toggle Sidebar on both OSes (Windows menu tag 13, last in View).
+- Persistence: `workspace.toml` `sidebar_collapsed` (default false); collapsing never changes
+  `sidebar_width`, so expanding restores the previous width and grid.
+- `Sidebar::MIN_WIDTH_PX` 200 -> 216 so "PROJECTS" fits beside the three header buttons; a
+  restored `sidebar_width` is clamped to 216..=500 (non-finite -> 288) and the splitter shares
+  the limits.
+- No splitter while collapsed (no hit, no cursor, no drag); a toggle during a drag ends it.
+- QA: `docs/qa/sidebar.toml` SIDEBAR-001..011 auto, SIDEBAR-012 manual (hover tints with a real
+  mouse), and MEV-040 in `docs/qa/macos-events.toml` (Cmd+B toggles exactly once through
+  AppKit). Pixel baselines: Windows re-blessed at `e85d27e`; macOS: compare + bless pending on
+  the Mac host.
+- Deferred: sidebar scrolling (expanded and rail) is a roadmap section 5.3 item.
+- Fix (whole-branch review): Windows letter shortcuts no longer leak their `WM_CHAR` to the shell
+  (Ctrl+Shift+B sent 0x02; this also fixes the v0.5.0 Ctrl+Shift+E leak of 0x05). The router's
+  one-shot `swallow_next_char` became `swallow_char: Option<u16>`: a handled Ctrl+Shift+letter
+  (Windows scheme) expects `vk - 0x40`, only that unit is dropped, and the expectation is cleared
+  by the next `on_char` or routed keydown, so a layout without a `WM_CHAR` never loses a key.
+  Digit shortcuts are not covered: Ctrl+Shift+6 still sends 0x1E (Ctrl+^) to the shell, which
+  predates v0.5.1 and is a roadmap section 5.3 item.
+- Gate 2 (opus whole-branch review, 2026-10-08): "With fixes" (Critical 0 / Important 2 /
+  Minor 6, no code defect). Fixed: three `auto` rows over-claimed (SIDEBAR-007's circle-corner
+  miss is now proven in the app by `rail_terminal_circle_corners_are_not_hits_in_the_app`, since
+  `draw_sidebar_rail` registers its own hits; SIDEBAR-006 no longer claims the dot and SIDEBAR-001
+  no longer claims the modal's `WM_CHAR` path), the WM_CHAR expectation is armed before a
+  shortcut acts (as the clipboard chords already were), and the seam is renamed
+  `test_char_expectation_pending`. Tracked in roadmap section 5.3: the digit shortcuts leak 0x00
+  (US Ctrl+Shift+2) as well as 0x1E, the rail's overflowing hover paints outside the card,
+  Windows clipboard chords accept AltGr (pre-existing), and `router.rs` is 1,009 lines.

@@ -26,6 +26,9 @@ pub struct AppState {
     pub active_project: Option<ProjectId>,
     pub active_terminal: Option<TerminalId>,
     pub sidebar_width: f32,
+    /// v0.5.1: the sidebar is collapsed into `SidebarRail`. Collapsing
+    /// never changes `sidebar_width`, so expanding restores it.
+    pub sidebar_collapsed: bool,
     pub expanded_projects: HashSet<ProjectId>,
     pub preview_scroll_offset: usize,
     /// How many `PreviewCard`s fit in the carousel viewport, as of the most
@@ -105,12 +108,12 @@ pub enum ToastItem {
 }
 
 impl AppState {
-    /// Splitter drag lower clamp (spec §4.4). Below this the sidebar's
-    /// project list becomes unreadably narrow.
-    pub const SIDEBAR_MIN_PX: f32 = 200.0;
+    /// Splitter drag lower clamp (spec §4.4; 216 since v0.5.1). One source
+    /// of truth with the gallery widget.
+    pub const SIDEBAR_MIN_PX: f32 = noriba_gallery::widgets::Sidebar::MIN_WIDTH_PX;
     /// Splitter drag upper clamp (spec §4.4). Above this the sidebar
     /// starts crowding out the main terminal.
-    pub const SIDEBAR_MAX_PX: f32 = 500.0;
+    pub const SIDEBAR_MAX_PX: f32 = noriba_gallery::widgets::Sidebar::MAX_WIDTH_PX;
     /// Sidebar width at startup (spec §4.4), matching
     /// `noriba_gallery::widgets::Sidebar::DEFAULT_WIDTH_PX`.
     pub const SIDEBAR_INITIAL_PX: f32 = 288.0;
@@ -127,6 +130,7 @@ impl AppState {
             active_project: None,
             active_terminal: None,
             sidebar_width: Self::SIDEBAR_INITIAL_PX,
+            sidebar_collapsed: false,
             expanded_projects: HashSet::new(),
             preview_scroll_offset: 0,
             preview_visible_count: 0,
@@ -162,6 +166,7 @@ impl AppState {
             active_project: Some(pid),
             active_terminal: None,
             sidebar_width: Self::SIDEBAR_INITIAL_PX,
+            sidebar_collapsed: false,
             expanded_projects,
             preview_scroll_offset: 0,
             preview_visible_count: 0,

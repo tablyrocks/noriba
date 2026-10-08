@@ -1,6 +1,7 @@
 //! The sidebar container (spec §3.2 #7): a white `Radius::Default` card
 //! with a teal hairline border and a Level 1 shadow, holding a
-//! SidebarHeader above a vertically scrolling ProjectNode list.
+//! SidebarHeader (with the v0.5.1 `«` collapse button) above a
+//! vertically scrolling ProjectNode list.
 //!
 //! Like ProjectNode, the container is the single source of truth for
 //! child geometry — the `rect` stored on each ProjectNode is ignored and
@@ -31,8 +32,9 @@ pub struct Sidebar {
 }
 
 impl Sidebar {
-    /// Splitter drag limits (spec §4.4).
-    pub const MIN_WIDTH_PX: f32 = 200.0;
+    /// Splitter drag limits (spec §4.4). 216 since v0.5.1: the header's
+    /// third button (`«`) needs the room for "PROJECTS".
+    pub const MIN_WIDTH_PX: f32 = 216.0;
     pub const MAX_WIDTH_PX: f32 = 500.0;
     /// Mockup's `w-72` (spec §4.4 "Initial value").
     pub const DEFAULT_WIDTH_PX: f32 = 288.0;
@@ -298,6 +300,22 @@ mod tests {
             s.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
             Some(SidebarHit::Header(SidebarHeaderHit::AddProject))
         );
+    }
+
+    #[test]
+    fn hit_test_routes_the_header_collapse_button() {
+        let s = sidebar();
+        let b = s.header().collapse_button().rect;
+        assert_eq!(
+            s.hit_test((b.x + b.width / 2.0, b.y + b.height / 2.0)),
+            Some(SidebarHit::Header(SidebarHeaderHit::Collapse))
+        );
+    }
+
+    #[test]
+    fn minimum_width_is_216() {
+        assert_eq!(Sidebar::MIN_WIDTH_PX, 216.0);
+        assert_eq!(Sidebar::MAX_WIDTH_PX, 500.0);
     }
 
     #[test]

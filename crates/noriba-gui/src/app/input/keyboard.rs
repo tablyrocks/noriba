@@ -195,6 +195,10 @@ impl App {
                 }
                 true
             }
+            ShortcutAction::ToggleSidebar => {
+                self.toggle_sidebar();
+                true
+            }
             ShortcutAction::ToggleViewerFocus => {
                 self.toggle_viewer_focus();
                 true

@@ -1,6 +1,6 @@
-//! Sidebar header band (spec §3.2 #4). "PROJECTS" label on the left,
-//! a Filled `+` IconButton on the right, and a 1px hairline along the
-//! bottom edge.
+//! Sidebar header band (spec §3.2 #4, v0.5.1 `«`). "PROJECTS" label on
+//! the left, the settings gear, the Filled `+` and the `«` collapse
+//! button on the right, and a 1px hairline along the bottom edge.
 //!
 //! The header paints no background of its own — see the plan's Task 4
 //! note: the mockup's `#f0fdfa` tint has no palette token and a square
@@ -20,6 +20,8 @@ pub enum SidebarHeaderHit {
     AddProject,
     /// Task 5 (v0.4.0): The settings gear button — opens Terminal Settings.
     Settings,
+    /// v0.5.1: the `«` button — collapses the sidebar into the rail.
+    Collapse,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -58,49 +60,74 @@ impl SidebarHeader {
         self
     }
 
-    /// The `+` button, built on demand. Both `draw` and `hit_test` go
-    /// through this so geometry can never drift between the two.
-    pub fn add_button(&self) -> IconButton {
+    /// Left edge of button slot `slot`, counted from the right end
+    /// (0 = `«`, 1 = `+`, 2 = settings).
+    fn slot_x(&self, slot: usize) -> f32 {
         let dim = IconButtonSize::Md.dim_px();
-        let r = Rect::new(
-            self.rect.right() - Self::BUTTON_INSET_X - dim,
+        self.rect.right() - Self::BUTTON_INSET_X - dim - slot as f32 * (dim + Self::BUTTON_GAP_PX)
+    }
+
+    fn slot_rect(&self, slot: usize) -> Rect {
+        let dim = IconButtonSize::Md.dim_px();
+        Rect::new(
+            self.slot_x(slot),
             self.rect.y + (self.rect.height - dim) / 2.0,
             dim,
             dim,
-        );
-        IconButton::new(r, IconName::Add)
+        )
+    }
+
+    /// v0.5.1: the `«` collapse button at the right end.
+    pub fn collapse_button(&self) -> IconButton {
+        IconButton::new(self.slot_rect(0), IconName::DoubleArrowLeft)
+            .with_size(IconButtonSize::Md)
+            .with_variant(IconButtonVariant::Ghost)
+            .with_label("Collapse Sidebar")
+    }
+
+    /// The `+` button, built on demand. Both `draw` and `hit_test` go
+    /// through this so geometry can never drift between the two.
+    pub fn add_button(&self) -> IconButton {
+        IconButton::new(self.slot_rect(1), IconName::Add)
             .with_size(IconButtonSize::Md)
             .with_variant(IconButtonVariant::Filled)
             .with_state(self.add_button_state)
             .with_label("New Project")
     }
 
-    /// The settings gear button (v0.4.0), placed to the left of the `+` button.
+    /// The settings gear button (v0.4.0), left of the `+` button.
     pub fn settings_button(&self) -> IconButton {
-        let dim = IconButtonSize::Md.dim_px();
-        let r = Rect::new(
-            self.rect.right() - Self::BUTTON_INSET_X - dim - Self::BUTTON_GAP_PX - dim,
-            self.rect.y + (self.rect.height - dim) / 2.0,
-            dim,
-            dim,
-        );
-        IconButton::new(r, IconName::Settings)
+        IconButton::new(self.slot_rect(2), IconName::Settings)
             .with_size(IconButtonSize::Md)
             .with_variant(IconButtonVariant::Ghost)
             .with_state(self.settings_button_state)
             .with_label("Terminal Settings (Ctrl+,)")
     }
 
+    /// Where "PROJECTS" is drawn: from `LABEL_PAD_X` up to the settings
+    /// button's slot.
+    pub fn label_rect(&self) -> Rect {
+        let style = TextStyle::LabelLg;
+        let dim = IconButtonSize::Md.dim_px();
+        let buttons_reserved = Self::BUTTON_INSET_X + dim * 3.0 + Self::BUTTON_GAP_PX * 2.0;
+        Rect::new(
+            self.rect.x + Self::LABEL_PAD_X,
+            self.rect.y + (self.rect.height - style.line_height_px()) / 2.0,
+            (self.rect.width - Self::LABEL_PAD_X - buttons_reserved).max(0.0),
+            style.line_height_px(),
+        )
+    }
+
     pub fn hit_test(&self, point: (f32, f32)) -> Option<SidebarHeaderHit> {
-        let btn = self.add_button();
-        let radius = Radius::Full.px(btn.rect.height);
-        if hit_test_rounded_rect(&btn.rect, radius, point) {
-            return Some(SidebarHeaderHit::AddProject);
-        }
-        let settings_btn = self.settings_button();
-        let settings_radius = Radius::Full.px(settings_btn.rect.height);
-        if hit_test_rounded_rect(&settings_btn.rect, settings_radius, point) {
-            return Some(SidebarHeaderHit::Settings);
+        for (button, hit) in [
+            (self.collapse_button(), SidebarHeaderHit::Collapse),
+            (self.add_button(), SidebarHeaderHit::AddProject),
+            (self.settings_button(), SidebarHeaderHit::Settings),
+        ] {
+            let radius = Radius::Full.px(button.rect.height);
+            if hit_test_rounded_rect(&button.rect, radius, point) {
+                return Some(hit);
+            }
         }
         None
     }
@@ -111,20 +138,18 @@ impl SidebarHeader {
         // 1) "PROJECTS" label. LabelLg (13px mono 600, +0.02em) is
         //    the closest token to the mockup's bold/tracking-wider
         //    small caps treatment.
-        let style = TextStyle::LabelLg;
-        let dim = IconButtonSize::Md.dim_px();
-        let buttons_reserved = Self::BUTTON_INSET_X + dim * 2.0 + Self::BUTTON_GAP_PX;
-        let text_rect = Rect::new(
-            self.rect.x + Self::LABEL_PAD_X,
-            self.rect.y + (self.rect.height - style.line_height_px()) / 2.0,
-            self.rect.width - Self::LABEL_PAD_X - buttons_reserved,
-            style.line_height_px(),
-        );
-        Text::new(text_rect, "PROJECTS", style, palette.on_teal).draw(canvas, fonts);
+        Text::new(
+            self.label_rect(),
+            "PROJECTS",
+            TextStyle::LabelLg,
+            palette.on_teal,
+        )
+        .draw(canvas, fonts);
 
-        // 2) The buttons: settings (ghost) and add project (filled).
+        // 2) The buttons: settings (ghost), add project (filled), collapse (ghost).
         self.settings_button().draw(canvas, fonts, palette);
         self.add_button().draw(canvas, fonts, palette);
+        self.collapse_button().draw(canvas, fonts, palette);
 
         // 3) Bottom hairline. `Radius::Full` on a 1px-tall rect
         //    resolves to a 0.5px radius, i.e. a plain line — this is
@@ -149,14 +174,70 @@ mod tests {
     }
 
     #[test]
-    fn add_button_is_right_aligned_and_vertically_centered() {
-        let b = header().add_button();
-        // 36px Md button, 12px inset from the right edge (10 + 288 = 298).
-        assert_eq!(b.rect.width, 36.0);
-        assert_eq!(b.rect.height, 36.0);
-        assert_eq!(b.rect.right(), 298.0 - 12.0);
+    fn collapse_button_is_right_aligned_and_add_and_settings_shift_one_slot() {
+        let h = header();
+        let collapse = h.collapse_button();
+        let add = h.add_button();
+        let set = h.settings_button();
+        // 36px Md buttons, 12px inset from the right edge (10 + 288 = 298).
+        assert_eq!(collapse.rect.width, 36.0);
+        assert_eq!(collapse.rect.right(), 298.0 - 12.0);
         // (52 - 36) / 2 = 8 below the header's top edge.
-        assert_eq!(b.rect.y, 20.0 + 8.0);
+        assert_eq!(collapse.rect.y, 20.0 + 8.0);
+        assert_eq!(
+            add.rect.right() + SidebarHeader::BUTTON_GAP_PX,
+            collapse.rect.x
+        );
+        assert_eq!(set.rect.right() + SidebarHeader::BUTTON_GAP_PX, add.rect.x);
+        assert_eq!(collapse.variant, IconButtonVariant::Ghost);
+        assert_eq!(collapse.icon, IconName::DoubleArrowLeft);
+    }
+
+    #[test]
+    fn hit_test_inside_collapse_button_returns_collapse() {
+        let h = header();
+        let b = h.collapse_button();
+        let center = (
+            b.rect.x + b.rect.width / 2.0,
+            b.rect.y + b.rect.height / 2.0,
+        );
+        assert_eq!(h.hit_test(center), Some(SidebarHeaderHit::Collapse));
+    }
+
+    #[test]
+    fn label_rect_ends_before_the_settings_button() {
+        let h = header();
+        assert!(h.label_rect().right() <= h.settings_button().rect.x);
+        assert_eq!(h.label_rect().x, 10.0 + SidebarHeader::LABEL_PAD_X);
+    }
+
+    /// Spec §1.1: with three header buttons, "PROJECTS" must still fit at
+    /// the minimum width. `FakeFontLoader` advances 0.6 em per character,
+    /// which is JetBrains Mono's real advance (the font `LabelLg` uses);
+    /// the `LabelLg` tracking is added on top.
+    #[test]
+    fn projects_label_fits_at_the_minimum_sidebar_width() {
+        use crate::text_layout::TextMeasure;
+        use crate::widgets::Sidebar;
+        use noriba_render::FakeFontLoader;
+        use std::rc::Rc;
+
+        let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+        let style = TextStyle::LabelLg;
+        let needed =
+            fonts.measure(style, "PROJECTS") + style.letter_spacing_em() * style.size_px() * 8.0;
+        let at = |width: f32| {
+            SidebarHeader::new(Rect::new(0.0, 0.0, width, SidebarHeader::HEIGHT_PX))
+                .label_rect()
+                .width
+        };
+        assert!(
+            needed <= at(Sidebar::MIN_WIDTH_PX),
+            "{needed} > {}",
+            at(Sidebar::MIN_WIDTH_PX)
+        );
+        // Why the minimum moved: at the old 200px the label would elide.
+        assert!(needed > at(200.0));
     }
 
     #[test]

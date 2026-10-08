@@ -31,6 +31,7 @@ const VK_DOWN: u32 = 0x28;
 const VK_0: u32 = 0x30;
 const VK_1: u32 = 0x31;
 const VK_9: u32 = 0x39;
+const VK_B: u32 = 0x42;
 const VK_C: u32 = 0x43;
 const VK_D: u32 = 0x44;
 const VK_E: u32 = 0x45;
@@ -66,13 +67,16 @@ pub enum ShortcutAction {
     RenameActiveProject,
     DeleteActiveProject,
 
+    // View (Windows: Ctrl+Shift, Mac: Cmd; v0.5.1)
+    ToggleSidebar,
+
     // Settings (Windows: Ctrl, Mac: Cmd; v0.4.0)
     OpenTerminalSettings,
 }
 
 /// Every `ShortcutAction` the tables can produce, in menu order. Iterated by
 /// the round-trip test and available to the macOS menu builder.
-pub const SHORTCUT_ACTIONS: [ShortcutAction; 21] = [
+pub const SHORTCUT_ACTIONS: [ShortcutAction; 22] = [
     ShortcutAction::SelectTerminalByIndex(1),
     ShortcutAction::SelectTerminalByIndex(2),
     ShortcutAction::SelectTerminalByIndex(3),
@@ -93,6 +97,7 @@ pub const SHORTCUT_ACTIONS: [ShortcutAction; 21] = [
     ShortcutAction::OpenNewProject,
     ShortcutAction::RenameActiveProject,
     ShortcutAction::DeleteActiveProject,
+    ShortcutAction::ToggleSidebar,
     ShortcutAction::OpenTerminalSettings,
 ];
 
@@ -185,6 +190,7 @@ fn group_action(vk: u32) -> Option<ShortcutAction> {
         VK_RIGHT => Some(ShortcutAction::FocusNextTerminal),
         VK_J => Some(ShortcutAction::JumpToNextWaiting),
         VK_E => Some(ShortcutAction::ToggleViewerFocus),
+        VK_B => Some(ShortcutAction::ToggleSidebar),
         VK_T => Some(ShortcutAction::OpenShellPicker),
         VK_W => Some(ShortcutAction::CloseActiveTerminal),
         VK_N => Some(ShortcutAction::OpenNewProject),
@@ -213,6 +219,7 @@ pub fn key_equivalent_for(action: ShortcutAction, scheme: ShortcutScheme) -> Opt
         ShortcutAction::FocusNextTerminal => VK_RIGHT,
         ShortcutAction::JumpToNextWaiting => VK_J,
         ShortcutAction::ToggleViewerFocus => VK_E,
+        ShortcutAction::ToggleSidebar => VK_B,
         ShortcutAction::OpenShellPicker => VK_T,
         ShortcutAction::CloseActiveTerminal => VK_W,
         ShortcutAction::CycleProjectPrev => VK_UP,
@@ -832,5 +839,25 @@ mod scheme_tests {
             key_to_shortcut(VK_E, cmd(), ShortcutScheme::Mac),
             Some(ShortcutAction::ToggleViewerFocus)
         );
+    }
+
+    #[test]
+    fn toggle_sidebar_is_ctrl_shift_b_and_cmd_b() {
+        const VK_B: u32 = 0x42;
+        assert_eq!(
+            key_to_shortcut(VK_B, ctrl_shift(), ShortcutScheme::Windows),
+            Some(ShortcutAction::ToggleSidebar)
+        );
+        assert_eq!(
+            key_to_shortcut(VK_B, cmd(), ShortcutScheme::Mac),
+            Some(ShortcutAction::ToggleSidebar)
+        );
+        // Ctrl+Shift+B belongs to the PTY on the Mac; bare Ctrl+B to the shell.
+        assert_eq!(
+            key_to_shortcut(VK_B, ctrl_shift(), ShortcutScheme::Mac),
+            None
+        );
+        assert_eq!(key_to_shortcut(VK_B, ctrl(), ShortcutScheme::Windows), None);
+        assert!(SHORTCUT_ACTIONS.contains(&ShortcutAction::ToggleSidebar));
     }
 }

@@ -206,6 +206,7 @@ fn sidebar_project_row_has_no_action_icon_slots() {
             name: _,
             terminal_count: _,
             expanded: _,
+            active: _,
             terminals: _,
         } = row;
     }

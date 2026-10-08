@@ -21,8 +21,9 @@ use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
     PreviewCard as GalleryPreviewCard, ProjectHeader, ProjectNode as GalleryProjectNode,
-    ScaledTerminalRenderer, Sidebar, Splitter, StatusLabel, TerminalBadges,
-    TerminalListItem as GalleryTerminalListItem, ViewerContainer,
+    RailProject, RailTerminal, ScaledTerminalRenderer, Sidebar, SidebarHeader, SidebarRail,
+    Splitter, StatusLabel, TerminalBadges, TerminalListItem as GalleryTerminalListItem,
+    ViewerContainer,
 };
 use noriba_render::{Bounds, Canvas, ClipShape, GridPainter, Paint};
 
@@ -44,7 +45,7 @@ mod helpers;
 use helpers::to_color;
 
 mod sidebar;
-use sidebar::{draw_sidebar, draw_splitter};
+use sidebar::{draw_sidebar, draw_sidebar_rail, draw_splitter};
 
 mod preview;
 use preview::draw_preview_carousel;
@@ -128,13 +129,22 @@ pub fn walk_and_draw(
     let mut background_hits = HitTestMap::new();
     for node in &tree.nodes {
         match node {
-            WidgetNode::Sidebar { rect, project_rows } => {
+            WidgetNode::Sidebar {
+                rect,
+                project_rows,
+                collapsed,
+            } => {
                 let target = if modal_active {
                     &mut background_hits
                 } else {
                     &mut *hits
                 };
-                draw_sidebar(
+                let draw = if *collapsed {
+                    draw_sidebar_rail
+                } else {
+                    draw_sidebar
+                };
+                draw(
                     canvas,
                     fonts,
                     palette,

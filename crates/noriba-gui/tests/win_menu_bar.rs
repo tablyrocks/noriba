@@ -175,6 +175,10 @@ fn wm_command_runs_each_item_once() {
         assert_eq!(b.app().modal_stack().len(), 1, "tag {tag} ran once");
         drop(b); // only one HandlerHarness may live on a thread
     }
+    let mut b = bar(false);
+    b.h.send(WM_COMMAND, sc(ShortcutAction::ToggleSidebar) as usize, 0);
+    assert!(b.app().state().sidebar_collapsed, "Toggle Sidebar ran once");
+    drop(b);
     let mut b = bar(true);
     b.h.send(WM_COMMAND, 9999, 0);
     assert_eq!(b.top_modal_kind(), None, "unknown id is ignored");

@@ -459,3 +459,13 @@ kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::menu::mev039_select_all_is_a_silent_no_op_on_the_terminal_and_sheet_views",
 ]
+
+[[item]]
+id = "MEV-040"
+title = "performKeyEquivalent: ⌘B on the ContainerView (v0.5.1): the router consumes it once and the sidebar collapses; the View menu's ⌘B item does not fire too (a second ⌘B expands it again)"
+introduced = "v0.5.1"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::keys::mev040_cmd_b_toggles_the_sidebar_exactly_once",
+]
