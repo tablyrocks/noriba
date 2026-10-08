@@ -39,6 +39,10 @@ pub const WM_NORIBA_ANIM_TICK: u32 = WM_APP + 3;
 /// flushes the viewer host and hands App-facing events to the handler.
 pub const WM_NORIBA_VIEWER: u32 = WM_APP + 4;
 
+/// v0.5.2: a toast was clicked (queued by the WinRT `Activated` callback);
+/// `wnd_proc` drains `os_notify::take_clicked` and hands the ids to the handler.
+pub const WM_NORIBA_OS_NOTIFY: u32 = WM_APP + 5;
+
 /// Wake state for the animation tick thread. The thread spawned by
 /// `run_event_loop` sleeps on the condvar until `awake` becomes true;
 /// while awake it posts WM_NORIBA_ANIM_TICK every 16ms.

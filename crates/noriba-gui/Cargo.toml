@@ -67,6 +67,10 @@ windows = { workspace = true, features = [
     "Wdk_System_SystemServices",
     "Win32_System_Com",
     "Win32_Graphics_DirectComposition",
+    "Foundation",
+    "Data_Xml_Dom",
+    "UI_Notifications",
+    "Win32_System_Registry",
 ] }
 # v0.5.0 plan 2: the viewer WebView2 (visual hosting); built on windows 0.62.
 webview2-com = "0.39.1"

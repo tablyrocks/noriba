@@ -2,13 +2,24 @@
 //! the test-window recorder and the `Window` entry points; the WinRT
 //! toast host is added below it.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::HWND;
+use windows::Data::Xml::Dom::XmlDocument;
+use windows::Foundation::TypedEventHandler;
+use windows::UI::Notifications::{
+    NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::core::{HSTRING, IInspectable, Interface, Ref};
 
 use super::Window;
-use crate::os_notify::{OsNotifyAvailability, OsNotifyCommand};
+use crate::os_notify::{OsNotifyAvailability, OsNotifyCommand, UnavailableReason};
+use crate::state::ids::TerminalId;
 
 /// Commands and availability of `Window::create_test*` windows.
 mod recorder {
@@ -81,9 +92,280 @@ impl Window {
     }
 }
 
-/// Real windows before Task 6: nothing is shown.
-fn host_availability() -> OsNotifyAvailability {
-    OsNotifyAvailability::Unavailable(crate::os_notify::UnavailableReason::RegistrationFailed)
+/// Same id as the macOS bundle (spec §4.1).
+pub const AUMID: &str = "rocks.tably.noriba";
+const ICON_PNG: &[u8] = include_bytes!("../../../assets/noriba-256.png");
+/// How often `Setting()` is re-read (the user may turn noriba off in
+/// Windows Settings while it runs).
+const SETTING_TTL: Duration = Duration::from_secs(2);
+
+struct Host {
+    group: String,
+    registered: bool,
+    setting: Option<(Instant, bool)>,
+    toasts: HashMap<TerminalId, ToastNotification>,
 }
 
-fn host_apply(_hwnd: HWND, _cmds: Vec<OsNotifyCommand>) {}
+thread_local! {
+    static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
+}
+
+/// Terminal ids from `Activated` (WinRT worker threads), drained on the UI
+/// thread by `WM_NORIBA_OS_NOTIFY`.
+static CLICKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn group_for(instance_key: &str) -> String {
+    format!("noriba-{instance_key}")
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+pub fn toast_xml(title: &str, body: &str, launch: &str) -> String {
+    format!(
+        "<toast launch=\"{}\" activationType=\"foreground\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        escape(launch),
+        escape(title),
+        escape(body)
+    )
+}
+
+fn set_reg(value: &str, data: &str) -> windows::core::Result<()> {
+    let key = HSTRING::from(format!(r"Software\Classes\AppUserModelId\{AUMID}"));
+    let wide: Vec<u16> = data.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            &key,
+            &HSTRING::from(value),
+            REG_SZ.0,
+            Some(wide.as_ptr().cast()),
+            (wide.len() * 2) as u32,
+        )
+    }
+    .ok()
+}
+
+fn write_icon() -> std::io::Result<std::path::PathBuf> {
+    let dir = dirs::data_local_dir()
+        .ok_or_else(|| std::io::Error::other("no local data dir"))?
+        .join("noriba");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("notification-icon.png");
+    if std::fs::read(&path).ok().as_deref() != Some(ICON_PNG) {
+        std::fs::write(&path, ICON_PNG)?;
+    }
+    Ok(path)
+}
+
+/// Boot (after the single-instance check, before App): register the AUMID
+/// every time (an unregistered AUMID drops toasts silently; spike §3) and
+/// clear this instance's leftovers from a crash.
+#[expect(
+    dead_code,
+    reason = "wired in by main_windows.rs / wnd_proc in v0.5.2 Task 7"
+)]
+pub fn init(instance_key: &str) {
+    let registered = match write_icon() {
+        Ok(icon) => set_reg("DisplayName", "noriba")
+            .and_then(|()| set_reg("IconUri", &icon.to_string_lossy()))
+            .map_err(|e| tracing::warn!(?e, "failed to register the notification AUMID"))
+            .is_ok(),
+        Err(e) => {
+            tracing::warn!(?e, "failed to write the notification icon");
+            false
+        }
+    };
+    let group = group_for(instance_key);
+    remove_group(&group);
+    HOST.with(|h| {
+        *h.borrow_mut() = Some(Host {
+            group,
+            registered,
+            setting: None,
+            toasts: HashMap::new(),
+        })
+    });
+}
+
+/// After the event loop: remove what this instance still shows (spec D7).
+#[expect(
+    dead_code,
+    reason = "wired in by main_windows.rs / wnd_proc in v0.5.2 Task 7"
+)]
+pub fn shutdown() {
+    if let Some(host) = HOST.with(|h| h.borrow_mut().take()) {
+        remove_group(&host.group);
+    }
+}
+
+fn remove_group(group: &str) {
+    let r = ToastNotificationManager::History()
+        .and_then(|h| h.RemoveGroupWithId(&HSTRING::from(group), &HSTRING::from(AUMID)));
+    if let Err(e) = r {
+        tracing::debug!(?e, "RemoveGroup failed");
+    }
+}
+
+fn host_availability() -> OsNotifyAvailability {
+    HOST.with(|h| {
+        let mut h = h.borrow_mut();
+        let Some(host) = h.as_mut() else {
+            return OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed);
+        };
+        if !host.registered {
+            return OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed);
+        }
+        let enabled = match host.setting {
+            Some((at, enabled)) if at.elapsed() < SETTING_TTL => enabled,
+            _ => {
+                let enabled =
+                    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))
+                        .and_then(|n| n.Setting())
+                        .map(|s| s == NotificationSetting::Enabled)
+                        .unwrap_or(true);
+                host.setting = Some((Instant::now(), enabled));
+                enabled
+            }
+        };
+        if enabled {
+            OsNotifyAvailability::Available
+        } else {
+            OsNotifyAvailability::Unavailable(UnavailableReason::DeniedBySystem)
+        }
+    })
+}
+
+fn host_apply(hwnd: HWND, cmds: Vec<OsNotifyCommand>) {
+    HOST.with(|h| {
+        let mut h = h.borrow_mut();
+        let Some(host) = h.as_mut() else { return };
+        for cmd in cmds {
+            let r = match cmd {
+                OsNotifyCommand::Post {
+                    tid, title, body, ..
+                } => show(host, hwnd, tid, &title, &body),
+                OsNotifyCommand::Remove { tid } => {
+                    host.toasts.remove(&tid);
+                    ToastNotificationManager::History().and_then(|hist| {
+                        hist.RemoveGroupedTagWithId(
+                            &HSTRING::from(tid.into_uuid().to_string()),
+                            &HSTRING::from(host.group.as_str()),
+                            &HSTRING::from(AUMID),
+                        )
+                    })
+                }
+                OsNotifyCommand::RemoveAll => {
+                    host.toasts.clear();
+                    remove_group(&host.group);
+                    Ok(())
+                }
+            };
+            if let Err(e) = r {
+                tracing::warn!(?e, "OS notification command failed");
+            }
+        }
+    });
+}
+
+fn show(
+    host: &mut Host,
+    hwnd: HWND,
+    tid: TerminalId,
+    title: &str,
+    body: &str,
+) -> windows::core::Result<()> {
+    let id = tid.into_uuid().to_string();
+    let doc = XmlDocument::new()?;
+    doc.LoadXml(&HSTRING::from(toast_xml(title, body, &id)))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)?;
+    toast.SetTag(&HSTRING::from(id.as_str()))?;
+    toast.SetGroup(&HSTRING::from(host.group.as_str()))?;
+    let raw = hwnd.0 as isize;
+    toast.Activated(&TypedEventHandler::new(
+        move |_: Ref<ToastNotification>, args: Ref<IInspectable>| {
+            // WinRT worker thread: never touch App; queue and post.
+            if let Ok(arg) = args
+                .ok()
+                .and_then(|a| a.cast::<ToastActivatedEventArgs>())
+                .and_then(|a| a.Arguments())
+            {
+                CLICKED
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(arg.to_string());
+                unsafe {
+                    let _ = PostMessageW(
+                        Some(HWND(raw as _)),
+                        super::timer::WM_NORIBA_OS_NOTIFY,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
+                }
+            }
+            Ok(())
+        },
+    ))?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?.Show(&toast)?;
+    host.toasts.insert(tid, toast);
+    Ok(())
+}
+
+/// Terminal ids of clicked toasts since the last call.
+#[expect(
+    dead_code,
+    reason = "wired in by main_windows.rs / wnd_proc in v0.5.2 Task 7"
+)]
+pub(super) fn take_clicked() -> Vec<String> {
+    std::mem::take(&mut *CLICKED.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toast_xml_escapes_markup() {
+        let xml = toast_xml("a <b> & \"c\"", "it's <x>&y", "tid-1");
+        assert!(
+            xml.contains("<text>a &lt;b&gt; &amp; &quot;c&quot;</text>"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains("<text>it&apos;s &lt;x&gt;&amp;y</text>"),
+            "{xml}"
+        );
+        assert!(
+            xml.starts_with("<toast launch=\"tid-1\" activationType=\"foreground\">"),
+            "{xml}"
+        );
+        let doc = windows::Data::Xml::Dom::XmlDocument::new().unwrap();
+        doc.LoadXml(&windows::core::HSTRING::from(xml))
+            .expect("well-formed");
+    }
+
+    #[test]
+    fn group_is_per_instance() {
+        assert_eq!(group_for("0123456789abcdef"), "noriba-0123456789abcdef");
+        assert_ne!(group_for("a"), group_for("b"));
+    }
+
+    #[test]
+    fn test_windows_never_reach_the_host() {
+        let w = crate::window::Window::create_test().unwrap();
+        w.apply_os_notifications(vec![crate::os_notify::OsNotifyCommand::RemoveAll]);
+        assert_eq!(
+            w.test_os_notify_commands(),
+            vec![crate::os_notify::OsNotifyCommand::RemoveAll]
+        );
+        assert!(
+            HOST.with(|h| h.borrow().is_none()),
+            "no host was created for a test window"
+        );
+    }
+}
