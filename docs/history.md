@@ -1754,3 +1754,8 @@ Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md
   AppKit). Pixel baselines: Windows re-blessed at `e85d27e`; macOS: compare + bless pending on
   the Mac host.
 - Deferred: sidebar scrolling (expanded and rail) is a roadmap section 5.3 item.
+- Fix (whole-branch review): Windows letter shortcuts no longer leak their `WM_CHAR` to the shell
+  (Ctrl+Shift+B sent 0x02; this also fixes the v0.5.0 Ctrl+Shift+E leak of 0x05). The router's
+  one-shot `swallow_next_char` became `swallow_char: Option<u16>`: a handled Ctrl+Shift+letter
+  (Windows scheme) expects `vk - 0x40`, only that unit is dropped, and the expectation is cleared
+  by the next `on_char` or routed keydown, so a layout without a `WM_CHAR` never loses a key.

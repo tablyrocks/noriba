@@ -290,6 +290,8 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   end-drag code; motion is reported to the PTY only for buttons whose `pressed_route` is `Pty`.
   Never clear drag state on a mouse move (macOS reads live `pressedMouseButtons`, not event-time
   state). `App::new_test_app()` has the clipboard features OFF.
+- Windows: a handled Ctrl+Shift+letter shortcut / chord arms the router to drop only its matching
+  C0 `WM_CHAR` (from `TranslateMessage`); never drop an arbitrary next char.
 - Drag-and-drop never auto-sends Enter; a macOS Finder drop is re-gated on the actual drop (the
   optimistic Copy answer while busy is not trusted).
 

@@ -254,7 +254,8 @@ fn active_terminal_name(state: &AppState) -> Option<String> {
 
 /// Positions every project's row (and, when expanded, its terminal rows)
 /// by delegating to `noriba_gallery::widgets::Sidebar`'s own stacking
-/// logic rather than re-deriving the geometry here.
+/// logic rather than re-deriving the geometry here. While the sidebar is
+/// collapsed it returns early with `build_rail_rows` (the rail's cells).
 ///
 /// Per-row rename/delete action icons were removed in the 2026-09-17
 /// spec revision (see the v0.3.3 design doc), so the row itself carries

@@ -3,7 +3,7 @@ title = "Sidebar collapse (v0.5.1): the rail, toggles, layout, persistence"
 
 [[item]]
 id = "SIDEBAR-001"
-title = "Ctrl+Shift+B (Windows scheme) / Cmd+B (Mac scheme) toggles the sidebar through the shortcut table and the router; under the Mac scheme Ctrl+Shift+B is not a shortcut and sends nothing, and bare Ctrl+B is never a shortcut; while a modal is open the chord does nothing under either scheme and nothing reaches the PTY; Ctrl+Shift+B arriving from the focused viewer page (the router's page path) toggles the sidebar and the page predicates hand it to noriba"
+title = "Ctrl+Shift+B (Windows scheme) / Cmd+B (Mac scheme) toggles the sidebar through the shortcut table and the router; under the Mac scheme Ctrl+Shift+B is not a shortcut and sends nothing, and bare Ctrl+B is never a shortcut; while a modal is open the chord does nothing under either scheme and nothing reaches the PTY; Ctrl+Shift+B arriving from the focused viewer page (the router's page path) toggles the sidebar and the page predicates hand it to noriba; a handled Ctrl+Shift+letter drops only its own control character, and on Windows no control character reaches the shell through TranslateMessage"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
@@ -13,6 +13,19 @@ tests = [
   "noriba-gui[lib]::app::tests::viewer_focus::ctrl_shift_b_from_the_focused_page_toggles_the_sidebar",
   "noriba-gui[test:sidebar_collapse]::ctrl_shift_b_toggles_and_a_modal_blocks_it",
   "noriba-gui[test:sidebar_collapse]::cmd_b_toggles_on_the_mac_scheme_and_ctrl_shift_b_does_not",
+  "noriba-gui[test:input_router]::a_letter_shortcut_drops_only_its_own_control_char",
+  "noriba-gui[test:input_router]::an_unmet_expectation_is_cleared_by_the_next_keydown",
+]
+tests_windows = [
+  "noriba-gui[lib]::shortcut::scheme_tests::toggle_sidebar_is_ctrl_shift_b_and_cmd_b",
+  "noriba-gui[lib]::viewer::keys::tests::toggle_sidebar_chord_is_taken_back_from_the_viewer_page",
+  "noriba-gui[lib]::app::tests::viewer_focus::ctrl_shift_b_from_the_focused_page_toggles_the_sidebar",
+  "noriba-gui[test:sidebar_collapse]::ctrl_shift_b_toggles_and_a_modal_blocks_it",
+  "noriba-gui[test:sidebar_collapse]::cmd_b_toggles_on_the_mac_scheme_and_ctrl_shift_b_does_not",
+  "noriba-gui[test:input_router]::a_letter_shortcut_drops_only_its_own_control_char",
+  "noriba-gui[test:input_router]::an_unmet_expectation_is_cleared_by_the_next_keydown",
+  "noriba-gui[test:win_runner_e2e]::ctrl_shift_b_toggles_the_sidebar_without_typing_ctrl_b",
+  "noriba-gui[test:win_runner_e2e]::ctrl_shift_e_leaks_nothing_to_the_shell",
 ]
 
 [[item]]
@@ -117,7 +130,7 @@ tests = [
   "noriba-gui[lib]::widget_tree::build::rail_tests::expanded_tree_has_a_splitter_and_active_flags",
   "noriba-gui[test:sidebar_collapse]::collapsed_sidebar_has_no_splitter_hit_or_resize_cursor",
   "noriba-gui[test:sidebar_collapse]::toggling_ends_a_splitter_drag",
-  "noriba-gui[test:sidebar_collapse]::a_splitter_drag_cannot_survive_a_collapse_click",
+  "noriba-gui[test:sidebar_collapse]::a_splitter_drag_cannot_survive_a_toggle_sidebar_dispatch",
   "noriba-gui[test:sidebar_collapse]::ctrl_shift_b_during_a_splitter_drag_ends_the_drag",
 ]
 
@@ -168,6 +181,7 @@ reason = "visual-judgement"
 recheck = "when-touched"
 paths = [
   "crates/noriba-gallery/src/widgets/sidebar_rail.rs",
+  "crates/noriba-gallery/src/widgets/sidebar_header.rs",
   "crates/noriba-gui/src/widget_tree/draw/sidebar.rs",
 ]
 steps = """

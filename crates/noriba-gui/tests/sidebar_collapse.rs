@@ -1,6 +1,7 @@
-//! v0.5.1 sidebar collapse against a headless test `App` (both OSes):
-//! the toggle itself here; the rail's hit targets and clicks through the
-//! OS-neutral `InputRouter` are added by later tasks.
+//! v0.5.1 sidebar collapse against a headless test `App` (both OSes): the
+//! toggle and its interaction with a splitter drag, the « / » buttons and
+//! rail cells clicked through the OS-neutral `InputRouter`, the rail's hit
+//! map and grid width, and the Ctrl+Shift+B / Cmd+B chords per scheme.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -243,7 +244,7 @@ fn collapsing_widens_the_terminal_grid_and_expanding_restores_it() {
 }
 
 #[test]
-fn a_splitter_drag_cannot_survive_a_collapse_click() {
+fn a_splitter_drag_cannot_survive_a_toggle_sidebar_dispatch() {
     let mut f = fixture(ShortcutScheme::Windows);
     f.frame();
     let y = 300;
