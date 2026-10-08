@@ -73,7 +73,26 @@ impl Window {
 
     /// Restore and bring noriba forward (or its open native modal).
     pub fn bring_to_front(&self) {
-        super::single_instance::bring_to_front(self.hwnd());
+        if recorder::with(self.hwnd(), |_| ()).is_some() {
+            // Test windows only record the request (synchronously).
+            super::single_instance::bring_to_front(self.hwnd());
+            return;
+        }
+        // App calls this while `&mut App` is borrowed inside the handler, and
+        // ShowWindow / SetForegroundWindow send WM_SIZE / WM_ACTIVATE to our
+        // own wnd_proc (a nested handler call). Post the single-instance
+        // activation message instead; its wnd_proc arm brings the window
+        // forward outside the borrow.
+        unsafe {
+            if let Err(e) = PostMessageW(
+                Some(self.hwnd()),
+                super::single_instance::activate_message(),
+                WPARAM(0),
+                LPARAM(0),
+            ) {
+                tracing::debug!(error = %e, "Failed to post the activation request");
+            }
+        }
     }
 
     #[doc(hidden)]
@@ -166,10 +185,6 @@ fn write_icon() -> std::io::Result<std::path::PathBuf> {
 /// Boot (after the single-instance check, before App): register the AUMID
 /// every time (an unregistered AUMID drops toasts silently; spike §3) and
 /// clear this instance's leftovers from a crash.
-#[expect(
-    dead_code,
-    reason = "wired in by main_windows.rs / wnd_proc in v0.5.2 Task 7"
-)]
 pub fn init(instance_key: &str) {
     let registered = match write_icon() {
         Ok(icon) => set_reg("DisplayName", "noriba")
@@ -194,10 +209,6 @@ pub fn init(instance_key: &str) {
 }
 
 /// After the event loop: remove what this instance still shows (spec D7).
-#[expect(
-    dead_code,
-    reason = "wired in by main_windows.rs / wnd_proc in v0.5.2 Task 7"
-)]
 pub fn shutdown() {
     if let Some(host) = HOST.with(|h| h.borrow_mut().take()) {
         remove_group(&host.group);
@@ -212,15 +223,23 @@ fn remove_group(group: &str) {
     }
 }
 
+/// The host is taken out of the thread_local around any WinRT call (they
+/// can re-enter the message loop), like the viewer host.
+fn take_host() -> Option<Host> {
+    HOST.with(|h| h.borrow_mut().take())
+}
+
+fn put_host(host: Host) {
+    HOST.with(|h| *h.borrow_mut() = Some(host));
+}
+
 fn host_availability() -> OsNotifyAvailability {
-    HOST.with(|h| {
-        let mut h = h.borrow_mut();
-        let Some(host) = h.as_mut() else {
-            return OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed);
-        };
-        if !host.registered {
-            return OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed);
-        }
+    let Some(mut host) = take_host() else {
+        return OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed);
+    };
+    let result = if !host.registered {
+        OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed)
+    } else {
         let enabled = match host.setting {
             Some((at, enabled)) if at.elapsed() < SETTING_TTL => enabled,
             _ => {
@@ -238,39 +257,42 @@ fn host_availability() -> OsNotifyAvailability {
         } else {
             OsNotifyAvailability::Unavailable(UnavailableReason::DeniedBySystem)
         }
-    })
+    };
+    put_host(host);
+    result
 }
 
 fn host_apply(hwnd: HWND, cmds: Vec<OsNotifyCommand>) {
-    HOST.with(|h| {
-        let mut h = h.borrow_mut();
-        let Some(host) = h.as_mut() else { return };
-        for cmd in cmds {
-            let r = match cmd {
-                OsNotifyCommand::Post {
-                    tid, title, body, ..
-                } => show(host, hwnd, tid, &title, &body),
-                OsNotifyCommand::Remove { tid } => {
-                    host.toasts.remove(&tid);
-                    ToastNotificationManager::History().and_then(|hist| {
-                        hist.RemoveGroupedTagWithId(
-                            &HSTRING::from(tid.into_uuid().to_string()),
-                            &HSTRING::from(host.group.as_str()),
-                            &HSTRING::from(AUMID),
-                        )
-                    })
-                }
-                OsNotifyCommand::RemoveAll => {
-                    host.toasts.clear();
-                    remove_group(&host.group);
-                    Ok(())
-                }
-            };
-            if let Err(e) = r {
-                tracing::warn!(?e, "OS notification command failed");
+    let Some(mut host) = take_host() else {
+        tracing::debug!(count = cmds.len(), "OS notification host absent; dropping");
+        return;
+    };
+    for cmd in cmds {
+        let r = match cmd {
+            OsNotifyCommand::Post {
+                tid, title, body, ..
+            } => show(&mut host, hwnd, tid, &title, &body),
+            OsNotifyCommand::Remove { tid } => {
+                host.toasts.remove(&tid);
+                ToastNotificationManager::History().and_then(|hist| {
+                    hist.RemoveGroupedTagWithId(
+                        &HSTRING::from(tid.into_uuid().to_string()),
+                        &HSTRING::from(host.group.as_str()),
+                        &HSTRING::from(AUMID),
+                    )
+                })
             }
+            OsNotifyCommand::RemoveAll => {
+                host.toasts.clear();
+                remove_group(&host.group);
+                Ok(())
+            }
+        };
+        if let Err(e) = r {
+            tracing::warn!(?e, "OS notification command failed");
         }
-    });
+    }
+    put_host(host);
 }
 
 fn show(
@@ -317,12 +339,17 @@ fn show(
 }
 
 /// Terminal ids of clicked toasts since the last call.
-#[expect(
-    dead_code,
-    reason = "wired in by main_windows.rs / wnd_proc in v0.5.2 Task 7"
-)]
 pub(super) fn take_clicked() -> Vec<String> {
     std::mem::take(&mut *CLICKED.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Test seam: queue a click as the `Activated` handler would.
+#[doc(hidden)]
+pub fn test_push_os_notify_click(id: &str) {
+    CLICKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(id.to_string());
 }
 
 #[cfg(test)]

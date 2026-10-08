@@ -255,6 +255,10 @@ impl WindowHandler for Runner {
     fn on_modal_surfaces_changed(&mut self) {
         self.app.on_modal_surfaces_changed();
     }
+    fn on_os_notification_clicked(&mut self, tid: crate::state::ids::TerminalId) {
+        self.app.on_os_notification_clicked(tid);
+        self.invalidate();
+    }
     fn on_viewer_event(&mut self, ev: ViewerEvent) {
         match ev {
             ViewerEvent::Created => self.app.on_viewer_webview_created(),
