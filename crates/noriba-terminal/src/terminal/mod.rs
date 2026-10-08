@@ -174,6 +174,9 @@ pub struct Terminal {
     /// multi-chunk notifications (Claude Code sends the same `i=` three
     /// times) count once. Survives `take_notifications`.
     last_osc99_id: Option<Vec<u8>>,
+    /// v0.5.2: title / body chunks of the OSC 99 notification in progress
+    /// (`last_osc99_id` decides which id it belongs to).
+    osc99_pending: (Option<Vec<u8>>, Option<String>, Option<String>),
     /// v0.4.6: command line captured from OSC 133 ; E, consumed by the
     /// next OSC 133 ; C. Reset when consumed.
     pending_command_line: Option<String>,
@@ -263,6 +266,7 @@ impl Terminal {
             shell_events: Vec::new(),
             notifications: Vec::new(),
             last_osc99_id: None,
+            osc99_pending: (None, None, None),
             pending_command_line: None,
             cursor_style: defaults.cursor_style,
             cursor_blinking: defaults.cursor_blinking,

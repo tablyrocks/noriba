@@ -103,3 +103,96 @@ fn focus_report_bytes_are_csi_i_and_csi_o() {
     assert_eq!(Terminal::focus_report_bytes(true), b"\x1b[I");
     assert_eq!(Terminal::focus_report_bytes(false), b"\x1b[O");
 }
+
+fn texts(t: &mut Terminal) -> Vec<(Option<String>, Option<String>)> {
+    t.take_notifications()
+        .into_iter()
+        .map(|n| (n.title, n.body))
+        .collect()
+}
+
+fn s(v: &str) -> Option<String> {
+    Some(v.to_string())
+}
+
+#[test]
+fn osc_9_body_is_the_message() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b]9;Claude needs your permission to use Bash\x07");
+    assert_eq!(
+        texts(&mut t),
+        vec![(None, s("Claude needs your permission to use Bash"))]
+    );
+}
+
+#[test]
+fn osc_9_body_keeps_semicolons() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b]9;Run cargo test; then deploy\x07");
+    assert_eq!(
+        texts(&mut t),
+        vec![(None, s("Run cargo test; then deploy"))]
+    );
+}
+
+#[test]
+fn osc_777_has_title_and_body() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b]777;notify;Claude Code;waiting; really\x07");
+    assert_eq!(
+        texts(&mut t),
+        vec![(s("Claude Code"), s("waiting; really"))]
+    );
+}
+
+#[test]
+fn osc_99_claude_code_triple_joins_title_and_body() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b]99;i=7:d=0:p=title;Claude Code\x1b\\");
+    t.feed(b"\x1b]99;i=7:p=body;Claude is waiting for your input\x1b\\");
+    t.feed(b"\x1b]99;i=7:d=1:a=focus;\x1b\\");
+    assert_eq!(
+        texts(&mut t),
+        vec![(s("Claude Code"), s("Claude is waiting for your input"))]
+    );
+}
+
+#[test]
+fn osc_99_plain_payload_is_the_body() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b]99;;plain; with semicolon\x1b\\");
+    assert_eq!(texts(&mut t), vec![(None, s("plain; with semicolon"))]);
+}
+
+#[test]
+fn osc_99_base64_payload_is_dropped() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b]99;i=9:e=1;aGVsbG8=\x1b\\");
+    assert_eq!(texts(&mut t), vec![(None, None)]);
+}
+
+#[test]
+fn osc_99_new_id_discards_the_old_buffer() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b]99;i=1:d=0:p=title;Old\x1b\\");
+    t.feed(b"\x1b]99;i=2:p=body;New body\x1b\\");
+    assert_eq!(texts(&mut t), vec![(None, s("New body"))]);
+}
+
+#[test]
+fn notification_text_is_capped_at_4_kb_and_lossy() {
+    let mut t = Terminal::new(10, 2);
+    let mut msg = b"\x1b]9;".to_vec();
+    msg.extend(std::iter::repeat_n(b'a', 5000));
+    msg.extend(b"\xff\x07");
+    t.feed(&msg);
+    let (_, body) = texts(&mut t).remove(0);
+    assert_eq!(body.unwrap().len(), 4096);
+}
+
+#[test]
+fn empty_texts_are_none() {
+    let mut t = Terminal::new(10, 2);
+    t.feed(b"\x1b]777;notify;;\x07");
+    assert_eq!(texts(&mut t), vec![(None, None)]);
+}
