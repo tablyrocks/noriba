@@ -464,6 +464,18 @@ impl App {
         self.cursor_blinking = blinking;
     }
 
+    /// Test-only (v0.5.2): send `bytes` to a session exactly as the keyboard
+    /// path does after encoding (typing prep, send, attention input note).
+    #[doc(hidden)]
+    pub fn test_send_user_input(&mut self, tid: TerminalId, bytes: &[u8]) {
+        let Some(session) = self.sessions.get_mut(&tid) else {
+            return;
+        };
+        session.prepare_for_typing();
+        let _ = session.send(bytes);
+        self.note_user_input(tid);
+    }
+
     /// Test-only (v0.4.23): run Phase A's notification syncs (shell
     /// integration, attention, bells) exactly as `render` does.
     #[doc(hidden)]

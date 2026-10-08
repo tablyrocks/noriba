@@ -178,6 +178,16 @@ pub(super) fn install_activation_observer(view: &TerminalView) {
     std::mem::forget(token);
 }
 
+/// v0.5.2: `bring_app_forward` for callers outside the delegate (an OS
+/// notification click), always on its own main-queue turn.
+pub(crate) fn bring_app_forward_for(view: &TerminalView) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        tracing::error!("bring_app_forward_for called off the main thread");
+        return;
+    };
+    bring_app_forward(mtm, view);
+}
+
 /// Unhide and activate noriba, deminiaturize its window if needed and
 /// order it front (final review I1).
 fn bring_app_forward(mtm: MainThreadMarker, view: &TerminalView) {

@@ -239,6 +239,7 @@ pub trait WindowHandler {
     fn on_viewer_event(&mut self, _ev: ViewerEvent) {}
 }
 
+mod os_notify;
 mod timer;
 pub use timer::{
     WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
@@ -831,6 +832,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        os_notify::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
@@ -902,6 +904,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        os_notify::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })

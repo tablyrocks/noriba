@@ -15,9 +15,11 @@ impl App {
         let session_bells = self.take_session_bells();
         // Before this frame's cues: a cue arriving as the user looks stays.
         self.acknowledge_newly_seen_wait();
-        self.sync_attention_events(&session_bells, &finished);
+        let texts = self.sync_attention_events(&session_bells, &finished);
         self.dispatch_bells(&session_bells);
         self.sync_focus_reports();
+        // v0.5.2: last, once `AppState::attention` is final for the frame.
+        self.sync_os_notifications(&texts);
     }
 
     /// A terminal that became looked at since the last sync (it became
@@ -51,7 +53,8 @@ impl App {
         &mut self,
         session_bells: &[(TerminalId, u64)],
         finished: &[TerminalId],
-    ) {
+    ) -> Vec<(TerminalId, crate::os_notify::NotificationText)> {
+        let mut texts = Vec::new();
         let now = Instant::now();
         let window_active = self.window_active_for_notify();
         let mut entered = false;
@@ -73,7 +76,11 @@ impl App {
                 .iter()
                 .find(|(t, _)| *t == tid)
                 .map_or(0, |(_, n)| *n);
-            match session.observe_attention(bells, finished.contains(&tid), now) {
+            let change = session.observe_attention(bells, finished.contains(&tid), now);
+            if let Some(text) = session.take_notification_text() {
+                texts.push((tid, text));
+            }
+            match change {
                 Some(AttentionChange::Entered) => {
                     self.state.attention.insert(tid, session.attention_state());
                     entered = true;
@@ -92,6 +99,7 @@ impl App {
         if changed {
             self.invalidate();
         }
+        texts
     }
 
     /// Send `ESC[I` / `ESC[O` to every live session that enabled DECSET

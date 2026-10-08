@@ -67,6 +67,7 @@ mod run;
 mod view;
 mod view_callbacks;
 
+pub(crate) use app_delegate::bring_app_forward_for;
 pub use boot::AppBoot;
 pub use container_view::{ContainerView, ContainerViewIvars};
 pub use host::MacHost;
