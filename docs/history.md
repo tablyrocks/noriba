@@ -1728,12 +1728,13 @@ a test comment) -> one fix wave -> re-review clean. A real install was done on 2
   `xattr -dr com.apple.quarantine`); AppleLocale values with a script part (e.g. `zh-Hans_CN`) fall
   back to `en_US.UTF-8`; CI (GitHub Actions) and GitHub Releases moved to roadmap Backlog 5.3.
 
-## v0.5.1 sidebar collapse (2026-10-08 implemented; Gate 1 / Gate 2 pending)
+## v0.5.1 sidebar collapse (2026-10-08 completed)
 
 Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md`, plan
 `docs/superpowers/plans/2026-10-08-noriba-v0.5.1-sidebar-collapse.md`, branch
-`feature/v0.5.1-sidebar-collapse`. Implemented in 9 tasks; not tagged, the version line in
-`CLAUDE.md` stays v0.5.0 until release.
+`feature/v0.5.1-sidebar-collapse`. Implemented in 9 tasks. Completed 2026-10-08 under the Gate 1 + Gate 2 rule: Gate 1 =
+`docs/qa/results/v0.5.1-*.json` (Windows `46c0554`, macOS `31f5faa`, only the records differ),
+`qa status v0.5.1` 0 problems; `noriba-gui` / `noriba-viewer` bumped to 0.5.1; tag `v0.5.1`.
 
 - The rail: `SidebarRail` (`noriba-gallery/src/widgets/sidebar_rail.rs`), 48 DIP wide. One
   rounded-square cell per project (the first visible grapheme of the name), terminal circles
@@ -1751,8 +1752,8 @@ Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md
 - No splitter while collapsed (no hit, no cursor, no drag); a toggle during a drag ends it.
 - QA: `docs/qa/sidebar.toml` SIDEBAR-001..011 auto, SIDEBAR-012 manual (hover tints with a real
   mouse), and MEV-040 in `docs/qa/macos-events.toml` (Cmd+B toggles exactly once through
-  AppKit). Pixel baselines: Windows re-blessed at `e85d27e`; macOS: compare + bless pending on
-  the Mac host.
+  AppKit). Pixel baselines: Windows re-blessed at `e85d27e`; macOS: compared and re-blessed on
+  the Mac host before its Gate 1 record.
 - Deferred: sidebar scrolling (expanded and rail) is a roadmap section 5.3 item.
 - Fix (whole-branch review): Windows letter shortcuts no longer leak their `WM_CHAR` to the shell
   (Ctrl+Shift+B sent 0x02; this also fixes the v0.5.0 Ctrl+Shift+E leak of 0x05). The router's
