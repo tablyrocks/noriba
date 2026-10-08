@@ -5,1538 +5,34 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.0** (file viewer, the first release on both OSes; Gate 2 passed 2026-10-08, Gate 1 = the `docs/qa/results/v0.5.0-*.json` records; previous: v0.4.24 / v0.5.0-mac.6, completed 2026-10-06): multi-terminal,
-multi-project composition — Sidebar + PreviewCarousel + MainTerminalContainer
-laid out by a taffy widget tree, N ConPTY sessions running in parallel, 3-way
-active sync (sidebar row / preview card / main terminal), splitter drag, hover
-+ gradient animations. Persistence (workspace TOML) landed in v0.3.1; cwd
-tracking (OSC 7) in v0.3.2; Modal foundation + Project CRUD (New / Rename /
-Delete cascade) + delete-confirm modals (CloseTerminal / ExitApp) + panic
-hook in v0.3.3. Rename/Delete affordances live on `ProjectHeaderBar` only —
-Sidebar row icons were removed in the 2026-09-17 spec revision. v0.3.4 (2026-09-17):
-user-global `%APPDATA%\noriba\settings.toml` new file; window x/y/size/maximized
-persist via WINDOWPLACEMENT; `SaveHandle<T: Persistable>` generalized to serve
-both workspace and settings; off-screen restore falls back to primary monitor
-center at default 1280×800. v0.3.5 (2026-09-17): external file drag-and-drop
-from Explorer to MainTerminal — `WM_DROPFILES` → `App::on_drop_files` → gate
-(modal / active session / body_rect) → `format_drop_payload` (whitespace-quote
-+ optional WSL translation) → `send_as_paste` (shared with clipboard paste
-via a refactor); `settings.toml` gained `[drag_drop] wsl_translate_paths`
-(default false, opt-in for standard WSL2 users); no Enter auto-send.
-v0.3.6 (2026-09-18): keyboard shortcuts — Alt+1..9 / Alt+←→ for terminal
-navigation, Ctrl+Shift+←→ Alt+Tab-style MRU project cycle, Ctrl+Shift+T
-opens a new ShellPickerModal (PS5/PS7/WSL), Ctrl+Shift+W/N/R/Delete for
-CRUD. Adds `crates/noriba-gui/src/shortcut.rs` (pure Rust key→action
-table), `Runner::route_key` refactor with cycling_project state,
-`WM_SYSKEYDOWN`/`WM_KEYUP` wnd_proc arms, and `SC_KEYMENU` beep
-suppression. `last_spawned_shell` persists via settings.toml.
-v0.3.7 (2026-09-18): caret display improvements (multibyte character width
-follow) — `Row::cursor_span_at` in `noriba-terminal` (pure Rust, handles
-2-cell CJK / wide emoji, continuation cell defensive snap to leader cell,
-boundary clamping) and `GridPainter::draw_cursor` in `noriba-render` (scales
-Block and Underscore width to `span * cw`, inverts/re-stamps glyph with wide
-glyph coverage, Bar maintains left edge).
-v0.3.8 (P4 backlog) was skipped on 2026-09-18 per roadmap criteria as no
-operational issues were reported.
-v0.4.0 (2026-09-19): Terminal Settings modal — live configuration for font
-family (incremental search filter, mouse wheel, scrollbar drag), font size
-(stepper with clamps), cursor style (Block / Underscore / Bar), cursor blink,
-11 color schemes (Campbell, Campbell PowerShell, One Half Dark/Light, Nord,
-Dracula, Solarized Dark/Light, Monokai, noriba-dark/light) in a scrollable list
-with 16-color ANSI palette and mini-terminal preview, and WSL drag-and-drop path
-translation. Live appearance updates across all sessions without flickering,
-persisted to `%APPDATA%\noriba\settings.toml`. Accessible via `Ctrl+,` shortcut
-or sidebar header ⚙ gear button.
-v0.4.1 (2026-09-19): Sidebar auto-expand active project on switch —
-activating a project (via Sidebar click or `Ctrl+Shift+←/→` cycling) moves it
-to the top of the tree and automatically expands its terminal list. Preserves
-manual collapse on the active project and keeps other expanded projects open.
-Separated hit target for SidebarProject (select & expand) vs SidebarProjectChevron
-(toggle expansion without activating).
-v0.4.2 (2026-09-19): Session crash recovery / notification UX —
-PTY abnormal exit detection (exit code != 0 or unexpected disconnect) retains
-terminal buffer and scrollback history intact. Adds red "DEAD" badge to PreviewCard
-in the carousel (resolves UI Reset §8 Open Item #6). Displays persistent
-bottom-right ToastNotification card overlay with [Reconnect], [Delete], and [✕]
-CTAs. Reconnect spawns a fresh shell with original PtySpec (cwd/shell), appends
-a `--- [Session Reconnected] ---` separator banner, and preserves history.
-Delete immediately removes dead session without confirmation modal; Dismiss
-hides toast while keeping dead state intact. Background crash alerts and up to
-3 stacked toasts. Dead terminal keyboard input protection ignores keystrokes
-to dead shells while preserving shortcut navigation.
-v0.4.3 (2026-09-20): Terminal naming rules & cwd-to-name sync — event-driven
-Last-Change-Wins arbitration between OSC 0/2 title and OSC 7 cwd. `display_dir_name`
-in `noriba-gui/cwd_sync` extracts folder basename with Windows drive-root (`C:\`),
-POSIX root (`/`), UNC share (`\\server\share` → `"share"`) and multibyte edge
-cases handled. `sync_terminal_cwds` writes `spec.name = display_dir_name(&cwd)`
-on cwd change. Event-driven consuming title notification `Terminal::take_title_update`
-in `noriba-terminal` consumes OSC 0/2 titles once on arrival so identical titles can
-be cleanly re-applied after directory changes. `is_fixed_prompt_title` gates
-`App::sync_terminal_names` so shell fixed names do not clobber cwd-derived names.
-Shell prompt hooks (`powershell_args` and `WSL_OSC7_INSTALLER`) synchronize window
-title to the folder leaf on cwd change, keeping ConPTY's internal cache (`_lastTitle`)
-aligned so subsequent custom titles are never dropped by ConPTY. `TerminalSpec::plant`
-centralizes spawn-time cwd/name planting via `PtySpec.cwd → spec.cwd`;
-`shell_display_name(&ShellChoice)` provides `PowerShell 5/7` / `WSL (Ubuntu)` etc.
-as the exhaustive-match non-empty fallback. CloseTerminal modal fallback switched
-from generic `"shell"` to shell-kind spelling. `TerminalSpec::display_name`
-helper centralizes the "name > cwd basename > shell name" resolution rule across
-all UI surfaces (Sidebar, PreviewCard, name_pill, ToastNotification).
-`is_pathlike_title` heuristic (UTF-8 safe) suppresses shell-emitted `.exe` / `\` / `/`
-titles at startup, and repairs legacy path-like persisted names on restore.
-Full automated + review + 16-item manual QA all passed (`docs/manual-qa-v0.4.3.md`).
-v0.4.5 (2026-09-21): Codebase refactoring (long-file module splits) — six sequential
-module splits with zero behavioral change and 100% public API compatibility:
-`crates/noriba-terminal/src/terminal.rs` (4,377 lines) → `terminal/{mod,types,width,
-ops,vt/{csi,osc},tests/*}`; `crates/noriba-gui/src/widget_tree/draw.rs` (2,039
-lines) → `draw/{mod,helpers,sidebar,preview,main_terminal,project_header,toast,
-modal,terminal_settings,tests}`; `crates/noriba-gui/src/state/modal.rs` (1,252
-lines) → `modal/{mod,project_crud,confirm,shell_picker,tests}`;
-`crates/noriba-gallery/src/viewer/modal_sections.rs` (1,171 lines) →
-`modal_sections/{mod,project_crud,terminal_settings,confirm,shell_picker,tests}`;
-`crates/noriba-gui/src/window.rs` (1,524 lines) → new `platform/` OS abstraction
-layer (`platform/windows/{mod,wnd_proc,input,timer,geometry,tests}`) with
-`window.rs` reduced to a ~30-line compatibility shim (`pub use platform::*`);
-`crates/noriba-gui/src/app.rs` (3,678 lines) → `app/{mod,types,lifecycle,sync,
-input/{keyboard,mouse,dnd},modal_ops,terminal_ops,render,tests/*}`. Every Win32
-API call previously scattered across `app/**` is now encapsulated behind
-`Window::{invalidate,post_wake_message,get_client_rect,cancel_ime_composition,
-notify_ime_position,read_clipboard,write_clipboard,get_window_placement,
-post_quit_message}` methods so `grep windows::Win32 crates/noriba-gui/src/app/`
-returns zero hits. Final state (at v0.4.5): 0 files ≥ 1,000 lines — no longer true after the
-macOS phases; see roadmap §5.3 for the files over the guideline and the split
-planned at the start of v0.5.0-mac.5b —, all `pub use` paths
-resolve unchanged, `cargo test --workspace` 1,124 passed / 0 failed (baseline
-preserved), clippy `-D warnings` clean, fmt clean, and 8-item manual QA
-(`docs/manual-qa-v0.4.5.md`) all pass.
-v0.4.4 (2026-09-21): Bell notification (Visual & Audio bell) — configurable `BellStyle`
-(All / Audible / Visual / Off) persisted in `%APPDATA%\noriba\settings.toml`. Win32
-`MessageBeep(MB_OK)` plays audible system alert; `MainTerminalContainer` renders 120ms
-semi-transparent white overlay fade for visual bell in focused active terminal;
-`FlashWindowEx(FLASHW_ALL | FLASHW_TIMERNOFG)` flashes the Windows taskbar button
-when the window is unfocused or minimized, auto-clearing upon window activation.
-Background bells register unread status in `AppState::unread_bells`, displaying an
-amber `#F59E0B` bell icon (`IconName::Bell`, Material Symbols `\u{e7f4}`) on the Sidebar
-row (with 20px middle-elision text margin reduction to prevent collision) and in the
-PreviewCard header (coexisting cleanly with DEAD badge). Activating an inactive terminal
-via mouse click, preview card, or `Alt+1..9`/`Alt+←/→` shortcuts, or closing it,
-immediately clears the unread bell state. Terminal Settings modal integrates a 2-column
-bottom layout (540×520 DIP size preserved) with Drag & Drop on the left and Bell
-Notification selector on the right, supporting cyclic mouse clicks and keyboard arrow /
-numeric `1..4` navigation. Full automated + 9-item manual QA (`docs/manual-qa-v0.4.4.md`).
-v0.4.6 (2026-09-22, WSL rcfile revision 2026-09-23): Shell integration
-(OSC 133 FinalTerm shell integration / FTCS) — subtypes A/B/C/D/E parsed by
-`noriba-terminal` emit `SessionStatus::{Unknown, Idle, Running, Finished}`
-events. Shell hook scripts externalized to
-`crates/noriba-gui/src/shell_integration/{powershell.ps1, bash-rcfile.sh,
-zdotdir/.zshrc}` (since v0.5.0-mac.5a: `zdotdir/.zshenv` shim +
-`noriba-integration.zsh`) and embedded via `include_str!`. PowerShell installs a
-`prompt` override via `-Command`; WSL is launched as `wsl.exe --exec sh -c
-'<wrapper>'` where the wrapper probes `$SHELL` / `getent passwd $USER` and
-execs `bash --rcfile <hook>` or `zsh` with `ZDOTDIR=<hook>`, with a
-one-line stderr warning + login-shell fallback for fish / nushell / dash.
-The rcfile / zdotdir scripts are materialised under
-`%LOCALAPPDATA%\noriba\wsl-hook\` on App startup by `write_wsl_hook_files`
-(since v0.5.0-mac.5a: `<data_local_dir>/noriba/shell-integration/` on both
-OSes, written by `shell_integration::install_hook_files` / `write_hook_files`)
-(idempotent, bytes-equal skip; CRLF normalised to LF on write); their
-Windows path is translated to `/mnt/<drive>/...` via `wsl_path_from_win`.
-This replaces the initial post-spawn `SendBytes` installer flow so the
-hook never enters the interactive prompt — no zsh / bash HISTFILE entry
-and no readline echo. `ShellInit::SendBytes` is retained for future
-non-WSL shells (SSH, cmd.exe). Each session keeps a `command_history:
-VecDeque<CommandRecord>` capped at 100 entries (in-memory only, not
-persisted); `CommandLine` text arrives via a side-channel OSC 133;E and is
-consumed by the next `C` transition.
-Notification pipeline adds `AppState::{unread_failures, completion_toasts}`
-(up to 3 stacked, coexisting with the v0.4.2 crash toasts), firing when a
-command's `duration >= 5s` AND the terminal is inactive or the window is
-backgrounded; taskbar flash (`FlashWindowEx`) only fires when backgrounded.
-UI additions: `Spinner` primitive, `IconName::Failed` (Material Symbols
-`\u{eb84}`), and `TerminalBadges` compositing Sidebar badges right-to-left
-(DEAD → Failed → Bell → Spinner); PreviewCard gets header badges plus a
-Running/Finished body overlay strip; MainTerminal header gets a status label.
-A 1s tick invalidates the view to keep the Running elapsed-second counter
-live. Settings: `SettingsState.shell_integration.enabled` (default true) and
-`SettingsState.notification.long_command_threshold_secs` (default 5); CLI
-`--no-shell-integration` AND-composes with the settings value. Full
-automated + review + 28-item manual QA (12 functional + 3 performance vs.
-v0.4.5 baseline + 12 WSL rcfile flow + 1 toast dismiss UX,
-`docs/manual-qa-v0.4.6.md`) plus 3 performance threshold tests (parser
-<5ms/1000 events after 2026-09-23 threshold loosening, sync <5ms/100
-sessions, ring buffer bounded). `cargo test --workspace` 1239 passed / 0
-failed in both debug and release, clippy `-D warnings` clean, fmt clean.
-LF line endings for embedded shell scripts are enforced by
-`.gitattributes` so a `core.autocrlf=true` checkout cannot corrupt them.
-Toast card body click dispatches `WidgetAction::ToastCardClick { tid,
-kind }` which both activates the referenced terminal and removes only
-that toast from its stack; other activation paths (sidebar row, preview
-card, `Alt+N`) still leave toasts in place so crash cards' Reconnect /
-Delete affordances remain reachable after peeking (2026-09-23 UX
-revision).
-v0.4.7 (2026-09-23): Power & battery optimization — `AppState.window_state
-{ focused, minimized, power_source }` cached from Win32 events (`WM_ACTIVATE`
-/ `WM_SIZE` SIZE_MINIMIZED/RESTORED / `WM_POWERBROADCAST`
-PBT_APMPOWERSTATUSCHANGE). Cursor blink thread is now parked via a
-`BLINK_TICK_WAKE` condvar (mirror of the existing `ANIM_TICK_WAKE`
-pattern), driven by a 5-condition composite predicate `cursor_blinking &&
-focused && !minimized && modal_stack.is_empty() &&
-active_terminal.is_some()` — refreshed at push_modal / pop_modal /
-spawn_terminal / close_terminal / commit_terminal_settings sites. `App::render`
-split into Phase A (state updates — pump / reap / sync_terminal_names /
-sync_terminal_cwds / sync_shell_integration_events / sync_bell_events —
-always runs, so OSC 133 completion toasts / crash toasts / taskbar flashes /
-dead session reaping survive minimize) and Phase B (widget tree + GPU),
-separated by Gate 1 which returns `Ok(())` when `window_state.minimized` is
-true — GPU Present is fully skipped while iconified. `Window::invalidate_body_rect(rect_dip,
-dpi)` + `Window::get_update_rect(dpi)` + D2D
-`PushAxisAlignedClip`/`PopAxisAlignedClip` bracket around `walk_and_draw`
-scope cursor-blink invalidations to the MainTerminal `body_rect`; the pop
-is unconditional even on `walk_and_draw` error paths to avoid a leaked
-Push corrupting the next `BeginDraw`. `App::spinner_tick_interval_ms()`
-throttles the v0.4.6 spinner tick from 66ms to 500ms only when
-`!focused && power_source == Battery &&
-settings.power.battery_defer_background_ticks` (default true) — `PowerSource::Unknown`
-falls through to 66ms as the safe default so RDP / Server SKUs stay at
-v0.4.6 baseline. `CursorStyle::Block` renders as a 1-DIP hollow rectangle
-via `hollow_cursor_inset_rect` when the window is unfocused (Windows
-Terminal / iTerm2 idiom); `Underscore` and `Bar` styles are unchanged.
-`crates/noriba-gui/Cargo.toml` gained one `"Win32_System_Power"` feature
-flag (windows-rs 0.62.2 feature-gates the Power module); `windows =
-"=0.62.2"` pin, `noriba-config`, and `noriba-terminal` are all
-untouched. `RenderSurface::present_count` `AtomicU64` counter added for
-test observation (increments only after successful DXGI Present). New
-tests: 8 AppState-level predicate/idempotency/spinner-matrix in
-`tests/window_state.rs`, 5 DIP→physical geometry in
-`tests/invalidate_rect_math.rs`, 4 render Phase A/B integration in
-`tests/render_gate.rs`, 3 hollow-cursor inset geometry in
-`grid_painter.rs`, 3 transition tests appended for
-Empty/spawn/close/modal, 1 Runner-smoke, 1 blink-park thread smoke, 1
-power-source-variant smoke, 5 PowerSettings serde tests. opus final
-whole-branch review = Ready to merge (Critical 0 / Important 0 / 6
-Minor "leave or tidy at will"); 15-item manual QA (12 functional + 3
-measurement) in `docs/manual-qa-v0.4.7.md`.
-2026-09-24 post-QA hotfix: QA-6 exposed a gap in Phase A's "always runs
-even while minimized" promise — `wnd_proc`'s `WM_NORIBA_WAKE` arm was
-calling `InvalidateRect(hwnd, NULL, FALSE)`, but a minimized window's
-client area is 0×0, so the resulting update region is empty and Windows
-never dispatches `WM_PAINT`. That silently stranded OSC 133 completion
-toasts / taskbar flashes / crash reaps until the user restored the
-window. The `WM_NORIBA_WAKE` arm now branches on `IsIconic(hwnd)`: iconic
-dispatches `DispatchOp::Paint` directly (Gate 1 still skips Phase B, so
-GPU work is unchanged), non-iconic keeps the existing `InvalidateRect →
-WM_PAINT` path. A new integration test
-(`tests/render_gate.rs::render_minimized_processes_completion_event_and_fires_taskbar_flash`)
-verifies the wake→flash path under minimize. QA-6's test command was
-also corrected from `sleep 3; exit 1` (below the 5s threshold, and
-`exit 1` kills the shell so no OSC 133 D fires — only the v0.4.2 crash
-toast surfaces, which by design does not flash) to
-`Start-Sleep 6; echo done` / `sleep 6 && echo done` (shell alive,
-duration crosses threshold). Design addendum in
-`docs/superpowers/specs/2026-09-23-noriba-v0.4.7-power-optimization-design.md`
-§9.2.
-v0.4.8 (2026-09-24): Crash diagnostics — panic hook / SEH filter 共通の
-`CrashWriter` が `%APPDATA%\noriba\crash-reports\` に構造化 JSON レポート
-(`crash-{ISO8601}.json`) + Windows minidump (`crash-{ISO8601}.dmp`) を
-自動保存 (in-process best-effort, `MiniDumpWithDataSegs |
-MiniDumpWithHandleData | MiniDumpWithThreadInfo`)。`std::sync::Once`
-(CRASH_ONCE) を panic hook と SEH filter で共有し 1 crash → 1 report を
-保証、`SetUnhandledExceptionFilter` は `EXCEPTION_EXECUTE_HANDLER` を
-返して WER にフォールバックさせない。two-phase config swap:
-`crash::install_panic_hook_early()` を tracing init 直後に打って
-`CrashConfig::early_default()` (privacy-safe defaults) で早期 panic も
-拾い、settings.toml load 完了後に `crash::apply_settings()` が
-`std::sync::LazyLock<RwLock<CrashConfig>>` を差し替える。SEH filter は
-`apply_settings` 後にインストール、`--panic-test` / `--seh-test` は
-`App::new` 完了後に発火して state_hook と真の CrashConfig 両方が effect。
-`ActionEvent`/`ActionKind` 100 件リングバッファ + `Session.output_tail`
-50 行 VecDeque は **opt-in デフォルト無効** (`[crash_diagnostics]
-include_action_history = false` / `include_pty_output = false`、OSS
-公開想定の privacy first)、有効時のみ `AppSharedState` (impl
-`StateSnapshotSource`) が `Arc<Weak<dyn ...>>` 経由で crash writer から
-参照される (App の Send 制約は汚さない)。`ActionKind::KeyDown { vk }`
-は仮想キーコードのみ (Unicode scalar は絶対に含めない)、5 wire points
-(dispatch / route_key / mouse_click / push_pop_modal /
-set_active_terminal・project) は AtomicBool fast-path で opt-in 無効時
-Mutex ロックせず 1 atomic load で返る。`ToastItem` は struct → enum
-化 (`SessionCrash` + `StartupCrash` variants、v0.4.2 wire-up 完全継承)、
-起動時に `%APPDATA%\noriba\last_launch.txt` timestamp diff で前回起動
-以降のクラッシュを検出して v0.4.2 toast パイプライン (最大 3 件枠共有)
-に `StartupCrash` variant として push、CTA `[Open reports folder]` は
-`ShellExecuteW` で Explorer 起動 + toast retain-based dismiss。CLI 拡張
-`noriba --crash-reports` で最新 20 件リスト、`--crash-reports --detail
-<name>` で JSON pretty print (GUI 未起動、`--help`/`--version` と同じ
-stdout パターン)。retention 20 件 (JSON + dmp ペア単位で pure fn
-`compute_rotation` が newest-first split)。RtlGetVersion / GlobalMemoryStatusEx
-/ K32GetProcessMemoryInfo / DXGI adapter / EnumDisplayMonitors + LPARAM-based
-callback / GetDpiForSystem による `SystemEnv` 収集 (無条件、privacy 懸念
-少ない OS/GPU/Memory/DPI 情報のみ)、`build.rs` で `RUSTC_VERSION` を
-`option_env!` 埋め込み。windows-rs 0.62.2 API 対応: `HANDLE(*mut c_void)`,
-`Option<*const T>` on MiniDumpWriteDump, `LPTOP_LEVEL_EXCEPTION_FILTER`
-takes `*const EXCEPTION_POINTERS`, `EXCEPTION_EXECUTE_HANDLER: i32 = 1`
-(no cast)、追加 features `Win32_System_Diagnostics_Debug` /
-`Win32_System_ProcessStatus` / `Win32_System_Kernel` /
-`Win32_Storage_FileSystem` / `Win32_UI_Shell` / `Win32_System_SystemInformation`
-/ `Win32_Graphics_Dxgi` / `Wdk_System_SystemServices`。`WidgetId` /
-`WidgetAction` から `#[derive(Copy)]` 除去 (String/PathBuf 追加のため)、
-`WidgetHitReport` / `HitEntry` も cascade、15+ 箇所 `.clone()` 挿入。
-新規 crate 依存追加なし (`chrono` / `dirs` 禁止 — Howard Hinnant
-`civil_from_days` で自前 ISO8601 formatter 実装、`noriba_config::paths::config_dir()`
-再利用)。`cargo test --workspace` 1349 passed / 0 failed / 4 ignored
-(baseline 1239 + 110 新規)、clippy `-D warnings` clean、fmt clean、
-final code review (opus whole-branch) all findings addressed
-(I1: `--panic-test`/`--seh-test` を `App::new` 後に移動 / I2:
-`AppSharedState::snapshot` poison-tolerant lock / M1: doc/code
-disagreement / M2: 失敗時空 .dmp 削除)、10 項目 manual QA all pass
-(`docs/manual-qa-v0.4.8.md`)。2026-09-24 post-QA hotfix: QA-2
-(`--seh-test`) NG を検出、root cause は `*(std::ptr::null_mut::<u32>()) = 42;`
-が Rust release build で UB として LLVM optimizer に eliminate されて
-いたこと。fix: `std::ptr::write_volatile(std::ptr::null_mut::<u32>(),
-42u32)` に置換 (compiler intrinsic → optimizer が絶対削除不可 → 確実に
-AV 発火 → SEH filter catch)。
-v0.4.9 (2026-09-25): Windows GUI subsystem 化 (別コンソールウィンドウ抑止)
-— `crate install` した `noriba.exe` を Explorer / PowerShell から起動した際に
-別コンソールがおまけで開く問題を解消。`crates/noriba-gui/src/main.rs` 先頭に
-`#![windows_subsystem = "windows"]` を追加し Rust バイナリの PE Subsystem を
-`IMAGE_SUBSYSTEM_WINDOWS_GUI` (2) に切替、`main()` 冒頭 (tracing init 直後) で
-`AttachConsole(ATTACH_PARENT_PROCESS)` を呼び出して PowerShell / CMD 起動時の
-CLI 3 モード (`--help` / `--version` / `--crash-reports [--detail]`) の
-stdout / stderr を親コンソールに担保 (Pattern B; `AllocConsole` フォールバック
-は意図的に非採用)。`Cargo.toml` に `Win32_System_Console` feature 追加、
-`windows =0.62.2` pin 維持。Code review Critical fix: CLI branch の
-`print!`/`println!`/`eprintln!` を `write!`/`writeln!(std::io::stdout()/stderr(),
-...).ok()` パターン (main.rs 3 + crash/cli.rs 6 = 9 sites) に置換 —
-Explorer 経由 shortcut (`noriba.exe --help`) や `noriba.exe` への file
-drag-drop で AttachConsole 失敗 → NULL stdio → Rust std `_print` panic の
-regression を回避。`AttachConsole` の Err は `tracing::debug!` 経由で
-`RUST_LOG=debug` / `NORIBA_TRACE_LOG` から診断可能。`NORIBA_TRACE_LOG`
-file fallback は subsystem 非依存で継続動作。Roadmap §5.3 に follow-up 2 件
-追加 (Finding 4: XTVERSION 応答が noriba-terminal の crate version 0.0.1
-のまま / Finding 8: `SetConsoleOutputCP(CP_UTF8)` 未設定で pipe redirect
-時 CJK garble、いずれも pre-existing で v0.4.9 スコープ外)。実装本体 15 行
-+ Cargo.toml 2 行の極小 diff、`cargo test --workspace` 1349 passed / 0
-failed / 4 ignored (v0.4.8 baseline 完全維持)、clippy `-D warnings` clean、
-fmt clean、release build clean、opus final review all findings addressed、
-16 項目 manual QA (14 機能 + 2 regression coverage QA-10b Windows shortcut
-`--help` panic 抑止 / QA-10c Explorer drag-drop-file panic 抑止) all pass
-(`docs/manual-qa-v0.4.9.md`)。2026-09-25 洋一郎さん指示により既存 v0.4.9
-(ターミナル追加ボタン統合) は v0.4.10 へ後倒し。
-v0.4.10 (2026-09-25): キーボードショートカット体系の再設計 (mnemonic 統一)
-— v0.3.6 で確立した shortcut inventory (Alt 群 5 + Ctrl+Shift 群 7 + Ctrl
-単独群 1) の修飾キー使い分けが機能カテゴリと弱くしか対応していなかった問題を
-解消。**全 shortcut を `Ctrl+Shift+X` 修飾に集約** する統一原則を確立、2 大例外
-(`Ctrl+,` = Settings [VS Code 慣習尊重] / `Shift+PgUp/PgDn` = Scroll [terminal
-universal 慣習尊重]) は doc 明記で維持。空間 mnemonic (横 `←→` = terminal
-前後 / 縦 `↑↓` = project MRU cycle) で 4 方向を意味のある軸に対応、Delete key
-正規化 (`Ctrl+Shift+Delete` → `Ctrl+Shift+D`) で project 群 letter 三位一体
-N/R/D の対称性向上。実装は `crates/noriba-gui/src/shortcut.rs::key_to_shortcut()`
-の pattern match 書換のみで Alt-only case block 完全削除 + Ctrl+Shift case を
-数字 `1..9` / arrow `↑↓` / letter `D` で拡張、`main.rs` inline handling
-(`Ctrl+Shift+V/C` / `Shift+PgUp/PgDn`) は不変、`ShortcutAction` enum shape も
-不変で他クレート波及なし。**副次効果として Alt 修飾を PTY に完全開放**、bash /
-zsh / PSReadLine の readline / Emacs バインド (`Alt+B` backward-word / `Alt+F`
-forward-word / `Alt+D` kill-word / `Alt+.` yank-last-arg / `Alt+Backspace`
-backward-kill-word / `Alt+U`/`L` case 変換 / `Alt+T` transpose-words 等) が
-使えるようになる (v0.3.6 では noriba 側で吸収されていた)。macOS 対応
-(v0.5.0-mac.4) 時の Cmd 主体 shortcut mirror hook として Ctrl+Shift+X →
-Cmd+X の 1:1 対応が明確化 (shortcut.rs は元々 pure Rust で cfg-independent)。
-`cargo test --workspace` 1357 passed / 0 failed / 4 ignored (v0.4.9 baseline
-1349 + 8 net = shortcut.rs 新規/更新テスト 6 新規 + Task 2 -4削除+5regression +
-Task 3 +2 + Task 7 -1stale test)、clippy `-D warnings` clean、fmt clean、
-release build clean、opus final whole-branch review all findings addressed
-(Critical 0 / Important 0 / Minor 3 all fixed in commit `23fa65d`: module doc
-v0.3.6→v0.4.10 note + enum banner "Alt-modified"→"Ctrl+Shift-modified" + 冗長
-test `ctrl_shift_arrows_no_longer_cycle_project` 削除)、Task 3 の fix round 1
-は plan defect (integration tests `crates/noriba-gui/tests/shortcut_integration.rs`
-が旧 Alt bindings を hardcode) の controller-side ruling による修復、20 項目
-manual QA (8 categories: 新 mapping / 既存 Ctrl+Shift non-regression / 2 大例外
-non-regression / bash+zsh+PS7 Alt PTY passthrough / 旧 shortcut 廃止確認 / Modal
-focus trap non-regression / IME 変換中干渉なし / doc 反映確認) all pass
-(`docs/manual-qa-v0.4.10.md`)。SDD (subagent-driven-development) skill 経由で
-3 tasks + 1 fix round + 1 final-review fix wave、洋一郎さんの ruling 3 件
-(Task 3 plan defect / Task 6 cargo install skip / Task 7 fix-pre-merge) を
-progress ledger に記録して 3-Gate all green で merge 済み。
-v0.4.11 (2026-09-26): ターミナル追加ボタンの統合 (3 pill → 単一 "+" ボタン + ShellPickerModal 起動)
-— ProjectHeaderBar 右端に並んでいた個別シェル起動 pill ボタン（PS 5 / PS 7 / WSL）を撤去し、
-単一の `+` ボタン（36×36 `IconButtonVariant::Filled` スタイル: soft teal チップ背景に teal の
-Material Symbols `add` アイコン、`label: "New Terminal (Ctrl+Shift+T)"` 付与）に集約。
-クリックまたはキーボードショートカット `Ctrl+Shift+T` のどちらからでも共通の `ShellPickerModal` を
-起動してシェルを選択・起動する統一シェル起動 UX を導入。右端の専有幅が大幅に削減（約 176px ➔ 52px）
-され、長いプロジェクト名の可読領域が拡大。内部的にはプラットフォーム別シェル一覧抽象化 Provider
-(`available_picker_shells`) を導入し、将来の macOS 対応 (`v0.5.0-mac.1` / `mac.4`) 時の shell
-リスト分岐 hook を準備。`ModalFormView::ShellPicker` のボタン生成を動的 `Vec<ButtonView>` に
-リファクタし、non-Windows 環境での fallback を担保。手動 QA 中に洋一郎さんの「目立たせたい」という
-フィードバックを反映して `Ghost` から `Filled` スタイルへ昇格し、サイドバーの「+ New Project」ボタンと
-呼応するプライマリアフォーダンスを確立。`cargo test --workspace` 1357 passed / 0 failed / 4 ignored、
-clippy `-D warnings` clean、fmt clean、release build clean、全 11 項目 manual QA all pass
-(`docs/manual-qa-v0.4.11.md`)。
-v0.4.12 (2026-09-26): crash writer self-dump deadlock fix — the
-`crates/noriba-gui/tests/crash_writer.rs` binary hung intermittently (v0.4.8
-origin; 3/8 isolated runs on main). Root cause: DbgHelp is single-threaded
-(MSDN requires callers to synchronize), but parallel test threads called
-`MiniDumpWriteDump` concurrently (parallel 4/12 hung vs `--test-threads=1`
-0/12; serializing only the dump call → 0/20). Fix: process-wide
-`static DBGHELP_LOCK: Mutex<()>` (poison-tolerant) in `crash/minidump.rs`.
-Regression test `tests/minidump_concurrency.rs` (8 threads × 5 dumps, 60s
-deadline) lives in its own test binary on purpose: an in-process self-dump
-suspends every other thread, and next to the ~380 lib unit tests it can
-deadlock on locks those threads hold (loader / heap lock). That residual
-risk is inherent to in-process dumping; out-of-process dumping is in
-roadmap Backlog §5.3. `cargo test --workspace` 1387 passed / 0 failed / 4
-ignored.
-v0.4.13 (2026-09-29): mouse selection survives shell output — reported
-from daily use: while a command was printing, a selection vanished almost
-at once and could not be copied. Root cause: `Terminal::feed` set
-`selection = None` on every non-empty PTY chunk (so a mid-drag chunk also
-killed the drag, since `update_selection` no-ops without a selection).
-Fix (OS-neutral, noriba-terminal): `feed` no longer clears;
-`extend_buffer_by_one` decrements the selection rows with each front
-eviction (`shift_selection_up`) and drops the selection once an endpoint
-row is evicted; leaving the alternate screen (`?1049l`) now clears
-explicitly (it had relied on feed's clear), as does ED 2/3 when the
-selection touches the live screen (scrollback-only selections survive).
-Because output used to dismiss the selection as a side effect, noriba-gui
-now dismisses it on user input instead: `Session::prepare_for_typing`
-(scroll_to_live + clear_selection) in `handle_key` / `commit_composition`,
-`clear_selection` in `send_as_paste` (paste + D&D) and when a mouse
-press / wheel is forwarded to a mouse-tracking app. Copy
-(`Ctrl+Shift+C`), `Shift+PgUp/PgDn` and modifier-only keys keep it.
-Invariant to preserve: any code that restructures a screen buffer (row
-insert / remove / replace) must shift or clear `Terminal::selection`,
-since it stores absolute buffer rows. Partial-overwrite invalidation
-(alacritty-style) is out of scope (roadmap §3.23). `cargo test
---workspace` 1505 passed / 0 failed / 5 ignored, clippy / fmt /
-check-mac clean, 17-item manual QA all pass (`docs/manual-qa-v0.4.13.md`).
-v0.4.14 (2026-09-30): VT scroll regions. Trigger: mac.5a QA showed vim / less /
-htop / tmux do not scroll over macOS's raw PTY (Windows hid it because ConPTY
-re-renders the screen). `noriba-terminal` now implements DECSTBM (a `bottom`
-past the screen is clamped), IND / NEL / RI, VT / FF as LF, SU / SD,
-margin-aware CUU / CUD / CNL / CPL, DECOM (`?6`), IL / DL, ICH / DCH (wide-glyph
-split repair), REP, DECAWM (`?7`) and DECSC / DECRC (`ESC 7/8`, `CSI s/u`).
-Model: a whole-screen region goes through `extend_buffer_by_one` / scrollback
-as before; a partial region rotates rows inside the live screen and never
-touches scrollback. The just-wrote-the-last-column state is now the explicit
-`Screen::pending_wrap`, which fixed an EL 1 / ED 1 index panic at the last
-column; it survives a reflowing resize (cursor mapped as `cursor_col +
-pending_wrap`). DECSC stores its row live-viewport-relative per screen (plus
-charset / DECOM / pending wrap), whereas `?1049` keeps its absolute row and
-restores only row / col / SGR. New modules `terminal/{print,scroll,edit,decsc}.rs`
-(`print.rs` holds a ground-state ASCII fast path in `feed`; benchmark
-`tests/print_throughput.rs`, `#[ignore]`, 195 -> 187 ms, budget +15%);
-`terminal/mod.rs` shrank to 722 lines. A deterministic random invariant test
-(`terminal/tests/invariants.rs`, 24 seeds x 2,000 steps) also found and fixed
-3 older bugs (`Screen::clear` on an alt screen after a viewport shrink, a stale
-`?1049l` cursor after a resize, a CUF u16 overflow). The macOS login shell now
-sets `TERM=xterm-256color` (children used to inherit the launcher's TERM).
-Golden replay tests: `crates/noriba-terminal/tests/vt_golden.rs` with
-`tests/fixtures/vt/{vim_scroll,vim_scroll_back,vim_split,less_scroll,tmux_split}`
-recorded by `cargo run -p noriba-pty --example vt_record` (unix); expectations
-are hand-derived from the input file and cross-checked against tmux 3.7c, and 4
-of 5 fail on pre-fix main. Invariants to preserve: `cursor_col < cols` always
-holds (the last-column state is `Screen::pending_wrap`), and every row move
-inside the live screen goes through `scroll_up` / `scroll_down` /
-`insert_lines` / `delete_lines`, which keep `rotate_selection`, the `wrapped`
-chain (including the row just below the bottom margin) and `last_leader`
-consistent. Blank cells from the new operations are `Cell::default()`: BCE is
-deferred to roadmap Backlog §5.3 (colorscheme backgrounds show stripes after
-erases), as is RIS (the DECSC part of the old DECSC/DECRC/RIS item is done).
-`NORIBA_REQUIRE_METAL=1 cargo test --workspace` on macOS 1773 passed / 0 failed
-/ 1 ignored (baseline 1655), fmt / clippy / check-win / check-mac clean;
-whole-branch review "With fixes" (Critical 0 / Important 3 / Minor 6) -> one
-fix wave -> re-review all addressed. The Windows host `cargo test --workspace`
-and clippy `-D warnings` pass and the pixel snapshot is 0-diff; 26-item manual QA
-(macOS M-1..M-18, Windows W-1..W-8) all pass (`docs/manual-qa-v0.4.14.md`).
-v0.4.15 (2026-09-30): mouse-only copy / paste, OS-neutral. New `[clipboard]`
-settings section (`noriba_config::settings::ClipboardSettings { copy_on_select,
-right_click_paste }`, both default true, `#[serde(default)]`, no schema bump;
-`App::clipboard_settings` / `set_clipboard_settings`, carried through
-`mark_settings_dirty`). Copy on select: releasing the left button after a
-local drag / double-click (word) / triple-click (line) selection calls
-`App::copy_selection_to_clipboard` (`mouse_clipboard::should_copy_on_release`,
-hooked in `InputRouter::on_mouse_up` after the `Pty` early return, keyed on the
-router's `dragging`); a bare click has no effective selection and leaves the
-clipboard alone; a failed write is logged at debug. Right-click paste: a right
-press on `MainTerminalBody` pastes via `App::paste_clipboard`, is forwarded to a
-mouse-tracking app as SGR button 2 (press / motion / release), and Shift+right
-pastes locally even in a mouse app (`mouse_clipboard::right_press_action`,
-`App::handle_right_press`). Platform wiring only translates: Windows
-`WM_RBUTTONDOWN/UP` (left and right share one mouse capture, released by
-`should_release_capture` only when no button is still held; no
-`WM_CONTEXTMENU`), macOS `rightMouseDown:` / `rightMouseDragged:` /
-`rightMouseUp:` (no context menu) through `PendingInput::MouseDown/MouseUp {
-button, .. }`. Terminal Settings modal grew to 540×580 DIP with a Clipboard row
-(heading `rect.y + 446`, toggles `Copy on Select` / `Right-Click Paste` at
-`rect.y + 466`, tab order Bell → CopyOnSelect → RightClickPaste → Cancel;
-`Modal::with_clipboard` seeds it from the stored values, `confirm_terminal_settings`
-reads `clipboard_to_commit()` before the modal closes; toggles drawn by
-`draw_setting_button`). Invariants to preserve: a non-left button is handled
-only on `MainTerminalBody` and only while no left gesture (selection /
-splitter / scrollbar drag) is active — otherwise it is dropped and its
-`pressed_route` slot reset — and a non-left release is routed before the
-splitter / scrollbar end-drag code so it never ends a left drag; motion is
-reported to the PTY only for buttons whose `pressed_route` is `Pty`
-(`pty_pressed_buttons`); `App::new_test_app()` has both clipboard features OFF
-and Windows tests never touch the real clipboard (clipboard-content tests are
-`cfg(target_os = "macos")`, whose `Window::headless` keeps an in-memory
-clipboard). Mouse button state is not equally reliable across OSes: Windows
-gives event-time button bits in the message `wParam`, whereas macOS
-`dispatch_mouse_move` reads the live `NSEvent::pressedMouseButtons()`, so a late
-`mouseDragged:` can report the left button already up — never clear drag state
-on a mouse move (a self-heal that did so was dropped in the final fix wave
-because it skipped copy on select). Known gaps in roadmap §5.3: a left click on
-an action-less structural widget still reaches a mouse app via the router
-fallback (v0.3), the Clipboard row overlaps the footer in windows shorter than
-~562 DIP, and a lost left release blocks right clicks until the next left
-press. Windows host `cargo test --workspace` 1,886 passed / 0 failed / 6
-ignored, fmt / clippy / check-mac clean, Mac automated gate pass; task reviews
-all approved, whole-branch review "With fixes" (Critical 0 / Important 0 /
-Minor 9) -> one fix wave -> re-review; 35-item manual QA (macOS M-1..M-17,
-Windows W-1..W-18) all pass (`docs/manual-qa-v0.4.15.md`).
-v0.4.16 (2026-10-01): QA automation foundation - the hand-written
-`docs/manual-qa-*.md` checklists are replaced by per-area manifests
-(`docs/qa/<area>.toml`: `[[item]]` with `id`, `introduced`, `os`, `kind` =
-`auto` / `manual` / `measure`; an `auto` item links to tests by reference such
-as `noriba-gui[test:drop_accept]::name` or `xtask[lib]::mod::tests::name`,
-with `tests_windows` / `tests_macos` overrides and `gate:<name>` references; a
-`manual` item needs a `reason`, a `recheck` policy of `always` (at most 5 per
-OS) / `when-touched` (shown only when the diff matches its `paths`) / `never`,
-and optionally `automate_in = "v0.4.17"` / `"v0.4.18"`), and by the dev-only
-`xtask` crate (`cargo xtask qa ...`, alias in `.cargo/config.toml` with its
-own `--target-dir target/xtask` so `cargo test --workspace` can rebuild
-target/debug while the runner is alive). `qa lint` validates the manifests
-(unknown fields, duplicate ids, `always` cap). `qa run` executes the gates
-(lint, build, test, doctest, link, clippy, fmt, check-cross, pixel-gui,
-pixel-gallery) on the host OS: test binaries are run directly and a whole
-child process tree is killed on timeout (Windows job object / unix process
-group, so a leftover grandchild cannot hang the run), per-test results are
-collected from libtest's `--logfile` (`ok` / `failed` / `ignored` per test
-name, Task 11b) so interleaved output cannot lose a result, and the link gate
-fails on a BROKEN LINK (a referenced test that does not exist) or an IGNORED
-MISMATCH. It writes `target/qa/<run>/{report.md,results.json}`; `--record <ver>`
-refuses to start on a dirty tree (exit 2, before any gate) and stores
-`docs/qa/results/<ver>-<os>.json` with the commit and dirty flag snapshotted at
-the START of the run (a HEAD change or an edit during the run sets `dirty: true`
-with a report note; a git failure at the end keeps the start snapshot).
-`qa merge <ver>` combines the two OS records (results-only commits between
-them count as the same code) into `docs/qa/results/<ver>-manual.md`, a
-checklist that keeps ticks and NG memos across re-merges, and `qa status <ver>`
-exits 0 only when every selected manual line is ticked. Pixel baselines live
-OUT of the repo at `<data_local_dir>/noriba-qa/baselines/<os>/{gui,gallery}/`
-(`qa bless` rewrites them and records the commit in `baseline.json`; a missing
-baseline is `NOT BLESSED`, a warning). The 3-gate definition changes: Gate 1
-(automated) = `qa run --record` exits 0 on both OSes, Gate 2 = review as
-before, Gate 3 (QA) = `qa status <ver>` exits 0. The migration (Tasks 10-14M)
-classified all 242 manual items of v0.4.13 - mac.5b in
-`docs/qa/migration-ledger.md` and turned them into 178 manifest items: 123
-`auto`, 54 `manual`, 1 `measure`; manual item count Before 242 -> After 55
-(22.7 %, target <= 50 %); checklist lines per OS After: Windows 21, macOS 42
-(5 / 21 of them scheduled for v0.4.17 / v0.4.18). Product-code changes are
-limited to `#[doc(hidden)]` test seams: the Windows test window
-(`Window::create_test`) now has an in-memory clipboard and records its
-invalidations (`test_invalidation_counts`, `test_quit_requests`),
-`anim_tick_is_awake`, and un-gated OS-neutral tests (`window_state.rs`,
-`bell_flash_render.rs`) now run on both OSes. Task 14M added the macOS side
-(new macOS tests, recorded VT golden fixtures for vim page / vsplit and htop,
-a Metal cursor geometry twin, `RENDER-015` / `PERSIST-005` / `SESS-007` and the
-manual `SHELL-020` / `NOTIF-008` / `CRASH-013` splits). Hermetic-test rule (a
-v0.4.16 incident polluted the user's real PowerShell history): any test that
-starts a real shell must use PowerShell `-NoProfile` with `Set-PSReadLineOption
--HistorySaveStyle SaveNothing`, a temp `HOME` / `ZDOTDIR` for zsh / bash, and
-never read or write the real `%APPDATA%` / `%LOCALAPPDATA%` / `~/Library`
-paths (QAT-004 checks the mtimes, including the Windows PSReadLine history, by
-hand). Whole-branch review "With fixes" (Critical 0 / Important 4: over-claimed
-VT-006 / RENDER-002 / PERSIST-005 narrowed with new manual rows VT-013 /
-RENDER-016; `qa run` now snapshots HEAD + dirty at start and refuses a dirty
-`--record`; QAT-004 covers Windows and test files; the PowerShell guard asserts
-the `-Command` payload) → one fix wave → re-review clean. Final records at
-`1e26ce2` / `7d0fd9d` (results-only diff): Windows 11/11 gates, `cargo test
---workspace` 2,075 passed / 0 failed / 6 ignored (v0.4.15 baseline 1,886, equal
-to the runner's totals, QAT-009); macOS 2,052 / 0 / 1 (pixel gates skipped by
-design until v0.4.18); `qa status v0.4.16` exit 0 with every manual line (11
-Windows, the macOS set) ticked OK.
-v0.4.17 (2026-10-01): Windows OS event synthesis (QA-2) - the Windows
-`os-event` manual QA is turned into in-process tests that drive the REAL
-`wnd_proc` with `SendMessageW` / `PostMessageW`. `Window::create_test_with_real_proc`
-(hidden) and `create_test_with_real_proc_shown` (shown without activation, used
-where an update region is needed; every real-proc test window is a no-activate
-tool window, so a minimized one never gets a taskbar button) register the production window class and
-proc; `test_synth::install_handler_for_test` returns a `HandlerHarness`
-(drop order: unregister the handler, drop it, then `DestroyWindow`; the handler
-slot is thread-local so one harness per thread is asserted), with
-`RecordingHandler` / `RecordedOp` to observe what `wnd_proc` dispatches,
-`KeyState` to fake `GetKeyState`, `make_lparam`, `pump()` for messages
-DefWindowProc posts, and `FakeImeReader`. IMM32 is now read through the
-`ImeReader` trait (`override_ime_reader_for_test`), the only edit inside the
-`wnd_proc` arms. `Runner` and the restore geometry (`resolve_restore` /
-`restore_placement` / `apply_restore_placement`) moved from `main_windows.rs`
-into the lib so tests drive the real Runner; further seams, all `#[doc(hidden)]`
-and inert unless a test turns them on: `Window::test_opened_folders` (Explorer
-opens are recorded, not executed), `crash::panic_hook::set_panic_dialog_presenter_for_test`
-(the panic dialog is pinned in a child process that is the test binary itself),
-`App::new_test_app_on`, `App::test_widget_rect_px` (plus the plain `pub`,
-not hidden, read-only helper `HitTestMap::rect_of`).
-Spike results (spec §9): `SetCapture` works on hidden windows;
-`SW_SHOWMINNOACTIVE` / `SW_SHOWNOACTIVATE` / `SetWindowPlacement` keep the
-foreground; hidden windows also kept an update region, but update-region tests
-use the shown no-activate window. A synthesized `WM_SYSKEYDOWN(VK_F4)` never
-reaches `WM_CLOSE` in-process, so the automated close tests send
-`WM_SYSCOMMAND(SC_CLOSE)` (the title-bar X / system menu path) and the real
-Alt+F4 keystroke stays manual (WEV-012). QA manifests: CLIP-029 / NOTIF-007 /
-WIN-010 / CRASH-002 / CRASH-012 promoted to `auto`; new manual CRASH-014 (real
-Explorer) and CRASH-015 (real MessageBox); new `docs/qa/windows-events.toml`
-with WEV-001..011 `auto` and WEV-012 `manual`; WIN-011 `manual` (real relaunch restore); Windows os-event manual rows 5 ->
-0 (plus 4 `when-touched`: CRASH-014 / CRASH-015 / WEV-012 / WIN-011). Product behaviour is unchanged and the Windows pixel
-snapshot stays 0-diff. `cargo test --workspace` on Windows 2,142 passed / 0
-failed / 6 ignored (v0.4.16 baseline 2,075), fmt / clippy / check-mac clean.
-Whole-branch review "With fixes" (Critical 0 / Important 4: three over-claiming
-QA titles narrowed - WEV-002 / WIN-010 (+ manual WIN-011) / CRASH-012 - and the
-real-proc test windows made tool windows so minimize tests never put a button on
-the real taskbar) -> one fix wave -> re-review clean. Final records: Windows
-`87f69c7` 11/11 gates, 2,142 / 0 / 6; macOS `156c01c` (results-only diff) 9/9
-gates with pixel skipped by design, 2,052 / 0 / 1; `qa status v0.4.17` exit 0
-with all 17 manual lines (11 Windows, 6 macOS) OK.
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.0** (Markdown file viewer —
+WebView2 on Windows, WKWebView on macOS — and the first public release on both OSes).
+Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
+out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
+settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
+AI agents, crash diagnostics, native modal windows (Windows) / sheets (macOS), single
+instance, and a macOS `.app` bundle (ad-hoc signed by default).
 
-v0.4.18 (2026-10-02): macOS OS event synthesis (QA-3) - the macOS `os-event`
-manual QA is turned into in-process tests that drive the REAL `NSApplication` /
-`NSWindow` / `TerminalView` selectors. The tests are one `harness = false` binary,
-`crates/noriba-gui/tests/macos_events/` (main thread, one `MacHarness` at a time,
-tests registered in `main.rs`'s table), run by the OS-neutral hidden
-`noriba_gui::test_runner` (libtest-style CLI incl. `--list` / `--skip` /
-`--include-ignored`, 10 s default per-test timeout, lazy AppKit warm-up before
-the first run test because the cold `NSApplication::sharedApplication` takes
-~4 s). `MacHarness` (hidden `platform/macos/test_synth`) builds the production
-window through `build_main_window` with `WindowOpts::test()`: a never-key
-`OffscreenWindow` (NSWindow subclass with a pass-through
-`constrainFrameRect:toScreen:`, injected via `WindowClass::Offscreen`; product =
-plain `NSWindow`) shown with `ShowMode::OffscreenBack` (`orderBack:` at x =
--20000, behind every other app's window). `AppBoot::Test` / `App::new_test_app_on`
-boot a real `App` without touching the real Application Support. Two seams carry
-the invariants: live OS reads go through `platform/macos/os_state` (key window,
-occlusion, power, Low Power Mode, ... overridable per test; the harness always
-sets `occlusion_visible = Some(true)`) and OS side effects go through
-`platform/macos/side_effects` (record mode: `Terminate`, bring-forward, bell,
-Dock bounce, Finder open are logged, not executed). `Drop` order: drain the main
-queue while record mode is still on, then restore overrides and
-`QUIT_CONFIRMED`, and join the save threads (no leaked temp dirs).
-Spike findings (spec §9.1) that shaped the design: no window is ever key
-without activating the app (focus-dependent rows go through the `os_state`
-override); `NSApp.sendEvent:` sends key equivalents straight to the main menu,
-so chords go `window.performKeyEquivalent` then `mainMenu.performKeyEquivalent`
-(MENU-005 / KEY-004 titles say so); never-ordered windows get no mouse or scroll
-(scroll uses the CG location `(wx, primaryH - wy)` + `window.sendEvent:`);
-synthesized keys bypass the input method, so dead-key composition stays manual
-(KEY-013); the AppKit-performed chords Cmd+H / Cmd+M / Cmd+Q / Ctrl+Cmd+F are
-never sent as events. Window-class injection (OffscreenWindow) was 洋一郎さん's
-decision after the spike. Two harness flakes were fixed: Mission Control closed
-without a pick made the Dock front the owner of the topmost window, so the test
-process became the active app (`OffscreenFront` -> `OffscreenBack`, plus
-`smoke::harness_window_is_behind_every_other_app_window` and a per-test
-`assert_still_in_background`); and the 4 s AppKit cold start tripped the 10 s
-watchdog under load (lazy warm-up). Metal snapshots:
-`MetalBackend::render_offscreen` (`open_canvas` / `draw_into_texture` shared
-with `open_frame` and `test_support::Offscreen`), `App::test_render_offscreen`
-on macOS, gallery snapshots on Metal, and `pixel_snapshots.rs` now runs on
-both OSes (scales Windows 1.0/1.5, macOS 1.0/2.0, `env.json` with
-`SystemEnv` OS + GPU); `qa run`'s `pixel-gui` / `pixel-gallery` gates are real
-on macOS (first `qa bless`: `macOS 26.3.1 (25D2128)` / `Apple M1 Pro`;
-baselines stay out of the repo). Known gallery leftover: the `widgets-t3` tile
-is an empty padding tile on both OSes (roadmap §5.3, needs a re-bless on both).
-QA manifests: the 21 `automate_in = "v0.4.18"` rows are `auto`, new
-`docs/qa/macos-events.toml` MEV-001..016, QAT-011 (runner) / QAT-012 (hermetic
-harness), 7 `when-touched` manual splits, macOS manual rows 41 -> 27,
-`os-event` manual rows 23 -> 9. Product behaviour is unchanged. Whole-branch
-review "With fixes" (Critical 0 / Important 3 / Minor 8: harness temp-dir leak,
-runner `--skip`, three over-claiming titles) -> one fix wave -> re-review clean.
-Final records: Windows `e472a5a` 11/11 gates, `cargo test --workspace` 2,157
-passed / 0 failed / 6 ignored, pixel 0-diff; macOS `472b7e5` (results-only diff)
-11/11 gates incl. both pixel gates, 148 items pass, 2,141 / 0 / 2 (v0.4.17
-baseline 2,052 / 0 / 1). `qa status v0.4.18` exit 0 with all 31 manual lines (Windows 10, macOS 21, incl. RENDER-017) ticked OK (`docs/qa/results/v0.4.18-manual.md`).
-
-v0.4.19 (2026-10-04 completed, tag `v0.4.19`): native modal windows
-(Windows) - every modal (New / Rename / Delete Project, CloseTerminal, ExitApp,
-ShellPicker, Terminal Settings) is shown in its own window owned by the main window
-(`WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU`, class `noriba_modal`, title `noriba
-v{version}`, no extended style, dark title bar copied from the owner, client size =
-`Modal::desired_size` at the owner's DPI, centred on the owner and kept inside its
-monitor's work area) instead of being drawn over a scrim, so a future WebView2 child
-cannot cover it (Airspace). macOS is unchanged (inline modal + scrim). Split: `App`
-keeps all modal state and declares the windows it wants (`app/native_modal.rs`:
-one `ModalSurfaceSpec { id, width_dip, height_dip }` per `modal_stack` entry pushed by
-`push_modal`, sent through `Window::set_modal_surfaces`); `platform/windows/modal.rs`
-owns the HWNDs, their `D2dBackend`s (one DirectComposition swap chain + device per
-modal, sharing the main `DWriteFontLoader`) and `modal_wnd_proc`. Windows are created
-/ destroyed by `modal::flush_all`, which `wnd_proc::call_handler` runs after the
-OUTERMOST handler call returns (`dispatch_depth() == 0`; immediately when no message
-is being dispatched, e.g. tests), because `CreateWindowExW` / `ShowWindow` /
-`DestroyWindow` send messages synchronously and would otherwise re-enter the handler
-while `&mut App` is live. `modal_wnd_proc` passes keyboard / char / IME / mouse /
-`WM_SYSCOMMAND` messages to the main `wnd_proc` with the modal's own HWND, so they
-take the main window's `call_handler` -> `Runner` -> `InputRouter` path (focus trap,
-`CharDecoder`, IMM32, capture, click counting); it handles `WM_PAINT`
-(`DispatchOp::ModalPaint(index)` -> `App::render_modal_surface`), `WM_CLOSE`
-(`ModalClose(index)` -> cancel, the ✕ / Alt+F4 / system menu), `WM_ACTIVATE`,
-`WM_SIZE` and `WM_DPICHANGED` itself. `GWLP_USERDATA` holds the stack index + 1 (0
-while creating / destroying). While a native modal is up (`App::modal_is_native`),
-`AppState::modal_presentation` is `NativeWindow` and `build_widget_tree` adds no scrim
-/ modal node (building the form there would overwrite the modal's own geometry),
-`App::hit_test_at` reads the modal window's hit map (a miss answers `ModalFrame`, and the router's terminal fallback never runs under a modal, so a click can never fall through to the terminal), `App::input_scale` is the modal
-window's DPI, and the IME calls target the modal HWND (`Window::ime_hwnd`,
-`App::ime_anchor_px`). Inline and native drawing share `draw_modal_contents` and
-`push_modal_hits` (`widget_tree/draw/modal.rs`); `draw_modal_window` fills the client
-area with no shadow. Closing re-enables the owner BEFORE `DestroyWindow` and calls
-`SetActiveWindow(owner)` only if the modal was active (`close_sequence`); the closing
-fade is skipped for native modals. A stacked modal is owned by (and disables) the one
-below. A failed creation (window or render target) switches the stack to inline until
-it empties. `impl Drop for App` (Windows) destroys the App's modal windows at once. Activation moving between noriba's own windows is not a focus change
-(`modal::is_own_window` walks `GW_OWNER`; `GetAncestor(GA_ROOTOWNER)` does not follow
-the owner of a `WS_OVERLAPPED` window). Main-window-only repaints in `App::render`
-(spinner, PTY backlog, bell flash) use `window().invalidate()`; `App::invalidate`
-also repaints the modal windows. Test seams (`#[doc(hidden)]`):
-`App::test_force_inline_modals` / `test_render_modal_surfaces` /
-`test_modal_widget_center_px` / `test_render_modal_window_offscreen`,
-`Window::test_fail_next_modal_surface`, `HandlerHarness::{send_to, mouse_to,
-wheel_to}`; a modal owned by a `Window::create_test*` window is a no-activate tool window
-that is never activated (shown with `SW_SHOWNOACTIVATE` only when its owner is visible). New pixel scenes `modal-window-confirm` /
-`modal-window-terminal-settings` (Windows) need a `qa bless`; the main-window scenes
-push modals directly and stay inline. QA: `docs/qa/modal-window.toml` MODAL-001..020.
-The first implementation (2026-10-02) was reworked after a whole-branch review
-(spec Rev.2 §8: close order, input bypassing the router, IME, re-entrancy, fallback,
-DPI, macOS scrim, foreground-taking tests). `cargo test --workspace` on Windows 2,191
-passed / 0 failed / 6 ignored, clippy / fmt / check-mac clean. Final records: Windows
-`a35ddea` 11/11 gates; macOS `8f93cc8` 11/11 gates, 149 items pass, 2,146 / 0 / 2. The
-two commits differ only in a 2-line roadmap edit, so `qa merge` / `qa status` ran with
-`--allow-mixed` (洋一郎さん's decision); `qa status v0.4.19 --allow-mixed` exit 0 with all
-21 manual lines (Windows 16, macOS 5) ticked OK (`docs/qa/results/v0.4.19-manual.md`).
-
-v0.4.20 (2026-10-05 completed, tag `v0.4.20`): native modal windows on
-macOS - every macOS modal (New / Rename / Delete Project, CloseTerminal, ExitApp,
-Terminal Settings; macOS has no ShellPicker) is an AppKit sheet attached to the main
-window (`beginSheet:completionHandler:` with no handler, a `NSWindowStyleMaskTitled`
-window so it can become key, ended with `endSheet:`; a stacked modal is a sheet on the
-sheet below) instead of an inline modal over a scrim. The OS-neutral half of v0.4.19
-moved to `crates/noriba-gui/src/modal_surface.rs` (`ModalSurfaceSpec`, `SurfaceStep`,
-`next_surface_step`; Windows re-exports it and is behaviour-unchanged); `App` declares
-its sheets exactly as on Windows (`app/native_modal.rs`, `Window::set_modal_surfaces`
-carries the main backend's `Rc<CoreTextFontLoader>` on macOS, as it carries the
-`DWriteFontLoader` on Windows). `platform/macos/modal.rs`
-owns the `SheetHost` (declared specs, live `Sheet`s, fallback flag) and `Sheet::open`
-(sheet window + `ModalView` content view and delegate + `MetalBackend::new_with_fonts`
-sharing the main loader, so `App.fonts` handles resolve to the same fonts);
-`platform/macos/event_loop/modal_view.rs` is `ModalView` (`NoribaModalView`: own
-`CAMetalLayer`, own `RedrawScheduler` whose callback renders through the main
-`TerminalView` -> `App::render_modal_surface(index)` and then refreshes `ImeSnapshot`).
-Invariants to preserve: sheets are created and ended only by `Window::apply_sheets`, on
-its own main-queue turn queued by `set_modal_surfaces`, never while `App` is borrowed
-and with no sheet-host borrow across an AppKit call (`beginSheet:` calls delegates
-synchronously) - the one exception is `end_all_sheets`, run at once when `App` is
-dropped (empty declaration with no font loader); `ModalView` interprets no input - keys,
-key equivalents, the `NSTextInputClient` callbacks, mouse / wheel / hover and
-`flagsChanged:` go to the main `TerminalView`'s paths (`key_down_for`,
-`route_key_equivalent`, `dispatch(PendingInput)`) and only `interpretKeyEvents:` runs on
-the sheet's view (the input context is the first responder's); the main window's
-`performKeyEquivalent:` (the `TerminalView`'s until v0.5.0, the `ContainerView`'s since plan 3)
-skips the router while its window has a sheet attached (read
-through `os_state::has_attached_sheet`), so a chord reaches the router once; sheets share
-the main `CoreTextFontLoader` (never give a sheet its own loader); key moving between
-the main window and its sheets is not a focus change (the pure
-`platform/macos/modal::focus_report`: the main window resigning with a sheet attached or
-declared reports nothing, a sheet becoming key is focus, a sheet resigning is decided a
-turn later by whether the key window is noriba's); sheet frames are skipped while the
-main window is hidden (minimized / occluded) on macOS only, and the sheets are
-repainted when it is shown again (Windows keeps painting a minimized owner's modal).
-While a sheet is declared (`App::modal_is_native`), `build_widget_tree` adds no scrim /
-modal node, `App::hit_test_at` reads the top sheet's hit map (`ModalFrame` before its
-first paint), `App::input_scale` is the sheet's backing scale, and
-`viewDidChangeBackingProperties` on `ModalView` re-applies the scale and dispatches
-`PendingInput::ModalSurfacesChanged`. A failed sheet (window or Metal backend) ends all
-sheets and draws inline until the stack empties. Keys typed between the declaration and
-the attach reach the modal through the main view and the router; a composition the
-main view started then is dropped (not committed) when `ModalView` becomes first
-responder. A sheet whose modal is no longer declared is retired at declaration time
-(`set_sheets` marks every live sheet outside the matching prefix; `ModalView::retired`)
-and drops all input (keys, key equivalents, IME mutations, mouse, wheel) until
-`endSheet:` runs on a later main-queue turn - otherwise the router would apply it to
-the shell or to the modal below. Each sheet's window and `CAMetalLayer` are filled with
-the palette's card colour (`ModalSurfaceSpec::background_rgb`, ignored on Windows), so
-a blank slide-in shows the card, not the default window background (R16 mitigation). The
-harness keeps sheets off screen: `beginSheet:` pulls the off-screen root
-`OffscreenWindow` onto a screen and AppKit ignores `setFrameOrigin:` on a sheet, so
-`Sheet::open` (test windows only) restores the root window's origin right after
-`beginSheet:`, taking the sheet along (spec §10 Q1, ruling R4 / R8). Test seams
-(`#[doc(hidden)]`): `App::test_headless_native_modals` (headless windows stay inline by
-default), `Window::{test_fail_next_modal_surface, test_modal_present_count,
-test_set_modal_surface_scale, test_take_last_sheet_open_time, test_end_all_sheets}`,
-`MacHarness::{sheet, wait_for_sheets}`, `os_state` overrides `attached_sheet` /
-`key_window`, and the record-only `SideEffect::SheetAttached { id }` noted right after
-`beginSheet:` (the attach itself always happens). Known limits: in the harness a sheet
-takes about 310 ms from the declaration to its first frame (M1 Pro release, medians
-New Project 309.4 / Terminal Settings 314.0 ms), almost all inside the blocking
-`beginSheet:` (the sheet's `MetalBackend` costs about 1.4 ms), so sharing the Metal
-device was not promoted (ruling R14); since the first frame is drawn after `beginSheet:`
-returns, a sheet may slide in blank (ruling R16, manual MODAL-046); an app switch in the
-one-turn gap between declaring a sheet and it becoming key leaves `focused` true until
-the next key change; `keyUp:` is not forwarded (the main view has none either). New
-pixel scenes `modal-window-confirm` / `modal-window-terminal-settings` render on macOS
-too (blessed). QA: `docs/qa/modal-window.toml` MODAL-021..050 (MODAL-016 now covers an
-inline-drawn modal on both OSes) and `docs/qa/macos-events.toml` MEV-017..025.
-`NORIBA_REQUIRE_METAL=1 cargo test --workspace` on macOS 2,190 passed / 0 failed / 3 ignored (v0.4.19 baseline
-2,146 / 0 / 2), fmt / clippy / `cargo check-win` clean; the Windows runtime is proven
-only by the Windows-host Gate 1. Final records, both at the tag commit `b79ff63`
-(no `--allow-mixed` needed): macOS 11/11 gates, 2,193 passed / 0 failed; Windows 11/11
-gates, 2,196 passed / 0 failed / 6 ignored, pixel 0-diff. `qa status v0.4.20` exit 0
-with all 39 manual lines (Windows 14, macOS 25 incl. the MODAL-048 / RENDER-010
-measurements) ticked OK (`docs/qa/results/v0.4.20-manual.md`).
-
-v0.4.21 (2026-10-05 completed, tag `v0.4.21`): single instance - one main window per
-executable path.
-`platform/single_instance.rs` keys the lock on the canonicalized `current_exe()`
-(Windows: lowercased, `/` -> `\`, `\\?\` / `\\?\UNC\` stripped) hashed with a fixed
-64-bit FNV-1a (`instance_key_for_exe`, never `DefaultHasher`, whose output changes
-between toolchains). Windows holds a `Local\noriba-instance-<key>` named mutex and
-writes its PID to `%TEMP%\noriba-instance-<key>.pid`; macOS `flock`s
-`noriba-instance-<key>.lock` in launchd's per-user temp dir
-(`confstr(_CS_DARWIN_USER_TEMP_DIR)`, not `$TMPDIR`, so a shell that sets its own
-`TMPDIR` and a Finder launch lock the same file; Gate 2 re-review M3). Both entry points acquire it after the CLI-only
-modes (`--help` / `--version` / `--crash-reports`) and before config, settings or the
-workspace are loaded, so a second launch never touches them; the crash-test flags and
-`NORIBA_NO_SINGLE_INSTANCE=1` skip it, a failure to lock falls back to a normal launch
-(`warn!`), and the "already running" exit is logged at `debug!` (the Windows console
-is attached by then). The second process only asks; the primary brings itself forward,
-because a launch from a terminal tab or a script has no foreground rights: Windows
-posts the registered message `noriba-single-instance-activate` (after
-`AllowSetForegroundWindow`) to the primary's `noribaWindowClass` window, whose
-`wnd_proc` restores it and calls `SetForegroundWindow` on `GetLastActivePopup` (the
-native modal when one is open); macOS posts the distributed notification
-`noriba.single-instance.activate.<key>`, observed by the primary's view
-(`app_delegate::install_activation_observer`, registered only when
-`platform::activation_key()` is set) and handled by `bring_app_forward` through
-`side_effects`. Other arguments of the second launch are dropped. Invariants to
-preserve: the lock fd stays `O_CLOEXEC` (std's default) so shells never inherit it,
-the macOS lock file is never unlinked (a fresh inode would let two primaries win), and
-single-instance tests never launch the `noriba` binary: `tests/single_instance.rs`
-re-executes the test binary itself with a unique key (the first implementation booted
-the real noriba against the user's data; Gate 2 C1). Windows test windows record
-activation requests (`Window::test_activation_requests`) instead of taking the
-foreground. QA: START-010 (auto), START-011 (manual, real second launch), MEV-026.
-Spec Rev.2 §0 lists the review fixes. Final records, both at `ce8f644` (no `--allow-mixed`
-needed): Windows 11/11 gates, 2,209 passed / 0 failed / 6 ignored; macOS 11/11 gates,
-2,206 passed / 0 failed. `qa status v0.4.21` exit 0 with all 32 manual lines (Windows 17,
-macOS 15, incl. START-011 on both OSes) ticked OK (`docs/qa/results/v0.4.21-manual.md`).
-
-v0.5.0 (redefined 2026-10-06, design paused): the file viewer (roadmap §5.5 ①) -
-a WebView (Windows: WebView2 visual hosting / macOS: WKWebView) to the right of the
-main terminal, showing Markdown only (code highlighting / PDF / images / Quote copy
-are v0.5.x). Requirements and approach: `docs/superpowers/specs/2026-10-01-noriba-file-viewer-discussion.md`
-(2026-10-04 consensus; supersedes roadmap §5.5 ①'s own-Canvas + PDFium notes). It is
-also the first public release on both OSes; the `v0.5.0-mac.*` names stay as its
-pre-releases and the v0.5.0 tag goes after mac.6 (merged 2026-10-06). The design waits for the
-macOS WKWebView spike (`docs/superpowers/spikes/2026-10-06-wkwebview-file-viewer-spike-plan.md`).
-Windows findings (`docs/superpowers/spikes/2026-10-06-webview2-exit-dpi-spike.md`): DPI
-changes need only the physical rect re-sent; WebView2 COM objects must be closed and
-released before `main` returns, or every exit leaves a crash report; COM (STA) is
-initialised lazily by the viewer host on the first WebView creation and balanced in
-`shutdown_viewers()` (nothing else in noriba initialises it); the environment-created callback can run synchronously (re-entrancy).
-The former v0.5.0 scope (command palette / history search / block-by-block history)
-stays in Backlog §5.2.
-
-v0.5.0 foundation (plan 1 of 3, completed 2026-10-06 on `feature/v0.5.0-file-viewer`; the
-WebView hosts are plans 2 (Windows WebView2) and 3 (macOS WKWebView), and Gate 1 for v0.5.0
-waits for them). The OS-neutral part is in: the `noriba-viewer` crate (Markdown to HTML, quote
-formats, path resolution, IPC protocol, shell page), `noriba_gui::viewer`, the `noriba-cli`
-console bin and `docs/qa/viewer.toml` (VIEW-001..021). Invariants to preserve:
-- Viewer state lives in `AppState.viewer` (`ViewerHub`), one entry per terminal, never in
-  `TerminalSpec`; `forget_terminal_notifications` drops it when the terminal closes.
-- Background threads (watch / load, IPC) talk to the UI through `sync_channel` / `channel` plus
-  `WakeFn`; the UI applies results in Phase A in the order `sync_viewer_requests` ->
-  `sync_viewer_activation` -> `sync_viewer_documents`. Load results carry a generation number
-  and a stale one is dropped.
-- All four shell launch paths (spawn, restore, first run, reconnect) go through
-  `apply_session_env` (`NORIBA_TERMINAL_ID`, `NORIBA_IPC`, exe dir at the end of `PATH`,
-  and for WSL `NORIBA_CLI` = the `noriba-cli.exe` path plus `WSLENV` entries
-  `NORIBA_TERMINAL_ID:NORIBA_IPC:NORIBA_CLI/p`). Decide what to add from the environment the
-  child actually starts from (`noriba_pty::child_base_env`), never from noriba's own: on Windows
-  portable-pty rebuilds a child's environment from the registry, so a folder only on noriba's
-  PATH (`cargo run` adds `target\debug`) is not on the child's. In WSL, `noriba-cli` is a real
-  command, never a shell function: agents (Claude Code, Codex, ...) run commands in
-  non-interactive shells that read no hooks. The WSL launch wrapper (`wsl_sh_c_wrapper`) appends
-  `<hook>/bin` to the end of PATH, holding the `bin/noriba-cli` sh script, which runs
-  `$NORIBA_CLI` before `noriba-cli.exe` on PATH because `appendWindowsPath=false` (a common
-  `/etc/wsl.conf` setting) hides the Windows PATH from WSL.
-- `noriba-cli` is a separate console bin (`open` / `close`); the GUI `noriba` has no `open` /
-  `close`. It must not panic on a closed stdout.
-- The IPC endpoint is restricted to the current user: the Windows pipe DACL grants only the
-  user's SID and SYSTEM (not `OW`), `PIPE_REJECT_REMOTE_CLIENTS` is set, the unix socket is
-  0600 in the per-user temp dir; one round trip per connection, requests up to 64 KB, the
-  client waits up to 5 s for the answer (`REPLY_TIMEOUT`). A stalled client never pins a
-  connection thread: unix sockets get 5 s read / write timeouts, and on Windows an `IoWatchdog`
-  cancels the connection's blocking pipe I/O (`CancelSynchronousIo`) after 16 s; it is joined
-  before the connection thread ends, so a cancel never reaches later work. On macOS AppKit
-  `exit()`s after `applicationWillTerminate:` without dropping the App, so that callback calls
-  `viewer::ipc::remove_sockets_at_exit` (servers register their socket in `LIVE_SOCKETS`; drop
-  unregisters it).
-- `Window::open_url` validates http / https at the sink (`viewer::url::validate_web_url`), so
-  a page message can never open another scheme; relative links are percent-decoded and `..`
-  escapes are refused.
-- While the page has focus the terminal cursor is drawn hollow and no `ESC[O` is sent; a
-  platform may set viewer focus only for the already-active terminal's viewer (switching or
-  closing a terminal clears it).
-- Viewer focus is given (shortcut / menu toggle, body click, the platform's focus report) only
-  while `App::viewer_focusable()`: no `platform_error`, and the last presented frame declared the
-  active terminal's surface visible (`App::viewer_declared`, set by `note_viewer_declared` right
-  where `render` declares the surface). Before drawing, `render` drops the focus when the frame
-  about to be drawn cannot show the page (no viewer card in the tree, an inline modal, a
-  platform error: `drop_viewer_focus_if_hidden`), so that frame already declares `focus: false`.
-  The menu item is enabled while focus can move either way. `set_viewer_focused` itself is the
-  ungated setter (tests, platform hand-backs).
-- Page scroll messages carry the document version the page shows: `setDocument` passes
-  `doc_version` (`None` for the empty page shown while a document loads), `viewer.js` echoes it,
-  and `PageMessage::Scroll` is applied only when it equals the active viewer's `version` (a
-  missing / null / other version is dropped), so a scroll posted before a switch or a reload
-  never lands on another document. `PageSync` resends a declared status after any
-  `setDocument` push (the page hides its status line there).
-- Markdown image destinations: a query / fragment is dropped for local files, an already
-  percent-encoded path is decoded before encoding (an invalid escape is literal), and the
-  spaced-path `<...>` rewrite skips code blocks (found by a first comrak parse, only when some
-  line needs the rewrite) and backtick code spans on the line.
-
-v0.5.0 Windows WebView2 (plan 2 of 3, completed 2026-10-07 on `feature/v0.5.0-file-viewer`).
-Invariants to preserve:
-- The Windows viewer WebView2 (visual hosting) lives in `platform/windows/viewer/`, one
-  `ViewerHost` per window in a thread-local. It is created, moved and closed only outside any
-  `App` borrow (after the outermost `call_handler`, in `viewer::flush_all`, and in the
-  `WM_NORIBA_VIEWER` arm); WebView2 callbacks only queue and post `WM_NORIBA_VIEWER`, never
-  touch `App`, and the host is taken out of the thread-local before any COM call (completions
-  can run synchronously).
-- `noriba_gui::window::shutdown_viewers()` runs after `run_event_loop` returns and before the
-  `Runner` (App) is dropped: WebView2 objects alive when `main` returns leave a crash report
-  (`tests/viewer_exit_windows.rs`, `harness = false`, re-executes itself and returns from a real
-  `main` after driving the script / resource / mouse / key paths; its two `leak-*` roles are
-  ignored self-checks that must leave a report: `cargo test -p noriba-gui --test
-  viewer_exit_windows -- --include-ignored`).
-- What to push to the page is decided by the OS-neutral `viewer::page_sync::PageSync` (plan 3
-  reuses it); page resources by `viewer::resource` (shell files and images under the document
-  folder only).
-- Pointer input reaches the page only through `InputRouter`
-  (`InputHost::forward_viewer_mouse`); keys go to the page directly and only noriba's chords are
-  taken back in `AcceleratorKeyPressed` (`viewer::keys::accelerator_goes_to_noriba`), entering the
-  router through `route_key_from_page` (which clears the WM_CHAR swallow flag). A Leave during a
-  page press is held until the release; middle / X buttons and the horizontal wheel are not
-  forwarded (R2); switching apps and back returns focus to the terminal (R3).
-- Toasts move to a DComp overlay (`D2dBackend::new_overlay`, topmost child of the root visual)
-  once the WebView exists; until then they stay in the main pass. The WebView visual is the
-  bottom child.
-- The overlay (both OSes, `App::draw_frame`) is drawn and presented only when its toast views
-  differ from the ones it last presented (`app/overlay.rs` `OverlayDrawn`); otherwise its last
-  frame stays up and the cached toast hit entries are appended to the frame's hit map (left out
-  under a modal, as in the main pass). A resize, a DPI change, a new or dropped overlay
-  (`App::set_overlay`) and a failed overlay frame clear the cache. The toast layer must stay a
-  pure function of the toast views (no hover, no animation); a time- or hover-driven toast needs
-  its state in `ToastNodeView` (or a cache key) or it will not repaint. Overlay hit rects are set
-  every rendered frame from the toast pass.
-- A WebView2 browser-process exit is reported at once (no reload); a render-process failure
-  reloads the page once, and another one within `CRASH_STABLE` (30 s) of that reload is reported
-  (`viewer::crash::crash_gives_up`, shared with macOS since plan 3). Never re-arm the reload on the shell's `ready`: it is posted before
-  the document is pushed again, so a document that crashes the page would reload forever.
-  `Phase::Failed` is final for that window. Giving up on a focused page hands keyboard focus
-  back to the window (`SetFocus`) before the WebView goes, and `set_viewer_platform_error(Some)`
-  clears the viewer focus.
-- The resource handler never reads the host (`with_host`): it may run while the host is taken
-  out. The environment is captured by the handler's closure and the document folder lives in
-  `resources::DOC_DIRS`, kept current by `declare`.
-- WebView2 tests use `Window::create_test_with_real_proc_shown`, a per-test temp data folder, one
-  WebView at a time (`WEBVIEW_LOCK`), `HandlerHarness::pump_all`, and check the page through its
-  DOM (`test_viewer_eval_*`). The page's background colour and rounded clip have no observable
-  test (manual VIEW-033). QA: `docs/qa/viewer.toml` VIEW-022..035 (VIEW-034 memory measure is
-  to be taken by hand).
-
-v0.5.0 macOS WKWebView (plan 3 of 3, completed 2026-10-07 on `feature/v0.5.0-viewer-macos`,
-merged into `feature/v0.5.0-file-viewer` at `f5b06f2`; macOS Gate 1 record `df8d6d3`; the
-v0.5.0 Gate 2 review and its fix wave are in progress). Invariants to preserve:
-- The macOS window's content view is the `ContainerView` (`NoribaContainerView`, flipped, draws
-  nothing) holding, bottom to top, `TerminalView`, the viewer `NoribaPageView` (WKWebView) and
-  the toast `OverlayView` (a transparent, non-opaque `CAMetalLayer`; its `hitTest:` takes only
-  the toast cards, so the page body still hits the page). Only `ContainerView::performKeyEquivalent:`
-  asks the router (skipped while a sheet is attached; the sheet's `ModalView` asks);
-  `TerminalView`'s only forwards to super. While the page has focus its edit chords
-  (`viewer::keys::page_owns_key`, Cmd+C / V / A / X / Z) are left to it; WebKit re-sends unused
-  keys, so that check stays side-effect free. Edit > Select All is a nil-target `selectAll:`
-  item: `TerminalView` and `ModalView` answer it with a no-op so Cmd+A outside the page
-  neither beeps nor does anything (MEV-039).
-- The WKWebView is created on the first visible declaration, then hidden and reused (never
-  destroyed: its memory does not come back, spike M8; `WKWebsiteDataStore.nonPersistentDataStore()`,
-  nothing written under `~/Library/WebKit`); it is created, placed and fed only on `apply_viewer`'s
-  own main-queue turn (queued by `Window::set_viewer_surface`, like `apply_sheets`), never while
-  the App is borrowed. WebKit delegates reach the App only through `TerminalView::dispatch(PendingInput::..)`.
-  Page pushes use the OS-neutral `PageSync`; the shell is served from `noriba-viewer://app/` by
-  `NoribaSchemeHandler` (a stopped scheme task is never answered: answering raises an exception);
-  only that origin is navigable (an in-page anchor is a same-document navigation; a committed
-  full navigation marks the page not ready until the shell posts `ready` again).
-  `allowsLinkPreview` is off: a Force click / three-finger tap preview would load a link in a
-  separate WebKit view, outside the navigation delegate and the shell CSP (spec §7.1 / §7.3).
-- Mouse input goes to the WKWebView directly (AppKit hit-testing); `TerminalView::mouseMoved:`
-  reports one `MouseLeave` over the page and stays quiet. Page focus follows the real first
-  responder (`NoribaPageView` `becomeFirstResponder` / `resignFirstResponder`), and a declared
-  focus moves the first responder; hiding a focused page (closing the viewer, giving up on it)
-  hands focus to the terminal first, not to AppKit's next key view. While the page has focus `flagsChanged:` reaches only
-  the WKWebView, so a local `flagsChanged` monitor (installed with the page, acting only while
-  the page has focus in the main window, so the terminal's own `flagsChanged:` never runs twice)
-  hands it to the terminal view (the Cmd release commits a project cycle).
-- A WebContent termination reloads the page once (or loads the shell again when nothing had
-  committed); another one within `CRASH_STABLE` of that reload gives up - the same
-  `viewer::crash` rule as Windows. `windowDidMiniaturize:` hides the page itself (the App renders
-  nothing while minimized).
-- The `ViewerHost` `RefCell` is never held across an AppKit / WebKit call; the page's
-  responder callbacks (`becomeFirstResponder` / `resignFirstResponder`, reached from inside other
-  AppKit calls) use `try_borrow_mut` and drop the report with a debug line when it is busy.
-- Scheme handler reads: a background read is registered in the main-thread-only `WAITING` table
-  and answered on the main queue only if still there; `webView:stopURLSchemeTask:` and
-  `forget_waiting` (page release) remove the entries, and a late read result is dropped.
-- The toast overlay never takes keys; its `hitTest:` rects (`set_overlay_hit_rects`) are set
-  every rendered frame from the toast pass, and none are taken under a modal.
-- `applicationWillTerminate:` releases the page (script message handler removed, navigation
-  delegate cleared, page and overlay out of the view tree) and removes the `noriba-cli` socket
-  (`viewer::ipc::remove_sockets_at_exit`) before AppKit exits
-  (`tests/viewer_exit_macos.rs`, `harness = false`, re-executes itself and quits a child for
-  real, also from the ExitApp sheet over a focused page). A `terminate:` sent while a sheet is
-  attached is ignored by AppKit without asking `applicationShouldTerminate:` (pre-existing since
-  v0.4.20), so the test quits through the sheet's Quit button.
-- Test harness: `WindowClass::Offscreen` windows use `NSWindowAnimationBehavior::None`: an
-  animated off-screen window leaked `NSAnimation` GCD workers (blocked in
-  `-[NSAnimation _runBlocking]`), and after ~64 harnesses the exhausted GCD pool stalled WebKit
-  page loads in a full `macos_events` run. The harness page is hidden (off-screen window), so
-  WebKit runs no animation frames there (`document.visibilityState` is `hidden`); a test that
-  needs one belongs on a real display (manual row).
-- `cargo xtask bundle` ships `noriba-cli` as `Contents/MacOS/noriba-cli` (spec 6.1): signed on
-  its own first (`--identifier rocks.tably.noriba-cli`, hardened runtime, no `--deep`), then the
-  app; `verify` checks both executables for the runtime flag and no entitlements, and
-  `build_bundle` runs `noriba-cli --version` from the signed bundle before replacing the old one.
-  The shells' `PATH` gets the app's `Contents/MacOS` (plan 1 `apply_session_env`).
-- File watching: `fseventsd` registration is a synchronous RPC (about 1 s under load), so watches
-  are registered off the loader thread and the first load never waits for it; tests that change
-  a file wait for the registration (`wait_registered`).
-- QA: `docs/qa/viewer.toml` VIEW-022..028 / 032 / 035 now cover macOS too, VIEW-036..042
-  (macOS keys / mouse / focus auto, VIEW-039 / 041 / 042 manual, VIEW-040 memory measure),
-  `docs/qa/macos-events.toml` MEV-027..039, `docs/qa/app-bundle.toml` BUNDLE-015 / 016.
-
-v0.5.0-mac.0 (2026-09-25 completed, release tag `v0.5.0-mac.0`): macOS Technology
-PoC — 7-spike technology validation for macOS Apple Silicon port. All 7 spikes
-Pass (5 ✅ Pass + 2 ⚠️ Pass with concerns, PIVOT trigger 0 件), Mini-gate ✅ GO
-(`ee7dae1`) + Full-gate ✅ GO (`814bc76`). objc2 0.6.4 (`define_class!` ivars
-separate struct pattern established), CAMetalLayer + Metal (setLayer:
-pre-install approach for `+layerClass` override quirk in objc2), CoreText
-(attribute-based color via `kCTForegroundColorAttributeName`, Q2 metrics
-captured for SF Mono/Menlo/Monaco 16pt), NSTextInputClient IME (11 protocol
-methods, critical undocumented finding: `keyDown:` override + `-interpretKeyEvents:`
-forward required — Apple docs 未記載, from winit source), portable-pty unix
-(zsh + UTF-8 + Ctrl+C via `\x03` byte), 🎉 **Q5 positive finding: Metal partial
-redraw feasible on macOS** (`framebufferOnly=false` + explicit blit of previous
-drawable's texture, contrasting Windows v0.4.7 DXGI abandonment — v0.5.0-mac.5
-power optimization booster), `.app` bundle + ad-hoc codesign pipeline
-(`build_app.sh` reusable for v0.5.0-mac.6's ad-hoc-signed `.app`; Developer
-ID signing + notarization were deferred to v1.0.0 on 2026-09-29). Runtime fix history: `f5a11d2` (layerClass → setLayer),
-`02c4e54` (kCTForegroundColorAttributeName), `2f113b1` (IME callback panic →
-graceful eprintln+empty). Findings:
-`docs/superpowers/spikes/2026-09-25-macos-tech-poc-findings.md`, Decision:
-`docs/superpowers/decisions/2026-09-25-macos-poc-gate-decision.md`, per-spike
-notes: `docs/superpowers/spikes/mac-poc-notes/spike-*.md`, evidence:
-`docs/superpowers/spikes/assets/mac-poc-spike-*.png` (7 files), spike code
-archived at `archive/spike-macos-tech-poc-2026-09-25` tag (spike branch
-deleted after cherry-pick, restore via `git checkout archive/spike-macos-tech-poc-2026-09-25`).
-v0.5.0-mac.1 was split on 2026-09-26 into mac.1a (peripheral foundation, below)
-and mac.1b (RenderBackend / TextLayoutEngine / FontLoader abstraction — the
-68 `ctx: &ID2D1DeviceContext` call sites), because code measurement showed the
-render abstraction dwarfs everything else.
-v0.5.0-mac.1a (2026-09-26): macOS Foundation (peripheral groundwork + cross-check
-gate), implemented entirely on Windows. **New gate `cargo check-mac`**
-(`.cargo/config.toml` alias = `clippy --workspace --all-targets --target
-aarch64-apple-darwin -- -D warnings`; `aarch64-apple-darwin` added to
-`rust-toolchain.toml` targets) type-checks the whole workspace for Apple Silicon
-from a Windows host — check/clippy never link, so no macOS SDK is needed, and
-cfg(unix)/cfg(macos) tests compile but do NOT run. `noriba-gui`'s crate-wide
-`#![cfg(windows)]` became per-module gates (`app`, `window`, `clipboard`,
-`shadows`, `wheel`, `widget_tree::draw`, Win32 parts of `crash` etc.; full list
-in the spec §3.2) and the bin was split into a tiny cfg dispatcher `main.rs`
-(`cfg_attr(windows, windows_subsystem = "windows")`, non-Windows stub exits 1)
-+ `main_windows.rs` (the former main body); `windows` dep is target-gated.
-`noriba-pty`'s backend is OS-neutral: `conpty.rs` → `native.rs`, `WindowsPty`
-→ **`NativePty`** (no alias; portable-pty owns openpty / TIOCSWINSZ / waitpid),
-`PtySpec` / `WakeFn` exported on all targets, `tests/native_smoke_unix.rs`
-compile-only until mac.2. Config paths go through `dirs = "6"` via pure
-resolvers `config_dir_from(Option<PathBuf>)` / `wsl_hook_dir_from(..)` (renamed
-`shell_integration::hook_dir_from` in v0.5.0-mac.5a)
-(Windows paths identical to v0.4.11, pinned by `dirs == %APPDATA%` /
-`%LOCALAPPDATA%` equality tests). `default_font_family()`: Windows
-`Cascadia Mono`, macOS `Menlo`. **macOS launches exactly one shell — the user's
-login shell** (like WSL; no bash/zsh choice): `ShellKind::Login` (`"login"`),
-`PersistedShellChoice::LoginShell` (`kind = "login_shell"`),
-`ShellChoice::LoginShell` / `NewTerminalShell::LoginShell`, resolved by
-`state::login_shell::resolve_login_shell` (`getpwuid_r` → `$SHELL` →
-`/bin/zsh`, launched with `-l`). Enum variants are never cfg-gated;
-`ShellChoice::is_available()` is the single per-platform oracle, with
-`platform_default()` (= `ShellKind::platform_default()` = `ShellConfig`
-default: PS5 on Windows, LoginShell elsewhere) and `or_platform_default()`
-fallback applied to config.toml and workspace-restored shells;
-`restore_last_spawned_shell` drops unavailable ones; `--shell login` on Windows
-errors (`noriba: --shell login is not available on this platform`, exit 2).
-ShellPicker dispatch indexes `available_picker_shells()` (macOS: one "Shell"
-entry). `platform/macos/{mod,event_loop,input,timer,geometry,ime,menu,dnd,tests}.rs`
-skeleton (`todo!()` bodies + PoC contracts in module docs, incl. the mandatory
-`keyDown:` → `-interpretKeyEvents:` forward) with objc2 0.6.4 family deps
-(macOS-only, default features). Phase-unit branch policy
-(`feature/mac-1a-foundation`, not a long-lived `feature/macos-support`).
-`cargo test --workspace` 1386 passed / 0 failed / 4 ignored, clippy / fmt /
-check-mac clean, opus whole-branch review "With fixes" → one fix wave applied,
-14-item manual QA all pass (`docs/manual-qa-v0.5.0-mac.1a.md`). Known
-pre-existing flake (not from mac.1a, reproduced on main): the
-`crates/noriba-gui/tests/crash_writer.rs` test binary intermittently hangs.
-v0.5.0-mac.1b (2026-09-27 completed, tag `v0.5.0-mac.1b`): macOS Render Abstraction — migrated all Direct2D and DirectWrite drawing behind OS-neutral `Canvas`, `FontLoader`, and `RenderBackend` traits across `noriba-render`, `noriba-gallery`, and `noriba-gui`. All 68 call sites migrated to Canvas, and all temporary escape hatches (`Canvas::d2d_context`, `legacy_device`, `UiFonts::legacy`, etc.) were completely removed. Added macOS Metal and CoreText backend stubs (`noriba_render::metal`, `coretext`) with `objc2` 0.6.4 / 0.3.2 dependencies. DirectWrite Q2 font metrics captured and recorded. 0 differing pixels on Windows across all 34 scenes at scale 1.0 and 1.5. Performance overhead target (≤ +10%) fully met. 3-gate all green (`cargo test --workspace` 1450 passed / 0 failed / 5 ignored, clippy `-D warnings` clean, `cargo check-mac` clean, senior whole-branch review + fix wave `5bc257e` applied, 14-item manual QA all pass [`docs/manual-qa-v0.5.0-mac.1b.md`]). Next: v0.5.0-mac.2 (Initial integration on real Mac). Snapshot gate commands added to Common commands. `widget_tree::draw` remains Windows-gated until mac.3.
-v0.5.0-mac.2 (2026-09-27 completed, tag `v0.5.0-mac.2`): macOS Initial Integration — integrated `noriba-gui` on Apple Silicon Mac (`arm64`, Darwin 25.3.0) with AppKit `NSApplication`, `NSWindow` (1024×640 DIP, title "noriba"), `TerminalView` (layer-hosted `CAMetalLayer`, `isFlipped` top-left coordinate origin), `MetalBackend`, `MetalFrame`, `MetalCanvas` (top-down upright glyph rendering), `CoreTextFontLoader`, and `portable-pty` Unix backend (`NativePty`). Features an end-to-end interactive terminal screen with PTY background reader waking AppKit main thread via GCD (`dispatch2`) with wake coalescing (`AtomicBool`), prompt DSR/CPR response write-back loop (preventing hang after command completion), redraw loop (`drawRect:` / `render` via `GridPainter`), keyboard input (hybrid `keyDown:` / `interpretKeyEvents:` handling Enter, Backspace, Tab, Esc, arrows, Ctrl+C/D, UTF-8), full `NSTextInputClient` Japanese IME integration (11 protocol methods, inline marked text composition overlay with `GridPainter`, screen-space candidate window positioning under cursor, commit to PTY), window resize (`handle_resize` / DPI update), hollow cursor stroke rendering (`stroke_rect`), translucent alpha blending (`solid_pipeline`), and clean exit on shell termination (`NSApp terminate:`). 3-gate all green (`cargo test --workspace` 100% pass [227+ tests], `cargo check-mac` clean, clippy clean, fmt clean, whole-branch code reviews Approved, 10-item manual QA all pass [`docs/manual-qa-v0.5.0-mac.2.md`]). Next: v0.5.0-mac.3 (GUI core integration).
-v0.5.0-mac.3 (2026-09-28 completed, branch `feature/mac-3-gui-core`): macOS GUI
-Core Integration — the full multi-terminal, multi-project GUI core (`App`,
-Taffy `WidgetTree`, `HitTestMap`, `noriba-gallery` draw pipeline) now runs on
-Apple Silicon. A mid-phase design review found the original Tasks 5-8's Cocoa
-<-> `App` seam unexecutable (non-existent APIs, input re-implemented in the
-view, silent no-op stubs), so the phase re-planned as Rev.2 (commit `3401f6d`,
-rulings D7-D21) and resumed from Task 5. Key deliverable: a shared
-`InputRouter` (`app/input/router.rs` + `InputHost` trait) extracted from the
-Windows bin's `Runner`, used by both platforms — Windows behavior-neutral,
-verified on a Windows host (merge condition). Also lands: DSR/CPR write-back
-for every session (not just the active one, Task 6b); real macOS `Window`
-services with a coalesced `RedrawScheduler`, condvar tick threads posting to
-GCD, `NSPasteboard` clipboard, and `Window::headless` for tests (Task 7);
-`TerminalView` hosting `App` with boot sequence, resize/DPI, focus/minimize/
-close, and D8 exit semantics matching Windows (Task 8); mouse/hover/wheel and
-keyboard/`NSTextInputClient` routed through the shared router and single `App`
-composition model, with `unmarkText` committing preedit per Apple's contract
-(Tasks 9-10); Metal quality fixes (LRU glyph cache, `VAlign::Top`, font
-weight, empty-clip handling, `MetalBackend::new` returning `Err` on no device,
-`NORIBA_REQUIRE_METAL` test policy, Task 11). New gate alias `cargo
-check-win` (clippy for `x86_64-pc-windows-msvc` from a Mac host). A Windows
-console-attached `cargo test --workspace` hang was root-caused to an
-in-process self-dump test living in the ~380-test lib binary (v0.4.12
-isolation gap) and fixed by moving it into `tests/minidump_concurrency.rs`
-(Task 11b). Gate 3 real-device macOS QA surfaced four bugs, all fixed within
-mac.3: `ClipShape::BottomRounded` was a rectangular-scissor approximation
-(now an SDF discard in the Metal fragment shaders, Task 11c, `611e774`); the
-PTY reader queue was unbounded with O(n) drain, causing `yes`/`ls -R` to slow
-down and Ctrl+C to feel unresponsive (now a 256 KiB backpressure-bounded
-queue with O(1) consumption plus a Windows `ClosePseudoConsole` drain fix,
-Task 11d, `bf93441`+`4824aab`; worst-case pump 78 ms -> 0.79 ms, post-Ctrl+C
-backlog 68 MiB -> 0); the VT parser dropped `ESC ( B` (SCS) and printed a
-stray "B" (now ESC-intermediate parsing + DEC Special Graphics G0/G1, Task
-11e, `f4d9960`); and `CoreTextFontLoader::system_families` was a 3-name
-mac.1b stub (now enumerates via `CTFontManagerCopyAvailableFontFamilyNames`,
-248 families, Task 11f, `8d24c23`). Final Gate 1 on macOS at `8d24c23`:
-`NORIBA_REQUIRE_METAL=1 cargo test --workspace` 1309 passed / 0 failed / 0
-ignored, clippy / `cargo check-win` / fmt clean; Windows host: tests +
-clippy pass, W-1..W-4 all pass; macOS QA-0..21 + S-1..8 all pass
-(`docs/manual-qa-v0.5.0-mac.3.md`).
-v0.5.0-mac.4 (2026-09-29 completed, branch `feature/mac-4-cocoa-ux`): macOS
-Cocoa UX — noriba on macOS gained the full ⌘-based interaction model. The
-shared `InputRouter`'s `MOD_*` lingua franca gained `MOD_CMD`; `shortcut.rs`
-grew an OS-selected `ShortcutScheme` (Windows `Ctrl+Shift+X` <-> Mac `Cmd+X`,
-1:1) so ⌘1..9, ⌘←/→/↑/↓, ⌘T/W/N/R/D, ⌘, and ⌘C/⌘V dispatch through the same
-router path Windows uses (`platform/macos/event_loop/host.rs`'s `MacHost::key_down`
-/ `route_translated_key`), and `performKeyEquivalent:` asks the router first —
-bound ⌘ chords are consumed there (no double-fire through the menu), unbound
-ones (⌘H/⌘M/⌘Q outside their own handlers) fall through to AppKit via a
-non-queuing `route_key_equivalent` path. Left-Option-as-Meta (`option_as_meta`
-setting: Left / Both / Off, a Terminal Settings modal selector) encodes
-Option+letter as an ESC-prefixed byte for shell readline bindings
-(`Alt+B/F/D/./⌫` etc.); with the default `left`, right-Option composed
-characters (é, ™) keep working, Option+←/→ always sends word motion, and the
-JIS ¥ key is never Meta; the Meta decision is
-skipped while a modal is open (`modal_stack().is_empty()` gate, final-review
-finding M4) so AppKit composes dead keys into modal text fields instead of
-noriba eating them. `NSMenu` (`MenuTarget` / `install_main_menu` in `platform/macos/menu.rs`,
-model in `app/menu.rs`) builds the noriba/Shell/Edit/View/Window menu bar with key equivalents rendered
-from `shortcut::key_equivalent_for` (the same table `performKeyEquivalent:`
-consults) and dispatches clicks through `App::dispatch_menu`, reusing the same
-`App::copy_selection_to_clipboard` / `App::paste_clipboard` helpers as the
-router (no duplicated clipboard code). Quit is now safe end-to-end: every path
-(⌘Q, Dock ▸ Quit, the noriba menu, logout/restart) funnels into
-`applicationShouldTerminate:`, which answers `NSTerminateCancel` (unless
-`QUIT_CONFIRMED` is set) and re-asks `App::on_close_request` on the main
-queue -> the existing ExitApp modal when terminals are live, or an immediate
-quit when none are (`post_quit` sets `QUIT_CONFIRMED` before `terminate:`); a
-final-review fix (`close_request_brings_app_forward` in
-`platform/macos/window.rs`, commit `06ab504`) brings the app forward (unhide /
-activate / deminiaturize) when Dock ▸ Quit or logout arrives while noriba is
-backgrounded or minimized, so the ExitApp modal is actually visible instead of
-silently blocking shutdown. Settings and workspace now persist under
-`~/Library/Application Support/noriba/` through the same `SaveHandle` / TOML
-schema as Windows, wired through a shared `app::boot` module; window geometry
-persistence is macOS-native via `crates/noriba-gui/src/cocoa_geometry.rs`
-(`CocoaFrame`, `frame_to_geometry` / `geometry_to_frame`, `is_frame_reachable`,
-`plan_window_restore`, `GeometryTracker` tracking zoom/full-screen pre-frames)
-with an off-screen fallback to a centered default frame, and a final-review fix
-(`675718b`) re-dispatches `GeometryChanged` once the launch frame is actually
-on screen so a first-launch / off-screen-fallback quit no longer persists the
-pre-centre frame. Finder drag-and-drop reuses the Windows `format_drop_payload`
-POSIX quoting path (`DropQuoting` in `drop.rs`) via `App::drop_would_accept` /
-`drop_decision_at`, answering Copy optimistically while the host is busy
-(re-gated on the actual drop so a refused drop can't be injected) and forbidden
-everywhere outside the main terminal body. macOS has exactly one shell (the
-login shell), so `available_picker_shells()` returns a single entry and both ⌘T
-and the "+" button spawn it immediately with no picker modal
-(`App::request_new_terminal` / `request_new_terminal_from` in `modal_ops.rs`).
-IME composition gained clause segmentation shared by both OSes: a normalized
-clause table (thin underline per clause, ~1 DIP gaps at boundaries, a
-highlighted focused clause) feeds `GridPainter` via `CompositionView` on both OSes — read on Windows
-from IMM32 `GCS_COMPATTR` + `GCS_COMPCLAUSE`, and on macOS from the marked
-`NSAttributedString`'s `NSMarkedClauseSegment` runs + thick `NSUnderlineStyle`
-(falling back to the `selectedRange` estimate when no run is thick) — entry point
-`App::on_widget_ime_composition_with_clauses`; a 0-DIP-gap single continuous
-underline is preserved for pre-conversion typing and every existing single-run
-IME path (including modal `TextField`s) is unchanged on both OSes. `cargo test
---workspace` under `NORIBA_REQUIRE_METAL=1` on macOS: 1509 passed / 0 failed /
-0 ignored (mac.3 baseline 1309 + 198 across Tasks 1-13 + 2 from the
-final-review fix wave), clippy / `cargo check-win` / `cargo check-mac` / fmt
-all clean, no `#[allow(dead_code)]` added. Whole-branch review: "With fixes"
-(Critical 0 / Important 2 / Minor 7) -> one fix wave (`06ab504`, `675718b`,
-`40b0819`, `c653b8a`, `b8cd634`, `9051738`, `2276b11`) -> re-review all 7
-addressed. 50-item macOS manual QA (M-1..M-50, plus M-12a added by the fix
-wave) and Windows manual QA (a mid checkpoint after Task 7 at `7082b37`
-covering shortcuts / settings / ShellPicker / boot non-regression, then
-W-2..W-20 at the branch head covering drag-and-drop non-regression, IME with
-ATOK / MS-IME / Google 日本語入力 including ATOK's inline hint, and a
-0-differing-pixels snapshot compare) all pass
-(`docs/manual-qa-v0.5.0-mac.4.md`). Next: v0.5.0-mac.5.
-v0.5.0-mac.5a (2026-09-30 completed, branch `feature/mac-5a-feature-parity`): macOS
-feature parity at the OS boundary — the shared pipelines (OSC 133 / OSC 7,
-`SessionStatus`, completion toasts, DEAD badge, blink park, minimize gate)
-already ran on macOS since mac.3; mac.5a wires the missing macOS edges. The
-rendering half of the old mac.5 (Metal partial redraw, occluded-window skip,
-`CAMetalDisplayLink`, Metal elevation shadows, SF Mono default) is split out to
-v0.5.0-mac.5b. Task 0 split `platform/macos/event_loop.rs` (1,604 lines) into
-`platform/macos/event_loop/{mod,pending,input_host,host,view,app_delegate,run}.rs`
-and `platform/macos/tests.rs` into `platform/macos/tests/`, behaviour-neutral
-with public paths unchanged (new `PendingInput` variants go in
-`event_loop/pending.rs` and are applied in `MacHost::apply` in
-`event_loop/host.rs`; `define_class!` selectors stay thin delegates in
-`event_loop/view.rs`, and Task 6 put its helper bodies in the sibling
-`event_loop/view_callbacks.rs` to keep `view.rs` under 1,000 lines). **Shell integration on macOS**: `noriba_pty::PtySpec`
-gained `env: Vec<(String, String)>` (empty = unchanged behaviour). Reconnect
-rebuilds its launch through the same `App::launch_spec` as `spawn_terminal`
-(`App::reconnect_launch_spec`), so a reconnected LoginShell gets exactly its
-first spawn's argv + env (pinned by
-`app_macos_smoke::reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env`). Hook files moved to one OS-common
-directory `<data_local_dir>/noriba/shell-integration/`
-(`shell_integration::hook_dir` / `hook_dir_from` / `write_hook_files{,_to}`,
-renamed from `wsl_hook_*` / `write_wsl_hook_files*`; macOS
-`~/Library/Application Support/noriba/shell-integration/`, Windows
-`%LOCALAPPDATA%\noriba\shell-integration\`; the stale `zdotdir/.zshrc` is
-deleted, the old `wsl-hook/` is left alone) holding `bash-rcfile.sh`,
-`noriba-integration.zsh` and `zdotdir/.zshenv` (consts `BASH_RCFILE` /
-`ZSH_INTEGRATION` / `ZDOTDIR_ZSHENV`). zsh uses a kitty/Ghostty-style
-`.zshenv` shim: `ZDOTDIR=<hook>/zdotdir` (+ `NORIBA_USER_ZDOTDIR` when the
-user had one) → the shim restores the user's `ZDOTDIR`, sources their
-`.zshenv`, and (interactive only) sources `noriba-integration.zsh`, so
-`.zprofile` / `.zshrc` / `.zlogin` load in the user's normal order. PS1
-marking is p10k / oh-my-zsh robust: `_noriba_precmd` is registered first
-(133;D, OSC 7, OSC 0) and moves `_noriba_precmd_mark` back to the **end** of
-`precmd_functions` whenever something was added after it, so the idempotent
-133;A/B wrap runs after a theme rebuilt PS1 (zsh runs precmd hooks from a
-copy of the array, so the reorder takes effect from the next prompt), and a
-`zle line-init` fallback (`_noriba_line_init` via `add-zle-hook-widget`,
-registered on the first prompt so a plugin's own widget is chained) prints
-133;A + 133;B for a prompt that was drawn unmarked. bash starts non-login with
-`--rcfile <hook>/bash-rcfile.sh -i` and `NORIBA_BASH_LOGIN=1`, and the rcfile
-emulates login startup (`/etc/profile` + the first of `~/.bash_profile` /
-`~/.bash_login` / `~/.profile`); scripts are bash 3.2
-compatible. The v0.4.6 bash hook's DEBUG trap also fired for the
-`PROMPT_COMMAND` entries and emitted a spurious 133;E/C/D on every prompt
-(even an empty Enter); a new last `PROMPT_COMMAND` entry
-`_noriba_bash_prompt_ready` now re-marks PS1 and arms `_noriba_at_prompt`, so
-only the first command after a prompt counts (fixed for WSL too; entries are
-newline-joined so a user `PROMPT_COMMAND` ending in `;` stays valid; the
-DEBUG-trap status and a user `PROMPT_COMMAND`'s `$?` are preserved via
-`extdebug`, review fix `da96d9f`). **Documented limitations** (as in kitty /
-Ghostty / VS Code): an `/etc/zshenv` that sets `ZDOTDIR` overrides and defeats
-the shim; `exec zsh` inside a session drops the hooks (ZDOTDIR is already
-restored); a user DEBUG trap (bash-preexec, atuin) is replaced; with a bash
->= 5.1 array `PROMPT_COMMAND` only element 0 is wrapped; the bash 133;E
-`cmd=` holds only the first simple command of `a; b` / `a | b`; bash `bind -x`
-widgets (fzf Ctrl-R, atuin) start a fake command; macOS bash login emulation
-is non-login (`logout` fails, `~/.bash_logout` is not run, `shopt login_shell`
-is off, `$0` is `bash`). `ShellChoice::to_pty_spec` takes a trailing
-`hook_dir: Option<&Path>` (`None` = integration off or the hook write
-failed; never resolved inside `to_pty_spec`) and dispatches on the login
-shell's file name through the pure `login_shell_pty_spec` /
-`login_shell_family` (zsh / bash hooked, anything else plain `-l`); the
-directory is written once at startup by
-`shell_integration::install_hook_files(integration_enabled)` (Windows
-`App::new`; macOS `main_macos` → `BootArgs.hook_dir` →
-`App::new_macos(.., hook_dir)`; tests pass `None` so nothing touches the real
-Application Support) and kept as `App.hook_dir` (`App::hook_dir()`) for every
-spawn / Reconnect path. `App::launch_spec` additionally passes the directory
-through `shell_integration::hook_dir_if_complete`, so if the hook files were
-deleted after startup the spawn / Reconnect falls back to the plain `-l`
-login launch instead of pointing `ZDOTDIR` / `--rcfile` at a missing
-directory (the startup spawn paths `restore_from_workspace` / first-run do
-not go through it yet; roadmap §5.3). Every macOS launch sets
-`TERM_PROGRAM=noriba` / `TERM_PROGRAM_VERSION`. The WSL wrapper now exports
-`ZDOTDIR` (preserving a user `ZDOTDIR` via `NORIBA_USER_ZDOTDIR`) so WSL zsh
-finally reads `~/.zshenv` (behaviour change: WSL zsh now runs with `ZDOTDIR`
-unset, i.e. the native default). OSC 7 paths are percent-encoded byte-wise
-(`_noriba_urlencode`, `[A-Za-z0-9/._~-]` kept) in both hooks. **Power**:
-`platform/macos/power.rs` probes AC/Battery through IOKit
-(`IOPSCopyPowerSourcesInfo` / `IOPSGetProvidingPowerSourceType`, pure
-`power_source_from_type`; unknown → `PowerSource::Unknown`, 66 ms) at boot
-and on `IOPSNotificationCreateRunLoopSource` changes (fed through the
-existing `App::set_power_source`, the same setter Windows' `WM_POWERBROADCAST`
-uses), and
-`WindowState.low_power_mode` (macOS Low Power Mode via
-`NSProcessInfo.isLowPowerModeEnabled` + its notification; always false on
-Windows) joins the spinner predicate: 500 ms when `!focused && (Battery ||
-low_power_mode) && battery_defer_background_ticks` (key name unchanged, now
-means "power-saving state"; the decision is the pure
-`WindowState::spinner_tick_interval_ms`), wired through
-`PendingInput::{PowerSource, LowPowerMode}` and
-`App::set_window_low_power_mode`. **Bell / Dock / Finder**: `play_bell_sound` →
-`NSBeep`, `flash_taskbar` → `requestUserAttention` informational (one
-bounce), `open_reports_folder` → `NSWorkspace` open in Finder (all three
-no-ops on `Window::headless()`). **Screens**: `windowDidChangeScreen:` queues
-`PendingInput::ScreenChanged` (geometry re-snapshot; a stale layer scale is
-re-applied through the existing `BackingChanged` path as a safety net), and
-`NSApplicationDidChangeScreenParametersNotification` (received as
-`AppDelegate::applicationDidChangeScreenParameters:`) moves a window no screen
-can reach (the launch restore's `is_frame_reachable` rule) to the centre of the
-primary screen's visible frame at its current size via the pure
-`cocoa_geometry::rescue_frame` (native full screen is left to AppKit), then
-queues `PendingInput::ScreenParametersChanged`.
-**Crash diagnostics**: `TriggerKind::Signal { signal, signal_name,
-fault_address, instruction_pointer, backtrace }` (backtrace always empty; the
-symbolicated stack lives in the OS `.ips`); a `cfg(unix)` async-signal-safe
-handler (`crash/signal_handler.rs`, SIGSEGV/BUS/ILL/FPE/ABRT/TRAP,
-`sigaltstack` + `SA_ONSTACK`, chains to the previous handler, then `SIG_DFL` +
-re-raise so ReportCrash still writes its `.ips`) hand-builds the JSON into a
-fixed buffer from a pre-serialized `PreparedCrashContext`
-(`crash/prepared.rs`, swapped through an `AtomicPtr` by
-`crash::refresh_prepared_context`, which `crash::apply_settings` and the
-`ScreenParametersChanged` apply arm call; replaced contexts are leaked on
-purpose); `render_signal_report` output is pinned to parse as a
-`CrashReport` by unit tests. libc has no Apple `ucontext_t`, so the handler
-reads the arm64 pc through a minimal `#[repr(C)]` mirror
-(`DarwinUcontext` / `DarwinMcontext64Head`, layout pinned by a unit test
-against the SDK offsets); it creates a missing reports dir with an
-allocation-free `mkdir_all`, and on a file-name collision bumps the timestamp
-by 1 ms (a suffix would hide the file from `list_pairs`). A subprocess test
-(`tests/crash_signal_unix.rs`) re-executes the test binary to crash for real.
-`CRASH_IN_PROGRESS: AtomicBool` keeps 1 crash → 1 report across panic → abort:
-the panic hook takes it with `crash::claim_crash_in_progress` and enters
-`CRASH_ONCE` only when the claim is won (a lost claim never consumes
-`CRASH_ONCE`; post-QA fix `83acd69` for a concurrent panic that produced zero
-reports), the SEH filter and `mark_crash_in_progress` only store, and the
-signal handler swaps it and writes nothing when already set; signal reports
-never include action history / PTY output. Because the handler cannot rotate
-files (async-signal-safety), `crash::rotate_reports_on_startup` prunes signal
-reports at macOS startup. Signal reports also carry no state snapshot and the
-process RSS from the last context refresh (may be stale), and a stack overflow
-on a thread without an alternate signal stack (GCD / AppKit threads) produces
-no JSON (the OS `.ips` still does). Real macOS `SystemEnv`
-(`crash/system_env_macos.rs`: sysctl OS version / Darwin major, Metal device
-name, `hw.memsize`, Mach resident size, `NSScreen` monitors, DPI =
-`backingScaleFactor × 96`). macOS now writes `last_launch.txt` and shows the
-startup-crash toast, and a panic shows `CFUserNotificationDisplayAlert`
-(thread-independent, no AppKit) with the Windows MessageBox text. New CLI
-`--native-crash-test` (both OSes: null `write_volatile` → SEH on Windows,
-SIGSEGV on macOS); `--seh-test` stays as the Windows alias (on macOS it only
-warns and points at `--native-crash-test`). `--crash-reports` keeps listing an
-unparsable report as `<unreadable>` (spec §3-2 proposed skipping; kept
-deliberately because the list is a diagnostic CLI — the startup toast path
-already skips them) and labels signal reports `Signal`. **DEAD toast**:
-`ProcessExitStatus.signal` (recovered from portable-pty 0.8.1's
-`"Terminated by {sig}"` Display text by the pure `signal_from_display` in
-`noriba-pty/src/native.rs`, since the crate exposes no accessor) flows into `TerminalStatus::Dead { exit_code, signal }` and
-`ToastItem::SessionCrash`, and the pure
-`noriba_gallery::widgets::crash_toast_subtitle` shows
-`Terminated by signal: Segmentation fault: 11`; with no signal the text is
-byte-identical (Windows pixel snapshots 0-diff). `ProcessExitStatus` and
-`TerminalStatus` are no longer `Copy`. **Known pre-existing issue found in QA
-(not a mac.5a regression)**: macOS full-screen apps (vim / less / htop / tmux)
-do not scroll because `noriba-terminal` lacks DECSTBM (`CSI r`), IL/DL
-(`CSI L/M`), SU/SD (`CSI S/T`), RI/IND (`ESC M/D`) and ICH/DCH (`CSI @/P`);
-Windows masks it because ConPTY re-renders the screen (Windows vim verified
-OK). Decision: fix on a separate branch as a v0.4.14-equivalent VT fix, before
-mac.5b (roadmap §4 / §8). File size: the v0.4.5 "no file ≥ 1,000
-lines" state no longer holds — after mac.5a `app/lifecycle.rs` (1,093
-lines) and `state/shell_choice.rs` (1,446 lines) exceed the
-guideline (several other files already did before mac.5a); a behaviour-neutral
-split of those two opens v0.5.0-mac.5b (roadmap §5.3). `NORIBA_REQUIRE_METAL=1 cargo test
---workspace` on macOS: 1655 passed / 0 failed / 0 ignored (mac.4
-baseline 1509 + 146), clippy / `cargo check-win` / `cargo check-mac` / fmt
-all clean, no `#[allow(dead_code)]` added. Whole-branch review: "With fixes"
-(Critical 0 / Important 1 / Minor 6) → one fix wave (`98e15e3`, `e567e31`,
-`0d65e43`, `3d0e8d2`, `884b3c0`) → re-review all addressed; per-task fix rounds:
-Task 2 (`da96d9f`: bash extdebug DEBUG-trap status + user `PROMPT_COMMAND` `$?`),
-Task 3 (`86c3dff`: e2e drain race, `TERM_PROGRAM` assert, English comments),
-Task 4 (`8e71561`: honest FFI smoke tests, post-install re-probe,
-`kCFRunLoopCommonModes`), Task 8 (`ece6294`: raw errno in handler,
-stack-overflow chaining test); post-QA fix `83acd69` (concurrent panic
-zero-report) re-reviewed clean. 47-item macOS manual QA (M-1..M-47: 38 pass +
-9 N/A — external display M-21..M-24 and M-43, fish M-7, oh-my-zsh / p10k M-4
-and M-45, AC↔battery M-12) and 17-item Windows manual QA (W-1..W-17, incl. WSL
-zsh `~/.zshenv`, OSC 7 percent-encoding and pixel-snapshot 0-diff) all pass
-(`docs/manual-qa-v0.5.0-mac.5a.md`). Next: v0.4.14-equivalent VT scroll-region
-fix (separate branch), then v0.5.0-mac.5b.
-
-v0.5.0-mac.5b (2026-09-30 completed, branch `feature/mac-5b-render-polish`; manual QA
-passed, power measurements deferred):
-macOS render polish and power saving. Task 1 / 2 split `state/shell_choice.rs` and
-`app/lifecycle.rs` into `state/shell_choice/` and `app/lifecycle/` (behaviour-neutral,
-public paths unchanged; `337ef63` is the "before" build for the measurements). **Frame
-stats**: `app/frame_stats.rs` logs `full / partial / skipped_hidden` every 10 s at INFO
-(target `noriba_gui::render`) only when `NORIBA_FRAME_STATS=1` (not `RUST_LOG`: the
-noriba-gui tracing-subscriber has no env-filter feature and enabling it would add
-transitive crates; no line in a 10 s window means 0 frames). **Metal partial frames**:
-`MetalBackend::begin_partial_frame` / `open_frame` keep the last presented texture
-(`RetainedFrame`), blit it into the new drawable and draw with `LoadAction::Load`, so
-only the dirty rect is redrawn; `metal/partial.rs::dirty_to_px` converts the DIP rect to
-physical px, `MetalCanvas::push_root_clip` installs an unpoppable root scissor so no
-draw escapes the dirty rect, and `MetalCanvas::visible` culls draws outside the scissor;
-when there is no retained texture or the size / scale changed the frame falls back to a
-full frame (`partial_frame_count` observes the partial ones). **Dirty regions**:
-`crates/noriba-gui/src/dirty_region.rs` defines `DirtyRegion {Clean, Partial, Full}`;
-`RedrawScheduler::{request_partial, take_dirty}` accumulate it and the macOS
-`Window::get_update_rect` takes the dirt (Clean / Full → `None` = full frame, so "Clean"
-means full and any unknown redraw trigger is safe by default);
-`Window::supports_partial_redraw` is true on macOS and false on Windows (Windows keeps
-the v0.4.7 `invalidate_body_rect` path untouched). **Blink**: `app/blink_rect.rs`
-(`cursor_cell_rect`, `BLINK_DIRTY_MARGIN_DIP = 2.0`, `App::blink_dirty_rect`) limits a
-cursor-blink frame to the cursor cell (2 cells for a wide glyph). **Occlusion**:
-`WindowState::{occluded, is_hidden}` (hidden = minimized or occluded),
-`App::set_window_occluded`, fed by `windowDidChangeOcclusionState:` →
-`PendingInput::Occluded`; Gate 1 (skip Phase B / GPU), the blink park predicate and the
-anim tick predicate all use `is_hidden()`, while Phase A keeps running so completion
-toasts / Dock bounce / crash reaps survive being hidden. Intended Windows change: the
-anim-tick thread now parks while minimized and resumes on restore (QA W-5). **Metal
-shadows**: `metal/shadow.rs` (`ShadowStore`, `shadow_quads`, analytic erf shader
-`shadow_fragment`) implements `create_shadow` / `draw_shadow`, with
-`backend.rs::shadow_spec_key` shared with the D2D backend. **Decisions**: SF Mono stays
-off (Menlo kept: SF Mono is not in the `NSFontManager` family list, only the hidden
-`.AppleSystemUIFontMonospaced`); `CAMetalDisplayLink` and Apple Silicon specific tuning
-went to roadmap §5.3. Invariant to preserve: any new redraw trigger on macOS goes
-through `RedrawScheduler::request` (full) unless it is provably limited to a rect —
-never call `request_partial` for content that PTY output can change. Files over the
-1,000-line guideline: `metal/canvas.rs` (1,107 lines) is now tracked in roadmap §5.3.
-Newly found pre-existing bug (roadmap §5.3): after a reflowing resize a cursor on the
-continuation cell of a wide glyph shifts one column right. **Final-review fix wave
-(force-full rule)**: `app/frame_policy.rs` (`FramePolicy`) is the one decision point for
-state `App::render` changes without a matching request. Invariant to preserve: a frame is
-partial only if nothing but the blink requested it AND the frame fed no PTY bytes, reaped
-no session, is not following a frame that drew a time-driven visual (bell overlay, a
-MainTerminal status label incl. the 3 s residual one, hover / gradient / modal
-animation), and no earlier frame failed after taking dirt (sticky, cleared by the next
-successful full present; a hidden / `SyncPending` render keeps it). `get_update_rect` is
-still called exactly once per render; a forced frame counts as Full in frame stats; the
-rule is applied only when `Window::supports_partial_redraw()` (Windows' update-region
-clip is unchanged). `Session::pump` returns `PumpOutcome { bytes_fed, hit_budget }`;
-when a session used its whole 64 KiB budget `render` re-requests a frame so a backlog
-keeps draining. On Windows that re-request is a no-op: `wnd_proc` calls `ValidateRect`
-after `DispatchOp::Paint`, which also clears an `InvalidateRect` made inside `render`
-(as it already did for the spinner / bell self-invalidates), so Windows behaviour is
-unchanged and a > 64 KiB backlog there still drains only on the next wake
-(pre-existing). `reap_exited_sessions` and the paste path (`send_as_paste` pumps) feed the
-policy too. Any new code that pumps a session or changes on-screen state by time alone
-must feed `FramePolicy`. M1: `RetainedFrame::size_px` is the drawn texture's own size
-and `open_frame` skips the blit (full frame) when the retained and new drawable
-textures differ in size (Metal aborts on a mismatched `copyFromTexture`).
-QA fix (pre-existing since v0.4.2, surfaced on macOS): `NativePty`'s reader thread
-flips `alive = false` on EOF, usually before the child waiter has stored the exit
-status, so a clean `exit` was reaped as a crash (Reconnect / Delete toast) and closed
-on the next frame with the toast left behind. `reap_exited_sessions` now waits for the
-status through the pure `app/exit_reap.rs::exit_decision` (`EXIT_STATUS_GRACE` = 2 s,
-then Dead with an unknown code; the start instant lives in `App.exit_pending_since`,
-cleared on Reconnect), and `AppState::forget_terminal_notifications` drops a
-terminal's SessionCrash toasts, completion toasts and unread badges whenever it is
-closed or its project is deleted (StartupCrash toasts stay). Invariant to preserve:
-never classify an exit from `is_alive()` alone — wait for `exit_status()`.
-`NORIBA_REQUIRE_METAL=1 cargo
-test --workspace` on macOS 1833 passed / 0 failed / 1 ignored (baseline 1773), fmt /
-clippy / `cargo check-win` / `cargo check-mac` clean at every task; new test files
-`crates/noriba-gui/tests/partial_redraw_macos.rs` and `tests/session_exit_race.rs`.
-Manual QA by 洋一郎さん (2026-09-30): macOS M-1..M-14 / M-16..M-19 and Windows
-W-1..W-5 all pass (the QA found the exit-toast bug above, re-checked as M-19); M-15 and
-the power measurements (S1..S5) were deferred (`docs/manual-qa-v0.5.0-mac.5b.md`).
-
-Authoritative roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md`
-(2026-09-25 revision).
-
-Authoritative documents (read these before touching architecture):
-- Design: `docs/superpowers/specs/2026-09-05-noriba-design.md`
-- UI Reset (P0–P5) design: `docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`
-- P3 composition plan (current pipeline): `docs/superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md`
-- v0.3.3 design (Modal foundation + Project CRUD): `docs/superpowers/specs/2026-09-16-noriba-v0.3.3-project-crud-design.md`
-- v0.3.4 design (window geometry): `docs/superpowers/specs/2026-09-17-noriba-v0.3.4-window-geometry-design.md`
-- v0.3.5 design (external file drag-and-drop): `docs/superpowers/specs/2026-09-17-noriba-v0.3.5-drag-drop-design.md`
-- v0.3.6 design (keyboard shortcuts + ShellPickerModal): `docs/superpowers/specs/2026-09-18-noriba-v0.3.6-shortcuts-design.md`
-- v0.3.7 design (caret display improvements): `docs/superpowers/specs/2026-09-18-noriba-v0.3.7-caret-display-design.md`
-- v0.4.0 design (terminal settings modal): `docs/superpowers/specs/2026-09-18-noriba-v0.4.0-terminal-settings-design.md`
-- v0.4.1 design (sidebar auto-expand): `docs/superpowers/specs/2026-09-19-noriba-v0.4.1-sidebar-auto-expand-design.md`
-- v0.4.2 design (session crash recovery): `docs/superpowers/specs/2026-09-19-noriba-v0.4.2-session-crash-recovery-design.md`
-- v0.4.3 design (terminal naming rules & cwd sync): `docs/superpowers/specs/2026-09-19-noriba-v0.4.3-terminal-naming-design.md`
-- v0.4.4 design (bell notification): `docs/superpowers/specs/2026-09-20-noriba-v0.4.4-bell-notification-design.md`
-- v0.4.5 design (codebase refactoring): `docs/superpowers/specs/2026-09-21-noriba-v0.4.5-refactoring-design.md`
-- v0.4.6 design (shell integration OSC 133): `docs/superpowers/specs/2026-09-22-noriba-v0.4.6-shell-integration-design.md`
-- v0.4.6 补正設計 (WSL rcfile / ZDOTDIR): `docs/superpowers/specs/2026-09-23-noriba-v0.4.6-wsl-rcfile-design.md`
-- v0.4.7 design (power & battery optimization): `docs/superpowers/specs/2026-09-23-noriba-v0.4.7-power-optimization-design.md`
-- v0.4.8 design (crash diagnostics): `docs/superpowers/specs/2026-09-24-noriba-v0.4.8-crash-diagnostics-design.md`
-- v0.4.9 design (Windows GUI subsystem): `docs/superpowers/specs/2026-09-25-noriba-v0.4.9-gui-subsystem-design.md`
-- v0.4.10 design (keyboard shortcut mnemonic redesign): `docs/superpowers/specs/2026-09-25-noriba-v0.4.10-shortcut-mnemonic-design.md`
-- v0.5.0-mac.0 spec (macOS tech PoC): `docs/superpowers/specs/2026-09-25-noriba-v0.5.0-mac.0-poc-design.md`
-- v0.5.0-mac.0 plan: `docs/superpowers/plans/2026-09-25-noriba-v0.5.0-mac.0-poc.md`
-- v0.5.0-mac.0 findings: `docs/superpowers/spikes/2026-09-25-macos-tech-poc-findings.md`
-- v0.5.0-mac.0 decision: `docs/superpowers/decisions/2026-09-25-macos-poc-gate-decision.md`
-- v0.5.0-mac.0 per-spike notes: `docs/superpowers/spikes/mac-poc-notes/spike-{01..07}.md`
-- macOS overall design (2026-09-23): `docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`
-- v0.5.0-mac.1a design (macOS foundation + cross-check gate): `docs/superpowers/specs/2026-09-26-noriba-v0.5.0-mac.1a-foundation-design.md`
-- v0.5.0-mac.1a plan: `docs/superpowers/plans/2026-09-26-noriba-v0.5.0-mac.1a-foundation.md`
-- v0.5.0-mac.1b design (render abstraction): `docs/superpowers/specs/2026-09-26-noriba-v0.5.0-mac.1b-render-abstraction-design.md`
-- v0.5.0-mac.1b plan: `docs/superpowers/plans/2026-09-26-noriba-v0.5.0-mac.1b-render-abstraction.md`
-- v0.5.0-mac.2 design (macOS initial integration): `docs/superpowers/specs/2026-09-27-noriba-v0.5.0-mac.2-initial-integration-design.md`
-- v0.5.0-mac.2 plan: `docs/superpowers/plans/2026-09-27-noriba-v0.5.0-mac.2-initial-integration.md`
-- v0.5.0-mac.2 IME design: `docs/superpowers/specs/2026-09-27-noriba-v0.5.0-mac.2-ime-design.md`
-- v0.5.0-mac.2 IME plan: `docs/superpowers/plans/2026-09-27-noriba-v0.5.0-mac.2-ime.md`
-- v0.5.0-mac.3 design (GUI core integration, Rev.2): `docs/superpowers/specs/2026-09-28-noriba-v0.5.0-mac.3-gui-core-design.md`
-- v0.5.0-mac.3 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.3-gui-core.md`
-- v0.5.0-mac.4 design (Cocoa UX + IME clause segmentation): `docs/superpowers/specs/2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux-design.md`
-- v0.5.0-mac.4 plan: `docs/superpowers/plans/2026-09-28-noriba-v0.5.0-mac.4-cocoa-ux.md`
-- v0.5.0-mac.5a design (feature parity at the OS boundary): `docs/superpowers/specs/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity-design.md`
-- v0.5.0-mac.5a plan: `docs/superpowers/plans/2026-09-29-noriba-v0.5.0-mac.5a-feature-parity.md`
-- v0.5.0-mac.5b design (render polish): `docs/superpowers/specs/2026-09-30-noriba-v0.5.0-mac.5b-render-polish-design.md`
-- v0.5.0-mac.5b plan: `docs/superpowers/plans/2026-09-30-noriba-v0.5.0-mac.5b-render-polish.md`
-- v0.4.14 design (VT scroll region): `docs/superpowers/specs/2026-09-30-noriba-v0.4.14-vt-scroll-region-design.md`
-- v0.4.14 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.14-vt-scroll-region.md`
-- v0.4.15 design (mouse-only copy / paste): `docs/superpowers/specs/2026-09-30-noriba-v0.4.15-mouse-clipboard-design.md`
-- v0.4.15 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.15-mouse-clipboard.md`
-- v0.4.16 design (QA automation: manifests + `cargo xtask qa`): `docs/superpowers/specs/2026-09-30-noriba-v0.4.16-qa-automation-design.md`
-- v0.4.16 plan: `docs/superpowers/plans/2026-09-30-noriba-v0.4.16-qa-automation.md`
-- v0.4.17 design (Windows OS event synthesis): `docs/superpowers/specs/2026-10-01-noriba-v0.4.17-windows-event-synthesis-design.md`
-- v0.4.17 plan: `docs/superpowers/plans/2026-10-01-noriba-v0.4.17-windows-event-synthesis.md`
-- v0.4.18 design (macOS OS event synthesis + Metal snapshot): `docs/superpowers/specs/2026-10-01-noriba-v0.4.18-macos-event-synthesis-design.md`
-- v0.4.18 plan: `docs/superpowers/plans/2026-10-01-noriba-v0.4.18-macos-event-synthesis.md`
-- v0.4.19 design (native modal windows, Rev.2): `docs/superpowers/specs/2026-10-02-noriba-v0.4.19-native-modal-window-design.md`
-- v0.4.19 plan: `docs/superpowers/plans/2026-10-02-noriba-v0.4.19-native-modal-window.md`
-- v0.4.20 design (macOS modal sheets): `docs/superpowers/specs/2026-10-05-noriba-v0.4.20-macos-native-modal-window-design.md`
-- v0.4.20 plan: `docs/superpowers/plans/2026-10-05-noriba-v0.4.20-macos-native-modal-window.md`
-- v0.4.21 design (single instance, Rev.2): `docs/superpowers/specs/2026-10-05-noriba-v0.4.21-single-instance-design.md`
-- v0.4.21 plan: `docs/superpowers/plans/2026-10-05-noriba-v0.4.21-single-instance.md`
-- v0.5.0-mac.6 design (local app bundle): `docs/superpowers/specs/2026-10-06-noriba-v0.5.0-mac.6-app-bundle-design.md`
-- v0.5.0-mac.6 plan: `docs/superpowers/plans/2026-10-06-noriba-v0.5.0-mac.6-app-bundle.md`
-- QA migration ledger: `docs/qa/migration-ledger.md`
-- Manual QA: `docs/manual-qa-v0.3.0.md`, `docs/manual-qa-v0.3.3.md`, `docs/manual-qa-v0.3.4.md`, `docs/manual-qa-v0.3.5.md`, `docs/manual-qa-v0.3.6.md`, `docs/manual-qa-v0.3.7.md`, `docs/manual-qa-v0.4.0.md`, `docs/manual-qa-v0.4.1.md`, `docs/manual-qa-v0.4.2.md`, `docs/manual-qa-v0.4.3.md`, `docs/manual-qa-v0.4.4.md`, `docs/manual-qa-v0.4.5.md`, `docs/manual-qa-v0.4.6.md`, `docs/manual-qa-v0.4.7.md`, `docs/manual-qa-v0.4.8.md`, `docs/manual-qa-v0.4.9.md`, `docs/manual-qa-v0.4.10.md`, `docs/manual-qa-v0.4.11.md`, `docs/manual-qa-v0.4.13.md`, `docs/manual-qa-v0.4.14.md`, `docs/manual-qa-v0.4.15.md`, `docs/manual-qa-v0.5.0-mac.1a.md`, `docs/manual-qa-v0.5.0-mac.1b.md`, `docs/manual-qa-v0.5.0-mac.2.md`, `docs/manual-qa-v0.5.0-mac.3.md`, `docs/manual-qa-v0.5.0-mac.4.md`, `docs/manual-qa-v0.5.0-mac.5a.md`, `docs/manual-qa-v0.5.0-mac.5b.md`
-
+- **Release history lives in `docs/history.md`** (not auto-loaded; grep it by version or
+  keyword for the background of a decision). Record a new release's notes there and add
+  only rules that still apply to this file — keep this file under ~40k characters.
+- Roadmap: `docs/superpowers/specs/2026-09-16-noriba-roadmap-v2.md` (§5.3 = known issues
+  and backlog).
+- Read before touching architecture: `docs/superpowers/specs/2026-09-05-noriba-design.md`,
+  `docs/superpowers/specs/2026-09-11-noriba-ui-reset-design.md`,
+  `docs/superpowers/plans/2026-09-14-noriba-ui-reset-p3-composition.md` (current pipeline),
+  `docs/superpowers/specs/2026-09-23-noriba-macos-support-design.md`,
+  `docs/superpowers/specs/2026-10-06-noriba-v0.5.0-file-viewer-design.md`.
+- Per-release design / plan: `docs/superpowers/{specs,plans}/<date>-noriba-<version>-*.md`;
+  spikes and decisions under `docs/superpowers/{spikes,decisions}/`; ADRs in `docs/adr/`;
+  QA manifests `docs/qa/<area>.toml`, records `docs/qa/results/`.
+- Keep source files under ~1,000 lines; split oversized files behaviour-neutrally with
+  public paths unchanged (files over the guideline are tracked in roadmap §5.3).
 
 ## Environment constraints
 
-- **Target OS**: Windows 10 22H2 / Windows 11 (shipping) and macOS on Apple
-  Silicon (`aarch64-apple-darwin`, in development through the v0.5.0-mac.*
-  series; runs since mac.2, full GUI core since mac.3, full Cocoa UX —
-  ⌘ shortcuts, `NSMenu`, safe ⌘Q, Finder drag-and-drop, and settings/workspace
-  persistence — since mac.4, OS-boundary feature parity — shell integration,
-  power / Low Power Mode, bell / Dock, screen changes, signal crash reports —
-  since mac.5a). `noriba-gui` builds only for Windows and macOS
+- **Target OS**: Windows 10 22H2 / Windows 11 and macOS on Apple Silicon
+  (`aarch64-apple-darwin`); v0.5.0 is the first release on both. `noriba-gui` builds only for Windows and macOS
   (`app` is gated to `any(windows, macos)`); other targets build the
   pure-Rust crates only.
 - **`aarch64-apple-darwin` is a pinned toolchain target** (v0.5.0-mac.1a) so
@@ -1639,54 +135,11 @@ Deliberate splits:
 Preserve these — they protect test/CI velocity and keep future portability
 cheap.
 
-## Runtime data flow (P3 composition, v0.3.0)
+## Runtime key patterns
 
-`App` in `crates/noriba-gui/src/app.rs` wires the whole thing together
-around **one `AppState` + one `HashMap<TerminalId, Session>` + a
-per-frame taffy widget tree**:
-
-```
-Win32 message loop (window.rs)
-  ├─ WM_KEYDOWN / WM_CHAR ─→ input::vk_to_key_event / char_to_key_event
-  │                            ─→ App::handle_key → active_session's PTY.write
-  │                                                                    │
-  │                                                            (ConPTY child)
-  │
-  ├─ WM_MOUSEDOWN ─→ App::hit_test_at(x, y) → WidgetId
-  │                    │
-  │                    ↓ widget_id_to_action (dispatch.rs)
-  │                    ↓
-  │                    App::dispatch(WidgetAction) → state / spawn / close / …
-  │
-  │  ┌──── background reader thread per PTY ← NativePty::spawn_with_wake ───┐
-  │  │       reads chunks → mpsc::channel → WakeFn on every chunk           │
-  │  │  ┌── waiter thread per PTY: blocks on child.wait() ──────────────────┤
-  │  │  │  on exit: alive=false, WakeFn (so App::render reaps the session)  │
-  │  └──└─ WakeFn = PostMessage(hwnd, WM_NORIBA_WAKE, …)   (thread-safe)   ─┘
-  │
-  ├─ WM_NORIBA_WAKE (= WM_APP + 1) ─→ InvalidateRect ─→ WM_PAINT
-  │
-  └─ WM_PAINT ─→ App::render
-                    ├─ pump every session (Session.pump → Terminal.feed → Parser → Grid)
-                    ├─ reap sessions whose alive flipped false (terminal_exited)
-                    ├─ sync OSC 0/2 titles into TerminalSpec.name
-                    ├─ viewport_rect_dip = surface.size() / dpi_scale, inset by WINDOW_PADDING_DIP
-                    ├─ build_widget_tree(&mut state, viewport, cell_metrics)
-                    │     ├─ taffy layout → LayoutSlot rects (Sidebar / Splitter /
-                    │     │                                    RightSide / ProjectHeaderBar /
-                    │     │                                    PreviewCarousel / MainTerminalContainer)
-                    │     └─ WidgetNode variants shaped from AppState + slot rects
-                    ├─ resize_all_project_sessions_to_layout (grid → main container's grid_area)
-                    ├─ backend.begin_frame → Clear(canvas_bg) → walk_and_draw(tree, canvas, …)
-                    │     │  ├─ Sidebar / Splitter / ProjectHeaderBar / PreviewCarousel /
-                    │     │  │   MainTerminalContainer draw impls in noriba-gallery
-                    │     │  ├─ Preview / Main grid painted by noriba-render's GridPainter
-                    │     │  │   (wrapped in push_clip so per-cell FillRectangles honour
-                    │     │  │    the card's rounded bottom corners)
-                    │     │  └─ each hit-testable rect pushed onto HitTestMap alongside its draw
-                    │     └─ frame.present → DXGI Present → dcomp
-                    └─ swap in the new HitTestMap for next frame's mouse events
-```
+`App` (`crates/noriba-gui/src/app/mod.rs`) wires everything around **one `AppState` + one
+`HashMap<TerminalId, Session>` + a per-frame taffy widget tree**. The full message-loop /
+render pipeline diagram is in `docs/architecture.md`.
 
 Key patterns that are easy to break:
 
@@ -1718,10 +171,10 @@ Key patterns that are easy to break:
   the floor-rounding remainder split evenly on all four sides so the
   grid clears the card's rounded bottom corners on every side. Click
   math and cursor placement go through the same origin — a change to
-  one MUST update `main_terminal_grid_origin_dip` (in `app.rs`) so the
+  one MUST update `main_terminal_grid_origin_dip` (in `app/render.rs`) so the
   other stays in sync.
 - **DPI change is Windows' job, not `App::rescale`'s.** The
-  `WM_DPICHANGED` handler in `window.rs` applies the OS-supplied
+  `WM_DPICHANGED` handler in `platform/windows/wnd_proc.rs` applies the OS-supplied
   suggested rect via `SetWindowPos`; `App::rescale(scale)` only
   updates `dpi_scale`, the surface DPI, the painter's pixel-snapping
   basis, and rebakes shadows. Do NOT compute a follow-up size from the
@@ -1740,7 +193,7 @@ Key patterns that are easy to break:
 - **`WindowHandler` is dispatched via a monomorphised `DispatchFn`**,
   not a `dyn` trait object, because `SetWindowLongPtrW` only stores a
   thin pointer. If you add handler methods, extend `DispatchOp` and the
-  `dispatch<H>` shim in `window.rs` together.
+  `dispatch<H>` shim in `platform/windows/wnd_proc.rs` together.
 - **Input routing lives in `app/input/router.rs`** (`InputRouter` +
   `InputHost` trait, v0.5.0-mac.3). Platform layers (`platform/windows/`,
   `platform/macos/`) only translate OS events into the router's lingua
@@ -1762,125 +215,177 @@ Key patterns that are easy to break:
   re-enter), and IME-related queries read from the snapshot type
   (`ImeSnapshot`) rather than borrowing the host live.
 
-## v0.4.22 enclosed-character rendering (2026-10-05 completed, tag `v0.4.22`)
 
-The first release completed under the Gate 1 + Gate 2 rule (no manual QA). Gate 1:
-macOS `577a7b9` and Windows `906441f` (results-only diff) 11/11 gates each, Windows
-2,235 passed / 0 failed / 7 ignored; `qa merge` / `qa status v0.4.22` exit 0. Gate 2:
-whole-branch review "With fixes" -> fixed; a follow-up review of the Metal test
-(`577a7b9`) and the manual-QA policy change found no code defect. The policy change
-(`caf44f1`, xtask + docs) and a doc fix (`1c03678`) landed after the records, by
-洋一郎さん's choice to avoid a second macOS run; their tests passed in the Windows
-`qa run --gates lint,build,test,link` (2,237 / 0 / 7), and a HEAD-vs-records warning
-for `qa status` is in roadmap §5.3.
+## Invariants to preserve (by area)
 
-Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) retain
-one terminal cell so shell/CLI cursor positions stay aligned. The shared
-GridPainter horizontally compresses their fallback glyphs into that cell,
-disables glyph wrapping, and restores the incoming canvas transform after
-each draw. CJK enclosed symbols retain their existing two-cell width;
-box drawing and emoji width rules are unchanged. Known limitation: the 0.5 scale is
-fixed, so a font whose own enclosed glyphs are one cell wide (e.g. Iosevka) draws them
-at half width (measuring the glyph advance is roadmap §5.3). QA items: VT-014,
-RENDER-018/019 (automated), RENDER-020 (real-shell/font visual checks).
-Windows NativePty also sends non-ASCII BMP input as explicit Win32 Unicode
-character events: legacy ConPTY UTF-8 reverse mapping can turn enclosed
-characters into virtual Alt keys that agy ignores. An ESC immediately before
-such a character is itself encoded so Alt text keeps its prefix. Supplementary
-scalars retain UTF-8; unix PTYs remain byte-transparent. VT-015 checks real
-console keys and VT byte roundtrips. Invariant to preserve: once ConPTY has
-parsed one win32-input-mode sequence it no longer flushes an unfinished VT
-introducer at the end of the input (a lone ESC is dropped; Alt+`]` / `P` even
-open a string state that swallows later typing), so `NativePty` keeps a
-per-session `win32_input_sent` flag and, while it is set, sends a trailing ESC
-run as `ESC[27;1;27;1;0;1_` Escape key events, a trailing ESC + one of
-`[ ] O P X ^ _` as an Alt character event and a trailing ESC DEL as Alt+VK_BACK
-(`split_pending_tail`); sessions that
-never sent BMP text are byte-unchanged (VT-016). The optional WSL check is:
-`cargo test -p noriba-pty --test conpty_unicode_input unicode_paste_and_meta_text_round_trip_through_wsl -- --ignored --exact`.
-Windows pixel regression tests cover 100/150/200% DPI; shared command
-assertions cover preview transforms and cursor restamping, and RENDER-021
-(`noriba-render/tests/metal_enclosed_char_render.rs`, macOS) proves on real Metal
-pixels that the glyphs are drawn whole inside one cell at scales 1 and 2. Real-shell
-line editing is left to dogfooding (RENDER-020, manual, optional).
+Collected from the release notes in `docs/history.md`, which hold the reasoning behind each.
 
-Windows Alt keys now reach the shell (pre-existing since v0.3.6: v0.4.10's
-"Alt passthrough" only removed the Alt shortcuts, while `route_key` dropped
-every non-shortcut `WM_SYSKEYDOWN` and `WM_SYSCHAR` was left to
-`DefWindowProc`). `wnd_proc` (and `modal_wnd_proc`) forward `WM_SYSCHAR` to
-`InputRouter::on_sys_char`, which sends a printable character through the
-shared `on_meta_scalar` (`ESC` + char); keys without a character (Alt+Backspace
-/ Enter / arrows / Home, F10) are encoded from the syskey with their
-modifiers, and their control-character `WM_SYSCHAR` is dropped so nothing is
-sent twice. Alt+F4 is never sent, and no Alt key reaches the shell while a
-modal is open. Alt+Space now sends `ESC SP` (it used to be swallowed as
-`SC_KEYMENU`). `wnd_proc` drops an Alt-held navigation syskey without the
-extended-key bit (NumLock-off numpad digits of an Alt+0233 code) before the
-router, so Alt-code entry sends only its composed WM_CHAR; NumLock-on
-`VK_NUMPAD0..9` produce no WM_SYSCHAR. The same drop also discards Alt+arrows from a
-sender that leaves the extended-key bit off (some RDP / VNC clients, AutoHotkey
-`SendInput` without `KEYEVENTF_EXTENDEDKEY`): accepted trade-off. KEY-014 (auto, incl. a
-posted keydown through the real `TranslateMessage`) / KEY-015 (manual, real keyboard).
-Known limitation of the ConPTY input path: every win32-input-mode event noriba writes
-is key-down only (no key-up); `ReadKey` / readline / VT readers are fine, but a console
-app that tracks key-up through `ReadConsoleInput` sees keys that never come up.
+### Terminal / VT (`noriba-terminal`)
+- `Terminal::selection` stores absolute buffer rows: code that inserts / removes / replaces
+  screen rows must shift or clear it. `Terminal::feed` itself never clears it (only `?1049l`,
+  ED 2/3 touching the live screen, or evicting an endpoint row do); user input does
+  (`Session::prepare_for_typing`, `clear_selection` in `send_as_paste` and when a mouse event
+  is forwarded to a mouse-tracking app).
+- `cursor_col < cols` always holds (the last-column state is `Screen::pending_wrap`). Every row
+  move inside the live screen goes through `scroll_up` / `scroll_down` / `insert_lines` /
+  `delete_lines`, which keep `rotate_selection`, the `wrapped` chain and `last_leader`
+  consistent. A whole-screen scroll region goes through `extend_buffer_by_one` / scrollback; a
+  partial region never touches scrollback. New blank cells are `Cell::default()` (no BCE yet).
+- Title readers (attention etc.) use `Terminal::title()` live, never `take_title_update`
+  (the naming code consumes that one). `TerminalSpec::display_name` is the single "name > cwd
+  basename > shell name" rule for every UI surface.
+- Ambiguous enclosed alphanumerics (U+2460..U+24FF, U+2776..U+2793) take one cell; the shared
+  `GridPainter` compresses their glyphs into it and restores the canvas transform after each draw.
 
-## v0.4.23 attention state (2026-10-06 completed, tag `v0.4.23`)
+### PTY, sessions and shell launch
+- Never classify an exit from `is_alive()` alone — wait for `exit_status()`
+  (`app/exit_reap.rs::exit_decision`, `EXIT_STATUS_GRACE` = 2 s).
+- Windows `NativePty` sends non-ASCII BMP input as win32-input-mode Unicode events. Once a
+  session has sent one (`win32_input_sent`), ConPTY drops an unfinished VT introducer, so a
+  trailing ESC run / ESC + one of `[ ] O P X ^ _` / ESC DEL is sent as key events
+  (`split_pending_tail`); sessions that never sent BMP text stay byte-unchanged. (Known
+  limitation: every event noriba writes is key-down only.)
+- Every shell launch path (spawn, restore, first run, new terminal, Reconnect) goes through
+  `apply_session_env` and passes `App.hook_dir` / `App.lang`; Reconnect rebuilds its launch
+  through the same `App::launch_spec` as spawn (restore / first run do not use
+  `hook_dir_if_complete` yet, roadmap §5.3).
+  Decide what to add to the environment from `noriba_pty::child_base_env` (what the child
+  actually starts from), never from noriba's own environment.
+- Embedded sh / bash / zsh scripts under `crates/noriba-gui/src/shell_integration/` are LF
+  (`.gitattributes` covers `*.sh`, `*.zsh`, `.zshenv`, `bin/noriba-cli`); the bash / sh ones are
+  bash 3.2 compatible. OSC 7 paths are percent-encoded byte-wise in both hooks. In WSL `noriba-cli` is a real command
+  (`<hook>/bin/noriba-cli`), never a shell function: agents run non-interactive shells.
 
-Completed under the Gate 1 + Gate 2 rule. Gate 1: Windows `da67131` 11/11 gates
-(2,320 passed / 0 failed / 7 ignored) and macOS `a253d01` (results-only diff); `qa merge` /
-`qa status v0.4.23` report 0 automated problems. Gate 2: whole-branch review "With fixes"
-(a title-sourced wait that never cleared without OSC 133 D; the amber bar overhanging the row
-corner) -> one fix wave -> scoped re-review, all addressed. Spec risk R2 (does a native Windows
-Codex get focus reports through ConPTY) was confirmed on a real machine (✋ and its BEL).
+### Rendering and frames
+- `App::render` Phase A (pump / reap / syncs) always runs; Phase B (widget tree + GPU) is skipped
+  while the window is hidden (`WindowState::is_hidden()`: minimized or occluded). On Windows a
+  `WM_NORIBA_WAKE` for an iconic window dispatches Paint directly (an empty update region never
+  produces `WM_PAINT`).
+- macOS: every redraw goes through `RedrawScheduler::request` (full) unless it is provably
+  limited to a rect — never `request_partial` for content PTY output can change.
+  `app/frame_policy.rs` (`FramePolicy`) is the single decision point for partial frames: a frame
+  is partial only if the blink alone requested it AND it fed no PTY bytes, reaped no session,
+  follows no time-driven visual and no sticky failure; new code that pumps a session or changes
+  on-screen state by time alone must feed it. `get_update_rect` is called exactly once per render.
+- Windows: `wnd_proc` calls `ValidateRect` after Paint, which wipes any `InvalidateRect` made
+  inside `render`. Main-window-only repaints use `window().invalidate()`; `App::invalidate`
+  also repaints the modal windows. A D2D `PushAxisAlignedClip` is always popped, even on error
+  paths. The blink-park predicate must be refreshed wherever modal / spawn / close / settings
+  state changes.
+- The toast overlay is redrawn only when its toast views change (`app/overlay.rs`), so the toast
+  layer must stay a pure function of the toast views; hover- or time-driven toast state belongs
+  in `ToastNodeView`.
+- Win32 calls never appear in `app/**`; they go through `Window` methods.
 
-A terminal that is waiting for the user (an AI agent at a permission prompt or
-done with its turn) is marked "waiting": an amber ✋ badge, an amber fill + bar
-on an inactive Sidebar row, an amber border on an inactive PreviewCard, and
-`✋ Waiting for input — Nm` in the MainTerminal header (before Running).
-`noriba-terminal` parses OSC 9 (not its numeric `9;N` subcommands), OSC
-777;notify and OSC 99 (one notification per kitty id) into
-`Terminal::take_notifications` (a BEL that terminates an OSC is not counted as a
-bell, as before; a test pins it), and DECSET 1004 (focus reporting) is tracked (`ESC[I` / `ESC[O`). `noriba_gui::attention`
-holds the pure `classify` (Claude Code / Codex / Gemini CLI window titles ->
-working / waiting / unknown), the `tracker` (enter on a waiting title, a
-working-to-unknown title, a notification or an agent's BEL; keep the start time;
-exit on a working title, OSC 133 D, or user input - input ends a wait of any
-source unless the current title still classifies as waiting, so an agent that
-exits without OSC 133 D does not leave ✋ behind once the shell retitles; a shell
-that never retitles keeps the agent's waiting title, so ✋ stays until a working
-title or OSC 133 D arrives; 2026-10-07: a terminal becoming looked at - it turns active while
-the window is focused, or the window comes back with it active - acknowledges its wait of any
-source (`AttentionTracker::acknowledge`, run by `App::acknowledge_newly_seen_wait` before the
-frame's cues, so a cue arriving as the user looks stays; the unchanged title never re-enters,
-a new notification or BEL does; a wait that starts on the terminal already in front of the user
-stays until input or the agent moves on) and `jump`. `AppState::attention` holds the waiting terminals.
-Antigravity CLI sets no title by default and sends `OSC 9` only with
-`notifications: true` in `~/.gemini/antigravity-cli/settings.json` (known
-limitation: otherwise it is not detected; its approval prompt sends nothing).
-Badges are colour emoji, right to left 👻 (DEAD, 16px slot in the gallery) 🔺 ✋
-🔊 ⏳; a waiting terminal hides ⏳ and 🔊 at display time
-(`TerminalBadges::stack`). `Ctrl+Shift+J` / `⌘J` activates the next waiting
-terminal oldest-first across projects (expanding its project, wrapping; the terminal jumped to
-is acknowledged like any activation, so repeated jumps walk the remaining waits; ignored under a
-modal). Entering a wait in the background
-requests one taskbar flash / Dock bounce. Sessions that enable DECSET 1004
-receive focus reports on window focus and active-terminal changes; on Windows
-every session gets them, because ConPTY itself sends `?1004h` at startup (spec
-R5 / §2.3).
-Invariants to preserve:
-- Titles are read live through `Terminal::title()`, never `take_title_update`
-  (that one is consumed by the naming code).
-- BELs are drained exactly once per frame by `take_session_bells`; the bell
-  still sounds for a waiting terminal, but it gets no unread bell badge.
-- `run_notification_syncs` is the single Phase A entry for the attention /
-  notification / focus-report pipeline; OSC 133 D is applied last, so a finish
-  in the same observation wins over a title entry.
-- Dead sessions are skipped (the Dead transition clears an existing wait, queued
-  cues never re-enter), and Reconnect reseeds the tracker and resets 1004.
-- Each focus report is one `send` (ESC[I / ESC[O); ConPTY passes them through
-  after Unicode input.
-- QA: `docs/qa/attention.toml` ATTN-001..011 (ATTN-010 / 011 manual, optional).
+### Input and shortcuts
+- Shortcuts are `Ctrl+Shift+X` on Windows and `Cmd+X` on macOS (1:1, `ShortcutScheme` in
+  `shortcut.rs`); the only exceptions are `Ctrl+,` (Settings) and `Shift+PgUp/PgDn` (scroll).
+  Alt / Option belongs to the shell. macOS Option-as-Meta is skipped while a modal is open,
+  and the JIS ¥ key is never Meta.
+- Windows Alt keys: `WM_SYSCHAR` goes to `InputRouter::on_sys_char`; Alt+F4 is never sent, and
+  no Alt key reaches the shell while a modal is open. `SC_KEYMENU` stays swallowed and there is
+  no accelerator table (the menu bar is mouse-only; Alt / F10 go to the shell).
+- Mouse: a non-left button is handled only on `MainTerminalBody` and only while no left gesture
+  (selection / splitter / scrollbar drag) is active; a non-left release is routed before the
+  end-drag code; motion is reported to the PTY only for buttons whose `pressed_route` is `Pty`.
+  Never clear drag state on a mouse move (macOS reads live `pressedMouseButtons`, not event-time
+  state). `App::new_test_app()` has the clipboard features OFF.
+- Drag-and-drop never auto-sends Enter; a macOS Finder drop is re-gated on the actual drop (the
+  optimistic Copy answer while busy is not trusted).
+
+### Modal windows and sheets
+- Windows: modal HWNDs are created / destroyed only by `modal::flush_all` after the outermost
+  handler call returns (`dispatch_depth() == 0`); `modal_wnd_proc` hands input to the main
+  `wnd_proc`; closing re-enables the owner before `DestroyWindow`; activation moving between
+  noriba's own windows (`modal::is_own_window`) is not a focus change.
+- macOS: sheets are created and ended only by `Window::apply_sheets` on its own main-queue turn
+  (except `end_all_sheets` on App drop), never while `App` is borrowed and with no sheet-host
+  borrow across an AppKit call; `ModalView` interprets no input (it routes to the main
+  `TerminalView`'s paths); sheets share the main `CoreTextFontLoader`; a retired sheet drops all
+  input until `endSheet:`. Key moving between the main window and its sheets is not a focus
+  change (`platform/macos/modal::focus_report`); sheet frames are skipped while the main window
+  is hidden (macOS only).
+- While a native modal is declared (`App::modal_is_native`), `build_widget_tree` adds no scrim /
+  modal node and `App::hit_test_at` reads the modal surface's hit map. A failed surface draws
+  inline until the modal stack empties.
+
+### macOS AppKit hosting
+- Never hold the `RefCell<App>`, `ViewerHost` or sheet-host borrow across an AppKit / WebKit call
+  (callbacks re-enter); `NoribaPageView`'s first-responder callbacks use `try_borrow_mut` and
+  drop the report when busy.
+- `keyDown:` must forward to `-interpretKeyEvents:` (IME breaks otherwise).
+- Key equivalents: `ContainerView::performKeyEquivalent:` asks the router; while a sheet is
+  attached it skips the router and the sheet's `ModalView` asks instead; `TerminalView`'s
+  forwards to super.
+- New `PendingInput` variants go in `event_loop/pending.rs` and are applied in `MacHost::apply`
+  (`event_loop/host.rs`); `define_class!` selectors stay thin delegates in `event_loop/view.rs`
+  with bodies in `event_loop/view_callbacks.rs`.
+- Quit: every path (Cmd+Q, Dock, menu, logout) funnels into `applicationShouldTerminate:`, which
+  answers `NSTerminateCancel` unless `QUIT_CONFIRMED` is set and re-asks
+  `App::on_close_request`; `post_quit` sets `QUIT_CONFIRMED` before `terminate:`. A new live OS read goes through
+  `platform/macos/os_state`, a new OS side effect through `platform/macos/side_effects`.
+
+### File viewer (v0.5.0)
+- Viewer state lives in `AppState.viewer` (`ViewerHub`), one entry per terminal, never in
+  `TerminalSpec`. Background threads (watch / load, IPC) talk to the UI through channels plus
+  `WakeFn`; Phase A applies `sync_viewer_requests` -> `sync_viewer_activation` ->
+  `sync_viewer_documents` and drops stale load generations.
+- Windows: the `ViewerHost` is a thread-local, taken out before any COM call (completions can
+  run synchronously); WebView2 callbacks only queue and post `WM_NORIBA_VIEWER`; the resource
+  handler never reads the host (`with_host`). Pointer input reaches the page only through
+  `InputRouter` (`InputHost::forward_viewer_mouse`); keys go to the page directly and noriba's
+  chords are taken back in `AcceleratorKeyPressed` (`viewer::keys::accelerator_goes_to_noriba`
+  -> `route_key_from_page`). macOS: `viewer::keys::page_owns_key` stays side-effect free (WebKit
+  re-sends unused keys).
+- WebViews are created, moved and closed only outside any `App` borrow; their callbacks only
+  queue / post. Windows: `shutdown_viewers()` runs after `run_event_loop` and before the App is
+  dropped (WebView2 objects alive at `main` return leave a crash report); COM is initialised only
+  by the viewer host. macOS: the WKWebView is created once, then hidden and reused (never
+  destroyed); `applicationWillTerminate:` releases the page and removes the IPC socket.
+- What to push to the page is decided by the OS-neutral `viewer::page_sync::PageSync`; page
+  resources are shell files and images under the document folder only; `Window::open_url`
+  accepts only http / https; scroll messages apply only when their version equals the active
+  viewer's; viewer focus is given only while `App::viewer_focusable()`, `render` drops it before
+  drawing a frame that cannot show the page, and while the page has focus the terminal cursor
+  is hollow and no `ESC[O` is sent.
+- The IPC endpoint is current-user only (pipe DACL = user SID + SYSTEM,
+  `PIPE_REJECT_REMOTE_CLIENTS`, unix socket 0600); one round trip per connection, requests up to
+  64 KB, 5 s reply timeout, and a stalled client never pins a thread. `noriba-cli` (`open` /
+  `close`) is a separate console bin and must not panic on a closed stdout.
+- A render-process (Windows) / WebContent (macOS) failure reloads the page once; another within
+  `CRASH_STABLE` (30 s) gives up (`viewer::crash`). A WebView2 browser-process exit is reported
+  at once with no reload. Never re-arm the reload on the shell's `ready`. macOS: `allowsLinkPreview` stays off, only
+  `noriba-viewer://app/` is navigable, and a stopped scheme task is never answered.
+
+### Notifications and attention
+- `run_notification_syncs` is the single Phase A entry for attention / notification / focus
+  reports; OSC 133 D is applied last. BELs are drained exactly once per frame by
+  `take_session_bells` (a waiting terminal's bell sounds but gets no unread badge). Each focus
+  report is one `send`. Dead sessions are skipped; Reconnect reseeds the tracker and resets 1004.
+- `AppState::forget_terminal_notifications` drops a terminal's toasts, badges and viewer state
+  when it closes or its project is deleted.
+
+### Crash diagnostics, single instance, bundle
+- 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the
+  unix signal handler is async-signal-safe (pre-serialized `PreparedCrashContext`, no
+  allocation; call `crash::refresh_prepared_context` when the state it captures changes; it chains
+  to the previous handler, then `SIG_DFL` + re-raise). Action history / PTY output in reports are
+  opt-in (default off) and `ActionKind::KeyDown` carries only the VK, never a Unicode scalar.
+  DbgHelp calls are serialized by `DBGHELP_LOCK`.
+- The GUI `noriba` is a Windows GUI-subsystem binary: its CLI modes write with
+  `writeln!(std::io::stdout(), ..).ok()`, never `println!` (a failed `AttachConsole` leaves NULL
+  stdio, and `println!` panics).
+- Single instance: the key is a fixed FNV-1a of the canonical exe path (never `DefaultHasher`);
+  it is taken after the CLI-only modes and before config / settings / workspace load, and a lock
+  failure falls back to a normal launch; the lock fd stays `O_CLOEXEC`; the macOS lock file
+  (in `confstr(_CS_DARWIN_USER_TEMP_DIR)`, not `$TMPDIR`) is never unlinked.
+- App bundle: never attach entitlements (`verify` rejects them); `--install` never deletes or
+  replaces an app it cannot identify as noriba or that is running.
+- Windows menu bar: item ids are `MenuCommand::tag()`, `WM_INITMENUPOPUP` greys items via
+  `App::menu_item_enabled`, test windows get a menu only through `Window::test_install_menu`.
+- About: `build.rs` watches `HEAD`, `packed-refs`, the branch ref and `logs/HEAD`. The pixel
+  harness panics at the first scene missing from the baseline, so before a `qa bless` compare
+  against a copy of the baseline plus the new scenes.
 
 ## Testing conventions
 
@@ -1930,12 +435,18 @@ Invariants to preserve:
   hit-testing), and a `macos_events` test reaches a real sheet through
   `MacHarness::sheet(i)` / `wait_for_sheets(n)` and sends its events to the sheet window
   / its `ModalView`.
+- Test seams are `#[doc(hidden)]` and inert unless a test turns them on. IMM32 is read
+  through the `ImeReader` trait. A synthesized `WM_SYSKEYDOWN(VK_F4)` never reaches
+  `WM_CLOSE` in-process, so close tests send `WM_SYSCOMMAND(SC_CLOSE)`.
+- WebView2 tests use `Window::create_test_with_real_proc_shown`, a per-test temp data
+  folder, one WebView at a time (`WEBVIEW_LOCK`), `HandlerHarness::pump_all`, and check
+  the page through its DOM (`test_viewer_eval_*`).
 - Windows OS-message tests go through `Window::create_test_with_real_proc` +
   `test_synth::install_handler_for_test` (one harness per thread; shown windows are
   no-activate tool windows that must not take the foreground; call `pump()` for
   messages DefWindowProc posts).
 - **macOS AppKit tests** live in `crates/noriba-gui/tests/macos_events/` (`harness = false`, main thread, `MacHarness`); register each in `main.rs`'s table; one harness at a time; never send AppKit-performed chords (Cmd+H/M/Q, Ctrl+Cmd+F) as events; a new live OS read on macOS goes through `platform/macos/os_state`, a new OS side effect through `platform/macos/side_effects`; a new AppKit selector gets a MEV-* row and a `macos_events` test.
-- **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (an `evaluateJavaScript` result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`.
+- **macOS viewer tests** boot with `MacHarness::boot_with_viewer`, query the page through `page_eval` (an `evaluateJavaScript` result JSON cannot hold comes back as an `error: ...` string) and the `test_viewer_*` seams, let WebKit settle with `settle_webkit` (`tests/macos_events/viewer.rs`), use one WKWebView per harness, and rely on the harness `Drop` calling `viewer::shutdown`. In the harness no window becomes key (use the `os_state` override), never-ordered windows get no mouse / scroll, synthesized keys bypass the input method, offscreen windows use `NSWindowAnimationBehavior::None`, and WebKit runs no animation frames (such checks are manual rows). Tests that change a watched file wait for `wait_registered` (`fseventsd` registration is off the loader thread).
 - **`Pty` is a trait** with `NativePty` (real PTY via portable-pty: ConPTY on
   Windows, openpty on unix) and `FakePty`
   (in-memory) implementations. Prefer `FakePty` for unit tests that need
@@ -1946,7 +457,8 @@ Invariants to preserve:
 - **Widget-tree tests** live under `crates/noriba-gui/tests/`
   (`layout_tree.rs`, `hit_test.rs`, `dispatch_matrix.rs`, `state_semantics.rs`)
   and drive the composition pipeline without a real Direct2D device — the
-  taffy layout + `WidgetNode` shape + hit-test math are all pure Rust.
+  taffy layout + `WidgetNode` shape + hit-test math are all pure Rust (but these
+  files are `#![cfg(target_os = "windows")]`, so they run on Windows only).
 - **Gallery widget tests** live inline in each `noriba-gallery` widget
   module; drawing is `#[cfg(target_os = "windows")]`, but geometry
   helpers (`name_pill_rect`, `card_rect`, `visible_count`, …) are
@@ -1965,99 +477,29 @@ Invariants to preserve:
 
 ## When adding a shell backend
 
-`ShellChoice` in `crates/noriba-gui/src/state/shell_choice.rs` is the
+`ShellChoice` in `crates/noriba-gui/src/state/shell_choice/mod.rs` is the
 extension point. `NewTerminalShell` in `crates/noriba-gui/src/widget_id.rs`
-is its `+ PillButton`-facing enum (the values the sidebar's shell-launch
-pills dispatch as `WidgetAction::NewTerminal(shell)`).
+is the shell picker's enum (the `+` button / `Ctrl+Shift+T` dispatch
+`OpenShellPicker`; the ShellPickerModal entries dispatch
+`WidgetAction::ShellPickerConfirm(shell)`; macOS has one entry and spawns at once).
 
 A new variant needs:
 1. A case in `ShellChoice::to_pty_spec` producing a `PtySpec` (encoding /
    argv / env / cwd fed to `noriba-pty`). Hook scripts live in the OS-common
    `shell_integration::hook_dir()`; `to_pty_spec` receives it as its
    `hook_dir: Option<&Path>` argument (never call `hook_dir()` inside it) and
-   must fall back to a plain launch when it is `None`.
+   must fall back to a plain launch when it is `None`; it also receives `lang`.
+   Answer availability in `ShellChoice::is_available()` (never cfg-gate the
+   variant) and add its `shell_display_name`.
 2. A `NewTerminalShell` variant if it should be launchable from the
-   ProjectHeaderBar's pill row (add to `NEW_TERMINAL_SHELLS` in
-   `widget_tree/draw.rs` so a pill actually renders for it).
-3. `ShellChoice::from_new_shell` mapping in `state/shell_choice.rs` so
+   ShellPickerModal (add a `PickerShellEntry` to `available_picker_shells()`
+   in `state/shell_choice/picker.rs` for each OS that offers it).
+3. `ShellChoice::from_new_shell` mapping in `state/shell_choice/mod.rs` so
    `App::spawn_terminal(shell)` finds the right variant.
 4. CLI plumbing in `crates/noriba-gui/src/cli.rs` if you want a startup
-   flag (`--shell <kind>`); mirror `ShellKind` in `crates/noriba-config`.
+   flag (`--shell <kind>`); mirror `ShellKind` in `crates/noriba-config`, and
+   map `PersistedShellChoice` (`noriba-config/src/workspace.rs`,
+   `state/persist.rs`) so workspaces restore it.
 5. A note about whatever console-encoding dance the shell needs so
-   UTF-8 round-trips (see the PowerShell case in `spawn_command` /
-   `PtySpec` for the template).
-
-## v0.4.24 menu bar + About (2026-10-06 completed, tag `v0.4.24`)
-
-Completed under the Gate 1 + Gate 2 rule. Gate 1: Windows `c03ad69` 11/11 gates
-(2,346 passed / 0 failed / 7 ignored) and macOS `8122e12` 11/11 gates (2,317 / 0 / 3; the
-commits differ only in the results file); `qa merge` / `qa status v0.4.24` report 0 automated
-problems. Gate 2: whole-branch review "With fixes" (the About commit went stale after
-`git gc` packed the branch ref, because nothing build.rs watched changed) -> one fix wave
--> scoped re-review, all addressed.
-
-- The Windows menu bar is `WINDOWS_MENU` (File / Edit / View / Help) translated by
-  `platform/windows/menu.rs`; every item id is `MenuCommand::tag()`. Mouse only.
-- `WM_COMMAND` (HIWORD 0, lparam 0) -> `DispatchOp::MenuCommand` -> `Runner` ->
-  `App::dispatch_menu`; `WM_INITMENUPOPUP` (not the system menu) greys items through
-  `App::menu_item_enabled`.
-- Invariants: no accelerator table; `SC_KEYMENU` stays swallowed (the keyboard never opens
-  the menu, Alt / F10 go to the shell); test windows get a menu only through
-  `Window::test_install_menu`; `adjust_client_to_outer` takes `has_menu`. A placement saved
-  by v0.4.23 restores a client area one menu-bar height shorter once (the outer rect is kept).
-- About is `ModalForm::About { info: AboutInfo }`, drawn as a one-button `Confirm` view (own
-  modal window on Windows, sheet on macOS). `NORIBA_GIT_COMMIT` comes from `build.rs` (short
-  hash, no dirty marker; build.rs watches `HEAD`, `packed-refs`, the branch ref and `logs/HEAD`,
-  each only if it exists, so a commit after `git gc` still reruns it); pixel scenes (`modal-about`, `modal-window-about`) use a fixed
-  `AboutInfo` (blessed on both OSes). The pixel harness panics at the first scene missing from
-  the baseline, so before a `qa bless` compare against a copy of the baseline plus the new
-  scenes to be sure every existing scene is still 0-diff.
-- QA: `docs/qa/windows-events.toml` WEV-013..017, `docs/qa/modal-window.toml`
-  MODAL-051..052, MENU-004 / MENU-014 retitled. WEV-016 proves only that `SC_KEYMENU` / F10
-  sends return without opening anything; that a real window never enters the menu loop is the
-  manual WEV-017.
-
-## v0.5.0-mac.6 local app bundle (2026-10-06 completed)
-
-Completed under the Gate 1 + Gate 2 rule; the tag `v0.5.0-mac.6` is not created yet. Gate 1:
-macOS `9d8dd29` 11/11 gates (205 items pass, 2,350 passed / 0 failed / 3 ignored) and Windows
-`b86d7d8` 11/11 gates (2,371 / 0 / 7); the commits differ only in the results file, and
-`qa merge` / `qa status v0.5.0-mac.6` report 0 automated problems (no `--allow-mixed`). Gate 2:
-whole-branch review "With fixes" (Important 1: the no-entitlements test could never fail because
-codesign prints `[Key]`, not XML - now `--xml` plus a negative self-check test, and `verify`
-rejects entitlements; Minor: the running check failed open, README `xattr -dr`, roadmap status,
-a test comment) -> one fix wave -> re-review clean. A real install was done on 2026-10-06
-(`/Applications/noriba.app`, ad-hoc, `flags=0x10002(adhoc,runtime)`, version 0.4.24).
-
-- `cargo xtask bundle [--install] [--sign <identity>]` (`xtask/src/bundle/{mod,plist,icon,sign,install}.rs`)
-  builds `target/bundle/noriba.app`: release build assembled in `.noriba.app.tmp`, then renamed;
-  Info.plist (`rocks.tably.noriba`, `LSMinimumSystemVersion` 14.0, version = noriba-gui's Cargo
-  version without a pre-release suffix); `.icns` from `crates/noriba-gui/assets/noriba-1024.png`
-  via `sips` + `iconutil`; `codesign --force --sign <id> --options runtime`, no `--deep`, NO
-  entitlements; `verify` = `codesign --verify --strict` + hardened-runtime flag + no entitlements
-  (`codesign -d --entitlements - --xml`). Identity: `--sign` -> `NORIBA_CODESIGN_IDENTITY` ->
-  ad-hoc (blank = unset). A rebuild refuses while noriba runs from `target/bundle`.
-- `--install`: recovers leftovers (`.noriba.app.new` removed; a stranded `.noriba.app.old` restored
-  when `noriba.app` is missing); refuses when `/Applications/noriba.app/Contents/MacOS/noriba` is
-  running (exact canonical path via `proc_listallpids` + `proc_pidpath`; failing to tell = refusal)
-  or when the existing bundle id is not `rocks.tably.noriba` or unreadable; `ditto` to
-  `.noriba.app.new`, old renamed to `.noriba.app.old`, new renamed in, rollback on failure, `.old`
-  deleted; `lsregister -f`; never launches, never sudo. Exit codes 0 / 1 (failure) / 2 (usage,
-  non-macOS).
-- LANG: a Finder / Dock launch gets no `LANG` from launchd. `noriba_gui::locale::default_lang` (pure)
-  + `platform::macos::locale::{apple_locale, locale_exists, boot_lang}`: when LANG / LC_ALL /
-  LC_CTYPE are all unset or empty, login shells get `LANG=<AppleLocale before @>.UTF-8` if
-  `/usr/share/locale/<that>` exists, else `en_US.UTF-8`; `AppleLocale` is read with
-  `CFPreferencesCopyAppValue` (not `NSLocale.currentLocale`). Computed once in `main_macos` ->
-  `BootArgs.lang` -> `App.lang` (`App::lang()`) -> `ShellChoice::to_pty_spec(.., hook_dir, lang)` ->
-  `login_shell_pty_spec(.., lang)`; every spawn path (restore, first run, new terminal, Reconnect
-  via `launch_spec`) gets it; tests and Windows pass `None`.
-- Invariants to preserve: never attach entitlements to the bundle (spec 1.4; `verify` rejects
-  them); `--install` must never delete or replace an app it cannot identify as noriba or that is
-  running; a new spawn path passes `App.lang`.
-- QA: `docs/qa/app-bundle.toml` BUNDLE-001..010 auto, BUNDLE-011..014 manual (Finder LANG /
-  Japanese, self-signed TCC persistence, icon + version, hardened-runtime behaviour), optional.
-- Known limits: ad-hoc signing loses TCC privacy permissions on every reinstall (the README shows
-  how to make a self-signed code-signing certificate); not notarized (Gatekeeper on other Macs,
-  `xattr -dr com.apple.quarantine`); AppleLocale values with a script part (e.g. `zh-Hans_CN`) fall
-  back to `en_US.UTF-8`; CI (GitHub Actions) and GitHub Releases moved to roadmap Backlog 5.3.
+   UTF-8 round-trips (see the PowerShell case in
+   `state/shell_choice/windows_args.rs` for the template).
