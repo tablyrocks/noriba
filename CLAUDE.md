@@ -5,8 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.0** (Markdown file viewer —
-WebView2 on Windows, WKWebView on macOS — and the first public release on both OSes).
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.1** (the sidebar collapses into a
+48 DIP rail; previous: v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on
+macOS — and the first public release on both OSes).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
 settings persistence, OSC 7 cwd tracking, OSC 133 shell integration, an attention state for
