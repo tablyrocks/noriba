@@ -248,8 +248,10 @@ impl InputRouter {
 
     /// Windows scheme only: expect the C0 `WM_CHAR` that `TranslateMessage`
     /// derives from a handled Ctrl+Shift+letter keydown (`vk - 0x40`).
-    /// Digits, arrows and `Ctrl+,` produce no C0 unit and are not armed;
-    /// the macOS scheme has no `TranslateMessage`.
+    /// Only letters are armed. Arrows and `Ctrl+,` produce no C0 unit, but
+    /// some digits do (Ctrl+Shift+6 gives 0x1E on US and JIS layouts) and
+    /// still reach the shell: a known leak tracked in roadmap §5.3. The
+    /// macOS scheme has no `TranslateMessage`.
     fn expect_control_char(&mut self, vk: u32) {
         if self.scheme == ShortcutScheme::Windows && (0x41..=0x5A).contains(&vk) {
             self.swallow_char = Some((vk - 0x40) as u16);

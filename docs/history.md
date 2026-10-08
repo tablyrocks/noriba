@@ -1759,3 +1759,5 @@ Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md
   one-shot `swallow_next_char` became `swallow_char: Option<u16>`: a handled Ctrl+Shift+letter
   (Windows scheme) expects `vk - 0x40`, only that unit is dropped, and the expectation is cleared
   by the next `on_char` or routed keydown, so a layout without a `WM_CHAR` never loses a key.
+  Digit shortcuts are not covered: Ctrl+Shift+6 still sends 0x1E (Ctrl+^) to the shell, which
+  predates v0.5.1 and is a roadmap section 5.3 item.

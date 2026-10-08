@@ -1412,6 +1412,7 @@ noriba を `cargo run` ではなく `/Applications/noriba.app` として Finder 
 | **WebView2 のページが応答しなくなった (`RENDER_PROCESS_UNRESPONSIVE`) ときは何もしない** 【2026-10-08 v0.5.0 Gate 2 の修正で記録】 | `crates/noriba-gui/src/platform/windows/viewer/webview.rs` (`ProcessFailed` の処理) | v0.5.0 はレンダラーとブラウザのプロセスの終了だけを扱い、ページが固まったという通知は無視する。ページは固まったまま、自分で戻るかプロセスが終わるまで変わらない。再読み込み (`viewer::crash` の規則と同じ 1 回まで) か「表示できませんでした」を出す。実運用でビューアが固まったら |
 | **ビューアの Phase A でファイルシステムを同期で触る** 【2026-10-08 v0.5.0 Gate 2 レビュー A7】 | `crates/noriba-gui/src/app/viewer.rs` (`handle_ipc_request` の `path.is_file()`、`viewer_follow_link` の `canonicalize` / `is_file`) | `noriba-cli open` の要求とページのリンクは Phase A (UI スレッド) でパスを確かめる。応答しない UNC の共有や、起動中の WSL (`\\wsl.localhost\...`) を指すパスでは、その確認の間フレームが止まる。確認を読み込みのスレッドに移す (結果は次の Phase A で受け取る) のが対策。実運用でビューアを開くときに固まったら |
 | **サイドバーのスクロール (展開時もたたんだ列も)** 【2026-10-08 v0.5.1 で見送り】 | crates/noriba-gallery/src/widgets/{sidebar,sidebar_rail}.rs | どちらもスクロールしないので、プロジェクトとターミナルが多いと下が切れる。必要になったら両方まとめて。たたんだ列では、はみ出したマスのクリック判定とホバーも切っていない (展開時と同じ)。 |
+| **Windows: `Ctrl+Shift+6` がシェルに Ctrl+^ (0x1E) を送る** 【2026-10-08 v0.5.1 の最終レビューで判明】 | crates/noriba-gui/src/app/input/router.rs (`expect_control_char`) | 数字のショートカット (`SelectTerminalByIndex`) の後に `TranslateMessage` が作る `WM_CHAR` を捨てていない (US / JIS 配列とも 6 は 0x1E、2 は 0x00 で無害)。v0.5.1 で英字のショートカットだけ直した。vim では Ctrl+^ が直前のファイルへの切り替えになる。直すなら、配列が実際に出す文字 (`ToUnicodeEx`) を見て数字も捨てる |
 
 ### 5.4 プラットフォーム対応 (クロスプラットフォーム拡張) 【2026-09-17 追加、2026-09-25 macOS 昇格】
 

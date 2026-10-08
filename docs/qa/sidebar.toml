@@ -3,7 +3,7 @@ title = "Sidebar collapse (v0.5.1): the rail, toggles, layout, persistence"
 
 [[item]]
 id = "SIDEBAR-001"
-title = "Ctrl+Shift+B (Windows scheme) / Cmd+B (Mac scheme) toggles the sidebar through the shortcut table and the router; under the Mac scheme Ctrl+Shift+B is not a shortcut and sends nothing, and bare Ctrl+B is never a shortcut; while a modal is open the chord does nothing under either scheme and nothing reaches the PTY; Ctrl+Shift+B arriving from the focused viewer page (the router's page path) toggles the sidebar and the page predicates hand it to noriba; a handled Ctrl+Shift+letter drops only its own control character, and on Windows no control character reaches the shell through TranslateMessage"
+title = "Ctrl+Shift+B (Windows scheme) / Cmd+B (Mac scheme) toggles the sidebar through the shortcut table and the router; under the Mac scheme Ctrl+Shift+B is not a shortcut and sends nothing, and bare Ctrl+B is never a shortcut; while a modal is open the chord does nothing under either scheme and nothing reaches the PTY; Ctrl+Shift+B arriving from the focused viewer page (the router's page path) toggles the sidebar and the page predicates hand it to noriba; a handled Ctrl+Shift+letter drops only its own control character, and on Windows a handled Ctrl+Shift+letter shortcut (B, E) sends no control character to the shell through TranslateMessage (digit shortcuts are not covered: Ctrl+Shift+6 still sends 0x1E, roadmap section 5.3)"
 introduced = "v0.5.1"
 os = ["windows", "macos"]
 kind = "auto"
