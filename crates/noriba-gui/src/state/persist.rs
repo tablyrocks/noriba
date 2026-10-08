@@ -40,6 +40,7 @@ pub fn snapshot(state: &AppState) -> WorkspaceState {
     WorkspaceState {
         schema_version: CURRENT_WORKSPACE_SCHEMA_VERSION,
         sidebar_width: state.sidebar_width,
+        sidebar_collapsed: state.sidebar_collapsed,
         active_project: state.active_project.map(|p| p.into_uuid()),
         active_terminal: state.active_terminal.map(|t| t.into_uuid()),
         expanded_projects: expanded,
@@ -101,7 +102,8 @@ impl AppState {
             projects,
             active_project: ws.active_project.map(ProjectId::from_uuid),
             active_terminal: ws.active_terminal.map(TerminalId::from_uuid),
-            sidebar_width: ws.sidebar_width,
+            sidebar_width: restored_sidebar_width(ws.sidebar_width),
+            sidebar_collapsed: ws.sidebar_collapsed,
             expanded_projects,
             preview_scroll_offset: 0, // ensure_preview_visible derives this from active_terminal
             preview_visible_count: 0, // build_widget_tree refreshes this on frame 1
@@ -125,6 +127,18 @@ impl AppState {
             }
         }
         state
+    }
+}
+
+/// A `sidebar_width` read from disk, kept within the splitter's drag range
+/// (v0.5.1; a v0.5.0 file can hold 200..216, a hand-edited one anything).
+/// A non-finite value would break the layout, so it falls back to the
+/// default width.
+fn restored_sidebar_width(width: f32) -> f32 {
+    if width.is_finite() {
+        width.clamp(AppState::SIDEBAR_MIN_PX, AppState::SIDEBAR_MAX_PX)
+    } else {
+        AppState::SIDEBAR_INITIAL_PX
     }
 }
 
@@ -425,6 +439,51 @@ mod tests {
         assert_eq!(round.preview_scroll_offset, 0);
         assert_eq!(round.preview_visible_count, 0);
         assert!(round.hover_widget.is_none());
+    }
+
+    #[test]
+    fn sidebar_collapsed_survives_a_workspace_file_round_trip() {
+        let (mut state, _) = AppState::seeded();
+        state.sidebar_collapsed = true;
+        state.sidebar_width = 333.0;
+        let dir = TempDir::new().unwrap();
+        let path = noriba_config::workspace_io::WorkspacePath {
+            file: dir.path().join("workspace.toml"),
+        };
+        noriba_config::workspace_io::save_atomic(&path, &snapshot(&state)).unwrap();
+        let loaded = noriba_config::workspace_io::load(&path).expect("the saved workspace loads");
+        let restored = AppState::from_workspace(&loaded);
+        assert!(restored.sidebar_collapsed);
+        assert_eq!(restored.sidebar_width, 333.0, "collapsing keeps the width");
+    }
+
+    #[test]
+    fn restored_sidebar_width_is_clamped_and_non_finite_falls_back() {
+        let (state, _) = AppState::seeded();
+        let restore = |w: f32| {
+            let mut ws = snapshot(&state);
+            ws.sidebar_width = w;
+            AppState::from_workspace(&ws).sidebar_width
+        };
+        assert_eq!(restore(100.0), AppState::SIDEBAR_MIN_PX);
+        assert_eq!(restore(200.0), 216.0, "a v0.5.0 minimum-width sidebar");
+        assert_eq!(restore(9999.0), AppState::SIDEBAR_MAX_PX);
+        assert_eq!(restore(300.0), 300.0);
+        assert_eq!(restore(f32::NAN), AppState::SIDEBAR_INITIAL_PX);
+        assert_eq!(restore(f32::INFINITY), AppState::SIDEBAR_INITIAL_PX);
+        assert_eq!(restore(f32::NEG_INFINITY), AppState::SIDEBAR_INITIAL_PX);
+    }
+
+    #[test]
+    fn sidebar_width_limits_are_the_gallery_ones() {
+        assert_eq!(
+            AppState::SIDEBAR_MIN_PX,
+            noriba_gallery::widgets::Sidebar::MIN_WIDTH_PX
+        );
+        assert_eq!(
+            AppState::SIDEBAR_MAX_PX,
+            noriba_gallery::widgets::Sidebar::MAX_WIDTH_PX
+        );
     }
 
     /// QA PERSIST-001: two projects with two terminals each (names, cwds
