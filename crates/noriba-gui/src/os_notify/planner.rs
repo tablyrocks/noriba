@@ -1,0 +1,401 @@
+//! v0.5.2: which OS notifications to show, replace and remove (spec §3).
+//! Pure: fed `AppState::attention` after each frame's syncs, it diffs that
+//! state against what it saw and posted, so every way a wait can end
+//! (input, acknowledge, reap, Reconnect, close, delete) removes the
+//! notification without a hook of its own.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use super::text::{body_for, title_for};
+use super::{Label, NotificationText, OsNotifyAvailability, OsNotifyCommand};
+use crate::attention::Attention;
+use crate::state::ids::TerminalId;
+
+/// One frame's view of the world (spec §2.1).
+pub struct FrameInput<'a> {
+    /// `AppState::attention` after this frame's syncs.
+    pub waiting: &'a HashMap<TerminalId, Attention>,
+    /// Notification texts drained this frame (several per terminal allowed;
+    /// the last one wins).
+    pub texts: &'a [(TerminalId, NotificationText)],
+    /// The main window is the active (foreground) window.
+    pub window_active: bool,
+    /// The terminal shown in the main pane.
+    pub active_terminal: Option<TerminalId>,
+    /// The `os_notifications` setting.
+    pub enabled: bool,
+    /// The `os_notifications_hide_body` setting.
+    pub hide_body: bool,
+    /// What the OS currently allows.
+    pub availability: OsNotifyAvailability,
+    /// Project / terminal names of a terminal; `None` when it is gone.
+    pub label: &'a dyn Fn(TerminalId) -> Option<Label>,
+}
+
+#[derive(Debug, Default)]
+pub struct OsNotifyPlanner {
+    /// Waits seen last frame: terminal -> when the wait began.
+    seen: HashMap<TerminalId, Instant>,
+    /// Notifications on screen: terminal -> the body last posted.
+    posted: HashMap<TerminalId, String>,
+}
+
+impl OsNotifyPlanner {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_posted(&self, tid: TerminalId) -> bool {
+        self.posted.contains_key(&tid)
+    }
+
+    pub fn on_frame(&mut self, input: &FrameInput<'_>) -> Vec<OsNotifyCommand> {
+        let mut out = Vec::new();
+
+        let mut ended: Vec<TerminalId> = self
+            .posted
+            .keys()
+            .filter(|t| !input.waiting.contains_key(t))
+            .copied()
+            .collect();
+        ended.sort();
+        for tid in ended {
+            self.posted.remove(&tid);
+            out.push(OsNotifyCommand::Remove { tid });
+        }
+
+        let now_seen: HashMap<TerminalId, Instant> = input
+            .waiting
+            .iter()
+            .filter_map(|(t, a)| a.waiting_since().map(|s| (*t, s)))
+            .collect();
+        let mut new_waits: Vec<(Instant, TerminalId)> = now_seen
+            .iter()
+            .filter(|(t, s)| self.seen.get(t) != Some(s))
+            .map(|(t, s)| (*s, *t))
+            .collect();
+        new_waits.sort();
+        self.seen = now_seen;
+
+        let can_post =
+            input.enabled && !matches!(input.availability, OsNotifyAvailability::Unavailable(_));
+        let eligible = |tid: TerminalId| {
+            can_post && (!input.window_active || input.active_terminal != Some(tid))
+        };
+        let last_text = |tid: TerminalId| {
+            input
+                .texts
+                .iter()
+                .rev()
+                .find(|(t, _)| *t == tid)
+                .map(|(_, x)| x)
+        };
+
+        for (_, tid) in &new_waits {
+            let tid = *tid;
+            if !eligible(tid) {
+                continue;
+            }
+            let body = body_for(last_text(tid), input.hide_body);
+            self.post(&mut out, input, tid, body);
+        }
+
+        let mut updated: Vec<TerminalId> = input
+            .texts
+            .iter()
+            .map(|(t, _)| *t)
+            .filter(|t| input.waiting.contains_key(t))
+            .filter(|t| !new_waits.iter().any(|(_, n)| n == t))
+            .collect();
+        updated.sort();
+        updated.dedup();
+        for tid in updated {
+            if !eligible(tid) {
+                continue;
+            }
+            let body = body_for(last_text(tid), input.hide_body);
+            if self.posted.get(&tid) == Some(&body) {
+                continue;
+            }
+            self.post(&mut out, input, tid, body);
+        }
+        out
+    }
+
+    fn post(
+        &mut self,
+        out: &mut Vec<OsNotifyCommand>,
+        input: &FrameInput<'_>,
+        tid: TerminalId,
+        body: String,
+    ) {
+        let Some(label) = (input.label)(tid) else {
+            return;
+        };
+        out.push(OsNotifyCommand::Post {
+            tid,
+            title: title_for(&label.project, &label.terminal),
+            body: body.clone(),
+            group: label.group,
+        });
+        self.posted.insert(tid, body);
+    }
+
+    /// The setting was turned off: remove everything this instance shows.
+    pub fn disable(&mut self) -> Option<OsNotifyCommand> {
+        if self.posted.is_empty() {
+            return None;
+        }
+        self.posted.clear();
+        Some(OsNotifyCommand::RemoveAll)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::attention::{Attention, AttentionSource};
+    use crate::os_notify::{
+        Label, NotificationText, OsNotifyAvailability, OsNotifyCommand as C, UnavailableReason,
+    };
+    use crate::state::ids::TerminalId;
+
+    struct World {
+        waiting: HashMap<TerminalId, Attention>,
+        texts: Vec<(TerminalId, NotificationText)>,
+        window_active: bool,
+        active: Option<TerminalId>,
+        enabled: bool,
+        hide_body: bool,
+        availability: OsNotifyAvailability,
+    }
+
+    impl World {
+        fn new() -> Self {
+            Self {
+                waiting: HashMap::new(),
+                texts: Vec::new(),
+                window_active: false,
+                active: None,
+                enabled: true,
+                hide_body: false,
+                availability: OsNotifyAvailability::Available,
+            }
+        }
+        fn wait(&mut self, tid: TerminalId, since: Instant) {
+            self.waiting.insert(
+                tid,
+                Attention::Waiting {
+                    since,
+                    source: AttentionSource::Title,
+                },
+            );
+        }
+        fn text(&mut self, tid: TerminalId, body: &str) {
+            self.texts.push((
+                tid,
+                NotificationText {
+                    title: None,
+                    body: Some(body.into()),
+                },
+            ));
+        }
+        fn frame(&mut self, p: &mut OsNotifyPlanner) -> Vec<C> {
+            let label = |_t: TerminalId| {
+                Some(Label {
+                    project: "demo".into(),
+                    terminal: "claude".into(),
+                    group: "g".into(),
+                })
+            };
+            let input = FrameInput {
+                waiting: &self.waiting,
+                texts: &self.texts,
+                window_active: self.window_active,
+                active_terminal: self.active,
+                enabled: self.enabled,
+                hide_body: self.hide_body,
+                availability: self.availability,
+                label: &label,
+            };
+            let out = p.on_frame(&input);
+            self.texts.clear();
+            out
+        }
+    }
+
+    fn post(tid: TerminalId, body: &str) -> C {
+        C::Post {
+            tid,
+            title: "demo / claude".into(),
+            body: body.into(),
+            group: "g".into(),
+        }
+    }
+
+    #[test]
+    fn a_new_wait_in_the_background_posts_the_fallback() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.wait(t, Instant::now());
+        assert_eq!(w.frame(&mut p), vec![post(t, "Waiting for input")]);
+        assert!(w.frame(&mut p).is_empty(), "nothing new, nothing posted");
+    }
+
+    #[test]
+    fn a_new_wait_with_a_text_in_the_same_frame_posts_once_with_the_body() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.wait(t, Instant::now());
+        w.text(t, "Claude needs your permission to use Bash");
+        assert_eq!(
+            w.frame(&mut p),
+            vec![post(t, "Claude needs your permission to use Bash")]
+        );
+    }
+
+    #[test]
+    fn an_inactive_terminal_posts_even_when_the_window_is_active() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.window_active = true;
+        w.active = Some(TerminalId::new());
+        w.wait(t, Instant::now());
+        assert_eq!(w.frame(&mut p).len(), 1);
+    }
+
+    #[test]
+    fn the_active_terminal_in_a_focused_window_does_not_post() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.window_active = true;
+        w.active = Some(t);
+        w.wait(t, Instant::now());
+        assert!(w.frame(&mut p).is_empty());
+        // Switching away later does not post afterwards (event-time rule).
+        w.window_active = false;
+        assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn a_later_body_replaces_and_the_same_body_does_not() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.wait(t, Instant::now());
+        w.frame(&mut p);
+        w.text(t, "Claude needs your permission to use Bash");
+        assert_eq!(
+            w.frame(&mut p),
+            vec![post(t, "Claude needs your permission to use Bash")]
+        );
+        w.text(t, "Claude needs your permission to use Bash");
+        assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn a_later_body_posts_when_the_first_was_not_posted_but_now_qualifies() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.window_active = true;
+        w.active = Some(t);
+        w.wait(t, Instant::now());
+        assert!(w.frame(&mut p).is_empty());
+        w.window_active = false;
+        w.text(t, "now in the background");
+        assert_eq!(w.frame(&mut p), vec![post(t, "now in the background")]);
+    }
+
+    #[test]
+    fn a_wait_leaving_attention_removes_only_posted_ones() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        let (posted, front) = (TerminalId::new(), TerminalId::new());
+        w.window_active = true;
+        w.active = Some(front);
+        w.wait(posted, Instant::now());
+        w.wait(front, Instant::now());
+        assert_eq!(w.frame(&mut p).len(), 1);
+        w.waiting.clear();
+        assert_eq!(w.frame(&mut p), vec![C::Remove { tid: posted }]);
+        assert!(!p.is_posted(posted));
+    }
+
+    #[test]
+    fn a_re_entered_wait_with_a_new_since_posts_again() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        let t0 = Instant::now();
+        w.wait(t, t0);
+        w.frame(&mut p);
+        w.wait(t, t0 + Duration::from_secs(5));
+        assert_eq!(w.frame(&mut p), vec![post(t, "Waiting for input")]);
+    }
+
+    #[test]
+    fn disabled_or_unavailable_posts_nothing_but_not_determined_posts() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.enabled = false;
+        w.wait(t, Instant::now());
+        assert!(w.frame(&mut p).is_empty());
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.availability = OsNotifyAvailability::Unavailable(UnavailableReason::DeniedBySystem);
+        w.wait(t, Instant::now());
+        assert!(w.frame(&mut p).is_empty());
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.availability = OsNotifyAvailability::NotDetermined;
+        w.wait(t, Instant::now());
+        assert_eq!(w.frame(&mut p).len(), 1);
+    }
+
+    #[test]
+    fn hide_body_posts_the_fallback_and_ignores_later_texts() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.hide_body = true;
+        w.wait(t, Instant::now());
+        w.text(t, "secret");
+        assert_eq!(w.frame(&mut p), vec![post(t, "Waiting for input")]);
+        w.text(t, "another secret");
+        assert!(w.frame(&mut p).is_empty());
+    }
+
+    #[test]
+    fn disable_removes_all_once() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        assert_eq!(p.disable(), None);
+        w.wait(t, Instant::now());
+        w.frame(&mut p);
+        assert_eq!(p.disable(), Some(C::RemoveAll));
+        assert_eq!(p.disable(), None);
+    }
+
+    #[test]
+    fn a_terminal_without_a_label_is_skipped() {
+        let (mut w, mut p, t) = (World::new(), OsNotifyPlanner::new(), TerminalId::new());
+        w.wait(t, Instant::now());
+        let input = FrameInput {
+            waiting: &w.waiting,
+            texts: &[],
+            window_active: false,
+            active_terminal: None,
+            enabled: true,
+            hide_body: false,
+            availability: OsNotifyAvailability::Available,
+            label: &|_| None,
+        };
+        assert!(p.on_frame(&input).is_empty());
+    }
+
+    #[test]
+    fn new_waits_post_oldest_first() {
+        let (mut w, mut p) = (World::new(), OsNotifyPlanner::new());
+        let (a, b) = (TerminalId::new(), TerminalId::new());
+        let t0 = Instant::now();
+        w.wait(b, t0 + Duration::from_secs(1));
+        w.wait(a, t0);
+        let tids: Vec<_> = w
+            .frame(&mut p)
+            .into_iter()
+            .map(|c| match c {
+                C::Post { tid, .. } => tid,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(tids, vec![a, b]);
+    }
+}
