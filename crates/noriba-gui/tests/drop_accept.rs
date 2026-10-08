@@ -146,7 +146,9 @@ fn panel_of(id: &WidgetId) -> Option<&'static str> {
         | WidgetId::SidebarProject(_)
         | WidgetId::SidebarProjectChevron(_)
         | WidgetId::TerminalListItem(_)
-        | WidgetId::NewProjectButton => Some("Sidebar"),
+        | WidgetId::NewProjectButton
+        | WidgetId::SidebarCollapseButton
+        | WidgetId::SidebarExpandButton => Some("Sidebar"),
         WidgetId::PreviewCarousel | WidgetId::PreviewCard(_) => Some("PreviewCarousel"),
         WidgetId::ProjectHeader | WidgetId::NewTerminalButton => Some("ProjectHeaderBar"),
         _ => None,

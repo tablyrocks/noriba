@@ -39,6 +39,10 @@ pub enum WidgetId {
     Sidebar,
     SidebarHeader,
     SidebarSettingsButton,
+    /// v0.5.1: the `«` button in the expanded sidebar's header.
+    SidebarCollapseButton,
+    /// v0.5.1: the `»` button in the collapsed rail's header.
+    SidebarExpandButton,
     NewProjectButton,
     SidebarProject(ProjectId),
     SidebarProjectChevron(ProjectId),

@@ -98,6 +98,8 @@ pub enum WidgetAction {
     ShellPickerConfirm(NewTerminalShell),
     /// Task 5 (v0.4.0): Open Terminal Settings modal.
     OpenTerminalSettings,
+    /// v0.5.1: `«` / `»` — collapse or expand the sidebar.
+    ToggleSidebar,
     /// v0.4.0 bug fix: a click on one of the Terminal Settings modal's
     /// interior widgets (font list row, size stepper, cursor style,
     /// blink toggle, color scheme, WSL toggle, or one of the two text
@@ -190,6 +192,9 @@ pub fn widget_id_to_action(
         | WidgetId::ProjectHeader
         | WidgetId::PreviewCarousel => None,
         WidgetId::SidebarSettingsButton => Some(WidgetAction::OpenTerminalSettings),
+        WidgetId::SidebarCollapseButton | WidgetId::SidebarExpandButton => {
+            Some(WidgetAction::ToggleSidebar)
+        }
         WidgetId::NewProjectButton => Some(WidgetAction::NewProject),
         WidgetId::SidebarProject(pid) => Some(WidgetAction::SelectProject(pid)),
         WidgetId::SidebarProjectChevron(pid) => Some(WidgetAction::ToggleProject(pid)),
@@ -356,6 +361,24 @@ mod tests {
         };
         let action = widget_id_to_action(WidgetId::ShellPickerCancelButton, 0.0, 0.0, None, &ctx);
         assert_eq!(action, Some(WidgetAction::ModalCancel));
+    }
+
+    #[test]
+    fn sidebar_collapse_and_expand_buttons_map_to_toggle_sidebar() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        for widget in [
+            WidgetId::SidebarCollapseButton,
+            WidgetId::SidebarExpandButton,
+        ] {
+            assert_eq!(
+                widget_id_to_action(widget, 0.0, 0.0, None, &ctx),
+                Some(WidgetAction::ToggleSidebar)
+            );
+        }
     }
 
     #[test]

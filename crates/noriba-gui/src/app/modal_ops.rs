@@ -866,6 +866,10 @@ impl App {
                 self.open_terminal_settings_modal();
                 None
             }
+            WidgetAction::ToggleSidebar => {
+                self.toggle_sidebar();
+                None
+            }
             WidgetAction::TerminalSettingsClick(widget) => {
                 let new_focus = if let Some(modal) = self.state.modal_stack.last_mut()
                     && let ModalForm::TerminalSettings(state) = &mut modal.form
