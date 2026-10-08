@@ -242,7 +242,7 @@ impl InputRouter {
     /// Test-only: whether a `WM_CHAR` expectation is pending (the next
     /// `on_char` is dropped if it carries the expected control unit).
     #[doc(hidden)]
-    pub fn test_swallow_next_char(&self) -> bool {
+    pub fn test_char_expectation_pending(&self) -> bool {
         self.swallow_char.is_some()
     }
 
@@ -361,16 +361,16 @@ impl InputRouter {
         }
 
         if let Some(action) = key_to_shortcut(vk, key_mods, self.scheme) {
+            // Armed before acting, like the clipboard chords below.
+            self.expect_control_char(vk);
             match action {
                 ShortcutAction::CycleProjectPrev => {
                     self.step_project_cycle(app, CycleDirection::Prev);
-                    self.expect_control_char(vk);
                     app.invalidate();
                     return KeyRouted::Consumed;
                 }
                 ShortcutAction::CycleProjectNext => {
                     self.step_project_cycle(app, CycleDirection::Next);
-                    self.expect_control_char(vk);
                     app.invalidate();
                     return KeyRouted::Consumed;
                 }
@@ -389,7 +389,6 @@ impl InputRouter {
                         app.commit_cycle_mru();
                     }
                     app.dispatch_shortcut(other);
-                    self.expect_control_char(vk);
                     app.invalidate();
                     return KeyRouted::Consumed;
                 }

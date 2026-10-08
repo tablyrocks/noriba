@@ -204,6 +204,42 @@ fn rail_cells_activate_projects_and_terminals_like_the_rows() {
     }
 }
 
+/// The app registers the rail's hits itself (`draw_sidebar_rail`), so the
+/// gallery's `SidebarRail::hit_test` does not prove the app's shapes: a
+/// terminal circle's bounding-box corner misses, a project square's does not.
+#[test]
+fn rail_terminal_circle_corners_are_not_hits_in_the_app() {
+    let mut f = fixture(ShortcutScheme::Windows);
+    let pid = f.app.state().active_project.expect("active project");
+    f.app.toggle_sidebar();
+    f.frame();
+    let scale = f.app.present_scale();
+    let inset = (2.0 * scale).ceil() as i32;
+
+    let terminal = WidgetId::TerminalListItem(f.tid);
+    let (l, t, r, b) = f.rect(&terminal).expect("terminal cell");
+    let (cx, cy) = f.center(&terminal);
+    assert_eq!(
+        f.app.hit_test_at(cx as f32, cy as f32),
+        Some(terminal.clone())
+    );
+    for (x, y) in [(l + inset, t + inset), (r - inset, b - inset)] {
+        assert_ne!(
+            f.app.hit_test_at(x as f32, y as f32),
+            Some(terminal.clone()),
+            "({x}, {y}) is outside the terminal circle"
+        );
+    }
+
+    let project = WidgetId::SidebarProject(pid);
+    let (l, t, _, _) = f.rect(&project).expect("project cell");
+    assert_eq!(
+        f.app.hit_test_at((l + inset) as f32, (t + inset) as f32),
+        Some(project),
+        "a project square's corner is a hit"
+    );
+}
+
 #[test]
 fn collapsed_sidebar_has_no_splitter_hit_or_resize_cursor() {
     let mut f = fixture(ShortcutScheme::Windows);
