@@ -127,6 +127,25 @@ impl<H: WindowHandler> HandlerHarness<H> {
         self.send(WM_KEYDOWN, vk as usize, 1);
     }
 
+    /// Post a `WM_KEYDOWN` (with its scan code) and pump, so
+    /// `TranslateMessage` derives the `WM_CHAR` from the real keyboard
+    /// layout as for a physical key press. Set modifiers with `KeyState`
+    /// first.
+    pub fn post_key_down(&mut self, vk: u32) {
+        let scan = unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) } as isize;
+        let lparam = 1isize | (scan << 16);
+        unsafe {
+            PostMessageW(
+                Some(self.hwnd()),
+                WM_KEYDOWN,
+                WPARAM(vk as usize),
+                LPARAM(lparam),
+            )
+            .expect("PostMessageW");
+        }
+        self.pump();
+    }
+
     /// `WM_SYSKEYDOWN`; `alt` sets the lParam context bit (bit 29).
     pub fn sys_key_down(&mut self, vk: u32, alt: bool) {
         let lparam = 1isize | if alt { 1 << 29 } else { 0 };

@@ -159,13 +159,15 @@ struct ProjectCycle {
 
 pub struct InputRouter {
     char_decoder: CharDecoder,
-    /// Set when a WM_KEYDOWN was handled as a terminal-level shortcut
-    /// (currently Ctrl+Shift+V paste and Ctrl+Shift+C copy). Windows
-    /// still turns the key into a WM_CHAR via `TranslateMessage`, so
-    /// without this flag Ctrl+V's SYN (0x16) or Ctrl+C's ETX (0x03)
-    /// would race into the PTY and either put the line editor into
-    /// quoted-insert (V) or interrupt whatever is running (C).
-    swallow_next_char: bool,
+    /// The C0 control unit expected as the `WM_CHAR` of a Windows
+    /// Ctrl+Shift+letter keydown the router handled (a shortcut, or the
+    /// copy / paste chord). `TranslateMessage` still turns the key into a
+    /// `WM_CHAR` (Ctrl+Shift+B -> 0x02, C -> 0x03, V -> 0x16, ...), which
+    /// would otherwise reach the PTY (backward-char, interrupt,
+    /// quoted-insert, a tmux prefix). Only a matching unit is dropped, so
+    /// a layout that produces no `WM_CHAR` never loses the next real key.
+    /// Cleared by the next `on_char` and by the next routed keydown.
+    swallow_char: Option<u16>,
     /// Most recent left-click info, used to detect double / triple
     /// clicks against `InputHost::double_click_interval` /
     /// `double_click_slop`.
@@ -214,7 +216,7 @@ impl InputRouter {
     pub fn with_scheme(scheme: ShortcutScheme) -> Self {
         Self {
             char_decoder: CharDecoder::new(),
-            swallow_next_char: false,
+            swallow_char: None,
             last_click_at: None,
             last_click_xy: (i32::MIN / 2, i32::MIN / 2),
             click_count: 0,
@@ -237,10 +239,21 @@ impl InputRouter {
         self.click_count
     }
 
-    /// Test-only: whether the next `on_char` will be dropped.
+    /// Test-only: whether a `WM_CHAR` expectation is pending (the next
+    /// `on_char` is dropped if it carries the expected control unit).
     #[doc(hidden)]
     pub fn test_swallow_next_char(&self) -> bool {
-        self.swallow_next_char
+        self.swallow_char.is_some()
+    }
+
+    /// Windows scheme only: expect the C0 `WM_CHAR` that `TranslateMessage`
+    /// derives from a handled Ctrl+Shift+letter keydown (`vk - 0x40`).
+    /// Digits, arrows and `Ctrl+,` produce no C0 unit and are not armed;
+    /// the macOS scheme has no `TranslateMessage`.
+    fn expect_control_char(&mut self, vk: u32) {
+        if self.scheme == ShortcutScheme::Windows && (0x41..=0x5A).contains(&vk) {
+            self.swallow_char = Some((vk - 0x40) as u16);
+        }
     }
 
     /// Convert physical client-area pixels (what `WM_LBUTTONDOWN` /
@@ -327,6 +340,11 @@ impl InputRouter {
         // through.
         app.record_key_down(vk);
         let key_mods = key_mods_from_bits(mods_bits);
+        // `TranslateMessage` posts a keydown's WM_CHAR before the next
+        // keydown can be retrieved, so an expectation still pending here
+        // was never met (the layout produced no WM_CHAR) and must not
+        // drop a matching character typed later.
+        self.swallow_char = None;
 
         if !is_syskey
             && let Some(action) =
@@ -344,11 +362,13 @@ impl InputRouter {
             match action {
                 ShortcutAction::CycleProjectPrev => {
                     self.step_project_cycle(app, CycleDirection::Prev);
+                    self.expect_control_char(vk);
                     app.invalidate();
                     return KeyRouted::Consumed;
                 }
                 ShortcutAction::CycleProjectNext => {
                     self.step_project_cycle(app, CycleDirection::Next);
+                    self.expect_control_char(vk);
                     app.invalidate();
                     return KeyRouted::Consumed;
                 }
@@ -367,6 +387,7 @@ impl InputRouter {
                         app.commit_cycle_mru();
                     }
                     app.dispatch_shortcut(other);
+                    self.expect_control_char(vk);
                     app.invalidate();
                     return KeyRouted::Consumed;
                 }
@@ -390,17 +411,17 @@ impl InputRouter {
         }
 
         if is_paste_chord(vk, key_mods, self.scheme) {
-            self.swallow_next_char = true;
+            // Ctrl+Shift+V's WM_CHAR is SYN (0x16): quoted-insert.
+            self.expect_control_char(vk);
             if app.handle_clipboard_chord(ClipboardChord::Paste) {
                 app.invalidate();
             }
             return KeyRouted::Consumed;
         }
         if is_copy_chord(vk, key_mods, self.scheme) {
-            // Windows will still hand us WM_CHAR (0x03 SYN) for
-            // Ctrl+Shift+C via TranslateMessage; drop it so the shell
-            // does not get interrupted.
-            self.swallow_next_char = true;
+            // Ctrl+Shift+C's WM_CHAR is ETX (0x03): it would interrupt
+            // the shell.
+            self.expect_control_char(vk);
             app.handle_clipboard_chord(ClipboardChord::Copy);
             return KeyRouted::Consumed;
         }
@@ -435,8 +456,8 @@ impl InputRouter {
 
     /// A noriba chord the page handed back (Windows `AcceleratorKeyPressed`).
     /// The key never reaches `TranslateMessage`, so no `WM_CHAR` follows:
-    /// the swallow flag `route_key` may set for copy / paste is cleared, or
-    /// the next character typed into the terminal would be lost.
+    /// the expectation `route_key` may arm is cleared, or the next matching
+    /// character typed into the terminal would be lost.
     pub fn route_key_from_page(
         &mut self,
         app: &mut App,
@@ -446,7 +467,7 @@ impl InputRouter {
         is_syskey: bool,
     ) {
         let _ = self.route_key(app, host, vk, mods_bits, is_syskey);
-        self.swallow_next_char = false;
+        self.swallow_char = None;
     }
 
     /// Advance the in-progress project cycle by one step, starting a new
@@ -489,8 +510,9 @@ impl InputRouter {
     /// the decoder buffers the high half until the low half lands, then
     /// the scalar goes through `on_scalar`.
     pub fn on_char(&mut self, app: &mut App, ch: u16) {
-        if self.swallow_next_char {
-            self.swallow_next_char = false;
+        // One-shot: a non-matching unit clears the expectation and is
+        // processed normally.
+        if self.swallow_char.take() == Some(ch) {
             // Also drop any partially-buffered surrogate half so the next
             // real character starts from a clean state.
             self.char_decoder = CharDecoder::new();
@@ -521,10 +543,9 @@ impl InputRouter {
 
     /// One already-decoded scalar (macOS `insertText:`, or `on_char` once
     /// its surrogate pair is complete). Deliberately ignores
-    /// `swallow_next_char`: that flag compensates for the WM_CHAR that
+    /// `swallow_char`: that expectation compensates for the WM_CHAR that
     /// Win32 `TranslateMessage` generates after a handled keydown, which
-    /// has no macOS counterpart — honoring it here would eat the next
-    /// real character typed after a Ctrl+Shift+V on macOS.
+    /// has no macOS counterpart.
     pub fn on_scalar(&mut self, app: &mut App, scalar: char) {
         if app.dispatch_key_maybe_modal(0, KeyMods::default(), Some(scalar)) {
             app.invalidate();

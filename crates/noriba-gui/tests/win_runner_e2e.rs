@@ -40,7 +40,9 @@ const VK_HOME: u32 = 0x24;
 const VK_LEFT: u32 = 0x25;
 const VK_RIGHT: u32 = 0x27;
 const VK_INSERT: u32 = 0x2D;
+const VK_A: u32 = 0x41;
 const VK_B: u32 = 0x42;
+const VK_E: u32 = 0x45;
 const VK_NUMPAD0: u32 = 0x60;
 const VK_NUMPAD2: u32 = 0x62;
 const VK_NUMPAD3: u32 = 0x63;
@@ -286,6 +288,41 @@ fn ctrl_shift_down_previews_and_ctrl_key_up_commits_the_project_cycle() {
         "committed MRU-first on Ctrl up"
     );
     assert_ne!(Some(committed_before), target);
+}
+
+// ---- SIDEBAR-001 (Windows wiring) -----------------------------------------------
+
+#[test]
+fn ctrl_shift_b_toggles_the_sidebar_without_typing_ctrl_b() {
+    // Posted + pumped so TranslateMessage generates the WM_CHAR (0x02 on
+    // common layouts) that a physical Ctrl+Shift+B produces.
+    let mut e = e2e();
+    {
+        let _keys = KeyState::set(MOD_CTRL | MOD_SHIFT);
+        e.h.post_key_down(VK_B);
+    }
+    assert!(e.app().state().sidebar_collapsed);
+    assert_eq!(e.outgoing(), b"", "no control character reaches the shell");
+    {
+        let _keys = KeyState::set(0);
+        e.h.post_key_down(VK_A);
+    }
+    assert_eq!(e.outgoing(), b"a", "the next real key is not swallowed");
+}
+
+#[test]
+fn ctrl_shift_e_leaks_nothing_to_the_shell() {
+    let mut e = e2e();
+    {
+        let _keys = KeyState::set(MOD_CTRL | MOD_SHIFT);
+        e.h.post_key_down(VK_E);
+    }
+    assert_eq!(e.outgoing(), b"", "no control character reaches the shell");
+    {
+        let _keys = KeyState::set(0);
+        e.h.post_key_down(VK_A);
+    }
+    assert_eq!(e.outgoing(), b"a", "the next real key is not swallowed");
 }
 
 // ---- KEY-xxx: Alt keys reach the shell -----------------------------------------

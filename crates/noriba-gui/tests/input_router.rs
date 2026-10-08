@@ -27,6 +27,8 @@ const VK_ESCAPE: u32 = 0x1B;
 const VK_PRIOR: u32 = 0x21;
 const VK_DOWN: u32 = 0x28;
 const VK_A: u32 = 0x41;
+const VK_B: u32 = 0x42;
+const VK_2: u32 = 0x32;
 const VK_T: u32 = 0x54;
 const VK_V: u32 = 0x56;
 const VK_HOME: u32 = 0x24;
@@ -266,6 +268,44 @@ fn paste_shortcut_swallows_following_control_char() {
 }
 
 #[test]
+fn a_letter_shortcut_drops_only_its_own_control_char() {
+    let mut f = fixture();
+    // Ctrl+Shift+B (ToggleSidebar) expects its WM_CHAR, 0x02.
+    assert_eq!(f.key(VK_B, MOD_CTRL | MOD_SHIFT), KeyRouted::Consumed);
+    assert!(f.app.state().sidebar_collapsed);
+    assert!(f.router.test_swallow_next_char());
+    // A layout that produced no WM_CHAR: the next real character is not
+    // dropped, and the expectation is gone.
+    f.router.on_char(&mut f.app, u16::from(b'x'));
+    assert_eq!(f.outgoing(), b"x");
+    assert!(!f.router.test_swallow_next_char());
+    // A later 0x02 (a real Ctrl+B) reaches the shell.
+    f.router.on_char(&mut f.app, 0x02);
+    assert_eq!(f.outgoing(), b"x");
+}
+
+#[test]
+fn an_unmet_expectation_is_cleared_by_the_next_keydown() {
+    let mut f = fixture();
+    f.key(VK_B, MOD_CTRL | MOD_SHIFT);
+    assert!(f.router.test_swallow_next_char());
+    // Plain keydown that is routed (and produces its own WM_CHAR later).
+    f.key(VK_A, 0);
+    assert!(!f.router.test_swallow_next_char());
+    f.router.on_char(&mut f.app, 0x02);
+    assert_eq!(f.outgoing(), b"");
+}
+
+#[test]
+fn digit_and_arrow_shortcuts_arm_no_char_swallow() {
+    let mut f = fixture();
+    f.key(VK_2, MOD_CTRL | MOD_SHIFT);
+    assert!(!f.router.test_swallow_next_char());
+    f.key(VK_DOWN, MOD_CTRL | MOD_SHIFT);
+    assert!(!f.router.test_swallow_next_char());
+}
+
+#[test]
 fn shift_page_up_scrolls_locally() {
     let mut f = fixture();
     assert_eq!(f.key(VK_PRIOR, MOD_SHIFT), KeyRouted::Consumed);
@@ -462,7 +502,8 @@ fn mac_scheme_ctrl_shift_letter_is_not_a_shortcut() {
 fn mac_scheme_cmd_v_pastes_and_cmd_c_copies() {
     let mut f = mac_fixture();
     assert_eq!(f.key(VK_V, MOD_CMD), KeyRouted::Consumed);
-    assert!(f.router.test_swallow_next_char());
+    // No TranslateMessage on the Mac: nothing is armed to be swallowed.
+    assert!(!f.router.test_swallow_next_char());
     assert_eq!(f.key(VK_C, MOD_CMD), KeyRouted::Consumed);
     // Ctrl+Shift+V is no paste chord on the Mac.
     let mut g = mac_fixture();
