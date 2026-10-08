@@ -9,12 +9,14 @@ fn fixture_tree() -> WidgetTree {
         nodes: vec![
             WidgetNode::Sidebar {
                 rect: Rect::new(0.0, 0.0, 288.0, 800.0),
+                collapsed: false,
                 project_rows: vec![ProjectRow {
                     pid: crate::state::ids::ProjectId::new(),
                     rect: Rect::new(0.0, 52.0, 264.0, 32.0),
                     name: "General".into(),
                     terminal_count: 1,
                     expanded: true,
+                    active: true,
                     terminals: vec![TerminalRow {
                         tid: TerminalId::new(),
                         rect: Rect::new(0.0, 88.0, 240.0, 34.0),

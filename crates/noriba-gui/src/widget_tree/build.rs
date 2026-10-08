@@ -4,7 +4,8 @@
 use noriba_gallery::primitives::{InteractionState, Rect};
 use noriba_gallery::widgets::{
     PreviewCard as GalleryPreviewCard, PreviewCarousel as GalleryPreviewCarousel,
-    ProjectNode as GalleryProjectNode, Sidebar as GallerySidebar,
+    ProjectNode as GalleryProjectNode, RailCell, RailProject, RailTerminal,
+    Sidebar as GallerySidebar, SidebarRail as GallerySidebarRail,
     TerminalListItem as GalleryTerminalListItem, ToastData,
 };
 
@@ -12,7 +13,7 @@ use crate::layout::{LayoutEngine, LayoutSlot};
 use crate::state::app_state::AppState;
 use crate::state::ids::TerminalId;
 use crate::state::modal::ModalPresentation;
-use crate::state::project::{Project, TerminalStatus};
+use crate::state::project::{Project, TerminalSpec, TerminalStatus};
 use crate::widget_id::ToastKind;
 use crate::widget_tree::WidgetTree;
 use crate::widget_tree::node::{
@@ -59,15 +60,18 @@ pub fn build_widget_tree(
     let splitter_rect = slots[&LayoutSlot::Splitter];
     let right_side_rect = slots[&LayoutSlot::RightSide];
 
-    let mut nodes = vec![
-        WidgetNode::Sidebar {
-            rect: sidebar_rect,
-            project_rows: build_project_rows(state, sidebar_rect),
-        },
-        WidgetNode::Splitter {
+    let mut nodes = vec![WidgetNode::Sidebar {
+        rect: sidebar_rect,
+        project_rows: build_project_rows(state, sidebar_rect),
+        collapsed: state.sidebar_collapsed,
+    }];
+    // v0.5.1: no splitter while collapsed (no grip, no hit, no drag); the
+    // gap its layout slot keeps stays empty.
+    if !state.sidebar_collapsed {
+        nodes.push(WidgetNode::Splitter {
             rect: splitter_rect,
-        },
-    ];
+        });
+    }
 
     let active_project = active_project(state);
     let is_empty = active_project
@@ -256,6 +260,9 @@ fn active_terminal_name(state: &AppState) -> Option<String> {
 /// spec revision (see the v0.3.3 design doc), so the row itself carries
 /// no button rects — those affordances live only on `ProjectHeaderBar`.
 fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
+    if state.sidebar_collapsed {
+        return build_rail_rows(state, sidebar_rect);
+    }
     let gallery_nodes: Vec<GalleryProjectNode> = state
         .projects
         .iter()
@@ -292,18 +299,9 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                     .iter()
                     .enumerate()
                     .filter_map(|(item_index, terminal)| {
-                        positioned.item_rect(item_index).map(|rect| TerminalRow {
-                            tid: terminal.id,
-                            rect,
-                            name: terminal.display_name(),
-                            active: state.active_terminal == Some(terminal.id),
-                            has_unread_bell: state.unread_bells.contains(&terminal.id),
-                            has_unread_failure: state.unread_failures.contains_key(&terminal.id),
-                            is_dead: matches!(terminal.status, TerminalStatus::Dead { .. }),
-                            is_running: false,
-                            is_waiting: state.attention.contains_key(&terminal.id),
-                            has_unseen_viewer: state.viewer.has_unseen(terminal.id),
-                        })
+                        positioned
+                            .item_rect(item_index)
+                            .map(|rect| terminal_row(state, terminal, rect))
                     })
                     .collect()
             } else {
@@ -316,6 +314,72 @@ fn build_project_rows(state: &AppState, sidebar_rect: Rect) -> Vec<ProjectRow> {
                 name: project.name.clone(),
                 terminal_count: project.terminals.len(),
                 expanded,
+                active: state.active_project == Some(project.id),
+                terminals,
+            }
+        })
+        .collect()
+}
+
+fn terminal_row(state: &AppState, terminal: &TerminalSpec, rect: Rect) -> TerminalRow {
+    TerminalRow {
+        tid: terminal.id,
+        rect,
+        name: terminal.display_name(),
+        active: state.active_terminal == Some(terminal.id),
+        has_unread_bell: state.unread_bells.contains(&terminal.id),
+        has_unread_failure: state.unread_failures.contains_key(&terminal.id),
+        is_dead: matches!(terminal.status, TerminalStatus::Dead { .. }),
+        is_running: false,
+        is_waiting: state.attention.contains_key(&terminal.id),
+        has_unseen_viewer: state.viewer.has_unseen(terminal.id),
+    }
+}
+
+/// v0.5.1: the same rows as `build_project_rows`, positioned on
+/// `SidebarRail` cells. A collapsed project gets no terminal rows (it has
+/// no cells), exactly like the expanded sidebar.
+fn build_rail_rows(state: &AppState, rail_rect: Rect) -> Vec<ProjectRow> {
+    let rail = GallerySidebarRail::new(rail_rect).with_projects(
+        state
+            .projects
+            .iter()
+            .map(|project| RailProject {
+                name: project.name.clone(),
+                active: state.active_project == Some(project.id),
+                expanded: state.expanded_projects.contains(&project.id),
+                terminals: vec![RailTerminal::default(); project.terminals.len()],
+            })
+            .collect(),
+    );
+    state
+        .projects
+        .iter()
+        .enumerate()
+        .map(|(pi, project)| {
+            let expanded = state.expanded_projects.contains(&project.id);
+            let terminals = if expanded {
+                project
+                    .terminals
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(ti, terminal)| {
+                        rail.cell_rect(RailCell::Terminal(pi, ti))
+                            .map(|rect| terminal_row(state, terminal, rect))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            ProjectRow {
+                pid: project.id,
+                rect: rail
+                    .cell_rect(RailCell::Project(pi))
+                    .expect("rail cells built from the same projects slice"),
+                name: project.name.clone(),
+                terminal_count: project.terminals.len(),
+                expanded,
+                active: state.active_project == Some(project.id),
                 terminals,
             }
         })
@@ -383,4 +447,113 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
         next_enabled: carousel.next_button().state != InteractionState::Disabled,
     };
     (node, visible_count)
+}
+
+#[cfg(test)]
+mod rail_tests {
+    use super::*;
+    use crate::state::project::TerminalSpec;
+    use crate::state::shell_choice::ShellChoice;
+    use noriba_gallery::widgets::{RailCell, RailProject, RailTerminal, SidebarRail};
+
+    fn terminal(state: &mut AppState, project: usize) -> TerminalId {
+        let id = TerminalId::new();
+        state.projects[project].terminals.push(TerminalSpec {
+            id,
+            shell: ShellChoice::platform_default(),
+            name: "t".into(),
+            cwd: None,
+            status: TerminalStatus::Alive,
+        });
+        id
+    }
+
+    /// General (expanded, 2 terminals, active) and "b" (collapsed, 1).
+    fn state() -> (AppState, [TerminalId; 3]) {
+        let (mut state, _) = AppState::seeded();
+        let b = state.add_project("b".into());
+        state.expanded_projects.remove(&b);
+        let ids = [
+            terminal(&mut state, 0),
+            terminal(&mut state, 0),
+            terminal(&mut state, 1),
+        ];
+        state.active_terminal = Some(ids[1]);
+        (state, ids)
+    }
+
+    fn sidebar_node(tree: &WidgetTree) -> (&Rect, &Vec<ProjectRow>, bool) {
+        tree.nodes
+            .iter()
+            .find_map(|n| match n {
+                WidgetNode::Sidebar {
+                    rect,
+                    project_rows,
+                    collapsed,
+                } => Some((rect, project_rows, *collapsed)),
+                _ => None,
+            })
+            .expect("a sidebar node")
+    }
+
+    const VIEWPORT: Rect = Rect::new(0.0, 0.0, 1280.0, 720.0);
+
+    #[test]
+    fn expanded_tree_has_a_splitter_and_active_flags() {
+        let (mut state, _) = state();
+        let tree = build_widget_tree(&mut state, VIEWPORT, (8.0, 16.0));
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|n| matches!(n, WidgetNode::Splitter { .. }))
+        );
+        let (_, rows, collapsed) = sidebar_node(&tree);
+        assert!(!collapsed);
+        assert!(rows[0].active, "General is the active project");
+        assert!(!rows[1].active);
+    }
+
+    #[test]
+    fn collapsed_tree_drops_the_splitter_and_puts_rows_on_rail_cells() {
+        let (mut state, ids) = state();
+        state.sidebar_collapsed = true;
+        let tree = build_widget_tree(&mut state, VIEWPORT, (8.0, 16.0));
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|n| matches!(n, WidgetNode::Splitter { .. }))
+        );
+        let (rect, rows, collapsed) = sidebar_node(&tree);
+        assert!(collapsed);
+        assert_eq!(rect.width, SidebarRail::WIDTH_PX);
+
+        let rail = SidebarRail::new(*rect).with_projects(vec![
+            RailProject {
+                name: "General".into(),
+                active: true,
+                expanded: true,
+                terminals: vec![RailTerminal::default(); 2],
+            },
+            RailProject {
+                name: "b".into(),
+                active: false,
+                expanded: false,
+                terminals: vec![RailTerminal::default(); 1],
+            },
+        ]);
+        assert_eq!(Some(rows[0].rect), rail.cell_rect(RailCell::Project(0)));
+        assert_eq!(Some(rows[1].rect), rail.cell_rect(RailCell::Project(1)));
+        assert_eq!(rows[0].terminals.len(), 2);
+        assert_eq!(rows[0].terminals[0].tid, ids[0]);
+        assert_eq!(
+            Some(rows[0].terminals[1].rect),
+            rail.cell_rect(RailCell::Terminal(0, 1))
+        );
+        assert!(rows[0].terminals[1].active);
+        assert!(
+            rows[1].terminals.is_empty(),
+            "a collapsed project has no cells"
+        );
+    }
 }
