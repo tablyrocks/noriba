@@ -106,6 +106,12 @@ fn scene_badges(app: &mut App) {
     let tid = app.test_state_mut().active_terminal.expect("active");
     app.test_state_mut().unread_bells.insert(tid);
 }
+/// v0.5.1: the collapsed rail with a viewer open — the situation the
+/// feature exists for; the right side takes the freed width.
+fn scene_sidebar_collapsed(app: &mut App) {
+    scene_viewer(app);
+    app.test_state_mut().sidebar_collapsed = true;
+}
 fn scene_viewer(app: &mut App) {
     scene_base(app);
     let tid = app.test_state_mut().active_terminal.expect("active");
@@ -144,6 +150,7 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("unfocused", scene_unfocused, None),
     ("viewer", scene_viewer, None),
     ("viewer-badge", scene_viewer_badge, None),
+    ("sidebar-collapsed", scene_sidebar_collapsed, None),
     (
         "partial-clip",
         scene_base,
