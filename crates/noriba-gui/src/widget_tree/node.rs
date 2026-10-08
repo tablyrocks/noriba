@@ -294,6 +294,14 @@ pub struct TerminalSettingsView {
     pub copy_on_select: (Rect, String, bool, bool, WidgetId),
     /// v0.4.15: Clipboard row, right: right-click paste toggle.
     pub right_click_paste: (Rect, String, bool, bool, WidgetId),
+    /// v0.5.2: Notifications row, left: OS notifications toggle.
+    pub os_notifications: (Rect, String, bool, bool, WidgetId),
+    /// v0.5.2: Notifications row, right: hide message toggle.
+    pub hide_message: (Rect, String, bool, bool, WidgetId),
+    /// v0.5.2: Hide Message follows the OS Notifications master toggle.
+    pub hide_message_enabled: bool,
+    /// v0.5.2: one-line reason OS notifications cannot be shown.
+    pub os_notify_hint: Option<(Rect, String)>,
     pub cancel_button: ButtonView,
     pub save_button: ButtonView,
 }

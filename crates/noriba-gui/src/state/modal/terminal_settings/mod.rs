@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use noriba_config::color_scheme::builtin_color_schemes;
 use noriba_config::settings::{
-    ClipboardSettings, CursorSettings, FontSettings, OptionAsMeta, TerminalSettings,
+    ClipboardSettings, CursorSettings, FontSettings, NotificationSettings, OptionAsMeta,
+    TerminalSettings,
 };
 use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{Rect, TextField};
@@ -49,6 +50,8 @@ pub enum TerminalSettingsFocus {
     BellMode,
     CopyOnSelect,
     RightClickPaste,
+    OsNotifications,
+    HideMessage,
     Cancel,
     Save,
 }
@@ -95,6 +98,12 @@ pub struct TerminalSettingsState {
     pub copy_on_select: bool,
     /// v0.4.15: `[clipboard] right_click_paste` toggle.
     pub right_click_paste: bool,
+    /// v0.5.2: [notification] os_notifications.
+    pub os_notifications: bool,
+    /// v0.5.2: [notification] os_notifications_hide_body.
+    pub hide_message: bool,
+    /// v0.5.2: why OS notifications cannot be shown (spec §7.2).
+    pub os_notify_hint: Option<&'static str>,
     pub option_as_meta: OptionAsMeta,
     pub bottom_left: BottomLeftPanel,
     pub focused_control: TerminalSettingsFocus,
@@ -165,6 +174,9 @@ impl TerminalSettingsState {
             bell_mode: current.bell,
             copy_on_select: ClipboardSettings::default().copy_on_select,
             right_click_paste: ClipboardSettings::default().right_click_paste,
+            os_notifications: NotificationSettings::default().os_notifications,
+            hide_message: NotificationSettings::default().os_notifications_hide_body,
+            os_notify_hint: None,
             option_as_meta: OptionAsMeta::default(),
             bottom_left: BottomLeftPanel::WslTranslatePaths,
             focused_control: TerminalSettingsFocus::FontFilter,
@@ -204,6 +216,12 @@ impl TerminalSettingsState {
         }
     }
 
+    /// The `[notification]` values to persist on Save (v0.5.2):
+    /// `(os_notifications, os_notifications_hide_body)`.
+    pub fn os_notify_to_commit(&self) -> (bool, bool) {
+        (self.os_notifications, self.hide_message)
+    }
+
     pub fn focused_widget_id(&self) -> WidgetId {
         match self.focused_control {
             TerminalSettingsFocus::FontFilter => WidgetId::TerminalSettingsFontFilter,
@@ -223,6 +241,8 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::BellMode => WidgetId::TerminalSettingsBellMode,
             TerminalSettingsFocus::CopyOnSelect => WidgetId::TerminalSettingsCopyOnSelect,
             TerminalSettingsFocus::RightClickPaste => WidgetId::TerminalSettingsRightClickPaste,
+            TerminalSettingsFocus::OsNotifications => WidgetId::TerminalSettingsOsNotifications,
+            TerminalSettingsFocus::HideMessage => WidgetId::TerminalSettingsHideMessage,
             TerminalSettingsFocus::Cancel => WidgetId::TerminalSettingsCancel,
             TerminalSettingsFocus::Save => WidgetId::TerminalSettingsSave,
         }
@@ -253,7 +273,15 @@ impl TerminalSettingsState {
             }
             TerminalSettingsFocus::BellMode => TerminalSettingsFocus::CopyOnSelect,
             TerminalSettingsFocus::CopyOnSelect => TerminalSettingsFocus::RightClickPaste,
-            TerminalSettingsFocus::RightClickPaste => TerminalSettingsFocus::Cancel,
+            TerminalSettingsFocus::RightClickPaste => TerminalSettingsFocus::OsNotifications,
+            TerminalSettingsFocus::OsNotifications => {
+                if self.os_notifications {
+                    TerminalSettingsFocus::HideMessage
+                } else {
+                    TerminalSettingsFocus::Cancel
+                }
+            }
+            TerminalSettingsFocus::HideMessage => TerminalSettingsFocus::Cancel,
             TerminalSettingsFocus::Cancel => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::FontFilter,
         };
@@ -266,7 +294,15 @@ impl TerminalSettingsState {
         self.focused_control = match self.focused_control {
             TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::Save,
             TerminalSettingsFocus::Save => TerminalSettingsFocus::Cancel,
-            TerminalSettingsFocus::Cancel => TerminalSettingsFocus::RightClickPaste,
+            TerminalSettingsFocus::Cancel => {
+                if self.os_notifications {
+                    TerminalSettingsFocus::HideMessage
+                } else {
+                    TerminalSettingsFocus::OsNotifications
+                }
+            }
+            TerminalSettingsFocus::HideMessage => TerminalSettingsFocus::OsNotifications,
+            TerminalSettingsFocus::OsNotifications => TerminalSettingsFocus::RightClickPaste,
             TerminalSettingsFocus::RightClickPaste => TerminalSettingsFocus::CopyOnSelect,
             TerminalSettingsFocus::CopyOnSelect => TerminalSettingsFocus::BellMode,
             TerminalSettingsFocus::BellMode => bottom_left,

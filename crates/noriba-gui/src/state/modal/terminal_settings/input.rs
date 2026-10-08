@@ -91,6 +91,16 @@ impl TerminalSettingsState {
                 self.focused_control = TerminalSettingsFocus::RightClickPaste;
                 self.sync_focus();
             }
+            WidgetId::TerminalSettingsOsNotifications => {
+                self.os_notifications = !self.os_notifications;
+                self.focused_control = TerminalSettingsFocus::OsNotifications;
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsHideMessage if self.os_notifications => {
+                self.hide_message = !self.hide_message;
+                self.focused_control = TerminalSettingsFocus::HideMessage;
+                self.sync_focus();
+            }
             _ => {}
         }
     }
@@ -168,6 +178,16 @@ impl TerminalSettingsState {
                     self.right_click_paste = !self.right_click_paste;
                     ModalKeyAction::Ignore
                 }
+                TerminalSettingsFocus::OsNotifications => {
+                    self.os_notifications = !self.os_notifications;
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::HideMessage => {
+                    if self.os_notifications {
+                        self.hide_message = !self.hide_message;
+                    }
+                    ModalKeyAction::Ignore
+                }
             },
             VK_SPACE => match self.focused_control {
                 TerminalSettingsFocus::FontList => {
@@ -216,6 +236,16 @@ impl TerminalSettingsState {
                 }
                 TerminalSettingsFocus::RightClickPaste => {
                     self.right_click_paste = !self.right_click_paste;
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::OsNotifications => {
+                    self.os_notifications = !self.os_notifications;
+                    ModalKeyAction::Ignore
+                }
+                TerminalSettingsFocus::HideMessage => {
+                    if self.os_notifications {
+                        self.hide_message = !self.hide_message;
+                    }
                     ModalKeyAction::Ignore
                 }
                 _ => self.handle_text_editing(vk, mods, ch, scheme),

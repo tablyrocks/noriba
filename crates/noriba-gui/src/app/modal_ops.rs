@@ -294,7 +294,11 @@ impl App {
             BottomLeftPanel::current(),
             Arc::clone(self.cached_system_fonts.as_ref().unwrap()),
         )
-        .with_clipboard(self.settings.clipboard);
+        .with_clipboard(self.settings.clipboard)
+        .with_os_notify(
+            &self.settings.notification,
+            crate::os_notify::hint_for(self.window().os_notify_availability()),
+        );
         self.push_modal(modal);
     }
 
@@ -338,6 +342,18 @@ impl App {
             _ => None,
         }) {
             self.set_clipboard_settings(clipboard);
+        }
+        // v0.5.2: the OS notification buttons live in the modal too.
+        if let Some((os, hide)) = self.state.modal_stack.last().and_then(|m| match &m.form {
+            ModalForm::TerminalSettings(state) => Some(state.os_notify_to_commit()),
+            _ => None,
+        }) {
+            let was_on = self.settings.notification.os_notifications;
+            self.settings.notification.os_notifications = os;
+            self.settings.notification.os_notifications_hide_body = hide;
+            if was_on && !os {
+                self.os_notify_disable();
+            }
         }
         self.settings.terminal = new_settings.clone();
         self.settings.drag_drop.wsl_translate_paths = wsl_paths;

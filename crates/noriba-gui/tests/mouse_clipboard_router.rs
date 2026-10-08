@@ -573,6 +573,10 @@ fn tab_walks_bell_then_clipboard_toggles_then_cancel_and_space_flips_each_toggle
     assert_eq!(focused(&f), WidgetId::TerminalSettingsRightClickPaste);
     f.key(VK_SPACE, 0);
     f.key(VK_TAB, 0);
+    assert_eq!(focused(&f), WidgetId::TerminalSettingsOsNotifications);
+    // Space turns OS Notifications off, so Tab skips the disabled Hide Message.
+    f.key(VK_SPACE, 0);
+    f.key(VK_TAB, 0);
     assert_eq!(focused(&f), WidgetId::TerminalSettingsCancel);
 
     let ModalForm::TerminalSettings(state) = &f.app.modal_stack().last().unwrap().form else {

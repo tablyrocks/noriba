@@ -208,6 +208,21 @@ impl Modal {
         self
     }
 
+    /// Start the Terminal Settings OS notification buttons from the stored
+    /// `[notification]` values and the platform's state (v0.5.2).
+    pub fn with_os_notify(
+        mut self,
+        settings: &noriba_config::settings::NotificationSettings,
+        hint: Option<&'static str>,
+    ) -> Self {
+        if let ModalForm::TerminalSettings(state) = &mut self.form {
+            state.os_notifications = settings.os_notifications;
+            state.hide_message = settings.os_notifications_hide_body;
+            state.os_notify_hint = hint;
+        }
+        self
+    }
+
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         match &mut self.form {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
@@ -531,7 +546,7 @@ impl Modal {
                         + ModalFrame::FOOTER_HEIGHT_DIP,
                 )
             }
-            ModalForm::TerminalSettings(_) => (540.0, 580.0),
+            ModalForm::TerminalSettings(_) => (540.0, 660.0),
         }
     }
 

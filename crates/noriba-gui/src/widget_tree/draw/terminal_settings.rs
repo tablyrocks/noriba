@@ -494,6 +494,28 @@ pub(super) fn draw_terminal_settings(
     draw_setting_button(canvas, fonts, palette, alpha, &view.copy_on_select);
     draw_setting_button(canvas, fonts, palette, alpha, &view.right_click_paste);
 
+    // ── 4c. OS Notifications Section (v0.5.2) ──
+    Text::new(
+        Rect::new(x0, view.os_notifications.0.y - 20.0, 230.0, 16.0),
+        "Notifications",
+        TextStyle::LabelMd,
+        palette.on_surface_variant,
+    )
+    .with_alpha(alpha)
+    .draw(canvas, fonts);
+    draw_setting_button(canvas, fonts, palette, alpha, &view.os_notifications);
+    let hide_alpha = if view.hide_message_enabled {
+        alpha
+    } else {
+        alpha * 0.4
+    };
+    draw_setting_button(canvas, fonts, palette, hide_alpha, &view.hide_message);
+    if let Some((rect, text)) = &view.os_notify_hint {
+        Text::new(*rect, text, TextStyle::LabelMd, palette.on_surface_variant)
+            .with_alpha(alpha)
+            .draw(canvas, fonts);
+    }
+
     // ── 5. Footer Buttons ──
     draw_modal_button(canvas, fonts, palette, &view.cancel_button);
     draw_modal_button(canvas, fonts, palette, &view.save_button);

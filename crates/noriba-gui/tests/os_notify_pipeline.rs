@@ -185,3 +185,30 @@ fn click_for_an_unknown_terminal_is_ignored() {
     f.app.on_os_notification_clicked(TerminalId::new());
     assert_eq!(f.app.window().test_bring_to_front_requests(), 0);
 }
+
+#[test]
+fn saving_terminal_settings_with_os_notifications_off_removes_all() {
+    use noriba_gui::state::modal::ModalForm;
+    use noriba_gui::widget_id::WidgetId;
+
+    let mut f = fx();
+    let bg = f.bg.0;
+    f.feed(bg, b"\x1b]9;waiting\x07");
+    let _ = f.cmds();
+    f.app.open_terminal_settings_modal();
+    let settings = {
+        let modal = f.app.test_state_mut().modal_stack.last_mut().unwrap();
+        let ModalForm::TerminalSettings(state) = &mut modal.form else {
+            panic!("Terminal Settings modal expected");
+        };
+        assert!(
+            state.os_notifications,
+            "the modal starts from the stored value"
+        );
+        state.handle_click(WidgetId::TerminalSettingsOsNotifications);
+        state.to_settings()
+    };
+    f.app.confirm_terminal_settings(settings.0, settings.1);
+    assert!(!f.app.settings.notification.os_notifications);
+    assert_eq!(f.cmds(), vec![C::RemoveAll]);
+}

@@ -270,6 +270,26 @@ pub(super) fn terminal_settings_view(
         WidgetId::TerminalSettingsRightClickPaste,
     );
 
+    // 4c. OS notifications row (v0.5.2), 56 DIP below the Clipboard row.
+    let os_y = clipboard_y + 56.0;
+    let os_notifications = (
+        Rect::new(x0, os_y, 230.0, 28.0),
+        toggle_label("OS Notifications", state.os_notifications),
+        state.os_notifications,
+        state.focused_control == terminal_settings::TerminalSettingsFocus::OsNotifications,
+        WidgetId::TerminalSettingsOsNotifications,
+    );
+    let hide_message = (
+        Rect::new(x0 + 250.0, os_y, 230.0, 28.0),
+        toggle_label("Hide Message", state.hide_message),
+        state.hide_message,
+        state.focused_control == terminal_settings::TerminalSettingsFocus::HideMessage,
+        WidgetId::TerminalSettingsHideMessage,
+    );
+    let os_notify_hint = state
+        .os_notify_hint
+        .map(|h| (Rect::new(x0, os_y + 34.0, 480.0, 16.0), h.to_string()));
+
     // 5. Footer buttons
     let footer_y = rect.y + rect.height - ModalFrame::FOOTER_HEIGHT_DIP
         + (ModalFrame::FOOTER_HEIGHT_DIP - 32.0) / 2.0;
@@ -345,6 +365,10 @@ pub(super) fn terminal_settings_view(
         bell_mode,
         copy_on_select,
         right_click_paste,
+        os_notifications,
+        hide_message,
+        hide_message_enabled: state.os_notifications,
+        os_notify_hint,
         cancel_button,
         save_button,
     }))
