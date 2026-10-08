@@ -181,6 +181,18 @@ fn rail_cells_activate_projects_and_terminals_like_the_rows() {
     ] {
         let (l, _, r, _) = f.rect(&id).unwrap_or_else(|| panic!("{id:?}"));
         assert!(l >= rl && r <= rr, "{id:?} sits inside the rail");
+        let scale = f.app.present_scale();
+        assert!(
+            ((r - l) as f32 - SidebarRail::CELL_PX * scale).abs() <= 1.0,
+            "{id:?} is a rail cell wide"
+        );
+    }
+    let general_pid = f.app.state().projects[1].id;
+    for pid in [other_pid, general_pid] {
+        assert!(
+            f.rect(&WidgetId::SidebarProjectChevron(pid)).is_none(),
+            "the rail has no chevrons"
+        );
     }
 }
 
