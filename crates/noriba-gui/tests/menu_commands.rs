@@ -322,3 +322,24 @@ fn menu_commands_do_nothing_while_a_modal_is_open() {
     assert_eq!(top_modal_kind(&app), Some("About"));
     assert_eq!(app.window().test_quit_requests(), 0);
 }
+
+#[test]
+fn toggle_sidebar_menu_item_is_enabled_and_toggles_once() {
+    let mut app = App::new_test_app().expect("test app");
+    let toggle = sc(ShortcutAction::ToggleSidebar);
+    assert!(
+        app.menu_item_enabled(toggle),
+        "enabled even with no terminal"
+    );
+    app.dispatch_menu(toggle);
+    assert!(app.state().sidebar_collapsed);
+    app.dispatch_menu(toggle);
+    assert!(!app.state().sidebar_collapsed);
+    app.push_modal(Modal::new_project());
+    assert!(!app.menu_item_enabled(toggle));
+    app.dispatch_menu(toggle);
+    assert!(
+        !app.state().sidebar_collapsed,
+        "a modal blocks the menu item"
+    );
+}

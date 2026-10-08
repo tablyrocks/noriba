@@ -103,4 +103,16 @@ mod tests {
             w
         ));
     }
+
+    #[test]
+    fn toggle_sidebar_chord_is_taken_back_from_the_viewer_page() {
+        const VK_B: u32 = 0x42;
+        assert!(accelerator_goes_to_noriba(
+            VK_B,
+            ctrl_shift(),
+            ShortcutScheme::Windows
+        ));
+        assert!(!page_owns_key(VK_B, cmd(), ShortcutScheme::Mac));
+        assert!(!page_owns_key(VK_B, ctrl_shift(), ShortcutScheme::Windows));
+    }
 }

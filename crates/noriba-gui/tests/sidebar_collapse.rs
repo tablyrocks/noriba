@@ -6,13 +6,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use noriba_gallery::widgets::SidebarRail;
-use noriba_gui::app::{App, CursorShape, InputHost, InputRouter};
+use noriba_gui::app::{App, CursorShape, InputHost, InputRouter, KeyRouted};
 use noriba_gui::dispatch::WidgetAction;
 use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::modal::Modal;
 use noriba_gui::widget_id::WidgetId;
-use noriba_gui::window::{MB_LEFT, MouseButton};
+use noriba_gui::window::{MB_LEFT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
 use noriba_pty::FakePty;
+
+const VK_B: u32 = 0x42;
 
 #[test]
 fn toggle_flips_the_flag_and_keeps_the_width() {
@@ -125,6 +128,10 @@ impl Fixture {
     }
     fn outgoing(&self) -> Vec<u8> {
         self.fake.lock().unwrap().outgoing().to_vec()
+    }
+    fn key(&mut self, vk: u32, mods: u32) -> KeyRouted {
+        self.router
+            .route_key(&mut self.app, &mut self.host, vk, mods, false)
     }
     fn splitter_x(&self, y: i32) -> Option<i32> {
         (0..800).find(|&x| self.app.hit_test_at(x as f32, y as f32) == Some(WidgetId::Splitter))
@@ -245,6 +252,54 @@ fn a_splitter_drag_cannot_survive_a_collapse_click() {
         .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
     assert!(f.app.is_splitter_dragging());
     f.app.dispatch(WidgetAction::ToggleSidebar);
+    let width = f.app.state().sidebar_width;
+    f.router
+        .on_mouse_move(&mut f.app, &mut f.host, x + 60, y, MB_LEFT, 0);
+    assert_eq!(f.app.state().sidebar_width, width);
+    f.router
+        .on_mouse_up(&mut f.app, &mut f.host, MouseButton::Left, x + 60, y);
+}
+
+#[test]
+fn ctrl_shift_b_toggles_and_a_modal_blocks_it() {
+    let mut f = fixture(ShortcutScheme::Windows);
+    assert_eq!(f.key(VK_B, MOD_CTRL | MOD_SHIFT), KeyRouted::Consumed);
+    assert!(f.collapsed());
+    assert_eq!(f.key(VK_B, MOD_CTRL | MOD_SHIFT), KeyRouted::Consumed);
+    assert!(!f.collapsed());
+    f.app.push_modal(Modal::new_project());
+    f.key(VK_B, MOD_CTRL | MOD_SHIFT);
+    assert!(!f.collapsed(), "the modal owns all input");
+    assert!(f.outgoing().is_empty());
+}
+
+#[test]
+fn cmd_b_toggles_on_the_mac_scheme_and_ctrl_shift_b_does_not() {
+    let mut f = fixture(ShortcutScheme::Mac);
+    assert_eq!(f.key(VK_B, MOD_CMD), KeyRouted::Consumed);
+    assert!(f.collapsed());
+    assert_eq!(f.key(VK_B, MOD_CTRL | MOD_SHIFT), KeyRouted::NotConsumed);
+    assert!(f.collapsed(), "Ctrl+Shift+B is the PTY's on the Mac");
+    assert!(f.outgoing().is_empty(), "the keydown itself sends nothing");
+    f.app.push_modal(Modal::new_project());
+    f.key(VK_B, MOD_CMD);
+    assert!(f.collapsed(), "the modal owns Cmd+B too");
+    assert!(f.outgoing().is_empty());
+}
+
+/// Review Focus #3 through the keyboard.
+#[test]
+fn ctrl_shift_b_during_a_splitter_drag_ends_the_drag() {
+    let mut f = fixture(ShortcutScheme::Windows);
+    f.frame();
+    let y = 300;
+    let x = f.splitter_x(y).expect("splitter");
+    f.router
+        .on_mouse_down(&mut f.app, &mut f.host, MouseButton::Left, x, y, 0);
+    assert!(f.app.is_splitter_dragging());
+    assert_eq!(f.key(VK_B, MOD_CTRL | MOD_SHIFT), KeyRouted::Consumed);
+    assert!(f.collapsed());
+    assert!(!f.app.is_splitter_dragging());
     let width = f.app.state().sidebar_width;
     f.router
         .on_mouse_move(&mut f.app, &mut f.host, x + 60, y, MB_LEFT, 0);

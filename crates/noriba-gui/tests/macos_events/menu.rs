@@ -198,7 +198,7 @@ pub fn menu001_menu_bar_matches_the_spec() {
     assert!(select_all.target().is_none(), "nil target");
 
     // View: AppKit adds its own fn-F "Enter Full Screen" after ours, so the
-    // list is checked in order, and the five noriba items must lead.
+    // list is checked in order, and the six noriba items must lead.
     let view = listing(&menu_named(&h, "View"));
     let expected_view = vec![
         noriba_row(shortcut(ShortcutAction::FocusPrevTerminal)),
@@ -206,10 +206,11 @@ pub fn menu001_menu_bar_matches_the_spec() {
         noriba_row(shortcut(ShortcutAction::JumpToNextWaiting)),
         noriba_row(shortcut(ShortcutAction::CycleProjectPrev)),
         noriba_row(shortcut(ShortcutAction::CycleProjectNext)),
+        noriba_row(shortcut(ShortcutAction::ToggleSidebar)),
         row("Enter Full Screen", "f", cmd | F::Control),
     ];
     assert_in_order(&view, &expected_view);
-    assert_eq!(&view[..5], &expected_view[..5], "noriba items lead View");
+    assert_eq!(&view[..6], &expected_view[..6], "noriba items lead View");
     assert_in_order(
         &view,
         &vec![
@@ -218,17 +219,19 @@ pub fn menu001_menu_bar_matches_the_spec() {
             row("Next Waiting Terminal", "j", cmd),
             row("Previous Project", up, cmd),
             row("Next Project", down, cmd),
+            row("Toggle Sidebar", "b", cmd),
             row("Enter Full Screen", "f", cmd | F::Control),
         ],
     );
     assert_eq!(
-        view[..5].iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+        view[..6].iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
         [
             "Previous Terminal",
             "Next Terminal",
             "Next Waiting Terminal",
             "Previous Project",
-            "Next Project"
+            "Next Project",
+            "Toggle Sidebar"
         ]
     );
 

@@ -326,3 +326,11 @@ fn the_toggle_always_returns_focus_to_the_terminal() {
     app.dispatch_shortcut(ShortcutAction::ToggleViewerFocus);
     assert!(!app.viewer_focused());
 }
+
+#[test]
+fn ctrl_shift_b_from_the_focused_page_toggles_the_sidebar() {
+    let (mut app, mut host, mut r, _tid, fake) = focused_viewer();
+    r.route_key_from_page(&mut app, &mut host, 0x42, MOD_CTRL | MOD_SHIFT, false);
+    assert!(app.state().sidebar_collapsed);
+    assert!(fake.lock().unwrap().outgoing().is_empty());
+}

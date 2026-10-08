@@ -33,7 +33,7 @@ pub enum MenuCommand {
 
 /// Every noriba item in the main menu, in menu order (spec §2-1).
 /// `Cmd+1..9` (`SelectTerminalByIndex`) is deliberately not in the menu.
-pub const MENU_COMMANDS: [MenuCommand; 13] = [
+pub const MENU_COMMANDS: [MenuCommand; 14] = [
     MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
     MenuCommand::Shortcut(ShortcutAction::OpenShellPicker),
     MenuCommand::Shortcut(ShortcutAction::CloseActiveTerminal),
@@ -47,6 +47,7 @@ pub const MENU_COMMANDS: [MenuCommand; 13] = [
     MenuCommand::Shortcut(ShortcutAction::JumpToNextWaiting),
     MenuCommand::Shortcut(ShortcutAction::CycleProjectPrev),
     MenuCommand::Shortcut(ShortcutAction::CycleProjectNext),
+    MenuCommand::Shortcut(ShortcutAction::ToggleSidebar),
 ];
 
 impl MenuCommand {
@@ -67,6 +68,7 @@ impl MenuCommand {
                 ShortcutAction::OpenTerminalSettings => 10,
                 ShortcutAction::JumpToNextWaiting => 11,
                 ShortcutAction::ToggleViewerFocus => 12,
+                ShortcutAction::ToggleSidebar => 13,
                 ShortcutAction::SelectTerminalByIndex(i) => 100 + isize::from(i),
             },
             MenuCommand::Copy => 20,
@@ -91,6 +93,7 @@ impl MenuCommand {
             10 => ShortcutAction::OpenTerminalSettings,
             11 => ShortcutAction::JumpToNextWaiting,
             12 => ShortcutAction::ToggleViewerFocus,
+            13 => ShortcutAction::ToggleSidebar,
             20 => return Some(MenuCommand::Copy),
             21 => return Some(MenuCommand::Paste),
             30 => return Some(MenuCommand::About),
@@ -115,6 +118,7 @@ impl MenuCommand {
                 ShortcutAction::FocusNextTerminal => "Next Terminal",
                 ShortcutAction::JumpToNextWaiting => "Next Waiting Terminal",
                 ShortcutAction::ToggleViewerFocus => "Toggle Viewer Focus",
+                ShortcutAction::ToggleSidebar => "Toggle Sidebar",
                 ShortcutAction::CycleProjectPrev => "Previous Project",
                 ShortcutAction::CycleProjectNext => "Next Project",
                 ShortcutAction::SelectTerminalByIndex(_) => "Select Terminal",
@@ -191,6 +195,8 @@ pub const WINDOWS_MENU: &[MenuSection] = &[
             MenuEntry::Separator,
             sc(ShortcutAction::CycleProjectPrev),
             sc(ShortcutAction::CycleProjectNext),
+            MenuEntry::Separator,
+            sc(ShortcutAction::ToggleSidebar),
         ],
     },
     MenuSection {
@@ -281,7 +287,9 @@ impl App {
             .is_some_and(|t| t.status == TerminalStatus::Alive);
         match cmd {
             MenuCommand::Shortcut(action) => match action {
-                ShortcutAction::OpenNewProject | ShortcutAction::OpenTerminalSettings => true,
+                ShortcutAction::OpenNewProject
+                | ShortcutAction::OpenTerminalSettings
+                | ShortcutAction::ToggleSidebar => true,
                 ShortcutAction::OpenShellPicker => active_project.is_some(),
                 ShortcutAction::CloseActiveTerminal => self.state.active_terminal.is_some(),
                 // The default project can be neither renamed nor deleted
@@ -409,7 +417,7 @@ mod tests {
     #[test]
     fn mac_menu_key_equivalents_match_the_spec_table() {
         // Spec §2-1: every noriba item is Cmd + one key, no other modifier.
-        let expected: [(MenuCommand, u32); 13] = [
+        let expected: [(MenuCommand, u32); 14] = [
             (
                 MenuCommand::Shortcut(ShortcutAction::OpenTerminalSettings),
                 VK_OEM_COMMA,
@@ -450,6 +458,7 @@ mod tests {
                 MenuCommand::Shortcut(ShortcutAction::CycleProjectNext),
                 VK_DOWN,
             ),
+            (MenuCommand::Shortcut(ShortcutAction::ToggleSidebar), 0x42),
         ];
         assert_eq!(
             expected.map(|(cmd, _)| cmd),
@@ -658,6 +667,28 @@ mod tests {
     }
 
     #[test]
+    fn toggle_sidebar_is_tag_13_and_last_in_the_windows_view_menu() {
+        let toggle = MenuCommand::Shortcut(ShortcutAction::ToggleSidebar);
+        assert_eq!(toggle.tag(), 13);
+        assert_eq!(MenuCommand::from_tag(13), Some(toggle));
+        assert_eq!(toggle.title(), "Toggle Sidebar");
+        assert_eq!(MENU_COMMANDS.last(), Some(&toggle));
+        let view = WINDOWS_MENU
+            .iter()
+            .find(|s| s.title == "View")
+            .expect("View menu");
+        assert_eq!(
+            &view.entries[view.entries.len() - 2..],
+            &[MenuEntry::Separator, MenuEntry::Command(toggle)]
+        );
+        assert_eq!(
+            appkit_key_equivalent(0x42).as_deref(),
+            Some("b"),
+            "⌘B shows as b"
+        );
+    }
+
+    #[test]
     fn windows_accelerator_text_matches_the_spec_table() {
         let text = |a| windows_accelerator_text(MenuCommand::Shortcut(a)).unwrap();
         assert_eq!(text(ShortcutAction::OpenShellPicker), "Ctrl+Shift+T");
@@ -665,6 +696,7 @@ mod tests {
         assert_eq!(text(ShortcutAction::FocusPrevTerminal), "Ctrl+Shift+Left");
         assert_eq!(text(ShortcutAction::CycleProjectNext), "Ctrl+Shift+Down");
         assert_eq!(text(ShortcutAction::JumpToNextWaiting), "Ctrl+Shift+J");
+        assert_eq!(text(ShortcutAction::ToggleSidebar), "Ctrl+Shift+B");
         assert_eq!(
             windows_accelerator_text(MenuCommand::Copy).as_deref(),
             Some("Ctrl+Shift+C")
