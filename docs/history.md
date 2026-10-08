@@ -1761,3 +1761,12 @@ Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md
   by the next `on_char` or routed keydown, so a layout without a `WM_CHAR` never loses a key.
   Digit shortcuts are not covered: Ctrl+Shift+6 still sends 0x1E (Ctrl+^) to the shell, which
   predates v0.5.1 and is a roadmap section 5.3 item.
+- Gate 2 (opus whole-branch review, 2026-10-08): "With fixes" (Critical 0 / Important 2 /
+  Minor 6, no code defect). Fixed: three `auto` rows over-claimed (SIDEBAR-007's circle-corner
+  miss is now proven in the app by `rail_terminal_circle_corners_are_not_hits_in_the_app`, since
+  `draw_sidebar_rail` registers its own hits; SIDEBAR-006 no longer claims the dot and SIDEBAR-001
+  no longer claims the modal's `WM_CHAR` path), the WM_CHAR expectation is armed before a
+  shortcut acts (as the clipboard chords already were), and the seam is renamed
+  `test_char_expectation_pending`. Tracked in roadmap section 5.3: the digit shortcuts leak 0x00
+  (US Ctrl+Shift+2) as well as 0x1E, the rail's overflowing hover paints outside the card,
+  Windows clipboard chords accept AltGr (pre-existing), and `router.rs` is 1,009 lines.
