@@ -1,0 +1,178 @@
+area = "sidebar"
+title = "Sidebar collapse (v0.5.1): the rail, toggles, layout, persistence"
+
+[[item]]
+id = "SIDEBAR-001"
+title = "Ctrl+Shift+B (Windows scheme) / Cmd+B (Mac scheme) toggles the sidebar through the shortcut table and the router; under the Mac scheme Ctrl+Shift+B is not a shortcut and sends nothing, and bare Ctrl+B is never a shortcut; while a modal is open the chord does nothing under either scheme and nothing reaches the PTY; Ctrl+Shift+B arriving from the focused viewer page (the router's page path) toggles the sidebar and the page predicates hand it to noriba"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::shortcut::scheme_tests::toggle_sidebar_is_ctrl_shift_b_and_cmd_b",
+  "noriba-gui[lib]::viewer::keys::tests::toggle_sidebar_chord_is_taken_back_from_the_viewer_page",
+  "noriba-gui[lib]::app::tests::viewer_focus::ctrl_shift_b_from_the_focused_page_toggles_the_sidebar",
+  "noriba-gui[test:sidebar_collapse]::ctrl_shift_b_toggles_and_a_modal_blocks_it",
+  "noriba-gui[test:sidebar_collapse]::cmd_b_toggles_on_the_mac_scheme_and_ctrl_shift_b_does_not",
+]
+
+[[item]]
+id = "SIDEBAR-002"
+title = "Clicking « in the expanded header collapses the sidebar and » in the rail header expands it; only the button of the current state is a hit target"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::sidebar_header::tests::collapse_button_is_right_aligned_and_add_and_settings_shift_one_slot",
+  "noriba-gallery[lib]::widgets::sidebar_header::tests::hit_test_inside_collapse_button_returns_collapse",
+  "noriba-gallery[lib]::widgets::sidebar_rail::tests::expand_button_is_centred_in_the_header_band",
+  "noriba-gui[lib]::dispatch::tests::sidebar_collapse_and_expand_buttons_map_to_toggle_sidebar",
+  "noriba-gui[test:sidebar_collapse]::collapse_and_expand_buttons_swap_and_toggle",
+  "noriba-gui[test:sidebar_collapse]::dispatching_toggle_sidebar_toggles",
+]
+
+[[item]]
+id = "SIDEBAR-003"
+title = "View > Toggle Sidebar on both OSes (Windows: last in View after a separator; macOS: right after the five noriba View items), key text from the shortcut table (Ctrl+Shift+B / Cmd+B), always enabled except under a modal, runs the toggle once (Windows WM_COMMAND included)"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_last_in_the_windows_view_menu",
+  "noriba-gui[lib]::app::menu::tests::mac_menu_key_equivalents_match_the_spec_table",
+  "noriba-gui[lib]::app::menu::tests::windows_accelerator_text_matches_the_spec_table",
+  "noriba-gui[test:menu_commands]::toggle_sidebar_menu_item_is_enabled_and_toggles_once",
+]
+tests_windows = [
+  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_last_in_the_windows_view_menu",
+  "noriba-gui[lib]::app::menu::tests::mac_menu_key_equivalents_match_the_spec_table",
+  "noriba-gui[lib]::app::menu::tests::windows_accelerator_text_matches_the_spec_table",
+  "noriba-gui[test:menu_commands]::toggle_sidebar_menu_item_is_enabled_and_toggles_once",
+  "noriba-gui[test:win_menu_bar]::menu_bar_matches_windows_menu_with_accelerators",
+  "noriba-gui[test:win_menu_bar]::wm_command_runs_each_item_once",
+]
+tests_macos = [
+  "noriba-gui[lib]::app::menu::tests::toggle_sidebar_is_tag_13_and_last_in_the_windows_view_menu",
+  "noriba-gui[lib]::app::menu::tests::mac_menu_key_equivalents_match_the_spec_table",
+  "noriba-gui[test:menu_commands]::toggle_sidebar_menu_item_is_enabled_and_toggles_once",
+  "noriba-gui[test:macos_events]::menu::menu001_menu_bar_matches_the_spec",
+]
+
+[[item]]
+id = "SIDEBAR-004"
+title = "Collapsed, the sidebar is 48 DIP and the right side (terminal and an open viewer) takes the freed width, the PTY grid is resized to it; expanding restores the previous sidebar width and grid; sidebar_width never changes"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::layout::tests::collapsed_sidebar_is_the_rail_width_and_the_right_side_takes_the_rest",
+  "noriba-gui[lib]::layout::tests::viewer_widens_when_the_sidebar_collapses",
+  "noriba-gui[test:sidebar_collapse]::toggle_flips_the_flag_and_keeps_the_width",
+  "noriba-gui[test:sidebar_collapse]::collapsing_widens_the_terminal_grid_and_expanding_restores_it",
+]
+
+[[item]]
+id = "SIDEBAR-005"
+title = "The rail keeps the tree: one rounded-square cell per project in order, terminal circles only under expanded projects, 4px / 16px gaps, a separator between projects but not after the last; the project cell shows the first visible grapheme of the name (ASCII upper-cased, CJK / combining / emoji clusters kept, leading spaces skipped, empty name empty)"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::sidebar_rail::tests::collapsed_projects_list_only_their_cell_in_input_order",
+  "noriba-gallery[lib]::widgets::sidebar_rail::tests::cells_are_centred_and_stacked_with_item_and_project_gaps",
+  "noriba-gallery[lib]::widgets::sidebar_rail::tests::cells_follow_the_rail_origin",
+  "noriba-gallery[lib]::widgets::sidebar_rail::tests::separators_sit_midway_between_projects_and_not_after_the_last",
+  "noriba-gallery[lib]::widgets::sidebar_rail::tests::one_or_zero_projects_have_no_separator",
+  "noriba-gallery[lib]::widgets::sidebar_rail::tests::initial_is_the_first_visible_grapheme",
+  "noriba-gui[lib]::widget_tree::build::rail_tests::collapsed_tree_drops_the_splitter_and_puts_rows_on_rail_cells",
+]
+
+[[item]]
+id = "SIDEBAR-006"
+title = "A rail terminal cell's content is the most urgent badge of the stack (dead over failed, attention hides running, viewer-opened), or none (drawn as a dot)"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::sidebar_rail::tests::terminal_glyph_is_the_most_urgent_badge",
+]
+
+[[item]]
+id = "SIDEBAR-007"
+title = "Clicking a rail project cell activates that project (moved to the front, its terminal active) and a terminal cell activates that terminal, exactly as the expanded rows; the sidebar stays collapsed; every cell's hit rect lies inside the rail; a terminal circle's corner is not a hit; the rail has no chevron hit targets"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::sidebar_rail::tests::hit_test_finds_the_button_and_each_cell",
+  "noriba-gui[test:sidebar_collapse]::rail_cells_activate_projects_and_terminals_like_the_rows",
+]
+
+[[item]]
+id = "SIDEBAR-008"
+title = "While collapsed there is no splitter: no hit, no resize cursor, a press in the gap starts no drag; a toggle (button or shortcut) during a drag ends it and later moves do not change the width"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::widget_tree::build::rail_tests::expanded_tree_has_a_splitter_and_active_flags",
+  "noriba-gui[test:sidebar_collapse]::collapsed_sidebar_has_no_splitter_hit_or_resize_cursor",
+  "noriba-gui[test:sidebar_collapse]::toggling_ends_a_splitter_drag",
+  "noriba-gui[test:sidebar_collapse]::a_splitter_drag_cannot_survive_a_collapse_click",
+  "noriba-gui[test:sidebar_collapse]::ctrl_shift_b_during_a_splitter_drag_ends_the_drag",
+]
+
+[[item]]
+id = "SIDEBAR-009"
+title = "sidebar_collapsed is written to workspace.toml and read back (with the width it had); a file without the key opens expanded"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::workspace::tests::sidebar_collapsed_round_trips_and_defaults_to_false",
+  "noriba-gui[lib]::state::persist::tests::sidebar_collapsed_survives_a_workspace_file_round_trip",
+]
+
+[[item]]
+id = "SIDEBAR-010"
+title = "A restored sidebar_width is clamped to 216..=500 (NaN / infinite -> 288) and the splitter shares those limits; at 216 \"PROJECTS\" fits beside the three header buttons"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::state::persist::tests::restored_sidebar_width_is_clamped_and_non_finite_falls_back",
+  "noriba-gui[lib]::state::persist::tests::sidebar_width_limits_are_the_gallery_ones",
+  "noriba-gallery[lib]::widgets::sidebar::tests::minimum_width_is_216",
+  "noriba-gallery[lib]::widgets::sidebar_header::tests::projects_label_fits_at_the_minimum_sidebar_width",
+  "noriba-gallery[lib]::widgets::sidebar_header::tests::label_rect_ends_before_the_settings_button",
+]
+
+[[item]]
+id = "SIDEBAR-011"
+title = "Pixel: the collapsed-rail scene with a viewer (sidebar-collapsed), the expanded header with «, and the gallery's SidebarRail section match the blessed baselines"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "gate:pixel-gui",
+  "gate:pixel-gallery",
+]
+
+# Hover fades are time-driven and the snapshot frames have no pointer.
+[[item]]
+id = "SIDEBAR-012"
+title = "With a real mouse: hovering « / », a project square and a terminal circle shows the hover tint in the cell's own shape (square / circle), the separators and dots look right at 100% and 150%"
+introduced = "v0.5.1"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gallery/src/widgets/sidebar_rail.rs",
+  "crates/noriba-gui/src/widget_tree/draw/sidebar.rs",
+]
+steps = """
+1. Open noriba with two projects (one expanded with three terminals, one with a waiting agent)
+2. Collapse with the « button; hover », each project square and each terminal circle
+3. Repeat on a 150% monitor
+"""
+expect = "Hover tints follow the cell shape; separators are crisp single lines; ✋ cells have the amber circle"

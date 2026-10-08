@@ -357,6 +357,15 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   at once with no reload. Never re-arm the reload on the shell's `ready`. macOS: `allowsLinkPreview` stays off, only
   `noriba-viewer://app/` is navigable, and a stopped scheme task is never answered.
 
+### Sidebar (v0.5.1)
+- The collapsed rail reuses the expanded rows' `WidgetId`s (`SidebarProject` / `TerminalListItem`)
+  on `SidebarRail` cells placed by `build_rail_rows`; only `«` / `»` have their own ids. Never add
+  a rail-only id for a cell.
+- While `sidebar_collapsed` no `WidgetNode::Splitter` is emitted (no hit, no cursor, no drag) and
+  `App::toggle_sidebar` ends a drag in progress.
+- Collapsing never changes `sidebar_width`; `AppState::SIDEBAR_MIN_PX` / `MAX_PX` alias
+  `Sidebar::MIN_WIDTH_PX` / `MAX_WIDTH_PX`, and a restored width is clamped (non-finite -> default).
+
 ### Notifications and attention
 - `run_notification_syncs` is the single Phase A entry for attention / notification / focus
   reports; OSC 133 D is applied last. BELs are drained exactly once per frame by
