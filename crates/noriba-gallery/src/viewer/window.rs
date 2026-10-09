@@ -65,12 +65,17 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    pub fn new(hwnd: HWND, width: u32, height: u32, dpi_scale: f32) -> Result<Self> {
+    pub fn new(
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+        dpi_scale: f32,
+        palette: Palette,
+    ) -> Result<Self> {
         let dpi_scale = dpi_scale.max(0.1);
         let mut backend =
             D2dBackend::new(hwnd, width, height, dpi_scale).context("D2dBackend::new")?;
         let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
-        let palette = Palette::mint_and_sky_studio_light();
         let elevation_shadows = [
             ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0, &palette)
                 .context("bake Level1 shadow")?,
@@ -221,7 +226,7 @@ impl Viewer {
     }
 }
 
-pub fn run() -> Result<()> {
+pub fn run(palette: Palette) -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
@@ -269,7 +274,7 @@ pub fn run() -> Result<()> {
         let dpi = GetDpiForWindow(hwnd);
         let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
 
-        let viewer = Box::new(Viewer::new(hwnd, cw, ch, dpi_scale)?);
+        let viewer = Box::new(Viewer::new(hwnd, cw, ch, dpi_scale, palette)?);
         let leaked = Box::into_raw(viewer);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, leaked as isize);
 

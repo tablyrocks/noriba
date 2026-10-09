@@ -111,7 +111,7 @@ define_class!(
 
 impl GalleryView {
     /// Creates a new `GalleryView` backed by a layer-hosted `CAMetalLayer`.
-    pub fn new(mtm: MainThreadMarker, frame: NSRect) -> Result<Retained<Self>> {
+    pub fn new(mtm: MainThreadMarker, frame: NSRect, palette: Palette) -> Result<Retained<Self>> {
         let this = Self::alloc(mtm).set_ivars(GalleryViewIvars::default());
         // SAFETY: `initWithFrame:` is NSView's designated initializer; `this`
         // is freshly allocated and `frame` is a valid, finite NSRect.
@@ -141,7 +141,6 @@ impl GalleryView {
         let fonts = UiFonts::new(backend.font_loader())
             .map_err(|e| anyhow::anyhow!("failed to create UiFonts: {:?}", e))?;
 
-        let palette = Palette::mint_and_sky_studio_light();
         let elevation_shadows = [
             ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0, &palette)
                 .map_err(|e| anyhow::anyhow!("failed to bake Level1 shadow: {:?}", e))?,
@@ -327,7 +326,7 @@ impl AppDelegate {
 }
 
 /// Run the macOS native gallery viewer with AppKit and Metal.
-pub fn run() -> Result<()> {
+pub fn run(palette: Palette) -> Result<()> {
     let mtm = MainThreadMarker::new()
         .ok_or_else(|| anyhow::anyhow!("noriba-gallery run must run on the main thread"))?;
 
@@ -361,7 +360,7 @@ pub fn run() -> Result<()> {
     window.setTitle(ns_string!("noriba gallery"));
     window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
-    let view = GalleryView::new(mtm, frame)?;
+    let view = GalleryView::new(mtm, frame, palette)?;
     window.setContentView(Some(view.as_super()));
     window.makeFirstResponder(Some(view.as_super()));
 

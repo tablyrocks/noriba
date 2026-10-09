@@ -8,6 +8,7 @@
 pub mod elevation;
 pub mod palette;
 pub mod radius;
+pub mod themes;
 pub mod typography;
 
 pub use elevation::{Elevation, ShadowLayer};
