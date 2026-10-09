@@ -28,4 +28,9 @@ fn wm_noriba_os_notify_activates_the_clicked_terminal() {
         Some(bg),
         "a bad id is ignored"
     );
+    assert_eq!(
+        h.handler().app().window().test_bring_to_front_requests(),
+        1,
+        "a bad id never brings noriba forward"
+    );
 }
