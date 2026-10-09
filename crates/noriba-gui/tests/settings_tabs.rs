@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use noriba_config::settings::TerminalSettings;
+use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::{KeyMods, Rect};
 use noriba_gallery::tokens::Palette;
 use noriba_gallery::ui_fonts::UiFonts;
@@ -28,6 +29,9 @@ const VK_RETURN: u32 = 0x0D;
 const VK_TAB: u32 = 0x09;
 const VK_LEFT: u32 = 0x25;
 const VK_RIGHT: u32 = 0x27;
+const VK_UP: u32 = 0x26;
+const VK_DOWN: u32 = 0x28;
+const VK_SPACE: u32 = 0x20;
 
 fn sample_fonts() -> Arc<Vec<String>> {
     Arc::new(vec![
@@ -204,7 +208,10 @@ fn tab_order_stays_inside_each_tab() {
     ];
     assert_eq!(s.focus_order(), terminal);
     s.set_tab(SettingsTab::Appearance);
-    assert_eq!(s.focus_order(), vec![F::Tabs, F::Cancel, F::Save]);
+    assert_eq!(
+        s.focus_order(),
+        vec![F::Tabs, F::ThemeMode, F::ThemeTiles, F::Cancel, F::Save]
+    );
     s.set_tab(SettingsTab::Notifications);
     assert_eq!(
         s.focus_order(),
@@ -454,4 +461,188 @@ fn ctrl_tab_through_the_router_switches_tabs_and_types_nothing_windows_scheme() 
 #[test]
 fn ctrl_tab_through_the_router_switches_tabs_and_types_nothing_mac_scheme() {
     ctrl_tab_through_the_router(ShortcutScheme::Mac);
+}
+
+fn appearance_state(theme: AppTheme) -> TerminalSettingsState {
+    let mut modal = settings_modal().with_appearance(theme);
+    let ModalForm::TerminalSettings(s) = std::mem::replace(
+        &mut modal.form,
+        ModalForm::ShellPicker { last_spawned: None },
+    ) else {
+        unreachable!()
+    };
+    let mut s = *s;
+    s.set_tab(SettingsTab::Appearance);
+    s
+}
+
+#[test]
+fn appearance_tab_starts_from_the_applied_theme() {
+    let theme = AppTheme {
+        concept: ThemeConcept::Cool,
+        mode: ThemeMode::Dark,
+    };
+    let s = appearance_state(theme);
+    assert_eq!(s.app_theme, theme);
+    assert_eq!(s.app_theme_to_commit(), theme);
+}
+
+#[test]
+fn reopening_settings_shows_the_applied_theme_selected() {
+    let mut app = App::new_test_app().expect("test app");
+    let theme = AppTheme {
+        concept: ThemeConcept::Pro,
+        mode: ThemeMode::Dark,
+    };
+    app.settings.appearance.theme = theme.concept;
+    app.settings.appearance.mode = theme.mode;
+    app.open_terminal_settings_modal();
+    assert_eq!(top_settings(&app).app_theme, theme, "not Sky Light");
+    let mut modal = app.pop_modal().expect("modal");
+    set_tab(&mut modal, SettingsTab::Appearance);
+    let ModalFormView::TerminalSettings(view) =
+        modal.build_form_view(&[], Rect::new(0.0, 0.0, 1280.0, 900.0))
+    else {
+        panic!("terminal settings view");
+    };
+    let selected: Vec<&str> = view
+        .theme_tiles
+        .iter()
+        .filter(|t| t.selected)
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(selected, ["Pro"]);
+    let modes: Vec<bool> = view.theme_modes.iter().map(|m| m.2).collect();
+    assert_eq!(modes, [false, true], "Dark selected");
+}
+
+#[test]
+fn appearance_focus_order_and_mode_toggle() {
+    use TerminalSettingsFocus as F;
+    let mut s = appearance_state(AppTheme::default());
+    assert_eq!(
+        s.focus_order(),
+        vec![F::Tabs, F::ThemeMode, F::ThemeTiles, F::Cancel, F::Save]
+    );
+    s.focused_control = F::ThemeMode;
+    s.handle_key(VK_RIGHT, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::Dark);
+    s.handle_key(VK_SPACE, KeyMods::default(), None);
+    assert_eq!(s.app_theme.mode, ThemeMode::Light);
+    assert!(matches!(
+        s.handle_key(VK_RETURN, KeyMods::default(), None),
+        ModalKeyAction::Ignore
+    ));
+    assert_eq!(
+        s.app_theme.mode,
+        ThemeMode::Dark,
+        "Enter toggles, never confirms"
+    );
+    s.handle_click(WidgetId::TerminalSettingsThemeMode(ThemeMode::Light));
+    assert_eq!(s.app_theme.mode, ThemeMode::Light);
+    assert_eq!(s.focused_control, F::ThemeMode);
+}
+
+#[test]
+fn arrows_move_inside_the_4x2_tiles_without_wrapping() {
+    use ThemeConcept as C;
+    let mut s = appearance_state(AppTheme::default());
+    s.focused_control = TerminalSettingsFocus::ThemeTiles;
+    let key = |s: &mut TerminalSettingsState, vk| {
+        s.handle_key(vk, KeyMods::default(), None);
+    };
+    key(&mut s, VK_LEFT);
+    assert_eq!(s.app_theme.concept, C::Sky, "left edge");
+    key(&mut s, VK_RIGHT);
+    assert_eq!(s.app_theme.concept, C::Ocean);
+    key(&mut s, VK_DOWN);
+    assert_eq!(
+        s.app_theme.concept,
+        C::Cool,
+        "Ocean (row 0, col 1) -> Cool (row 1, col 1)"
+    );
+    key(&mut s, VK_DOWN);
+    assert_eq!(s.app_theme.concept, C::Cool, "bottom edge");
+    key(&mut s, VK_RIGHT);
+    key(&mut s, VK_RIGHT);
+    key(&mut s, VK_RIGHT);
+    assert_eq!(s.app_theme.concept, C::Pop, "right edge");
+    key(&mut s, VK_UP);
+    assert_eq!(s.app_theme.concept, C::Meadow);
+    s.handle_click(WidgetId::TerminalSettingsThemeTile(C::Cute));
+    assert_eq!(s.app_theme.concept, C::Cute);
+    assert_eq!(s.focused_control, TerminalSettingsFocus::ThemeTiles);
+}
+
+#[test]
+fn tiles_show_each_concept_in_the_selected_mode() {
+    let mut modal = settings_modal().with_appearance(AppTheme {
+        concept: ThemeConcept::Meadow,
+        mode: ThemeMode::Dark,
+    });
+    set_tab(&mut modal, SettingsTab::Appearance);
+    let ModalFormView::TerminalSettings(view) =
+        modal.build_form_view(&[], Rect::new(0.0, 0.0, 1280.0, 900.0))
+    else {
+        panic!("terminal settings view");
+    };
+    assert_eq!(view.theme_tiles.len(), 8);
+    let names: Vec<&str> = view.theme_tiles.iter().map(|t| t.name).collect();
+    assert_eq!(
+        names,
+        [
+            "Sky", "Ocean", "Mountain", "Meadow", "Cute", "Cool", "Pro", "Pop"
+        ]
+    );
+    let dark_ocean = Palette::for_theme(AppTheme {
+        concept: ThemeConcept::Ocean,
+        mode: ThemeMode::Dark,
+    });
+    assert_eq!(
+        view.theme_tiles[1].strip,
+        [
+            dark_ocean.canvas,
+            dark_ocean.primary,
+            dark_ocean.secondary,
+            dark_ocean.terminal_bg
+        ]
+    );
+    let selected: Vec<bool> = view.theme_tiles.iter().map(|t| t.selected).collect();
+    assert_eq!(selected.iter().filter(|s| **s).count(), 1);
+    assert!(view.theme_tiles[3].selected, "Meadow");
+    let r0 = view.theme_tiles[0].rect;
+    let r4 = view.theme_tiles[4].rect;
+    assert!(r4.y > r0.y && (r4.x - r0.x).abs() < 0.5, "4 per row");
+}
+
+#[test]
+fn appearance_controls_take_clicks_only_on_their_tab() {
+    let mut modal = settings_modal();
+    set_tab(&mut modal, SettingsTab::Appearance);
+    let (texts, hits) = draw_native(&mut modal);
+    assert!(texts.iter().any(|t| t == "App Theme"));
+    assert!(texts.iter().any(|t| t == "Cool"));
+    for concept in ThemeConcept::ALL {
+        assert!(
+            hits.rect_of(&WidgetId::TerminalSettingsThemeTile(concept))
+                .is_some(),
+            "{concept:?} tile is hit-testable"
+        );
+    }
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        assert!(
+            hits.rect_of(&WidgetId::TerminalSettingsThemeMode(mode))
+                .is_some()
+        );
+    }
+    set_tab(&mut modal, SettingsTab::Notifications);
+    let (_, hits) = draw_native(&mut modal);
+    assert!(
+        hits.rect_of(&WidgetId::TerminalSettingsThemeTile(ThemeConcept::Sky))
+            .is_none()
+    );
+    assert!(
+        hits.rect_of(&WidgetId::TerminalSettingsThemeMode(ThemeMode::Dark))
+            .is_none()
+    );
 }

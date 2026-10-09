@@ -259,6 +259,8 @@ pub fn widget_id_to_action(
             Some(WidgetAction::TerminalSettingsSchemeScrollbarDown { at_y: hit_y })
         }
         WidgetId::TerminalSettingsTab(_)
+        | WidgetId::TerminalSettingsThemeMode(_)
+        | WidgetId::TerminalSettingsThemeTile(_)
         | WidgetId::TerminalSettingsFontFilter
         | WidgetId::TerminalSettingsFontItem(_)
         | WidgetId::TerminalSettingsFontSizeField

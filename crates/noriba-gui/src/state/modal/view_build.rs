@@ -1,11 +1,15 @@
 //! View builder for the Terminal Settings modal.
 
+use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::{ModalButtonKind, Rect};
+use noriba_gallery::tokens::Palette;
 use noriba_gallery::widgets::ModalFrame;
 
 use super::terminal_settings::{self, SettingsTab, TerminalSettingsState};
 use crate::widget_id::WidgetId;
-use crate::widget_tree::node::{ButtonView, ModalFormView, TerminalSettingsView, TextFieldView};
+use crate::widget_tree::node::{
+    ButtonView, ModalFormView, TerminalSettingsView, TextFieldView, ThemeTileView,
+};
 
 /// Build the `ModalFormView` of the Settings modal. `rect` is the modal
 /// frame rect. Every tab's rects are built; draw and hit test use only the
@@ -270,6 +274,52 @@ pub(super) fn terminal_settings_view(
         WidgetId::TerminalSettingsRightClickPaste,
     );
 
+    // Appearance tab
+    let theme_modes = [
+        (ThemeMode::Light, "\u{2600} Light"),
+        (ThemeMode::Dark, "\u{263E} Dark"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (mode, label))| {
+        let selected = state.app_theme.mode == mode;
+        (
+            Rect::new(x0 + i as f32 * 116.0, rect.y + 102.0, 112.0, 28.0),
+            label,
+            selected,
+            state.focused_control == terminal_settings::TerminalSettingsFocus::ThemeMode
+                && selected,
+            WidgetId::TerminalSettingsThemeMode(mode),
+        )
+    })
+    .collect();
+    let theme_tiles = ThemeConcept::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(i, concept)| {
+            let p = Palette::for_theme(AppTheme {
+                concept,
+                mode: state.app_theme.mode,
+            });
+            let selected = concept == state.app_theme.concept;
+            ThemeTileView {
+                rect: Rect::new(
+                    x0 + (i % 4) as f32 * 128.0,
+                    rect.y + 146.0 + (i / 4) as f32 * 88.0,
+                    116.0,
+                    76.0,
+                ),
+                name: concept.display_name(),
+                strip: [p.canvas, p.primary, p.secondary, p.terminal_bg],
+                selected,
+                focused: selected
+                    && state.focused_control
+                        == terminal_settings::TerminalSettingsFocus::ThemeTiles,
+                widget_id: WidgetId::TerminalSettingsThemeTile(concept),
+            }
+        })
+        .collect();
+
     // Notifications tab
     // 1. Bell Notification
     let bell_rect = Rect::new(x0, rect.y + 102.0, 230.0, 28.0);
@@ -336,6 +386,8 @@ pub(super) fn terminal_settings_view(
         title,
         tab: state.tab,
         tabs,
+        theme_modes,
+        theme_tiles,
         selected_font: state.selected_font.clone(),
         font_badge_rect,
         font_filter: TextFieldView {

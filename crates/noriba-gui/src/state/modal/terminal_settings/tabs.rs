@@ -60,7 +60,7 @@ impl TerminalSettingsState {
                 F::CopyOnSelect,
                 F::RightClickPaste,
             ]),
-            SettingsTab::Appearance => {}
+            SettingsTab::Appearance => order.extend([F::ThemeMode, F::ThemeTiles]),
             SettingsTab::Notifications => {
                 order.extend([F::BellMode, F::OsNotifications]);
                 if self.os_notifications {

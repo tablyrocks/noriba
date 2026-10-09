@@ -97,6 +97,10 @@ pub enum WidgetId {
     ShellPickerCancelButton,
     /// Settings modal (v0.5.3): one heading of the tab strip.
     TerminalSettingsTab(SettingsTab),
+    /// Appearance tab (v0.5.3): the Light / Dark button for a mode.
+    TerminalSettingsThemeMode(noriba_config::ThemeMode),
+    /// Appearance tab (v0.5.3): the tile of a theme concept.
+    TerminalSettingsThemeTile(noriba_config::ThemeConcept),
     /// Terminal Settings modal (v0.4.0): font search filter field.
     TerminalSettingsFontFilter,
     /// Terminal Settings modal (v0.4.0): font candidate list container.

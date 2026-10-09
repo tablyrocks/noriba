@@ -7,7 +7,7 @@ use noriba_config::settings::{
     ClipboardSettings, CursorSettings, FontSettings, NotificationSettings, OptionAsMeta,
     TerminalSettings,
 };
-use noriba_config::{BellStyle, SerdeCursorStyle};
+use noriba_config::{AppTheme, BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{Rect, TextField};
 
 use crate::shortcut::ShortcutScheme;
@@ -56,6 +56,10 @@ pub enum TerminalSettingsFocus {
     RightClickPaste,
     OsNotifications,
     HideMessage,
+    /// v0.5.3: the Light / Dark switch of the Appearance tab.
+    ThemeMode,
+    /// v0.5.3: the 4 x 2 theme tiles of the Appearance tab.
+    ThemeTiles,
     Cancel,
     Save,
 }
@@ -106,6 +110,8 @@ pub struct TerminalSettingsState {
     pub os_notifications: bool,
     /// v0.5.2: [notification] os_notifications_hide_body.
     pub hide_message: bool,
+    /// v0.5.3: the edited app theme (applied on Save only).
+    pub app_theme: AppTheme,
     /// v0.5.2: why OS notifications cannot be shown (spec §7.2).
     pub os_notify_hint: Option<&'static str>,
     pub option_as_meta: OptionAsMeta,
@@ -183,6 +189,7 @@ impl TerminalSettingsState {
             os_notifications: NotificationSettings::default().os_notifications,
             hide_message: NotificationSettings::default().os_notifications_hide_body,
             os_notify_hint: None,
+            app_theme: AppTheme::default(),
             option_as_meta: OptionAsMeta::default(),
             bottom_left: BottomLeftPanel::WslTranslatePaths,
             focused_control: TerminalSettingsFocus::FontFilter,
@@ -229,6 +236,10 @@ impl TerminalSettingsState {
         (self.os_notifications, self.hide_message)
     }
 
+    pub fn app_theme_to_commit(&self) -> AppTheme {
+        self.app_theme
+    }
+
     pub fn focused_widget_id(&self) -> WidgetId {
         match self.focused_control {
             TerminalSettingsFocus::Tabs => WidgetId::TerminalSettingsTab(self.tab),
@@ -251,6 +262,12 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::RightClickPaste => WidgetId::TerminalSettingsRightClickPaste,
             TerminalSettingsFocus::OsNotifications => WidgetId::TerminalSettingsOsNotifications,
             TerminalSettingsFocus::HideMessage => WidgetId::TerminalSettingsHideMessage,
+            TerminalSettingsFocus::ThemeMode => {
+                WidgetId::TerminalSettingsThemeMode(self.app_theme.mode)
+            }
+            TerminalSettingsFocus::ThemeTiles => {
+                WidgetId::TerminalSettingsThemeTile(self.app_theme.concept)
+            }
             TerminalSettingsFocus::Cancel => WidgetId::TerminalSettingsCancel,
             TerminalSettingsFocus::Save => WidgetId::TerminalSettingsSave,
         }

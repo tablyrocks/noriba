@@ -223,6 +223,14 @@ impl Modal {
         self
     }
 
+    /// Start the Appearance tab from the applied app theme (v0.5.3).
+    pub fn with_appearance(mut self, theme: noriba_config::AppTheme) -> Self {
+        if let ModalForm::TerminalSettings(state) = &mut self.form {
+            state.app_theme = theme;
+        }
+        self
+    }
+
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         match &mut self.form {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {

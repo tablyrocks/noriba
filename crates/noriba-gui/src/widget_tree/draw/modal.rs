@@ -265,7 +265,14 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
                         hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
                     }
                 }
-                SettingsTab::Appearance => {}
+                SettingsTab::Appearance => {
+                    for (rect, _, _, _, wid) in &view.theme_modes {
+                        hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                    }
+                    for tile in &view.theme_tiles {
+                        hits.push(tile.rect, 0.0, tile.widget_id.clone());
+                    }
+                }
                 SettingsTab::Notifications => {
                     hits.push(
                         view.bell_mode.0,

@@ -298,7 +298,8 @@ impl App {
         .with_os_notify(
             &self.settings.notification,
             crate::os_notify::hint_for(self.window().os_notify_availability()),
-        );
+        )
+        .with_appearance(self.settings.appearance.app_theme());
         self.push_modal(modal);
     }
 
