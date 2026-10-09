@@ -1843,6 +1843,36 @@ tag `v0.5.2`.
   brought forward. Docs: a click on a notification left by a crash activates the restored
   terminal (terminal ids and the instance key persist across runs), so spec §6 / OSNOTIFY-010 no
   longer say "switches nothing"; the short-window overlap row (roadmap §5.3) has the 660 DIP
-  numbers; the UN delegate selectors have no MEV rows (same reason as `side_effects`). Tracked in
-  §5.3: the stale gallery scene, no automated test for the depth-0 toast flush, small test gaps.
+  numbers; the UN delegate selectors have no MEV rows (same reason as `side_effects`). Tracked in §5.3: the stale gallery scene, no automated test for the depth-0 toast flush, small test gaps.
 
+## v0.5.3 app themes
+
+Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.3-app-themes-design.md`, plan
+`docs/superpowers/plans/2026-10-09-noriba-v0.5.3-app-themes.md`, branch
+`feature/v0.5.3-app-themes`.
+
+- What it does: GUI color theme selection across 8 concepts (Sky, Ocean, Mountain, Meadow,
+  Cute, Cool, Pro, Pop) × Light / Dark = 16 themes (default: Sky Light). Settings modal is
+  split into three tabs: Terminal, Appearance, and Notifications (modal size 540 × 600 DIP;
+  internal type names unchanged). Dark themes automatically apply dark window chrome:
+  immersive dark mode via DWM on Windows and DarkAqua appearance via AppKit on macOS.
+- Palette & colors: Every UI color and the shadow tint now come strictly from `Palette`
+  (expanded to 33 role-named fields; `Rgb::new` literals eliminated outside tokens/themes and
+  tests). Elevation shadows dynamically derive their primary/secondary tints from the active
+  palette. The legacy v0.2 `mint_and_sky_studio_light` constructor is retired; `Palette::for_theme`
+  builds palettes from per-concept `ThemeCore` definitions. Contrast rules enforced by tests.
+- Lenient serde: `[appearance]` section with `theme` and `mode` keys uses lenient deserialization:
+  an unknown or mistyped string value falls back to the default with a `tracing::warn!`, ensuring
+  `settings.toml` is never quarantined or corrupted by hand edits.
+- Apply pipeline: Settings modal changes apply on Save only; Cancel / Esc discards all edits.
+  `App::apply_theme` orchestrates palette swap, shadow rebake, window chrome update, and redraw.
+  Save without a theme change skips rebaking.
+- Platform window chrome:
+  - Windows: queued `DwmSetWindowAttribute` (`DWMWA_USE_IMMERSIVE_DARK_MODE`) applied by
+    `appearance::flush` at dispatch depth 0 (before `modal::flush_all`) or before the message loop starts.
+  - macOS: `setAppearance` dispatched asynchronously on the main queue through `side_effects`
+    (`SideEffect::Appearance`), avoiding mutation while `App` is borrowed. Window appearance is
+    also set at boot before ordering front to eliminate light flash on dark themes.
+- QA: `docs/qa/appearance.toml` (APPEAR-001..007 auto, APPEAR-008..010 manual); MEV-043 (`macos_events`).
+- Gate 1: Windows `f5acbf1` (2,762 passed / 0 failed / 10 ignored) and macOS `02e2f99` (with 11/11 gates passing on both OSes); `cargo xtask qa status v0.5.3` reported 0 automated problems.
+- Gate 2 (whole-branch review): Ready to merge (Critical 0 / Important 0 / Minor 0). All review focus invariants (lenient serde, Ctrl+Tab priority, Cancel discard, unchanged Save skip, reopen state) and platform-specific window chrome rules verified.

@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.2** (OS notifications when an agent starts waiting; previous: v0.5.1, the
-sidebar collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.3** (app themes: 8 concepts × Light / Dark from the Settings modal's Appearance tab; previous: v0.5.2,
+OS notifications when an agent starts waiting; v0.5.1, the sidebar collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on
 macOS — and the first public release on both OSes).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
@@ -391,6 +391,14 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   For the same reason the UN delegate selectors (`willPresentNotification:`, `didReceiveNotificationResponse:`) have no MEV rows.
 - An open Terminal Settings hint is refreshed in Phase A (`App::sync_os_notify_hint`), so a platform whose availability changes
   on its own must wake a frame (Windows `os_notify::flush` posts `WM_NORIBA_WAKE`, macOS dispatches `OsNotifyStatusChanged`).
+
+### App themes (v0.5.3)
+- Colors come only from `Palette`; no `Rgb::new` outside `tokens/palette.rs`, `tokens/themes/` and tests.
+- A theme change goes only through `App::apply_theme` (swap palette, rebake shadows, `Window::set_dark_chrome`, invalidate).
+- `[appearance]` enums are lenient: an unknown string value falls back to the default with a warning, never failing or quarantining `settings.toml`.
+- Windows: dark title bar DWM call is applied by `appearance::flush` at dispatch depth 0 (before `modal::flush_all`) or before the message loop.
+- macOS: window appearance runs on its own main-queue turn through `side_effects` (`SideEffect::Appearance`).
+- Settings tabs: internal names stay `TerminalSettings*`, modal size is 540 × 600 DIP, focus order comes from `focus_order()`.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

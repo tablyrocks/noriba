@@ -9,8 +9,9 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.2** (OS notifications when an agent starts waiting). **v0.5.1** collapsed
-the sidebar into a narrow rail, and **v0.5.0** — the Markdown file viewer — was the first
+Currently at **v0.5.3** (app themes: 8 concepts × Light / Dark from the Settings modal's
+Appearance tab). **v0.5.2** added OS notifications when an agent starts waiting, **v0.5.1**
+collapsed the sidebar into a narrow rail, and **v0.5.0** — the Markdown file viewer — was the first
 release on both Windows and macOS (Apple Silicon).
 
 noriba is a personal project being developed towards an open-source release. Release
@@ -80,8 +81,8 @@ notes for every version are in [`docs/history.md`](docs/history.md).
 ### Look and desktop integration
 - GPU-accelerated rendering (Direct2D + DirectWrite + DirectComposition / Metal + CoreText),
   wide-character and emoji aware cursor, enclosed alphanumerics (①, ❶) kept in one cell.
-- **Terminal Settings** (`Ctrl+,` / `⌘,`): font family and size, cursor style and blink,
-  11 colour schemes with a live preview, bell, drag and drop, clipboard.
+- **Settings** (`Ctrl+,` / `⌘,`): tabbed modal (Terminal, Appearance, Notifications) covering
+  font family and size, cursor style and blink, 11 terminal colour schemes, app themes, bell, and clipboard.
 - Native dialogs: every modal is its own window on Windows and a sheet on macOS.
 - Native menu bar (Windows: File / Edit / View / Help; macOS: noriba / Shell / Edit / View /
   Window) with an About box showing the version and commit.
@@ -175,6 +176,20 @@ noriba-cli close              # close it
 - Known limitation (macOS): if two noriba apps with the same bundle id `rocks.tably.noriba` run at
   once (for example `target/bundle/noriba.app` next to `/Applications/noriba.app`), macOS may deliver
   a notification click to the other app, which then comes forward. Quit one of them.
+
+### Appearance
+
+- Open **Settings** (`Ctrl+,` / `⌘,`) and switch to the **Appearance** tab to choose the GUI theme.
+- **8 Concepts × Light / Dark** (16 themes total; default is Sky Light):
+  - **Sky**, **Ocean**, **Mountain**, **Meadow**, **Cute**, **Cool**, **Pro**, **Pop**
+- Dark themes automatically apply dark window chrome (DWM immersive dark mode on Windows, DarkAqua appearance on macOS).
+- Themes apply on **Save**; Cancel / Esc discards edits.
+- Stored under `[appearance]` in `settings.toml`:
+  ```toml
+  [appearance]
+  theme = "sky"   # sky, ocean, mountain, meadow, cute, cool, pro, pop
+  mode = "light"  # light, dark
+  ```
 
 ### Settings and data
 

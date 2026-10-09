@@ -1,7 +1,5 @@
-//! Mint & Sky Studio color palette (spec §6.1).
-//!
-//! Values are the design-system-authoritative hex codes from the
-//! DESIGN.md — never round, blend, or approximate them here.
+//! The color palette type (spec §6.1). The values of the 16 app themes
+//! live in `tokens::themes` (`Palette::for_theme`).
 
 use noriba_render::Color;
 
@@ -44,89 +42,61 @@ impl From<Rgb> for Color {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
-    // Canvas & Surface (light chrome)
-    pub canvas_bg: Rgb,
-    pub canvas_sky_tint: Rgb,
-    pub surface_card: Rgb,
-    pub surface_mint_subtle: Rgb,
-    pub surface_sky_subtle: Rgb,
-    // Brand chromatic
-    pub primary_teal: Rgb,
-    pub primary_teal_soft: Rgb,
-    pub secondary_sky: Rgb,
-    pub secondary_sky_soft: Rgb,
-    pub tertiary_mint: Rgb,
-    pub tertiary_mint_soft: Rgb,
-    // Text
+    // Canvas & surfaces
+    pub canvas: Rgb,
+    pub surface: Rgb,
+    /// Subtle fill tinted toward `tertiary` (hover rows, chips).
+    pub surface_subtle: Rgb,
+    /// Subtle fill tinted toward `secondary`.
+    pub surface_secondary_subtle: Rgb,
+    // Brand roles
+    pub primary: Rgb,
+    pub primary_soft: Rgb,
+    /// Text and icons drawn on `primary_soft`.
+    pub on_primary_soft: Rgb,
+    pub secondary: Rgb,
+    pub secondary_soft: Rgb,
+    pub tertiary: Rgb,
+    // Text & lines
     pub on_surface: Rgb,
     pub on_surface_variant: Rgb,
-    pub on_teal: Rgb,
     pub outline: Rgb,
     pub outline_variant: Rgb,
-    // Terminal core (dark)
+    // Terminal card chrome (dark in every theme)
     pub terminal_bg: Rgb,
     pub terminal_header: Rgb,
     pub terminal_border: Rgb,
-    /// Default terminal body text. Not in spec §6.1 — added in P2 because
-    /// the mockup's terminal output is `gray-300` and the crate forbids
-    /// hardcoded hex outside this file.
+    /// Default terminal body text in the chrome (headers, backdrop).
     pub terminal_fg: Rgb,
-    // Syntax (dark bg 上のパステル)
-    pub syntax_cyan: Rgb,
-    pub syntax_mint: Rgb,
-    pub syntax_sky: Rgb,
-    pub syntax_amber: Rgb,
-    pub syntax_rose: Rgb,
-    // Error
+    /// Backdrop glyph tones (`BackdropTone::Mint` / `Sky`).
+    pub terminal_accent_1: Rgb,
+    pub terminal_accent_2: Rgb,
+    // Status
     pub error: Rgb,
-    pub error_container: Rgb,
-    // Destructive (danger red for delete confirmations, etc.)
+    /// Destructive actions (delete confirmations, etc.).
     pub danger: Rgb,
-    /// v0.4.23: "waiting for input" accent (amber-500).
+    /// v0.4.23: "waiting for input" accent.
     pub attention: Rgb,
-    /// v0.4.23: fill of a waiting sidebar row (amber-100).
+    /// v0.4.23: fill of a waiting sidebar row.
     pub attention_soft: Rgb,
-}
-
-impl Palette {
-    /// The single Light theme (spec §6.1 verbatim). Future dark theme
-    /// lives in `mint_and_sky_studio_dark()`.
-    pub const fn mint_and_sky_studio_light() -> Self {
-        Self {
-            canvas_bg: Rgb::new(0xF4, 0xFA, 0xF8),
-            canvas_sky_tint: Rgb::new(0xF0, 0xF9, 0xFF),
-            surface_card: Rgb::new(0xFF, 0xFF, 0xFF),
-            surface_mint_subtle: Rgb::new(0xE6, 0xF7, 0xF3),
-            surface_sky_subtle: Rgb::new(0xE0, 0xF2, 0xFE),
-            primary_teal: Rgb::new(0x0D, 0x94, 0x88),
-            primary_teal_soft: Rgb::new(0x99, 0xF6, 0xE4),
-            secondary_sky: Rgb::new(0x02, 0x84, 0xC7),
-            secondary_sky_soft: Rgb::new(0xBA, 0xE6, 0xFD),
-            tertiary_mint: Rgb::new(0x05, 0x96, 0x69),
-            tertiary_mint_soft: Rgb::new(0xA7, 0xF3, 0xD0),
-            on_surface: Rgb::new(0x0A, 0x1E, 0x22),
-            on_surface_variant: Rgb::new(0x3D, 0x49, 0x47),
-            on_teal: Rgb::new(0x00, 0x50, 0x49),
-            outline: Rgb::new(0x6D, 0x7A, 0x77),
-            outline_variant: Rgb::new(0xBC, 0xC9, 0xC6),
-            terminal_bg: Rgb::new(0x0B, 0x0F, 0x17),
-            terminal_header: Rgb::new(0x11, 0x18, 0x27),
-            terminal_border: Rgb::new(0x1E, 0x29, 0x3B),
-            terminal_fg: Rgb::new(0xD1, 0xD5, 0xDB),
-            syntax_cyan: Rgb::new(0x67, 0xE8, 0xF9),
-            syntax_mint: Rgb::new(0x6E, 0xE7, 0xB7),
-            syntax_sky: Rgb::new(0x7D, 0xD3, 0xFC),
-            syntax_amber: Rgb::new(0xFC, 0xD3, 0x4D),
-            syntax_rose: Rgb::new(0xFD, 0xA4, 0xAF),
-            error: Rgb::new(0xBA, 0x1A, 0x1A),
-            error_container: Rgb::new(0xFF, 0xDA, 0xD6),
-            danger: Rgb::new(0xDC, 0x26, 0x26),
-            attention: Rgb::new(0xF5, 0x9E, 0x0B),
-            attention_soft: Rgb::new(0xFE, 0xF3, 0xC7),
-        }
-    }
+    /// Text on a `primary` fill (filled buttons).
+    pub on_primary: Rgb,
+    /// Text on a `danger` fill (destructive buttons).
+    pub on_danger: Rgb,
+    /// Modal scrim (alpha is applied by the drawer).
+    pub scrim: Rgb,
+    /// Visual bell flash over the terminal body.
+    pub bell_flash: Rgb,
+    /// Session status (preview card labels, completion toasts). They sit
+    /// on the dark terminal chrome in every theme.
+    pub status_running: Rgb,
+    pub status_success: Rgb,
+    pub status_failed: Rgb,
+    /// Tints of the elevation shadows (alpha lives in `elevation.rs`).
+    pub shadow_primary: Rgb,
+    pub shadow_secondary: Rgb,
 }
 
 #[cfg(test)]
@@ -163,41 +133,5 @@ mod tests {
         let c = Rgb::new(0, 0, 0);
         assert_eq!(c.to_rgba_f32(2.0)[3], 1.0);
         assert_eq!(c.to_rgba_f32(-0.5)[3], 0.0);
-    }
-
-    #[test]
-    fn light_palette_canvas_bg_matches_spec() {
-        let p = Palette::mint_and_sky_studio_light();
-        assert_eq!(p.canvas_bg, Rgb::new(0xF4, 0xFA, 0xF8));
-    }
-
-    #[test]
-    fn light_palette_primary_teal_matches_spec() {
-        let p = Palette::mint_and_sky_studio_light();
-        assert_eq!(p.primary_teal, Rgb::new(0x0D, 0x94, 0x88));
-    }
-
-    #[test]
-    fn light_palette_terminal_bg_matches_spec() {
-        let p = Palette::mint_and_sky_studio_light();
-        assert_eq!(p.terminal_bg, Rgb::new(0x0B, 0x0F, 0x17));
-    }
-
-    #[test]
-    fn terminal_fg_is_the_mockups_gray_300() {
-        let p = Palette::mint_and_sky_studio_light();
-        assert_eq!(p.terminal_fg, Rgb::new(0xD1, 0xD5, 0xDB));
-    }
-
-    #[test]
-    fn danger_is_red_family() {
-        let palette = Palette::mint_and_sky_studio_light();
-        // R > 0.5, G < 0.3, B < 0.3
-        let r = palette.danger.r as f32 / 255.0;
-        let g = palette.danger.g as f32 / 255.0;
-        let b = palette.danger.b as f32 / 255.0;
-        assert!(r > 0.5, "danger.r should be > 0.5, was {}", r);
-        assert!(g < 0.3, "danger.g should be < 0.3, was {}", g);
-        assert!(b < 0.3, "danger.b should be < 0.3, was {}", b);
     }
 }

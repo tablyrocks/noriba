@@ -16,7 +16,7 @@ use noriba_gallery::primitives::{
     BodyMdCaretMetrics, ElevationShadow, FocusRing, IconName, InteractionState, ModalButton,
     ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField as GalleryTextField,
 };
-use noriba_gallery::tokens::{Palette, Radius, Rgb, TextStyle};
+use noriba_gallery::tokens::{Palette, Radius, TextStyle};
 use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
@@ -68,6 +68,8 @@ use modal::{draw_modal, draw_scrim, push_modal_hits};
 
 mod terminal_settings;
 use terminal_settings::draw_terminal_settings;
+
+mod settings_tabs;
 
 /// The App-owned bundle a live terminal grid is painted from. `None` at
 /// every call site until `App::render` has an active session to hand in
@@ -270,7 +272,7 @@ pub fn walk_and_draw(
                 opacity,
                 close_on_click: _,
             } => {
-                draw_scrim(canvas, *rect, *opacity);
+                draw_scrim(canvas, *rect, *opacity, palette);
                 if modal_active {
                     hits.push(*rect, 0.0, WidgetId::ModalScrim);
                 }

@@ -1,7 +1,7 @@
 //! Click and key handling for the Terminal Settings modal.
 
-use noriba_config::BellStyle;
 use noriba_config::settings::OptionAsMeta;
+use noriba_config::{BellStyle, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::{CursorDir, KeyMods};
 
 use super::*;
@@ -15,6 +15,19 @@ impl TerminalSettingsState {
     /// so a subsequent Tab picks up from the last-touched control.
     pub fn handle_click(&mut self, widget: WidgetId) {
         match widget {
+            WidgetId::TerminalSettingsTab(tab) => {
+                self.set_tab(tab);
+            }
+            WidgetId::TerminalSettingsThemeMode(mode) => {
+                self.app_theme.mode = mode;
+                self.focused_control = TerminalSettingsFocus::ThemeMode;
+                self.sync_focus();
+            }
+            WidgetId::TerminalSettingsThemeTile(concept) => {
+                self.app_theme.concept = concept;
+                self.focused_control = TerminalSettingsFocus::ThemeTiles;
+                self.sync_focus();
+            }
             WidgetId::TerminalSettingsFontFilter => {
                 self.focused_control = TerminalSettingsFocus::FontFilter;
                 self.sync_focus();
@@ -119,6 +132,52 @@ impl TerminalSettingsState {
         scheme: ShortcutScheme,
     ) -> ModalKeyAction {
         match vk {
+            // v0.5.3: tab switching comes first, so Ctrl+Tab never reaches
+            // the focused text field.
+            VK_TAB if mods.ctrl => {
+                let tab = if mods.shift {
+                    self.tab.prev()
+                } else {
+                    self.tab.next()
+                };
+                self.set_tab(tab);
+                ModalKeyAction::Ignore
+            }
+            VK_LEFT if self.focused_control == TerminalSettingsFocus::Tabs => {
+                self.set_tab(self.tab.prev());
+                ModalKeyAction::Ignore
+            }
+            VK_RIGHT if self.focused_control == TerminalSettingsFocus::Tabs => {
+                self.set_tab(self.tab.next());
+                ModalKeyAction::Ignore
+            }
+            VK_LEFT | VK_RIGHT | VK_SPACE | VK_RETURN
+                if self.focused_control == TerminalSettingsFocus::ThemeMode =>
+            {
+                self.app_theme.mode = match self.app_theme.mode {
+                    ThemeMode::Light => ThemeMode::Dark,
+                    ThemeMode::Dark => ThemeMode::Light,
+                };
+                ModalKeyAction::Ignore
+            }
+            VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN
+                if self.focused_control == TerminalSettingsFocus::ThemeTiles =>
+            {
+                let i = ThemeConcept::ALL
+                    .iter()
+                    .position(|c| *c == self.app_theme.concept)
+                    .unwrap_or(0);
+                let (row, col) = (i / 4, i % 4);
+                let (row, col) = match vk {
+                    VK_LEFT if col > 0 => (row, col - 1),
+                    VK_RIGHT if col < 3 => (row, col + 1),
+                    VK_UP if row > 0 => (row - 1, col),
+                    VK_DOWN if row < 1 => (row + 1, col),
+                    _ => (row, col),
+                };
+                self.app_theme.concept = ThemeConcept::ALL[row * 4 + col];
+                ModalKeyAction::Ignore
+            }
             VK_ESCAPE => ModalKeyAction::Cancel,
             VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
             VK_TAB => ModalKeyAction::FocusNext,
@@ -130,6 +189,9 @@ impl TerminalSettingsState {
                     ModalKeyAction::TerminalSettingsConfirm(settings, wsl)
                 }
                 TerminalSettingsFocus::Cancel => ModalKeyAction::Cancel,
+                TerminalSettingsFocus::Tabs
+                | TerminalSettingsFocus::ThemeMode
+                | TerminalSettingsFocus::ThemeTiles => ModalKeyAction::Ignore,
                 TerminalSettingsFocus::FontList => {
                     self.confirm_current_font();
                     ModalKeyAction::Ignore

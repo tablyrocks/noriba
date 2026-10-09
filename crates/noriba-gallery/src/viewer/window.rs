@@ -65,17 +65,23 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    pub fn new(hwnd: HWND, width: u32, height: u32, dpi_scale: f32) -> Result<Self> {
+    pub fn new(
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+        dpi_scale: f32,
+        palette: Palette,
+    ) -> Result<Self> {
         let dpi_scale = dpi_scale.max(0.1);
         let mut backend =
             D2dBackend::new(hwnd, width, height, dpi_scale).context("D2dBackend::new")?;
         let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
         let elevation_shadows = [
-            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0, &palette)
                 .context("bake Level1 shadow")?,
-            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0, &palette)
                 .context("bake Level2 shadow")?,
-            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0, &palette)
                 .context("bake TerminalGlow shadow")?,
         ];
         // The backend already pinned the text rendering params
@@ -92,7 +98,7 @@ impl Viewer {
             hwnd,
             backend,
             fonts,
-            palette: Palette::mint_and_sky_studio_light(),
+            palette,
             elevation_shadows,
             grid_painter,
             sample: crate::sample_terminal::build(60, 18),
@@ -124,7 +130,7 @@ impl Viewer {
             .begin_frame(self.dpi_scale)
             .context("begin_frame")?;
         let canvas = frame.canvas();
-        let [r, g, b, a] = self.palette.canvas_bg.to_rgba_f32(1.0);
+        let [r, g, b, a] = self.palette.canvas.to_rgba_f32(1.0);
         canvas.clear(Color { r, g, b, a });
         crate::viewer::sections::draw_primitives_page(
             canvas,
@@ -220,7 +226,7 @@ impl Viewer {
     }
 }
 
-pub fn run() -> Result<()> {
+pub fn run(palette: Palette) -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
@@ -268,7 +274,7 @@ pub fn run() -> Result<()> {
         let dpi = GetDpiForWindow(hwnd);
         let dpi_scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
 
-        let viewer = Box::new(Viewer::new(hwnd, cw, ch, dpi_scale)?);
+        let viewer = Box::new(Viewer::new(hwnd, cw, ch, dpi_scale, palette)?);
         let leaked = Box::into_raw(viewer);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, leaked as isize);
 

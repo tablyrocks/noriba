@@ -1,22 +1,44 @@
 //! View builder for the Terminal Settings modal.
 
+use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::{ModalButtonKind, Rect};
+use noriba_gallery::tokens::Palette;
 use noriba_gallery::widgets::ModalFrame;
 
-use super::terminal_settings::{self, TerminalSettingsState};
+use super::terminal_settings::{self, SettingsTab, TerminalSettingsState};
 use crate::widget_id::WidgetId;
-use crate::widget_tree::node::{ButtonView, ModalFormView, TerminalSettingsView, TextFieldView};
+use crate::widget_tree::node::{
+    ButtonView, ModalFormView, TerminalSettingsView, TextFieldView, ThemeTileView,
+};
 
-/// Build the `ModalFormView` of the Terminal Settings modal. `rect` is the
-/// modal frame rect.
+/// Build the `ModalFormView` of the Settings modal. `rect` is the modal
+/// frame rect. Every tab's rects are built; draw and hit test use only the
+/// current tab's (v0.5.3).
 pub(super) fn terminal_settings_view(
     state: &mut TerminalSettingsState,
     rect: Rect,
     title: String,
 ) -> ModalFormView {
     let x0 = rect.x + ModalFrame::BODY_PADDING_DIP;
+    // 0. Tab strip (v0.5.3), below the title.
+    let tabs = SettingsTab::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(i, tab)| {
+            let selected = state.tab == tab;
+            (
+                Rect::new(x0 + i as f32 * 120.0, rect.y + 44.0, 112.0, 28.0),
+                tab.label(),
+                selected,
+                selected && state.focused_control == terminal_settings::TerminalSettingsFocus::Tabs,
+                WidgetId::TerminalSettingsTab(tab),
+            )
+        })
+        .collect();
+
+    // Terminal tab
     // 1. Font section
-    let mut cur_y = rect.y + 46.0;
+    let mut cur_y = rect.y + 82.0;
     let font_badge_rect = Rect::new(x0 + 96.0, cur_y, 140.0, 20.0);
 
     cur_y += 24.0;
@@ -69,7 +91,7 @@ pub(super) fn terminal_settings_view(
     let thumb_rect = Rect::new(track_rect.x, thumb_y, 4.0, thumb_h);
 
     // 2. Cursor section
-    cur_y = rect.y + 208.0;
+    cur_y = rect.y + 244.0;
     cur_y += 20.0;
     let cursor_styles_raw = [
         ("Block", noriba_config::SerdeCursorStyle::Block),
@@ -108,7 +130,7 @@ pub(super) fn terminal_settings_view(
     );
 
     // 3. Color scheme section
-    cur_y = rect.y + 266.0;
+    cur_y = rect.y + 302.0;
     cur_y += 20.0;
     let schemes = noriba_config::color_scheme::builtin_color_schemes();
     let scheme_list_rect = Rect::new(x0, cur_y, 300.0, 92.0);
@@ -194,8 +216,8 @@ pub(super) fn terminal_settings_view(
     let scheme_list_focused =
         state.focused_control == terminal_settings::TerminalSettingsFocus::ColorSchemeList;
 
-    // 4. Bottom-left panel (Drag & Drop on Windows, Keyboard on macOS) and Bell Notification (2-column layout)
-    cur_y = rect.y + 386.0;
+    // 4. Bottom-left panel (Drag & Drop on Windows, Keyboard on macOS)
+    cur_y = rect.y + 422.0;
     cur_y += 20.0;
     let bottom_left_rect = Rect::new(x0, cur_y, 230.0, 28.0);
     let (bottom_left_heading, bottom_left) = match state.bottom_left {
@@ -232,26 +254,8 @@ pub(super) fn terminal_settings_view(
         ),
     };
 
-    let bell_rect = Rect::new(x0 + 250.0, cur_y, 230.0, 28.0);
-    let bell_mode_str = match state.bell_mode {
-        noriba_config::BellStyle::All => "All",
-        noriba_config::BellStyle::Audible => "Audible",
-        noriba_config::BellStyle::Visual => "Visual",
-        noriba_config::BellStyle::Off => "Off",
-    };
-    let bell_label = format!("Bell Notification: {bell_mode_str}");
-    let bell_active = state.bell_mode != noriba_config::BellStyle::Off;
-    let bell_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::BellMode;
-    let bell_mode = (
-        bell_rect,
-        bell_label,
-        bell_active,
-        bell_focused,
-        WidgetId::TerminalSettingsBellMode,
-    );
-
     // 4b. Clipboard row (v0.4.15): two toggles on both OSes,
-    // 60 DIP below the bottom row.
+    // 60 DIP below the bottom-left row.
     let clipboard_y = cur_y + 60.0;
     let toggle_label =
         |name: &str, on: bool| format!("{name}: {}", if on { "Enabled" } else { "Disabled" });
@@ -270,8 +274,74 @@ pub(super) fn terminal_settings_view(
         WidgetId::TerminalSettingsRightClickPaste,
     );
 
-    // 4c. OS notifications row (v0.5.2), 56 DIP below the Clipboard row.
-    let os_y = clipboard_y + 56.0;
+    // Appearance tab
+    let theme_modes = [
+        (ThemeMode::Light, "\u{2600} Light"),
+        (ThemeMode::Dark, "\u{263E} Dark"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (mode, label))| {
+        let selected = state.app_theme.mode == mode;
+        (
+            Rect::new(x0 + i as f32 * 116.0, rect.y + 102.0, 112.0, 28.0),
+            label,
+            selected,
+            state.focused_control == terminal_settings::TerminalSettingsFocus::ThemeMode
+                && selected,
+            WidgetId::TerminalSettingsThemeMode(mode),
+        )
+    })
+    .collect();
+    let theme_tiles = ThemeConcept::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(i, concept)| {
+            let p = Palette::for_theme(AppTheme {
+                concept,
+                mode: state.app_theme.mode,
+            });
+            let selected = concept == state.app_theme.concept;
+            ThemeTileView {
+                rect: Rect::new(
+                    x0 + (i % 4) as f32 * 128.0,
+                    rect.y + 146.0 + (i / 4) as f32 * 88.0,
+                    116.0,
+                    76.0,
+                ),
+                name: concept.display_name(),
+                strip: [p.canvas, p.primary, p.secondary, p.terminal_bg],
+                selected,
+                focused: selected
+                    && state.focused_control
+                        == terminal_settings::TerminalSettingsFocus::ThemeTiles,
+                widget_id: WidgetId::TerminalSettingsThemeTile(concept),
+            }
+        })
+        .collect();
+
+    // Notifications tab
+    // 1. Bell Notification
+    let bell_rect = Rect::new(x0, rect.y + 102.0, 230.0, 28.0);
+    let bell_mode_str = match state.bell_mode {
+        noriba_config::BellStyle::All => "All",
+        noriba_config::BellStyle::Audible => "Audible",
+        noriba_config::BellStyle::Visual => "Visual",
+        noriba_config::BellStyle::Off => "Off",
+    };
+    let bell_label = format!("Bell Notification: {bell_mode_str}");
+    let bell_active = state.bell_mode != noriba_config::BellStyle::Off;
+    let bell_focused = state.focused_control == terminal_settings::TerminalSettingsFocus::BellMode;
+    let bell_mode = (
+        bell_rect,
+        bell_label,
+        bell_active,
+        bell_focused,
+        WidgetId::TerminalSettingsBellMode,
+    );
+
+    // 2. OS notifications row (v0.5.2), 60 DIP below the Bell row.
+    let os_y = bell_rect.y + 60.0;
     let os_notifications = (
         Rect::new(x0, os_y, 230.0, 28.0),
         toggle_label("OS Notifications", state.os_notifications),
@@ -314,6 +384,10 @@ pub(super) fn terminal_settings_view(
 
     ModalFormView::TerminalSettings(Box::new(TerminalSettingsView {
         title,
+        tab: state.tab,
+        tabs,
+        theme_modes,
+        theme_tiles,
         selected_font: state.selected_font.clone(),
         font_badge_rect,
         font_filter: TextFieldView {

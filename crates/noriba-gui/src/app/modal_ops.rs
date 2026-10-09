@@ -298,7 +298,8 @@ impl App {
         .with_os_notify(
             &self.settings.notification,
             crate::os_notify::hint_for(self.window().os_notify_availability()),
-        );
+        )
+        .with_appearance(self.settings.appearance.app_theme());
         self.push_modal(modal);
     }
 
@@ -343,6 +344,11 @@ impl App {
         }) {
             self.set_clipboard_settings(clipboard);
         }
+        // v0.5.3: so does the app theme (Appearance tab).
+        let app_theme = self.state.modal_stack.last().and_then(|m| match &m.form {
+            ModalForm::TerminalSettings(state) => Some(state.app_theme_to_commit()),
+            _ => None,
+        });
         // v0.5.2: the OS notification buttons live in the modal too.
         if let Some((os, hide)) = self.state.modal_stack.last().and_then(|m| match &m.form {
             ModalForm::TerminalSettings(state) => Some(state.os_notify_to_commit()),
@@ -384,6 +390,7 @@ impl App {
         {
             tracing::error!(?err, "failed to update terminal appearance");
         }
+        self.commit_app_theme(app_theme);
 
         self.mark_settings_dirty();
         self.close_top_modal_cancel();

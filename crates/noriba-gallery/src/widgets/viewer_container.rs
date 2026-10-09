@@ -291,7 +291,7 @@ impl ViewerContainer {
                 RoundedRect {
                     rect: *r,
                     radius: Radius::Full,
-                    fill: Some((palette.primary_teal, 0.9)),
+                    fill: Some((palette.primary, 0.9)),
                     stroke: None,
                 }
                 .draw(canvas);
@@ -345,9 +345,9 @@ impl ViewerContainer {
             RoundedRect {
                 rect: pill,
                 radius: Radius::Full,
-                fill: Some((palette.on_teal, 0.8)),
+                fill: Some((palette.on_primary_soft, 0.8)),
                 stroke: Some(StrokeSpec {
-                    color: palette.primary_teal,
+                    color: palette.primary,
                     alpha: 0.4,
                     width_px: 1.0,
                 }),
@@ -363,7 +363,7 @@ impl ViewerContainer {
                 ),
                 self.pill_text(fonts),
                 Self::NAME_STYLE,
-                palette.primary_teal_soft,
+                palette.primary_soft,
             )
             .draw(canvas, fonts);
         }

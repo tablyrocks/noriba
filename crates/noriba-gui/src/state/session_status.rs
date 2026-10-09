@@ -2,10 +2,7 @@
 //! event stream. Consumed by `App::sync_shell_integration_events`.
 
 use crate::state::ids::TerminalId;
-use noriba_gallery::widgets::{
-    STATUS_FAILED_COLOR, STATUS_RUNNING_COLOR, STATUS_SUCCESS_COLOR, STATUS_WAITING_COLOR,
-    StatusLabel,
-};
+use noriba_gallery::widgets::{StatusLabel, StatusTone};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Session state derived from OSC 133 event stream. `Unknown` is the
@@ -60,7 +57,7 @@ pub fn main_terminal_status_label(
         };
         return Some(StatusLabel {
             text,
-            color: STATUS_WAITING_COLOR,
+            tone: StatusTone::Waiting,
         });
     }
     match status {
@@ -69,7 +66,7 @@ pub fn main_terminal_status_label(
             let elapsed = now.saturating_duration_since(*start).as_secs();
             Some(StatusLabel {
                 text: format!("⏳ Running — {elapsed}s"),
-                color: STATUS_RUNNING_COLOR,
+                tone: StatusTone::Running,
             })
         }
         SessionStatus::Finished {
@@ -82,16 +79,16 @@ pub fn main_terminal_status_label(
             if since_finish > RESIDUAL_FADE_AFTER {
                 return None;
             }
-            let (glyph, color) = match exit_code {
-                Some(0) | None => ("✓", STATUS_SUCCESS_COLOR),
-                Some(_) => ("🔺", STATUS_FAILED_COLOR),
+            let (glyph, tone) = match exit_code {
+                Some(0) | None => ("✓", StatusTone::Success),
+                Some(_) => ("🔺", StatusTone::Failed),
             };
             let code_str = exit_code
                 .map(|c| format!("exit {c}"))
                 .unwrap_or_else(|| "exit ?".to_string());
             Some(StatusLabel {
                 text: format!("{glyph} {code_str} in {}s", duration.as_secs()),
-                color,
+                tone,
             })
         }
     }
@@ -224,7 +221,7 @@ mod v0_4_6_main_terminal_tests {
         };
         let label = main_terminal_status_label(&running, Some(now), now).unwrap();
         assert_eq!(label.text, "✋ Waiting for input — <1m");
-        assert_eq!(label.color, STATUS_WAITING_COLOR);
+        assert_eq!(label.tone, StatusTone::Waiting);
         let label = main_terminal_status_label(&running, Some(now - Duration::from_secs(150)), now)
             .unwrap();
         assert_eq!(label.text, "✋ Waiting for input — 2m");

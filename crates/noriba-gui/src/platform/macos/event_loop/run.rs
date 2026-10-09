@@ -250,6 +250,13 @@ pub fn build_main_window(
     delegate.attach_view(&view);
     window.setContentView(Some(container.as_super()));
     window.setDelegate(Some(ProtocolObject::from_ref(&*view)));
+    // v0.5.3: a dark theme must never show a light frame, so the saved theme
+    // sets the appearance before the window is ordered on screen. No `App`
+    // borrow exists yet; test boots keep the system appearance.
+    if let AppBoot::Production(args) = &boot {
+        let dark = args.settings.appearance.app_theme().mode == noriba_config::ThemeMode::Dark;
+        crate::platform::macos::window::set_ns_appearance(&window, dark);
+    }
     view.boot_with(mtm, boot)?;
 
     window.makeFirstResponder(Some(view.as_super()));

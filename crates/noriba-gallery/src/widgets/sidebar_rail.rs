@@ -192,9 +192,9 @@ impl SidebarRail {
         RoundedRect {
             rect: self.rect,
             radius: Radius::Default,
-            fill: Some((palette.surface_card, 1.0)),
+            fill: Some((palette.surface, 1.0)),
             stroke: Some(StrokeSpec {
-                color: palette.primary_teal_soft,
+                color: palette.primary_soft,
                 alpha: 1.0,
                 width_px: 1.0,
             }),
@@ -292,15 +292,15 @@ fn draw_project_cell(
 ) {
     let (fill, border, color, style) = if project.active {
         (
-            Some((palette.surface_sky_subtle, 1.0)),
-            palette.secondary_sky_soft,
-            palette.on_teal,
+            Some((palette.surface_secondary_subtle, 1.0)),
+            palette.secondary_soft,
+            palette.on_primary_soft,
             TextStyle::LabelLg,
         )
     } else {
         (
             None,
-            palette.primary_teal_soft,
+            palette.primary_soft,
             palette.on_surface_variant,
             TextStyle::LabelMd,
         )
@@ -327,7 +327,7 @@ fn draw_terminal_cell(
     terminal: RailTerminal,
 ) {
     let fill = if terminal.active {
-        Some((palette.surface_sky_subtle, 1.0))
+        Some((palette.surface_secondary_subtle, 1.0))
     } else if terminal.badges.attention {
         Some((palette.attention_soft, 1.0))
     } else {
@@ -339,7 +339,7 @@ fn draw_terminal_cell(
             radius: SidebarRail::TERMINAL_RADIUS,
             fill,
             stroke: terminal.active.then_some(StrokeSpec {
-                color: palette.secondary_sky_soft,
+                color: palette.secondary_soft,
                 alpha: 1.0,
                 width_px: 1.0,
             }),

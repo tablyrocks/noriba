@@ -40,7 +40,7 @@ pub(super) fn draw_main_terminal_container(
     if let Some(alpha) = bell_flash_alpha
         && alpha > 0.0
     {
-        let color = to_color(Rgb::new(255, 255, 255), alpha);
+        let color = to_color(palette.bell_flash, alpha);
         let body = container.body_rect();
         let radius_px = MainTerminalContainer::RADIUS.px(body.height);
         canvas.push_clip(ClipShape::BottomRounded {
@@ -153,7 +153,7 @@ pub(super) fn draw_empty_state(canvas: &mut dyn Canvas, palette: &Palette, rect:
     RoundedRect {
         rect,
         radius: Radius::Default,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: None,
     }
     .draw(canvas);

@@ -1,0 +1,281 @@
+//! v0.5.3: the 16 app themes (spec §3). Each concept file holds a Light
+//! and a Dark `ThemeCore`; `ThemeCore::finish` fills the fields that follow
+//! fixed rules.
+
+mod cool;
+mod cute;
+mod meadow;
+mod mountain;
+mod ocean;
+mod pop;
+mod pro;
+mod sky;
+
+use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+
+use crate::tokens::palette::{Palette, Rgb};
+
+/// The 24 per-theme colors of spec §3.3.
+pub(super) struct ThemeCore {
+    pub canvas: Rgb,
+    pub surface: Rgb,
+    pub surface_subtle: Rgb,
+    pub surface_secondary_subtle: Rgb,
+    pub primary: Rgb,
+    pub primary_soft: Rgb,
+    pub on_primary: Rgb,
+    pub on_primary_soft: Rgb,
+    pub secondary: Rgb,
+    pub secondary_soft: Rgb,
+    pub tertiary: Rgb,
+    pub on_surface: Rgb,
+    pub on_surface_variant: Rgb,
+    pub outline: Rgb,
+    pub outline_variant: Rgb,
+    pub terminal_bg: Rgb,
+    pub terminal_header: Rgb,
+    pub terminal_border: Rgb,
+    pub terminal_fg: Rgb,
+    pub terminal_accent_1: Rgb,
+    pub terminal_accent_2: Rgb,
+    pub attention: Rgb,
+    pub attention_soft: Rgb,
+    pub danger: Rgb,
+}
+
+impl ThemeCore {
+    /// The full palette: the remaining fields follow spec §3.2.
+    const fn finish(self, mode: ThemeMode) -> Palette {
+        let on_danger = match mode {
+            ThemeMode::Light => Rgb::new(0xFF, 0xFF, 0xFF),
+            ThemeMode::Dark => Rgb::new(0x1F, 0x0A, 0x0A),
+        };
+        Palette {
+            canvas: self.canvas,
+            surface: self.surface,
+            surface_subtle: self.surface_subtle,
+            surface_secondary_subtle: self.surface_secondary_subtle,
+            primary: self.primary,
+            primary_soft: self.primary_soft,
+            on_primary_soft: self.on_primary_soft,
+            secondary: self.secondary,
+            secondary_soft: self.secondary_soft,
+            tertiary: self.tertiary,
+            on_surface: self.on_surface,
+            on_surface_variant: self.on_surface_variant,
+            outline: self.outline,
+            outline_variant: self.outline_variant,
+            terminal_bg: self.terminal_bg,
+            terminal_header: self.terminal_header,
+            terminal_border: self.terminal_border,
+            terminal_fg: self.terminal_fg,
+            terminal_accent_1: self.terminal_accent_1,
+            terminal_accent_2: self.terminal_accent_2,
+            error: self.danger,
+            danger: self.danger,
+            attention: self.attention,
+            attention_soft: self.attention_soft,
+            on_primary: self.on_primary,
+            on_danger,
+            scrim: Rgb::new(0x00, 0x00, 0x00),
+            bell_flash: Rgb::new(0xFF, 0xFF, 0xFF),
+            status_running: Rgb::new(0x3B, 0x82, 0xF6),
+            status_success: Rgb::new(0x22, 0xC5, 0x5E),
+            status_failed: Rgb::new(0xEF, 0x44, 0x44),
+            shadow_primary: self.primary,
+            shadow_secondary: self.secondary,
+        }
+    }
+}
+
+impl Palette {
+    /// The palette of one of the 16 app themes (spec §3.4).
+    pub fn for_theme(theme: AppTheme) -> Palette {
+        use ThemeConcept as C;
+        use ThemeMode as M;
+        let core = match (theme.concept, theme.mode) {
+            (C::Sky, M::Light) => sky::LIGHT,
+            (C::Sky, M::Dark) => sky::DARK,
+            (C::Ocean, M::Light) => ocean::LIGHT,
+            (C::Ocean, M::Dark) => ocean::DARK,
+            (C::Mountain, M::Light) => mountain::LIGHT,
+            (C::Mountain, M::Dark) => mountain::DARK,
+            (C::Meadow, M::Light) => meadow::LIGHT,
+            (C::Meadow, M::Dark) => meadow::DARK,
+            (C::Cute, M::Light) => cute::LIGHT,
+            (C::Cute, M::Dark) => cute::DARK,
+            (C::Cool, M::Light) => cool::LIGHT,
+            (C::Cool, M::Dark) => cool::DARK,
+            (C::Pro, M::Light) => pro::LIGHT,
+            (C::Pro, M::Dark) => pro::DARK,
+            (C::Pop, M::Light) => pop::LIGHT,
+            (C::Pop, M::Dark) => pop::DARK,
+        };
+        core.finish(theme.mode)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+
+    fn all() -> Vec<(AppTheme, Palette)> {
+        ThemeConcept::ALL
+            .into_iter()
+            .flat_map(|concept| {
+                [ThemeMode::Light, ThemeMode::Dark].map(|mode| {
+                    let t = AppTheme { concept, mode };
+                    (t, Palette::for_theme(t))
+                })
+            })
+            .collect()
+    }
+
+    /// WCAG 2.x relative luminance.
+    fn luminance(c: Rgb) -> f64 {
+        let ch = |v: u8| {
+            let s = v as f64 / 255.0;
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+    }
+
+    fn contrast(a: Rgb, b: Rgb) -> f64 {
+        let (la, lb) = (luminance(a), luminance(b));
+        let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn every_theme_meets_the_contrast_rules() {
+        let mut failures = Vec::new();
+        for (t, p) in all() {
+            let pairs: [(&str, Rgb, Rgb, f64); 18] = [
+                ("on_surface/canvas", p.on_surface, p.canvas, 4.5),
+                ("on_surface/surface", p.on_surface, p.surface, 4.5),
+                (
+                    "on_surface/surface_subtle",
+                    p.on_surface,
+                    p.surface_subtle,
+                    4.5,
+                ),
+                (
+                    "on_surface_variant/canvas",
+                    p.on_surface_variant,
+                    p.canvas,
+                    4.5,
+                ),
+                (
+                    "on_surface_variant/surface",
+                    p.on_surface_variant,
+                    p.surface,
+                    4.5,
+                ),
+                ("on_primary/primary", p.on_primary, p.primary, 4.5),
+                (
+                    "on_primary_soft/primary_soft",
+                    p.on_primary_soft,
+                    p.primary_soft,
+                    4.5,
+                ),
+                (
+                    "terminal_fg/terminal_header",
+                    p.terminal_fg,
+                    p.terminal_header,
+                    4.5,
+                ),
+                ("terminal_fg/terminal_bg", p.terminal_fg, p.terminal_bg, 4.5),
+                (
+                    "terminal_accent_1/terminal_header",
+                    p.terminal_accent_1,
+                    p.terminal_header,
+                    4.5,
+                ),
+                (
+                    "attention/attention_soft",
+                    p.attention,
+                    p.attention_soft,
+                    3.0,
+                ),
+                ("attention/surface", p.attention, p.surface, 3.0),
+                ("outline/surface", p.outline, p.surface, 3.0),
+                ("primary/surface", p.primary, p.surface, 3.0),
+                ("danger/surface", p.danger, p.surface, 3.0),
+                ("on_danger/danger", p.on_danger, p.danger, 4.5),
+                (
+                    "status_running/terminal_header",
+                    p.status_running,
+                    p.terminal_header,
+                    3.0,
+                ),
+                (
+                    "status_success/terminal_header",
+                    p.status_success,
+                    p.terminal_header,
+                    3.0,
+                ),
+            ];
+            for (name, fg, bg, min) in pairs {
+                let r = contrast(fg, bg);
+                if r < min {
+                    failures.push(format!(
+                        "{}-{} {name}: {r:.2} < {min}",
+                        t.concept.id(),
+                        t.mode.id()
+                    ));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "contrast failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
+    fn the_16_palettes_are_all_different() {
+        let all = all();
+        for (i, (ta, pa)) in all.iter().enumerate() {
+            for (tb, pb) in &all[i + 1..] {
+                assert_ne!(pa, pb, "{ta:?} and {tb:?} share a palette");
+            }
+        }
+    }
+
+    #[test]
+    fn danger_is_red_family() {
+        for (theme, p) in all() {
+            let (r, g, b) = (p.danger.r, p.danger.g, p.danger.b);
+            assert!(
+                r > 0x80 && r > g && r > b,
+                "{theme:?} danger {r:02X}{g:02X}{b:02X} is not red"
+            );
+        }
+    }
+
+    #[test]
+    fn finish_follows_the_fixed_rules() {
+        let light = Palette::for_theme(AppTheme {
+            concept: ThemeConcept::Sky,
+            mode: ThemeMode::Light,
+        });
+        let dark = Palette::for_theme(AppTheme {
+            concept: ThemeConcept::Sky,
+            mode: ThemeMode::Dark,
+        });
+        assert_eq!(light.on_danger, Rgb::new(0xFF, 0xFF, 0xFF));
+        assert_eq!(dark.on_danger, Rgb::new(0x1F, 0x0A, 0x0A));
+        assert_eq!(light.error, light.danger);
+        assert_eq!(light.shadow_primary, light.primary);
+        assert_eq!(dark.shadow_secondary, dark.secondary);
+        assert_eq!(dark.scrim, Rgb::new(0, 0, 0));
+        assert_eq!(dark.bell_flash, Rgb::new(0xFF, 0xFF, 0xFF));
+        assert_eq!(dark.status_failed, Rgb::new(0xEF, 0x44, 0x44));
+    }
+}

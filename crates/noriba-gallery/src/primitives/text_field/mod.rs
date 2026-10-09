@@ -383,7 +383,7 @@ fn draw_comp_run(
         RoundedRect {
             rect,
             radius: Radius::Full,
-            fill: Some((palette.secondary_sky_soft, 1.0)),
+            fill: Some((palette.secondary_soft, 1.0)),
             stroke: None,
         }
         .draw(canvas);
@@ -427,14 +427,14 @@ impl TextField {
         // "outline" primitive to reach for. Accent stroke when
         // focused, subtle outline otherwise.
         let (stroke_color, stroke_width) = if self.focused {
-            (palette.primary_teal, 2.0)
+            (palette.primary, 2.0)
         } else {
             (palette.outline_variant, 1.0)
         };
         RoundedRect {
             rect: self.rect,
             radius: Radius::Sm,
-            fill: Some((palette.surface_card, 1.0)),
+            fill: Some((palette.surface, 1.0)),
             stroke: Some(StrokeSpec {
                 color: stroke_color,
                 alpha: 1.0,
@@ -502,7 +502,7 @@ impl TextField {
                 // `sidebar_header`'s hairline uses; there is no
                 // `Radius::None`.
                 radius: Radius::Full,
-                fill: Some((palette.primary_teal_soft, 0.5)),
+                fill: Some((palette.primary_soft, 0.5)),
                 stroke: None,
             }
             .draw(canvas);

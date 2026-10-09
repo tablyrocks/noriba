@@ -12,7 +12,7 @@
 //! own drop shadow. Pre-baking amortises the blur to startup.
 
 use crate::primitives::Rect;
-use crate::tokens::Elevation;
+use crate::tokens::{Elevation, Palette};
 use noriba_render::{
     Bounds, Canvas, Point, RenderError, ShadowFactory, ShadowId, ShadowLayerSpec, ShadowSpec,
 };
@@ -34,10 +34,11 @@ impl ElevationShadow {
         factory: &mut dyn ShadowFactory,
         level: Elevation,
         corner_radius: f32,
+        palette: &Palette,
     ) -> Result<Self, RenderError> {
         let spec = ShadowSpec {
             layers: level
-                .shadow_layers()
+                .shadow_layers(palette)
                 .iter()
                 .map(|l| ShadowLayerSpec {
                     color: l.color.with_alpha(l.alpha),
@@ -97,17 +98,19 @@ mod tests {
             Elevation::Level2,
             Elevation::TerminalGlow,
         ] {
+            let palette = Palette::for_theme(noriba_config::AppTheme::default());
             let mut factory = RecordingFactory::default();
-            let shadow = ElevationShadow::new_baked(&mut factory, level, 20.0).expect("bake");
+            let shadow =
+                ElevationShadow::new_baked(&mut factory, level, 20.0, &palette).expect("bake");
             assert_eq!(shadow.level, level);
             assert_eq!(shadow.corner_radius, 20.0);
             assert_eq!(factory.specs.len(), 1, "{level:?}");
             let spec = &factory.specs[0];
             assert_eq!(spec.corner_radius, 20.0);
-            let tokens = level.shadow_layers();
+            let tokens = level.shadow_layers(&palette);
             assert!(!tokens.is_empty(), "{level:?}");
             assert_eq!(spec.layers.len(), tokens.len(), "{level:?}");
-            for (got, l) in spec.layers.iter().zip(tokens) {
+            for (got, l) in spec.layers.iter().zip(&tokens) {
                 assert_eq!(got.color, l.color.with_alpha(l.alpha));
                 assert_eq!(got.offset, Point::new(l.offset_x, l.offset_y));
                 assert_eq!(got.blur_radius, l.blur_radius);
@@ -118,14 +121,27 @@ mod tests {
 
     #[test]
     fn new_baked_propagates_a_factory_error() {
-        assert!(ElevationShadow::new_baked(&mut FailingFactory, Elevation::Level1, 20.0).is_err());
+        assert!(
+            ElevationShadow::new_baked(
+                &mut FailingFactory,
+                Elevation::Level1,
+                20.0,
+                &Palette::for_theme(noriba_config::AppTheme::default())
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn draw_emits_one_draw_shadow_with_the_target_bounds() {
         let mut factory = RecordingFactory::default();
-        let shadow =
-            ElevationShadow::new_baked(&mut factory, Elevation::Level2, 20.0).expect("bake");
+        let shadow = ElevationShadow::new_baked(
+            &mut factory,
+            Elevation::Level2,
+            20.0,
+            &Palette::for_theme(noriba_config::AppTheme::default()),
+        )
+        .expect("bake");
         let target = Rect::new(10.5, 20.0, 300.0, 120.25);
         let mut canvas = RecordingCanvas::new(1.0);
         shadow.draw(&mut canvas, target);

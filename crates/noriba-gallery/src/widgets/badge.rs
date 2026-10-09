@@ -38,7 +38,7 @@ impl Badge {
         RoundedRect {
             rect: self.rect,
             radius: Radius::Full,
-            fill: Some((palette.surface_mint_subtle, 1.0)),
+            fill: Some((palette.surface_subtle, 1.0)),
             stroke: None,
         }
         .draw(canvas);
@@ -57,7 +57,7 @@ impl Badge {
             label_w.min(self.rect.width),
             lh,
         );
-        let text = Text::new(text_rect, label, TextStyle::LabelSm, palette.primary_teal);
+        let text = Text::new(text_rect, label, TextStyle::LabelSm, palette.primary);
         text.draw(canvas, fonts);
     }
 }
@@ -88,7 +88,7 @@ mod tests {
         use std::rc::Rc;
 
         let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let rect = Rect::new(10.0, 20.0, 40.0, Badge::HEIGHT_PX);
         let mut canvas = RecordingCanvas::new(1.0);
         Badge::new(rect, 7).draw(&mut canvas, &fonts, &palette);
@@ -108,13 +108,13 @@ mod tests {
                 DrawCmd::FillRoundedRect {
                     bounds: Bounds::from(rect),
                     radius: rect.height / 2.0,
-                    paint: Paint::Solid(palette.surface_mint_subtle.with_alpha(1.0)),
+                    paint: Paint::Solid(palette.surface_subtle.with_alpha(1.0)),
                 },
                 DrawCmd::Text {
                     text: "7".to_string(),
                     font: fonts.text_font(TextStyle::LabelSm),
                     bounds: Bounds::from(text_rect),
-                    color: palette.primary_teal.with_alpha(1.0),
+                    color: palette.primary.with_alpha(1.0),
                     h_align: HAlign::Leading,
                     v_align: VAlign::Top,
                     wrap: false,

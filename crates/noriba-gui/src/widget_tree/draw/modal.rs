@@ -1,13 +1,14 @@
 use super::*;
+use crate::state::modal::terminal_settings::SettingsTab;
 
-/// Full-viewport dim behind an open inline modal (spec §9.2): a flat black
+/// Full-viewport dim behind an open inline modal (spec §9.2): a flat `palette.scrim`
 /// fill at `0.4 * opacity`, `opacity` being `Modal::scrim_opacity`'s
 /// wall-clock fade so the scrim and the modal above it fade in/out
 /// together. Not used for a native modal window (v0.4.19), whose owner is
 /// disabled instead.
-pub(super) fn draw_scrim(canvas: &mut dyn Canvas, rect: Rect, opacity: f32) {
+pub(super) fn draw_scrim(canvas: &mut dyn Canvas, rect: Rect, opacity: f32, palette: &Palette) {
     let alpha = (0.4 * opacity).clamp(0.0, 1.0);
-    canvas.fill_rect(Bounds::from(rect), to_color(Rgb::new(0, 0, 0), alpha));
+    canvas.fill_rect(Bounds::from(rect), to_color(palette.scrim, alpha));
 }
 
 fn modal_title(form_view: &ModalFormView) -> &str {
@@ -41,7 +42,7 @@ pub(super) fn draw_modal(
     canvas.fill_rounded_rect(
         Bounds::from(rect),
         ModalFrame::CORNER_RADIUS_DIP,
-        &Paint::Solid(to_color(palette.surface_card, alpha)),
+        &Paint::Solid(to_color(palette.surface, alpha)),
     );
     draw_modal_contents(canvas, fonts, palette, rect, form_view, alpha);
 }
@@ -61,7 +62,7 @@ pub fn draw_modal_window(
     hits: &mut HitTestMap,
 ) {
     let rect = Rect::new(0.0, 0.0, size_dip.0, size_dip.1);
-    canvas.fill_rect(Bounds::from(rect), to_color(palette.surface_card, 1.0));
+    canvas.fill_rect(Bounds::from(rect), to_color(palette.surface, 1.0));
     draw_modal_contents(canvas, fonts, palette, rect, form_view, 1.0);
     push_modal_hits(hits, rect, form_view);
 }
@@ -187,93 +188,111 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
             button(hits, cancel_button);
         }
         ModalFormView::TerminalSettings(view) => {
-            hits.push(
-                view.font_filter.rect,
-                0.0,
-                view.font_filter.widget_id.clone(),
-            );
-            hits.push(view.font_size.rect, 0.0, view.font_size.widget_id.clone());
-            hits.push(
-                view.size_minus_rect,
-                Radius::Sm.px(view.size_minus_rect.height),
-                WidgetId::TerminalSettingsFontSizeMinus,
-            );
-            hits.push(
-                view.size_plus_rect,
-                Radius::Sm.px(view.size_plus_rect.height),
-                WidgetId::TerminalSettingsFontSizePlus,
-            );
-            hits.push(
-                view.candidate_list_rect,
-                Radius::Sm.px(view.candidate_list_rect.height),
-                WidgetId::TerminalSettingsFontList,
-            );
-            for (rect, _, _, wid) in &view.candidate_rows {
+            for (rect, _, _, _, wid) in &view.tabs {
                 hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
             }
-            let scrollbar_hit_rect = Rect::new(
-                view.candidate_list_rect.right() - 16.0,
-                view.candidate_list_rect.y,
-                16.0,
-                view.candidate_list_rect.height,
-            );
-            hits.push(
-                scrollbar_hit_rect,
-                0.0,
-                WidgetId::TerminalSettingsFontScrollbar,
-            );
-            for (rect, _, _, _, wid) in &view.cursor_styles {
-                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
-            }
-            hits.push(
-                view.cursor_blink.0,
-                Radius::Sm.px(view.cursor_blink.0.height),
-                view.cursor_blink.4.clone(),
-            );
-            hits.push(
-                view.scheme_list_rect,
-                Radius::Sm.px(view.scheme_list_rect.height),
-                WidgetId::TerminalSettingsColorSchemeList,
-            );
-            for (rect, _, _, _, wid) in &view.scheme_rows {
-                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
-            }
-            let scheme_scrollbar_hit_rect = Rect::new(
-                view.scheme_list_rect.right() - 16.0,
-                view.scheme_list_rect.y,
-                16.0,
-                view.scheme_list_rect.height,
-            );
-            hits.push(
-                scheme_scrollbar_hit_rect,
-                0.0,
-                WidgetId::TerminalSettingsColorSchemeScrollbar,
-            );
-            hits.push(
-                view.bottom_left.0,
-                Radius::Sm.px(view.bottom_left.0.height),
-                view.bottom_left.4.clone(),
-            );
-            hits.push(
-                view.bell_mode.0,
-                Radius::Sm.px(view.bell_mode.0.height),
-                view.bell_mode.4.clone(),
-            );
-            for toggle in [&view.copy_on_select, &view.right_click_paste] {
-                hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
-            }
-            // v0.5.2: Hide Message takes clicks only while the master toggle is on.
-            hits.push(
-                view.os_notifications.0,
-                Radius::Sm.px(view.os_notifications.0.height),
-                view.os_notifications.4.clone(),
-            );
-            if view.hide_message_enabled {
-                hits.push(
-                    view.hide_message.0,
-                    Radius::Sm.px(view.hide_message.0.height),
-                    view.hide_message.4.clone(),
-                );
+            // v0.5.3: only the current tab's controls take clicks.
+            match view.tab {
+                SettingsTab::Terminal => {
+                    hits.push(
+                        view.font_filter.rect,
+                        0.0,
+                        view.font_filter.widget_id.clone(),
+                    );
+                    hits.push(view.font_size.rect, 0.0, view.font_size.widget_id.clone());
+                    hits.push(
+                        view.size_minus_rect,
+                        Radius::Sm.px(view.size_minus_rect.height),
+                        WidgetId::TerminalSettingsFontSizeMinus,
+                    );
+                    hits.push(
+                        view.size_plus_rect,
+                        Radius::Sm.px(view.size_plus_rect.height),
+                        WidgetId::TerminalSettingsFontSizePlus,
+                    );
+                    hits.push(
+                        view.candidate_list_rect,
+                        Radius::Sm.px(view.candidate_list_rect.height),
+                        WidgetId::TerminalSettingsFontList,
+                    );
+                    for (rect, _, _, wid) in &view.candidate_rows {
+                        hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                    }
+                    let scrollbar_hit_rect = Rect::new(
+                        view.candidate_list_rect.right() - 16.0,
+                        view.candidate_list_rect.y,
+                        16.0,
+                        view.candidate_list_rect.height,
+                    );
+                    hits.push(
+                        scrollbar_hit_rect,
+                        0.0,
+                        WidgetId::TerminalSettingsFontScrollbar,
+                    );
+                    for (rect, _, _, _, wid) in &view.cursor_styles {
+                        hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                    }
+                    hits.push(
+                        view.cursor_blink.0,
+                        Radius::Sm.px(view.cursor_blink.0.height),
+                        view.cursor_blink.4.clone(),
+                    );
+                    hits.push(
+                        view.scheme_list_rect,
+                        Radius::Sm.px(view.scheme_list_rect.height),
+                        WidgetId::TerminalSettingsColorSchemeList,
+                    );
+                    for (rect, _, _, _, wid) in &view.scheme_rows {
+                        hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                    }
+                    let scheme_scrollbar_hit_rect = Rect::new(
+                        view.scheme_list_rect.right() - 16.0,
+                        view.scheme_list_rect.y,
+                        16.0,
+                        view.scheme_list_rect.height,
+                    );
+                    hits.push(
+                        scheme_scrollbar_hit_rect,
+                        0.0,
+                        WidgetId::TerminalSettingsColorSchemeScrollbar,
+                    );
+                    hits.push(
+                        view.bottom_left.0,
+                        Radius::Sm.px(view.bottom_left.0.height),
+                        view.bottom_left.4.clone(),
+                    );
+                    for toggle in [&view.copy_on_select, &view.right_click_paste] {
+                        hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
+                    }
+                }
+                SettingsTab::Appearance => {
+                    for (rect, _, _, _, wid) in &view.theme_modes {
+                        hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                    }
+                    for tile in &view.theme_tiles {
+                        hits.push(tile.rect, 0.0, tile.widget_id.clone());
+                    }
+                }
+                SettingsTab::Notifications => {
+                    hits.push(
+                        view.bell_mode.0,
+                        Radius::Sm.px(view.bell_mode.0.height),
+                        view.bell_mode.4.clone(),
+                    );
+                    // v0.5.2: Hide Message takes clicks only while the master toggle is on.
+                    hits.push(
+                        view.os_notifications.0,
+                        Radius::Sm.px(view.os_notifications.0.height),
+                        view.os_notifications.4.clone(),
+                    );
+                    if view.hide_message_enabled {
+                        hits.push(
+                            view.hide_message.0,
+                            Radius::Sm.px(view.hide_message.0.height),
+                            view.hide_message.4.clone(),
+                        );
+                    }
+                }
             }
             button(hits, &view.cancel_button);
             button(hits, &view.save_button);
@@ -363,12 +382,12 @@ pub(super) fn draw_modal_button(
         },
     };
     // Secondary buttons have no fill contrast against the modal
-    // background (both are `surface_card`), so unlike Primary/Destructive
+    // background (both are `surface`), so unlike Primary/Destructive
     // they need a stroke drawn unconditionally — not just when the
     // FocusRing happens to be covering the same button.
     let stroke = match btn.kind {
         ModalButtonKind::Secondary => Some(StrokeSpec {
-            color: palette.primary_teal,
+            color: palette.primary,
             alpha: 1.0,
             width_px: 2.0,
         }),

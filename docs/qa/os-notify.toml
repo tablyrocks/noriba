@@ -85,7 +85,7 @@ tests = [
 
 [[item]]
 id = "OSNOTIFY-006"
-title = "Terminal Settings: the OS notifications and Hide Message buttons toggle (Hide Message follows the master), the focus order visits them and skips a disabled Hide Message, and the committed pair is (os_notifications, hide_message); the unavailable hint text is returned only when the platform is unavailable, and an open Terminal Settings updates its hint on the next frame when the availability changes (set and cleared)"
+title = "Settings (Notifications tab): the OS notifications and Hide Message buttons toggle (Hide Message follows the master), the focus order visits them and skips a disabled Hide Message, and the committed pair is (os_notifications, hide_message); the unavailable hint text is returned only when the platform is unavailable, and an open Settings updates its hint on the next frame when the availability changes (set and cleared)"
 introduced = "v0.5.2"
 os = ["windows", "macos"]
 kind = "auto"
@@ -182,7 +182,7 @@ steps = """
 
 [[item]]
 id = "OSNOTIFY-011"
-title = "Terminal Settings visual check on both OSes: the OS notifications row, the dimmed Hide Message while the master is off, and the hint line look right at 100% and 150%"
+title = "Settings (Notifications tab) visual check on both OSes: the OS notifications row, the dimmed Hide Message while the master is off, and the hint line look right at 100% and 150%"
 introduced = "v0.5.2"
 os = ["windows", "macos"]
 kind = "manual"

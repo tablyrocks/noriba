@@ -8,6 +8,7 @@ use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect};
 use noriba_gallery::widgets::{StatusLabel, ToastData};
 
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::modal::terminal_settings::SettingsTab;
 use crate::widget_id::{ToastKind, WidgetId};
 
 /// One row in the sidebar's project list, already positioned (spec
@@ -257,9 +258,30 @@ pub type ColorSchemeRowView = (
     WidgetId,
 );
 
+/// One theme tile of the Appearance tab (v0.5.3): a 4-color strip
+/// (canvas, primary, secondary, terminal background) and the concept name.
+pub struct ThemeTileView {
+    pub rect: Rect,
+    pub name: &'static str,
+    pub strip: [noriba_gallery::tokens::Rgb; 4],
+    pub selected: bool,
+    pub focused: bool,
+    pub widget_id: WidgetId,
+}
+
 /// Snapshot of the Terminal Settings modal dialog (v0.4.0, spec §3.3).
 pub struct TerminalSettingsView {
     pub title: String,
+    /// v0.5.3: the tab shown; only its controls are drawn and hit-tested.
+    pub tab: SettingsTab,
+    /// v0.5.3: the tab strip, one heading per `SettingsTab::ALL`:
+    /// (rect, label, selected, focused, id).
+    pub tabs: Vec<(Rect, &'static str, bool, bool, WidgetId)>,
+    /// v0.5.3 Appearance tab: the Light / Dark buttons (rect, label,
+    /// selected, focused, id).
+    pub theme_modes: Vec<(Rect, &'static str, bool, bool, WidgetId)>,
+    /// v0.5.3 Appearance tab: one tile per `ThemeConcept::ALL`.
+    pub theme_tiles: Vec<ThemeTileView>,
     pub selected_font: String,
     pub font_badge_rect: Rect,
     pub font_filter: TextFieldView,

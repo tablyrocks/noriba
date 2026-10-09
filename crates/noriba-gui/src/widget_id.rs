@@ -5,6 +5,7 @@
 //! mockup-based UI reset.
 
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::modal::terminal_settings::SettingsTab;
 
 /// Which concrete shell a `NewTerminalButton` widget spawns. Kept
 /// separate from `state::shell_choice::ShellChoice` because the WSL
@@ -94,6 +95,12 @@ pub enum WidgetId {
     /// Task 7 (v0.3.6): the Cancel button in `ShellPickerModal`. Maps to
     /// `WidgetAction::ModalCancel`, same as the existing modal cancel path.
     ShellPickerCancelButton,
+    /// Settings modal (v0.5.3): one heading of the tab strip.
+    TerminalSettingsTab(SettingsTab),
+    /// Appearance tab (v0.5.3): the Light / Dark button for a mode.
+    TerminalSettingsThemeMode(noriba_config::ThemeMode),
+    /// Appearance tab (v0.5.3): the tile of a theme concept.
+    TerminalSettingsThemeTile(noriba_config::ThemeConcept),
     /// Terminal Settings modal (v0.4.0): font search filter field.
     TerminalSettingsFontFilter,
     /// Terminal Settings modal (v0.4.0): font candidate list container.

@@ -33,15 +33,16 @@ impl ModalButton {
 
     pub fn fill_color(&self, palette: &Palette) -> Rgb {
         match self.kind {
-            ModalButtonKind::Primary => palette.primary_teal,
-            ModalButtonKind::Secondary => palette.surface_card,
+            ModalButtonKind::Primary => palette.primary,
+            ModalButtonKind::Secondary => palette.surface,
             ModalButtonKind::Destructive => palette.danger,
         }
     }
 
     pub fn text_color(&self, palette: &Palette) -> Rgb {
         match self.kind {
-            ModalButtonKind::Primary | ModalButtonKind::Destructive => palette.surface_card,
+            ModalButtonKind::Primary => palette.on_primary,
+            ModalButtonKind::Destructive => palette.on_danger,
             ModalButtonKind::Secondary => palette.on_surface,
         }
     }
@@ -82,7 +83,7 @@ mod tests {
 
     #[test]
     fn modal_button_destructive_uses_danger_color() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let btn = ModalButton {
             rect: Rect::new(0.0, 0.0, 10.0, 10.0),
             label: "Delete".into(),

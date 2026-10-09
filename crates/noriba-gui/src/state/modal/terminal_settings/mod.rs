@@ -7,7 +7,7 @@ use noriba_config::settings::{
     ClipboardSettings, CursorSettings, FontSettings, NotificationSettings, OptionAsMeta,
     TerminalSettings,
 };
-use noriba_config::{BellStyle, SerdeCursorStyle};
+use noriba_config::{AppTheme, BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{Rect, TextField};
 
 use crate::shortcut::ShortcutScheme;
@@ -15,6 +15,8 @@ use crate::state::modal::ModalKeyAction;
 use crate::widget_id::WidgetId;
 
 mod input;
+mod tabs;
+pub use tabs::SettingsTab;
 
 const VK_ESCAPE: u32 = 0x1B;
 const VK_RETURN: u32 = 0x0D;
@@ -37,6 +39,8 @@ const VK_4: u32 = 0x34;
 /// Which control within the Terminal Settings modal currently owns keyboard focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TerminalSettingsFocus {
+    /// v0.5.3: the tab strip (Left / Right switch tabs).
+    Tabs,
     FontFilter,
     FontList,
     FontSizeField,
@@ -52,6 +56,10 @@ pub enum TerminalSettingsFocus {
     RightClickPaste,
     OsNotifications,
     HideMessage,
+    /// v0.5.3: the Light / Dark switch of the Appearance tab.
+    ThemeMode,
+    /// v0.5.3: the 4 x 2 theme tiles of the Appearance tab.
+    ThemeTiles,
     Cancel,
     Save,
 }
@@ -102,11 +110,15 @@ pub struct TerminalSettingsState {
     pub os_notifications: bool,
     /// v0.5.2: [notification] os_notifications_hide_body.
     pub hide_message: bool,
+    /// v0.5.3: the edited app theme (applied on Save only).
+    pub app_theme: AppTheme,
     /// v0.5.2: why OS notifications cannot be shown (spec §7.2).
     pub os_notify_hint: Option<&'static str>,
     pub option_as_meta: OptionAsMeta,
     pub bottom_left: BottomLeftPanel,
     pub focused_control: TerminalSettingsFocus,
+    /// v0.5.3: the tab shown (the modal always opens on `Terminal`).
+    pub tab: SettingsTab,
     pub scroll_track_rect: Rect,
     pub scrollbar_drag_offset: Option<f32>,
 }
@@ -177,9 +189,11 @@ impl TerminalSettingsState {
             os_notifications: NotificationSettings::default().os_notifications,
             hide_message: NotificationSettings::default().os_notifications_hide_body,
             os_notify_hint: None,
+            app_theme: AppTheme::default(),
             option_as_meta: OptionAsMeta::default(),
             bottom_left: BottomLeftPanel::WslTranslatePaths,
             focused_control: TerminalSettingsFocus::FontFilter,
+            tab: SettingsTab::Terminal,
             scroll_track_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             scrollbar_drag_offset: None,
         }
@@ -222,8 +236,13 @@ impl TerminalSettingsState {
         (self.os_notifications, self.hide_message)
     }
 
+    pub fn app_theme_to_commit(&self) -> AppTheme {
+        self.app_theme
+    }
+
     pub fn focused_widget_id(&self) -> WidgetId {
         match self.focused_control {
+            TerminalSettingsFocus::Tabs => WidgetId::TerminalSettingsTab(self.tab),
             TerminalSettingsFocus::FontFilter => WidgetId::TerminalSettingsFontFilter,
             TerminalSettingsFocus::FontList => {
                 WidgetId::TerminalSettingsFontItem(self.font_list_selected_row)
@@ -243,6 +262,12 @@ impl TerminalSettingsState {
             TerminalSettingsFocus::RightClickPaste => WidgetId::TerminalSettingsRightClickPaste,
             TerminalSettingsFocus::OsNotifications => WidgetId::TerminalSettingsOsNotifications,
             TerminalSettingsFocus::HideMessage => WidgetId::TerminalSettingsHideMessage,
+            TerminalSettingsFocus::ThemeMode => {
+                WidgetId::TerminalSettingsThemeMode(self.app_theme.mode)
+            }
+            TerminalSettingsFocus::ThemeTiles => {
+                WidgetId::TerminalSettingsThemeTile(self.app_theme.concept)
+            }
             TerminalSettingsFocus::Cancel => WidgetId::TerminalSettingsCancel,
             TerminalSettingsFocus::Save => WidgetId::TerminalSettingsSave,
         }
@@ -257,67 +282,11 @@ impl TerminalSettingsState {
     }
 
     pub fn focus_next(&mut self) {
-        let cursor_idx = self.current_cursor_style_idx();
-        let bottom_left = self.bottom_left_focus();
-        self.focused_control = match self.focused_control {
-            TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::FontList,
-            TerminalSettingsFocus::FontList => TerminalSettingsFocus::FontSizeField,
-            TerminalSettingsFocus::FontSizeField => TerminalSettingsFocus::FontSizeMinus,
-            TerminalSettingsFocus::FontSizeMinus => TerminalSettingsFocus::FontSizePlus,
-            TerminalSettingsFocus::FontSizePlus => TerminalSettingsFocus::CursorStyle(cursor_idx),
-            TerminalSettingsFocus::CursorStyle(_) => TerminalSettingsFocus::CursorBlink,
-            TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::ColorSchemeList,
-            TerminalSettingsFocus::ColorSchemeList => bottom_left,
-            TerminalSettingsFocus::WslTranslatePaths | TerminalSettingsFocus::OptionAsMeta => {
-                TerminalSettingsFocus::BellMode
-            }
-            TerminalSettingsFocus::BellMode => TerminalSettingsFocus::CopyOnSelect,
-            TerminalSettingsFocus::CopyOnSelect => TerminalSettingsFocus::RightClickPaste,
-            TerminalSettingsFocus::RightClickPaste => TerminalSettingsFocus::OsNotifications,
-            TerminalSettingsFocus::OsNotifications => {
-                if self.os_notifications {
-                    TerminalSettingsFocus::HideMessage
-                } else {
-                    TerminalSettingsFocus::Cancel
-                }
-            }
-            TerminalSettingsFocus::HideMessage => TerminalSettingsFocus::Cancel,
-            TerminalSettingsFocus::Cancel => TerminalSettingsFocus::Save,
-            TerminalSettingsFocus::Save => TerminalSettingsFocus::FontFilter,
-        };
-        self.sync_focus();
+        self.step_focus(true);
     }
 
     pub fn focus_prev(&mut self) {
-        let cursor_idx = self.current_cursor_style_idx();
-        let bottom_left = self.bottom_left_focus();
-        self.focused_control = match self.focused_control {
-            TerminalSettingsFocus::FontFilter => TerminalSettingsFocus::Save,
-            TerminalSettingsFocus::Save => TerminalSettingsFocus::Cancel,
-            TerminalSettingsFocus::Cancel => {
-                if self.os_notifications {
-                    TerminalSettingsFocus::HideMessage
-                } else {
-                    TerminalSettingsFocus::OsNotifications
-                }
-            }
-            TerminalSettingsFocus::HideMessage => TerminalSettingsFocus::OsNotifications,
-            TerminalSettingsFocus::OsNotifications => TerminalSettingsFocus::RightClickPaste,
-            TerminalSettingsFocus::RightClickPaste => TerminalSettingsFocus::CopyOnSelect,
-            TerminalSettingsFocus::CopyOnSelect => TerminalSettingsFocus::BellMode,
-            TerminalSettingsFocus::BellMode => bottom_left,
-            TerminalSettingsFocus::WslTranslatePaths | TerminalSettingsFocus::OptionAsMeta => {
-                TerminalSettingsFocus::ColorSchemeList
-            }
-            TerminalSettingsFocus::ColorSchemeList => TerminalSettingsFocus::CursorBlink,
-            TerminalSettingsFocus::CursorBlink => TerminalSettingsFocus::CursorStyle(cursor_idx),
-            TerminalSettingsFocus::CursorStyle(_) => TerminalSettingsFocus::FontSizePlus,
-            TerminalSettingsFocus::FontSizePlus => TerminalSettingsFocus::FontSizeMinus,
-            TerminalSettingsFocus::FontSizeMinus => TerminalSettingsFocus::FontSizeField,
-            TerminalSettingsFocus::FontSizeField => TerminalSettingsFocus::FontList,
-            TerminalSettingsFocus::FontList => TerminalSettingsFocus::FontFilter,
-        };
-        self.sync_focus();
+        self.step_focus(false);
     }
 
     fn sync_focus(&mut self) {

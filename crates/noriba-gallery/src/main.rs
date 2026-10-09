@@ -26,7 +26,19 @@ fn main() -> Result<()> {
     }
 
     tracing::info!("noriba-gallery v{} starting", noriba_gallery::VERSION);
-    noriba_gallery::viewer::window::run()?;
+    let palette = match (args.get(1).map(String::as_str), args.get(2)) {
+        (Some("--theme"), Some(id)) => {
+            let theme = noriba_config::AppTheme::parse(id).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unknown theme '{id}': use <concept>-<mode>, e.g. meadow-dark (concepts: sky ocean mountain meadow cute cool pro pop; modes: light dark)"
+                )
+            })?;
+            noriba_gallery::tokens::Palette::for_theme(theme)
+        }
+        (Some("--theme"), None) => anyhow::bail!("--theme <concept>-<mode>"),
+        _ => noriba_gallery::tokens::Palette::for_theme(noriba_config::AppTheme::default()),
+    };
+    noriba_gallery::viewer::window::run(palette)?;
     Ok(())
 }
 
@@ -57,7 +69,19 @@ fn main() -> Result<()> {
         "noriba-gallery v{} starting (macOS)",
         noriba_gallery::VERSION
     );
-    noriba_gallery::viewer::window_macos::run()?;
+    let palette = match (args.get(1).map(String::as_str), args.get(2)) {
+        (Some("--theme"), Some(id)) => {
+            let theme = noriba_config::AppTheme::parse(id).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unknown theme '{id}': use <concept>-<mode>, e.g. meadow-dark (concepts: sky ocean mountain meadow cute cool pro pop; modes: light dark)"
+                )
+            })?;
+            noriba_gallery::tokens::Palette::for_theme(theme)
+        }
+        (Some("--theme"), None) => anyhow::bail!("--theme <concept>-<mode>"),
+        _ => noriba_gallery::tokens::Palette::for_theme(noriba_config::AppTheme::default()),
+    };
+    noriba_gallery::viewer::window_macos::run(palette)?;
     Ok(())
 }
 

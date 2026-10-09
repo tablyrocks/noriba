@@ -119,7 +119,7 @@ pub(super) fn draw_hover_overlay(
     RoundedRect {
         rect,
         radius,
-        fill: Some((palette.surface_mint_subtle, 0.7 * value.clamp(0.0, 1.0))),
+        fill: Some((palette.surface_subtle, 0.7 * value.clamp(0.0, 1.0))),
         stroke: None,
     }
     .draw(canvas);

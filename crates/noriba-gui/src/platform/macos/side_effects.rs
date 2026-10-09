@@ -22,6 +22,10 @@ pub enum SideEffect {
         deminiaturize: bool,
     },
     Terminate,
+    /// `Window::set_dark_chrome`: the main window's `NSAppearance`.
+    Appearance {
+        dark: bool,
+    },
     /// A modal sheet was attached (`beginSheet:`), logged for ordering
     /// only: the attach itself always happens.
     SheetAttached {

@@ -150,9 +150,10 @@ impl App {
                 .map(|s| s.to_theme_config())
                 .unwrap_or(config.theme);
         let painter = GridPainter::new(&*backend.font_loader(), &font_cfg, &theme_cfg, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(&mut backend)?;
+        let app_theme = settings.appearance.app_theme();
+        let palette = Palette::for_theme(app_theme);
+        let shadows = crate::shadows::bake_all(&mut backend, &palette)?;
         let fonts = UiFonts::new(backend.font_loader())?;
-        let palette = Palette::mint_and_sky_studio_light();
 
         let cursor_style: CursorStyle = settings.terminal.cursor.style.into();
         let cursor_blinking = settings.terminal.cursor.blinking;
@@ -268,6 +269,7 @@ impl App {
             cached_scroll_lines: 3,
             animations,
             shadows,
+            shadow_bakes: 0,
             palette,
             fonts,
             last_tree: None,
@@ -316,6 +318,11 @@ impl App {
         }
 
         app.refresh_blink_tick_awake();
+        // v0.5.3: the title bar follows the theme. Windows' `Window::create`
+        // already applied it before the window was shown; asking again is
+        // harmless there and is what test windows and macOS act on.
+        app.window()
+            .set_dark_chrome(app_theme.mode == noriba_config::ThemeMode::Dark);
 
         // v0.4.8: enable the action-history ring only when opted into —
         // `push` no-ops behind an atomic check otherwise, but this keeps

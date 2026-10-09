@@ -212,7 +212,7 @@ fn draw_focused_paints_the_caret_at_the_caret_metrics_x_inside_the_content_clip(
     use std::rc::Rc;
 
     let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
-    let palette = Palette::mint_and_sky_studio_light();
+    let palette = Palette::for_theme(noriba_config::AppTheme::default());
     let t = tf("ab");
     let mut canvas = RecordingCanvas::new(1.0);
     t.draw(&mut canvas, &fonts, &palette, &FixedFont);

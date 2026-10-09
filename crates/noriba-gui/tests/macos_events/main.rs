@@ -4,6 +4,8 @@
 //! On every OS but macOS the table is empty.
 
 #[cfg(target_os = "macos")]
+mod appearance;
+#[cfg(target_os = "macos")]
 mod crash;
 #[cfg(target_os = "macos")]
 mod keys;
@@ -670,6 +672,10 @@ const TESTS: &[MainThreadTest] = &[
     test_runner::test(
         "os_notify::mev042_did_become_active_keeps_an_unbundled_window_not_bundled",
         os_notify::mev042_did_become_active_keeps_an_unbundled_window_not_bundled,
+    ),
+    test_runner::test(
+        "appearance::mev043_set_dark_chrome_applies_on_the_next_main_queue_turn",
+        appearance::mev043_set_dark_chrome_applies_on_the_next_main_queue_turn,
     ),
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",

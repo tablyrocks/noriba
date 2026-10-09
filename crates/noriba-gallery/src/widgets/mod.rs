@@ -36,10 +36,7 @@ pub use icon_button::{IconButton, IconButtonSize, IconButtonVariant};
 pub use main_terminal_container::{MainTerminalContainer, MainTerminalContainerHit, StatusLabel};
 pub use modal_frame::ModalFrame;
 pub use pill_button::{PillButton, PillButtonVariant};
-pub use preview_card::{
-    PreviewCard, PreviewCardHit, STATUS_FAILED_COLOR, STATUS_RUNNING_COLOR, STATUS_SUCCESS_COLOR,
-    STATUS_WAITING_COLOR,
-};
+pub use preview_card::{PreviewCard, PreviewCardHit, StatusTone};
 pub use preview_carousel::{PreviewCarousel, PreviewCarouselHit};
 pub use project_header::{ProjectHeader, ProjectHeaderHit};
 pub use project_node::{ProjectNode, ProjectNodeHit};

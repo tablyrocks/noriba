@@ -138,10 +138,13 @@ pub struct App {
     /// Phase 0 scaffold — empty struct that always reports inactive.
     animations: AnimationState,
     /// Pre-baked elevation shadows for the P3 widget tree (spec §6.4).
-    /// Baked once here and re-baked in `rescale` on a DPI change.
+    /// Baked once here and re-baked by `rebake_shadows` on a DPI or theme
+    /// change.
     shadows: PhaseShadows,
-    /// Mint & Sky Studio design tokens (spec §6.1). Built once — the
-    /// palette has no DPI dependence, unlike `shadows`.
+    /// `rebake_shadows` calls since construction (test seam).
+    shadow_bakes: u32,
+    /// The design tokens (spec §6.1). Built from the app theme; replaced
+    /// by `apply_theme`.
     palette: Palette,
     /// UI font set backing every P3 widget's text (spec §6.2), built
     /// once on the backend's `FontLoader`.
@@ -309,6 +312,7 @@ pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 
 mod about;
 pub use about::current_about_info;
+mod appearance;
 mod menu;
 pub use menu::{
     MENU_COMMANDS, MenuCommand, MenuEntry, MenuSection, WINDOWS_MENU, appkit_key_equivalent,
@@ -379,6 +383,7 @@ impl App {
             keyboard: self.settings.keyboard,
             clipboard: self.settings.clipboard,
             viewer: self.settings.viewer,
+            appearance: self.settings.appearance,
         });
     }
 

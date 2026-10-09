@@ -194,15 +194,15 @@ fn resolve_row_surface(
 ) -> (Option<(Rgb, f32)>, Option<StrokeSpec>) {
     match state {
         InteractionState::Active => (
-            Some((palette.surface_sky_subtle, 1.0)),
+            Some((palette.surface_secondary_subtle, 1.0)),
             Some(StrokeSpec {
-                color: palette.secondary_sky_soft,
+                color: palette.secondary_soft,
                 alpha: 1.0,
                 width_px: 1.0,
             }),
         ),
-        InteractionState::Hover => (Some((palette.surface_mint_subtle, 0.7)), None),
-        InteractionState::Pressed => (Some((palette.surface_mint_subtle, 1.0)), None),
+        InteractionState::Hover => (Some((palette.surface_subtle, 0.7)), None),
+        InteractionState::Pressed => (Some((palette.surface_subtle, 1.0)), None),
         _ => (None, None),
     }
 }
@@ -234,13 +234,13 @@ impl ProjectNode {
             self.chevron_rect(),
             chevron_name,
             Self::CHEVRON_SIZE_PX,
-            palette.primary_teal,
+            palette.primary,
         )
         .draw(canvas, fonts);
 
         // 3) Project name. Bold teal while active, medium otherwise.
         let (name_style, name_color) = if self.state == InteractionState::Active {
-            (TextStyle::LabelLg, palette.on_teal)
+            (TextStyle::LabelLg, palette.on_primary_soft)
         } else {
             (TextStyle::LabelMd, palette.on_surface_variant)
         };
@@ -278,7 +278,7 @@ impl ProjectNode {
                     (rail_bottom - rail_top).max(0.0),
                 ),
                 radius: Radius::Full,
-                fill: Some((palette.primary_teal_soft, 1.0)),
+                fill: Some((palette.primary_soft, 1.0)),
                 stroke: None,
             }
             .draw(canvas);
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn idle_row_surface_has_no_fill_or_stroke() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let (fill, stroke) = resolve_row_surface(InteractionState::Idle, &palette);
         assert!(fill.is_none());
         assert!(stroke.is_none());
@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn active_is_the_only_row_state_with_a_stroke() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         for state in [
             InteractionState::Idle,
             InteractionState::Hover,
@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn pressed_row_fill_alpha_exceeds_hover() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let hover_alpha = resolve_row_surface(InteractionState::Hover, &palette)
             .0
             .unwrap()
@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn active_row_fill_color_differs_from_hover() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let active_color = resolve_row_surface(InteractionState::Active, &palette)
             .0
             .unwrap()

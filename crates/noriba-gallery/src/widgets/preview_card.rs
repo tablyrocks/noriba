@@ -11,7 +11,7 @@ use crate::primitives::{
     ElevationShadow, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
     hit_test_rounded_rect,
 };
-use crate::tokens::{Palette, Radius, TextStyle};
+use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
 use crate::widgets::{
@@ -27,17 +27,27 @@ pub enum PreviewCardHit {
     Close,
 }
 
-/// Status colors reused by `MainTerminalContainer`'s header
-/// `StatusLabel` and by v0.4.6 completion toasts. Originally introduced
-/// alongside the `PreviewCard` status overlay strip, which was removed
-/// in the v0.4.6 revision so the strip never occludes terminal output;
-/// the color constants stay here because their remaining consumers still
-/// want a single source of truth for "running / success / failure" hues.
-pub const STATUS_RUNNING_COLOR: (u8, u8, u8, u8) = (0x3B, 0x82, 0xF6, 0xFF); // blue-500
-pub const STATUS_SUCCESS_COLOR: (u8, u8, u8, u8) = (0x22, 0xC5, 0x5E, 0xFF); // green-500
-pub const STATUS_FAILED_COLOR: (u8, u8, u8, u8) = (0xEF, 0x44, 0x44, 0xFF); // red-500
-/// v0.4.23: "waiting for input" (matches `Palette::attention`).
-pub const STATUS_WAITING_COLOR: (u8, u8, u8, u8) = (0xF5, 0x9E, 0x0B, 0xFF); // amber-500
+/// Role of a session status color; resolved against the palette when drawn
+/// (the status code that picks it has no palette). Reused by
+/// `MainTerminalContainer`'s header `StatusLabel` and by completion toasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusTone {
+    Running,
+    Success,
+    Failed,
+    Waiting,
+}
+
+impl StatusTone {
+    pub fn color(self, palette: &Palette) -> Rgb {
+        match self {
+            StatusTone::Running => palette.status_running,
+            StatusTone::Success => palette.status_success,
+            StatusTone::Failed => palette.status_failed,
+            StatusTone::Waiting => palette.attention,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct PreviewCard {
@@ -255,12 +265,12 @@ fn resolve_border(state: InteractionState, waiting: bool, palette: &Palette) -> 
             width_px: 2.0,
         },
         InteractionState::Active => StrokeSpec {
-            color: palette.secondary_sky,
+            color: palette.secondary,
             alpha: 1.0,
             width_px: 2.0,
         },
         InteractionState::Hover | InteractionState::Pressed => StrokeSpec {
-            color: palette.primary_teal_soft,
+            color: palette.primary_soft,
             alpha: 0.8,
             width_px: 1.0,
         },
@@ -269,6 +279,20 @@ fn resolve_border(state: InteractionState, waiting: bool, palette: &Palette) -> 
             alpha: 1.0,
             width_px: 1.0,
         },
+    }
+}
+
+/// Session name colour per state. The active card's name is drawn in
+/// `terminal_accent_1` — the accent role made for the terminal surface,
+/// so it stays readable on `terminal_header` in every theme (the
+/// `terminal_accent_1` / `terminal_header` contrast pair proves it);
+/// `primary_soft` is a dark tint in the dark themes and vanished there.
+/// Every other state uses the plain `terminal_fg`.
+fn resolve_name_color(state: InteractionState, palette: &Palette) -> Rgb {
+    if state == InteractionState::Active {
+        palette.terminal_accent_1
+    } else {
+        palette.terminal_fg
     }
 }
 
@@ -283,15 +307,15 @@ impl PreviewCard {
                 stops: vec![
                     GradientStop {
                         offset: 0.0,
-                        color: palette.primary_teal.with_alpha(alpha),
+                        color: palette.primary.with_alpha(alpha),
                     },
                     GradientStop {
                         offset: 0.5,
-                        color: palette.secondary_sky.with_alpha(alpha),
+                        color: palette.secondary.with_alpha(alpha),
                     },
                     GradientStop {
                         offset: 1.0,
-                        color: palette.tertiary_mint.with_alpha(alpha),
+                        color: palette.tertiary.with_alpha(alpha),
                     },
                 ],
             },
@@ -336,11 +360,7 @@ impl PreviewCard {
             palette.terminal_header,
         );
         let header = self.header_rect();
-        let name_color = if self.state == InteractionState::Active {
-            palette.primary_teal_soft
-        } else {
-            palette.terminal_fg
-        };
+        let name_color = resolve_name_color(self.state, palette);
         let lh = Self::NAME_STYLE.line_height_px();
         let close = self.close_button();
         let text_right =
@@ -375,7 +395,7 @@ impl PreviewCard {
             RoundedRect {
                 rect: self.rect,
                 radius: Self::RADIUS,
-                fill: Some((palette.surface_card, 0.06)),
+                fill: Some((palette.surface, 0.06)),
                 stroke: None,
             }
             .draw(canvas);
@@ -417,7 +437,7 @@ mod draw_tests {
 
     #[test]
     fn gradient_bar_is_one_rounded_teal_sky_mint_gradient_fill() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let card = PreviewCard::new(Rect::new(10.0, 20.0, 180.0, 120.0), "x");
         let bar = Rect::new(12.0, 136.0, 150.0, 3.0);
         let alpha = 0.37;
@@ -441,15 +461,15 @@ mod draw_tests {
                     stops: vec![
                         GradientStop {
                             offset: 0.0,
-                            color: palette.primary_teal.with_alpha(alpha),
+                            color: palette.primary.with_alpha(alpha),
                         },
                         GradientStop {
                             offset: 0.5,
-                            color: palette.secondary_sky.with_alpha(alpha),
+                            color: palette.secondary.with_alpha(alpha),
                         },
                         GradientStop {
                             offset: 1.0,
-                            color: palette.tertiary_mint.with_alpha(alpha),
+                            color: palette.tertiary.with_alpha(alpha),
                         },
                     ],
                 },
@@ -574,8 +594,29 @@ mod tests {
     }
 
     #[test]
+    fn active_name_uses_the_terminal_accent_and_other_states_the_terminal_fg() {
+        use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+        for concept in ThemeConcept::ALL {
+            for mode in [ThemeMode::Light, ThemeMode::Dark] {
+                let palette = Palette::for_theme(AppTheme { concept, mode });
+                assert_eq!(
+                    resolve_name_color(InteractionState::Active, &palette),
+                    palette.terminal_accent_1
+                );
+                for state in [
+                    InteractionState::Idle,
+                    InteractionState::Hover,
+                    InteractionState::Pressed,
+                ] {
+                    assert_eq!(resolve_name_color(state, &palette), palette.terminal_fg);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn active_border_is_wider_than_idle() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let active = resolve_border(InteractionState::Active, false, &palette);
         let idle = resolve_border(InteractionState::Idle, false, &palette);
         assert!(active.width_px > idle.width_px);
@@ -583,7 +624,7 @@ mod tests {
 
     #[test]
     fn active_border_color_differs_from_idle() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let active = resolve_border(InteractionState::Active, false, &palette);
         let idle = resolve_border(InteractionState::Idle, false, &palette);
         assert_ne!(active.color, idle.color);
@@ -591,7 +632,7 @@ mod tests {
 
     #[test]
     fn hover_and_pressed_resolve_to_the_same_stroke() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let hover = resolve_border(InteractionState::Hover, false, &palette);
         let pressed = resolve_border(InteractionState::Pressed, false, &palette);
         assert_eq!(hover.color, pressed.color);
@@ -601,7 +642,7 @@ mod tests {
 
     #[test]
     fn idle_focused_and_disabled_resolve_to_the_same_stroke() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let idle = resolve_border(InteractionState::Idle, false, &palette);
         let focused = resolve_border(InteractionState::Focused, false, &palette);
         let disabled = resolve_border(InteractionState::Disabled, false, &palette);
@@ -639,12 +680,12 @@ mod tests {
 
     #[test]
     fn a_waiting_idle_card_gets_an_amber_border_and_an_active_card_keeps_blue() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let waiting = resolve_border(InteractionState::Idle, true, &palette);
         assert_eq!(waiting.color, palette.attention);
         assert_eq!(waiting.width_px, 2.0);
         let active = resolve_border(InteractionState::Active, true, &palette);
-        assert_eq!(active.color, palette.secondary_sky);
+        assert_eq!(active.color, palette.secondary);
     }
 
     #[test]

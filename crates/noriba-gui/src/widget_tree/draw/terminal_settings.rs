@@ -1,7 +1,10 @@
 use super::modal::{draw_modal_button, draw_modal_text_field};
+use super::settings_tabs::{draw_appearance_tab, draw_notifications_tab, draw_tab_strip};
 use super::*;
+use crate::state::modal::terminal_settings::SettingsTab;
 
-/// Draws the Terminal Settings modal dialog layout (v0.4.0, spec §3.3).
+/// Draws the Settings modal dialog layout (v0.4.0, spec §3.3): the tab
+/// strip, the current tab's controls (v0.5.3), and the footer buttons.
 pub(super) fn draw_terminal_settings(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
@@ -10,12 +13,31 @@ pub(super) fn draw_terminal_settings(
     view: &TerminalSettingsView,
     alpha: f32,
 ) {
-    let rect = frame.rect;
+    draw_tab_strip(canvas, fonts, palette, view, alpha);
+    match view.tab {
+        SettingsTab::Terminal => draw_terminal_tab(canvas, fonts, palette, frame.rect, view, alpha),
+        SettingsTab::Appearance => draw_appearance_tab(canvas, fonts, palette, view, alpha),
+        SettingsTab::Notifications => draw_notifications_tab(canvas, fonts, palette, view, alpha),
+    }
+    draw_modal_button(canvas, fonts, palette, &view.cancel_button);
+    draw_modal_button(canvas, fonts, palette, &view.save_button);
+}
+
+/// The Terminal tab: Font, Cursor, Color scheme, the bottom-left panel and
+/// Clipboard.
+fn draw_terminal_tab(
+    canvas: &mut dyn Canvas,
+    fonts: &UiFonts,
+    palette: &Palette,
+    rect: Rect,
+    view: &TerminalSettingsView,
+    alpha: f32,
+) {
     let x0 = rect.x + ModalFrame::BODY_PADDING_DIP;
     let body_w = rect.width - ModalFrame::BODY_PADDING_DIP * 2.0;
 
     // ── 1. Font Section ──
-    let mut cur_y = rect.y + 46.0;
+    let mut cur_y = rect.y + 82.0;
     Text::new(
         Rect::new(x0, cur_y + 2.0, 90.0, 16.0),
         "Font Family",
@@ -29,9 +51,9 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.font_badge_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_mint_subtle, 1.0)),
+        fill: Some((palette.surface_subtle, 1.0)),
         stroke: Some(StrokeSpec {
-            color: palette.primary_teal,
+            color: palette.primary,
             alpha: 0.6,
             width_px: 1.0,
         }),
@@ -46,7 +68,7 @@ pub(super) fn draw_terminal_settings(
         ),
         view.selected_font.clone(),
         TextStyle::LabelSm,
-        palette.primary_teal,
+        palette.primary,
     )
     .with_align(TextAlign::Center)
     .with_alpha(alpha)
@@ -71,7 +93,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.size_minus_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -101,7 +123,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.size_plus_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -131,7 +153,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.candidate_list_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -145,13 +167,13 @@ pub(super) fn draw_terminal_settings(
             RoundedRect {
                 rect: *row_rect,
                 radius: Radius::Sm,
-                fill: Some((palette.surface_mint_subtle, 1.0)),
+                fill: Some((palette.surface_subtle, 1.0)),
                 stroke: None,
             }
             .draw(canvas);
         }
         let text_color = if *is_selected {
-            palette.primary_teal
+            palette.primary
         } else {
             palette.on_surface
         };
@@ -174,7 +196,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.scroll_track_rect,
         radius: Radius::Full,
-        fill: Some((palette.canvas_bg, 1.0)),
+        fill: Some((palette.canvas, 1.0)),
         stroke: None,
     }
     .draw(canvas);
@@ -188,7 +210,7 @@ pub(super) fn draw_terminal_settings(
     .draw(canvas);
 
     // ── 2. Cursor Section ──
-    cur_y = rect.y + 208.0;
+    cur_y = rect.y + 244.0;
     Text::new(
         Rect::new(x0, cur_y, body_w, 16.0),
         "Cursor",
@@ -201,17 +223,17 @@ pub(super) fn draw_terminal_settings(
     for (btn_rect, label, is_active, is_focused, _) in &view.cursor_styles {
         let (fill, stroke, text_color) = if *is_active {
             (
-                Some((palette.surface_mint_subtle, 1.0)),
+                Some((palette.surface_subtle, 1.0)),
                 Some(StrokeSpec {
-                    color: palette.primary_teal,
+                    color: palette.primary,
                     alpha: 1.0,
                     width_px: 1.5,
                 }),
-                palette.primary_teal,
+                palette.primary,
             )
         } else {
             (
-                Some((palette.surface_card, 1.0)),
+                Some((palette.surface, 1.0)),
                 Some(StrokeSpec {
                     color: palette.outline_variant,
                     alpha: 1.0,
@@ -250,17 +272,17 @@ pub(super) fn draw_terminal_settings(
     let (blink_rect, blink_label, is_blinking, blink_focused, _) = &view.cursor_blink;
     let (fill, stroke, text_color) = if *is_blinking {
         (
-            Some((palette.surface_mint_subtle, 1.0)),
+            Some((palette.surface_subtle, 1.0)),
             Some(StrokeSpec {
-                color: palette.primary_teal,
+                color: palette.primary,
                 alpha: 1.0,
                 width_px: 1.5,
             }),
-            palette.primary_teal,
+            palette.primary,
         )
     } else {
         (
-            Some((palette.surface_card, 1.0)),
+            Some((palette.surface, 1.0)),
             Some(StrokeSpec {
                 color: palette.outline_variant,
                 alpha: 1.0,
@@ -295,7 +317,7 @@ pub(super) fn draw_terminal_settings(
     }
 
     // ── 3. Terminal Color Scheme Section ──
-    cur_y = rect.y + 266.0;
+    cur_y = rect.y + 302.0;
     Text::new(
         Rect::new(x0, cur_y, body_w, 16.0),
         "Terminal Color Scheme",
@@ -309,7 +331,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.scheme_list_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -323,13 +345,13 @@ pub(super) fn draw_terminal_settings(
             RoundedRect {
                 rect: *row_rect,
                 radius: Radius::Sm,
-                fill: Some((palette.surface_mint_subtle, 1.0)),
+                fill: Some((palette.surface_subtle, 1.0)),
                 stroke: None,
             }
             .draw(canvas);
         }
         let text_color = if *is_selected {
-            palette.primary_teal
+            palette.primary
         } else {
             palette.on_surface
         };
@@ -371,7 +393,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.scheme_scroll_track_rect,
         radius: Radius::Full,
-        fill: Some((palette.canvas_bg, 1.0)),
+        fill: Some((palette.canvas, 1.0)),
         stroke: None,
     }
     .draw(canvas);
@@ -392,7 +414,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.scheme_preview_box_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -459,8 +481,8 @@ pub(super) fn draw_terminal_settings(
     .with_alpha(alpha)
     .draw(canvas, fonts);
 
-    // ── 4. Bottom-left panel and Bell Notification Sections (2-column layout) ──
-    cur_y = rect.y + 386.0;
+    // ── 4. Bottom-left panel ──
+    cur_y = rect.y + 422.0;
     Text::new(
         Rect::new(x0, cur_y, 230.0, 16.0),
         view.bottom_left_heading,
@@ -470,17 +492,7 @@ pub(super) fn draw_terminal_settings(
     .with_alpha(alpha)
     .draw(canvas, fonts);
 
-    Text::new(
-        Rect::new(x0 + 250.0, cur_y, 230.0, 16.0),
-        "Bell Notification",
-        TextStyle::LabelMd,
-        palette.on_surface_variant,
-    )
-    .with_alpha(alpha)
-    .draw(canvas, fonts);
-
     draw_setting_button(canvas, fonts, palette, alpha, &view.bottom_left);
-    draw_setting_button(canvas, fonts, palette, alpha, &view.bell_mode);
 
     // ── 4b. Clipboard Section (v0.4.15) ──
     Text::new(
@@ -493,37 +505,11 @@ pub(super) fn draw_terminal_settings(
     .draw(canvas, fonts);
     draw_setting_button(canvas, fonts, palette, alpha, &view.copy_on_select);
     draw_setting_button(canvas, fonts, palette, alpha, &view.right_click_paste);
-
-    // ── 4c. OS Notifications Section (v0.5.2) ──
-    Text::new(
-        Rect::new(x0, view.os_notifications.0.y - 20.0, 230.0, 16.0),
-        "Notifications",
-        TextStyle::LabelMd,
-        palette.on_surface_variant,
-    )
-    .with_alpha(alpha)
-    .draw(canvas, fonts);
-    draw_setting_button(canvas, fonts, palette, alpha, &view.os_notifications);
-    let hide_alpha = if view.hide_message_enabled {
-        alpha
-    } else {
-        alpha * 0.4
-    };
-    draw_setting_button(canvas, fonts, palette, hide_alpha, &view.hide_message);
-    if let Some((rect, text)) = &view.os_notify_hint {
-        Text::new(*rect, text, TextStyle::LabelMd, palette.on_surface_variant)
-            .with_alpha(alpha)
-            .draw(canvas, fonts);
-    }
-
-    // ── 5. Footer Buttons ──
-    draw_modal_button(canvas, fonts, palette, &view.cancel_button);
-    draw_modal_button(canvas, fonts, palette, &view.save_button);
 }
 
 /// One toggle / selector button of the Terminal Settings modal: teal when
 /// active, outlined when not, with a focus ring when focused.
-fn draw_setting_button(
+pub(super) fn draw_setting_button(
     canvas: &mut dyn Canvas,
     fonts: &UiFonts,
     palette: &Palette,
@@ -533,17 +519,17 @@ fn draw_setting_button(
     let (rect, label, active, focused, _) = button;
     let (fill, stroke, text_color) = if *active {
         (
-            Some((palette.surface_mint_subtle, 1.0)),
+            Some((palette.surface_subtle, 1.0)),
             Some(StrokeSpec {
-                color: palette.primary_teal,
+                color: palette.primary,
                 alpha: 1.0,
                 width_px: 1.5,
             }),
-            palette.primary_teal,
+            palette.primary,
         )
     } else {
         (
-            Some((palette.surface_card, 1.0)),
+            Some((palette.surface, 1.0)),
             Some(StrokeSpec {
                 color: palette.outline_variant,
                 alpha: 1.0,

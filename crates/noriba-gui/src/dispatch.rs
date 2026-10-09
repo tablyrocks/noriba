@@ -258,7 +258,10 @@ pub fn widget_id_to_action(
         WidgetId::TerminalSettingsColorSchemeScrollbar => {
             Some(WidgetAction::TerminalSettingsSchemeScrollbarDown { at_y: hit_y })
         }
-        WidgetId::TerminalSettingsFontFilter
+        WidgetId::TerminalSettingsTab(_)
+        | WidgetId::TerminalSettingsThemeMode(_)
+        | WidgetId::TerminalSettingsThemeTile(_)
+        | WidgetId::TerminalSettingsFontFilter
         | WidgetId::TerminalSettingsFontItem(_)
         | WidgetId::TerminalSettingsFontSizeField
         | WidgetId::TerminalSettingsFontSizeMinus
@@ -456,6 +459,22 @@ mod tests {
             WidgetId::TerminalSettingsOsNotifications,
             WidgetId::TerminalSettingsHideMessage,
         ] {
+            assert_eq!(
+                widget_id_to_action(widget.clone(), 0.0, 0.0, None, &ctx),
+                Some(WidgetAction::TerminalSettingsClick(widget))
+            );
+        }
+    }
+
+    #[test]
+    fn settings_tab_headings_map_to_terminal_settings_click() {
+        let ctx = ClickCtx {
+            button: MouseButton::Left,
+            click_count: 1,
+            mods: 0,
+        };
+        for tab in crate::state::modal::terminal_settings::SettingsTab::ALL {
+            let widget = WidgetId::TerminalSettingsTab(tab);
             assert_eq!(
                 widget_id_to_action(widget.clone(), 0.0, 0.0, None, &ctx),
                 Some(WidgetAction::TerminalSettingsClick(widget))

@@ -1,9 +1,9 @@
 //! Focus ring primitive (spec §3.1 #5, §6.5 Focused row).
 //!
-//! Layer 1: 4px halo, teal-soft #99F6E4 at alpha 0.45 — draws OUTSIDE
+//! Layer 1: 4px halo, `primary_soft` at alpha 0.45 — draws OUTSIDE
 //! the widget's rect so it doesn't overlap content.
-//! Layer 2: 1.5px teal border on the widget's rect — the crisp inner
-//! outline that gives focus its "clicked-in" feel.
+//! Layer 2: 1.5px `primary` border on the widget's rect — the crisp
+//! inner outline that gives focus its "clicked-in" feel.
 
 use crate::primitives::Rect;
 use crate::tokens::{Palette, Radius};
@@ -23,7 +23,7 @@ impl FocusRing {
 impl FocusRing {
     pub fn draw(&self, canvas: &mut dyn Canvas, palette: &Palette) {
         // Halo: expand rect by 4px outward, stroke it 4px wide at
-        // 0.45 alpha of primary_teal_soft.
+        // 0.45 alpha of primary_soft.
         let halo = Bounds {
             left: self.rect.x - 2.0,
             top: self.rect.y - 2.0,
@@ -31,7 +31,7 @@ impl FocusRing {
             bottom: self.rect.bottom() + 2.0,
         };
         let halo_radius = self.radius.px(self.rect.height + 4.0);
-        let [hr, hg, hb, _] = palette.primary_teal_soft.to_rgba_f32(1.0);
+        let [hr, hg, hb, _] = palette.primary_soft.to_rgba_f32(1.0);
         canvas.stroke_rounded_rect(
             halo,
             halo_radius,
@@ -44,9 +44,9 @@ impl FocusRing {
             4.0,
         );
 
-        // Inner border: 1.5px teal on the widget rect itself.
+        // Inner border: 1.5px `primary` on the widget rect itself.
         let inner_radius = self.radius.px(self.rect.height);
-        let [ir, ig, ib, ia] = palette.primary_teal.to_rgba_f32(1.0);
+        let [ir, ig, ib, ia] = palette.primary.to_rgba_f32(1.0);
         canvas.stroke_rounded_rect(
             Bounds::from(self.rect),
             inner_radius,
@@ -76,13 +76,13 @@ mod tests {
     fn draw_strokes_the_halo_then_the_inner_border() {
         use noriba_render::{DrawCmd, RecordingCanvas};
 
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let rect = Rect::new(10.0, 10.0, 100.0, 40.0);
         let mut canvas = RecordingCanvas::new(1.0);
         FocusRing::new(rect, Radius::Full).draw(&mut canvas, &palette);
 
-        let [hr, hg, hb, _] = palette.primary_teal_soft.to_rgba_f32(1.0);
-        let [ir, ig, ib, ia] = palette.primary_teal.to_rgba_f32(1.0);
+        let [hr, hg, hb, _] = palette.primary_soft.to_rgba_f32(1.0);
+        let [ir, ig, ib, ia] = palette.primary.to_rgba_f32(1.0);
         assert_eq!(
             canvas.cmds,
             vec![

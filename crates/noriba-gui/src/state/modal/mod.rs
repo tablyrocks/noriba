@@ -223,6 +223,14 @@ impl Modal {
         self
     }
 
+    /// Start the Appearance tab from the applied app theme (v0.5.3).
+    pub fn with_appearance(mut self, theme: noriba_config::AppTheme) -> Self {
+        if let ModalForm::TerminalSettings(state) = &mut self.form {
+            state.app_theme = theme;
+        }
+        self
+    }
+
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
         match &mut self.form {
             ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
@@ -546,7 +554,7 @@ impl Modal {
                         + ModalFrame::FOOTER_HEIGHT_DIP,
                 )
             }
-            ModalForm::TerminalSettings(_) => (540.0, 660.0),
+            ModalForm::TerminalSettings(_) => (540.0, 600.0),
         }
     }
 
@@ -559,7 +567,7 @@ impl Modal {
             ModalForm::ExitApp { .. } => "Quit noriba?",
             ModalForm::About { .. } => "About noriba",
             ModalForm::ShellPicker { .. } => "New terminal",
-            ModalForm::TerminalSettings(_) => "Terminal Settings",
+            ModalForm::TerminalSettings(_) => "Settings",
         }
     }
 

@@ -7,9 +7,9 @@ use crate::primitives::{
     hit_test_rounded_rect,
 };
 use crate::text_layout::TextMeasure;
-use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, TerminalBackdrop};
+use crate::widgets::{IconButton, IconButtonSize, IconButtonVariant, StatusTone, TerminalBackdrop};
 use noriba_render::Canvas;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub enum MainTerminalContainerHit {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatusLabel {
     pub text: String,
-    pub color: (u8, u8, u8, u8),
+    pub tone: StatusTone,
 }
 
 #[derive(Debug, Clone)]
@@ -247,9 +247,9 @@ impl MainTerminalContainer {
         RoundedRect {
             rect: pill,
             radius: Radius::Full,
-            fill: Some((palette.on_teal, 0.8)),
+            fill: Some((palette.on_primary_soft, 0.8)),
             stroke: Some(StrokeSpec {
-                color: palette.primary_teal,
+                color: palette.primary,
                 alpha: 0.4,
                 width_px: 1.0,
             }),
@@ -265,18 +265,17 @@ impl MainTerminalContainer {
             ),
             self.session_name.clone(),
             Self::NAME_STYLE,
-            palette.primary_teal_soft,
+            palette.primary_soft,
         )
         .draw(canvas, fonts);
 
         if let (Some(label), Some(label_rect)) = (&self.status_label, self.status_label_rect(fonts))
         {
-            let (r, g, b, _) = label.color;
             Text::new(
                 label_rect,
                 label.text.clone(),
                 Self::STATUS_LABEL_STYLE,
-                Rgb::new(r, g, b),
+                label.tone.color(palette),
             )
             .draw(canvas, fonts);
         }
@@ -411,7 +410,7 @@ mod tests {
         let m = FixedAdvance::new(10.0);
         let c = container().with_status_label(Some(StatusLabel {
             text: "running".into(),
-            color: (0, 0, 0, 255),
+            tone: StatusTone::Running,
         }));
         let pill = c.name_pill_rect(&m);
         let label = c.status_label_rect(&m).expect("label rect present");

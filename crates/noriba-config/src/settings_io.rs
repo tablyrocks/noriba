@@ -121,6 +121,10 @@ mod tests {
             keyboard: crate::settings::KeyboardSettings::default(),
             clipboard: crate::settings::ClipboardSettings::default(),
             viewer: crate::settings::ViewerSettings::default(),
+            appearance: crate::appearance::AppearanceSettings {
+                theme: crate::appearance::ThemeConcept::Ocean,
+                mode: crate::appearance::ThemeMode::Dark,
+            },
         }
     }
 
@@ -224,6 +228,30 @@ mod tests {
         assert!(
             display.ends_with(r"noriba\settings.toml") || display.ends_with("noriba/settings.toml"),
             "unexpected default settings path: {display}"
+        );
+    }
+
+    #[test]
+    fn unknown_appearance_values_fall_back_without_losing_other_settings() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "schema_version = 1
+[terminal]
+color_scheme = \"nord\"
+[appearance]
+theme = \"skyy\"
+mode = \"dim\"
+",
+        )
+        .unwrap();
+        let loaded = load(&path).expect("a typo in [appearance] must not quarantine the file");
+        assert!(path.exists(), "the file is not renamed to .broken");
+        assert_eq!(loaded.terminal.color_scheme, "nord");
+        assert_eq!(
+            loaded.appearance,
+            crate::appearance::AppearanceSettings::default()
         );
     }
 }

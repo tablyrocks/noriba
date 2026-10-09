@@ -170,9 +170,9 @@ impl Sidebar {
         RoundedRect {
             rect: self.rect,
             radius: Self::RADIUS,
-            fill: Some((palette.surface_card, 1.0)),
+            fill: Some((palette.surface, 1.0)),
             stroke: Some(StrokeSpec {
-                color: palette.primary_teal_soft,
+                color: palette.primary_soft,
                 alpha: 1.0,
                 width_px: 1.0,
             }),

@@ -101,7 +101,7 @@ impl SidebarHeader {
             .with_size(IconButtonSize::Md)
             .with_variant(IconButtonVariant::Ghost)
             .with_state(self.settings_button_state)
-            .with_label("Terminal Settings (Ctrl+,)")
+            .with_label("Settings (Ctrl+,)")
     }
 
     /// Where "PROJECTS" is drawn: from `LABEL_PAD_X` up to the settings
@@ -142,7 +142,7 @@ impl SidebarHeader {
             self.label_rect(),
             "PROJECTS",
             TextStyle::LabelLg,
-            palette.on_teal,
+            palette.on_primary_soft,
         )
         .draw(canvas, fonts);
 
@@ -250,7 +250,7 @@ mod tests {
         assert_eq!(set.rect.right() + SidebarHeader::BUTTON_GAP_PX, add.rect.x);
         assert_eq!(set.rect.y, add.rect.y);
         assert_eq!(set.variant, IconButtonVariant::Ghost);
-        assert_eq!(set.label.as_deref(), Some("Terminal Settings (Ctrl+,)"));
+        assert_eq!(set.label.as_deref(), Some("Settings (Ctrl+,)"));
     }
 
     #[test]

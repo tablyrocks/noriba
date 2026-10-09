@@ -214,15 +214,15 @@ fn render_all() -> Result<Vec<Shot>> {
         // The backend's own 1x1 target is never drawn into.
         let mut backend = new_backend(scale)?;
         let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         // Built in the same order `Viewer::new` uses (see its doc
         // comment): shadows before the painter.
         let elevation_shadows = [
-            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0, &palette)
                 .context("bake Level1 shadow")?,
-            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0, &palette)
                 .context("bake Level2 shadow")?,
-            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0, &palette)
                 .context("bake TerminalGlow shadow")?,
         ];
         let mut painter = GridPainter::new(
@@ -233,7 +233,7 @@ fn render_all() -> Result<Vec<Shot>> {
         )
         .context("GridPainter::new")?;
         let sample = crate::sample_terminal::build(60, 18);
-        let [bg_r, bg_g, bg_b, bg_a] = palette.canvas_bg.to_rgba_f32(1.0);
+        let [bg_r, bg_g, bg_b, bg_a] = palette.canvas.to_rgba_f32(1.0);
         let canvas_bg = Color {
             r: bg_r,
             g: bg_g,

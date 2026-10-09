@@ -688,6 +688,7 @@ mod tests {
             keyboard: Default::default(),
             clipboard: Default::default(),
             viewer: Default::default(),
+            appearance: Default::default(),
         };
         handle.mark_dirty(state.clone());
 
@@ -738,6 +739,7 @@ mod tests {
             keyboard: Default::default(),
             clipboard: Default::default(),
             viewer: Default::default(),
+            appearance: Default::default(),
         };
         s_handle.mark_dirty(state.clone());
 
