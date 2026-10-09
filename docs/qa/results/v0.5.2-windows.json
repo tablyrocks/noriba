@@ -3,9 +3,9 @@
   "release": "v0.5.2",
   "os": "windows",
   "os_version": "10.0.26300.9457",
-  "commit": "d42f3c47feb9d03dc92bce973318b58190e85687",
+  "commit": "3c6032fa615c95551b3c52f22c25455b2924e3fe",
   "dirty": false,
-  "started_at": "2026-10-09T02:36:36Z",
+  "started_at": "2026-10-09T03:18:03Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -1261,6 +1261,7 @@
         "noriba-gui[lib]::os_notify::text::tests::body_prefers_body_then_title_then_fallback": "ok",
         "noriba-gui[lib]::os_notify::text::tests::hide_body_always_uses_the_fallback": "ok",
         "noriba-gui[lib]::os_notify::text::tests::sanitize_collapses_controls_and_caps_graphemes": "ok",
+        "noriba-gui[lib]::os_notify::text::tests::sanitize_replaces_xml_forbidden_noncharacters": "ok",
         "noriba-gui[lib]::os_notify::text::tests::title_is_project_slash_terminal": "ok"
       }
     },
@@ -1307,12 +1308,14 @@
       "tests": {
         "noriba-gui[lib]::os_notify::tests::hints_only_when_unavailable": "ok",
         "noriba-gui[test:modal_terminal_settings]::focus_order_visits_the_os_notification_buttons_and_skips_a_disabled_hide_message": "ok",
-        "noriba-gui[test:modal_terminal_settings]::os_notification_buttons_toggle_and_hide_message_follows_the_master": "ok"
+        "noriba-gui[test:modal_terminal_settings]::os_notification_buttons_toggle_and_hide_message_follows_the_master": "ok",
+        "noriba-gui[test:os_notify_pipeline]::terminal_settings_hint_follows_availability_while_open": "ok"
       }
     },
     "OSNOTIFY-007": {
       "status": "pass",
       "tests": {
+        "noriba-gui[lib]::platform::windows::os_notify::tests::flush_wakes_the_reader_only_when_availability_changes": "ok",
         "noriba-gui[lib]::platform::windows::os_notify::tests::group_is_per_instance": "ok",
         "noriba-gui[lib]::platform::windows::os_notify::tests::real_window_commands_are_queued_until_drained": "ok",
         "noriba-gui[lib]::platform::windows::os_notify::tests::test_windows_never_reach_the_host": "ok",
@@ -2648,7 +2651,7 @@
     }
   },
   "test_totals": {
-    "passed": 2723,
+    "passed": 2726,
     "failed": 0,
     "ignored": 10
   }
