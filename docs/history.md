@@ -1828,4 +1828,16 @@ pending. `noriba-gui` / `noriba-viewer` are bumped to 0.5.2 (no tag yet).
   instance; `applicationWillTerminate:` removes this run's.
 - QA: `docs/qa/os-notify.toml` OSNOTIFY-001..008 auto, OSNOTIFY-009 / 010 / 011 manual; MEV-041 /
   MEV-042 (`macos_events`).
+- Gate 2 (2026-10-09, whole-branch review after a first pair of Gate 1 records): no Critical /
+  Important finding; "With fixes". By 洋一郎さん's choice the small code findings were fixed too
+  (so Gate 1 was recorded again on both OSes): `sanitize` maps U+FFFE / U+FFFF (not allowed in
+  XML; the toast failed `LoadXml` and was dropped) to a space; an open Terminal Settings hint
+  follows the availability (`App::sync_os_notify_hint` in Phase A; Windows `flush` posts
+  `WM_NORIBA_WAKE` when its availability re-read changes it, macOS already dispatched
+  `OsNotifyStatusChanged`); the bad-id half of the toast-click test now proves noriba is not
+  brought forward. Docs: a click on a notification left by a crash activates the restored
+  terminal (terminal ids and the instance key persist across runs), so spec §6 / OSNOTIFY-010 no
+  longer say "switches nothing"; the short-window overlap row (roadmap §5.3) has the 660 DIP
+  numbers; the UN delegate selectors have no MEV rows (same reason as `side_effects`). Tracked in
+  §5.3: the stale gallery scene, no automated test for the depth-0 toast flush, small test gaps.
 

@@ -388,6 +388,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 - macOS: never touch `UNUserNotificationCenter` without a bundle id; UN / AppKit calls (and `bring_app_forward`) run on
   their own main-queue turn, never while `App` is borrowed; remove only identifiers / `userInfo.instance` of this instance.
   UN calls skip `platform/macos/side_effects` (the center is unreachable in every test process, unbundled); manual OSNOTIFY-010 covers them.
+  For the same reason the UN delegate selectors (`willPresentNotification:`, `didReceiveNotificationResponse:`) have no MEV rows.
+- An open Terminal Settings hint is refreshed in Phase A (`App::sync_os_notify_hint`), so a platform whose availability changes
+  on its own must wake a frame (Windows `os_notify::flush` posts `WM_NORIBA_WAKE`, macOS dispatches `OsNotifyStatusChanged`).
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

@@ -157,7 +157,7 @@ steps = """
 
 [[item]]
 id = "OSNOTIFY-010"
-title = "macOS from noriba.app: the first background wait asks for permission (a banner on macOS 26), allowing it shows the pending notification with the noriba name and icon, a notification also shows while noriba is active (willPresentNotification:), clicking it from the banner and from Notification Center (didReceiveNotificationResponse:) brings noriba forward on that terminal, it is removed when the wait ends and on ⌘Q, `cargo run` never crashes and shows the `Available only in noriba.app` hint, a denied permission shows the `Turned off in System Settings › Notifications` hint in Terminal Settings, and a click after quitting launches noriba and switches nothing"
+title = "macOS from noriba.app: the first background wait asks for permission (a banner on macOS 26), allowing it shows the pending notification with the noriba name and icon, a notification also shows while noriba is active (willPresentNotification:), clicking it from the banner and from Notification Center (didReceiveNotificationResponse:) brings noriba forward on that terminal, it is removed when the wait ends and on ⌘Q, `cargo run` never crashes and shows the `Available only in noriba.app` hint, a denied permission shows the `Turned off in System Settings › Notifications` hint in Terminal Settings (also when it was already open), and a click on a notification left by a crash launches noriba on the restored terminal"
 introduced = "v0.5.2"
 os = ["macos"]
 kind = "manual"
@@ -168,7 +168,7 @@ paths = [
   "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
   "crates/noriba-gui/src/platform/macos/event_loop/run.rs",
 ]
-expect = "The permission banner appears once; after allowing, the notification shows the noriba name and icon in the background and while noriba is active, a click brings noriba forward on that terminal, the notification is removed when the wait ends and on quit, an unbundled `cargo run` shows the hint without crashing, a denied permission shows the Turned off in System Settings hint, and a click after quitting launches noriba without switching terminals"
+expect = "The permission banner appears once; after allowing, the notification shows the noriba name and icon in the background and while noriba is active, a click brings noriba forward on that terminal, the notification is removed when the wait ends and on quit, an unbundled `cargo run` shows the hint without crashing, a denied permission shows the Turned off in System Settings hint (an open Terminal Settings updates without reopening), and a click on a notification left by a crash launches noriba and activates that terminal if it was restored"
 steps = """
 1. Run `cargo xtask bundle` and open `target/bundle/noriba.app`; start an agent (for example Claude Code with `preferredNotifChannel` set to iterm2) in a second terminal and switch to the first one, then switch to another app
 2. On the first wait, check the permission banner appears, choose Options > Allow, and check the pending notification then shows `<project> / <terminal>`, the agent's message, and the noriba name and icon
@@ -176,8 +176,8 @@ steps = """
 4. Click the notification from the banner and again from Notification Center (didReceiveNotificationResponse:); noriba comes forward (also when minimized) on that terminal
 5. Let a wait end (answer the agent) and check the notification is removed; leave one up, quit with ⌘Q and check it is removed
 6. Run `cargo run -p noriba-gui`: no crash, and Terminal Settings shows `Available only in noriba.app` under the OS notifications row
-7. In `noriba.app`, deny the permission (System Settings > Notifications) and check Terminal Settings shows `Turned off in System Settings › Notifications` under the OS notifications row
-8. Leave a notification up, quit noriba with ⌘Q, click the notification and check noriba launches and switches no terminal
+7. In `noriba.app`, open Terminal Settings, deny the permission (System Settings > Notifications), come back and check the open Terminal Settings now shows `Turned off in System Settings › Notifications` under the OS notifications row (allow it again and check the hint goes away)
+8. Leave a notification up, force-quit noriba (`kill -9 <pid>`; ⌘Q removes it, step 5), click the notification and check noriba launches on that terminal (it is restored from the workspace)
 """
 
 [[item]]

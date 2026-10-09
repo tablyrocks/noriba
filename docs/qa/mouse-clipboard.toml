@@ -346,7 +346,7 @@ tests = [
 
 [[item]]
 id = "CLIP-030"
-title = "Inline Terminal Settings (macOS; the Windows fallback) in a ~700 DIP window shows every control including the Clipboard and Notifications rows and Save / Cancel (the ~540 DIP overlap is a known gap, roadmap 5.3; the Windows modal window is always 540 x 660 DIP)"
+title = "Inline Terminal Settings (macOS; the Windows fallback) in a ~700 DIP window shows every control including the Clipboard and Notifications rows and Save / Cancel (overlaps below a ~540 to ~620 DIP modal are a known gap, roadmap 5.3; the Windows modal window is always 540 x 660 DIP)"
 introduced = "v0.4.15"
 os = ["windows", "macos"]
 kind = "auto"

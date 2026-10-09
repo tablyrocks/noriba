@@ -1036,8 +1036,9 @@ fn every_control_fits_inside_the_frame_in_a_700_dip_window() {
     // v0.4.15 W-18 (height 580 -> 660 in v0.5.2): in a ~700 DIP tall window the
     // modal keeps its 660 DIP height, so the Clipboard and Notifications rows,
     // the hint and Save / Cancel must all be on screen
-    // and must not overlap each other. (The ~540 DIP overlap is a known gap
-    // tracked in roadmap §5.3 and deliberately not asserted.)
+    // and must not overlap each other. (Rows overlapping the footer below a
+    // ~540 to ~620 DIP modal is a known gap tracked in roadmap §5.3 and
+    // deliberately not asserted.)
     let viewport = Rect {
         x: 0.0,
         y: 0.0,
