@@ -1845,7 +1845,7 @@ tag `v0.5.2`.
   longer say "switches nothing"; the short-window overlap row (roadmap §5.3) has the 660 DIP
   numbers; the UN delegate selectors have no MEV rows (same reason as `side_effects`). Tracked in §5.3: the stale gallery scene, no automated test for the depth-0 toast flush, small test gaps.
 
-## v0.5.3 app themes (in progress)
+## v0.5.3 app themes
 
 Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.3-app-themes-design.md`, plan
 `docs/superpowers/plans/2026-10-09-noriba-v0.5.3-app-themes.md`, branch
@@ -1874,3 +1874,5 @@ Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.3-app-themes-design.md`, pla
     (`SideEffect::Appearance`), avoiding mutation while `App` is borrowed. Window appearance is
     also set at boot before ordering front to eliminate light flash on dark themes.
 - QA: `docs/qa/appearance.toml` (APPEAR-001..007 auto, APPEAR-008..010 manual); MEV-043 (`macos_events`).
+- Gate 1: Windows `f5acbf1` (2,762 passed / 0 failed / 10 ignored) and macOS `02e2f99` (with 11/11 gates passing on both OSes); `cargo xtask qa status v0.5.3` reported 0 automated problems.
+- Gate 2 (whole-branch review): Ready to merge (Critical 0 / Important 0 / Minor 0). All review focus invariants (lenient serde, Ctrl+Tab priority, Cancel discard, unchanged Save skip, reopen state) and platform-specific window chrome rules verified.
