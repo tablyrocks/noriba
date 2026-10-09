@@ -1,8 +1,9 @@
 //! v0.5.2: the App side of OS notifications (spec §2, §6).
 
 use super::App;
-use crate::os_notify::{FrameInput, Label, NotificationText};
+use crate::os_notify::{FrameInput, Label, NotificationText, OsNotifyAvailability, hint_for};
 use crate::state::ids::TerminalId;
+use crate::state::modal::ModalForm;
 
 impl App {
     /// Phase A, last step of `run_notification_syncs`: feed the planner and
@@ -34,6 +35,26 @@ impl App {
         let cmds = self.os_notify.on_frame(&input);
         if !cmds.is_empty() {
             self.window().apply_os_notifications(cmds);
+        }
+        self.sync_os_notify_hint(availability);
+    }
+
+    /// Keep an open Terminal Settings hint in step with `availability`
+    /// (the user may answer the macOS prompt or change Windows Settings
+    /// while it is open).
+    fn sync_os_notify_hint(&mut self, availability: OsNotifyAvailability) {
+        let hint = hint_for(availability);
+        let mut changed = false;
+        for modal in &mut self.state.modal_stack {
+            if let ModalForm::TerminalSettings(state) = &mut modal.form
+                && state.os_notify_hint != hint
+            {
+                state.os_notify_hint = hint;
+                changed = true;
+            }
+        }
+        if changed {
+            self.invalidate();
         }
     }
 

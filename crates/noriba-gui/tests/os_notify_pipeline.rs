@@ -5,8 +5,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use noriba_gui::app::App;
-use noriba_gui::os_notify::{OsNotifyAvailability, OsNotifyCommand as C, UnavailableReason};
+use noriba_gui::os_notify::{
+    OsNotifyAvailability, OsNotifyCommand as C, UnavailableReason, hint_for,
+};
 use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::modal::ModalForm;
 use noriba_pty::FakePty;
 
 struct Fx {
@@ -255,4 +258,32 @@ fn saving_terminal_settings_with_os_notifications_off_removes_all() {
     f.app.confirm_terminal_settings(settings.0, settings.1);
     assert!(!f.app.settings.notification.os_notifications);
     assert_eq!(f.cmds(), vec![C::RemoveAll]);
+}
+
+fn settings_hint(app: &App) -> Option<&'static str> {
+    app.state().modal_stack.iter().find_map(|m| match &m.form {
+        ModalForm::TerminalSettings(s) => Some(s.os_notify_hint),
+        _ => None,
+    })?
+}
+
+#[test]
+fn terminal_settings_hint_follows_availability_while_open() {
+    let mut f = fx();
+    f.app.open_terminal_settings_modal();
+    assert_eq!(settings_hint(&f.app), None);
+    let denied = OsNotifyAvailability::Unavailable(UnavailableReason::DeniedBySystem);
+    f.app.window().test_set_os_notify_availability(denied);
+    f.frame();
+    assert_eq!(settings_hint(&f.app), hint_for(denied));
+    assert!(settings_hint(&f.app).is_some());
+    f.app
+        .window()
+        .test_set_os_notify_availability(OsNotifyAvailability::Available);
+    f.frame();
+    assert_eq!(
+        settings_hint(&f.app),
+        None,
+        "the hint clears when allowed again"
+    );
 }

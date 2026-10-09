@@ -60,6 +60,7 @@ impl Window {
         if let Some(a) = recorder::with(self.hwnd(), |s| s.availability) {
             return a;
         }
+        READER.with(|r| r.set(self.hwnd().0 as isize));
         host_availability()
     }
 
@@ -246,6 +247,9 @@ thread_local! {
     static AVAILABILITY: Cell<OsNotifyAvailability> = const {
         Cell::new(OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed))
     };
+    /// The real window that last read the availability; woken by `flush`
+    /// when it changes, so an open Terminal Settings hint follows.
+    static READER: Cell<isize> = const { Cell::new(0) };
 }
 
 /// Queue commands of a real window (never calls WinRT).
@@ -305,13 +309,36 @@ fn refresh_availability(host: &mut Host) {
 /// outer drain loop picks up what the nested handler queued.
 pub(super) fn flush() {
     let Some(mut host) = take_host() else { return };
+    let before = host_availability();
     refresh_availability(&mut host);
+    if host_availability() != before {
+        wake_reader();
+    }
     drain_queue(|batch| {
         for (raw, cmd) in batch {
             apply_one(&mut host, HWND(raw as _), cmd);
         }
     });
     put_host(host);
+}
+
+/// Post a frame to the window App reads availability through (nothing
+/// else repaints when only the availability changed).
+fn wake_reader() {
+    let raw = READER.with(Cell::get);
+    if raw == 0 {
+        return;
+    }
+    unsafe {
+        if let Err(e) = PostMessageW(
+            Some(HWND(raw as _)),
+            super::WM_NORIBA_WAKE,
+            WPARAM(0),
+            LPARAM(0),
+        ) {
+            tracing::debug!(error = %e, "Failed to post the availability wake");
+        }
+    }
 }
 
 fn apply_one(host: &mut Host, hwnd: HWND, cmd: OsNotifyCommand) {
@@ -446,6 +473,51 @@ mod tests {
     fn availability_is_cached_and_never_reads_winrt() {
         AVAILABILITY.with(|a| a.set(OsNotifyAvailability::Available));
         assert_eq!(host_availability(), OsNotifyAvailability::Available);
+    }
+
+    /// A change of availability alone wakes the reading window (an open
+    /// Terminal Settings hint follows); an unchanged one posts nothing.
+    #[test]
+    fn flush_wakes_the_reader_only_when_availability_changes() {
+        use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW};
+        let w = crate::window::Window::create_test().unwrap();
+        let wakes = || {
+            let mut n = 0;
+            let mut msg = MSG::default();
+            while unsafe {
+                PeekMessageW(
+                    &mut msg,
+                    Some(w.hwnd()),
+                    super::super::WM_NORIBA_WAKE,
+                    super::super::WM_NORIBA_WAKE,
+                    PM_REMOVE,
+                )
+            }
+            .as_bool()
+            {
+                n += 1;
+            }
+            n
+        };
+        READER.with(|r| r.set(w.hwnd().0 as isize));
+        AVAILABILITY.with(|a| a.set(OsNotifyAvailability::Available));
+        // Unregistered: `refresh_availability` never reaches WinRT.
+        put_host(Host {
+            group: group_for("test"),
+            registered: false,
+            setting: None,
+            toasts: HashMap::new(),
+        });
+        flush();
+        assert_eq!(
+            host_availability(),
+            OsNotifyAvailability::Unavailable(UnavailableReason::RegistrationFailed)
+        );
+        assert_eq!(wakes(), 1, "a changed availability wakes the reader");
+        flush();
+        assert_eq!(wakes(), 0, "an unchanged availability posts nothing");
+        let _ = take_host();
+        READER.with(|r| r.set(0));
     }
 
     #[test]

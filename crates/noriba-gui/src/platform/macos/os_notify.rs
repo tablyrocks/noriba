@@ -423,7 +423,8 @@ fn authorization_answered(window: &Window, granted: bool) {
     status_changed(window);
 }
 
-/// Ask `App` to repaint (Terminal Settings re-reads the availability).
+/// Ask `App` for a frame; its Phase A re-reads the availability and
+/// updates an open Terminal Settings hint.
 fn status_changed(window: &Window) {
     if let Some(view) = window.terminal_view() {
         view.dispatch(PendingInput::OsNotifyStatusChanged);

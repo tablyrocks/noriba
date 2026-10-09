@@ -85,7 +85,7 @@ tests = [
 
 [[item]]
 id = "OSNOTIFY-006"
-title = "Terminal Settings: the OS notifications and Hide Message buttons toggle (Hide Message follows the master), the focus order visits them and skips a disabled Hide Message, and the committed pair is (os_notifications, hide_message); the unavailable hint text is returned only when the platform is unavailable"
+title = "Terminal Settings: the OS notifications and Hide Message buttons toggle (Hide Message follows the master), the focus order visits them and skips a disabled Hide Message, and the committed pair is (os_notifications, hide_message); the unavailable hint text is returned only when the platform is unavailable, and an open Terminal Settings updates its hint on the next frame when the availability changes (set and cleared)"
 introduced = "v0.5.2"
 os = ["windows", "macos"]
 kind = "auto"
@@ -93,11 +93,12 @@ tests = [
   "noriba-gui[test:modal_terminal_settings]::os_notification_buttons_toggle_and_hide_message_follows_the_master",
   "noriba-gui[test:modal_terminal_settings]::focus_order_visits_the_os_notification_buttons_and_skips_a_disabled_hide_message",
   "noriba-gui[lib]::os_notify::tests::hints_only_when_unavailable",
+  "noriba-gui[test:os_notify_pipeline]::terminal_settings_hint_follows_availability_while_open",
 ]
 
 [[item]]
 id = "OSNOTIFY-007"
-title = "Windows toasts: the XML escapes markup and stays well-formed, the group is per instance (`noriba-<instance key>`), real-window commands are queued and drained until empty (nested queueing included), test windows never reach the toast host, and WM_NORIBA_OS_NOTIFY routes a click through the real wnd_proc to the clicked terminal (a bad id is ignored)"
+title = "Windows toasts: the XML escapes markup and stays well-formed, the group is per instance (`noriba-<instance key>`), real-window commands are queued and drained until empty (nested queueing included), test windows never reach the toast host, a flush whose availability re-read changes it posts WM_NORIBA_WAKE to the window that reads it (and an unchanged one posts nothing), and WM_NORIBA_OS_NOTIFY routes a click through the real wnd_proc to the clicked terminal (a bad id switches nothing and does not bring noriba forward)"
 introduced = "v0.5.2"
 os = ["windows"]
 kind = "auto"
@@ -105,6 +106,7 @@ tests = [
   "noriba-gui[lib]::platform::windows::os_notify::tests::toast_xml_escapes_markup",
   "noriba-gui[lib]::platform::windows::os_notify::tests::group_is_per_instance",
   "noriba-gui[lib]::platform::windows::os_notify::tests::real_window_commands_are_queued_until_drained",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::flush_wakes_the_reader_only_when_availability_changes",
   "noriba-gui[lib]::platform::windows::os_notify::tests::test_windows_never_reach_the_host",
   "noriba-gui[test:os_notify_windows]::wm_noriba_os_notify_activates_the_clicked_terminal",
 ]
