@@ -1771,3 +1771,52 @@ Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md
   `test_char_expectation_pending`. Tracked in roadmap section 5.3: the digit shortcuts leak 0x00
   (US Ctrl+Shift+2) as well as 0x1E, the rail's overflowing hover paints outside the card,
   Windows clipboard chords accept AltGr (pre-existing), and `router.rs` is 1,009 lines.
+
+## v0.5.2 OS notifications (in progress)
+
+Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.2-os-notifications-design.md`, plan
+`docs/superpowers/plans/2026-10-09-noriba-v0.5.2-os-notifications.md`, branch
+`feature/v0.5.2-os-notifications`. Windows (Tasks 0-7, 9) is implemented and passed a manual
+smoke on 2026-10-09; macOS (Task 8) is pending on the Mac host, and Gate 1 / Gate 2 are
+pending. `noriba-gui` / `noriba-viewer` are bumped to 0.5.2 (no tag yet).
+
+- What it does: when a terminal starts waiting for input (the v0.4.23 attention state) and it is
+  in the background, or noriba itself is, an OS notification shows `<project> / <terminal>` and
+  the agent's message (`Waiting for input` when there is none). A later body replaces it, a click
+  jumps to the terminal and brings noriba forward, and it is removed when the wait ends, the
+  terminal closes or noriba quits.
+- Text: OSC 9 / 777 / 99 now keep their title and body (4 KB cap, base64 `e=1` dropped); the
+  notification text is sanitized and capped at 200 grapheme clusters; Hide Message always shows
+  the fallback.
+- Planner: `os_notify::OsNotifyPlanner` decides everything from `AppState::attention` diffs, run
+  last in `run_notification_syncs`; removal on every exit path falls out of the diff. Platforms
+  only show / remove / report clicks (`Window::apply_os_notifications` /
+  `on_os_notification_clicked`).
+- Settings: `[notification] os_notifications = true` and `os_notifications_hide_body = false`
+  (`#[serde(default)]`, schema version unchanged), two buttons in Terminal Settings plus a hint
+  line when the platform is unavailable.
+- Windows: toasts through WinRT `ToastNotifier` under the AUMID `rocks.tably.noriba`, written to
+  HKCU on every boot (the icon PNG goes to `<data_local_dir>/noriba/notification-icon.png`); Tag =
+  terminal id, Group = `noriba-<instance key>`; no process AUMID and no COM initialisation for
+  notifications. Test windows only record commands.
+- Task 0 probe facts: a registry AUMID alone gives a toast with the app name and icon; the
+  `Activated` callback arrives on a WinRT worker thread with the `launch` string, from the banner
+  and from the notification center; `ToastNotifier::Setting()` cannot tell whether the AUMID is
+  registered (so write the key on every boot); a deleted registration silently shows nothing;
+  removal is `ToastNotificationHistory::RemoveGroupedTagWithId` / `RemoveGroupWithId`; bringing
+  noriba forward needs `SW_RESTORE` + `SetForegroundWindow`. macOS (spike): an ad-hoc signed
+  `.app` gets `UNUserNotificationCenter` authorization (a banner on macOS 26; a denial is final),
+  clicks reach the main-thread delegate with `userInfo`, and outside a bundle
+  `currentNotificationCenter()` aborts, so the bundle id is checked first.
+- Manual-smoke findings (2026-10-09): (1) an OSC 9 from a command that then exits is followed by
+  OSC 133 D, which ends the wait 48 ms later and removes the notification; that is correct
+  v0.4.23 behaviour, so a smoke command must keep running. (2) WinRT `ToastNotifier::Show` pumps
+  messages on the UI thread, which ran a nested `App` frame from inside the handler (availability
+  read `RegistrationFailed` because the host was taken out). Fix: real-window toast commands are
+  queued and flushed at dispatch depth 0, and availability is cached.
+- Invariants: see CLAUDE.md "OS notifications (v0.5.2)".
+- QA: `docs/qa/os-notify.toml` OSNOTIFY-001..007 auto, OSNOTIFY-009 / 011 manual; OSNOTIFY-008
+  (macOS auto) and OSNOTIFY-010 (macOS manual) come with Task 8.
+- macOS pending: `UNUserNotificationCenter` host and delegate, `applicationDidBecomeActive:`, MEV
+  rows, macOS pixel bless.
+
