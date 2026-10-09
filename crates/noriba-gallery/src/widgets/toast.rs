@@ -232,7 +232,7 @@ impl ToastNotification {
         RoundedRect {
             rect: self.rect,
             radius: Radius::Sm,
-            fill: Some((palette.surface_card, 1.0)),
+            fill: Some((palette.surface, 1.0)),
             stroke: Some(StrokeSpec {
                 color: palette.outline_variant,
                 alpha: 1.0,
@@ -312,7 +312,7 @@ impl ToastNotification {
         RoundedRect {
             rect: rec_rect,
             radius: Radius::Xs,
-            fill: Some((palette.primary_teal, 1.0)),
+            fill: Some((palette.primary, 1.0)),
             stroke: None,
         }
         .draw(canvas);
@@ -336,7 +336,7 @@ impl ToastNotification {
         RoundedRect {
             rect: del_rect,
             radius: Radius::Xs,
-            fill: Some((palette.surface_card, 1.0)),
+            fill: Some((palette.surface, 1.0)),
             stroke: Some(StrokeSpec {
                 color: palette.outline_variant,
                 alpha: 1.0,
@@ -463,7 +463,7 @@ impl ToastNotification {
         RoundedRect {
             rect: folder_rect,
             radius: Radius::Xs,
-            fill: Some((palette.primary_teal, 1.0)),
+            fill: Some((palette.primary, 1.0)),
             stroke: None,
         }
         .draw(canvas);

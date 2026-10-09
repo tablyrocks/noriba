@@ -2,8 +2,8 @@
 
 use crate::tokens::palette::{Palette, Rgb};
 
-const PRIMARY_TEAL: Rgb = Palette::mint_and_sky_studio_light().primary_teal;
-const SECONDARY_SKY: Rgb = Palette::mint_and_sky_studio_light().secondary_sky;
+const PRIMARY_TEAL: Rgb = Palette::mint_and_sky_studio_light().primary;
+const SECONDARY_SKY: Rgb = Palette::mint_and_sky_studio_light().secondary;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ShadowLayer {

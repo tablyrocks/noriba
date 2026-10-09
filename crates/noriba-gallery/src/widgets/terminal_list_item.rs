@@ -186,21 +186,21 @@ fn resolve_look(state: InteractionState, palette: &Palette) -> RowLook {
         // Active wins over everything else: selection must stay
         // legible while the mouse is also over the row.
         InteractionState::Active => RowLook {
-            fill: Some((palette.surface_sky_subtle, 1.0)),
-            stroke: Some((palette.secondary_sky_soft, 1.0)),
-            text_color: palette.on_teal,
+            fill: Some((palette.surface_secondary_subtle, 1.0)),
+            stroke: Some((palette.secondary_soft, 1.0)),
+            text_color: palette.on_primary_soft,
             text_style: TextStyle::LabelLg,
             alpha: 1.0,
         },
         InteractionState::Hover => RowLook {
-            fill: Some((palette.surface_mint_subtle, 0.6)),
+            fill: Some((palette.surface_subtle, 0.6)),
             stroke: None,
             text_color: palette.on_surface,
             text_style: TextStyle::LabelMd,
             alpha: 1.0,
         },
         InteractionState::Pressed => RowLook {
-            fill: Some((palette.surface_mint_subtle, 0.8)),
+            fill: Some((palette.surface_subtle, 0.8)),
             stroke: None,
             text_color: palette.on_surface,
             text_style: TextStyle::LabelMd,

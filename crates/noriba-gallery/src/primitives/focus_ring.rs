@@ -31,7 +31,7 @@ impl FocusRing {
             bottom: self.rect.bottom() + 2.0,
         };
         let halo_radius = self.radius.px(self.rect.height + 4.0);
-        let [hr, hg, hb, _] = palette.primary_teal_soft.to_rgba_f32(1.0);
+        let [hr, hg, hb, _] = palette.primary_soft.to_rgba_f32(1.0);
         canvas.stroke_rounded_rect(
             halo,
             halo_radius,
@@ -46,7 +46,7 @@ impl FocusRing {
 
         // Inner border: 1.5px teal on the widget rect itself.
         let inner_radius = self.radius.px(self.rect.height);
-        let [ir, ig, ib, ia] = palette.primary_teal.to_rgba_f32(1.0);
+        let [ir, ig, ib, ia] = palette.primary.to_rgba_f32(1.0);
         canvas.stroke_rounded_rect(
             Bounds::from(self.rect),
             inner_radius,
@@ -81,8 +81,8 @@ mod tests {
         let mut canvas = RecordingCanvas::new(1.0);
         FocusRing::new(rect, Radius::Full).draw(&mut canvas, &palette);
 
-        let [hr, hg, hb, _] = palette.primary_teal_soft.to_rgba_f32(1.0);
-        let [ir, ig, ib, ia] = palette.primary_teal.to_rgba_f32(1.0);
+        let [hr, hg, hb, _] = palette.primary_soft.to_rgba_f32(1.0);
+        let [ir, ig, ib, ia] = palette.primary.to_rgba_f32(1.0);
         assert_eq!(
             canvas.cmds,
             vec![

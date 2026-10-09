@@ -82,8 +82,8 @@ impl TerminalBackdrop {
 fn tone_color(tone: BackdropTone, palette: &Palette) -> Rgb {
     match tone {
         BackdropTone::Body => palette.terminal_fg,
-        BackdropTone::Mint => palette.syntax_mint,
-        BackdropTone::Sky => palette.syntax_sky,
+        BackdropTone::Mint => palette.terminal_accent_1,
+        BackdropTone::Sky => palette.terminal_accent_2,
     }
 }
 

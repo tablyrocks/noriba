@@ -41,7 +41,7 @@ pub(super) fn draw_modal(
     canvas.fill_rounded_rect(
         Bounds::from(rect),
         ModalFrame::CORNER_RADIUS_DIP,
-        &Paint::Solid(to_color(palette.surface_card, alpha)),
+        &Paint::Solid(to_color(palette.surface, alpha)),
     );
     draw_modal_contents(canvas, fonts, palette, rect, form_view, alpha);
 }
@@ -61,7 +61,7 @@ pub fn draw_modal_window(
     hits: &mut HitTestMap,
 ) {
     let rect = Rect::new(0.0, 0.0, size_dip.0, size_dip.1);
-    canvas.fill_rect(Bounds::from(rect), to_color(palette.surface_card, 1.0));
+    canvas.fill_rect(Bounds::from(rect), to_color(palette.surface, 1.0));
     draw_modal_contents(canvas, fonts, palette, rect, form_view, 1.0);
     push_modal_hits(hits, rect, form_view);
 }
@@ -363,12 +363,12 @@ pub(super) fn draw_modal_button(
         },
     };
     // Secondary buttons have no fill contrast against the modal
-    // background (both are `surface_card`), so unlike Primary/Destructive
+    // background (both are `surface`), so unlike Primary/Destructive
     // they need a stroke drawn unconditionally — not just when the
     // FocusRing happens to be covering the same button.
     let stroke = match btn.kind {
         ModalButtonKind::Secondary => Some(StrokeSpec {
-            color: palette.primary_teal,
+            color: palette.primary,
             alpha: 1.0,
             width_px: 2.0,
         }),

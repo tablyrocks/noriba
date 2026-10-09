@@ -88,7 +88,7 @@ pub(super) fn draw_modal_showcase(
             bottom: rect.bottom(),
         },
         ModalFrame::CORNER_RADIUS_DIP,
-        &Paint::Solid(to_color(palette.surface_card, alpha)),
+        &Paint::Solid(to_color(palette.surface, alpha)),
     );
 
     let frame = ModalFrame {
@@ -174,7 +174,7 @@ pub(super) fn draw_showcase_button(
     };
     let stroke = match btn.kind {
         ModalButtonKind::Secondary => Some(StrokeSpec {
-            color: palette.primary_teal,
+            color: palette.primary,
             alpha: 1.0,
             width_px: 2.0,
         }),

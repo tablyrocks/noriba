@@ -117,14 +117,14 @@ fn resolve_colors(
     };
     match variant {
         PillButtonVariant::Primary => Colors {
-            fill: Some((palette.primary_teal, disabled_alpha)),
+            fill: Some((palette.primary, disabled_alpha)),
             border: None,
-            content: (palette.surface_card, disabled_alpha),
+            content: (palette.surface, disabled_alpha),
         },
         PillButtonVariant::Secondary => Colors {
             fill: None,
-            border: Some((palette.primary_teal, disabled_alpha, 1.5)),
-            content: (palette.primary_teal, disabled_alpha),
+            border: Some((palette.primary, disabled_alpha, 1.5)),
+            content: (palette.primary, disabled_alpha),
         },
         PillButtonVariant::Ghost => Colors {
             fill: None,
@@ -170,7 +170,7 @@ impl PillButton {
             RoundedRect {
                 rect: self.rect,
                 radius: Radius::Full,
-                fill: Some((palette.surface_mint_subtle, overlay_a)),
+                fill: Some((palette.surface_subtle, overlay_a)),
                 stroke: None,
             }
             .draw(canvas);

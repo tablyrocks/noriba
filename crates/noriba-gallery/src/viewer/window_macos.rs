@@ -241,7 +241,7 @@ impl GalleryView {
 
             if let Ok(mut frame) = inner.backend.begin_frame(scale) {
                 let canvas = frame.canvas();
-                let [r, g, b, a] = inner.palette.canvas_bg.to_rgba_f32(1.0);
+                let [r, g, b, a] = inner.palette.canvas.to_rgba_f32(1.0);
                 canvas.clear(Color { r, g, b, a });
 
                 crate::viewer::sections::draw_primitives_page(

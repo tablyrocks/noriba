@@ -150,7 +150,7 @@ fn draw_rounded_rect_samples(canvas: &mut dyn Canvas, palette: &Palette, y: f32)
     RoundedRect {
         rect: Rect::new(CANVAS_PAD_X, y + 20.0, 160.0, 40.0),
         radius: Radius::Full,
-        fill: Some((palette.primary_teal, 1.0)),
+        fill: Some((palette.primary, 1.0)),
         stroke: None,
     }
     .draw(canvas);
@@ -158,7 +158,7 @@ fn draw_rounded_rect_samples(canvas: &mut dyn Canvas, palette: &Palette, y: f32)
     RoundedRect {
         rect: Rect::new(CANVAS_PAD_X + 200.0, y, 200.0, 90.0),
         radius: Radius::Default,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -170,7 +170,7 @@ fn draw_rounded_rect_samples(canvas: &mut dyn Canvas, palette: &Palette, y: f32)
     RoundedRect {
         rect: Rect::new(CANVAS_PAD_X + 430.0, y, 220.0, 90.0),
         radius: Radius::Md,
-        fill: Some((palette.surface_mint_subtle, 1.0)),
+        fill: Some((palette.surface_subtle, 1.0)),
         stroke: None,
     }
     .draw(canvas);
@@ -178,7 +178,7 @@ fn draw_rounded_rect_samples(canvas: &mut dyn Canvas, palette: &Palette, y: f32)
     RoundedRect {
         rect: Rect::new(CANVAS_PAD_X + 680.0, y + 30.0, 60.0, 24.0),
         radius: Radius::Full,
-        fill: Some((palette.secondary_sky_soft, 1.0)),
+        fill: Some((palette.secondary_soft, 1.0)),
         stroke: None,
     }
     .draw(canvas);
@@ -223,7 +223,7 @@ fn draw_elevation_samples(
         let card_fill = if level == Elevation::TerminalGlow {
             (palette.terminal_bg, 1.0)
         } else {
-            (palette.surface_card, 1.0)
+            (palette.surface, 1.0)
         };
         RoundedRect {
             rect: card_rect,
@@ -250,7 +250,7 @@ fn draw_focus_ring_samples(canvas: &mut dyn Canvas, palette: &Palette, y: f32) {
     RoundedRect {
         rect: pill_rect,
         radius: Radius::Full,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -264,7 +264,7 @@ fn draw_focus_ring_samples(canvas: &mut dyn Canvas, palette: &Palette, y: f32) {
     RoundedRect {
         rect: card_rect,
         radius: Radius::Default,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: None,
     }
     .draw(canvas);

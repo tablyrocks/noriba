@@ -51,7 +51,7 @@ pub struct IconButton {
     pub variant: IconButtonVariant,
     pub state: InteractionState,
     /// Overrides the default icon color. `None` means the variant's
-    /// natural color (Ghost → on_surface_variant, Filled → primary_teal).
+    /// natural color (Ghost → on_surface_variant, Filled → primary).
     pub tint: Option<Rgb>,
     /// Optional tooltip or accessible label (e.g. "Terminal Settings (Ctrl+,)").
     pub label: Option<String>,
@@ -109,20 +109,16 @@ fn resolve_fill(
 ) -> Option<(crate::tokens::Rgb, f32)> {
     if state == InteractionState::Disabled {
         return match variant {
-            IconButtonVariant::Filled => Some((palette.primary_teal_soft, 0.4)),
+            IconButtonVariant::Filled => Some((palette.primary_soft, 0.4)),
             IconButtonVariant::Ghost => None,
         };
     }
     match (variant, state) {
-        (IconButtonVariant::Filled, InteractionState::Pressed) => {
-            Some((palette.primary_teal_soft, 1.0))
-        }
-        (IconButtonVariant::Filled, _) => Some((palette.primary_teal_soft, 0.85)),
-        (IconButtonVariant::Ghost, InteractionState::Hover) => {
-            Some((palette.surface_mint_subtle, 0.7))
-        }
+        (IconButtonVariant::Filled, InteractionState::Pressed) => Some((palette.primary_soft, 1.0)),
+        (IconButtonVariant::Filled, _) => Some((palette.primary_soft, 0.85)),
+        (IconButtonVariant::Ghost, InteractionState::Hover) => Some((palette.surface_subtle, 0.7)),
         (IconButtonVariant::Ghost, InteractionState::Pressed) => {
-            Some((palette.surface_mint_subtle, 1.0))
+            Some((palette.surface_subtle, 1.0))
         }
         (IconButtonVariant::Ghost, _) => None,
     }
@@ -141,7 +137,7 @@ fn resolve_content_color(
     };
     let color = tint.unwrap_or(match variant {
         IconButtonVariant::Ghost => palette.on_surface_variant,
-        IconButtonVariant::Filled => palette.primary_teal,
+        IconButtonVariant::Filled => palette.primary,
     });
     (color, alpha)
 }

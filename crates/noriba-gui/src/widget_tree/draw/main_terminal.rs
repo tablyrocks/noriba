@@ -153,7 +153,7 @@ pub(super) fn draw_empty_state(canvas: &mut dyn Canvas, palette: &Palette, rect:
     RoundedRect {
         rect,
         radius: Radius::Default,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: None,
     }
     .draw(canvas);

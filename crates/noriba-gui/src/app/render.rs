@@ -217,7 +217,7 @@ pub(super) fn draw_scene(
     // the transform and always resets itself), and the identity
     // `set_transform` at the end of this function reasserts it in case a
     // future widget forgets.
-    let [r, g, b, a] = inputs.palette.canvas_bg.to_rgba_f32(1.0);
+    let [r, g, b, a] = inputs.palette.canvas.to_rgba_f32(1.0);
     canvas.clear(Color { r, g, b, a });
 
     // v0.4.7: bracket walk_and_draw with an ALIASED axis-aligned clip

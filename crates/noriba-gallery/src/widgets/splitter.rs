@@ -137,12 +137,12 @@ impl Splitter {
         // Track: invisible at rest, mint while hovered, teal-soft
         // while actually dragging.
         let track = if self.drag.is_dragging() {
-            Some((palette.primary_teal_soft, 0.9))
+            Some((palette.primary_soft, 0.9))
         } else if matches!(
             self.state,
             InteractionState::Hover | InteractionState::Pressed
         ) {
-            Some((palette.surface_mint_subtle, 1.0))
+            Some((palette.surface_subtle, 1.0))
         } else {
             None
         };
@@ -157,7 +157,7 @@ impl Splitter {
         }
 
         let dot_color = if self.drag.is_dragging() {
-            palette.primary_teal
+            palette.primary
         } else {
             palette.outline_variant
         };
@@ -281,12 +281,12 @@ mod tests {
         let mut expected = vec![DrawCmd::FillRoundedRect {
             bounds: Bounds::from(s.rect),
             radius: s.rect.height / 2.0,
-            paint: Paint::Solid(palette.primary_teal_soft.with_alpha(0.9)),
+            paint: Paint::Solid(palette.primary_soft.with_alpha(0.9)),
         }];
         expected.extend(
             s.dot_rects()
                 .into_iter()
-                .map(|dot| dot_fill(dot, palette.primary_teal)),
+                .map(|dot| dot_fill(dot, palette.primary)),
         );
         assert_eq!(canvas.cmds, expected);
     }

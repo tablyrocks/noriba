@@ -29,9 +29,9 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.font_badge_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_mint_subtle, 1.0)),
+        fill: Some((palette.surface_subtle, 1.0)),
         stroke: Some(StrokeSpec {
-            color: palette.primary_teal,
+            color: palette.primary,
             alpha: 0.6,
             width_px: 1.0,
         }),
@@ -46,7 +46,7 @@ pub(super) fn draw_terminal_settings(
         ),
         view.selected_font.clone(),
         TextStyle::LabelSm,
-        palette.primary_teal,
+        palette.primary,
     )
     .with_align(TextAlign::Center)
     .with_alpha(alpha)
@@ -71,7 +71,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.size_minus_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -101,7 +101,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.size_plus_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -131,7 +131,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.candidate_list_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -145,13 +145,13 @@ pub(super) fn draw_terminal_settings(
             RoundedRect {
                 rect: *row_rect,
                 radius: Radius::Sm,
-                fill: Some((palette.surface_mint_subtle, 1.0)),
+                fill: Some((palette.surface_subtle, 1.0)),
                 stroke: None,
             }
             .draw(canvas);
         }
         let text_color = if *is_selected {
-            palette.primary_teal
+            palette.primary
         } else {
             palette.on_surface
         };
@@ -174,7 +174,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.scroll_track_rect,
         radius: Radius::Full,
-        fill: Some((palette.canvas_bg, 1.0)),
+        fill: Some((palette.canvas, 1.0)),
         stroke: None,
     }
     .draw(canvas);
@@ -201,17 +201,17 @@ pub(super) fn draw_terminal_settings(
     for (btn_rect, label, is_active, is_focused, _) in &view.cursor_styles {
         let (fill, stroke, text_color) = if *is_active {
             (
-                Some((palette.surface_mint_subtle, 1.0)),
+                Some((palette.surface_subtle, 1.0)),
                 Some(StrokeSpec {
-                    color: palette.primary_teal,
+                    color: palette.primary,
                     alpha: 1.0,
                     width_px: 1.5,
                 }),
-                palette.primary_teal,
+                palette.primary,
             )
         } else {
             (
-                Some((palette.surface_card, 1.0)),
+                Some((palette.surface, 1.0)),
                 Some(StrokeSpec {
                     color: palette.outline_variant,
                     alpha: 1.0,
@@ -250,17 +250,17 @@ pub(super) fn draw_terminal_settings(
     let (blink_rect, blink_label, is_blinking, blink_focused, _) = &view.cursor_blink;
     let (fill, stroke, text_color) = if *is_blinking {
         (
-            Some((palette.surface_mint_subtle, 1.0)),
+            Some((palette.surface_subtle, 1.0)),
             Some(StrokeSpec {
-                color: palette.primary_teal,
+                color: palette.primary,
                 alpha: 1.0,
                 width_px: 1.5,
             }),
-            palette.primary_teal,
+            palette.primary,
         )
     } else {
         (
-            Some((palette.surface_card, 1.0)),
+            Some((palette.surface, 1.0)),
             Some(StrokeSpec {
                 color: palette.outline_variant,
                 alpha: 1.0,
@@ -309,7 +309,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.scheme_list_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -323,13 +323,13 @@ pub(super) fn draw_terminal_settings(
             RoundedRect {
                 rect: *row_rect,
                 radius: Radius::Sm,
-                fill: Some((palette.surface_mint_subtle, 1.0)),
+                fill: Some((palette.surface_subtle, 1.0)),
                 stroke: None,
             }
             .draw(canvas);
         }
         let text_color = if *is_selected {
-            palette.primary_teal
+            palette.primary
         } else {
             palette.on_surface
         };
@@ -371,7 +371,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.scheme_scroll_track_rect,
         radius: Radius::Full,
-        fill: Some((palette.canvas_bg, 1.0)),
+        fill: Some((palette.canvas, 1.0)),
         stroke: None,
     }
     .draw(canvas);
@@ -392,7 +392,7 @@ pub(super) fn draw_terminal_settings(
     RoundedRect {
         rect: view.scheme_preview_box_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -533,17 +533,17 @@ fn draw_setting_button(
     let (rect, label, active, focused, _) = button;
     let (fill, stroke, text_color) = if *active {
         (
-            Some((palette.surface_mint_subtle, 1.0)),
+            Some((palette.surface_subtle, 1.0)),
             Some(StrokeSpec {
-                color: palette.primary_teal,
+                color: palette.primary,
                 alpha: 1.0,
                 width_px: 1.5,
             }),
-            palette.primary_teal,
+            palette.primary,
         )
     } else {
         (
-            Some((palette.surface_card, 1.0)),
+            Some((palette.surface, 1.0)),
             Some(StrokeSpec {
                 color: palette.outline_variant,
                 alpha: 1.0,

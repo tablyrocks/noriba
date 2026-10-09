@@ -233,7 +233,7 @@ fn render_all() -> Result<Vec<Shot>> {
         )
         .context("GridPainter::new")?;
         let sample = crate::sample_terminal::build(60, 18);
-        let [bg_r, bg_g, bg_b, bg_a] = palette.canvas_bg.to_rgba_f32(1.0);
+        let [bg_r, bg_g, bg_b, bg_a] = palette.canvas.to_rgba_f32(1.0);
         let canvas_bg = Color {
             r: bg_r,
             g: bg_g,

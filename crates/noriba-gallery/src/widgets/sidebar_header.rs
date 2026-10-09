@@ -142,7 +142,7 @@ impl SidebarHeader {
             self.label_rect(),
             "PROJECTS",
             TextStyle::LabelLg,
-            palette.on_teal,
+            palette.on_primary_soft,
         )
         .draw(canvas, fonts);
 

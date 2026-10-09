@@ -33,15 +33,15 @@ impl ModalButton {
 
     pub fn fill_color(&self, palette: &Palette) -> Rgb {
         match self.kind {
-            ModalButtonKind::Primary => palette.primary_teal,
-            ModalButtonKind::Secondary => palette.surface_card,
+            ModalButtonKind::Primary => palette.primary,
+            ModalButtonKind::Secondary => palette.surface,
             ModalButtonKind::Destructive => palette.danger,
         }
     }
 
     pub fn text_color(&self, palette: &Palette) -> Rgb {
         match self.kind {
-            ModalButtonKind::Primary | ModalButtonKind::Destructive => palette.surface_card,
+            ModalButtonKind::Primary | ModalButtonKind::Destructive => palette.surface,
             ModalButtonKind::Secondary => palette.on_surface,
         }
     }

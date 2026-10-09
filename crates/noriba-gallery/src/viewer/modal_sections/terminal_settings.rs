@@ -30,7 +30,7 @@ pub(super) fn draw_terminal_settings_mockup(
             bottom: rect.bottom(),
         },
         ModalFrame::CORNER_RADIUS_DIP,
-        &Paint::Solid(to_color(palette.surface_card, 1.0)),
+        &Paint::Solid(to_color(palette.surface, 1.0)),
     );
 
     let frame = ModalFrame {
@@ -70,9 +70,9 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: badge_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_mint_subtle, 1.0)),
+        fill: Some((palette.surface_subtle, 1.0)),
         stroke: Some(StrokeSpec {
-            color: palette.primary_teal,
+            color: palette.primary,
             alpha: 0.6,
             width_px: 1.0,
         }),
@@ -87,7 +87,7 @@ pub(super) fn draw_terminal_settings_mockup(
         ),
         "Cascadia Mono",
         TextStyle::LabelSm,
-        palette.primary_teal,
+        palette.primary,
     )
     .with_align(TextAlign::Center)
     .draw(canvas, fonts);
@@ -114,7 +114,7 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: minus_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -140,7 +140,7 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: plus_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -168,7 +168,7 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: list_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -191,13 +191,13 @@ pub(super) fn draw_terminal_settings_mockup(
             RoundedRect {
                 rect: row_rect,
                 radius: Radius::Sm,
-                fill: Some((palette.surface_mint_subtle, 1.0)),
+                fill: Some((palette.surface_subtle, 1.0)),
                 stroke: None,
             }
             .draw(canvas);
         }
         let text_color = if *selected {
-            palette.primary_teal
+            palette.primary
         } else {
             palette.on_surface
         };
@@ -225,7 +225,7 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: track_rect,
         radius: Radius::Full,
-        fill: Some((palette.canvas_bg, 1.0)),
+        fill: Some((palette.canvas, 1.0)),
         stroke: None,
     }
     .draw(canvas);
@@ -254,17 +254,17 @@ pub(super) fn draw_terminal_settings_mockup(
         let btn_rect = Rect::new(x0 + i as f32 * 84.0, cur_y, 80.0, 28.0);
         let (fill, stroke, text_color) = if *active {
             (
-                Some((palette.surface_mint_subtle, 1.0)),
+                Some((palette.surface_subtle, 1.0)),
                 Some(StrokeSpec {
-                    color: palette.primary_teal,
+                    color: palette.primary,
                     alpha: 1.0,
                     width_px: 1.5,
                 }),
-                palette.primary_teal,
+                palette.primary,
             )
         } else {
             (
-                Some((palette.surface_card, 1.0)),
+                Some((palette.surface, 1.0)),
                 Some(StrokeSpec {
                     color: palette.outline_variant,
                     alpha: 1.0,
@@ -299,9 +299,9 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: blink_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_mint_subtle, 1.0)),
+        fill: Some((palette.surface_subtle, 1.0)),
         stroke: Some(StrokeSpec {
-            color: palette.primary_teal,
+            color: palette.primary,
             alpha: 1.0,
             width_px: 1.5,
         }),
@@ -316,7 +316,7 @@ pub(super) fn draw_terminal_settings_mockup(
         ),
         "Blinking: ON",
         TextStyle::LabelMd,
-        palette.primary_teal,
+        palette.primary,
     )
     .with_align(TextAlign::Center)
     .draw(canvas, fonts);
@@ -336,9 +336,9 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: scheme_badge_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_mint_subtle, 1.0)),
+        fill: Some((palette.surface_subtle, 1.0)),
         stroke: Some(StrokeSpec {
-            color: palette.primary_teal,
+            color: palette.primary,
             alpha: 0.6,
             width_px: 1.0,
         }),
@@ -353,7 +353,7 @@ pub(super) fn draw_terminal_settings_mockup(
         ),
         "Campbell",
         TextStyle::LabelSm,
-        palette.primary_teal,
+        palette.primary,
     )
     .with_align(TextAlign::Center)
     .draw(canvas, fonts);
@@ -364,7 +364,7 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: scheme_list_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -394,13 +394,13 @@ pub(super) fn draw_terminal_settings_mockup(
             RoundedRect {
                 rect: row_rect,
                 radius: Radius::Sm,
-                fill: Some((palette.surface_mint_subtle, 1.0)),
+                fill: Some((palette.surface_subtle, 1.0)),
                 stroke: None,
             }
             .draw(canvas);
         }
         let text_color = if *is_selected {
-            palette.primary_teal
+            palette.primary
         } else {
             palette.on_surface
         };
@@ -446,7 +446,7 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: track_rect,
         radius: Radius::Full,
-        fill: Some((palette.canvas_bg, 1.0)),
+        fill: Some((palette.canvas, 1.0)),
         stroke: None,
     }
     .draw(canvas);
@@ -466,7 +466,7 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: preview_box_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -572,7 +572,7 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: dnd_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_card, 1.0)),
+        fill: Some((palette.surface, 1.0)),
         stroke: Some(StrokeSpec {
             color: palette.outline_variant,
             alpha: 1.0,
@@ -598,9 +598,9 @@ pub(super) fn draw_terminal_settings_mockup(
     RoundedRect {
         rect: bell_rect,
         radius: Radius::Sm,
-        fill: Some((palette.surface_mint_subtle, 1.0)),
+        fill: Some((palette.surface_subtle, 1.0)),
         stroke: Some(StrokeSpec {
-            color: palette.primary_teal,
+            color: palette.primary,
             alpha: 1.0,
             width_px: 1.5,
         }),
@@ -615,7 +615,7 @@ pub(super) fn draw_terminal_settings_mockup(
         ),
         "Bell Notification: All",
         TextStyle::LabelMd,
-        palette.primary_teal,
+        palette.primary,
     )
     .with_align(TextAlign::Center)
     .draw(canvas, fonts);
@@ -636,9 +636,9 @@ pub(super) fn draw_terminal_settings_mockup(
         RoundedRect {
             rect: toggle_rect,
             radius: Radius::Sm,
-            fill: Some((palette.surface_mint_subtle, 1.0)),
+            fill: Some((palette.surface_subtle, 1.0)),
             stroke: Some(StrokeSpec {
-                color: palette.primary_teal,
+                color: palette.primary,
                 alpha: 1.0,
                 width_px: 1.5,
             }),
@@ -653,7 +653,7 @@ pub(super) fn draw_terminal_settings_mockup(
             ),
             label,
             TextStyle::LabelMd,
-            palette.primary_teal,
+            palette.primary,
         )
         .with_align(TextAlign::Center)
         .draw(canvas, fonts);

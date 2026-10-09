@@ -194,15 +194,15 @@ fn resolve_row_surface(
 ) -> (Option<(Rgb, f32)>, Option<StrokeSpec>) {
     match state {
         InteractionState::Active => (
-            Some((palette.surface_sky_subtle, 1.0)),
+            Some((palette.surface_secondary_subtle, 1.0)),
             Some(StrokeSpec {
-                color: palette.secondary_sky_soft,
+                color: palette.secondary_soft,
                 alpha: 1.0,
                 width_px: 1.0,
             }),
         ),
-        InteractionState::Hover => (Some((palette.surface_mint_subtle, 0.7)), None),
-        InteractionState::Pressed => (Some((palette.surface_mint_subtle, 1.0)), None),
+        InteractionState::Hover => (Some((palette.surface_subtle, 0.7)), None),
+        InteractionState::Pressed => (Some((palette.surface_subtle, 1.0)), None),
         _ => (None, None),
     }
 }
@@ -234,13 +234,13 @@ impl ProjectNode {
             self.chevron_rect(),
             chevron_name,
             Self::CHEVRON_SIZE_PX,
-            palette.primary_teal,
+            palette.primary,
         )
         .draw(canvas, fonts);
 
         // 3) Project name. Bold teal while active, medium otherwise.
         let (name_style, name_color) = if self.state == InteractionState::Active {
-            (TextStyle::LabelLg, palette.on_teal)
+            (TextStyle::LabelLg, palette.on_primary_soft)
         } else {
             (TextStyle::LabelMd, palette.on_surface_variant)
         };
@@ -278,7 +278,7 @@ impl ProjectNode {
                     (rail_bottom - rail_top).max(0.0),
                 ),
                 radius: Radius::Full,
-                fill: Some((palette.primary_teal_soft, 1.0)),
+                fill: Some((palette.primary_soft, 1.0)),
                 stroke: None,
             }
             .draw(canvas);

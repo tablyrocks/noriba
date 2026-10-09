@@ -255,12 +255,12 @@ fn resolve_border(state: InteractionState, waiting: bool, palette: &Palette) -> 
             width_px: 2.0,
         },
         InteractionState::Active => StrokeSpec {
-            color: palette.secondary_sky,
+            color: palette.secondary,
             alpha: 1.0,
             width_px: 2.0,
         },
         InteractionState::Hover | InteractionState::Pressed => StrokeSpec {
-            color: palette.primary_teal_soft,
+            color: palette.primary_soft,
             alpha: 0.8,
             width_px: 1.0,
         },
@@ -283,15 +283,15 @@ impl PreviewCard {
                 stops: vec![
                     GradientStop {
                         offset: 0.0,
-                        color: palette.primary_teal.with_alpha(alpha),
+                        color: palette.primary.with_alpha(alpha),
                     },
                     GradientStop {
                         offset: 0.5,
-                        color: palette.secondary_sky.with_alpha(alpha),
+                        color: palette.secondary.with_alpha(alpha),
                     },
                     GradientStop {
                         offset: 1.0,
-                        color: palette.tertiary_mint.with_alpha(alpha),
+                        color: palette.tertiary.with_alpha(alpha),
                     },
                 ],
             },
@@ -337,7 +337,7 @@ impl PreviewCard {
         );
         let header = self.header_rect();
         let name_color = if self.state == InteractionState::Active {
-            palette.primary_teal_soft
+            palette.primary_soft
         } else {
             palette.terminal_fg
         };
@@ -375,7 +375,7 @@ impl PreviewCard {
             RoundedRect {
                 rect: self.rect,
                 radius: Self::RADIUS,
-                fill: Some((palette.surface_card, 0.06)),
+                fill: Some((palette.surface, 0.06)),
                 stroke: None,
             }
             .draw(canvas);
@@ -441,15 +441,15 @@ mod draw_tests {
                     stops: vec![
                         GradientStop {
                             offset: 0.0,
-                            color: palette.primary_teal.with_alpha(alpha),
+                            color: palette.primary.with_alpha(alpha),
                         },
                         GradientStop {
                             offset: 0.5,
-                            color: palette.secondary_sky.with_alpha(alpha),
+                            color: palette.secondary.with_alpha(alpha),
                         },
                         GradientStop {
                             offset: 1.0,
-                            color: palette.tertiary_mint.with_alpha(alpha),
+                            color: palette.tertiary.with_alpha(alpha),
                         },
                     ],
                 },
@@ -644,7 +644,7 @@ mod tests {
         assert_eq!(waiting.color, palette.attention);
         assert_eq!(waiting.width_px, 2.0);
         let active = resolve_border(InteractionState::Active, true, &palette);
-        assert_eq!(active.color, palette.secondary_sky);
+        assert_eq!(active.color, palette.secondary);
     }
 
     #[test]
