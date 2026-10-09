@@ -1,4 +1,5 @@
-//! Design tokens for the Mint & Sky Studio palette (spec §6).
+//! Design tokens: the palette of each app theme, typography, radii and
+//! elevation (spec §6).
 //!
 //! Every widget must read colors / typography / radii / elevation from
 //! here — no hardcoded values are allowed anywhere else in the crate.

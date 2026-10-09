@@ -64,7 +64,7 @@ fn draw_native(modal: &mut Modal) -> (Vec<String>, HitTestMap) {
     draw_modal_window(
         &mut canvas,
         &fonts,
-        &Palette::mint_and_sky_studio_light(),
+        &Palette::for_theme(noriba_config::AppTheme::default()),
         &view,
         size,
         &mut hits,

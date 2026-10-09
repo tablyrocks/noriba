@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn idle_row_surface_has_no_fill_or_stroke() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let (fill, stroke) = resolve_row_surface(InteractionState::Idle, &palette);
         assert!(fill.is_none());
         assert!(stroke.is_none());
@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn active_is_the_only_row_state_with_a_stroke() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         for state in [
             InteractionState::Idle,
             InteractionState::Hover,
@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn pressed_row_fill_alpha_exceeds_hover() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let hover_alpha = resolve_row_surface(InteractionState::Hover, &palette)
             .0
             .unwrap()
@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn active_row_fill_color_differs_from_hover() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let active_color = resolve_row_surface(InteractionState::Active, &palette)
             .0
             .unwrap()

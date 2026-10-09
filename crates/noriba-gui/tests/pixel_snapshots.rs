@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
+use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
 use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
 use noriba_gui::state::app_state::ToastItem;
@@ -51,6 +52,14 @@ fn settle_modal(app: &mut App) {
 fn scene_base(app: &mut App) {
     app.test_seed_fake_session_with_pending_bytes(b"second\r\n");
     app.test_seed_fake_session_with_pending_bytes(SAMPLE);
+}
+/// v0.5.3: the base scene in a dark theme (Sky Dark).
+fn scene_base_sky_dark(app: &mut App) {
+    scene_base(app);
+    app.apply_theme_for_test(AppTheme {
+        concept: ThemeConcept::Sky,
+        mode: ThemeMode::Dark,
+    });
 }
 fn scene_modal_confirm(app: &mut App) {
     scene_base(app);
@@ -153,6 +162,7 @@ fn scene_unfocused(app: &mut App) {
 
 const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("base", scene_base, None),
+    ("base-sky-dark", scene_base_sky_dark, None),
     ("modal-confirm", scene_modal_confirm, None),
     ("terminal-settings", scene_terminal_settings, None),
     ("settings-appearance", scene_settings_appearance, None),

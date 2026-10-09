@@ -88,7 +88,7 @@ mod tests {
         use std::rc::Rc;
 
         let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let rect = Rect::new(10.0, 20.0, 40.0, Badge::HEIGHT_PX);
         let mut canvas = RecordingCanvas::new(1.0);
         Badge::new(rect, 7).draw(&mut canvas, &fonts, &palette);

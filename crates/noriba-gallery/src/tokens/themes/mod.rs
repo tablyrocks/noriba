@@ -243,6 +243,17 @@ mod tests {
     }
 
     #[test]
+    fn danger_is_red_family() {
+        for (theme, p) in all() {
+            let (r, g, b) = (p.danger.r, p.danger.g, p.danger.b);
+            assert!(
+                r > 0x80 && r > g && r > b,
+                "{theme:?} danger {r:02X}{g:02X}{b:02X} is not red"
+            );
+        }
+    }
+
+    #[test]
     fn finish_follows_the_fixed_rules() {
         let light = Palette::for_theme(AppTheme {
             concept: ThemeConcept::Sky,

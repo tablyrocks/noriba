@@ -255,7 +255,7 @@ mod tests {
         use crate::tokens::Palette;
         use noriba_render::RecordingCanvas;
 
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let s = splitter();
         let mut canvas = RecordingCanvas::new(1.0);
         s.draw(&mut canvas, &palette);
@@ -272,7 +272,7 @@ mod tests {
         use crate::tokens::Palette;
         use noriba_render::{Bounds, DrawCmd, Paint, RecordingCanvas};
 
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let mut d = SplitterDragState::idle();
         d.begin(288.0, 288.0);
         let s = splitter().with_drag(d);

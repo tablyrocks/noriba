@@ -76,7 +76,7 @@ mod tests {
     fn draw_strokes_the_halo_then_the_inner_border() {
         use noriba_render::{DrawCmd, RecordingCanvas};
 
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let rect = Rect::new(10.0, 10.0, 100.0, 40.0);
         let mut canvas = RecordingCanvas::new(1.0);
         FocusRing::new(rect, Radius::Full).draw(&mut canvas, &palette);

@@ -214,7 +214,7 @@ fn render_all() -> Result<Vec<Shot>> {
         // The backend's own 1x1 target is never drawn into.
         let mut backend = new_backend(scale)?;
         let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         // Built in the same order `Viewer::new` uses (see its doc
         // comment): shadows before the painter.
         let elevation_shadows = [

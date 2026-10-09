@@ -36,7 +36,7 @@ fn main() -> Result<()> {
             noriba_gallery::tokens::Palette::for_theme(theme)
         }
         (Some("--theme"), None) => anyhow::bail!("--theme <concept>-<mode>"),
-        _ => noriba_gallery::tokens::Palette::mint_and_sky_studio_light(),
+        _ => noriba_gallery::tokens::Palette::for_theme(noriba_config::AppTheme::default()),
     };
     noriba_gallery::viewer::window::run(palette)?;
     Ok(())
@@ -79,7 +79,7 @@ fn main() -> Result<()> {
             noriba_gallery::tokens::Palette::for_theme(theme)
         }
         (Some("--theme"), None) => anyhow::bail!("--theme <concept>-<mode>"),
-        _ => noriba_gallery::tokens::Palette::mint_and_sky_studio_light(),
+        _ => noriba_gallery::tokens::Palette::for_theme(noriba_config::AppTheme::default()),
     };
     noriba_gallery::viewer::window_macos::run(palette)?;
     Ok(())

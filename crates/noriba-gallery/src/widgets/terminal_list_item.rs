@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn idle_has_no_fill_but_active_does() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         assert!(
             resolve_look(InteractionState::Idle, &palette)
                 .fill
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn active_text_color_and_style_differ_from_idle() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let idle = resolve_look(InteractionState::Idle, &palette);
         let active = resolve_look(InteractionState::Active, &palette);
         assert_ne!(active.text_color, idle.text_color);
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn pressed_fill_alpha_is_greater_than_hover() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let hover_alpha = resolve_look(InteractionState::Hover, &palette)
             .fill
             .unwrap()
@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn disabled_alpha_is_less_than_idle_full_opacity() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let disabled = resolve_look(InteractionState::Disabled, &palette);
         let idle = resolve_look(InteractionState::Idle, &palette);
         assert!(disabled.alpha < 1.0);
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn active_is_the_only_state_with_a_stroke() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         for state in [
             InteractionState::Idle,
             InteractionState::Hover,

@@ -98,7 +98,7 @@ mod tests {
             Elevation::Level2,
             Elevation::TerminalGlow,
         ] {
-            let palette = Palette::mint_and_sky_studio_light();
+            let palette = Palette::for_theme(noriba_config::AppTheme::default());
             let mut factory = RecordingFactory::default();
             let shadow =
                 ElevationShadow::new_baked(&mut factory, level, 20.0, &palette).expect("bake");
@@ -126,7 +126,7 @@ mod tests {
                 &mut FailingFactory,
                 Elevation::Level1,
                 20.0,
-                &Palette::mint_and_sky_studio_light()
+                &Palette::for_theme(noriba_config::AppTheme::default())
             )
             .is_err()
         );
@@ -139,7 +139,7 @@ mod tests {
             &mut factory,
             Elevation::Level2,
             20.0,
-            &Palette::mint_and_sky_studio_light(),
+            &Palette::for_theme(noriba_config::AppTheme::default()),
         )
         .expect("bake");
         let target = Rect::new(10.5, 20.0, 300.0, 120.25);

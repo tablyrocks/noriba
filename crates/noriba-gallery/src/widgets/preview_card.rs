@@ -427,7 +427,7 @@ mod draw_tests {
 
     #[test]
     fn gradient_bar_is_one_rounded_teal_sky_mint_gradient_fill() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let card = PreviewCard::new(Rect::new(10.0, 20.0, 180.0, 120.0), "x");
         let bar = Rect::new(12.0, 136.0, 150.0, 3.0);
         let alpha = 0.37;
@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn active_border_is_wider_than_idle() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let active = resolve_border(InteractionState::Active, false, &palette);
         let idle = resolve_border(InteractionState::Idle, false, &palette);
         assert!(active.width_px > idle.width_px);
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn active_border_color_differs_from_idle() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let active = resolve_border(InteractionState::Active, false, &palette);
         let idle = resolve_border(InteractionState::Idle, false, &palette);
         assert_ne!(active.color, idle.color);
@@ -601,7 +601,7 @@ mod tests {
 
     #[test]
     fn hover_and_pressed_resolve_to_the_same_stroke() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let hover = resolve_border(InteractionState::Hover, false, &palette);
         let pressed = resolve_border(InteractionState::Pressed, false, &palette);
         assert_eq!(hover.color, pressed.color);
@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn idle_focused_and_disabled_resolve_to_the_same_stroke() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let idle = resolve_border(InteractionState::Idle, false, &palette);
         let focused = resolve_border(InteractionState::Focused, false, &palette);
         let disabled = resolve_border(InteractionState::Disabled, false, &palette);
@@ -649,7 +649,7 @@ mod tests {
 
     #[test]
     fn a_waiting_idle_card_gets_an_amber_border_and_an_active_card_keeps_blue() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let waiting = resolve_border(InteractionState::Idle, true, &palette);
         assert_eq!(waiting.color, palette.attention);
         assert_eq!(waiting.width_px, 2.0);

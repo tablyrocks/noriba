@@ -2,8 +2,8 @@
 //! (spec §6.4). Baking a Gaussian blur per shadow is too costly to redo
 //! every frame once several cards each want their own drop shadow — see
 //! `noriba_gallery::primitives::elevation_shadow`'s module doc — so `App`
-//! bakes once at startup (`bake_all`) and again whenever the DPI changes
-//! (`App::rescale`).
+//! bakes once at startup (`bake_all`) and again whenever the DPI or the
+//! app theme changes (`App::rebake_shadows`).
 
 use noriba_gallery::primitives::ElevationShadow;
 use noriba_gallery::tokens::{Elevation, Palette, Radius};
@@ -28,9 +28,12 @@ pub struct PhaseShadows {
 
 /// Bake every shadow the P3 widget tree needs through the backend's
 /// `ShadowFactory`. A frame borrows the backend mutably, so this cannot
-/// run mid-frame; callers reach it from `App::new` and `App::rescale`.
-/// The factory dedupes by spec, so the `rescale` re-bake returns the
-/// existing bitmaps instead of growing the store.
+/// run mid-frame; callers reach it from `App::new` and
+/// `App::rebake_shadows`. The factory dedupes by spec, so a DPI re-bake
+/// returns the existing bitmaps instead of growing the store; the shadow
+/// tint is part of the spec, so a theme change bakes new bitmaps (at most
+/// 3 per theme, kept for the life of the backend; going back to a theme
+/// reuses its bitmaps).
 pub fn bake_all(
     factory: &mut dyn ShadowFactory,
     palette: &Palette,

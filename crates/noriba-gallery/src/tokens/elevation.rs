@@ -117,14 +117,14 @@ mod tests {
     fn level0_has_no_layers() {
         assert!(
             Elevation::Level0
-                .shadow_layers(&Palette::mint_and_sky_studio_light())
+                .shadow_layers(&Palette::for_theme(noriba_config::AppTheme::default()))
                 .is_empty()
         );
     }
 
     #[test]
     fn level1_is_tinted_primary_then_secondary() {
-        let mut p = Palette::mint_and_sky_studio_light();
+        let mut p = Palette::for_theme(noriba_config::AppTheme::default());
         p.shadow_primary = Rgb::new(1, 2, 3);
         p.shadow_secondary = Rgb::new(4, 5, 6);
         let layers = Elevation::Level1.shadow_layers(&p);
@@ -138,7 +138,8 @@ mod tests {
 
     #[test]
     fn terminal_glow_is_cyan_ambient_single_layer() {
-        let layers = Elevation::TerminalGlow.shadow_layers(&Palette::mint_and_sky_studio_light());
+        let layers = Elevation::TerminalGlow
+            .shadow_layers(&Palette::for_theme(noriba_config::AppTheme::default()));
         assert_eq!(layers.len(), 1);
         assert!((layers[0].alpha - 0.14).abs() < f32::EPSILON);
         assert_eq!(layers[0].blur_radius, 30.0);

@@ -45,7 +45,7 @@ fn draw_native(mut modal: Modal) -> (RecordingCanvas, HitTestMap, (f32, f32)) {
     draw_modal_window(
         &mut canvas,
         &fonts(),
-        &Palette::mint_and_sky_studio_light(),
+        &Palette::for_theme(noriba_config::AppTheme::default()),
         &form_view,
         size,
         &mut hits,
@@ -122,7 +122,7 @@ fn a_native_terminal_settings_modal_registers_both_list_scrollbars() {
 fn an_inline_modal_still_dims_the_window_behind_a_scrim() {
     let shadows = bake_all(
         &mut TestShadowFactory,
-        &Palette::mint_and_sky_studio_light(),
+        &Palette::for_theme(noriba_config::AppTheme::default()),
     )
     .expect("shadows bake");
     let mut hits = HitTestMap::new();
@@ -140,7 +140,7 @@ fn an_inline_modal_still_dims_the_window_behind_a_scrim() {
         &tree,
         &mut canvas,
         std::time::Instant::now(),
-        &Palette::mint_and_sky_studio_light(),
+        &Palette::for_theme(noriba_config::AppTheme::default()),
         &fonts(),
         &shadows,
         &AnimationState::default(),

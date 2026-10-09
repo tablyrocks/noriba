@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn modal_button_destructive_uses_danger_color() {
-        let palette = Palette::mint_and_sky_studio_light();
+        let palette = Palette::for_theme(noriba_config::AppTheme::default());
         let btn = ModalButton {
             rect: Rect::new(0.0, 0.0, 10.0, 10.0),
             label: "Delete".into(),
