@@ -13,6 +13,9 @@
 //!   friends) and unit-tested.
 //! - UN completion handlers run on a non-main queue (spike M9): they only
 //!   read their argument and hop back to the main queue.
+//! - UN calls are not routed through `side_effects`: the center is
+//!   unreachable in every test process (unbundled), so they are covered by
+//!   the manual OSNOTIFY-010.
 //! - Only this instance's notifications are ever removed: identifiers are
 //!   `<instance key>:<terminal id>` and `userInfo.instance` is the key.
 

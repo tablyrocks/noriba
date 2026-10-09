@@ -387,6 +387,7 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   applied at dispatch depth 0 (WinRT `Show` pumps messages), never inside an `App` handler.
 - macOS: never touch `UNUserNotificationCenter` without a bundle id; UN / AppKit calls (and `bring_app_forward`) run on
   their own main-queue turn, never while `App` is borrowed; remove only identifiers / `userInfo.instance` of this instance.
+  UN calls skip `platform/macos/side_effects` (the center is unreachable in every test process, unbundled); manual OSNOTIFY-010 covers them.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

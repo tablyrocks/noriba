@@ -171,6 +171,10 @@ noriba-cli close              # close it
 - To get the agent's message text, enable its terminal notifications: Claude Code
   `"preferredNotifChannel": "iterm2"`, Codex `[tui] notification_method = "osc9"`,
   Antigravity `notifications: true`. Without them the text is `Waiting for input`.
+  If Codex still does not notify, also set `notification_condition = "always"`.
+- Known limitation (macOS): if two noriba apps with the same bundle id `rocks.tably.noriba` run at
+  once (for example `target/bundle/noriba.app` next to `/Applications/noriba.app`), macOS may deliver
+  a notification click to the other app, which then comes forward. Quit one of them.
 
 ### Settings and data
 
