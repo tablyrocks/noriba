@@ -2,6 +2,7 @@
 //! with a recording test window (spec §3, §6). Runs on both OSes.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use noriba_gui::app::App;
 use noriba_gui::os_notify::{OsNotifyAvailability, OsNotifyCommand as C, UnavailableReason};
@@ -61,12 +62,17 @@ fn a_background_terminal_waiting_posts_with_project_and_terminal_title() {
     f.feed(bg, WAITING_TITLE);
     let cmds = f.cmds();
     assert_eq!(cmds.len(), 1, "{cmds:?}");
+    let state = f.app.state();
+    let pid = state.find_project_of(bg).expect("project of bg");
+    let project = state.projects.iter().find(|p| p.id == pid).unwrap();
+    let terminal = project.terminals.iter().find(|t| t.id == bg).unwrap();
+    let expected = format!("{} / {}", project.name, terminal.display_name());
     match &cmds[0] {
         C::Post {
             tid, title, body, ..
         } => {
             assert_eq!(*tid, bg);
-            assert!(title.contains(" / "), "{title}");
+            assert_eq!(*title, expected);
             assert_eq!(body, "Waiting for input");
         }
         other => panic!("{other:?}"),
@@ -97,11 +103,29 @@ fn the_active_terminal_in_a_focused_window_gets_no_os_notification() {
 
 #[test]
 fn os_notification_is_removed_on_every_exit_path() {
-    // input (outside Phase A), working title, OSC 133 D, close, Reconnect
-    for exit in ["input", "title", "osc133", "close", "reconnect"] {
+    // input (outside Phase A), working title, OSC 133 D, close, Reconnect,
+    // reap (the shell died), delete project
+    for exit in [
+        "input",
+        "title",
+        "osc133",
+        "close",
+        "reconnect",
+        "reap",
+        "delete_project",
+    ] {
         let mut f = fx();
-        let bg = f.bg.0;
-        f.feed(bg, b"\x1b]9;waiting\x07");
+        let mut bg = f.bg.0;
+        if exit == "delete_project" {
+            // A background terminal in its own (non-default) project.
+            let (_pid, tid, fake) = f.app.test_add_project_with_fake_terminal();
+            fake.lock().unwrap().push_incoming(b"\x1b]9;waiting\x07");
+            f.app.test_pump_all_sessions();
+            f.app.test_run_notification_syncs();
+            bg = tid;
+        } else {
+            f.feed(bg, b"\x1b]9;waiting\x07");
+        }
         assert_eq!(f.cmds().len(), 1, "{exit}: posted");
         match exit {
             "input" => {
@@ -117,6 +141,26 @@ fn os_notification_is_removed_on_every_exit_path() {
             "reconnect" => {
                 f.app
                     .reconnect_terminal_with_pty(bg, Box::new(FakePty::new()));
+                f.frame();
+            }
+            "reap" => {
+                f.app.simulate_session_exit(bg, Some(1), false);
+                f.frame();
+            }
+            "delete_project" => {
+                use noriba_gui::state::modal::Modal;
+                let pid = f.app.state().find_project_of(bg).expect("project of bg");
+                f.app
+                    .push_modal(Modal::delete_project(pid, "other".into(), 1));
+                f.app.modal_stack_mut()[0].focused_ordinal = 1;
+                f.app.confirm_top_modal();
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while !f.app.modal_stack().is_empty() && Instant::now() < deadline {
+                    f.app.drive_modal_animation();
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert!(f.app.modal_stack().is_empty(), "the modal closed in time");
+                assert!(!f.app.has_terminal(bg), "the project's terminal is gone");
                 f.frame();
             }
             _ => unreachable!(),

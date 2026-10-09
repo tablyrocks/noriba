@@ -56,7 +56,7 @@ tests = [
 
 [[item]]
 id = "OSNOTIFY-004"
-title = "App pipeline with a recording test window: a background terminal that starts waiting posts a notification titled `<project> / <terminal>` with the fallback body, a later body replaces it, the active terminal of a focused window gets none, the notification is removed on every exit path (input, working title, OSC 133 D, close, Reconnect), turning the setting off (also by saving Terminal Settings) removes all, and an unavailable platform posts nothing while the taskbar flash still happens"
+title = "App pipeline with a recording test window: a background terminal that starts waiting posts a notification titled `<project> / <terminal>` with the fallback body, a later body replaces it, the active terminal of a focused window gets none, the notification is removed on every exit path (input, working title, OSC 133 D, close, Reconnect, the shell dying, project delete), turning the setting off (also by saving Terminal Settings) removes all, and an unavailable platform posts nothing while the taskbar flash still happens"
 introduced = "v0.5.2"
 os = ["windows", "macos"]
 kind = "auto"
@@ -96,7 +96,7 @@ tests = [
 
 [[item]]
 id = "OSNOTIFY-007"
-title = "Windows toasts: the XML escapes markup and stays well-formed, the group is per instance (`noriba-<instance key>`), real-window commands are queued and applied only after the handler returns, test windows never reach the toast host, and WM_NORIBA_OS_NOTIFY routes a click through the real wnd_proc to the clicked terminal (a bad id is ignored)"
+title = "Windows toasts: the XML escapes markup and stays well-formed, the group is per instance (`noriba-<instance key>`), real-window commands are queued and drained until empty (nested queueing included), test windows never reach the toast host, and WM_NORIBA_OS_NOTIFY routes a click through the real wnd_proc to the clicked terminal (a bad id is ignored)"
 introduced = "v0.5.2"
 os = ["windows"]
 kind = "auto"
@@ -104,7 +104,6 @@ tests = [
   "noriba-gui[lib]::platform::windows::os_notify::tests::toast_xml_escapes_markup",
   "noriba-gui[lib]::platform::windows::os_notify::tests::group_is_per_instance",
   "noriba-gui[lib]::platform::windows::os_notify::tests::real_window_commands_are_queued_until_drained",
-  "noriba-gui[lib]::platform::windows::os_notify::tests::availability_is_cached_and_never_reads_winrt",
   "noriba-gui[lib]::platform::windows::os_notify::tests::test_windows_never_reach_the_host",
   "noriba-gui[test:os_notify_windows]::wm_noriba_os_notify_activates_the_clicked_terminal",
 ]
@@ -150,11 +149,12 @@ steps = """
 2. When the agent starts waiting, check that a toast shows the noriba name and icon, `<project> / <terminal>` and the agent's message
 3. Click the toast from the banner and again from the notification center; noriba jumps to that terminal
 4. Let a wait end (answer the agent) and check the toast is removed; leave one toast up, quit noriba and check it is removed
+5. Check no toast blocks or hangs the window while it is being shown (commands are applied only after the handler returns, at dispatch depth 0)
 """
 
 [[item]]
 id = "OSNOTIFY-010"
-title = "macOS from noriba.app: the first background wait asks for permission (a banner on macOS 26), allowing it shows the pending notification with the noriba name and icon, a notification also shows while noriba is active (willPresentNotification:), clicking it from the banner and from Notification Center (didReceiveNotificationResponse:) brings noriba forward on that terminal, it is removed when the wait ends and on ⌘Q, and `cargo run` never crashes and shows the `Available only in noriba.app` hint"
+title = "macOS from noriba.app: the first background wait asks for permission (a banner on macOS 26), allowing it shows the pending notification with the noriba name and icon, a notification also shows while noriba is active (willPresentNotification:), clicking it from the banner and from Notification Center (didReceiveNotificationResponse:) brings noriba forward on that terminal, it is removed when the wait ends and on ⌘Q, `cargo run` never crashes and shows the `Available only in noriba.app` hint, a denied permission shows the `Turned off in System Settings › Notifications` hint in Terminal Settings, and a click after quitting launches noriba and switches nothing"
 introduced = "v0.5.2"
 os = ["macos"]
 kind = "manual"
@@ -165,7 +165,7 @@ paths = [
   "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
   "crates/noriba-gui/src/platform/macos/event_loop/run.rs",
 ]
-expect = "The permission banner appears once; after allowing, the notification shows the noriba name and icon in the background and while noriba is active, a click brings noriba forward on that terminal, the notification is removed when the wait ends and on quit, and an unbundled `cargo run` shows the hint without crashing"
+expect = "The permission banner appears once; after allowing, the notification shows the noriba name and icon in the background and while noriba is active, a click brings noriba forward on that terminal, the notification is removed when the wait ends and on quit, an unbundled `cargo run` shows the hint without crashing, a denied permission shows the Turned off in System Settings hint, and a click after quitting launches noriba without switching terminals"
 steps = """
 1. Run `cargo xtask bundle` and open `target/bundle/noriba.app`; start an agent (for example Claude Code with `preferredNotifChannel` set to iterm2) in a second terminal and switch to the first one, then switch to another app
 2. On the first wait, check the permission banner appears, choose Options > Allow, and check the pending notification then shows `<project> / <terminal>`, the agent's message, and the noriba name and icon
@@ -173,6 +173,8 @@ steps = """
 4. Click the notification from the banner and again from Notification Center (didReceiveNotificationResponse:); noriba comes forward (also when minimized) on that terminal
 5. Let a wait end (answer the agent) and check the notification is removed; leave one up, quit with ⌘Q and check it is removed
 6. Run `cargo run -p noriba-gui`: no crash, and Terminal Settings shows `Available only in noriba.app` under the OS notifications row
+7. In `noriba.app`, deny the permission (System Settings > Notifications) and check Terminal Settings shows `Turned off in System Settings › Notifications` under the OS notifications row
+8. Leave a notification up, quit noriba with ⌘Q, click the notification and check noriba launches and switches no terminal
 """
 
 [[item]]
