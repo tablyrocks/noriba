@@ -1,0 +1,171 @@
+area = "appearance"
+title = "App themes (v0.5.3): 8 concepts x Light / Dark, Appearance tab, dark window chrome"
+
+[[item]]
+id = "APPEAR-001"
+title = "Theme ids, order, parse, default Sky Light, [appearance] round trip and per-field fallback without quarantine"
+introduced = "v0.5.3"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::appearance::tests::ids_round_trip_and_the_order_is_fixed",
+  "noriba-config[lib]::appearance::tests::parse_reads_concept_dash_mode",
+  "noriba-config[lib]::appearance::tests::default_is_sky_light_and_a_missing_section_uses_it",
+  "noriba-config[lib]::appearance::tests::appearance_round_trips_through_toml",
+  "noriba-config[lib]::appearance::tests::unknown_values_fall_back_per_field",
+  "noriba-config[lib]::settings_io::tests::unknown_appearance_values_fall_back_without_losing_other_settings",
+]
+
+[[item]]
+id = "APPEAR-002"
+title = "16 theme palettes: contrast rules (WCAG 4.5:1 text, 3:1 accents), all distinct, finish follows fixed rules, danger in red family"
+introduced = "v0.5.3"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::tokens::themes::tests::every_theme_meets_the_contrast_rules",
+  "noriba-gallery[lib]::tokens::themes::tests::the_16_palettes_are_all_different",
+  "noriba-gallery[lib]::tokens::themes::tests::danger_is_red_family",
+  "noriba-gallery[lib]::tokens::themes::tests::finish_follows_the_fixed_rules",
+]
+
+[[item]]
+id = "APPEAR-003"
+title = "Palette carries former hard-coded chrome colors and tints elevation shadows per theme"
+introduced = "v0.5.3"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::tokens::themes::tests::finish_follows_the_fixed_rules",
+  "noriba-gallery[lib]::tokens::elevation::tests::level0_has_no_layers",
+  "noriba-gallery[lib]::tokens::elevation::tests::level1_is_tinted_primary_then_secondary",
+  "noriba-gallery[lib]::tokens::elevation::tests::terminal_glow_is_cyan_ambient_single_layer",
+]
+
+[[item]]
+id = "APPEAR-004"
+title = "Settings modal tabs: title 'Settings', 540x600 size, tab strip labels, Ctrl+Tab switches tabs even from font filter, arrows on strip, per-tab focus order, edits survive tab switch, only current tab is hit-testable and drawn"
+introduced = "v0.5.3"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:settings_tabs]::settings_opens_on_the_terminal_tab_titled_settings",
+  "noriba-gui[test:settings_tabs]::tab_labels_and_wrapping_steps",
+  "noriba-gui[test:settings_tabs]::ctrl_tab_switches_tabs_even_from_the_font_filter",
+  "noriba-gui[test:settings_tabs]::ctrl_tab_is_not_a_plain_focus_step",
+  "noriba-gui[test:settings_tabs]::ctrl_tab_through_the_router_switches_tabs_and_types_nothing_windows_scheme",
+  "noriba-gui[test:settings_tabs]::ctrl_tab_through_the_router_switches_tabs_and_types_nothing_mac_scheme",
+  "noriba-gui[test:settings_tabs]::arrows_on_the_tab_strip_switch_tabs",
+  "noriba-gui[test:settings_tabs]::arrows_off_the_tab_strip_keep_the_tab",
+  "noriba-gui[test:settings_tabs]::tab_order_stays_inside_each_tab",
+  "noriba-gui[test:settings_tabs]::tab_walks_every_stop_of_the_terminal_tab_and_back",
+  "noriba-gui[test:settings_tabs]::edits_survive_switching_tabs",
+  "noriba-gui[test:settings_tabs]::only_the_current_tab_is_hit_testable",
+  "noriba-gui[test:settings_tabs]::only_the_current_tab_is_drawn",
+  "noriba-gui[test:settings_tabs]::the_notifications_tab_lays_out_bell_then_os_notifications",
+]
+
+[[item]]
+id = "APPEAR-005"
+title = "Appearance tab: starts from applied theme, focus order, Light/Dark toggle by keys and click, 4x2 arrow navigation without wrapping, tile click selects concept, tiles preview in selected mode"
+introduced = "v0.5.3"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:settings_tabs]::appearance_tab_starts_from_the_applied_theme",
+  "noriba-gui[test:settings_tabs]::appearance_focus_order_and_mode_toggle",
+  "noriba-gui[test:settings_tabs]::arrows_move_inside_the_4x2_tiles_without_wrapping",
+  "noriba-gui[test:settings_tabs]::tiles_show_each_concept_in_the_selected_mode",
+  "noriba-gui[test:settings_tabs]::reopening_settings_shows_the_applied_theme_selected",
+  "noriba-gui[test:settings_tabs]::appearance_controls_take_clicks_only_on_their_tab",
+]
+
+[[item]]
+id = "APPEAR-006"
+title = "Theme apply pipeline: default Sky Light, Save applies palette, rebakes shadows, sets dark chrome and persists settings; Cancel/Esc changes nothing; Save without theme change does not reapply; saved theme used at boot; test window records dark chrome"
+introduced = "v0.5.3"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:app_themes]::a_new_app_uses_sky_light",
+  "noriba-gui[test:app_themes]::saving_a_dark_theme_applies_it_everywhere",
+  "noriba-gui[test:app_themes]::cancel_after_picking_a_theme_changes_nothing",
+  "noriba-gui[test:app_themes]::esc_after_picking_a_theme_changes_nothing",
+  "noriba-gui[test:app_themes]::saving_without_a_theme_change_does_not_reapply_the_theme",
+  "noriba-gui[test:app_themes]::saving_a_light_theme_after_a_dark_one_asks_for_a_light_title_bar",
+  "noriba-gui[test:app_themes]::a_saved_theme_is_used_at_boot",
+  "noriba-gui[test:app_themes]::a_test_window_records_dark_chrome_requests",
+]
+
+[[item]]
+id = "APPEAR-007"
+title = "MEV-043: a dark theme sets the macOS window appearance on its own main-queue turn, through side_effects"
+introduced = "v0.5.3"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::appearance::mev043_set_dark_chrome_applies_on_the_next_main_queue_turn",
+]
+
+[[item]]
+id = "APPEAR-008"
+title = "Windows: dark title bar on a Dark theme and back to light when switched to Light"
+introduced = "v0.5.3"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/appearance.rs",
+  "crates/noriba-gui/src/platform/windows/wnd_proc.rs",
+  "crates/noriba-gui/src/app/appearance.rs",
+]
+expect = "The main window's title bar turns dark immediately upon saving a dark theme, and turns light when saving a light theme, with no redraw artifacts"
+steps = """
+1. Open Settings (Ctrl+,), switch to the Appearance tab, select Dark mode and save
+2. Check that the main window title bar switches to dark immersive chrome
+3. Switch back to Light mode and save; check that the title bar returns to light
+4. Restart the app with a dark theme saved and verify it starts with a dark title bar without flickering
+"""
+
+[[item]]
+id = "APPEAR-009"
+title = "macOS: dark window appearance on a Dark theme, and no light flash at launch"
+introduced = "v0.5.3"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/window.rs",
+  "crates/noriba-gui/src/platform/macos/side_effects.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/run.rs",
+  "crates/noriba-gui/src/app/appearance.rs",
+]
+expect = "The window appearance switches to DarkAqua on dark themes, Aqua on light themes, and cold launches with a dark theme show no light frame or flash"
+steps = """
+1. Run `cargo xtask bundle --install` and launch noriba.app
+2. Open Settings (Cmd+,), switch to Appearance, pick a Dark theme and Save
+3. Check the window chrome turns dark immediately
+4. Quit (Cmd+Q) and reopen noriba.app; verify the window opens directly with dark appearance without a light flash
+"""
+
+[[item]]
+id = "APPEAR-010"
+title = "The 16 themes look right in noriba-gallery (--theme) and in the app at 100% and 150%"
+introduced = "v0.5.3"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gallery/src/tokens/themes/",
+  "crates/noriba-gui/src/widget_tree/draw/settings_tabs.rs",
+]
+expect = "All 16 themes render with expected palette colors, legible contrast, proper shadow tints, and crisp tiles at both 100% and 150% DPI"
+steps = """
+1. Run `cargo run -p noriba-gallery -- --theme <concept>-<mode>` for various themes (e.g., sky-light, ocean-dark, pop-dark)
+2. In noriba, open Settings > Appearance and verify the 4x2 theme tiles show correct strips and labels
+3. Select various themes, save, and check overall GUI chrome (sidebar, cards, modals)
+4. Repeat checks at 150% scaling
+"""
