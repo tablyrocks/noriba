@@ -196,6 +196,9 @@ impl MacHarness {
         h.pump();
         h.take_dispatched();
         h.take_key_routed();
+        // Boot's own `set_dark_chrome` lands on this first turn; a test
+        // starts from a clean record.
+        side_effects::take_for_test();
         h
     }
 

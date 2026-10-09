@@ -18,6 +18,7 @@ use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::MainThreadOnly;
 use objc2::rc::{Retained, Weak};
 use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSBeep, NSPasteboard, NSPasteboardTypeString, NSRequestUserAttentionType,
     NSView, NSWindow, NSWorkspace,
 };
@@ -504,8 +505,22 @@ impl Window {
     pub fn set_dark_chrome(&self, dark: bool) {
         match &*self.inner {
             Inner::Headless { dark_chrome, .. } => dark_chrome.lock().unwrap().push(dark),
-            // Applied on its own main-queue turn in Task 10.
-            Inner::AppKit { .. } => {}
+            // Applied on its own main-queue turn: `setAppearance:` re-enters
+            // AppKit and must never run while `App` is borrowed.
+            Inner::AppKit { .. } => {
+                let window = self.clone();
+                DispatchQueue::main().exec_async(move || {
+                    if side_effects::note(SideEffect::Appearance { dark }) {
+                        return;
+                    }
+                    let Some(view) = window.terminal_view() else {
+                        return;
+                    };
+                    if let Some(ns_window) = view.window() {
+                        set_ns_appearance(&ns_window, dark);
+                    }
+                });
+            }
         }
     }
 
@@ -937,4 +952,19 @@ impl fmt::Debug for Window {
 fn record(dirty: &Mutex<DirtyRegion>, region: DirtyRegion) {
     let mut d = dirty.lock().unwrap_or_else(PoisonError::into_inner);
     *d = d.merge(region);
+}
+
+/// Give `window` the dark (`true`) or light Aqua appearance. Callers hold no
+/// `App` borrow: the product's boot path calls it directly before the window
+/// is ordered on screen, `Window::set_dark_chrome` on its own main-queue turn.
+pub(crate) fn set_ns_appearance(window: &NSWindow, dark: bool) {
+    // SAFETY: both names are immutable AppKit string constants.
+    let name = unsafe {
+        if dark {
+            NSAppearanceNameDarkAqua
+        } else {
+            NSAppearanceNameAqua
+        }
+    };
+    window.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
 }
