@@ -30,6 +30,9 @@ pub struct SettingsState {
     /// v0.5.0: file viewer width and copy format (spec §3.6).
     #[serde(default)]
     pub viewer: ViewerSettings,
+    /// v0.5.3: app theme (spec §2.2).
+    #[serde(default)]
+    pub appearance: crate::appearance::AppearanceSettings,
 }
 
 impl Default for SettingsState {
@@ -47,6 +50,7 @@ impl Default for SettingsState {
             keyboard: KeyboardSettings::default(),
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
+            appearance: crate::appearance::AppearanceSettings::default(),
         }
     }
 }
@@ -423,6 +427,7 @@ mod tests {
             keyboard: KeyboardSettings::default(),
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
+            appearance: crate::appearance::AppearanceSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");
@@ -478,6 +483,7 @@ mod tests {
             keyboard: KeyboardSettings::default(),
             clipboard: ClipboardSettings::default(),
             viewer: ViewerSettings::default(),
+            appearance: crate::appearance::AppearanceSettings::default(),
         };
         let text = toml::to_string(&s).expect("serialize");
         let parsed: SettingsState = toml::from_str(&text).expect("parse");

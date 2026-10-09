@@ -379,6 +379,7 @@ impl App {
             keyboard: self.settings.keyboard,
             clipboard: self.settings.clipboard,
             viewer: self.settings.viewer,
+            appearance: self.settings.appearance,
         });
     }
 
