@@ -100,7 +100,7 @@ pub fn draw_primitives_page(
         fonts,
         palette,
         y,
-        "FocusRing — 1.5px teal border + 4px halo",
+        "FocusRing — 1.5px primary border + 4px primary_soft halo",
     );
     y += CAPTION_HEIGHT;
     draw_focus_ring_samples(canvas, palette, y);

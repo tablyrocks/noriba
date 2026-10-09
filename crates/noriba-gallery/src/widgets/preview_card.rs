@@ -282,6 +282,20 @@ fn resolve_border(state: InteractionState, waiting: bool, palette: &Palette) -> 
     }
 }
 
+/// Session name colour per state. The active card's name is drawn in
+/// `terminal_accent_1` — the accent role made for the terminal surface,
+/// so it stays readable on `terminal_header` in every theme (the
+/// `terminal_accent_1` / `terminal_header` contrast pair proves it);
+/// `primary_soft` is a dark tint in the dark themes and vanished there.
+/// Every other state uses the plain `terminal_fg`.
+fn resolve_name_color(state: InteractionState, palette: &Palette) -> Rgb {
+    if state == InteractionState::Active {
+        palette.terminal_accent_1
+    } else {
+        palette.terminal_fg
+    }
+}
+
 impl PreviewCard {
     fn draw_gradient_bar(&self, canvas: &mut dyn Canvas, palette: &Palette, bar: Rect, alpha: f32) {
         canvas.fill_rounded_rect(
@@ -346,11 +360,7 @@ impl PreviewCard {
             palette.terminal_header,
         );
         let header = self.header_rect();
-        let name_color = if self.state == InteractionState::Active {
-            palette.primary_soft
-        } else {
-            palette.terminal_fg
-        };
+        let name_color = resolve_name_color(self.state, palette);
         let lh = Self::NAME_STYLE.line_height_px();
         let close = self.close_button();
         let text_right =
@@ -581,6 +591,27 @@ mod tests {
         );
         assert_eq!(c.hit_test((60.0, 70.0)), Some(PreviewCardHit::Card));
         assert_eq!(c.hit_test((-5.0, 70.0)), None);
+    }
+
+    #[test]
+    fn active_name_uses_the_terminal_accent_and_other_states_the_terminal_fg() {
+        use noriba_config::{AppTheme, ThemeConcept, ThemeMode};
+        for concept in ThemeConcept::ALL {
+            for mode in [ThemeMode::Light, ThemeMode::Dark] {
+                let palette = Palette::for_theme(AppTheme { concept, mode });
+                assert_eq!(
+                    resolve_name_color(InteractionState::Active, &palette),
+                    palette.terminal_accent_1
+                );
+                for state in [
+                    InteractionState::Idle,
+                    InteractionState::Hover,
+                    InteractionState::Pressed,
+                ] {
+                    assert_eq!(resolve_name_color(state, &palette), palette.terminal_fg);
+                }
+            }
+        }
     }
 
     #[test]

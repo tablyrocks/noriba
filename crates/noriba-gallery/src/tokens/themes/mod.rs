@@ -155,7 +155,7 @@ mod tests {
     fn every_theme_meets_the_contrast_rules() {
         let mut failures = Vec::new();
         for (t, p) in all() {
-            let pairs: [(&str, Rgb, Rgb, f64); 17] = [
+            let pairs: [(&str, Rgb, Rgb, f64); 18] = [
                 ("on_surface/canvas", p.on_surface, p.canvas, 4.5),
                 ("on_surface/surface", p.on_surface, p.surface, 4.5),
                 (
@@ -190,6 +190,12 @@ mod tests {
                     4.5,
                 ),
                 ("terminal_fg/terminal_bg", p.terminal_fg, p.terminal_bg, 4.5),
+                (
+                    "terminal_accent_1/terminal_header",
+                    p.terminal_accent_1,
+                    p.terminal_header,
+                    4.5,
+                ),
                 (
                     "attention/attention_soft",
                     p.attention,
