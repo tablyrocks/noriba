@@ -270,6 +270,8 @@ pub fn widget_id_to_action(
         | WidgetId::TerminalSettingsBellMode
         | WidgetId::TerminalSettingsCopyOnSelect
         | WidgetId::TerminalSettingsRightClickPaste
+        | WidgetId::TerminalSettingsOsNotifications
+        | WidgetId::TerminalSettingsHideMessage
         | WidgetId::TerminalSettingsOptionAsMeta => {
             Some(WidgetAction::TerminalSettingsClick(widget))
         }
@@ -451,6 +453,8 @@ mod tests {
         for widget in [
             WidgetId::TerminalSettingsCopyOnSelect,
             WidgetId::TerminalSettingsRightClickPaste,
+            WidgetId::TerminalSettingsOsNotifications,
+            WidgetId::TerminalSettingsHideMessage,
         ] {
             assert_eq!(
                 widget_id_to_action(widget.clone(), 0.0, 0.0, None, &ctx),

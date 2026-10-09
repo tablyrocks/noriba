@@ -9,8 +9,9 @@ Built with Rust — `windows-rs` / Direct2D / DirectComposition / WebView2 on Wi
 
 ## Status
 
-Currently at **v0.5.1** (the sidebar collapses into a narrow rail). **v0.5.0** — the
-Markdown file viewer — was the first release on both Windows and macOS (Apple Silicon).
+Currently at **v0.5.2** (OS notifications when an agent starts waiting). **v0.5.1** collapsed
+the sidebar into a narrow rail, and **v0.5.0** — the Markdown file viewer — was the first
+release on both Windows and macOS (Apple Silicon).
 
 noriba is a personal project being developed towards an open-source release. Release
 notes for every version are in [`docs/history.md`](docs/history.md).
@@ -51,6 +52,10 @@ notes for every version are in [`docs/history.md`](docs/history.md).
   …) is at a permission prompt or done with its turn gets an amber ✋ badge and highlight,
   with the waiting time in the header. `Ctrl+Shift+J` / `⌘J` jumps to the next waiting
   terminal. Detected from window titles, OSC 9 / 777 / 99 notifications, BEL and OSC 133.
+- **OS notifications** (v0.5.2): when a background terminal (or noriba itself, while it is
+  in the background) starts waiting, an OS notification shows `<project> / <terminal>` and
+  the agent's message. Click it to jump to that terminal; it disappears when the wait ends.
+  See [OS notifications](#os-notifications).
 - **Shell integration** (OSC 133 / OSC 7) for PowerShell, WSL bash / zsh and macOS
   zsh / bash login shells, without changing your dotfiles' startup order: running state,
   completion toasts for background commands, and cwd tracking.
@@ -153,6 +158,23 @@ noriba-cli close              # close it
 - In the viewer: `Esc` returns focus to the terminal, and `Ctrl+Shift+W` / `⌘W` closes the
   viewer while it has focus. `http(s)` links open in your browser, and relative links to
   other Markdown files in the same folder (or below it) open in the viewer.
+
+### OS notifications
+
+- Turn them on or off with **OS notifications** in Terminal Settings
+  (`[notification] os_notifications`). **Hide Message** shows only `Waiting for input`
+  instead of the agent's text (`os_notifications_hide_body`).
+- **macOS**: notifications work only from `noriba.app` (not `cargo run`). noriba asks for
+  permission on the first wait. On macOS 26 the request appears as a banner: choose
+  **Options > Allow**. If you declined, allow noriba in System Settings > Notifications.
+- **Windows**: noriba registers itself for toasts automatically, per user.
+- To get the agent's message text, enable its terminal notifications: Claude Code
+  `"preferredNotifChannel": "iterm2"`, Codex `[tui] notification_method = "osc9"`,
+  Antigravity `notifications: true`. Without them the text is `Waiting for input`.
+  If Codex still does not notify, also set `notification_condition = "always"`.
+- Known limitation (macOS): if two noriba apps with the same bundle id `rocks.tably.noriba` run at
+  once (for example `target/bundle/noriba.app` next to `/Applications/noriba.app`), macOS may deliver
+  a notification click to the other app, which then comes forward. Quit one of them.
 
 ### Settings and data
 

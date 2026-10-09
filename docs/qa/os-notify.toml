@@ -1,0 +1,201 @@
+area = "os-notify"
+title = "OS notifications (v0.5.2): planner, text, settings, Windows toasts, macOS user notifications"
+
+[[item]]
+id = "OSNOTIFY-001"
+title = "OSC 9, OSC 777;notify and OSC 99 keep their title and body for the OS notification (the OSC 9 body keeps semicolons, an OSC 99 title/body chunk pair joins, a plain OSC 99 payload is the body, a base64 e=1 payload is dropped, a new OSC 99 id discards the old buffer, empty texts are none) and each text is capped at 4 KB"
+introduced = "v0.5.2"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-terminal[lib]::terminal::tests::notify::osc_9_body_is_the_message",
+  "noriba-terminal[lib]::terminal::tests::notify::osc_9_body_keeps_semicolons",
+  "noriba-terminal[lib]::terminal::tests::notify::osc_777_has_title_and_body",
+  "noriba-terminal[lib]::terminal::tests::notify::osc_99_claude_code_triple_joins_title_and_body",
+  "noriba-terminal[lib]::terminal::tests::notify::osc_99_plain_payload_is_the_body",
+  "noriba-terminal[lib]::terminal::tests::notify::osc_99_base64_payload_is_dropped",
+  "noriba-terminal[lib]::terminal::tests::notify::osc_99_new_id_discards_the_old_buffer",
+  "noriba-terminal[lib]::terminal::tests::notify::notification_text_is_capped_at_4_kb_and_lossy",
+  "noriba-terminal[lib]::terminal::tests::notify::empty_texts_are_none",
+]
+
+[[item]]
+id = "OSNOTIFY-002"
+title = "Notification text rules: the title is `<project> / <terminal>`, the body prefers the OSC body, then the OSC title, then `Waiting for input`, Hide Message always uses the fallback, and text is sanitized (control characters, U+FFFE / U+FFFF and whitespace runs become one space, trimmed) and capped at 200 grapheme clusters"
+introduced = "v0.5.2"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::os_notify::text::tests::sanitize_collapses_controls_and_caps_graphemes",
+  "noriba-gui[lib]::os_notify::text::tests::sanitize_replaces_xml_forbidden_noncharacters",
+  "noriba-gui[lib]::os_notify::text::tests::title_is_project_slash_terminal",
+  "noriba-gui[lib]::os_notify::text::tests::body_prefers_body_then_title_then_fallback",
+  "noriba-gui[lib]::os_notify::text::tests::hide_body_always_uses_the_fallback",
+]
+
+[[item]]
+id = "OSNOTIFY-003"
+title = "Planner rules: a new wait posts in the background or in an inactive terminal but not in the active terminal of a focused window, a later body replaces and the same body does not, a wait that ends removes only posted notifications, a re-entered wait posts again, a disabled or unavailable platform posts nothing (but a not-determined one does), Hide Message ignores later texts, disabling removes all once, a terminal without a label is skipped, new waits post oldest first"
+introduced = "v0.5.2"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::os_notify::planner::tests::a_new_wait_in_the_background_posts_the_fallback",
+  "noriba-gui[lib]::os_notify::planner::tests::a_new_wait_with_a_text_in_the_same_frame_posts_once_with_the_body",
+  "noriba-gui[lib]::os_notify::planner::tests::an_inactive_terminal_posts_even_when_the_window_is_active",
+  "noriba-gui[lib]::os_notify::planner::tests::the_active_terminal_in_a_focused_window_does_not_post",
+  "noriba-gui[lib]::os_notify::planner::tests::a_later_body_replaces_and_the_same_body_does_not",
+  "noriba-gui[lib]::os_notify::planner::tests::a_later_body_posts_when_the_first_was_not_posted_but_now_qualifies",
+  "noriba-gui[lib]::os_notify::planner::tests::a_wait_leaving_attention_removes_only_posted_ones",
+  "noriba-gui[lib]::os_notify::planner::tests::a_re_entered_wait_with_a_new_since_posts_again",
+  "noriba-gui[lib]::os_notify::planner::tests::disabled_or_unavailable_posts_nothing_but_not_determined_posts",
+  "noriba-gui[lib]::os_notify::planner::tests::hide_body_posts_the_fallback_and_ignores_later_texts",
+  "noriba-gui[lib]::os_notify::planner::tests::disable_removes_all_once",
+  "noriba-gui[lib]::os_notify::planner::tests::a_terminal_without_a_label_is_skipped",
+  "noriba-gui[lib]::os_notify::planner::tests::new_waits_post_oldest_first",
+]
+
+[[item]]
+id = "OSNOTIFY-004"
+title = "App pipeline with a recording test window: a background terminal that starts waiting posts a notification titled `<project> / <terminal>` with the fallback body, a later body replaces it, the active terminal of a focused window gets none, the notification is removed on every exit path (input, working title, OSC 133 D, close, Reconnect, the shell dying, project delete), turning the setting off (also by saving Terminal Settings) removes all, and an unavailable platform posts nothing while the taskbar flash still happens"
+introduced = "v0.5.2"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:os_notify_pipeline]::a_background_terminal_waiting_posts_with_project_and_terminal_title",
+  "noriba-gui[test:os_notify_pipeline]::a_body_arriving_later_replaces_the_notification",
+  "noriba-gui[test:os_notify_pipeline]::the_active_terminal_in_a_focused_window_gets_no_os_notification",
+  "noriba-gui[test:os_notify_pipeline]::os_notification_is_removed_on_every_exit_path",
+  "noriba-gui[test:os_notify_pipeline]::turning_the_setting_off_removes_all",
+  "noriba-gui[test:os_notify_pipeline]::saving_terminal_settings_with_os_notifications_off_removes_all",
+  "noriba-gui[test:os_notify_pipeline]::unavailable_platform_posts_nothing_and_still_flashes",
+]
+
+[[item]]
+id = "OSNOTIFY-005"
+title = "A notification click activates the clicked terminal and brings noriba forward, a click under a modal brings noriba forward without switching terminals, and a click for an unknown terminal id is ignored"
+introduced = "v0.5.2"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:os_notify_pipeline]::click_activates_the_terminal_and_brings_noriba_forward",
+  "noriba-gui[test:os_notify_pipeline]::click_under_a_modal_brings_forward_without_switching",
+  "noriba-gui[test:os_notify_pipeline]::click_for_an_unknown_terminal_is_ignored",
+]
+
+[[item]]
+id = "OSNOTIFY-006"
+title = "Terminal Settings: the OS notifications and Hide Message buttons toggle (Hide Message follows the master), the focus order visits them and skips a disabled Hide Message, and the committed pair is (os_notifications, hide_message); the unavailable hint text is returned only when the platform is unavailable, and an open Terminal Settings updates its hint on the next frame when the availability changes (set and cleared)"
+introduced = "v0.5.2"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_terminal_settings]::os_notification_buttons_toggle_and_hide_message_follows_the_master",
+  "noriba-gui[test:modal_terminal_settings]::focus_order_visits_the_os_notification_buttons_and_skips_a_disabled_hide_message",
+  "noriba-gui[lib]::os_notify::tests::hints_only_when_unavailable",
+  "noriba-gui[test:os_notify_pipeline]::terminal_settings_hint_follows_availability_while_open",
+]
+
+[[item]]
+id = "OSNOTIFY-007"
+title = "Windows toasts: the XML escapes markup and stays well-formed, the group is per instance (`noriba-<instance key>`), real-window commands are queued and drained until empty (nested queueing included), test windows never reach the toast host, a flush whose availability re-read changes it posts WM_NORIBA_WAKE to the window that reads it (and an unchanged one posts nothing), and WM_NORIBA_OS_NOTIFY routes a click through the real wnd_proc to the clicked terminal (a bad id switches nothing and does not bring noriba forward)"
+introduced = "v0.5.2"
+os = ["windows"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::windows::os_notify::tests::toast_xml_escapes_markup",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::group_is_per_instance",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::real_window_commands_are_queued_until_drained",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::flush_wakes_the_reader_only_when_availability_changes",
+  "noriba-gui[lib]::platform::windows::os_notify::tests::test_windows_never_reach_the_host",
+  "noriba-gui[test:os_notify_windows]::wm_noriba_os_notify_activates_the_clicked_terminal",
+]
+
+[[item]]
+id = "OSNOTIFY-008"
+title = "macOS user notifications, host decisions: the identifier is `<instance key>:<terminal id>` and a click maps back to a terminal only for this instance's `userInfo.instance` and a valid id; authorization states map to availability (provisional / ephemeral count as authorized); the first post asks once and later posts wait (the latest per terminal, Remove / RemoveAll drop them), a grant shows them and a denial drops them; a settings read never overwrites a pending request or a newer answer; RemoveAll and the launch cleanup remove only this instance's identifiers (never one this run added); an unbundled window reports NotBundled and drops every command without touching the notification center, also after applicationDidBecomeActive:"
+introduced = "v0.5.2"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::macos::os_notify::tests::identifier_and_user_info_carry_the_instance",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::status_maps_to_availability",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::status_reads_map_provisional_and_ephemeral_to_authorized",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::requesting_keeps_the_latest_post_per_terminal_and_drops_removed",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::an_unbundled_host_queues_nothing",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::enqueue_schedules_one_turn_until_it_runs",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::the_first_post_asks_and_later_posts_wait_for_the_answer",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::a_denied_request_drops_the_pending_posts_and_later_ones",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::authorized_posts_show_and_remove_all_lists_only_this_instances_posts",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::a_settings_read_never_overwrites_requesting_or_a_newer_answer",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::launch_cleanup_never_removes_a_post_of_this_run",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::launch_cleanup_keeps_only_this_instances_identifiers",
+  "noriba-gui[test:macos_events]::os_notify::mev041_an_unbundled_window_is_not_bundled_and_drops_every_command",
+  "noriba-gui[test:macos_events]::os_notify::mev042_did_become_active_keeps_an_unbundled_window_not_bundled",
+]
+
+[[item]]
+id = "OSNOTIFY-009"
+title = "Windows with a real toast: a background agent that starts waiting shows a toast named noriba with the noriba icon, clicking it from the banner and from the notification center jumps to that terminal, and the toast disappears when the wait ends and when noriba quits"
+introduced = "v0.5.2"
+os = ["windows"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/windows/os_notify.rs",
+  "crates/noriba-gui/src/os_notify/planner.rs",
+]
+expect = "The toast shows the noriba name and icon with the agent message, clicking it jumps to the terminal, and it is removed when the wait ends and on quit"
+steps = """
+1. Run `cargo run -p noriba-gui`, start an agent (for example Claude Code with `preferredNotifChannel` set to iterm2) in a second terminal and switch to the first one
+2. When the agent starts waiting, check that a toast shows the noriba name and icon, `<project> / <terminal>` and the agent's message
+3. Click the toast from the banner and again from the notification center; noriba jumps to that terminal
+4. Let a wait end (answer the agent) and check the toast is removed; leave one toast up, quit noriba and check it is removed
+5. Check no toast blocks or hangs the window while it is being shown (commands are applied only after the handler returns, at dispatch depth 0)
+"""
+
+[[item]]
+id = "OSNOTIFY-010"
+title = "macOS from noriba.app: the first background wait asks for permission (a banner on macOS 26), allowing it shows the pending notification with the noriba name and icon, a notification also shows while noriba is active (willPresentNotification:), clicking it from the banner and from Notification Center (didReceiveNotificationResponse:) brings noriba forward on that terminal, it is removed when the wait ends and on ⌘Q, `cargo run` never crashes and shows the `Available only in noriba.app` hint, a denied permission shows the `Turned off in System Settings › Notifications` hint in Terminal Settings (also when it was already open), and a click on a notification left by a crash launches noriba on the restored terminal"
+introduced = "v0.5.2"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/os_notify.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/run.rs",
+]
+expect = "The permission banner appears once; after allowing, the notification shows the noriba name and icon in the background and while noriba is active, a click brings noriba forward on that terminal, the notification is removed when the wait ends and on quit, an unbundled `cargo run` shows the hint without crashing, a denied permission shows the Turned off in System Settings hint (an open Terminal Settings updates without reopening), and a click on a notification left by a crash launches noriba and activates that terminal if it was restored"
+steps = """
+1. Run `cargo xtask bundle` and open `target/bundle/noriba.app`; start an agent (for example Claude Code with `preferredNotifChannel` set to iterm2) in a second terminal and switch to the first one, then switch to another app
+2. On the first wait, check the permission banner appears, choose Options > Allow, and check the pending notification then shows `<project> / <terminal>`, the agent's message, and the noriba name and icon
+3. With noriba active but another terminal selected, let the agent wait again and check a banner still appears (willPresentNotification:)
+4. Click the notification from the banner and again from Notification Center (didReceiveNotificationResponse:); noriba comes forward (also when minimized) on that terminal
+5. Let a wait end (answer the agent) and check the notification is removed; leave one up, quit with ⌘Q and check it is removed
+6. Run `cargo run -p noriba-gui`: no crash, and Terminal Settings shows `Available only in noriba.app` under the OS notifications row
+7. In `noriba.app`, open Terminal Settings, deny the permission (System Settings > Notifications), come back and check the open Terminal Settings now shows `Turned off in System Settings › Notifications` under the OS notifications row (allow it again and check the hint goes away)
+8. Leave a notification up, force-quit noriba (`kill -9 <pid>`; ⌘Q removes it, step 5), click the notification and check noriba launches on that terminal (it is restored from the workspace)
+"""
+
+[[item]]
+id = "OSNOTIFY-011"
+title = "Terminal Settings visual check on both OSes: the OS notifications row, the dimmed Hide Message while the master is off, and the hint line look right at 100% and 150%"
+introduced = "v0.5.2"
+os = ["windows", "macos"]
+kind = "manual"
+reason = "visual-judgement"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/widget_tree/draw/terminal_settings.rs",
+  "crates/noriba-gui/src/state/modal/view_build.rs",
+]
+expect = "The row, the dimmed Hide Message and the hint line are aligned and legible at both scales"
+steps = """
+1. Open Terminal Settings and look at the OS notifications row and Hide Message
+2. Turn OS notifications off and check Hide Message is dimmed and cannot be focused with Tab
+3. On a platform where notifications are unavailable (macOS `cargo run`) check the hint line under the row
+4. Repeat on a 150% monitor
+"""

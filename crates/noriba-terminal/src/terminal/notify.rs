@@ -1,6 +1,6 @@
 //! v0.4.23: desktop-notification OSCs (iTerm2 `OSC 9`, rxvt / Ghostty
-//! `OSC 777;notify`, kitty `OSC 99`). Only the fact that a notification
-//! arrived is kept; the message text is not used by noriba.
+//! `OSC 777;notify`, kitty `OSC 99`). The kind plus the title and body
+//! (v0.5.2, for OS notifications) are kept.
 
 /// Which OSC carried a notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,9 +11,34 @@ pub enum NotificationKind {
 }
 
 /// One desktop notification requested by the program in the terminal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// v0.5.2: the title and body are kept for OS notifications (empty -> `None`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalNotification {
     pub kind: NotificationKind,
+    pub title: Option<String>,
+    pub body: Option<String>,
+}
+
+/// Longest title or body kept, in bytes (the GUI shortens further).
+pub(crate) const MAX_TEXT_BYTES: usize = 4096;
+
+/// `params` joined back with `;` (the OSC parser splits on every `;`, but
+/// a message may contain one).
+pub(crate) fn join_payload(params: &[Vec<u8>]) -> Vec<u8> {
+    params.join(&b';')
+}
+
+/// Lossy UTF-8, capped at `MAX_TEXT_BYTES` on a char boundary; empty -> `None`.
+pub(crate) fn osc_text(bytes: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(bytes);
+    if text.is_empty() {
+        return None;
+    }
+    let mut end = text.len().min(MAX_TEXT_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(text[..end].to_string())
 }
 
 /// `OSC 9 ; <msg>` is a notification unless `<msg>` is empty or all
@@ -40,6 +65,17 @@ pub(crate) struct Osc99Meta {
     pub done: bool,
     /// `p=?`: a capability query, not a notification.
     pub query: bool,
+    /// `p=`: which text the chunk's payload carries (no `p` means body).
+    pub payload_kind: Osc99Payload,
+    /// `e=1`: the payload is base64 (not decoded; dropped).
+    pub base64: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Osc99Payload {
+    Title,
+    Body,
+    Other,
 }
 
 pub(crate) fn parse_osc99_meta(meta: &[u8]) -> Osc99Meta {
@@ -47,6 +83,8 @@ pub(crate) fn parse_osc99_meta(meta: &[u8]) -> Osc99Meta {
         id: None,
         done: true,
         query: false,
+        payload_kind: Osc99Payload::Body,
+        base64: false,
     };
     for pair in meta.split(|&b| b == b':') {
         let Some(eq) = pair.iter().position(|&b| b == b'=') else {
@@ -56,7 +94,15 @@ pub(crate) fn parse_osc99_meta(meta: &[u8]) -> Osc99Meta {
         match key {
             b"i" => out.id = Some(value.to_vec()),
             b"d" => out.done = value != b"0",
-            b"p" => out.query = value == b"?",
+            b"p" => {
+                out.query = value == b"?";
+                out.payload_kind = match value {
+                    b"title" => Osc99Payload::Title,
+                    b"body" => Osc99Payload::Body,
+                    _ => Osc99Payload::Other,
+                };
+            }
+            b"e" => out.base64 = value == b"1",
             _ => {}
         }
     }

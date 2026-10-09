@@ -234,6 +234,8 @@ pub struct App {
     /// of the last notification sync: a terminal becoming looked at
     /// acknowledges its wait (2026-10-07).
     attention_seen: Option<TerminalId>,
+    /// v0.5.2: decides which OS notifications to post / replace / remove.
+    os_notify: crate::os_notify::OsNotifyPlanner,
     /// v0.4.6: parsed CLI flags, kept for the lifetime of the app so
     /// per-terminal spawn paths (`spawn_terminal`, `reconnect_terminal`)
     /// can re-derive `integration_enabled` via `compose_integration_enabled`
@@ -295,6 +297,7 @@ pub use lifecycle::TestBoot;
 use lifecycle::spawn_session;
 
 mod attention;
+mod os_notify;
 mod sync;
 
 mod input;

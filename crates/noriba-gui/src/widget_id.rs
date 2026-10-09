@@ -126,6 +126,10 @@ pub enum WidgetId {
     TerminalSettingsCopyOnSelect,
     /// Terminal Settings modal (v0.4.15): `[clipboard] right_click_paste` toggle.
     TerminalSettingsRightClickPaste,
+    /// Terminal Settings modal (v0.5.2): [notification] os_notifications toggle.
+    TerminalSettingsOsNotifications,
+    /// Terminal Settings modal (v0.5.2): os_notifications_hide_body toggle.
+    TerminalSettingsHideMessage,
     /// Terminal Settings modal (v0.5.0-mac.4): Option-as-Meta selector
     /// button (macOS bottom-left panel).
     TerminalSettingsOptionAsMeta,

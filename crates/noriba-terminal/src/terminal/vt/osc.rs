@@ -23,18 +23,28 @@ impl Terminal {
         match kind.as_slice() {
             b"9" => {
                 if notify::osc9_is_notification(params) {
-                    self.push_notification(NotificationKind::Osc9);
+                    let body = notify::osc_text(&notify::join_payload(&params[1..]));
+                    self.push_notification(NotificationKind::Osc9, None, body);
                 }
                 return;
             }
             b"777" => {
                 if notify::osc777_is_notification(params) {
-                    self.push_notification(NotificationKind::Osc777);
+                    let title = params.get(2).and_then(|t| notify::osc_text(t));
+                    let body = params
+                        .get(3..)
+                        .and_then(|rest| notify::osc_text(&notify::join_payload(rest)));
+                    self.push_notification(NotificationKind::Osc777, title, body);
                 }
                 return;
             }
             b"99" => {
-                self.handle_osc_99(params.get(1).map(Vec::as_slice).unwrap_or(b""));
+                let meta = params.get(1).map(Vec::as_slice).unwrap_or(b"");
+                let payload = params
+                    .get(2..)
+                    .map(notify::join_payload)
+                    .unwrap_or_default();
+                self.handle_osc_99(meta, &payload);
                 return;
             }
             _ => {}
@@ -54,22 +64,45 @@ impl Terminal {
         }
     }
 
-    fn push_notification(&mut self, kind: NotificationKind) {
-        self.notifications.push(TerminalNotification { kind });
+    fn push_notification(
+        &mut self,
+        kind: NotificationKind,
+        title: Option<String>,
+        body: Option<String>,
+    ) {
+        self.notifications
+            .push(TerminalNotification { kind, title, body });
     }
 
     /// v0.4.23: kitty `OSC 99`. Counts a chunk that completes a
-    /// notification (`d` absent or `1`, not a `p=?` query), once per id.
-    fn handle_osc_99(&mut self, meta: &[u8]) {
+    /// notification (`d` absent or `1`, not a `p=?` query), unless it has
+    /// the same id as the last counted one. v0.5.2: `p=title` / `p=body`
+    /// (or no `p`) chunks of one id are joined; `e=1` (base64) is dropped.
+    fn handle_osc_99(&mut self, meta: &[u8], payload: &[u8]) {
         let meta = notify::parse_osc99_meta(meta);
-        if !meta.done || meta.query {
+        if meta.query {
+            return;
+        }
+        if self.osc99_pending.0 != meta.id || meta.id.is_none() {
+            self.osc99_pending = (meta.id.clone(), None, None);
+        }
+        if !meta.base64 {
+            let text = notify::osc_text(payload);
+            match meta.payload_kind {
+                notify::Osc99Payload::Title if text.is_some() => self.osc99_pending.1 = text,
+                notify::Osc99Payload::Body if text.is_some() => self.osc99_pending.2 = text,
+                _ => {}
+            }
+        }
+        if !meta.done {
             return;
         }
         if meta.id.is_some() && meta.id == self.last_osc99_id {
             return;
         }
         self.last_osc99_id = meta.id;
-        self.push_notification(NotificationKind::Osc99);
+        let (_, title, body) = std::mem::take(&mut self.osc99_pending);
+        self.push_notification(NotificationKind::Osc99, title, body);
     }
 
     /// v0.4.6: OSC 133 (FinalTerm shell integration / FTCS) subtype

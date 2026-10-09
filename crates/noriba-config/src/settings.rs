@@ -208,12 +208,18 @@ impl Default for ShellIntegrationSettings {
 #[serde(default)]
 pub struct NotificationSettings {
     pub long_command_threshold_secs: u32,
+    /// v0.5.2: show an OS notification when an agent waits for input.
+    pub os_notifications: bool,
+    /// v0.5.2: show `Waiting for input` instead of the agent's message.
+    pub os_notifications_hide_body: bool,
 }
 
 impl Default for NotificationSettings {
     fn default() -> Self {
         Self {
             long_command_threshold_secs: 5,
+            os_notifications: true,
+            os_notifications_hide_body: false,
         }
     }
 }
@@ -601,12 +607,38 @@ mod tests {
         let s = SettingsState {
             notification: NotificationSettings {
                 long_command_threshold_secs: 30,
+                ..NotificationSettings::default()
             },
             ..SettingsState::default()
         };
         let toml_str = toml::to_string(&s).expect("serialize");
         let s2: SettingsState = toml::from_str(&toml_str).expect("deserialize");
         assert_eq!(s2.notification.long_command_threshold_secs, 30);
+    }
+
+    #[test]
+    fn os_notification_settings_default_and_round_trip() {
+        let d = NotificationSettings::default();
+        assert!(d.os_notifications);
+        assert!(!d.os_notifications_hide_body);
+        let old: SettingsState = toml::from_str(concat!(
+            "[notification]",
+            "\n",
+            "long_command_threshold_secs = 7",
+            "\n"
+        ))
+        .unwrap();
+        assert_eq!(old.notification.long_command_threshold_secs, 7);
+        assert!(
+            old.notification.os_notifications,
+            "missing key -> default on"
+        );
+        let mut s = SettingsState::default();
+        s.notification.os_notifications = false;
+        s.notification.os_notifications_hide_body = true;
+        let back: SettingsState = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+        assert!(!back.notification.os_notifications);
+        assert!(back.notification.os_notifications_hide_body);
     }
 
     mod crash_diagnostics {

@@ -262,6 +262,19 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
             for toggle in [&view.copy_on_select, &view.right_click_paste] {
                 hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
             }
+            // v0.5.2: Hide Message takes clicks only while the master toggle is on.
+            hits.push(
+                view.os_notifications.0,
+                Radius::Sm.px(view.os_notifications.0.height),
+                view.os_notifications.4.clone(),
+            );
+            if view.hide_message_enabled {
+                hits.push(
+                    view.hide_message.0,
+                    Radius::Sm.px(view.hide_message.0.height),
+                    view.hide_message.4.clone(),
+                );
+            }
             button(hits, &view.cancel_button);
             button(hits, &view.save_button);
         }

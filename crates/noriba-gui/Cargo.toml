@@ -1,6 +1,6 @@
 [package]
 name = "noriba-gui"
-version = "0.5.1"
+version = "0.5.2"
 edition.workspace = true
 license.workspace = true
 # v0.5.0 added the `noriba-cli` bin: plain `cargo run` still starts the GUI.
@@ -26,6 +26,7 @@ notify = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+unicode-segmentation = { workspace = true }
 tracing = { workspace = true }
 anyhow = "1"
 taffy = { workspace = true }
@@ -66,6 +67,10 @@ windows = { workspace = true, features = [
     "Wdk_System_SystemServices",
     "Win32_System_Com",
     "Win32_Graphics_DirectComposition",
+    "Foundation",
+    "Data_Xml_Dom",
+    "UI_Notifications",
+    "Win32_System_Registry",
 ] }
 # v0.5.0 plan 2: the viewer WebView2 (visual hosting); built on windows 0.62.
 webview2-com = "0.39.1"
@@ -95,6 +100,22 @@ objc2-web-kit = "0.3.2"
 # `test_synth` harness, CGWindow for its window-order check; already in
 # Cargo.lock via noriba-render / app-kit.
 objc2-core-graphics = { version = "0.3.2", features = ["CGEvent", "CGEventTypes", "CGWindow"] }
+# v0.5.2: OS notifications through UNUserNotificationCenter (spike
+# 2026-10-09: 0.3.2 built with the default features; only what noriba
+# calls is enabled here).
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "bitflags",
+    "block2",
+    "UNUserNotificationCenter",
+    "UNNotification",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationResponse",
+    "UNNotificationSettings",
+    "UNNotificationSound",
+    "UNNotificationTrigger",
+] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -237,13 +237,19 @@ pub trait WindowHandler {
     fn on_modal_surfaces_changed(&mut self) {}
     /// v0.5.0: the viewer WebView2 was created or cannot be shown.
     fn on_viewer_event(&mut self, _ev: ViewerEvent) {}
+    /// v0.5.2: an OS notification was clicked.
+    fn on_os_notification_clicked(&mut self, _tid: crate::state::ids::TerminalId) {}
 }
 
+mod os_notify;
+pub use os_notify::{
+    init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
+};
 mod timer;
 pub use timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_WAKE,
-    anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog, set_anim_tick_awake,
-    set_blink_tick_awake,
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID,
+    WM_NORIBA_WAKE, anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog,
+    set_anim_tick_awake, set_blink_tick_awake,
 };
 
 /// v0.4.7: pure DIP → physical RECT conversion used by
@@ -831,6 +837,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        os_notify::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
@@ -902,6 +909,7 @@ impl Window {
         test_quits::register(hwnd);
         test_folders::register(hwnd);
         test_urls::register(hwnd);
+        os_notify::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })

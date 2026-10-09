@@ -1771,3 +1771,78 @@ Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md
   `test_char_expectation_pending`. Tracked in roadmap section 5.3: the digit shortcuts leak 0x00
   (US Ctrl+Shift+2) as well as 0x1E, the rail's overflowing hover paints outside the card,
   Windows clipboard chords accept AltGr (pre-existing), and `router.rs` is 1,009 lines.
+
+## v0.5.2 OS notifications (2026-10-09 completed)
+
+Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.2-os-notifications-design.md`, plan
+`docs/superpowers/plans/2026-10-09-noriba-v0.5.2-os-notifications.md`, branch
+`feature/v0.5.2-os-notifications`. Windows (Tasks 0-7, 9) and macOS (Task 8) passed a manual
+smoke on 2026-10-09. Completed 2026-10-09 under the Gate 1 + Gate 2 rule: Gate 2 = the
+whole-branch review below; Gate 1 = `docs/qa/results/v0.5.2-*.json` (Windows `3c6032f`, 11/11
+gates, 2,726 passed / 0 failed / 10 ignored; macOS `b9ae0a4`, 11/11 gates, 2,710 passed / 0
+failed / 5 ignored; only the records differ), `qa merge` / `qa status v0.5.2` 0 problems. The
+first Windows run of the second record hit the known `viewer_exit_windows` WebView2 flake
+(roadmap §5.3) and was discarded and re-run. `noriba-gui` / `noriba-viewer` bumped to 0.5.2;
+tag `v0.5.2`.
+
+- What it does: when a terminal starts waiting for input (the v0.4.23 attention state) and it is
+  in the background, or noriba itself is, an OS notification shows `<project> / <terminal>` and
+  the agent's message (`Waiting for input` when there is none). A later body replaces it, a click
+  jumps to the terminal and brings noriba forward, and it is removed when the wait ends, the
+  terminal closes or noriba quits.
+- Text: OSC 9 / 777 / 99 now keep their title and body (4 KB cap, base64 `e=1` dropped); the
+  notification text is sanitized and capped at 200 grapheme clusters; Hide Message always shows
+  the fallback.
+- Planner: `os_notify::OsNotifyPlanner` decides everything from `AppState::attention` diffs, run
+  last in `run_notification_syncs`; removal on every exit path falls out of the diff. Platforms
+  only show / remove / report clicks (`Window::apply_os_notifications` /
+  `on_os_notification_clicked`).
+- Settings: `[notification] os_notifications = true` and `os_notifications_hide_body = false`
+  (`#[serde(default)]`, schema version unchanged), two buttons in Terminal Settings plus a hint
+  line when the platform is unavailable.
+- Windows: toasts through WinRT `ToastNotifier` under the AUMID `rocks.tably.noriba`, written to
+  HKCU on every boot (the icon PNG goes to `<data_local_dir>/noriba/notification-icon.png`); Tag =
+  terminal id, Group = `noriba-<instance key>`; no process AUMID and no COM initialisation for
+  notifications. Test windows only record commands.
+- Task 0 probe facts: a registry AUMID alone gives a toast with the app name and icon; the
+  `Activated` callback arrives on a WinRT worker thread with the `launch` string, from the banner
+  and from the notification center; `ToastNotifier::Setting()` cannot tell whether the AUMID is
+  registered (so write the key on every boot); a deleted registration silently shows nothing;
+  removal is `ToastNotificationHistory::RemoveGroupedTagWithId` / `RemoveGroupWithId`; bringing
+  noriba forward needs `SW_RESTORE` + `SetForegroundWindow`. macOS (spike): an ad-hoc signed
+  `.app` gets `UNUserNotificationCenter` authorization (a banner on macOS 26; a denial is final),
+  clicks reach the main-thread delegate with `userInfo`, and outside a bundle
+  `currentNotificationCenter()` aborts, so the bundle id is checked first.
+- Manual-smoke findings (2026-10-09): (1) an OSC 9 from a command that then exits is followed by
+  OSC 133 D, which ends the wait 48 ms later and removes the notification; that is correct
+  v0.4.23 behaviour, so a smoke command must keep running. (2) WinRT `ToastNotifier::Show` pumps
+  messages on the UI thread, which ran a nested `App` frame from inside the handler (availability
+  read `RegistrationFailed` because the host was taken out). Fix: real-window toast commands are
+  queued and flushed at dispatch depth 0, and availability is cached.
+- Invariants: see CLAUDE.md "OS notifications (v0.5.2)".
+- macOS: `UNUserNotificationCenter` from `noriba.app` only (`os_state::bundle_identifier()`;
+  without a bundle id the host is `NotBundled` and never touches the center). The host
+  (`platform/macos/os_notify.rs`) keeps `NotDetermined -> Requesting -> Authorized | Denied`, asks
+  on the first post, holds posts made while asking (latest per terminal), and re-reads the status
+  at launch and on `applicationDidBecomeActive:` (a read never overwrites `Requesting`, and an
+  epoch drops a read that a request or answer overtook). Identifier = `<instance key>:<tid>`,
+  `userInfo` = `{terminal, instance}`, `threadIdentifier` = project id. Commands are applied on
+  their own main-queue turn; completions hop back to the main queue. The delegate is installed
+  before `NSApp.run()`, answers `willPresent` with Banner | List | Sound, and turns a click into
+  `PendingInput::OsNotificationClicked`. Launch removes an earlier run's leftovers of this
+  instance; `applicationWillTerminate:` removes this run's.
+- QA: `docs/qa/os-notify.toml` OSNOTIFY-001..008 auto, OSNOTIFY-009 / 010 / 011 manual; MEV-041 /
+  MEV-042 (`macos_events`).
+- Gate 2 (2026-10-09, whole-branch review after a first pair of Gate 1 records): no Critical /
+  Important finding; "With fixes". By 洋一郎さん's choice the small code findings were fixed too
+  (so Gate 1 was recorded again on both OSes): `sanitize` maps U+FFFE / U+FFFF (not allowed in
+  XML; the toast failed `LoadXml` and was dropped) to a space; an open Terminal Settings hint
+  follows the availability (`App::sync_os_notify_hint` in Phase A; Windows `flush` posts
+  `WM_NORIBA_WAKE` when its availability re-read changes it, macOS already dispatched
+  `OsNotifyStatusChanged`); the bad-id half of the toast-click test now proves noriba is not
+  brought forward. Docs: a click on a notification left by a crash activates the restored
+  terminal (terminal ids and the instance key persist across runs), so spec §6 / OSNOTIFY-010 no
+  longer say "switches nothing"; the short-window overlap row (roadmap §5.3) has the 660 DIP
+  numbers; the UN delegate selectors have no MEV rows (same reason as `side_effects`). Tracked in
+  §5.3: the stale gallery scene, no automated test for the depth-0 toast flush, small test gaps.
+

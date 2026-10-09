@@ -154,6 +154,14 @@ pub(crate) fn main() -> anyhow::Result<()> {
         None
     };
 
+    // v0.5.2: OS notifications (spec §4.1). Computed even when the
+    // single-instance lock is bypassed. The host is thread-local: this is
+    // the thread that later runs the event loop.
+    let notify_key = std::env::current_exe()
+        .map(|exe| noriba_gui::platform::instance_key_for_exe(&exe))
+        .unwrap_or_else(|_| "unknown".to_string());
+    noriba_gui::window::init_os_notifications(&notify_key);
+
     // v0.5.0: the `noriba-cli` endpoint must exist before `App::new`, because
     // boot spawns shells inside it and they read `NORIBA_IPC` at spawn time.
     let viewer_ipc = match noriba_gui::viewer::ipc::IpcServer::start(
@@ -279,6 +287,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
     // spike 2026-10-06: WebView2 objects alive when `main` returns raise an
     // exception at teardown that the SEH filter records as a crash.
     noriba_gui::window::shutdown_viewers();
+    noriba_gui::window::shutdown_os_notifications();
     drop(runner);
     Ok(())
 }

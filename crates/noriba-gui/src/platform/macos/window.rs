@@ -36,6 +36,7 @@ use crate::platform::macos::side_effects::{self, SideEffect};
 use super::event_loop::{ContainerView, TerminalView};
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::modal::{HeadlessModals, SheetHost};
+use super::os_notify::OsNotifyHost;
 use super::redraw::RedrawScheduler;
 use super::viewer::{ViewerHost, apply_viewer};
 
@@ -123,6 +124,10 @@ pub(super) enum Inner {
         /// Never borrowed across an AppKit / WebKit call. Boxed: it holds
         /// the whole last declaration (clippy `large_enum_variant`).
         viewer: MainThreadBound<Box<RefCell<ViewerHost>>>,
+        /// v0.5.2: the `UNUserNotificationCenter` state
+        /// (`platform/macos/os_notify.rs`). Never borrowed across a UN call.
+        /// Boxed for the same reason as `viewer`.
+        os_notify: MainThreadBound<Box<RefCell<OsNotifyHost>>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -131,7 +136,17 @@ pub(super) enum Inner {
         quit_requests: AtomicU32,
         /// v0.4.20: the declared modal surfaces (`platform/macos/modal.rs`).
         modals: Mutex<HeadlessModals>,
+        /// v0.5.2: recorded OS notification commands and availability.
+        os_notify: Mutex<HeadlessOsNotify>,
     },
+}
+
+/// v0.5.2: what a headless window records for OS notifications.
+#[derive(Default)]
+pub(super) struct HeadlessOsNotify {
+    commands: Vec<crate::os_notify::OsNotifyCommand>,
+    availability: Option<crate::os_notify::OsNotifyAvailability>,
+    bring_to_front: u32,
 }
 
 impl Window {
@@ -145,6 +160,7 @@ impl Window {
                 tracker: Mutex::new(GeometryTracker::default()),
                 sheets: MainThreadBound::new(RefCell::new(SheetHost::default()), mtm),
                 viewer: MainThreadBound::new(Box::default(), mtm),
+                os_notify: MainThreadBound::new(Box::new(RefCell::new(OsNotifyHost::new())), mtm),
             }),
             viewer: Arc::default(),
         }
@@ -164,6 +180,7 @@ impl Window {
                 dirty: Mutex::new(DirtyRegion::Clean),
                 quit_requests: AtomicU32::new(0),
                 modals: Mutex::new(HeadlessModals::default()),
+                os_notify: Mutex::default(),
             }),
             viewer: Arc::default(),
         }
@@ -478,6 +495,65 @@ impl Window {
     /// The `TerminalView` hosting `App` (the stored view, downcast).
     pub(crate) fn terminal_view(&self) -> Option<Retained<TerminalView>> {
         self.view()?.downcast::<TerminalView>().ok()
+    }
+
+    pub fn os_notify_availability(&self) -> crate::os_notify::OsNotifyAvailability {
+        match &*self.inner {
+            Inner::Headless { os_notify, .. } => os_notify
+                .lock()
+                .unwrap()
+                .availability
+                .unwrap_or(crate::os_notify::OsNotifyAvailability::Available),
+            Inner::AppKit { .. } => crate::platform::macos::os_notify::availability(self),
+        }
+    }
+
+    pub fn apply_os_notifications(&self, cmds: Vec<crate::os_notify::OsNotifyCommand>) {
+        match &*self.inner {
+            Inner::Headless { os_notify, .. } => os_notify.lock().unwrap().commands.extend(cmds),
+            Inner::AppKit { .. } => crate::platform::macos::os_notify::queue(self, cmds),
+        }
+    }
+
+    /// Bring noriba forward on its own main-queue turn: `bring_app_forward`
+    /// re-enters AppKit and must never run while `App` is borrowed.
+    pub fn bring_to_front(&self) {
+        match &*self.inner {
+            Inner::Headless { os_notify, .. } => os_notify.lock().unwrap().bring_to_front += 1,
+            Inner::AppKit { .. } => {
+                let window = self.clone();
+                DispatchQueue::main().exec_async(move || {
+                    if let Some(view) = window.terminal_view() {
+                        crate::platform::macos::event_loop::bring_app_forward_for(&view);
+                    }
+                });
+            }
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn test_os_notify_commands(&self) -> Vec<crate::os_notify::OsNotifyCommand> {
+        match &*self.inner {
+            Inner::Headless { os_notify, .. } => {
+                std::mem::take(&mut os_notify.lock().unwrap().commands)
+            }
+            Inner::AppKit { .. } => Vec::new(),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn test_set_os_notify_availability(&self, a: crate::os_notify::OsNotifyAvailability) {
+        if let Inner::Headless { os_notify, .. } = &*self.inner {
+            os_notify.lock().unwrap().availability = Some(a);
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn test_bring_to_front_requests(&self) -> u32 {
+        match &*self.inner {
+            Inner::Headless { os_notify, .. } => os_notify.lock().unwrap().bring_to_front,
+            Inner::AppKit { .. } => 0,
+        }
     }
 
     /// The system alert sound (`NSBeep`, the Windows `MessageBeep(MB_OK)`

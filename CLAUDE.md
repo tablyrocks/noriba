@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **noriba** — a Windows-native & macOS terminal focused on high-quality session and tab
-management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.1** (the sidebar collapses into a
-48 DIP rail; previous: v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on
+management. Rust + `windows-rs` / `objc2`. Currently at **v0.5.2** (OS notifications when an agent starts waiting; previous: v0.5.1, the
+sidebar collapses into a 48 DIP rail; v0.5.0, the Markdown file viewer — WebView2 on Windows, WKWebView on
 macOS — and the first public release on both OSes).
 Multi-project composition (Sidebar + PreviewCarousel + MainTerminalContainer + viewer) laid
 out by a taffy widget tree, N PTY sessions in parallel with 3-way active sync, workspace /
@@ -376,6 +376,21 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   report is one `send`. Dead sessions are skipped; Reconnect reseeds the tracker and resets 1004.
 - `AppState::forget_terminal_notifications` drops a terminal's toasts, badges and viewer state
   when it closes or its project is deleted.
+
+### OS notifications (v0.5.2)
+- What to show and when is decided only by `os_notify::OsNotifyPlanner`, run last in `run_notification_syncs`; it
+  diffs `AppState::attention`, so never add per-exit-path removal code. Platforms only show / remove / report clicks
+  through `Window::apply_os_notifications` / `on_os_notification_clicked`.
+- Test windows (`create_test*`, `headless`) never touch the registry, `%LOCALAPPDATA%` or the OS notification center.
+- Windows: the HKCU AUMID `rocks.tably.noriba` is written on every boot; never set a process AUMID; never initialise
+  COM for notifications; remove only this instance's group (`noriba-<instance key>`). Toast commands are queued and
+  applied at dispatch depth 0 (WinRT `Show` pumps messages), never inside an `App` handler.
+- macOS: never touch `UNUserNotificationCenter` without a bundle id; UN / AppKit calls (and `bring_app_forward`) run on
+  their own main-queue turn, never while `App` is borrowed; remove only identifiers / `userInfo.instance` of this instance.
+  UN calls skip `platform/macos/side_effects` (the center is unreachable in every test process, unbundled); manual OSNOTIFY-010 covers them.
+  For the same reason the UN delegate selectors (`willPresentNotification:`, `didReceiveNotificationResponse:`) have no MEV rows.
+- An open Terminal Settings hint is refreshed in Phase A (`App::sync_os_notify_hint`), so a platform whose availability changes
+  on its own must wake a frame (Windows `os_notify::flush` posts `WM_NORIBA_WAKE`, macOS dispatches `OsNotifyStatusChanged`).
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

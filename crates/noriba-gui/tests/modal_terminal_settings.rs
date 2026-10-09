@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use noriba_config::OptionAsMeta;
-use noriba_config::settings::{ClipboardSettings, TerminalSettings};
+use noriba_config::settings::{ClipboardSettings, NotificationSettings, TerminalSettings};
 use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{KeyMods, Rect};
 use noriba_gui::state::modal::terminal_settings::BottomLeftPanel;
@@ -135,6 +135,14 @@ fn tab_cycles_across_all_controls() {
     );
 
     state.focus_next();
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::OsNotifications
+    );
+    state.focus_next();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::HideMessage);
+
+    state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
     assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsCancel);
 
@@ -150,6 +158,13 @@ fn tab_cycles_across_all_controls() {
     assert_eq!(state.focused_control, TerminalSettingsFocus::Save);
     state.focus_prev();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::HideMessage);
+    state.focus_prev();
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::OsNotifications
+    );
     state.focus_prev();
     assert_eq!(
         state.focused_control,
@@ -863,11 +878,11 @@ fn clipboard_row_sits_below_the_bottom_row_and_above_the_footer() {
 }
 
 #[test]
-fn terminal_settings_modal_is_580_tall_in_a_roomy_viewport() {
+fn terminal_settings_modal_is_660_tall_in_a_roomy_viewport() {
     let current = TerminalSettings::default();
     let modal = Modal::terminal_settings(&current, false, sample_fonts());
     let frame = modal.frame_rect(VIEWPORT);
-    assert_eq!((frame.width, frame.height), (540.0, 580.0));
+    assert_eq!((frame.width, frame.height), (540.0, 660.0));
 }
 
 #[test]
@@ -959,8 +974,17 @@ fn tab_order_visits_the_clipboard_toggles_after_bell() {
         WidgetId::TerminalSettingsRightClickPaste
     );
     state.focus_next();
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::OsNotifications
+    );
+    state.focus_next();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::HideMessage);
+    state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
 
+    state.focus_prev();
+    state.focus_prev();
     state.focus_prev();
     assert_eq!(
         state.focused_control,
@@ -1008,21 +1032,24 @@ fn space_and_enter_flip_the_focused_clipboard_toggle() {
 }
 
 #[test]
-fn every_control_fits_inside_the_frame_in_a_600_dip_window() {
-    // v0.4.15 W-18: in a ~600 DIP tall window the modal keeps its 580 DIP
-    // height, so the Clipboard row and Save / Cancel must all be on screen
-    // and must not overlap each other. (The ~540 DIP overlap is a known gap
-    // tracked in roadmap §5.3 and deliberately not asserted.)
+fn every_control_fits_inside_the_frame_in_a_700_dip_window() {
+    // v0.4.15 W-18 (height 580 -> 660 in v0.5.2): in a ~700 DIP tall window the
+    // modal keeps its 660 DIP height, so the Clipboard and Notifications rows,
+    // the hint and Save / Cancel must all be on screen
+    // and must not overlap each other. (Rows overlapping the footer below a
+    // ~540 to ~620 DIP modal is a known gap tracked in roadmap §5.3 and
+    // deliberately not asserted.)
     let viewport = Rect {
         x: 0.0,
         y: 0.0,
         width: 1280.0,
-        height: 600.0,
+        height: 700.0,
     };
     let current = TerminalSettings::default();
-    let mut modal = Modal::terminal_settings(&current, false, sample_fonts());
+    let mut modal = Modal::terminal_settings(&current, false, sample_fonts())
+        .with_os_notify(&NotificationSettings::default(), Some("hint"));
     let frame = modal.frame_rect(viewport);
-    assert_eq!((frame.width, frame.height), (540.0, 580.0));
+    assert_eq!((frame.width, frame.height), (540.0, 660.0));
     assert!(Rect::contains_rect(&viewport, &frame), "frame on screen");
     let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], viewport) else {
         panic!("TerminalSettings view expected");
@@ -1032,6 +1059,9 @@ fn every_control_fits_inside_the_frame_in_a_600_dip_window() {
         ("bell_mode", view.bell_mode.0),
         ("copy_on_select", view.copy_on_select.0),
         ("right_click_paste", view.right_click_paste.0),
+        ("os_notifications", view.os_notifications.0),
+        ("hide_message", view.hide_message.0),
+        ("os_notify_hint", view.os_notify_hint.as_ref().unwrap().0),
         ("cancel", view.cancel_button.rect),
         ("save", view.save_button.rect),
     ];
@@ -1048,4 +1078,37 @@ fn every_control_fits_inside_the_frame_in_a_600_dip_window() {
             assert!(!overlap, "{name_a} {a:?} overlaps {name_b} {b:?}");
         }
     }
+}
+
+#[test]
+fn os_notification_buttons_toggle_and_hide_message_follows_the_master() {
+    let mut s = TerminalSettingsState::new(&TerminalSettings::default(), false, sample_fonts());
+    s.os_notifications = true;
+    s.hide_message = false;
+    s.handle_click(WidgetId::TerminalSettingsHideMessage);
+    assert!(s.hide_message);
+    s.handle_click(WidgetId::TerminalSettingsOsNotifications);
+    assert!(!s.os_notifications);
+    s.handle_click(WidgetId::TerminalSettingsHideMessage);
+    assert!(
+        s.hide_message,
+        "Hide Message cannot change while OS Notifications is off"
+    );
+    assert_eq!(s.os_notify_to_commit(), (false, true));
+}
+
+#[test]
+fn focus_order_visits_the_os_notification_buttons_and_skips_a_disabled_hide_message() {
+    let mut s = TerminalSettingsState::new(&TerminalSettings::default(), false, sample_fonts());
+    s.os_notifications = true;
+    s.focused_control = TerminalSettingsFocus::RightClickPaste;
+    s.focus_next();
+    assert_eq!(s.focused_control, TerminalSettingsFocus::OsNotifications);
+    s.focus_next();
+    assert_eq!(s.focused_control, TerminalSettingsFocus::HideMessage);
+    s.focus_next();
+    assert_eq!(s.focused_control, TerminalSettingsFocus::Cancel);
+    s.os_notifications = false;
+    s.focus_prev();
+    assert_eq!(s.focused_control, TerminalSettingsFocus::OsNotifications);
 }

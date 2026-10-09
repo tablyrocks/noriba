@@ -16,6 +16,8 @@ mod modal_stale;
 #[cfg(target_os = "macos")]
 mod mouse;
 #[cfg(target_os = "macos")]
+mod os_notify;
+#[cfg(target_os = "macos")]
 mod smoke;
 #[cfg(target_os = "macos")]
 mod viewer;
@@ -661,6 +663,14 @@ const TESTS: &[MainThreadTest] = &[
             viewer::view032_a_termination_before_the_first_commit_loads_the_shell,
         )
     },
+    test_runner::test(
+        "os_notify::mev041_an_unbundled_window_is_not_bundled_and_drops_every_command",
+        os_notify::mev041_an_unbundled_window_is_not_bundled_and_drops_every_command,
+    ),
+    test_runner::test(
+        "os_notify::mev042_did_become_active_keeps_an_unbundled_window_not_bundled",
+        os_notify::mev042_did_become_active_keeps_an_unbundled_window_not_bundled,
+    ),
     test_runner::ignored_test(
         "modal::sheet_open_time_measurement",
         modal::sheet_open_time_measurement,

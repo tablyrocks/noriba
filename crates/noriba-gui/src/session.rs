@@ -63,6 +63,8 @@ pub struct Session {
     command_history: VecDeque<CommandRecord>,
     /// v0.4.23: whether this session waits for the user (spec §2.5).
     attention: AttentionTracker,
+    /// v0.5.2: the last notification text `observe_attention` drained.
+    notification_text: Option<crate::os_notify::NotificationText>,
     /// v0.4.23: the last focus report sent (`ESC[I` = true), `None` until
     /// one is sent or after the program stops asking (DECSET 1004).
     focus_sent: Option<bool>,
@@ -105,6 +107,7 @@ impl Session {
             attention: AttentionTracker::new(),
             focus_sent: None,
             output_tail: None,
+            notification_text: None,
         }
     }
 
@@ -423,6 +426,7 @@ impl Session {
         // request survive in `terminal`; do not let them act on the new one.
         self.attention = AttentionTracker::with_seen_title(self.terminal.title());
         let _ = self.terminal.take_notifications();
+        self.notification_text = None;
         self.terminal.reset_focus_reporting();
         self.focus_sent = None;
     }
@@ -469,7 +473,14 @@ impl Session {
         shell_command_finished: bool,
         now: Instant,
     ) -> Option<AttentionChange> {
-        let notifications = self.terminal.take_notifications().len();
+        let notes = self.terminal.take_notifications();
+        let notifications = notes.len();
+        if let Some(last) = notes.into_iter().next_back() {
+            self.notification_text = Some(crate::os_notify::NotificationText {
+                title: last.title,
+                body: last.body,
+            });
+        }
         let obs = Observation {
             title: self.terminal.title(),
             notifications,
@@ -484,6 +495,13 @@ impl Session {
     /// (a Dead session).
     pub fn discard_notifications(&mut self) {
         let _ = self.terminal.take_notifications();
+        self.notification_text = None;
+    }
+
+    /// v0.5.2: the last notification text `observe_attention` drained since
+    /// the previous call (for OS notifications).
+    pub fn take_notification_text(&mut self) -> Option<crate::os_notify::NotificationText> {
+        self.notification_text.take()
     }
 
     /// v0.4.23: the user sent input to this session.

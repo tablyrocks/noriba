@@ -88,6 +88,14 @@ pub(crate) fn main() -> anyhow::Result<()> {
         None
     };
 
+    // v0.5.2: OS notifications (spec §5.3): the instance key in every
+    // notification's identifier and `userInfo`. Computed even when the
+    // single-instance lock is bypassed, exactly as on Windows.
+    let notify_key = std::env::current_exe()
+        .map(|exe| noriba_gui::platform::instance_key_for_exe(&exe))
+        .unwrap_or_else(|_| "unknown".to_string());
+    noriba_gui::window::init_os_notifications(&notify_key);
+
     // v0.5.0: the `noriba-cli` endpoint must exist before the App boots.
     let viewer_ipc = match noriba_gui::viewer::ipc::IpcServer::start(
         noriba_gui::viewer::ipc::endpoint_for_this_process(),

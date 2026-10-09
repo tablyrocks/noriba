@@ -37,8 +37,8 @@ use super::input::{
     should_release_capture,
 };
 use super::timer::{
-    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_SYNC_TIMER_ID, WM_NORIBA_VIEWER,
-    WM_NORIBA_WAKE, anim_tick_thread_body,
+    WM_NORIBA_ANIM_TICK, WM_NORIBA_BLINK, WM_NORIBA_OS_NOTIFY, WM_NORIBA_SYNC_TIMER_ID,
+    WM_NORIBA_VIEWER, WM_NORIBA_WAKE, anim_tick_thread_body,
 };
 
 /// `WM_MOUSELEAVE` (winuser.h); windows-rs puts it in `UI::Controls`, a
@@ -209,6 +209,8 @@ pub(super) enum DispatchOp {
     MenuItemEnabled(isize),
     /// v0.5.0: an App-facing result of the viewer WebView2.
     Viewer(super::viewer::ViewerEvent),
+    /// v0.5.2: a toast of this terminal was clicked.
+    OsNotificationClicked(crate::state::ids::TerminalId),
 }
 
 thread_local! {
@@ -396,6 +398,10 @@ fn set_dispatcher<H: WindowHandler>() {
                 h.on_viewer_event(ev);
                 None
             }
+            DispatchOp::OsNotificationClicked(tid) => {
+                h.on_os_notification_clicked(tid);
+                None
+            }
         }
     }
     DISPATCHER.with(|d| {
@@ -473,6 +479,9 @@ pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
     if DISPATCH_DEPTH.get() == 0 {
         super::modal::flush_all(true);
         super::viewer::flush_all();
+        // v0.5.2: WinRT toast calls can pump messages and re-enter App, so
+        // they run here, outside any `&mut App`.
+        super::os_notify::flush();
     }
     result
 }
@@ -598,6 +607,19 @@ pub(super) unsafe extern "system" fn wnd_proc(
             }
             m if m == WM_NORIBA_VIEWER => {
                 super::viewer::on_viewer_message(hwnd);
+                LRESULT(0)
+            }
+            m if m == WM_NORIBA_OS_NOTIFY => {
+                for id in super::os_notify::take_clicked() {
+                    match uuid::Uuid::parse_str(&id) {
+                        Ok(u) => {
+                            call_handler(DispatchOp::OsNotificationClicked(
+                                crate::state::ids::TerminalId::from_uuid(u),
+                            ));
+                        }
+                        Err(_) => tracing::debug!(%id, "OS notification click with a bad id"),
+                    }
+                }
                 LRESULT(0)
             }
             m if m == WM_NORIBA_BLINK => {

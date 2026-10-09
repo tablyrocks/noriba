@@ -290,6 +290,7 @@ impl App {
             frame_policy: super::frame_policy::FramePolicy::default(),
             exit_pending_since: std::collections::HashMap::new(),
             attention_seen: None,
+            os_notify: crate::os_notify::OsNotifyPlanner::new(),
             cli,
             hook_dir,
             lang,
