@@ -130,6 +130,18 @@ pub fn run_app(args: BootArgs) -> anyhow::Result<()> {
 
     main.view.render_now();
 
+    // v0.5.2 (spec §5.4 / §5.5): the notification delegate is set before
+    // `NSApp.run()` (a click on a notification of an exited noriba launches
+    // it and arrives right after launch), then the authorization is read
+    // and an earlier run's leftovers are removed. Both do nothing without
+    // a bundle id. The center holds its delegate weakly: this binding keeps
+    // it alive, since `run()` never returns.
+    let _notification_delegate =
+        crate::platform::macos::os_notify::install_delegate(mtm, &main.view);
+    if let Some(window) = main.view.window_services() {
+        crate::platform::macos::os_notify::refresh_at_launch(&window);
+    }
+
     // Fires after boot so the crash writer sees the real `App` state hook,
     // mirroring the Windows ordering (v0.4.8 final review, I1).
     if panic_test {

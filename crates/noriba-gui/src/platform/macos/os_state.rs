@@ -112,3 +112,14 @@ pub fn low_power_mode() -> bool {
         .low_power_mode
         .unwrap_or_else(super::power::query_low_power_mode)
 }
+
+/// v0.5.2: the main bundle's identifier; `None` outside a `.app` (`cargo
+/// run`, test binaries, the `macos_events` harness), where
+/// `UNUserNotificationCenter` must never be touched (spike M6). The one
+/// read here with no override: every test process is unbundled, so the
+/// real read already answers `None` there.
+pub fn bundle_identifier() -> Option<String> {
+    objc2_foundation::NSBundle::mainBundle()
+        .bundleIdentifier()
+        .map(|s| s.to_string())
+}

@@ -110,6 +110,28 @@ tests = [
 ]
 
 [[item]]
+id = "OSNOTIFY-008"
+title = "macOS user notifications, host decisions: the identifier is `<instance key>:<terminal id>` and a click maps back to a terminal only for this instance's `userInfo.instance` and a valid id; authorization states map to availability (provisional / ephemeral count as authorized); the first post asks once and later posts wait (the latest per terminal, Remove / RemoveAll drop them), a grant shows them and a denial drops them; a settings read never overwrites a pending request or a newer answer; RemoveAll and the launch cleanup remove only this instance's identifiers (never one this run added); an unbundled window reports NotBundled and drops every command without touching the notification center, also after applicationDidBecomeActive:"
+introduced = "v0.5.2"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[lib]::platform::macos::os_notify::tests::identifier_and_user_info_carry_the_instance",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::status_maps_to_availability",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::status_reads_map_provisional_and_ephemeral_to_authorized",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::requesting_keeps_the_latest_post_per_terminal_and_drops_removed",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::an_unbundled_host_queues_nothing",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::enqueue_schedules_one_turn_until_it_runs",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::the_first_post_asks_and_later_posts_wait_for_the_answer",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::a_denied_request_drops_the_pending_posts_and_later_ones",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::authorized_posts_show_and_remove_all_lists_only_this_instances_posts",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::a_settings_read_never_overwrites_requesting_or_a_newer_answer",
+  "noriba-gui[lib]::platform::macos::os_notify::tests::launch_cleanup_never_removes_a_post_of_this_run",
+  "noriba-gui[test:macos_events]::os_notify::mev041_an_unbundled_window_is_not_bundled_and_drops_every_command",
+  "noriba-gui[test:macos_events]::os_notify::mev042_did_become_active_keeps_an_unbundled_window_not_bundled",
+]
+
+[[item]]
 id = "OSNOTIFY-009"
 title = "Windows with a real toast: a background agent that starts waiting shows a toast named noriba with the noriba icon, clicking it from the banner and from the notification center jumps to that terminal, and the toast disappears when the wait ends and when noriba quits"
 introduced = "v0.5.2"
@@ -127,6 +149,29 @@ steps = """
 2. When the agent starts waiting, check that a toast shows the noriba name and icon, `<project> / <terminal>` and the agent's message
 3. Click the toast from the banner and again from the notification center; noriba jumps to that terminal
 4. Let a wait end (answer the agent) and check the toast is removed; leave one toast up, quit noriba and check it is removed
+"""
+
+[[item]]
+id = "OSNOTIFY-010"
+title = "macOS from noriba.app: the first background wait asks for permission (a banner on macOS 26), allowing it shows the pending notification with the noriba name and icon, a notification also shows while noriba is active (willPresentNotification:), clicking it from the banner and from Notification Center (didReceiveNotificationResponse:) brings noriba forward on that terminal, it is removed when the wait ends and on ⌘Q, and `cargo run` never crashes and shows the `Available only in noriba.app` hint"
+introduced = "v0.5.2"
+os = ["macos"]
+kind = "manual"
+reason = "os-event"
+recheck = "when-touched"
+paths = [
+  "crates/noriba-gui/src/platform/macos/os_notify.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/app_delegate.rs",
+  "crates/noriba-gui/src/platform/macos/event_loop/run.rs",
+]
+expect = "The permission banner appears once; after allowing, the notification shows the noriba name and icon in the background and while noriba is active, a click brings noriba forward on that terminal, the notification is removed when the wait ends and on quit, and an unbundled `cargo run` shows the hint without crashing"
+steps = """
+1. Run `cargo xtask bundle` and open `target/bundle/noriba.app`; start an agent (for example Claude Code with `preferredNotifChannel` set to iterm2) in a second terminal and switch to the first one, then switch to another app
+2. On the first wait, check the permission banner appears, choose Options > Allow, and check the pending notification then shows `<project> / <terminal>`, the agent's message, and the noriba name and icon
+3. With noriba active but another terminal selected, let the agent wait again and check a banner still appears (willPresentNotification:)
+4. Click the notification from the banner and again from Notification Center (didReceiveNotificationResponse:); noriba comes forward (also when minimized) on that terminal
+5. Let a wait end (answer the agent) and check the notification is removed; leave one up, quit with ⌘Q and check it is removed
+6. Run `cargo run -p noriba-gui`: no crash, and Terminal Settings shows `Available only in noriba.app` under the OS notifications row
 """
 
 [[item]]

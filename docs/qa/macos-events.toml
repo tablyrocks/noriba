@@ -469,3 +469,23 @@ kind = "auto"
 tests = [
   "noriba-gui[test:macos_events]::keys::mev040_cmd_b_toggles_the_sidebar_exactly_once",
 ]
+
+[[item]]
+id = "MEV-041"
+title = "OS notifications on the unbundled harness window (v0.5.2): availability is Unavailable(NotBundled), and a Post / Remove / RemoveAll is dropped without queueing a turn, touching UNUserNotificationCenter (which would abort the process), recording a side effect or dispatching a notification input"
+introduced = "v0.5.2"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::os_notify::mev041_an_unbundled_window_is_not_bundled_and_drops_every_command",
+]
+
+[[item]]
+id = "MEV-042"
+title = "applicationDidBecomeActive: (v0.5.2) is implemented by the real NSApp delegate and, sent with the AppKit notification on the unbundled harness window, leaves the host NotBundled and idle with no side effect and no notification input"
+introduced = "v0.5.2"
+os = ["macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:macos_events]::os_notify::mev042_did_become_active_keeps_an_unbundled_window_not_bundled",
+]

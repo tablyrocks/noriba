@@ -15,11 +15,11 @@ use objc2_foundation::{
     NSOperationQueue, NSString,
 };
 
-use crate::platform::macos::os_state;
 use crate::platform::macos::side_effects::{self, SideEffect};
 use crate::platform::macos::window::{
     QUIT_CONFIRMED, TerminateReply, close_request_brings_app_forward, terminate_reply,
 };
+use crate::platform::macos::{os_notify, os_state};
 
 use super::{PendingInput, TerminalView};
 
@@ -86,11 +86,25 @@ define_class!(
             // The ivar borrow ends with this statement.
             let view = self.ivars().view.borrow().as_ref().and_then(Weak::load);
             if let Some(window) = view.and_then(|v| v.window_services()) {
+                // v0.5.2: remove this instance's notifications (spec §5.5).
+                os_notify::remove_own_on_terminate(&window);
                 crate::platform::macos::viewer::shutdown_on_terminate(&window);
             }
             // AppKit calls `exit()` next, so the App (and its IPC server) is
             // never dropped: remove the `noriba-cli` socket here.
             crate::viewer::ipc::remove_sockets_at_exit();
+        }
+
+        /// v0.5.2: noriba became active: re-read the notification
+        /// authorization (the user may have changed it in System Settings;
+        /// spec §5.2). The read runs on its own main-queue turn.
+        #[unsafe(method(applicationDidBecomeActive:))]
+        fn application_did_become_active(&self, _notification: &NSNotification) {
+            // The ivar borrow ends with this statement.
+            let view = self.ivars().view.borrow().as_ref().and_then(Weak::load);
+            if let Some(window) = view.and_then(|v| v.window_services()) {
+                os_notify::refresh(&window);
+            }
         }
 
         /// A display was attached / detached or its resolution or

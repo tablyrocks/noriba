@@ -124,6 +124,9 @@ impl MacHost {
             PendingInput::ViewerUnavailable(msg) => self.app.set_viewer_platform_error(Some(msg)),
             PendingInput::ViewerMessage(json) => self.app.on_viewer_message(&json),
             PendingInput::ViewerFocus(f) => self.app.on_viewer_platform_focus(f),
+            PendingInput::OsNotificationClicked(tid) => self.app.on_os_notification_clicked(tid),
+            // A frame re-reads the availability (the planner, Phase A).
+            PendingInput::OsNotifyStatusChanged => self.app.window().invalidate(),
         }
     }
 

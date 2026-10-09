@@ -32,6 +32,7 @@ pub mod window;
 
 pub use geometry::dip_to_px;
 pub use input::{MB_LEFT, MB_MIDDLE, MB_RIGHT, MOD_ALT, MOD_CMD, MOD_CTRL, MOD_SHIFT, MouseButton};
+pub use os_notify::set_instance_key as init_os_notifications;
 pub use redraw::RedrawScheduler;
 pub use timer::{
     anim_tick_is_awake, arm_sync_watchdog, cancel_sync_watchdog, clear_tick_callbacks,

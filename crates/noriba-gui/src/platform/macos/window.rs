@@ -36,6 +36,7 @@ use crate::platform::macos::side_effects::{self, SideEffect};
 use super::event_loop::{ContainerView, TerminalView};
 use super::geometry::{backing_scale_factor, cocoa_frame, physical_size, primary_screen_height};
 use super::modal::{HeadlessModals, SheetHost};
+use super::os_notify::OsNotifyHost;
 use super::redraw::RedrawScheduler;
 use super::viewer::{ViewerHost, apply_viewer};
 
@@ -123,6 +124,10 @@ pub(super) enum Inner {
         /// Never borrowed across an AppKit / WebKit call. Boxed: it holds
         /// the whole last declaration (clippy `large_enum_variant`).
         viewer: MainThreadBound<Box<RefCell<ViewerHost>>>,
+        /// v0.5.2: the `UNUserNotificationCenter` state
+        /// (`platform/macos/os_notify.rs`). Never borrowed across a UN call.
+        /// Boxed for the same reason as `viewer`.
+        os_notify: MainThreadBound<Box<RefCell<OsNotifyHost>>>,
     },
     Headless {
         clipboard: Mutex<Option<String>>,
@@ -155,6 +160,7 @@ impl Window {
                 tracker: Mutex::new(GeometryTracker::default()),
                 sheets: MainThreadBound::new(RefCell::new(SheetHost::default()), mtm),
                 viewer: MainThreadBound::new(Box::default(), mtm),
+                os_notify: MainThreadBound::new(Box::new(RefCell::new(OsNotifyHost::new())), mtm),
             }),
             viewer: Arc::default(),
         }

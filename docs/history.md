@@ -1777,7 +1777,7 @@ Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md
 Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.2-os-notifications-design.md`, plan
 `docs/superpowers/plans/2026-10-09-noriba-v0.5.2-os-notifications.md`, branch
 `feature/v0.5.2-os-notifications`. Windows (Tasks 0-7, 9) is implemented and passed a manual
-smoke on 2026-10-09; macOS (Task 8) is pending on the Mac host, and Gate 1 / Gate 2 are
+smoke on 2026-10-09; macOS (Task 8) is implemented on the Mac host; Gate 1 / Gate 2 are
 pending. `noriba-gui` / `noriba-viewer` are bumped to 0.5.2 (no tag yet).
 
 - What it does: when a terminal starts waiting for input (the v0.4.23 attention state) and it is
@@ -1815,8 +1815,17 @@ pending. `noriba-gui` / `noriba-viewer` are bumped to 0.5.2 (no tag yet).
   read `RegistrationFailed` because the host was taken out). Fix: real-window toast commands are
   queued and flushed at dispatch depth 0, and availability is cached.
 - Invariants: see CLAUDE.md "OS notifications (v0.5.2)".
-- QA: `docs/qa/os-notify.toml` OSNOTIFY-001..007 auto, OSNOTIFY-009 / 011 manual; OSNOTIFY-008
-  (macOS auto) and OSNOTIFY-010 (macOS manual) come with Task 8.
-- macOS pending: `UNUserNotificationCenter` host and delegate, `applicationDidBecomeActive:`, MEV
-  rows, macOS pixel bless.
+- macOS: `UNUserNotificationCenter` from `noriba.app` only (`os_state::bundle_identifier()`;
+  without a bundle id the host is `NotBundled` and never touches the center). The host
+  (`platform/macos/os_notify.rs`) keeps `NotDetermined -> Requesting -> Authorized | Denied`, asks
+  on the first post, holds posts made while asking (latest per terminal), and re-reads the status
+  at launch and on `applicationDidBecomeActive:` (a read never overwrites `Requesting`, and an
+  epoch drops a read that a request or answer overtook). Identifier = `<instance key>:<tid>`,
+  `userInfo` = `{terminal, instance}`, `threadIdentifier` = project id. Commands are applied on
+  their own main-queue turn; completions hop back to the main queue. The delegate is installed
+  before `NSApp.run()`, answers `willPresent` with Banner | List | Sound, and turns a click into
+  `PendingInput::OsNotificationClicked`. Launch removes an earlier run's leftovers of this
+  instance; `applicationWillTerminate:` removes this run's.
+- QA: `docs/qa/os-notify.toml` OSNOTIFY-001..008 auto, OSNOTIFY-009 / 010 / 011 manual; MEV-041 /
+  MEV-042 (`macos_events`).
 

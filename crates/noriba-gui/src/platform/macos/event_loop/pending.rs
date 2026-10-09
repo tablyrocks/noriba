@@ -197,6 +197,10 @@ pub enum PendingInput {
         x: i32,
         y: i32,
     },
+    /// v0.5.2: an OS notification of this instance was clicked.
+    OsNotificationClicked(crate::state::ids::TerminalId),
+    /// v0.5.2: the notification authorization changed; repaint.
+    OsNotifyStatusChanged,
 }
 
 /// Apply queued items one at a time. `acquire` borrows the host (or
