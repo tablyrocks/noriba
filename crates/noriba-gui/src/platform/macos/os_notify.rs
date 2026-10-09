@@ -536,14 +536,26 @@ fn run_refresh(window: &Window, launch: bool) {
 /// The identifiers of the delivered notifications whose
 /// `userInfo.instance` is `instance`.
 fn own_identifiers(delivered: &NSArray<UNNotification>, instance: &str) -> Vec<String> {
-    delivered
-        .iter()
-        .filter_map(|n| {
-            let request = n.request();
-            let info = request.content().userInfo();
-            (user_info_string(&info, INFO_INSTANCE).as_deref() == Some(instance))
-                .then(|| request.identifier().to_string())
-        })
+    let pairs = delivered.iter().map(|n| {
+        let request = n.request();
+        let info = request.content().userInfo();
+        (
+            request.identifier().to_string(),
+            user_info_string(&info, INFO_INSTANCE),
+        )
+    });
+    identifiers_of_instance(pairs, instance)
+}
+
+/// Of `(identifier, userInfo.instance)` pairs, the identifiers posted by
+/// `mine`: another instance's and those without an instance are skipped.
+pub(crate) fn identifiers_of_instance(
+    pairs: impl IntoIterator<Item = (String, Option<String>)>,
+    mine: &str,
+) -> Vec<String> {
+    pairs
+        .into_iter()
+        .filter_map(|(id, instance)| (instance.as_deref() == Some(mine)).then_some(id))
         .collect()
 }
 
@@ -852,6 +864,21 @@ mod tests {
         assert!(matches!(h.plan(post(a, "x")), Step::Show(_)));
         let left = vec![request_identifier("abc", a), request_identifier("abc", old)];
         assert_eq!(h.stale_ids(left), vec![request_identifier("abc", old)]);
+    }
+
+    #[test]
+    fn launch_cleanup_keeps_only_this_instances_identifiers() {
+        let pairs = vec![
+            ("abc:1".to_string(), Some("abc".to_string())),
+            ("other:2".to_string(), Some("other".to_string())),
+            ("abc:3".to_string(), None),
+            ("abc:4".to_string(), Some("abc".to_string())),
+        ];
+        assert_eq!(
+            identifiers_of_instance(pairs, "abc"),
+            vec!["abc:1".to_string(), "abc:4".to_string()],
+            "ours kept, another instance's and a missing instance skipped"
+        );
     }
 
     fn post(tid: TerminalId, body: &str) -> OsNotifyCommand {
