@@ -138,6 +138,8 @@ pub(super) enum Inner {
         modals: Mutex<HeadlessModals>,
         /// v0.5.2: recorded OS notification commands and availability.
         os_notify: Mutex<HeadlessOsNotify>,
+        /// v0.5.3: recorded `set_dark_chrome` requests.
+        dark_chrome: Mutex<Vec<bool>>,
     },
 }
 
@@ -181,6 +183,7 @@ impl Window {
                 quit_requests: AtomicU32::new(0),
                 modals: Mutex::new(HeadlessModals::default()),
                 os_notify: Mutex::default(),
+                dark_chrome: Mutex::default(),
             }),
             viewer: Arc::default(),
         }
@@ -495,6 +498,25 @@ impl Window {
     /// The `TerminalView` hosting `App` (the stored view, downcast).
     pub(crate) fn terminal_view(&self) -> Option<Retained<TerminalView>> {
         self.view()?.downcast::<TerminalView>().ok()
+    }
+
+    /// Dark (`true`) or light window appearance (spec §6.3).
+    pub fn set_dark_chrome(&self, dark: bool) {
+        match &*self.inner {
+            Inner::Headless { dark_chrome, .. } => dark_chrome.lock().unwrap().push(dark),
+            // Applied on its own main-queue turn in Task 10.
+            Inner::AppKit { .. } => {}
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn test_dark_chrome_requests(&self) -> Vec<bool> {
+        match &*self.inner {
+            Inner::Headless { dark_chrome, .. } => {
+                std::mem::take(&mut *dark_chrome.lock().unwrap())
+            }
+            Inner::AppKit { .. } => Vec::new(),
+        }
     }
 
     pub fn os_notify_availability(&self) -> crate::os_notify::OsNotifyAvailability {

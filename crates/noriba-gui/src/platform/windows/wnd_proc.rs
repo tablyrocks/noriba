@@ -477,6 +477,7 @@ pub(super) fn call_handler(op: DispatchOp) -> Option<(i32, i32, i32, i32)> {
     // v0.4.19: apply the native modal windows the handler asked for, now
     // that its `&mut` is gone (see `modal.rs`).
     if DISPATCH_DEPTH.get() == 0 {
+        super::appearance::flush();
         super::modal::flush_all(true);
         super::viewer::flush_all();
         // v0.5.2: WinRT toast calls can pump messages and re-enter App, so

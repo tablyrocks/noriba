@@ -227,6 +227,7 @@ pub(crate) fn main() -> anyhow::Result<()> {
         window::INITIAL_CLIENT_SIZE.0,
         window::INITIAL_CLIENT_SIZE.1,
         restore,
+        boot.settings.appearance.mode == noriba_config::ThemeMode::Dark,
     )?;
     let hwnd = window.hwnd();
     // Ask the OS what DPI this window was born on so the first frame

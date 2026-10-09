@@ -241,6 +241,7 @@ pub trait WindowHandler {
     fn on_os_notification_clicked(&mut self, _tid: crate::state::ids::TerminalId) {}
 }
 
+mod appearance;
 mod os_notify;
 pub use os_notify::{
     init as init_os_notifications, shutdown as shutdown_os_notifications, test_push_os_notify_click,
@@ -287,12 +288,14 @@ impl Window {
     /// Create the terminal window sized so its *client area* is
     /// `client_w × client_h` pixels. The outer window rect is derived
     /// via `AdjustWindowRectExForDpi` so the title bar / borders don't
-    /// eat into the grid.
+    /// eat into the grid. `dark_chrome` requests the dark title bar before
+    /// the window is first shown.
     pub fn create(
         title: &str,
         client_w: u32,
         client_h: u32,
         restore: Option<PersistedWindow>,
+        dark_chrome: bool,
     ) -> Result<Self, WindowError> {
         unsafe {
             let hinstance: HINSTANCE = GetModuleHandleW(None)
@@ -403,6 +406,11 @@ impl Window {
             // Enable OS file drops for the whole client area. Per-widget
             // rejection happens later in App::on_drop_files (Task 8).
             DragAcceptFiles(hwnd, true);
+            // v0.5.3: a dark theme gets its dark title bar before the first
+            // show, so no light bar flashes.
+            if dark_chrome {
+                appearance::apply_dark_mode(hwnd, true);
+            }
             let _ = ShowWindow(hwnd, show_cmd);
             Ok(Self { hwnd })
         }
@@ -838,6 +846,7 @@ impl Window {
         test_folders::register(hwnd);
         test_urls::register(hwnd);
         os_notify::register_test_window(hwnd);
+        appearance::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
@@ -910,6 +919,7 @@ impl Window {
         test_folders::register(hwnd);
         test_urls::register(hwnd);
         os_notify::register_test_window(hwnd);
+        appearance::register_test_window(hwnd);
         viewer_slots::reset(hwnd);
         test_activations::register(hwnd);
         Ok(Self { hwnd })
