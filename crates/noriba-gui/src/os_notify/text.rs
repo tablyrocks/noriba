@@ -9,12 +9,17 @@ pub const FALLBACK_BODY: &str = "Waiting for input";
 /// Longest title / body, in grapheme clusters.
 pub const MAX_GRAPHEMES: usize = 200;
 
-/// One clean line: control characters become spaces, whitespace runs one
-/// space, trimmed, at most `MAX_GRAPHEMES` (199 + `…` when longer).
+/// One clean line: control characters and U+FFFE / U+FFFF (not allowed in
+/// XML, so a toast carrying them fails to load) become spaces, whitespace
+/// runs one space, trimmed, at most `MAX_GRAPHEMES` (199 + `…` when longer).
 pub fn sanitize(raw: &str) -> String {
     let mut line = String::with_capacity(raw.len());
     for ch in raw.chars() {
-        let ch = if ch.is_control() { ' ' } else { ch };
+        let ch = if ch.is_control() || matches!(ch, '\u{FFFE}' | '\u{FFFF}') {
+            ' '
+        } else {
+            ch
+        };
         if ch.is_whitespace() {
             if !line.is_empty() && !line.ends_with(' ') {
                 line.push(' ');
@@ -88,6 +93,14 @@ mod tests {
             "y".repeat(200),
             "exactly 200 is kept"
         );
+    }
+
+    #[test]
+    fn sanitize_replaces_xml_forbidden_noncharacters() {
+        // A toast whose XML carries U+FFFE / U+FFFF fails `LoadXml` and
+        // is dropped whole.
+        assert_eq!(sanitize("a\u{FFFE}b\u{FFFF}c"), "a b c");
+        assert_eq!(sanitize("\u{FFFF}"), "");
     }
 
     #[test]

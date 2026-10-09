@@ -21,12 +21,13 @@ tests = [
 
 [[item]]
 id = "OSNOTIFY-002"
-title = "Notification text rules: the title is `<project> / <terminal>`, the body prefers the OSC body, then the OSC title, then `Waiting for input`, Hide Message always uses the fallback, and text is sanitized (control characters and whitespace runs become one space, trimmed) and capped at 200 grapheme clusters"
+title = "Notification text rules: the title is `<project> / <terminal>`, the body prefers the OSC body, then the OSC title, then `Waiting for input`, Hide Message always uses the fallback, and text is sanitized (control characters, U+FFFE / U+FFFF and whitespace runs become one space, trimmed) and capped at 200 grapheme clusters"
 introduced = "v0.5.2"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[lib]::os_notify::text::tests::sanitize_collapses_controls_and_caps_graphemes",
+  "noriba-gui[lib]::os_notify::text::tests::sanitize_replaces_xml_forbidden_noncharacters",
   "noriba-gui[lib]::os_notify::text::tests::title_is_project_slash_terminal",
   "noriba-gui[lib]::os_notify::text::tests::body_prefers_body_then_title_then_fallback",
   "noriba-gui[lib]::os_notify::text::tests::hide_body_always_uses_the_fallback",
