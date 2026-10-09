@@ -1772,13 +1772,18 @@ Spec `docs/superpowers/specs/2026-10-08-noriba-v0.5.1-sidebar-collapse-design.md
   (US Ctrl+Shift+2) as well as 0x1E, the rail's overflowing hover paints outside the card,
   Windows clipboard chords accept AltGr (pre-existing), and `router.rs` is 1,009 lines.
 
-## v0.5.2 OS notifications (in progress)
+## v0.5.2 OS notifications (2026-10-09 completed)
 
 Spec `docs/superpowers/specs/2026-10-09-noriba-v0.5.2-os-notifications-design.md`, plan
 `docs/superpowers/plans/2026-10-09-noriba-v0.5.2-os-notifications.md`, branch
-`feature/v0.5.2-os-notifications`. Windows (Tasks 0-7, 9) is implemented and passed a manual
-smoke on 2026-10-09; macOS (Task 8) is implemented on the Mac host; Gate 1 / Gate 2 are
-pending. `noriba-gui` / `noriba-viewer` are bumped to 0.5.2 (no tag yet).
+`feature/v0.5.2-os-notifications`. Windows (Tasks 0-7, 9) and macOS (Task 8) passed a manual
+smoke on 2026-10-09. Completed 2026-10-09 under the Gate 1 + Gate 2 rule: Gate 2 = the
+whole-branch review below; Gate 1 = `docs/qa/results/v0.5.2-*.json` (Windows `3c6032f`, 11/11
+gates, 2,726 passed / 0 failed / 10 ignored; macOS `b9ae0a4`, 11/11 gates, 2,710 passed / 0
+failed / 5 ignored; only the records differ), `qa merge` / `qa status v0.5.2` 0 problems. The
+first Windows run of the second record hit the known `viewer_exit_windows` WebView2 flake
+(roadmap §5.3) and was discarded and re-run. `noriba-gui` / `noriba-viewer` bumped to 0.5.2;
+tag `v0.5.2`.
 
 - What it does: when a terminal starts waiting for input (the v0.4.23 attention state) and it is
   in the background, or noriba itself is, an OS notification shows `<project> / <terminal>` and
