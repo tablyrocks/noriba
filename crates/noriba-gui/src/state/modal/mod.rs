@@ -546,7 +546,7 @@ impl Modal {
                         + ModalFrame::FOOTER_HEIGHT_DIP,
                 )
             }
-            ModalForm::TerminalSettings(_) => (540.0, 660.0),
+            ModalForm::TerminalSettings(_) => (540.0, 600.0),
         }
     }
 
@@ -559,7 +559,7 @@ impl Modal {
             ModalForm::ExitApp { .. } => "Quit noriba?",
             ModalForm::About { .. } => "About noriba",
             ModalForm::ShellPicker { .. } => "New terminal",
-            ModalForm::TerminalSettings(_) => "Terminal Settings",
+            ModalForm::TerminalSettings(_) => "Settings",
         }
     }
 

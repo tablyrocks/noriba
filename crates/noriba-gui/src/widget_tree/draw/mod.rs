@@ -69,6 +69,8 @@ use modal::{draw_modal, draw_scrim, push_modal_hits};
 mod terminal_settings;
 use terminal_settings::draw_terminal_settings;
 
+mod settings_tabs;
+
 /// The App-owned bundle a live terminal grid is painted from. `None` at
 /// every call site until `App::render` has an active session to hand in
 /// (Task 5); `walk_and_draw` falls back to each widget's own fake

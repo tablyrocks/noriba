@@ -15,6 +15,9 @@ impl TerminalSettingsState {
     /// so a subsequent Tab picks up from the last-touched control.
     pub fn handle_click(&mut self, widget: WidgetId) {
         match widget {
+            WidgetId::TerminalSettingsTab(tab) => {
+                self.set_tab(tab);
+            }
             WidgetId::TerminalSettingsFontFilter => {
                 self.focused_control = TerminalSettingsFocus::FontFilter;
                 self.sync_focus();
@@ -119,6 +122,25 @@ impl TerminalSettingsState {
         scheme: ShortcutScheme,
     ) -> ModalKeyAction {
         match vk {
+            // v0.5.3: tab switching comes first, so Ctrl+Tab never reaches
+            // the focused text field.
+            VK_TAB if mods.ctrl => {
+                let tab = if mods.shift {
+                    self.tab.prev()
+                } else {
+                    self.tab.next()
+                };
+                self.set_tab(tab);
+                ModalKeyAction::Ignore
+            }
+            VK_LEFT if self.focused_control == TerminalSettingsFocus::Tabs => {
+                self.set_tab(self.tab.prev());
+                ModalKeyAction::Ignore
+            }
+            VK_RIGHT if self.focused_control == TerminalSettingsFocus::Tabs => {
+                self.set_tab(self.tab.next());
+                ModalKeyAction::Ignore
+            }
             VK_ESCAPE => ModalKeyAction::Cancel,
             VK_TAB if mods.shift => ModalKeyAction::FocusPrev,
             VK_TAB => ModalKeyAction::FocusNext,
@@ -130,6 +152,7 @@ impl TerminalSettingsState {
                     ModalKeyAction::TerminalSettingsConfirm(settings, wsl)
                 }
                 TerminalSettingsFocus::Cancel => ModalKeyAction::Cancel,
+                TerminalSettingsFocus::Tabs => ModalKeyAction::Ignore,
                 TerminalSettingsFocus::FontList => {
                     self.confirm_current_font();
                     ModalKeyAction::Ignore

@@ -8,6 +8,7 @@ use noriba_gallery::primitives::{CompositionSnapshot, ModalButtonKind, Rect};
 use noriba_gallery::widgets::{StatusLabel, ToastData};
 
 use crate::state::ids::{ProjectId, TerminalId};
+use crate::state::modal::terminal_settings::SettingsTab;
 use crate::widget_id::{ToastKind, WidgetId};
 
 /// One row in the sidebar's project list, already positioned (spec
@@ -260,6 +261,11 @@ pub type ColorSchemeRowView = (
 /// Snapshot of the Terminal Settings modal dialog (v0.4.0, spec §3.3).
 pub struct TerminalSettingsView {
     pub title: String,
+    /// v0.5.3: the tab shown; only its controls are drawn and hit-tested.
+    pub tab: SettingsTab,
+    /// v0.5.3: the tab strip, one heading per `SettingsTab::ALL`:
+    /// (rect, label, selected, focused, id).
+    pub tabs: Vec<(Rect, &'static str, bool, bool, WidgetId)>,
     pub selected_font: String,
     pub font_badge_rect: Rect,
     pub font_filter: TextFieldView,

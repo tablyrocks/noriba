@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::modal::terminal_settings::SettingsTab;
 
 /// Full-viewport dim behind an open inline modal (spec §9.2): a flat `palette.scrim`
 /// fill at `0.4 * opacity`, `opacity` being `Modal::scrim_opacity`'s
@@ -187,93 +188,104 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
             button(hits, cancel_button);
         }
         ModalFormView::TerminalSettings(view) => {
-            hits.push(
-                view.font_filter.rect,
-                0.0,
-                view.font_filter.widget_id.clone(),
-            );
-            hits.push(view.font_size.rect, 0.0, view.font_size.widget_id.clone());
-            hits.push(
-                view.size_minus_rect,
-                Radius::Sm.px(view.size_minus_rect.height),
-                WidgetId::TerminalSettingsFontSizeMinus,
-            );
-            hits.push(
-                view.size_plus_rect,
-                Radius::Sm.px(view.size_plus_rect.height),
-                WidgetId::TerminalSettingsFontSizePlus,
-            );
-            hits.push(
-                view.candidate_list_rect,
-                Radius::Sm.px(view.candidate_list_rect.height),
-                WidgetId::TerminalSettingsFontList,
-            );
-            for (rect, _, _, wid) in &view.candidate_rows {
+            for (rect, _, _, _, wid) in &view.tabs {
                 hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
             }
-            let scrollbar_hit_rect = Rect::new(
-                view.candidate_list_rect.right() - 16.0,
-                view.candidate_list_rect.y,
-                16.0,
-                view.candidate_list_rect.height,
-            );
-            hits.push(
-                scrollbar_hit_rect,
-                0.0,
-                WidgetId::TerminalSettingsFontScrollbar,
-            );
-            for (rect, _, _, _, wid) in &view.cursor_styles {
-                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
-            }
-            hits.push(
-                view.cursor_blink.0,
-                Radius::Sm.px(view.cursor_blink.0.height),
-                view.cursor_blink.4.clone(),
-            );
-            hits.push(
-                view.scheme_list_rect,
-                Radius::Sm.px(view.scheme_list_rect.height),
-                WidgetId::TerminalSettingsColorSchemeList,
-            );
-            for (rect, _, _, _, wid) in &view.scheme_rows {
-                hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
-            }
-            let scheme_scrollbar_hit_rect = Rect::new(
-                view.scheme_list_rect.right() - 16.0,
-                view.scheme_list_rect.y,
-                16.0,
-                view.scheme_list_rect.height,
-            );
-            hits.push(
-                scheme_scrollbar_hit_rect,
-                0.0,
-                WidgetId::TerminalSettingsColorSchemeScrollbar,
-            );
-            hits.push(
-                view.bottom_left.0,
-                Radius::Sm.px(view.bottom_left.0.height),
-                view.bottom_left.4.clone(),
-            );
-            hits.push(
-                view.bell_mode.0,
-                Radius::Sm.px(view.bell_mode.0.height),
-                view.bell_mode.4.clone(),
-            );
-            for toggle in [&view.copy_on_select, &view.right_click_paste] {
-                hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
-            }
-            // v0.5.2: Hide Message takes clicks only while the master toggle is on.
-            hits.push(
-                view.os_notifications.0,
-                Radius::Sm.px(view.os_notifications.0.height),
-                view.os_notifications.4.clone(),
-            );
-            if view.hide_message_enabled {
-                hits.push(
-                    view.hide_message.0,
-                    Radius::Sm.px(view.hide_message.0.height),
-                    view.hide_message.4.clone(),
-                );
+            // v0.5.3: only the current tab's controls take clicks.
+            match view.tab {
+                SettingsTab::Terminal => {
+                    hits.push(
+                        view.font_filter.rect,
+                        0.0,
+                        view.font_filter.widget_id.clone(),
+                    );
+                    hits.push(view.font_size.rect, 0.0, view.font_size.widget_id.clone());
+                    hits.push(
+                        view.size_minus_rect,
+                        Radius::Sm.px(view.size_minus_rect.height),
+                        WidgetId::TerminalSettingsFontSizeMinus,
+                    );
+                    hits.push(
+                        view.size_plus_rect,
+                        Radius::Sm.px(view.size_plus_rect.height),
+                        WidgetId::TerminalSettingsFontSizePlus,
+                    );
+                    hits.push(
+                        view.candidate_list_rect,
+                        Radius::Sm.px(view.candidate_list_rect.height),
+                        WidgetId::TerminalSettingsFontList,
+                    );
+                    for (rect, _, _, wid) in &view.candidate_rows {
+                        hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                    }
+                    let scrollbar_hit_rect = Rect::new(
+                        view.candidate_list_rect.right() - 16.0,
+                        view.candidate_list_rect.y,
+                        16.0,
+                        view.candidate_list_rect.height,
+                    );
+                    hits.push(
+                        scrollbar_hit_rect,
+                        0.0,
+                        WidgetId::TerminalSettingsFontScrollbar,
+                    );
+                    for (rect, _, _, _, wid) in &view.cursor_styles {
+                        hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                    }
+                    hits.push(
+                        view.cursor_blink.0,
+                        Radius::Sm.px(view.cursor_blink.0.height),
+                        view.cursor_blink.4.clone(),
+                    );
+                    hits.push(
+                        view.scheme_list_rect,
+                        Radius::Sm.px(view.scheme_list_rect.height),
+                        WidgetId::TerminalSettingsColorSchemeList,
+                    );
+                    for (rect, _, _, _, wid) in &view.scheme_rows {
+                        hits.push(*rect, Radius::Sm.px(rect.height), wid.clone());
+                    }
+                    let scheme_scrollbar_hit_rect = Rect::new(
+                        view.scheme_list_rect.right() - 16.0,
+                        view.scheme_list_rect.y,
+                        16.0,
+                        view.scheme_list_rect.height,
+                    );
+                    hits.push(
+                        scheme_scrollbar_hit_rect,
+                        0.0,
+                        WidgetId::TerminalSettingsColorSchemeScrollbar,
+                    );
+                    hits.push(
+                        view.bottom_left.0,
+                        Radius::Sm.px(view.bottom_left.0.height),
+                        view.bottom_left.4.clone(),
+                    );
+                    for toggle in [&view.copy_on_select, &view.right_click_paste] {
+                        hits.push(toggle.0, Radius::Sm.px(toggle.0.height), toggle.4.clone());
+                    }
+                }
+                SettingsTab::Appearance => {}
+                SettingsTab::Notifications => {
+                    hits.push(
+                        view.bell_mode.0,
+                        Radius::Sm.px(view.bell_mode.0.height),
+                        view.bell_mode.4.clone(),
+                    );
+                    // v0.5.2: Hide Message takes clicks only while the master toggle is on.
+                    hits.push(
+                        view.os_notifications.0,
+                        Radius::Sm.px(view.os_notifications.0.height),
+                        view.os_notifications.4.clone(),
+                    );
+                    if view.hide_message_enabled {
+                        hits.push(
+                            view.hide_message.0,
+                            Radius::Sm.px(view.hide_message.0.height),
+                            view.hide_message.4.clone(),
+                        );
+                    }
+                }
             }
             button(hits, &view.cancel_button);
             button(hits, &view.save_button);

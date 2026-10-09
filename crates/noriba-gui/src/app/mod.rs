@@ -309,6 +309,7 @@ pub use input::router::{CursorShape, InputHost, InputRouter, KeyRouted};
 
 mod about;
 pub use about::current_about_info;
+mod appearance;
 mod menu;
 pub use menu::{
     MENU_COMMANDS, MenuCommand, MenuEntry, MenuSection, WINDOWS_MENU, appkit_key_equivalent,

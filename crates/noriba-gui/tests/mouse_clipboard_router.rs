@@ -20,6 +20,7 @@ use noriba_gui::cli::Cli;
 use noriba_gui::shortcut::ShortcutScheme;
 use noriba_gui::state::app_state::ToastItem;
 use noriba_gui::state::ids::TerminalId;
+use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{Modal, ModalForm};
 use noriba_gui::state::session_status::{CommandRecord, CompletionToast};
 use noriba_gui::widget_id::WidgetId;
@@ -552,7 +553,10 @@ fn right_clicking_inside_terminal_settings_neither_closes_nor_pastes_nor_toggles
 // ---- CLIP-028: Tab order and Space via the router -------------------------------
 
 #[test]
-fn tab_walks_bell_then_clipboard_toggles_then_cancel_and_space_flips_each_toggle() {
+fn tab_walks_each_tab_toggles_then_cancel_and_space_flips_each_toggle() {
+    // v0.5.3: the Clipboard toggles are on the Terminal tab (after the
+    // bottom-left panel), Bell and the OS notification toggles on the
+    // Notifications tab (reached with Ctrl+Tab).
     let mut f = fixture();
     f.app.push_modal(Modal::terminal_settings(
         &noriba_config::settings::TerminalSettings::default(),
@@ -561,10 +565,10 @@ fn tab_walks_bell_then_clipboard_toggles_then_cancel_and_space_flips_each_toggle
     ));
     let focused = |f: &Fixture| f.app.modal_stack().last().unwrap().focused_widget_id();
     let mut guard = 0;
-    while focused(&f) != WidgetId::TerminalSettingsBellMode {
+    while focused(&f) != WidgetId::TerminalSettingsWslDrop {
         f.key(VK_TAB, 0);
         guard += 1;
-        assert!(guard < 40, "Tab never reached the Bell control");
+        assert!(guard < 40, "Tab never reached the bottom-left panel");
     }
     f.key(VK_TAB, 0);
     assert_eq!(focused(&f), WidgetId::TerminalSettingsCopyOnSelect);
@@ -572,6 +576,17 @@ fn tab_walks_bell_then_clipboard_toggles_then_cancel_and_space_flips_each_toggle
     f.key(VK_TAB, 0);
     assert_eq!(focused(&f), WidgetId::TerminalSettingsRightClickPaste);
     f.key(VK_SPACE, 0);
+    f.key(VK_TAB, 0);
+    assert_eq!(focused(&f), WidgetId::TerminalSettingsCancel);
+
+    // Ctrl+Shift+Tab: Terminal -> Notifications (wraps back).
+    f.key(VK_TAB, MOD_CTRL | MOD_SHIFT);
+    assert_eq!(
+        focused(&f),
+        WidgetId::TerminalSettingsTab(SettingsTab::Notifications)
+    );
+    f.key(VK_TAB, 0);
+    assert_eq!(focused(&f), WidgetId::TerminalSettingsBellMode);
     f.key(VK_TAB, 0);
     assert_eq!(focused(&f), WidgetId::TerminalSettingsOsNotifications);
     // Space turns OS Notifications off, so Tab skips the disabled Hide Message.
@@ -584,6 +599,7 @@ fn tab_walks_bell_then_clipboard_toggles_then_cancel_and_space_flips_each_toggle
     };
     assert!(!state.copy_on_select, "Space flipped Copy on Select");
     assert!(!state.right_click_paste, "Space flipped Right-Click Paste");
+    assert!(!state.os_notifications, "Space flipped OS Notifications");
 }
 
 // ---- v0.4.23: mouse input and the attention state ---------------------------

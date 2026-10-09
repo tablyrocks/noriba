@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use noriba_gallery::primitives::Rect;
 use noriba_gui::app::App;
 use noriba_gui::state::app_state::ToastItem;
+use noriba_gui::state::modal::terminal_settings::SettingsTab;
 use noriba_gui::state::modal::{AboutInfo, Modal, ModalAnimation};
 use noriba_gui::state::session_status::{CommandRecord, CompletionToast};
 use noriba_render::snapshot::{self, Image};
@@ -80,6 +81,16 @@ fn scene_terminal_settings(app: &mut App) {
         .push(Modal::terminal_settings(&terminal, false, fonts));
     settle_modal(app);
 }
+fn scene_settings_tab(app: &mut App, tab: SettingsTab) {
+    scene_terminal_settings(app);
+    app.test_with_top_settings_state(|s| s.set_tab(tab));
+}
+fn scene_settings_appearance(app: &mut App) {
+    scene_settings_tab(app, SettingsTab::Appearance)
+}
+fn scene_settings_notifications(app: &mut App) {
+    scene_settings_tab(app, SettingsTab::Notifications)
+}
 fn scene_toasts(app: &mut App) {
     scene_base(app);
     let tid = app.test_state_mut().active_terminal.expect("active");
@@ -144,6 +155,8 @@ const SCENES: &[(&str, Setup, Option<Rect>)] = &[
     ("base", scene_base, None),
     ("modal-confirm", scene_modal_confirm, None),
     ("terminal-settings", scene_terminal_settings, None),
+    ("settings-appearance", scene_settings_appearance, None),
+    ("settings-notifications", scene_settings_notifications, None),
     ("modal-about", scene_about, None),
     ("toasts", scene_toasts, None),
     ("badges", scene_badges, None),

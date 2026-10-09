@@ -53,7 +53,7 @@ pub struct IconButton {
     /// Overrides the default icon color. `None` means the variant's
     /// natural color (Ghost → on_surface_variant, Filled → primary).
     pub tint: Option<Rgb>,
-    /// Optional tooltip or accessible label (e.g. "Terminal Settings (Ctrl+,)").
+    /// Optional tooltip or accessible label (e.g. "Settings (Ctrl+,)").
     pub label: Option<String>,
 }
 

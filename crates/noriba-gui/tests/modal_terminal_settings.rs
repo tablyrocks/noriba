@@ -5,7 +5,9 @@ use noriba_config::settings::{ClipboardSettings, NotificationSettings, TerminalS
 use noriba_config::{BellStyle, SerdeCursorStyle};
 use noriba_gallery::primitives::{KeyMods, Rect};
 use noriba_gui::state::modal::terminal_settings::BottomLeftPanel;
-use noriba_gui::state::modal::terminal_settings::{TerminalSettingsFocus, TerminalSettingsState};
+use noriba_gui::state::modal::terminal_settings::{
+    SettingsTab, TerminalSettingsFocus, TerminalSettingsState,
+};
 use noriba_gui::state::modal::{Modal, ModalForm, ModalKeyAction, handle_modal_key};
 use noriba_gui::widget_id::WidgetId;
 use noriba_gui::widget_tree::node::ModalFormView;
@@ -51,6 +53,7 @@ fn initial_focus_is_font_filter() {
 
 #[test]
 fn tab_cycles_across_all_controls() {
+    // v0.5.3: Tab walks the current tab only (strip, controls, Cancel, Save).
     let current = TerminalSettings::default();
     let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
 
@@ -60,120 +63,120 @@ fn tab_cycles_across_all_controls() {
         WidgetId::TerminalSettingsFontFilter
     );
 
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::FontList);
-    assert_eq!(
-        state.focused_widget_id(),
-        WidgetId::TerminalSettingsFontItem(state.font_list_selected_row)
-    );
+    let terminal_tab = [
+        (
+            TerminalSettingsFocus::FontList,
+            WidgetId::TerminalSettingsFontItem(state.font_list_selected_row),
+        ),
+        (
+            TerminalSettingsFocus::FontSizeField,
+            WidgetId::TerminalSettingsFontSizeField,
+        ),
+        (
+            TerminalSettingsFocus::FontSizeMinus,
+            WidgetId::TerminalSettingsFontSizeMinus,
+        ),
+        (
+            TerminalSettingsFocus::FontSizePlus,
+            WidgetId::TerminalSettingsFontSizePlus,
+        ),
+        (
+            TerminalSettingsFocus::CursorStyle(0),
+            WidgetId::TerminalSettingsCursorStyle(0),
+        ),
+        (
+            TerminalSettingsFocus::CursorBlink,
+            WidgetId::TerminalSettingsCursorBlink,
+        ),
+        (
+            TerminalSettingsFocus::ColorSchemeList,
+            WidgetId::TerminalSettingsColorSchemeItem(0),
+        ),
+        (
+            TerminalSettingsFocus::WslTranslatePaths,
+            WidgetId::TerminalSettingsWslDrop,
+        ),
+        (
+            TerminalSettingsFocus::CopyOnSelect,
+            WidgetId::TerminalSettingsCopyOnSelect,
+        ),
+        (
+            TerminalSettingsFocus::RightClickPaste,
+            WidgetId::TerminalSettingsRightClickPaste,
+        ),
+        (
+            TerminalSettingsFocus::Cancel,
+            WidgetId::TerminalSettingsCancel,
+        ),
+        (TerminalSettingsFocus::Save, WidgetId::TerminalSettingsSave),
+        (
+            TerminalSettingsFocus::Tabs,
+            WidgetId::TerminalSettingsTab(SettingsTab::Terminal),
+        ),
+        (
+            TerminalSettingsFocus::FontFilter,
+            WidgetId::TerminalSettingsFontFilter,
+        ),
+    ];
+    for (focus, widget) in &terminal_tab {
+        state.focus_next();
+        assert_eq!(state.focused_control, *focus);
+        assert_eq!(state.focused_widget_id(), *widget);
+    }
 
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::FontSizeField);
-    assert_eq!(
-        state.focused_widget_id(),
-        WidgetId::TerminalSettingsFontSizeField
-    );
-
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::FontSizeMinus);
-    assert_eq!(
-        state.focused_widget_id(),
-        WidgetId::TerminalSettingsFontSizeMinus
-    );
-
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::FontSizePlus);
-    assert_eq!(
-        state.focused_widget_id(),
-        WidgetId::TerminalSettingsFontSizePlus
-    );
-
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::CursorStyle(0));
-    assert_eq!(
-        state.focused_widget_id(),
-        WidgetId::TerminalSettingsCursorStyle(0)
-    );
-
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::CursorBlink);
-    assert_eq!(
-        state.focused_widget_id(),
-        WidgetId::TerminalSettingsCursorBlink
-    );
-
-    state.focus_next();
+    // Shift+Tab wraps back through the strip to Save
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::Tabs);
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::Save);
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
+    state.focus_prev();
     assert_eq!(
         state.focused_control,
-        TerminalSettingsFocus::ColorSchemeList
+        TerminalSettingsFocus::RightClickPaste
     );
-    assert_eq!(
-        state.focused_widget_id(),
-        WidgetId::TerminalSettingsColorSchemeItem(0)
-    );
-
-    state.focus_next();
+    state.focus_prev();
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
+    state.focus_prev();
     assert_eq!(
         state.focused_control,
         TerminalSettingsFocus::WslTranslatePaths
     );
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsWslDrop);
 
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
-    assert_eq!(
-        state.focused_widget_id(),
-        WidgetId::TerminalSettingsBellMode
-    );
-
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
-    state.focus_next();
-    assert_eq!(
-        state.focused_control,
-        TerminalSettingsFocus::RightClickPaste
-    );
-
-    state.focus_next();
-    assert_eq!(
-        state.focused_control,
-        TerminalSettingsFocus::OsNotifications
-    );
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::HideMessage);
-
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsCancel);
-
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::Save);
-    assert_eq!(state.focused_widget_id(), WidgetId::TerminalSettingsSave);
-
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::FontFilter);
-
-    // Shift+Tab wraps back to Save
+    // The Notifications tab: Bell, OS Notifications, Hide Message.
+    state.os_notifications = true;
+    state.set_tab(SettingsTab::Notifications);
+    let notifications_tab = [
+        (
+            TerminalSettingsFocus::BellMode,
+            WidgetId::TerminalSettingsBellMode,
+        ),
+        (
+            TerminalSettingsFocus::OsNotifications,
+            WidgetId::TerminalSettingsOsNotifications,
+        ),
+        (
+            TerminalSettingsFocus::HideMessage,
+            WidgetId::TerminalSettingsHideMessage,
+        ),
+        (
+            TerminalSettingsFocus::Cancel,
+            WidgetId::TerminalSettingsCancel,
+        ),
+        (TerminalSettingsFocus::Save, WidgetId::TerminalSettingsSave),
+        (
+            TerminalSettingsFocus::Tabs,
+            WidgetId::TerminalSettingsTab(SettingsTab::Notifications),
+        ),
+    ];
+    for (focus, widget) in &notifications_tab {
+        state.focus_next();
+        assert_eq!(state.focused_control, *focus);
+        assert_eq!(state.focused_widget_id(), *widget);
+    }
     state.focus_prev();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Save);
-    state.focus_prev();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
-    state.focus_prev();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::HideMessage);
-    state.focus_prev();
-    assert_eq!(
-        state.focused_control,
-        TerminalSettingsFocus::OsNotifications
-    );
-    state.focus_prev();
-    assert_eq!(
-        state.focused_control,
-        TerminalSettingsFocus::RightClickPaste
-    );
-    state.focus_prev();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
-    state.focus_prev();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
 }
 
 #[test]
@@ -784,6 +787,13 @@ fn bottom_left_panel_follows_the_build_target() {
 #[test]
 fn option_panel_takes_the_wsl_slot_in_tab_order() {
     let mut state = option_panel_state(OptionAsMeta::Left);
+    assert_eq!(
+        state.bottom_left_focus(),
+        TerminalSettingsFocus::OptionAsMeta
+    );
+    let order = state.focus_order();
+    assert!(order.contains(&TerminalSettingsFocus::OptionAsMeta));
+    assert!(!order.contains(&TerminalSettingsFocus::WslTranslatePaths));
     state.focused_control = TerminalSettingsFocus::ColorSchemeList;
     state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::OptionAsMeta);
@@ -792,7 +802,7 @@ fn option_panel_takes_the_wsl_slot_in_tab_order() {
         WidgetId::TerminalSettingsOptionAsMeta
     );
     state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
+    assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
     state.focus_prev();
     assert_eq!(state.focused_control, TerminalSettingsFocus::OptionAsMeta);
     state.focus_prev();
@@ -867,10 +877,11 @@ fn clipboard_row_sits_below_the_bottom_row_and_above_the_footer() {
     assert!(*copy_on && *paste_on);
     assert_eq!(copy_id, &WidgetId::TerminalSettingsCopyOnSelect);
     assert_eq!(paste_id, &WidgetId::TerminalSettingsRightClickPaste);
-    // Same columns as the bottom row, 60 DIP below it.
+    // The bottom-left column and the one 250 DIP right of it, 60 DIP below
+    // the bottom-left row (v0.5.3: Bell moved to the Notifications tab).
     assert_eq!(copy_rect.x, view.bottom_left.0.x);
-    assert_eq!(paste_rect.x, view.bell_mode.0.x);
-    assert_eq!(copy_rect.y, view.bell_mode.0.y + 60.0);
+    assert_eq!(paste_rect.x, view.bottom_left.0.x + 250.0);
+    assert_eq!(copy_rect.y, view.bottom_left.0.y + 60.0);
     assert_eq!((copy_rect.width, copy_rect.height), (230.0, 28.0));
     assert_eq!(paste_rect.y, copy_rect.y);
     // Clear of the footer buttons.
@@ -878,11 +889,18 @@ fn clipboard_row_sits_below_the_bottom_row_and_above_the_footer() {
 }
 
 #[test]
-fn terminal_settings_modal_is_660_tall_in_a_roomy_viewport() {
+fn terminal_settings_modal_is_600_tall_in_a_roomy_viewport() {
     let current = TerminalSettings::default();
-    let modal = Modal::terminal_settings(&current, false, sample_fonts());
+    let mut modal = Modal::terminal_settings(&current, false, sample_fonts());
     let frame = modal.frame_rect(VIEWPORT);
-    assert_eq!((frame.width, frame.height), (540.0, 660.0));
+    assert_eq!((frame.width, frame.height), (540.0, 600.0));
+    // The size is fixed: switching tabs does not change it.
+    for tab in SettingsTab::ALL {
+        if let ModalForm::TerminalSettings(state) = &mut modal.form {
+            state.set_tab(tab);
+        }
+        assert_eq!(modal.frame_rect(VIEWPORT), frame, "{tab:?}");
+    }
 }
 
 #[test]
@@ -954,10 +972,12 @@ fn clipboard_toggles_start_enabled_and_follow_with_clipboard() {
 }
 
 #[test]
-fn tab_order_visits_the_clipboard_toggles_after_bell() {
+fn tab_order_visits_the_clipboard_toggles_after_the_bottom_left_panel() {
+    // v0.5.3: Bell moved to the Notifications tab, so the Clipboard toggles
+    // follow the bottom-left panel and lead to Cancel.
     let current = TerminalSettings::default();
     let mut state = TerminalSettingsState::new(&current, false, sample_fonts());
-    state.focused_control = TerminalSettingsFocus::BellMode;
+    state.focused_control = TerminalSettingsFocus::WslTranslatePaths;
     state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
     assert_eq!(
@@ -974,17 +994,8 @@ fn tab_order_visits_the_clipboard_toggles_after_bell() {
         WidgetId::TerminalSettingsRightClickPaste
     );
     state.focus_next();
-    assert_eq!(
-        state.focused_control,
-        TerminalSettingsFocus::OsNotifications
-    );
-    state.focus_next();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::HideMessage);
-    state.focus_next();
     assert_eq!(state.focused_control, TerminalSettingsFocus::Cancel);
 
-    state.focus_prev();
-    state.focus_prev();
     state.focus_prev();
     assert_eq!(
         state.focused_control,
@@ -993,7 +1004,10 @@ fn tab_order_visits_the_clipboard_toggles_after_bell() {
     state.focus_prev();
     assert_eq!(state.focused_control, TerminalSettingsFocus::CopyOnSelect);
     state.focus_prev();
-    assert_eq!(state.focused_control, TerminalSettingsFocus::BellMode);
+    assert_eq!(
+        state.focused_control,
+        TerminalSettingsFocus::WslTranslatePaths
+    );
 }
 
 #[test]
@@ -1033,12 +1047,13 @@ fn space_and_enter_flip_the_focused_clipboard_toggle() {
 
 #[test]
 fn every_control_fits_inside_the_frame_in_a_700_dip_window() {
-    // v0.4.15 W-18 (height 580 -> 660 in v0.5.2): in a ~700 DIP tall window the
-    // modal keeps its 660 DIP height, so the Clipboard and Notifications rows,
-    // the hint and Save / Cancel must all be on screen
-    // and must not overlap each other. (Rows overlapping the footer below a
-    // ~540 to ~620 DIP modal is a known gap tracked in roadmap §5.3 and
-    // deliberately not asserted.)
+    // v0.4.15 W-18 (height 580 -> 660 in v0.5.2, 600 with the v0.5.3 tabs):
+    // in a ~700 DIP tall window the modal keeps its 600 DIP height, so every
+    // control of each tab (the Terminal tab's Clipboard row; the
+    // Notifications tab's Bell and OS rows and the hint) and Save / Cancel
+    // must be on screen and must not overlap each other. (Rows overlapping
+    // the footer in a window too short for the 600 DIP modal is a known gap
+    // tracked in roadmap §5.3 and deliberately not asserted.)
     let viewport = Rect {
         x: 0.0,
         y: 0.0,
@@ -1049,35 +1064,59 @@ fn every_control_fits_inside_the_frame_in_a_700_dip_window() {
     let mut modal = Modal::terminal_settings(&current, false, sample_fonts())
         .with_os_notify(&NotificationSettings::default(), Some("hint"));
     let frame = modal.frame_rect(viewport);
-    assert_eq!((frame.width, frame.height), (540.0, 660.0));
+    assert_eq!((frame.width, frame.height), (540.0, 600.0));
     assert!(Rect::contains_rect(&viewport, &frame), "frame on screen");
+
+    let check = |rows: &[(&str, Rect)]| {
+        for (name, rect) in rows {
+            assert!(
+                frame.contains_rect(rect),
+                "{name} {rect:?} lies outside the frame {frame:?}"
+            );
+        }
+        for (i, (name_a, a)) in rows.iter().enumerate() {
+            for (name_b, b) in &rows[i + 1..] {
+                let overlap =
+                    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom();
+                assert!(!overlap, "{name_a} {a:?} overlaps {name_b} {b:?}");
+            }
+        }
+    };
+
     let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], viewport) else {
         panic!("TerminalSettings view expected");
     };
-    let rows = [
+    let tabs: Vec<(&str, Rect)> = view.tabs.iter().map(|t| (t.1, t.0)).collect();
+    let mut terminal = tabs.clone();
+    terminal.extend([
+        ("font_filter", view.font_filter.rect),
+        ("cursor_blink", view.cursor_blink.0),
+        ("scheme_list", view.scheme_list_rect),
+        ("scheme_preview", view.scheme_preview_box_rect),
         ("bottom_left", view.bottom_left.0),
-        ("bell_mode", view.bell_mode.0),
         ("copy_on_select", view.copy_on_select.0),
         ("right_click_paste", view.right_click_paste.0),
+        ("cancel", view.cancel_button.rect),
+        ("save", view.save_button.rect),
+    ]);
+    check(&terminal);
+
+    if let ModalForm::TerminalSettings(state) = &mut modal.form {
+        state.set_tab(SettingsTab::Notifications);
+    }
+    let ModalFormView::TerminalSettings(view) = modal.build_form_view(&[], viewport) else {
+        panic!("TerminalSettings view expected");
+    };
+    let mut notifications = tabs;
+    notifications.extend([
+        ("bell_mode", view.bell_mode.0),
         ("os_notifications", view.os_notifications.0),
         ("hide_message", view.hide_message.0),
         ("os_notify_hint", view.os_notify_hint.as_ref().unwrap().0),
         ("cancel", view.cancel_button.rect),
         ("save", view.save_button.rect),
-    ];
-    for (name, rect) in &rows {
-        assert!(
-            frame.contains_rect(rect),
-            "{name} {rect:?} lies outside the frame {frame:?}"
-        );
-    }
-    for (i, (name_a, a)) in rows.iter().enumerate() {
-        for (name_b, b) in &rows[i + 1..] {
-            let overlap =
-                a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom();
-            assert!(!overlap, "{name_a} {a:?} overlaps {name_b} {b:?}");
-        }
-    }
+    ]);
+    check(&notifications);
 }
 
 #[test]
@@ -1101,7 +1140,8 @@ fn os_notification_buttons_toggle_and_hide_message_follows_the_master() {
 fn focus_order_visits_the_os_notification_buttons_and_skips_a_disabled_hide_message() {
     let mut s = TerminalSettingsState::new(&TerminalSettings::default(), false, sample_fonts());
     s.os_notifications = true;
-    s.focused_control = TerminalSettingsFocus::RightClickPaste;
+    s.set_tab(SettingsTab::Notifications);
+    s.focused_control = TerminalSettingsFocus::BellMode;
     s.focus_next();
     assert_eq!(s.focused_control, TerminalSettingsFocus::OsNotifications);
     s.focus_next();

@@ -321,15 +321,15 @@ tests = [
 
 [[item]]
 id = "CLIP-028"
-title = "Terminal Settings Tab order is Bell, Copy on Select, Right-Click Paste, Cancel; Space toggles the focused clipboard toggle"
+title = "Settings Tab order: Terminal tab bottom-left panel, Copy on Select, Right-Click Paste, Cancel; Notifications tab Bell, OS Notifications, Cancel (a disabled Hide Message skipped); Space toggles the focused toggle"
 introduced = "v0.4.15"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
-  "noriba-gui[test:modal_terminal_settings]::tab_order_visits_the_clipboard_toggles_after_bell",
+  "noriba-gui[test:modal_terminal_settings]::tab_order_visits_the_clipboard_toggles_after_the_bottom_left_panel",
   "noriba-gui[test:modal_terminal_settings]::space_and_enter_flip_the_focused_clipboard_toggle",
   "noriba-gui[test:modal_terminal_settings]::clicking_a_clipboard_toggle_flips_it_and_focuses_it",
-  "noriba-gui[test:mouse_clipboard_router]::tab_walks_bell_then_clipboard_toggles_then_cancel_and_space_flips_each_toggle",
+  "noriba-gui[test:mouse_clipboard_router]::tab_walks_each_tab_toggles_then_cancel_and_space_flips_each_toggle",
 ]
 
 [[item]]
@@ -346,14 +346,14 @@ tests = [
 
 [[item]]
 id = "CLIP-030"
-title = "Inline Terminal Settings (macOS; the Windows fallback) in a ~700 DIP window shows every control including the Clipboard and Notifications rows and Save / Cancel (overlaps below a ~540 to ~620 DIP modal are a known gap, roadmap 5.3; the Windows modal window is always 540 x 660 DIP)"
+title = "Inline Terminal Settings (macOS; the Windows fallback) in a ~700 DIP window shows every control including the Clipboard and Notifications rows and Save / Cancel (overlaps below a ~540 to ~620 DIP modal are a known gap, roadmap 5.3; the Windows modal window is always 540 x 600 DIP)"
 introduced = "v0.4.15"
 os = ["windows", "macos"]
 kind = "auto"
 tests = [
   "noriba-gui[test:modal_terminal_settings]::every_control_fits_inside_the_frame_in_a_700_dip_window",
   "noriba-gui[test:modal_terminal_settings]::clipboard_row_sits_below_the_bottom_row_and_above_the_footer",
-  "noriba-gui[test:modal_terminal_settings]::terminal_settings_modal_is_660_tall_in_a_roomy_viewport",
+  "noriba-gui[test:modal_terminal_settings]::terminal_settings_modal_is_600_tall_in_a_roomy_viewport",
 ]
 
 [[item]]
