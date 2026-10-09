@@ -3,9 +3,9 @@
   "release": "v0.5.2",
   "os": "macos",
   "os_version": "26.3.1",
-  "commit": "856a207724e37ec1355776273d50607c49daa82e",
+  "commit": "b9ae0a41911bbc8ca347a98290ffbbe5dbb41587",
   "dirty": false,
-  "started_at": "2026-10-09T02:17:47Z",
+  "started_at": "2026-10-09T03:23:14Z",
   "gates": {
     "build": "pass",
     "check-cross": "pass",
@@ -1525,6 +1525,7 @@
         "noriba-gui[lib]::os_notify::text::tests::body_prefers_body_then_title_then_fallback": "ok",
         "noriba-gui[lib]::os_notify::text::tests::hide_body_always_uses_the_fallback": "ok",
         "noriba-gui[lib]::os_notify::text::tests::sanitize_collapses_controls_and_caps_graphemes": "ok",
+        "noriba-gui[lib]::os_notify::text::tests::sanitize_replaces_xml_forbidden_noncharacters": "ok",
         "noriba-gui[lib]::os_notify::text::tests::title_is_project_slash_terminal": "ok"
       }
     },
@@ -1571,7 +1572,8 @@
       "tests": {
         "noriba-gui[lib]::os_notify::tests::hints_only_when_unavailable": "ok",
         "noriba-gui[test:modal_terminal_settings]::focus_order_visits_the_os_notification_buttons_and_skips_a_disabled_hide_message": "ok",
-        "noriba-gui[test:modal_terminal_settings]::os_notification_buttons_toggle_and_hide_message_follows_the_master": "ok"
+        "noriba-gui[test:modal_terminal_settings]::os_notification_buttons_toggle_and_hide_message_follows_the_master": "ok",
+        "noriba-gui[test:os_notify_pipeline]::terminal_settings_hint_follows_availability_while_open": "ok"
       }
     },
     "OSNOTIFY-007": {
@@ -2936,7 +2938,7 @@
     }
   },
   "test_totals": {
-    "passed": 2708,
+    "passed": 2710,
     "failed": 0,
     "ignored": 5
   }
