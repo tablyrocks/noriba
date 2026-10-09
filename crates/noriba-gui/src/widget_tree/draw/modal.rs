@@ -1,13 +1,13 @@
 use super::*;
 
-/// Full-viewport dim behind an open inline modal (spec §9.2): a flat black
+/// Full-viewport dim behind an open inline modal (spec §9.2): a flat `palette.scrim`
 /// fill at `0.4 * opacity`, `opacity` being `Modal::scrim_opacity`'s
 /// wall-clock fade so the scrim and the modal above it fade in/out
 /// together. Not used for a native modal window (v0.4.19), whose owner is
 /// disabled instead.
-pub(super) fn draw_scrim(canvas: &mut dyn Canvas, rect: Rect, opacity: f32) {
+pub(super) fn draw_scrim(canvas: &mut dyn Canvas, rect: Rect, opacity: f32, palette: &Palette) {
     let alpha = (0.4 * opacity).clamp(0.0, 1.0);
-    canvas.fill_rect(Bounds::from(rect), to_color(Rgb::new(0, 0, 0), alpha));
+    canvas.fill_rect(Bounds::from(rect), to_color(palette.scrim, alpha));
 }
 
 fn modal_title(form_view: &ModalFormView) -> &str {

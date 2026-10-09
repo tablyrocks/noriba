@@ -41,7 +41,8 @@ impl ModalButton {
 
     pub fn text_color(&self, palette: &Palette) -> Rgb {
         match self.kind {
-            ModalButtonKind::Primary | ModalButtonKind::Destructive => palette.surface,
+            ModalButtonKind::Primary => palette.on_primary,
+            ModalButtonKind::Destructive => palette.on_danger,
             ModalButtonKind::Secondary => palette.on_surface,
         }
     }

@@ -4,9 +4,9 @@
 //! for abnormal session terminations.
 
 use crate::primitives::{ElevationShadow, Icon, IconName, Rect, RoundedRect, StrokeSpec, Text};
-use crate::tokens::{Palette, Radius, Rgb, TextStyle};
+use crate::tokens::{Palette, Radius, TextStyle};
 use crate::ui_fonts::UiFonts;
-use crate::widgets::preview_card::{STATUS_FAILED_COLOR, STATUS_SUCCESS_COLOR};
+use crate::widgets::preview_card::StatusTone;
 use noriba_render::Canvas;
 
 pub const TOAST_WIDTH: f32 = 320.0;
@@ -326,7 +326,7 @@ impl ToastNotification {
             ),
             "Reconnect",
             TextStyle::LabelSm,
-            Rgb::new(255, 255, 255),
+            palette.on_primary,
         )
         .centered()
         .draw(canvas, fonts);
@@ -354,7 +354,7 @@ impl ToastNotification {
             ),
             "Delete",
             TextStyle::LabelSm,
-            Rgb::new(239, 68, 68),
+            palette.status_failed,
         )
         .centered()
         .draw(canvas, fonts);
@@ -369,11 +369,10 @@ impl ToastNotification {
         exit_code: Option<i32>,
         duration: std::time::Duration,
     ) {
-        let (glyph, color) = match exit_code {
-            Some(0) | None => ("✓", STATUS_SUCCESS_COLOR),
-            Some(_) => ("❌", STATUS_FAILED_COLOR),
+        let (glyph, tone) = match exit_code {
+            Some(0) | None => ("✓", StatusTone::Success),
+            Some(_) => ("❌", StatusTone::Failed),
         };
-        let (r, g, b, _) = color;
 
         // 1) Status glyph + terminal name header
         let title = format!("{glyph} {}", self.terminal_name);
@@ -389,7 +388,7 @@ impl ToastNotification {
             ),
             title,
             TextStyle::LabelMd,
-            Rgb::new(r, g, b),
+            tone.color(palette),
         )
         .draw(canvas, fonts);
 
@@ -477,7 +476,7 @@ impl ToastNotification {
             ),
             "Open reports folder",
             TextStyle::LabelSm,
-            Rgb::new(255, 255, 255),
+            palette.on_primary,
         )
         .centered()
         .draw(canvas, fonts);

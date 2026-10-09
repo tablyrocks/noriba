@@ -6,7 +6,7 @@
 //! (`App::rescale`).
 
 use noriba_gallery::primitives::ElevationShadow;
-use noriba_gallery::tokens::{Elevation, Radius};
+use noriba_gallery::tokens::{Elevation, Palette, Radius};
 use noriba_render::{RenderError, ShadowFactory};
 
 /// One baked shadow per elevation level the P3 widget tree uses. Every
@@ -31,11 +31,19 @@ pub struct PhaseShadows {
 /// run mid-frame; callers reach it from `App::new` and `App::rescale`.
 /// The factory dedupes by spec, so the `rescale` re-bake returns the
 /// existing bitmaps instead of growing the store.
-pub fn bake_all(factory: &mut dyn ShadowFactory) -> Result<PhaseShadows, RenderError> {
+pub fn bake_all(
+    factory: &mut dyn ShadowFactory,
+    palette: &Palette,
+) -> Result<PhaseShadows, RenderError> {
     let corner_radius = Radius::Default.px(0.0);
     Ok(PhaseShadows {
-        level1: ElevationShadow::new_baked(factory, Elevation::Level1, corner_radius)?,
-        level2: ElevationShadow::new_baked(factory, Elevation::Level2, corner_radius)?,
-        terminal_glow: ElevationShadow::new_baked(factory, Elevation::TerminalGlow, corner_radius)?,
+        level1: ElevationShadow::new_baked(factory, Elevation::Level1, corner_radius, palette)?,
+        level2: ElevationShadow::new_baked(factory, Elevation::Level2, corner_radius, palette)?,
+        terminal_glow: ElevationShadow::new_baked(
+            factory,
+            Elevation::TerminalGlow,
+            corner_radius,
+            palette,
+        )?,
     })
 }

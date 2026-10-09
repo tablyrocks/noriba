@@ -46,7 +46,7 @@ fn widget_tree_draws_and_hit_tests_sidebar() {
     let palette = Palette::mint_and_sky_studio_light();
     let animations = AnimationState::new();
     let mut factory = TestShadowFactory(0);
-    let shadows = bake_all(&mut factory).expect("TestShadowFactory never fails");
+    let shadows = bake_all(&mut factory, &palette).expect("TestShadowFactory never fails");
 
     let mut canvas = RecordingCanvas::new(2.0);
     let mut hits = HitTestMap::new();

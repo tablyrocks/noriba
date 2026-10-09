@@ -150,9 +150,9 @@ impl App {
                 .map(|s| s.to_theme_config())
                 .unwrap_or(config.theme);
         let painter = GridPainter::new(&*backend.font_loader(), &font_cfg, &theme_cfg, dpi_scale)?;
-        let shadows = crate::shadows::bake_all(&mut backend)?;
-        let fonts = UiFonts::new(backend.font_loader())?;
         let palette = Palette::mint_and_sky_studio_light();
+        let shadows = crate::shadows::bake_all(&mut backend, &palette)?;
+        let fonts = UiFonts::new(backend.font_loader())?;
 
         let cursor_style: CursorStyle = settings.terminal.cursor.style.into();
         let cursor_blinking = settings.terminal.cursor.blinking;

@@ -218,11 +218,11 @@ fn render_all() -> Result<Vec<Shot>> {
         // Built in the same order `Viewer::new` uses (see its doc
         // comment): shadows before the painter.
         let elevation_shadows = [
-            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0, &palette)
                 .context("bake Level1 shadow")?,
-            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0, &palette)
                 .context("bake Level2 shadow")?,
-            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0, &palette)
                 .context("bake TerminalGlow shadow")?,
         ];
         let mut painter = GridPainter::new(

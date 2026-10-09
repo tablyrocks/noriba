@@ -141,12 +141,13 @@ impl GalleryView {
         let fonts = UiFonts::new(backend.font_loader())
             .map_err(|e| anyhow::anyhow!("failed to create UiFonts: {:?}", e))?;
 
+        let palette = Palette::mint_and_sky_studio_light();
         let elevation_shadows = [
-            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0, &palette)
                 .map_err(|e| anyhow::anyhow!("failed to bake Level1 shadow: {:?}", e))?,
-            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0, &palette)
                 .map_err(|e| anyhow::anyhow!("failed to bake Level2 shadow: {:?}", e))?,
-            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0, &palette)
                 .map_err(|e| anyhow::anyhow!("failed to bake TerminalGlow shadow: {:?}", e))?,
         ];
 
@@ -165,7 +166,7 @@ impl GalleryView {
         let inner = GalleryInner {
             backend,
             fonts,
-            palette: Palette::mint_and_sky_studio_light(),
+            palette,
             elevation_shadows,
             grid_painter,
             sample: crate::sample_terminal::build(60, 18),

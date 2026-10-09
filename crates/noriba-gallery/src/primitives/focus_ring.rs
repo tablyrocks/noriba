@@ -23,7 +23,7 @@ impl FocusRing {
 impl FocusRing {
     pub fn draw(&self, canvas: &mut dyn Canvas, palette: &Palette) {
         // Halo: expand rect by 4px outward, stroke it 4px wide at
-        // 0.45 alpha of primary_teal_soft.
+        // 0.45 alpha of primary_soft.
         let halo = Bounds {
             left: self.rect.x - 2.0,
             top: self.rect.y - 2.0,

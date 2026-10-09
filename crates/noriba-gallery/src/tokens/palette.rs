@@ -83,6 +83,22 @@ pub struct Palette {
     pub attention: Rgb,
     /// v0.4.23: fill of a waiting sidebar row.
     pub attention_soft: Rgb,
+    /// Text on a `primary` fill (filled buttons).
+    pub on_primary: Rgb,
+    /// Text on a `danger` fill (destructive buttons).
+    pub on_danger: Rgb,
+    /// Modal scrim (alpha is applied by the drawer).
+    pub scrim: Rgb,
+    /// Visual bell flash over the terminal body.
+    pub bell_flash: Rgb,
+    /// Session status (preview card labels, completion toasts). They sit
+    /// on the dark terminal chrome in every theme.
+    pub status_running: Rgb,
+    pub status_success: Rgb,
+    pub status_failed: Rgb,
+    /// Tints of the elevation shadows (alpha lives in `elevation.rs`).
+    pub shadow_primary: Rgb,
+    pub shadow_secondary: Rgb,
 }
 
 impl Palette {
@@ -114,6 +130,15 @@ impl Palette {
             danger: Rgb::new(0xDC, 0x26, 0x26),
             attention: Rgb::new(0xF5, 0x9E, 0x0B),
             attention_soft: Rgb::new(0xFE, 0xF3, 0xC7),
+            on_primary: Rgb::new(0xFF, 0xFF, 0xFF),
+            on_danger: Rgb::new(0xFF, 0xFF, 0xFF),
+            scrim: Rgb::new(0x00, 0x00, 0x00),
+            bell_flash: Rgb::new(0xFF, 0xFF, 0xFF),
+            status_running: Rgb::new(0x3B, 0x82, 0xF6),
+            status_success: Rgb::new(0x22, 0xC5, 0x5E),
+            status_failed: Rgb::new(0xEF, 0x44, 0x44),
+            shadow_primary: Rgb::new(0x0D, 0x94, 0x88),
+            shadow_secondary: Rgb::new(0x02, 0x84, 0xC7),
         }
     }
 }
@@ -188,5 +213,19 @@ mod tests {
         assert!(r > 0.5, "danger.r should be > 0.5, was {}", r);
         assert!(g < 0.3, "danger.g should be < 0.3, was {}", g);
         assert!(b < 0.3, "danger.b should be < 0.3, was {}", b);
+    }
+
+    #[test]
+    fn mint_palette_carries_the_former_hard_coded_colors() {
+        let p = Palette::mint_and_sky_studio_light();
+        assert_eq!(p.on_primary, Rgb::new(0xFF, 0xFF, 0xFF));
+        assert_eq!(p.on_danger, Rgb::new(0xFF, 0xFF, 0xFF));
+        assert_eq!(p.scrim, Rgb::new(0, 0, 0));
+        assert_eq!(p.bell_flash, Rgb::new(0xFF, 0xFF, 0xFF));
+        assert_eq!(p.status_running, Rgb::new(0x3B, 0x82, 0xF6));
+        assert_eq!(p.status_success, Rgb::new(0x22, 0xC5, 0x5E));
+        assert_eq!(p.status_failed, Rgb::new(0xEF, 0x44, 0x44));
+        assert_eq!(p.shadow_primary, p.primary);
+        assert_eq!(p.shadow_secondary, p.secondary);
     }
 }

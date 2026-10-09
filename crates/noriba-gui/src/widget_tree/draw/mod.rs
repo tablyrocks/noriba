@@ -16,7 +16,7 @@ use noriba_gallery::primitives::{
     BodyMdCaretMetrics, ElevationShadow, FocusRing, IconName, InteractionState, ModalButton,
     ModalButtonKind, Rect, RoundedRect, StrokeSpec, Text, TextAlign, TextField as GalleryTextField,
 };
-use noriba_gallery::tokens::{Palette, Radius, Rgb, TextStyle};
+use noriba_gallery::tokens::{Palette, Radius, TextStyle};
 use noriba_gallery::ui_fonts::UiFonts;
 use noriba_gallery::widgets::{
     IconButton, IconButtonSize, IconButtonVariant, MainTerminalContainer, ModalFrame,
@@ -270,7 +270,7 @@ pub fn walk_and_draw(
                 opacity,
                 close_on_click: _,
             } => {
-                draw_scrim(canvas, *rect, *opacity);
+                draw_scrim(canvas, *rect, *opacity, palette);
                 if modal_active {
                     hits.push(*rect, 0.0, WidgetId::ModalScrim);
                 }

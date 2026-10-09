@@ -11,7 +11,7 @@ use crate::primitives::{
     ElevationShadow, IconName, InteractionState, Rect, RoundedRect, StrokeSpec, Text,
     hit_test_rounded_rect,
 };
-use crate::tokens::{Palette, Radius, TextStyle};
+use crate::tokens::{Palette, Radius, Rgb, TextStyle};
 use crate::ui_fonts::UiFonts;
 use crate::widgets::status_badges::{BADGE_SIZE_PX, BadgeKind, draw_emoji_badge};
 use crate::widgets::{
@@ -27,17 +27,27 @@ pub enum PreviewCardHit {
     Close,
 }
 
-/// Status colors reused by `MainTerminalContainer`'s header
-/// `StatusLabel` and by v0.4.6 completion toasts. Originally introduced
-/// alongside the `PreviewCard` status overlay strip, which was removed
-/// in the v0.4.6 revision so the strip never occludes terminal output;
-/// the color constants stay here because their remaining consumers still
-/// want a single source of truth for "running / success / failure" hues.
-pub const STATUS_RUNNING_COLOR: (u8, u8, u8, u8) = (0x3B, 0x82, 0xF6, 0xFF); // blue-500
-pub const STATUS_SUCCESS_COLOR: (u8, u8, u8, u8) = (0x22, 0xC5, 0x5E, 0xFF); // green-500
-pub const STATUS_FAILED_COLOR: (u8, u8, u8, u8) = (0xEF, 0x44, 0x44, 0xFF); // red-500
-/// v0.4.23: "waiting for input" (matches `Palette::attention`).
-pub const STATUS_WAITING_COLOR: (u8, u8, u8, u8) = (0xF5, 0x9E, 0x0B, 0xFF); // amber-500
+/// Role of a session status color; resolved against the palette when drawn
+/// (the status code that picks it has no palette). Reused by
+/// `MainTerminalContainer`'s header `StatusLabel` and by completion toasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusTone {
+    Running,
+    Success,
+    Failed,
+    Waiting,
+}
+
+impl StatusTone {
+    pub fn color(self, palette: &Palette) -> Rgb {
+        match self {
+            StatusTone::Running => palette.status_running,
+            StatusTone::Success => palette.status_success,
+            StatusTone::Failed => palette.status_failed,
+            StatusTone::Waiting => palette.attention,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct PreviewCard {

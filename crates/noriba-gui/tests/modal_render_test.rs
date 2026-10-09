@@ -120,7 +120,11 @@ fn a_native_terminal_settings_modal_registers_both_list_scrollbars() {
 
 #[test]
 fn an_inline_modal_still_dims_the_window_behind_a_scrim() {
-    let shadows = bake_all(&mut TestShadowFactory).expect("shadows bake");
+    let shadows = bake_all(
+        &mut TestShadowFactory,
+        &Palette::mint_and_sky_studio_light(),
+    )
+    .expect("shadows bake");
     let mut hits = HitTestMap::new();
     let mut canvas = RecordingCanvas::new(1.0);
     let viewport = Rect::new(0.0, 0.0, 800.0, 600.0);

@@ -70,12 +70,13 @@ impl Viewer {
         let mut backend =
             D2dBackend::new(hwnd, width, height, dpi_scale).context("D2dBackend::new")?;
         let fonts = UiFonts::new(backend.font_loader()).context("UiFonts::new")?;
+        let palette = Palette::mint_and_sky_studio_light();
         let elevation_shadows = [
-            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level1, 20.0, &palette)
                 .context("bake Level1 shadow")?,
-            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::Level2, 20.0, &palette)
                 .context("bake Level2 shadow")?,
-            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0)
+            ElevationShadow::new_baked(&mut backend, Elevation::TerminalGlow, 20.0, &palette)
                 .context("bake TerminalGlow shadow")?,
         ];
         // The backend already pinned the text rendering params
@@ -92,7 +93,7 @@ impl Viewer {
             hwnd,
             backend,
             fonts,
-            palette: Palette::mint_and_sky_studio_light(),
+            palette,
             elevation_shadows,
             grid_painter,
             sample: crate::sample_terminal::build(60, 18),

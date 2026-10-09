@@ -40,7 +40,7 @@ pub(super) fn draw_main_terminal_container(
     if let Some(alpha) = bell_flash_alpha
         && alpha > 0.0
     {
-        let color = to_color(Rgb::new(255, 255, 255), alpha);
+        let color = to_color(palette.bell_flash, alpha);
         let body = container.body_rect();
         let radius_px = MainTerminalContainer::RADIUS.px(body.height);
         canvas.push_clip(ClipShape::BottomRounded {

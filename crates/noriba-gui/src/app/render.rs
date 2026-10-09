@@ -900,7 +900,7 @@ impl App {
         }
         self.overlay_drawn = None;
         self.painter.set_dpi(self.dpi_scale);
-        match crate::shadows::bake_all(&mut self.backend) {
+        match crate::shadows::bake_all(&mut self.backend, &self.palette) {
             Ok(shadows) => self.shadows = shadows,
             Err(e) => tracing::warn!(error = %e, "shadow rebake failed; keeping prior bake"),
         }
