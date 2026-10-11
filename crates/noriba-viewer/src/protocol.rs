@@ -210,6 +210,42 @@ mod tests {
     }
 
     #[test]
+    fn msg_ipc_requests_roundtrip() {
+        let join = IpcRequest::MsgJoin {
+            terminal: "t1".into(),
+            role: "worker".into(),
+            desc: Some("DirectX tests".into()),
+            auto_enter: true,
+        };
+        assert_eq!(
+            decode_request(encode_request(&join).unwrap().trim_end()).unwrap(),
+            join
+        );
+
+        let send = IpcRequest::MsgSend {
+            terminal: "t1".into(),
+            target_id: Some("peer-a".into()),
+            target_role: None,
+            message: "ls -la".into(),
+            wait_secs: Some(5),
+            no_enter: false,
+            all: false,
+        };
+        assert_eq!(
+            decode_request(encode_request(&send).unwrap().trim_end()).unwrap(),
+            send
+        );
+
+        let status = IpcRequest::MsgStatus {
+            terminal: "t1".into(),
+        };
+        assert_eq!(
+            decode_request(encode_request(&status).unwrap().trim_end()).unwrap(),
+            status
+        );
+    }
+
+    #[test]
     fn unknown_version_and_garbage_are_errors() {
         assert!(
             decode_request(r#"{"v":2,"op":"close","terminal":"t"}"#)

@@ -1,0 +1,100 @@
+area = "messaging"
+title = "LAN terminal messaging (v0.5.4): mDNS discovery, mutual HMAC-SHA256 handshake, ChaCha20-Poly1305 encryption, noriba-cli commands, GUI badges, passcode per-project"
+
+[[item]]
+id = "MSG-001"
+title = "Cryptographic primitive & frame roundtrip: HKDF-SHA256 key derivation, AEAD encryption, tamper rejection"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::crypto::tests::test_project_hash_deterministic",
+  "noriba-messaging[lib]::crypto::tests::test_mutual_proof_verification",
+  "noriba-messaging[lib]::crypto::tests::test_session_key_derivation",
+  "noriba-messaging[lib]::protocol::tests::test_encrypt_decrypt_roundtrip",
+  "noriba-messaging[lib]::protocol::tests::test_tampered_ciphertext_fails",
+]
+
+[[item]]
+id = "MSG-002"
+title = "Handshake state machine: mutual challenge-response with matching passcode succeeds, wrong passcode rejected"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::net::tests::test_handshake_and_send_roundtrip",
+  "noriba-messaging[lib]::net::tests::test_handshake_wrong_key_rejected",
+]
+
+[[item]]
+id = "MSG-003"
+title = "Config persistence: PersistedProject optional passcode serde, roundtrip, backward compatibility"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-config[lib]::workspace::tests::passcode_round_trips_through_toml",
+  "noriba-config[lib]::workspace::tests::missing_passcode_defaults_to_none_backward_compatible",
+]
+
+[[item]]
+id = "MSG-004"
+title = "Local IPC messaging commands: MsgJoin, MsgLeave, MsgStatus, MsgList, MsgSend"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::protocol::tests::msg_ipc_requests_roundtrip",
+]
+
+[[item]]
+id = "MSG-005"
+title = "CLI commands and aliases: noriba-cli msg join/leave/status/list/send, stdin piping, secret-zero on CLI flags"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-viewer[lib]::protocol::tests::msg_ipc_requests_roundtrip",
+]
+
+[[item]]
+id = "MSG-006"
+title = "GUI integration: messaging status badges (⚡ MsgAutoEnter, ⏸️ MsgManual) on sidebar, preview cards, and main header"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gallery[lib]::widgets::status_badges::tests::badge_kinds_render_correct_glyphs",
+  "noriba-gui[test:layout_tree]::unread_bell_propagates_to_terminal_row_and_preview_card",
+]
+
+[[item]]
+id = "MSG-007"
+title = "Project modal passcode input: NewProject & RenameProject have 4 focusables, Tab cycles, passcode persisted to Project"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-gui[test:modal_focus_trap]::tab_from_last_focusable_wraps_to_first_new_project",
+  "noriba-gui[test:modal_focus_trap]::shift_tab_from_first_wraps_to_last_new_project",
+  "noriba-gui[test:modal_hit_test]::build_form_view_name_entry_has_text_field_and_two_buttons",
+  "noriba-gui[test:modal_render_test]::a_native_name_entry_modal_registers_its_field_and_buttons_in_client_coordinates",
+]
+
+[[item]]
+id = "MSG-008"
+title = "Physical cross-machine messaging: zero-conf mDNS discovery and authenticated bidirectional terminal injection between Windows and Apple Silicon macOS"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "manual"
+steps = [
+  "Launch noriba on Machine A (Windows 11) with a project configured with passcode 'secret123'.",
+  "Launch noriba on Machine B (macOS M4) with a project configured with matching passcode 'secret123'.",
+  "On Machine A, run: noriba-cli msg join --name peer-a --role worker --auto-enter",
+  "On Machine B, run: noriba-cli msg join --name peer-b --role manager",
+  "Verify '⚡ worker' badge appears on Machine A and '⏸️ manager' appears on Machine B.",
+  "From Machine B, run: noriba-cli msg send --target peer-a 'echo Hello from Mac'",
+  "Verify text 'echo Hello from Mac' is received and executed in Machine A's terminal.",
+  "From Machine A, run: noriba-cli msg send --target peer-b 'echo Hello from Windows'",
+  "Verify text 'echo Hello from Windows' is received in Machine B's terminal.",
+]

@@ -63,3 +63,20 @@ pub fn draw_emoji_badge(
     .centered()
     .draw(canvas, fonts);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn badge_kinds_render_correct_glyphs() {
+        assert_eq!(BadgeKind::Dead.glyph(), "👻");
+        assert_eq!(BadgeKind::Failed.glyph(), "🔺");
+        assert_eq!(BadgeKind::Attention.glyph(), "✋");
+        assert_eq!(BadgeKind::Bell.glyph(), "🔊");
+        assert_eq!(BadgeKind::Running.glyph(), "⏳");
+        assert_eq!(BadgeKind::ViewerOpened.glyph(), "📄");
+        assert_eq!(BadgeKind::MsgAutoEnter.glyph(), "⚡");
+        assert_eq!(BadgeKind::MsgManual.glyph(), "⏸️");
+    }
+}

@@ -96,6 +96,7 @@ pub fn bind_dynamic_listener() -> Result<(TcpListener, u16), Box<dyn std::error:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::read_encrypted_frame;
     use std::thread;
 
     #[test]
