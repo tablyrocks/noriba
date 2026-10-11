@@ -46,10 +46,12 @@ pub struct Modal {
 pub enum ModalForm {
     NewProject {
         text_field: TextField,
+        passcode_field: TextField,
     },
     RenameProject {
         pid: ProjectId,
         text_field: TextField,
+        passcode_field: TextField,
     },
     DeleteProject {
         pid: ProjectId,
@@ -232,9 +234,22 @@ impl Modal {
     }
 
     pub fn text_field_mut(&mut self) -> Option<&mut TextField> {
+        let ordinal = self.focused_ordinal;
         match &mut self.form {
-            ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
-                Some(text_field)
+            ModalForm::NewProject {
+                text_field,
+                passcode_field,
+            }
+            | ModalForm::RenameProject {
+                text_field,
+                passcode_field,
+                ..
+            } => {
+                if ordinal == 1 {
+                    Some(passcode_field)
+                } else {
+                    Some(text_field)
+                }
             }
             ModalForm::TerminalSettings(state) => match state.focused_control {
                 terminal_settings::TerminalSettingsFocus::FontFilter => {
@@ -250,9 +265,22 @@ impl Modal {
     }
 
     pub fn text_field(&self) -> Option<&TextField> {
+        let ordinal = self.focused_ordinal;
         match &self.form {
-            ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
-                Some(text_field)
+            ModalForm::NewProject {
+                text_field,
+                passcode_field,
+            }
+            | ModalForm::RenameProject {
+                text_field,
+                passcode_field,
+                ..
+            } => {
+                if ordinal == 1 {
+                    Some(passcode_field)
+                } else {
+                    Some(text_field)
+                }
             }
             ModalForm::TerminalSettings(state) => match state.focused_control {
                 terminal_settings::TerminalSettingsFocus::FontFilter => Some(&state.font_filter),
@@ -283,7 +311,7 @@ impl Modal {
 
     pub fn focusable_count(&self) -> usize {
         match &self.form {
-            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 3,
+            ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => 4,
             ModalForm::DeleteProject { .. }
             | ModalForm::CloseTerminal { .. }
             | ModalForm::ExitApp { .. } => 2,
@@ -298,8 +326,9 @@ impl Modal {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
                 match self.focused_ordinal {
                     0 => WidgetId::ModalTextField,
-                    1 => WidgetId::ModalPrimaryButton,
-                    2 => WidgetId::ModalSecondaryButton,
+                    1 => WidgetId::ModalPasscodeField,
+                    2 => WidgetId::ModalPrimaryButton,
+                    3 => WidgetId::ModalSecondaryButton,
                     _ => WidgetId::ModalTextField,
                 }
             }
@@ -373,12 +402,14 @@ impl Modal {
         };
 
         let name_conflict_error = match &self.form {
-            ModalForm::NewProject { text_field } => {
+            ModalForm::NewProject { text_field, .. } => {
                 let name = text_field.text.trim();
                 (!name.is_empty() && name_conflicts(projects, name, None))
                     .then(|| "A project with that name already exists.".to_string())
             }
-            ModalForm::RenameProject { pid, text_field } => {
+            ModalForm::RenameProject {
+                pid, text_field, ..
+            } => {
                 let name = text_field.text.trim();
                 (!name.is_empty() && name_conflicts(projects, name, Some(*pid)))
                     .then(|| "A project with that name already exists.".to_string())
@@ -387,23 +418,32 @@ impl Modal {
         };
 
         match &mut self.form {
-            ModalForm::NewProject { text_field } | ModalForm::RenameProject { text_field, .. } => {
+            ModalForm::NewProject {
+                text_field,
+                passcode_field,
+            }
+            | ModalForm::RenameProject {
+                text_field,
+                passcode_field,
+                ..
+            } => {
                 let body = frame.body_rect();
                 let tf_rect = Rect::new(
                     body.x + ModalFrame::BODY_PADDING_DIP,
-                    // Sit at the top of the body area so inline-error text
-                    // (drawn below the field, QA finding B7) clears the
-                    // footer buttons without collision.
                     body.y + ModalFrame::BODY_PADDING_DIP,
                     body.width - ModalFrame::BODY_PADDING_DIP * 2.0,
                     32.0,
                 );
-                // Keep the underlying TextField's own rect in sync with
-                // the geometry just computed — `update_ime_windows_for_text_field`
-                // reads `TextField::cursor_pixel_rect` (which is relative
-                // to `self.rect`) to position the IMM32 candidate window,
-                // and this is the only place that rect is ever assigned.
                 text_field.rect = tf_rect;
+
+                let passcode_rect = Rect::new(
+                    body.x + ModalFrame::BODY_PADDING_DIP,
+                    body.y + ModalFrame::BODY_PADDING_DIP + 40.0,
+                    body.width - ModalFrame::BODY_PADDING_DIP * 2.0,
+                    32.0,
+                );
+                passcode_field.rect = passcode_rect;
+
                 let btn_rects = frame.footer_button_rects(2);
                 ModalFormView::NameEntry {
                     title,
@@ -418,6 +458,17 @@ impl Modal {
                         widget_id: WidgetId::ModalTextField,
                         scroll_offset_dip: text_field.scroll_offset_dip,
                     }),
+                    passcode_field_view: Box::new(TextFieldView {
+                        rect: passcode_rect,
+                        text: passcode_field.text.clone(),
+                        cursor_pos: passcode_field.cursor_pos,
+                        selection: passcode_field.selection.clone(),
+                        focused: focused_ordinal == 1,
+                        placeholder: passcode_field.placeholder.clone(),
+                        ime: passcode_field.ime.clone(),
+                        widget_id: WidgetId::ModalPasscodeField,
+                        scroll_offset_dip: passcode_field.scroll_offset_dip,
+                    }),
                     error_text: name_conflict_error,
                     buttons: [
                         // Right-most = Primary (Create/Save)
@@ -426,7 +477,7 @@ impl Modal {
                             label: primary_label.into(),
                             kind: ModalButtonKind::Primary,
                             enabled: primary_enabled,
-                            focused: focused_ordinal == 1,
+                            focused: focused_ordinal == 2,
                             widget_id: WidgetId::ModalPrimaryButton,
                         },
                         // Left-of = Secondary (Cancel)
@@ -435,7 +486,7 @@ impl Modal {
                             label: "Cancel".into(),
                             kind: ModalButtonKind::Secondary,
                             enabled: true,
-                            focused: focused_ordinal == 2,
+                            focused: focused_ordinal == 3,
                             widget_id: WidgetId::ModalSecondaryButton,
                         },
                     ],
@@ -536,7 +587,7 @@ impl Modal {
     pub fn desired_size(&self) -> (f32, f32) {
         match &self.form {
             ModalForm::NewProject { .. } | ModalForm::RenameProject { .. } => {
-                (ModalFrame::DEFAULT_WIDTH_DIP, 180.0)
+                (ModalFrame::DEFAULT_WIDTH_DIP, 220.0)
             }
             ModalForm::DeleteProject { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 220.0),
             ModalForm::CloseTerminal { .. } => (ModalFrame::DEFAULT_WIDTH_DIP, 200.0),
@@ -593,11 +644,13 @@ impl Modal {
     pub(crate) fn primary_enabled(&self, projects: &[Project]) -> bool {
         // Name-entry primary is enabled only when validation passes.
         match &self.form {
-            ModalForm::NewProject { text_field } => {
+            ModalForm::NewProject { text_field, .. } => {
                 let name = text_field.text.trim();
                 !name.is_empty() && !name_conflicts(projects, name, None)
             }
-            ModalForm::RenameProject { pid, text_field } => {
+            ModalForm::RenameProject {
+                pid, text_field, ..
+            } => {
                 let name = text_field.text.trim();
                 !name.is_empty() && !name_conflicts(projects, name, Some(*pid))
             }
@@ -728,7 +781,7 @@ pub fn handle_modal_key_with(
     let focused_is_text_field = matches!(
         modal.form,
         ModalForm::NewProject { .. } | ModalForm::RenameProject { .. }
-    ) && modal.focused_ordinal == 0;
+    ) && (modal.focused_ordinal == 0 || modal.focused_ordinal == 1);
     let primary = scheme.primary_held(mods);
 
     match vk {

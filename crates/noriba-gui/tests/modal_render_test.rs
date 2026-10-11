@@ -80,6 +80,7 @@ fn a_native_name_entry_modal_registers_its_field_and_buttons_in_client_coordinat
     );
     for widget in [
         WidgetId::ModalTextField,
+        WidgetId::ModalPasscodeField,
         WidgetId::ModalPrimaryButton,
         WidgetId::ModalSecondaryButton,
     ] {

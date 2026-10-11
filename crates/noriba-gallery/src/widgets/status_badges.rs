@@ -15,6 +15,8 @@ pub enum BadgeKind {
     Bell,
     Running,
     ViewerOpened,
+    MsgAutoEnter,
+    MsgManual,
 }
 
 impl BadgeKind {
@@ -26,6 +28,8 @@ impl BadgeKind {
             BadgeKind::Bell => "🔊",
             BadgeKind::Running => "⏳",
             BadgeKind::ViewerOpened => "📄",
+            BadgeKind::MsgAutoEnter => "⚡",
+            BadgeKind::MsgManual => "⏸️",
         }
     }
 }

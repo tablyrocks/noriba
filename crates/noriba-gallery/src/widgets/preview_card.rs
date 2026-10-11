@@ -738,6 +738,7 @@ mod v0_4_6_tests {
             bell: true,
             failed: false,
             dead: true,
+            messaging_badge: None,
         });
         assert!(c.is_dead);
         assert!(c.has_unread_bell);
@@ -754,6 +755,7 @@ mod v0_4_6_tests {
             bell: false,
             failed: true,
             dead: true,
+            messaging_badge: None,
         });
         let failed = c.failed_badge_rect().expect("failed badge present");
         let dead = c.dead_badge_rect().expect("dead badge present");
@@ -769,6 +771,7 @@ mod v0_4_6_tests {
             bell: true,
             failed: false,
             dead: false,
+            messaging_badge: None,
         });
         let running = c.running_badge_rect().expect("running badge present");
         let bell = c.unread_bell_rect().expect("bell badge present");

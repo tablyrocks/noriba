@@ -147,6 +147,7 @@ fn draw_preview_card(
         failed: card.has_unread_failure,
         dead: card.is_dead,
         viewer_unseen: card.has_unseen_viewer,
+        messaging_badge: card.messaging_badge,
     };
     let widget = GalleryPreviewCard::new(card.rect, card.name.clone())
         .with_state(state)

@@ -27,6 +27,8 @@ pub struct TerminalBadges {
     pub dead: bool,
     /// A viewer was opened in this (inactive) terminal and not yet seen.
     pub viewer_unseen: bool,
+    /// v0.5.4: LAN messaging status badge (⚡ auto-enter or ⏸️ manual).
+    pub messaging_badge: Option<BadgeKind>,
 }
 
 impl TerminalBadges {
@@ -34,7 +36,10 @@ impl TerminalBadges {
     /// a waiting terminal gets no bell badge, even for a bell that rang
     /// before the wait began).
     pub fn stack(&self) -> Vec<BadgeKind> {
-        let mut out = Vec::with_capacity(6);
+        let mut out = Vec::with_capacity(7);
+        if let Some(msg_badge) = self.messaging_badge {
+            out.push(msg_badge);
+        }
         if self.dead {
             out.push(BadgeKind::Dead);
         }
@@ -435,6 +440,7 @@ mod v0_4_6_badge_tests {
             bell: false,
             failed: false,
             dead: false,
+            messaging_badge: None,
         };
         let one = TerminalBadges {
             viewer_unseen: false,
@@ -443,6 +449,7 @@ mod v0_4_6_badge_tests {
             bell: false,
             failed: false,
             dead: false,
+            messaging_badge: None,
         };
         let three = TerminalBadges {
             viewer_unseen: false,
@@ -451,6 +458,7 @@ mod v0_4_6_badge_tests {
             bell: true,
             failed: true,
             dead: false,
+            messaging_badge: None,
         };
         assert!(elision_margin_for(one) > elision_margin_for(none));
         assert!(elision_margin_for(three) > elision_margin_for(one));
@@ -465,6 +473,7 @@ mod v0_4_6_badge_tests {
             bell: false,
             failed: false,
             dead: false,
+            messaging_badge: None,
         };
         // base margin = 20px per v0.4.4
         assert_eq!(elision_margin_for(none), 20);
@@ -480,6 +489,7 @@ mod v0_4_6_badge_tests {
             bell: false,
             failed: false,
             dead: false,
+            messaging_badge: None,
         };
         assert_eq!(elision_margin_for(one), 40);
         let two = TerminalBadges {
@@ -489,6 +499,7 @@ mod v0_4_6_badge_tests {
             bell: true,
             failed: false,
             dead: false,
+            messaging_badge: None,
         };
         assert_eq!(elision_margin_for(two), 60);
     }
@@ -503,6 +514,7 @@ mod v0_4_6_badge_tests {
                 bell: true,
                 failed: false,
                 dead: false,
+                messaging_badge: None,
             });
         assert!(i.has_unread_bell);
         assert!(i.badges.bell);
@@ -517,6 +529,7 @@ mod v0_4_6_badge_tests {
             bell: true,
             failed: true,
             dead: true,
+            messaging_badge: None,
         };
         assert_eq!(
             all.stack(),

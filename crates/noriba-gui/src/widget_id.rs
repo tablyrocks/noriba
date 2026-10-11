@@ -84,6 +84,7 @@ pub enum WidgetId {
     /// otherwise close the modal for `scrim_close_ok` forms).
     ModalFrame,
     ModalTextField,
+    ModalPasscodeField,
     ModalPrimaryButton,
     ModalSecondaryButton,
     ModalDestructiveButton,

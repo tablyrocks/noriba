@@ -24,6 +24,7 @@ fn build_form_view_name_entry_has_text_field_and_two_buttons() {
     let view = m.build_form_view(&[], VIEWPORT);
     let ModalFormView::NameEntry {
         text_field_view,
+        passcode_field_view,
         buttons,
         ..
     } = view
@@ -34,6 +35,11 @@ fn build_form_view_name_entry_has_text_field_and_two_buttons() {
     assert_eq!(text_field_view.widget_id, WidgetId::ModalTextField);
     assert!(text_field_view.rect.width > 0.0);
     assert!(text_field_view.rect.height > 0.0);
+
+    assert_eq!(passcode_field_view.widget_id, WidgetId::ModalPasscodeField);
+    assert!(passcode_field_view.rect.width > 0.0);
+    assert!(passcode_field_view.rect.height > 0.0);
+    assert!(passcode_field_view.rect.y > text_field_view.rect.y);
 
     assert_eq!(buttons[0].widget_id, WidgetId::ModalPrimaryButton);
     assert_eq!(buttons[1].widget_id, WidgetId::ModalSecondaryButton);

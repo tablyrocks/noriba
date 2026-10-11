@@ -48,6 +48,8 @@ pub struct TerminalRow {
     pub is_waiting: bool,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
+    /// v0.5.4: LAN messaging status badge.
+    pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
 }
 
 /// One card in the `PreviewCarousel` (spec §4.1's `PreviewCard`). Card
@@ -74,6 +76,8 @@ pub struct PreviewCardLayout {
     pub is_waiting: bool,
     /// v0.5.0: a viewer opened in this terminal in the background and not yet seen.
     pub has_unseen_viewer: bool,
+    /// v0.5.4: LAN messaging status badge.
+    pub messaging_badge: Option<noriba_gallery::widgets::BadgeKind>,
 }
 
 /// Header data of the viewer card, shaped from `ViewerHub` by
@@ -225,6 +229,8 @@ pub enum ModalFormView {
         /// Boxed so the one-button Confirm variant does not leave this
         /// variant far larger than the rest (clippy::large_enum_variant).
         text_field_view: Box<TextFieldView>,
+        /// v0.5.4: LAN messaging passcode field (optional).
+        passcode_field_view: Box<TextFieldView>,
         buttons: [ButtonView; 2],
         /// Inline validation message shown below the text field, e.g.
         /// when the entered name conflicts with an existing project

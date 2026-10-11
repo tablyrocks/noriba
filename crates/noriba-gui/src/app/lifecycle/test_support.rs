@@ -336,7 +336,12 @@ impl App {
         let viewport = viewport_rect_for((800, 600), 1.0);
         self.refresh_modal_presentation();
         let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
-        apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
+        apply_session_badges(
+            &mut tree,
+            &self.sessions,
+            &self.state.attention,
+            self.messaging.as_ref(),
+        );
         tree
     }
 
@@ -362,7 +367,12 @@ impl App {
         let viewport = viewport_rect_for((width_px, height_px), scale);
         self.refresh_modal_presentation();
         let mut tree = build_widget_tree(&mut self.state, viewport, self.painter.cell_size());
-        apply_session_badges(&mut tree, &self.sessions, &self.state.attention);
+        apply_session_badges(
+            &mut tree,
+            &self.sessions,
+            &self.state.attention,
+            self.messaging.as_ref(),
+        );
         self.resize_all_project_sessions_to_layout(&tree);
 
         let clip = update_clip.map(|r| Bounds {

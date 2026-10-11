@@ -72,7 +72,7 @@ fn text_field_focused_char_maps_to_insert() {
 #[test]
 fn button_focused_char_is_ignored() {
     let mut m = Modal::new_project();
-    m.focused_ordinal = 1; // PrimaryButton
+    m.focused_ordinal = 2; // PrimaryButton (ordinal 1 is PasscodeField)
     assert!(matches!(
         handle_modal_key(&mut m, 0, KeyMods::default(), Some('a')),
         ModalKeyAction::Ignore

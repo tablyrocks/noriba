@@ -334,6 +334,7 @@ fn terminal_row(state: &AppState, terminal: &TerminalSpec, rect: Rect) -> Termin
         is_running: false,
         is_waiting: state.attention.contains_key(&terminal.id),
         has_unseen_viewer: state.viewer.has_unseen(terminal.id),
+        messaging_badge: None,
     }
 }
 
@@ -434,6 +435,7 @@ fn build_preview_carousel(state: &AppState, rect: Rect, main_rect: Rect) -> (Wid
                 is_running: false,
                 is_waiting: state.attention.contains_key(&term.id),
                 has_unseen_viewer: state.viewer.has_unseen(term.id),
+                messaging_badge: None,
             })
         })
         .collect();

@@ -99,11 +99,13 @@ fn draw_modal_contents(
     match form_view {
         ModalFormView::NameEntry {
             text_field_view,
+            passcode_field_view,
             buttons,
             error_text,
             ..
         } => {
             draw_modal_text_field(canvas, fonts, palette, text_field_view);
+            draw_modal_text_field(canvas, fonts, palette, passcode_field_view);
             if let Some(msg) = error_text {
                 draw_modal_field_error(canvas, fonts, palette, text_field_view, msg);
             }
@@ -164,10 +166,16 @@ pub(super) fn push_modal_hits(hits: &mut HitTestMap, rect: Rect, form_view: &Mod
     match form_view {
         ModalFormView::NameEntry {
             text_field_view,
+            passcode_field_view,
             buttons,
             ..
         } => {
             hits.push(text_field_view.rect, 0.0, text_field_view.widget_id.clone());
+            hits.push(
+                passcode_field_view.rect,
+                0.0,
+                passcode_field_view.widget_id.clone(),
+            );
             for b in buttons {
                 button(hits, b);
             }
