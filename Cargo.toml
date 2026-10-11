@@ -9,6 +9,7 @@ members = [
     "crates/noriba-gui",
     "crates/noriba-gallery",
     "crates/noriba-viewer",
+    "crates/noriba-messaging",
     "xtask",
 ]
 
