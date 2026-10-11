@@ -11,8 +11,39 @@ pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum IpcRequest {
-    Open { terminal: String, path: PathBuf },
-    Close { terminal: String },
+    Open {
+        terminal: String,
+        path: PathBuf,
+    },
+    Close {
+        terminal: String,
+    },
+    // v0.5.4 messaging operations
+    MsgJoin {
+        terminal: String,
+        role: String,
+        desc: Option<String>,
+        auto_enter: bool,
+    },
+    MsgLeave {
+        terminal: String,
+    },
+    MsgStatus {
+        terminal: String,
+    },
+    MsgList {
+        terminal: String,
+        role_filter: Option<String>,
+    },
+    MsgSend {
+        terminal: String,
+        target_id: Option<String>,
+        target_role: Option<String>,
+        message: String,
+        no_enter: bool,
+        all: bool,
+        wait_secs: Option<u64>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -27,6 +58,9 @@ pub struct IpcResponse {
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// v0.5.4: optional response payload (JSON string or formatted data).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
 }
 
 impl IpcResponse {
@@ -34,12 +68,21 @@ impl IpcResponse {
         Self {
             ok: true,
             error: None,
+            data: None,
+        }
+    }
+    pub fn ok_with_data(data: impl Into<String>) -> Self {
+        Self {
+            ok: true,
+            error: None,
+            data: Some(data.into()),
         }
     }
     pub fn err(msg: impl Into<String>) -> Self {
         Self {
             ok: false,
             error: Some(msg.into()),
+            data: None,
         }
     }
 }
