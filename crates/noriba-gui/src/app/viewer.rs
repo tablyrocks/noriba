@@ -153,6 +153,14 @@ impl App {
                 self.close_viewer(tid);
                 IpcResponse::ok()
             }
+            IpcRequest::MsgJoin { .. }
+            | IpcRequest::MsgLeave { .. }
+            | IpcRequest::MsgStatus { .. }
+            | IpcRequest::MsgList { .. }
+            | IpcRequest::MsgSend { .. } => {
+                // Routed to messaging daemon in Task 6
+                IpcResponse::err("messaging daemon not initialized")
+            }
         }
     }
 
