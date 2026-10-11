@@ -12,6 +12,8 @@ pub struct Project {
     pub id: ProjectId,
     pub name: String,
     pub is_default: bool,
+    /// v0.5.4: optional passcode for cross-machine terminal messaging.
+    pub passcode: Option<String>,
     pub terminals: Vec<TerminalSpec>,
 }
 
@@ -100,6 +102,7 @@ impl Project {
             id: ProjectId::new(),
             name: DEFAULT_PROJECT_NAME.into(),
             is_default: true,
+            passcode: None,
             terminals: vec![],
         }
     }

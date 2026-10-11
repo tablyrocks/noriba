@@ -36,6 +36,9 @@ pub struct PersistedProject {
     pub id: Uuid,
     pub name: String,
     pub is_default: bool,
+    /// v0.5.4: optional passcode for cross-machine terminal messaging isolation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passcode: Option<String>,
     #[serde(default)]
     pub terminals: Vec<PersistedTerminalSpec>,
 }
@@ -100,6 +103,7 @@ mod tests {
                 id: uuid::uuid!("01937a1b-3fe2-7000-8000-abcdef012345"),
                 name: "General".into(),
                 is_default: true,
+                passcode: None,
                 terminals: vec![PersistedTerminalSpec {
                     id: uuid::uuid!("01937a1b-3fe2-7001-8000-000000000001"),
                     name: "wsl".into(),

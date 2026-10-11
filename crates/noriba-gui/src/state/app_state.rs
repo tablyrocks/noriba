@@ -369,6 +369,7 @@ impl AppState {
             id: pid,
             name,
             is_default: false,
+            passcode: None,
             terminals: Vec::new(),
         };
         self.projects.push(project);
