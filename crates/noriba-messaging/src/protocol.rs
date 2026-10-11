@@ -1,8 +1,8 @@
 //! Wire protocol, payload structures, and AEAD framing for noriba-messaging.
 
 use chacha20poly1305::{
-    aead::{Aead, KeyInit},
     ChaCha20Poly1305, Nonce,
+    aead::{Aead, KeyInit},
 };
 use rand::RngCore;
 use serde::{Deserialize, Serialize};

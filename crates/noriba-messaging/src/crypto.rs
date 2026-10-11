@@ -18,8 +18,7 @@ pub fn compute_project_hash(project_name: &str, passcode: &str) -> String {
 
 /// Derives 32-byte shared master key: `HMAC-SHA256(Passcode, ProjectName)`
 pub fn derive_master_key(project_name: &str, passcode: &str) -> [u8; 32] {
-    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(passcode.as_bytes())
-        .expect("HMAC key");
+    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(passcode.as_bytes()).expect("HMAC key");
     mac.update(project_name.as_bytes());
     let mut key = [0u8; 32];
     key.copy_from_slice(&mac.finalize().into_bytes());
@@ -28,8 +27,7 @@ pub fn derive_master_key(project_name: &str, passcode: &str) -> [u8; 32] {
 
 /// Computes HMAC proof: `HMAC(Key, Nonce || Label)`
 pub fn compute_proof(key: &[u8; 32], nonce: &[u8; 32], label: &str) -> [u8; 32] {
-    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(key)
-        .expect("HMAC key");
+    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(key).expect("HMAC key");
     mac.update(nonce);
     mac.update(label.as_bytes());
     let mut proof = [0u8; 32];
@@ -39,8 +37,7 @@ pub fn compute_proof(key: &[u8; 32], nonce: &[u8; 32], label: &str) -> [u8; 32] 
 
 /// Constant-time verification of proof.
 pub fn verify_proof(key: &[u8; 32], nonce: &[u8; 32], label: &str, expected: &[u8; 32]) -> bool {
-    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(key)
-        .expect("HMAC key");
+    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(key).expect("HMAC key");
     mac.update(nonce);
     mac.update(label.as_bytes());
     mac.verify_slice(expected).is_ok()
