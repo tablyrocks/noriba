@@ -205,6 +205,7 @@ fn reconnect_of_a_dead_login_shell_relaunches_with_the_spawn_env() {
         id: ProjectId::new(),
         name: "p".into(),
         is_default: true,
+        passcode: None,
         terminals: vec![TerminalSpec {
             id: tid,
             shell: ShellChoice::LoginShell,

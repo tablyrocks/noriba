@@ -255,6 +255,7 @@ impl App {
             wake_fn,
             viewer_loader: None,
             viewer_ipc,
+            messaging: None,
             viewer_copy_request: 0,
             overlay: None,
             overlay_drawn: None,

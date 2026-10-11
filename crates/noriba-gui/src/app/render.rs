@@ -441,6 +441,7 @@ impl App {
         self.sync_terminal_cwds();
         self.run_notification_syncs();
         self.sync_viewer_requests();
+        self.sync_messaging_incoming();
         self.sync_viewer_activation();
         self.sync_viewer_documents();
 

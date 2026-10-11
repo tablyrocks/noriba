@@ -100,6 +100,8 @@ pub struct App {
     viewer_last_active: Option<TerminalId>,
     /// `noriba-cli` request queue (spec §6.3), drained in Phase A.
     viewer_ipc: Option<crate::viewer::ipc::IpcServer>,
+    /// v0.5.4: LAN terminal messaging daemon, bound to active project with passcode.
+    messaging: Option<crate::messaging::MessagingHost>,
     /// Bumped when the page should copy its selection (Task 18 mirrors it
     /// into `ViewerSurfaceSpec`).
     viewer_copy_request: u64,

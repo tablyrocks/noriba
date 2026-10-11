@@ -153,13 +153,132 @@ impl App {
                 self.close_viewer(tid);
                 IpcResponse::ok()
             }
-            IpcRequest::MsgJoin { .. }
-            | IpcRequest::MsgLeave { .. }
-            | IpcRequest::MsgStatus { .. }
-            | IpcRequest::MsgList { .. }
-            | IpcRequest::MsgSend { .. } => {
-                // Routed to messaging daemon in Task 6
-                IpcResponse::err("messaging daemon not initialized")
+            IpcRequest::MsgJoin {
+                terminal,
+                role,
+                desc,
+                auto_enter,
+            } => {
+                let Some(tid) = tid_of(&terminal, &self.state) else {
+                    return IpcResponse::err("unknown terminal");
+                };
+                self.ensure_messaging_host();
+                let Some(messaging) = &mut self.messaging else {
+                    return IpcResponse::err("no passcode configured for this project");
+                };
+                match messaging.join(tid, &role, desc.as_deref(), auto_enter) {
+                    Ok(()) => {
+                        self.mark_dirty();
+                        self.invalidate();
+                        IpcResponse::ok()
+                    }
+                    Err(e) => IpcResponse::err(format!("failed to join messaging: {e}")),
+                }
+            }
+            IpcRequest::MsgLeave { terminal } => {
+                let Some(tid) = tid_of(&terminal, &self.state) else {
+                    return IpcResponse::err("unknown terminal");
+                };
+                if let Some(messaging) = &mut self.messaging {
+                    let _ = messaging.leave(tid);
+                    self.mark_dirty();
+                    self.invalidate();
+                }
+                IpcResponse::ok()
+            }
+            IpcRequest::MsgStatus { terminal } => {
+                let Some(tid) = tid_of(&terminal, &self.state) else {
+                    return IpcResponse::err("unknown terminal");
+                };
+                self.ensure_messaging_host();
+                let Some(messaging) = &self.messaging else {
+                    return IpcResponse::err("no passcode configured for this project");
+                };
+                if let Some(info) = messaging.get_info(tid) {
+                    let mut data = format!(
+                        "Joined: true\nRole: {}\nAuto-Enter: {}",
+                        info.role,
+                        if info.auto_enter { "ON" } else { "OFF" }
+                    );
+                    if let Some(d) = &info.desc {
+                        data.push_str(&format!("\nDescription: {}", d));
+                    }
+                    IpcResponse::ok_with_data(data)
+                } else {
+                    IpcResponse::ok_with_data("Joined: false\nRole: none")
+                }
+            }
+            IpcRequest::MsgList {
+                terminal,
+                role_filter,
+            } => {
+                let Some(_tid) = tid_of(&terminal, &self.state) else {
+                    return IpcResponse::err("unknown terminal");
+                };
+                self.ensure_messaging_host();
+                let Some(messaging) = &self.messaging else {
+                    return IpcResponse::err("no passcode configured for this project");
+                };
+                match messaging.browse_peers(std::time::Duration::from_millis(500)) {
+                    Ok(peers) => {
+                        let filtered: Vec<_> = peers
+                            .into_iter()
+                            .filter(|p| {
+                                if let Some(rf) = &role_filter {
+                                    p.role.eq_ignore_ascii_case(rf)
+                                } else {
+                                    true
+                                }
+                            })
+                            .collect();
+
+                        let mut lines = Vec::new();
+                        lines.push(format!(
+                            "{:<18} {:<15} {:<15} {:<6}",
+                            "ID", "ROLE", "HOST", "PORT"
+                        ));
+                        lines.push("-".repeat(58));
+                        for p in filtered {
+                            lines.push(format!(
+                                "{:<18} {:<15} {:<15} {:<6}",
+                                p.terminal_id, p.role, p.host, p.port
+                            ));
+                        }
+                        IpcResponse::ok_with_data(lines.join("\n"))
+                    }
+                    Err(e) => IpcResponse::err(format!("discovery error: {e}")),
+                }
+            }
+            IpcRequest::MsgSend {
+                terminal,
+                target_id,
+                target_role,
+                message,
+                no_enter,
+                all,
+                wait_secs,
+            } => {
+                let Some(_tid) = tid_of(&terminal, &self.state) else {
+                    return IpcResponse::err("unknown terminal");
+                };
+                self.ensure_messaging_host();
+                let Some(messaging) = &self.messaging else {
+                    return IpcResponse::err("no passcode configured for this project");
+                };
+                match messaging.send(
+                    Some(&terminal),
+                    target_id.as_deref(),
+                    target_role.as_deref(),
+                    &message,
+                    no_enter,
+                    all,
+                    wait_secs,
+                ) {
+                    Ok(count) => IpcResponse::ok_with_data(format!(
+                        "Message delivered to {count} terminal(s)"
+                    )),
+                    Err(e) => IpcResponse::err(format!("failed to send message: {e}")),
+                }
             }
         }
     }
@@ -651,5 +770,95 @@ impl App {
         id: &crate::widget_id::WidgetId,
     ) -> Option<noriba_gallery::primitives::Rect> {
         self.hits.rect_of(id)
+    }
+
+    /// Ensure the messaging host daemon matches the active project's passcode.
+    pub fn ensure_messaging_host(&mut self) {
+        let (project_name, passcode) = match self
+            .state
+            .active_project
+            .and_then(|pid| self.state.projects.iter().find(|p| p.id == pid))
+        {
+            Some(p) => (p.name.clone(), p.passcode.clone()),
+            None => return,
+        };
+
+        let Some(passcode) = passcode.filter(|p| !p.trim().is_empty()) else {
+            // No passcode configured, drop any active host
+            self.messaging = None;
+            return;
+        };
+
+        if let Some(host) = &self.messaging
+            && host.project_name() == project_name.as_str()
+            && host.passcode() == passcode.as_str()
+        {
+            return; // Already matched
+        }
+
+        // Spawn or replace host
+        match crate::messaging::MessagingHost::new(&project_name, &passcode) {
+            Ok(host) => {
+                self.messaging = Some(host);
+            }
+            Err(e) => {
+                tracing::warn!("failed to initialize messaging host: {e}");
+            }
+        }
+    }
+
+    /// Phase A: drain incoming network messages and inject into matching terminals.
+    pub(crate) fn sync_messaging_incoming(&mut self) {
+        let incoming = if let Some(messaging) = &self.messaging {
+            messaging.drain_incoming()
+        } else {
+            return;
+        };
+
+        for msg in incoming {
+            // Find target terminals
+            let matching_tids: Vec<(TerminalId, bool)> = if let Some(messaging) = &self.messaging {
+                let mut matches = Vec::new();
+                for (&tid, info) in &messaging.terminals {
+                    let id_matches = match &msg.target_id {
+                        Some(target) => format!("{:?}", tid)
+                            .to_lowercase()
+                            .contains(&target.to_lowercase()),
+                        None => true,
+                    };
+                    let role_matches = match &msg.target_role {
+                        Some(role) => info.role.eq_ignore_ascii_case(role),
+                        None => true,
+                    };
+
+                    if (msg.target_id.is_some() && id_matches)
+                        || (msg.target_role.is_some() && role_matches)
+                    {
+                        matches.push((tid, info.auto_enter));
+                    }
+                }
+                matches
+            } else {
+                Vec::new()
+            };
+
+            for (tid, auto_enter) in matching_tids {
+                let mut text_to_inject = msg.content.clone();
+                let should_enter = auto_enter && !msg.no_enter;
+                if should_enter {
+                    #[cfg(windows)]
+                    text_to_inject.push('\r');
+                    #[cfg(not(windows))]
+                    text_to_inject.push('\n');
+                }
+
+                if let Some(session) = self.sessions.get_mut(&tid) {
+                    let _ = session.send(text_to_inject.as_bytes());
+                    self.note_user_input(tid);
+                    self.mark_dirty();
+                    self.invalidate();
+                }
+            }
+        }
     }
 }

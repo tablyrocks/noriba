@@ -605,6 +605,7 @@ dependencies = [
  "noriba-config",
  "noriba-gallery",
  "noriba-input",
+ "noriba-messaging",
  "noriba-pty",
  "noriba-render",
  "noriba-terminal",
