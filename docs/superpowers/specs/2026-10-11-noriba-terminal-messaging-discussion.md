@@ -151,15 +151,45 @@ flowchart TD
 
 1. **プロジェクト名・機密情報の秘匿 (HMAC ハッシュアナウンス)**:
    - LAN 上のマルチキャストパケットに平文のプロジェクト名やパスコードを流さない。
-   - `project_hash` が一致するピアのみが同一プロジェクトの仲間として認識可能。
-2. **TCP 接続認証ハンドシェイク (なりすまし・不正注入の防止)** 🛡️:
-   - ポートスキャン等による第三者からの直接 TCP 接続を防ぐため、TCP 接続確立時に **`project_hash` に基づく認証ハンドシェイク** を必須とする。
-   - 正当なプロジェクトハッシュを提示できない接続は即座に切断（RST）し、PTY への不正入力を完全に遮断する。
-3. **TCP リスナーの集約とディスパッチ**:
+   - `project_hash = HMAC-SHA256(ProjectName, Passcode)` が一致するピアのみが同一プロジェクトの仲間として認識可能。
+2. **TCP 相互認証ハンドシェイク (HMAC チャレンジ・レスポンス方式)** 🛡️:
+   - ポートスキャンや同一 LAN 内の第三者による不正パケット注入・なりすましを防止するため、TCP 接続確立時に **パスコードを平文で一切流さない「HMAC チャレンジ・レスポンス相互認証（Mutual Authentication）」** を必須とする。
+   - **共通鍵の定義**:
+     $$\text{Key} = \text{HMAC-SHA256}(\text{ProjectName}, \text{Passcode})$$
+   - **プロトコルシーケンス**:
+     ```mermaid
+     sequenceDiagram
+         autonumber
+         actor Client as 送信側 (例: macOS)
+         actor Server as 受信側 (例: Windows)
+
+         Note over Client,Server: ① TCP 接続確立 (Port 58234)
+         Server->>Client: ② チャレンジ送信: ServerNonce (32バイト乱数)
+         Note over Client: ③ クライアント証明を計算<br>ClientProof = HMAC(Key, ServerNonce || "CLIENT")<br>自身の乱数 ClientNonce (32バイト) を生成
+         Client->>Server: ④ レスポンス送信: (ClientNonce, ClientProof)
+         Note over Server: ⑤ クライアントの検証！<br>自前計算値と定数時間比較<br>❌ 不一致なら即時 TCP RST 切断！
+         Note over Server: ⑥ サーバー証明を計算<br>ServerProof = HMAC(Key, ClientNonce || "SERVER")
+         Server->>Client: ⑦ サーバー証明を返信: ServerProof
+         Note over Client: ⑧ サーバーの検証！<br>❌ 不一致なら即時切断！
+         Note over Client,Server: 🤝 相互認証完了！メッセージ送信へ移行
+     ```
+   - **ステップ詳細**:
+     1. **Challenge 送信**: 接続を受信したサーバー側は、暗号用乱数生成器（CSPRNG）で 32 バイトの使い捨て乱数 `ServerNonce` を生成し、クライアントへ送信。
+     2. **Response ＆ Mutual Challenge**: クライアントは `ClientProof = HMAC-SHA256(Key, ServerNonce || "CLIENT")` を計算し、自身の使い捨て乱数 `ClientNonce` (32バイト) と共に返信。
+     3. **Server 検証 ＆ Server Proof 返信**: サーバーは `ClientProof` を定数時間比較で検証。**不一致なら即座に TCP RST で切断**（PTY には 1 文字も届かない）。一致した場合、サーバーは `ServerProof = HMAC-SHA256(Key, ClientNonce || "SERVER")` を計算してクライアントへ返信。
+     4. **Client 検証 ＆ セッション確立**: クライアントも `ServerProof` を検証。不一致なら切断。一致すれば相互認証が完了し、メッセージ本文の送信フェーズへ移行。
+   - **セキュリティ特性**:
+     - **ゼロ知識・盗聴耐性**: パスコードそのものはネットワーク上を 1 バイトも流れないため、パケット盗聴からパスコードを逆算することは数学的に不可能。
+     - **完全なリプレイ攻撃防止**: 接続ごとに毎回新しい乱数（Nonce）を使用するため、過去の成功パケットの再送はすべて無効。
+     - **偽装ノードの完全排除**: 送信側も受信側も互いを検証し合うため、偽の受信ノードや偽の送信クライアントは即座に検知・切断される。
+     - **超軽量・低遅延**: 公開鍵暗号や証明書検証が不要で、SHA-256 のハッシュ計算のみで完結するため、わずか 1.5 往復（数ミリ秒）で完了する。
+3. **通信路の暗号化 (AEAD / セッション暗号化)**:
+   - ハンドシェイク完了後、共有された `(Key, ServerNonce, ClientNonce)` から HKDF により一時セッション鍵を導出し、メッセージ本文を ChaCha20-Poly1305 等の AEAD で暗号化して転送。同一 LAN 内のパケット盗聴（ソースコードや指示の漏洩）を 100% 防止する。
+4. **TCP リスナーの集約とディスパッチ**:
    - TCP リスナーは noriba プロセスあたり 1 つ（Port 0 で動的バインド）。
    - 各ターミナルの mDNS SRV レコードにはそのプロセス共通ポートを登録。
-   - 送信メッセージのフレームヘッダに `target_terminal_id` を含め、noriba GUI プロセスが該当ターミナルの PTY に安全にディスパッチする。
-4. **ステルス動作 (ライフサイクル完全同期)**:
+   - 暗号化されたメッセージのフレームヘッダに `target_terminal_id` を含め、認証済み接続のみが該当ターミナルの PTY に安全にディスパッチされる。
+5. **ステルス動作 (ライフサイクル完全同期)**:
    - `noriba-cli join` されたターミナルのみ即座に Register。
    - `noriba-cli leave` またはタブが閉じられたら即座に Goodbye (TTL=0 で Unregister)。
    - 受信可能ターミナルが 0 個の時はネットワーク上で完全沈黙し、不要な露出を防ぐ。
