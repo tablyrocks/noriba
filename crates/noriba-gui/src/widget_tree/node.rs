@@ -204,6 +204,8 @@ pub struct TextFieldView {
     pub placeholder: String,
     pub ime: Option<CompositionSnapshot>,
     pub widget_id: WidgetId,
+    /// Drawn as bullets (`TextField::masked`, v0.5.4 passcode field).
+    pub masked: bool,
     /// Snapshot of `TextField::scroll_offset_dip` (Manual QA finding
     /// B8 follow-up) so the draw walker paints with the same scroll
     /// the state layer computed via `ensure_caret_visible`.

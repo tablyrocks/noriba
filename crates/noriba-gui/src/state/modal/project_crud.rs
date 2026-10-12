@@ -9,6 +9,7 @@ impl Modal {
         text_field.placeholder = "Project name".to_string();
         let mut passcode_field = TextField::new(Rect::new(0.0, 0.0, 360.0, 32.0), "");
         passcode_field.placeholder = "Passcode (optional)".to_string();
+        passcode_field.masked = true;
         Self {
             form: ModalForm::NewProject {
                 text_field,
@@ -34,6 +35,7 @@ impl Modal {
             current_passcode.unwrap_or(""),
         );
         passcode_field.placeholder = "Passcode (optional)".to_string();
+        passcode_field.masked = true;
         Self {
             form: ModalForm::RenameProject {
                 pid,

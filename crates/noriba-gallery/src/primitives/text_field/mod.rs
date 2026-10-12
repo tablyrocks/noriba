@@ -48,6 +48,11 @@ pub struct TextField {
     pub placeholder: String,
     pub ime: Option<CompositionSnapshot>,
     pub max_len: Option<usize>,
+    /// A password-style field (v0.5.4 passcode): `text` is stored and
+    /// edited as typed, but every char is measured and drawn as
+    /// `MASK_CHAR`, and `copy` / `cut` hand nothing to the clipboard.
+    /// An IME composition is still shown as typed until it commits.
+    pub masked: bool,
     /// Horizontal scroll offset (DIP) applied to text/caret/selection
     /// drawing. Persistent across frames — mutating the caret does NOT
     /// automatically re-scroll; call `ensure_caret_visible(font)` from
@@ -61,6 +66,26 @@ impl TextField {
     /// Horizontal breathing room between the field's border and its
     /// text/caret content, on both sides.
     pub const INNER_PADDING_DIP: f32 = 12.0;
+
+    /// What a masked field shows for each char of its text (U+2022).
+    pub const MASK_CHAR: char = '•';
+
+    /// The text as it is drawn: the raw text, or one `MASK_CHAR` per char
+    /// when `masked`.
+    pub fn display_text(&self) -> String {
+        self.display_slice(0, self.text.len())
+    }
+
+    /// `text[lo..hi]` as drawn (see `display_text`); `lo` / `hi` are byte
+    /// offsets into the raw text.
+    fn display_slice(&self, lo: usize, hi: usize) -> String {
+        let slice = &self.text[lo..hi];
+        if self.masked {
+            slice.chars().map(|_| Self::MASK_CHAR).collect()
+        } else {
+            slice.to_string()
+        }
+    }
 
     fn content_left_x(&self) -> f32 {
         self.rect.x + Self::INNER_PADDING_DIP
@@ -80,6 +105,7 @@ impl TextField {
             placeholder: String::new(),
             ime: None,
             max_len: Some(64),
+            masked: false,
             scroll_offset_dip: 0.0,
         }
     }
@@ -188,6 +214,9 @@ impl TextField {
     }
 
     pub fn cut(&mut self) -> Option<String> {
+        if self.masked {
+            return None;
+        }
         let range = self.selection.clone()?;
         let (lo, hi) = if range.start <= range.end {
             (range.start, range.end)
@@ -202,6 +231,9 @@ impl TextField {
     }
 
     pub fn copy(&self) -> Option<String> {
+        if self.masked {
+            return None;
+        }
         let range = self.selection.clone()?;
         let (lo, hi) = if range.start <= range.end {
             (range.start, range.end)
@@ -260,7 +292,7 @@ impl TextField {
     /// advance of every char before it.
     fn unscrolled_x_at_offset(&self, byte_offset: usize, font: &dyn CaretMetrics) -> f32 {
         let mut x = self.content_left_x();
-        for ch in self.text[..byte_offset].chars() {
+        for ch in self.display_slice(0, byte_offset).chars() {
             x += font.char_advance_dip(ch);
         }
         x
@@ -508,8 +540,8 @@ impl TextField {
             .draw(canvas);
         }
 
-        let before = &self.text[..self.cursor_pos];
-        let after = &self.text[self.cursor_pos..];
+        let before = self.display_slice(0, self.cursor_pos);
+        let after = self.display_slice(self.cursor_pos, self.text.len());
         if !before.is_empty() {
             // Give the text run the FULL text width — not just what's
             // currently visible — so its own `clip` does not truncate

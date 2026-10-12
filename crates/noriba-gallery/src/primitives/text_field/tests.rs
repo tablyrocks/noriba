@@ -396,3 +396,70 @@ fn alt_is_independent_of_ctrl_and_shift() {
     assert!(!mods.ctrl);
     assert!(!mods.shift);
 }
+
+/// Bullets are narrower than letters here so a masked measurement that
+/// still used the raw text would be caught.
+struct MaskFont;
+impl CaretMetrics for MaskFont {
+    fn char_advance_dip(&self, ch: char) -> f32 {
+        if ch == TextField::MASK_CHAR {
+            6.0
+        } else {
+            10.0
+        }
+    }
+    fn line_height_dip(&self) -> f32 {
+        16.0
+    }
+}
+
+#[test]
+fn a_masked_field_draws_and_measures_bullets_but_keeps_the_raw_text() {
+    use noriba_render::{DrawCmd, FakeFontLoader, RecordingCanvas};
+    use std::rc::Rc;
+
+    let mut t = tf("abc");
+    t.masked = true;
+    assert_eq!(t.display_text(), "•••");
+    // 12 (padding) + 3 bullets * 6.
+    assert_eq!(t.caret_x_dip(&MaskFont), 30.0);
+    t.selection = Some(0..2);
+    let sel = t.selection_rect_dip(&MaskFont).expect("selection");
+    assert_eq!((sel.x, sel.width), (12.0, 12.0));
+
+    let fonts = UiFonts::new(Rc::new(FakeFontLoader::new())).expect("ui fonts");
+    let palette = Palette::for_theme(noriba_config::AppTheme::default());
+    let mut canvas = RecordingCanvas::new(1.0);
+    t.cursor_pos = 1;
+    t.draw(&mut canvas, &fonts, &palette, &MaskFont);
+    let runs: Vec<&str> = canvas
+        .cmds
+        .iter()
+        .filter_map(|c| match c {
+            DrawCmd::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(runs, ["•", "••"], "only bullets reach the canvas");
+
+    t.selection = None;
+    t.cursor_pos = t.text.len();
+    t.insert_char('d');
+    assert_eq!(t.text, "abcd", "the raw text is what the field stores");
+    assert_eq!(t.display_text(), "••••");
+    assert!(!tf("abc").masked, "fields are plain unless asked");
+    assert_eq!(tf("abc").display_text(), "abc");
+}
+
+#[test]
+fn a_masked_field_never_copies_or_cuts_its_text() {
+    let mut t = tf("s3cret");
+    t.masked = true;
+    t.select_all();
+    assert_eq!(t.copy(), None);
+    assert_eq!(t.cut(), None);
+    assert_eq!(t.text, "s3cret", "a refused cut deletes nothing");
+    assert_eq!(t.selection, Some(0..6));
+    t.paste("x");
+    assert_eq!(t.text, "x", "paste into a masked field still works");
+}

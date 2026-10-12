@@ -456,6 +456,7 @@ impl Modal {
                         placeholder: text_field.placeholder.clone(),
                         ime: text_field.ime.clone(),
                         widget_id: WidgetId::ModalTextField,
+                        masked: text_field.masked,
                         scroll_offset_dip: text_field.scroll_offset_dip,
                     }),
                     passcode_field_view: Box::new(TextFieldView {
@@ -467,6 +468,7 @@ impl Modal {
                         placeholder: passcode_field.placeholder.clone(),
                         ime: passcode_field.ime.clone(),
                         widget_id: WidgetId::ModalPasscodeField,
+                        masked: passcode_field.masked,
                         scroll_offset_dip: passcode_field.scroll_offset_dip,
                     }),
                     error_text: name_conflict_error,

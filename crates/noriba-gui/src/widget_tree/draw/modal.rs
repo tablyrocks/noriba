@@ -331,6 +331,7 @@ pub(super) fn draw_modal_text_field(
         placeholder: view.placeholder.clone(),
         ime: view.ime.clone(),
         max_len: None,
+        masked: view.masked,
         scroll_offset_dip: view.scroll_offset_dip,
     };
     let metrics = BodyMdCaretMetrics(fonts);

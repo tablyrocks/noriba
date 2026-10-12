@@ -128,3 +128,43 @@ fn scrim_close_ok_false_for_exit_app() {
     let m = Modal::exit_app(3);
     assert!(!m.scrim_close_ok);
 }
+
+#[test]
+fn build_form_view_masks_the_passcode_field_only_and_refuses_to_copy_it() {
+    let mut m = Modal::rename_project(ProjectId::new(), "proj", Some("s3cret"));
+    let view = m.build_form_view(&[], VIEWPORT);
+    let ModalFormView::NameEntry {
+        text_field_view,
+        passcode_field_view,
+        ..
+    } = view
+    else {
+        panic!("RenameProject must build a NameEntry view");
+    };
+    assert!(!text_field_view.masked);
+    assert!(passcode_field_view.masked);
+    assert_eq!(
+        passcode_field_view.text, "s3cret",
+        "the view carries the raw text; the draw walker masks it"
+    );
+
+    // Focus the passcode field (ordinal 1) and try to copy it.
+    m.focus_next();
+    let field = m.text_field_mut().expect("passcode field focused");
+    assert!(field.masked);
+    field.select_all();
+    assert_eq!(field.copy(), None);
+    assert_eq!(field.cut(), None);
+
+    let mut fresh = Modal::new_project();
+    let ModalFormView::NameEntry {
+        text_field_view,
+        passcode_field_view,
+        ..
+    } = fresh.build_form_view(&[], VIEWPORT)
+    else {
+        panic!("NewProject must build a NameEntry view");
+    };
+    assert!(!text_field_view.masked);
+    assert!(passcode_field_view.masked);
+}
