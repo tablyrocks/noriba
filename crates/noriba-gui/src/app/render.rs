@@ -19,6 +19,7 @@ use noriba_render::{Affine, Bounds, Canvas, ClipShape, Color, RenderBackend, Ren
 use crate::animation::AnimationState;
 use crate::attention::Attention;
 use crate::hit_test::HitTestMap;
+use crate::messaging::{TerminalMessagingInfo, header_status_label};
 use crate::session::Session;
 use crate::shadows::PhaseShadows;
 use crate::state::ids::TerminalId;
@@ -87,26 +88,15 @@ pub(super) fn apply_session_badges(
                                 matches!(s.status(), SessionStatus::Running { .. })
                             });
                         terminal.messaging_badge =
-                            crate::messaging::info_for(messaging, terminal.tid).map(|info| {
-                                if info.auto_enter {
-                                    noriba_gallery::widgets::BadgeKind::MsgAutoEnter
-                                } else {
-                                    noriba_gallery::widgets::BadgeKind::MsgManual
-                                }
-                            });
+                            crate::messaging::info_for(messaging, terminal.tid)
+                                .map(TerminalMessagingInfo::badge_kind);
                     }
                 }
             }
             WidgetNode::PreviewCarousel { cards, .. } => {
                 for card in cards {
-                    card.messaging_badge =
-                        crate::messaging::info_for(messaging, card.tid).map(|info| {
-                            if info.auto_enter {
-                                noriba_gallery::widgets::BadgeKind::MsgAutoEnter
-                            } else {
-                                noriba_gallery::widgets::BadgeKind::MsgManual
-                            }
-                        });
+                    card.messaging_badge = crate::messaging::info_for(messaging, card.tid)
+                        .map(TerminalMessagingInfo::badge_kind);
                     let Some(session) = sessions.get(&card.tid) else {
                         continue;
                     };
@@ -120,18 +110,11 @@ pub(super) fn apply_session_badges(
                 ..
             } => {
                 *status_label = active_terminal.and_then(|tid| {
-                    if let Some(info) = crate::messaging::info_for(messaging, tid) {
-                        let icon = if info.auto_enter { "⚡" } else { "⏸️" };
-                        let text = format!("{icon} {}", info.role);
-                        Some(noriba_gallery::widgets::StatusLabel {
-                            text,
-                            tone: noriba_gallery::widgets::StatusTone::Running,
-                        })
-                    } else {
-                        let session = sessions.get(&tid)?;
+                    let session_label = sessions.get(&tid).and_then(|session| {
                         let waiting_since = attention.get(&tid).and_then(Attention::waiting_since);
                         main_terminal_status_label(session.status(), waiting_since, now)
-                    }
+                    });
+                    header_status_label(session_label, crate::messaging::info_for(messaging, tid))
                 });
             }
             _ => {}
