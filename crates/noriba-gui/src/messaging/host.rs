@@ -8,7 +8,7 @@
 //! that point), so `--wait` is clamped to `MAX_DISCOVERY_WAIT`.
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -176,21 +176,14 @@ impl NetContext {
         }
 
         let mut sent_count = 0;
-        for (addr, payload) in
+        for (addrs, payload) in
             plan_deliveries(&targets, &self.hostname, sender_term, message, no_enter)
         {
             let remaining = JOB_BUDGET.saturating_sub(started.elapsed());
             if remaining.is_zero() {
                 break;
             }
-            if send_message(
-                addr,
-                &self.master_key,
-                &payload,
-                CONNECT_TIMEOUT.min(remaining),
-            )
-            .is_ok()
-            {
+            if deliver_first_reachable(&addrs, &self.master_key, &payload, remaining).is_some() {
                 sent_count += 1;
             }
         }
@@ -255,26 +248,65 @@ pub fn select_targets(
     matches
 }
 
+/// Where to try reaching `peer`, best first (spike §3): over loopback when
+/// the peer advertised our own host name (a same-machine peer may list only
+/// adapters we cannot route to), then its private IPv4 addresses with
+/// 192.168/16 and 10/8 ahead of 172.16/12 (the WSL / Hyper-V / Docker range),
+/// then any other IPv4, link-local 169.254/16 last. Duplicates are dropped and
+/// IPv6 is skipped because the listener binds IPv4 only.
+pub fn candidate_addrs(peer: &DiscoveredPeer, local_host: &str) -> Vec<SocketAddr> {
+    fn rank(ip: &Ipv4Addr) -> u8 {
+        let [a, b, ..] = ip.octets();
+        match (a, b) {
+            (192, 168) => 0,
+            (10, _) => 1,
+            (172, 16..=31) => 2,
+            (169, 254) => 4,
+            _ => 3,
+        }
+    }
+    let mut v4: Vec<Ipv4Addr> = Vec::new();
+    if peer.host.eq_ignore_ascii_case(local_host) {
+        v4.push(Ipv4Addr::LOCALHOST);
+    }
+    let mut lan: Vec<Ipv4Addr> = peer
+        .addresses
+        .iter()
+        .filter_map(|a| match a {
+            IpAddr::V4(ip) => Some(*ip),
+            IpAddr::V6(_) => None,
+        })
+        .collect();
+    lan.sort_by_key(rank);
+    for ip in lan {
+        if !v4.contains(&ip) {
+            v4.push(ip);
+        }
+    }
+    v4.into_iter()
+        .map(|ip| SocketAddr::new(IpAddr::V4(ip), peer.port))
+        .collect()
+}
+
 /// One payload per target, addressed to that peer's exact terminal id (the
-/// receiver matches nothing else) at its first IPv4 address, else its first
-/// address; a peer that advertised no address is skipped.
+/// receiver matches nothing else), with the addresses to try in order
+/// (`candidate_addrs`); a peer with no reachable address is skipped.
 pub fn plan_deliveries(
     targets: &[DiscoveredPeer],
     sender_host: &str,
     sender_term: Option<&str>,
     message: &str,
     no_enter: bool,
-) -> Vec<(SocketAddr, MessagePayload)> {
+) -> Vec<(Vec<SocketAddr>, MessagePayload)> {
     targets
         .iter()
         .filter_map(|t| {
-            let ip = t
-                .addresses
-                .iter()
-                .find(|a| a.is_ipv4())
-                .or_else(|| t.addresses.first())?;
+            let addrs = candidate_addrs(t, sender_host);
+            if addrs.is_empty() {
+                return None;
+            }
             Some((
-                SocketAddr::new(*ip, t.port),
+                addrs,
                 MessagePayload {
                     v: WIRE_VERSION,
                     sender_host: sender_host.to_string(),
@@ -287,6 +319,28 @@ pub fn plan_deliveries(
             ))
         })
         .collect()
+}
+
+/// Tries `candidates` in order until one connection authenticates and takes
+/// the frame; each attempt gets at most `CONNECT_TIMEOUT`, all of them
+/// together at most `budget`. Answers the address that took it.
+pub fn deliver_first_reachable(
+    candidates: &[SocketAddr],
+    key: &MasterKey,
+    payload: &MessagePayload,
+    budget: Duration,
+) -> Option<SocketAddr> {
+    let started = Instant::now();
+    for addr in candidates {
+        let remaining = budget.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return None;
+        }
+        if send_message(*addr, key, payload, CONNECT_TIMEOUT.min(remaining)).is_ok() {
+            return Some(*addr);
+        }
+    }
+    None
 }
 
 /// The `msg list` table.

@@ -422,6 +422,9 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
   63 bytes) and browsing queries that subtype, then checks TXT `project`. `DiscoveryService::unregister`
   returns only after the daemon acknowledged the Goodbye and `Drop` / `shutdown` stops the daemon thread
   (both bounded by `DAEMON_REPLY_WAIT`), so never keep a `DiscoveryService` alive past its host.
+- Delivery tries `candidate_addrs` in order (loopback for a same-host peer, then 192.168 / 10 / 172.16
+  private IPv4, other IPv4, link-local last; IPv6 never, the listener binds IPv4 only) through
+  `deliver_first_reachable`, bounded by the job budget.
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

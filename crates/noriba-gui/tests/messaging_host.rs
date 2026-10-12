@@ -234,26 +234,112 @@ fn select_targets_by_role_takes_the_first_peer_unless_all() {
 }
 
 #[test]
-fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_and_prefers_ipv4() {
+fn candidate_addrs_puts_loopback_first_on_the_same_host_then_private_ipv4_and_skips_ipv6() {
+    use noriba_gui::messaging::candidate_addrs;
+    let p = peer(
+        A,
+        "dev",
+        &[
+            "fe80::1",
+            "169.254.7.7",
+            "8.8.8.8",
+            "172.17.0.1",
+            "10.0.0.9",
+            "192.168.1.10",
+            "192.168.1.10",
+        ],
+    );
+    let strs = |v: Vec<SocketAddr>| v.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(
+        strs(candidate_addrs(&p, "elsewhere")),
+        [
+            "192.168.1.10:4000",
+            "10.0.0.9:4000",
+            "172.17.0.1:4000",
+            "8.8.8.8:4000",
+            "169.254.7.7:4000"
+        ],
+        "private LAN first (172/12 last among them: WSL / Hyper-V), link-local last, IPv6 never, no duplicates"
+    );
+    assert_eq!(
+        strs(candidate_addrs(&p, "host")),
+        [
+            "127.0.0.1:4000",
+            "192.168.1.10:4000",
+            "10.0.0.9:4000",
+            "172.17.0.1:4000",
+            "8.8.8.8:4000",
+            "169.254.7.7:4000"
+        ],
+        "a peer on this very host (case-insensitive name match) is reached over loopback first"
+    );
+    assert!(candidate_addrs(&peer(B, "dev", &["fe80::2"]), "x").is_empty());
+}
+
+#[test]
+fn plan_deliveries_addresses_each_payload_to_the_peers_exact_id_with_its_candidates() {
     let targets = vec![
-        peer(A, "dev", &["fe80::1", "192.168.1.10"]),
+        peer(A, "dev", &["fe80::1", "172.20.0.2", "192.168.1.10"]),
         peer(B, "dev", &["fe80::2"]),
         peer("no-address", "dev", &[]),
     ];
     let plan = plan_deliveries(&targets, "ME", Some("sender-term"), "cargo check", true);
-    assert_eq!(plan.len(), 2, "a peer without an address is skipped");
-    assert_eq!(plan[0].0.to_string(), "192.168.1.10:4000");
-    assert_eq!(plan[0].1.target_id.as_deref(), Some(A));
     assert_eq!(
-        plan[0].1.target_role, None,
+        plan.len(),
+        1,
+        "a peer without a reachable address is skipped: {plan:?}"
+    );
+    let (addrs, payload) = &plan[0];
+    assert_eq!(
+        addrs.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["192.168.1.10:4000", "172.20.0.2:4000"]
+    );
+    assert_eq!(payload.target_id.as_deref(), Some(A));
+    assert_eq!(
+        payload.target_role, None,
         "roles are resolved on the sender"
     );
-    assert_eq!(plan[0].1.sender_host, "ME");
-    assert_eq!(plan[0].1.sender_term.as_deref(), Some("sender-term"));
-    assert_eq!(plan[0].1.content, "cargo check");
-    assert!(plan[0].1.no_enter);
-    assert_eq!(plan[1].0.to_string(), "[fe80::2]:4000");
-    assert_eq!(plan[1].1.target_id.as_deref(), Some(B));
+    assert_eq!(payload.sender_host, "ME");
+    assert_eq!(payload.sender_term.as_deref(), Some("sender-term"));
+    assert_eq!(payload.content, "cargo check");
+    assert!(payload.no_enter);
+}
+
+#[test]
+fn delivery_falls_through_a_refused_candidate_to_the_next_one() {
+    use noriba_gui::messaging::deliver_first_reachable;
+    let (host, wake_count) = host();
+    let key = MasterKey::derive(PROJECT, PASSCODE);
+    // A port nobody listens on refuses at once; the host's own port accepts.
+    let closed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap()
+    };
+    let open: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
+        .parse()
+        .unwrap();
+    let payload = MessagePayload {
+        v: noriba_messaging::protocol::WIRE_VERSION,
+        sender_host: "ME".into(),
+        sender_term: None,
+        target_id: Some("t".into()),
+        target_role: None,
+        content: "fallback".into(),
+        no_enter: false,
+    };
+    let reached = deliver_first_reachable(&[closed, open], &key, &payload, Duration::from_secs(3));
+    assert_eq!(reached, Some(open));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while host.drain_incoming().is_empty() {
+        assert!(Instant::now() < deadline, "the message reaches the host");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(wake_count.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        deliver_first_reachable(&[closed], &key, &payload, Duration::from_secs(3)),
+        None,
+        "no reachable candidate is a failed delivery"
+    );
 }
 
 // --- content sanitising (security review of C6) ---
