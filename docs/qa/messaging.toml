@@ -203,3 +203,16 @@ tests = [
   "noriba-gui[lib]::app::tests::messaging_inject::a_nested_or_eight_bit_close_sequence_cannot_escape_a_clipboard_paste",
   "noriba-gui[test:messaging_host]::strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left",
 ]
+
+[[item]]
+id = "MSG-014"
+title = "Bounded listener: a peer's handshake and frame are cut at an absolute deadline even while it trickles bytes, a stalled peer never delays another sender, and peers beyond MAX_INFLIGHT_PEERS are closed at accept"
+introduced = "v0.5.4"
+os = ["windows", "macos"]
+kind = "auto"
+tests = [
+  "noriba-messaging[lib]::net::tests::deadline_stream_fails_a_read_once_the_deadline_passed_even_while_bytes_trickle",
+  "noriba-gui[test:messaging_host]::a_trickling_peer_does_not_delay_a_legitimate_message",
+  "noriba-gui[test:messaging_host]::a_trickling_peer_is_cut_at_the_absolute_deadline",
+  "noriba-gui[test:messaging_host]::peers_beyond_the_inflight_cap_are_refused_at_once",
+]

@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use noriba_messaging::crypto::MasterKey;
 use noriba_messaging::discovery::{DiscoveredPeer, DiscoveryService};
-use noriba_messaging::net::{bind_dynamic_listener, send_message, server_handshake};
+use noriba_messaging::net::{
+    DeadlineStream, bind_dynamic_listener, send_message, server_handshake,
+};
 use noriba_messaging::protocol::{MessagePayload, WIRE_VERSION, read_encrypted_frame};
 use noriba_pty::WakeFn;
 use noriba_viewer::protocol::IpcResponse;
@@ -37,6 +39,12 @@ const CONNECT_TIMEOUT: Duration = Duration::from_millis(1500);
 const JOB_BUDGET: Duration = REPLY_TIMEOUT.saturating_sub(Duration::from_millis(500));
 /// Jobs queued beyond this are refused at once instead of piling up.
 const JOB_QUEUE_DEPTH: usize = 16;
+/// Peers served at the same time; one more is closed at accept so a flood of
+/// half-open connections can hold at most this many threads.
+pub const MAX_INFLIGHT_PEERS: usize = 32;
+/// Absolute budget for one peer's handshake plus its single frame: a peer
+/// that trickles bytes is cut here, not renewed per read.
+pub const PEER_DEADLINE: Duration = Duration::from_secs(3);
 
 /// Discovery wait for `msg send`: the CLI's `--wait` clamped into the IPC budget.
 pub fn discovery_wait(wait_secs: Option<u64>) -> Duration {
@@ -346,36 +354,32 @@ impl MessagingHost {
             let shutdown = shutdown.clone();
             let queue = incoming_queue.clone();
             let master_key = master_key.clone();
+            let inflight = Arc::new(AtomicUsize::new(0));
             thread::Builder::new()
                 .name("noriba-messaging-listener".into())
                 .spawn(move || {
                     while !shutdown.load(Ordering::Relaxed) {
                         match listener.accept() {
-                            Ok((mut stream, _)) => {
-                                let _ = stream.set_nonblocking(false);
-                                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-
-                                match server_handshake(&mut stream, &master_key) {
-                                    Ok(session_key) => {
-                                        if let Ok(payload) =
-                                            read_encrypted_frame(&mut stream, &session_key)
-                                            && let Ok(mut q) = queue.lock()
-                                        {
-                                            q.push(IncomingMessage {
-                                                target_id: payload.target_id,
-                                                target_role: payload.target_role,
-                                                content: payload.content,
-                                                no_enter: payload.no_enter,
-                                                sender_host: payload.sender_host,
-                                            });
-                                            drop(q);
-                                            wake();
-                                        }
-                                    }
-                                    Err(e) => {
-                                        tracing::debug!("messaging handshake rejected: {e}");
-                                    }
+                            Ok((stream, _)) => {
+                                if inflight.load(Ordering::Acquire) >= MAX_INFLIGHT_PEERS {
+                                    tracing::debug!(
+                                        "messaging: peer refused, {MAX_INFLIGHT_PEERS} already in flight"
+                                    );
+                                    drop(stream);
+                                    continue;
+                                }
+                                let slot = InflightSlot::take(&inflight);
+                                let queue = queue.clone();
+                                let master_key = master_key.clone();
+                                let wake = wake.clone();
+                                let spawned = thread::Builder::new()
+                                    .name("noriba-messaging-peer".into())
+                                    .spawn(move || {
+                                        let _slot = slot;
+                                        serve_peer(stream, &master_key, &queue, &wake);
+                                    });
+                                if let Err(e) = spawned {
+                                    tracing::warn!("messaging: cannot serve a peer: {e}");
                                 }
                             }
                             Err(_) => {
@@ -531,6 +535,55 @@ impl Drop for MessagingHost {
         if let Some(handle) = self.worker_thread.take() {
             let _ = handle.join();
         }
+    }
+}
+
+/// Counts one peer being served; released when the worker ends, however it ends.
+struct InflightSlot(Arc<AtomicUsize>);
+
+impl InflightSlot {
+    fn take(counter: &Arc<AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::AcqRel);
+        Self(counter.clone())
+    }
+}
+
+impl Drop for InflightSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// One accepted peer: authenticate, read its single frame, queue it and wake
+/// the app. Everything is bounded by `PEER_DEADLINE`.
+fn serve_peer(
+    stream: std::net::TcpStream,
+    master_key: &MasterKey,
+    queue: &Mutex<Vec<IncomingMessage>>,
+    wake: &WakeFn,
+) {
+    let _ = stream.set_nonblocking(false);
+    let mut stream = DeadlineStream::new(stream, Instant::now() + PEER_DEADLINE);
+    let session_key = match server_handshake(&mut stream, master_key) {
+        Ok(k) => k,
+        Err(e) => {
+            tracing::debug!("messaging handshake rejected: {e}");
+            return;
+        }
+    };
+    let Ok(payload) = read_encrypted_frame(&mut stream, &session_key) else {
+        return;
+    };
+    if let Ok(mut q) = queue.lock() {
+        q.push(IncomingMessage {
+            target_id: payload.target_id,
+            target_role: payload.target_role,
+            content: payload.content,
+            no_enter: payload.no_enter,
+            sender_host: payload.sender_host,
+        });
+        drop(q);
+        wake();
     }
 }
 

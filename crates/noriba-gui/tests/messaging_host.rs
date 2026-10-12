@@ -289,3 +289,110 @@ fn strip_paste_close_removes_nested_and_eight_bit_forms_until_none_is_left() {
         "plain\n\x1b[200~ok"
     );
 }
+
+// --- bounded listener (Important: receive DoS) ---
+
+use noriba_gui::messaging::{MAX_INFLIGHT_PEERS, PEER_DEADLINE};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+
+fn stalled_connection(host: &MessagingHost) -> TcpStream {
+    let mut s = TcpStream::connect(("127.0.0.1", host.listener_port())).expect("connect");
+    // One byte: accepted and mid-handshake, never completing.
+    s.write_all(&[0u8]).expect("first byte");
+    s
+}
+
+#[test]
+fn a_trickling_peer_does_not_delay_a_legitimate_message() {
+    let (host, _) = host();
+    let _stalled = stalled_connection(&host);
+
+    let addr: SocketAddr = format!("127.0.0.1:{}", host.listener_port())
+        .parse()
+        .unwrap();
+    let key = MasterKey::derive(PROJECT, PASSCODE);
+    let started = Instant::now();
+    send_message(
+        addr,
+        &key,
+        &MessagePayload::new("PEER", Some("t".into()), None, "ls"),
+        Duration::from_secs(3),
+    )
+    .expect("a legitimate peer is served while another stalls");
+    let mut got = Vec::new();
+    while got.is_empty() && started.elapsed() < Duration::from_secs(2) {
+        got = host.drain_incoming();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        got.len(),
+        1,
+        "queued within 2 s, not after the stalled peer's timeout"
+    );
+}
+
+#[test]
+fn a_trickling_peer_is_cut_at_the_absolute_deadline() {
+    let (host, _) = host();
+    let mut s = stalled_connection(&host);
+    s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let started = Instant::now();
+    let closed_after = loop {
+        if started.elapsed() > PEER_DEADLINE + Duration::from_millis(1500) {
+            panic!(
+                "the server kept the trickling peer for {:?}",
+                started.elapsed()
+            );
+        }
+        // Trickle keeps a per-read timeout alive; only an absolute deadline cuts it.
+        if s.write_all(&[0u8]).is_err() {
+            break started.elapsed();
+        }
+        let mut buf = [0u8; 1];
+        match s.read(&mut buf) {
+            Ok(0) => break started.elapsed(),
+            Ok(_) => {}
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut => {}
+            Err(_) => break started.elapsed(),
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(
+        closed_after >= PEER_DEADLINE - Duration::from_millis(500),
+        "cut too early: {closed_after:?}"
+    );
+}
+
+#[test]
+fn peers_beyond_the_inflight_cap_are_refused_at_once() {
+    let (host, _) = host();
+    let _stalled: Vec<TcpStream> = (0..MAX_INFLIGHT_PEERS)
+        .map(|_| stalled_connection(&host))
+        .collect();
+    // Let the listener accept and park every one of them.
+    std::thread::sleep(Duration::from_millis(500));
+
+    let mut extra = TcpStream::connect(("127.0.0.1", host.listener_port())).expect("connect");
+    extra
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    let mut buf = [0u8; 32];
+    let started = Instant::now();
+    let outcome = extra.read(&mut buf);
+    let refused = match &outcome {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(e) => !matches!(
+            e.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        ),
+    };
+    assert!(
+        refused,
+        "the 33rd peer must be closed at once, got {outcome:?} after {:?}",
+        started.elapsed()
+    );
+}

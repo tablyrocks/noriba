@@ -403,21 +403,20 @@ Collected from the release notes in `docs/history.md`, which hold the reasoning 
 - Settings tabs: internal names stay `TerminalSettings*`, modal size is 540 × 600 DIP, focus order comes from `focus_order()`.
 
 ### Terminal messaging (v0.5.4)
-- Secret = `noriba_messaging::crypto::MasterKey` (Argon2id over the passcode, salt = project name),
-  built only by `MasterKey::derive(project_name, passcode)`; the mDNS TXT `project` is the one-way
-  `project_hash()`. Nothing derived from the passcode both ways goes on the wire unauthenticated.
+- Secret = `MasterKey` (Argon2id over the passcode, salt = project name), built only by
+  `MasterKey::derive(project_name, passcode)`; the mDNS TXT `project` is the one-way `project_hash()`.
+  Nothing derived from the passcode both ways goes on the wire unauthenticated.
 - One `MessagingHost` per project (`App.messaging`), picked by the requesting terminal's project,
-  never the active one; created lazily, reconciled in Phase A by `sync_messaging_hosts` (dropped
-  without passcode / project, rebuilt with its joins after a rename / passcode change). Test apps
-  keep `messaging_mdns` off.
-- No network work on the UI thread: `MessagingHost::submit` answers from the worker
-  (`dispatch_ipc_request` -> `IpcStep::Network`), `--wait` is clamped by `discovery_wait` under the
-  IPC `REPLY_TIMEOUT`, the blocking `handle_ipc_request` is for tests; the listener calls `WakeFn`.
+  never the active one; lazily created, reconciled in Phase A by `sync_messaging_hosts` (dropped
+  without passcode / project, rebuilt with its joins after a rename). Test apps keep `messaging_mdns` off.
+- Never block the UI thread: `MessagingHost::submit` answers from the worker (`IpcStep::Network`),
+  `--wait` is clamped by `discovery_wait` under the IPC `REPLY_TIMEOUT`, the blocking
+  `handle_ipc_request` is for tests. Each peer gets a short-lived thread (at most `MAX_INFLIGHT_PEERS`,
+  more are closed at accept) behind a `DeadlineStream` (absolute `PEER_DEADLINE`), then `WakeFn`.
 - Routing: the sender resolves roles / id prefixes (`select_targets`) and addresses each payload to
-  one exact peer id (`plan_deliveries`); the receiver matches only an exact id of its own joined,
-  alive terminals, runs the text through `sanitize_content` (no ESC / C0 / C1) and injects via
-  `paste_into` (one bracketed paste that strips `ESC[201~` from its text, Enter after the bracket
-  only when `auto_enter && !no_enter`).
+  one exact peer id; the receiver matches only an exact id of its own joined, alive terminals, runs
+  `sanitize_content` (no ESC / C0 / C1) and injects via `paste_into` (one bracketed paste that strips
+  `ESC[201~`, Enter after the bracket only when `auto_enter && !no_enter`).
 
 ### Crash diagnostics, single instance, bundle
 - 1 crash -> 1 report: the panic hook claims `CRASH_IN_PROGRESS` before entering `CRASH_ONCE`; the

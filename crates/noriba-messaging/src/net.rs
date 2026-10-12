@@ -4,13 +4,61 @@ use crate::crypto::{self, MasterKey, derive_session_key, generate_nonce};
 use crate::protocol::{MessagePayload, write_encrypted_frame};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// A TCP stream whose every read and write is bounded by one absolute
+/// deadline. `read_exact` loops over `read`, so a peer that trickles a byte
+/// at a time keeps renewing a per-read timeout; here each call re-arms the
+/// socket timeout with whatever is left of the deadline and fails with
+/// `TimedOut` once nothing is.
+pub struct DeadlineStream {
+    inner: TcpStream,
+    deadline: Instant,
+}
+
+impl DeadlineStream {
+    pub fn new(inner: TcpStream, deadline: Instant) -> Self {
+        Self { inner, deadline }
+    }
+
+    fn arm(&self) -> std::io::Result<()> {
+        let remaining = self
+            .deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::TimedOut, "peer deadline passed")
+            })?;
+        // A zero timeout means "none" to the socket API, so keep it positive.
+        let remaining = remaining.max(Duration::from_millis(1));
+        self.inner.set_read_timeout(Some(remaining))?;
+        self.inner.set_write_timeout(Some(remaining))
+    }
+}
+
+impl Read for DeadlineStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.arm()?;
+        self.inner.read(buf)
+    }
+}
+
+impl Write for DeadlineStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.arm()?;
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 /// Performs the server-side mutual authentication handshake.
-pub fn server_handshake(
-    stream: &mut TcpStream,
+pub fn server_handshake<S: Read + Write>(
+    stream: &mut S,
     master_key: &MasterKey,
 ) -> Result<[u8; 32], Box<dyn std::error::Error>> {
     let server_nonce = generate_nonce();
@@ -41,8 +89,8 @@ pub fn server_handshake(
 }
 
 /// Performs the client-side mutual authentication handshake.
-pub fn client_handshake(
-    stream: &mut TcpStream,
+pub fn client_handshake<S: Read + Write>(
+    stream: &mut S,
     master_key: &MasterKey,
 ) -> Result<[u8; 32], Box<dyn std::error::Error>> {
     // 1. Read ServerNonce (32B)
@@ -172,5 +220,37 @@ mod tests {
         );
 
         handle.join().expect("join");
+    }
+    /// A peer that trickles one byte at a time must not be able to extend the
+    /// handshake forever: the deadline is absolute, not per read.
+    #[test]
+    fn deadline_stream_fails_a_read_once_the_deadline_passed_even_while_bytes_trickle() {
+        let (listener, port) = bind_dynamic_listener().expect("bind listener");
+        let trickler = thread::spawn(move || {
+            let (mut peer, _) = listener.accept().expect("accept");
+            for _ in 0..20 {
+                if peer.write_all(&[0u8]).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+
+        let target_addr: SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
+        let raw = TcpStream::connect(target_addr).expect("connect");
+        let mut stream = DeadlineStream::new(raw, Instant::now() + Duration::from_millis(300));
+        let started = Instant::now();
+        let mut buf = [0u8; 64];
+        let err = stream
+            .read_exact(&mut buf)
+            .expect_err("the deadline cuts the read");
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut, "{err:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(stream);
+        trickler.join().unwrap();
     }
 }
